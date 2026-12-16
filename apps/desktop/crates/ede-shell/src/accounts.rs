@@ -324,9 +324,10 @@ impl Workspaces {
     }
 }
 
-/// #EDE-65: the deep link that brings the Exponential app onto a team.
-pub fn team_deep_link(team_id: &str) -> String {
-    format!("{}://team/{team_id}", api::login::OAUTH_CALLBACK_SCHEME)
+/// #EXP-2782: the deep link that brings the Exponential app back to the
+/// login from a Local desktop: no team in it (none is ever current).
+pub fn login_deep_link() -> String {
+    format!("{}://login", api::login::OAUTH_CALLBACK_SCHEME)
 }
 
 /// #EDE-65: the new-issue button: the Exponential app's new issue, on the team when one is current.
@@ -480,8 +481,8 @@ mod tests {
 
     #[test]
     fn the_team_link_is_the_one_the_app_parses() {
-        assert_eq!(team_deep_link("e891ab20"), "exponential://team/e891ab20");
         assert_eq!(local_deep_link("87858284"), "exponential://local/87858284");
+        assert_eq!(login_deep_link(), "exponential://login");
     }
 
     #[test]

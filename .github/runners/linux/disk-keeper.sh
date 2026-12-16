@@ -270,10 +270,15 @@ clean_cargo_target() {
 # leave behind, and a cache that grows by a job a day never goes stale.
 # Anything under $1 is some process's cwd or open file (checked per path, before
 # the full OPEN scan below exists).
+# #EXP-2377: also a process RUNNING a program from it (a cargo test binary:
+# no cwd or open fd there), and a job's own `<dir>.lock` held open (a CI job
+# flocks it for its whole length, between its test binaries too).
 busy_now() {
   local p
+  [ -e "$1.lock" ] && fuser -s "$1.lock" 2>/dev/null && return 0
   for p in /proc/[0-9]*; do
     case "$(readlink "$p/cwd" 2>/dev/null)/" in "$1"/*) return 0 ;; esac
+    case "$(readlink "$p/exe" 2>/dev/null)" in "$1"/*) return 0 ;; esac
     ls -l "$p/fd" 2>/dev/null | grep -qF -- " -> $1/" && return 0
   done
   return 1

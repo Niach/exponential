@@ -6,7 +6,7 @@
 surface("applet-printers", extensions={ede: {popup: {parent: "taskbar", anchor: "applet_printers", placement: "top-end", size: {width: 320, height: 300}}, functions: ["ede_service", "ede_launch"]}})
 $/services/printers/jobs = []
 $/services/printers/printers = []
-root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xs", padding: "$spacing.sm", backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.md"}, children=[jobs_title, jobs, job, no_jobs, cancel_all, printers_title, printers, printer, printers_foot])
+root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xs", padding: "$spacing.sm", backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[jobs_title, jobs, job, no_jobs, cancel_all, printers_title, printers, printer, printers_foot])
 jobs_title = Text(text="Print jobs", variant="label")
 jobs = List(gap="none", divided=true, children=_template($/services/printers/jobs, job, key="id"))
 job = Row(title=$id, subtitle=$printer, meta=$owner, icon="printer", density="compact", slots={trailing: "job_cancel"})

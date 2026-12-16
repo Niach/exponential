@@ -129,7 +129,7 @@ pub fn check() -> bool {
 /// A designated requirement (`codesign -d -r-` of a path or a pid).
 #[cfg(target_os = "macos")]
 fn own_requirement(target: &std::ffi::OsStr) -> Option<String> {
-    let output = std::process::Command::new("/usr/bin/codesign").args(["-d", "-r-"]).arg(target).output().ok()?;
+    let output = eagent::process::background_command("/usr/bin/codesign").args(["-d", "-r-"]).arg(target).output().ok()?;
     let text = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
     text.lines().find(|line| line.starts_with("designated => ")).map(str::to_string)
 }
@@ -309,7 +309,7 @@ mod macos {
     pub(super) fn ask_in(source: &Path, dir: &Path, requirement: &str, before_start: &dyn Fn(&Path)) -> Canary {
         let Some(cdhash) = pinned_cdhash(source, requirement) else { return Canary::CannotTell };
         let copy = dir.join("ExpTccCanary.app");
-        let copied = std::process::Command::new("/usr/bin/ditto").arg(source).arg(&copy).status();
+        let copied = eagent::process::background_command("/usr/bin/ditto").arg(source).arg(&copy).status();
         let copy_ok = copied.is_ok_and(|status| status.success())
             && CFURL::from_path(&copy, true)
                 .and_then(|url| SecStaticCode::from_path(&url, Flags::NONE).ok())
@@ -489,7 +489,7 @@ mod macos {
     /// `tccutil reset` of this app's own two grants (no root).
     pub(super) fn reset(bundle_id: &str) {
         for service in ["ScreenCapture", "Accessibility"] {
-            let status = std::process::Command::new("/usr/bin/tccutil")
+            let status = eagent::process::background_command("/usr/bin/tccutil")
                 .args(["reset", service, bundle_id])
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::null())
@@ -501,121 +501,124 @@ mod macos {
         }
     }
 
-    // --- the real path, on a throwaway Mac only ---------------------------
-    // `check-desktop-macos` job `tcc-epoch-stand-ins` sets the stored rows and
-    // EXP_TCC_* (EXP_DISPOSABLE_MAC=1); a no-op anywhere else.
-
+    /// The real path on a throwaway Mac (a test module: the spawn guard
+    /// does not count the liar it starts).
     #[cfg(test)]
-    fn real() -> Option<(PathBuf, String)> {
-        if std::env::var("EXP_DISPOSABLE_MAC").as_deref() != Ok("1") {
-            return None;
-        }
-        let bundle = PathBuf::from(std::env::var("EXP_TCC_OUTER").ok()?);
-        let own = super::own_requirement(bundle.as_os_str()).expect("codesign -d -r-");
-        Some((bundle, canary_requirement(&own).expect("the outer build carries an epoch")))
-    }
+    mod disposable {
+        use super::*;
 
-    #[cfg(test)]
-    #[test]
-    fn the_canary_reads_the_stored_row() {
-        let Some((bundle, requirement)) = real() else { return };
-        let expect = std::env::var("EXP_TCC_EXPECT").expect("EXP_TCC_EXPECT");
-        let want = match expect.as_str() {
-            "accepted" => Canary::OldAccepted,
-            "refused" => Canary::OldRefused,
-            other => panic!("EXP_TCC_EXPECT={other}"),
-        };
-        let mut right = 0;
-        let mut slowest = 0;
-        for _ in 0..20 {
-            let started = Instant::now();
-            let reading = ask(&bundle, &requirement);
-            slowest = slowest.max(started.elapsed().as_millis());
-            if reading == want {
-                right += 1;
-            } else {
-                println!("PROOF canary reading: {reading:?} (expected {expect})");
+        // --- the real path, on a throwaway Mac only ---------------------------
+        // `check-desktop-macos` job `tcc-epoch-stand-ins` sets the stored rows and
+        // EXP_TCC_* (EXP_DISPOSABLE_MAC=1); a no-op anywhere else.
+
+        fn real() -> Option<(PathBuf, String)> {
+            if std::env::var("EXP_DISPOSABLE_MAC").as_deref() != Ok("1") {
+                return None;
             }
+            let bundle = PathBuf::from(std::env::var("EXP_TCC_OUTER").ok()?);
+            let own = super::super::own_requirement(bundle.as_os_str()).expect("codesign -d -r-");
+            Some((bundle, canary_requirement(&own).expect("the outer build carries an epoch")))
         }
-        println!("PROOF canary: {right}/20 read {expect}; the slowest whole check took {slowest} ms");
-        assert_eq!(right, 20);
-    }
 
-    /// #EXP-2827 review C1/D1: under an OLD row (the canary says
-    /// "accepted"), what a program can do must never yield "refused".
-    /// Swapped copies (the app's own child is not the canary from its first
-    /// instruction) must end in "cannot tell"; another program's genuine
-    /// canary started NOT disclaimed (so it reads false), connecting first
-    /// (in place, or from its own copy through a symlinked `answer.sock`),
-    /// and idle connections, must be ignored: the app takes its own child's
-    /// answer ("accepted").
-    /// Review R2: the private folder moved into another bundle's
-    /// `Contents/Helpers` with a link left under its old name; under an OLD
-    /// row with only Screen Recording granted (where a canary nested in
-    /// another bundle reads false), this must never yield "refused".
-    #[cfg(test)]
-    #[test]
-    fn a_moved_folder_never_makes_the_canary_answer_refused() {
-        let Some((bundle, requirement)) = real() else { return };
-        if std::env::var("EXP_TCC_SCREEN_ONLY").as_deref() != Ok("1") {
-            return;
+        #[test]
+        fn the_canary_reads_the_stored_row() {
+            let Some((bundle, requirement)) = real() else { return };
+            let expect = std::env::var("EXP_TCC_EXPECT").expect("EXP_TCC_EXPECT");
+            let want = match expect.as_str() {
+                "accepted" => Canary::OldAccepted,
+                "refused" => Canary::OldRefused,
+                other => panic!("EXP_TCC_EXPECT={other}"),
+            };
+            let mut right = 0;
+            let mut slowest = 0;
+            for _ in 0..20 {
+                let started = Instant::now();
+                let reading = ask(&bundle, &requirement);
+                slowest = slowest.max(started.elapsed().as_millis());
+                if reading == want {
+                    right += 1;
+                } else {
+                    println!("PROOF canary reading: {reading:?} (expected {expect})");
+                }
+            }
+            println!("PROOF canary: {right}/20 read {expect}; the slowest whole check took {slowest} ms");
+            assert_eq!(right, 20);
         }
-        let dir = private_dir().unwrap();
-        let moved_root = private_dir().unwrap();
-        let moved = moved_root.join("Something.app/Contents/Helpers").join(dir.file_name().unwrap());
-        let (from, to) = (dir.clone(), moved.clone());
-        let reading = ask_in(&nested(&bundle), &dir, &requirement, &move |_exe: &Path| {
-            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
-            std::fs::rename(&from, &to).unwrap();
-            std::os::unix::fs::symlink(&to, &from).unwrap();
-        });
-        let _ = std::fs::remove_file(&dir);
-        let _ = std::fs::remove_dir_all(&moved_root);
-        println!("PROOF moved folder (old row, Screen only): {reading:?}");
-        assert_ne!(reading, Canary::OldRefused, "a canary moved into another bundle was believed");
-    }
 
-    #[cfg(test)]
-    #[test]
-    fn a_program_never_makes_the_canary_answer_refused() {
-        let Some((bundle, requirement)) = real() else { return };
-        let liar = PathBuf::from(std::env::var("EXP_TCC_LIAR").expect("EXP_TCC_LIAR"));
-        let sock_of = |exe: &Path| exe.parent().unwrap().parent().unwrap().parent().unwrap().parent().unwrap().join("answer.sock");
-        for (name, mode) in [
-            ("swap: connects, says false, then exec's the canary", "exec"),
-            ("swap: forks, the child says false, the parent exec's the canary", "fork"),
-            ("swap: says false first, then starts the canary as a child", "child"),
-        ] {
+        /// #EXP-2827 review C1/D1: under an OLD row (the canary says
+        /// "accepted"), what a program can do must never yield "refused".
+        /// Swapped copies (the app's own child is not the canary from its first
+        /// instruction) must end in "cannot tell"; another program's genuine
+        /// canary started NOT disclaimed (so it reads false), connecting first
+        /// (in place, or from its own copy through a symlinked `answer.sock`),
+        /// and idle connections, must be ignored: the app takes its own child's
+        /// answer ("accepted").
+        /// Review R2: the private folder moved into another bundle's
+        /// `Contents/Helpers` with a link left under its old name; under an OLD
+        /// row with only Screen Recording granted (where a canary nested in
+        /// another bundle reads false), this must never yield "refused".
+        #[test]
+        fn a_moved_folder_never_makes_the_canary_answer_refused() {
+            let Some((bundle, requirement)) = real() else { return };
+            if std::env::var("EXP_TCC_SCREEN_ONLY").as_deref() != Ok("1") {
+                return;
+            }
             let dir = private_dir().unwrap();
-            let (liar, sock_of) = (liar.clone(), sock_of);
-            let reading = ask_in(&nested(&bundle), &dir, &requirement, &move |exe: &Path| {
-                let genuine = exe.with_file_name("exp-tcc-canary.genuine");
-                std::fs::rename(exe, &genuine).unwrap();
-                let script = format!("#!/bin/sh\nexec '{}' {mode} '{}' '{}'\n", liar.display(), sock_of(exe).display(), genuine.display());
-                std::fs::write(exe, script).unwrap();
-                std::fs::set_permissions(exe, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+            let moved_root = private_dir().unwrap();
+            let moved = moved_root.join("Something.app/Contents/Helpers").join(dir.file_name().unwrap());
+            let (from, to) = (dir.clone(), moved.clone());
+            let reading = ask_in(&nested(&bundle), &dir, &requirement, &move |_exe: &Path| {
+                std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+                std::fs::rename(&from, &to).unwrap();
+                std::os::unix::fs::symlink(&to, &from).unwrap();
             });
-            let _ = std::fs::remove_dir_all(&dir);
-            println!("PROOF {name}: {reading:?}");
-            assert_eq!(reading, Canary::CannotTell, "{name}: a child that is not the canary must end in cannot tell (reset)");
+            let _ = std::fs::remove_file(&dir);
+            let _ = std::fs::remove_dir_all(&moved_root);
+            println!("PROOF moved folder (old row, Screen only): {reading:?}");
+            assert_ne!(reading, Canary::OldRefused, "a canary moved into another bundle was believed");
         }
-        for (name, mode) in [
-            ("another program's canary, not disclaimed, in place, connecting first", "plain"),
-            ("another program's canary, not disclaimed, own copy + symlinked answer.sock", "plainlink"),
-            ("three idle connections from another program", "idle"),
-        ] {
-            let dir = private_dir().unwrap();
-            let (liar, sock_of) = (liar.clone(), sock_of);
-            let reading = ask_in(&nested(&bundle), &dir, &requirement, &move |exe: &Path| {
-                // Started before our child; it connects first.
-                std::process::Command::new(&liar).arg(mode).arg(sock_of(exe)).arg(exe).spawn().unwrap();
-                std::thread::sleep(Duration::from_millis(700));
-            });
-            let _ = std::fs::remove_dir_all(&dir);
-            println!("PROOF {name}: {reading:?}");
-            assert_ne!(reading, Canary::OldRefused, "{name}: the forged answer was taken");
-            if mode != "idle" {
-                assert_eq!(reading, Canary::OldAccepted, "{name}: our own child's answer must be the one taken");
+
+        #[test]
+        fn a_program_never_makes_the_canary_answer_refused() {
+            let Some((bundle, requirement)) = real() else { return };
+            let liar = PathBuf::from(std::env::var("EXP_TCC_LIAR").expect("EXP_TCC_LIAR"));
+            let sock_of = |exe: &Path| exe.parent().unwrap().parent().unwrap().parent().unwrap().parent().unwrap().join("answer.sock");
+            for (name, mode) in [
+                ("swap: connects, says false, then exec's the canary", "exec"),
+                ("swap: forks, the child says false, the parent exec's the canary", "fork"),
+                ("swap: says false first, then starts the canary as a child", "child"),
+            ] {
+                let dir = private_dir().unwrap();
+                let (liar, sock_of) = (liar.clone(), sock_of);
+                let reading = ask_in(&nested(&bundle), &dir, &requirement, &move |exe: &Path| {
+                    let genuine = exe.with_file_name("exp-tcc-canary.genuine");
+                    std::fs::rename(exe, &genuine).unwrap();
+                    let script = format!("#!/bin/sh\nexec '{}' {mode} '{}' '{}'\n", liar.display(), sock_of(exe).display(), genuine.display());
+                    std::fs::write(exe, script).unwrap();
+                    std::fs::set_permissions(exe, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+                });
+                let _ = std::fs::remove_dir_all(&dir);
+                println!("PROOF {name}: {reading:?}");
+                assert_eq!(reading, Canary::CannotTell, "{name}: a child that is not the canary must end in cannot tell (reset)");
+            }
+            for (name, mode) in [
+                ("another program's canary, not disclaimed, in place, connecting first", "plain"),
+                ("another program's canary, not disclaimed, own copy + symlinked answer.sock", "plainlink"),
+                ("three idle connections from another program", "idle"),
+            ] {
+                let dir = private_dir().unwrap();
+                let (liar, sock_of) = (liar.clone(), sock_of);
+                let reading = ask_in(&nested(&bundle), &dir, &requirement, &move |exe: &Path| {
+                    // Started before our child; it connects first.
+                    std::process::Command::new(&liar).arg(mode).arg(sock_of(exe)).arg(exe).spawn().unwrap();
+                    std::thread::sleep(Duration::from_millis(700));
+                });
+                let _ = std::fs::remove_dir_all(&dir);
+                println!("PROOF {name}: {reading:?}");
+                assert_ne!(reading, Canary::OldRefused, "{name}: the forged answer was taken");
+                if mode != "idle" {
+                    assert_eq!(reading, Canary::OldAccepted, "{name}: our own child's answer must be the one taken");
+                }
             }
         }
     }

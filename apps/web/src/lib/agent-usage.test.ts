@@ -807,9 +807,20 @@ describe(`usageState (EXP-862)`, () => {
     )
   })
 
-  it(`says nothing at all for a signed-out login`, () => {
-    expect(usageState(row({ signedIn: false }))).toBe(`none`)
-    expect(usageState(row({ signedIn: false, unmonitored: true }))).toBe(`none`)
+  it(`says nothing at all for a signed-out login with no numbers`, () => {
+    expect(usageState(row({ signedIn: false, usage: null }))).toBe(`none`)
+    expect(
+      usageState(row({ signedIn: false, unmonitored: true, usage: null }))
+    ).toBe(`none`)
+    expect(usageState(row({ health: `signed_out`, usage: null }))).toBe(`none`)
+  })
+
+  // #EXP-2815: the weekly limits are the account's; a login that needs a
+  // sign-in keeps showing the numbers it holds.
+  it(`keeps a signed-out or expired login's numbers`, () => {
+    expect(usageState(row({ signedIn: false }))).toBe(`ready`)
+    expect(usageState(row({ health: `signed_out` }))).toBe(`ready`)
+    expect(usageState(row({ health: `needs_relogin` }))).toBe(`ready`)
   })
 })
 

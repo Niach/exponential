@@ -127,16 +127,28 @@ fn run_here(kinds: &Kinds, entry: Entry, mode: WorkerMode, data_dir: PathBuf, la
 }
 
 /// Whether `worker` runs the machine's own chores (the shared clones' cargo
-/// targets and disk keeper): the sole worker, else the registry's first.
+/// targets and disk keeper): the sole worker, else the registry's first of
+/// its kind (an ARC backend registered before it does no chores).
 pub fn runs_machine_chores(worker: &Worker) -> bool {
     match worker.mode {
         WorkerMode::Sole => true,
         WorkerMode::Managed => Registry::load(&worker.data_dir)
             .ok()
             .flatten()
-            .and_then(|registry| registry.backends.first().map(|first| first.id == worker.entry.id))
+            .and_then(|registry| first_of_kind(&registry, &worker.entry.kind).map(|first| first.id == worker.entry.id))
             .unwrap_or(worker.entry.root),
     }
+}
+
+fn first_of_kind<'a>(registry: &'a Registry, kind: &str) -> Option<&'a Entry> {
+    registry.backends.iter().find(|entry| entry.kind == kind)
+}
+
+/// Whether the host itself looks for updates: no registered backend's
+/// worker does ([`backends::Kind::updates_runner`]; a machine with only ARC).
+#[cfg(unix)]
+fn host_updates(kinds: &Kinds, registry: &Registry) -> bool {
+    !registry.backends.iter().any(|entry| kinds.get(&entry.kind).is_some_and(|kind| kind.updates_runner()))
 }
 
 /// What a running daemon process hosts, against the registry: a change it
@@ -248,6 +260,7 @@ fn supervise(kinds: &Kinds, data_dir: &Path, label: Option<String>) -> anyhow::R
     let mut last_layout = Instant::now();
     let mut last_tick: Option<Instant> = None;
     let mut last_binary = Instant::now();
+    let mut updating: Option<std::thread::JoinHandle<()>> = None;
     let mut restart = false;
     while !crate::daemon::shutdown_requested() {
         std::thread::sleep(Duration::from_secs(1));
@@ -306,10 +319,23 @@ fn supervise(kinds: &Kinds, data_dir: &Path, label: Option<String>) -> anyhow::R
                 }
             }
         }
-        // A worker installed a new build: the host runs it too (its workers
-        // keep running and are adopted by the new process).
+        // A worker (or the check below) installed a new build: the host runs
+        // it too (its workers keep running and are adopted by the new process).
         if last_binary.elapsed() >= Duration::from_secs(10) {
             last_binary = Instant::now();
+            // Off this thread: a download takes minutes.
+            if updating.as_ref().is_none_or(|check| check.is_finished())
+                && host_updates(kinds, &registry)
+                && crate::self_update::auto_check_due(data_dir, crate::self_update::DAEMON_CHECK_INTERVAL_SECS)
+            {
+                let (machine_dir, started) = (data_dir.to_path_buf(), binary.clone());
+                updating = Some(std::thread::spawn(move || {
+                    match crate::self_update::check_and_install_shared(&machine_dir, &started) {
+                        Ok(outcome) => log::info!("update check: {outcome:?}"),
+                        Err(err) => log::warn!("update failed: {err:#}"),
+                    }
+                }));
+            }
             if binary.replaced() {
                 log::info!("a new build is installed: re-executing the host");
                 crate::self_update::exec_self();
@@ -477,6 +503,52 @@ mod tests {
         registry.save(&dir).unwrap();
         managed.last -= LAYOUT_CHECK;
         assert!(managed.changed(), "a changed policy restarts the worker");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A kind that is never the root and leaves updates to the host (ARC).
+    struct Guest;
+
+    impl backends::Kind for Guest {
+        fn name(&self) -> &'static str {
+            "guest"
+        }
+        fn usage(&self) -> &'static str {
+            ""
+        }
+        fn configure(&self, _: &Path, _: &[String]) -> Result<serde_json::Value, String> {
+            Ok(serde_json::json!({}))
+        }
+        fn suggest_id(&self, _: &serde_json::Value) -> String {
+            "guest".to_string()
+        }
+        fn describe(&self, _: &Entry) -> String {
+            String::new()
+        }
+        fn run(&self, _: Worker) -> Result<u8, String> {
+            Ok(backends::EXIT_OK)
+        }
+    }
+
+    #[test]
+    fn a_guest_backend_leaves_the_chores_and_the_updates_to_others() {
+        let dir = temp_dir("guest");
+        let guest = Entry { kind: "guest".to_string(), ..entry("arc", false) };
+        let mut registry = Registry::default();
+        registry.add(guest).unwrap();
+        #[cfg(unix)]
+        let kinds = Kinds::new(vec![Arc::new(crate::exponential_kind::ExponentialKind), Arc::new(Guest)]);
+        #[cfg(unix)]
+        assert!(host_updates(&kinds, &registry), "only the host can update this machine");
+        registry.add(entry("home", true)).unwrap();
+        registry.add(entry("work", false)).unwrap();
+        registry.save(&dir).unwrap();
+        #[cfg(unix)]
+        assert!(!host_updates(&kinds, &registry), "the account's worker updates it");
+        // The guest is first in the registry: the first account still does the chores.
+        let chores = |entry: Entry| runs_machine_chores(&Worker::new(entry, WorkerMode::Managed, dir.clone(), None));
+        assert!(chores(entry("home", true)));
+        assert!(!chores(entry("work", false)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

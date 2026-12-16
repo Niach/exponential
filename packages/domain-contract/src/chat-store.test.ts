@@ -14,6 +14,8 @@ import {
   eventDocs,
   haveRuns,
   ingest,
+  evictOrder,
+  belowFloor,
   messageDocs,
   retain,
   searchAll,
@@ -65,6 +67,22 @@ describe(`chat store retention`, () => {
   for (const entry of fixture.retention.cases) {
     test(entry.name, () =>
       expect(retain(fixture.retention.events as StoredEvent[], entry.now, entry.windowDays).map((e) => e.seq)).toEqual(entry.expect)
+    )
+  }
+})
+
+describe(`chat store size cap (#EXP-2803)`, () => {
+  const events = fixture.retention.evictEvents as StoredEvent[]
+  for (const entry of fixture.retention.evictCases) {
+    test(entry.name, () =>
+      expect(evictOrder(events, entry.eligibleDevices).map((e) => [e.sessionId, e.deviceId, e.seq])).toEqual(entry.expect)
+    )
+  }
+  for (const entry of fixture.retention.floorCases) {
+    test(entry.name, () =>
+      expect(
+        (entry.events as StoredEvent[]).filter((e) => !belowFloor(e, entry.floors)).map((e) => [e.sessionId, e.deviceId, e.seq])
+      ).toEqual(entry.expect)
     )
   }
 })

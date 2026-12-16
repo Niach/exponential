@@ -41,7 +41,8 @@ fn main() {
             _ => {}
         }
     }
-    println!("frames on disk: {}", walk(&dir.join("screen")));
+    // #EXP-2818: the buffer is in memory only; the shots above are this example's own.
+    println!("frames screen memory left on disk (0): {}", walk(&dir.join("screen")));
     epilot_screen::stop(false);
 }
 

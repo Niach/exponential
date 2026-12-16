@@ -12,9 +12,9 @@ private let logger = Logger(subsystem: "at.exponential", category: "ShareTargets
 /// EXP-1635: keeps what the share extension reads current: one observation
 /// per signed-in account over the agents, the root sessions and the devices,
 /// throttled (a session row moves on every turn), writes
-/// `SharedShareMirror`, and for the ACTIVE account donates the system share
-/// sheet's rows (`DirectShareDonations`) and the app icon's long-press menu
-/// (#EXP-1638, `AppShortcutItems`).
+/// `SharedShareMirror`, and donates every account's system share sheet rows
+/// (`DirectShareDonations`) and app icon long-press entries (#EXP-1638,
+/// `AppShortcutItems`) together.
 @MainActor
 final class ShareTargetsPublisher {
     /// One pass per account at most this often.
@@ -73,19 +73,22 @@ final class ShareTargetsPublisher {
         }
     }
 
-    /// The active account's rows, once its first read landed (a launch must
-    /// not wipe the donations before it); signed out = none.
-    /// #EXP-1638: the app shortcuts follow the ACTIVE account the same way.
+    /// #EXP-2782 (no active account): every signed-in account's rows, each
+    /// server's in turn (the home account first), once the home account's
+    /// first read landed (a launch must not wipe the donations before it);
+    /// signed out = none. #EXP-1638: the app shortcuts merge the same way.
     private func donate() {
         guard auth.hasAuthenticatedAccount else {
             AppShortcutItems.publish([])
             return DirectShareDonations.donate([])
         }
-        if let entries = auth.activeAccountId.flatMap({ shortcuts[$0] }) {
-            AppShortcutItems.publish(entries)
-        }
-        guard let rows = auth.activeAccountId.flatMap({ donated[$0] }) else { return }
-        DirectShareDonations.donate(rows)
+        let ids = auth.signedInHomeFirst.map(\.id)
+        guard let home = ids.first, donated[home] != nil else { return }
+        AppShortcutItems.publish(AllAccounts.appShortcuts(ids.compactMap { shortcuts[$0] }))
+        let rows = ids.compactMap { id in donated[id].map { AllAccounts.Tagged(accountId: id, value: $0) } }
+        DirectShareDonations.donate(
+            AllAccounts.interleave(rows, limit: ShareTargets.DirectShare.maxEntries, id: \.id).map(\.value)
+        )
     }
 
     /// One account's mirror plus its donation rows.

@@ -9,13 +9,14 @@
 // iOS `DeviceLogins`, Android `AgentAccountsRows.chipActions`), in this fixed
 // order:
 //
-//   - "Sign in": signed out, or a credential that expired here.
+//   - "Sign in": signed out, or a credential that expired here (#EXP-2815:
+//     `health` signed_out/needs_relogin wins over a `signedIn: true` beside it).
 //   - "Persist login" / "Renew persisted login" (EXP-1533, EXP-1626): claude
 //     rows that do NOT need a sign-in — the machine runs `claude setup-token`
 //     in a fresh staging dir and attaches the one-year token to that
 //     profile; "Renew" while the profile already holds one
 //     (`tokenExpiresAt`). "Sign in" is always the browser login.
-//   - "Sign out" (EXP-1137): signed in (`agent_profile_sign_out`: claude's own `auth logout` inside that
+//   - "Sign out" (EXP-1137): a working login only, never beside "Sign in" (`agent_profile_sign_out`: claude's own `auth logout` inside that
 //     profile's config dir, codex's credential file deleted — never `codex
 //     logout`, which revokes the account server-wide). The row stays.
 //   - "Remove account": always (deletes THIS
@@ -53,6 +54,7 @@ import {
 import { DEVICES_LIST_COPY } from "@exp/domain-contract/devices-list"
 import { parseAgentLoginResult, accountName } from "@/lib/agent-usage"
 import {
+  accountNeedsSignIn,
   canSignOutAccountOn,
   removeAccountConfirmCopy,
   signOutConfirmCopy,
@@ -133,7 +135,7 @@ export function persistLoginAction(row: AccountChipRow): string | null {
 
 /** The chip's one repair is a sign-in: it has no working credential here. */
 export function chipSignsIn(row: AccountChipRow): boolean {
-  return !row.signedIn || row.health === `needs_relogin`
+  return accountNeedsSignIn(row)
 }
 
 /** The entries this chip's menu shows, in order. EXP-944: a signed-out login

@@ -40,6 +40,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -80,21 +81,26 @@ internal fun ciOpenTarget(name: String, context: JsonObject?, payload: JsonObjec
  */
 @HiltViewModel
 class CiPageViewModel @Inject constructor(
-    auth: AuthRepository,
-    holder: DatabaseHolder,
-    source: CiPageSource,
-    screenHandle: androidx.lifecycle.SavedStateHandle,
+    private val auth: AuthRepository,
+    private val holder: DatabaseHolder,
+    private val source: CiPageSource,
 ) : ViewModel() {
-    /** #EXP-2782: the account this screen shows: its route's, else the default. */
-    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
-        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
-
-
-    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
-
+    // #EXP-2782 (no active account): the page lists every signed-in server's
+    // CI ([CiPageSource]); a row opens on the server it came from ([accountOf]).
     private val pullRequests: StateFlow<List<PullRequestEntity>> =
-        dbFlow.scopedQuery(emptyList<PullRequestEntity>()) { it.pullRequestDao().observeAll() }
+        com.exponential.app.data.db.allAccountsQuery(auth, holder) { it.pullRequestDao().observeAll() }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** #EXP-2782: the server [target] opens on (null = the default). */
+    suspend fun accountOf(target: CiPageTarget): String? = when (target) {
+        is CiPageTarget.Run -> source.accountOf(target.runId)
+        is CiPageTarget.Job -> source.accountOf(target.runId)
+        is CiPageTarget.PullRequest -> target.rootSessionId?.let(source::accountOf)
+        is CiPageTarget.Runner -> com.exponential.app.data.db.accountHolding(auth, holder) { db ->
+            db.deviceDao().observeAll().first().any { it.id == target.deviceRowId }
+        }
+        else -> null
+    }
 
     /** Null until the first read. */
     val input: StateFlow<CiPage.Input?> = source.input.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

@@ -2213,15 +2213,15 @@
         "file": "shots/device/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 40734,
-        "sha256": "9c8cfbc453e6d731af50f25bc8ee9dad9801150cf72935e069d1b351af469c01"
+        "bytes": 53840,
+        "sha256": "34315595b37d1540fdd5f90ab347152b66bdc2c5a6c2069f787a18a806c14d00"
       },
       "web": {
         "file": "shots/device/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 57700,
-        "sha256": "a0869962de3f9c50d2f050d7b30f8f873d302a3d03535fd3eed3ecad76da0bdd"
+        "bytes": 63812,
+        "sha256": "7e0e156bf8c888bbc5b0b65dd8c6a0c6f57a8dbd7ca40a29a683e994186ee33e"
       }
     },
     "device-attention": {
@@ -2519,8 +2519,8 @@
         "file": "shots/ede-notification-center/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 16350,
-        "sha256": "471644fd6366a368678051e175738f3a4c4430ec33c2143f62c5f52c43f20f38"
+        "bytes": 15232,
+        "sha256": "0002ad2bec679f9c25e42018da22cbc2f878b80be94717d94f18721916d9bc1f"
       }
     },
     "ede-notifications": {
@@ -2555,8 +2555,8 @@
         "file": "shots/ede-panel-menu/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 20944,
-        "sha256": "90299e2ccdc86be53291e61509443553b83bcdf633fd2d89eeb0616276fa58c7"
+        "bytes": 19160,
+        "sha256": "1f2a2c6579cf85bba435b1719e8681eb937468bea5a562cfc3db5ae97397e825"
       }
     },
     "ede-scale": {
@@ -2573,8 +2573,8 @@
         "file": "shots/ede-settings/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 29066,
-        "sha256": "96906d35f964e6b12c09a616bdc7cce71bd929c319c3953e690aacae4b5fa152"
+        "bytes": 27634,
+        "sha256": "4039c79b919a35b940884314025dca3da2fb346a61bfa141ce4da86ff9bb55bd"
       }
     },
     "ede-settings-module": {
@@ -7639,36 +7639,36 @@
         "file": "shots/runner-settings/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 44324,
-        "sha256": "4ce0fa51eea6076bf64ec08c8dfde014f39f2b2207cad81e0cc809c10b9a4132"
+        "bytes": 27292,
+        "sha256": "dc082c2ee7ff88b2adeaffb082cd24678c8436446c9b25463828d8c5b69de65c"
       },
       "desktop": {
         "file": "shots/runner-settings/desktop.webp",
-        "width": 1800,
-        "height": 1125,
-        "bytes": 47208,
-        "sha256": "6b4e035403d3d7b2fd8b5d5cea5a0133569d731eceaefb0de7e8f93a916554ab"
+        "width": 1440,
+        "height": 900,
+        "bytes": 26858,
+        "sha256": "d74375e5b91e1af0be29fb2e478f12fcfcedf9cc4a6da2aec910353e8b5792de"
       },
       "ios": {
         "file": "shots/runner-settings/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 44026,
-        "sha256": "bb3298c10c0e7ad200ca49f4f5d87628903e38556b4c9eb24b810a4f4628752b"
+        "bytes": 27798,
+        "sha256": "027ca4fc4335e198da21cc6cc7e4972d66fa51bd7b60198528f79bc0e62e9a4e"
       },
       "web": {
         "file": "shots/runner-settings/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 31468,
-        "sha256": "c7a8a47ae5ced7400e59a7fbb6a007d743b65b89fed7024f011703b0d9a85959"
+        "bytes": 24554,
+        "sha256": "57e790e02f3eb70ccc080f16d96fc45ab8a6f7e2ef0eb9e01b5348defd0dbd71"
       },
       "web-mobile": {
         "file": "shots/runner-settings/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 16348,
-        "sha256": "766849e96c6072c90276a9de6e84998e2f8d9aef3776badd2955fd326e7c600b"
+        "bytes": 19174,
+        "sha256": "007ee5152d63b6d41a2e3b7b9949e8a6dc8b72c65aa59224de19bbda9c851f66"
       }
     },
     "schedule-picker": {

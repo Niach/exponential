@@ -14,6 +14,7 @@
     "timeout": "Job timeout",
     "memory": "Memory per job",
     "pause": "Pause for games",
+    "unavailable": "CI is only available on Linux.",
     "notice": {
       "unsupported": {
         "type": "info",
@@ -316,7 +317,14 @@
         "pauseWhenBusy": true
       }
     },
-    "owner": true
+    "owner": true,
+    "unsupported": {
+      "kind": "desktop",
+      "platform": "windows",
+      "caps": [
+        "ci-runner"
+      ]
+    }
   },
   "onboarding": {
     "label": "Run CI on this computer"

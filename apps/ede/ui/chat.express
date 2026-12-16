@@ -115,7 +115,7 @@ $/chatting/rows = []
 $/chatting/setup/message = ""
 $/chatting/setup/state = "idle"
 $/chatting/setup/url = ""
-root = Box(style={display: "flex", flexDirection: "column", width: "100%", height: "100%", backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", overflow: "hidden"}, children=[chat_home, chat_conversation])
+root = Box(style={display: "flex", flexDirection: "column", width: "100%", height: "100%", backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl", overflow: "hidden"}, children=[chat_home, chat_conversation])
 chat_home = Box(style={display: "flex", flexDirection: "column", flexGrow: 1, minHeight: 0, alignItems: "center", justifyContent: "center", padding: "$spacing.lg"}, children=[chat_home_column], visible=eq(a=$/chatting/face, b="home"))
 chat_home_column = Box(style={display: "flex", flexDirection: "column", alignItems: "stretch", width: "100%", maxWidth: 640, gap: 12}, children=[chat_agent_row, chat_home_slash, chat_no_cli, chat_cli_installing, chat_cli_signing_in, chat_cli_failed, chat_home_files, chat_home_composer])
 chat_agent_row = Box(style={display: "flex", flexDirection: "column", gap: 8}, children=[chat_agent_label, chat_agents, chat_agent_slot])

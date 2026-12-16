@@ -31,7 +31,14 @@ pub use text::{HITS_MAX, QUERY_MAX_CHARS, SNIPPET_CHARS, SNIPPET_LEAD_CHARS};
 /// RETENTION per form factor: days a phone or the web keeps non-prose events
 /// (`None` = everything, the desktop).
 pub const PHONE_RETENTION_DAYS: u32 = 30;
-const DAY_MS: i64 = 86_400_000;
+/// #EXP-2803 SIZE CAP (`constants.capBytes.desktop`): the desktop store's
+/// live bytes above which it drops tool steps of eligible devices.
+pub const DESKTOP_CAP_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// #EXP-2803 (`constants.recentDeviceDays`): another device is ELIGIBLE (its
+/// journal can be expected to still hold its steps) when it was seen within
+/// these days.
+pub const RECENT_DEVICE_DAYS: u32 = 7;
+pub const DAY_MS: i64 = 86_400_000;
 
 /// One transcript event as stored: the wire `activity` event and where it
 /// came from.
@@ -338,6 +345,42 @@ pub fn retain(event: &StoredEvent, now_ms: i64, window_days: Option<u32>) -> boo
     }
 }
 
+/// Prose (inputs and narration): retention never drops it.
+pub fn is_prose(kind: &str) -> bool {
+    matches!(kind, "user_message" | "narration")
+}
+
+/// #EXP-2803 STATE SLOTS: the slot an event fills (its kind, `workflow` per
+/// id) within its session and device, `None` for a log event. A store keeps
+/// only the newest of each.
+pub fn slot_of(event: &StoredEvent) -> Option<(&str, &str)> {
+    let kind = event.kind();
+    if !open::SLOT_KINDS.contains(&kind) {
+        return None;
+    }
+    let id = if kind == "workflow" { event.event.get("id").and_then(Value::as_str).unwrap_or_default() } else { "" };
+    Some((kind, id))
+}
+
+/// #EXP-2803 SIZE CAP (`retention.evictCases`): the order tool steps go in
+/// when a store is over its cap: the non-prose events of the ELIGIBLE
+/// devices, oldest first by time, then session, device, seq.
+pub fn evict_order<'e>(events: impl IntoIterator<Item = &'e StoredEvent>, eligible: &[String]) -> Vec<&'e StoredEvent> {
+    let mut out: Vec<&StoredEvent> =
+        events.into_iter().filter(|event| eligible.contains(&event.device_id) && !is_prose(event.kind())).collect();
+    out.sort_by(|a, b| {
+        a.at().cmp(&b.at()).then_with(|| a.session_id.cmp(&b.session_id)).then_with(|| a.device_id.cmp(&b.device_id)).then(a.seq.cmp(&b.seq))
+    });
+    out
+}
+
+/// #EXP-2803 FLOOR (`retention.floorCases`): a tool step at or below its
+/// device's floor (the newest time the cap dropped of it) is not taken in
+/// again; prose always is.
+pub fn below_floor(event: &StoredEvent, floors: &HashMap<String, i64>) -> bool {
+    floors.get(&event.device_id).is_some_and(|floor| !is_prose(event.kind()) && event.at() <= *floor)
+}
+
 /// (session, device, tool id): where a tool's output lands.
 pub type ToolKey = (String, String, String);
 
@@ -360,10 +403,25 @@ impl MemoryStore {
         let mut added = 0;
         for event in events {
             let key = (event.session_id.clone(), event.device_id.clone(), event.seq);
-            if let std::collections::btree_map::Entry::Vacant(slot) = self.events.entry(key) {
-                slot.insert(event);
-                added += 1;
+            if self.events.contains_key(&key) {
+                continue;
             }
+            // #EXP-2803 STATE SLOTS: only the newest per session and device.
+            if let Some(slot) = slot_of(&event) {
+                let same: Vec<u64> = self
+                    .session_range(&event.session_id, &event.device_id)
+                    .filter(|held| slot_of(held) == Some(slot))
+                    .map(|held| held.seq)
+                    .collect();
+                if same.iter().any(|seq| *seq > event.seq) {
+                    continue;
+                }
+                for seq in same {
+                    self.events.remove(&(event.session_id.clone(), event.device_id.clone(), seq));
+                }
+            }
+            self.events.insert(key, event);
+            added += 1;
         }
         added
     }
@@ -598,6 +656,27 @@ mod tests {
         assert_eq!(seqs(store.read_events("s", "d", Some(5), Some(2))), [2, 3]);
         assert_eq!(store.have_runs("s", "d", Some(1), 64), vec![[2, 3], [5, 5], [8, 8]]);
         assert!(store.has_event("s2", "d", 4) && !store.has_event("s", "d", 4));
+    }
+
+    /// #EXP-2803: the cap's order and the floor, as the fixture says.
+    #[test]
+    fn evict_and_floor_cases() {
+        let f = spec();
+        let events: Vec<StoredEvent> = from(&f["retention"]["evictEvents"]);
+        for case in f["retention"]["evictCases"].as_array().unwrap() {
+            let eligible: Vec<String> = from(&case["eligibleDevices"]);
+            let got: Vec<Value> = evict_order(&events, &eligible).iter().map(|e| json!([e.session_id, e.device_id, e.seq])).collect();
+            assert_eq!(json!(got), case["expect"], "{}", case["name"]);
+        }
+        for case in f["retention"]["floorCases"].as_array().unwrap() {
+            let floors: HashMap<String, i64> = from(&case["floors"]);
+            let events: Vec<StoredEvent> = from(&case["events"]);
+            let got: Vec<Value> =
+                events.iter().filter(|e| !below_floor(e, &floors)).map(|e| json!([e.session_id, e.device_id, e.seq])).collect();
+            assert_eq!(json!(got), case["expect"], "{}", case["name"]);
+        }
+        assert_eq!(f["constants"]["capBytes"], json!({ "desktop": DESKTOP_CAP_BYTES, "phone": null, "web": null }));
+        assert_eq!(f["constants"]["recentDeviceDays"], json!(RECENT_DEVICE_DAYS));
     }
 
     #[test]

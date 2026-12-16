@@ -158,9 +158,15 @@ export function expectedMs(job: Pick<Job, `expectMs` | `timeoutMin`>): number {
 }
 
 /** Claim order (#EXP-1862): a flagged job first, then the one expected to
- *  finish first; 0 = a tie (queue order decides). */
-export function claimOrder(a: Pick<Job, `flagged` | `expectMs` | `timeoutMin`>, b: Pick<Job, `flagged` | `expectMs` | `timeoutMin`>): number {
+ *  finish first; 0 = a tie (queue order decides). Two flagged jobs: the one
+ *  queued first (#EXP-2377: on a saturated runner every job gets flagged, and
+ *  shortest-first then starved a long job behind every newer short one). */
+export function claimOrder(
+  a: Pick<Job, `flagged` | `expectMs` | `timeoutMin` | `queuedAt`>,
+  b: Pick<Job, `flagged` | `expectMs` | `timeoutMin` | `queuedAt`>
+): number {
   if (a.flagged !== b.flagged) return a.flagged ? -1 : 1
+  if (a.flagged && a.queuedAt !== b.queuedAt) return a.queuedAt - b.queuedAt
   return expectedMs(a) - expectedMs(b)
 }
 

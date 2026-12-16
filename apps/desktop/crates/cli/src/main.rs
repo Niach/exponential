@@ -188,6 +188,8 @@ fn maybe_prompt_auto_update() {
 }
 
 fn main() -> ExitCode {
+    // #EXP-2820: first: the PTY trampoline execs here and never returns.
+    coding::disclaim_agent_spawns();
     // #EXP-2181: a CI step's namespace sandbox (`__ci-sandbox`): it unshares
     // namespaces, so before any thread, and it never returns.
     if let Some(code) = ci_runner::sandbox_main() {
@@ -214,6 +216,11 @@ fn main() -> ExitCode {
     // #ERR-12: the crash monitor (this binary, `__exp-crash-monitor`) runs
     // and exits here, before anything else starts.
     observability::run_crash_monitor_if_requested();
+    // #EXP-2805: a run's relay to a local screen server (`__mcp-bridge
+    // <socket>`, its agent CLI's stdio MCP server): stdin to the socket.
+    if coding::mcp_bridge::requested() {
+        coding::mcp_bridge::run_and_exit();
+    }
     // EXP-1287: code mode's script worker (`__codemode-worker`, one
     // child per `exec`): the engine and nothing else, killable by its host.
     if coding::codemode::worker::requested() {
@@ -262,6 +269,9 @@ fn main() -> ExitCode {
     // permissions now, not mid-run.
     if matches!(command, "code" | "run" | "daemon") {
         let data_dir = context::data_dir();
+        // #EXP-2818: the plain screen memory files an older desktop app
+        // left go on a machine where only this service runs too.
+        coding::old_screen_memory::purge(&data_dir);
         let settings = coding::Settings::load(&coding::Settings::default_path(&data_dir));
         // NEW-59: the Work screen the computer hub gates by.
         coding::computer::set_work_display(settings.computer_use_display_id.clone());

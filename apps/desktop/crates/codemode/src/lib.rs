@@ -24,6 +24,12 @@ pub fn grant(session_id: &str, label: &str, upstreams: Vec<Upstream>, direct_onl
     emcp::codemode::grant(session_id, label, upstreams, direct_only)
 }
 
+/// [`emcp::codemode::grant_local`] (#EXP-2805), the contract's rows installed.
+pub fn grant_local(session_id: &str, label: &str, upstreams: Vec<Upstream>, direct_only: Vec<String>) -> Result<Grant, String> {
+    install_subjects();
+    emcp::codemode::grant_local(session_id, label, upstreams, direct_only)
+}
+
 /// [`emcp::codemode::gateway_grant`], the contract's rows installed.
 pub fn gateway_grant(
     session_id: &str,

@@ -25,6 +25,57 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-16-macos-agent-permissions`,
+    date: `2026-12-16`,
+    title: `Agent runs on a Mac no longer share the app's screen access`,
+    summary: `Desktop and CLI on macOS: an agent run and every command it starts answer for their own privacy permissions, so none of them can record the screen on the app's Screen Recording access.`,
+    body: `- **Screen access**: agent runs on macOS no longer use Exponential's privacy permissions: macOS judges the agent's own program, and so for everything the app starts on a run's behalf (git, CI steps, sign-in, tools).
+- **Still true**: with Computer use on, a session that has it sees and controls your Mac through the app, and macOS shows no question per run; the switch is stored on this Mac where programs of yours can change it. Your own Shell tab has the app's permissions, like any terminal. An agent can start another app that has permissions of its own. An agent CLI you start by hand in your tab runs with the tab's permissions.
+- **Folder prompts**: repositories in Desktop, Documents or Downloads now ask for the agent's program.`,
+  },
+  {
+    id: `2026-12-16-desktop-0-14-210`,
+    date: `2026-12-16`,
+    title: `Sign in for a signed-out agent login, screen memory off the disk, and eDE's start menu with every team's apps`,
+    summary: `Desktop/CLI 0.14.210, eDE 0.2.55 and Android 0.14.183: a signed-out or expired agent login offers Sign in, screen memory is no longer kept in files, and eDE lists every team's published apps.`,
+    body: `- **Agent logins**: a signed-out or expired agent login offers Sign in instead of Sign out on every client, and signing out an expired login works.
+- **Screen memory**: screen memory is no longer stored in files an agent run can read. A crash dump of the app can still contain the newest frame.
+- **Computer use on a Mac**: on macOS, computer use asks no question per run, and its switch is stored on the Mac, where your own programs can change it, so the switch does not yet protect you from a run.
+- **CI on other systems**: a device that can't run CI shows one line in its settings: CI is only available on Linux.
+- **Voice**: stopping the speech worker no longer crashes the desktop app.
+- **eDE**: the start menu lists the published apps of every team, its first issue opens in its own window, the tray's device button shows the device's status with a Reconnect, and the theme is a quieter zinc.
+- **Android**: Back from the Assistant's chat returns to Needs you.`,
+  },
+  {
+    id: `2026-12-16-screen-tools-by-connection`,
+    date: `2026-12-16`,
+    title: `Screen tools reached by who holds the connection, not by a token`,
+    summary: `Desktop and CLI: on Linux and macOS a run's computer use, screen memory and code mode are reached by who holds the connection, not by a token, so nothing a program can copy from a run lets it in.`,
+    body: `- **Screen tools**: on Linux and macOS a run's screen tools are reached by who holds the connection, not by a token: nothing a program can copy from a run lets it in.
+- **What still gets in**: anything that runs or relays inside the run: code the agent executes, a forwarding server the run starts (a dev-server proxy route, socat, an SSH forward: whoever reaches the forwarder reaches the run's access), a browser the run starts (the endpoint checks that requests come for its own address and not from a web page), and text written into pipes between the run's own processes.
+- **Debuggers**: a debugger that may attach to your processes (Yama 0 on Linux, developer mode on macOS) owns any run.
+- **macOS**: the peer is pinned by its start time, with a gap of an instant at connect.
+- **Windows**: keeps the token in the environment.`,
+  },
+  {
+    id: `2026-12-16-screen-memory-in-memory`,
+    date: `2026-12-16`,
+    title: `Screen memory stays in the app's memory`,
+    summary: `Desktop: Screen memory keeps the last ten minutes of your screen in the app's memory only, so agent sessions on the same computer can no longer read it from disk. The old files are deleted at the first start.`,
+    body: `- **Screen memory**: the last ten minutes of your screen (pictures and window titles) now live only in the desktop app's memory. No file holds them, so an agent session on the same computer cannot read them from disk.
+- **Old files**: the files earlier versions kept in Exponential's data folder are deleted the first time the new version starts, whether Screen memory is on or off.
+- **Restart**: quitting or restarting the app forgets the ten minutes.
+- **Still true**: a picture your Assistant fetched stays in that conversation's transcript on the computer.`,
+  },
+  {
+    id: `2026-12-15-screen-memory-known-limit`,
+    date: `2026-12-15`,
+    title: `Screen memory: a known limit`,
+    summary: `While Screen memory is on, agent sessions on the same computer can read the last ten minutes of your screen from Exponential's data folder. A fix is in work.`,
+    body: `- **Screen memory**: while it is on, the last ten minutes of your screen (pictures and window titles) are kept as files in Exponential's data folder on that computer, and any agent session running there can read them without asking you. Password managers, private browser windows and banking sites are left out.
+- **Until the fix**: turning Screen memory off in the tray deletes the files. An update that keeps them out of reach of agent sessions is in work.`,
+  },
+  {
     id: `2026-12-15-android-memory`,
     date: `2026-12-15`,
     title: `Android uses about half the memory on large accounts`,

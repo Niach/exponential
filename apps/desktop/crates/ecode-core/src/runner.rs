@@ -171,9 +171,12 @@ pub fn expected_ms(job: &Job) -> f64 {
 }
 
 /// Claim order (#EXP-1862): a flagged job first, then the one expected to
-/// finish first; `Equal` = a tie (queue order decides).
+/// finish first; `Equal` = a tie (queue order decides). Two flagged jobs: the
+/// one queued first (#EXP-2377: on a saturated runner every job gets flagged,
+/// and shortest-first then starved a long job behind every newer short one).
 pub fn claim_order(a: &Job, b: &Job) -> std::cmp::Ordering {
-    b.flagged.cmp(&a.flagged).then(expected_ms(a).total_cmp(&expected_ms(b)))
+    let aged = if a.flagged && b.flagged { a.queued_at.cmp(&b.queued_at) } else { std::cmp::Ordering::Equal };
+    b.flagged.cmp(&a.flagged).then(aged).then(expected_ms(a).total_cmp(&expected_ms(b)))
 }
 
 fn strings(value: Option<&Value>) -> Vec<String> {

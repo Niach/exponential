@@ -163,6 +163,8 @@ impl Server {
                 });
             }
         }
+        // #EXP-2820: a downloaded binary, never with the host's privacy grants.
+        crate::spawn_policy::apply(&mut command).map_err(|err| format!("start the local model server: {err}"))?;
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
