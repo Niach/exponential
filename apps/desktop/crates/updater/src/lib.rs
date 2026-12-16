@@ -696,7 +696,7 @@ mod tests {
 
     /// #EXP-2827: the macOS install path between bundles signed with the
     /// permission epoch's requirement, on a throwaway Mac only
-    /// (`tcc-epoch-proof.yml` stages the bundle and two DMGs and sets
+    /// (`check-desktop-macos.yml` (jobs `tcc-epoch-*`, dispatch only) stages the bundle and two DMGs and sets
     /// EXP_DISPOSABLE_MAC=1): an older build updates to epoch 2, epoch 2 to a
     /// later epoch-2 build, and the result carries the requirement.
     #[cfg(target_os = "macos")]

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # #EXP-2827 (option 1b): the SIGNED epoch-2 candidate on a throwaway hosted
-# Mac (`tcc-epoch-proof.yml` job `candidate`; it downloads the candidate's
+# Mac (`check-desktop-macos.yml` (jobs `tcc-epoch-*`, dispatch only) job `candidate`; it downloads the candidate's
 # DMGs into candidate/, candidate2/ and staging/). Proves with our real
 # Developer ID chain what proof.sh proves with stand-ins: the requirement it
 # carries, that TCC keeps a grant to it away from older releases, the app's

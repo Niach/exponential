@@ -20,11 +20,11 @@ It installs by `hdiutil attach -readonly` and `rsync -a --delete` of the `.app` 
 - **Epoch 2 to epoch 2** updates as before.
 - **Other permissions:** the new requirement is the old one plus the epoch clause, so the new build still meets the old stored grants. Microphone, audio capture and notifications stay. Only the reset drops the two.
 
-**Evidence:** `tcc-epoch-proof.yml`. Job `stand-ins` runs the updater's install path between stand-in bundles, old to epoch 2 and epoch 2 to epoch 2. Job `candidate` repeats it with the signed candidate and the public 0.14.209.
+**Evidence:** `check-desktop-macos.yml` (jobs `tcc-epoch-*`, dispatch only). Job `stand-ins` runs the updater's install path between stand-in bundles, old to epoch 2 and epoch 2 to epoch 2. Job `candidate` repeats it with the signed candidate and the public 0.14.209.
 
 ## Proof
 
-`gh workflow run tcc-epoch-proof.yml --repo Niach/exponential --ref exp/EXP-2827-tcc-epoch` runs `stand-ins`. It uses a self-signed identity and a tiny stand-in executable, signed through the release's own `bundle.sh`, and proves:
+`gh workflow run check-desktop-macos.yml --repo Niach/exponential --ref exp/EXP-2827-tcc-epoch` runs `stand-ins`. It uses a self-signed identity and a tiny stand-in executable, signed through the release's own `bundle.sh`, and proves:
 - the requirement shape;
 - that bundle.sh without the input is unchanged;
 - that a requirement that doesn't compile is refused;
