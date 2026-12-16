@@ -1294,8 +1294,13 @@ asks the person in a sealed prompt of its own (`exponential-sealed
 screen_run`, `apps/ede/sealed/screen-run.json`): the title "Exponential
 wants to see and control your screen", the body "For one run only:
 “<summary>” (as the app names it; session <first 8 characters>). It
-otherwise works in its own agent space. Esc or Stop in the computer-use tray
-takes your screen back.", the buttons "Don't allow" and "Allow for this
+otherwise works in its own agent space. Stop in the computer-use tray,
+locking your screen, switching Computer use off or Esc while it types or
+clicks takes your screen back." for a session with an agent space (a tray row with Stop); without
+one (the Assistant, a run placed on a display) neither the space line nor
+Stop: "Locking your screen, switching Computer use off or Esc while it
+types or clicks takes your screen back." (`Question.space`, the
+compositor's own fact; Esc acts only during the run's input hold), the buttons "Don't allow" and "Allow for this
 run". Only the summary and the session's short id are the app's; both pass
 the secret prompt's display rule, the summary cut at 200 characters. It is
 a press prompt: armed by the person's Ctrl+Alt+Delete like consent, Escape
