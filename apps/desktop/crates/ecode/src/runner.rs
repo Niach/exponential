@@ -758,13 +758,19 @@ mod tests {
         let root = tempdir::Dir::new("root");
         let mut spec = job(&sha, vec![step("policy", "echo policy=$(awk '{print $41}' /proc/self/stat) nice=$(awk '{print $19}' /proc/self/stat)")]);
         spec.secrets = vec![];
+        // The runner's own policy before and after: unchanged. Not "never 5":
+        // under Exponential CI this test is itself an idle step (#EXP-2377).
+        let policy = || {
+            let stat = std::fs::read_to_string("/proc/self/stat").unwrap();
+            stat.rsplit(')').next().unwrap().split_whitespace().nth(38).map(str::to_string)
+        };
+        let before = policy();
         let mut sink = MemorySink::default();
         let sandbox = ProcessSandbox::new(&root.0).with_idle_steps(true);
         let outcome = run_job(&sandbox, &GitRemote::anonymous(origin.0.to_string_lossy()), &MapSecrets::default(), &spec, &mut sink);
         assert_eq!(outcome.conclusion, CheckConclusion::Success, "{}", sink.text);
         assert!(sink.text.contains("policy=5 nice=19"), "{}", sink.text);
-        let own = std::fs::read_to_string("/proc/self/stat").unwrap();
-        assert_ne!(own.rsplit(')').next().unwrap().split_whitespace().nth(38), Some("5"), "the runner keeps its own policy");
+        assert_eq!(policy(), before, "the runner keeps its own policy");
     }
 
     #[test]
