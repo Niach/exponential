@@ -904,7 +904,7 @@ mod tests {
         std::fs::create_dir_all(&transient).unwrap();
         std::fs::write(config_user.join("exponential-daemon.service"), "[Service]\n").unwrap();
         let unit_path = vec![config_user.to_string_lossy().into_owned(), transient.to_string_lossy().into_owned(), root.path().join("run/systemd/generator.late").to_string_lossy().into_owned()];
-        let facts = Facts { unit_path, main_pid: 0, started: 0, units_loaded: 1 };
+        let facts = Facts { unit_path, main_pid: 0, started: 0, units_loaded: 1, view: None };
         let config = Config {
             home: root.path().join("home"),
             runtime_dir: root.path().join("run"),
