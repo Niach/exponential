@@ -1361,6 +1361,16 @@ fn the_genuine_release_is_trusted_only_as_its_user_manager_started_it() {
         manager.set(|u| change(u));
         let (drop_in, pid) = asked(case, "");
         assert!(matches!(drop_in.key, Key::Process(p, _) if p == pid), "{case}: an Allow is that process's alone: {:?}", drop_in.key);
+        // #EDE-327: why it is asked again, in the fixture's one sentence.
+        use ede_compositor::unit_watch::Reason;
+        let reason = match *case {
+            "the old unit" => Some(Reason::OldUnit),
+            "reloaded after it started" => Some(Reason::WatchLost),
+            _ => None,
+        };
+        if let Some(reason) = reason {
+            assert!(drop_in.body.ends_with(&format!(" {}", reason.sentence())), "{case}: {}", drop_in.body);
+        }
         manager.set(|u| *u = Unit { serving: u.serving.clone(), ..Unit::default() });
     }
     // V8: what it states it runs on (planted in its environment, or by a

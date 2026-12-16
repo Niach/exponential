@@ -328,6 +328,9 @@ pub struct Examine {
     pub session: crate::user_manager::Session,
     /// `kernel.yama.ptrace_scope` ([`crate::signed::ptrace_scope`]).
     pub ptrace_scope: u32,
+    /// #EDE-327 (N1): what the CLI daemon's unit watch has seen; none = no
+    /// watch (trusted only with no reload since the daemon started).
+    pub watch: Option<crate::unit_watch::Seen>,
 }
 
 /// Off the loop: what process `input` is, and why it is not more (for
@@ -340,23 +343,31 @@ pub struct Examine {
 /// program of the person's may attach after the check: no signature makes
 /// it trusted then.
 pub fn examine(input: &Examine) -> (Examined, Vec<String>) {
+    let (examined, why, _) = examine_why(input);
+    (examined, why)
+}
+
+/// [`examine`], and why the CLI's signed daemon is asked when it is for a
+/// reason the prompt says ([`crate::unit_watch::Reason`]).
+pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::unit_watch::Reason>) {
     let mut why = Vec::new();
+    let mut reason = None;
     let yama = (input.ptrace_scope < 1).then(|| format!("kernel.yama.ptrace_scope is {}: any program of the person's may attach to it after this check", input.ptrace_scope));
     if let Some(key) = &input.app_key {
         match crate::signed::check(input.pid, input.start, &input.exe, &input.hash, key) {
             Ok(()) => match (&yama, crate::signed::code_written(input.pid)) {
-                (_, Some(written)) => return (Examined::Injected(written), why),
-                (None, None) => return (Examined::SignedApp, why),
+                (_, Some(written)) => return (Examined::Injected(written), why, None),
+                (None, None) => return (Examined::SignedApp, why, None),
                 (Some(yama), None) => why.push(format!("the signed app, yet not trusted: {yama}")),
             },
             Err(e) => why.push(format!("not the signed app: {e}")),
         }
     }
     if let Some(injected) = crate::signed::injected(input.pid) {
-        return (Examined::Injected(injected), why);
+        return (Examined::Injected(injected), why, None);
     }
     if let Some(written) = crate::signed::code_written(input.pid) {
-        return (Examined::Injected(written), why);
+        return (Examined::Injected(written), why, None);
     }
     let unit_name = crate::signed::service_unit(crate::signed::cgroup_path(&input.cgroup), input.uid);
     let unit = match (&unit_name, &input.manager) {
@@ -373,12 +384,27 @@ pub fn examine(input: &Examine) -> (Examined, Vec<String>) {
         if cli {
             elf.hardened()?;
         }
-        crate::user_manager::judge(unit, input.pid, (input.exe.dev, input.exe.ino), &elf.needed, &input.session, cli)
+        crate::user_manager::judge(unit, input.pid, (input.exe.dev, input.exe.ino), &elf.needed, &input.session, cli)?;
+        // #EDE-327 (N1): the unit judged is the one it started from.
+        if cli {
+            crate::unit_watch::verdict(input.watch.as_ref(), unit.started, unit.units_loaded).map_err(|r| format!("its unit may not be the one it started from ({})", r.code()))?;
+        }
+        Ok(())
     };
+    // Why the prompt says it asks (the CLI's unit only).
+    if unit_name.as_deref() == Some(crate::signed::CLI_UNIT) {
+        if let Ok(u) = &unit {
+            reason = if !crate::user_manager::not_unset(u).is_empty() {
+                Some(crate::unit_watch::Reason::OldUnit)
+            } else {
+                crate::unit_watch::verdict(input.watch.as_ref(), u.started, u.units_loaded).err()
+            };
+        }
+    }
     if let Some(rule) = &input.cli {
         match crate::signed::check_cli(input.pid, input.start, input.uid, &input.exe, &input.hash, &input.cgroup, rule) {
             Ok(version) => match (&yama, judged(true)) {
-                (None, Ok(())) => return (Examined::SignedDaemon(version), why),
+                (None, Ok(())) => return (Examined::SignedDaemon(version), why, None),
                 (Some(yama), _) => why.push(format!("the CLI's signed release {version}, yet not trusted: {yama}")),
                 (None, Err(e)) => why.push(format!("the CLI's signed release {version}, not as its unit starts it: {e}")),
             },
@@ -401,7 +427,7 @@ pub fn examine(input: &Examine) -> (Examined, Vec<String>) {
             None
         }
     };
-    (Examined::Clean { unit }, why)
+    (Examined::Clean { unit }, why, reason)
 }
 
 /// #EDE-327 (review): what is checked again at every `hello` and every
@@ -710,6 +736,12 @@ pub struct Gate {
     /// #EDE-327 (review V8): what each process's hello said it runs on,
     /// judged by [`runs_on_defaults`].
     runs_on: HashMap<(u32, u64), Result<(), String>>,
+    /// #EDE-327 (N1): the watch on the CLI daemon's unit files (a real
+    /// session's; none = a daemon is trusted only with no reload since it
+    /// started).
+    pub unit_watch: Option<crate::unit_watch::Watch>,
+    /// Why each examined process is asked, when the prompt says so.
+    reasons: HashMap<(u32, u64), crate::unit_watch::Reason>,
 }
 
 impl std::fmt::Debug for Gate {
@@ -760,7 +792,7 @@ impl Gate {
             mapped: mapped.clone(),
         });
         let ptrace_scope = crate::signed::ptrace_scope(self.ptrace_scope_path.as_deref().unwrap_or(Path::new(crate::signed::PTRACE_SCOPE)));
-        Some(Examine { pid: peer.pid, start: peer.start, uid: peer.uid, exe: peer.exe.clone()?, hash, cgroup, app_key: self.signing_key.clone(), cli, mapped, manager: self.manager.clone(), session, ptrace_scope })
+        Some(Examine { pid: peer.pid, start: peer.start, uid: peer.uid, exe: peer.exe.clone()?, hash, cgroup, app_key: self.signing_key.clone(), cli, mapped, manager: self.manager.clone(), session, ptrace_scope, watch: self.unit_watch.as_ref().map(crate::unit_watch::Watch::seen) })
     }
 
     /// #EDE-327 (review): the asker of `asking` left while the person was
@@ -795,9 +827,13 @@ impl Gate {
 
     /// Process `(pid, start)` was examined; what processes that are gone
     /// left goes.
-    pub fn checked(&mut self, pid: u32, start: u64, examined: Examined) {
+    pub fn checked(&mut self, pid: u32, start: u64, examined: Examined, reason: Option<crate::unit_watch::Reason>) {
         self.examined.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
         self.examined.insert((pid, start), examined);
+        self.reasons.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
+        if let Some(reason) = reason {
+            self.reasons.insert((pid, start), reason);
+        }
     }
 
     /// #EDE-327 (review V8): what the hello of `(pid, start)` said it runs on.
@@ -945,6 +981,12 @@ impl Gate {
         let mut body = format!("{} (process {}, started by {parent}) wants to see your screen and control it when an agent works on your screen.", shown(&path.display().to_string()), peer.pid);
         if let Examined::Injected(why) = examined {
             body.push_str(&format!(" Another program's code may run inside it: {why}."));
+        }
+        // #EDE-327: why the CLI's daemon is asked again, in one sentence
+        // (`packages/ede/fixtures/screen-consent.json`).
+        if let Some(reason) = self.reasons.get(&(peer.pid, peer.start)) {
+            body.push(' ');
+            body.push_str(reason.sentence());
         }
         Verdict::Ask(Asking { key, title: "Allow Exponential to use your screen?".into(), body, grants: Principal::ComputerUse, file, hash: Some(*hash) })
     }

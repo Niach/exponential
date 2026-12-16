@@ -1,0 +1,247 @@
+//! #EDE-327: the daemon's systemd unit, and when the daemon restarts
+//! through its user manager so that Exponential Desktop can trust it again.
+//!
+//! eDE trusts the CLI's signed daemon for the screen only as its unit
+//! starts it, and only if it knows the daemon runs the unit the manager
+//! shows now. Two cases leave a daemon that eDE asks although nothing is
+//! wrong, both healed by one restart through the manager once the daemon
+//! is idle (no live session, nothing starting, no sign-in, CI job, update
+//! or member space in flight, no other process in its unit):
+//!
+//! - **the login gap:** the daemon started before the person's login (it
+//!   lingers), and the manager loaded its units again after it started;
+//!   eDE's watch began only at the login and cannot tell what it ran from.
+//!   eDE writes a hint ([`HINT`]) naming this process. The hint can only
+//!   ever make the daemon restart, never spare a question (eDE never reads
+//!   it), and the daemon restarts only after checking the manager itself:
+//!   it is the unit's main process and the manager loaded its units after
+//!   it started;
+//! - **the old unit:** a unit the CLI wrote before `UnsetEnvironment=`,
+//!   byte for byte, is rewritten with that line ([`refresh_old_unit`]) and
+//!   the manager reloaded; the restart picks it up. A unit edited by hand
+//!   is left alone (eDE keeps asking, and says why).
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// The unit's name.
+pub const UNIT: &str = "exponential-daemon.service";
+
+/// Where under `$XDG_RUNTIME_DIR` eDE names a daemon in the login gap
+/// ("<pid> <ExecMainStart µs> login_gap"; ede-compositor's `unit_watch::HINT`).
+pub const HINT: &str = "exponential-desktop/screen-hint";
+
+/// How often the daemon looks.
+pub const EVERY: Duration = Duration::from_secs(60);
+
+const HEAD: &str = "[Unit]\nDescription=Exponential remote-start daemon\nAfter=network-online.target\n\n[Service]\nExecStart=";
+
+/// The unit the CLI writes: `exec` = what follows `ExecStart=` (the binary
+/// and its arguments), `unset` = with the `UnsetEnvironment=` line.
+pub fn unit_file(exec: &str, log: &Path, unset: bool) -> String {
+    let unset = if unset { format!("{}\n", ede_protocol::runs_on::unset_environment_line()) } else { String::new() };
+    let log = log.display();
+    format!("{HEAD}{exec}\n{unset}Restart=on-failure\nRestartSec=5\nStandardOutput=append:{log}\nStandardError=append:{log}\n\n[Install]\nWantedBy=default.target\n")
+}
+
+/// What an older CLI's unit (no `UnsetEnvironment=`) becomes, if `text` is
+/// exactly one; else none.
+pub fn refreshed(text: &str) -> Option<String> {
+    let rest = text.strip_prefix(HEAD)?;
+    let (exec, rest) = rest.split_once('\n')?;
+    let rest = rest.strip_prefix("Restart=on-failure\nRestartSec=5\nStandardOutput=append:")?;
+    let (log, _) = rest.split_once('\n')?;
+    if !exec.contains(" daemon --foreground") || log.is_empty() {
+        return None;
+    }
+    let old = unit_file(exec, Path::new(log), false);
+    (old == text).then(|| unit_file(exec, Path::new(log), true))
+}
+
+/// Rewrites the person's old unit at `path` when it is exactly what an
+/// older CLI wrote: whether it did.
+pub fn refresh_old_unit(path: &Path) -> std::io::Result<bool> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    let Some(new) = refreshed(&text) else { return Ok(false) };
+    let tmp = path.with_extension("service.tmp");
+    std::fs::write(&tmp, new)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(true)
+}
+
+/// What the manager says about the daemon's unit (µs, monotonic).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Manager {
+    pub main_pid: u32,
+    pub started: u64,
+    pub units_loaded: u64,
+}
+
+/// Whether to restart now: wanted (the hint names this process as the
+/// manager started it, or its old unit was refreshed), the manager
+/// confirms it (its main process, units loaded after it started), and
+/// idle. The hint alone never decides.
+pub fn restart_due(hint: Option<&str>, refreshed: bool, own_pid: u32, manager: Manager, idle: bool) -> bool {
+    let named = hint.is_some_and(|hint| {
+        let mut parts = hint.split_whitespace();
+        parts.next().and_then(|p| p.parse::<u32>().ok()) == Some(own_pid) && parts.next().and_then(|s| s.parse::<u64>().ok()) == Some(manager.started) && parts.next() == Some("login_gap")
+    });
+    (named || refreshed) && manager.main_pid == own_pid && manager.main_pid != 0 && manager.units_loaded > manager.started && idle
+}
+
+/// The daemon's state for this.
+pub struct UnitRestart {
+    on: bool,
+    refreshed: bool,
+    last: Option<Instant>,
+    runtime_dir: Option<PathBuf>,
+    asked: bool,
+    every: Duration,
+}
+
+impl UnitRestart {
+    /// At the daemon's start: `on` = a daemon of the person's own (not a
+    /// space, not one of several workers) under systemd. Refreshes an old
+    /// unit and reloads the manager.
+    pub fn start(on: bool) -> UnitRestart {
+        let on = on && cfg!(target_os = "linux") && under_unit();
+        let mut refreshed = false;
+        if on {
+            if let Some(path) = dirs::config_dir().map(|d| d.join("systemd/user").join(UNIT)) {
+                match refresh_old_unit(&path) {
+                    Ok(true) => {
+                        log::info!("{}: an older CLI's unit, rewritten with UnsetEnvironment= (Exponential Desktop requires it); the daemon restarts through its user manager once idle", path.display());
+                        refreshed = systemctl(&["daemon-reload"]);
+                    }
+                    Ok(false) => {}
+                    Err(e) => log::warn!("{}: the unit could not be refreshed: {e}", path.display()),
+                }
+            }
+        }
+        UnitRestart { on, refreshed, last: None, runtime_dir: std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from), asked: false, every: EVERY }
+    }
+
+    /// Every loop pass; `idle` is read only when it is time.
+    pub fn tick(&mut self, idle: impl FnOnce() -> bool) {
+        if !self.on || self.asked || self.last.is_some_and(|l| l.elapsed() < self.every) {
+            return;
+        }
+        self.last = Some(Instant::now());
+        let hint = self.runtime_dir.as_ref().and_then(|d| std::fs::read_to_string(d.join(HINT)).ok());
+        if hint.is_none() && !self.refreshed {
+            return;
+        }
+        let Some(manager) = manager() else { return };
+        // Nothing else in its cgroup either (an Actions runner, a helper):
+        // the restart stops the whole unit.
+        if !restart_due(hint.as_deref(), self.refreshed, std::process::id(), manager, alone_in_unit() && idle()) {
+            return;
+        }
+        log::info!("restarting through the user manager (idle; Exponential Desktop trusts a daemon started from the unit it shows)");
+        self.asked = systemctl(&["restart", "--no-block", UNIT]);
+    }
+}
+
+/// The daemon runs as the unit's process (its cgroup ends in the unit).
+fn under_unit() -> bool {
+    std::fs::read_to_string("/proc/self/cgroup").is_ok_and(|c| c.lines().any(|l| l.trim_end().ends_with(&format!("/{UNIT}"))))
+}
+
+/// No process but this one in the unit's cgroup.
+fn alone_in_unit() -> bool {
+    let Ok(cgroup) = std::fs::read_to_string("/proc/self/cgroup") else { return false };
+    let Some(path) = cgroup.lines().find_map(|l| l.strip_prefix("0::")) else { return false };
+    std::fs::read_to_string(format!("/sys/fs/cgroup{}/cgroup.procs", path.trim())).is_ok_and(|procs| procs.split_whitespace().all(|p| p.parse::<u32>().ok() == Some(std::process::id())))
+}
+
+fn systemctl(args: &[&str]) -> bool {
+    std::process::Command::new("systemctl").arg("--user").args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).status().is_ok_and(|s| s.success())
+}
+
+fn show(args: &[&str]) -> Option<std::collections::HashMap<String, String>> {
+    let out = std::process::Command::new("systemctl").arg("--user").arg("show").args(args).stdin(std::process::Stdio::null()).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect())
+}
+
+fn manager() -> Option<Manager> {
+    let unit = show(&[UNIT, "-p", "MainPID", "-p", "ExecMainStartTimestampMonotonic"])?;
+    let mgr = show(&["-p", "UnitsLoadTimestampMonotonic"])?;
+    Some(Manager {
+        main_pid: unit.get("MainPID")?.parse().ok()?,
+        started: unit.get("ExecMainStartTimestampMonotonic")?.parse().ok()?,
+        units_loaded: mgr.get("UnitsLoadTimestampMonotonic")?.parse().ok()?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EXEC: &str = "/home/p/.local/bin/exponential daemon --foreground --label 'mint'";
+
+    #[test]
+    fn only_an_old_unit_byte_for_byte_is_refreshed() {
+        let log = Path::new("/home/p/.local/share/exponential/daemon.log");
+        let old = unit_file(EXEC, log, false);
+        let new = unit_file(EXEC, log, true);
+        assert!(new.contains("\nUnsetEnvironment=LD_PRELOAD "));
+        assert_eq!(refreshed(&old).as_deref(), Some(new.as_str()));
+        assert_eq!(refreshed(&new), None, "already refreshed");
+        assert_eq!(refreshed(&old.replace("RestartSec=5", "RestartSec=6")), None, "edited by hand");
+        assert_eq!(refreshed(&format!("{old}\n")), None);
+        assert_eq!(refreshed(&old.replace("WantedBy=default.target\n", "WantedBy=default.target\nEnvironment=X=1\n")), None);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(UNIT);
+        std::fs::write(&path, &old).unwrap();
+        assert!(refresh_old_unit(&path).unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), new);
+        assert!(!refresh_old_unit(&path).unwrap());
+        assert!(!refresh_old_unit(&dir.path().join("none")).unwrap());
+    }
+
+    /// #EDE-327 (the eDE VM): this test binary as the unit's process (a
+    /// wrapper `exponential daemon --foreground` execs it): the refresh at
+    /// its start, then a tick every 5 s, idle unless `/tmp/e327/busy`
+    /// exists (the daemon's own count of sessions and work stands in).
+    #[test]
+    #[ignore = "the unit's process in the eDE VM"]
+    fn as_the_unit() {
+        let mut restart = UnitRestart::start(true);
+        restart.every = Duration::from_secs(5);
+        println!("@@ pid {} on {} refreshed {}", std::process::id(), restart.on, restart.refreshed);
+        loop {
+            let busy = Path::new("/tmp/e327/busy").exists();
+            restart.tick(|| !busy);
+            if restart.asked {
+                println!("@@ pid {} asked its manager for the restart (busy {busy})", std::process::id());
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    }
+
+    #[test]
+    fn the_hint_alone_never_restarts() {
+        let me = 4242;
+        let gap = Manager { main_pid: me, started: 100, units_loaded: 200 };
+        let hint = format!("{me} 100 login_gap\n");
+        assert!(restart_due(Some(&hint), false, me, gap, true));
+        // Not idle: a live session, something starting.
+        assert!(!restart_due(Some(&hint), false, me, gap, false));
+        // The manager has not loaded its units since it started.
+        assert!(!restart_due(Some(&hint), false, me, Manager { units_loaded: 50, ..gap }, true));
+        // Not the unit's main process.
+        assert!(!restart_due(Some(&hint), false, me, Manager { main_pid: 7, ..gap }, true));
+        // Another process, another start, or no hint at all.
+        assert!(!restart_due(Some("7 100 login_gap"), false, me, gap, true));
+        assert!(!restart_due(Some(&format!("{me} 99 login_gap")), false, me, gap, true));
+        assert!(!restart_due(Some(&format!("{me} 100 trusted")), false, me, gap, true));
+        assert!(!restart_due(None, false, me, gap, true));
+        // The refreshed old unit, confirmed by the manager.
+        assert!(restart_due(None, true, me, gap, true));
+        assert!(!restart_due(None, true, me, Manager { units_loaded: 50, ..gap }, true));
+    }
+}

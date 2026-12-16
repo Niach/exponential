@@ -52,6 +52,7 @@ pub mod secret;
 pub mod screen_pick;
 pub mod screencopy;
 pub mod sealed;
+pub mod unit_watch;
 pub mod virtual_input;
 pub mod services;
 pub mod signed;
