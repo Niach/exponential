@@ -819,6 +819,11 @@ pub(crate) fn set_local_computer_use(on: bool, cx: &mut App) {
         return;
     }
     settings.computer_use = on;
+    // #EXP-2805 (c): a switch-on in this window is the person's own (the
+    // OS prompt confirms it even after an earlier no).
+    if on {
+        coding::computer_switch::person_switched_on();
+    }
     if let Err(err) = crate::coding_flow::CodingHub::save_settings(&hub, settings, cx) {
         log::warn!("[ui] device readiness: saving computer use failed: {err}");
     }

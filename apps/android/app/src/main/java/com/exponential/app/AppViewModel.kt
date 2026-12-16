@@ -227,10 +227,27 @@ class AppViewModel @Inject constructor(
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, ScopePicker.Default())
 
     // #EXP-2109: the Assistant tab: the viewer's Assistant + their chat with it.
+    // #EXP-2782 (no active account): every signed-in server's, the default
+    // first; the tab takes the first server that has one ([AssistantRef.pick]).
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val assistantFlow = combine(accountDatabaseFlow(auth.defaultAccountId, databaseHolder), auth.userId) { db, me -> db to me }
-        .flatMapLatest { (db, me) ->
-            if (db == null || me == null) flowOf(null)
+    private val assistantFlow = combine(auth.accounts, auth.defaultAccountId) { accounts, default ->
+        accounts.filter { it.token != null && it.userId != null }
+            .sortedBy { if (it.id == default) 0 else 1 }
+            .map { it.id to it.userId!! }
+    }
+        .distinctUntilChanged()
+        .flatMapLatest { servers ->
+            if (servers.isEmpty()) flowOf(null)
+            else combine(servers.map { (account, me) -> assistantOn(account, me) }) { refs -> AssistantRef.pick(refs.toList()) }
+        }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+
+    /** [account]'s Assistant for the viewer [me] there (null = none yet). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun assistantOn(account: String, me: String): kotlinx.coroutines.flow.Flow<AssistantRef?> =
+        accountDatabaseFlow(flowOf(account), databaseHolder).flatMapLatest { db ->
+            if (db == null) flowOf(null)
             else combine(
                 db.agentDefinitionDao().observeAll(),
                 db.teamDao().observeAll(),
@@ -238,11 +255,12 @@ class AppViewModel @Inject constructor(
             ) { agents, teams, sessions ->
                 val id = AssistantSettingsRouteViewModel.assistantOf(agents, teams.map { it.id }, me)
                     ?: return@combine null
-                AssistantRef(id, SessionTree.agentChat(id, null, sessions.map(SessionTree::session), me)?.id)
+                AssistantRef(id, SessionTree.agentChat(id, null, sessions.map(SessionTree::session), me)?.id, account)
+            }.catch { e ->
+                // A database closing under the read (a sign-out) reads as none.
+                if (com.exponential.app.data.db.isClosedDatabase(db, e)) emit(null) else throw e
             }
         }
-        .distinctUntilChanged()
-        .flowOn(Dispatchers.Default)
 
     val assistant: StateFlow<AssistantRef?> = assistantFlow.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -313,8 +331,14 @@ class AppViewModel @Inject constructor(
      */
     suspend fun resolveDirectShare(id: String): com.exponential.app.data.ChatShareRoute? {
         val target = ShareTargets.parseDirectShareId(id) ?: return null
-        val account = auth.defaultAccountId.value ?: return null
+        // #EXP-2782 (no active account): the shortcuts list every signed-in
+        // server's agents and chats; the id opens on the server holding it.
+        val account = when (target.kind) {
+            ShareTargets.Kind.Agent -> com.exponential.app.data.db.agentAccount(auth, databaseHolder, target.id)
+            ShareTargets.Kind.Chat -> com.exponential.app.data.db.sessionAccount(auth, databaseHolder, target.id)
+        } ?: return null
         val db = databaseHolder.database(forAccountId = account)
+        val me = auth.accounts.value.firstOrNull { it.id == account }?.userId
         return when (target.kind) {
             ShareTargets.Kind.Agent -> {
                 val row = db.agentDefinitionDao().observeById(target.id).first() ?: return null
@@ -322,13 +346,13 @@ class AppViewModel @Inject constructor(
                     listOf(SessionTree.agentDefinition(row)),
                     emptyList(),
                     row.teamId,
-                    auth.userId.value,
+                    me,
                 )
-                if (visible.isEmpty()) null else com.exponential.app.data.ChatShareRoute(row.teamId, pick = row.id)
+                if (visible.isEmpty()) null else com.exponential.app.data.ChatShareRoute(row.teamId, pick = row.id, accountId = account)
             }
             ShareTargets.Kind.Chat -> {
                 val row = db.sessionDao().observeById(target.id).first() ?: return null
-                com.exponential.app.data.ChatShareRoute(row.teamId, sessionId = row.id)
+                com.exponential.app.data.ChatShareRoute(row.teamId, sessionId = row.id, accountId = account)
             }
         }
     }

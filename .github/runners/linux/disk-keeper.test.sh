@@ -96,16 +96,21 @@ keeper
 # 0. The CI caps run on every pass, whatever the free space.
 ci="$cache/exponential-ci"
 mkdir -p "$ci/mirrors/stale.git/objects" "$ci/mirrors/fresh.git/objects" "$ci/ecode/busy.git" \
-  "$cache/arc-ci/target/debug" "$cache/web-ci/target/debug"
+  "$cache/arc-ci/target/debug" "$cache/web-ci/target/debug" "$cache/lock-ci/target/debug" "$cache/exe-ci/target/debug"
 echo x > "$ci/mirrors/stale.git/objects/pack"; touch -d '5 days ago' "$ci/mirrors/stale.git/objects/pack" "$ci/mirrors/stale.git/objects" "$ci/mirrors/stale.git"
 echo x > "$ci/mirrors/fresh.git/objects/pack"
 touch -d '5 days ago' "$ci/ecode/busy.git"
-for t in arc-ci web-ci; do
+for t in arc-ci web-ci lock-ci exe-ci; do
   printf 'Signature: 8a477f597d28d172789f06886806bc55\n# This file is a cache directory tag created by cargo.\n' > "$cache/$t/target/CACHEDIR.TAG"
   head -c 2048 /dev/zero > "$cache/$t/target/debug/blob"
 done
 (cd "$ci/ecode/busy.git" && exec sleep 300) & pids+=($!)
 (cd "$cache/web-ci/target/debug" && exec sleep 300) & pids+=($!)
+# #EXP-2377: a job between its test binaries holds only its `<target>.lock`;
+# a test binary runs from the target with its cwd elsewhere.
+(exec 9>"$cache/lock-ci/target.lock"; flock 9; cd / && exec sleep 300) & pids+=($!)
+cp "$(command -v sleep)" "$cache/exe-ci/target/debug/a-test"
+(cd / && exec "$cache/exe-ci/target/debug/a-test" 300) & pids+=($!)
 sleep 0.3
 capped() {
   env -u CARGO_TARGET_DIR PATH="$root/bin:$PATH" HOME="$root/home" XDG_STATE_HOME="$root/state" \
@@ -120,6 +125,8 @@ capped
 [ -e "$ci/ecode/busy.git" ] && ok "a CI git cache a process works in stays" || no "a CI git cache a process works in stays"
 [ ! -e "$cache/arc-ci/target" ] && ok "a CI cargo target over its cap goes" || no "a CI cargo target over its cap goes"
 [ -e "$cache/web-ci/target" ] && ok "a CI cargo target a job works in stays" || no "a CI cargo target a job works in stays"
+[ -e "$cache/lock-ci/target" ] && ok "a CI cargo target whose job holds its .lock stays" || no "a CI cargo target whose job holds its .lock stays"
+[ -e "$cache/exe-ci/target" ] && ok "a CI cargo target a test binary runs from stays" || no "a CI cargo target a test binary runs from stays"
 kill "${pids[@]}" 2>/dev/null; wait 2>/dev/null; pids=()
 
 # 3. A repo's shared target in cargo's per-unit layout (build/<crate>/<hash>/):

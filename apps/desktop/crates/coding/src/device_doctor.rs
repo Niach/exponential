@@ -87,6 +87,12 @@ pub const NEEDS_RELOGIN: &str = "Needs re-login";
 pub const GRANTED: &str = "Granted";
 pub const NOT_GRANTED: &str = "Not granted";
 pub const UNAVAILABLE: &str = "Not available here";
+/// #EXP-2805 (c): the switch is asked for and waits for the person's
+/// password on this Mac (`copy.confirmOnThisMac`).
+pub const CONFIRM_ON_THIS_MAC: &str = "Confirm on this Mac";
+/// #EXP-2805 (c): switched off, but its confirmation could not be dropped
+/// yet (retried at every look; `copy.offPending`).
+pub const OFF_PENDING: &str = "Off · restart Exponential to finish";
 /// An agent whose version passes the floor but whose deep ACP probe failed
 /// (`exponential doctor`'s codex handshake). Not in the fixture's copy.
 pub const NOT_RESPONDING: &str = "Not responding";
@@ -573,8 +579,17 @@ fn managed_codex_item(check: &ToolCheck) -> Option<DoctorItem> {
 
 fn computer_items(settings: &Settings, computer: &ComputerState) -> Vec<DoctorItem> {
     let group = DoctorGroup::ComputerUse;
-    if !settings.computer_use {
-        return vec![item(KEY_COMPUTER_USE, group, DoctorState::Off)];
+    match crate::computer_switch::current(settings.computer_use) {
+        // #EXP-2805 (c): an off whose record could not be dropped yet.
+        crate::computer_switch::Switch::Off if crate::computer_switch::ENFORCED && crate::computer_switch::store().clear_pending() => {
+            return vec![item(KEY_COMPUTER_USE, group, DoctorState::Action).detail(OFF_PENDING)];
+        }
+        crate::computer_switch::Switch::Off => return vec![item(KEY_COMPUTER_USE, group, DoctorState::Off)],
+        // #EXP-2805 (c): asked for, not confirmed on this machine yet.
+        crate::computer_switch::Switch::NeedsConfirm => {
+            return vec![item(KEY_COMPUTER_USE, group, DoctorState::Action).detail(CONFIRM_ON_THIS_MAC)];
+        }
+        crate::computer_switch::Switch::On => {}
     }
     let (permissions, space) = match computer {
         ComputerState::Unsupported(reason) => {
@@ -693,7 +708,7 @@ pub fn current(settings: &Settings, data_dir: &Path, report: &DoctorReport) -> D
 /// The computer state, asked only while the switch is on: nothing is asked
 /// of the OS or of the desktop for a switched-off feature.
 fn computer_state(settings: &Settings, read: impl FnOnce() -> ComputerState) -> ComputerState {
-    if settings.computer_use {
+    if crate::computer_switch::effective(settings.computer_use) {
         read()
     } else {
         ComputerState::Unsupported(None)
@@ -1510,6 +1525,8 @@ mod tests {
             ("granted", GRANTED),
             ("notGranted", NOT_GRANTED),
             ("unavailable", UNAVAILABLE),
+            ("confirmOnThisMac", CONFIRM_ON_THIS_MAC),
+            ("offPending", OFF_PENDING),
             ("noInputDevice", NO_INPUT_DEVICE),
             ("needsRuntime", NEEDS_RUNTIME),
             ("downloading", DOWNLOADING),

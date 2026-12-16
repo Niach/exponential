@@ -120,6 +120,13 @@ public final class AuthRepository: @unchecked Sendable {
         accounts.filter { $0.token != nil }
     }
 
+    /// The signed-in accounts, the home account first: the order a list over
+    /// every server reads them in (a tie goes to the home account).
+    public var signedInHomeFirst: [ServerAccount] {
+        let signedIn = signedInAccounts
+        return signedIn.filter { $0.id == activeAccountId } + signedIn.filter { $0.id != activeAccountId }
+    }
+
     // MARK: - Token
 
     public func setToken(

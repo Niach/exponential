@@ -5,7 +5,9 @@ import SwiftUI
 
 /// #FEED-191 NEEDS YOU, the phone's page (needs-you.json THE LIST): pushed from
 /// the Chats list's first row, the page header with the back control (the
-/// Archived page's), over every team. #EXP-2779: every entry IS THE decision
+/// Archived page's), over every team. #EXP-2782: over every signed-in server
+/// too, one list in THE order (`AllAccounts.needsYou`), each card answered
+/// and opened in its own account. #EXP-2779: every entry IS THE decision
 /// card, answered right here through THE answer path (`sessions.answer`;
 /// a failure is THE toast and the card stays); a plan's corner button opens
 /// THE plan page, a question's its chat at the card. #EXP-2776: never a PR.
@@ -18,42 +20,73 @@ struct NeedsYouPage: View {
     @Environment(SessionListsModel.self) private var lists
     @Environment(TeamState.self) private var teamState
     @Environment(\.accountId) private var accountId
+    @Environment(\.accountScopes) private var scopes
     @Environment(\.pushRoute) private var pushRoute
     @Environment(\.toaster) private var toaster
 
     /// The clock the ages read.
     @State private var now = Date()
-    /// Each row's ONE message (never a transcript), and the ids whose read landed.
-    @State private var messages: [TreeMessage] = []
-    @State private var readKey: String?
+    /// Each server's rows' ONE messages (never a transcript), and the ids
+    /// whose read landed, by account.
+    @State private var messages: [String: [TreeMessage]] = [:]
+    @State private var readKeys: [String: String] = [:]
     /// The cards whose answer is in flight or landed (until the entry leaves).
     @State private var pending: Set<String> = []
+
+    /// One signed-in server's lists (the home account's first).
+    private struct Source {
+        let accountId: String
+        let lists: SessionListsModel
+        let teamState: TeamState
+    }
+
+    private var sources: [Source] {
+        [Source(accountId: accountId, lists: lists, teamState: teamState)]
+            + (scopes?.others ?? []).map { Source(accountId: $0.accountId, lists: $0.sessionLists, teamState: $0.teamState) }
+    }
 
     var body: some View {
         ZStack {
             AppBackground()
             if lists.loaded {
-                let rows = lists.needsYou(me: deps.auth.userId(forAccountId: accountId), now: now)
-                let key = rows.map(\.messageId).sorted().joined(separator: ",")
+                let sources = sources
+                let tagged = AllAccounts.needsYou(sources.map { source in
+                    AllAccounts.Tagged(
+                        accountId: source.accountId,
+                        value: source.lists.needsYou(me: deps.auth.userId(forAccountId: source.accountId), now: now)
+                    )
+                })
+                let rows = tagged.map(\.value)
+                let accountOf = Dictionary(tagged.map { ($0.value.messageId, $0.accountId) }, uniquingKeysWith: { a, _ in a })
+                // Each server's read is keyed by its rows' ids.
+                let keys = Dictionary(grouping: tagged, by: \.accountId)
+                    .mapValues { $0.map(\.value.messageId).sorted().joined(separator: ",") }
+                let ready = keys.allSatisfy { readKeys[$0.key] == $0.value }
+                let landed = keys.keys.flatMap { messages[$0] ?? [] }
                 // #EXP-1950: the installs waiting for this install's approval
                 // sit on top; this install waiting itself shows its code.
                 let trust = deps.installTrust.snapshot(accountId)
                 NeedsYouPageContent(
-                    entries: NeedsYou.entries(rows, messages: messages, ready: readKey == key),
+                    entries: NeedsYou.entries(rows, messages: landed, ready: ready),
                     target: target,
                     waitingCode: trust.waiting ? trust.code : nil,
                     pendingInstalls: trust.rows.count,
                     pending: pending,
-                    onOpen: open,
-                    onSubmit: submit,
+                    onOpen: { open($0, accountId: accountOf[$0.messageId] ?? accountId) },
+                    onSubmit: { submit($0, accountId: accountOf[$0.messageId] ?? accountId) },
                     teamOf: { row in
-                        teamState.team(lists.chatRoots[row.rootId]?.teamId)
+                        let source = sources.first { $0.accountId == accountOf[row.messageId] } ?? sources[0]
+                        return source.teamState.team(source.lists.chatRoots[row.rootId]?.teamId)
                             .map { ChatRowTeam(name: $0.name, iconUrl: $0.iconUrl) }
                     }
                 ) {
                     LivePendingInstalls()
                 }
-                .task(id: key) { await read(key) }
+                .background {
+                    ForEach(keys.sorted { $0.key < $1.key }, id: \.key) { entry in
+                        Color.clear.task(id: "\(entry.key)|\(entry.value)") { await read(accountId: entry.key, key: entry.value) }
+                    }
+                }
             } else {
                 SkeletonRows()
                     .padding(.horizontal, 16)
@@ -70,14 +103,14 @@ struct NeedsYouPage: View {
         }
     }
 
-    /// The rows' own messages off the synced store, live. A changed id set
-    /// keeps the cards already drawn (an open answer field keeps its draft
-    /// and focus) until the new read lands.
-    private func read(_ key: String) async {
+    /// One server's rows' own messages off its synced store, live. A changed
+    /// id set keeps the cards already drawn (an open answer field keeps its
+    /// draft and focus) until the new read lands.
+    private func read(accountId: String, key: String) async {
         let ids = key.isEmpty ? [] : key.components(separatedBy: ",")
         guard !ids.isEmpty, let pool = try? deps.db.pool(forAccountId: accountId) else {
-            messages = []
-            readKey = key
+            messages[accountId] = []
+            readKeys[accountId] = key
             return
         }
         let observation = ValueObservation.tracking { db in
@@ -85,24 +118,23 @@ struct NeedsYouPage: View {
         }
         do {
             for try await next in observation.removeDuplicates().values(in: pool) {
-                messages = next
-                readKey = key
+                messages[accountId] = next
+                readKeys[accountId] = key
             }
         } catch {}
     }
 
     /// A plan's corner button = THE plan page; a question's = its chat at the card.
-    private func open(_ row: NeedsYou.Row) {
+    private func open(_ row: NeedsYou.Row, accountId: String) {
         Task { pushRoute(await AppRoute.openingNeedsYou(row, accountId: accountId, deps: deps)) }
     }
 
     /// THE answer path, one card at a time each (another card stays
     /// answerable meanwhile); the entry leaves once its message says so.
-    private func submit(_ answer: ChatCardAnswer) {
+    private func submit(_ answer: ChatCardAnswer, accountId: String) {
         guard pending.insert(answer.messageId).inserted else { return }
         let api = deps.sessionsApi
         let attachmentsApi = deps.attachmentsApi
-        let accountId = accountId
         let toaster = toaster
         Task {
             do {

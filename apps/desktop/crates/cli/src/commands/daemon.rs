@@ -87,7 +87,9 @@ fn install(args: &[String]) -> CommandResult {
     let label = take_value(&mut args, "--label").filter(|value| !value.is_empty());
     reject_unknown_flags(&args)?;
     // Fail fast while interactive instead of from inside the service.
-    let _ = context::load()?;
+    if !super::backends::prepare_install(&context::data_dir())? {
+        let _ = context::load()?;
+    }
     let exe = service_exec()?;
     // EXP-1111: a re-install (the installer re-run over a new binary)
     // restarts the running daemon onto it — unless that would kill live
@@ -214,7 +216,10 @@ fn install(args: &[String]) -> CommandResult {
     // EXP-1111: say whether it actually came up — the installer's summary
     // and a person at a terminal both need "running", not "unit written".
     match wait_for_daemon(&data_dir, if keep_running { None } else { previous }) {
-        Some(pid) => println!("Daemon running (pid {pid}) — this machine is registered as a device."),
+        Some(pid) if context::load().is_ok() => {
+            println!("Daemon running (pid {pid}) — this machine is registered as a device.")
+        }
+        Some(pid) => println!("Daemon running (pid {pid})."),
         None => println!(
             "The daemon is not running yet — check `exponential daemon status` and {}",
             service_log_path(&data_dir).display()
@@ -305,6 +310,21 @@ fn uninstall(args: &[String]) -> CommandResult {
     reject_unknown_flags(args)?;
     remove_service()?;
     Ok(ExitCode::SUCCESS)
+}
+
+/// The service file `daemon install` writes (systemd user unit, launchd agent).
+fn service_file() -> Option<PathBuf> {
+    if cfg!(target_os = "macos") {
+        Some(dirs::home_dir()?.join("Library/LaunchAgents/at.exponential.cli.plist"))
+    } else {
+        Some(dirs::config_dir()?.join("systemd/user/exponential-daemon.service"))
+    }
+}
+
+/// Whether the per-user service serves this process's data dir: installed,
+/// and no `EXP_DATA_DIR` override ([`service_guard`]).
+pub fn service_installed() -> bool {
+    api::data_dir_override().is_none() && service_file().is_some_and(|file| file.exists())
 }
 
 /// EXP-641: restart the installed service so a daemon it supervises picks up

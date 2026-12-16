@@ -25,8 +25,22 @@ import com.exponential.app.ui.settings.AssistantSettingsRouteViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** The viewer's Assistant and their conversation with it (null = none yet). */
-data class AssistantRef(val agentId: String, val sessionId: String?)
+/**
+ * The viewer's Assistant and their conversation with it (null = none yet).
+ * #EXP-2782: [accountId] = the signed-in server it lives on (null = the
+ * default); the tab shows its chat on that server.
+ */
+data class AssistantRef(val agentId: String, val sessionId: String?, val accountId: String? = null) {
+    companion object {
+        /**
+         * #EXP-2782 (no active account): the tab's Assistant out of each
+         * signed-in server's (default first): the first server that has one,
+         * so a default server without an Assistant never leaves the tab
+         * empty while another server has one.
+         */
+        fun pick(perAccount: List<AssistantRef?>): AssistantRef? = perAccount.firstOrNull { it != null }
+    }
+}
 
 /** Where the Assistant's chat opens: its tab, plan and card (a push, a Needs
  *  you row); [nonce] makes each landing a fresh one. */
@@ -112,48 +126,66 @@ fun AssistantTabScreen(
     TabProbeMark(MainTabs.ASSISTANT, TabSwitchProbe.FRAME)
     CompositionLocalProvider(LocalTabProbe provides MainTabs.ASSISTANT) {
     Box(Modifier.fillMaxSize().aboveDock().testTag("assistant-tab")) {
-        val agentId = assistant?.agentId ?: (ready as? AssistantSettingsRouteViewModel.State.Ready)?.agentId
-        val sessionId = assistant?.sessionId
-        when {
-            sessionId != null -> key(sessionId, landing.nonce) {
-                ArgsStore(
-                    mapOf(
-                        "sessionId" to sessionId,
-                        "tab" to if (landing.openSettings) "settings" else landing.tab,
-                        "plan" to landing.plan,
-                        "card" to landing.card,
-                    ),
-                    // #EXP-2244: the chat (its view models, the loaded
-                    // transcript) outlives a tab switch; a new landing or
-                    // another conversation starts a fresh one.
-                    retained = retained,
-                    retainKey = landing.nonce,
-                ) {
-                    ChatScreen(
-                        onBack = null,
-                        onOpenSession = onOpenSession,
-                        onOpenIssue = onOpenIssue,
-                        onOpenChat = onOpenChat,
-                        onNewIssue = onNewIssue,
-                        onOpenApp = onOpenApp,
-                    )
-                }
-            }
-            agentId != null -> key(agentId, landing.nonce) {
-                ArgsStore(mapOf("agentId" to agentId), retained = retained, retainKey = landing.nonce) {
-                    AgentConversationScreen(
-                        onBack = null,
-                        // The synced conversation swaps in on its own ([ref]).
-                        onOpenConversation = {},
-                        openSettings = landing.openSettings,
-                        onOpenApp = onOpenApp,
-                    )
-                }
-            }
-            ready == AssistantSettingsRouteViewModel.State.NoAssistant ->
-                EmptyState(title = AgentSettings.Assistant.NO_DEVICE, icon = ExpIcons.settingsAgents)
-            else -> SkeletonRows()
-        }
+        // #EXP-2782: the chat shows on the Assistant's own server.
+        val account = assistant?.accountId
+        if (account != null) AccountScope(account) { AssistantTabBody(assistant, ready, landing, onOpenSession, onOpenIssue, onOpenChat, onNewIssue, onOpenApp, retained) }
+        else AssistantTabBody(assistant, ready, landing, onOpenSession, onOpenIssue, onOpenChat, onNewIssue, onOpenApp, retained)
     }
+    }
+}
+
+@Composable
+private fun AssistantTabBody(
+    assistant: AssistantRef?,
+    ready: AssistantSettingsRouteViewModel.State,
+    landing: AssistantLanding,
+    onOpenSession: (sessionId: String) -> Unit,
+    onOpenIssue: (issueId: String) -> Unit,
+    onOpenChat: (rootSessionId: String) -> Unit,
+    onNewIssue: (boardId: String?, rootSessionId: String) -> Unit,
+    onOpenApp: (appId: String) -> Unit,
+    retained: RetainedArgsStore?,
+) {
+    val agentId = assistant?.agentId ?: (ready as? AssistantSettingsRouteViewModel.State.Ready)?.agentId
+    val sessionId = assistant?.sessionId
+    when {
+        sessionId != null -> key(sessionId, landing.nonce) {
+            ArgsStore(
+                mapOf(
+                    "sessionId" to sessionId,
+                    "tab" to if (landing.openSettings) "settings" else landing.tab,
+                    "plan" to landing.plan,
+                    "card" to landing.card,
+                ),
+                // #EXP-2244: the chat (its view models, the loaded
+                // transcript) outlives a tab switch; a new landing or
+                // another conversation starts a fresh one.
+                retained = retained,
+                retainKey = landing.nonce,
+            ) {
+                ChatScreen(
+                    onBack = null,
+                    onOpenSession = onOpenSession,
+                    onOpenIssue = onOpenIssue,
+                    onOpenChat = onOpenChat,
+                    onNewIssue = onNewIssue,
+                    onOpenApp = onOpenApp,
+                )
+            }
+        }
+        agentId != null -> key(agentId, landing.nonce) {
+            ArgsStore(mapOf("agentId" to agentId), retained = retained, retainKey = landing.nonce) {
+                AgentConversationScreen(
+                    onBack = null,
+                    // The synced conversation swaps in on its own ([ref]).
+                    onOpenConversation = {},
+                    openSettings = landing.openSettings,
+                    onOpenApp = onOpenApp,
+                )
+            }
+        }
+        ready == AssistantSettingsRouteViewModel.State.NoAssistant ->
+            EmptyState(title = AgentSettings.Assistant.NO_DEVICE, icon = ExpIcons.settingsAgents)
+        else -> SkeletonRows()
     }
 }

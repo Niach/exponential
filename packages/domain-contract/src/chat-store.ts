@@ -194,9 +194,15 @@ export function ingest(
 ): ChatStoreState {
   const key = (e: StoredEvent) => `${e.sessionId}\u0000${e.deviceId}\u0000${e.seq}`
   const seen = new Set(state.events.map(key))
-  const events = [...state.events]
+  let events = [...state.events]
   for (const event of batch.events ?? []) {
     if (seen.has(key(event))) continue
+    // #EXP-2803 STATE SLOTS: only the newest of a slot per session and device.
+    const slot = slotKey(event)
+    if (slot !== null) {
+      if (events.some((e) => slotKey(e) === slot && e.seq > event.seq)) continue
+      events = events.filter((e) => slotKey(e) !== slot)
+    }
     seen.add(key(event))
     events.push(event)
   }
@@ -207,6 +213,28 @@ export function ingest(
 }
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
+/** The state slots (open.rs `SLOT_KINDS`): a newer one supersedes the older. */
+export const CHAT_STORE_SLOT_KINDS = new Set([
+  `config_state`,
+  `usage`,
+  `context_layout`,
+  `rate_limit`,
+  `turn`,
+  `queue`,
+  `background_tasks`,
+  `task_list`,
+  `diff`,
+  `workflow`,
+])
+
+/** #EXP-2803: the slot an event fills (session, device, kind, `workflow` per id), else null. */
+export function slotKey(e: StoredEvent): string | null {
+  const kind = e.event.kind
+  if (!CHAT_STORE_SLOT_KINDS.has(kind)) return null
+  const id = kind === `workflow` ? String(e.event.id ?? ``) : ``
+  return `${e.sessionId}\u0000${e.deviceId}\u0000${kind}\u0000${id}`
+}
 
 /** ORDER: newest first by `at`, then session id, then device id, then seq (higher first; a message
  *  after the session's events at the same instant), then message id. */
@@ -306,6 +334,28 @@ export function retain(events: StoredEvent[], now: number, windowDays: number | 
   if (windowDays === null) return events
   const cutoff = now - windowDays * 86_400_000
   return events.filter((e) => PROSE.has(e.event.kind) || (num(e.event.at) ?? e.storedAt) >= cutoff)
+}
+
+export const CHAT_STORE_CAP_BYTES = fixture.constants.capBytes
+export const CHAT_STORE_RECENT_DEVICE_DAYS = fixture.constants.recentDeviceDays
+
+const eventAt = (e: StoredEvent) => num(e.event.at) ?? e.storedAt
+
+/** #EXP-2803 SIZE CAP: the order a store over its cap drops tool steps in: every non-prose
+ *  event of an ELIGIBLE device (its journal still holds it), oldest first by time, then
+ *  session, device, seq. The adapter drops from the front until it is under the cap. */
+export function evictOrder(events: StoredEvent[], eligibleDevices: string[]): StoredEvent[] {
+  const eligible = new Set(eligibleDevices)
+  return events
+    .filter((e) => eligible.has(e.deviceId) && !PROSE.has(e.event.kind))
+    .sort((a, b) => eventAt(a) - eventAt(b) || cmp(a.sessionId, b.sessionId) || cmp(a.deviceId, b.deviceId) || a.seq - b.seq)
+}
+
+/** #EXP-2803 FLOOR: whether an incoming event is below its device's floor (the newest time
+ *  the cap dropped of it): a tool step at or below it is not taken in again; prose always is. */
+export function belowFloor(e: StoredEvent, floors: Record<string, number>): boolean {
+  const floor = floors[e.deviceId]
+  return floor !== undefined && !PROSE.has(e.event.kind) && eventAt(e) <= floor
 }
 
 // ---------------------------------------------------------------------------

@@ -97,7 +97,7 @@ final class SearchViewModel {
     private var serverHits: [SearchIssueHit] = []
     private var serverHitsQuery = ""
 
-    private let accountId: String
+    let accountId: String
     private let db: DatabaseManager
     private let issuesApi: IssuesApi
     private var issueTask: Task<Void, Never>?

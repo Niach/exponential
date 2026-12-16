@@ -173,14 +173,20 @@ struct ChatsView: View {
 
     // MARK: - List
 
-    private var list: Chats.ChatList {
+    private var list: Chats.ChatList { Self.list(lists, view: view, now: now) }
+
+    private static func list(_ lists: SessionListsModel, view: Chats.ChatListView, now: Date) -> Chats.ChatList {
         lists.chatList(view: view, now: now, utcOffsetMinutes: TimeZone.current.secondsFromGMT(for: now) / 60)
     }
 
     /// S-3: the AGENTS section pinned on top (`agentChatRows`). #EXP-1849
     /// (`sidebarAgents`): an app's agent has no row here; its chat IS the
     /// app row.
-    private var agentRows: [Chats.AgentChatRow] {
+    private var agentRows: [Chats.AgentChatRow] { Self.agentRows(lists, me: me, view: view, now: now) }
+
+    private static func agentRows(
+        _ lists: SessionListsModel, me: String?, view: Chats.ChatListView, now: Date
+    ) -> [Chats.AgentChatRow] {
         Chats.agentChatRows(
             agents: Chats.chatAgents(lists.listedAgents, apps: lists.appsByTeam.values.flatMap { $0 }),
             sessions: lists.sessions,
@@ -196,7 +202,11 @@ struct ChatsView: View {
 
     /// #EXP-1733: the APPS section between the Agents and the sections
     /// (`appChatRows`): every team's live apps; none on Archived.
-    private var appRows: [Chats.AppChatRow] {
+    private var appRows: [Chats.AppChatRow] { Self.appRows(lists, me: me, view: view, now: now) }
+
+    private static func appRows(
+        _ lists: SessionListsModel, me: String?, view: Chats.ChatListView, now: Date
+    ) -> [Chats.AppChatRow] {
         Chats.appChatRows(
             apps: lists.appsByTeam.values.flatMap { $0 },
             sessions: lists.sessions,
@@ -216,11 +226,19 @@ struct ChatsView: View {
         view == .archived ? list.rows : Chats.chatSections(list.rows).flatMap(\.rows)
     }
 
-    /// The Needs you entry's count (none on Archived).
+    /// The Needs you entry's count (none on Archived). #EXP-2782: ONE entry
+    /// over every signed-in server (the page lists them all); another
+    /// server's block has none.
     private var needsYouTotal: Int {
-        view == .list
-            ? lists.needsYouCounts(me: me, now: now, installs: deps.installTrust.snapshot(accountId).waitingRows).total
-            : 0
+        guard view == .list, !embedded else { return 0 }
+        return NavBadges.appIconBadge([
+            lists.needsYouCounts(me: me, now: now, installs: deps.installTrust.snapshot(accountId).waitingRows).total,
+        ] + (scopes?.others ?? []).map { models in
+            models.sessionLists.needsYouCounts(
+                me: deps.auth.userId(forAccountId: models.accountId), now: now,
+                installs: deps.installTrust.snapshot(models.accountId).waitingRows
+            ).total
+        })
     }
 
     private var content: some View {
@@ -485,25 +503,48 @@ struct ChatsView: View {
     /// #EXP-2666 (chats.json MARK ALL READ): the conversations of every
     /// listed row (chats, then agent and app rows) holding unread replies;
     /// none on Archived.
-    private var markAllIds: [String] {
-        let rows = list.rows.map { Chats.MarkAllRow(sessionId: $0.sessionId, unreadCount: $0.unreadCount) }
-            + agentRows.map { Chats.MarkAllRow(sessionId: $0.sessionId, unreadCount: $0.unreadCount) }
-            + appRows.map { Chats.MarkAllRow(sessionId: $0.sessionId, unreadCount: $0.unreadCount) }
+    private var markAllIds: [String] { Self.markAllIds(lists, me: me, view: view, now: now) }
+
+    private static func markAllIds(_ lists: SessionListsModel, me: String?, view: Chats.ChatListView, now: Date) -> [String] {
+        let rows = list(lists, view: view, now: now).rows
+            .map { Chats.MarkAllRow(sessionId: $0.sessionId, unreadCount: $0.unreadCount) }
+            + agentRows(lists, me: me, view: view, now: now)
+            .map { Chats.MarkAllRow(sessionId: $0.sessionId, unreadCount: $0.unreadCount) }
+            + appRows(lists, me: me, view: view, now: now)
+            .map { Chats.MarkAllRow(sessionId: $0.sessionId, unreadCount: $0.unreadCount) }
         return Chats.chatsMarkAllRead(rows: rows, view: view)
     }
 
+    /// #EXP-2782: every other signed-in server's listed ids (the list shows
+    /// their rows too), by account; none on Archived.
+    private var otherMarkAllIds: [(accountId: String, ids: [String])] {
+        guard view == .list else { return [] }
+        return (scopes?.others ?? []).compactMap { models in
+            let ids = Self.markAllIds(
+                models.sessionLists, me: deps.auth.userId(forAccountId: models.accountId), view: view, now: now
+            )
+            return ids.isEmpty ? nil : (models.accountId, ids)
+        }
+    }
+
     /// The header's `page` circle: the selection's Mark read over
-    /// `markAllIds` (sessions.setRead, 200-id batches; its failure toast).
+    /// `markAllIds` (sessions.setRead, 200-id batches; its failure toast),
+    /// every signed-in server's in its own account.
     private var markAllButton: AnyView? {
         let ids = markAllIds
-        guard !ids.isEmpty else { return nil }
+        let others = otherMarkAllIds
+        guard !ids.isEmpty || !others.isEmpty else { return nil }
         return AnyView(
             HeaderCircleButton(
                 icon: AppIcons.notificationMarkRead,
                 label: Chats.Copy.Selection.markAllRead,
                 identifier: "chats-mark-all-read"
             ) {
-                actions.run(Chats.ChatSelectionItem(action: .markRead, sessionIds: ids))
+                if !ids.isEmpty { actions.run(Chats.ChatSelectionItem(action: .markRead, sessionIds: ids)) }
+                for other in others {
+                    ChatActions(deps: deps, accountId: other.accountId, toaster: toaster)
+                        .run(Chats.ChatSelectionItem(action: .markRead, sessionIds: other.ids))
+                }
             }
         )
     }

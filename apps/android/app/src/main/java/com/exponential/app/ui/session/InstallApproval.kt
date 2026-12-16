@@ -54,7 +54,12 @@ import kotlinx.serialization.json.JsonPrimitive
 // yields, never the server's word. A failed action = the toast
 // (feedback-states.json). Approve / Remove only on a person's press.
 
-/** This install's trust for the ACTIVE account, for the views (the keeper's snapshot). */
+/**
+ * This install's trust, for the views (the keeper's snapshot). #EXP-2782 (no
+ * active account): a screen of one server (its route's) reads that server's;
+ * a tab root (Chats, Needs you, Devices) every signed-in server's together
+ * ([mergeTrustSnapshots]), each row approved or removed on its own server.
+ */
 @HiltViewModel
 class InstallTrustViewModel @Inject constructor(
     private val auth: AuthRepository,
@@ -62,31 +67,35 @@ class InstallTrustViewModel @Inject constructor(
     holder: DatabaseHolder,
     screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
-    /** #EXP-2782: the account this screen shows: its route's, else the default. */
-    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
-        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    private val listAccounts: StateFlow<List<String>> = listedAccounts(auth, screenHandle)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, listedAccountsNow(auth, screenHandle))
 
-    val snapshot: StateFlow<InstallTrustSnapshot> = combine(screenAccountId, nodes.trust.snapshots) { accountId, snapshots ->
-        accountId?.let { snapshots[it] } ?: InstallTrustSnapshot.NONE
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InstallTrustSnapshot.NONE)
+    private val merged: StateFlow<AccountTrust> = combine(listAccounts, nodes.trust.snapshots) { ids, snapshots ->
+        mergeTrustSnapshots(ids.mapNotNull { id -> snapshots[id]?.let { id to it } })
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountTrust(InstallTrustSnapshot.NONE))
 
-    /** A team-mate's name by user id (a Reset row's title leads with it). */
-    val memberNames: StateFlow<Map<String, String>> = accountDatabaseFlow(screenAccountId, holder)
-        .scopedQuery(emptyList()) { it.userDao().observeAll() }
-        .map { users -> users.mapNotNull { user -> user.name?.let { user.id to it } }.toMap() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    val snapshot: StateFlow<InstallTrustSnapshot> = merged.map { it.snapshot }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InstallTrustSnapshot.NONE)
+
+    /** A team-mate's name by user id (a Reset row's title leads with it), every listed server's. */
+    val memberNames: StateFlow<Map<String, String>> =
+        perAccount(listAccounts) { id ->
+            accountDatabaseFlow(kotlinx.coroutines.flow.flowOf(id), holder).scopedQuery(emptyList()) { it.userDao().observeAll() }
+        }
+            .map { parts -> parts.flatMap { it.second }.mapNotNull { user -> user.name?.let { user.id to it } }.toMap() }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     private val _failure = MutableStateFlow<FailedAction?>(null)
     val failure: StateFlow<FailedAction?> = _failure
 
     fun claimFailure(failure: FailedAction): Boolean = _failure.compareAndSet(failure, null)
 
-    fun approve(row: TrustRow) = run("approve") { accountId -> nodes.trust.approve(accountId, row) }
+    fun approve(row: TrustRow) = run(row, "approve") { accountId -> nodes.trust.approve(accountId, row) }
 
-    fun remove(row: TrustRow) = run("remove") { accountId -> nodes.trust.remove(accountId, row) }
+    fun remove(row: TrustRow) = run(row, "remove") { accountId -> nodes.trust.remove(accountId, row) }
 
-    private fun run(verb: String, body: suspend (String) -> Unit) {
-        val accountId = screenAccountId.value ?: return
+    private fun run(row: TrustRow, verb: String, body: suspend (String) -> Unit) {
+        val accountId = merged.value.accounts[row.installId] ?: listAccounts.value.firstOrNull() ?: return
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 body(accountId)
@@ -97,6 +106,27 @@ class InstallTrustViewModel @Inject constructor(
             }
         }
     }
+}
+
+/** Every server's trust as one, with the server of each row. */
+data class AccountTrust(val snapshot: InstallTrustSnapshot, val accounts: Map<String, String> = emptyMap())
+
+/**
+ * #EXP-2782: [parts] (account, snapshot) in the servers' order, the default
+ * first: this install's own state and code are the first server's (where it
+ * waits, the waiting page shows); the rows are every server's, an install id
+ * once (the first server's), each mapped to its server.
+ */
+fun mergeTrustSnapshots(parts: List<Pair<String, InstallTrustSnapshot>>): AccountTrust {
+    val first = parts.firstOrNull()?.second ?: return AccountTrust(InstallTrustSnapshot.NONE)
+    val accounts = LinkedHashMap<String, String>()
+    val rows = ArrayList<TrustRow>()
+    for ((account, snapshot) in parts) {
+        for (row in snapshot.rows) {
+            if (accounts.putIfAbsent(row.installId, account) == null) rows += row
+        }
+    }
+    return AccountTrust(first.copy(rows = rows), accounts)
 }
 
 /** The band of installs waiting for this install's approval (nothing when none). */

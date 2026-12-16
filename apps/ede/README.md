@@ -12,6 +12,7 @@ libraries, never the other way round.
 | `exponential-ctl` | The command line over `ede-protocol` (#EDE-7): `windows`, `outputs`, `capture --png` (the shots capture and the agent harness in the VM), `key`, `pointer`, `minimize`, `restore`; `session` runs those from stdin, one per line, on one connection (#EDE-172 P7: in a real session the person is asked once per ctl process; a VM or CI machine names `/usr/bin/exponential-ctl` in `/etc/exponential-desktop/control.toml`). |
 | `exponential-compositor` | smithay compositor: floating windows with magnetic edges and edge tiling, fullscreen, xdg-shell, wlr-layer-shell, Xwayland (X11 apps and games), linux-dmabuf, drm-syncobj explicit sync (udev), ext-session-lock, idle notify/inhibit, input methods (input-method-v2, text-input-v3, virtual keyboard), protected surfaces, damage-tracked rendering, `~/.config/exponential-desktop/compositor.toml`. Backends: `winit` (nested, development), `udev` (the real session: DRM/KMS, libinput, hotplug; feature `udev`) and `headless` (CI). |
 | `ede-secrets` | The secrets broker's foundation (#EDE-316, a library; nothing runs yet): the neutral adapter interface (capabilities, value channel, a registry that picks the safest adapter per operation) and the sync keeper for KeePass files shared through Syncthing (conflict copies recognised, backed up outside the synced folder, merged through a `MergeTool` on a working copy, rolled back on any failure). Off by default. `packages/ede/fixtures/secrets-sync.json` locks its names and transitions. |
+| `exponential-secrets` | The secret manager as a process (#EDE-316, crate `ede-secrets-service`): ede-secrets' policy, log, stores and sync keeper behind one lock, a helper of the compositor linked to `exponential-services` by a socket pair the compositor makes, the person's alone. Off by default (see "Secrets" below). |
 
 ## The shell (`apps/desktop/crates/ede-shell`)
 
@@ -419,6 +420,108 @@ off), `disks` (udisks2: drives, filesystems; mount, unmount), `updates`
   (audit.json's columns, the canonical `args_hash`). #EDE-172: `grant`
   (a bearer over the socket) is gone and `serve` does not start it; it
   waits for a way agents reach it that is not a bearer.
+
+## Secrets: `exponential-secrets` (#EDE-316)
+
+The secret manager's process (crate `ede-secrets-service`) and the
+`secrets` domain of `exponential-services`, the data source the Keys
+window will bind. **Off by default, and no agent reaches it.**
+
+- **Turning it on** (by hand, nothing turns it on for you):
+  `[secrets] enabled = true` in `~/.config/exponential-desktop/compositor.toml`,
+  then log out and in (the compositor reads it at its start). The sync
+  keeper stays off and looks after no file until the person adds a KeePass
+  file and turns the keeper on (the domain's `add_file`, `set_keeper`);
+  backups go to `$XDG_STATE_HOME/exponential-desktop/secrets/backups/`
+  unless `set_backup_dir` names another folder outside the synced ones.
+  **Limit:** the switch lives in the person's own `compositor.toml`, which
+  any of their processes can edit. That gains an agent nothing today (no
+  agent surface exists); before agents can ask, switching the secret
+  manager on is confirmed once on the sealed prompt or lives in root's
+  policy file (next slice).
+- **No unit; a helper of the compositor.** The process is not a systemd
+  unit and binds no socket: with `[secrets] enabled = true` the compositor
+  starts `exponential-secrets serve` as a helper of its own (before the
+  services daemon; in a scope of its own, started again when it ends) with
+  its control channel at fd 3 (a bound child grant named
+  `exponential-secrets`, holding no capability, used for nothing but the
+  sealed prompt: `open_secret_prompt` answers that channel only, #253) and
+  a link intake at fd 5 (`EDE_SECRETS_LINK_FD`). The services daemon gets a
+  link intake at fd 5 too; whenever either starts, the compositor makes a
+  socket pair and hands one end to each: the `secrets` domain's only way
+  in. Exactly what the process checks before it opens anything in its
+  state folder: it holds its parent by a pidfd; both descriptors, and
+  every link later, must have been made by that parent as the same user
+  (`SO_PEERCRED`); `helper_hello` on the control channel, which a
+  compositor answers only on the channel it started one of its helpers
+  with, must name `exponential-secrets` and this process's pid; after that
+  answer the parent must still be running and still its parent. What
+  remains: this proves the parent is A compositor of eDE that started it
+  as its helper, not THE session's. A process of the same user can start
+  a genuine compositor of its own (nested or headless) with its own
+  `compositor.toml` and state folder, and that one's helper passes every
+  check (design section 9); so this is no proof against the person's own
+  user, only against a process that merely hands over plausible
+  descriptors. The parent's executable is not checked: the compositor
+  refuses ptrace (`PR_SET_DUMPABLE 0`), so its `/proc/<pid>/exe` is closed
+  to its own children too. Its environment is an
+  allow list (`HOME`, `XDG_CONFIG_HOME`, `XDG_RUNTIME_DIR`, the session
+  bus) plus the state folder and `compositor.toml` the compositor resolved
+  (`EDE_SECRETS_STATE_DIR`, `EDE_SECRETS_CONFIG`); its log filter is fixed
+  in code. It refuses ptrace
+  (`PR_SET_DUMPABLE 0`), writes no core dump, ends with the compositor,
+  clears the environment of what it starts (`keepassxc-cli`), and logs
+  action names only, never a request body. Started by hand (or by a unit)
+  it finds no channel and ends.
+- **Who may call it:** only connections the compositor handed the services
+  daemon marked as the person's (`Handed::person`): asked on the channel
+  of the shell helper it started itself, or on a channel that helper
+  opened on its own grant. Known by connection, never by session name: a
+  consented `exponential-ctl` or a binary named in root's `control.toml`
+  holds the root grant too and is refused. The daemon trusts every
+  message its intakes deliver because only the compositor holds their
+  other ends. The domain is
+  person-only (`Service::person_only`): absent from `exponential-services
+  list/get/call` (the command line), from `services.sock` (`helpers =
+  "units"`), from the MCP face (`tests/tools.rs` fails if a secrets tool
+  appears there); another session's `get`/`call` is refused and logged, and
+  its subscribers never hear `secrets` events. The process builds no
+  consumer but `person`. Inside the shell (whose connection carries the
+  mark) only its built-in documents reach the domain: `ede_service` for
+  `secrets` and the snapshot (fed at `/personOnly/secrets`, never under
+  `/services`) are refused, logged, for every document but `keys` and
+  `applet-secrets` (neither exists yet), and for those too unless the
+  loaded document compiles to exactly the factory copy compiled into the
+  shell: an edited or overridden copy (by the person, or by the desktop's
+  agent through `shell_edit`) counts as edited.
+- **State:** `$XDG_STATE_HOME/exponential-desktop/secrets/` (0700, files
+  0600): the log (`log/secrets-audit-YYYY-MM.jsonl`; the process is its one
+  writer and holds a lock on it, the Keys window reads it only through the
+  process), the log's head in `head/` (outside `log/`, so a cut log shows
+  at the next start), `grants.json`, `settings.json`, `keeper.json`. Any
+  process of the person can still edit them; they move out of reach with
+  the phase-4 sandbox.
+  KeePassXC's associations live in the keyring (Secret Service), never in a
+  file; the KeePassXC adapter is only built while the service is on and
+  KeePassXC's browser socket exists.
+- **Snapshot** (`/services/secrets`, metadata only): `enabled`, `backends`
+  `[{id, kind, name, file, state (missing|notRunning|locked|open|needsAttention), reason (association|setting|version|other), error}]`,
+  `files` `[{path, state, conflicts {count, copies [{name, stamp, device}]}, lastBackup {dir, created, keptUntil}, lastMerge {at, phase, error, backup, dryRun, merged [{source, report {added, changedBoth, returned, unparsed}}]}, merging}]`,
+  `keeper {enabled, backupDir, backupDirChosen, retentionDays, tool}`,
+  `grants` (each with `field` and `expires`), `settings [{scope, setting}]`,
+  `pending` (open prompts), `lastAnswer`, `log` (the last 50 lines),
+  `logState` (`ok`, or `needsAttention` once the log refused a line: no
+  further line is written until the process starts again),
+  `checks [{id, state (pass|fail|notChecked), detail, file?}]` (KeePassXC's
+  own settings are `notChecked`: its config file is never read), `prompt {available}`.
+- **Actions** (person-only, `system`): `add_file`, `remove_file`,
+  `set_backup_dir`, `set_keeper`, `merge` (the password comes only from the
+  sealed prompt: until it is wired every merge answers "prompt not
+  available"), `screen_locked` (the shell reports the lock: `once` and
+  `session` grants and open prompts end; the policy also sweeps every 30 s
+  on the boot-time clock, and a jump of more than 10 minutes, a suspend
+  included, ends them too), `revoke`, `set_never`, `request_change` (answers the ticket),
+  `confirm_change` (the sealed prompt again).
 
 ## Tier B: `exponential-sealed` (#EDE-17)
 
@@ -1980,6 +2083,9 @@ send = true          # false (or EXP_DIAGNOSTICS=0): no crash, performance or lo
 
 [session]            # read at the compositor's start (#EDE-172)
 helpers = "compositor"   # a real session's own: the compositor starts the shell (under exponential-ui supervise), the polkit agent, the portal and the services daemon itself; "units" here is not followed (only root's control.toml, see ede-protocol)
+
+[secrets]            # read at the compositor's start (#EDE-316)
+enabled = false      # true: the compositor starts exponential-secrets for the Keys window (see "Secrets")
 
 [control]            # read at the compositor's start (#EDE-172)
 consent = true       # a real session's own: the root token's gate (see ede-protocol); false here is not followed (only root's control.toml)

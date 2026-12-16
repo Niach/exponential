@@ -35,6 +35,17 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **Keyboard grabs**: only the shell, its prompts and system apps you start from the menu can hold the keyboard over other windows; any other overlay takes it on a click.`,
   },
   {
+    id: `2026-12-16-screen-tools-by-connection`,
+    date: `2026-12-16`,
+    title: `Screen tools reached by who holds the connection, not by a token`,
+    summary: `Desktop and CLI: on Linux and macOS a run's computer use, screen memory and code mode are reached by who holds the connection, not by a token, so nothing a program can copy from a run lets it in.`,
+    body: `- **Screen tools**: on Linux and macOS a run's screen tools are reached by who holds the connection, not by a token: nothing a program can copy from a run lets it in.
+- **What still gets in**: anything that runs or relays inside the run: code the agent executes, a forwarding server the run starts (a dev-server proxy route, socat, an SSH forward: whoever reaches the forwarder reaches the run's access), a browser the run starts (the endpoint checks that requests come for its own address and not from a web page), and text written into pipes between the run's own processes.
+- **Debuggers**: a debugger that may attach to your processes (Yama 0 on Linux, developer mode on macOS) owns any run.
+- **macOS**: the peer is pinned by its start time, with a gap of an instant at connect.
+- **Windows**: keeps the token in the environment.`,
+  },
+  {
     id: `2026-12-16-screen-memory-in-memory`,
     date: `2026-12-16`,
     title: `Screen memory stays in the app's memory`,

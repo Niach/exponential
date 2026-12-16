@@ -43,6 +43,19 @@ pub struct Config {
     pub display: Display,
     /// `[hot_corners]` (#EDE-246): Cinnamon's, all off by default.
     pub hot_corners: HotCorners,
+    /// `[secrets]` (#EDE-316): the secret manager, off by default.
+    pub secrets: Secrets,
+}
+
+/// `[secrets]` (#EDE-316). Read at the compositor's start only.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Secrets {
+    /// `true`: the compositor starts `exponential-secrets` as a helper of
+    /// its own ([`crate::services`]) and the services daemon serves the
+    /// shell its `secrets` domain. Off by default: nothing starts and no
+    /// file is touched.
+    pub enabled: bool,
 }
 
 /// `[display]` (#EDE-250): how scaling reaches what is not a native
@@ -361,6 +374,7 @@ impl Default for Config {
             control: Control::default(),
             display: Display::default(),
             hot_corners: HotCorners::default(),
+            secrets: Secrets::default(),
         }
     }
 }

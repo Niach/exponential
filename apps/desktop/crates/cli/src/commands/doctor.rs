@@ -70,7 +70,7 @@ pub fn local_doctor(settings: &coding::Settings, data_dir: &Path, deep: bool) ->
     }
     // #EXP-1514: this process asks once: the agent space row reads the
     // desktop's first answer, not an empty cache (a host reads its cache).
-    if settings.computer_use {
+    if coding::computer_switch::effective(settings.computer_use) {
         let _ = coding::computer::space_offer_settled(std::time::Duration::from_secs(3));
     }
     let mut doctor = device_doctor::current(settings, data_dir, &report);
