@@ -195,7 +195,8 @@ export function loginName(login: Pick<DeviceLogin, `email` | `plan`>): string {
 export type UsageState = `ready` | `checking` | `unmonitored` | `none`
 
 export function usageState(login: DeviceLogin): UsageState {
-  if (!login.signedIn) return `none`
+  // #EXP-2815: a login that needs a sign-in keeps the account's numbers.
+  if (loginSignsIn(login)) return (login.usage?.windows.length ?? 0) > 0 ? `ready` : `none`
   if (login.unmonitored) return `unmonitored`
   return (login.usage?.windows.length ?? 0) > 0 ? `ready` : `checking`
 }
@@ -295,7 +296,11 @@ export function canSignInOn(device: DeviceListRow): boolean {
 
 /** `chipSignsIn`: a signed-out login or a dead credential offers Sign in. */
 export function loginSignsIn(login: Pick<DeviceLogin, `signedIn` | `health`>): boolean {
-  return !login.signedIn || login.health === `needs_relogin`
+  return (
+    !login.signedIn ||
+    login.health === `signed_out` ||
+    login.health === `needs_relogin`
+  )
 }
 
 function accountOf(device: DeviceListRow, agent: string): Record<string, unknown> | null {
