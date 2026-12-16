@@ -3023,6 +3023,7 @@ version = "0.2.0"
 dependencies = [
  "agent-client-protocol",
  "bytes",
+ "chrono",
  "dirs 6.0.0",
  "ecore",
  "exp-http",
@@ -3717,6 +3718,18 @@ dependencies = [
  "serde",
  "serde_json",
  "zbus",
+]
+
+[[package]]
+name = "epilot-wrap"
+version = "0.1.0"
+dependencies = [
+ "ede-protocol",
+ "eengine-provider",
+ "epilot-tree",
+ "eui-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

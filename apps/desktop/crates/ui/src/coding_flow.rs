@@ -1048,11 +1048,10 @@ struct DesktopBackend(Option<(String, String, Arc<backend_exponential::Exponenti
 
 impl gpui::Global for DesktopBackend {}
 
-/// The active account's [`backend_exponential::ExponentialBackend`]; `None`
-/// when signed out.
-pub fn desktop_backend(cx: &mut App) -> Option<Arc<backend_exponential::ExponentialBackend>> {
-    let account = queries::active_account(cx)?;
-    let trpc = queries::trpc_client(cx)?;
+/// `account`'s [`backend_exponential::ExponentialBackend`]; `None` when it
+/// has no client (signed out).
+fn backend_of(account: api::Account, cx: &mut App) -> Option<Arc<backend_exponential::ExponentialBackend>> {
+    let trpc = queries::client_for(&account, cx)?;
     let base = trpc.base_url().to_string();
     if let Some((id, url, backend)) = cx.try_global::<DesktopBackend>().and_then(|cached| cached.0.as_ref()) {
         if *id == account.id && *url == base {
@@ -1073,12 +1072,16 @@ pub fn desktop_backend(cx: &mut App) -> Option<Arc<backend_exponential::Exponent
     Some(backend)
 }
 
-/// Everything `coding::pickup` needs to prepare a session on this machine,
-/// assembled from the signed-in app state. `None` when signed out.
+/// What a launch from the shown account's screens needs ([`coding_deps_of`]).
 pub fn build_coding_deps(cx: &mut App) -> Option<CodingDeps> {
-    let account = queries::active_account(cx)?;
+    coding_deps_of(queries::active_account(cx)?, cx)
+}
+
+/// Everything `coding::pickup` needs to prepare `account`'s session on this
+/// machine (the pickup's is the login, #EXP-2782). `None` when signed out.
+pub(crate) fn coding_deps_of(account: api::Account, cx: &mut App) -> Option<CodingDeps> {
     // #EXP-2751: the account's backend: its client, sink and tools.
-    let backend = desktop_backend(cx)?;
+    let backend = backend_of(account.clone(), cx)?;
     let trpc = Arc::clone(backend.trpc());
     let data_dir = coding_data_dir(cx);
     // #EXP-1618: the device's background pusher (once per process).
@@ -1163,7 +1166,10 @@ pub(crate) fn begin_host(
     let worktree = prepared.worktree.clone();
     let agent = prepared.agent;
     // EXP-444: the row's starter (a teammate's start on this shared machine).
-    let started_by_id = crate::session_data::session(&session_id, cx).and_then(|row| row.user_id);
+    // #EXP-2782: off the login's rows: the pickup hosts its sessions, also
+    // while the app shows a Local desktop.
+    let row = queries::login_rows(cx).and_then(|rows| rows.sessions.read(cx).get(&session_id).cloned());
+    let started_by_id = row.as_ref().and_then(|row| row.user_id.clone());
     let run_cleanup = prepared.run_cleanup.clone();
     // EXP-792: the team MCP servers this run starts WITHOUT — logged; the
     // run's own transcript carries the warning.
@@ -1171,22 +1177,14 @@ pub(crate) fn begin_host(
         log::warn!("[ui] session {session_id}: {warning}");
     }
     // The issues the session's root links (the one-session-per-issue guard).
-    let issue_ids: Vec<String> = crate::session_data::root_of(&session_id, cx)
-        .map(|root| {
-            crate::session_data::issues_of_root(&root.id, cx)
-                .into_iter()
-                .map(|issue| issue.id)
-                .collect()
-        })
+    let issue_ids: Vec<String> = row
+        .map(|row| crate::session_data::login_issues_of_root(row.root_id_or_self(), cx).into_iter().map(|(id, _)| id).collect())
         .unwrap_or_default();
 
-    let Some(trpc) = queries::trpc_client(cx) else {
+    let (Some(trpc), Some(account)) = (queries::login_client(cx), queries::login_account(cx)) else {
         return Err("Not signed in.".to_string());
     };
     let trpc = Arc::new(trpc);
-    let Some(account) = queries::active_account(cx) else {
-        return Err("Not signed in.".to_string());
-    };
     // `prepare` only resolves the Acp transport when `acp_available` said a
     // runtime exists, so this is a signed-out-mid-launch degenerate case.
     let Some(runtime) = crate::steer_wiring::runtime(cx) else {

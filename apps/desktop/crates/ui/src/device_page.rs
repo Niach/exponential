@@ -591,7 +591,7 @@ fn login_row(ix: usize, login: &AgentProfileUsageRow, target: LoginTarget, cx: &
     let title = login.email.clone().unwrap_or_else(|| crate::usage_bar::login_label(login));
     let subtitle = login_subtitle(&login.agent, login.plan.as_deref());
     let usage = login.usage.as_ref().filter(|usage| {
-        crate::usage_bar::usage_state(login.signed_in, login.unmonitored, Some(usage)) == crate::usage_bar::UsageState::Ready
+        crate::usage_bar::usage_state(!crate::usage_bar::needs_sign_in(login.signed_in, login.health), login.unmonitored, Some(usage)) == crate::usage_bar::UsageState::Ready
     });
     let now_epoch = chrono::Utc::now().timestamp();
     // #EXP-2250: THE mini usage windows (5h, Week, the model window, each
@@ -613,6 +613,21 @@ fn login_row(ix: usize, login: &AgentProfileUsageRow, target: LoginTarget, cx: &
         Vec::new()
     };
     let group: SharedString = format!("device-page-login-{ix}").into();
+    // #EXP-2815: a login that needs a sign-in shows it as its main action,
+    // in the open (the card panel's pill), not only behind the hover `⋯`.
+    let sign_in = actions.contains(&ChipAction::SignIn).then(|| {
+        let on_click = account_action(ChipAction::SignIn, &target, login);
+        div().flex_shrink_0().child(
+            crate::surface::glass_pill_button(("device-page-login-sign-in", ix), crate::surface::PillSize::Sm, cx)
+                .icon(ChipAction::SignIn.icon())
+                .label(ChipAction::SignIn.label())
+                .on_click(move |_, window, cx| {
+                    if let Some(on_click) = on_click.as_ref() {
+                        on_click(window, cx);
+                    }
+                }),
+        )
+    });
     let menu = (!actions.is_empty()).then(|| {
         let handlers: Vec<(ChipAction, Option<Rc<dyn Fn(&mut Window, &mut App)>>)> =
             actions.iter().map(|action| (*action, account_action(*action, &target, login))).collect();
@@ -660,6 +675,7 @@ fn login_row(ix: usize, login: &AgentProfileUsageRow, target: LoginTarget, cx: &
                 ),
         )
         .children(bars)
+        .children(sign_in)
         .children(menu)
 }
 

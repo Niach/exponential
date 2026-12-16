@@ -12,6 +12,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.exponential.app.domain.AgentSettings
+import com.exponential.app.domain.NeedsYou
 import com.exponential.app.ui.apps.ArgsStore
 import com.exponential.app.ui.apps.RetainedArgsStore
 import com.exponential.app.ui.chat.AgentConversationScreen
@@ -76,6 +77,16 @@ object AssistantTab {
 /** Open [route], the Assistant's chat on its tab. */
 fun NavHostController.open(route: String, marker: TabSwitchMarker? = null) {
     if (!AssistantTab.intercept(this, route, marker)) navigate(route)
+}
+
+/**
+ * #EXP-2792 (needs-you.json: a press opens the chat as a DETAIL page): a Needs
+ * you card's corner button PUSHES its chat over the list, the Assistant's as
+ * well (never [open]'s switch to its tab, which dropped the list: Back landed
+ * on Chats). Back returns to the list at that card, as on web and iOS.
+ */
+fun NavHostController.openFromNeedsYou(row: NeedsYou.Row) {
+    navigate(Routes.needsYou(row))
 }
 
 /**

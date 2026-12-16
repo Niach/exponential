@@ -398,7 +398,8 @@ This is format 7's own rule ("declared ⊆ granted": consent grants each port at
 - [x] `packages/eengine`: the `provider` kind (schema, refusals), replayed on every platform: `express-package.json` (`kindNotLoadable` in the engine and every SDK reader) and `express-provider.json` (the body).
 - [x] `eengine-provider`: loading, the Rhai worker, host ports (`files`, `net`, `secret`, `open`), the call queue, recorded tests, ops as MCP tools (not wired into sessions or a consent page yet, #VAPP-354; no real HTTP transport or secret broker yet).
 - [x] The Steam provider over its own routes (13.3), on synthetic fixtures: `samples/providers/steam`.
-- [ ] `epilot-wrap`: the `ui` port on `epilot-tree`.
+- [~] `epilot-wrap`: the `ui` port on `epilot-tree`, READ OPS ONLY (the `ui` port, `app`, `locators`, `dialogs` in `express-provider.json`; typed locators; strict, scoped resolution afresh per call; auto-wait inside the call's deadline; the dialog guard; health; `SpaceHost` with a recorded fake). Agents get these read ops only until #EXP-2791. Not yet: actions and the action ladder, feeds from accessibility events, repair, a space owned by a wrapper.
+- [x] A sample read-only wrapper of a throwaway app (epilot-tree's GTK3 test fixture): `samples/providers/tree-fixture`.
 - [ ] The first GUI wrapper, on a throwaway profile.
 
 ## 15. ARC in the same standard

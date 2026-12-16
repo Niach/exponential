@@ -1,0 +1,161 @@
+{
+  "$comment": "The list's rows by column header (a recorded GTK3 tree of epilot-tree's tests/fixtures/tree_app.py).",
+  "op": "entries",
+  "args": {},
+  "tree": {
+    "ref": "desktop/",
+    "role": "GenericContainer",
+    "name": "desktop",
+    "children": [
+      {
+        "ref": ":1.9/app",
+        "role": "Application",
+        "name": "tree_app.py",
+        "attributes": {
+          "pid": "4242",
+          "toolkit": "GTK"
+        },
+        "children": [
+          {
+            "ref": ":1.9/w",
+            "role": "Window",
+            "name": "Tree Fixture gtk3",
+            "states": [
+              "active",
+              "showing"
+            ],
+            "children": [
+              {
+                "ref": ":1.9/w/f",
+                "role": "GenericContainer",
+                "children": [
+                  {
+                    "ref": ":1.9/w/f/q",
+                    "role": "TextInput",
+                    "name": "Query",
+                    "text": "",
+                    "states": [
+                      "editable",
+                      "enabled",
+                      "focusable",
+                      "showing"
+                    ]
+                  },
+                  {
+                    "ref": ":1.9/w/f/s",
+                    "role": "PasswordInput",
+                    "name": "Secret",
+                    "states": [
+                      "editable",
+                      "enabled",
+                      "showing"
+                    ]
+                  },
+                  {
+                    "ref": ":1.9/w/f/b",
+                    "role": "Button",
+                    "name": "Press me",
+                    "actions": [
+                      "click"
+                    ],
+                    "states": [
+                      "enabled",
+                      "showing"
+                    ]
+                  },
+                  {
+                    "ref": ":1.9/w/f/l",
+                    "role": "Label",
+                    "name": "pressed 0",
+                    "text": "pressed 0",
+                    "states": [
+                      "showing"
+                    ]
+                  },
+                  {
+                    "ref": ":1.9/w/f/c",
+                    "role": "CheckBox",
+                    "name": "Remember",
+                    "actions": [
+                      "click"
+                    ],
+                    "states": [
+                      "enabled",
+                      "showing"
+                    ]
+                  },
+                  {
+                    "ref": ":1.9/w/f/t",
+                    "role": "Table",
+                    "name": "Entries",
+                    "supports": [
+                      "table"
+                    ],
+                    "children": [
+                      {
+                        "ref": ":1.9/w/f/t/h0",
+                        "role": "ColumnHeader",
+                        "name": "Title"
+                      },
+                      {
+                        "ref": ":1.9/w/f/t/h1",
+                        "role": "ColumnHeader",
+                        "name": "User"
+                      },
+                      {
+                        "ref": ":1.9/w/f/t/r0",
+                        "role": "Row",
+                        "children": [
+                          {
+                            "ref": ":1.9/w/f/t/r0/0",
+                            "role": "Cell",
+                            "name": "Mail"
+                          },
+                          {
+                            "ref": ":1.9/w/f/t/r0/1",
+                            "role": "Cell",
+                            "name": "me"
+                          }
+                        ]
+                      },
+                      {
+                        "ref": ":1.9/w/f/t/r1",
+                        "role": "Row",
+                        "children": [
+                          {
+                            "ref": ":1.9/w/f/t/r1/0",
+                            "role": "Cell",
+                            "name": "Bank"
+                          },
+                          {
+                            "ref": ":1.9/w/f/t/r1/1",
+                            "role": "Cell",
+                            "name": "you"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "pid": 4242,
+  "expect": {
+    "ok": [
+      {
+        "title": "Mail",
+        "user": "me"
+      },
+      {
+        "title": "Bank",
+        "user": "you"
+      }
+    ],
+    "health": "ready"
+  }
+}

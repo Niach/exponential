@@ -642,12 +642,22 @@ pub(crate) fn roots_of_issue(issue_id: &str, cx: &App) -> Vec<SessionRow> {
     roots
 }
 
-/// The identifiers of the issues linked to `root_id`, link order — what the
+/// #EXP-2782: the login's issues linked to `root_id` as (id, identifier),
+/// link order, whatever the app shows: off the collections while they hold
+/// the login's rows, else off its synced store. What the
 /// device pickup names a branch / runbook after.
-pub(crate) fn root_issue_identifiers(root_id: &str, cx: &App) -> Vec<String> {
-    issues_of_root(root_id, cx)
+pub(crate) fn login_issues_of_root(root_id: &str, cx: &App) -> Vec<(String, String)> {
+    let Some((store, login)) = Store::try_global(cx).zip(crate::queries::login_account(cx)) else {
+        return Vec::new();
+    };
+    if store.session(cx).account_id() == Some(login.id.as_str()) {
+        return issues_of_root(root_id, cx).into_iter().map(|issue| (issue.id, issue.identifier)).collect();
+    }
+    let Some(sqlite) = store.manager().store(&login.id) else { return Vec::new() };
+    let links = backend_exponential::rows::read_shape_rows_where(&sqlite, "session_issues", "session_id", &[root_id]);
+    backend_exponential::rows::ordered_issue_ids(links, root_id)
         .into_iter()
-        .map(|issue| issue.identifier)
+        .filter_map(|id| backend_exponential::rows::issue_field(&sqlite, &id, "identifier").map(|identifier| (id, identifier)))
         .collect()
 }
 

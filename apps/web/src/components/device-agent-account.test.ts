@@ -64,10 +64,10 @@ describe(`accountChipActions`, () => {
         codex({ signedIn: false, active: true, health: `signed_out` })
       )
     ).toEqual([ACTION_SIGN_IN, ACTION_REMOVE])
-    // A revoked credential still signs out (EXP-1137): that is how it leaves.
+    // #EXP-2815: an expired credential signs in; Sign out is never beside it.
     expect(
       accountChipActions(codex({ health: `needs_relogin` }))
-    ).toEqual([ACTION_SIGN_IN, ACTION_SIGN_OUT, ACTION_REMOVE])
+    ).toEqual([ACTION_SIGN_IN, ACTION_REMOVE])
     // Healthy: sign out + remove, last used or not (EXP-1158: nothing picks
     // the login the machine starts on).
     expect(accountChipActions(codex())).toEqual([
@@ -89,7 +89,6 @@ describe(`accountChipActions`, () => {
     ).toEqual([ACTION_SIGN_IN, ACTION_REMOVE])
     expect(accountChipActions(chip({ health: `needs_relogin` }))).toEqual([
       ACTION_SIGN_IN,
-      ACTION_SIGN_OUT,
       ACTION_REMOVE,
     ])
     expect(accountChipActions(chip())).toEqual([
@@ -106,6 +105,21 @@ describe(`accountChipActions`, () => {
         chip({ agent: `codex`, tokenExpiresAt: `2027-11-01T00:00:00.000Z` })
       )
     ).toEqual([ACTION_SIGN_OUT, ACTION_REMOVE])
+  })
+
+  // #EXP-2815: an older device reports an expired claude login as
+  // `signedIn: true` beside `health: signed_out`. The health wins: Sign in,
+  // no Persist login, no Sign out.
+  it(`reads the contradicting signedIn + signed_out pair as signed out`, () => {
+    expect(accountChipActions(chip({ health: `signed_out` }))).toEqual([
+      ACTION_SIGN_IN,
+      ACTION_REMOVE,
+    ])
+    expect(
+      accountChipActions(
+        chip({ health: `signed_out`, tokenExpiresAt: `2027-11-01T00:00:00.000Z` })
+      )
+    ).toEqual([ACTION_SIGN_IN, ACTION_REMOVE])
   })
 
   it(`labels the persist entries byte-identically ×4`, () => {

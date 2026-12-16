@@ -1244,3 +1244,16 @@ fn a_missing_usage_measures_nothing() {
     assert_eq!(prefix_tokens(&json!({})), 0);
     assert_eq!(prefix_tokens(&json!({ "output_tokens": 900 })), 0);
 }
+
+/// #EXP-2806: the home folder's `.claude` is the CLI's own login's settings,
+/// never the project's of a run on a picked login.
+#[test]
+fn a_picked_login_in_the_home_folder_reads_only_its_own_settings() {
+    let home = Path::new("/home/someone");
+    assert_eq!(setting_sources("0000000a", home, Some(home)), Some("user"));
+    assert_eq!(setting_sources("0000000a", &home.join("repo"), Some(home)), None);
+    assert_eq!(setting_sources("", home, Some(home)), None, "the CLI's own login");
+    assert_eq!(setting_sources("0000000a", home, None), None);
+    let argv = wire::claude_argv(&ClaudeArgs { setting_sources: Some("user"), ..ClaudeArgs::default() });
+    assert!(argv.windows(2).any(|pair| pair == ["--setting-sources", "user"]));
+}
