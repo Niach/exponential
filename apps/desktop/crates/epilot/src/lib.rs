@@ -24,7 +24,8 @@ mod notice;
 mod screen_run;
 mod server;
 mod tools;
-#[cfg(test)]
+// The eDE VM checks; their helpers exist on Linux only.
+#[cfg(all(test, target_os = "linux"))]
 mod vm_run;
 pub mod work_screen;
 pub mod visible;
