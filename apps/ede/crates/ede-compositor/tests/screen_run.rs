@@ -976,10 +976,13 @@ fn stop_takes_one_permission_back_at_once_and_touches_nothing_else() {
     assert!(cu.confirm_screen_run(s("run-a"), r("t1"), "a").unwrap().allowed);
     assert!(cu.confirm_screen_run(s("run-b"), r("t1"), "b").unwrap().allowed);
     let hands = mint(&mut cu, "run-a", Some("t1"), ALL.to_vec()).unwrap();
+    // The run has an agent space too: its grant is no part of the yes.
+    let space = cu.mint(s("run-a"), vec![Capability::Space], None).unwrap();
     assert_eq!(screen(&h, &hands.token), None);
     let left = tray.take_back_screen(s("run-a")).unwrap();
     assert_eq!(left.iter().map(|r| r.session.as_str()).collect::<Vec<_>>(), ["run-b"], "answers what is left");
     assert!(!allows(&h, "run-a", "t1") && !alive(&h, &hands.token));
+    assert!(alive(&h, &space.token), "its agent space's grant goes on");
     // Told so, and not asked (a prompt would be answered yes here).
     assert_eq!(cu.screen_run_holds(s("run-a"), r("t1")).unwrap(), Answer::no("taken_back"));
     let Err(Error::Failed(refused)) = mint(&mut cu, "run-a", Some("t1"), vec![Capability::InputPerson]) else { panic!("refused") };
@@ -1028,6 +1031,15 @@ fn only_the_shell_reads_or_takes_back_and_hears() {
         assert_eq!(code(client.screen_runs()), Some(ErrorCode::Forbidden), "{who} reads");
         assert_eq!(code(client.take_back_screen(s("run-a"))), Some(ErrorCode::Forbidden), "{who} takes back");
     }
+    // A client like the shell in everything but who started it: the root
+    // token, this very process (the stand-in's), a channel on its own grant.
+    let held = root.hello.capabilities.clone();
+    let (mut channel, _) = root.open_channel(None, held.clone(), None).unwrap();
+    assert_eq!(code(channel.screen_runs()), Some(ErrorCode::Forbidden));
+    assert_eq!(code(channel.take_back_screen(s("run-a"))), Some(ErrorCode::Forbidden));
+    // The shell's own channel (its capture loop's connection) is the shell's.
+    let (mut own, _) = tray.open_channel(None, held, None).unwrap();
+    assert_eq!(own.screen_runs().unwrap().len(), 1);
     assert!(allows(&h, "run-a", "t1"));
     // The shell hears that they changed, and nothing of what.
     let heard = loop {
