@@ -133,6 +133,18 @@ jobs:
         env:
           EXP_DISPOSABLE_MAC: "1"
         run: apps/desktop/scripts/tcc-epoch-proof/proof.sh "$RUNNER_TEMP/tcc"
+      - name: the canary, the threat shapes and the cache (rows only)
+        if: always()
+        env:
+          EXP_DISPOSABLE_MAC: "1"
+        run: apps/desktop/scripts/tcc-epoch-proof/canary_probe.sh "$RUNNER_TEMP/tcc"
+      - name: tccd's lines
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tcc-epoch-tccd-log
+          path: ${{ runner.temp }}/tcc/tccd.log
+          if-no-files-found: warn
       - name: the updater between such bundles (stand-ins)
         env:
           EXP_DISPOSABLE_MAC: "1"
