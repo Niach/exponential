@@ -50,14 +50,17 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-16-screen-memory-in-memory",
+    id: "2026-12-16-desktop-0-14-210",
     date: "2026-12-16",
-    title: "Screen memory stays in the app's memory",
-    summary: "Desktop: Screen memory keeps the last ten minutes of your screen in the app's memory only, so agent sessions on the same computer can no longer read it from disk. The old files are deleted at the first start.",
-    body: r##"- **Screen memory**: the last ten minutes of your screen (pictures and window titles) now live only in the desktop app's memory. No file holds them, so an agent session on the same computer cannot read them from disk.
-- **Old files**: the files earlier versions kept in Exponential's data folder are deleted the first time the new version starts, whether Screen memory is on or off.
-- **Restart**: quitting or restarting the app forgets the ten minutes.
-- **Still true**: a picture your Assistant fetched stays in that conversation's transcript on the computer."##,
+    title: "Sign in for a signed-out agent login, screen memory off the disk, and eDE's start menu with every team's apps",
+    summary: "Desktop/CLI 0.14.210, eDE 0.2.55 and Android 0.14.183: a signed-out or expired agent login offers Sign in, screen memory is no longer kept in files, and eDE lists every team's published apps.",
+    body: r##"- **Agent logins**: a signed-out or expired agent login offers Sign in instead of Sign out on every client, and signing out an expired login works.
+- **Screen memory**: screen memory is no longer stored in files an agent run can read. A crash dump of the app can still contain the newest frame.
+- **Computer use on a Mac**: on macOS, computer use asks no question per run, and its switch is stored on the Mac, where your own programs can change it, so the switch does not yet protect you from a run.
+- **CI on other systems**: a device that can't run CI shows one line in its settings: CI is only available on Linux.
+- **Voice**: stopping the speech worker no longer crashes the desktop app.
+- **eDE**: the start menu lists the published apps of every team, its first issue opens in its own window, the tray's device button shows the device's status with a Reconnect, and the theme is a quieter zinc.
+- **Android**: Back from the Assistant's chat returns to Needs you."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored
