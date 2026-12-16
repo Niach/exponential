@@ -64,3 +64,4 @@ ede-protocol = { path = "../ede-protocol" }
 [dev-dependencies]
 # #ERR-29: etalk's log capture, for the voice host's tests of its dead ends.
 etalk = { path = "../etalk", default-features = false, features = ["test-support"] }
+tempfile = "3"

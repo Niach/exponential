@@ -106,7 +106,7 @@ pub(crate) enum ConsentEvent {
     /// Process `(pid, start)` checked against its signed binaries list
     /// ([`crate::signed::check`]) off the loop: the hellos waiting for it go
     /// on with its executable's `hash`.
-    Checked { pid: u32, start: u64, hash: [u8; 32], examined: crate::consent::Examined, why: Vec<String> },
+    Checked { pid: u32, start: u64, hash: [u8; 32], examined: crate::consent::Examined, why: Vec<String>, reason: Option<crate::unit_watch::Reason> },
 }
 
 /// A bound grant (#EDE-172): never taken by its token, it lives on its
@@ -377,7 +377,23 @@ impl Ede {
             // #EDE-327 (review): how a service was started, from the
             // person's user manager (a headless or nested one asks none).
             // Safety: getuid has no preconditions.
-            self.ipc.consent.manager = Some(crate::user_manager::Access::System { uid: unsafe { libc::getuid() } });
+            let uid = unsafe { libc::getuid() };
+            let access = crate::user_manager::Access::System { uid };
+            self.ipc.consent.manager = Some(access.clone());
+            // #EDE-327 (N1): follows the CLI daemon's unit files from now on.
+            if let Some(home) = crate::user_manager::home_of(uid).map(PathBuf::from) {
+                let runtime_dir = runtime_dir.to_path_buf();
+                let facts_access = access.clone();
+                let loaded_access = access;
+                self.ipc.consent.unit_watch = Some(crate::unit_watch::Watch::start(crate::unit_watch::Config {
+                    home,
+                    hint: Some(runtime_dir.join(crate::unit_watch::HINT)),
+                    runtime_dir,
+                    facts: std::sync::Arc::new(move || crate::user_manager::facts(&facts_access, crate::signed::CLI_UNIT)),
+                    loaded: std::sync::Arc::new(move || crate::user_manager::units_loaded(&loaded_access)),
+                    any_dirs: None,
+                }));
+            }
         }
         if let Some(fd) = CONTROL_FD.lock().unwrap_or_else(|p| p.into_inner()).take() {
             if !self.ipc_insert_root_channel(UnixStream::from(fd)) {
@@ -1518,8 +1534,8 @@ impl Ede {
                 self.ipc.consent.checks_started += 1;
                 let tx = self.consent_events();
                 let spawned = std::thread::Builder::new().name("ede-consent-examine".into()).spawn(move || {
-                    let (examined, why) = crate::consent::examine(&input);
-                    let _ = tx.send(ConsentEvent::Checked { pid: process.0, start: process.1, hash, examined, why });
+                    let (examined, why, reason) = crate::consent::examine_why(&input);
+                    let _ = tx.send(ConsentEvent::Checked { pid: process.0, start: process.1, hash, examined, why, reason });
                 });
                 if let Err(e) = spawned {
                     self.ipc.consent.checking.remove(&process);
@@ -1625,7 +1641,7 @@ impl Ede {
                 }
             }
             ConsentEvent::Answered { key, allowed } => self.consent_answered(key, allowed),
-            ConsentEvent::Checked { pid, start, hash, examined, why } => {
+            ConsentEvent::Checked { pid, start, hash, examined, why, reason } => {
                 match &examined {
                     crate::consent::Examined::SignedApp => tracing::info!(pid, "the signed Exponential app: computer use without asking"),
                     crate::consent::Examined::SignedDaemon(version) if self.ipc.consent.cli_trusted() => tracing::info!(pid, %version, "the CLI's signed daemon: computer use without asking"),
@@ -1633,7 +1649,10 @@ impl Ede {
                     crate::consent::Examined::Injected(injected) => tracing::warn!(pid, "an Exponential binary with code of another program's: {injected}"),
                     crate::consent::Examined::Clean { unit } => tracing::info!(pid, ?unit, "not a signed Exponential binary, the person is asked: {}", why.join("; ")),
                 }
-                self.ipc.consent.checked(pid, start, examined);
+                if let Some(reason) = reason {
+                    tracing::info!(pid, reason = reason.code(), "the CLI's daemon is asked: {}", reason.sentence());
+                }
+                self.ipc.consent.checked(pid, start, examined, reason);
                 // The record is read at each examination too.
                 self.screen_permission_reread();
                 let waiting = self.ipc.consent.checking.remove(&(pid, start)).unwrap_or_default();

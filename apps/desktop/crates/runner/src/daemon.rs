@@ -851,6 +851,9 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     // trunk sync, so it offers its clones here. `None` = the first beat.
     let mut last_cargo_gc: Option<Instant> = None;
     let cargo_gc_running = Arc::new(AtomicBool::new(false));
+    // #EDE-327: an older CLI's unit refreshed, and the restart through the
+    // user manager that makes Exponential Desktop trust this daemon again.
+    let mut unit_restart = crate::unit_restart::UnitRestart::start(!space && !managed);
     while !shutdown_requested() && !shutdown.requested() && !worker.is_some_and(Worker::stop_requested) {
         // The 1 Hz loop: starts and messages arrive on the worker (shape
         // deltas), never here.
@@ -1445,6 +1448,17 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
             log::info!("server rejected this build (426) — updating now");
             pending_update = Some(PendingUpdate::new(UpdateTrigger::Gated));
         }
+        // #EDE-327: idle = this daemon's own count: no live session, none
+        // starting, no sign-in or agent update, no CI job, no update
+        // waiting, no member space up.
+        unit_restart.tick(|| {
+            pending_update.is_none()
+                && !pickup.starting()
+                && ci_runner::running() == 0
+                && logins_inflight.lock().map(|claims| claims.is_empty()).unwrap_or(false)
+                && members.as_ref().is_none_or(|members| members.none_up())
+                && lock_sessions(&sessions).iter().all(|live| live.session.is_done())
+        });
         // #EXP-2174: while an update waits, the CI runner takes no new job;
         // the running ones hold the restart (at most to their timeout).
         ci_runner_for(&ctx).set_draining(pending_update.is_some());
