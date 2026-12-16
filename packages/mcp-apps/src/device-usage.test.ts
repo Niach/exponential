@@ -83,6 +83,9 @@ describe(`login presentation`, () => {
     expect(usageState(login!)).toBe(`checking`)
     expect(usageState({ ...login!, signedIn: false })).toBe(`none`)
     expect(usageState({ ...login!, unmonitored: true })).toBe(`unmonitored`)
+    // #EXP-2815: a signed-out login keeps the account's numbers it holds.
+    const usage = { windows: [{ key: `weekly`, label: `Week`, percent: 47, resetsAt: null }] }
+    expect(usageState({ ...login!, signedIn: true, health: `signed_out`, usage })).toBe(`ready`)
   })
 
   it(`picks the mini windows`, () => {
@@ -131,6 +134,8 @@ describe(`sign-in rules (EXP-1199, agent-account-add.ts / device-agent-account.t
     expect(loginSignsIn({ signedIn: false, health: `signed_out` })).toBe(true)
     expect(loginSignsIn({ signedIn: true, health: `needs_relogin` })).toBe(true)
     expect(loginSignsIn({ signedIn: true, health: `ok` })).toBe(false)
+    // #EXP-2815: an older device reports an expired login signed in AND signed out.
+    expect(loginSignsIn({ signedIn: true, health: `signed_out` })).toBe(true)
   })
 
   it(`lands when a lastLoginAt moves, and flags a duplicate`, () => {

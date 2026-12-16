@@ -1570,7 +1570,7 @@ fn account_panel(
         )
     });
     let usage = login.usage.as_ref().filter(|usage| {
-        crate::usage_bar::usage_state(login.signed_in, login.unmonitored, Some(usage))
+        crate::usage_bar::usage_state(!crate::usage_bar::needs_sign_in(login.signed_in, login.health), login.unmonitored, Some(usage))
             == crate::usage_bar::UsageState::Ready
     });
     let now_epoch = chrono::Utc::now().timestamp();

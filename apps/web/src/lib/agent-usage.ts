@@ -778,16 +778,29 @@ export function sortDeviceLogins(
  *    this is a beat or two, not a permanent state;
  *  - `unmonitored` — the machine deliberately collects nothing for it (past
  *    its own probe cap);
- *  - `none` — nothing to report at all: the login is signed out, and its row
- *    offers a sign-in instead of a bar.
+ *  - `none` — nothing to report at all: the login needs a sign-in and holds
+ *    no numbers, and its row offers a sign-in instead of a bar (#EXP-2815:
+ *    one that still holds the account's numbers is `ready`).
  *
  * Mirrored ×4. */
 export type UsageState = `ready` | `checking` | `unmonitored` | `none`
 
 export function usageState(
-  row: Pick<AgentProfileUsageRow, `signedIn` | `unmonitored` | `usage`>
+  row: Pick<AgentProfileUsageRow, `signedIn` | `unmonitored` | `usage`> & {
+    health?: DeviceAgentHealth
+  }
 ): UsageState {
-  if (!row.signedIn) return `none`
+  const windows = (row.usage?.windows.length ?? 0) > 0
+  // #EXP-2815: a login that needs a sign-in keeps the account's numbers it
+  // still holds (another machine's read of the same account): the limits
+  // are the account's, not this credential's.
+  if (
+    !row.signedIn ||
+    row.health === `signed_out` ||
+    row.health === `needs_relogin`
+  ) {
+    return windows ? `ready` : `none`
+  }
   if (row.unmonitored) return `unmonitored`
   return (row.usage?.windows.length ?? 0) > 0 ? `ready` : `checking`
 }
@@ -811,7 +824,8 @@ export function attentionRank(
   if (!row.signedIn) return 0
   // EXP-849: an EXPIRED credential is the same kind of "do something" as a
   // missing one — it leads too, even though the CLI still reports signed in.
-  if (row.health === `needs_relogin`) return 0
+  // #EXP-2815: so does an older device's `signed_out` beside `signedIn: true`.
+  if (row.health === `needs_relogin` || row.health === `signed_out`) return 0
   if (peakPercent(row.usage) >= DANGER_PERCENT) return 1
   return 2
 }

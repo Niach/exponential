@@ -376,6 +376,9 @@ struct Shell {
     model: ShellState,
     ede: Option<ede_protocol::Client>,
     /// The installed applications, scanned at start (the launcher, the start menu).
+    installed: Vec<apps::App>,
+    /// [`Shell::installed`] and (#EXP-2782) the login's published team apps
+    /// ([`team_apps_set`]): the launcher's and the start menu's entries.
     apps: Vec<apps::App>,
     menu_apps: Vec<StartMenuApp>,
     /// #EDE-242: what Xwayland says about classes no entry names.
@@ -1551,9 +1554,13 @@ fn engine_boot(shell: &SharedShell, cx: &mut App) {
     shell.borrow_mut().engine_login = None;
     let target = engine_target(shell);
     shell.borrow_mut().engine_on = target.clone();
-    let Some(target) = target else { return };
-    if target.starts_with("login:") {
+    if target.as_deref().is_some_and(|t| t.starts_with("login:")) {
         engine_login_follow(shell, cx);
+        return;
+    }
+    // The login's team apps leave the start menu with it.
+    team_apps_set(shell, &[], cx);
+    if target.is_none() {
         return;
     }
     let apps = shell.borrow().engine_apps.clone();
@@ -1595,12 +1602,36 @@ fn engine_seat(shell: &SharedShell, eng: &engine::SharedEngine, cx: &mut App) {
 /// login, each over its own team's records, files, grants and role. Nothing
 /// while the holder has no store yet (its first delta comes back here).
 fn engine_login_follow(shell: &SharedShell, cx: &mut App) {
+    let apps = engine_login_run(shell, cx);
+    team_apps_set(shell, &apps, cx);
+}
+
+/// #EXP-2782: the start menu lists the login's published team apps (one
+/// entry per team; none on a Local desktop) beside the installed ones; an
+/// installed package a team publishes is reached through the team's entry.
+fn team_apps_set(shell: &SharedShell, team: &[engine::synced::TeamApp], cx: &mut App) {
+    {
+        let mut s = shell.borrow_mut();
+        let mut all: Vec<apps::App> = s.installed.iter().filter(|a| !team.iter().any(|t| t.app.id == a.id)).cloned().collect();
+        all.extend(engine::team_entries(team));
+        all.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        if all.iter().map(|a| (&a.id, &a.name)).eq(s.apps.iter().map(|a| (&a.id, &a.name))) {
+            return;
+        }
+        s.menu_apps = all.iter().map(apps::App::start_menu_app).collect();
+        s.apps = all;
+    }
+    model_changed(shell, cx);
+}
+
+/// The login's published team apps (none while the holder has no store yet).
+fn engine_login_run(shell: &SharedShell, cx: &mut App) -> Vec<engine::synced::TeamApp> {
     let (account, store, teams) = {
         let s = shell.borrow();
-        let Some(account) = s.workspaces.session_account() else { return };
+        let Some(account) = s.workspaces.session_account() else { return Vec::new() };
         let Some(store) = s.workspaces.store(&account.id) else {
             tracing::info!("no synced store for the login yet");
-            return;
+            return Vec::new();
         };
         (account, store, s.workspaces.login_teams())
     };
@@ -1614,14 +1645,14 @@ fn engine_login_follow(shell: &SharedShell, cx: &mut App) {
     let opened = login.is_none();
     let mut login = match login {
         Some(login) => login,
-        None if apps.is_empty() => return,
+        None if apps.is_empty() => return apps,
         None => {
             let synced = engine::synced::LoginStores::open(&shell.borrow().workspaces, &account);
             match synced {
                 Ok(synced) => engine::synced::Login::new(synced, &account.user_id, engine::data_dir().join("teams"), engine_capabilities(shell)),
                 Err(e) => {
                     tracing::warn!("the login's records: {e}");
-                    return;
+                    return Vec::new();
                 }
             }
         }
@@ -1635,9 +1666,11 @@ fn engine_login_follow(shell: &SharedShell, cx: &mut App) {
     if opened {
         login.synced.flush();
     }
+    let running: Vec<_> = apps.into_iter().filter(|a| eng.borrow().has(a.app.key())).collect();
     let mut s = shell.borrow_mut();
     s.engine = Some(eng);
     s.engine_login = Some(login);
+    running
 }
 
 /// The open Local desktop, else the index's current, opened once
@@ -3320,16 +3353,15 @@ fn start_menu_open(shell: &SharedShell, target: Value, cx: &mut App) {
 }
 
 /// The holder on a Local desktop goes back to the login (the tree's pages
-/// are the login's). The Exponential app leaves the desktop on a team link
-/// (`exponential://team/<id>`: it reveals that team, none becomes current).
+/// are the login's). #EXP-2782: the Exponential app leaves the desktop on
+/// the login's own link (`exponential://login`: no team in it).
 fn holder_back_from_local(shell: &SharedShell, cx: &mut App) {
     if !on_local(shell) || shell.borrow().workspaces.session_account().is_none() {
         return;
     }
     local_close(shell, cx);
-    let team = shell.borrow().workspaces.login_teams().into_iter().next().map(|(id, _)| id);
-    if let Some(team) = team.filter(|_| !shell.borrow().workspaces.demo()) {
-        accounts::ide_send(&accounts::team_deep_link(&team));
+    if !shell.borrow().workspaces.demo() {
+        accounts::ide_send(&accounts::login_deep_link());
     }
 }
 
@@ -4851,7 +4883,8 @@ fn main() {
             feed,
             model,
             ede: control::connect().ok(),
-            apps: installed,
+            apps: installed.clone(),
+            installed,
             menu_apps,
             x11_hints: Default::default(),
             windows: Vec::new(),

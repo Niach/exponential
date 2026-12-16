@@ -993,7 +993,12 @@ its `vault.json` without one).
   (its windows name the team). Opening a Local desktop closes the apps and
   runs the installed packages over the local records.
 - **The window:** the start menu lists each app with the installed
-  applications; `ede_launch {app: <package id>}` opens its window, a plain
+  applications; on the login (#EXP-2782) one entry per running team app,
+  named like its window ("<app> · <team>" when two teams publish the
+  package; an installed package of that id is reached through them), whose
+  `ede_launch {app: <server app id>}` opens that team's window. Leaving a
+  Local desktop sends the Exponential app `exponential://login` (no team).
+  `ede_launch {app: <package id>}` opens its window, a plain
   toplevel of the shell process whose app id is the package id (the
   taskbar groups it under the launcher's entry; `--open-app <id>` opens one
   at start, for the goldens). Closing it leaves the app in the background;

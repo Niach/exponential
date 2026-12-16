@@ -144,6 +144,10 @@ const STEER_DEPENDENT_VIEWS = new Set([
   `issue-detail`,
   `board`,
   `machine-settings`,
+  // #EXP-2815: a device's page opens the stand-in's row (`$device`, web's
+  // `/devices/screenshot-demo-desktop`) and photographs the logins it reports;
+  // without the stub `$device` is another seeded machine, offline, "Checking…".
+  `device`,
   // #EXP-2782: the New composer's device tab exists only while the demo
   // desktop is online (`?device=screenshot-demo-desktop`).
   `new-composer-design`,
@@ -165,6 +169,7 @@ const STEER_DEPENDENT_VIEWS = new Set([
  */
 const FLEET_VIEWS = new Set([
   `agents`,
+  `device`,
   `machine-settings`,
   `add-server`,
   `onboarding-devices`,

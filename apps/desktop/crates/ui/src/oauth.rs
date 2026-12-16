@@ -149,7 +149,8 @@ fn finish_link(result: Result<String, SharedString>, cx: &mut App) {
 /// hand-back, the §4.2 `exponential://invite/<token>` deep link and the
 /// EXP-4 `exponential://issue/<IDENTIFIER>` deep link and the #EDE-65
 /// `exponential://team/<id>` and `exponential://local/<desktop id>` ones
-/// (eDE's switcher); anything else is ignored.
+/// and #EXP-2782 `exponential://login` (eDE leaving a Local desktop);
+/// anything else is ignored.
 pub fn handle_open_urls(urls: Vec<String>, cx: &mut App) {
     for url in urls {
         // #EDE-226: what eDE's shell asks of the login's holder (no link:
@@ -201,6 +202,10 @@ pub fn handle_open_urls(urls: Vec<String>, cx: &mut App) {
             open_local_deep_link(&desktop_id, cx);
             continue;
         }
+        if is_login_deep_link(&url) {
+            open_login_deep_link(cx);
+            continue;
+        }
         if let Some(link) = parse_session_deep_link(&url) {
             open_session_deep_link(link, cx);
             continue;
@@ -242,6 +247,23 @@ pub(crate) fn parse_local_deep_link(url: &str) -> Option<String> {
     let rest = url.strip_prefix(prefix.as_str())?;
     let id = rest.split(['?', '#']).next().unwrap_or_default().trim_end_matches('/');
     (!id.is_empty()).then(|| id.to_string())
+}
+
+/// #EXP-2782 `exponential://login` (a trailing `/`, query or hash allowed):
+/// back to the login, no team named.
+pub(crate) fn is_login_deep_link(url: &str) -> bool {
+    let prefix = format!("{}://login", api::login::OAUTH_CALLBACK_SCHEME);
+    url.strip_prefix(prefix.as_str()).is_some_and(|rest| rest.split(['?', '#']).next().unwrap_or_default().trim_end_matches('/').is_empty())
+}
+
+/// The app leaves an open Local desktop for the login; on the login it stays as it is.
+fn open_login_deep_link(cx: &mut App) {
+    if crate::local_desktops::open_id(cx).is_none() {
+        return;
+    }
+    // #EDE-226: the shell may have signed in a moment ago.
+    crate::session::AuthContext::global(cx).auth.reload();
+    crate::local_desktops::leave(cx);
 }
 
 /// The app opens the Local desktop as its "account" (the switcher's own
@@ -700,6 +722,15 @@ mod tests {
     }
 
     /// #EDE-65: eDE's switcher picks a Local desktop.
+    #[test]
+    fn parses_the_login_deep_link() {
+        assert!(is_login_deep_link("exponential://login"));
+        assert!(is_login_deep_link("exponential://login/?x=1"));
+        assert!(!is_login_deep_link("exponential://login/t1"));
+        assert!(!is_login_deep_link("exponential://loginx"));
+        assert!(!is_login_deep_link("exponential://local/d1"));
+    }
+
     #[test]
     fn parses_local_deep_links() {
         assert_eq!(parse_local_deep_link("exponential://local/87858284-4a75-4d80-9c77-fdebc809cbab"), Some("87858284-4a75-4d80-9c77-fdebc809cbab".into()));
