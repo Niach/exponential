@@ -805,7 +805,7 @@ fn screen_run() {
     };
     let summary = ede_secrets::policy::shown_text_up_to(&question.summary, screen_run::SUMMARY_MAX).0;
     let session = ede_secrets::policy::shown_text_up_to(&question.session, 8).0;
-    ask_press(SCREEN_RUN, socket, screen_run::TITLE.to_string(), screen_run::body(&summary, &session), warning);
+    ask_press(SCREEN_RUN, socket, screen_run::TITLE.to_string(), screen_run::body(&summary, &session, question.space), warning);
 }
 
 /// A press prompt of `doc` (consent's layout): its answer on `socket`, the
