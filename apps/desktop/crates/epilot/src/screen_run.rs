@@ -195,6 +195,27 @@ pub(crate) fn carries_over(session: &str) -> bool {
 /// long, end nothing: only the desktop's 30 minutes do then.
 static VOICES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, (String, bool)>>> = std::sync::LazyLock::new(Default::default);
 
+/// #EXP-2818: the call sessions whose call THIS process's own microphone
+/// holds now ([`crate::voice_call_began`]): only such a call's session
+/// reads the stored screen. A call streamed in from a phone, the web or
+/// another desktop, and one dialled to another desktop, are never here.
+static CALLS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::LazyLock::new(Default::default);
+
+/// [`crate::voice_call_began`] (`true`) and [`crate::voice_call_ended`].
+pub(crate) fn call_here(session: &str, on: bool) {
+    let mut calls = CALLS.lock().unwrap_or_else(|p| p.into_inner());
+    if on {
+        calls.insert(session.to_string());
+    } else {
+        calls.remove(session);
+    }
+}
+
+/// This process's own microphone holds `session`'s call now.
+pub(crate) fn call_is_here(session: &str) -> bool {
+    CALLS.lock().unwrap_or_else(|p| p.into_inner()).contains(session)
+}
+
 /// [`crate::voice_said`].
 pub(crate) fn voice_said(session: &str) {
     let mut voices = VOICES.lock().unwrap_or_else(|p| p.into_inner());
@@ -254,6 +275,10 @@ pub(crate) const ENDED_THIS_TURN: &str = "The person's screen is closed to this 
 
 /// #EXP-2818: screen memory under "Agent space only": refused, nothing asked.
 pub(crate) const MEMORY_SPACE_ONLY: &str = "This device's Work screen is set to Agent space only: no run sees the person's screen here, its last ten minutes included, and nothing was asked. Only the person can change that setting.";
+
+/// #EXP-2818: a call's session whose call this desk's microphone does not
+/// hold (streamed in from a phone, the web or another desktop, or over).
+pub(crate) const MEMORY_CALL_ELSEWHERE: &str = "This call's microphone is not this computer's (or the call is over): the person is not at this screen, so its last ten minutes are closed to this call and nothing was asked. No stored screenshot was read.";
 
 /// #EXP-2818: the turn's yes was given without the words that include the
 /// last ten minutes (asked before screen memory was this run's, or by an

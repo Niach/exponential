@@ -643,6 +643,10 @@ pub(crate) struct Hosts {
     /// screen's last ten minutes): their question for the person's screen
     /// says so, and only their yes ever covers it.
     remembers: Mutex<HashSet<String>>,
+    /// #EXP-2818: those of them that are a CALL's own session: they read
+    /// only while this desk's own microphone holds their call
+    /// ([`screen_run::call_is_here`]).
+    call_readers: Mutex<HashSet<String>>,
     /// #EXP-2804: the runs the person's Esc aborted on their screen, as
     /// the person's host tells them (on its lock thread); their yes is
     /// dropped at the next call ([`Hosts::settle_escapes`]).
@@ -1131,6 +1135,7 @@ impl Hosts {
             return;
         }
         self.remembers.lock().unwrap().remove(session_id);
+        self.call_readers.lock().unwrap().remove(session_id);
         // The run ended: so did its voice conversation.
         self.voice_over(Some(session_id));
         if self.home(session_id).is_none() {
@@ -1139,12 +1144,23 @@ impl Hosts {
         }
     }
 
+    /// #EXP-2818: `session_id`, a CALL's own session, holds screen memory
+    /// ([`Hosts::set_remembers`] too).
+    pub(crate) fn set_call_reader(&self, session_id: &str) {
+        self.call_readers.lock().unwrap().insert(session_id.to_string());
+    }
+
+    /// A call's session whose call this desk's microphone does not hold.
+    fn call_elsewhere(&self, session_id: &str) -> bool {
+        self.call_readers.lock().unwrap().contains(session_id) && !screen_run::call_is_here(session_id)
+    }
+
     /// #EXP-2818: the voice conversation of `session_id`'s running turn:
     /// the screen-memory reader's, and the turn began with an utterance.
     fn talks(&self, session_id: &str) -> Option<String> {
         let reader = self.remembers.lock().unwrap().contains(session_id);
         let spoken = self.spoken.lock().unwrap().contains(session_id);
-        if reader && spoken { screen_run::voice_of(session_id) } else { None }
+        if reader && spoken && !self.call_elsewhere(session_id) { screen_run::voice_of(session_id) } else { None }
     }
 
     /// #EXP-2818: `session_id`'s voice conversation ended (`None` = every
@@ -1175,6 +1191,11 @@ impl Hosts {
         self.settle_escapes();
         if self.space_only() {
             return Some(tools::error(screen_run::MEMORY_SPACE_ONLY));
+        }
+        // A call reads only while this desk's microphone holds it, on
+        // every desktop, and nothing is asked.
+        if self.call_elsewhere(session_id) {
+            return Some(tools::error(screen_run::MEMORY_CALL_ELSEWHERE));
         }
         let confirm = self.confirm();
         if !confirm.needed() {

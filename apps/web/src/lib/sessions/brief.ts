@@ -89,7 +89,8 @@ export async function composeSessionBrief(sessionId: string): Promise<{
   /** NEW-58 (screen-memory.json TOOL): `voicePolicy` AND the conversation is
    *  private to its member (the agent on their own device shared with no
    *  team, the conversation not `shared`): only then may the device attach
-   *  `get_screenshots`. */
+   *  `get_screenshots`. #EXP-2818: also for a CALL's own session of that
+   *  conversation (`readsScreenMemory`). */
   screenMemory: boolean
   /** #EXP-2119, #EXP-2142 (session-brief.json AWAITS): nothing to say at the
    *  launch (a group chat, a chat a call's key source created): the device
@@ -186,7 +187,7 @@ export async function composeSessionBrief(sessionId: string): Promise<{
     sealedText,
     sealedAttachments,
     voicePolicy,
-    screenMemory: voicePolicy && !session.shared && (await voiceAgentIsPrivate(db, session.userId, session.agentId!)),
+    screenMemory: await readsScreenMemory(session, root, voicePolicy),
     // #EXP-2328: the team's own prompt, then the pinned design system's
     // section (design-systems.json `promptBlock`).
     teamPrompt,
@@ -213,6 +214,25 @@ async function isWatched(sessionId: string): Promise<boolean> {
       WHERE w.status <> 'ended' AND sw.kind = 'session' AND sw.subject_id = ${sessionId}) AS watched
   `)
   return (result.rows[0] as { watched?: boolean } | undefined)?.watched === true
+}
+
+/** NEW-58 (screen-memory.json TOOL): the session may be handed its device's
+ *  screen memory: the member's private voice conversation (`voicePolicy`,
+ *  not `shared`, the agent on their own device shared with no team), or,
+ *  #EXP-2818, a CALL's own session directly under that conversation, the
+ *  same member's (voice-call.json `callSession`: one talks to the same
+ *  agent, by voice). The device decides the rest: only a call whose
+ *  microphone is that desk's own reads anything. Nothing else: no other
+ *  child, no chat, no other agent's conversation. */
+async function readsScreenMemory(session: Session, root: Session, voicePolicy: boolean): Promise<boolean> {
+  const callOfIt =
+    session.voiceCall !== null &&
+    session.parentId === root.id &&
+    session.userId === root.userId &&
+    (await isVoiceConversation(root))
+  if (!voicePolicy && !callOfIt) return false
+  if (session.shared || root.shared || !root.agentId) return false
+  return voiceAgentIsPrivate(db, root.userId, root.agentId)
 }
 
 /** A ROOT agent conversation whose agent is its member's voice agent

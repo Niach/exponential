@@ -129,6 +129,9 @@ pub struct VoiceCall {
     /// test's clock drives it), and the instant a timer is armed for.
     born: Instant,
     due: Option<u64>,
+    /// #EXP-2818: the session of the call this device's own microphone
+    /// holds now, as `epilot` was told ([`VoiceCall::tell_screen`]).
+    here: Option<String>,
     /// EXP-1423: the ring's draw a replay of `hostCases` fixes.
     #[cfg(test)]
     ring_random: Option<f64>,
@@ -162,6 +165,7 @@ pub(crate) fn install(cx: &mut App) {
             answered: etalk::call::AnsweredCalls::default(),
             born: cx.background_executor().now(),
             due: None,
+            here: None,
             #[cfg(test)]
             ring_random: None,
             #[cfg(test)]
@@ -768,8 +772,28 @@ impl VoiceCall {
         for id in unsaid {
             self.host_input(HostInput::NotSpoken { id }, cx);
         }
+        self.tell_screen();
         self.after_step(&before, cx);
         self.arm_due(cx);
+    }
+
+    /// #EXP-2818: `epilot` hears which call session this device's OWN
+    /// microphone holds (never a call streamed in, a turn call or a dialled
+    /// one): only that session reads screen memory, and the call's end ends
+    /// its yes for the person's screen at once.
+    fn tell_screen(&mut self) {
+        let own = |active: &&Active| active.host.is_none() && !active.dialled && !active.turn;
+        let now = self.active.as_ref().filter(own).and_then(|active| active.call.as_ref()).filter(|call| !call.ended()).and_then(|call| call.session()).map(str::to_string);
+        if now == self.here {
+            return;
+        }
+        if let Some(over) = self.here.take() {
+            epilot::voice_call_ended(&over);
+        }
+        if let Some(began) = now.as_deref() {
+            epilot::voice_call_began(began);
+        }
+        self.here = now;
     }
 
     /// #EXP-1992: wake when the call host's next timer is due (one armed at a time).
@@ -1344,6 +1368,11 @@ impl VoiceCall {
         outgoing.client_message_id = self.active.as_ref().and_then(|active| active.turn_key.clone());
         // #EXP-1961: into the call's own session (sealed with the chat's tree key).
         if let Some(session) = session {
+            // #EXP-2818: an utterance of this microphone's own call: its
+            // voice conversation (`epilot::voice_said`).
+            if self.here.as_deref() == Some(session.as_str()) {
+                epilot::voice_said(&session);
+            }
             let text = match &outgoing.target {
                 etalk::voice::UtteranceTarget::Session { text, .. } | etalk::voice::UtteranceTarget::Agent { text, .. } => text.clone(),
             };

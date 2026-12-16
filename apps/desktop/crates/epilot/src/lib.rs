@@ -568,6 +568,37 @@ pub fn voice_said(session_id: &str) {
     screen_run::voice_said(session_id);
 }
 
+/// #EXP-2818: [`set_screen_memory_reader`] for a CALL's own session
+/// (`call`): it reads the stored screen only while this process's own
+/// microphone holds its call ([`voice_call_began`]); a call streamed in or
+/// dialled out, a daemon's and one that is over read nothing, on every
+/// desktop, and nothing is asked.
+pub fn set_screen_memory_reader_of(session_id: &str, call: bool) {
+    set_screen_memory_reader(session_id, true);
+    if call {
+        if let Some(Ok(live)) = LIVE.get() {
+            live.host.set_call_reader(session_id);
+        }
+    }
+}
+
+/// #EXP-2818: a call whose microphone is THIS device's own (never one
+/// streamed in or dialled out) runs in `session_id`, its own session.
+pub fn voice_call_began(session_id: &str) {
+    screen_run::call_here(session_id, true);
+}
+
+/// #EXP-2818: that call is over (hung up, failed, the app's end): its
+/// session reads no more, and its voice conversation's yes ends at the
+/// desktop at once.
+pub fn voice_call_ended(session_id: &str) {
+    screen_run::call_here(session_id, false);
+    match LIVE.get() {
+        Some(Ok(live)) => live.host.voice_over(Some(session_id)),
+        _ => drop(screen_run::voice_ended(Some(session_id))),
+    }
+}
+
 /// #EXP-2818: `session_id`'s voice conversation now (its id), if this
 /// device's microphone has one with it.
 pub fn voice_conversation(session_id: &str) -> Option<String> {
