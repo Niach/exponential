@@ -16,6 +16,7 @@ use eagent::agent::{claude_model_alias, CodingAgent};
 use eagent::local::LocalAgent;
 use serde::{Deserialize, Serialize};
 
+use crate::answers::{choose, Who};
 use crate::kind::Settings;
 use crate::store::Store;
 use crate::trouble::until;
@@ -184,6 +185,7 @@ fn subdirs(dir: &Path) -> impl Iterator<Item = PathBuf> {
 // --- `arcd agent` ------------------------------------------------------------
 
 pub const USAGE: &str = "  arcd agent [list]                 the logins your ARC's agent can run on, with their usage
+  arcd agent use exponential        your Assistant in Exponential answers
   arcd agent use <claude|codex> <account> <model>
                                     pick one (account: id or email); the next turn runs on it
                                     (both take --backend <id> when several ARCs are paired)";
@@ -208,6 +210,10 @@ fn run(store: &Store, agent: CodingAgent, accounts: &AccountStore, args: &[Strin
             &Choice::load(&store.file(FILE), agent),
             Utc::now().timestamp_millis(),
         )),
+        ["use", "exponential"] => {
+            choose(store, Some(Who::Exponential)).map_err(|e| format!("save who answers: {e}"))?;
+            Ok("Your Assistant in Exponential answers your ARC, from its next turn.".into())
+        }
         ["use", agent, account, model] => {
             let agent = crate::kind::parse_agent(agent)?;
             let logins = accounts.usage(agent);
@@ -226,6 +232,11 @@ fn run(store: &Store, agent: CodingAgent, accounts: &AccountStore, args: &[Strin
             store
                 .save_choice(&choice)
                 .map_err(|e| format!("save the agent's account: {e}"))?;
+            let who = match agent {
+                CodingAgent::Codex => Who::Codex,
+                _ => Who::Claude,
+            };
+            choose(store, Some(who)).map_err(|e| format!("save who answers: {e}"))?;
             Ok(format!(
                 "Your ARC talks to {agent} as {} on {model}, from its next turn.",
                 login.name

@@ -78,6 +78,132 @@
         "t": "listen.error"
       },
       "name": "listen.error"
+    },
+    {
+      "bytes": "41563111a361746c6c697374656e2e6572726f72666c697374656e0966726561736f6e67756e6b6e6f776e",
+      "fields": {
+        "listen": 9,
+        "reason": "unknown",
+        "t": "listen.error"
+      },
+      "name": "listen.error for an id the computer doesn't know"
+    },
+    {
+      "bytes": "41563111a361746c6c697374656e2e6572726f72666c697374656e0966726561736f6e6774696d656f7574",
+      "fields": {
+        "listen": 9,
+        "reason": "timeout",
+        "t": "listen.error"
+      },
+      "name": "listen.error after 10 s without audio"
+    },
+    {
+      "bytes": "41563111a461746a6167656e742e696e666f6377686f6065766f696365657265616479676f7074696f6e7383a26377686f6b6578706f6e656e7469616c657374617465677369676e5f696ea26377686f66636c61756465657374617465677369676e5f696ea26377686f65636f646578657374617465677369676e5f696e",
+      "fields": {
+        "options": [
+          {
+            "state": "sign_in",
+            "who": "exponential"
+          },
+          {
+            "state": "sign_in",
+            "who": "claude"
+          },
+          {
+            "state": "sign_in",
+            "who": "codex"
+          }
+        ],
+        "t": "agent.info",
+        "voice": "ready",
+        "who": ""
+      },
+      "name": "agent.info: nobody chosen, nothing signed in"
+    },
+    {
+      "bytes": "41563111a461746a6167656e742e696e666f6377686f6b6578706f6e656e7469616c65766f696365657265616479676f7074696f6e7381a36377686f6b6578706f6e656e7469616c65737461746567617070726f766564636f64656b31594e5139203230313932",
+      "fields": {
+        "options": [
+          {
+            "code": "1YNQ9 20192",
+            "state": "approve",
+            "who": "exponential"
+          }
+        ],
+        "t": "agent.info",
+        "voice": "ready",
+        "who": "exponential"
+      },
+      "name": "agent.info: the computer needs an approval"
+    },
+    {
+      "bytes": "41563111a461746a6167656e742e696e666f6377686f6b6578706f6e656e7469616c65766f696365657265616479676f7074696f6e7381a26377686f6b6578706f6e656e7469616c6573746174656d6167656e745f7369676e5f696e",
+      "fields": {
+        "options": [
+          {
+            "state": "agent_sign_in",
+            "who": "exponential"
+          }
+        ],
+        "t": "agent.info",
+        "voice": "ready",
+        "who": "exponential"
+      },
+      "name": "agent.info: the agent's sign-in is missing"
+    },
+    {
+      "bytes": "41563111a461746a6167656e742e696e666f6377686f6b6578706f6e656e7469616c65766f696365657265616479676f7074696f6e7381a26377686f6b6578706f6e656e7469616c657374617465687374617274696e67",
+      "fields": {
+        "options": [
+          {
+            "state": "starting",
+            "who": "exponential"
+          }
+        ],
+        "t": "agent.info",
+        "voice": "ready",
+        "who": "exponential"
+      },
+      "name": "agent.info: the service starts"
+    },
+    {
+      "bytes": "41563111a561746a6167656e742e696e666f6377686f6b6578706f6e656e7469616c65766f696365676c6f6164696e676870726f6772657373182a676f7074696f6e7381a26377686f6b6578706f6e656e7469616c657374617465657265616479",
+      "fields": {
+        "options": [
+          {
+            "state": "ready",
+            "who": "exponential"
+          }
+        ],
+        "progress": 42,
+        "t": "agent.info",
+        "voice": "loading",
+        "who": "exponential"
+      },
+      "name": "agent.info: the voice downloads"
+    },
+    {
+      "bytes": "41563111a461746a6167656e742e696e666f6377686f6b6578706f6e656e7469616c65766f696365657265616479676f7074696f6e7383a26377686f6b6578706f6e656e7469616c657374617465657265616479a26377686f66636c61756465657374617465657265616479a26377686f65636f646578657374617465677369676e5f696e",
+      "fields": {
+        "options": [
+          {
+            "state": "ready",
+            "who": "exponential"
+          },
+          {
+            "state": "ready",
+            "who": "claude"
+          },
+          {
+            "state": "sign_in",
+            "who": "codex"
+          }
+        ],
+        "t": "agent.info",
+        "voice": "ready",
+        "who": "exponential"
+      },
+      "name": "agent.info: ready"
     }
   ],
   "magic": "415631",
@@ -184,6 +310,21 @@
         "t": "listen.cancel"
       },
       "name": "listen.cancel"
+    },
+    {
+      "bytes": "41563110a16174696167656e742e676574",
+      "fields": {
+        "t": "agent.get"
+      },
+      "name": "agent.get"
+    },
+    {
+      "bytes": "41563110a26174696167656e742e7573656377686f6b6578706f6e656e7469616c",
+      "fields": {
+        "t": "agent.use",
+        "who": "exponential"
+      },
+      "name": "agent.use"
     }
   ]
 }

@@ -925,6 +925,7 @@ dependencies = [
 name = "backend-arc"
 version = "0.14.210"
 dependencies = [
+ "api",
  "arc-audio",
  "arc-core",
  "arc-display",
@@ -932,6 +933,7 @@ dependencies = [
  "arc-voice",
  "backend-arc",
  "chrono",
+ "coding",
  "device-registry",
  "domain",
  "eagent",
