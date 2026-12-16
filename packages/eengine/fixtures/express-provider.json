@@ -772,6 +772,11 @@
               "minLength": 1,
               "maxLength": 64
             }
+          },
+          "stop_grace": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60
           }
         }
       },
@@ -891,6 +896,10 @@
             "within": {
               "type": "string",
               "pattern": "^[a-z][A-Za-z0-9_]{0,63}$"
+            },
+            "class": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_-]{2,79}$"
             },
             "many": {
               "type": "boolean"
@@ -5480,10 +5489,527 @@
         "refused": "undeclaredFunction",
         "detail": "steal"
       }
+    },
+    {
+      "id": "ui-locator-class",
+      "$comment": "a locator may also name one class of the node (Chromium's DOM classes): the timeline of a chat app, not every list; and `stop_grace` gives the app 20 s to end",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ],
+          "stop_grace": 20
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main",
+            "class": "items-list"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          },
+          "tooltips": {
+            "role": "Tooltip",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "ok": true,
+        "ops": {
+          "row": {
+            "class": "read",
+            "source": [
+              "untrusted:demo"
+            ]
+          },
+          "rows": {
+            "class": "read",
+            "source": [
+              "untrusted:demo"
+            ]
+          },
+          "status": {
+            "class": "read",
+            "source": [
+              "untrusted:demo"
+            ]
+          }
+        },
+        "consent": [
+          {
+            "port": "screen",
+            "kind": "ui",
+            "group": "launch",
+            "why": "Read the demo's list and its status line.",
+            "scope": {
+              "app": "Demo",
+              "launches": [
+                "demo-app",
+                "--profile",
+                "throwaway"
+              ]
+            },
+            "dangerous": true
+          },
+          {
+            "port": "screen",
+            "kind": "ui",
+            "group": "window",
+            "why": "Read the demo's list and its status line.",
+            "scope": {
+              "app": "Demo",
+              "reads": "window content"
+            },
+            "dangerous": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "ui-locator-class-short",
+      "$comment": "a class under 3 characters names nearly everything: refused",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main",
+            "class": "ab"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          },
+          "tooltips": {
+            "role": "Tooltip",
+            "means": "ignore"
+          }
+        }
+      },
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/locators/list/class"
+      }
+    },
+    {
+      "id": "ui-locator-class-words",
+      "$comment": "a class is one word: a list of classes or a selector is refused",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main",
+            "class": "items list"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          },
+          "tooltips": {
+            "role": "Tooltip",
+            "means": "ignore"
+          }
+        }
+      },
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/locators/list/class"
+      }
+    },
+    {
+      "id": "ui-app-stop-grace",
+      "$comment": "`stop_grace` is 1 to 60 seconds: an app that may not be ended, or a wait without end, is refused",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ],
+          "stop_grace": 0
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          },
+          "tooltips": {
+            "role": "Tooltip",
+            "means": "ignore"
+          }
+        }
+      },
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/app/stop_grace"
+      }
     }
   ],
   "ui": {
-    "$comment": "The GUI wrapper's blocks. `app`: how the wrapped app is launched and recognised: `argv` (as is; the host decides where it runs), `window` = its main window's name (exact, or a prefix ending in *), the pinned `language` (ll or ll_CC), `theme`, window `size`, and the app `versions` the wrapper was tested with. The package never sets environment variables: the accessibility switches and the translation of the pins are the host's. `locators` = named elements, the only things a script can read: `role` (epilot-tree's neutral role names, `roles`), optional `name` (exact; `prefix*`; or `{param}`, filled by the script at locator(name, #{param: text})), optional `id` (the toolkit's id, exact), optional `within` (another locator: the search runs in its subtree only), optional `many`. No index paths, ever (`ir`). `dialogs` = top-level windows the wrapper expects, by `window` name (exact or prefix*) or, for unnamed popups, by `role` (only `popupRoles`: a role can never silence a real dialog), and what each `means` (`dialogMeanings`). A `prefix*` pattern (the app's `window`, a dialog's `window`, a locator's `name`) keeps at least `minPrefix` characters before its `*`: `*` alone would match every window and turn the dialog guard off (patternWide). `argv` starts no shell or launcher (`refusedPrograms`, by the basename of argv[0]) and carries none of `refusedArguments` (appArgv): the consent line shows it as `launches`. argv strings carry no control, bidi or zero-width characters and never name a package asset (appArgv). The refusedPrograms/refusedArguments denylist is hygiene only: THE CONTROL IS THE CONSENT SHEET, where a ui port shows two dangerous lines, `launch` (the app and its complete argv) and `window` (the app and that its window content is read).",
+    "$comment": "The GUI wrapper's blocks. `app`: how the wrapped app is launched and recognised: `argv` (as is; the host decides where it runs), `window` = its main window's name (exact, or a prefix ending in *), the pinned `language` (ll or ll_CC), `theme`, window `size`, and the app `versions` the wrapper was tested with, and optionally `stop_grace` (1 to 60 s, default 10): how long the runtime waits for the app to end after asking it to (SIGTERM) before it ends it by force and says so. The package never sets environment variables: the accessibility switches and the translation of the pins are the host's. `locators` = named elements, the only things a script can read: `role` (epilot-tree's neutral role names, `roles`), optional `name` (exact; `prefix*`; or `{param}`, filled by the script at locator(name, #{param: text})), optional `id` (the toolkit's id, exact), optional `class` (one word of the node's `class` attribute, exact: what a web toolkit, Chromium or Firefox, says of a node beside its role; at least 3 characters, one word, so it narrows and never widens), optional `within` (another locator: the search runs in its subtree only), optional `many`. No index paths, ever (`ir`). `dialogs` = top-level windows the wrapper expects, by `window` name (exact or prefix*) or, for unnamed popups, by `role` (only `popupRoles`: a role can never silence a real dialog), and what each `means` (`dialogMeanings`). A `prefix*` pattern (the app's `window`, a dialog's `window`, a locator's `name`) keeps at least `minPrefix` characters before its `*`: `*` alone would match every window and turn the dialog guard off (patternWide). `argv` starts no shell or launcher (`refusedPrograms`, by the basename of argv[0]) and carries none of `refusedArguments` (appArgv): the consent line shows it as `launches`. argv strings carry no control, bidi or zero-width characters and never name a package asset (appArgv). The refusedPrograms/refusedArguments denylist is hygiene only: THE CONTROL IS THE CONSENT SHEET, where a ui port shows two dangerous lines, `launch` (the app and its complete argv) and `window` (the app and that its window content is read).",
     "bodyKeys": [
       "app",
       "locators",
@@ -5591,7 +6117,7 @@
       "update_available": "a declared dialog that means update_available is open (the instance's health too)",
       "timeout": "ui_wait_for: the locator did not resolve within its timeout",
       "mismatch": "ui_expect: the element's text was not the expected one",
-      "truncated": "the searched scope is larger than the host reads: narrow the locator with `within`",
+      "truncated": "the window, or a found node's parts, is larger than the host reads or hands over: the call fails rather than answer part of it",
       "unavailable": "the app is not running or not recognised (starting, stopped)",
       "protected": "the app is protected: it is never read"
     },

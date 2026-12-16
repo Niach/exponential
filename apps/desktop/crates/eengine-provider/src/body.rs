@@ -148,7 +148,13 @@ pub struct UiApp {
     pub width: u32,
     pub height: u32,
     pub versions: Vec<String>,
+    /// How long the app gets to end after it is asked to (SIGTERM) before
+    /// it is ended by force: `stop_grace` seconds, 1 to 60.
+    pub stop_grace: std::time::Duration,
 }
+
+/// The `stop_grace` of an `app` block without one.
+pub const DEFAULT_STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// A named element (`locators`): a role, a name, an id, a scope. Never an
 /// index path.
@@ -159,6 +165,9 @@ pub struct LocatorDef {
     pub role: String,
     pub name: Option<NamePattern>,
     pub id: Option<String>,
+    /// One word of the node's `class` attribute, exact (a web toolkit's
+    /// DOM classes; at least 3 characters, one word).
+    pub class: Option<String>,
     /// Searched only in this locator's subtree.
     pub within: Option<String>,
     pub many: bool,
@@ -706,6 +715,7 @@ fn ui_spec(port: String, body: &Value) -> UiSpec {
         width: a["size"]["width"].as_u64().unwrap_or_default() as u32,
         height: a["size"]["height"].as_u64().unwrap_or_default() as u32,
         versions: strings(&a["versions"]),
+        stop_grace: a["stop_grace"].as_u64().map_or(DEFAULT_STOP_GRACE, std::time::Duration::from_secs),
     };
     let locators = sorted(body.get("locators").and_then(Value::as_object))
         .into_iter()
@@ -715,6 +725,7 @@ fn ui_spec(port: String, body: &Value) -> UiSpec {
                 role: l["role"].as_str().unwrap_or_default().into(),
                 name: l["name"].as_str().map(NamePattern::parse),
                 id: l["id"].as_str().map(String::from),
+                class: l["class"].as_str().map(String::from),
                 within: l["within"].as_str().map(String::from),
                 many: l["many"] == true,
             };

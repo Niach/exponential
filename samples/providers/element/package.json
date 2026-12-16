@@ -1,0 +1,308 @@
+{
+  "format": "exponential-app",
+  "version": 7,
+  "kind": "provider",
+  "id": "element",
+  "packageVersion": "0.1.0",
+  "engine": 1,
+  "name": "Element",
+  "description": "A read-only GUI wrapper for Element Desktop (Matrix chat): its rooms with unread counts, the messages of the room it shows, and its state. Written and recorded against a throwaway local homeserver with test accounts and made-up messages; it never acts.",
+  "assets": [
+    {
+      "path": "main.rhai",
+      "mime": "text/plain",
+      "size": 6364,
+      "hash": "blake3:696bf93155b288ece283f79a1877a5254fe521b465d10a98241df9b352655f38"
+    },
+    {
+      "path": "tests/status.json",
+      "mime": "application/json",
+      "size": 59965,
+      "hash": "blake3:48e83e5bcdc5f9c2b96d7f4be783f70246ca88c9a699b06e065363233daff032"
+    },
+    {
+      "path": "tests/status-needs-login.json",
+      "mime": "application/json",
+      "size": 12282,
+      "hash": "blake3:34da62124baf0c08812713b284109f00e9ea9a664498f87f76623f6aff8976b0"
+    },
+    {
+      "path": "tests/rooms.json",
+      "mime": "application/json",
+      "size": 60191,
+      "hash": "blake3:cbd7dc685a1cbec4043e98d4456b3a02150591af05cb01c257c3f6f4f8505771"
+    },
+    {
+      "path": "tests/rooms-needs-login.json",
+      "mime": "application/json",
+      "size": 12176,
+      "hash": "blake3:2a92a48d08513948790eb1cf2b2bd07811df519a8c3c468477a75498e547926c"
+    },
+    {
+      "path": "tests/messages.json",
+      "mime": "application/json",
+      "size": 60589,
+      "hash": "blake3:6befb434805b3019c3b07b9c9a9a76b921d50b49f55d2eeb63ac3d905c40415b"
+    },
+    {
+      "path": "tests/messages-limit.json",
+      "mime": "application/json",
+      "size": 60164,
+      "hash": "blake3:4d9d391432b07a52c6608049b8423988c89228c0d0769eae39bae82bdbd216fa"
+    },
+    {
+      "path": "tests/messages-other-room.json",
+      "mime": "application/json",
+      "size": 59969,
+      "hash": "blake3:f5940ae789a5aed72d90fb2942881043985f7f23dececdf1b50a9e86b1556151"
+    },
+    {
+      "path": "tests/keyring-dialog.json",
+      "mime": "application/json",
+      "size": 3359,
+      "hash": "blake3:7b1899917d0118eebf4dbe4c1f1190406e00ccbb234695c99d61698889bd2a3c"
+    },
+    {
+      "path": "tests/rooms-with-windows.json",
+      "mime": "application/json",
+      "size": 60344,
+      "hash": "blake3:33520af912f9df8ab2d15f27ecbd80012e2ee7a34696ddb9583690d7da85939a"
+    },
+    {
+      "path": "tests/main-window-twin.json",
+      "mime": "application/json",
+      "size": 60272,
+      "hash": "blake3:cbfd06229c849e1929ba71d64e6f0e40e25380fca8bc313ad780ca6193ace111"
+    },
+    {
+      "path": "tests/messages-reply.json",
+      "mime": "application/json",
+      "size": 66690,
+      "hash": "blake3:af8cd64ee2391ebe14d2801797f2bd8a6c9327c0e7286b4158edab73aa250e03"
+    },
+    {
+      "path": "tests/messages-thread-panel.json",
+      "mime": "application/json",
+      "size": 61751,
+      "hash": "blake3:ccf51633b5d0fa06c6f44cdca9a9f427c847e48485f7c2540da00c49d276b1a4"
+    }
+  ],
+  "body": {
+    "interface": {
+      "kind": "chat.rooms",
+      "ops": {
+        "status": {
+          "class": "read",
+          "description": "Element's state (ready, needs_login, needs_verification, starting), the room it shows and the unread count in its title.",
+          "params": [],
+          "result": "Status"
+        },
+        "rooms": {
+          "class": "read",
+          "description": "The rooms of Element's room list with their unread counts; `complete` is false when the list, which is virtualised, shows fewer rows than it has.",
+          "params": [],
+          "result": "Rooms"
+        },
+        "messages": {
+          "class": "read",
+          "description": "The last messages of the room Element shows (sender, text, time as shown; Element shows a time on some messages only). Another room fails: opening one is an action.",
+          "params": [
+            {
+              "name": "room",
+              "type": "Text",
+              "description": "the room's name as the room list shows it"
+            },
+            {
+              "name": "limit",
+              "type": "Int",
+              "default": 20,
+              "description": "1 to 200"
+            }
+          ],
+          "result": "Messages"
+        }
+      },
+      "types": {
+        "Status": {
+          "fields": {
+            "state": {
+              "type": "enum(ready,needs_login,needs_verification,starting)"
+            },
+            "room": {
+              "type": "Text?"
+            },
+            "unread": {
+              "type": "Int"
+            }
+          }
+        },
+        "Room": {
+          "fields": {
+            "name": {
+              "type": "Text"
+            },
+            "unread": {
+              "type": "Int"
+            }
+          }
+        },
+        "Rooms": {
+          "fields": {
+            "rooms": {
+              "type": "List<Room>"
+            },
+            "complete": {
+              "type": "Bool"
+            },
+            "total": {
+              "type": "Int"
+            }
+          }
+        },
+        "Message": {
+          "fields": {
+            "sender": {
+              "type": "Text?"
+            },
+            "text": {
+              "type": "Text"
+            },
+            "time": {
+              "type": "Text?"
+            }
+          }
+        },
+        "Messages": {
+          "fields": {
+            "room": {
+              "type": "Text"
+            },
+            "messages": {
+              "type": "List<Message>"
+            },
+            "complete": {
+              "type": "Bool"
+            }
+          }
+        }
+      }
+    },
+    "runtime": "rhai",
+    "entry": "main.rhai",
+    "ports": {
+      "screen": {
+        "kind": "ui",
+        "why": "Read Element's room list and the messages of the room it shows.",
+        "group": "window",
+        "scope": {}
+      }
+    },
+    "app": {
+      "name": "Element",
+      "argv": [
+        "element-desktop",
+        "--ozone-platform=wayland"
+      ],
+      "window": "Element*",
+      "language": "en",
+      "theme": "light",
+      "size": {
+        "width": 1280,
+        "height": 800
+      },
+      "versions": [
+        "Element Desktop 1.12.37 (Electron 45.6.1, Chromium 156)"
+      ],
+      "stop_grace": 15
+    },
+    "locators": {
+      "window": {
+        "role": "Window",
+        "name": "Element*"
+      },
+      "left_panel": {
+        "role": "Section",
+        "id": "left-panel",
+        "within": "window"
+      },
+      "room_list": {
+        "role": "ListBox",
+        "name": "Room list",
+        "within": "left_panel"
+      },
+      "rooms": {
+        "role": "ListItem",
+        "name": "Open room *",
+        "within": "room_list",
+        "many": true
+      },
+      "room_timeline": {
+        "role": "Region",
+        "class": "mx_RoomView_timeline",
+        "within": "window"
+      },
+      "search_results": {
+        "role": "Section",
+        "class": "mx_RoomView_searchResultsPanel",
+        "within": "room_timeline"
+      },
+      "timeline": {
+        "role": "List",
+        "class": "mx_RoomView_MessageList",
+        "within": "room_timeline"
+      },
+      "items": {
+        "role": "ListItem",
+        "within": "timeline",
+        "many": true
+      },
+      "sign_in": {
+        "role": "Heading",
+        "name": "Sign in",
+        "within": "window"
+      },
+      "confirm_identity": {
+        "role": "Heading",
+        "name": "Confirm your digital identity",
+        "within": "window"
+      }
+    },
+    "dialogs": {
+      "menus": {
+        "role": "Menu",
+        "means": "ignore"
+      },
+      "tooltips": {
+        "role": "Tooltip",
+        "means": "ignore"
+      },
+      "keyring": {
+        "window": "System unsupported",
+        "means": "needs_login"
+      }
+    },
+    "tests": [
+      "tests/status.json",
+      "tests/status-needs-login.json",
+      "tests/rooms.json",
+      "tests/rooms-needs-login.json",
+      "tests/messages.json",
+      "tests/messages-limit.json",
+      "tests/messages-other-room.json",
+      "tests/keyring-dialog.json",
+      "tests/rooms-with-windows.json",
+      "tests/main-window-twin.json",
+      "tests/messages-reply.json",
+      "tests/messages-thread-panel.json"
+    ],
+    "feeds": {
+      "rooms": {
+        "op": "rooms",
+        "change": {
+          "poll": 60
+        }
+      }
+    }
+  },
+  "hash": "blake3:b14d5f1c3b13c4a6530bac82aa79b34ed3ffdb21ee6421f9c9ff34ba4a0f4a8e"
+}

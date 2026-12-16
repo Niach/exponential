@@ -28,9 +28,39 @@ pub struct Launched {
     /// Recognise the app by its main window's name instead: a test's
     /// recorded space only, opted into explicitly.
     pub by_window_name: bool,
-    /// Ends the app (and what the host started for it).
+    /// Ends the app (and what the host started for it). [`crate::UiPort::stop`]
+    /// runs it after asking the app to end ([`Launched::signal`]).
     pub stop: Box<dyn FnOnce() + Send>,
+    /// `pid` is a process this host started on this machine, in the
+    /// caller's pid namespace: stopping may signal it (SIGTERM, then the
+    /// app's `stop_grace`). A recorded space's pid is a number, never
+    /// signalled.
+    pub signal: bool,
+    /// `pid`'s start time as the host read it when it spawned the process
+    /// ([`crate::process_start`]): a stop signals only that process. None
+    /// = never signalled (the host's stop alone ends the app).
+    pub started: Option<u64>,
+    /// The space's top-level windows as its compositor sees them, when the
+    /// host knows them. The dialog guard judges these too: a toolkit
+    /// dialog an app shows outside its accessibility tree (Electron's
+    /// native message boxes: Element's "System unsupported" keyring dialog
+    /// is in the space and not in the tree, measured) still stops a call.
+    pub windows: Option<SpaceWindows>,
 }
+
+/// A top-level window of the space, as the compositor reports it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SpaceWindow {
+    /// `None`: a protected window (the compositor never names one).
+    #[serde(default)]
+    pub title: Option<String>,
+    /// Its client's process, when known.
+    #[serde(default)]
+    pub pid: Option<u32>,
+}
+
+/// Reads the space's top-level windows now ([`Launched::windows`]).
+pub type SpaceWindows = Arc<dyn Fn() -> Result<Vec<SpaceWindow>, String> + Send + Sync>;
 
 /// Launches the app of a package's `app` block into a space of its own.
 pub trait SpaceHost: Send + Sync {
@@ -70,11 +100,13 @@ pub struct RecordedSpace {
     pid: Option<u32>,
     by_window_name: bool,
     launches: Arc<Mutex<Vec<(Vec<String>, BTreeMap<String, String>)>>>,
+    /// The space's windows, when the recording has them.
+    windows: Arc<Mutex<Option<Vec<SpaceWindow>>>>,
 }
 
 impl RecordedSpace {
     pub fn new(snapshot: Snapshot) -> Self {
-        Self { current: Arc::new(Mutex::new(Arc::new(RecordedBackend::new(snapshot)))), pid: None, by_window_name: false, launches: Arc::default() }
+        Self { current: Arc::new(Mutex::new(Arc::new(RecordedBackend::new(snapshot)))), pid: None, by_window_name: false, launches: Arc::default(), windows: Arc::default() }
     }
 
     /// The app is recognised by this process.
@@ -88,6 +120,18 @@ impl RecordedSpace {
     pub fn by_window_name(mut self) -> Self {
         self.by_window_name = true;
         self
+    }
+
+    /// The space's top-level windows as its compositor reports them (from
+    /// now on; also after [`RecordedSpace::replace`]).
+    pub fn with_windows(self, windows: Vec<SpaceWindow>) -> Self {
+        self.set_windows(Some(windows));
+        self
+    }
+
+    /// The space's windows from now on (`None`: the host does not know them).
+    pub fn set_windows(&self, windows: Option<Vec<SpaceWindow>>) {
+        *self.windows.lock().unwrap_or_else(|p| p.into_inner()) = windows;
     }
 
     /// The app's tree from now on.
@@ -132,7 +176,10 @@ impl TreeBackend for RecordedSpace {
 impl SpaceHost for RecordedSpace {
     fn launch(&self, app: &UiApp, env: &BTreeMap<String, String>) -> Result<Launched, String> {
         self.launches.lock().unwrap_or_else(|p| p.into_inner()).push((app.argv.clone(), env.clone()));
-        Ok(Launched { backend: Arc::new(self.clone()), pid: self.pid, by_window_name: self.by_window_name, stop: Box::new(|| {}) })
+        let known = self.windows.lock().unwrap_or_else(|p| p.into_inner()).is_some();
+        let windows = self.windows.clone();
+        let windows: Option<SpaceWindows> = known.then(|| Arc::new(move || Ok(windows.lock().unwrap_or_else(|p| p.into_inner()).clone().unwrap_or_default())) as SpaceWindows);
+        Ok(Launched { backend: Arc::new(self.clone()), pid: self.pid, by_window_name: self.by_window_name, stop: Box::new(|| {}), signal: false, started: None, windows })
     }
 }
 
@@ -141,12 +188,23 @@ impl SpaceHost for RecordedSpace {
 pub struct StaticSpace {
     backend: Arc<dyn TreeBackend>,
     pid: Option<u32>,
+    signal: bool,
+    started: Option<u64>,
     stop: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl StaticSpace {
     pub fn new(backend: Arc<dyn TreeBackend>, pid: Option<u32>) -> Self {
-        Self { backend, pid, stop: Mutex::new(None) }
+        Self { backend, pid, signal: false, started: None, stop: Mutex::new(None) }
+    }
+
+    /// `pid` is a real process of this machine, just started by the
+    /// caller, that stopping may signal ([`Launched::signal`]): its start
+    /// time is read now ([`Launched::started`]).
+    pub fn signalled(mut self) -> Self {
+        self.signal = true;
+        self.started = self.pid.and_then(crate::process_start);
+        self
     }
 
     /// What stopping the instance does (once).
@@ -159,6 +217,6 @@ impl StaticSpace {
 impl SpaceHost for StaticSpace {
     fn launch(&self, _: &UiApp, _: &BTreeMap<String, String>) -> Result<Launched, String> {
         let stop = self.stop.lock().unwrap_or_else(|p| p.into_inner()).take();
-        Ok(Launched { backend: self.backend.clone(), pid: self.pid, by_window_name: false, stop: Box::new(move || stop.into_iter().for_each(|f| f())) })
+        Ok(Launched { backend: self.backend.clone(), pid: self.pid, by_window_name: false, stop: Box::new(move || stop.into_iter().for_each(|f| f())), signal: self.signal, started: self.started, windows: None })
     }
 }
