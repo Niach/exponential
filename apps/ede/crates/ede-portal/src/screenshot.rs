@@ -173,7 +173,7 @@ mod tests {
     /// logical point lands on that output's own pixel.
     #[test]
     fn a_picked_colour_is_the_pixel_under_the_click() {
-        let o = ede_protocol::OutputInfo { name: "DP-2".into(), x: 3840, y: 0, width: 2048, height: 1152, scale: 1.25, modes: vec![], make: String::new(), model: String::new(), physical_mm: [0, 0], space: None };
+        let o = ede_protocol::OutputInfo { name: "DP-2".into(), x: 3840, y: 0, width: 2048, height: 1152, scale: 1.25, modes: vec![], make: String::new(), model: String::new(), physical_mm: [0, 0], space: None, transform: None, primary: false };
         let (w, h) = (2560, 1440);
         let mut pixels = vec![0u8; (w * h * 4) as usize];
         let at = |x: i32, y: i32| ((y * w + x) * 4) as usize;

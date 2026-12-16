@@ -386,8 +386,8 @@ class WebLinkResolver @Inject constructor(
      * its agent + owner through its root. Null when the row is not synced
      * (yet): the caller opens the session route's not-found state.
      */
-    suspend fun sessionTarget(sessionId: String): InboxRoute.SessionTarget? = activeDb(null) { db ->
-        loadSession(null, sessionId)
+    suspend fun sessionTarget(sessionId: String, account: String? = null): InboxRoute.SessionTarget? = activeDb(account) { db ->
+        loadSession(account, sessionId)
         val session = db.sessionDao().getById(sessionId) ?: return@activeDb null
         val rootId = session.rootId.takeIf { it.isNotEmpty() } ?: session.id
         val root = if (rootId == session.id) session else db.sessionDao().getById(rootId)
@@ -397,7 +397,7 @@ class WebLinkResolver @Inject constructor(
             rootId = rootId,
             agentId = agentId,
             userId = root?.userId ?: session.userId,
-            viewerId = auth.userId.value,
+            viewerId = viewerOn(account),
             // #EXP-1990: a team agent's group chat opens its page for every member.
             groupChat = !agentId.isNullOrEmpty() && db.agentDefinitionDao().getById(agentId)?.groupChatId == rootId,
         )
@@ -405,15 +405,15 @@ class WebLinkResolver @Inject constructor(
 
     /** #EXP-1662 (plan-page.json WAYS IN): the chat whose plan tab holds
      *  the plans of [sessionId] (its root); null = not synced (yet). */
-    suspend fun planChat(sessionId: String): String? = activeDb(null) { db ->
-        loadSession(null, sessionId)
+    suspend fun planChat(sessionId: String, account: String? = null): String? = activeDb(account) { db ->
+        loadSession(account, sessionId)
         db.sessionDao().getById(sessionId)?.let { session -> session.rootId.takeIf { it.isNotEmpty() } ?: session.id }
     }
 
     /** #EXP-1493 (plan-page.json WAYS IN): the session's own waiting plan
      *  message ([PlanPage.planPageFor]) an inbox row / push opens its chat's
      *  plan tab on; null = none (the session's own route). */
-    suspend fun planPageTarget(sessionId: String): String? = activeDb(null) { db ->
+    suspend fun planPageTarget(sessionId: String, account: String? = null): String? = activeDb(account) { db ->
         val messages = db.messageDao().observeCardsBySession(sessionId).first().mapNotNull { row ->
             val message = SessionTree.message(row, sessionId)
             if (message.card?.get("kind")?.toString() != "\"plan\"") return@mapNotNull null
@@ -432,7 +432,7 @@ class WebLinkResolver @Inject constructor(
      *  ([ChatRowAction.sessionWaitingCard] over ALL its synced card rows, never
      *  the chat's newest-200 window, + its digest's `waits`: the messages
      *  sync on demand, the digest always) an inbox row lands on; null = none. */
-    suspend fun waitingCard(sessionId: String): String? = activeDb(null) { db ->
+    suspend fun waitingCard(sessionId: String, account: String? = null): String? = activeDb(account) { db ->
         val messages = db.messageDao().observeCardsBySession(sessionId).first().map { SessionTree.message(it, sessionId) }
         val digest = db.sessionDao().getById(sessionId)?.digest
         ChatRowAction.sessionWaitingCard(sessionId, messages + Chats.digestMessages(sessionId, Chats.parseDigest(digest)))
@@ -441,22 +441,26 @@ class WebLinkResolver @Inject constructor(
     /** #EXP-2744: [sessionId]'s row, loaded by id when it is not synced
      *  (only the roots and the live children sync up front). */
     private suspend fun loadSession(accountId: String?, sessionId: String) {
-        val account = accountId ?: auth.activeAccountId.value ?: return
+        val account = accountId ?: auth.defaultAccountId.value ?: return
         runCatching { sessionRows.ensure(account, sessionId) }
     }
+
+    /** #EXP-2782: the viewer's user id on [account]'s server (null = the default's). */
+    private fun viewerOn(account: String?): String? =
+        if (account == null) auth.userId.value else auth.accounts.value.firstOrNull { it.id == account }?.userId
 
     private suspend fun <T> activeDb(
         account: String?,
         block: suspend (com.exponential.app.data.db.ExponentialDatabase) -> T?,
     ): T? {
-        val accountId = account ?: auth.activeAccountId.value ?: return null
+        val accountId = account ?: auth.defaultAccountId.value ?: return null
         return runCatching { block(dbHolder.database(accountId)) }.getOrNull()
     }
 
-    /** Signed-in accounts on the link's instance — active account first, then
-     *  most recently used (several accounts can share a host). */
+    /** Signed-in accounts on the link's instance: the default account first,
+     *  then most recently used (several accounts can share a host). */
     private fun accountsOn(host: String): List<com.exponential.app.data.auth.ServerAccount> {
-        val activeId = auth.activeAccountId.value
+        val activeId = auth.defaultAccountId.value
         return auth.accounts.value
             .filter { it.token != null && instanceHost(it.instanceUrl) == host }
             .sortedWith(

@@ -3,7 +3,7 @@ name = "eengine-provider"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
-description = "EXP-2784: the runtime of the format 7 `provider` kind (packages/eengine/fixtures/express-provider.json): loading and verifying a provider package, the sandboxed Rhai worker (one process per call over stdio JSON-RPC, no file system, network, environment or clock, hard limits), the host ports v1 (files, net, secret, open, log) behind traits, one call at a time per instance with a step trace, recorded tests, and the ops as MCP tools through emcp. gpui-free; the GUI wrapper's `ui` port lives in epilot-wrap."
+description = "EXP-2784: the runtime of the format 7 `provider` kind (packages/eengine/fixtures/express-provider.json): loading and verifying a provider package, the sandboxed Rhai worker (one process per call over stdio JSON-RPC, no file system, network, environment or clock, hard limits), the host ports v1 (files, net, secret, open, log) behind traits, one call at a time per instance with a step trace, recorded tests, and the ops as MCP tools through emcp. gpui-free; it declares the GUI wrapper's `ui` port (its blocks, typed locators, the `Ui` trait) and epilot-wrap implements it."
 repository = "https://github.com/Niach/exponential"
 publish = false
 
@@ -20,8 +20,10 @@ eengine-core = { path = "../eengine-core" }
 # Apache-2.0. Default features off: `no_time` (the worker has no clock),
 # `no_module` (no `import`), `no_float` (format 7 has no floats; a JSON
 # fraction reaches a script as its text), `metadata` (the function list the
-# host-api.json test compares). Never `unchecked`: the limits need the checks.
-rhai = { version = "1.27", default-features = false, features = ["std", "no_time", "no_module", "no_float", "metadata"] }
+# host-api.json test compares), `internals` (the syntax tree walk that finds
+# every locator a script names at load, `engine::script_locators`; it adds
+# no function a script can call). Never `unchecked`: the limits need the checks.
+rhai = { version = "1.27", default-features = false, features = ["std", "no_time", "no_module", "no_float", "metadata", "internals"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # The net port parses and rebuilds URLs (the version already in the tree).

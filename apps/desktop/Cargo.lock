@@ -3023,6 +3023,7 @@ version = "0.2.0"
 dependencies = [
  "agent-client-protocol",
  "bytes",
+ "chrono",
  "dirs 6.0.0",
  "ecore",
  "exp-http",
@@ -3170,6 +3171,7 @@ dependencies = [
  "crypto_box",
  "getrandom 0.2.17",
  "libc",
+ "quick-xml 0.41.0",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3659,6 +3661,7 @@ dependencies = [
  "core-graphics 0.24.0",
  "ede-protocol",
  "emcp",
+ "epilot-tree",
  "foreign-types",
  "image",
  "log",
@@ -3703,6 +3706,30 @@ dependencies = [
  "webp",
  "windows-capture",
  "x11rb",
+]
+
+[[package]]
+name = "epilot-tree"
+version = "0.1.0"
+dependencies = [
+ "async-io",
+ "ede-protocol",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "zbus",
+]
+
+[[package]]
+name = "epilot-wrap"
+version = "0.1.0"
+dependencies = [
+ "ede-protocol",
+ "eengine-provider",
+ "epilot-tree",
+ "eui-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

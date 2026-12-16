@@ -347,9 +347,18 @@ class AgentAccountsRowsTest {
         )
         val expired = chip(signedIn = true, active = false, health = AgentHealth.NeedsRelogin)
         assertEquals(
-            listOf("Sign in", "Sign out", "Remove account"),
+            listOf("Sign in", "Remove account"),
             AgentAccountsRows.chipActions(expired),
         )
+        // #EXP-2815: an older device's contradicting pair (signedIn beside
+        // `signed_out`, Danny's Windows device) reads as signed out: Sign in,
+        // no Persist login, no Sign out.
+        val contradicting = chip(signedIn = true, active = true, health = AgentHealth.SignedOut)
+        assertEquals(
+            listOf("Sign in", "Remove account"),
+            AgentAccountsRows.chipActions(contradicting),
+        )
+        assertTrue(AgentAccountsRows.needsSignIn(contradicting))
         // EXP-1158: healthy, last used or not, the menu is the same — there
         // is no "make it the default" entry any more.
         listOf(true, false).forEach { active ->
@@ -402,9 +411,9 @@ class AgentAccountsRowsTest {
             listOf("Sign out", "Remove account"),
             all(chip(signedIn = true, active = false, health = AgentHealth.Ok)),
         )
-        // A revoked credential still signs out: that is how it leaves.
+        // #EXP-2815: an expired credential signs in, never out.
         assertEquals(
-            listOf("Sign in", "Sign out", "Remove account"),
+            listOf("Sign in", "Remove account"),
             all(chip(signedIn = true, active = false, health = AgentHealth.NeedsRelogin)),
         )
         // A signed-out named login has nothing to sign out of.
@@ -438,7 +447,7 @@ class AgentAccountsRowsTest {
         )
         // A blank expiry is no long-lived login.
         assertEquals(
-            listOf("Sign in", "Sign out", "Remove account"),
+            listOf("Sign in", "Remove account"),
             AgentAccountsRows.chipActions(
                 row(
                     deviceId = "mint",
@@ -458,6 +467,24 @@ class AgentAccountsRowsTest {
                 row(deviceId = "mint", agent = "codex", tokenExpiresAt = "2027-11-01T00:00:00.000Z"),
             ),
         )
+    }
+
+    // #EXP-2815: the weekly limits are the account's: a signed-out or expired
+    // login keeps showing the numbers it holds.
+    @Test
+    fun `a signed-out login keeps its usage windows`() {
+        val week = AgentUsage(windows = listOf(AgentUsageWindow(key = "weekly", label = "Week", percent = 47.0)))
+        assertEquals(
+            week,
+            AgentAccountsRows.panelUsage(
+                row(deviceId = "windows", agent = "claude", health = AgentHealth.SignedOut, usage = week),
+            ),
+        )
+        assertEquals(
+            week,
+            AgentAccountsRows.panelUsage(row(deviceId = "windows", agent = "claude", signedIn = false, usage = week)),
+        )
+        assertNull(AgentAccountsRows.panelUsage(row(deviceId = "windows", agent = "claude", usage = AgentUsage())))
     }
 
     @Test

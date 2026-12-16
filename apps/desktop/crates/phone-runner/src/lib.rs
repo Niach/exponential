@@ -23,6 +23,9 @@
 //! - [`chat`]: the one model interface ([`ChatModel`]): llama.cpp here, a
 //!   platform model (Apple Foundation Models, Gemini Nano) through the FFI.
 //! - [`prompt`]: the catalog models' prompt format and tool-call parsing.
+//! - [`reuse`]: what a call before already read is not read again; [`cores`]:
+//!   the model's threads.
+//! - [`support`]: whether this phone can run the model at all.
 //! - [`catalog`], [`store`]: pinned downloads behind a person's consent.
 //! - [`tools`]: modules as local tools (#ARC-7's tasks plug in here).
 //! - [`turn`]: the tool loop that fills eagent's `Generate`.
@@ -31,12 +34,15 @@
 
 pub mod catalog;
 pub mod chat;
+pub mod cores;
 #[cfg(feature = "llama")]
 pub mod llama;
 pub mod prompt;
+pub mod reuse;
 pub mod runner;
 pub mod speech;
 pub mod store;
+pub mod support;
 pub mod tools;
 pub mod turn;
 

@@ -65,7 +65,8 @@ sleep 0.3
 keeper() {
   env -u CARGO_TARGET_DIR PATH="$root/bin:$PATH" HOME="$root/home" XDG_STATE_HOME="$root/state" \
     DISK_KEEPER_REPOS="$root/repos" DISK_KEEPER_RUNNERS="" DISK_KEEPER_TMP="$root/tmp" \
-    DISK_KEEPER_TARGET_GB=100000000 DISK_KEEPER_MIN_GB=0 EXP_SESSION_MANIFEST_DIR="$root/manifests" \
+    DISK_KEEPER_PRESSURE_SWEEP_GB=0 DISK_KEEPER_TARGET_GB=100000000 DISK_KEEPER_MIN_GB=0 EXP_SESSION_MANIFEST_DIR="$root/manifests" \
+    EXP_OWN_TARGET_ROOT="$root/own-targets" EXP_LANE_LOCK_ROOT="$root/locks" \
     bash "$here/disk-keeper.sh" "$@"
 }
 
@@ -109,7 +110,8 @@ sleep 0.3
 capped() {
   env -u CARGO_TARGET_DIR PATH="$root/bin:$PATH" HOME="$root/home" XDG_STATE_HOME="$root/state" \
     DISK_KEEPER_REPOS="$root/repos" DISK_KEEPER_RUNNERS="" DISK_KEEPER_TMP="$root/tmp" \
-    DISK_KEEPER_TARGET_GB=0 DISK_KEEPER_CI_TARGET_GB=0 EXP_SESSION_MANIFEST_DIR="$root/manifests" \
+    DISK_KEEPER_PRESSURE_SWEEP_GB=0 DISK_KEEPER_TARGET_GB=0 DISK_KEEPER_CI_TARGET_GB=0 EXP_SESSION_MANIFEST_DIR="$root/manifests" \
+    EXP_OWN_TARGET_ROOT="$root/own-targets" EXP_LANE_LOCK_ROOT="$root/locks" \
     bash "$here/disk-keeper.sh" "$@"
 }
 capped
@@ -138,5 +140,180 @@ keeper
 left="$(ls "$st/build/ffi" | tr '\n' ' ')"
 [ "$left" = "aaaaaaaaaaaaaaa4 bbbbbbbbbbbbbbb5 " ] && ok "a crate keeps its two newest hash dirs, older ones go" || no "a crate keeps its two newest hash dirs, older ones go (left: $left)"
 [ -e "$st/build/tiny/ccccccccccccccc1" ] && ok "a crate's only hash dir stays, however old" || no "a crate's only hash dir stays"
+
+# 0b. The lanes' own targets go every run, with plenty free: an idle one goes,
+# a fresh one stays (own-target.test.sh has the sweep's own rules).
+mkdir -p "$root/own-targets/aaaaaaaaaaaaaaaa" "$root/own-targets/bbbbbbbbbbbbbbbb" "$root/locks" "$root/wt-own"
+printf 'worktree=%s\nsession=-\nsession_from=-\nlast_use=%s\nlane_pid=-\n' "$root/wt-own" $(( $(date +%s) - 5 * 3600 )) > "$root/own-targets/aaaaaaaaaaaaaaaa/exp-target"
+printf 'worktree=%s\nsession=-\nsession_from=-\nlast_use=%s\nlane_pid=-\n' "$root/wt-own" "$(date +%s)" > "$root/own-targets/bbbbbbbbbbbbbbbb/exp-target"
+out="$(capped --dry-run)"
+grep -q "would remove .* $root/own-targets/aaaaaaaaaaaaaaaa (idle" <<<"$out" && [ -d "$root/own-targets/aaaaaaaaaaaaaaaa" ] && ok "a dry run names an idle own target and keeps it" || no "a dry run names an idle own target and keeps it ($out)"
+capped
+[ ! -e "$root/own-targets/aaaaaaaaaaaaaaaa" ] && ok "an idle own target goes, with plenty free" || no "an idle own target goes, with plenty free"
+[ -d "$root/own-targets/bbbbbbbbbbbbbbbb" ] && ok "a fresh own target stays" || no "a fresh own target stays"
+grep -q "own-target: removed .* $root/own-targets/aaaaaaaaaaaaaaaa" "$log" && ok "its removal is logged" || no "its removal is logged"
+
+# 0c. The size caps: oldest output first, a held profile skipped. A fresh
+# HOME and repos; caps in GB (KB / 1048576); plenty free, so only the caps run.
+h2="$root/home2"; r2="$root/repos2"
+mkdir -p "$h2/.cache" "$r2/Org"
+blob() { mkdir -p "$(dirname "$1")"; head -c $(($2 * 1024)) /dev/urandom > "$1"; touch -d "$3" "$1"; }
+st2="$r2/Org/caps.cargo-target"
+blob "$st2/debug/build/foo/aaaaaaaaaaaaaaaa/out/lib.a" 1024 '4 days ago'
+blob "$st2/debug/deps/liba.rlib" 2048 '3 days ago'
+blob "$st2/debug/deps/libb.rlib" 2048 '2 days ago'
+blob "$st2/debug/deps/libc.rlib" 2048 '1 day ago'
+blob "$st2/debug/deps/libd.rlib" 2048 '1 hour ago'
+blob "$st2/debug/deps/libe.rlib" 1024 '5 minutes ago'
+blob "$st2/release/deps/libold.rlib" 2048 '9 days ago'
+: > "$st2/release/.cargo-lock"
+(exec 9<"$st2/release/.cargo-lock"; exec sleep 300) & pids+=($!)
+sleep 0.3
+# caps with CARGO_TARGET_DIR kept from the caller's env.
+caps_cargo() { CAPS_KEEP_TARGET=1 caps "$@"; }
+caps() {
+  local -a vars=() flags=()
+  for a in "$@"; do case "$a" in *=*) vars+=("$a") ;; *) flags+=("$a") ;; esac; done
+  env $([ -n "${CAPS_KEEP_TARGET:-}" ] || echo -u CARGO_TARGET_DIR) PATH="$root/bin:$PATH" HOME="$h2" XDG_STATE_HOME="$root/state2" \
+    DISK_KEEPER_REPOS="$r2" DISK_KEEPER_RUNNERS="" DISK_KEEPER_TMP="$root/tmp" \
+    DISK_KEEPER_PRESSURE_SWEEP_GB=0 DISK_KEEPER_TARGET_GB=0 DISK_KEEPER_PRESSURE_GB=0 EXP_SESSION_MANIFEST_DIR="$root/manifests" \
+    EXP_OWN_TARGET_ROOT="$root/own-targets2" EXP_LANE_LOCK_ROOT="$root/locks" "${vars[@]}" \
+    bash "$here/disk-keeper.sh" ${flags[@]+"${flags[@]}"}
+}
+gb() { awk -v k="$1" 'BEGIN { printf "%.9f", k / 1048576 }'; }
+# ~12.3 MB in all; a 7.1 MB cap: the 4-day build unit, then a, b, c go (oldest
+# first); d (1 h) and e (5 min, too young) stay; release is held, its 9-day file stays.
+out="$(caps DISK_KEEPER_SHARED_CAP_GB="$(gb 7100)" --dry-run 2>&1)"
+[ -f "$st2/debug/deps/liba.rlib" ] && ok "a dry run of the cap deletes nothing" || no "a dry run of the cap deletes nothing"
+order="$(sed -n '/cap: .* over /,/cap: .* free /p' <<<"$out" | grep -o "would delete .* $st2/[^ ]*" | sed "s#.*$st2/##" | tr '\n' ' ')"
+[ "$order" = "debug/build/foo/aaaaaaaaaaaaaaaa debug/deps/liba.rlib debug/deps/libb.rlib debug/deps/libc.rlib " ] && ok "the shared cap names the oldest output first, and only what it needs" || no "the shared cap names the oldest output first ($order / $out)"
+grep -q "cap: skipped $st2/release: a build holds its lock" <<<"$out" && ok "a held profile is skipped and said" || no "a held profile is skipped and said ($out)"
+caps DISK_KEEPER_SHARED_CAP_GB="$(gb 7100)"
+left="$(cd "$st2" && find . -type f -name '*.rlib' -o -type f -name '*.a' | sort | tr '\n' ' ')"
+[ "$left" = "./debug/deps/libd.rlib ./debug/deps/libe.rlib ./release/deps/libold.rlib " ] && ok "the shared cap removes the oldest until under the cap; held and fresh output stays" || no "the shared cap removes the oldest until under the cap ($left)"
+grep -q "cap: $st2 .* over " "$root/state2/exponential/disk-keeper.log" && ok "the cap is logged" || no "the cap is logged"
+# CARGO_TARGET_DIR naming one of the repo targets (via a symlink, too) is capped once.
+ln -s "$st2" "$root/caps-link"
+CARGO_TARGET_DIR="$root/caps-link" caps_cargo DISK_KEEPER_SHARED_CAP_GB="$(gb 1)" --dry-run >"$root/caps-once.out" 2>&1
+n="$(grep -c "cap: .*caps.*\(cargo-target\|link\) .* over .*: oldest output first" "$root/caps-once.out")"
+[ "$n" = 1 ] && ok "a shared target that CARGO_TARGET_DIR also names is capped once" || no "a shared target that CARGO_TARGET_DIR also names is capped once ($n)"
+# Pressure: under DISK_KEEPER_PRESSURE_GB free, the smaller cap: d goes too.
+caps DISK_KEEPER_SHARED_CAP_GB="$(gb 7100)" DISK_KEEPER_PRESSURE_GB=100000000 DISK_KEEPER_SHARED_PRESSURE_CAP_GB="$(gb 3500)"
+[ ! -e "$st2/debug/deps/libd.rlib" ] && [ -e "$st2/debug/deps/libe.rlib" ] && [ -e "$st2/release/deps/libold.rlib" ] && ok "under pressure the smaller cap applies; fresh and held output still stays" || no "under pressure the smaller cap applies"
+
+# The own targets (exp-targets): one pool, oldest first, incremental sessions
+# included; a target whose lane_pid runs is held whole.
+ot2="$root/own-targets2"
+blob "$ot2/aaaaaaaaaaaaaaaa/debug/incremental/arc-1abc/s-old/dep-graph.bin" 2048 '3 days ago'
+blob "$ot2/aaaaaaaaaaaaaaaa/debug/deps/libx.rlib" 2048 '2 days ago'
+blob "$ot2/aaaaaaaaaaaaaaaa/debug/deps/liby.rlib" 2048 '1 hour ago'
+blob "$ot2/bbbbbbbbbbbbbbbb/debug/deps/libheld.rlib" 2048 '9 days ago'
+sleep 300 & pids+=($!)
+printf 'worktree=%s\nlane_pid=%s\n' "$root" "${pids[-1]}" > "$ot2/bbbbbbbbbbbbbbbb/exp-target"
+printf 'worktree=%s\nlane_pid=-\nlast_use=%s\n' "$root" "$(date +%s)" > "$ot2/aaaaaaaaaaaaaaaa/exp-target"
+# ~8 MB, a 4.1 MB cap: the 3-day incremental session, then libx; liby and the held target stay.
+caps DISK_KEEPER_OWN_CAP_GB="$(gb 4200)"
+[ ! -e "$ot2/aaaaaaaaaaaaaaaa/debug/incremental/arc-1abc" ] && [ ! -e "$ot2/aaaaaaaaaaaaaaaa/debug/deps/libx.rlib" ] && ok "the own-target cap removes the oldest artifacts first, incremental included" || no "the own-target cap removes the oldest artifacts first, incremental included"
+[ -e "$ot2/aaaaaaaaaaaaaaaa/debug/deps/liby.rlib" ] && ok "and stops once under the cap" || no "and stops once under the cap"
+[ -e "$ot2/bbbbbbbbbbbbbbbb/debug/deps/libheld.rlib" ] && ok "a target whose lane run works in it is held, however old" || no "a target whose lane run works in it is held"
+grep -q "cap: skipped $ot2/bbbbbbbbbbbbbbbb: its lane run" "$root/state2/exponential/disk-keeper.log" && ok "the held own target is said" || no "the held own target is said"
+# Pressure: DISK_KEEPER_OWN_PRESSURE_CAP_GB.
+caps DISK_KEEPER_PRESSURE_GB=100000000 DISK_KEEPER_SHARED_PRESSURE_CAP_GB=100 DISK_KEEPER_OWN_PRESSURE_CAP_GB="$(gb 2100)"
+[ ! -e "$ot2/aaaaaaaaaaaaaaaa/debug/deps/liby.rlib" ] && [ -e "$ot2/bbbbbbbbbbbbbbbb/debug/deps/libheld.rlib" ] && ok "under pressure the smaller own-target cap applies; the held one still stays" || no "under pressure the smaller own-target cap applies"
+
+# The CI caches: one pool across the git caches and every CI cargo target, an
+# untagged one (exp-ci's desktop-touched-target) included.
+c2="$h2/.cache"
+blob "$c2/exponential-ci/mirrors/old.git/objects/pack/p.pack" 2048 '2 days ago'; touch -d '2 days ago' "$c2/exponential-ci/mirrors/old.git/objects/pack" "$c2/exponential-ci/mirrors/old.git/objects" "$c2/exponential-ci/mirrors/old.git"
+blob "$c2/exponential-ci/ecode/new.git/objects/pack/p.pack" 2048 '1 hour ago'; touch -d '1 hour ago' "$c2/exponential-ci/ecode/new.git/objects/pack" "$c2/exponential-ci/ecode/new.git/objects" "$c2/exponential-ci/ecode/new.git"
+blob "$c2/exponential-ci/ecode/held.git/objects/pack/p.pack" 2048 '5 days ago'; touch -d '4 days ago' "$c2/exponential-ci/ecode/held.git/objects/pack" "$c2/exponential-ci/ecode/held.git/objects" "$c2/exponential-ci/ecode/held.git"
+touch -d '1 hour ago' "$c2/exponential-ci/ecode/held.git/FETCH_HEAD"
+: > "$c2/exponential-ci/ecode/held.git.lock"
+(exec 9<"$c2/exponential-ci/ecode/held.git.lock"; exec sleep 300) & pids+=($!)
+dt="$c2/exp-ci/desktop-touched-target"
+mkdir -p "$dt"; echo '{}' > "$dt/.rustc_info.json"
+blob "$dt/debug/deps/libci.rlib" 2048 '1 day ago'
+sleep 0.3
+# ~6+2 MB in the pool, a 4.5 MB cap: only the CI target's artifact goes; every
+# git cache stays (old.git, fetched 2 days ago, is within CI_CACHE_DAYS), and
+# the pool says it is still over because of them.
+caps DISK_KEEPER_CI_CAP_GB="$(gb 4600)" DISK_KEEPER_CI_CACHE_DAYS=30
+[ -e "$c2/exponential-ci/mirrors/old.git/objects/pack/p.pack" ] && ok "a git cache fetched within CI_CACHE_DAYS is never removed by size" || no "a git cache fetched within CI_CACHE_DAYS is never removed by size"
+grep -q "cap: CI caches still over cap: .* in git caches in use" "$root/state2/exponential/disk-keeper.log" && ok "still over with only git caches left: said, not deleted" || no "still over with only git caches left: said, not deleted"
+[ ! -e "$dt/debug/deps/libci.rlib" ] && ok "the CI pool includes the untagged desktop-touched-target" || no "the CI pool includes the untagged desktop-touched-target"
+[ -e "$c2/exponential-ci/ecode/new.git" ] && ok "a recently fetched git cache stays" || no "a recently fetched git cache stays"
+[ -e "$c2/exponential-ci/ecode/held.git" ] && ok "a git cache whose .git.lock is held stays" || no "a git cache whose .git.lock is held stays"
+# A fresh git cache over the cap on its own stays.
+blob "$c2/exponential-ci/ecode/big.git/objects/pack/p.pack" 4096 '10 minutes ago'
+caps DISK_KEEPER_CI_CAP_GB="$(gb 1024)" DISK_KEEPER_CI_CACHE_DAYS=30
+[ -e "$c2/exponential-ci/ecode/big.git/objects/pack/p.pack" ] && ok "a fresh git cache over the cap stays" || no "a fresh git cache over the cap stays"
+# The whole-target rule now sees the untagged CI target too.
+blob "$dt/debug/deps/libci2.rlib" 64 '1 day ago'
+caps DISK_KEEPER_CI_TARGET_GB=0 DISK_KEEPER_CI_CACHE_DAYS=30
+[ ! -e "$dt" ] && ok "DISK_KEEPER_CI_TARGET_GB now finds ~/.cache/exp-ci/desktop-touched-target" || no "DISK_KEEPER_CI_TARGET_GB now finds ~/.cache/exp-ci/desktop-touched-target"
+kill "${pids[@]}" 2>/dev/null; wait 2>/dev/null; pids=()
+
+# 0d. The pressure sweep: whole targets, oldest first, until UNTIL is free; a
+# live one by each rule stays. Its own HOME and repos; free disk faked at 0 KB
+# (DISK_KEEPER_TEST_FREE_KB) so the sweep runs and counts what it frees.
+h3="$root/home3"; r3="$root/repos3"; ot3="$h3/.cache/exp-targets"
+wts="$r3/Org/app.worktrees"
+mkdir -p "$h3/.cache" "$wts"
+cargo_t() { mkdir -p "$1"; echo '{}' > "$1/.rustc_info.json"; blob "$1/debug/deps/lib.rlib" "$2" "$3"; touch -d "$3" "$1/.rustc_info.json"; }
+# Idle: A (own, 3 days), B (worktree apps/desktop/target, 2 days), C (session rig, 1 day).
+cargo_t "$ot3/aaaaaaaaaaaaaaaa" 2048 '3 days ago'
+printf 'worktree=%s\nowner=sa\nsession=-\nsession_from=-\nlast_use=%s\nlane_pid=-\n' "$wts" "$(date +%s)" > "$ot3/aaaaaaaaaaaaaaaa/exp-target"
+touch -d '3 days ago' "$ot3/aaaaaaaaaaaaaaaa/exp-target"
+cargo_t "$wts/wt-b/apps/desktop/target" 2048 '2 days ago'
+cargo_t "$h3/.cache/exp-cccccccc/target" 2048 '1 day ago'
+# Live, all older than the idle ones: by lane_pid, cwd, CARGO_TARGET_DIR, a held lock, a fresh write.
+cargo_t "$ot3/1111111111111111" 1024 '9 days ago'
+sleep 300 & pids+=($!)
+printf 'worktree=%s\nlane_pid=%s\n' "$wts" "${pids[-1]}" > "$ot3/1111111111111111/exp-target"; touch -d '9 days ago' "$ot3/1111111111111111/exp-target"
+cargo_t "$wts/wt-cwd/target" 1024 '9 days ago'
+(cd "$wts/wt-cwd/target/debug" && exec sleep 300) & pids+=($!)
+cargo_t "$h3/.cache/exp-dddddddd/target" 1024 '9 days ago'
+env CARGO_TARGET_DIR="$h3/.cache/exp-dddddddd/target" sleep 300 & pids+=($!)
+cargo_t "$wts/wt-lock/apps/desktop/target" 1024 '9 days ago'
+: > "$wts/wt-lock/apps/desktop/target/debug/.cargo-lock"; touch -d '9 days ago' "$wts/wt-lock/apps/desktop/target/debug/.cargo-lock"
+(exec 9<"$wts/wt-lock/apps/desktop/target/debug/.cargo-lock"; exec sleep 300) & pids+=($!)
+cargo_t "$wts/wt-fresh/target" 1024 '9 days ago'
+blob "$wts/wt-fresh/target/debug/deps/new.rlib" 8 '5 minutes ago'
+# Never candidates: a shared target, a non-cargo `target`, source, exp-ci's target.
+cargo_t "$r3/Org/app.cargo-target" 1024 '9 days ago'
+blob "$wts/wt-src/target/notes.txt" 8 '9 days ago'
+blob "$wts/wt-b/src/main.rs" 8 '9 days ago'
+cargo_t "$h3/.cache/exp-ci/target" 1024 '9 days ago'
+sleep 0.3
+sweep() {
+  env -u CARGO_TARGET_DIR PATH="$root/bin:$PATH" HOME="$h3" XDG_STATE_HOME="$root/state3" \
+    DISK_KEEPER_REPOS="$r3" DISK_KEEPER_RUNNERS="" DISK_KEEPER_TMP="$root/tmp" \
+    DISK_KEEPER_TARGET_GB=0 DISK_KEEPER_PRESSURE_GB=0 EXP_SESSION_MANIFEST_DIR="$root/manifests" \
+    EXP_OWN_TARGET_ROOT="$ot3" EXP_OWN_TARGET_IDLE_HOURS=100000 EXP_LANE_LOCK_ROOT="$root/locks" \
+    DISK_KEEPER_TEST_FREE_KB=0 DISK_KEEPER_PRESSURE_SWEEP_GB=1 "$@" bash "$here/disk-keeper.sh"
+}
+log3="$root/state3/exponential/disk-keeper.log"
+# UNTIL = 3000 KB: A (2 MB) then B (4 MB freed) and it stops; C stays.
+sweep DISK_KEEPER_PRESSURE_SWEEP_UNTIL_GB="$(gb 3000)"
+[ ! -e "$ot3/aaaaaaaaaaaaaaaa" ] && [ ! -e "$wts/wt-b/apps/desktop/target" ] && ok "the pressure sweep removes idle targets, oldest first" || no "the pressure sweep removes idle targets, oldest first ($(cat "$log3"))"
+[ -e "$h3/.cache/exp-cccccccc/target" ] && ok "it stops once UNTIL is free" || no "it stops once UNTIL is free"
+order="$(grep -o 'pressure sweep: removed .*' "$log3" | sed 's/.* MB //; s/ (.*//' | tr '\n' ' ')"
+[ "$order" = "$ot3/aaaaaaaaaaaaaaaa $wts/wt-b/apps/desktop/target " ] && ok "oldest first, in order" || no "oldest first, in order ($order)"
+grep -q "removed .* $ot3/aaaaaaaaaaaaaaaa (own target of $wts (owner sa" "$log3" && grep -q "removed .* $wts/wt-b/apps/desktop/target (worktree wt-b)" "$log3" && ok "each removal is logged with its size and owner" || no "each removal is logged with its size and owner"
+[ -f "$wts/wt-b/src/main.rs" ] && ok "the worktree's source stays" || no "the worktree's source stays"
+[ -z "$(find "$ot3" "$wts" -name '.gone-*' 2>/dev/null)" ] && ok "no .gone-* is left" || no "no .gone-* is left"
+# UNTIL far away: every idle target goes; every live one and every non-candidate stays.
+sweep DISK_KEEPER_PRESSURE_SWEEP_UNTIL_GB=100000
+[ ! -e "$h3/.cache/exp-cccccccc/target" ] && ok "with UNTIL far away the last idle target goes too" || no "with UNTIL far away the last idle target goes too"
+for t in "$ot3/1111111111111111:its lane run" "$wts/wt-cwd/target:cwd" "$h3/.cache/exp-dddddddd/target:CARGO_TARGET_DIR" \
+  "$wts/wt-lock/apps/desktop/target:lock" "$wts/wt-fresh/target:fresh write"; do
+  d="${t%%:*}"; why="${t#*:}"
+  [ -e "$d/debug/deps/lib.rlib" ] && ok "a live target stays ($why)" || no "a live target stays ($d $why)"
+done
+for d in "$r3/Org/app.cargo-target" "$wts/wt-src/target" "$h3/.cache/exp-ci/target"; do
+  [ -e "$d" ] && ok "never a candidate: $d" || no "never a candidate: $d"
+done
+grep -q "live, kept $h3/.cache/exp-dddddddd/target (a process's CARGO_TARGET_DIR names it)" "$log3" && ok "a live target is said with its reason" || no "a live target is said with its reason"
+kill "${pids[@]}" 2>/dev/null; wait 2>/dev/null; pids=()
 
 [ "$fails" -eq 0 ] && echo "all disk keeper checks passed" || { echo "$fails disk keeper check(s) failed"; exit 1; }

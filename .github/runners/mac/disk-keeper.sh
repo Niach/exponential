@@ -78,7 +78,10 @@
 # (30: warn below it after cleaning), DISK_KEEPER_REPOS (~/Exponential/repos:
 # where the repos and their worktrees live), CARGO_TARGET_DIR, DISK_KEEPER_SESSION_DAYS
 # (7), DISK_KEEPER_SCCACHE_GB (8), DISK_KEEPER_BUILD_MINUTES (60), DISK_KEEPER_SWAP_WARN_GB
-# (8), EXP_SESSION_MANIFEST_DIR (the session manifests).
+# (8), EXP_SESSION_MANIFEST_DIR (the session manifests), EXP_OWN_TARGET_IDLE_HOURS (4),
+# EXP_OWN_TARGET_ROOT (~/.cache/exp-targets).
+# Step 0, every run: the lanes' own targets (`lane.sh --own-target`), swept by
+# scripts/lanes/own-target.sh once their session ended or idle for 4 h.
 set -uo pipefail
 
 TARGET_GB="${DISK_KEEPER_TARGET_GB:-45}"
@@ -166,6 +169,24 @@ clean_cargo_target() {
       < <(find "$p/incremental" -mindepth 1 -maxdepth 1 -mtime +0 -print0 2>/dev/null)
   done < <(find "$t" -mindepth 2 -maxdepth 3 -type d -name deps -print0 2>/dev/null | xargs -0 -n1 dirname 2>/dev/null | tr '\n' '\0')
 }
+
+# 0. The lanes' own targets (`lane.sh --own-target`, ~/.cache/exp-targets/<hash>),
+# every run, whatever the free space: `own-target.sh sweep` removes each one whose
+# session ended or that sat idle for EXP_OWN_TARGET_IDLE_HOURS (4), never while a
+# lane run works in its worktree. A timer of its own: no lane slot, no queue, no
+# session, so the 30 GB floor never refuses it. The installed copy sits beside
+# this script; a run from the checkout finds the repo's.
+ot=""
+for f in "$(cd "$(dirname "$0")" && pwd)/own-target.sh" "$(cd "$(dirname "$0")" && pwd)/../../../scripts/lanes/own-target.sh"; do
+  [ -f "$f" ] && { ot="$f"; break; }
+done
+if [ -n "$ot" ]; then
+  while IFS= read -r line; do
+    case "$line" in "own-target: keeps "*) [ "$MODE" = "dry-run" ] && log "$line" ;; "") ;; *) log "$line" ;; esac
+  done < <(sh "$ot" sweep $([ "$MODE" = "dry-run" ] && echo --dry-run) 2>&1)
+else
+  log "WARN own-target.sh not found beside $0: own targets not swept (re-run install-disk-keeper.sh)"
+fi
 
 start="$(free_gb)"
 if [ "$MODE" != "dry-run" ] && [ "$start" -ge "$TARGET_GB" ]; then

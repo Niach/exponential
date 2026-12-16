@@ -60,13 +60,18 @@ class InstallTrustViewModel @Inject constructor(
     private val auth: AuthRepository,
     private val nodes: EnetNodeManager,
     holder: DatabaseHolder,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
-    val snapshot: StateFlow<InstallTrustSnapshot> = combine(auth.activeAccountId, nodes.trust.snapshots) { accountId, snapshots ->
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+
+    val snapshot: StateFlow<InstallTrustSnapshot> = combine(screenAccountId, nodes.trust.snapshots) { accountId, snapshots ->
         accountId?.let { snapshots[it] } ?: InstallTrustSnapshot.NONE
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InstallTrustSnapshot.NONE)
 
     /** A team-mate's name by user id (a Reset row's title leads with it). */
-    val memberNames: StateFlow<Map<String, String>> = accountDatabaseFlow(auth, holder)
+    val memberNames: StateFlow<Map<String, String>> = accountDatabaseFlow(screenAccountId, holder)
         .scopedQuery(emptyList()) { it.userDao().observeAll() }
         .map { users -> users.mapNotNull { user -> user.name?.let { user.id to it } }.toMap() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
@@ -81,7 +86,7 @@ class InstallTrustViewModel @Inject constructor(
     fun remove(row: TrustRow) = run("remove") { accountId -> nodes.trust.remove(accountId, row) }
 
     private fun run(verb: String, body: suspend (String) -> Unit) {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 body(accountId)

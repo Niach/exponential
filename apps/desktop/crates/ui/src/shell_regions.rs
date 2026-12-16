@@ -29,7 +29,7 @@ use crate::settings::SettingsSection;
 /// What the sidebar document draws itself; the rest is the IDE's own until
 /// its region moves (the header, the footer). `chats` is eDE's rail list
 /// (#EDE-65); the IDE lists its chats under Chats.
-const PRUNED: &[&str] = &["header", "switcher_menu", "chats"];
+const PRUNED: &[&str] = &["header", "chats"];
 
 /// #EXP-2124: the Getting started row, under the scrolling rows (the main
 /// mount keeps it; the header and footer mounts drop it).
@@ -41,7 +41,7 @@ const GETTING_STARTED: &str = "ide_getting_started";
 const CORNER: &str = "corner";
 
 /// What the footer's mount leaves out: everything but the corner.
-const FOOTER_PRUNED: &[&str] = &["header", "switcher_menu", "chats", "ide_nav", "scroll", GETTING_STARTED];
+const FOOTER_PRUNED: &[&str] = &["header", "chats", "ide_nav", "scroll", GETTING_STARTED];
 
 /// The footer's account: the avatar's hue key and label, its decoded image
 /// (`None` = signed out: the generic person).
@@ -2591,10 +2591,9 @@ impl HostPlugin for TabHost {
 /// corners.
 const HEADER_PRUNED: &[&str] = &["ide_nav", "scroll", GETTING_STARTED, "corner"];
 
-/// The left column's header (#EXP-1725): the team switcher, the inbox,
-/// search and new, the rail toggle: `sidebar.json`'s header and its
-/// switcher menu, mounted on their own so the header stays fixed while the
-/// rail and the settings nav slide under it.
+/// The left column's header (#EXP-1725): the brand, the inbox, search and
+/// new (#EXP-2782: no switcher): `sidebar.json`'s header, mounted on its own
+/// so it stays fixed while the rail and the settings nav slide under it.
 pub(crate) struct HeaderRegion {
     view: Entity<SurfaceView>,
     team: Rc<RefCell<Option<Option<crate::markdown::CachedImage>>>>,
@@ -2615,28 +2614,17 @@ impl HeaderRegion {
         })
     }
 
-    /// #EXP-2027: the brand (no team is active: the team switcher is gone;
-    /// its menu keeps the Local desktops), the inbox, search and New issue.
+    /// #EXP-2027: the brand (no team is active), the inbox, search and New
+    /// issue. #EXP-2782: no switcher at all (no Local desktops menu either).
     pub(crate) fn refresh(&mut self, nav: &Entity<Navigation>, cx: &mut gpui::Context<Self>) {
-        let locals = crate::local_desktops::entries(cx);
-        let on_local = locals.iter().any(|(_, _, current)| *current);
-        let sections = vec![json!({
-            "kind": "local", "id": "local", "label": "Local desktops",
-            "entries": locals.iter().map(|(id, name, current)| json!({"kind": "local", "id": id, "name": name, "current": current, "dotIcon": Value::Null})).collect::<Vec<_>>(),
-        })];
-        let name = locals.iter().find(|(_, _, current)| *current).map(|(_, name, _)| name.clone()).unwrap_or_else(|| "Exponential".to_string());
-        let value = json!({
-            "switcher": {"current": {"name": name}, "sections": sections},
-            "ide": {"teamMark": "brand-exponential", "chevron": if locals.is_empty() { Value::Null } else { json!("nav-team-switcher") }, "inbox": "ide:inbox", "noBoard": active_board_id(nav, cx).is_none(), "signedIn": false, "onLocal": on_local},
-        });
+        let value = json!({"teamMark": "brand-exponential", "inbox": "ide:inbox", "noBoard": active_board_id(nav, cx).is_none(), "signedIn": false});
         if self.shown.as_ref() == Some(&value) {
             self.view.update(cx, |_, cx| cx.notify());
             return;
         }
         self.shown = Some(value.clone());
         self.view.update(cx, |view, cx| {
-            let _ = view.set_data("/shell/switcher", Some(value["switcher"].clone()), cx);
-            let _ = view.set_data("/shell/ide", Some(value["ide"].clone()), cx);
+            let _ = view.set_data("/shell/ide", Some(value), cx);
         });
     }
 
@@ -2695,7 +2683,6 @@ impl HostPlugin for HeaderHost {
 
     fn on_function_call(&self, event: &FunctionCallEvent, cx: &mut App) {
         let nav = self.nav.clone();
-        let args = event.args.clone();
         match (event.name.as_str(), event.component_id.as_str()) {
             ("ede_start_menu", _) => self.in_window(cx, |window, cx| crate::search_sheet::open_search(window, cx)),
             ("ede_launch", "new" | "rail_new") => self.in_window(cx, move |window, cx| {
@@ -2703,33 +2690,8 @@ impl HostPlugin for HeaderHost {
                     crate::issue_draft_screen::open_new_from_rail(window, cx, board);
                 }
             }),
-            ("ede_switcher", _) => self.in_window(cx, move |window, cx| {
-                let id = args["id"].as_str().unwrap_or_default().to_string();
-                match (args["action"].as_str(), args["kind"].as_str()) {
-                    (Some("pick"), Some("local")) => {
-                        crate::local_desktops::enter(&id, cx);
-                    }
-                    (Some("new"), _) => {
-                        crate::local_desktops::create(cx);
-                    }
-                    (Some("connect"), _) => crate::local_desktops::leave(cx),
-                    _ => {}
-                }
-            }),
             _ => {}
         }
-    }
-
-    fn on_action(&self, event: &ActionEvent, cx: &mut App) {
-        if event.name != "ide_switcher" {
-            return;
-        }
-        let action = event.context["action"].as_str().unwrap_or_default().to_string();
-        self.in_window(cx, move |window, cx| match action.as_str() {
-            "new_team" => window.dispatch_action(Box::new(crate::actions::CreateTeam), cx),
-            "join_team" => window.dispatch_action(Box::new(crate::actions::JoinTeam), cx),
-            _ => {}
-        });
     }
 }
 

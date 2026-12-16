@@ -154,6 +154,13 @@ impl SyncManager {
         self.deltas_rx.clone()
     }
 
+    /// A delta as a shape thread sends it once its batch is in the store
+    /// (tests of what follows one).
+    #[doc(hidden)]
+    pub fn send_for_test(&self, delta: ShapeDelta) {
+        let _ = self.deltas_tx.send(delta);
+    }
+
     /// Start (or restart) one account's pipeline: open the per-account store
     /// and spawn the 16 shape threads (§5.3), each named after its shape.
     /// Returns `Ok(false)` when the account is already running (no-op); a

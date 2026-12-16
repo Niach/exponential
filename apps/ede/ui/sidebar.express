@@ -1,19 +1,20 @@
 # Exponential Desktop's factory sidebar (#EDE-44, #EDE-65): the IDE's icon rail for good, a 56 px top
 # layer surface on the left edge, black like the IDE's (the IDE's ground: no Sidebar fill), standing
 # on the taskbar (the taskbar spans the bottom edge and holds the start, chat and new-issue buttons).
-# No 272 px column, no rail toggle, no workspaces, search, inbox, Needs you or team switcher here (the
-# start menu holds the switcher and Settings). It lists only the chats, flattened, most recent first:
+# No 272 px column, no rail toggle, no workspaces, search, inbox or Needs you here (the start menu
+# holds Settings; #EXP-2782: no account or team switcher anywhere). It lists only the chats, flattened, most recent first:
 # /shell/chats [{id, title, glyph}] from uicore-model's chatRows (packages/uicore/fixtures/shell.json
 # `chats`): the current team's or Local desktop's root sessions, each the agent's mark as in the IDE's
 # rail (`agent:claude`, `agent:codex`, with THE count badge as `ide:badge:count:<tone>:<label>|<glyph>`,
 # else its working dot as `ide:badge:dot:green|<glyph>`); a press opens the chat (ede_chat {sessionId}: eDE's chat on that
 # session, on a Local desktop and on a team alike; the Exponential app's session
 # (exponential://session/<id>) only when the team's chat cannot open it). The IDE mounts this document
-# too (#EXP-1725): its rail and column are the shared nodes (the header (the brand, search and new;
-# the switcher keeps Local desktops), the ide_* sections it fills from /shell/ide
+# too (#EXP-1725): its rail and column are the shared nodes (the header: the brand (#EXP-2782: no
+# account or team switcher, not pressable; Local desktops open from the tree), search and new;
+# the ide_* sections it fills from /shell/ide
 # (packages/uicore/fixtures/ide-sidebar.express), and the corner, the IDE's footer at the sidebar's bottom under the
 # scrolling rows: the member's account (the avatar `/shell/ide/me`, the first name
-# `/shell/ide/meName`, the switcher chevron; its Menu = web's account menu: What's new, About, Sign
+# `/shell/ide/meName`, the chevron; its Menu = web's account menu: What's new, About, Sign
 # out = ide_account {value}), the Computer button (Terminal, Files, Source control, Version history,
 # the trunk's failure badge) and Settings (the personal settings, settings-nav.json
 # `desktopNavs.personal`), #EXP-1741; the IDE mounts the corner on its own below its Getting started
@@ -40,7 +41,7 @@
 # revealTrailing (hover; a device's mark gives way to its gear: swap), no `hover` data; a session item's right-click Menu holds Remove from
 # sidebar (ide_session {team, id} with {value: remove}). An Active row (kind active) opens its chat
 # (ide_open {kind: active, id: its root}) and wears its team's mark on its glyph. The host functions: ede_chat,
-# ede_start_menu, ede_launch, ede_switcher. #EXP-2124 (domain-contract sidebar-menus.json): ide_nav
+# ede_start_menu, ede_launch. #EXP-2124 (domain-contract sidebar-menus.json): ide_nav
 # opens with the viewer's Assistant (id assistant: its name, the brand mark the IDE paints, its count;
 # a press opens its chat) and EVERY row has a right-click Menu (openOn contextmenu) whose items are its
 # kind's row of THE table, spelled out here and written again by the IDE from domain::sidebar_menus (a
@@ -54,40 +55,19 @@
 # ide_getting_started is the Getting started row under the scrolling rows (while
 # /shell/ide/gettingStarted); the account row's right-click opens its own click menu
 # (ide_account_context).
-surface("sidebar", extensions={ede: {layer: "top", anchor: ["top", "left", "bottom"], size: {width: 56}, exclusiveZone: 56, keyboard: "on-demand", functions: ["ede_rail", "ede_start_menu", "ede_chat", "ede_launch", "ede_switcher"]}})
+surface("sidebar", extensions={ede: {layer: "top", anchor: ["top", "left", "bottom"], size: {width: 56}, exclusiveZone: 56, keyboard: "on-demand", functions: ["ede_rail", "ede_start_menu", "ede_chat", "ede_launch"]}})
 $/shell/chats = []
 $/shell/rail = true
-$/shell/switcher/connection/account = ""
-$/shell/switcher/connection/connected = false
-$/shell/switcher/connection/onLocal = true
-$/shell/switcher/current/id = "local"
-$/shell/switcher/current/kind = "local"
-$/shell/switcher/current/name = "Local"
-$/shell/switcher/entries = [{kind: "local", id: "local", name: "Local", current: true}]
 root = Box(style={display: "flex", flexDirection: "column", height: "100%", paddingTop: "$spacing.sm", paddingBottom: "$spacing.sm", paddingLeft: "$spacing.xs", paddingRight: "$spacing.xs", backgroundColor: "$color.background"}, children=[sidebar])
 sidebar = Sidebar(width=264, collapseBelow="never", collapsed=$/shell/rail, rail=true, children=[], slots={sidebar: "column"}, style={flexGrow: 1, minHeight: 0})
-column = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xs", flexGrow: 1, minHeight: 0}, children=[header, switcher_menu, scroll, ide_getting_started, corner])
-header = Stack(direction="horizontal", gap="xs", align="center", children=[switcher, ide_inbox, search, new])
-switcher = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm", height: 40, paddingLeft: "$spacing.xs", paddingRight: "$spacing.xs", borderRadius: "$radius.md", flexGrow: 1, minWidth: 0}, pressable=true, children=[ide_switcher_mark, switcher_name, ide_switcher_chevron])
-ide_switcher_mark = Icon(name=$/shell/ide/teamMark, style={width: 28, height: 28}, visible=cond(if=$/shell/ide/teamMark, then=true, else=false))
-switcher_name = Text(text=$/shell/switcher/current/name, variant="label", lines=1)
-ide_switcher_chevron = Icon(name=$/shell/ide/chevron, size="sm", tone="neutral", visible=cond(if=$/shell/ide/chevron, then=true, else=false))
+column = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xs", flexGrow: 1, minHeight: 0}, children=[header, scroll, ide_getting_started, corner])
+header = Stack(direction="horizontal", gap="xs", align="center", children=[brand, ide_inbox, search, new])
+brand = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm", height: 40, paddingLeft: "$spacing.xs", paddingRight: "$spacing.xs", flexGrow: 1, minWidth: 0}, children=[ide_brand_mark, brand_name])
+ide_brand_mark = Icon(name=$/shell/ide/teamMark, style={width: 28, height: 28}, visible=cond(if=$/shell/ide/teamMark, then=true, else=false))
+brand_name = Text(text="Exponential", variant="label", lines=1)
 ide_inbox = Icon(name=$/shell/ide/inbox, style={width: 32, height: 32}, visible=cond(if=$/shell/ide/inbox, then=true, else=false))
 search = Button(label="Search", icon="nav-search", variant="ghost", size="icon", on={press: ede_start_menu(toggle=true)})
 new = Button(label="New issue", icon="nav-create-issue", variant="default", size="icon", on={press: ede_launch(app="at.exponential")}, visible=not(value=cond(if=$/shell/ide/noBoard, then=true, else=false)))
-switcher_menu = Popover(side="bottom", align="start", anchor=switcher, children=[switcher_list])
-switcher_list = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xxs", width: 240, padding: "$spacing.xs"}, children=[switcher_sections, switcher_section, switcher_sep, switcher_connect, ide_switcher_new_team, ide_switcher_join])
-switcher_sections = List(gap="xs", children=_template($/shell/switcher/sections, switcher_section, key="id"))
-switcher_section = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xxs"}, children=[switcher_section_label, switcher_entries, switcher_entry])
-switcher_section_label = Text(text=$label, variant="caption", lines=1)
-switcher_entries = List(gap="none", children=_template($entries, switcher_entry, key="id"))
-switcher_entry = Row(title=$name, selected=$current, density="compact", pressable=true, slots={leading: "switcher_entry_avatar", trailing: "ide_switcher_entry_dot"}, on={press: ede_switcher(account=$account, action="pick", id=$id, kind=$kind)})
-switcher_entry_avatar = Avatar(name=$name, size="sm")
-ide_switcher_entry_dot = Icon(name=$dotIcon, size="sm", visible=cond(if=$dotIcon, then=true, else=false))
-switcher_sep = Separator()
-switcher_connect = Row(title="Connect Exponential", icon="brand-exponential", density="compact", pressable=true, on={press: ede_switcher(action="connect")}, visible=not(value=or(values=[cond(if=$/shell/switcher/connection/connected, then=true, else=false), cond(if=$/shell/ide/signedIn, then=true, else=false)])))
-ide_switcher_new_team = Row(title="New team", icon="ui-add", density="compact", pressable=true, on={press: Event("ide_switcher", {action: "new_team"})}, visible=cond(if=$/shell/ide/signedIn, then=true, else=false))
-ide_switcher_join = Row(title="Join team", icon="ui-invite", density="compact", pressable=true, on={press: Event("ide_switcher", {action: "join_team"})}, visible=cond(if=$/shell/ide/signedIn, then=true, else=false))
 ide_nav = List(gap="none", children=_template($/shell/ide/nav, ide_nav_node, key="id"), visible=not(value=eq(a=len(value=$/shell/ide/nav), b=0)))
 ide_nav_node = Box(style={display: "flex", flexDirection: "column"}, children=[ide_nav_assistant_menu, ide_nav_compose_menu, ide_nav_page_menu])
 ide_nav_assistant_menu = Menu(items=[{label: "Open", value: "open", icon: "ui-arrow-right"}, {label: "Open in new tab", value: "open-new-tab", icon: "ui-external-link"}, {kind: "separator"}, {label: "Compact conversation", value: "compact", icon: "coding-compact"}, {label: "New conversation", value: "new-conversation", icon: "action-chat"}, {kind: "separator"}, {label: "Settings", value: "settings", icon: "nav-settings"}], side="bottom", align="start", openOn="contextmenu", children=[ide_nav_assistant_row], on={select: Event("ide_menu", {kind: $id, id: $id})}, visible=eq(a=$id, b="assistant"))

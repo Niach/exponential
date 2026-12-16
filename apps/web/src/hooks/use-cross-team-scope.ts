@@ -1,11 +1,8 @@
 import type { Team } from "@/db/schema"
 
-// EXP-1186: on a PHONE only the Issues tab is team-scoped (it has the board
-// picker). Reviews, the Agent page's Running + Recent runs, Actions and the
-// tab bar's dots read EVERY member team, like the inbox — ×3 with iOS and
-// Android. md+ web keeps the active team (the sidebar's team picker scopes
-// it). Lists group one band per team ONLY while the person is in more than
-// one team, so a single-team phone stays pixel-identical to before.
+// EXP-1186: lists that read every member team group one band per team, in
+// this order. #EXP-2782: there is no active team, so nothing here narrows
+// to one.
 
 /** The canonical team order the per-team bands follow: name, then id. */
 export function compareTeams(
@@ -15,31 +12,4 @@ export function compareTeams(
   const byName = left.name.localeCompare(right.name)
   if (byName !== 0) return byName
   return left.id < right.id ? -1 : left.id > right.id ? 1 : 0
-}
-
-export interface CrossTeamScope {
-  /** The teams the surface reads: every member team on a phone, else the
-   *  active one. Ordered by `compareTeams`. */
-  teams: Team[]
-  /** Their ids, sorted — a stable live-query dependency. */
-  teamIds: string[]
-  /** Group the list one band per team (phone AND more than one team). */
-  grouped: boolean
-}
-
-/** Pure: what a surface reads for the active team + the member teams. */
-export function crossTeamScope(
-  activeTeam: Team | null | undefined,
-  memberTeams: readonly Team[],
-  phone: boolean
-): CrossTeamScope {
-  // Until the memberships land (or off the phone) the active team alone.
-  const teams =
-    phone && memberTeams.length > 0
-      ? [...memberTeams].sort(compareTeams)
-      : activeTeam
-        ? [activeTeam]
-        : []
-  const teamIds = teams.map((team) => team.id).sort()
-  return { teams, teamIds, grouped: phone && teams.length > 1 }
 }

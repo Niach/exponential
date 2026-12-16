@@ -947,6 +947,155 @@
           }
         ]
       }
+    },
+    {
+      "id": "micro-task-list",
+      "component": "List",
+      "title": "Task list",
+      "node": {
+        "id": "root",
+        "component": "Stack",
+        "props": {
+          "gap": "sm",
+          "align": "stretch"
+        },
+        "children": [
+          {
+            "id": "title",
+            "component": "Text",
+            "props": {
+              "text": "Tasks",
+              "variant": "title",
+              "align": "center"
+            }
+          },
+          {
+            "id": "list",
+            "component": "List",
+            "props": {
+              "direction": "vertical",
+              "divided": true
+            },
+            "children": [
+              {
+                "id": "t1",
+                "component": "Row",
+                "props": {
+                  "title": "Fix the CI gate",
+                  "icon": "coding-running"
+                }
+              },
+              {
+                "id": "t2",
+                "component": "Row",
+                "props": {
+                  "title": "Review the PR",
+                  "icon": "coding-needs-input"
+                }
+              },
+              {
+                "id": "t3",
+                "component": "Row",
+                "props": {
+                  "title": "Ship 0.14",
+                  "icon": "coding-ended"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "micro-question",
+      "component": "Button",
+      "title": "Question",
+      "node": {
+        "id": "root",
+        "component": "Stack",
+        "props": {
+          "gap": "sm",
+          "align": "stretch"
+        },
+        "children": [
+          {
+            "id": "q",
+            "component": "Text",
+            "props": {
+              "text": "CI is green. Merge the PR now?",
+              "variant": "title",
+              "align": "center"
+            }
+          },
+          {
+            "id": "merge",
+            "component": "Button",
+            "props": {
+              "label": "Merge",
+              "variant": "default"
+            },
+            "on": {
+              "press": {
+                "event": {
+                  "name": "reply",
+                  "context": {
+                    "text": "Merge"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "later",
+            "component": "Button",
+            "props": {
+              "label": "Later",
+              "variant": "secondary"
+            },
+            "on": {
+              "press": {
+                "event": {
+                  "name": "reply",
+                  "context": {
+                    "text": "Later"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "micro-reply",
+      "component": "Text",
+      "title": "Text reply",
+      "node": {
+        "id": "root",
+        "component": "Stack",
+        "props": {
+          "gap": "sm"
+        },
+        "children": [
+          {
+            "id": "from",
+            "component": "Text",
+            "props": {
+              "text": "Exponential",
+              "variant": "caption"
+            }
+          },
+          {
+            "id": "reply",
+            "component": "Text",
+            "props": {
+              "text": "The build is green again. Two tests were flaky, so I ran them once more and merged the PR.",
+              "variant": "body",
+              "align": "center"
+            }
+          }
+        ]
+      }
     }
   ]
 }

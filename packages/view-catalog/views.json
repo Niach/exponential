@@ -7153,7 +7153,8 @@
         },
         "anchorDelayMs": 2500,
         "env": {
-          "EXP_DEV_COMPOSER_MENU": "teams"
+          "EXP_DEV_COMPOSER_MENU": "teams",
+          "EXP_DEV_NEW_COMPOSER_TAB": "coding-device"
         }
       },
       "notes": {
@@ -10231,6 +10232,51 @@
       }
     },
     {
+      "id": "ede-applet-device",
+      "group": "ede",
+      "title": "Exponential Desktop · device applet",
+      "blurb": "The factory device applet (apps/ede/ui/applet-device.express, #EDE-293): the taskbar's device button opens it above it: this machine's name, Online as the server sees it (its devices row's last_seen_at in the online window, off the holder's store) and Reconnect (a sample online device in the golden).",
+      "order": 29,
+      "ede": {
+        "size": "1280x720",
+        "popup": [
+          "applet-device"
+        ],
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-applet-device-offline",
+      "group": "ede",
+      "title": "Exponential Desktop · device applet, offline",
+      "blurb": "The device applet (#EDE-293) while the server sees this machine offline: the offline icon, Offline with the time since its last beat, and Reconnect, which asks the holder's offline watchdog to reconnect now (EDE_SHELL_DEMO_DEVICE=offline: four minutes past its last beat).",
+      "order": 30,
+      "ede": {
+        "size": "1280x720",
+        "popup": [
+          "applet-device"
+        ],
+        "settleMs": 2500,
+        "env": {
+          "EDE_SHELL_DEMO_DEVICE": "offline"
+        }
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "ede-applet-drives",
       "group": "ede",
       "title": "Exponential Desktop · removable drives applet",
@@ -10555,6 +10601,7 @@
       "order": 91,
       "web": {
         "route": "/devices/screenshot-demo-desktop",
+        "recipe": "openSignedOutLogin",
         "anchor": {
           "testId": "device-page-settings",
           "timeoutMs": 30000
@@ -10931,7 +10978,8 @@
         },
         "anchorDelayMs": 2500,
         "env": {
-          "EXP_DEV_COMPOSER_MENU": "teams"
+          "EXP_DEV_COMPOSER_MENU": "teams",
+          "EXP_DEV_NEW_COMPOSER_TAB": "coding-device"
         }
       },
       "notes": {
@@ -10975,10 +11023,10 @@
       "id": "new-composer-plus",
       "group": "coding",
       "title": "New composer · + menu",
-      "blurb": "#EXP-2763: THE New composer on the Assistant tab with its + open. Phones: the + sheet's FIRST row is Team · All teams › (it opens the team filter's Select); wide: the team filter stays in the top row and the + has no Team row.",
+      "blurb": "#EXP-2763 + #EXP-2782: THE New composer on a device tab (a Temporary session; the Assistant has no team scope) with its + open. Phones: the + sheet's FIRST row is Team · All teams › (it opens the team filter's Select); wide: the team filter stays in the top row and the + has no Team row.",
       "order": 120,
       "web": {
-        "route": "/home",
+        "route": "/home?device=screenshot-demo-desktop",
         "anchor": {
           "testId": "agent-composer-menu",
           "timeoutMs": 30000
@@ -10987,7 +11035,7 @@
         "settleMs": 600
       },
       "webMobile": {
-        "route": "/home",
+        "route": "/home?device=screenshot-demo-desktop",
         "anchor": {
           "testId": "composer-menu-team",
           "timeoutMs": 30000

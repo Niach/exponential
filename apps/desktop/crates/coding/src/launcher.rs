@@ -139,52 +139,34 @@ pub(crate) fn pick_verified_account(
     allowed: &dyn Fn() -> Vec<String>,
     signed_out: impl Fn(&str) -> bool,
 ) -> Option<crate::account_rotation::StartPick> {
-    let requested = account.clone();
-    let own = crate::agent_profiles::profile_id(requested.as_deref());
+    let own = crate::agent_profiles::profile_id(account.as_deref());
     let mut team_allowed: Option<Vec<String>> = None;
-    let mut tries = 0usize;
-    loop {
-        let now_ms = chrono::Utc::now().timestamp_millis();
-        // FEED-61: the runs already live on each login count against it, so
-        // concurrent starts spread instead of sharing one 5h window.
-        let profiles = crate::account_rotation::weigh_live_runs(
-            crate::agent_usage::profile_usage_snapshot(agent, data_dir),
-            &crate::run_registry::live_runs_per_account(data_dir, agent),
-            now_ms,
-        );
-        // #EXP-2751: only the logins this process's backend may use.
-        let profiles = crate::account_rotation::backend_candidates(profiles, None);
-        let profiles = if profiles.len() > 1 {
-            let allowed = team_allowed.get_or_insert_with(allowed);
-            crate::account_rotation::rotation_candidates(profiles, allowed, Some(own.as_str()).filter(|own| !own.is_empty()))
-        } else {
-            profiles
-        };
-        *account = requested.clone();
-        // EXP-1107 (owner decision): the last used login is a pin too, so
-        // every resolved account rides as named.
-        let pick = crate::account_rotation::apply_start_pick(
-            account,
-            true,
-            &profiles,
-            auto_rotate,
-            agent,
-            model,
-            now_ms,
-        );
-        let Some(id) = account.clone() else {
-            return pick;
-        };
-        let known_out = profiles
-            .iter()
-            .any(|profile| profile.profile_id == id && !profile.signed_in);
-        tries += 1;
-        if known_out || tries > profiles.len() || !signed_out(&id) {
-            return pick;
-        }
-        log::warn!("coding: the {} login {id} is signed out — picking another", agent.label());
-        crate::usage_cache::note_signed_out(data_dir, agent.id(), &id);
-    }
+    // #EXP-2806: the loop itself is every host's (eagent::accounts).
+    eagent::accounts::pick_verified(
+        account,
+        auto_rotate,
+        agent,
+        model,
+        |now_ms| {
+            // FEED-61: the runs already live on each login count against it, so
+            // concurrent starts spread instead of sharing one 5h window.
+            let profiles = crate::account_rotation::weigh_live_runs(
+                crate::agent_usage::profile_usage_snapshot(agent, data_dir),
+                &crate::run_registry::live_runs_per_account(data_dir, agent),
+                now_ms,
+            );
+            // #EXP-2751: only the logins this process's backend may use.
+            let profiles = crate::account_rotation::backend_candidates(profiles, None);
+            if profiles.len() > 1 {
+                let allowed = team_allowed.get_or_insert_with(allowed);
+                crate::account_rotation::rotation_candidates(profiles, allowed, Some(own.as_str()).filter(|own| !own.is_empty()))
+            } else {
+                profiles
+            }
+        },
+        signed_out,
+        |id| crate::usage_cache::note_signed_out(data_dir, agent.id(), id),
+    )
 }
 
 /// EXP-1138 / EXP-1158 — settle `options.account` on the login the launch
@@ -1650,16 +1632,11 @@ pub fn apply_account_env(
     data_dir: &Path,
     account: Option<&str>,
 ) -> SpawnSpec {
-    let spawn = match crate::agent_profiles::config_env(data_dir, agent, account) {
-        Some((key, value)) => spawn.env(key, value),
-        None => return spawn,
-    };
-    // EXP-1533: a profile holding a long-lived setup token runs on it — no
-    // refresh grant to lose, so the run cannot be signed out under it.
-    match long_lived_env(data_dir, agent, account) {
-        Some((key, value)) => spawn.env(key, value),
-        None => spawn,
-    }
+    // #EXP-2806: the config dir and (EXP-1533) a profile's long-lived token,
+    // as every host's run gets them.
+    crate::agent_profiles::launch_env(data_dir, agent, account)
+        .into_iter()
+        .fold(spawn, |spawn, (key, value)| spawn.env(key, value))
 }
 
 /// EXP-1533 — the `CLAUDE_CODE_OAUTH_TOKEN` pair of a claude profile that

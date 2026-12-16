@@ -41,7 +41,7 @@ class StaleTokenSignOutTest {
             onboardingCompletedAt = null,
             onboardingKnown = false,
         )
-        return accounts to accounts.activeAccountId.value!!
+        return accounts to accounts.defaultAccountId.value!!
     }
 
     @Test
@@ -67,7 +67,7 @@ class StaleTokenSignOutTest {
         accounts.clearToken(id, expected = "live-token")
         assertNull(accounts.accounts.value.first { it.id == id }.token)
         // The account row stays (the login screen keeps its server).
-        assertEquals(id, AccountStore(store).activeAccountId.value)
+        assertEquals(id, AccountStore(store).defaultAccountId.value)
         assertNull(AccountStore(store).accounts.value.first { it.id == id }.token)
     }
 
@@ -86,14 +86,14 @@ class StaleTokenSignOutTest {
     }
 
     @Test
-    fun `the accounts and the active id persist in one edit`() {
+    fun `the accounts and the default id persist in one edit`() {
         val store = MemoryStore()
         val (accounts, id) = signedIn(store, "t")
         val before = store.edits
-        accounts.setActive(id)
-        assertEquals("one write per persist (accounts + active id together)", before + 1, store.edits)
+        accounts.setOnboardingCompletedAt(id, "2026-12-15T00:00:00Z")
+        assertEquals("one write per persist (accounts + default id together)", before + 1, store.edits)
         val reloaded = AccountStore(store)
-        assertEquals(id, reloaded.activeAccountId.value)
+        assertEquals(id, reloaded.defaultAccountId.value)
         assertEquals("t", reloaded.accounts.value.first { it.id == id }.token)
     }
 }

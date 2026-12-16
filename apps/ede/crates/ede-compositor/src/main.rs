@@ -56,6 +56,7 @@ fn main() {
         Some("space-enter") => ede_compositor::spaces::slice::enter_main(args),
         Some("space-exec") => ede_compositor::spaces::slice::exec_main(args),
         Some("space-end") => ede_compositor::spaces::slice::end_main(args),
+        Some("a11y-bus") => ede_compositor::spaces::a11y::bus_main(args),
         _ => {}
     }
     // #ERR-12: the crash monitor (this binary) runs and exits here.

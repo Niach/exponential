@@ -992,6 +992,10 @@ impl Session {
     /// then this host's revokes, over one root connection. A run of them
     /// makes no new space until its next grant.
     fn close_spaces(&self, runs: &[String]) {
+        // #EDE-27: their spaces' listings go with them.
+        for run in runs {
+            crate::ax::forget(run);
+        }
         if runs.is_empty() {
             return;
         }
@@ -1294,6 +1298,7 @@ impl Ede {
         if let Some(kept) = lock(&KEPT).get_mut(run) {
             kept.space = None;
         }
+        crate::ax::forget(run);
         Some(match self.session.space_ready().and_then(|_| create_space(&self.session, client, run)) {
             Ok(_) => SPACE_ENDED.to_string(),
             // #EDE-272: Stop ended it; the refusal says so on its own.
@@ -1478,6 +1483,34 @@ impl Backend for Ede {
                 err => format!("eDE launch: {err}"),
             },
         )
+    }
+
+    /// #EDE-27: the space's a11y bus through its session bus (the
+    /// compositor hands it to this grant only), read guarded: protected
+    /// apps by the pids of their windows and the compositor's list.
+    fn accessibility(&self) -> Result<crate::ax::Accessibility, String> {
+        let space = self.space.as_ref().ok_or_else(|| crate::ax::ONLY_SPACES.to_string())?;
+        let access = self.ask_told(
+            |client| client.space_accessibility(),
+            |err| match err {
+                ede_protocol::Error::Failed(failure) if failure.code == ErrorCode::Unavailable => format!("{}.", failure.message),
+                err => format!("eDE space_accessibility: {err}"),
+            },
+        )?;
+        // The second layer (the compositor keeps protected apps off the
+        // bus): only what it vouched for is read, failing closed.
+        let guard = epilot_tree::Guard {
+            identities: Vec::new(),
+            pids: access.windows.iter().filter(|w| w.protected).filter_map(|w| w.pid).collect(),
+            processes: Some(access.processes.iter().map(|p| (p.pid, p.protected)).collect()),
+        };
+        let tree = epilot_tree::atspi::AtspiBackend::connect(&access.bus, guard).map_err(|err| format!("This space's apps cannot be read: {err}."))?;
+        let windows = access
+            .windows
+            .iter()
+            .map(|w| epilot_tree::WindowPlace { pid: w.pid, title: w.title.clone(), x: w.x, y: w.y, width: w.width, height: w.height, surface_x: w.surface_x, surface_y: w.surface_y })
+            .collect();
+        Ok(crate::ax::Accessibility { key: format!("{}{}{:?}", self.run.as_deref().unwrap_or(""), crate::ax::KEY_SEP, space.id), tree: Box::new(tree), windows })
     }
 }
 

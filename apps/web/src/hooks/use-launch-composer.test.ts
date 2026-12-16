@@ -653,10 +653,10 @@ describe(`#EXP-2027 Home: the composer over every member team`, () => {
     expect(plainChatTeamIds(null, [], `t1`)).toEqual([])
   })
 
-  it(`homeEffectiveTeamId: a team agent's team, the Assistant's as before, a plain chat's first pick`, () => {
-    expect(homeEffectiveTeamId({ teamId: `t1`, recipient: null, toAssistant: false, plainTeamIds: [`t2`] })).toBe(`t2`)
-    expect(homeEffectiveTeamId({ teamId: `t1`, recipient: { teamId: `t2` }, toAssistant: false, plainTeamIds: [`t1`] })).toBe(`t2`)
-    expect(homeEffectiveTeamId({ teamId: `t1`, recipient: { teamId: `personal` }, toAssistant: true, plainTeamIds: [`t2`] })).toBe(`t1`)
+  it(`homeEffectiveTeamId: an agent's own team (the Assistant's too, never the page's), a plain chat's first pick`, () => {
+    expect(homeEffectiveTeamId({ teamId: `t1`, recipient: null, plainTeamIds: [`t2`] })).toBe(`t2`)
+    expect(homeEffectiveTeamId({ teamId: `t1`, recipient: { teamId: `t2` }, plainTeamIds: [`t1`] })).toBe(`t2`)
+    expect(homeEffectiveTeamId({ teamId: `t1`, recipient: { teamId: `personal` }, plainTeamIds: [`t2`] })).toBe(`personal`)
   })
 
   beforeEach(() => {

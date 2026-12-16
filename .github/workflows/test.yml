@@ -128,7 +128,7 @@ jobs:
           # #EDE-140: + what apps/ede builds from outside it (the path crates, the
           # files their sources include; apps/ede/crates/ede-session/tests/ci_filter.rs
           # fails while one is missing here) and epilot, whose live tests run in the job.
-          ede='^(apps/ede/|packages/ede/|apps/desktop/crates/(ecore|eui-core|ede-protocol|emcp|crash-monitor|epilot)/|apps/desktop/assets/fonts/|packages/design-tokens/tokens\.json$|packages/exponential-ui/themes/|packages/emcp/fixtures/|packages/domain-contract/fixtures/app-actions\.json$|\.github/workflows/test\.yml$)'
+          ede='^(apps/ede/|packages/ede/|apps/desktop/crates/(ecore|eui-core|ede-protocol|emcp|crash-monitor|epilot|epilot-tree)/|apps/desktop/assets/fonts/|packages/design-tokens/tokens\.json$|packages/exponential-ui/themes/|packages/emcp/fixtures/|packages/domain-contract/fixtures/app-actions\.json$|\.github/workflows/test\.yml$)'
           echo "ede=$(grep -qE "$ede" <<<"$rfiles" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # #EDE-10 / #EDE-51: the shell (a desktop-workspace member), the crates it takes by path and the factory documents it embeds.
           ede_shell='^(apps/desktop/crates/(ede-shell|ede-protocol|uicore-[a-z]+)/|packages/uicore/|apps/ede/ui/|apps/ede/crates/(ede-ui|ede-services|ede-theme)/|apps/desktop/crates/(eui-core|eui-gpui|eui-motion|ecore)/|apps/desktop/vendor/(gpui-component|gpui-pre-wgpu)/|\.github/workflows/test\.yml$)'
@@ -416,7 +416,10 @@ jobs:
       # #EXP-2784: eengine-provider, the `provider` kind's runtime: the
       # express-provider.json replay, the sandbox in its worker process (the
       # test binary's CARGO_BIN_EXE_eengine-provider-worker), the Steam
-      # sample's recorded tests (samples/providers/steam), MCP on loopback.
+      # sample's recorded tests (samples/providers/steam), MCP on loopback;
+      # epilot-wrap, the GUI wrapper's read-only `ui` port, on recorded and
+      # hostile trees (+ samples/providers/tree-fixture; its live space test
+      # skips without EDE_COMPOSITOR).
       # #EXP-76: ONE invocation, ONE feature set, so every crate builds once;
       # eagent, coding, ui and enet-core stay lib-only. None of these crates has a doc test.
       # #EXP-2415: but eagent's dependency_gate (it only parses Cargo.toml)
@@ -431,7 +434,7 @@ jobs:
           cargo nextest run --locked --no-fail-fast
           -p ecore -p ecode-core -p ecode -p eengine -p eengine-core -p eengine-express -p eengine-gates -p eengine-ffi -p eengine-desktop -p eengine-runner -p eengine-bundle -p erechner-sample -p eengine-provider
           -p eagent -p history-index -p coding -p ui -p engine -p elocal -p api -p exp-http -p exp-cli -p runner -p runner-core -p backend-exponential -p git-remote-exp -p eui-shot -p updater
-          -p epilot -p epilot-screen -p emcp -p enet-core -p exponential-net-ffi -p steer -p etalk -p ci-runner -p cloud-host
+          -p epilot -p epilot-tree -p epilot-wrap -p epilot-screen -p emcp -p enet-core -p exponential-net-ffi -p steer -p etalk -p ci-runner -p cloud-host
           --features eengine/sqlite,eengine/hub,eengine-ffi/hub,eagent/local-model,ecode/github,ecode/exponential,ecode/workflows,emcp/codemode
           -E 'kind(lib) | (package(eagent) & binary(dependency_gate)) | not (package(eagent) | package(coding) | package(ui) | package(enet-core) | package(steer) | (package(exponential-net-ffi) & binary(facade)) | test(the_sweep_skips_a_download_in_progress_elsewhere))'
       # #EXP-2444: the domain core's phone facade replays the CI page group's
@@ -731,6 +734,12 @@ jobs:
             libxkbcommon-dev libpixman-1-dev libwayland-dev pkg-config \
             libudev-dev libinput-dev libgbm-dev libseat-dev libdrm-dev xwayland libegl1 \
             libpipewire-0.3-dev libclang-dev pipewire wireplumber dbus
+      # #EDE-27: a space's AT-SPI (at-spi2-core; busctl switches it on) and
+      # the throwaway GTK3, GTK4 and Qt apps of epilot-tree's space test.
+      - name: AT-SPI and the tree test's toolkits
+        run: |
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y \
+            at-spi2-core systemd python3-gi gir1.2-gtk-3.0 gir1.2-gtk-4.0 python3-pyqt6 qt6-wayland
       - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
@@ -770,6 +779,14 @@ jobs:
         run: |
           EDE_COMPOSITOR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/ede/target}/debug/exponential-compositor" EDE_COMPOSITOR_REQUIRED=1 \
             cargo test --locked -p epilot --lib headless_ede
+      # #EDE-27: apps launched in a space show their accessibility tree
+      # (GTK3, GTK4, Qt over AT-SPI): read, acted on, mapped to the space's
+      # pointer, and a protected app refused. One app at a time.
+      - name: Accessibility trees in a space
+        working-directory: apps/desktop
+        run: |
+          EDE_COMPOSITOR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/ede/target}/debug/exponential-compositor" EDE_ATSPI_REQUIRED=1 \
+            cargo test --locked -p epilot-tree --test space --test hostile -- --test-threads=1
 
   # #EDE-138: what an agent space launches runs in a systemd scope of the
   # space's own slice. The `ede` job's runner is a container without systemd

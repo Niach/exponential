@@ -204,8 +204,7 @@ where
 /// Draws `output` in software (pixman) into memory: `shared` = what a
 /// capture may see ([`capture_elements`]).
 pub fn draw_output(renderer: &mut smithay::backend::renderer::pixman::PixmanRenderer, state: &mut Ede, output: &Output, shared: bool) -> Result<headless::Frame, String> {
-    let mode = output.current_mode().ok_or("output has no mode")?;
-    let size = (mode.size.w, mode.size.h);
+    let size = upright_size(output).ok_or("output has no mode")?;
     draw_offscreen(renderer, size, output_scale(output), state.clear_color(), |renderer| {
         if shared {
             capture_elements(state, output, renderer)
@@ -213,6 +212,15 @@ pub fn draw_output(renderer: &mut smithay::backend::renderer::pixman::PixmanRend
             output_elements(state, output, renderer)
         }
     })
+}
+
+/// #EDE-317: an output's capture size in pixels, upright: its mode turned
+/// by its transform (a 90° 1920×1080 monitor captures 1080×1920). The
+/// scene's elements are laid out the way the person reads the screen, so
+/// a capture draws them untransformed at this size.
+pub fn upright_size(output: &Output) -> Option<(i32, i32)> {
+    let size = output.current_transform().transform_size(output.current_mode()?.size);
+    Some((size.w, size.h))
 }
 
 /// The scale an output's capture is drawn at: the output's own, as its
@@ -322,9 +330,9 @@ where
 pub fn capture_on_gles(renderer: &mut smithay::backend::renderer::gles::GlesRenderer, state: &mut Ede, what: CaptureOf<'_>) -> Result<headless::Frame, String> {
     match what {
         CaptureOf::Output(output) => {
-            let mode = output.current_mode().ok_or("output has no mode")?;
+            let size = upright_size(output).ok_or("output has no mode")?;
             let clear = state.clear_color();
-            draw_offscreen_gles(renderer, (mode.size.w, mode.size.h), output_scale(output), clear, |renderer| capture_elements(state, output, renderer))
+            draw_offscreen_gles(renderer, size, output_scale(output), clear, |renderer| capture_elements(state, output, renderer))
         }
         CaptureOf::Window(window) => {
             let (size, at) = window_capture_place(window);

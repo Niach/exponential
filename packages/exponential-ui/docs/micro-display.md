@@ -13,7 +13,9 @@ layout.
   - `fixtures/micro-specimens.json`: one surface per micro component, plus a demo.
   - `fixtures/micro-display.json`: wire vectors.
   - `fixtures/micro-keyframes.json`: each specimen's keyframe messages, the input of a firmware golden test.
-- Goldens: `micro/goldens/<specimen>.png`, rendered by the tiny-skia
+  - `fixtures/micro-display-368x448.json`, `fixtures/micro-keyframes-368x448.json`: the same two for a rectangular 368 × 448 screen.
+- Goldens: `micro/goldens/<specimen>.png` (466 × 466 round) and
+  `micro/goldens-368x448/<specimen>.png`, rendered by the tiny-skia
   reference painter.
 - Firmware data: `micro/assets.bin` (fonts and icons), `micro/assets.json`
   (its table of contents and the palette) and `micro/eui_micro.h`.
@@ -22,17 +24,42 @@ Everything here is product-neutral. The ARC is the first device to use it.
 
 ## Screen
 
-The first target is round: **466 × 466 device px** with RGB565 colour.
-eui-core lays out at **233 × 233 logical px** (scale 2) with the phone's
-density. All wire coordinates are integer device px, origin top-left, y down.
-Content outside the inscribed circle is invisible, so the micro target lays
-every surface out inside a **circular safe area** (#EXP-2764): a block-level
-root gets at least **34.5 logical px** of padding per side (its content box is
-the square inscribed in the circle), a Stack or Box root centres its children
-unless it sets `align` itself, and a root smaller than the screen (content
-height, an inline Icon, Ring or Spinner) sits in the centre of the screen. A surface sent
-bare (no padding, no alignment) therefore lands fully visible, centred, and
-every op of every specimen lies inside the circle (eui-micro's tests).
+A screen has a size in device px and a shape, round or rectangular, with
+RGB565 colour. Each edge is **128 to 1024 px**, and a round screen is square.
+The default, and the first target, is **466 × 466 round**. The host sets any
+other with `MicroSurface::set_screen(ScreenSpec::new(w, h, round)?)` (#ARC-43).
+
+eui-core lays out at scale 2 on every screen, with the phone's density:
+466 × 466 is 233 × 233 logical px, 368 × 448 is 184 × 224. All wire
+coordinates are integer device px, origin top-left, y down.
+
+The micro target lays every surface out inside a **safe area**: a block-level
+root gets at least this much padding on each side.
+
+| shape | padding per side |
+|---|---|
+| round | what makes the content box the square inscribed in the circle, rounded inwards to a device pixel: `ceil(w × (1 − 1/√2) / 2)` device px, so 69 (**34.5 logical px**) at 466 (#EXP-2764) |
+| rectangular | **8 logical px** (16 device px; `display::RECT_INSET`) |
+
+On both shapes a Stack or Box root centres its children unless it sets `align`
+itself, and a root smaller than the screen (content height, an inline Icon,
+Ring or Spinner) sits in the centre of the screen. A surface sent bare (no
+padding, no alignment) therefore lands fully visible, centred, and every op of
+every specimen lies on the visible screen (eui-micro's tests).
+
+### The sender's size
+
+No message has a size field. **A keyframe's patches tile exactly `w` × `h`
+from (0, 0)**: they cover every pixel of it once and nothing outside it. A
+receiver therefore reads the size the sender laid out for from the extent of
+the keyframe's patches (the largest `x + w` and the largest `y + h`), over
+**all** parts of the frame: a split keyframe's first part alone can be smaller.
+Nothing is painted outside that extent, no hit rectangle leaves it, and the
+diffs after a keyframe keep to it.
+
+`set_screen` with another size or shape keeps the surface's data and state and
+the running frame counter. The next frame is a keyframe, and every tap on a
+frame from before it is stale. The same screen again changes nothing.
 
 ## Colours
 
@@ -56,7 +83,7 @@ patch = [x, y, w, h, background, op, op, …]
 | field | meaning |
 |---|---|
 | `1` | wire version |
-| `flags` | bit 0 `KEY`: a keyframe, whose patches tile the whole screen; bit 1 `INPUT`: the last element is the input table, not a patch (see Input) |
+| `flags` | bit 0 `KEY`: a keyframe, whose patches tile the whole screen from (0, 0) (see The sender's size); bit 1 `INPUT`: the last element is the input table, not a patch (see Input) |
 | `frame` | u16 frame counter (wraps); every part of one frame shares it |
 | `part`, `parts` | this message's index within the frame, and the frame's message count |
 | `assets` | the `asset_id` of the pack the phone measured with (see Asset pack) |
@@ -171,6 +198,8 @@ the host has to do, or calls the tap **stale**. It is stale when
 - `frame` is older (u16, wrapping) than the last frame in which the table, or
   any element's painted content or action (with its resolved arguments),
   changed, or
+- `frame` is from before the last `set_screen` to another screen, also when the
+  element kept its number and rectangle, or
 - such a change already happened but wasn't sent yet.
 
 So a tap never acts on something the person didn't see. A frame that only
@@ -254,17 +283,20 @@ where each op comes from.
 
 ## Conformance
 
-- `micro/goldens/<id>.png` is each micro specimen painted by
+- `micro/goldens/<id>.png` (and `micro/goldens-368x448/<id>.png`) is each micro specimen painted by
   `eui_micro::raster` from its keyframe messages. The image is quantised to
-  RGB565, and everything outside the circle is transparent.
-- A device painter matches when, inside the circle, each pixel is within
-  **±8 per channel**. Its shape antialiasing may differ; text and icons are
+  RGB565. On the round screen everything outside the circle is transparent.
+- A device painter matches when each visible pixel (on the round screen:
+  inside the circle) is within **±8 per channel**. Its shape antialiasing may differ; text and icons are
   the same masks.
-- `fixtures/micro-display.json` locks the exact bytes of keyframes, diffs,
+- `fixtures/micro-display.json` and `fixtures/micro-display-368x448.json` lock
+  the exact bytes of keyframes, diffs,
   animation frames, resets, splitting and input tables (a case with `input`).
-- `cargo test -p eui-micro --features raster` replays both.
-- To regenerate: `cargo run -p eui-micro --features gen -- all` (from
-  apps/desktop).
+- `cargo test -p eui-micro --features raster` replays them all.
+- To regenerate (from apps/desktop): `cargo run -p eui-micro --features gen --`
+  `goldens`, then the same with `vectors`. `assets` (and `all`) also bakes the
+  asset pack again: an icon added since then changes `asset_id`, and every
+  device needs the new pack.
 
 ## The core-micro catalog
 

@@ -238,7 +238,7 @@ fun chatTeamIssueRefTargets(
 fun chatTeamIssueRefsFlow(
     dbFlow: Flow<ExponentialDatabase?>,
     teamIds: Flow<List<String>>,
-    issues: Flow<List<IssueEntity>> = dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAll() },
+    issues: Flow<List<IssueEntity>> = dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAllBrief() },
 ): Flow<List<IssueRefTarget>> = teamIds.flatMapLatest { ids ->
     if (ids.isEmpty()) {
         flowOf(emptyList())
@@ -308,7 +308,7 @@ fun issueRefMenuPool(
 fun issueRefMenuFlow(
     dbFlow: Flow<ExponentialDatabase?>,
     homeTeamId: Flow<String?>,
-    issues: Flow<List<IssueEntity>> = dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAll() },
+    issues: Flow<List<IssueEntity>> = dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAllBrief() },
 ): Flow<IssueRefMenuPool> = channelFlow {
     // #EXP-2562: one core index per collection, filled BESIDE the pools
     // (Dispatchers.Default): until it holds a pool's targets, that pool

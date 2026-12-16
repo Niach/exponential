@@ -342,7 +342,7 @@ fn open_focused(window: &mut Window, cx: &mut App) {
 // ---------------------------------------------------------------------------
 
 /// What a pick lands on: the picked option's id (a board in teamBoard mode,
-/// a team in team mode; multi = the toggled team).
+/// a team in team mode).
 pub(crate) type OnScopePick = Rc<dyn Fn(String, &mut Window, &mut App)>;
 
 /// One pill.
@@ -351,8 +351,6 @@ pub(crate) struct ScopePill {
     /// Namespaces the element ids (several composers on screen at once).
     pub(crate) id: SharedString,
     pub(crate) surface: Surface,
-    pub(crate) multi: bool,
-    /// multi: the checked teams (`team_ids`, `None` = every team).
     pub(crate) value: ScopeValue,
     /// The default as it was resolved (leads Suggested, carries the reason);
     /// `None` once the viewer picked.
@@ -364,26 +362,10 @@ pub(crate) struct ScopePill {
     pub(crate) flash: u32,
     /// The surface the pill belongs to (the shortcut asks who has the focus).
     pub(crate) host: Option<FocusHandle>,
-    /// #EXP-2321 (`multiPick`): the multi arm's shortcuts and its lock.
-    pub(crate) multi_pick: Option<MultiPick>,
     /// #EXP-2668 (composer-context-row.json `start`): the composer's
     /// context row draws it with THE Select's quiet `subtle` trigger.
     pub(crate) subtle: bool,
     pub(crate) on_pick: OnScopePick,
-}
-
-/// A whole new checked set (`None` = every team), a shortcut chip's press.
-pub(crate) type OnScopeSet = Rc<dyn Fn(Option<Vec<String>>, &mut Window, &mut App)>;
-
-/// #EXP-2321: what the multi arm knows beyond its rows.
-#[derive(Clone)]
-pub(crate) struct MultiPick {
-    /// `Only this team`'s team (a plain chat's own); `None` = the window's
-    /// team ([`crate::navigation::screen_team_id`]), the Assistant's.
-    pub(crate) current: Option<String>,
-    /// The team that never unchecks (a plain chat's own).
-    pub(crate) locked: Option<String>,
-    pub(crate) on_set: OnScopeSet,
 }
 
 impl ScopePill {
@@ -394,16 +376,9 @@ impl ScopePill {
         }
     }
 
-    /// What the pill reads: #EXP-2625 the genUI Select's trigger (a picked
-    /// option's name, a checked preset, `{count} teams`, else the placeholder).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn label(&self, cx: &App) -> String {
-        let props = self.select_props(None, cx);
-        select_trigger_text(&props)
-    }
-
     /// #EXP-2625 (scope-picker.json `select`): the genUI Select's props.
-    fn select_props(&self, current: Option<String>, cx: &App) -> serde_json::Value {
+    /// #EXP-2782: one team or one board, never a multi pick.
+    fn select_props(&self, cx: &App) -> serde_json::Value {
         let world = world(self.only.as_deref(), cx);
         let images: HashMap<String, Option<String>> = sync::Store::try_global(cx)
             .map(|store| {
@@ -411,7 +386,6 @@ impl ScopePill {
                 world.teams.iter().map(|t| (t.id.clone(), teams.get(&t.id).and_then(|row| row.icon_url.clone()))).collect()
             })
             .unwrap_or_default();
-        let current = current.or_else(|| self.multi_pick.as_ref().and_then(|m| m.current.clone()));
         let reason = self.resolved.as_ref().and_then(|resolved| resolved.reason);
         // #EXP-2628: the phone sheet's title (the move's, the create's).
         let title = match self.surface {
@@ -419,7 +393,7 @@ impl ScopePill {
             Surface::Issue => Some(SCOPE_PICKER.select.copy.create_title.clone()),
             Surface::Chat => None,
         };
-        scope_select_props(&ScopeSelectInput { world, mode: self.mode(), multi: self.multi, value: self.value.clone(), current, images, reason, title })
+        scope_select_props(&ScopeSelectInput { world, mode: self.mode(), multi: false, value: self.value.clone(), current: None, images, reason, title })
     }
 
     /// The pill's width in a controls row, for a host that must give it one:
@@ -465,8 +439,7 @@ impl ScopePill {
     }
 
     fn build_select_with(self, hosted: Option<Hosted>, chip: Option<ChipTrigger>, window: &mut Window, cx: &mut App) -> AnyElement {
-        let current = self.multi_current(window, cx);
-        let mut props = self.select_props(current, cx);
+        let mut props = self.select_props(cx);
         if self.disabled {
             props["disabled"] = serde_json::json!(true);
         }
@@ -485,34 +458,16 @@ impl ScopePill {
         });
         register(window.window_handle().window_id(), &state, cx);
         let world = world(self.only.as_deref(), cx);
-        let (mode, multi) = (self.mode(), self.multi);
-        let locked = self.multi_pick.as_ref().and_then(|m| m.locked.clone());
-        let before = self.value.team_ids.clone();
+        let mode = self.mode();
         let on_pick = self.on_pick.clone();
-        let on_set = self.multi_pick.as_ref().map(|m| m.on_set.clone());
         let on_change: crate::select_host::OnSelectChange = Rc::new(move |raw, window, cx| {
-            let next = scope_select_change(&world, mode, multi, &raw, locked.as_deref());
-            if !multi {
-                let picked = match mode {
-                    ScopeMode::TeamBoard => next.board_id,
-                    ScopeMode::Team => next.team_id,
-                };
-                if let Some(id) = picked {
-                    on_pick(id, window, cx);
-                }
-                return;
-            }
-            match &on_set {
-                Some(on_set) => on_set(next.team_ids, window, cx),
-                None => {
-                    // No set callback: the one toggled team, as a row press.
-                    let all: Vec<String> = world.teams.iter().map(|t| t.id.clone()).collect();
-                    let was = before.clone().unwrap_or_else(|| all.clone());
-                    let now = next.team_ids.unwrap_or(all);
-                    if let Some(id) = now.iter().find(|id| !was.contains(id)).or_else(|| was.iter().find(|id| !now.contains(id))) {
-                        on_pick(id.clone(), window, cx);
-                    }
-                }
+            let next = scope_select_change(&world, mode, false, &raw, None);
+            let picked = match mode {
+                ScopeMode::TeamBoard => next.board_id,
+                ScopeMode::Team => next.team_id,
+            };
+            if let Some(id) = picked {
+                on_pick(id, window, cx);
             }
         });
         // DEV-ONLY captures: the popup starts open (`dev_scope_picker`).
@@ -534,15 +489,6 @@ impl ScopePill {
         }
         .build(window, cx)
     }
-
-    /// The multi arm's `current` team: its own, else the window's.
-    fn multi_current(&self, window: &Window, cx: &App) -> Option<String> {
-        let multi = self.multi_pick.as_ref().filter(|_| self.multi)?;
-        multi.current.clone().or_else(|| {
-            let nav = crate::navigation::nav_for_window_id(window.window_handle().window_id(), cx)?;
-            crate::navigation::screen_team_id(&nav, cx)
-        })
-    }
 }
 
 /// The pill painted: the shortcut finds it, the last painted last.
@@ -561,25 +507,6 @@ pub(crate) use crate::select_host::Hosted;
 /// [`ScopePill::chip`]'s trigger: `flashing` → the accent paint.
 pub(crate) type ChipTrigger = Box<dyn FnOnce(bool, &mut Window, &mut App) -> AnyElement>;
 
-/// The Select's trigger text for `props` (eui-core's rule).
-fn select_trigger_text(props: &serde_json::Value) -> String {
-    use eui_core::select_picker::{trigger_text, PickerOption, SelectPreset};
-    let options: Vec<PickerOption> = props["options"]
-        .as_array()
-        .map(|a| a.iter().map(|o| PickerOption { value: o["value"].as_str().unwrap_or_default().into(), label: o["label"].as_str().map(str::to_string), selected_label: o["selectedLabel"].as_str().map(str::to_string), disabled: false, image: None }).collect())
-        .unwrap_or_default();
-    let value = props["value"].as_str().unwrap_or_default();
-    let placeholder = props["placeholder"].as_str().unwrap_or_default().to_string();
-    if props["multiple"].as_bool() != Some(true) {
-        return options.iter().find(|o| o.value == value).and_then(|o| o.label.clone()).unwrap_or(placeholder);
-    }
-    let presets: Vec<SelectPreset> = props["presets"]
-        .as_array()
-        .map(|a| a.iter().map(|p| SelectPreset { label: p["label"].as_str().unwrap_or_default().into(), values: p["values"].as_array().map(|v| v.iter().filter_map(serde_json::Value::as_str).map(str::to_string).collect()), disabled: p["disabled"].as_bool().unwrap_or(false) }).collect())
-        .unwrap_or_default();
-    let chosen: Vec<String> = value.split(',').filter(|v| !v.is_empty()).map(str::to_string).collect();
-    trigger_text(&presets, &options, &chosen, props["countLabel"].as_str()).unwrap_or(placeholder)
-}
 
 // ---------------------------------------------------------------------------
 // New issue

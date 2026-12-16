@@ -41,8 +41,12 @@ class DraftsViewModel @Inject constructor(
     private val auth: AuthRepository,
     private val issueDraftsApi: IssueDraftsApi,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
 
-    val drafts: StateFlow<List<DraftRow>> = accountDatabaseFlow(auth, holder)
+
+    val drafts: StateFlow<List<DraftRow>> = accountDatabaseFlow(screenAccountId, holder)
         .flatMapLatest { db ->
             if (db == null) {
                 flowOf(emptyList())
@@ -81,7 +85,7 @@ class DraftsViewModel @Inject constructor(
 
     fun delete(draftId: String) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runCatching { holder.database(forAccountId = accountId).issueDraftDao().deleteById(draftId) }
             runCatching { issueDraftsApi.delete(accountId, draftId) }
                 .onFailure {

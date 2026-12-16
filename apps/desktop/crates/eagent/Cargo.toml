@@ -53,6 +53,9 @@ reqwest = { workspace = true, features = ["stream"] }
 futures-util = { workspace = true }
 exp-http = { path = "../exp-http" }
 uuid = { workspace = true }
+# #EXP-2806: the account store's ISO instants (setup-token expiry, usage
+# resets) and the start pick's local reset time, as `coding` reads them.
+chrono = { version = "0.4.38", default-features = false, features = ["std", "clock"] }
 # #NEW-146: the elicitation card's URL review (WHATWG parsing, like the TS `new URL`).
 url = "2.5"
 

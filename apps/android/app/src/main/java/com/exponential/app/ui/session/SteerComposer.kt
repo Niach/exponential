@@ -232,8 +232,6 @@ internal data class SessionComposerMenu(
     /** #EXP-1535: Account ›, while the session's device is online and the
      *  viewer steers it; null = no row. */
     val account: SessionComposerAccount? = null,
-    /** #EXP-1715: the viewer's Assistant's Teams pick; null = no row, no chips. */
-    val teams: com.exponential.app.ui.agent.TeamsPickBinding? = null,
     /** #EXP-1793 (`mcpPick`): an agent chat's MCP servers › toggle (THE
      *  launch composer's picker rows over [mcpServers]); null = no row. */
     val onToggleMcp: ((String) -> Unit)? = null,

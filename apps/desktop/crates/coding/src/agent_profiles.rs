@@ -30,123 +30,39 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
-
 use crate::agent::CodingAgent;
 
-/// The retired id of the ambient login. A stored launch/trigger/run
-/// `account` still spelling it reads as UNPINNED ([`is_unpinned`]).
-const LEGACY_SYSTEM: &str = "system";
-
-/// The index file beside the profile dirs.
-const INDEX_FILE: &str = "profiles.json";
-
-/// The prefix of a sign-in's STAGING dir beside the profile dirs
-/// ([`staging_dir`]); [`valid_id`] never takes one.
+/// A sign-in's STAGING dir prefix beside the profile dirs ([`staging_dir`]);
+/// [`valid_id`] never takes one.
 const STAGING_PREFIX: &str = ".login-";
 
-/// One profile row. `created_at` / `last_login_at` are ISO instants. An
-/// unknown key is read past and dropped on the next write.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentProfile {
-    pub id: String,
-    #[serde(default)]
-    pub created_at: String,
-    /// When a sign-in or an import last committed into this profile.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_login_at: Option<String>,
-}
-
-/// `profiles.json`: the profiles and the last used id. An unknown key is
-/// read past and dropped on the next write.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-struct Index {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    active: Option<String>,
-    profiles: Vec<AgentProfile>,
-}
-
-/// Whether `account` names NO profile: `None`, blank or the retired
-/// `system` — the device's last used login decides.
-pub fn is_unpinned(account: Option<&str>) -> bool {
-    account
-        .map(str::trim)
-        .is_none_or(|id| id.is_empty() || id == LEGACY_SYSTEM)
-}
-
-/// EXP-909 — the PROFILE ID behind a launch's `account` slot: the trimmed
-/// id, or empty for an unpinned slot ([`is_unpinned`]).
-///
-/// The usage cache's entry key, the heartbeat's `profiles[].id`, the synced
-/// `sessions.account` and the live-usage registry are all keyed
-/// by this string, while [`account_dir`] is keyed by the `Option`. One
-/// function, so a run's config dir and the cache row its numbers land in can
-/// never disagree about which login it is. A launch resolves its slot to a
-/// profile before anything is stamped, so the empty id only ever names a
-/// legacy record.
-pub fn profile_id(account: Option<&str>) -> String {
-    if is_unpinned(account) {
-        return String::new();
-    }
-    account.map(str::trim).unwrap_or_default().to_string()
-}
-
-/// The env var that relocates `agent`'s config dir; `None` for an agent with
-/// no profiles.
-pub fn config_env_var(agent: CodingAgent) -> Option<&'static str> {
-    match agent {
-        CodingAgent::Claude => Some("CLAUDE_CONFIG_DIR"),
-        CodingAgent::Codex => Some("CODEX_HOME"),
-    }
-}
+// #EXP-2806: the store's read side lives in eagent, keyed by the MACHINE dir.
+pub use eagent::accounts::profiles::{
+    config_env_var, is_unpinned, profile_id, valid_id, AgentProfile, LaunchAccount, ProfileIndex as Index,
+};
+use eagent::accounts::profiles::create_private_dir;
 
 /// #EXP-2751: the logins are the machine's: a backend's worker (its own data
 /// dir) reads and signs in the same ones.
-fn agent_root(data_dir: &Path, agent: CodingAgent) -> PathBuf {
-    runner_core::backends::machine_dir(data_dir).join("agents").join(agent.id())
+fn machine(data_dir: &Path) -> PathBuf {
+    runner_core::backends::machine_dir(data_dir)
 }
 
+fn agent_root(data_dir: &Path, agent: CodingAgent) -> PathBuf {
+    eagent::accounts::profiles::agent_root(&machine(data_dir), agent)
+}
+
+#[cfg(test)]
 fn index_path(data_dir: &Path, agent: CodingAgent) -> PathBuf {
-    agent_root(data_dir, agent).join(INDEX_FILE)
+    agent_root(data_dir, agent).join("profiles.json")
 }
 
 fn read_index(data_dir: &Path, agent: CodingAgent) -> Index {
-    let Ok(raw) = std::fs::read_to_string(index_path(data_dir, agent)) else {
-        return Index::default();
-    };
-    let mut index: Index = serde_json::from_str(&raw).unwrap_or_default();
-    // A hand-edited index never smuggles a dir-less row or a path in: only
-    // rows whose directory exists are real.
-    index.profiles.retain(|profile| {
-        valid_id(&profile.id) && agent_root(data_dir, agent).join(&profile.id).is_dir()
-    });
-    index
+    eagent::accounts::profiles::read_index(&machine(data_dir), agent)
 }
 
 fn write_index(data_dir: &Path, agent: CodingAgent, index: &Index) -> io::Result<()> {
-    let root = agent_root(data_dir, agent);
-    create_private_dir(&root)?;
-    let json = serde_json::to_string_pretty(index).map_err(io::Error::other)?;
-    crate::atomic_config::write_atomic(&index_path(data_dir, agent), &json)
-}
-
-/// A profile id is exactly 8 lowercase hex chars ([`create`] mints them);
-/// anything else (a staging dir included) is refused before it can become a
-/// path component.
-fn valid_id(id: &str) -> bool {
-    id.len() == 8 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
-fn create_private_dir(dir: &Path) -> io::Result<()> {
-    std::fs::create_dir_all(dir)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-    }
-    Ok(())
+    eagent::accounts::profiles::write_index(&machine(data_dir), agent, index)
 }
 
 /// 8 random lowercase hex chars (the same uuid v4 generator the batch ids
@@ -158,15 +74,12 @@ fn random_hex8() -> String {
 /// Every profile of `agent` on this machine, in creation order. An agent
 /// without a config-dir variable has none.
 pub fn list(data_dir: &Path, agent: CodingAgent) -> Vec<AgentProfile> {
-    if config_env_var(agent).is_none() {
-        return Vec::new();
-    }
-    read_index(data_dir, agent).profiles
+    eagent::accounts::profiles::list(&machine(data_dir), agent)
 }
 
 /// The profile `id` names, if it exists.
 pub fn get(data_dir: &Path, agent: CodingAgent, id: &str) -> Option<AgentProfile> {
-    list(data_dir, agent).into_iter().find(|profile| profile.id == id.trim())
+    eagent::accounts::profiles::get(&machine(data_dir), agent, id)
 }
 
 fn unsupported(agent: CodingAgent) -> io::Error {
@@ -388,55 +301,38 @@ pub fn claude_store_conflicts(data_dir: &Path) -> usize {
 
 /// The config dir behind `id` — `None` for an unknown id.
 pub fn profile_dir(data_dir: &Path, agent: CodingAgent, id: &str) -> Option<PathBuf> {
-    let id = id.trim();
-    if config_env_var(agent).is_none() || !valid_id(id) {
-        return None;
-    }
-    let dir = agent_root(data_dir, agent).join(id);
-    dir.is_dir().then_some(dir)
+    eagent::accounts::profiles::profile_dir(&machine(data_dir), agent, id)
 }
 
 /// [`profile_dir`] over a launch's `account` slot: an unpinned slot → `None`,
 /// a non-builtin (external) agent → `None`.
 pub fn account_dir(data_dir: &Path, agent: Option<CodingAgent>, account: Option<&str>) -> Option<PathBuf> {
-    let agent = agent?;
-    if is_unpinned(account) {
-        return None;
-    }
-    profile_dir(data_dir, agent, account?)
+    eagent::accounts::profiles::account_dir(&machine(data_dir), agent, account)
 }
 
 /// The one env pair a profile run carries — `(CLAUDE_CONFIG_DIR|CODEX_HOME,
 /// dir)` — or nothing for an unpinned slot / an unknown profile.
 pub fn config_env(data_dir: &Path, agent: CodingAgent, account: Option<&str>) -> Option<(String, String)> {
-    let var = config_env_var(agent)?;
-    let dir = account_dir(data_dir, Some(agent), account)?;
-    Some((var.to_string(), dir.to_string_lossy().into_owned()))
+    eagent::accounts::profiles::config_env(&machine(data_dir), agent, account)
 }
 
-/// EXP-1013 — the last email each login of `agent` was seen signed in as.
-const EMAILS_FILE: &str = "emails.json";
-
-fn emails_path(data_dir: &Path, agent: CodingAgent) -> PathBuf {
-    agent_root(data_dir, agent).join(EMAILS_FILE)
+/// The whole spawn env of a run on `account`
+/// ([`eagent::accounts::profiles::launch_env`]).
+pub fn launch_env(data_dir: &Path, agent: CodingAgent, account: Option<&str>) -> Vec<(String, String)> {
+    eagent::accounts::profiles::launch_env(&machine(data_dir), agent, account)
 }
 
 fn read_emails(data_dir: &Path, agent: CodingAgent) -> BTreeMap<String, String> {
-    std::fs::read_to_string(emails_path(data_dir, agent))
-        .ok()
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default()
+    eagent::accounts::profiles::read_emails(&machine(data_dir), agent)
 }
 
 fn write_emails(data_dir: &Path, agent: CodingAgent, emails: &BTreeMap<String, String>) -> io::Result<()> {
-    create_private_dir(&agent_root(data_dir, agent))?;
-    let json = serde_json::to_string_pretty(emails).map_err(io::Error::other)?;
-    crate::atomic_config::write_atomic(&emails_path(data_dir, agent), &json)
+    eagent::accounts::profiles::write_emails(&machine(data_dir), agent, emails)
 }
 
 /// The email `id` was last seen signed in as (`emails.json`).
 pub fn known_email(data_dir: &Path, agent: CodingAgent, id: &str) -> Option<String> {
-    read_emails(data_dir, agent).remove(id.trim())
+    eagent::accounts::profiles::known_email(&machine(data_dir), agent, id)
 }
 
 /// Two addresses name the same login: trimmed, case-insensitive.
@@ -533,60 +429,27 @@ pub fn remember_emails(data_dir: &Path, accounts: &mut crate::agent_accounts::Ag
 }
 
 /// The device's per-agent LAST USED login (EXP-1158): the profile a launch
-/// naming no account runs on, and the one the heartbeat flags `active`. The
-/// recorded pointer while it names a profile, else the FIRST profile; `None`
-/// only for an agent with no profile at all.
+/// naming no account runs on, and the one the heartbeat flags `active`.
 pub fn active_profile(data_dir: &Path, agent: CodingAgent) -> Option<String> {
-    let index = read_index(data_dir, agent);
-    index
-        .active
-        .filter(|id| index.profiles.iter().any(|profile| &profile.id == id))
-        .or_else(|| index.profiles.first().map(|profile| profile.id.clone()))
+    eagent::accounts::profiles::active_profile(&machine(data_dir), agent)
 }
 
 /// EXP-1138 / EXP-1158 — the profile a FRESH LAUNCH (or an agent shell) of
-/// `agent` runs on. A launch NEVER runs outside a profile dir:
-///
-/// 1. a NAMED profile that exists here → it (kept even when signed out, so
-///    the doctor gate refuses it by name);
-/// 2. else the LAST USED login ([`active_profile`]) unless it is provably
-///    signed out (`signed_out`, the doctor's account gate);
-/// 3. else the first other profile that is not;
-/// 4. else nothing: [`LaunchAccount::account`] is `None` and the gate
-///    refuses with "Sign in to … on this device first."
-///
-/// An unpinned slot (`None`, blank, the retired `system`) and a stale id
-/// both start at 2.
+/// `agent` runs on ([`eagent::accounts::profiles::resolve_launch_account`]),
+/// among the logins this process's backend may use (#EXP-2751).
 pub fn resolve_launch_account(
     data_dir: &Path,
     agent: CodingAgent,
     account: Option<String>,
     signed_out: impl Fn(&str) -> bool,
 ) -> LaunchAccount {
-    // #EXP-2751: only the logins this process's backend may use.
-    let allowed = |id: &str| backend_allows(data_dir, agent, id);
-    if let Some(named) = account.as_deref().filter(|account| account_dir(data_dir, Some(agent), Some(account)).is_some()) {
-        if !allowed(named) {
-            log::warn!("coding: the {} login {} is not this backend's to use: picking one that is", agent.id(), named.trim());
-            return resolve_launch_account(data_dir, agent, None, signed_out);
-        }
-        return LaunchAccount {
-            account: Some(named.trim().to_string()),
-            named: true,
-        };
-    }
-    let active = active_profile(data_dir, agent).filter(|id| allowed(id));
-    let mut candidates: Vec<String> = active.clone().into_iter().collect();
-    candidates.extend(
-        list(data_dir, agent)
-            .into_iter()
-            .map(|profile| profile.id)
-            .filter(|id| Some(id) != active.as_ref() && allowed(id)),
-    );
-    LaunchAccount {
-        account: candidates.into_iter().find(|id| !signed_out(id)),
-        named: false,
-    }
+    eagent::accounts::profiles::resolve_launch_account(
+        &machine(data_dir),
+        agent,
+        account,
+        |id| backend_allows(data_dir, agent, id),
+        signed_out,
+    )
 }
 
 /// #EXP-2751: whether this process's backend may run `agent` on the login
@@ -599,16 +462,6 @@ pub fn backend_allows(data_dir: &Path, agent: CodingAgent, id: &str) -> bool {
     }
     let email = known_email(data_dir, agent, id);
     policy.allows(agent.id(), id.trim(), email.as_deref())
-}
-
-/// What [`resolve_launch_account`] settled on.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LaunchAccount {
-    /// The profile the launch runs on; `None` = no profile can take it.
-    pub account: Option<String>,
-    /// Whether the CALLER named that profile. `false` = resolved from last
-    /// used — never a pin for the start-time rotation.
-    pub named: bool,
 }
 
 /// [`resolve_launch_account`]'s account alone, with no sign-in probe.

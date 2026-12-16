@@ -92,7 +92,7 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
 /// `agentAccounts[].profiles` (`MAX_AGENT_PROFILES` in
 /// `packages/db-schema/src/schema.ts`), or a row nobody can read would cost
 /// a request.
-pub const MAX_USAGE_PROFILES: usize = 12;
+pub const MAX_USAGE_PROFILES: usize = eagent::accounts::MAX_USAGE_PROFILES;
 
 /// EXP-808 — the stagger window for the NON-ACTIVE profiles.
 ///
@@ -600,68 +600,14 @@ pub fn profile_usage_snapshot(
     agent: CodingAgent,
     data_dir: &Path,
 ) -> Vec<crate::account_rotation::ProfileUsage> {
-    use crate::account_rotation::{ProfileUsage, UsageWindows, Window};
-    let cache = usage_cache::load(data_dir);
-    monitored_profiles(data_dir, agent)
-        .into_iter()
-        .map(|profile| {
-            let entry = cache.get(&usage_cache::entry_key(agent.id(), &profile.id));
-            let account = entry.and_then(|entry| entry.account.as_ref());
-            // EXP-1626: a PERSISTED login (a valid token) is usable whatever
-            // its browser login's cache row says — runs spend the token, so
-            // a dead refresh grant never takes it out of the rotation.
-            let persisted = holds_valid_token(data_dir, agent, &profile.id);
-            let health = match persisted {
-                true => crate::agent_accounts::Health::Ok,
-                false => entry
-                    .and_then(|entry| entry.health.as_deref())
-                    .map(crate::agent_accounts::Health::parse)
-                    .unwrap_or(crate::agent_accounts::Health::Unknown),
-            };
-            let signed_in = persisted
-                || account.map(|account| account.signed_in).unwrap_or(
-                    health == crate::agent_accounts::Health::Ok,
-                );
-            let mut windows = UsageWindows::default();
-            if let Some(usage) = entry.and_then(|entry| entry.usage.as_ref()) {
-                for window in &usage.windows {
-                    let parsed = Window {
-                        percent: window.percent,
-                        resets_at: window
-                            .resets_at
-                            .as_deref()
-                            .and_then(crate::agent_accounts::unix_millis_from_iso),
-                    };
-                    match window.key.as_str() {
-                        "session" => windows.session = Some(parsed),
-                        "weekly" => windows.weekly = Some(parsed),
-                        key => {
-                            if let Some(alias) = key.strip_prefix("model:") {
-                                windows.model.insert(alias.to_string(), parsed);
-                            }
-                        }
-                    }
-                }
-            }
-            // `accountName`: the email the login last answered with, else
-            // its plan (a signed-out login's cache row may name nobody).
-            let email = account
-                .and_then(|account| account.email.clone())
-                .or_else(|| crate::agent_profiles::known_email(data_dir, agent, &profile.id));
-            let name = crate::agent_accounts::account_name(
-                email.as_deref(),
-                account.and_then(|account| account.plan.as_deref()),
-            );
-            ProfileUsage {
-                profile_id: profile.id,
-                agent,
-                signed_in,
-                health,
-                windows,
-                name,
-            }
-        })
-        .collect()
+    // #EXP-2806: one reader for every host (eagent::accounts): the machine's
+    // logins, this host's cache.
+    eagent::accounts::usage_snapshot(
+        &runner_core::backends::machine_dir(data_dir),
+        data_dir,
+        agent,
+        MAX_USAGE_PROFILES,
+    )
 }
 
 /// #FEED-211 — ONE pass at a time per process. The beat's pass and a forced
@@ -1256,25 +1202,71 @@ pub fn sign_out_profile(
     if crate::agent_profiles::get(data_dir, agent, &profile).is_none() {
         return Err(format!("No such {} account on this machine.", agent.id()));
     }
-    refuse_if_live(live, agent, &profile)?;
-    crate::agent_login::sign_out_in(settings, data_dir, agent, &profile)?;
-    // Its numbers go: a signed-out login has none, and a stale bar would
-    // read as a live one. Its identity stays in `emails.json`.
-    usage_cache::forget_profile(data_dir, agent.id(), &profile);
+    // #EXP-2815: a login this machine already judged dead (an expired
+    // OAuth session, a spent grant) holds nothing a live run can use — every
+    // request on it fails — so a run on it never blocks the sign-out.
+    if !login_is_dead(data_dir, agent, &profile) {
+        refuse_if_live(live, agent, &profile)?;
+    }
+    // #EXP-2815: nothing left to sign out of is not an error. An expired
+    // login's own `auth logout` can fail; the stored credential is then
+    // dropped by hand and the re-probe below is the verdict.
+    let refused = crate::agent_login::sign_out_in(settings, data_dir, agent, &profile).err();
+    if let Some(err) = &refused {
+        log::warn!("coding: the {} sign-out of {profile} failed ({err}); dropping its stored credential", agent.label());
+        drop_stored_credential(data_dir, agent, &profile);
+    }
     let mut report = report.clone();
     report.reprobe_agent(settings, data_dir, agent);
     if profile_signed_in(&report, agent, &profile) {
-        return Err(format!(
-            "{} still reports that login after the sign-out. Sign out in a terminal on that machine instead.",
-            agent.label()
-        ));
+        return Err(refused.unwrap_or_else(|| {
+            format!(
+                "{} still reports that login after the sign-out. Sign out in a terminal on that machine instead.",
+                agent.label()
+            )
+        }));
     }
+    // Its numbers go: a signed-out login has none of its own (the server
+    // shows the account's newest read from another machine), and a stale
+    // bar would read as a live one. Its identity stays in `emails.json`.
+    usage_cache::forget_profile(data_dir, agent.id(), &profile);
     // EXP-1158: a signed-out login is no longer the last used one — an
     // unnamed launch must not be bound for it. Best effort.
     if let Err(err) = crate::agent_profiles::forget_last_used(data_dir, agent, &profile) {
         log::warn!("coding: last used login not cleared after the sign-out ({profile}): {err}");
     }
     Ok((collect_if_due(data_dir, settings, &report, now), report))
+}
+
+/// #EXP-2815 — whether this machine's cache already calls `profile`'s login
+/// of `agent` unusable (`signed_out` or `needs_relogin`): a launch found it
+/// signed out, or its refresh grant died.
+fn login_is_dead(data_dir: &Path, agent: CodingAgent, profile: &str) -> bool {
+    use crate::agent_accounts::Health;
+    usage_cache::load(data_dir)
+        .get(&usage_cache::entry_key(agent.id(), profile))
+        .and_then(|entry| entry.health.as_deref())
+        .map(Health::parse)
+        .is_some_and(|health| matches!(health, Health::SignedOut | Health::NeedsRelogin))
+}
+
+/// #EXP-2815 — the fallback when the agent's own sign-out failed: delete the
+/// stored credential in the profile's config dir (claude's
+/// `.credentials.json`; codex's file is what its sign-out already deletes).
+/// A keychain-held login (macOS) is out of reach here; the re-probe says so.
+fn drop_stored_credential(data_dir: &Path, agent: CodingAgent, profile: &str) {
+    let Some(home) = crate::agent_profiles::profile_dir(data_dir, agent, profile) else {
+        return;
+    };
+    let file = match agent {
+        CodingAgent::Claude => crate::claude_oauth::CREDENTIALS_FILE,
+        CodingAgent::Codex => crate::agent_login::CODEX_AUTH_FILE,
+    };
+    match std::fs::remove_file(home.join(file)) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => log::warn!("coding: could not delete the {} credential of {profile}: {err}", agent.label()),
+    }
 }
 
 /// EXP-862 — "remove account": delete `profile`'s login from THIS machine.
@@ -1496,12 +1488,7 @@ fn monitored_profiles(
     data_dir: &Path,
     agent: CodingAgent,
 ) -> Vec<crate::agent_profiles::AgentProfile> {
-    let active = crate::agent_profiles::active_profile(data_dir, agent);
-    let mut profiles = crate::agent_profiles::list(data_dir, agent);
-    // Stable: the active login first, the rest in list order.
-    profiles.sort_by_key(|profile| Some(&profile.id) != active.as_ref());
-    profiles.truncate(MAX_USAGE_PROFILES);
-    profiles
+    eagent::accounts::monitored(&runner_core::backends::machine_dir(data_dir), agent, MAX_USAGE_PROFILES)
 }
 
 /// EXP-849 — the logins (`agent:profile` cache keys) some recorded run on this
@@ -1565,17 +1552,27 @@ fn apply_health(
             .map(|profile| profile.id)
             .collect();
         for row in &mut account.profiles {
-            row.health = Some(health_of(agent, &row.id, row.signed_in).as_str().to_string());
+            let health = health_of(agent, &row.id, row.signed_in);
+            // #EXP-2815: one verdict per login. `auth status` still names a
+            // login whose OAuth session expired (the credential file is
+            // there), while a launch found it signed out; the clients got
+            // `signedIn: true` beside `health: signed_out` and offered Sign
+            // out instead of Sign in. The health is the device's verdict.
+            if health == crate::agent_accounts::Health::SignedOut {
+                row.signed_in = false;
+            }
+            row.health = Some(health.as_str().to_string());
             row.unmonitored = !monitored.contains(&row.id);
         }
         // The top-level fields mirror the ACTIVE profile, health included.
-        if let Some(active) = account
+        if let Some((health, signed_in)) = account
             .profiles
             .iter()
             .find(|row| row.active)
-            .and_then(|row| row.health.clone())
+            .and_then(|row| Some((row.health.clone()?, row.signed_in)))
         {
-            account.health = Some(active);
+            account.health = Some(health);
+            account.signed_in = signed_in;
         }
     }
 }

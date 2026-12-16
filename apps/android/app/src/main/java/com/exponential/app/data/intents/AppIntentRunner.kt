@@ -102,7 +102,7 @@ class AppIntentRunner @Inject constructor(
 
     /** The active account when it holds a session, else null (signed out). */
     private fun signedInAccount(): String? {
-        val id = auth.activeAccountId.value ?: return null
+        val id = auth.defaultAccountId.value ?: return null
         return id.takeIf { auth.token.value != null && auth.accounts.value.any { it.id == id && it.token != null } }
     }
 

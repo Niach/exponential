@@ -229,7 +229,7 @@ final class IssueListViewModel {
         // this used to re-fetch every member row and run two synchronous
         // pool reads on main on EVERY shape poll (the offsets row it tracks
         // was rewritten ~once a second while idle).
-        let userId = auth.userId
+        let userId = auth.userId(forAccountId: accountId)
         let isAdmin = auth.isAdmin
         let permsObservation = ValueObservation.tracking { db -> TeamPermissionsSnapshot in
             let teamId = try BoardEntity.fetchOne(db, key: boardId)?.teamId

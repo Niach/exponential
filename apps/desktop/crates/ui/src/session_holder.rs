@@ -47,11 +47,9 @@ fn account_changed(event: api::AuthEvent, cx: &mut App) {
                 return;
             }
             if crate::local_desktops::open_id(cx).is_some() {
-                // A Local desktop the person picked stays; the one the app
-                // started on because nobody had signed in does not.
-                if !crate::session::ede_picked(elocal::ede_legacy_root().as_deref()) {
-                    crate::local_desktops::leave(cx);
-                }
+                // #EXP-2782: the login holds the store: the Local desktop the
+                // app started on because nobody had signed in makes way.
+                crate::local_desktops::leave(cx);
                 return;
             }
             let account = AuthContext::global(cx).auth.account(&account_id);
@@ -87,6 +85,8 @@ pub(crate) fn run_command(command: Command, cx: &mut App) {
         }
         Command::Approve { account, install, code } => press(account, install, code, true, cx),
         Command::Remove { account, install, code } => press(account, install, code, false, cx),
+        // The bus answers it on its own thread; one from the link socket lands here.
+        Command::Reconnect => crate::connection_watchdog::reconnect_now(),
     }
 }
 
@@ -147,8 +147,8 @@ pub(crate) fn publish(cx: &App) {
     }
     let Some(data_dir) = cx.try_global::<AuthContext>().map(|auth| auth.data_dir.clone()) else { return };
     let current = crate::enet_wiring::trusted(cx).map(|(account, keeper)| {
-        let names: Vec<(String, String)> = Store::try_global(cx)
-            .map(|store| store.collections().users.read(cx).iter().filter_map(|user| Some((user.id.clone(), user.name.clone()?))).collect())
+        let names: Vec<(String, String)> = crate::queries::login_rows(cx)
+            .map(|rows| rows.users.read(cx).iter().filter_map(|user| Some((user.id.clone(), user.name.clone()?))).collect())
             .unwrap_or_default();
         let name_of = |user: &str| names.iter().find(|(id, _)| id == user).map(|(_, name)| name.clone());
         let failed = FAILED.with(|f| f.borrow().clone());

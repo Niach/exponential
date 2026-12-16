@@ -24,6 +24,7 @@
 use std::time::Duration;
 
 use api::bus::{Peer, Reply, Request, Role};
+use api::holder::Command;
 use gpui::App;
 
 /// How long a bus thread waits for the foreground's answer (a client gives
@@ -58,6 +59,13 @@ pub fn install(role: Role, cx: &mut App) {
         let event = match request {
             Request::Hello => return Reply::Hello { version: api::bus::VERSION, pid: std::process::id(), role },
             Request::Open { link, activation_token } => Event::Open { link, activation_token },
+            // #EDE-293: the tray's Reconnect runs off the foreground (its
+            // own thread): a stuck foreground must not keep it waiting.
+            Request::Holder { command: Command::Reconnect } => {
+                log::info!("[bus] reconnect asked by pid {}", peer.pid);
+                crate::connection_watchdog::reconnect_now();
+                return Reply::Done;
+            }
             Request::Holder { command } => Event::Holder(command),
             Request::Handover if role == Role::Component => return Reply::Refused { message: "the session's component holds the login".into() },
             Request::Handover => Event::Handover,

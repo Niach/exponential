@@ -18,8 +18,61 @@
 # ARC's CI target):
 #   0. the CI runner's git caches (~/.cache/exponential-ci/{mirrors,ecode}/*.git)
 #      nothing fetched into for DISK_KEEPER_CI_CACHE_DAYS (3); a CI job's cargo
-#      target (a CACHEDIR-tagged ~/.cache/*-ci/target) over DISK_KEEPER_CI_TARGET_GB
-#      (25), whole, while no process works in it (the next job rebuilds it).
+#      target (any cargo target one or two levels under ~/.cache/*-ci/: a
+#      CACHEDIR.TAG cargo wrote or a .rustc_info.json, so ~/.cache/exp-ci/
+#      desktop-touched-target too) over DISK_KEEPER_CI_TARGET_GB (25), whole,
+#      while no process works in it (the next job rebuilds it).
+#   0c. SIZE CAPS, oldest output first (2026-12-15: 87 GB in exponential's shared
+#      target, 50 GB in the CI git caches, 25 GB in exp-ci's target that the
+#      `*-ci/target` glob never saw; age rules alone let each grow without bound):
+#      - the CI caches together (those git caches + those CI cargo targets) at
+#        DISK_KEEPER_CI_CAP_GB (50), by trimming only the CI cargo targets'
+#        artifacts (below), least recently written first. A git cache is NEVER
+#        removed by size (2026-12-15: the cap took the 22 GB hosted-repo cache
+#        fetched 2 h before and every CI job re-cloned it); the age rule above
+#        takes stale ones. Still over with nothing left to trim, it logs
+#        `cap: CI caches still over cap: N GB in git caches in use`;
+#      - each shared target (CARGO_TARGET_DIR, every <repos>/<org>/<repo>.cargo-target)
+#        at DISK_KEEPER_SHARED_CAP_GB (45);
+#      - the lanes' own targets together (EXP_OWN_TARGET_ROOT, ~/.cache/exp-targets)
+#        at DISK_KEEPER_OWN_CAP_GB (40): the idle sweep (0b) leaves a running
+#        session's target alone, and one grew to 28 GB (2026-12-15: the root went
+#        from 18 to 33 GB in 15 minutes). A target whose marker's lane_pid still
+#        runs counts as held, like a profile a build holds;
+#      - under pressure (less than DISK_KEEPER_PRESSURE_GB, 45, free) the smaller
+#        DISK_KEEPER_CI_PRESSURE_CAP_GB (25), DISK_KEEPER_SHARED_PRESSURE_CAP_GB (25)
+#        and DISK_KEEPER_OWN_PRESSURE_CAP_GB (20).
+#      A cargo artifact is one unit of a profile's `deps/` or `examples/`, a
+#      `build/` unit (`<crate>-<hash>/` or `<crate>/<hash>/`) or an `incremental/`
+#      session, aged by its newest file; none written in the last
+#      DISK_KEEPER_CAP_MIN_AGE_MIN (30) minutes goes, no profile is touched while a
+#      build holds its .cargo-lock/.cargo-build-lock/.cargo-artifact-lock.
+#      Limit: a held profile is skipped WHOLE, and on mint the shared `debug`
+#      profile (72 of 87 GB on 2026-12-15) is held by a build most of the time, so
+#      its cap bites only in the gaps between builds the 15-minute timer catches.
+#      If that proves too rare, the follow-up is to let artifacts older than a few
+#      hours go even while the profile is held.
+#   0b. the lanes' own targets (`lane.sh --own-target`, ~/.cache/exp-targets/<hash>):
+#      `own-target.sh sweep` removes each one whose session ended or that sat idle
+#      for EXP_OWN_TARGET_IDLE_HOURS (4), never while a lane run works in its
+#      worktree (scripts/lanes/own-target.sh). 2026-12-15: per-worktree targets
+#      of 6-30 GB each took mint under the 30 GB floor. The keeper is a timer of
+#      its own: it never takes a lane slot, asks the lane queue or starts a session,
+#      so the floor that refuses those never refuses it.
+#   0d. PRESSURE SWEEP (2026-12-15: mint fell from 76 to 55 GB free in 30 minutes,
+#      on its way to the 30 GB floor): below DISK_KEEPER_PRESSURE_SWEEP_GB (80) free,
+#      whole build targets go, the one whose newest file is oldest first, until
+#      DISK_KEEPER_PRESSURE_SWEEP_UNTIL_GB (100) is free or none is left. Candidates
+#      (cargo targets only: a CACHEDIR.TAG cargo wrote, .rustc_info.json or an own
+#      target's marker): every own target `~/.cache/exp-targets/<16 hex>`, every
+#      worktree's `<repos>/*/*.worktrees/*/apps/desktop/target` and `…/*/target`, and
+#      `~/.cache/exp-<8 hex>[-…]/target` (session rigs). LIVE, never touched: its
+#      marker's lane_pid runs; a process has its cwd or an open fd in it; a
+#      process's CARGO_TARGET_DIR names it (or a dir in it); a build holds one of
+#      its profile locks; anything in it was written in the last
+#      DISK_KEEPER_PRESSURE_SWEEP_FRESH_MIN (30) minutes. Each goes to `.gone-*`
+#      beside it first, then rm; logged with its size and owner. Never source, the
+#      shared `*.cargo-target` (the caps own those), Docker or anything else.
 # Deletes ONLY regenerable build output, each step only while free space is still low:
 #   1. Docker build cache above 20 GB, dangling images, then ANONYMOUS volumes
 #      (64-hex names) no container uses, created over an hour ago (#EXP-2570: 702
@@ -65,7 +118,13 @@
 # DISK_KEEPER_RUNNERS (exp-runners-runner-1-1 exp-runners-runner-2-1), CARGO_TARGET_DIR
 # (default: <repos>/Niach/exponential.cargo-target when it exists), DISK_KEEPER_TMP
 # (/tmp), DISK_KEEPER_SESSION_DAYS (7), EXP_SESSION_MANIFEST_DIR (the manifests),
-# DISK_KEEPER_CI_CACHE_DAYS (3), DISK_KEEPER_CI_TARGET_GB (25).
+# DISK_KEEPER_CI_CACHE_DAYS (3), DISK_KEEPER_CI_TARGET_GB (25), DISK_KEEPER_CI_CAP_GB (50),
+# DISK_KEEPER_SHARED_CAP_GB (45), DISK_KEEPER_PRESSURE_GB (45), DISK_KEEPER_CI_PRESSURE_CAP_GB (25),
+# DISK_KEEPER_SHARED_PRESSURE_CAP_GB (25), DISK_KEEPER_OWN_CAP_GB (40), DISK_KEEPER_OWN_PRESSURE_CAP_GB (20),
+# DISK_KEEPER_CAP_MIN_AGE_MIN (30), DISK_KEEPER_PRESSURE_SWEEP_GB (80),
+# DISK_KEEPER_PRESSURE_SWEEP_UNTIL_GB (100), DISK_KEEPER_PRESSURE_SWEEP_FRESH_MIN (30) (caps in GB, decimals
+# allowed), EXP_OWN_TARGET_IDLE_HOURS (4),
+# EXP_OWN_TARGET_ROOT (~/.cache/exp-targets), EXP_LANE_LOCK_ROOT (/tmp: the lane locks).
 set -uo pipefail
 
 TARGET_GB="${DISK_KEEPER_TARGET_GB:-80}"
@@ -79,6 +138,18 @@ CI_CACHE_DAYS="${DISK_KEEPER_CI_CACHE_DAYS:-3}"
 CI_TARGET_GB="${DISK_KEEPER_CI_TARGET_GB:-25}"
 BUILD_KEEP="${DISK_KEEPER_BUILD_KEEP:-2}"
 BUILD_HASH_MIN="${DISK_KEEPER_BUILD_HASH_MIN:-120}"
+CI_CAP_GB="${DISK_KEEPER_CI_CAP_GB:-50}"
+SHARED_CAP_GB="${DISK_KEEPER_SHARED_CAP_GB:-45}"
+PRESSURE_GB="${DISK_KEEPER_PRESSURE_GB:-45}"
+CI_PRESSURE_CAP_GB="${DISK_KEEPER_CI_PRESSURE_CAP_GB:-25}"
+SHARED_PRESSURE_CAP_GB="${DISK_KEEPER_SHARED_PRESSURE_CAP_GB:-25}"
+OWN_CAP_GB="${DISK_KEEPER_OWN_CAP_GB:-40}"
+OWN_PRESSURE_CAP_GB="${DISK_KEEPER_OWN_PRESSURE_CAP_GB:-20}"
+SWEEP_GB="${DISK_KEEPER_PRESSURE_SWEEP_GB:-80}"
+SWEEP_UNTIL_GB="${DISK_KEEPER_PRESSURE_SWEEP_UNTIL_GB:-100}"
+SWEEP_FRESH_MIN="${DISK_KEEPER_PRESSURE_SWEEP_FRESH_MIN:-30}"
+OWN_ROOT="${EXP_OWN_TARGET_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/exp-targets}"
+CAP_MIN_AGE_MIN="${DISK_KEEPER_CAP_MIN_AGE_MIN:-30}"
 LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/exponential"
 LOG="$LOG_DIR/disk-keeper.log"
 ME="$(id -un)"
@@ -86,7 +157,7 @@ MODE=clean
 case "${1:-}" in
   "") ;;
   --dry-run) MODE=dry-run ;;
-  -h|--help) sed -n '2,52p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h|--help) sed -n '2,/^set -uo/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) echo "usage: $0 [--dry-run]" >&2; exit 2 ;;
 esac
 [ "$(uname -s)" = "Linux" ] || { echo "disk-keeper: Linux only" >&2; exit 0; }
@@ -207,6 +278,19 @@ busy_now() {
   done
   return 1
 }
+# The CI jobs' cargo targets: a dir one or two levels under ~/.cache/*-ci/
+# holding a CACHEDIR.TAG cargo wrote or cargo's .rustc_info.json (exp-ci's
+# desktop-touched-target has no tag), NUL-separated.
+ci_targets() {
+  local ci f
+  for ci in "$HOME"/.cache/*-ci; do
+    [ -d "$ci" ] && [ ! -L "$ci" ] || continue
+    while IFS= read -r -d '' f; do
+      case "$f" in */CACHEDIR.TAG) grep -qs 'created by cargo' "$f" || continue ;; esac
+      printf '%s\0' "${f%/*}"
+    done < <(find "$ci" -mindepth 2 -maxdepth 3 -type f \( -name CACHEDIR.TAG -o -name .rustc_info.json \) -user "$ME" -print0 2>/dev/null)
+  done | sort -zu
+}
 ci_caps() {
   local d kb
   while IFS= read -r -d '' d; do
@@ -215,15 +299,220 @@ ci_caps() {
     remove "$d"
   done < <(find "$HOME/.cache/exponential-ci/mirrors" "$HOME/.cache/exponential-ci/ecode" -mindepth 1 -maxdepth 1 -type d -name '*.git' -user "$ME" -print0 2>/dev/null)
   while IFS= read -r -d '' d; do
-    d="${d%/CACHEDIR.TAG}"
-    grep -qs 'created by cargo' "$d/CACHEDIR.TAG" || continue
     kb="$(kb_of "$d")"
     [ "$kb" -gt $((CI_TARGET_GB * 1048576)) ] || continue
     if busy_now "$d"; then log "skipped CI target $d ($(human "$kb")): a job works in it"; continue; fi
     remove "$d"
-  done < <(find "$HOME/.cache" -mindepth 3 -maxdepth 3 -path "$HOME/.cache/*-ci/target/CACHEDIR.TAG" -user "$ME" -print0 2>/dev/null)
+  done < <(ci_targets)
 }
 ci_caps
+
+# 0b. The lanes' own targets, every run (see the header). The installed copy
+# sits beside this script; a run from the checkout finds the repo's.
+own_target_script() {
+  local d
+  d="$(cd "$(dirname "$0")" && pwd)"
+  for f in "$d/own-target.sh" "$d/../../../scripts/lanes/own-target.sh"; do
+    [ -f "$f" ] && { echo "$f"; return 0; }
+  done
+  return 1
+}
+if ot="$(own_target_script)"; then
+  while IFS= read -r line; do
+    case "$line" in "own-target: keeps "*) [ "$MODE" = "dry-run" ] && log "$line" ;; "") ;; *) log "$line" ;; esac
+  done < <(sh "$ot" sweep $([ "$MODE" = "dry-run" ] && echo --dry-run) 2>&1)
+else
+  log "WARN own-target.sh not found beside $0: own targets not swept (re-run install-disk-keeper.sh)"
+fi
+
+# 0c. The size caps (see the header), every run, oldest output first.
+gb_kb() { awk -v g="$1" 'BEGIN { printf "%d", g * 1048576 }'; }
+# A cargo target's profiles (classic `deps` or the per-unit layout's lock), NUL-separated.
+profiles_of() {
+  find "$1" -mindepth 2 -maxdepth 3 \( -type d -name deps -o -type f -name .cargo-lock \) -printf '%h\0' 2>/dev/null | sort -zu
+}
+# One line per artifact of <target>'s free profiles: "<newest mtime>\t<kb>\t<path>",
+# nothing written in the last CAP_MIN_AGE_MIN minutes, no profile a build holds.
+cargo_units() {
+  local t="$1" p cutoff
+  cutoff=$(( $(date +%s) - CAP_MIN_AGE_MIN * 60 ))
+  while IFS= read -r -d '' p; do
+    if building "$p"; then log "cap: skipped $p: a build holds its lock" >&2; continue; fi
+    find "$p/deps" "$p/examples" "$p/build" "$p/incremental" -type f -printf '%T@\t%k\t%p\n' 2>/dev/null \
+      | awk -F'\t' -v p="$p" -v cutoff="$cutoff" '
+        {
+          rel = substr($3, length(p) + 2); n = split(rel, a, "/"); u = ""
+          if (n < 2) next
+          if (a[1] == "build" && n >= 4 && a[3] ~ /^[0-9a-f]{16}$/) u = p "/build/" a[2] "/" a[3]
+          else u = p "/" a[1] "/" a[2]
+          if (!(u in t) || $1 > t[u]) t[u] = $1
+          k[u] += $2
+        }
+        END { for (u in t) if (t[u] < cutoff) printf "%d\t%d\t%s\n", t[u], k[u], u }'
+  done < <(profiles_of "$t")
+}
+# The own targets' artifacts (cargo_units), none of a target whose marker's
+# lane_pid still runs (a lane run works in it: held, like a build's lock).
+own_units() {
+  local t lp st
+  while IFS= read -r -d '' t; do
+    lp="$(sed -n 's/^lane_pid=//p' "$t/exp-target" 2>/dev/null | head -n 1)"
+    case "$lp" in '' | - | *[!0-9]*) ;; *)
+      st="$(ps -o stat= -p "$lp" 2>/dev/null)"
+      case "$st" in '' | Z*) ;; *) log "cap: skipped $t: its lane run (pid $lp) works in it" >&2; continue ;; esac ;;
+    esac
+    cargo_units "$t"
+  done < <(find "$OWN_ROOT" -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex '.*/[0-9a-f]{16}' -print0 2>/dev/null)
+}
+# cap_pool <label> <cap kb> <total kb> [<still over: what holds the rest>]:
+# removes the units on stdin, oldest first, until the total is under the cap;
+# still over with nothing left to trim = said (with the 4th argument).
+cap_pool() {
+  local label="$1" cap="$2" total="$3" rest="${4:-}" ts kb path n=0 freed=0
+  if [ "$total" -le "$cap" ]; then return 0; fi
+  log "cap: $label $(human "$total") over $(human "$cap"): oldest output first"
+  while IFS=$'\t' read -r ts kb path; do
+    [ "$total" -le "$cap" ] && break
+    [ -e "$path" ] || continue
+    remove "$path"
+    total=$((total - kb)); freed=$((freed + kb)); n=$((n + 1))
+  done < <(sort -n)
+  log "cap: $label $([ "$MODE" = dry-run ] && echo "would free" || echo freed) $(human "$freed") in $n artifacts, now $(human "$total")"
+  [ "$total" -gt "$cap" ] && log "cap: $label still over cap${rest:+: $rest}"
+  return 0
+}
+size_caps() {
+  local ci_cap shared_cap own_cap free t total
+  free="$(free_gb)"
+  ci_cap="$(gb_kb "$CI_CAP_GB")"; shared_cap="$(gb_kb "$SHARED_CAP_GB")"; own_cap="$(gb_kb "$OWN_CAP_GB")"
+  if [ "$free" -lt "$PRESSURE_GB" ]; then
+    ci_cap="$(gb_kb "$CI_PRESSURE_CAP_GB")"; shared_cap="$(gb_kb "$SHARED_PRESSURE_CAP_GB")"; own_cap="$(gb_kb "$OWN_PRESSURE_CAP_GB")"
+    log "cap: ${free} GB free, under ${PRESSURE_GB} GB: pressure caps"
+  fi
+  # The CI caches, one pool.
+  local -a pool=()
+  while IFS= read -r -d '' t; do pool+=("$t"); done < <(
+    find "$HOME/.cache/exponential-ci/mirrors" "$HOME/.cache/exponential-ci/ecode" -mindepth 1 -maxdepth 1 -type d -name '*.git' -user "$ME" -print0 2>/dev/null
+    ci_targets)
+  if [ "${#pool[@]}" -gt 0 ]; then
+    total="$(kb_of "${pool[@]}")"
+    if [ "$total" -gt "$ci_cap" ]; then
+      # Only the CI cargo targets' artifacts: a git cache is never removed by
+      # size (2026-12-15: the cap took the 22 GB hosted-repo cache fetched 2 h
+      # before, every job re-cloned it); the age rule (step 0) takes stale ones.
+      local git_kb=0
+      [ -d "$HOME/.cache/exponential-ci" ] && git_kb="$(find "$HOME/.cache/exponential-ci/mirrors" "$HOME/.cache/exponential-ci/ecode" -mindepth 1 -maxdepth 1 -type d -name '*.git' -user "$ME" -print0 2>/dev/null | xargs -0 -r du -sk 2>/dev/null | awk '{ s += $1 } END { printf "%d", s }')"
+      while IFS= read -r -d '' t; do cargo_units "$t"; done < <(ci_targets) \
+        | cap_pool "CI caches" "$ci_cap" "$total" "$(human "${git_kb:-0}") in git caches in use"
+    fi
+  fi
+  # The lanes' own targets, one pool; a target its lane.sh works in is held.
+  if [ -d "$OWN_ROOT" ]; then
+    total="$(kb_of "$OWN_ROOT")"
+    [ "$total" -gt "$own_cap" ] && own_units | cap_pool "own targets ($OWN_ROOT)" "$own_cap" "$total"
+  fi
+  # Each shared target on its own, once: CARGO_TARGET_DIR is often one of the
+  # repo targets (a second du + scan of 87 GB = a minute for nothing).
+  local seen=$'\n' real
+  for t in "$SHARED_TARGET" "$REPOS"/*/*.cargo-target; do
+    [ -d "$t" ] || continue
+    real="$(realpath -- "$t" 2>/dev/null || printf '%s' "$t")"
+    case "$seen" in *$'\n'"$real"$'\n'*) continue ;; esac
+    seen="$seen$real"$'\n'
+    t="$real"
+    total="$(kb_of "$t")"
+    [ "$total" -gt "$shared_cap" ] || continue
+    cargo_units "$t" | cap_pool "$t" "$shared_cap" "$total"
+  done
+}
+size_caps
+
+# 0d. The pressure sweep (see the header): whole build targets, oldest first.
+# Is some entry of the newline list <list> <path> itself or below it?
+listed_under() { printf '%s\n' "$2" | awk -v p="$1" '$0 == p || index($0, p "/") == 1 { f = 1 } END { exit !f }'; }
+is_cargo_target() {
+  grep -qs 'created by cargo' "$1/CACHEDIR.TAG" || [ -f "$1/.rustc_info.json" ] || [ -f "$1/exp-target" ]
+}
+pressure_candidates() {
+  local d n
+  for d in "$OWN_ROOT"/*; do
+    n="${d##*/}"; [[ "$n" =~ ^[0-9a-f]{16}$ ]] && [ -d "$d" ] && printf '%s\n' "$d"
+  done
+  for d in "$REPOS"/*/*.worktrees/*/apps/desktop/target "$REPOS"/*/*.worktrees/*/target; do
+    [ -d "$d" ] && [ ! -L "$d" ] && printf '%s\n' "$d"
+  done
+  for d in "$HOME"/.cache/exp-*/target; do
+    n="${d%/target}"; n="${n##*/}"
+    [[ "$n" =~ ^exp-[0-9a-f]{8}(-.*)?$ ]] && [ -d "$d" ] && [ ! -L "$d" ] && printf '%s\n' "$d"
+  done
+}
+target_owner() {
+  local t="$1" o s
+  if [ -f "$t/exp-target" ]; then
+    o="$(sed -n 's/^owner=//p' "$t/exp-target" | head -n 1)"; s="$(sed -n 's/^session=//p' "$t/exp-target" | head -n 1)"
+    printf 'own target of %s (owner %s, session %s)' "$(sed -n 's/^worktree=//p' "$t/exp-target" | head -n 1)" "${o:--}" "${s:--}"
+  else
+    case "$t" in
+      "$HOME"/.cache/exp-*) o="${t%/target}"; printf 'session rig %s' "${o##*/}" ;;
+      *) o="${t%/target}"; o="${o%/apps/desktop}"; printf 'worktree %s' "${o##*/}" ;;
+    esac
+  fi
+}
+pressure_sweep() {
+  local free_kb sweep_kb until_kb t lp st newest kb fresh_cut g p live
+  free_kb="${DISK_KEEPER_TEST_FREE_KB:-$(df -Pk "$HOME" | awk 'NR == 2 { print $4 }')}"
+  sweep_kb="$(gb_kb "$SWEEP_GB")"; until_kb="$(gb_kb "$SWEEP_UNTIL_GB")"
+  [ "$free_kb" -lt "$sweep_kb" ] || return 0
+  log "pressure sweep: $(human "$free_kb") free, under $(human "$sweep_kb"): whole targets, oldest first, until $(human "$until_kb")"
+  # Every process's cwd and open files, and every CARGO_TARGET_DIR, once.
+  local open envs
+  open="$(for p in /proc/[0-9]*; do readlink "$p/cwd" 2>/dev/null; ls -l "$p/fd" 2>/dev/null | sed -n 's/.* -> \(\/.*\)/\1/p'; done | sort -u)"
+  envs="$(for p in /proc/[0-9]*; do { tr '\0' '\n' < "$p/environ"; } 2>/dev/null | sed -n 's/^CARGO_TARGET_DIR=//p'; done | sort -u)"
+  fresh_cut=$(( $(date +%s) - SWEEP_FRESH_MIN * 60 ))
+  local -a list=()
+  while IFS= read -r t; do
+    [ -n "$t" ] || continue
+    case "$t" in *.cargo-target | *.cargo-target/*) continue ;; esac
+    [ "$t" = "$SHARED_TARGET" ] && continue
+    is_cargo_target "$t" || continue
+    live=""
+    lp="$(sed -n 's/^lane_pid=//p' "$t/exp-target" 2>/dev/null | head -n 1)"
+    case "$lp" in '' | - | *[!0-9]*) ;; *)
+      st="$(ps -o stat= -p "$lp" 2>/dev/null)"; case "$st" in '' | Z*) ;; *) live="its lane run (pid $lp) works in it" ;; esac ;;
+    esac
+    [ -z "$live" ] && listed_under "$t" "$open" && live="a process has its cwd or a file open in it"
+    [ -z "$live" ] && listed_under "$t" "$envs" && live="a process's CARGO_TARGET_DIR names it"
+    if [ -z "$live" ]; then
+      while IFS= read -r -d '' p; do building "$p" && { live="a build holds $p's lock"; break; }; done < <(profiles_of "$t")
+    fi
+    if [ -z "$live" ]; then
+      newest="$(find "$t" -type f -printf '%T@\n' 2>/dev/null | sort -n | tail -n 1)"; newest="${newest%.*}"
+      [ "${newest:-0}" -ge "$fresh_cut" ] && live="written in the last $SWEEP_FRESH_MIN minutes"
+    fi
+    if [ -n "$live" ]; then log "pressure sweep: live, kept $t ($live)"; continue; fi
+    list+=("${newest:-0}	$t")
+  done < <(pressure_candidates)
+  local n=0 freed=0 line who
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    [ "$free_kb" -ge "$until_kb" ] && break
+    t="${line#*	}"
+    [ -d "$t" ] || continue
+    kb="$(kb_of "$t")"
+    who="$(target_owner "$t")"
+    if [ "$MODE" = dry-run ]; then
+      log "pressure sweep: would remove $(human "$kb") $t ($who)"
+    else
+      g="$(dirname "$t")/.gone-$(basename "$t")-$$"
+      mv "$t" "$g" 2>/dev/null || continue
+      rm -rf "$g"
+      log "pressure sweep: removed $(human "$kb") $t ($who)"
+    fi
+    free_kb=$((free_kb + kb)); freed=$((freed + kb)); n=$((n + 1))
+  done < <(printf '%s\n' ${list[@]+"${list[@]}"} | sort -n)
+  log "pressure sweep: $n targets, $(human "$freed") $([ "$MODE" = dry-run ] && echo "would go" || echo freed), $(human "$free_kb") free"
+}
+pressure_sweep
 
 start="$(free_gb)"
 if [ "$MODE" != "dry-run" ] && [ "$start" -ge "$TARGET_GB" ]; then

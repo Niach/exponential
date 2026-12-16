@@ -345,6 +345,14 @@ pub fn team_filter_pick(current: &TeamFilter, pick: &str, team_ids: &[String]) -
     }
 }
 
+/// #EXP-2782 TS `teamFilterShown` (`teamFilterShownCases`): the team filter
+/// shows only where it changes something: the issue tab and a device tab
+/// (a plain chat), with more than one team. The Assistant and a team agent
+/// have no team scope.
+pub fn team_filter_shown(kind: ComposerTabKind, team_count: usize) -> bool {
+    kind != ComposerTabKind::Agent && team_count > 1
+}
+
 /// TS `teamFilterLabel`: the filter's trigger label over `(id, name)` teams.
 pub fn team_filter_label(current: &TeamFilter, teams: &[(String, String)]) -> String {
     let copy = &NEW_COMPOSER.copy;
@@ -505,6 +513,18 @@ mod tests {
             let current = TeamFilter::from_json(&input["current"]);
             let next = team_filter_pick(&current, input["pick"].as_str().unwrap(), &strings(&input["teamIds"]));
             assert_eq!(next.to_json(), case["expected"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn replays_team_filter_shown_cases() {
+        let all = cases("teamFilterShownCases");
+        assert!(!all.is_empty());
+        for case in all {
+            let input = &case["input"];
+            let kind: ComposerTabKind = serde_json::from_value(input["kind"].clone()).unwrap();
+            let shown = team_filter_shown(kind, input["teamCount"].as_u64().unwrap() as usize);
+            assert_eq!(json!(shown), case["expected"], "{}", case["name"]);
         }
     }
 

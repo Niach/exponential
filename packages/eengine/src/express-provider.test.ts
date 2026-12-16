@@ -2,8 +2,8 @@
 // runtime that loads one is Rust (apps/desktop/crates/eengine-provider,
 // tests/fixture.rs replays every case, the script checks need Rhai); this
 // replays what needs no script: the envelope refusal of every SDK reader,
-// the first four refusals (notForProviders, guiReserved, unknownPort,
-// the schema's `ir`)
+// the first four refusals (notForProviders, uiBlockWithoutPort,
+// unknownPort, the schema's `ir`)
 // and the fixture's own consistency.
 import { describe, expect, test } from "bun:test"
 
@@ -24,12 +24,12 @@ const mergePatch = (target: unknown, patch: unknown): unknown => {
   return out
 }
 
-/** notForProviders, guiReserved, unknownPort, then the schema (`ir`); null = passes those. */
+/** notForProviders, uiBlockWithoutPort, unknownPort, then the schema (`ir`); null = passes those. */
 const precheck = (body: J, envelope: J = {}): { refused: string; detail: string } | null => {
   for (const field of [`requires`, `uses`]) if (Array.isArray(envelope[field]) && envelope[field].length > 0) return { refused: `notForProviders`, detail: field }
-  for (const key of fx.reserved.bodyKeys as string[]) if (key in body) return { refused: `guiReserved`, detail: `/body/${key}` }
   const ports = Object.entries((body.ports ?? {}) as J).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-  for (const [name, p] of ports) if ((fx.reserved.portKinds as string[]).includes(p?.kind)) return { refused: `guiReserved`, detail: `/body/ports/${name}` }
+  const hasUi = ports.some(([, p]) => p?.kind === fx.ui.portKind)
+  for (const key of fx.ui.bodyKeys as string[]) if (key in body && !hasUi) return { refused: `uiBlockWithoutPort`, detail: `/body/${key}` }
   for (const [name, p] of ports) if (typeof p?.kind === `string` && !(p.kind in fx.hostPorts)) return { refused: `unknownPort`, detail: name }
   const hit = schemaViolation(fx.schema, body, `/body`)
   return hit === null ? null : { refused: `ir`, detail: hit }
@@ -39,6 +39,12 @@ describe(`express-provider.json`, () => {
   test(`every SDK reader refuses the kind (kindNotLoadable)`, () => {
     const env = { format: `exponential-app`, version: 7, kind: `provider`, id: fx.base.id, packageVersion: `1.0.0`, engine: 1, name: `Demo`, body: fx.base.body }
     expect(checkEnvelope(env)).toEqual({ refused: `kindNotLoadable` })
+  })
+
+  test(`the ui port is a dangerous group and reads only`, () => {
+    expect(fx.groups[fx.hostPorts.ui.allowedGroups[0]].dangerous).toBe(true)
+    expect(fx.hostPorts.ui.class).toBe(`read`)
+    expect(fx.schema.properties.locators.additionalProperties.properties.role.enum).toEqual(fx.ui.roles)
   })
 
   test(`ids are unique, every code has a case, every expect names a code`, () => {
