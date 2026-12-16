@@ -50,14 +50,15 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-16-screen-memory-in-memory",
+    id: "2026-12-16-screen-tools-by-connection",
     date: "2026-12-16",
-    title: "Screen memory stays in the app's memory",
-    summary: "Desktop: Screen memory keeps the last ten minutes of your screen in the app's memory only, so agent sessions on the same computer can no longer read it from disk. The old files are deleted at the first start.",
-    body: r##"- **Screen memory**: the last ten minutes of your screen (pictures and window titles) now live only in the desktop app's memory. No file holds them, so an agent session on the same computer cannot read them from disk.
-- **Old files**: the files earlier versions kept in Exponential's data folder are deleted the first time the new version starts, whether Screen memory is on or off.
-- **Restart**: quitting or restarting the app forgets the ten minutes.
-- **Still true**: a picture your Assistant fetched stays in that conversation's transcript on the computer."##,
+    title: "Screen tools reached by who holds the connection, not by a token",
+    summary: "Desktop and CLI: on Linux and macOS a run's computer use, screen memory and code mode are reached by who holds the connection, not by a token, so nothing a program can copy from a run lets it in.",
+    body: r##"- **Screen tools**: on Linux and macOS a run's screen tools are reached by who holds the connection, not by a token: nothing a program can copy from a run lets it in.
+- **What still gets in**: anything that runs or relays inside the run: code the agent executes, a forwarding server the run starts (a dev-server proxy route, socat, an SSH forward: whoever reaches the forwarder reaches the run's access), a browser the run starts (the endpoint checks that requests come for its own address and not from a web page), and text written into pipes between the run's own processes.
+- **Debuggers**: a debugger that may attach to your processes (Yama 0 on Linux, developer mode on macOS) owns any run.
+- **macOS**: the peer is pinned by its start time, with a gap of an instant at connect.
+- **Windows**: keeps the token in the environment."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

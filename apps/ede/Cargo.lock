@@ -1113,6 +1113,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "ede-secrets-service"
+version = "0.2.32"
+dependencies = [
+ "ede-protocol",
+ "ede-secrets",
+ "ede-services",
+ "libc",
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml 0.8.23",
+ "tracing",
+ "tracing-subscriber",
+ "zbus",
+]
+
+[[package]]
 name = "ede-services"
 version = "0.2.32"
 dependencies = [
@@ -1193,6 +1211,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "libc",
  "log",
  "rand 0.8.8",
  "reqwest",

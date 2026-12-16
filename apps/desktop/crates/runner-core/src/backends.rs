@@ -33,8 +33,8 @@
 //!
 //! A kind (`exponential`, `arc`, `mcp`) is one value implementing [`Kind`],
 //! handed to the host by the binary that links it (the `exponential` CLI
-//! links Exponential and ARC, `arcd` only ARC). Nothing else here changes
-//! for a new kind. The contract, in the order the host calls it:
+//! links Exponential today; ARC joins it there, #EXP-2807). Nothing else
+//! here changes for a new kind. The contract, in the order the host calls it:
 //!
 //! 1. **`backends add <kind> [flags]`** → [`Kind::configure`] turns the
 //!    kind's own flags into the entry's `config` (an opaque JSON object the
@@ -550,6 +550,20 @@ pub trait Kind: Send + Sync {
     /// registered once).
     fn same(&self, a: &serde_json::Value, b: &serde_json::Value) -> bool {
         a == b
+    }
+    /// Whether a backend of this kind may be the machine's root
+    /// ([`Entry::root`]: its data at the top of the machine data dir, its
+    /// session keys bare). Only the kind whose data was there before there
+    /// were backends says yes (Exponential); every other kind's worker runs
+    /// in its own [`backend_dir`], also as the machine's first backend.
+    fn may_be_root(&self) -> bool {
+        false
+    }
+    /// Whether this kind's worker keeps the machine's runner up to date (it
+    /// waits for its own turns to end first). With no such backend the host
+    /// checks for updates itself.
+    fn updates_runner(&self) -> bool {
+        false
     }
     /// One line for `backends list`: who and where (never a secret).
     fn describe(&self, entry: &Entry) -> String;

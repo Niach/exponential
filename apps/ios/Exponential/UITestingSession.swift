@@ -94,11 +94,17 @@ enum UITestingSession {
     }
 
     /// After `AuthRepository` exists: persist the injected session, if any.
+    /// #EXP-2782: `EXP_UITEST_SESSION_2` signs a second server in first, so
+    /// `EXP_UITEST_SESSION` stays the home account (the last sign-in).
     static func injectIfProvided(into auth: AuthRepository) {
-        guard isUITesting,
-              let raw = ProcessInfo.processInfo.environment["EXP_UITEST_SESSION"],
-              let data = raw.data(using: .utf8)
-        else { return }
+        guard isUITesting else { return }
+        let environment = ProcessInfo.processInfo.environment
+        if let second = environment["EXP_UITEST_SESSION_2"] { inject(second, into: auth) }
+        if let raw = environment["EXP_UITEST_SESSION"] { inject(raw, into: auth) }
+    }
+
+    private static func inject(_ raw: String, into auth: AuthRepository) {
+        guard let data = raw.data(using: .utf8) else { return }
         guard let payload = try? JSONDecoder().decode(Payload.self, from: data),
               !payload.token.isEmpty, !payload.user.id.isEmpty
         else {

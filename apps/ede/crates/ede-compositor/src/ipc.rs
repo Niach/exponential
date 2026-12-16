@@ -76,6 +76,9 @@ pub struct Ipc {
     /// sessions of its space grants: its lineage (one per person).
     cu_grants: std::collections::HashSet<Token>,
     cu_sessions: std::collections::HashSet<SessionId>,
+    /// #EDE-316: the connections the shell opened on its own channel's
+    /// grant ([`Ede::ipc_is_shell`]).
+    shell_conns: std::collections::HashSet<u64>,
     /// The gate's channel on the loop, made on first use.
     consent_tx: Option<smithay::reexports::calloop::channel::Sender<ConsentEvent>>,
     clients: Vec<Conn>,
@@ -398,10 +401,23 @@ impl Ede {
     /// start (a channel): its hello names no token. `false` = no such grant,
     /// or the connection could not be served.
     pub fn ipc_insert_channel(&mut self, stream: UnixStream, token: &Token) -> bool {
-        if self.ipc.grant(token).is_none() {
-            return false;
-        }
-        self.ipc_insert_holding(stream, Some(token.clone())).is_some()
+        self.ipc_insert_channel_id(stream, token).is_some()
+    }
+
+    /// [`Ede::ipc_insert_channel`], with the new connection's id.
+    fn ipc_insert_channel_id(&mut self, stream: UnixStream, token: &Token) -> Option<u64> {
+        self.ipc.grant(token)?;
+        self.ipc_insert_holding(stream, Some(token.clone()))
+    }
+
+    /// #EDE-316: connection `id` is the shell the compositor started
+    /// itself: the channel of its `exponential-shell` helper (the
+    /// supervisor), or one opened on that channel's own grant (the shell
+    /// the supervisor runs). Known by connection, never by a session name:
+    /// a consented `exponential-ctl` or a `control.toml` binary holds the
+    /// root grant too, and is not the person's shell.
+    pub(crate) fn ipc_is_shell(&self, id: u64) -> bool {
+        self.ipc.shell_conns.contains(&id) || self.helpers.running.iter().any(|r| r.spec.name == crate::helpers::SHELL && r.spec.channel == Some(crate::helpers::Channel::Root) && r.child.is_some() && r.conn == Some(id))
     }
 
     /// #EDE-172 (`--control-fd`, a test's channel): a connection holding
@@ -451,6 +467,7 @@ impl Ede {
         let scope = self.ipc.clients.iter().find(|c| c.id == id).and_then(|c| c.scope.clone()).unwrap_or(Scope::Person);
         let held = self.ipc.clients.iter().find(|c| c.id == id && c.channel).and_then(|c| c.token.clone());
         self.ipc.clients.retain(|c| c.id != id);
+        self.ipc.shell_conns.remove(&id);
         // #EDE-172: a bound grant lives on its connections; with the last
         // one it ends, and what was opened on it with it.
         if let Some(token) = held.filter(|t| self.ipc.is_bound(t)) {
@@ -1054,11 +1071,15 @@ impl Ede {
                     self.ipc.cu_grants.insert(opened.token.clone());
                 }
                 let (ours, theirs) = UnixStream::pair().map_err(|e| fail(ErrorCode::Internal, &e.to_string()))?;
-                if !self.ipc_insert_channel(ours, &opened.token) {
+                let Some(opened_conn) = self.ipc_insert_channel_id(ours, &opened.token) else {
                     if opened.token != grant.token {
                         self.ipc.end_grants(std::slice::from_ref(&opened.token));
                     }
                     return Err(fail(ErrorCode::Internal, "the channel could not be served"));
+                };
+                // #EDE-316: the shell's channel on its own (root) grant is the shell's too.
+                if opened.token == grant.token && self.ipc_is_shell(id) {
+                    self.ipc.shell_conns.insert(opened_conn);
                 }
                 if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
                     c.pending_fd = Some(OwnedFd::from(theirs));
@@ -1071,7 +1092,8 @@ impl Ede {
                 if let Some(missing) = capabilities.iter().find(|c| !grant.admits(**c, now)) {
                     return Err(fail(ErrorCode::Forbidden, &format!("the grant does not hold {}", missing.as_str())));
                 }
-                let fd = self.services_open(&grant.session_id, capabilities)?;
+                let person = self.ipc_is_shell(id);
+                let fd = self.services_open(&grant.session_id, capabilities, person)?;
                 if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
                     c.pending_fd = Some(fd);
                 }
@@ -1707,6 +1729,8 @@ impl Ede {
         // token is gated are decided at the start.
         config.session.helpers = self.config.session.helpers;
         config.control.consent = self.config.control.consent;
+        // #EDE-316: whether the secrets helper runs is decided at the start.
+        config.secrets = self.config.secrets.clone();
         let kb = config.keyboard.clone();
         self.config = config;
         let keyboard = self.desk.seat.get_keyboard().unwrap();

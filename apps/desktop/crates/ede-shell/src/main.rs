@@ -28,7 +28,8 @@
 //! (Alt+Tab with thumbnails), `/previews` (a taskbar group's windows with
 //! thumbnails), `/osd`, `/notifications` (#EDE-65: with the accounts'
 //! unread inbox merged in), `/needsYou`, `/tray` (#EDE-252: each item's dbusmenu as Menu `items`),
-//! `/services/<domain>`, `/outputs`, `/config`, `/user`. The host functions a
+//! `/services/<domain>` (#EDE-316: a person-only domain's under
+//! `/personOnly/<domain>`, for the built-in documents alone, [`person_only`]), `/outputs`, `/config`, `/user`. The host functions a
 //! document may call are the `ede_*` names its `surface.functions` lists
 //! (#EDE-8's Tier C rule, checked again here): `ede_launch {command}`,
 //! `ede_focus {window}`, `ede_close {window}`, `ede_minimize {window}`,
@@ -99,6 +100,7 @@ mod holder_windows;
 mod holder_feeds;
 mod voice_tray;
 mod issues;
+mod person_only;
 mod assets;
 mod connect;
 mod session_account;
@@ -887,6 +889,11 @@ impl HostPlugin for Host {
             "ede_service" => {
                 let (domain, action) = (args.get("domain").and_then(Value::as_str).map(String::from), args.get("action").and_then(Value::as_str).map(String::from));
                 if let (Some(domain), Some(action)) = (domain, action) {
+                    // #EDE-316: a person-only domain only from a built-in document.
+                    let source = self.shell.borrow().ui.lock().unwrap_or_else(|p| p.into_inner()).document(&event.surface_id).map(|d| d.source.clone());
+                    if !person_only::may_call(&event.surface_id, source.as_ref(), &domain, person_only::trusted) {
+                        return;
+                    }
                     let call_args = args.get("args").cloned().unwrap_or_else(|| json!({}));
                     service_call(&shell, domain, action, call_args, cx);
                 }
@@ -4875,7 +4882,9 @@ fn main() {
         };
         let on_frame: uicore_gpui::OnFrame = Rc::new(|name, digest| println!("{}", FrameLine::line_for_digest(name, digest)));
         let host: Box<dyn uicore_gpui::ShellHost> = if options.windowed { Box::new(WindowedHost) } else { Box::new(LayerShellHost::default()) };
-        let surfaces = Surfaces::new(host, theme, plugin_for, on_frame, "at.exponential.ede.shell");
+        let mut surfaces = Surfaces::new(host, theme, plugin_for, on_frame, "at.exponential.ede.shell");
+        // #EDE-316: the person-only snapshots reach the built-in documents alone.
+        surfaces.withhold(person_only::ROOT, Rc::new(person_only::sees));
         let shell: SharedShell = Rc::new(RefCell::new(Shell {
             options,
             ui: ui.clone(),
@@ -5130,6 +5139,14 @@ fn main() {
                 }
                 while let Ok((domain, snapshot)) = services_rx.try_recv() {
                     let mut sh = s.borrow_mut();
+                    // #EDE-316: a person-only domain never under `/services`.
+                    if let Some(domain) = person_only::route(&domain) {
+                        let mut kept = sh.feed.get(person_only::ROOT).cloned().unwrap_or_else(|| json!({}));
+                        kept[domain] = snapshot;
+                        sh.feed.set(person_only::ROOT, kept);
+                        dirty = true;
+                        continue;
+                    }
                     let mut services = sh.feed.get("/services").cloned().unwrap_or_else(|| json!({}));
                     services[domain.as_str()] = settings::decorate(&domain, snapshot);
                     let applets = applets_json(&services);
@@ -6375,5 +6392,37 @@ mod keep_connected_tests {
         let mut sleeps = Vec::new();
         keep_connected("test", || tries.next().unwrap(), |d| sleeps.push(d.as_secs()), |c: i32| c == 1);
         assert_eq!(sleeps, [1, 2, 4, 8, 10, 1, 1]);
+    }
+}
+
+/// #EDE-316: trust in a person-only document is judged on `source` as
+/// loaded; the drawing helpers change the header and the tree, never
+/// `source`, so a drawn built-in document stays trusted, and a helper that
+/// did change `source` makes it fail closed.
+#[cfg(test)]
+mod person_only_drawn {
+    use super::*;
+
+    #[test]
+    fn the_drawing_helpers_keep_the_judged_source() {
+        let built_in = uicore_docs::doc("taskbar").unwrap().json();
+        let factory = |n: &str| (n == "applet-secrets").then(|| built_in.clone());
+        let doc = ede_ui::validate_document("applet-secrets", &built_in).expect("validates");
+        assert!(person_only::sees_with(&doc, factory));
+        for out in [(1280, 720), (1920, 1080)] {
+            let header = layer_header(&doc, out);
+            let drawn = as_drawn(&doc, header.clone());
+            assert_eq!(drawn.source, doc.source, "as_drawn keeps source");
+            assert!(person_only::sees_with(&drawn, factory), "{out:?}");
+            if let Some(relaid) = relaid(&doc, header) {
+                assert_eq!(relaid.source, doc.source, "relaid keeps source");
+                assert!(person_only::sees_with(&relaid, factory));
+            }
+        }
+        let mut changed = as_drawn(&doc, doc.surface.clone());
+        changed.source["data"] = json!({"x": 1});
+        assert!(!person_only::sees_with(&changed, factory), "a changed source fails closed");
+        // The pruning helper is the sidebar's alone, never a person-only document's.
+        assert!(!person_only::DOCUMENTS.iter().any(|d| *d == "sidebar" || NOT_DRAWN.contains(d)));
     }
 }

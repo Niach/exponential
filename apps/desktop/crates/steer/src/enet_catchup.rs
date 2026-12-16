@@ -447,7 +447,8 @@ async fn walk(state: &Loop, session: &CatchUpSession) -> Walked {
                 tokio::time::sleep(Duration::from_millis(wait)).await;
             }
             let have = store.have_runs(sid, did, cursor, catchup::HAVE_RUNS_MAX).unwrap_or_default();
-            let ask = Ask { after_seq: cursor, limit: catchup::PAGE_MAX, have, min_at: None };
+            // #EXP-2803: what the cap dropped of this device is not asked for again.
+            let ask = Ask { after_seq: cursor, limit: catchup::PAGE_MAX, have, min_at: store.min_at(did) };
             state.stats.asks.fetch_add(1, Ordering::Relaxed);
             let page = match ask_page(&node, peer, sid, did, &ask).await {
                 Ok(page) => page,

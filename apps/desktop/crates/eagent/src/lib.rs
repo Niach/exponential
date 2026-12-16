@@ -62,6 +62,8 @@ pub mod git_command;
 // VAPP-264: `AgentProvider`, one way to start a run above the spawn seams
 // (`AcpAgent`, `LocalModel` behind `local-model`, `RemoteSession`).
 pub mod provider;
+/// #EXP-2805: which run a local process belongs to, by its ancestry.
+pub mod run_peers;
 /// NEW-17: each agent run in its own systemd scope on Linux.
 pub mod run_scope;
 // EXP-1426 part 4c: live rate-limit windows + their registry (`coding::agent_usage`).

@@ -190,9 +190,13 @@ impl ChatStore {
     }
 
     /// RETENTION: drops every non-prose event older than `window_days`
-    /// (`None` = keep everything); returns how many went.
+    /// (`None` = keep everything); returns how many went. #EXP-2803: then
+    /// the store's maintenance (superseded slots, the text kept once, freed
+    /// space back to the disk; blocking, so the apps call it off their main
+    /// thread, as they do).
     pub fn apply_retention(&self, now_ms: i64, window_days: Option<u32>) -> Result<u64, ChatStoreError> {
-        Ok(self.store.apply_retention(now_ms, window_days)? as u64)
+        let plan = chat_store::sqlite::Maintenance { now_ms, window_days, ..Default::default() };
+        Ok(self.store.maintain(&plan, &|| false)?.steps_dropped as u64)
     }
 
     pub fn meta(&self, key: String) -> Result<Option<String>, ChatStoreError> {

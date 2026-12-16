@@ -319,11 +319,24 @@ struct TabletSidebar: View {
 
     // MARK: - Entries
 
+    /// #EXP-2782: every signed-in server's Needs you rows (the page lists them all).
     private var needsYouCount: Int {
-        lists.needsYouCounts(
-            me: deps.auth.userId, now: now,
-            installs: deps.installTrust.snapshot(deps.auth.activeAccountId ?? "").waitingRows
-        ).total
+        NavBadges.appIconBadge([
+            lists.needsYouCounts(
+                me: deps.auth.userId(forAccountId: accountId), now: now,
+                installs: deps.installTrust.snapshot(accountId).waitingRows
+            ).total,
+        ] + (scopes?.others ?? []).map { models in
+            models.sessionLists.needsYouCounts(
+                me: deps.auth.userId(forAccountId: models.accountId), now: now,
+                installs: deps.installTrust.snapshot(models.accountId).waitingRows
+            ).total
+        })
+    }
+
+    /// #EXP-2782: the Chats entry counts every signed-in server's chats.
+    private var chatsBadge: NavBadges.Value {
+        NavBadges.sumBadges([lists.chatsBadge] + (scopes?.others ?? []).map(\.sessionLists.chatsBadge))
     }
 
     @ViewBuilder
@@ -334,7 +347,7 @@ struct TabletSidebar: View {
                 glyph(AppIcons.navNeedsYou, color: DesignTokens.Semantic.yellow)
             }
         }
-        row(.chats, title: Chats.Copy.Headers.chats, badge: lists.chatsBadge) {
+        row(.chats, title: Chats.Copy.Headers.chats, badge: chatsBadge) {
             glyph(AppIcons.navChats)
         }
         row(.devices, title: Chats.Copy.Headers.devices) { glyph(AppIcons.navDevices) }

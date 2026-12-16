@@ -11,19 +11,25 @@ struct InboxPage: View {
     /// #EXP-2782: every other signed-in server's rows follow.
     @Environment(\.accountScopes) private var scopes
     @State private var inboxViewModel: InboxViewModel?
+    /// #EXP-2782: the other signed-in servers' inboxes, in `scopes` order.
+    @State private var others: [InboxViewModel] = []
 
     var body: some View {
         ZStack {
             AppBackground()
             if let vm = inboxViewModel {
-                InboxListContent(viewModel: vm, otherAccountIds: (scopes?.others ?? []).map(\.accountId))
+                InboxListContent(viewModel: vm, others: others)
             }
         }
         // #EXP-2168: the pushed page header (THE round back, the title
-        // LEFT); Mark all read = the page's own round button.
+        // LEFT); Mark all read = the page's own round button, over every
+        // signed-in server's rows (#EXP-2782).
         .pageHeader(Chats.Copy.inbox, pushed: true, glyph: nil) {
-            if (inboxViewModel?.totalUnread ?? 0) > 0 {
-                PageHeaderButton(icon: AppIcons.notificationMarkRead, label: "Mark all read") { inboxViewModel?.markAllRead() }
+            let models = ([inboxViewModel].compactMap { $0 } + others).filter { $0.totalUnread > 0 }
+            if !models.isEmpty {
+                PageHeaderButton(icon: AppIcons.notificationMarkRead, label: "Mark all read") {
+                    for model in models { model.markAllRead() }
+                }
             }
         } more: {
             EmptyView()
@@ -40,10 +46,28 @@ struct InboxPage: View {
             // Re-arm on every appear: pushing an issue detail stops the
             // observation (onDisappear), popping back must resume it.
             inboxViewModel?.startObserving()
+            syncOthers()
+            for other in others { other.startObserving() }
         }
+        .onChange(of: (scopes?.others ?? []).map(\.accountId)) { _, _ in syncOthers() }
         .onDisappear {
             inboxViewModel?.stopObserving()
+            for other in others { other.stopObserving() }
         }
         .accessibilityIdentifier("inbox-page")
+    }
+
+    /// One inbox per other signed-in server (kept while it stays signed in).
+    private func syncOthers() {
+        let ids = (scopes?.others ?? []).map(\.accountId)
+        let next = ids.map { id in
+            others.first { $0.accountId == id } ?? {
+                let model = InboxViewModel(accountId: id, db: deps.db, auth: deps.auth, notificationsApi: deps.notificationsApi)
+                model.startObserving()
+                return model
+            }()
+        }
+        for gone in others where !ids.contains(gone.accountId) { gone.stopObserving() }
+        others = next
     }
 }

@@ -18,11 +18,16 @@ serde.workspace = true
 serde_json.workspace = true
 # The query fold (NFD, marks dropped), the same as steer's find in chat (#EDE-96).
 unicode-normalization = "0.1"
-rusqlite = { version = "0.41", optional = true }
+rusqlite = { version = "0.41", optional = true, features = ["functions"] }
+
+# #EXP-2803: the free disk space a one-time compaction needs (unix; elsewhere
+# it is simply tried: a VACUUM without room rolls back).
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2", optional = true }
 
 [features]
 default = ["bundled"]
-sqlite = ["dep:rusqlite"]
+sqlite = ["dep:rusqlite", "dep:libc"]
 bundled = ["sqlite", "rusqlite/bundled"]
 
 # The open bench (`tests/open_bench.rs`) folds what it reads the way a session

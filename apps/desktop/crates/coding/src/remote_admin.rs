@@ -393,6 +393,22 @@ pub fn defaults_wire(settings: &Settings) -> DefaultsPatch {
     }
 }
 
+/// #EXP-2805 (c): [`defaults_wire`] for THIS device's own row: the
+/// Computer use switch as it works here ([`crate::computer_switch::local_push_value`]),
+/// so a local "on" nobody confirmed never reaches the server as a person's.
+/// `None` = not decidable yet (the push waits a beat).
+pub fn local_defaults_wire(settings: &Settings) -> Option<DefaultsPatch> {
+    let computer_use = crate::computer_switch::local_push_value(settings.computer_use)?;
+    Some(DefaultsPatch { computer_use: Some(computer_use), ..defaults_wire(settings) })
+}
+
+/// #EXP-2805 (c): the register's first-ever seed of this device's row: like
+/// [`local_defaults_wire`], an undecidable switch seeds off.
+pub fn seed_defaults_wire(settings: &Settings) -> DefaultsPatch {
+    let computer_use = crate::computer_switch::local_push_value(settings.computer_use).unwrap_or(false);
+    DefaultsPatch { computer_use: Some(computer_use), ..defaults_wire(settings) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
