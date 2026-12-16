@@ -529,6 +529,21 @@ mod tests {
         }
     }
 
+    /// #EDE-327: a real manager's `GetAll` of the Service interface (systemd
+    /// 259, Ubuntu 26.04, the unit `exponential daemon install` writes, in
+    /// the eDE VM): nothing of the family is set at its defaults, and the
+    /// working directory is the manager's default, `!<home>`.
+    #[test]
+    fn a_real_managers_defaults_confine_nothing() {
+        use zbus::zvariant::serialized::{Context, Data};
+        let raw = include_bytes!("../tests/fixtures/systemd-259-service-getall.bin");
+        let data = Data::new(&raw[..], Context::new_dbus(zbus::zvariant::LE, 0));
+        let (all, _): (std::collections::HashMap<String, OwnedValue>, _) = data.deserialize_for_signature("a{sv}").unwrap();
+        assert!(all.len() > 150, "{}", all.len());
+        assert_eq!(confining(&all), Vec::<String>::new());
+        assert_eq!(String::try_from(all["WorkingDirectory"].clone()).unwrap(), "!/home/niach");
+    }
+
     #[test]
     fn the_view_changing_family_is_refused_whole() {
         use zbus::zvariant::{OwnedValue, Value};
