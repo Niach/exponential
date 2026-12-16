@@ -1,0 +1,12 @@
+[package]
+name = "arc-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "A voice turn's audio on ARC wire v1 (the #ARC-12 profile): the ARC's Opus mic in, TTS paced out. Shared by arcd (backend-arc) and the phone as the endpoint."
+
+[dependencies]
+arc-proto = { path = "../arc-proto" }
+etalk-codec = { path = "../etalk-codec" }
+log = "0.4"

@@ -873,7 +873,7 @@ fn process_table() -> Vec<ProcessRow> {
     if !cfg!(unix) {
         return Vec::new();
     }
-    let Ok(out) = std::process::Command::new("ps").args(["-A", "-o", "pid=,ppid=,comm="]).output() else { return Vec::new() };
+    let Ok(out) = terminal::process::background_command(terminal::process::system_tool("ps")).args(["-A", "-o", "pid=,ppid=,comm="]).output() else { return Vec::new() };
     parse_process_table(&String::from_utf8_lossy(&out.stdout))
 }
 

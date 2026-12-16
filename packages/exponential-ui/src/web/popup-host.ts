@@ -60,7 +60,7 @@ export function mountHostedPopup(host: PopupHost | undefined, popup: HostedPopup
   const surface = from?.closest(`[data-xui-surface]`)
   if (surface) {
     for (const c of surface.classList) el.classList.add(c)
-    for (const a of [`data-xui-mode`, `data-xui-theme`, `data-xui-motion`, `dir`]) {
+    for (const a of [`data-xui-mode`, `data-xui-theme`, `data-xui-motion`, `data-xui-contrast`, `dir`]) {
       const v = surface.getAttribute(a)
       if (v !== null) el.setAttribute(a, v)
     }

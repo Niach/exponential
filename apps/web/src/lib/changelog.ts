@@ -66,6 +66,15 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **Keyboard grabs**: only the shell, its prompts and system apps you start from the menu can hold the keyboard over other windows; any other overlay takes it on a click.`,
   },
   {
+    id: `2026-12-16-macos-agent-permissions`,
+    date: `2026-12-16`,
+    title: `Agent runs on a Mac no longer share the app's screen access`,
+    summary: `Desktop and CLI on macOS: an agent run and every command it starts answer for their own privacy permissions, so none of them can record the screen on the app's Screen Recording access.`,
+    body: `- **Screen access**: agent runs on macOS no longer use Exponential's privacy permissions: macOS judges the agent's own program, and so for everything the app starts on a run's behalf (git, CI steps, sign-in, tools).
+- **Still true**: with Computer use on, a session that has it sees and controls your Mac through the app, and macOS shows no question per run; the switch is stored on this Mac where programs of yours can change it. Your own Shell tab has the app's permissions, like any terminal. An agent can start another app that has permissions of its own. An agent CLI you start by hand in your tab runs with the tab's permissions.
+- **Folder prompts**: repositories in Desktop, Documents or Downloads now ask for the agent's program.`,
+  },
+  {
     id: `2026-12-16-desktop-0-14-210`,
     date: `2026-12-16`,
     title: `Sign in for a signed-out agent login, screen memory off the disk, and eDE's start menu with every team's apps`,

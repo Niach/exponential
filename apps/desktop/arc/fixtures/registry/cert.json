@@ -1,0 +1,89 @@
+{
+  "caps": {
+    "local-model": 4,
+    "remote": 1,
+    "runner": 2
+  },
+  "context": "device-registry/cert/v1",
+  "description": "Device certificate v1 (docs/registry.md#certificate). Little-endian. sig = Ed25519(user key, context ‖ bytes[0 .. 87 + name_len]). A verifier checks: ver, length = 151 + name_len, name_len ≤ 32, user_pk is its user, device_pk is the peer's key, the signature, expires_at (0 = never) > now, caps ⊇ needed.",
+  "device_seed": "2020202020202020202020202020202020202020202020202020202020202020",
+  "invalid": [
+    {
+      "cert": "02241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad67474ed32f63bf35f0eeefcb25f28a2e1fbdc873ae2835671b0c9460f5f12e4556a8010100000000d2496b00000000000000000000000003415243692cdeab8be347311f56b377b5f0e9b5f8f295a7469ea12d5f117082ec5ec9a5956bd2b74b4ae629732d5402ad71404bc185fffef75f810197e6bc83cb287b05",
+      "error": "version",
+      "name": "bad_version"
+    },
+    {
+      "cert": "01241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad67474ed32f63bf35f0eeefcb25f28a2e1fbdc873ae2835671b0c9460f5f12e4556a8010100000000d2496b00000000000000000000000003415243692cdeab8be347311f56b377b5f0e9b5f8f295a7469ea12d5f117082ec5ec9a5956bd2b74b4ae629732d5402ad71404bc185fffef75f810197e6bc83cb287b",
+      "error": "malformed",
+      "name": "truncated"
+    },
+    {
+      "cert": "01241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad67474ed32f63bf35f0eeefcb25f28a2e1fbdc873ae2835671b0c9460f5f12e4556a8010100000000d2496b00000000000000000000000021415243692cdeab8be347311f56b377b5f0e9b5f8f295a7469ea12d5f117082ec5ec9a5956bd2b74b4ae629732d5402ad71404bc185fffef75f810197e6bc83cb287b05",
+      "error": "malformed",
+      "name": "name_too_long"
+    },
+    {
+      "cert": "01241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad67474ed32f63bf35f0eeefcb25f28a2e1fbdc873ae2835671b0c9460f5f12e4556a8010300000000d2496b00000000000000000000000003415243692cdeab8be347311f56b377b5f0e9b5f8f295a7469ea12d5f117082ec5ec9a5956bd2b74b4ae629732d5402ad71404bc185fffef75f810197e6bc83cb287b05",
+      "error": "bad_signature",
+      "name": "caps_tampered"
+    },
+    {
+      "cert": "01241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad67474ed32f63bf35f0eeefcb25f28a2e1fbdc873ae2835671b0c9460f5f12e4556a8010100000000d2496b00000000000000000000000003415243692cdeab8be347311f56b377b5f0e9b5f8f295a7469ea12d5f117082ec5ec9a5956bd2b74b4ae629732d5402ad71404bc185fffef75f810197e6bc83cb287b04",
+      "error": "bad_signature",
+      "name": "sig_flipped"
+    },
+    {
+      "cert": "01241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad67474ed32f63bf35f0eeefcb25f28a2e1fbdc873ae2835671b0c9460f5f12e4556a8010100000000d2496b000000000000000000000000034152433edbc86910792f6a08d1d310106284e88960aab75dce38a795505b66a06473732a34bfd17eea4ee449d29e33ef6bf94d2af71cad164cbb331bee4ef2219cae08",
+      "error": "bad_signature",
+      "name": "other_signer"
+    }
+  ],
+  "kinds": {
+    "desktop": 4,
+    "phone": 2,
+    "remote": 1,
+    "runner": 3
+  },
+  "user_seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "user_words": "abandon amount liar amount expire adjust cage candy arch gather drum bullet absurd math era live bid rhythm alien crouch range attend journey unaware",
+  "valid": [
+    {
+      "cert": "01241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad67474ed32f63bf35f0eeefcb25f28a2e1fbdc873ae2835671b0c9460f5f12e4556a8010100000000d2496b00000000000000000000000003415243692cdeab8be347311f56b377b5f0e9b5f8f295a7469ea12d5f117082ec5ec9a5956bd2b74b4ae629732d5402ad71404bc185fffef75f810197e6bc83cb287b05",
+      "fields": {
+        "caps": 1,
+        "caps_names": [
+          "remote"
+        ],
+        "device_pk": "4ed32f63bf35f0eeefcb25f28a2e1fbdc873ae2835671b0c9460f5f12e4556a8",
+        "expires_at": 0,
+        "issued_at": 1800000000,
+        "kind": 1,
+        "name": "ARC",
+        "user_pk": "241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad6747"
+      },
+      "len": 154,
+      "name": "arc",
+      "signed_bytes": "6465766963652d72656769737472792f636572742f763101241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad67474ed32f63bf35f0eeefcb25f28a2e1fbdc873ae2835671b0c9460f5f12e4556a8010100000000d2496b00000000000000000000000003415243"
+    },
+    {
+      "cert": "01241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad6747884b8857f4eaa1613c61504db34d4beaf346517a0e31de3cddd4d9b4201d9d0b020600000000d2496b0000000080052b6d000000000b506978656c20392050726f94aef606f21b6d5ac691f3620b0cf4927d71584eb1f5d3c122e6ec7a4665b0f9818325234afb5843b2eb784a8ee4fb1326966b32c11cfc5c2f26789f74d3ab01",
+      "fields": {
+        "caps": 6,
+        "caps_names": [
+          "runner",
+          "local-model"
+        ],
+        "device_pk": "884b8857f4eaa1613c61504db34d4beaf346517a0e31de3cddd4d9b4201d9d0b",
+        "expires_at": 1831536000,
+        "issued_at": 1800000000,
+        "kind": 2,
+        "name": "Pixel 9 Pro",
+        "user_pk": "241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad6747"
+      },
+      "len": 162,
+      "name": "phone_expiring",
+      "signed_bytes": "6465766963652d72656769737472792f636572742f763101241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad6747884b8857f4eaa1613c61504db34d4beaf346517a0e31de3cddd4d9b4201d9d0b020600000000d2496b0000000080052b6d000000000b506978656c20392050726f"
+    }
+  ]
+}

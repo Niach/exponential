@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::agent::CodingAgent;
-use crate::detect::{check_tool, output_with_timeout, Tool};
+use crate::detect::{agent_output_with_timeout, check_tool, Tool};
 use crate::process::background_command;
 
 /// How long an installer may run: a download plus an unpack on a slow link.
@@ -77,7 +77,7 @@ pub fn installer_for(agent: CodingAgent, windows: bool, npm: impl FnOnce() -> bo
 fn npm_available(path_env: &str) -> bool {
     let mut cmd = background_command(if cfg!(windows) { "npm.cmd" } else { "npm" });
     cmd.env("PATH", path_env).arg("--version");
-    output_with_timeout(cmd, crate::detect::PROBE_TIMEOUT).is_ok_and(|out| out.status.success())
+    agent_output_with_timeout(cmd, crate::detect::PROBE_TIMEOUT).is_ok_and(|out| out.status.success())
 }
 
 /// Where the vendor installer puts the binary when it is not on PATH yet
@@ -138,7 +138,7 @@ pub fn install(agent: CodingAgent, path_env: &str) -> Result<Installed, String> 
     };
     let mut cmd = background_command(&installer.program);
     cmd.env("PATH", path_env).args(&installer.args);
-    let output = output_with_timeout(cmd, INSTALL_TIMEOUT).map_err(|err| {
+    let output = agent_output_with_timeout(cmd, INSTALL_TIMEOUT).map_err(|err| {
         if err.kind() == std::io::ErrorKind::TimedOut {
             format!("{label} install did not finish within {} minutes.", INSTALL_TIMEOUT.as_secs() / 60)
         } else {

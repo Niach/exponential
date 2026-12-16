@@ -9,4 +9,5 @@ pub mod grammar;
 pub mod local;
 pub mod runtime;
 pub mod server;
+pub mod spawn_policy;
 pub mod store;

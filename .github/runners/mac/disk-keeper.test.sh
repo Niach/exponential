@@ -119,4 +119,25 @@ caps DISK_KEEPER_PRESSURE_GB=100000000 DISK_KEEPER_SHARED_PRESSURE_CAP_GB=100 DI
   && ok "under pressure the smaller own-target cap applies; the held one still stays" || no "under pressure the smaller own-target cap applies"
 kill ${pids[@]+"${pids[@]}"} 2>/dev/null; wait 2>/dev/null; pids=()
 
+# Step 0d: a dead fetch's temp pack and a stale tmp_pack go; a live fetch's
+# pack, a fresh tmp_pack, one held open and the repo's real packs stay.
+tmp="$root/tmp"; pk="$r/Org/app/.git/objects/pack"
+sleep 300 & pids+=($!); live=$!
+sh -c 'exit 0' & dead=$!; wait "$dead"
+blob "$tmp/ecode-$dead-0-fetch.pack" 64 5M
+blob "$tmp/ecode-$live-0-fetch.pack" 64 5M
+blob "$tmp/other.pack" 64 9d
+blob "$pk/tmp_pack_old" 64 3H
+blob "$pk/tmp_pack_new" 64 5M
+blob "$pk/tmp_pack_held" 64 3H
+blob "$pk/pack-1.pack" 64 9d
+(exec 9<"$pk/tmp_pack_held"; exec sleep 300) & pids+=($!)
+sleep 0.5
+caps DISK_KEEPER_TMPDIR="$tmp" DISK_KEEPER_SHARED_CAP_GB=100 DISK_KEEPER_OWN_CAP_GB=100
+[ ! -e "$tmp/ecode-$dead-0-fetch.pack" ] && [ ! -e "$pk/tmp_pack_old" ] \
+  && ok "a dead fetch's temp pack and a stale tmp_pack go" || no "a dead fetch's temp pack and a stale tmp_pack go"
+[ -e "$tmp/ecode-$live-0-fetch.pack" ] && [ -e "$tmp/other.pack" ] && [ -e "$pk/tmp_pack_new" ] && [ -e "$pk/tmp_pack_held" ] && [ -e "$pk/pack-1.pack" ] \
+  && ok "a running fetch's pack, a fresh or held tmp_pack and real packs stay" || no "a running fetch's pack, a fresh or held tmp_pack and real packs stay"
+kill ${pids[@]+"${pids[@]}"} 2>/dev/null; wait 2>/dev/null; pids=()
+
 [ "$fails" -eq 0 ] && echo "all mac disk keeper checks passed" || { echo "$fails mac disk keeper check(s) failed"; exit 1; }

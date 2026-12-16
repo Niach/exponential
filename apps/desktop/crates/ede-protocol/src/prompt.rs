@@ -253,11 +253,50 @@ pub mod screen_run {
         /// button says [`ALLOW_VOICE`].
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         pub voice: bool,
+        /// The compositor's own fact: the session has an agent space, so a
+        /// row (with Stop) in the computer-use tray. A run without one (the
+        /// Assistant, a run placed on a display) has no Stop to name.
+        #[serde(default)]
+        pub space: bool,
     }
 
-    /// The body, around the label as shown.
-    pub fn body(shown_summary: &str, session: &str) -> String {
-        format!("For one run only: \u{201c}{shown_summary}\u{201d} (as the app names it; session {session}). It otherwise works in its own agent space. Esc or Stop in the computer-use tray takes your screen back.")
+    /// The ways the person takes their screen back, as the prompt names
+    /// them ([`take_back`]); a prompt names only those that work for its
+    /// run. Esc acts only while the run holds the keyboard and pointer (it
+    /// types or clicks), never on a run that only looks.
+    pub const BACK_TRAY_STOP: &str = "Stop in the computer-use tray";
+    pub const BACK_LOCK: &str = "locking your screen";
+    pub const BACK_OFF: &str = "switching Computer use off";
+    pub const BACK_ESC: &str = "Esc while it types or clicks";
+
+    /// One sentence of `ways` (at least one): "A, B or C takes your
+    /// screen back.", the first capitalized.
+    pub fn take_back(ways: &[&str]) -> String {
+        let mut said = match ways {
+            [] => String::new(),
+            [one] => one.to_string(),
+            [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
+        };
+        if let Some(first) = said.get(..1) {
+            said.replace_range(..1, &first.to_uppercase());
+        }
+        format!("{said} takes your screen back.")
+    }
+
+    /// The take-back sentence for a run with an agent space (`space`) or
+    /// without one.
+    pub fn take_back_for(space: bool) -> String {
+        match space {
+            true => take_back(&[BACK_TRAY_STOP, BACK_LOCK, BACK_OFF, BACK_ESC]),
+            false => take_back(&[BACK_LOCK, BACK_OFF, BACK_ESC]),
+        }
+    }
+
+    /// The body, around the label as shown: only a run with an agent
+    /// space "otherwise works" there.
+    pub fn body(shown_summary: &str, session: &str, space: bool) -> String {
+        let space_line = if space { " It otherwise works in its own agent space." } else { "" };
+        format!("For one run only: \u{201c}{shown_summary}\u{201d} (as the app names it; session {session}).{space_line} {}", take_back_for(space))
     }
 
     /// #EXP-2818: what the body adds when the yes also covers screen
@@ -265,8 +304,8 @@ pub mod screen_run {
     pub const MEMORY: &str = "This includes what was on your screen in the last 10 minutes (Screen memory).";
 
     /// [`body`], with [`MEMORY`] when the question is `memory`.
-    pub fn body_for(shown_summary: &str, session: &str, memory: bool) -> String {
-        let body = body(shown_summary, session);
+    pub fn body_for(shown_summary: &str, session: &str, space: bool, memory: bool) -> String {
+        let body = body(shown_summary, session, space);
         if memory { format!("{body} {MEMORY}") } else { body }
     }
 
@@ -279,22 +318,25 @@ pub mod screen_run {
     /// #EXP-2818: what takes the screen back from a voice conversation: only
     /// what works for it. It has no row in the computer-use tray (no agent
     /// space), so no Stop there; Esc acts only while it holds the keyboard
-    /// and pointer. The wording is #EXP-2804's take-back sentence
-    /// (`take_back`, PR #338) with Mute first.
-    pub const VOICE_BACK: &str = "Mute (ends the conversation), locking your screen, switching Computer use off or Esc while it types or clicks takes your screen back.";
+    /// and pointer. #EXP-2804's take-back sentence ([`take_back`]) with
+    /// Mute first; Stop comes back only with a tray row for it (#EDE-340).
+    pub fn voice_back() -> String {
+        take_back(&[BACK_MUTE, BACK_LOCK, BACK_OFF, BACK_ESC])
+    }
+    pub const BACK_MUTE: &str = "Mute (ends the conversation)";
 
     /// #EXP-2818: the body of a voice conversation's question: one yes
     /// for the conversation, [`VOICE_MINUTES`] at most, the stored ten
     /// minutes included ([`MEMORY`]: only a question that is `memory` is
     /// ever asked this way). Fixed words of the desktop's.
     pub fn voice_body(shown_summary: &str, session: &str) -> String {
-        format!("For this voice conversation, for up to {VOICE_MINUTES} minutes: \u{201c}{shown_summary}\u{201d} (as the app names it; session {session}). {VOICE_BACK} {MEMORY}")
+        format!("For this voice conversation, for up to {VOICE_MINUTES} minutes: \u{201c}{shown_summary}\u{201d} (as the app names it; session {session}). {} {MEMORY}", voice_back())
     }
 
     /// The body a question shows: [`voice_body`] for a voice
     /// conversation's, else [`body_for`].
     pub fn body_of(shown_summary: &str, question: &Question) -> String {
-        if question.voice && question.memory { voice_body(shown_summary, &question.session) } else { body_for(shown_summary, &question.session, question.memory) }
+        if question.voice && question.memory { voice_body(shown_summary, &question.session) } else { body_for(shown_summary, &question.session, question.space, question.memory) }
     }
 
     /// The allowing button's label for a question.
@@ -362,28 +404,34 @@ pub mod screen_run {
     mod tests {
         #[test]
         fn the_words_are_fixed_and_the_answer_round_trips() {
-            assert_eq!(super::body("Book a table", "ab12cd34"), "For one run only: \u{201c}Book a table\u{201d} (as the app names it; session ab12cd34). It otherwise works in its own agent space. Esc or Stop in the computer-use tray takes your screen back.");
+            assert_eq!(super::body("Book a table", "ab12cd34", true), "For one run only: \u{201c}Book a table\u{201d} (as the app names it; session ab12cd34). It otherwise works in its own agent space. Stop in the computer-use tray, locking your screen, switching Computer use off or Esc while it types or clicks takes your screen back.");
+            assert_eq!(super::body("Look at my screen", "ab12cd34", false), "For one run only: \u{201c}Look at my screen\u{201d} (as the app names it; session ab12cd34). Locking your screen, switching Computer use off or Esc while it types or clicks takes your screen back.");
+            assert_eq!(super::take_back(&["Mute (ends the conversation)", super::BACK_LOCK]), "Mute (ends the conversation) or locking your screen takes your screen back.");
+            assert_eq!(super::take_back(&[super::BACK_LOCK]), "Locking your screen takes your screen back.");
+            // An older compositor's question (no `space`) reads as a run without one: no Stop promised.
+            let old: super::Question = serde_json::from_value(serde_json::json!({"summary": "x", "session": "ab12cd34"})).unwrap();
+            assert!(!old.space);
             assert_eq!(super::short("ab12cd34-5678"), "ab12cd34");
             // #EXP-2818: the memory sentence is the desktop's own, after the
             // unchanged body; a yes says whether it was asked with it, and
             // an older desktop's yes (no field) reads as without.
-            assert_eq!(super::body_for("Book a table", "ab12cd34", false), super::body("Book a table", "ab12cd34"));
-            assert_eq!(super::body_for("Book a table", "ab12cd34", true), format!("{} This includes what was on your screen in the last 10 minutes (Screen memory).", super::body("Book a table", "ab12cd34")));
+            assert_eq!(super::body_for("Book a table", "ab12cd34", true, false), super::body("Book a table", "ab12cd34", true));
+            assert_eq!(super::body_for("Book a table", "ab12cd34", false, true), format!("{} This includes what was on your screen in the last 10 minutes (Screen memory).", super::body("Book a table", "ab12cd34", false)));
             assert_eq!(serde_json::to_value(super::Answer::yes_with(true)).unwrap(), serde_json::json!({"allowed": true, "memory": true}));
             assert!(!serde_json::from_value::<super::Answer>(serde_json::json!({"allowed": true})).unwrap().memory);
             // The voice conversation's question: its own fixed body and
             // button, only with the screen-memory words; a yes says so.
-            let voice = super::Question { summary: "Your Assistant".into(), session: "ab12cd34".into(), memory: true, voice: true };
+            let voice = super::Question { summary: "Your Assistant".into(), session: "ab12cd34".into(), memory: true, voice: true, space: false };
             assert_eq!(super::body_of("Your Assistant", &voice), "For this voice conversation, for up to 30 minutes: \u{201c}Your Assistant\u{201d} (as the app names it; session ab12cd34). Mute (ends the conversation), locking your screen, switching Computer use off or Esc while it types or clicks takes your screen back. This includes what was on your screen in the last 10 minutes (Screen memory).");
             assert_eq!(super::allow_of(&voice), "Allow for this conversation");
             let not_a_reader = super::Question { memory: false, ..voice.clone() };
-            assert_eq!(super::body_of("Your Assistant", &not_a_reader), super::body("Your Assistant", "ab12cd34"), "never without the screen-memory words");
+            assert_eq!(super::body_of("Your Assistant", &not_a_reader), super::body("Your Assistant", "ab12cd34", false), "never without the screen-memory words");
             assert_eq!(super::allow_of(&not_a_reader), "Allow for this run");
             assert_eq!(serde_json::to_value(super::Answer::yes_for(true, true)).unwrap(), serde_json::json!({"allowed": true, "memory": true, "voice": true}));
             assert!(!super::Answer::yes_for(false, true).voice);
             assert!(!serde_json::from_value::<super::Answer>(serde_json::json!({"allowed": true, "memory": true})).unwrap().voice, "an older desktop's yes is one turn's");
-            let plain = super::Question { summary: "s".into(), session: "ab12cd34".into(), memory: false, voice: false };
-            assert_eq!(serde_json::to_value(&plain).unwrap(), serde_json::json!({"summary": "s", "session": "ab12cd34"}));
+            let plain = super::Question { summary: "s".into(), session: "ab12cd34".into(), memory: false, voice: false, space: false };
+            assert_eq!(serde_json::to_value(&plain).unwrap(), serde_json::json!({"summary": "s", "session": "ab12cd34", "space": false}));
             assert!(!serde_json::from_value::<super::Question>(serde_json::json!({"summary": "s", "session": "ab12cd34"})).unwrap().memory);
             // A compositor that has the question but not `memory` (one built
             // between #EXP-2804 and #EXP-2818) IGNORES the field, as this

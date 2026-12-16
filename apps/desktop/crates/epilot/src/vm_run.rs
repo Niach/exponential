@@ -796,3 +796,27 @@ fn vm_park() {
     let parked = std::env::var("E2804_PARKED").map(|value| value == "true").unwrap_or(true);
     crate::backend::vm_park(&session, parked).unwrap();
 }
+
+/// #EXP-2804 (#338): the prompt's take-back sentence for each run kind, as
+/// pictures: a run without an agent space (no tray row: the Assistant, a
+/// run placed on a display) and a space run. The person says Don't allow.
+#[test]
+#[ignore = "the eDE VM only: E2804_DIR, a seated eDE session"]
+fn vm_take_back_sentences() {
+    let dir = PathBuf::from(std::env::var("E2804_DIR").expect("E2804_DIR"));
+    let run = Run { dir, step: Default::default(), failed: Default::default() };
+    let fast = Duration::from_secs(2);
+    run.want("deny", false);
+    let at = Instant::now();
+    let answer = crate::backend::confirm_screen_run("e2804-vm-desk", &screen_run::run_id(), "VM check · a run on your screen · from your account", None, &|| false);
+    run.result("T1 a run without an agent space: asked (picture: no Stop, no space line)", answer == Answer::Declined && at.elapsed() > fast, &format!("{answer:?} after {:?}", at.elapsed()));
+    rest();
+    let hosts = Hosts::default();
+    own_space_run(&hosts, "e2804-vm-space");
+    run.want("deny", false);
+    let (reply, took) = timed(&hosts, "e2804-vm-space", "use_screen", person());
+    run.result("T2 a space run: asked (picture: Stop in the tray, the space line)", text(&reply) == screen_run::DECLINED && took > fast, &format!("{} after {took:?}", text(&reply)));
+    ToolHost::end(&hosts, "e2804-vm-space");
+    run.line("END");
+    assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a case failed: see RESULT lines");
+}

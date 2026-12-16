@@ -31,6 +31,8 @@ pub mod atomic_config;
 pub mod atomic_file;
 // #EXP-1892: which writers a full disk refuses (the doctor's Disk writes row).
 pub mod disk_health;
+/// #EXP-2820: agent-side spawns on macOS start with responsibility disclaimed.
+pub mod disclaim;
 // EXP-1426 part 4c: the claude transcript locator (out of `coding::launcher`).
 pub mod claude_transcript;
 // EXP-1794: one conversation store for every claude login (links + migration).

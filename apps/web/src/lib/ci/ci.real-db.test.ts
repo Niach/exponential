@@ -273,7 +273,13 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     const prRun = (sha: string) =>
       runs.startRun({ repositoryId: f.repositoryId, sha, trigger: `pull_request`, ref: `site`, base: `main`, pullRequestId: pr!.id, fork: false, file: pipeline }) as Promise<{ runId: string }>
     try {
-      expect(await outcome((await prRun(`a1`.repeat(20))).runId)).toEqual({ site: `queued`, firmware: `skipped`, always: `queued` })
+      const first = await prRun(`a1`.repeat(20))
+      expect(await outcome(first.runId)).toEqual({ site: `queued`, firmware: `skipped`, always: `queued` })
+      // A re-run (failed only or all) keeps the skipped job skipped.
+      for (const failedOnly of [true, false]) {
+        const again = await runs.rerunRun({ runId: first.runId, failedOnly, userId: f.userId })
+        expect(await outcome(again)).toEqual({ site: `queued`, firmware: `skipped`, always: `queued` })
+      }
       // A whole page from GitHub may be cut off: nothing is skipped.
       prFiles = Array.from({ length: 100 }, (_, i) => file(`web/site/${i}.html`))
       expect(await outcome((await prRun(`a2`.repeat(20))).runId)).toEqual({ site: `queued`, firmware: `queued`, always: `queued` })
@@ -616,6 +622,39 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     await runs.dispatchQueued({ teamId: f.teamId })
     const third = (await dispatchedChecks()).filter((row) => row.runId === older.runId || row.runId === train.runId)
     expect(third.map((row) => row.runId)).toEqual([train.runId])
+  })
+
+  it(`#EXP-2824: a finished train's unfinished jobs stop; a merged or closed PR's optional ones do, its required ones not`, async () => {
+    const f = await fixture()
+    await db.update(repositories).set({ ciConfig: { enabled: true, requiredChecks: [`build`] } }).where(eq(repositories.id, f.repositoryId))
+    const file = { ...PIPELINE, on: { ...PIPELINE.on, merge_train: {} } }
+    const [train] = await db
+      .insert(mergeTrains)
+      .values({ teamId: f.teamId, repositoryId: f.repositoryId, base: `main`, units: [], state: `testing` })
+      .returning({ id: mergeTrains.id })
+    const trainRun = (await runs.startRun({ repositoryId: f.repositoryId, sha: `a8`.repeat(20), trigger: `merge_train`, ref: `exp-train/${train!.id}`, file })) as { runId: string }
+    const [pr] = await db
+      .insert(pullRequests)
+      .values({ teamId: f.teamId, repositoryId: f.repositoryId, number: 9, url: `https://github.com/org/${f.slug}/pull/9`, title: `t`, head: `feat`, base: `main` })
+      .returning({ id: pullRequests.id })
+    const prRun = (await runs.startRun({ repositoryId: f.repositoryId, sha: `b8`.repeat(20), trigger: `pull_request`, ref: `feat`, base: `main`, pullRequestId: pr!.id, fork: false, file })) as { runId: string }
+    const open = async (runId: string) => (await jobsOf(runId)).filter((job) => job.status !== `completed`).map((job) => job.check).sort()
+    // A live train and an open PR: nothing stops. (The sweep is global, so
+    // the test reads its own runs, never the count: other files run beside it.)
+    await runs.cancelStaleJobs(new Date(), { teamId: f.teamId })
+    expect(await open(trainRun.runId)).toEqual([`build`, `mac`, `test`])
+    expect(await open(prRun.runId)).toEqual([`build`, `mac`, `test`])
+    // The train finished: all of its run's jobs stop, required or not.
+    await db.update(mergeTrains).set({ state: `landed`, finishedAt: new Date() }).where(eq(mergeTrains.id, train!.id))
+    await runs.cancelStaleJobs(new Date(), { teamId: f.teamId })
+    expect(await open(trainRun.runId)).toEqual([])
+    expect(await open(prRun.runId)).toEqual([`build`, `mac`, `test`])
+    // The PR merged: its optional jobs stop, the required `build` stays; their check rows go.
+    await db.update(pullRequests).set({ state: `merged` }).where(eq(pullRequests.id, pr!.id))
+    await runs.cancelStaleJobs(new Date(), { teamId: f.teamId })
+    expect(await open(prRun.runId)).toEqual([`build`])
+    const rows = await db.select({ name: pullRequestChecks.name }).from(pullRequestChecks).where(eq(pullRequestChecks.pullRequestId, pr!.id))
+    expect(rows.map((row) => row.name).sort()).toEqual([`build`])
   })
 
   it(`#EXP-2377: one quick run never makes a long optional job short; a train's optional job waits for every required one`, async () => {

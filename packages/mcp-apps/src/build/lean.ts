@@ -11,8 +11,10 @@ import interSymbols from "../../../exponential-ui/fonts/inter-symbols.json" with
  *  `ui://` resource at 2 MiB (2,097,152); the server's stamps (origin, font
  *  URLs) take the rest. Raise one only on purpose, never past the cap. */
 export const MCP_APP_MAX_BYTES = {
-  issues: 1_350_000,
-  inbox: 1_350_000,
+  // #EDE-301: +10 KB for the focus recipe's CSS (the 1 px ring, the
+  // contrast and row-marker rules, the focus-modality watcher).
+  issues: 1_360_000,
+  inbox: 1_360_000,
   devices: 700_000,
   // #EXP-2224: the code view's genUI pieces (+~5 KB with code.json packed).
   genui: 2_020_000,

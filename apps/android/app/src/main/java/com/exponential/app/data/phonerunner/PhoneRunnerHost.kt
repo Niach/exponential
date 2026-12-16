@@ -31,6 +31,8 @@ import com.exponential.app.data.api.TrpcException
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.DatabaseHolder
 import com.exponential.app.data.db.MessageEntity
+import com.exponential.app.data.db.perAccountQuery
+import com.exponential.app.data.db.signedInAccountIds
 import com.exponential.app.data.electric.MessageSnapshot
 import com.exponential.app.data.electric.SessionRows
 import com.exponential.app.data.enet.EnetFfi
@@ -62,7 +64,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -79,7 +80,7 @@ import kotlinx.serialization.json.contentOrNull
 /**
  * #EXP-2746 (fixtures/phone-runner.json): THE phone runner of this app. While
  * `copy.run` is on ([PhoneRunnerService] holds it, in the background too) it
- * registers the phone as a `phone` device of the active account, binds the
+ * registers the phone as a `phone` device of every signed-in server (#EXP-2782), binds the
  * eNet install to that row, heartbeats every `heartbeatSeconds`, and runs the
  * sessions targeted at it one turn at a time with the on-device model. The
  * decisions (hold, pickup, the models block) are the shared Rust core's; this
@@ -250,7 +251,7 @@ class PhoneRunnerHost @Inject constructor(
         if (job?.isActive == true) return
         job = scope.launch {
             loadModels()
-            auth.defaultAccountId.collectLatest { accountId -> if (accountId != null) runFor(accountId) }
+            run()
         }
     }
 
@@ -259,15 +260,24 @@ class PhoneRunnerHost @Inject constructor(
         job = null
     }
 
-    private suspend fun runFor(accountId: String) = coroutineScope {
+    /** #EXP-2782 (no active account): the signed-in servers, now. */
+    private fun signedIn(): List<String> = auth.accounts.value.filter { it.token != null }.map { it.id }
+
+    /**
+     * #EXP-2782: the phone is a device of EVERY signed-in server: one beat
+     * tick and one pickup pass cover them all, and a server down or signed
+     * out never stops the others.
+     */
+    private suspend fun run() = coroutineScope {
         val deviceId = settings.deviceId
         launch { conditionsLoop() }
-        launch { heartbeatLoop(accountId, deviceId) }
+        launch { heartbeatLoop(deviceId) }
         launch {
-            dbs.database(accountId).sessionDao().observeOnDevice(deviceId, PhoneRunnerCopy.AGENT)
+            perAccountQuery(auth, dbs) { it.sessionDao().observeOnDevice(deviceId, PhoneRunnerCopy.AGENT) }
                 .distinctUntilChanged()
                 .collect { wake.trySend(Unit) }
         }
+        launch { signedInAccountIds(auth).collect { beat.trySend(Unit); wake.trySend(Unit) } }
         launch { hold.collect { wake.trySend(Unit) } }
         var refreshedAt = 0L
         while (true) {
@@ -277,12 +287,14 @@ class PhoneRunnerHost @Inject constructor(
             val now = System.currentTimeMillis()
             val refresh = now - refreshedAt >= REFRESH_MS
             if (refresh) refreshedAt = now
-            try {
-                pass(accountId, deviceId, refresh)
-            } catch (err: CancellationException) {
-                throw err
-            } catch (err: Throwable) {
-                Log.w(TAG, "pass: ${err.javaClass.simpleName} ${err.message}")
+            for (accountId in signedIn()) {
+                try {
+                    pass(accountId, deviceId, refresh)
+                } catch (err: CancellationException) {
+                    throw err
+                } catch (err: Throwable) {
+                    Log.w(TAG, "pass ${accountId.take(8)}: ${err.javaClass.simpleName} ${err.message}")
+                }
             }
         }
     }
@@ -321,33 +333,26 @@ class PhoneRunnerHost @Inject constructor(
         return PhoneRunnerPayloads.doctor(Instant.now().toString(), item)
     }
 
-    /** `devices.register` (again whenever the `local` agent comes or goes), else a heartbeat, every `heartbeatSeconds`. */
-    private suspend fun heartbeatLoop(accountId: String, deviceId: String) {
-        var launch = true
-        var registered: Boolean? = null
-        var bound = false
+    /** `devices.register` (again whenever the `local` agent comes or goes), else a heartbeat, every `heartbeatSeconds`, on every signed-in server. */
+    private suspend fun heartbeatLoop(deviceId: String) {
+        val beats = ServerBeats(
+            register = { accountId, launch, hasModel ->
+                val models = PhoneRunnerPayloads.modelsJson(_report.value)
+                api.register(accountId, PhoneRunnerPayloads.register(deviceId, phoneName(), AppConstants.VERSION_NAME, launch, hasModel, doctor(), models))
+                settings.setBound(accountId, true)
+            },
+            heartbeat = { accountId ->
+                val models = PhoneRunnerPayloads.modelsJson(_report.value)
+                api.heartbeat(accountId, PhoneRunnerPayloads.heartbeat(deviceId, listOfNotNull(_running.value), doctor(), models))
+            },
+            bind = { accountId -> bindInstall(accountId, deviceId) },
+        )
         while (true) {
-            val hasModel = PhoneRunnerPayloads.hasModel(_models.value)
-            val models = PhoneRunnerPayloads.modelsJson(_report.value)
-            try {
-                if (registered != hasModel) {
-                    api.register(accountId, PhoneRunnerPayloads.register(deviceId, phoneName(), AppConstants.VERSION_NAME, launch, hasModel, doctor(), models))
-                    launch = false
-                    registered = hasModel
-                    settings.setBound(accountId, true)
-                    if (!bound) bound = bindInstall(accountId, deviceId)
-                } else {
-                    api.heartbeat(accountId, PhoneRunnerPayloads.heartbeat(deviceId, listOfNotNull(_running.value), doctor(), models))
-                }
-            } catch (err: CancellationException) {
-                throw err
-            } catch (err: Throwable) {
-                // A refused beat (the row removed, the server away): register again next time.
-                Log.w(TAG, "register/heartbeat: ${err.message}")
-                registered = null
+            beats.tick(signedIn(), PhoneRunnerPayloads.hasModel(_models.value)).forEach { (accountId, err) ->
+                Log.w(TAG, "register/heartbeat ${accountId.take(8)}: ${err.message}")
             }
             withTimeoutOrNull(PhoneRunnerCopy.HEARTBEAT_SECONDS * 1000) { beat.receive() }
-            // A change (a model, a turn) beats at once, but never faster than this.
+            // A change (a model, a turn, a server signed in) beats at once, but never faster than this.
             delay(BEAT_MIN_MS)
         }
     }
