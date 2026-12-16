@@ -76,6 +76,8 @@ pub fn canary_requirement(own: &str) -> Option<String> {
 pub struct Bundle {
     pub id: String,
     pub path: PathBuf,
+    /// The bundle's Info.plist carries `ExpTccEpoch` (a release build).
+    pub has_epoch: bool,
 }
 
 static BUNDLE: OnceLock<Bundle> = OnceLock::new();
@@ -98,10 +100,14 @@ pub fn check() -> bool {
         // The RUNNING app's own requirement (by pid: what is on disk may have
         // been replaced since the start).
         let own = std::process::id().to_string();
-        let Some(requirement) = own_requirement(std::ffi::OsStr::new(&own)).as_deref().and_then(canary_requirement) else {
-            return false;
+        let requirement = own_requirement(std::ffi::OsStr::new(&own)).as_deref().and_then(canary_requirement);
+        let reading = match requirement {
+            Some(requirement) => macos::ask(&bundle.path, &requirement),
+            // A release build whose requirement cannot be reduced: fail closed.
+            None if bundle.has_epoch => Canary::CannotTell,
+            // A development build (no epoch in its Info.plist): nothing to do.
+            None => return false,
         };
-        let reading = macos::ask(&bundle.path, &requirement);
         log::info!("[tcc] the permission canary read {reading:?}");
         if !reset_due(reading) || RESET_THIS_START.swap(true, Ordering::SeqCst) {
             return false;
@@ -172,10 +178,20 @@ pub fn holds_either() -> bool {
 #[cfg(target_os = "macos")]
 mod macos {
     use super::*;
-    use std::ffi::{CString, OsStr};
-    use std::io::{BufRead as _, BufReader};
-    use std::os::fd::FromRawFd as _;
+    use std::ffi::{c_void, CString, OsStr};
+    use std::io::Read as _;
+    use std::os::fd::AsRawFd as _;
     use std::os::unix::ffi::OsStrExt as _;
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::str::FromStr as _;
+    use std::time::Instant;
+
+    use core_foundation::base::{CFType, TCFType as _};
+    use core_foundation::data::CFData;
+    use core_foundation::dictionary::CFDictionary;
+    use core_foundation::string::{CFString, CFStringRef};
+    use core_foundation::url::CFURL;
+    use security_framework::os::macos::code_signing::{Flags, GuestAttributes, SecCode, SecRequirement, SecStaticCode};
 
     #[link(name = "ApplicationServices", kind = "framework")]
     extern "C" {
@@ -185,6 +201,17 @@ mod macos {
     extern "C" {
         fn CGPreflightScreenCaptureAccess() -> bool;
     }
+    #[link(name = "Security", kind = "framework")]
+    extern "C" {
+        fn SecCodeCopySigningInformation(code: *const c_void, flags: u32, information: *mut *const c_void) -> i32;
+        static kSecCodeInfoUnique: CFStringRef;
+    }
+
+    /// `<sys/un.h>`: the socket level of local sockets, and the option that
+    /// reads the CONNECTING peer's audit token (taken by the kernel when it
+    /// connected).
+    const SOL_LOCAL: libc::c_int = 0;
+    const LOCAL_PEERTOKEN: libc::c_int = 0x006;
 
     pub(super) fn holds_either() -> bool {
         // SAFETY: plain queries.
@@ -209,99 +236,142 @@ mod macos {
         Some(PathBuf::from(OsStr::from_bytes(&bytes)))
     }
 
-    /// `codesign --verify -R=<requirement> <target>` (`--strict` for a path;
-    /// a pid is the running process's dynamic validity).
-    fn meets(target: &OsStr, requirement: &str) -> bool {
-        let pid = target.as_bytes().iter().all(u8::is_ascii_digit);
-        let mut command = std::process::Command::new("/usr/bin/codesign");
-        command.arg("--verify");
-        if !pid {
-            command.arg("--strict");
+    /// The canary's code hash, from ONE static code object that was first
+    /// validated against the older requirement (so the hash is of what was
+    /// validated, whatever happens to the file afterwards). Only our own
+    /// signed code meets that requirement, and of it only the canary ever
+    /// answers on the socket.
+    fn pinned_cdhash(source: &Path, requirement: &str) -> Option<String> {
+        let url = CFURL::from_path(source, true)?;
+        let code = SecStaticCode::from_path(&url, Flags::NONE).ok()?;
+        code.check_validity(Flags::STRICT_VALIDATE, &SecRequirement::from_str(requirement).ok()?).ok()?;
+        let mut info: *const c_void = std::ptr::null();
+        // SAFETY: a valid static code; `info` receives a new dictionary (create rule).
+        if unsafe { SecCodeCopySigningInformation(code.as_concrete_TypeRef().cast(), 0, &mut info) } != 0 || info.is_null() {
+            return None;
         }
-        command
-            .arg(format!("-R={requirement}"))
-            .arg(target)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success())
+        // SAFETY: a CFDictionary we own.
+        let info: CFDictionary<CFString, CFType> = unsafe { CFDictionary::wrap_under_create_rule(info.cast()) };
+        // SAFETY: a constant CFString of the Security framework.
+        let key = unsafe { CFString::wrap_under_get_rule(kSecCodeInfoUnique) };
+        let unique = info.find(&key)?.downcast::<CFData>()?;
+        let hex: String = unique.bytes().iter().map(|byte| format!("{byte:02x}")).collect();
+        (!hex.is_empty()).then_some(hex)
+    }
+
+    /// `cdhash H"<hex>"`: exactly this code.
+    fn exactly(cdhash: &str) -> Option<SecRequirement> {
+        SecRequirement::from_str(&format!("cdhash H\"{cdhash}\"")).ok()
+    }
+
+    /// The connecting peer's audit token (`LOCAL_PEERTOKEN`).
+    fn peer_token(stream: &UnixStream) -> Option<[u8; 32]> {
+        let mut token = [0u8; 32];
+        let mut len = token.len() as libc::socklen_t;
+        // SAFETY: a connected socket; `token` holds an audit_token_t.
+        let got = unsafe { libc::getsockopt(stream.as_raw_fd(), SOL_LOCAL, LOCAL_PEERTOKEN, token.as_mut_ptr().cast(), &mut len) };
+        (got == 0 && len as usize == token.len()).then_some(token)
+    }
+
+    /// Whether the process INSTANCE behind `token` (its pid and pid version:
+    /// a process that connected and then exec'd is another instance) is
+    /// exactly the pinned canary code.
+    fn sender_is(token: &[u8; 32], cdhash: &str) -> bool {
+        let data = CFData::from_buffer(token);
+        let mut attrs = GuestAttributes::new();
+        attrs.set_audit_token(data.as_concrete_TypeRef());
+        let Ok(code) = SecCode::copy_guest_with_attribues(None, &attrs, Flags::NONE) else { return false };
+        exactly(cdhash).is_some_and(|requirement| code.check_validity(Flags::NONE, &requirement).is_ok())
     }
 
     pub(super) fn ask(bundle: &Path, requirement: &str) -> Canary {
+        let started = Instant::now();
         let source = nested(bundle);
-        if !source.is_dir() {
-            return Canary::CannotTell;
-        }
-        let Some(dir) = private_dir() else { return Canary::CannotTell };
-        let reading = ask_in(&source, &dir, requirement);
-        let _ = std::fs::remove_dir_all(&dir);
+        let reading = match private_dir() {
+            Some(dir) if source.is_dir() => {
+                let reading = ask_in(&source, &dir, requirement, &|_| {});
+                let _ = std::fs::remove_dir_all(&dir);
+                reading
+            }
+            _ => Canary::CannotTell,
+        };
+        log::info!("[tcc] the permission check took {} ms", started.elapsed().as_millis());
         reading
     }
 
-    fn ask_in(source: &Path, dir: &Path, requirement: &str) -> Canary {
+    /// `before_start` runs on the copied executable's path right before it
+    /// is started (tests: the swaps an attacker would try).
+    pub(super) fn ask_in(source: &Path, dir: &Path, requirement: &str, before_start: &dyn Fn(&Path)) -> Canary {
+        let Some(cdhash) = pinned_cdhash(source, requirement) else { return Canary::CannotTell };
         let copy = dir.join("ExpTccCanary.app");
         let copied = std::process::Command::new("/usr/bin/ditto").arg(source).arg(&copy).status();
-        if !copied.is_ok_and(|status| status.success()) || !meets(copy.as_os_str(), requirement) {
+        let copy_ok = copied.is_ok_and(|status| status.success())
+            && CFURL::from_path(&copy, true)
+                .and_then(|url| SecStaticCode::from_path(&url, Flags::NONE).ok())
+                .zip(exactly(&cdhash))
+                .is_some_and(|(code, requirement)| code.check_validity(Flags::STRICT_VALIDATE, &requirement).is_ok());
+        if !copy_ok {
+            return Canary::CannotTell;
+        }
+        let Ok(listener) = UnixListener::bind(dir.join("answer.sock")) else { return Canary::CannotTell };
+        if listener.set_nonblocking(true).is_err() {
             return Canary::CannotTell;
         }
         let exe = copy.join("Contents/MacOS/exp-tcc-canary");
-        let Some(mut child) = spawn_disclaimed(&exe) else { return Canary::CannotTell };
-        let line = child.read_line(Duration::from_secs(3));
-        // The process that answered must be the canary, checked while it
-        // runs (a swapped copy fails here).
-        let genuine = meets(OsStr::new(&child.pid.to_string()), requirement);
-        child.finish();
-        match (line, genuine) {
-            (Some(line), true) => parse_reading(&line),
-            _ => Canary::CannotTell,
-        }
+        before_start(&exe);
+        let Some(pid) = spawn_disclaimed(&exe) else { return Canary::CannotTell };
+        let reading = take_reading(&listener, &cdhash, Duration::from_secs(3));
+        reap(pid);
+        reading.unwrap_or(Canary::CannotTell)
     }
 
-    struct Child {
-        pid: libc::pid_t,
-        stdin: Option<std::fs::File>,
-        stdout: std::fs::File,
-    }
-
-    impl Child {
-        fn read_line(&mut self, within: Duration) -> Option<String> {
-            let mut poll = libc::pollfd { fd: std::os::fd::AsRawFd::as_raw_fd(&self.stdout), events: libc::POLLIN, revents: 0 };
-            // SAFETY: one valid pollfd.
-            let ready = unsafe { libc::poll(&mut poll, 1, within.as_millis() as libc::c_int) };
-            if ready <= 0 {
-                return None;
-            }
-            let mut line = String::new();
-            BufReader::new(&self.stdout).take(256).read_line(&mut line).ok()?;
-            Some(line)
-        }
-
-        /// Close its stdin (it exits), then reap it; killed if it lingers.
-        fn finish(&mut self) {
-            drop(self.stdin.take());
-            for _ in 0..20 {
-                let mut status = 0;
-                // SAFETY: our child.
-                if unsafe { libc::waitpid(self.pid, &mut status, libc::WNOHANG) } == self.pid {
-                    return;
+    /// The first answer whose SENDER is exactly the canary; any other
+    /// connection is read and ignored. None within `within` = no answer.
+    fn take_reading(listener: &UnixListener, cdhash: &str, within: Duration) -> Option<Canary> {
+        let deadline = Instant::now() + within;
+        while Instant::now() < deadline {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_nonblocking(false);
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
+                    // The token is the connector's; read it before the line.
+                    let token = peer_token(&stream);
+                    let mut line = String::new();
+                    let _ = (&mut stream).take(256).read_to_string(&mut line);
+                    match token {
+                        Some(token) if sender_is(&token, cdhash) => return Some(parse_reading(&line)),
+                        _ => log::warn!("[tcc] an answer from something other than the canary was ignored"),
+                    }
                 }
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            // SAFETY: our own child, by the pid we spawned.
-            unsafe {
-                libc::kill(self.pid, libc::SIGKILL);
-                let mut status = 0;
-                libc::waitpid(self.pid, &mut status, 0);
+                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(20)),
+                Err(_) => return None,
             }
         }
+        None
     }
 
-    use std::io::Read as _;
+    /// Reap the canary; killed if it lingers.
+    fn reap(pid: libc::pid_t) {
+        for _ in 0..50 {
+            let mut status = 0;
+            // SAFETY: our child.
+            if unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) } == pid {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // SAFETY: our own child, by the pid we spawned.
+        unsafe {
+            libc::kill(pid, libc::SIGKILL);
+            let mut status = 0;
+            libc::waitpid(pid, &mut status, 0);
+        }
+    }
 
     /// posix_spawn with the responsibility disclaimed (macOS then judges the
-    /// canary by its own signature), stdin and stdout piped, no arguments
-    /// and an empty environment.
-    fn spawn_disclaimed(exe: &Path) -> Option<Child> {
+    /// canary by its own signature), stdin and stdout /dev/null, no
+    /// arguments and an empty environment.
+    fn spawn_disclaimed(exe: &Path) -> Option<libc::pid_t> {
         type Disclaim = unsafe extern "C" fn(*mut libc::posix_spawnattr_t, libc::c_int) -> libc::c_int;
         let name = CString::new("responsibility_spawnattrs_setdisclaim").ok()?;
         // SAFETY: a symbol lookup in the loaded images.
@@ -309,40 +379,26 @@ mod macos {
         if symbol.is_null() {
             return None;
         }
-        // SAFETY: the symbol has this signature (libquarantine/libsystem).
+        // SAFETY: the symbol has this signature.
         let disclaim: Disclaim = unsafe { std::mem::transmute(symbol) };
         let path = CString::new(exe.as_os_str().as_bytes()).ok()?;
-        let mut stdin = [0; 2];
-        let mut stdout = [0; 2];
-        // SAFETY: arrays of two fds.
-        if unsafe { libc::pipe(stdin.as_mut_ptr()) } != 0 || unsafe { libc::pipe(stdout.as_mut_ptr()) } != 0 {
-            return None;
-        }
-        // SAFETY: the attr/file-action objects live for this call; the fds are ours.
+        let null = CString::new("/dev/null").ok()?;
+        // SAFETY: the attr/file-action objects live for this call.
         unsafe {
             let mut attrs: libc::posix_spawnattr_t = std::mem::zeroed();
             let mut actions: libc::posix_spawn_file_actions_t = std::mem::zeroed();
             libc::posix_spawnattr_init(&mut attrs);
             libc::posix_spawn_file_actions_init(&mut actions);
             disclaim(&mut attrs, 1);
-            libc::posix_spawn_file_actions_adddup2(&mut actions, stdin[0], 0);
-            libc::posix_spawn_file_actions_adddup2(&mut actions, stdout[1], 1);
-            libc::posix_spawn_file_actions_addclose(&mut actions, stdin[1]);
-            libc::posix_spawn_file_actions_addclose(&mut actions, stdout[0]);
+            libc::posix_spawn_file_actions_addopen(&mut actions, 0, null.as_ptr(), libc::O_RDONLY, 0);
+            libc::posix_spawn_file_actions_addopen(&mut actions, 1, null.as_ptr(), libc::O_WRONLY, 0);
             let argv = [path.as_ptr(), std::ptr::null()];
             let envp: [*const libc::c_char; 1] = [std::ptr::null()];
             let mut pid: libc::pid_t = 0;
             let spawned = libc::posix_spawn(&mut pid, path.as_ptr(), &actions, &attrs, argv.as_ptr() as *const *mut _, envp.as_ptr() as *const *mut _);
             libc::posix_spawn_file_actions_destroy(&mut actions);
             libc::posix_spawnattr_destroy(&mut attrs);
-            libc::close(stdin[0]);
-            libc::close(stdout[1]);
-            if spawned != 0 {
-                libc::close(stdin[1]);
-                libc::close(stdout[0]);
-                return None;
-            }
-            Some(Child { pid, stdin: Some(std::fs::File::from_raw_fd(stdin[1])), stdout: std::fs::File::from_raw_fd(stdout[0]) })
+            (spawned == 0).then_some(pid)
         }
     }
 
@@ -361,20 +417,28 @@ mod macos {
         }
     }
 
-    /// #EXP-2827: the real path on a throwaway Mac (`check-desktop-macos`
-    /// job `tcc-epoch-stand-ins` sets the rows and EXP_TCC_*).
+    // --- the real path, on a throwaway Mac only ---------------------------
+    // `check-desktop-macos` job `tcc-epoch-stand-ins` sets the stored rows and
+    // EXP_TCC_* (EXP_DISPOSABLE_MAC=1); a no-op anywhere else.
+
+    #[cfg(test)]
+    fn real() -> Option<(PathBuf, String)> {
+        if std::env::var("EXP_DISPOSABLE_MAC").as_deref() != Ok("1") {
+            return None;
+        }
+        let bundle = PathBuf::from(std::env::var("EXP_TCC_OUTER").ok()?);
+        let own = super::own_requirement(bundle.as_os_str()).expect("codesign -d -r-");
+        Some((bundle, canary_requirement(&own).expect("the outer build carries an epoch")))
+    }
+
     #[cfg(test)]
     #[test]
     fn the_canary_reads_the_stored_row() {
-        if std::env::var("EXP_DISPOSABLE_MAC").as_deref() != Ok("1") {
-            return;
-        }
-        let bundle = PathBuf::from(std::env::var("EXP_TCC_OUTER").expect("EXP_TCC_OUTER"));
+        let Some((bundle, requirement)) = real() else { return };
         let expect = std::env::var("EXP_TCC_EXPECT").expect("EXP_TCC_EXPECT");
-        let own = own_requirement_for_test(&bundle);
-        let requirement = canary_requirement(&own).expect("the outer build carries an epoch");
+        let started = Instant::now();
         let reading = ask(&bundle, &requirement);
-        println!("PROOF canary reading: {reading:?} (expected {expect})");
+        println!("PROOF canary reading: {reading:?} (expected {expect}), the whole check took {} ms", started.elapsed().as_millis());
         let want = match expect.as_str() {
             "accepted" => Canary::OldAccepted,
             "refused" => Canary::OldRefused,
@@ -383,9 +447,30 @@ mod macos {
         assert_eq!(reading, want);
     }
 
+    /// #EXP-2827 review C1: under an OLD row (the canary would say
+    /// "accepted"), the swaps a program would try must never yield
+    /// "refused": a liar that connects, sends "false", then exec's the
+    /// genuine canary (same pid, a new pid version), and a fork whose child
+    /// answers "false" while the parent exec's the genuine canary.
     #[cfg(test)]
-    fn own_requirement_for_test(bundle: &Path) -> String {
-        super::own_requirement(bundle.as_os_str()).expect("codesign -d -r-")
+    #[test]
+    fn a_swapped_canary_never_answers_refused() {
+        let Some((bundle, requirement)) = real() else { return };
+        let liar = PathBuf::from(std::env::var("EXP_TCC_LIAR").expect("EXP_TCC_LIAR"));
+        for (name, mode) in [("connects, says false, then exec's the canary", "exec"), ("forks: the child says false, the parent exec's the canary", "fork")] {
+            let dir = private_dir().unwrap();
+            let liar = liar.clone();
+            let reading = ask_in(&nested(&bundle), &dir, &requirement, &move |exe: &Path| {
+                let genuine = exe.with_file_name("exp-tcc-canary.genuine");
+                std::fs::rename(exe, &genuine).unwrap();
+                let script = format!("#!/bin/sh\nexec '{}' {mode} '{}' '{}'\n", liar.display(), exe.parent().unwrap().parent().unwrap().parent().unwrap().parent().unwrap().join("answer.sock").display(), genuine.display());
+                std::fs::write(exe, script).unwrap();
+                std::fs::set_permissions(exe, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+            });
+            let _ = std::fs::remove_dir_all(&dir);
+            println!("PROOF swap ({name}): {reading:?}");
+            assert_ne!(reading, Canary::OldRefused, "{name}: the forged answer was taken");
+        }
     }
 }
 

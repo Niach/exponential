@@ -114,12 +114,25 @@ pub fn permission_epoch_start(computer_use_asked: bool) -> bool {
         return false;
     }
     let Some(path) = main_bundle_path() else { return false };
-    coding::tcc_epoch::init(coding::tcc_epoch::Bundle { id, path });
+    let has_epoch = has_info_key("ExpTccEpoch");
+    coding::tcc_epoch::init(coding::tcc_epoch::Bundle { id, path, has_epoch });
     let held = coding::tcc_epoch::holds_either();
     if coding::tcc_epoch::check() && (held || computer_use_asked) {
         coding::tcc_epoch::set_notice_due();
     }
     coding::tcc_epoch::notice_due()
+}
+
+/// Whether the main bundle's Info.plist carries `key`.
+fn has_info_key(key: &str) -> bool {
+    unsafe {
+        let bundle = CFBundleGetMainBundle();
+        if bundle.is_null() {
+            return false;
+        }
+        let key = CFString::new(key);
+        !CFBundleGetValueForInfoDictionaryKey(bundle, key.as_concrete_TypeRef()).is_null()
+    }
 }
 
 /// The `.app` this process runs from (`<app>/Contents/MacOS/<exe>`).
