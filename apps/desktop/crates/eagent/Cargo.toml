@@ -64,3 +64,9 @@ url = "2.5"
 # `provider::Generate` trait `eui-gen` fills). Adds no dependency: eagent
 # never links llama.cpp.
 local-model = []
+
+# #EXP-2820: its own `main` (the PTY trampoline must run first) and its own
+# probe: every agent-side spawn path on macOS must start disclaimed.
+[[test]]
+name = "disclaim_macos"
+harness = false

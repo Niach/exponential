@@ -1,0 +1,504 @@
+{
+  "$comment": "#ARC-8: the bridge <-> phone contract (crates/arc-core/src/bridge.rs), above the ARC's frames (#ARC-3 wire v1: the phone is the Noise endpoint). messages = bridge -> phone (ArcMessage, sealed with enet-core push_seal to the phone's X25519 push key, sent through the push relay's POST /push, and kept in GET /v1/outbox). turns = phone -> bridge (POST /v1/turns); an ask's answer is a turn with inReplyTo = askId and text = the chosen option. Field mapping to the ARC wire's sealed EVENTs (docs/proto.md): reply {turnId,text} -> reply {turn,text}; ask {askId,text,options} -> ask {ask,text,options[]}; notify {title,text,priority} -> notify {title?,text,priority}; priority low|normal|high = 0|1|2; the ARC's numeric turn is the string turnId; ask.answer's option index is sent as the option's text. #ARC-10 (agreed with the ARC device lead, e5b50528): show {surface?, text?} and clear = arc.show; surface = genUI's surface {version: \"1.0\", root, data?} on catalog https://ui.exponential.at/catalogs/core-micro/v1 (components Stack, Text, Heading, Icon, Badge, Progress, Ring, Row, List, Button, Spinner, VoiceWave; <= 8192 B compact JSON, <= 128 nodes, depth <= 16). The bridge does not lay out: the phone applies it (eui-core Surface::set_nested(root) + data) and eui-micro MicroSurface writes DISPLAY (link kind 0x06, 8d3f0006) to the ARC. A show without surface (push over the relay's 3072 B, or any outbox entry) = fetch GET /v1/surface -> latestSurface {message: the latest show with its surface, or the clear; null = nothing shown}. The phone fetches it on app start and reconnect, then MicroSurface::reset() for the keyframe; LOCAL display.refresh only needs reset(). clear = the phone sends LOCAL display.clear {} (ARC #ARC-3 amendments 4), not a blank DISPLAY. Pushes of show/clear use collapseId arc-surface, urgency high.",
+  "messages": [
+    {
+      "name": "a reply to a turn",
+      "message": {
+        "v": 1,
+        "seq": 1,
+        "id": "msg_0f3a9c2e",
+        "kind": "reply",
+        "turnId": "turn_7d1e",
+        "text": "Your train leaves at 8:42 from platform 3.",
+        "priority": "normal",
+        "source": "ChatGPT",
+        "createdAt": "2026-12-13T12:00:00.000Z"
+      }
+    },
+    {
+      "name": "an ask with options",
+      "message": {
+        "v": 1,
+        "seq": 2,
+        "id": "msg_51bb02aa",
+        "kind": "ask",
+        "turnId": "turn_7d1e",
+        "text": "Book the 8:42 or the 9:12?",
+        "askId": "ask_c0ffee",
+        "options": [
+          "8:42",
+          "9:12"
+        ],
+        "priority": "normal",
+        "source": "ChatGPT",
+        "createdAt": "2026-12-13T12:00:05.000Z"
+      }
+    },
+    {
+      "name": "a free-answer ask",
+      "message": {
+        "v": 1,
+        "seq": 3,
+        "id": "msg_51bb02ab",
+        "kind": "ask",
+        "text": "What should the reminder say?",
+        "askId": "ask_d00d",
+        "priority": "normal",
+        "source": "ChatGPT",
+        "createdAt": "2026-12-13T12:00:06.000Z"
+      }
+    },
+    {
+      "name": "a high-priority notification",
+      "message": {
+        "v": 1,
+        "seq": 4,
+        "id": "msg_9a9a",
+        "kind": "notify",
+        "text": "The deploy finished: all checks green.",
+        "title": "Deploy",
+        "priority": "high",
+        "source": "ChatGPT",
+        "createdAt": "2026-12-13T12:01:00.000Z"
+      }
+    },
+    {
+      "name": "a low-priority notification",
+      "message": {
+        "v": 1,
+        "seq": 5,
+        "id": "msg_9a9b",
+        "kind": "notify",
+        "text": "Your package was delivered.",
+        "priority": "low",
+        "source": "ChatGPT",
+        "createdAt": "2026-12-13T12:02:00.000Z"
+      }
+    },
+    {
+      "name": "a surface to draw",
+      "message": {
+        "v": 1,
+        "seq": 6,
+        "id": "msg_5e1f",
+        "kind": "show",
+        "turnId": "turn_7d1e",
+        "text": "Train at 8:42 from platform 3",
+        "priority": "normal",
+        "surface": {
+          "version": "1.0",
+          "root": {
+            "id": "root",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "sm",
+              "align": "center",
+              "justify": "center"
+            },
+            "style": {
+              "width": "100%",
+              "height": "100%",
+              "padding": 28
+            },
+            "children": [
+              {
+                "id": "icon",
+                "component": "Icon",
+                "props": {
+                  "name": "train-front"
+                }
+              },
+              {
+                "id": "time",
+                "component": "Heading",
+                "props": {
+                  "text": "8:42"
+                }
+              },
+              {
+                "id": "where",
+                "component": "Text",
+                "props": {
+                  "text": {
+                    "@path": "/platform"
+                  }
+                }
+              },
+              {
+                "id": "late",
+                "component": "Badge",
+                "props": {
+                  "text": "On time",
+                  "variant": "secondary"
+                }
+              }
+            ]
+          },
+          "data": {
+            "platform": "Platform 3"
+          }
+        },
+        "source": "ChatGPT",
+        "createdAt": "2026-12-13T12:03:00.000Z"
+      }
+    },
+    {
+      "name": "a show without its surface (fetch GET /v1/surface)",
+      "message": {
+        "v": 1,
+        "seq": 6,
+        "id": "msg_5e1f",
+        "kind": "show",
+        "turnId": "turn_7d1e",
+        "text": "Train at 8:42 from platform 3",
+        "priority": "normal",
+        "source": "ChatGPT",
+        "createdAt": "2026-12-13T12:03:00.000Z"
+      }
+    },
+    {
+      "name": "clear the display",
+      "message": {
+        "v": 1,
+        "seq": 7,
+        "id": "msg_c1ea",
+        "kind": "clear",
+        "priority": "normal",
+        "source": "ChatGPT",
+        "createdAt": "2026-12-13T12:10:00.000Z"
+      }
+    }
+  ],
+  "turns": [
+    {
+      "name": "a turn",
+      "valid": true,
+      "turn": {
+        "turnId": "turn_7d1e",
+        "text": "When does my train leave?",
+        "lang": "en-US"
+      }
+    },
+    {
+      "name": "no turnId: the bridge makes one",
+      "valid": true,
+      "turn": {
+        "text": "Hallo"
+      }
+    },
+    {
+      "name": "an ask's answer",
+      "valid": true,
+      "turn": {
+        "turnId": "turn_8e2f",
+        "text": "9:12",
+        "inReplyTo": "ask_c0ffee"
+      }
+    },
+    {
+      "name": "empty text",
+      "valid": false,
+      "turn": {
+        "text": "   "
+      }
+    },
+    {
+      "name": "a bad turnId",
+      "valid": false,
+      "turn": {
+        "turnId": "turn 1",
+        "text": "hi"
+      }
+    },
+    {
+      "name": "a bad lang",
+      "valid": false,
+      "turn": {
+        "text": "hi",
+        "lang": "en_US!"
+      }
+    },
+    {
+      "name": "no text",
+      "valid": false,
+      "turn": {
+        "turnId": "turn_1"
+      }
+    }
+  ],
+  "latestSurface": {
+    "message": {
+      "v": 1,
+      "seq": 6,
+      "id": "msg_5e1f",
+      "kind": "show",
+      "turnId": "turn_7d1e",
+      "text": "Train at 8:42 from platform 3",
+      "priority": "normal",
+      "surface": {
+        "version": "1.0",
+        "root": {
+          "id": "root",
+          "component": "Stack",
+          "props": {
+            "direction": "vertical",
+            "gap": "sm",
+            "align": "center",
+            "justify": "center"
+          },
+          "style": {
+            "width": "100%",
+            "height": "100%",
+            "padding": 28
+          },
+          "children": [
+            {
+              "id": "icon",
+              "component": "Icon",
+              "props": {
+                "name": "train-front"
+              }
+            },
+            {
+              "id": "time",
+              "component": "Heading",
+              "props": {
+                "text": "8:42"
+              }
+            },
+            {
+              "id": "where",
+              "component": "Text",
+              "props": {
+                "text": {
+                  "@path": "/platform"
+                }
+              }
+            },
+            {
+              "id": "late",
+              "component": "Badge",
+              "props": {
+                "text": "On time",
+                "variant": "secondary"
+              }
+            }
+          ]
+        },
+        "data": {
+          "platform": "Platform 3"
+        }
+      },
+      "source": "ChatGPT",
+      "createdAt": "2026-12-13T12:03:00.000Z"
+    }
+  },
+  "surfaces": [
+    {
+      "name": "the train card",
+      "valid": true,
+      "surface": {
+        "version": "1.0",
+        "root": {
+          "id": "root",
+          "component": "Stack",
+          "props": {
+            "direction": "vertical",
+            "gap": "sm",
+            "align": "center",
+            "justify": "center"
+          },
+          "style": {
+            "width": "100%",
+            "height": "100%",
+            "padding": 28
+          },
+          "children": [
+            {
+              "id": "icon",
+              "component": "Icon",
+              "props": {
+                "name": "train-front"
+              }
+            },
+            {
+              "id": "time",
+              "component": "Heading",
+              "props": {
+                "text": "8:42"
+              }
+            },
+            {
+              "id": "where",
+              "component": "Text",
+              "props": {
+                "text": {
+                  "@path": "/platform"
+                }
+              }
+            },
+            {
+              "id": "late",
+              "component": "Badge",
+              "props": {
+                "text": "On time",
+                "variant": "secondary"
+              }
+            }
+          ]
+        },
+        "data": {
+          "platform": "Platform 3"
+        }
+      }
+    },
+    {
+      "name": "one text",
+      "valid": true,
+      "surface": {
+        "version": "1.0",
+        "root": {
+          "id": "t",
+          "component": "Text",
+          "props": {
+            "text": "hi"
+          }
+        }
+      }
+    },
+    {
+      "name": "a spinner in a stack",
+      "valid": true,
+      "surface": {
+        "version": "1.0",
+        "root": {
+          "id": "root",
+          "component": "Stack",
+          "children": [
+            {
+              "id": "s",
+              "component": "Spinner"
+            },
+            {
+              "id": "t",
+              "component": "Text",
+              "props": {
+                "text": "Thinking"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a wrong version",
+      "valid": false,
+      "surface": {
+        "version": "0.9",
+        "root": {
+          "id": "t",
+          "component": "Text",
+          "props": {
+            "text": "hi"
+          }
+        }
+      }
+    },
+    {
+      "name": "a component not on core-micro",
+      "valid": false,
+      "surface": {
+        "version": "1.0",
+        "root": {
+          "id": "c",
+          "component": "Chart",
+          "props": {}
+        }
+      }
+    },
+    {
+      "name": "an id used twice",
+      "valid": false,
+      "surface": {
+        "version": "1.0",
+        "root": {
+          "id": "root",
+          "component": "Stack",
+          "children": [
+            {
+              "id": "t",
+              "component": "Text",
+              "props": {
+                "text": "hi"
+              }
+            },
+            {
+              "id": "t",
+              "component": "Text",
+              "props": {
+                "text": "hi"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a bad id",
+      "valid": false,
+      "surface": {
+        "version": "1.0",
+        "root": {
+          "id": "a b",
+          "component": "Text",
+          "props": {
+            "text": "hi"
+          }
+        }
+      }
+    },
+    {
+      "name": "no root",
+      "valid": false,
+      "surface": {
+        "version": "1.0"
+      }
+    },
+    {
+      "name": "children not an array",
+      "valid": false,
+      "surface": {
+        "version": "1.0",
+        "root": {
+          "id": "root",
+          "component": "Stack",
+          "children": {
+            "id": "t",
+            "component": "Text",
+            "props": {
+              "text": "hi"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "data not an object",
+      "valid": false,
+      "surface": {
+        "version": "1.0",
+        "root": {
+          "id": "t",
+          "component": "Text",
+          "props": {
+            "text": "hi"
+          }
+        },
+        "data": [
+          1
+        ]
+      }
+    }
+  ]
+}

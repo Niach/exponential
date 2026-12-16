@@ -467,7 +467,12 @@ struct SegmentedLeaf: View {
                     .paintedBox(st.style, size: CGSize(width: box.width ?? max(h, 1) * 1000, height: h))
                     .overlay {
                         if ring, part.style.shadows.isEmpty {
-                            RoundedRectangle(cornerRadius: part.style.radius).strokeBorder((cx.themeColor("ring") ?? cx.ink).opacity(FocusRing.ringOpacity), lineWidth: FocusRing.width)
+                            // #EDE-301: the roving item's outline, the recipe's (`FocusRecipe`).
+                            let hc = cx.model.highContrast
+                            let reach = FocusRecipe.reach(highContrast: hc)
+                            RoundedRectangle(cornerRadius: FocusRecipe.outerRadius(part.style.radius, highContrast: hc))
+                                .strokeBorder(cx.themeColor(hc ? FocusRecipe.contrastColor : FocusRecipe.color) ?? cx.ink, lineWidth: hc ? FocusRecipe.contrastWidth : FocusRecipe.width)
+                                .padding(-reach)
                         }
                     }
                     .contentShape(TouchTargetShape(base: Rectangle(), outsets: across))

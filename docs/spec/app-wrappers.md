@@ -152,10 +152,11 @@ Not measured: a real Electron product (only a 3-line Electron harness and Chromi
 
 ### 4.2 Locators
 
-A locator is data in the manifest: a role, a name (exact, prefix or a parameter), an optional id, and a scope that is another locator. Rules, taken from Playwright and corrected by the measurements:
+A locator is data in the manifest: a role, a name (exact, prefix or a parameter), an optional id, an optional class (one word of a web toolkit's `class` attribute, exact; at least 3 characters), and a scope that is another locator. Rules, taken from Playwright and corrected by the measurements:
 - **Never a stored handle, never an index path.** Every use resolves again. Qt reordered sibling indexes at run time.
 - **Strict.** Exactly one match or the step fails as `not_found` or `ambiguous`, listing the same-role nodes it did see. That list is the evidence for repair.
-- **Ids first where they exist** (Electron), role plus name inside a named landmark elsewhere.
+- **Ids first where they exist** (Electron), role plus name inside a named landmark elsewhere. Where Chromium names neither, a stable class narrows it (Element's timeline is `List` with class `mx_RoomView_MessageList`, inside the `Region` with class `mx_RoomView_timeline`), so a thread or search panel's messages are never taken for the room's.
+- **A found node's parts are all of them, or the call fails.** `ui_find` hands over the nodes below a found one that carry a name, a text or a class. A node with more than 256 parts, more than 32,000 characters of them, a node with more than 64 classes or a class over 80 characters, or a call with more than 256,000 characters in all (each found node's own name, id, text, value and classes included), fails `truncated`. Nothing is dropped in silence. Parts stop at another found node, and nothing below a password field is one.
 - **Names are stable because the wrapper pins the language.** With `LANGUAGE=de`, 971 names changed; roles did not. The space is ours, so the app always runs in the language the wrapper was written in.
 - **No silent fallback at run time.** Alternates are for the repair agent. Silent healing is where RPA tools report wrong-element hits.
 
@@ -166,7 +167,7 @@ Small and the same on every system: `find`, `names`, `read`, `table`, `press`, `
 - **An action ladder**: the semantic action, then focus plus synthesized keys, then a pointer click at the element. The library takes the first rung the manifest allows and records which one worked.
 - **Verification is part of the action.** `select` returns only when the node reports selected; `set_text` only when an independent state shows the app took it. Reading back the value just set proves nothing (Chromium editors accept the value and ignore it).
 - **Waiting for change, not for a value.** The child's first KeePassXC script passed a "2 results" check before the search had run, because the old group also had 2 rows: 7 failures in 20 runs until it waited for the rows to change. An action therefore waits for an accessibility event in the affected scope, then for quiet, then checks.
-- **Unexpected dialogs fail the call at once.** Toolkits expose no modal state (measured), so the library watches for new top-level dialog windows. Declared dialogs map to health states.
+- **Unexpected dialogs fail the call at once.** Toolkits expose no modal state (measured), so the library watches for new top-level dialog windows, in the tree and in the compositor's window list (Electron's native message boxes are only in the latter). A listed window titled like the main window counts as the main window only when the tree shows a main window of exactly that title; any other is a dialog. Declared dialogs map to health states.
 - **Pixels and OCR** are a later rung for elements with no node: a region anchored to a named landmark, in a space whose size, scale, theme and fonts are fixed. No OCR code exists today.
 
 ### 4.4 Speed
@@ -178,7 +179,7 @@ A wrapped call costs UI time, not script time: the KeePassXC task (list groups, 
 **One call at a time versus parallel.** One GUI has one focus, one selection and one clipboard, so calls to one instance are serialized. What makes this bearable:
 - Reads are answered from the feeds' last snapshot when it is fresh enough and never touch the GUI.
 - Each function starts from a declared home state and returns to it, so calls do not depend on each other.
-- A write whose outcome is unknown (timeout after the click) is reported as `unknown_outcome` and never retried automatically.
+- A write whose outcome is unknown (timeout after the click) is reported as `unknown_outcome` and never retried automatically. A port call whose answer never came (it timed out or the host's port panicked) ends the call: the script cannot catch it and try again, and the call is `unknown_outcome` whatever the script returned.
 - Real parallelism means a second instance with its own profile. Few apps allow two logins of one account, and each costs its full memory. Off by default.
 - When a person takes over the space, the queue pauses.
 
@@ -543,6 +544,7 @@ Unchanged: a protected app closes the space's accessibility bus (#EDE-27), the s
 - **Lifetime.** It creates the space at the first call, renews the grant while the wrapper is wanted (a call in the last idle period, or a bound feed), and lets it lapse or closes the space after that. The compositor has no idle timer.
 - **Launch.** It implements `SpaceHost` for real: `CreateSpace` with the Service owner, `Launch` with the package's argv and pinned settings, the pid from `Launched`, `space_accessibility` for the tree. A refused or failed launch backs off (already in `epilot-wrap`).
 - **Memory.** It reads `memory_current` when it reports health and stops an app past the package's limit.
+- **Stop.** It ends the app gracefully and waits for it before the space closes, because a killed app loses what it has not written. Element Desktop is logged out at its next start when it is killed, since Chromium writes its storage lazily (measured). Element ends within a few seconds of SIGTERM. The runtime sends SIGTERM to the app's own process: the pid from `Launched`, checked against the start time the host read when it spawned it (`Launched::started`; none means no signal), so that a reused pid is never signalled. An app whose launch finishes after a stop, or after the call that started it gave up, is ended the same way. It then waits up to the package's `app.stop_grace` (1 to 60 s, default 10), and only then lets the host end what is left. It reports which happened (`Stopped::Graceful` or `Stopped::Forced`). A forced stop is a health event worth showing, because the app may have lost data. A stop the person asks for (Stop in `/spaces`) goes through the same path. `epilot-wrap`'s `UiPort::stop` does this today; the compositor's space close comes after it.
 - **Uninstall.** It closes the space and deletes the profile by key.
 - **Consent.** The launch line of the consent sheet (the complete argv) is shown through the prompt kinds of PR 288, not a prompt of its own.
 

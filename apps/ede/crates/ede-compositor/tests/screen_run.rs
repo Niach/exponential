@@ -937,3 +937,30 @@ fn a_suspend_counts_against_every_yes() {
     sleep(&h, VOICE - Duration::from_secs(60));
     assert_eq!(cu.ask_screen_run_of(s("talk"), r("t2"), Some(r("t1")), "Your Assistant", true, Some("v1")).unwrap(), Answer::yes_for(true, true));
 }
+
+/// #EXP-2804: the prompt names only the ways back that work for the run:
+/// Stop only for a session with an agent space (its computer-use tray row),
+/// "works in its own agent space" only then; a run without one (the
+/// Assistant, a run placed on a display) is told the lock, Computer use off
+/// and Esc while it acts.
+#[test]
+fn the_prompt_names_stop_only_for_a_run_with_a_tray_row() {
+    use ede_protocol::prompt::screen_run;
+    let h = harness();
+    let desk = h.with(|ede| ede.screen_run_question(&s("run-desk"), "Look at my screen".into()));
+    assert!(!desk.space);
+    let body = screen_run::body(&desk.summary, &desk.session, desk.space);
+    assert!(!body.contains("Stop") && !body.contains("agent space"), "{body}");
+    assert!(body.contains("Locking your screen, switching Computer use off or Esc while it types or clicks takes your screen back."), "{body}");
+    let dir = tempfile::tempdir().unwrap();
+    let spaces = dir.path().join("wayland-test.spaces");
+    h.with(move |ede| {
+        ede.spaces.open(spaces);
+        ede.create_space(s("run-space"), 640, 480).expect("a space");
+    });
+    let space = h.with(|ede| ede.screen_run_question(&s("run-space"), "Book a table".into()));
+    assert!(space.space);
+    let body = screen_run::body(&space.summary, &space.session, space.space);
+    assert!(body.contains("It otherwise works in its own agent space. Stop in the computer-use tray, locking your screen, switching Computer use off or Esc while it types or clicks takes your screen back."), "{body}");
+    assert!(!h.with(|ede| ede.screen_run_question(&s("run-desk"), "x".into())).space, "another session's space is not this run's");
+}

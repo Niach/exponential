@@ -1,0 +1,30 @@
+[package]
+name = "arc-proto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "ARC wire v1 reference: identity record, BLE link frames, Noise XX handshake, sealed transport, CBOR messages (docs/proto.md, fixtures/proto)."
+
+[features]
+# Fixed Noise ephemerals, for test vectors only (fixtures/proto). Never enable
+# in a product build.
+test-vectors = []
+
+[dependencies]
+snow = { version = "0.10.3", default-features = false, features = ["std", "use-curve25519", "use-chacha20poly1305", "use-blake2", "use-getrandom", "risky-raw-split"] }
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
+ed25519-dalek = "3"
+curve25519-dalek = { version = "5", default-features = false }
+sha2 = { version = "0.11", default-features = false }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "std"] }
+ciborium = "0.2.2"
+thiserror = "2"
+zeroize = "1.5"
+# Scan to connect: the advert tag and the PAIR proof (the same BLAKE2b snow uses).
+blake2 = { version = "0.11", default-features = false }
+
+[dev-dependencies]
+arc-proto = { path = ".", features = ["test-vectors"] }
+hex = "0.4.3"
+serde_json = "1"

@@ -86,6 +86,9 @@
 # (caps in GB, decimals allowed).
 # Step 0, every run: the lanes' own targets (`lane.sh --own-target`), swept by
 # scripts/lanes/own-target.sh once their session ended or idle for 4 h.
+# Step 0d, every run: dead fetches' leftovers (`ecode-<pid>-*-fetch.pack` in the
+# user temp dir, a repo's `tmp_pack_*`), DISK_KEEPER_FETCH_MIN_AGE_MIN (60),
+# DISK_KEEPER_TMPDIR (getconf DARWIN_USER_TEMP_DIR).
 # Step 0c, every run, whatever the free space: SIZE CAPS, oldest output first
 # (mint's 0c, #272). 2026-12-16: free disk fell from 43 to 31 GB in 15 minutes
 # while the shared target's `debug` grew from 6 to 24 GB; step 11 skips
@@ -355,6 +358,30 @@ size_caps() {
   done
 }
 size_caps
+
+# 0d. Dead fetches' leftovers, every run (2026-12-16: four ecode fetches died at
+# 12:29-12:31 and left 2.2 GB of `ecode-<pid>-<n>-fetch.pack` in the user temp
+# dir plus an 0.8 GB `tmp_pack_*` in the shared repo's pack dir; no step looked
+# there): a fetch pack whose pid no longer runs, and a repo's `tmp_pack_*` /
+# `tmp_idx_*` nothing wrote to for DISK_KEEPER_FETCH_MIN_AGE_MIN (60), neither
+# open in any process.
+fetch_leftovers() {
+  local tmp="${DISK_KEEPER_TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)}" f pid age="${DISK_KEEPER_FETCH_MIN_AGE_MIN:-60}"
+  if [ -n "$tmp" ] && [ -d "$tmp" ]; then
+    while IFS= read -r -d '' f; do
+      pid="${f##*/ecode-}"; pid="${pid%%-*}"
+      case "$pid" in '' | *[!0-9]*) continue ;; esac
+      ps -p "$pid" >/dev/null 2>&1 && continue
+      [ -n "$(lsof -t "$f" 2>/dev/null)" ] && continue
+      remove "$f"
+    done < <(find "$tmp" -maxdepth 1 -type f -name 'ecode-*-fetch.pack' -print0 2>/dev/null)
+  fi
+  while IFS= read -r -d '' f; do
+    [ -n "$(lsof -t "$f" 2>/dev/null)" ] && continue
+    remove "$f"
+  done < <(find "$REPOS" -mindepth 6 -maxdepth 6 -path '*/.git/objects/pack/*' -type f \( -name 'tmp_pack_*' -o -name 'tmp_idx_*' \) -mmin +"$age" -print0 2>/dev/null)
+}
+fetch_leftovers
 
 start="$(free_gb)"
 if [ "$MODE" != "dry-run" ] && [ "$start" -ge "$TARGET_GB" ]; then

@@ -364,6 +364,7 @@ fn suite(id: &str) -> Vec<Case> {
         "animations" => support::round2::animation_cases(),
         "pointer" => support::round2::pointer_cases(),
         "read-only" => support::round2::read_only_cases(),
+        "focus-ring" => support::round2::focus_ring_cases(&support::round2::core_focus_paint),
         other => panic!("the runner does not know the suite {other}: add it"),
     }
 }

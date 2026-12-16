@@ -17,7 +17,7 @@ use crate::context;
 
 /// The backend kinds this binary runs.
 pub fn kinds() -> Kinds {
-    Kinds::new(vec![Arc::new(runner::exponential_kind::ExponentialKind)])
+    Kinds::new(vec![Arc::new(runner::exponential_kind::ExponentialKind), Arc::new(super::arc::kind())])
 }
 
 const USAGE: &str = "\
@@ -105,9 +105,7 @@ fn add(args: &[String]) -> CommandResult {
         // data stays where it is, nothing moves.
         // Beside another kind that is only the account the daemon serves
         // here: pairing an ARC never makes a device of a desktop app's account.
-        let served = kind.may_be_root()
-            || runner_core::host::daemon_pid(&data_dir).is_some()
-            || super::daemon::service_installed();
+        let served = kind.may_be_root() || daemon_serves(&data_dir);
         if let Some(root) = legacy_root(&kinds, &config, kind.name())?.filter(|_| served) {
             println!("Registered this machine's current account as backend `{}` (its data stays in place).", root.id);
             registry.add(root).map_err(|err| anyhow!(err))?;
@@ -144,6 +142,23 @@ fn add(args: &[String]) -> CommandResult {
 /// ([`backends::Kind::may_be_root`]: an Exponential account).
 fn has_account(kinds: &Kinds, registry: &Registry) -> bool {
     registry.backends.iter().any(|entry| kinds.get(&entry.kind).is_some_and(|kind| kind.may_be_root()))
+}
+
+/// Whether this machine's daemon runs (or its service is installed).
+fn daemon_serves(data_dir: &Path) -> bool {
+    runner_core::host::daemon_pid(data_dir).is_some() || super::daemon::service_installed()
+}
+
+/// The account the daemon serves here, as the root entry `registry` lacks.
+pub fn served_root(data_dir: &Path, registry: &Registry) -> anyhow::Result<Option<Entry>> {
+    let kinds = kinds();
+    if has_account(&kinds, registry) || !daemon_serves(data_dir) {
+        return Ok(None);
+    }
+    Ok(legacy_root(&kinds, &serde_json::Value::Null, "")?.map(|mut root| {
+        root.id = backends::free_id(&root.id, &registry.ids());
+        root
+    }))
 }
 
 /// What `daemon install` is about to run. A machine whose registry holds

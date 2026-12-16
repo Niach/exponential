@@ -290,7 +290,13 @@ fn clone_fetch_push_jobs_and_a_restored_backup() {
     // The mirror: every branch, forced, to another remote (a bare repo here).
     let mirror = root.join("mirror.git");
     ok(&root, &["init", "-q", "--bare", mirror.to_str().unwrap()], &server.url);
+    // #EXP-2833: a device's worktree snapshot (`refs/exp-wip/*`) is never
+    // mirrored: a public mirror would publish uncommitted work.
+    server.state.lock().unwrap().refs.insert("refs/exp-wip/exp/topic".into(), t1.clone());
     assert_eq!(run(json!({ "op": "mirror", "url": mirror.to_str().unwrap() }))["pushed"], 2);
+    assert!(!git(&mirror, &["rev-parse", "--verify", "refs/exp-wip/exp/topic"], &server.url).0, "no snapshot on the mirror");
+    assert_eq!(ok(&mirror, &["for-each-ref", "--format=%(refname)", "refs/exp-wip"], &server.url), "", "no snapshot on the mirror");
+    server.state.lock().unwrap().refs.remove("refs/exp-wip/exp/topic");
     assert_eq!(ok(&mirror, &["rev-parse", "main"], &server.url), merged);
     server.state.lock().unwrap().refs.insert("refs/heads/topic".into(), t1.clone());
     assert_eq!(ok(&mirror, &["rev-parse", "topic"], &server.url), t1);

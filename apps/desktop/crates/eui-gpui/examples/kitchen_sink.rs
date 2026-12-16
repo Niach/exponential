@@ -9,7 +9,9 @@
 //! (press those nodes once built: nested submenus),
 //! `XUI_SUBMIT_CASE=<name substring>` (#VAPP-330: one `round4-contract.json`
 //! closeOnSubmit case, its form submitted once painted, every host function
-//! answered with the case's `outcome`: the rollback keeps the Dialog open).
+//! answered with the case's `outcome`: the rollback keeps the Dialog open),
+//! `XUI_TREE=<file>` (a nested tree instead), `XUI_FORCED=<json>` (forced
+//! states: `{"b":["focus"]}`).
 
 use eui_core::surface::SurfaceSettings;
 use eui_core::theme::{Density, Mode, ModeSetting};
@@ -81,6 +83,7 @@ fn main() {
         let mode_env = env("XUI_MODE").unwrap_or_else(|| "dark".into());
         let mode = if mode_env == "light" { Mode::Light } else { Mode::Dark };
         let settings = SurfaceSettings {
+            contrast: if env("XUI_CONTRAST").as_deref() == Some("high") { eui_core::surface::ContrastSetting::High } else { eui_core::surface::ContrastSetting::Normal },
             locale: locale.clone(),
             mode: match mode_env.as_str() {
                 "system" => ModeSetting::System,
@@ -135,8 +138,17 @@ fn main() {
                             style.remove("direction");
                         }
                     }
+                    // #EDE-301: `XUI_TREE=<file>` paints that nested tree instead;
+                    // `XUI_FORCED=<json id → states>` forces states (focus pictures).
+                    if let Some(path) = env("XUI_TREE") {
+                        raw = serde_json::from_str(&std::fs::read_to_string(&path).expect("XUI_TREE readable")).expect("XUI_TREE parses");
+                    }
                     let tree: NestedNode = serde_json::from_value(raw).expect("the kitchen sink parses");
                     v.set_nested(tree, cx);
+                    if let Some(forced) = env("XUI_FORCED") {
+                        let map: std::collections::BTreeMap<String, Vec<String>> = serde_json::from_str(&forced).expect("XUI_FORCED parses");
+                        v.set_forced_states(map, cx);
+                    }
                     if let Some(open) = env("XUI_OPEN") {
                         let nodes = v.surface_mut().nodes();
                         let ids: Vec<String> = nodes.iter().filter(|n| !n.removed).filter_map(|n| n.trigger_for.clone()).filter(|id| open == "1" || *id == open).collect();

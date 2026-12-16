@@ -181,12 +181,9 @@ static MIRROR_LOCKS: LazyLock<Mutex<BTreeMap<PathBuf, Arc<Mutex<()>>>>> = LazyLo
 
 impl ProcessSandbox {
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        let bash = Command::new("bash")
-            .arg("--version")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success());
+        let mut probe = Command::new("bash");
+        probe.arg("--version").stdout(Stdio::null()).stderr(Stdio::null());
+        let bash = crate::spawn_policy::apply(&mut probe, false).is_ok() && probe.status().is_ok_and(|s| s.success());
         Self {
             root: root.into(),
             passthrough: DEFAULT_PASSTHROUGH.iter().map(|s| s.to_string()).collect(),
@@ -540,6 +537,9 @@ fn run_step(
         sink.log(&format!("##[warning]secrets not set: {}\n", missing.join(", ")));
     }
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    // #EXP-2820: a step is the pushed branch's code: never the host's
+    // privacy grants (the env was cleared above).
+    crate::spawn_policy::apply(&mut command, true).map_err(|e| Error::Invalid(format!("spawn: {e}")))?;
     let mut child = spawn_group(&mut command).map_err(|e| Error::Invalid(format!("spawn: {e}")))?;
 
     let (tx, rx) = mpsc::channel::<String>();
