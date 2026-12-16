@@ -60,30 +60,54 @@ struct AxisClip: Shape {
     }
 }
 
-/// The keyboard focus ring (`:focus-visible` only, contract §6), the web's
-/// (#EXP-2421): `width` pt at `ringOpacity` of the theme's `ring`, on the
-/// box's edge outward with no offset, following its corners; a destructive
-/// Button rings in the theme's `destructive` at 20 % light / 40 % dark.
+/// The keyboard focus outline (#EDE-301, `FocusRecipe`): `outline.strokeWidth`
+/// pt of its token's colour, `FocusRecipe.offset` pt outside the box (a
+/// list row: inside its edge), following its corners (each corner's radius
+/// + the reach; square stays square). A forced `focus` rings only a
+/// focusable node, never the parts its key covers.
 struct FocusRing: View {
-    static let width: CGFloat = 3
-    static let ringOpacity = 0.5
-
     let style: PaintStyle
     let size: CGSize
+    let outline: FocusRecipe.Outline
     let color: Color
 
-    /// The ring's colour for a node in `mode` (`ring`, else the ink).
-    static func color(ring: Color?, destructive: Color?, ink: Color, destructiveButton: Bool, mode: Mode) -> Color {
-        if destructiveButton, let destructive { return destructive.opacity(mode == .dark ? 0.4 : 0.2) }
-        return (ring ?? ink).opacity(ringOpacity)
+    /// The outline of a node, nil when it has no keyboard focus.
+    @MainActor static func outline(_ node: NodeInfo, model: SurfaceModel, style: PaintStyle, size: CGSize) -> FocusRecipe.Outline? {
+        guard model.focusVisible(node.id) || (node.isFocusable && model.forcedStates(of: node.id).contains("focus")) else { return nil }
+        let target: FocusRecipe.Target = model.isRowRoot(node) ? .row : node.component == "Button" && node.part == nil && node.props.str("variant") == "destructive" ? .buttonDestructive : .box
+        return FocusRecipe.outline(target: target, origin: .keyboard, highContrast: model.highContrast, frame: CGRect(origin: .zero, size: size), radius: style.clampedRadii(size).max() ?? 0)
     }
 
     var body: some View {
-        BoxShape(radii: style.clampedRadii(size).map { $0 + Self.width })
-            .strokeBorder(color, lineWidth: Self.width)
-            .padding(-Self.width)
+        // The outline's outer edge relative to the box (0 = a row's, inside).
+        let reach = -outline.frame.minX
+        BoxShape(radii: style.clampedRadii(size).map { $0 > 0 ? $0 + reach : 0 })
+            .strokeBorder(color, lineWidth: outline.strokeWidth)
+            .frame(width: outline.frame.width, height: outline.frame.height)
+            .padding(-reach)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+    }
+}
+
+/// A selected Row root's active marker (#EDE-301, `FocusRecipe.marker`):
+/// a bar of `primary` on the leading edge (the right in rtl), full height,
+/// inside the row's corners; separate from focus.
+struct RowMarker: View {
+    let marker: FocusRecipe.Marker
+    let shape: BoxShape
+    let color: Color
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            color
+                .frame(width: marker.frame.width, height: marker.frame.height)
+                .offset(x: marker.frame.minX, y: marker.frame.minY)
+        }
+        .clipShape(shape)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

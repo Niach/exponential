@@ -145,6 +145,8 @@ pub fn probe_in(
         use std::os::unix::process::CommandExt as _;
         cmd.process_group(0);
     }
+    // #EXP-2820: codex's own code, so codex's own privacy permissions.
+    crate::disclaim::prepare(&mut cmd, crate::disclaim::BaseEnv::Inherited)?;
     let mut child = cmd.spawn()?;
     let stdout = child
         .stdout

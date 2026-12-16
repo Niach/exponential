@@ -47,6 +47,7 @@ pub mod local;
 pub mod oauth;
 mod runtime;
 pub mod server;
+pub mod spawn_policy;
 
 /// eCore, the types emcp's API speaks (#EXP-1517): a host names them
 /// through emcp and needs no second pin.

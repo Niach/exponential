@@ -63,7 +63,14 @@ import at.exponential.ui.model.SurfaceModel
 import at.exponential.ui.model.SurfaceOptions
 import at.exponential.ui.model.SurfaceSettings
 import at.exponential.ui.model.toRect
+import at.exponential.ui.compose.focusHex
+import at.exponential.ui.compose.highContrast
+import at.exponential.ui.theme.FocusFrame
+import at.exponential.ui.theme.FocusOrigin
+import at.exponential.ui.theme.FocusTarget
 import at.exponential.ui.theme.Mode
+import at.exponential.ui.theme.activeMarker
+import at.exponential.ui.theme.focusOutline
 import at.exponential.ui.theme.ThemeHandle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -423,6 +430,53 @@ class ConformanceTest {
         }
     }
 
+    /**
+     * #EDE-301 (fixtures/focus-ring.json): per built-in theme × mode × contrast
+     * × probe, the painter's recipe functions (`focusOutline` / `activeMarker`,
+     * what `Modifier.focusRecipe` paints) and its colours (`focusHex`, the
+     * surface's contrast-applied theme, opaque over `background`).
+     */
+    private fun focusRingSuite(): List<Case> {
+        val fx = json("focus-ring.json")
+        val probes = list(fx, "probes")
+        val out = ArrayList<Case>()
+        for ((theme, modes) in fx["themes"]!!.obj!!) {
+            for ((modeKey, entry) in modes.obj!!) {
+                val high = modeKey.endsWith("-contrast")
+                val mode = if (modeKey.startsWith("dark")) Mode.Dark else Mode.Light
+                val m = SurfaceModel("focus", SurfaceOptions(theme = ThemeHandle.builtin(theme), mode = mode, settings = SurfaceSettings(contrast = if (high) "high" else "normal")), RecordingHost(), CoroutineScope(Dispatchers.Unconfined), noShaper)
+                for (p in probes) {
+                    val name = s(p, "name")
+                    val expected = entry["cases"]!![name]
+                    out.add(
+                        case("$theme $modeKey $name") {
+                            val i = p["input"]!!
+                            val fr = i["frame"]!!
+                            val frame = FocusFrame(fr["x"]!!.number!!.toFloat(), fr["y"]!!.number!!.toFloat(), fr["width"]!!.number!!.toFloat(), fr["height"]!!.number!!.toFloat())
+                            val target = FocusTarget.of(i["target"]?.string) ?: error("target ${i["target"]}")
+                            val origin = FocusOrigin.of(i["origin"]?.string)
+                            val outline = focusOutline(target, origin, m.highContrast, frame, i["radius"]!!.number!!.toFloat())
+                            val marker = activeMarker(target, i["selected"]?.bool == true, i["direction"]?.string == "rtl", frame)
+                            fun box(f: FocusFrame) = listOf("x" to f.x, "y" to f.y, "width" to f.width, "height" to f.height).map { (k, v) -> k to JsonValue.Num(v.toDouble()) }
+                            val got = JsonValue.Obj(
+                                mapOf(
+                                    "outline" to (outline?.let { o ->
+                                        JsonValue.Obj(mapOf(*box(o.frame).toTypedArray(), "radius" to JsonValue.Num(o.radius.toDouble()), "strokeWidth" to JsonValue.Num(o.strokeWidth.toDouble()), "token" to JsonValue.Str(o.token), "color" to JsonValue.Str(m.focusHex(o.token) ?: "?")))
+                                    } ?: JsonValue.Null),
+                                    "marker" to (marker?.let { k ->
+                                        JsonValue.Obj(mapOf(*box(k.frame).toTypedArray(), "token" to JsonValue.Str(k.token), "color" to JsonValue.Str(m.focusHex(k.token) ?: "?")))
+                                    } ?: JsonValue.Null),
+                                ),
+                            )
+                            same(got.json, expected ?: error("no expected case $name"))
+                        },
+                    )
+                }
+            }
+        }
+        return out
+    }
+
     private fun layoutSuite(): List<Case> {
         val fx = json("layout-geometry.json")
         return fx["cases"]!!.obj!!.map { (name, c) ->
@@ -772,6 +826,7 @@ class ConformanceTest {
         "animations" -> Round2Suites.animations().map(::Case)
         "pointer" -> Round2Suites.pointer().map(::Case)
         "read-only" -> readOnlySuite()
+        "focus-ring" -> focusRingSuite()
         else -> error("the runner does not know the suite $id: add it")
     }
 

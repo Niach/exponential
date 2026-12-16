@@ -111,10 +111,13 @@ impl SpaceHost for EdeSpace {
         env.insert("GDK_BACKEND".into(), "wayland".into());
         env.insert("GSK_RENDERER".into(), "cairo".into());
         let pid = agent.launch(app.argv.clone(), env, Some(self.fixtures.display().to_string())).map_err(|e| e.to_string())?;
+        // The compositor started it; its start time, read at once (the
+        // compositor does not hand one over).
+        let started = epilot_wrap::process_start(pid);
         let access = until("the space's bus never came up", Duration::from_secs(15), || agent.space_accessibility().ok());
         let guard = Guard { identities: Vec::new(), pids: Vec::new(), processes: Some(access.processes.iter().map(|p| (p.pid, p.protected)).collect()) };
         let backend = AtspiBackend::connect(&access.bus, guard).map_err(|e| e.to_string())?;
-        Ok(Launched { backend: Arc::new(backend), pid: Some(pid), by_window_name: false, stop: Box::new(|| {}) })
+        Ok(Launched { backend: Arc::new(backend), pid: Some(pid), by_window_name: false, stop: Box::new(|| {}), signal: true, started, windows: None })
     }
 }
 

@@ -2539,6 +2539,9 @@ fn prepare_session(
     // Step 2 — the branch the row runs on, now that its worktree exists.
     if let Some(workspace) = &workspace {
         report_branch(&*deps.work, &session_id, &workspace.branch, Some(&workspace.base_branch));
+        // #EXP-2833: a session whose snapshots stay local is told so
+        // (the app's and the daemon's launches alike).
+        crate::auto_push::set_notice_sink(Arc::clone(&deps.work));
     }
 
     // Step 3 — the EXP-474 ignore guard, then the per-agent MCP wiring

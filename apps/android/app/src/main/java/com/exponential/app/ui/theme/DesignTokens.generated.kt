@@ -30,7 +30,7 @@ object DesignTokens {
         val Destructive: Color = Color(0xFFFF6467)
         val Border: Color = Color(0x1AFFFFFF)
         val Input: Color = Color(0x26FFFFFF)
-        val Ring: Color = Color(0xFF737373)
+        val Ring: Color = Color(0xFFA1A1AA)
         val Sidebar: Color = Color(0xFF171717)
         val SidebarForeground: Color = Color(0xFFFAFAFA)
         val SidebarAccent: Color = Color(0xFF262626)

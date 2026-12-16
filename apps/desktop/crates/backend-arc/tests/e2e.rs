@@ -1,0 +1,1366 @@
+//! The endpoint end to end on one machine (#ARC-6 "done when"): arc-proto's
+//! vectors drive the hub through a simulated phone relay.
+//!
+//! - The ARC is arc-proto's `Initiator` with `fixtures/registry/chain.json`'s
+//!   seeds, ephemerals and certificates; the hub answers as the chain's
+//!   runner endpoint, so msg2 must be the fixture's byte for byte.
+//! - The phone is [`PhoneRelay`], what the app's `ArcLink` does in relay
+//!   mode: the ARC's GATT values become eNet envelopes for the hub and the
+//!   hub's envelopes become downlink and display values (amendments 7). The
+//!   app's own library has its test of this backend.
+//! - `fixtures/arcd/voice-turn.json`: a voice turn (Opus mic frames) →
+//!   transcript, thinking, reply, speaking, TTS audio, idle; a show →
+//!   DISPLAY frames, a `display.refresh` → a keyframe, a clear → LOCAL
+//!   `display.clear`. Speech and the agent are scripted (their real
+//!   implementations need models and a login).
+//!
+//! `ARCD_BLESS=1 cargo test -p backend-arc --test e2e` rewrites the fixture.
+
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use arc_display::Display;
+use arc_proto::frame::{fragment, Fragmenter, Kind, Reassembler};
+use arc_proto::local::{Local, Screen};
+use arc_proto::noise::Initiator;
+use arc_proto::relay::{forwards, Direction, Envelope};
+use arc_proto::sealed::{Command, Event, Priority, Sealed, State};
+use arc_proto::transport::Transport;
+use backend_arc::accounts::{Moved, Why};
+use backend_arc::agent::{Agent, AgentEvent};
+use backend_arc::hub::{
+    Hub, Input, Output, VoiceSetup, FINAL_WAIT, FIRST_SIGN, NOT_READY, SETTLE, SILENCE, SPEECH_STALL, THINKING_BEAT,
+};
+use backend_arc::modules::Modules;
+use backend_arc::net::StaticTrust;
+use backend_arc::session::Me;
+use backend_arc::speech::{Speech, SpeechEvent};
+use backend_arc::trouble::Trouble;
+use device_registry::{DeviceCert, Registry, UserId};
+use serde_json::{json, Value};
+
+const PHONE: &str = "phone-endpoint-id";
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../arc")
+}
+
+fn fixture(path: &str) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(root().join(path)).unwrap()).unwrap()
+}
+
+fn unhex(v: &Value) -> Vec<u8> {
+    hex::decode(v.as_str().unwrap()).unwrap()
+}
+
+fn key32(v: &Value) -> [u8; 32] {
+    unhex(v).try_into().unwrap()
+}
+
+/// Inputs the scripted speech and agent emit, fed back into the hub.
+type Queue = Arc<Mutex<VecDeque<Input>>>;
+
+/// Speech: hears `partial` after `after` frames, `last` on the flush; says
+/// the reply as `tts_ms` of a tone at 24 kHz.
+struct ScriptedSpeech {
+    q: Queue,
+    frames: usize,
+    after: usize,
+    partial: String,
+    last: String,
+    tts_ms: usize,
+    /// The recognizer is loaded (`Listening` at begin); `false` = still downloading.
+    listens: bool,
+    /// The flush after talk.end says `last`; `false` = every utterance was
+    /// already said before the key came up.
+    flush_heard: bool,
+    /// An utterance opens (`Open`) at this frame and is never said.
+    open_at: Option<usize>,
+    /// What speech was asked: `begin <hint>` and `speak <lang> <voice file>`.
+    log: Arc<Mutex<Vec<String>>>,
+}
+
+impl Speech for ScriptedSpeech {
+    fn begin(&mut self, turn: u32, hint: arc_voice::Lang) {
+        self.log.lock().unwrap().push(format!("begin {}", hint.code()));
+        self.frames = 0;
+        if self.listens {
+            self.q
+                .lock()
+                .unwrap()
+                .push_back(Input::Speech(SpeechEvent::Listening { turn }));
+        }
+    }
+    fn audio(&mut self, turn: u32, pcm: &[i16]) {
+        assert!(pcm.iter().any(|s| *s != 0), "the mic frames decode to sound");
+        self.frames += 1;
+        if !self.listens {
+            return;
+        }
+        if Some(self.frames) == self.open_at {
+            self.q
+                .lock()
+                .unwrap()
+                .push_back(Input::Speech(SpeechEvent::Open { turn }));
+        }
+        if self.frames == self.after {
+            self.q.lock().unwrap().push_back(Input::Speech(SpeechEvent::Heard {
+                turn,
+                text: self.partial.clone(),
+            }));
+        }
+    }
+    fn finish(&mut self, turn: u32) {
+        if !self.listens || !self.flush_heard {
+            return;
+        }
+        self.q.lock().unwrap().push_back(Input::Speech(SpeechEvent::Heard {
+            turn,
+            text: self.last.clone(),
+        }));
+    }
+    fn speak(&mut self, turn: u32, _text: &str, how: &backend_arc::speech::SpeakAs) {
+        let voice = how.voice.as_ref().map_or("builtin".into(), |v| {
+            v.wav
+                .parent()
+                .unwrap()
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        });
+        self.log
+            .lock()
+            .unwrap()
+            .push(format!("speak {} {voice}", how.lang.code()));
+        if self.tts_ms == 0 {
+            return; // the worker is stuck, or died
+        }
+        let n = 24 * self.tts_ms;
+        let pcm = (0..n).map(|i| ((i as f32 * 0.07).sin() * 6000.0) as i16).collect();
+        let mut q = self.q.lock().unwrap();
+        q.push_back(Input::Speech(SpeechEvent::Audio {
+            turn,
+            pcm,
+            rate: 24_000,
+        }));
+        q.push_back(Input::Speech(SpeechEvent::Spoken { turn }));
+    }
+    fn end(&mut self, _turn: u32) {}
+}
+
+struct ScriptedAgent {
+    q: Queue,
+    reply: String,
+    prompts: Arc<Mutex<Vec<String>>>,
+    /// It takes a prompt and says nothing (the CLI retrying a dead connection).
+    silent: bool,
+    /// It can't answer, because of this.
+    fails: Option<Trouble>,
+}
+
+impl Agent for ScriptedAgent {
+    fn prompt(&mut self, turn: u32, text: &str) {
+        self.prompts.lock().unwrap().push(text.to_string());
+        if self.silent {
+            return;
+        }
+        if let Some(trouble) = self.fails {
+            let error = "refused".into();
+            let failed = AgentEvent::Failed { turn, trouble, error };
+            self.q.lock().unwrap().push_back(Input::Agent(failed));
+            return;
+        }
+        self.q.lock().unwrap().push_back(Input::Agent(AgentEvent::Reply {
+            turn,
+            text: self.reply.clone(),
+        }));
+    }
+    fn answer(&mut self, _ask: &str, _option: u32) {}
+    fn interrupt(&mut self) {}
+    fn reset(&mut self) {
+        self.prompts.lock().unwrap().push("(reset)".into());
+    }
+}
+
+/// The ARC: Noise initiator + its GATT framing.
+struct FakeArc {
+    up: Fragmenter,
+    down: Reassembler,
+    display: Reassembler,
+    transport: Option<Transport>,
+}
+
+/// What the ARC got from one batch of the hub's output.
+#[derive(Default, Debug)]
+struct Got {
+    handshake: Vec<Vec<u8>>,
+    events: Vec<Event>,
+    audio: Vec<Sealed>,
+    display: Vec<eui_micro::wire::Message>,
+    local: Vec<Local>,
+    /// Amendments 14: the endpoint's `AV1` messages to the phone's app.
+    phone: Vec<Vec<u8>>,
+}
+
+/// The phone in relay mode: it forwards and never decrypts.
+struct PhoneRelay {
+    arc_pk: [u8; 32],
+    up: Reassembler,
+    down: Fragmenter,
+    display: Fragmenter,
+}
+
+impl PhoneRelay {
+    fn new(arc_pk: [u8; 32]) -> Self {
+        PhoneRelay {
+            arc_pk,
+            up: Reassembler::new(),
+            down: Fragmenter::new(247),
+            display: Fragmenter::new(247),
+        }
+    }
+
+    /// One uplink value; the envelope for the endpoint once a message is whole.
+    fn on_uplink(&mut self, value: &[u8]) -> Option<Vec<u8>> {
+        let m = self.up.push(value).unwrap()?;
+        let goes = match m.kind {
+            Kind::Handshake | Kind::Sealed | Kind::SealedAudio => true,
+            Kind::Local => {
+                let l = Local::decode(&m.body).unwrap();
+                matches!(l, Local::Settings(_)) || forwards(&l, Direction::ToEndpoint)
+            }
+            _ => false,
+        };
+        assert!(goes, "the relay keeps {:?}", m.kind);
+        let env = Envelope {
+            arc_pk: self.arc_pk,
+            kind: m.kind,
+            bytes: m.body,
+        };
+        Some(env.encode().unwrap())
+    }
+
+    /// An envelope from the endpoint: (downlink values, display values).
+    fn relay_in(&mut self, envelope: &[u8]) -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
+        let env = Envelope::decode(envelope).unwrap();
+        assert_eq!(env.arc_pk, self.arc_pk);
+        match env.kind {
+            Kind::Display => (vec![], self.display.push(Kind::Display, &env.bytes).unwrap()),
+            Kind::Local if !forwards(&Local::decode(&env.bytes).unwrap(), Direction::ToArc) => (vec![], vec![]),
+            kind => (self.down.push(kind, &env.bytes).unwrap(), vec![]),
+        }
+    }
+}
+
+struct Rig {
+    hub: Hub,
+    q: Queue,
+    link: PhoneRelay,
+    arc: FakeArc,
+    now: Instant,
+    speech_log: Arc<Mutex<Vec<String>>>,
+}
+
+impl Rig {
+    /// Runs `input` and everything the scripted parts emit; the ARC's view.
+    fn run(&mut self, input: Input) -> Got {
+        let mut outs = self.hub.handle(input, self.now);
+        loop {
+            let next = self.q.lock().unwrap().pop_front();
+            let Some(next) = next else { break };
+            outs.extend(self.hub.handle(next, self.now));
+        }
+        self.deliver(outs)
+    }
+
+    fn tick(&mut self, by: Duration) -> Got {
+        self.now += by;
+        self.run(Input::Tick)
+    }
+
+    /// The phone relays the hub's envelopes to the ARC.
+    fn deliver(&mut self, outs: Vec<Output>) -> Got {
+        let mut got = Got::default();
+        for Output::Send { to, bytes, .. } in outs {
+            assert_eq!(to, PHONE);
+            if arc_proto::voice_wire::is_voice(&bytes) {
+                got.phone.push(bytes);
+                continue;
+            }
+            let (downlink, display) = self.link.relay_in(&bytes);
+            for v in downlink {
+                let Some(m) = self.arc.down.push(&v).unwrap() else {
+                    continue;
+                };
+                match m.kind {
+                    Kind::Handshake => got.handshake.push(m.body),
+                    Kind::Local => got.local.push(Local::decode(&m.body).unwrap()),
+                    Kind::Sealed | Kind::SealedAudio => {
+                        let plain = self.arc.transport.as_mut().expect("sealed").open(&m.body).unwrap();
+                        match Sealed::decode(&plain).unwrap() {
+                            Sealed::Event(e) => {
+                                assert_eq!(m.kind, Kind::Sealed);
+                                got.events.push(e)
+                            }
+                            a => {
+                                assert_eq!(m.kind, Kind::SealedAudio);
+                                got.audio.push(a)
+                            }
+                        }
+                    }
+                    k => panic!("unexpected {k:?} on the downlink"),
+                }
+            }
+            for v in display {
+                if let Some(m) = self.arc.display.push(&v).unwrap() {
+                    assert_eq!(m.kind, Kind::Display);
+                    got.display.push(eui_micro::wire::decode(&m.body).unwrap());
+                }
+            }
+        }
+        got
+    }
+
+    /// The ARC sends a link message; the phone relays it to the hub.
+    fn uplink(&mut self, kind: Kind, body: &[u8]) -> Got {
+        let mut got = Got::default();
+        for v in self.arc.up.push(kind, body).unwrap() {
+            if let Some(envelope) = self.link.on_uplink(&v) {
+                let g = self.run(Input::Relay {
+                    from: PHONE.into(),
+                    bytes: envelope,
+                });
+                got.handshake.extend(g.handshake);
+                got.events.extend(g.events);
+                got.audio.extend(g.audio);
+                got.display.extend(g.display);
+                got.local.extend(g.local);
+                got.phone.extend(g.phone);
+            }
+        }
+        got
+    }
+
+    fn seal(&mut self, msg: &Sealed) -> Got {
+        let body = self
+            .arc
+            .transport
+            .as_mut()
+            .unwrap()
+            .seal(&msg.encode().unwrap())
+            .unwrap();
+        self.uplink(msg.link_kind(), &body)
+    }
+}
+
+fn event_json(e: &Event) -> Value {
+    match e {
+        Event::State { s } => json!({"t": "state", "s": s.as_str()}),
+        Event::Transcript { turn, text, is_final } => {
+            json!({"t": "transcript", "turn": turn, "text": text, "final": is_final})
+        }
+        Event::Reply { turn, text } => json!({"t": "reply", "turn": turn, "text": text}),
+        Event::Glance { g, items } => json!({"t": "glance", "g": g, "items": items.len()}),
+        Event::Pong => json!({"t": "pong"}),
+        other => json!({"t": other.t()}),
+    }
+}
+
+fn tone(n: usize) -> Vec<i16> {
+    (0..n)
+        .map(|i| ((i as f32 * 440.0 * std::f32::consts::TAU / 16_000.0).sin() * 9000.0) as i16)
+        .collect()
+}
+
+fn rig(chain: &Value, prompts: Arc<Mutex<Vec<String>>>, script: &Value, revoked: bool) -> (Rig, Initiator, Vec<u8>) {
+    rig_with(chain, prompts, script, revoked, None)
+}
+
+fn rig_with(
+    chain: &Value,
+    prompts: Arc<Mutex<Vec<String>>>,
+    script: &Value,
+    revoked: bool,
+    voice: Option<VoiceSetup>,
+) -> (Rig, Initiator, Vec<u8>) {
+    let user = UserId(key32(&chain["user_pk"]));
+    let mut registry = Registry::new(user);
+    registry
+        .add_cert(DeviceCert::decode(&unhex(&chain["arc"]["cert"])).unwrap())
+        .unwrap();
+    if revoked {
+        registry
+            .add_revocation_bytes(&unhex(&chain["revoked_arc"]["revocation"]))
+            .unwrap();
+    }
+    let ep = &chain["endpoint"];
+    let mut me = Me::new(key32(&ep["ed25519_seed"]), Some(unhex(&ep["cert"])));
+    me.ephemeral = Some(key32(&ep["ephemeral_sk"]));
+    let q: Queue = Arc::default();
+    let speech_log: Arc<Mutex<Vec<String>>> = Arc::default();
+    let speech = ScriptedSpeech {
+        log: speech_log.clone(),
+        q: q.clone(),
+        frames: 0,
+        after: script["heard_after_frames"].as_u64().unwrap() as usize,
+        partial: script["heard"][0].as_str().unwrap().into(),
+        last: script["heard"][1].as_str().unwrap().into(),
+        tts_ms: script["tts_ms"].as_u64().unwrap() as usize,
+        listens: script["listens"].as_bool().unwrap_or(true),
+        flush_heard: script["flush_heard"].as_bool().unwrap_or(true),
+        open_at: script["open_at_frame"].as_u64().map(|n| n as usize),
+    };
+    let agent = ScriptedAgent {
+        q: q.clone(),
+        reply: script["reply"].as_str().unwrap().into(),
+        prompts,
+        silent: script["agent"] == "silent",
+        fails: (script["agent"] == "signed out").then_some(Trouble::SignedOut { agent: "Claude" }),
+    };
+    let modules = Arc::new(Mutex::new(Modules::new(None)));
+    modules
+        .lock()
+        .unwrap()
+        .add_task("Ship ARC-6", Some("doing"), None)
+        .unwrap();
+    let hub = Hub::new(
+        me,
+        Arc::new(StaticTrust(registry)),
+        Box::new(speech),
+        Box::new(agent),
+        Display::new(None),
+        modules,
+    );
+    let hub = match voice {
+        Some(v) => hub.with_voice(v),
+        None => hub,
+    };
+    let arc_pk = key32(&chain["arc"]["ed25519_pk"]);
+    let link = PhoneRelay::new(arc_pk);
+    let arc = FakeArc {
+        up: Fragmenter::new(247),
+        down: Reassembler::new(),
+        display: Reassembler::new(),
+        transport: None,
+    };
+    let (init, msg1) = Initiator::start_with_ephemeral(
+        &key32(&chain["arc"]["ed25519_seed"]),
+        Some(unhex(&chain["arc"]["cert"])),
+        &key32(&chain["arc"]["ephemeral_sk"]),
+    )
+    .unwrap();
+    assert_eq!(msg1, unhex(&chain["msg1"]));
+    (
+        Rig {
+            hub,
+            q,
+            link,
+            arc,
+            now: Instant::now(),
+            speech_log,
+        },
+        init,
+        msg1,
+    )
+}
+
+/// The handshake through the relay, checked against chain.json; returns
+/// what the ARC got once sealed.
+fn handshake(r: &mut Rig, chain: &Value, init: Initiator, msg1: &[u8]) -> Got {
+    let got = r.uplink(Kind::Handshake, msg1);
+    assert_eq!(got.handshake, vec![unhex(&chain["msg2"])], "msg2 is the fixture's");
+    let ep_pk = key32(&chain["endpoint"]["ed25519_pk"]);
+    let (msg3, est) = init.read_msg2(&got.handshake[0], |p| p.ed25519_pk == ep_pk).unwrap();
+    assert_eq!(msg3, unhex(&chain["msg3"]));
+    assert_eq!(est.peer.cert.as_deref(), Some(&unhex(&chain["endpoint"]["cert"])[..]));
+    r.arc.transport = Some(est.transport);
+    r.uplink(Kind::Handshake, &msg3)
+}
+
+fn script() -> Value {
+    json!({
+        "turn": 7,
+        "mic_frames": 60,
+        "heard_after_frames": 30,
+        "heard": ["what's on my list", "for today"],
+        "reply": "You have one task: ship ARC-6.",
+        "tts_ms": 1000,
+    })
+}
+
+#[test]
+fn voice_turn_and_display_through_a_simulated_phone() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let path = root().join("fixtures/arcd/voice-turn.json");
+    let bless = std::env::var_os("ARCD_BLESS").is_some();
+    let stored = (!bless).then(|| fixture("fixtures/arcd/voice-turn.json"));
+    let script = stored.as_ref().map(|f| f["script"].clone()).unwrap_or_else(script);
+    let turn = script["turn"].as_u64().unwrap() as u32;
+
+    // The mic: Opus frames of a tone (the fixture's, or new ones to bless).
+    let mic: Vec<Vec<u8>> = match &stored {
+        Some(f) => f["mic"].as_array().unwrap().iter().map(unhex).collect(),
+        None => {
+            let mut enc = etalk_codec::Encoder::new(16_000, 24_000, None).unwrap();
+            let pcm = tone(320 * script["mic_frames"].as_u64().unwrap() as usize);
+            pcm.chunks(320)
+                .map(|c| {
+                    let mut p = [0u8; 400];
+                    let n = enc.encode(c, &mut p).unwrap();
+                    p[..n].to_vec()
+                })
+                .collect()
+        }
+    };
+
+    let prompts = Arc::default();
+    let (mut r, init, msg1) = rig(&chain, Arc::clone(&prompts), &script, false);
+    let mut log: Vec<Value> = Vec::new();
+    let mut note = |step: &str, got: &Got| {
+        log.push(json!({
+            "step": step,
+            "events": got.events.iter().map(event_json).collect::<Vec<_>>(),
+            "audio": got.audio.len(),
+            "display": got.display.len(),
+            "local": got.local.iter().map(|l| l.t().to_string()).collect::<Vec<_>>(),
+        }));
+    };
+
+    let got = handshake(&mut r, &chain, init, &msg1);
+    note("sealed", &got);
+    assert_eq!(r.hub.sealed_arcs(), vec![key32(&chain["arc"]["ed25519_pk"])]);
+
+    note("ping", &r.seal(&Sealed::Command(Command::Ping)));
+    note("talk.start", &r.seal(&Sealed::Command(Command::TalkStart { turn })));
+    let mut heard = Got::default();
+    for (seq, opus) in mic.iter().enumerate() {
+        let g = r.seal(&Sealed::Audio {
+            stream: 0,
+            seq: seq as u16,
+            opus: opus.clone(),
+        });
+        heard.events.extend(g.events);
+    }
+    note("mic", &heard);
+    note(
+        "audio_end",
+        &r.seal(&Sealed::AudioEnd {
+            stream: 0,
+            frames: mic.len() as u16,
+        }),
+    );
+    let reply = r.seal(&Sealed::Command(Command::TalkEnd { turn }));
+    // TTS audio, decoded as the ARC would.
+    let mut out = etalk_codec::Uplink::new(16_000).unwrap();
+    let mut samples = 0;
+    for a in &reply.audio {
+        if let Sealed::Audio { stream, seq, opus } = a {
+            assert!(*stream >= 0x80);
+            samples += out.push(*seq, opus).len();
+        }
+    }
+    assert!(matches!(reply.audio.last(), Some(Sealed::AudioEnd { .. })));
+    assert_eq!(samples, 16 * script["tts_ms"].as_u64().unwrap() as usize);
+    note("talk.end", &reply);
+    assert_eq!(
+        *prompts.lock().unwrap(),
+        vec![format!(
+            "{} {}",
+            script["heard"][0].as_str().unwrap(),
+            script["heard"][1].as_str().unwrap()
+        )]
+    );
+    note("tick", &r.tick(Duration::from_secs(1)));
+
+    // The show tool: DISPLAY frames, a keyframe on refresh, then a clear.
+    let surface = serde_json::from_value(json!({
+        "version": "1.0",
+        "root": {"id": "root", "component": "Stack", "props": {"direction": "vertical", "gap": "sm", "align": "center", "justify": "center"},
+                 "style": {"width": "100%", "height": "100%", "padding": 28},
+                 "children": [{"id": "t", "component": "Text", "props": {"text": {"@path": "/title"}, "variant": "body"}}]},
+        "data": {"title": "Ship ARC-6"}
+    }))
+    .unwrap();
+    let (tx, rx) = flume::bounded(1);
+    let shown = r.run(Input::Show {
+        surface: Some(surface),
+        reply: Some(tx),
+    });
+    assert_eq!(
+        rx.recv().unwrap(),
+        Ok("Shown on the ARC (it stays until the next show).".into())
+    );
+    assert!(!shown.display.is_empty() && shown.display[0].key, "a keyframe");
+    assert!(shown.display.iter().all(|m| m.parts as usize == shown.display.len()));
+    note("show", &shown);
+    let refresh = r.uplink(
+        Kind::Local,
+        &Local::DisplayRefresh {
+            input: None,
+            screen: None,
+        }
+        .encode()
+        .unwrap(),
+    );
+    assert!(refresh.display[0].key);
+    note("display.refresh", &refresh);
+    let (tx, rx) = flume::bounded(1);
+    let cleared = r.run(Input::Show {
+        surface: None,
+        reply: Some(tx),
+    });
+    assert!(rx.recv().unwrap().is_ok());
+    assert_eq!(cleared.local, vec![Local::DisplayClear]);
+    note("clear", &cleared);
+    // A refresh with no surface is told so (amendments 15): a surface the
+    // ARC kept goes away.
+    let refresh = r.uplink(
+        Kind::Local,
+        &Local::DisplayRefresh {
+            input: Some(1),
+            screen: None,
+        }
+        .encode()
+        .unwrap(),
+    );
+    assert!(refresh.display.is_empty());
+    assert_eq!(refresh.local, vec![Local::DisplayClear]);
+    note("refresh_cleared", &refresh);
+
+    let mic_hex: Vec<String> = mic.iter().map(hex::encode).collect();
+    let fresh = json!({
+        "description": "arcd end to end (#ARC-6): the ARC (fixtures/registry/chain.json's seeds, ephemerals and certs) through a simulated phone relay (ArcLink, relay mode) to the hub as chain.json's runner endpoint. `script` drives the scripted speech and agent; `mic` = the turn's Opus frames (16 kHz mono, 20 ms); `steps` = what the ARC receives after each step: sealed EVENTs (glances by item count), TTS audio messages, DISPLAY messages and LOCAL messages.",
+        "script": script,
+        "mic": mic_hex,
+        "steps": log,
+    });
+    if bless {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, serde_json::to_string_pretty(&fresh).unwrap() + "\n").unwrap();
+    } else {
+        assert_eq!(
+            stored.unwrap()["steps"],
+            fresh["steps"],
+            "fixtures/arcd/voice-turn.json drifted (ARCD_BLESS=1 rewrites it)"
+        );
+    }
+}
+
+/// The ARC connects again: a fresh handshake of the same identity.
+fn reconnect(r: &mut Rig, chain: &Value) -> Got {
+    let (init, msg1) = Initiator::start_with_ephemeral(
+        &key32(&chain["arc"]["ed25519_seed"]),
+        Some(unhex(&chain["arc"]["cert"])),
+        &key32(&chain["arc"]["ephemeral_sk"]),
+    )
+    .unwrap();
+    handshake(r, chain, init, &msg1)
+}
+
+fn refresh(r: &mut Rig, input: Option<u32>) -> Got {
+    r.uplink(
+        Kind::Local,
+        &Local::DisplayRefresh { input, screen: None }.encode().unwrap(),
+    )
+}
+
+fn show(r: &mut Rig, root: Value) -> Got {
+    let surface = serde_json::from_value(json!({"version": "1.0", "root": root, "data": {"on": false}})).unwrap();
+    r.run(Input::Show {
+        surface: Some(surface),
+        reply: None,
+    })
+}
+
+/// Amendments 15: `display.refresh` is always answered, and the surface's
+/// frames keep counting over it and over a reconnect.
+#[test]
+fn a_refresh_gets_a_keyframe_or_a_clear() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let (mut r, init, msg1) = rig(&chain, Arc::default(), &script(), false);
+    handshake(&mut r, &chain, init, &msg1);
+    let got = refresh(&mut r, Some(1));
+    assert!(got.display.is_empty());
+    assert_eq!(got.local, vec![Local::DisplayClear], "nothing shown");
+
+    let shown = show(&mut r, json!({"id": "t", "component": "Text", "props": {"text": "Hi"}}));
+    let first = shown.display[0].frame;
+    let got = refresh(&mut r, Some(1));
+    assert!(got.display[0].key && got.local.is_empty());
+    assert_eq!(got.display[0].frame, first + 1);
+
+    // This ARC asks by itself, so the new session paints nothing unasked.
+    let got = reconnect(&mut r, &chain);
+    assert!(!got.events.is_empty() && got.display.is_empty() && got.local.is_empty());
+    let got = refresh(&mut r, Some(1));
+    assert!(got.display[0].key);
+    assert_eq!(got.display[0].frame, first + 2);
+}
+
+fn tap(r: &mut Rig, surface: u32, frame: u16, el: u16) -> Got {
+    r.seal(&Sealed::Command(Command::DisplayTap {
+        surface,
+        frame: Some(frame),
+        el,
+    }))
+}
+
+fn acks(got: &Got) -> Vec<(u32, u16, u16, bool)> {
+    got.events
+        .iter()
+        .filter_map(|e| match e {
+            Event::DisplayAck { surface, frame, el, ok } => Some((*surface, *frame, *el, *ok)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The last input table in `got`: the surface, its elements, the frame.
+fn table(got: &Got) -> (u32, Vec<u16>, u16) {
+    let m = got.display.iter().rev().find(|m| m.input.is_some()).expect("a table");
+    let t = m.input.as_ref().unwrap();
+    (t.surface, t.elements.iter().map(|e| e.el).collect(), m.frame)
+}
+
+/// A Button that flips its own label (`set`) and one that tells the agent.
+fn two_buttons() -> Value {
+    json!({"id": "root", "component": "Stack", "children": [
+        {"id": "state", "component": "Text", "props": {"text": {"@path": "/on"}}},
+        {"id": "flip", "component": "Button", "props": {"label": "Turn on"},
+         "on": {"press": {"functionCall": {"@call": "set", "args": {"path": "/on", "value": true}}}}},
+        {"id": "merge", "component": "Button", "props": {"label": "Merge"},
+         "on": {"press": {"event": {"name": "merge", "context": {"pr": 31}}}}}
+    ]})
+}
+
+/// Amendments 15 (#ARC-34): tables only after `input`, a tap's ack and
+/// frame, stale taps, the event to the agent, leaving the surface.
+#[test]
+fn taps_on_a_shown_surface() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (mut r, init, msg1) = rig(&chain, Arc::clone(&prompts), &script(), false);
+    handshake(&mut r, &chain, init, &msg1);
+
+    let shown = show(&mut r, two_buttons());
+    assert!(!shown.display.is_empty());
+    assert!(shown.display.iter().all(|m| m.input.is_none()), "not asked for yet");
+    let key = refresh(&mut r, Some(1));
+    assert!(key.display[0].key);
+    let (surface, els, frame) = table(&key);
+    assert_ne!(surface, 0);
+    assert_eq!(els.len(), 2);
+
+    // The press changes the surface: the ack first, then a new frame.
+    let got = tap(&mut r, surface, frame, els[0]);
+    assert_eq!(acks(&got), vec![(surface, frame, els[0], true)]);
+    assert!(!got.display.is_empty() && !got.display[0].key);
+    assert_eq!(got.display[0].frame, frame + 1);
+    assert!(prompts.lock().unwrap().is_empty(), "`set` stays on the surface");
+
+    // Stale: an older frame than the change, another surface, no such element.
+    for (s, f, el) in [
+        (surface, frame.wrapping_sub(1), els[1]),
+        (surface.wrapping_add(1), frame + 1, els[1]),
+        (surface, frame + 1, 999),
+    ] {
+        let got = tap(&mut r, s, f, el);
+        assert_eq!(acks(&got), vec![(s, f, el, false)]);
+        assert!(got.display.is_empty() && got.local.is_empty());
+    }
+    assert!(prompts.lock().unwrap().is_empty());
+
+    // An event goes to the agent; its words come back as a reply.
+    let got = tap(&mut r, surface, frame + 1, els[1]);
+    assert_eq!(acks(&got), vec![(surface, frame + 1, els[1], true)]);
+    assert_eq!(
+        *prompts.lock().unwrap(),
+        vec![r#"The user tapped merge on the ARC: merge {"pr":31}"#.to_string()]
+    );
+    assert!(got.events.iter().any(|e| matches!(e, Event::Reply { .. })));
+
+    // A new show is a new surface; a tap made on the old one is stale.
+    let next = show(&mut r, two_buttons());
+    let (second, els, frame) = table(&next);
+    assert_ne!(second, surface);
+    assert_eq!(
+        acks(&tap(&mut r, surface, frame, els[0])),
+        vec![(surface, frame, els[0], false)]
+    );
+
+    // Left: over until the next show, also after a reconnect.
+    r.seal(&Sealed::Command(Command::DisplayClose { surface }));
+    assert!(!refresh(&mut r, Some(1)).display.is_empty(), "an old id closes nothing");
+    r.seal(&Sealed::Command(Command::DisplayClose { surface: second }));
+    assert!(!acks(&tap(&mut r, second, frame, els[0]))[0].3);
+    for _ in 0..2 {
+        let got = refresh(&mut r, Some(1));
+        assert!(got.display.is_empty());
+        assert_eq!(got.local, vec![Local::DisplayClear]);
+        assert!(reconnect(&mut r, &chain).display.is_empty());
+    }
+
+    // In a new session the table needs `input` again.
+    let shown = show(&mut r, two_buttons());
+    assert!(!shown.display.is_empty() && shown.display.iter().all(|m| m.input.is_none()));
+    table(&refresh(&mut r, Some(1)));
+}
+
+/// The canvas a keyframe tiles.
+fn extent(got: &Got) -> (i32, i32) {
+    assert!(got.display[0].key);
+    got.display.iter().flat_map(|m| &m.patches).fold((0, 0), |(w, h), p| {
+        (w.max(p.rect.x + p.rect.w), h.max(p.rect.y + p.rect.h))
+    })
+}
+
+/// Amendments 17 (#ARC-43), through the phone's relay: the surface is laid
+/// out for the screen the ARC reports, keeps its id, state and frame count
+/// when that changes, and a tap on the old layout is stale.
+#[test]
+fn the_arc_reports_its_screen() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (mut r, init, msg1) = rig(&chain, Arc::clone(&prompts), &script(), false);
+    handshake(&mut r, &chain, init, &msg1);
+    let sized = |r: &mut Rig, screen: Option<Screen>| {
+        let l = Local::DisplayRefresh { input: Some(1), screen };
+        r.uplink(Kind::Local, &l.encode().unwrap())
+    };
+    let rect = Screen {
+        w: 368,
+        h: 448,
+        round: false,
+    };
+    show(&mut r, two_buttons());
+    let round = sized(&mut r, None);
+    assert_eq!(extent(&round), (466, 466));
+    let (surface, els, frame) = table(&round);
+
+    // A tap changes the surface's state on the round layout.
+    let got = tap(&mut r, surface, frame, els[0]);
+    assert!(acks(&got)[0].3);
+    let frame = got.display.last().unwrap().frame;
+
+    let key = sized(&mut r, Some(rect));
+    assert_eq!(extent(&key), (368, 448));
+    let (same, els, now) = table(&key);
+    assert_eq!((same, now), (surface, frame + 1), "the same surface, counting on");
+    let t = key.display.iter().find_map(|m| m.input.as_ref()).unwrap();
+    assert!(t
+        .elements
+        .iter()
+        .all(|e| e.rect.x + e.rect.w <= 368 && e.rect.y + e.rect.h <= 448));
+
+    // Made on the old layout: stale. Without a frame: the new table counts.
+    assert_eq!(
+        acks(&tap(&mut r, surface, frame, els[1])),
+        vec![(surface, frame, els[1], false)]
+    );
+    assert!(prompts.lock().unwrap().is_empty());
+    let no_frame = |r: &mut Rig, surface: u32, el: u16| {
+        r.seal(&Sealed::Command(Command::DisplayTap {
+            surface,
+            frame: None,
+            el,
+        }))
+    };
+    assert_eq!(
+        acks(&no_frame(&mut r, surface, els[1])),
+        vec![(surface, now, els[1], true)]
+    );
+    assert_eq!(prompts.lock().unwrap().len(), 1);
+    assert!(!acks(&no_frame(&mut r, surface.wrapping_add(1), els[1]))[0].3);
+    assert!(!acks(&no_frame(&mut r, surface, 999))[0].3);
+
+    // The same screen again makes nothing stale.
+    sized(&mut r, Some(rect));
+    assert!(acks(&tap(&mut r, surface, now, els[1]))[0].3);
+
+    // A new session: a show comes before its first refresh.
+    reconnect(&mut r, &chain);
+    assert_eq!(extent(&show(&mut r, two_buttons())), (368, 448));
+
+    // A bad screen counts as none, and the refresh is still answered.
+    let m = fixture("fixtures/proto/messages.json");
+    for case in m["local_lenient"].as_array().unwrap() {
+        assert_eq!(extent(&sized(&mut r, Some(rect))), (368, 448));
+        let got = r.uplink(Kind::Local, &unhex(&case["body"]));
+        assert_eq!(extent(&got), (466, 466), "{}", case["name"]);
+    }
+}
+
+/// A tap while the user speaks waits for the spoken turn.
+#[test]
+fn a_taps_event_waits_for_the_spoken_turn() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (mut r, init, msg1) = rig(&chain, Arc::clone(&prompts), &script(), false);
+    handshake(&mut r, &chain, init, &msg1);
+    show(&mut r, two_buttons());
+    let (surface, els, frame) = table(&refresh(&mut r, Some(1)));
+    r.seal(&Sealed::Command(Command::TalkStart { turn: 4 }));
+    for i in 0..9 {
+        // Eight wait, the ninth is refused.
+        assert_eq!(acks(&tap(&mut r, surface, frame, els[1]))[0].3, i < 8, "tap {i}");
+    }
+    assert!(prompts.lock().unwrap().is_empty());
+    r.seal(&Sealed::Command(Command::TalkCancel { turn: 4 }));
+    for _ in 0..8 {
+        r.tick(Duration::from_millis(50));
+    }
+    assert_eq!(prompts.lock().unwrap().len(), 8);
+}
+
+/// From the tap's envelope reaching arcd to its first display message being
+/// ready to send (`--nocapture` prints it; a release build is the real one).
+#[test]
+fn a_tap_is_answered_fast() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let (mut r, init, msg1) = rig(&chain, Arc::default(), &script(), false);
+    handshake(&mut r, &chain, init, &msg1);
+    let mut took = Vec::new();
+    for _ in 0..50 {
+        show(&mut r, two_buttons());
+        let (surface, els, frame) = table(&refresh(&mut r, Some(1)));
+        let msg = Sealed::Command(Command::DisplayTap {
+            surface,
+            frame: Some(frame),
+            el: els[0],
+        });
+        let body = r.arc.transport.as_mut().unwrap().seal(&msg.encode().unwrap()).unwrap();
+        let bytes = arc_proto::relay::Envelope {
+            arc_pk: key32(&chain["arc"]["ed25519_pk"]),
+            kind: Kind::Sealed,
+            bytes: body,
+        }
+        .encode()
+        .unwrap();
+        let from = PHONE.to_string();
+        let start = Instant::now();
+        let outs = r.hub.handle(Input::Relay { from, bytes }, r.now);
+        took.push(start.elapsed());
+        assert!(!r.deliver(outs).display.is_empty());
+    }
+    took.sort();
+    let (median, max) = (took[took.len() / 2], took[took.len() - 1]);
+    println!("tap to first display message: median {median:?}, max {max:?}");
+    assert!(median < Duration::from_millis(250), "{median:?}");
+}
+
+#[test]
+fn a_revoked_arc_is_refused() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let (mut r, init, msg1) = rig(&chain, Arc::default(), &script(), true);
+    let got = r.uplink(Kind::Handshake, &msg1);
+    let ep_pk = key32(&chain["endpoint"]["ed25519_pk"]);
+    let (msg3, _) = init.read_msg2(&got.handshake[0], |p| p.ed25519_pk == ep_pk).unwrap();
+    let after = r.uplink(Kind::Handshake, &msg3);
+    assert!(after.events.is_empty());
+    assert!(r.hub.sealed_arcs().is_empty());
+    assert_eq!(chain["revoked_arc"]["endpoint_accepts_msg3"], false);
+}
+
+#[test]
+fn local_messages_other_than_refresh_are_ignored() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let (mut r, init, msg1) = rig(&chain, Arc::default(), &script(), false);
+    handshake(&mut r, &chain, init, &msg1);
+    // A phone that forwards more than it should: the hub draws nothing.
+    let env = arc_proto::relay::Envelope {
+        arc_pk: key32(&chain["arc"]["ed25519_pk"]),
+        kind: Kind::Local,
+        bytes: Local::Time { unix: 1, tz: 0 }.encode().unwrap(),
+    };
+    let got = r.run(Input::Relay {
+        from: PHONE.into(),
+        bytes: env.encode().unwrap(),
+    });
+    assert!(got.display.is_empty() && got.events.is_empty());
+    // A turn from an ARC that never handshook through this phone is dropped.
+    let other = fragment(Kind::Sealed, 0, &[0; 40], 247).unwrap();
+    assert!(r.link.on_uplink(&other[0]).is_some());
+}
+
+/// A talk turn of `script` up to talk.end (the key comes up): the ARC's view of talk.end.
+fn talk(r: &mut Rig, turn: u32, frames: usize) -> Got {
+    r.seal(&Sealed::Command(Command::TalkStart { turn }));
+    let mut enc = etalk_codec::Encoder::new(16_000, 24_000, None).unwrap();
+    for (seq, c) in tone(320 * frames).chunks(320).enumerate() {
+        let mut p = [0u8; 400];
+        let n = enc.encode(c, &mut p).unwrap();
+        r.seal(&Sealed::Audio {
+            stream: 0,
+            seq: seq as u16,
+            opus: p[..n].to_vec(),
+        });
+    }
+    r.seal(&Sealed::Command(Command::TalkEnd { turn }))
+}
+
+fn quick_script(extra: Value) -> Value {
+    let mut s = script();
+    s.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    s
+}
+
+/// The real run on the ARC sim (2026-12-14): the utterance was said before the
+/// key came up and the flush heard nothing more, yet the transcript sat out
+/// the whole FINAL_WAIT (2.5 s) before the agent got it. Now SETTLE closes it.
+#[test]
+fn a_turn_said_before_the_key_came_up_closes_after_settle() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (mut r, init, msg1) = rig(
+        &chain,
+        Arc::clone(&prompts),
+        &quick_script(json!({"flush_heard": false})),
+        false,
+    );
+    handshake(&mut r, &chain, init, &msg1);
+    talk(&mut r, 3, 60);
+    assert!(prompts.lock().unwrap().is_empty(), "not before SETTLE");
+    r.tick(SETTLE - Duration::from_millis(1));
+    assert!(prompts.lock().unwrap().is_empty());
+    let got = r.tick(Duration::from_millis(1));
+    assert_eq!(*prompts.lock().unwrap(), vec!["what's on my list".to_string()]);
+    assert!(got.events.contains(&Event::Transcript {
+        turn: 3,
+        text: "what's on my list".into(),
+        is_final: true
+    }));
+}
+
+/// Speech still open at talk.end: its end (the flush's utterance) closes the
+/// turn; with none coming, FINAL_WAIT does, never SETTLE.
+#[test]
+fn an_open_utterance_waits_for_its_end_up_to_final_wait() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
+    let script = quick_script(json!({"flush_heard": false, "open_at_frame": 40}));
+    let (mut r, init, msg1) = rig(&chain, Arc::clone(&prompts), &script, false);
+    handshake(&mut r, &chain, init, &msg1);
+    talk(&mut r, 4, 60);
+    r.tick(SETTLE);
+    assert!(prompts.lock().unwrap().is_empty(), "an open utterance is waited for");
+    r.tick(FINAL_WAIT - SETTLE);
+    assert_eq!(*prompts.lock().unwrap(), vec!["what's on my list".to_string()]);
+}
+
+/// Speech that cannot listen yet (its models still downloading): the ARC is
+/// told plainly to try again, instead of a silent "nothing heard".
+#[test]
+fn a_turn_before_speech_listens_says_getting_ready() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (mut r, init, msg1) = rig(
+        &chain,
+        Arc::clone(&prompts),
+        &quick_script(json!({"listens": false})),
+        false,
+    );
+    handshake(&mut r, &chain, init, &msg1);
+    talk(&mut r, 5, 60);
+    let got = r.tick(FINAL_WAIT);
+    assert!(prompts.lock().unwrap().is_empty());
+    assert_eq!(
+        got.events,
+        vec![
+            Event::Notify {
+                title: None,
+                text: NOT_READY.into(),
+                priority: Priority::Normal
+            },
+            Event::State { s: State::Idle },
+        ]
+    );
+}
+
+/// A cold recognizer starts listening only after talk.end (the ARC sim's
+/// first turn: 3.6 s after talk.start): the turn's audio is still ahead of it,
+/// so the wait starts over instead of closing on "nothing heard".
+#[test]
+fn speech_that_listens_late_still_gets_the_turn() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (mut r, init, msg1) = rig(
+        &chain,
+        Arc::clone(&prompts),
+        &quick_script(json!({"listens": false})),
+        false,
+    );
+    handshake(&mut r, &chain, init, &msg1);
+    talk(&mut r, 6, 60);
+    r.tick(FINAL_WAIT - Duration::from_millis(500));
+    r.run(Input::Speech(SpeechEvent::Listening { turn: 6 }));
+    r.tick(FINAL_WAIT - Duration::from_millis(100));
+    assert!(prompts.lock().unwrap().is_empty());
+    r.run(Input::Speech(SpeechEvent::Heard {
+        turn: 6,
+        text: "late but heard".into(),
+    }));
+    assert_eq!(*prompts.lock().unwrap(), vec!["late but heard".to_string()]);
+}
+
+/// Wizard audio: `secs` of a 440 Hz tone at `amp` on the voice stream.
+fn take(r: &mut Rig, wizard: u32, line: u32, secs: f32, amp: f32) -> Got {
+    r.seal(&Sealed::Command(Command::VoiceRecStart { wizard, line }));
+    let mut enc = etalk_codec::Encoder::new(16_000, 24_000, None).unwrap();
+    let n = (16_000.0 * secs) as usize;
+    let pcm: Vec<i16> = tone(n).iter().map(|s| (*s as f32 * amp / 9000.0) as i16).collect();
+    for (seq, c) in pcm.chunks(320).enumerate() {
+        let mut p = [0u8; 400];
+        let n = enc.encode(c, &mut p).unwrap();
+        r.seal(&Sealed::Audio {
+            stream: arc_proto::sealed::VOICE_STREAM,
+            seq: seq as u16,
+            opus: p[..n].to_vec(),
+        });
+    }
+    r.seal(&Sealed::Command(Command::VoiceRecEnd { wizard, line }))
+}
+
+/// The phone's app changes a setting: LOCAL `settings`, forwarded to the endpoint.
+fn settings(r: &mut Rig, s: arc_proto::local::Settings) {
+    let got = r.uplink(Kind::Local, &Local::Settings(s).encode().unwrap());
+    assert!(got.events.is_empty());
+}
+
+/// #ARC-19/#ARC-20 with synthetic tones only: the voice list on connect, the
+/// wizard (one quiet take refused, three good ones make a voice), the ARC's
+/// language setting choosing the reply language, its voice setting choosing
+/// the clip, and a preview in that voice.
+#[test]
+fn voices_wizard_and_language_settings() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let dir = std::env::temp_dir().join(format!("arcd-e2e-voices-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let setup = VoiceSetup {
+        store: arc_voice::Store::new(&dir),
+        default_lang: arc_voice::Setting::Auto,
+    };
+    let (mut r, init, msg1) = rig_with(&chain, Arc::default(), &script(), false, Some(setup));
+    let got = handshake(&mut r, &chain, init, &msg1);
+    let voices = got
+        .events
+        .iter()
+        .find_map(|e| match e {
+            Event::Voices { items, default } => Some((items.clone(), default.clone())),
+            _ => None,
+        })
+        .expect("the voice list on connect");
+    assert_eq!(voices.0.len(), 1);
+    assert_eq!(voices.0[0].id, "builtin");
+    assert_eq!(voices.1, "builtin");
+
+    // The wizard, in English.
+    let got = r.seal(&Sealed::Command(Command::VoiceNew {
+        wizard: 3,
+        lang: "en".into(),
+    }));
+    let lines = got
+        .events
+        .iter()
+        .find_map(|e| match e {
+            Event::VoiceLines { wizard: 3, lang, lines } => Some((lang.clone(), lines.len())),
+            _ => None,
+        })
+        .expect("voice.lines");
+    assert_eq!(lines, ("en".into(), 6));
+    let quiet = take(&mut r, 3, 3, 2.0, 1000.0);
+    assert!(
+        quiet.events.iter().any(|e| matches!(e,
+            Event::VoiceTake { wizard: 3, line: 3, ok: false, reason: Some(r) } if r == "quiet")),
+        "{quiet:?}"
+    );
+    for line in 0..3 {
+        let got = take(&mut r, 3, line, 2.0, 9000.0);
+        assert!(
+            got.events.iter().any(|e| matches!(
+                e,
+                Event::VoiceTake {
+                    wizard: 3,
+                    ok: true,
+                    reason: None,
+                    ..
+                }
+            )),
+            "line {line}: {got:?}"
+        );
+    }
+    let got = r.seal(&Sealed::Command(Command::VoiceMake { wizard: 3 }));
+    let ts: Vec<&str> = got.events.iter().map(|e| e.t()).collect();
+    assert_eq!(ts, ["voice.making", "voice.done", "voices"]);
+    let Event::VoiceDone { voice, name, .. } = &got.events[1] else {
+        unreachable!()
+    };
+    assert_eq!(name, "My voice");
+    let made = arc_voice::Store::new(&dir).get(voice).unwrap();
+    assert_eq!(made.meta.lang, arc_voice::Lang::En);
+    assert!(!made.meta.private);
+    let Event::Voices { items, .. } = &got.events[2] else {
+        unreachable!()
+    };
+    assert_eq!(items.len(), 2);
+
+    // German, fixed: the turn's hint and its reply are German in the built-in voice.
+    settings(
+        &mut r,
+        arc_proto::local::Settings {
+            lang: Some("de".into()),
+            ..Default::default()
+        },
+    );
+    talk(&mut r, 7, 60);
+    r.tick(SETTLE + Duration::from_millis(10));
+    assert_eq!(
+        r.speech_log.lock().unwrap().drain(..).collect::<Vec<_>>(),
+        ["begin de", "speak de builtin"]
+    );
+
+    // Auto and the new voice: an English turn is answered in English, in that voice.
+    settings(
+        &mut r,
+        arc_proto::local::Settings {
+            lang: Some("auto".into()),
+            voice: Some(voice.clone()),
+            ..Default::default()
+        },
+    );
+    talk(&mut r, 8, 60);
+    r.tick(SETTLE + Duration::from_millis(10));
+    let log: Vec<String> = r.speech_log.lock().unwrap().drain(..).collect();
+    assert_eq!(log.last().unwrap(), &format!("speak en {voice}"), "{log:?}");
+
+    // A preview of the new voice.
+    let got = r.seal(&Sealed::Command(Command::VoicePreview { voice: voice.clone() }));
+    let log: Vec<String> = r.speech_log.lock().unwrap().drain(..).collect();
+    assert_eq!(log.last().unwrap(), &format!("speak en {voice}"), "{log:?}");
+    assert!(!got.audio.is_empty(), "the preview plays on the ARC");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn thinking_beats(events: &[Event]) -> usize {
+    events
+        .iter()
+        .filter(|e| matches!(e, Event::State { s: State::Thinking }))
+        .count()
+}
+
+/// #ARC-40: the CLI retried a dead connection for three minutes and the ARC
+/// stayed on "Thinking". Now it hears a beat every 3 s, then why not, then idle.
+#[test]
+fn an_agent_without_a_sign_of_life_is_given_up() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
+    let script = quick_script(json!({"agent": "silent"}));
+    let (mut r, init, msg1) = rig(&chain, Arc::clone(&prompts), &script, false);
+    handshake(&mut r, &chain, init, &msg1);
+    let got = talk(&mut r, 8, 60);
+    assert_eq!(thinking_beats(&got.events), 1);
+    let got = r.tick(THINKING_BEAT);
+    assert_eq!(got.events, vec![Event::State { s: State::Thinking }]);
+
+    // A sign of work (a tool call): the long patience counts from there.
+    let event = eagent::wire::ActivityEvent::narration("Looking.");
+    r.run(Input::Agent(AgentEvent::Activity(event)));
+    let got = r.tick(FIRST_SIGN);
+    assert_eq!(got.events, vec![Event::State { s: State::Thinking }], "still working");
+    let got = r.tick(SILENCE - FIRST_SIGN);
+    let text = "Couldn't reach the agent.".to_string();
+    assert!(got.events.contains(&Event::Reply { turn: 8, text }), "{:?}", got.events);
+    assert_eq!(prompts.lock().unwrap().last().unwrap(), "(reset)");
+    assert_eq!(got.events.last(), Some(&Event::State { s: State::Idle }));
+
+    // The next turn gets no sign at all: the short patience.
+    talk(&mut r, 9, 60);
+    let got = r.tick(FIRST_SIGN - Duration::from_millis(1));
+    assert_eq!(got.events, vec![Event::State { s: State::Thinking }]);
+    let got = r.tick(Duration::from_millis(1));
+    assert!(got.events.iter().any(|e| matches!(e, Event::Reply { turn: 9, .. })));
+}
+
+/// A question to the person is no silence: the turn waits for the answer.
+#[test]
+fn a_question_is_waited_for() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let script = quick_script(json!({"agent": "silent"}));
+    let (mut r, init, msg1) = rig(&chain, Arc::default(), &script, false);
+    handshake(&mut r, &chain, init, &msg1);
+    talk(&mut r, 8, 60);
+    r.run(Input::Agent(AgentEvent::Ask {
+        ask: "q1".into(),
+        text: "Merge it?".into(),
+        options: vec!["Yes".into(), "No".into()],
+    }));
+    let got = r.tick(SILENCE * 2);
+    assert_eq!(got.events, vec![Event::State { s: State::Thinking }]);
+}
+
+#[test]
+fn an_agent_that_cannot_answer_says_why() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
+    let script = quick_script(json!({"agent": "signed out"}));
+    let (mut r, init, msg1) = rig(&chain, Arc::clone(&prompts), &script, false);
+    handshake(&mut r, &chain, init, &msg1);
+    let got = talk(&mut r, 8, 60);
+    let text = "Claude is signed out on your computer.".to_string();
+    assert!(got.events.contains(&Event::Reply { turn: 8, text }), "{:?}", got.events);
+    assert_eq!(prompts.lock().unwrap().last().unwrap(), "(reset)");
+    assert_eq!(got.events.last(), Some(&Event::State { s: State::Idle }));
+}
+
+/// #EXP-2806: a run on another login than the chosen one says so once.
+#[test]
+fn a_moved_login_is_said_with_the_next_answer() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let (mut r, init, msg1) = rig(&chain, Arc::default(), &quick_script(json!({})), false);
+    handshake(&mut r, &chain, init, &msg1);
+    r.run(Input::Agent(AgentEvent::Moved(Moved {
+        from: "a@x.at".into(),
+        to: "b@x.at".into(),
+        why: Why::OutOfQuota(None),
+    })));
+    let reply = |got: &Got| {
+        got.events.iter().find_map(|e| match e {
+            Event::Reply { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+    };
+    let said = reply(&talk(&mut r, 1, 60)).expect("a reply");
+    let note = "a@x.at is out of quota, so I'm using b@x.at. ";
+    assert!(said.starts_with(note) && said.len() > note.len(), "{said}");
+    r.tick(Duration::from_secs(30));
+    let again = reply(&talk(&mut r, 2, 60)).expect("a reply");
+    assert_eq!(again, said[note.len()..]);
+}
+
+/// #ARC-40: the speech worker crashed (no GPU memory) after the reply's text
+/// and the turn never ended.
+#[test]
+fn a_reply_without_sound_still_ends() {
+    let chain = fixture("fixtures/registry/chain.json");
+    let script = quick_script(json!({"tts_ms": 0}));
+    let (mut r, init, msg1) = rig(&chain, Arc::default(), &script, false);
+    handshake(&mut r, &chain, init, &msg1);
+    let idle = Event::State { s: State::Idle };
+    let got = talk(&mut r, 8, 60);
+    assert!(
+        matches!(got.events.last(), Some(Event::Reply { turn: 8, .. })),
+        "{:?}",
+        got.events
+    );
+    let reason = "speech worker ended (SIGABRT)".to_string();
+    let got = r.run(Input::Speech(SpeechEvent::Unavailable { reason }));
+    assert_eq!(got.events, vec![idle.clone()]);
+
+    // It only went quiet.
+    talk(&mut r, 9, 60);
+    assert_eq!(r.tick(Duration::ZERO).events, vec![]);
+    assert_eq!(r.tick(SPEECH_STALL - Duration::from_millis(1)).events, vec![]);
+    assert_eq!(r.tick(Duration::from_millis(1)).events, vec![idle]);
+}

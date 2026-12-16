@@ -34,7 +34,10 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     future::Future,
-    sync::{atomic::AtomicBool, Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc, Mutex,
+    },
     time::{Duration, Instant},
 };
 
@@ -94,6 +97,8 @@ pub struct AtspiBackend {
     protected: Mutex<HashMap<String, Option<String>>>,
     /// Apps (unique names) that did not answer in time: not asked again.
     hung: Mutex<HashSet<String>>,
+    /// D-Bus calls sent so far ([`AtspiBackend::calls`]).
+    calls: AtomicU64,
 }
 
 fn unavailable(e: impl std::fmt::Display) -> TreeError {
@@ -315,12 +320,18 @@ impl AtspiBackend {
 
     async fn open(address: &str, guard: Guard) -> Result<Self, TreeError> {
         let conn = first_of(address).await.map_err(|e| unavailable(format!("the accessibility bus: {e}")))?;
-        Ok(Self { conn, guard, limits: Limits::default(), protected: Mutex::new(HashMap::new()), hung: Mutex::new(HashSet::new()) })
+        Ok(Self { conn, guard, limits: Limits::default(), protected: Mutex::new(HashMap::new()), hung: Mutex::new(HashSet::new()), calls: AtomicU64::new(0) })
     }
 
     pub fn with_limits(mut self, limits: Limits) -> Self {
         self.limits = limits;
         self
+    }
+
+    /// How many D-Bus calls this backend has sent (a cost measure: the
+    /// difference around a read is what it cost).
+    pub fn calls(&self) -> u64 {
+        self.calls.load(Ordering::Relaxed)
     }
 
     async fn call<B, R>(&self, node: &NodeRef, iface: &str, method: &str, body: &B) -> Result<R, TreeError>
@@ -331,6 +342,7 @@ impl AtspiBackend {
         if self.hung.lock().unwrap().contains(&node.app) {
             return Err(TreeError::Timeout);
         }
+        self.calls.fetch_add(1, Ordering::Relaxed);
         let answer = within(self.limits.call_timeout, async {
             let reply = self.conn.call_method(Some(node.app.as_str()), node.path.as_str(), Some(iface), method, body).await.map_err(failed)?;
             reply.body().deserialize::<R>().map_err(|e| TreeError::Toolkit(clean(&format!("{iface}.{method}: {e}"), 200)))
@@ -397,6 +409,7 @@ impl AtspiBackend {
 
     /// The process behind an app's unique name on the bus.
     async fn pid_of(&self, app: &str) -> Option<u32> {
+        self.calls.fetch_add(1, Ordering::Relaxed);
         let reply = within(self.limits.call_timeout, async {
             self.conn.call_method(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"), "GetConnectionUnixProcessID", &(app,)).await.map_err(failed)
         })

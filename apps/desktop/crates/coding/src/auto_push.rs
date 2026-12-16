@@ -20,7 +20,9 @@
 //!   touched), parented on `HEAD`, force-pushed to the hidden ref
 //!   `refs/exp-wip/<branch>` (no branch in GitHub's list, no workflow run).
 //!   Secret-looking files, big files and token-bearing contents stay out
-//!   ([`secret_path`], [`secret_content`]);
+//!   ([`secret_path`], [`secret_content`]). #EXP-2833: never to a PUBLIC
+//!   origin ([`snapshot_refusal`]): a hidden ref is still readable by
+//!   anyone there (a public GitHub repo published 121 of them);
 //! - **when**: a 30 s `HEAD` check (after every agent commit), a snapshot
 //!   every 3 minutes ([`AutoPusher`]), and on every run exit and every host
 //!   shutdown ([`sync_worktree`], [`sync_live_runs`]): stop, interrupt, a
@@ -562,6 +564,9 @@ fn tree_and_parent(worktree: &Path, commit: &str) -> Option<(String, Option<Stri
 }
 
 pub(crate) fn push_wip_commit(target: &PushTarget, commit: &str) -> Result<(), String> {
+    if let Some(reason) = snapshot_refusal(&target.worktree) {
+        return Err(reason);
+    }
     let wip = wip_ref(&target.branch);
     git(
         &target.worktree,
@@ -572,6 +577,217 @@ pub(crate) fn push_wip_commit(target: &PushTarget, commit: &str) -> Result<(), S
     // a hidden namespace): the next pass compares against it offline.
     git(&target.worktree, &["update-ref", &wip, commit], "git update-ref (wip)")?;
     Ok(())
+}
+
+/// #EXP-2833: who can read `origin`'s push URL.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OriginVisibility {
+    /// Only people with access (an anonymous read was refused), a hosted
+    /// `exp://` repository or a local path.
+    Private,
+    /// Anyone: an anonymous `git ls-remote` read it.
+    Public,
+    /// Not known now (the probe could not reach it): no snapshot this pass.
+    Unknown,
+}
+
+/// How long a probe's verdict is kept per URL.
+const VISIBILITY_TTL: Duration = Duration::from_secs(60 * 60);
+
+/// #EXP-2833: why a snapshot must not go to `worktree`'s `origin` now, or
+/// `None` when it may. A snapshot holds uncommitted work and untracked
+/// files nobody released, and a hidden ref is still public on a public
+/// remote (the old checkout of a hosted repo kept GitHub, its public mirror,
+/// as `origin` and published 121 snapshots there). Fail-closed: a remote
+/// whose visibility is unknown gets none this pass (best effort anyway).
+pub fn snapshot_refusal(worktree: &Path) -> Option<String> {
+    let url = match git(worktree, &["remote", "get-url", "--push", "origin"], "git remote get-url --push origin") {
+        Ok(url) => url.trim().to_string(),
+        Err(detail) => return Some(format!("no origin to push the snapshot to ({detail}) {REFUSAL_TAG}")),
+    };
+    match url_visibility(worktree, &url) {
+        OriginVisibility::Private => None,
+        OriginVisibility::Public => Some(format!("origin {} is public {REFUSAL_TAG}", strip_userinfo(&url))),
+        OriginVisibility::Unknown => Some(format!("origin {} could not be checked for public access {REFUSAL_TAG}", strip_userinfo(&url))),
+    }
+}
+
+/// Every [`snapshot_refusal`] reason ends with this (a refused snapshot,
+/// not a busy tree or a detached `HEAD`).
+const REFUSAL_TAG: &str = "(#EXP-2833)";
+
+fn is_refusal(reason: &str) -> bool {
+    reason.ends_with(REFUSAL_TAG)
+}
+
+/// The note a session gets when its snapshots stay on this device.
+pub fn no_remote_copy_note(reason: &str) -> String {
+    let reason = reason.trim_end_matches(REFUSAL_TAG).trim_end();
+    format!(
+        "Your uncommitted work in this session has no remote copy: {reason}, so this device keeps its snapshots (`refs/exp-wip/*`) local. Commit and push your branch often to keep your work safe."
+    )
+}
+
+/// Where the notes go: the host's sink (the daemon's or the app's account).
+static NOTICE_SINK: Mutex<Option<std::sync::Arc<dyn runner_core::WorkSink>>> = Mutex::new(None);
+
+/// The host's sink for [`no_remote_copy_note`] (set at start; the last one wins).
+pub fn set_notice_sink(sink: std::sync::Arc<dyn runner_core::WorkSink>) {
+    *NOTICE_SINK.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink);
+}
+
+/// Posts [`no_remote_copy_note`] into the worktree's session (sealed, like
+/// every line); `true` once it is posted.
+fn tell_no_remote_copy(data_dir: &Path, target: &PushTarget, reason: &str) -> bool {
+    let Some(session_id) = crate::run_registry::all(data_dir).into_iter().find(|r| r.cwd == target.worktree).map(|r| r.session_id) else {
+        return false;
+    };
+    let Some(sink) = NOTICE_SINK.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+        return false;
+    };
+    let body = match crate::sealing::seal_body_for_session(&session_id, &no_remote_copy_note(reason)) {
+        Ok(body) => body,
+        Err(err) => {
+            log::warn!("auto-push [{session_id}]: the no-remote-copy note could not be encrypted ({err})");
+            return false;
+        }
+    };
+    match sink.reply(&session_id, &body, None) {
+        Ok(_) => true,
+        Err(err) => {
+            log::warn!("auto-push [{session_id}]: the no-remote-copy note was not posted: {err}");
+            false
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests stand in for the network probe.
+    static VISIBILITY_OVERRIDE: std::cell::Cell<Option<fn(&str) -> OriginVisibility>> = const { std::cell::Cell::new(None) };
+}
+
+/// The visibility of `worktree`'s push URL (cached per URL for
+/// [`VISIBILITY_TTL`]).
+pub fn url_visibility(worktree: &Path, url: &str) -> OriginVisibility {
+    #[cfg(test)]
+    if let Some(stand_in) = VISIBILITY_OVERRIDE.with(std::cell::Cell::get) {
+        return stand_in(url);
+    }
+    let Some(probe_url) = probe_url(url) else {
+        return OriginVisibility::Private;
+    };
+    static CACHE: OnceLock<Mutex<HashMap<String, (Instant, OriginVisibility)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some((at, verdict)) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&probe_url) {
+        if at.elapsed() < VISIBILITY_TTL {
+            return *verdict;
+        }
+    }
+    // An ssh remote is probed over https on its host (GitHub, GitLab and
+    // Gitea serve both); a host that answers no https stays unknown: no
+    // snapshot (fail-closed, #EXP-2833).
+    let verdict = probe_anonymously(worktree, &probe_url);
+    if verdict != OriginVisibility::Unknown {
+        cache.lock().unwrap_or_else(|e| e.into_inner()).insert(probe_url, (Instant::now(), verdict));
+    }
+    verdict
+}
+
+/// The anonymous URL to probe for `url`, or `None` when it needs no
+/// probe: a hosted `exp://` repository (members only; its mirror never
+/// carries `refs/exp-wip/*`) or a local path.
+fn probe_url(url: &str) -> Option<String> {
+    if url.starts_with("exp://") || url.starts_with("file://") {
+        return None;
+    }
+    if let Some(rest) = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")) {
+        let scheme = if url.starts_with("https://") { "https" } else { "http" };
+        return Some(format!("{scheme}://{}", rest.rsplit_once('@').filter(|(user, _)| !user.contains('/')).map_or(rest, |(_, host)| host)));
+    }
+    // `git://` (it has no login: whoever reaches it reads what it serves)
+    // and any other scheme but ssh: asked as it is.
+    if url.contains("://") && !url.starts_with("ssh://") && !url.starts_with("git+ssh://") {
+        return Some(url.to_string());
+    }
+    // `ssh://[user@]host[:port]/path` and scp-like `[user@]host:path`.
+    let (host, path) = if let Some(rest) = url.strip_prefix("ssh://").or_else(|| url.strip_prefix("git+ssh://")) {
+        let rest = rest.rsplit_once('@').filter(|(user, _)| !user.contains('/')).map_or(rest, |(_, r)| r);
+        let (host, path) = rest.split_once('/')?;
+        (host.split(':').next().unwrap_or(host).to_string(), path.to_string())
+    } else {
+        let (before, path) = url.split_once(':')?;
+        // A Windows drive (`C:\…`, `C:/…`) or anything with a slash before
+        // the colon is a local path.
+        if before.contains('/') || before.contains('\\') || (before.len() == 1 && before.chars().all(|c| c.is_ascii_alphabetic())) {
+            return None;
+        }
+        let host = before.rsplit_once('@').map_or(before, |(_, h)| h);
+        (host.to_string(), path.trim_start_matches('/').to_string())
+    };
+    if host.is_empty() || path.is_empty() {
+        return None;
+    }
+    Some(format!("https://{host}/{path}"))
+}
+
+/// `url` without credentials (for a log line).
+fn strip_userinfo(url: &str) -> String {
+    match url.split_once("://") {
+        Some((scheme, rest)) => match rest.split_once('/') {
+            Some((authority, path)) => format!("{scheme}://{}/{path}", authority.rsplit_once('@').map_or(authority, |(_, h)| h)),
+            None => format!("{scheme}://{}", rest.rsplit_once('@').map_or(rest, |(_, h)| h)),
+        },
+        None => url.to_string(),
+    }
+}
+
+/// `git ls-remote <url> HEAD` with no credentials at all: no repository
+/// (`--git-dir=/dev/null`: no repo-local helper, header or rewrite), every
+/// credential helper and extra header reset, no prompt. It runs at the
+/// worktree, so a device sandbox's goes through its git space: the URL is
+/// the teammate's to write, and the host never fetches it for them.
+fn probe_anonymously(worktree: &Path, url: &str) -> OriginVisibility {
+    let args = [
+        "--git-dir=/dev/null",
+        "-c",
+        "credential.helper=",
+        "-c",
+        "http.extraHeader=",
+        "-c",
+        "core.askPass=",
+        "ls-remote",
+        url,
+        "HEAD",
+    ];
+    match crate::git_worktree::git_output(Some(worktree), &args, None, "git ls-remote (public check)") {
+        Ok(output) if output.status.success() => OriginVisibility::Public,
+        Ok(output) => probe_verdict(&String::from_utf8_lossy(&output.stderr)),
+        Err(_) => OriginVisibility::Unknown,
+    }
+}
+
+/// A failed anonymous read: refused for want of credentials = private;
+/// anything else (DNS, a timeout, a 5xx) = unknown.
+fn probe_verdict(stderr: &str) -> OriginVisibility {
+    let text = stderr.to_ascii_lowercase();
+    let refused = [
+        "authentication failed",
+        "could not read username",
+        "could not read password",
+        "terminal prompts disabled",
+        "repository not found",
+        "not found",
+        "403",
+        "401",
+        "access denied",
+        "permission denied",
+    ];
+    if refused.iter().any(|needle| text.contains(needle)) {
+        OriginVisibility::Private
+    } else {
+        OriginVisibility::Unknown
+    }
 }
 
 /// Delete the branch's snapshot from `origin` (and the clone's memory of
@@ -636,6 +852,9 @@ pub fn push_wip(target: &PushTarget, head_unpushed: bool) -> WipPush {
         if same {
             return WipPush::Unchanged;
         }
+    }
+    if let Some(reason) = snapshot_refusal(worktree) {
+        return WipPush::Skipped(reason);
     }
     match push_wip_commit(target, &commit) {
         Ok(()) => WipPush::Pushed { commit, skipped },
@@ -795,6 +1014,8 @@ struct Watch {
     /// flood.
     failures: u32,
     retry_at: Option<Instant>,
+    /// #EXP-2833: the session was told its snapshots stay on this device.
+    told_no_remote_copy: bool,
 }
 
 /// The longest a failing worktree waits between attempts.
@@ -908,6 +1129,17 @@ impl AutoPusher {
             }
             let report = sync(&target, wip_due);
             log_report(&target, &report, if wip_due { "snapshot" } else { "commit" });
+            // #EXP-2833: a refused snapshot is told to the session once (per
+            // process), so nobody counts on a remote copy that is not there.
+            match &report.wip {
+                Some(WipPush::Skipped(reason)) if is_refusal(reason) => {
+                    if !watch.told_no_remote_copy {
+                        watch.told_no_remote_copy = tell_no_remote_copy(&self.data_dir, &target, reason);
+                    }
+                }
+                Some(WipPush::Pushed { .. }) => watch.told_no_remote_copy = false,
+                _ => {}
+            }
             let failed =
                 matches!(report.branch, BranchPush::Failed(_)) || matches!(report.wip, Some(WipPush::Failed(_)));
             if failed {
@@ -1058,6 +1290,97 @@ mod tests {
         std::fs::write(worktree.join(file), format!("{subject}\n")).unwrap();
         git_ok(worktree, &["add", "."]);
         git_ok(worktree, &["commit", "-m", subject]);
+    }
+
+    /// #EXP-2833: a public origin (the old checkout of a hosted repo whose
+    /// origin is its public GitHub mirror) never gets a snapshot, on any
+    /// path (the pass, the end cleanup's hand-off); unknown = none either.
+    #[test]
+    fn a_public_origin_never_gets_a_snapshot() {
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                VISIBILITY_OVERRIDE.with(|o| o.set(None));
+            }
+        }
+        let _reset = Reset;
+        let fx = Fixture::new("public");
+        let (_, wt) = fx.device("a", BRANCH);
+        std::fs::write(wt.join("draft.txt"), "uncommitted\n").unwrap();
+        commit(&wt, "work.txt", "unpushed commit");
+        std::fs::write(wt.join("stray.txt"), "nobody committed this\n").unwrap();
+
+        VISIBILITY_OVERRIDE.with(|o| o.set(Some((|_: &str| OriginVisibility::Public) as fn(&str) -> OriginVisibility)));
+        let report = sync(&target(&wt), true);
+        assert_eq!(report.branch, BranchPush::Unpushed(1));
+        assert!(matches!(&report.wip, Some(WipPush::Skipped(reason)) if reason.contains("public")), "{report:?}");
+        let head = git_ok(&wt, &["rev-parse", "HEAD"]);
+        assert!(push_wip_commit(&target(&wt), &head).is_err(), "the cleanup's hand-off is refused too");
+        assert!(sync_worktree(&wt).is_some());
+        assert_eq!(fx.origin_rev(&wip_ref(BRANCH)), None, "nothing reached the public origin");
+
+        VISIBILITY_OVERRIDE.with(|o| o.set(Some((|_: &str| OriginVisibility::Unknown) as fn(&str) -> OriginVisibility)));
+        assert!(matches!(push_wip(&target(&wt), true), WipPush::Skipped(_)));
+        assert_eq!(fx.origin_rev(&wip_ref(BRANCH)), None, "unknown = no snapshot");
+
+        // A private origin (here a local path: no probe at all) gets it.
+        VISIBILITY_OVERRIDE.with(|o| o.set(None));
+        assert!(matches!(push_wip(&target(&wt), true), WipPush::Pushed { .. }));
+        assert!(fx.origin_rev(&wip_ref(BRANCH)).is_some());
+    }
+
+    #[test]
+    fn a_refused_snapshot_tells_the_session_its_work_has_no_remote_copy() {
+        let reason = format!("origin https://github.com/acme/app.git is public {REFUSAL_TAG}");
+        assert!(is_refusal(&reason));
+        assert!(!is_refusal("a rebase or merge is in progress"));
+        let note = no_remote_copy_note(&reason);
+        assert!(note.starts_with("Your uncommitted work in this session has no remote copy: origin https://github.com/acme/app.git is public, so"), "{note}");
+        assert!(!note.contains("#EXP-2833"));
+    }
+
+    #[test]
+    fn the_public_check_probes_only_remote_urls() {
+        assert_eq!(probe_url("exp://exponential/exponential"), None);
+        assert_eq!(probe_url("/home/me/repo.git"), None);
+        assert_eq!(probe_url("../origin.git"), None);
+        assert_eq!(probe_url("file:///srv/repo.git"), None);
+        assert_eq!(probe_url("C:\\repos\\origin.git"), None);
+        assert_eq!(probe_url("C:/repos/origin.git"), None);
+        assert_eq!(probe_url("https://github.com/Niach/exponential.git").as_deref(), Some("https://github.com/Niach/exponential.git"));
+        assert_eq!(
+            probe_url("https://x-access-token:secret@github.com/acme/app.git").as_deref(),
+            Some("https://github.com/acme/app.git"),
+            "never the credentials"
+        );
+        assert_eq!(probe_url("git@github.com:acme/app.git").as_deref(), Some("https://github.com/acme/app.git"));
+        assert_eq!(probe_url("ssh://git@gitlab.example:2222/acme/app.git").as_deref(), Some("https://gitlab.example/acme/app.git"));
+        assert_eq!(strip_userinfo("https://user:secret@github.com/acme/app.git"), "https://github.com/acme/app.git");
+        // `git://` is asked itself, never as a host called `git`.
+        assert_eq!(probe_url("git://example.org:9418/app.git").as_deref(), Some("git://example.org:9418/app.git"));
+        assert_eq!(url_visibility(Path::new("."), "exp://exponential/exponential"), OriginVisibility::Private);
+        assert_eq!(probe_verdict("fatal: remote error: access denied or repository not exported: /app.git"), OriginVisibility::Private);
+    }
+
+    #[test]
+    fn a_refused_anonymous_read_is_private_and_a_network_error_unknown() {
+        let private = [
+            "fatal: could not read Username for 'https://github.com': terminal prompts disabled",
+            "remote: Repository not found.\nfatal: repository 'https://github.com/acme/x.git/' not found",
+            "fatal: Authentication failed for 'https://gitlab.example/acme/x.git/'",
+            "fatal: unable to access 'https://git.example/x.git/': The requested URL returned error: 403",
+        ];
+        for stderr in private {
+            assert_eq!(probe_verdict(stderr), OriginVisibility::Private, "{stderr}");
+        }
+        let unknown = [
+            "fatal: unable to access 'https://github.com/acme/x.git/': Could not resolve host: github.com",
+            "fatal: unable to access 'https://git.example/x.git/': The requested URL returned error: 502",
+            "",
+        ];
+        for stderr in unknown {
+            assert_eq!(probe_verdict(stderr), OriginVisibility::Unknown, "{stderr}");
+        }
     }
 
     /// #EXP-1622: an agent commit on a branch with an open PR never reaches

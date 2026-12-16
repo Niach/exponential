@@ -128,7 +128,7 @@ pub fn probe_usage(
         .env(TOKEN_ENV, &token.token)
         .current_dir(scratch_dir)
         .args(PROBE_ARGS);
-    let output = crate::doctor::output_with_timeout(cmd, PROBE_TIMEOUT).ok()?;
+    let output = crate::doctor::agent_output_with_timeout(cmd, PROBE_TIMEOUT).ok()?;
     parse_probe_output(&String::from_utf8_lossy(&output.stdout))
 }
 

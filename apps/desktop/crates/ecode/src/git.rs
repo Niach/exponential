@@ -58,7 +58,7 @@ impl GitCommand {
         self
     }
 
-    fn command(&self) -> Command {
+    fn command(&self) -> Result<Command> {
         let mut command = Command::new("git");
         if let Some(cwd) = &self.cwd {
             command.current_dir(cwd);
@@ -76,7 +76,9 @@ impl GitCommand {
         for (key, value) in &self.env {
             command.env(key, value);
         }
-        command
+        // #EXP-2820: a repository's config is its writer's (filters, drivers).
+        crate::spawn_policy::apply(&mut command, false).map_err(|e| Error::git(self.describe(), format!("spawn git: {e}")))?;
+        Ok(command)
     }
 
     /// Runs it with `stdin` from a file and `stdout` into a file (packs:
@@ -84,7 +86,7 @@ impl GitCommand {
     /// non-zero exit, with the scrubbed stderr.
     pub fn run_files(&self, stdin: Option<&Path>, stdout: Option<&Path>) -> Result<()> {
         let op = self.describe();
-        let mut command = self.command();
+        let mut command = self.command()?;
         if let Some(path) = stdin {
             command.stdin(std::fs::File::open(path).map_err(|e| Error::git(&op, format!("open {}: {e}", path.display())))?);
         }
@@ -103,7 +105,7 @@ impl GitCommand {
     /// Runs it and captures the (scrubbed) output.
     pub(crate) fn output(&self) -> Result<GitOutput> {
         let op = self.describe();
-        let out = self.command().output().map_err(|e| Error::git(&op, format!("spawn git: {e}")))?;
+        let out = self.command()?.output().map_err(|e| Error::git(&op, format!("spawn git: {e}")))?;
         let clean = |bytes: &[u8]| ecode_core::redact(&String::from_utf8_lossy(bytes), &self.scrub);
         Ok(GitOutput { success: out.status.success(), stdout: clean(&out.stdout), stderr: clean(&out.stderr) })
     }
