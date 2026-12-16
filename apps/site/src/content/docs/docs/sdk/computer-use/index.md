@@ -77,4 +77,14 @@ Limits:
 - A program on your Mac can still make the password question appear, and it can reset the wait after a no by restarting the app. Any program can also show a password question that looks the same, or print a similar `sudo` line: answer only if you just asked for it.
 - While Computer use is on, sessions with it see and control your Mac without a question per session.
 
+## The switch on Exponential Desktop
+
+On Exponential Desktop, switching Computer use off is free and takes effect at once; switching it on again needs an administrator's password. The off is a record only root can write (`/var/lib/exponential-desktop/screen/<uid>`); without one, Computer use stays as you set it, so an update never turns it off. `exponential computer-use on` raises the same password question.
+
+Limits:
+
+- A program on your computer can make the password question appear: answer only if you just asked.
+- The wait after a no and an off that could not be recorded yet live in your own file (`~/.local/share/Exponential/computer-switch.json`); deleting it resets both.
+- Anyone who can become root (a member of the `docker` group, for example) can remove the record.
+
 Next: [Guides](/docs/sdk/computer-use/guides/) · [Reference](/docs/sdk/computer-use/reference/)
