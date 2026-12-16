@@ -50,7 +50,23 @@ pub use crate::git_command::{confined, install_sandbox, real_path, register_sand
 ///   the old `pre_exec` reset, a fork.
 ///
 /// [`forks_on_this_thread`] is how tests prove a spawn path never forks.
+///
+/// #EXP-2820: on macOS it is also the app's ONE spawn wrapper, and it
+/// disclaims by default: unless `program` keeps the app's identity
+/// ([`crate::disclaim::keeps_app_identity`]: this binary, a short list of
+/// absolute system paths), the command is the disclaiming trampoline
+/// ([`crate::disclaim::trampolined`]), so whatever a bare name resolves to
+/// (a run can write directories on the PATH) never runs with the app's
+/// privacy grants. A binary that is no trampoline host (a test) spawns
+/// plainly.
 pub fn background_command(program: impl AsRef<OsStr>) -> std::process::Command {
+    let program = program.as_ref();
+    #[cfg(target_os = "macos")]
+    if !crate::disclaim::keeps_app_identity(program) {
+        if let Some(cmd) = crate::disclaim::trampolined(program) {
+            return cmd;
+        }
+    }
     #[allow(unused_mut)]
     let mut cmd = std::process::Command::new(program);
     #[cfg(windows)]
@@ -66,6 +82,28 @@ pub fn background_command(program: impl AsRef<OsStr>) -> std::process::Command {
         }
     }
     cmd
+}
+
+/// #EXP-2820: a system tool by its ABSOLUTE path on macOS (`ps` →
+/// `/bin/ps`): a bare name resolves through the PATH, whose directories a
+/// run can write (`~/.local/bin`, `/opt/homebrew/bin`). The bare name
+/// elsewhere (Linux distributions differ). Unknown names pass through.
+pub fn system_tool(name: &str) -> &str {
+    if !cfg!(target_os = "macos") {
+        return name;
+    }
+    match name {
+        "ps" => "/bin/ps",
+        "lsof" => "/usr/sbin/lsof",
+        "tar" => "/usr/bin/tar",
+        "xcrun" => "/usr/bin/xcrun",
+        "hostname" => "/bin/hostname",
+        "pmset" => "/usr/bin/pmset",
+        "launchctl" => "/bin/launchctl",
+        "id" => "/usr/bin/id",
+        "sh" => "/bin/sh",
+        other => other,
+    }
 }
 
 /// The fallback reset: `SIG_DFL` for [`DEFAULT_SIGNALS`] between fork and
@@ -87,7 +125,7 @@ fn reset_in_child(cmd: &mut std::process::Command) {
 
 /// The signals [`background_command`] resets to their default action.
 #[cfg(unix)]
-const DEFAULT_SIGNALS: [libc::c_int; 4] = [libc::SIGTERM, libc::SIGINT, libc::SIGHUP, libc::SIGQUIT];
+pub(crate) const DEFAULT_SIGNALS: [libc::c_int; 4] = [libc::SIGTERM, libc::SIGINT, libc::SIGHUP, libc::SIGQUIT];
 
 /// EXP-2060: call first thing in a host's `main` (the desktop app, the CLI).
 /// Each of [`DEFAULT_SIGNALS`] this process INHERITED as `SIG_IGN` (a

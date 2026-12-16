@@ -1,0 +1,245 @@
+//! One ARC backend's worker: the eNet node, the hub thread, speech, the
+//! agent and the tools server, until it is asked to stop. [`crate::ArcKind`]
+//! runs it under a host (`exponential daemon`).
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use eagent::agent::CodingAgent;
+use enet_core::{NetConfig, Node};
+
+use crate::agent::{AgentConfig, EagentAgent, ToolsEndpoint};
+use crate::hub::{Hub, Input, Output};
+use crate::modules::Modules;
+use crate::net::{Net, RegistryTrust};
+use crate::session::Me;
+use crate::speech::{EtalkSpeech, NoSpeech, Speech};
+use crate::store::Store;
+use crate::tools::{ArcTools, INSTRUCTIONS};
+use arc_display::Display;
+
+/// The hub's timer.
+pub const TICK: Duration = Duration::from_millis(50);
+/// How often presence is written and the device list saved.
+const ANNOUNCE_EVERY: Duration = Duration::from_secs(60);
+
+/// How often an idle worker looks for a new build of its binary.
+const RENEW_EVERY: Duration = Duration::from_secs(10);
+
+/// What a worker runs with.
+#[derive(Clone, Debug)]
+pub struct WorkerConfig {
+    pub store: Store,
+    /// The machine data dir (the speech models, shared by every backend).
+    pub machine_dir: PathBuf,
+    pub agent: CodingAgent,
+    /// The agent conversation's working directory.
+    pub cwd: PathBuf,
+    /// `auto` | `de` | `en`: the language setting until an ARC sends its own.
+    pub language: String,
+    /// The binary that answers `__speech-worker`; `None` = no speech
+    /// (replies are text on the ARC).
+    pub speech_exe: Option<PathBuf>,
+    pub net: NetConfig,
+    /// #ARC-27: `generate_ui` among the ARC's tools (`None` = off).
+    pub genui: Option<Arc<crate::genui::Genui>>,
+}
+
+/// How a worker ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    /// `stop()` turned true.
+    Stopped,
+    /// A new build is installed: start again on it.
+    Renew,
+}
+
+/// Runs until `stop()` turns true, or `renew()` does while no turn runs.
+pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool) -> Result<Ended, String> {
+    let paired = cfg.store.load()?;
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .thread_name("arc-net")
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let (hub_tx, hub_rx) = flume::unbounded::<Input>();
+
+    let node = Arc::new(
+        rt.block_on(Node::start(
+            cfg.net.clone(),
+            enet_core::Identity::from_bytes(paired.seed),
+        ))
+        .map_err(|e| format!("eNet: {e}"))?,
+    );
+    let net = rt.block_on(Net::start(node.clone(), paired.registry.clone(), hub_tx.clone()))?;
+    log::info!(
+        "arc: runner {} up as {}",
+        crate::session::hex(&paired.cert.device),
+        node.endpoint_id()
+    );
+
+    // Ordered sends: chat messages must not overtake each other.
+    let (out_tx, mut out_rx) = tokio::sync::mpsc::unbounded_channel::<Output>();
+    let sender = net.clone();
+    rt.spawn(async move {
+        while let Some(out) = out_rx.recv().await {
+            sender.send(out).await;
+        }
+    });
+
+    // #ARC-19: the user's voices, in step with their other computers.
+    let voice_sync = Arc::new(crate::voices::VoiceSync::new(
+        cfg.store.voices(),
+        node.clone(),
+        net.registry().clone(),
+    ));
+    {
+        let (sync, hub) = (voice_sync.clone(), hub_tx.clone());
+        rt.spawn(async move {
+            loop {
+                let round = sync.round().await;
+                if round.published + round.fetched + round.deleted + round.updated > 0 {
+                    log::debug!("arc: voices {round:?}");
+                }
+                if round.changed_here() {
+                    let _ = hub.send(Input::VoicesChanged);
+                }
+                tokio::time::sleep(crate::voices::ROUND).await;
+            }
+        });
+    }
+
+    let modules = Arc::new(Mutex::new(Modules::new(Some(cfg.store.file("modules.json")))));
+    let tools = emcp::Server::serve(
+        emcp::ServerInfo {
+            name: "arc".into(),
+            version: crate::VERSION.into(),
+            instructions: Some(INSTRUCTIONS.into()),
+        },
+        Arc::new(ArcTools::new(modules.clone(), hub_tx.clone(), cfg.genui.clone())),
+    )?;
+    let run_id = emcp::SessionId::new("arc-voice").map_err(|e| e.to_string())?;
+    let token = tools.grant(&run_id, "ARC voice");
+    let tools_endpoint = ToolsEndpoint {
+        url: tools.url().to_string(),
+        token: token.as_str().to_string(),
+    };
+
+    let stopping = Arc::new(AtomicBool::new(false));
+    let busy = Arc::new(AtomicBool::new(false));
+    let hub_thread = {
+        let (stopping, hub_tx, store) = (stopping.clone(), hub_tx.clone(), cfg.store.clone());
+        let registry = net.registry().clone();
+        let me = Me::new(paired.seed, Some(paired.cert.encode()));
+        let agent_cfg = AgentConfig {
+            agent: cfg.agent,
+            choice_file: store.file(crate::accounts::FILE),
+            accounts: crate::accounts::machine_store(),
+            program: None,
+            cwd: cfg.cwd.clone(),
+            state_file: store.file("agent-session"),
+            tools: Some(tools_endpoint),
+        };
+        let (speech_exe, language) = (cfg.speech_exe.clone(), cfg.language.clone());
+        let (machine_dir, busy) = (cfg.machine_dir.clone(), busy.clone());
+        std::thread::Builder::new()
+            .name("arc-hub".into())
+            .spawn(move || {
+                let tx = hub_tx.clone();
+                let speech_emit: crate::speech::Emit<_> = Arc::new(move |e| {
+                    let _ = tx.send(Input::Speech(e));
+                });
+                let setting = arc_voice::Setting::parse(&language).unwrap_or_default();
+                let voices = store.voices();
+                let first = crate::speech::SpeakAs {
+                    lang: setting.fixed().unwrap_or(arc_voice::lang::FALLBACK),
+                    voice: voices.resolve(None).map(|v| crate::speech::VoiceRef {
+                        wav: v.wav,
+                        text: v.meta.text,
+                    }),
+                };
+                let speech: Box<dyn Speech> = match speech_exe {
+                    Some(exe) => Box::new(EtalkSpeech::new(exe, machine_dir, store.dir(), &first, speech_emit)),
+                    None => Box::new(NoSpeech::new(speech_emit)),
+                };
+                let tx = hub_tx.clone();
+                let agent = EagentAgent::new(
+                    agent_cfg,
+                    Arc::new(move |e| {
+                        let _ = tx.send(Input::Agent(e));
+                    }),
+                );
+                let mut hub = Hub::new(
+                    me,
+                    Arc::new(RegistryTrust(registry)),
+                    speech,
+                    Box::new(agent),
+                    Display::new(Some(store.file("surface.json"))),
+                    modules,
+                )
+                .with_voice(crate::hub::VoiceSetup {
+                    store: voices,
+                    default_lang: setting,
+                });
+                let mut last_tick = Instant::now();
+                while !stopping.load(Ordering::SeqCst) {
+                    let input = match hub_rx.recv_timeout(TICK) {
+                        Ok(input) => Some(input),
+                        Err(flume::RecvTimeoutError::Timeout) => None,
+                        Err(flume::RecvTimeoutError::Disconnected) => break,
+                    };
+                    let now = Instant::now();
+                    let mut outs = input.map(|i| hub.handle(i, now)).unwrap_or_default();
+                    if now.duration_since(last_tick) >= TICK {
+                        last_tick = now;
+                        outs.extend(hub.handle(Input::Tick, now));
+                    }
+                    busy.store(hub.busy(), Ordering::SeqCst);
+                    for o in outs {
+                        let _ = out_tx.send(o);
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?
+    };
+
+    let mut last_announce: Option<Instant> = None;
+    let mut last_renew = Instant::now();
+    let mut ended = Ended::Stopped;
+    while !stop() {
+        if last_renew.elapsed() >= RENEW_EVERY {
+            last_renew = Instant::now();
+            if !busy.load(Ordering::SeqCst) && renew() {
+                log::info!("arc: a new build is installed: starting again on it");
+                ended = Ended::Renew;
+                break;
+            }
+        }
+        if last_announce.is_none_or(|t| t.elapsed() >= ANNOUNCE_EVERY) {
+            last_announce = Some(Instant::now());
+            if let Err(e) = rt.block_on(net.registry().announce()) {
+                log::debug!("arc: announce: {e}");
+            }
+            let list = net.registry().with(|r| r.clone());
+            if let Err(e) = cfg.store.save_registry(&list) {
+                log::warn!("arc: save the device list: {e}");
+            }
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    log::info!("arc: worker stopping");
+    stopping.store(true, Ordering::SeqCst);
+    drop(hub_tx);
+    let _ = hub_thread.join();
+    tools.revoke_all();
+    // The local genUI model's llama-server (ours only, by its handle).
+    if cfg.genui.is_some() {
+        genui_local::server::shutdown();
+    }
+    let _ = rt.block_on(node.shutdown());
+    rt.shutdown_timeout(Duration::from_secs(2));
+    Ok(ended)
+}

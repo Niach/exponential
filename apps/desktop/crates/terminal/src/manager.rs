@@ -169,6 +169,17 @@ impl TerminalManager {
         on_exit: Option<ExitHook>,
         cx: &mut Context<Self>,
     ) -> anyhow::Result<TabId> {
+        // #EXP-2820: only the person's own shell keeps the app's privacy
+        // permissions (the person at the keyboard, as in any terminal app);
+        // an agent CLI or its sign-in starts disclaimed on macOS (refused
+        // when it cannot be).
+        let disclaimed;
+        let spec = if kind == TabKind::Shell {
+            spec
+        } else {
+            disclaimed = eagent::disclaim::pty_spec(spec)?;
+            &disclaimed
+        };
         let session = Terminal::spawn(spec, DEFAULT_COLS, DEFAULT_ROWS)?;
         let view = cx.new(|cx| TerminalView::new(session, cx));
         let id = TabId::next();

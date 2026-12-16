@@ -32,6 +32,16 @@ pub fn install_git_helper(data_dir: &Path) {
                 }
             }
         });
+    // #EXP-2820: on macOS the dir (a run can write `<data dir>/bin`) goes
+    // only into the PATH of the git this app runs and of the runs and
+    // terminals it starts, never onto the app's own: a bare-name spawn of
+    // the app would find what a run dropped there.
+    if cfg!(target_os = "macos") {
+        if let Some(dir) = linked {
+            eagent::git_command::set_helper_dir(dir);
+        }
+        return;
+    }
     if let Some(path) = linked.and_then(|dir| path_with(&dir, std::env::var_os("PATH"))) {
         std::env::set_var("PATH", path);
     }

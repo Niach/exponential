@@ -53,6 +53,15 @@ jobs:
       # (#EXP-1979); this compiles them on the PR.
       - name: cargo check (ePilot's tests)
         run: cargo check --locked --manifest-path apps/desktop/Cargo.toml -p epilot -p epilot-tree -p epilot-wrap --tests
+      # #EXP-2820: every agent-side spawn on macOS starts with its privacy
+      # responsibility disclaimed (no run inherits the app's Screen
+      # Recording); a spawn path that loses it fails here.
+      - name: cargo test (agent spawns disclaimed)
+        working-directory: apps/desktop
+        run: |
+          cargo test --locked -p eagent --test disclaim_macos --test spawn_guard
+          cargo test --locked -p eagent --lib -- disclaim::
+          cargo test --locked -p coding --test disclaim_hosts
 
   # #EXP-2805 (c): the held Computer use switch for REAL. A hosted runner is
   # a throwaway Mac with a password-free root, so the root command, the

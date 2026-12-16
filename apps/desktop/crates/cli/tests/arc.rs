@@ -1,0 +1,357 @@
+//! #EXP-2807: an Exponential account and an ARC side by side under ONE
+//! daemon, and an older arcd brought over and put back, against a scratch
+//! home with a stand-in `systemctl` (it runs the units' commands). No
+//! network: the account's instance is a dead local port, the ARC's endpoint
+//! is local.
+#![cfg(target_os = "linux")]
+
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::time::{Duration, Instant};
+
+use api::accounts::AuthStore;
+use api::login::AuthUser;
+use serde_json::{json, Value};
+
+/// Starts, stops and restarts user units: the pid of each in `$UNIT_PIDS`.
+const SYSTEMCTL: &str = r#"#!/bin/bash
+[ "$1" = --user ] && shift
+verb=$1; shift
+now=; unit=
+for arg in "$@"; do case "$arg" in --now) now=1;; -*) ;; *) unit=${arg%.service};; esac; done
+file="$XDG_CONFIG_HOME/systemd/user/$unit.service"
+pidfile="$UNIT_PIDS/$unit"
+echo "$verb $now $unit" >> "$UNIT_PIDS/log"
+stop() {
+  [ -f "$pidfile" ] || return 0
+  pid=$(cat "$pidfile"); rm -f "$pidfile"
+  kill -TERM "$pid" 2>/dev/null
+  for _ in $(seq 300); do kill -0 "$pid" 2>/dev/null || return 0; sleep 0.1; done
+  kill -KILL "$pid" 2>/dev/null
+}
+start() {
+  [ -f "$file" ] || exit 5
+  exec=$(sed -n 's/^ExecStart=//p' "$file")
+  env=$(sed -n 's/^Environment=//p' "$file")
+  setsid env $env $exec </dev/null >>"$UNIT_PIDS/$unit.log" 2>&1 &
+  echo $! > "$pidfile"
+}
+case "$verb" in
+  enable) if [ -n "$now" ]; then start; fi;;
+  restart) stop; start;;
+  disable) if [ -n "$now" ]; then stop; fi;;
+esac
+exit 0
+"#;
+
+/// The older arcd: holds its pidfile, and says when it let go of the key.
+const OLD_ARCD: &str = r#"#!/bin/bash
+trap 'sleep 1; rm -f "$ARCD_DATA_DIR/cli-daemon.pid"; date +%s%N > "$UNIT_PIDS/old-arcd-ended"; exit 0' TERM
+echo $$ > "$ARCD_DATA_DIR/cli-daemon.pid"
+while :; do sleep 0.1; done
+"#;
+
+struct Machine {
+    root: PathBuf,
+}
+
+impl Machine {
+    fn new(tag: &str) -> Self {
+        let root = std::env::temp_dir().join(format!("exp-arc-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let machine = Self { root };
+        for dir in ["fake", "units", "run"] {
+            std::fs::create_dir_all(machine.root.join(dir)).unwrap();
+        }
+        std::fs::create_dir_all(machine.config().join("systemd/user")).unwrap();
+        std::fs::create_dir_all(machine.bin()).unwrap();
+        std::fs::create_dir_all(machine.data()).unwrap();
+        std::fs::write(machine.data().join("settings.json"), "{\"cliAutoUpdate\": false}\n").unwrap();
+        machine.script("fake/systemctl", SYSTEMCTL);
+        machine.script("fake/loginctl", "#!/bin/sh\necho yes\n");
+        std::fs::copy(env!("CARGO_BIN_EXE_exponential"), machine.bin().join("exponential")).unwrap();
+        machine
+    }
+
+    fn home(&self) -> PathBuf {
+        self.root.join("home")
+    }
+    fn config(&self) -> PathBuf {
+        self.home().join(".config")
+    }
+    fn bin(&self) -> PathBuf {
+        self.home().join(".local/bin")
+    }
+    fn data(&self) -> PathBuf {
+        self.home().join(".local/share/exponential")
+    }
+    fn old(&self) -> PathBuf {
+        self.home().join(".local/share/arcd")
+    }
+    fn units(&self) -> PathBuf {
+        self.root.join("units")
+    }
+
+    fn script(&self, path: &str, text: &str) {
+        let path = self.root.join(path);
+        std::fs::write(&path, text).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn command(&self, program: &Path) -> Command {
+        let mut command = Command::new(program);
+        command
+            .env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", self.root.join("fake").display()))
+            .env("HOME", self.home())
+            .env("USER", "tester")
+            .env("XDG_DATA_HOME", self.home().join(".local/share"))
+            .env("XDG_CONFIG_HOME", self.config())
+            .env("XDG_CACHE_HOME", self.home().join(".cache"))
+            .env("XDG_RUNTIME_DIR", self.root.join("run"))
+            .env("UNIT_PIDS", self.units())
+            .env("EXP_DIAGNOSTICS", "0")
+            .env("RUST_LOG", "info")
+            .stdin(std::process::Stdio::null());
+        command
+    }
+
+    fn run(&self, name: &str, args: &[&str]) -> Output {
+        self.command(&self.bin().join(name)).args(args).output().unwrap()
+    }
+
+    fn systemctl(&self, args: &[&str]) {
+        assert!(self.command(&self.root.join("fake/systemctl")).args(args).status().unwrap().success());
+    }
+
+    fn sign_in(&self) {
+        let user = AuthUser {
+            id: "user-a".into(),
+            email: "a@example.test".into(),
+            name: None,
+            is_admin: None,
+            onboarding_completed_at: None,
+        };
+        AuthStore::load(self.data()).sign_in("http://127.0.0.1:9", "token", &user).unwrap();
+    }
+
+    /// A pairing under `data`, from the proto's test vectors.
+    fn pair(&self, data: &Path) -> String {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../arc/fixtures/registry/chain.json");
+        let chain: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let text = |value: &Value| value.as_str().unwrap().to_string();
+        let device = text(&chain["endpoint"]["ed25519_pk"]);
+        let store = data.join("arc").join(&device);
+        std::fs::create_dir_all(store.join("voices/mine")).unwrap();
+        std::fs::write(store.join("voices/mine/voice.wav"), "wav").unwrap();
+        std::fs::create_dir_all(store.join("speech/talk/models")).unwrap();
+        std::fs::write(store.join("speech/talk/models/stt.gguf"), "stt").unwrap();
+        std::fs::write(store.join("identity"), unhex(&text(&chain["endpoint"]["ed25519_seed"]))).unwrap();
+        std::fs::set_permissions(store.join("identity"), std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::fs::write(store.join("cert"), unhex(&text(&chain["endpoint"]["cert"]))).unwrap();
+        let mut registry = unhex(&text(&chain["user_pk"]));
+        for side in ["arc", "endpoint"] {
+            let cert = unhex(&text(&chain[side]["cert"]));
+            registry.push(1);
+            registry.extend((cert.len() as u16).to_le_bytes());
+            registry.extend(cert);
+        }
+        std::fs::write(store.join("registry"), registry).unwrap();
+        let backends = json!({"backends": [{
+            "id": "arc",
+            "kind": "arc",
+            "config": {
+                "device": device, "user": text(&chain["user_pk"]), "name": "box", "agent": "claude",
+                "cwd": self.home(), "language": "auto", "speech": false, "local": true,
+            },
+        }]});
+        std::fs::write(data.join("backends.json"), backends.to_string()).unwrap();
+        device
+    }
+
+    /// The older arcd, installed and running.
+    fn old_arcd(&self) -> String {
+        std::fs::create_dir_all(self.old()).unwrap();
+        let device = self.pair(&self.old());
+        self.script("home/.local/bin/arcd", OLD_ARCD);
+        std::fs::write(
+            self.config().join("systemd/user/arcd.service"),
+            format!(
+                "[Service]\nExecStart={} daemon\nEnvironment=ARCD_DATA_DIR={}\n",
+                self.bin().join("arcd").display(),
+                self.old().display()
+            ),
+        )
+        .unwrap();
+        self.systemctl(&["--user", "enable", "--now", "arcd.service"]);
+        wait("the older arcd", || self.old_pid().is_some());
+        device
+    }
+
+    fn old_pid(&self) -> Option<u32> {
+        runner_core::host::daemon_pid(&self.old())
+    }
+
+    fn worker(&self, id: &str) -> Option<u32> {
+        runner_core::host::live_pid(&self.data().join("backends").join(id).join("worker.pid"))
+    }
+
+    fn ids(&self) -> Vec<String> {
+        let registry = runner_core::backends::Registry::load(&self.data()).unwrap().unwrap_or_default();
+        registry.ids().into_iter().map(str::to_string).collect()
+    }
+
+    /// What the daemon said, for a failed assertion.
+    fn logs(&self) -> String {
+        let mut text = String::new();
+        for dir in [self.data().join("logs"), self.units()] {
+            for file in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let log = std::fs::read_to_string(file.path()).unwrap_or_default();
+                text.push_str(&format!("\n== {}\n{log}", file.path().display()));
+            }
+        }
+        text
+    }
+}
+
+impl Drop for Machine {
+    fn drop(&mut self) {
+        for unit in ["arcd", "exponential-daemon"] {
+            let _ = self
+                .command(&self.root.join("fake/systemctl"))
+                .args(["disable", "--now", unit])
+                .status();
+        }
+        if !std::thread::panicking() {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+}
+
+fn unhex(text: &str) -> Vec<u8> {
+    (0..text.len()).step_by(2).map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap()).collect()
+}
+
+fn wait(what: &str, until: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !until() {
+        assert!(Instant::now() < deadline, "{what}: not in 60s");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn text(output: &Output) -> String {
+    format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr))
+}
+
+fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut found = vec![];
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(files(&path));
+        } else {
+            found.push((path.clone(), std::fs::read(&path).unwrap()));
+        }
+    }
+    found.sort();
+    found
+}
+
+#[test]
+fn an_older_arcd_moves_in_beside_the_account_and_back() {
+    let machine = Machine::new("beside");
+    machine.sign_in();
+    let installed = machine.run("exponential", &["daemon", "install"]);
+    assert!(installed.status.success(), "{}", text(&installed));
+    wait("the account's daemon", || runner_core::host::daemon_pid(&machine.data()).is_some());
+    let device = machine.old_arcd();
+    let before = files(&machine.old().join("arc"));
+
+    // Pairing again would make a second runner of this machine.
+    let pair = machine.run("exponential", &["arc", "pair"]);
+    assert!(text(&pair).contains("arcd migrate"), "{}", text(&pair));
+
+    let dry = machine.run("exponential", &["arc", "migrate", "--dry-run"]);
+    assert!(dry.status.success() && text(&dry).contains("nothing changed"), "{}", text(&dry));
+    assert!(machine.old_pid().is_some() && machine.ids().is_empty());
+
+    let moved = machine.run("exponential", &["arc", "migrate"]);
+    assert!(moved.status.success(), "{}{}", text(&moved), machine.logs());
+    // One service, one host, a worker each; the older arcd is gone.
+    assert!(machine.old_pid().is_none());
+    assert!(!machine.config().join("systemd/user/arcd.service").exists());
+    assert!(machine.config().join("systemd/user/exponential-daemon.service").exists());
+    let ids = machine.ids();
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    assert!(ids.contains(&"arc".to_string()), "{ids:?}");
+    let pids: Vec<u32> = ids.iter().map(|id| machine.worker(id).unwrap_or_else(|| panic!("{id}{}", machine.logs()))).collect();
+    let host = runner_core::host::daemon_pid(&machine.data()).expect("the host runs");
+    assert!(pids[0] != pids[1] && !pids.contains(&host), "{pids:?} {host}");
+    // The same key, never held twice.
+    let store = machine.data().join("arc").join(&device);
+    assert_eq!(std::fs::metadata(store.join("identity")).unwrap().permissions().mode() & 0o777, 0o600);
+    let ended: u128 = std::fs::read_to_string(machine.units().join("old-arcd-ended")).unwrap().trim().parse().unwrap();
+    let started = std::fs::metadata(machine.data().join("backends/arc/worker.pid")).unwrap().modified().unwrap();
+    assert!(started.duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() > ended);
+    assert!(store.join("voices/mine/voice.wav").exists() && !store.join("speech").exists());
+    assert_eq!(std::fs::read(machine.data().join("talk/models/stt.gguf")).unwrap(), b"stt");
+    // `arcd` is the runner now.
+    let doctor = machine.run("arcd", &["doctor"]);
+    assert!(text(&doctor).contains("daemon       running"), "{}", text(&doctor));
+
+    // One stops, the other goes on.
+    let account = ids.iter().position(|id| id != "arc").unwrap();
+    unsafe { libc::kill(pids[1 - account] as i32, libc::SIGTERM) };
+    wait("a new ARC worker", || machine.worker("arc").is_some_and(|pid| pid != pids[1 - account]));
+    assert_eq!(machine.worker(&ids[account]), Some(pids[account]));
+
+    // A voice added since goes back too.
+    std::fs::write(store.join("voices/mine/new.wav"), "new").unwrap();
+    let back = machine.run("arcd", &["migrate", "--rollback"]);
+    assert!(back.status.success(), "{}{}", text(&back), machine.logs());
+    wait("the older arcd again", || machine.old_pid().is_some());
+    assert!(machine.worker("arc").is_none() && machine.ids().is_empty());
+    assert!(!store.exists());
+    assert!(std::fs::read_to_string(machine.bin().join("arcd")).unwrap().starts_with("#!"));
+    let after = files(&machine.old().join("arc"));
+    for (path, bytes) in &before {
+        let now = after.iter().find(|(other, _)| other == path).unwrap_or_else(|| panic!("{} is gone", path.display()));
+        if path.ends_with("identity") || path.ends_with("cert") || path.ends_with("voice.wav") {
+            assert_eq!(&now.1, bytes, "{}", path.display());
+        }
+    }
+    assert!(after.iter().any(|(path, _)| path.ends_with("new.wav")));
+    wait("the account's own daemon", || runner_core::host::daemon_pid(&machine.data()).is_some());
+}
+
+#[test]
+fn a_machine_with_only_an_arc_needs_no_account() {
+    let machine = Machine::new("only");
+    machine.old_arcd();
+    let moved = machine.run("exponential", &["arc", "install"]);
+    assert!(moved.status.success(), "{}{}", text(&moved), machine.logs());
+    assert_eq!(machine.ids(), ["arc"]);
+    assert!(machine.worker("arc").is_some() && machine.old_pid().is_none());
+
+    let back = machine.run("arcd", &["migrate", "--rollback"]);
+    assert!(back.status.success(), "{}{}", text(&back), machine.logs());
+    wait("the older arcd again", || machine.old_pid().is_some());
+    assert!(!machine.config().join("systemd/user/exponential-daemon.service").exists());
+    assert!(runner_core::host::daemon_pid(&machine.data()).is_none());
+}
+
+#[test]
+fn a_failed_migration_puts_the_older_arcd_back() {
+    let machine = Machine::new("fails");
+    machine.old_arcd();
+    // The unit is written but nothing starts.
+    machine.script("fake/systemctl", &SYSTEMCTL.replace("restart) stop; start;;", "restart) ;;"));
+    let moved = machine.run("exponential", &["arc", "migrate"]);
+    assert!(!moved.status.success(), "{}", text(&moved));
+    assert!(text(&moved).contains("nothing was migrated"), "{}", text(&moved));
+    wait("the older arcd again", || machine.old_pid().is_some());
+    assert!(machine.ids().is_empty() && machine.worker("arc").is_none());
+    assert!(!machine.data().join("arcd-migration.json").exists());
+}

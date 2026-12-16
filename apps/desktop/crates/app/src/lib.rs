@@ -49,6 +49,8 @@ pub enum Mode {
 }
 
 pub fn run(mode: Mode) {
+    // #EXP-2820: first: the PTY trampoline execs here and never returns.
+    coding::disclaim_agent_spawns();
     // #EXP-2353: before any thread, so every thread's allocations share a
     // couple of arenas instead of one each.
     allocator::tune();

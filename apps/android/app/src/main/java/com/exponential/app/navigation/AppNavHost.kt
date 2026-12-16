@@ -131,6 +131,7 @@ import com.exponential.app.ui.chats.NeedsYouPage
 import com.exponential.app.ui.chats.ChatsScreen
 import com.exponential.app.ui.chats.ChatsModel
 import com.exponential.app.ui.chats.rememberAllChats
+import com.exponential.app.ui.chats.serverLabels
 import com.exponential.app.ui.session.AgentSessionScreen
 import com.exponential.app.ui.issue.IssueScreen
 import com.exponential.app.ui.settings.AgentSettingsScreen
@@ -557,6 +558,7 @@ fun AppNavHost() {
                 // The lists' servers: the default first, then every other signed-in one.
                 accountIds = state.accounts.filter { it.token != null }.map { it.id }
                     .sortedBy { if (it == state.defaultAccountId) 0 else 1 },
+                serverNames = serverLabels(state.accounts.filter { it.token != null }),
                 gatedOtherServers = gatedOtherServers,
                 syncHealth = syncHealth,
                 needsOnboarding = needsOnboarding,
@@ -621,6 +623,8 @@ private fun AuthenticatedNav(
     cloudAlreadyAdded: Boolean,
     defaultAccountId: String?,
     accountIds: List<String>,
+    /** #EXP-2782: each signed-in server's name ([serverLabels]). */
+    serverNames: Map<String, String>,
     gatedOtherServers: List<String>,
     syncHealth: SyncHealth,
     needsOnboarding: Boolean,
@@ -697,7 +701,7 @@ private fun AuthenticatedNav(
 
     // #FEED-232: the Chats tab's count badge (`chatsBadge`), over every team.
     // #EXP-2782: over every signed-in server (no active account).
-    val chatsVm = rememberAllChats(accountIds)
+    val chatsVm = rememberAllChats(accountIds, serverNames)
     val teamsVm: TeamsViewModel = hiltViewModel()
     val chatsBadge by chatsVm.chatsBadge.collectAsStateWithLifecycle()
     // #EXP-2665 nav-badges.json `ci`: the More menu's CI row = the running jobs.
@@ -1096,7 +1100,7 @@ private fun AuthenticatedNav(
             // back; the selection bar unarchives). Its OWN model: the
             // list's view (`setView`) is per model, and the Chats root
             // under it must keep showing the list while this page slides.
-            val archived = rememberAllChats(accountIds)
+            val archived = rememberAllChats(accountIds, serverNames)
             ChatsScreen(
                 onOpenChat = { id -> ScreenAccounts.open(archived.accountOf(id)) { navController.open(Routes.chat(id), tabSwitch) } },
                 onOpenAgent = { id -> ScreenAccounts.open(archived.accountOf(id)) { navController.navigate(Routes.agentDm(id)) } },

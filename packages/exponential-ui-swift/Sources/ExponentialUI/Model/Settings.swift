@@ -238,7 +238,7 @@ extension SurfaceModel {
             return
         }
         let s = appliedSettings
-        let contrastOn = s.map { $0.contrast == "high" || ($0.contrast == "system" && $0.systemHighContrast) } ?? false
+        let contrastOn = highContrast
         let dense = s.map { $0.density != "default" } ?? false
         var next = base
         if contrastOn || dense {
@@ -252,6 +252,12 @@ extension SurfaceModel {
         }
         if next !== theme { theme = next }
         primitiveTokens = next.primitiveTokens(mode: mode)
+    }
+
+    /// High contrast is in force (the surface's `contrast: high`, or
+    /// `system` with the platform's Increase Contrast on).
+    var highContrast: Bool {
+        appliedSettings.map { $0.contrast == "high" || ($0.contrast == "system" && $0.systemHighContrast) } ?? false
     }
 
     /// A RESOLVED theme (`effectiveThemeJson`) as a theme file: the

@@ -858,6 +858,129 @@ export async function runBrowserSuites<Ctx = never>(options: BrowserSuitesOption
       }
       await context.close()
     })
+
+    // #EDE-301: ONE keyboard-focus look. Per built-in theme × mode × contrast
+    // the probes are focused the way their `origin` says (Tab, a press, a
+    // script focus after a press) and the painted outline (its computed
+    // width, gap, colour) and the selected row's leading bar equal the
+    // fixture; a CSS outline follows the box's corners by itself.
+    await block(`focus-ring: the painted outline and the active marker`, async () => {
+      type Probe = { name: string; input: { target: string; origin?: string; selected?: boolean; direction?: string; frame: { x: number; width: number }; radius: number } }
+      type Paint = { x: number; width: number; radius: number; strokeWidth: number; color: string } | null
+      const f = fixture(`focus-ring.json`) as { probes: Probe[]; themes: Record<string, Record<string, { cases: Record<string, { outline: Paint; marker: Paint }> }>> }
+      const context = await browser.newContext({ viewport: { width: 900, height: 700 }, deviceScaleFactor: 1 })
+      const page = await context.newPage()
+      await page.goto(url({ view: `mount` }))
+      await page.waitForFunction(() => typeof (window as unknown as XuiProbes).__xuiMount === `function`)
+      const mount = (tree: unknown, options: Record<string, unknown> = {}) => page.evaluate(([t, o]) => (window as unknown as XuiProbes).__xuiMount!(t as never, o as never), [tree, options] as const)
+      const tree = {
+        id: `fr`,
+        component: `Stack`,
+        style: { padding: 24, gap: 16, width: 400 },
+        children: [
+          { id: `fr_b`, component: `Button`, props: { label: `Save` } },
+          { id: `fr_bd`, component: `Button`, props: { label: `Delete`, variant: `destructive` } },
+          { id: `fr_bx`, component: `Box`, style: { width: 120, height: 36 }, on: { press: { event: { name: `box` } } } },
+          { id: `fr_i`, component: `Input`, props: { label: `Name`, name: `name` } },
+          { id: `fr_l`, component: `List`, children: [
+            { id: `fr_r1`, component: `Row`, props: { title: `One`, selected: true, pressable: true } },
+            { id: `fr_r2`, component: `Row`, props: { title: `Two`, pressable: true } },
+          ] },
+        ],
+      }
+      const elementOf = (p: Probe) => {
+        const t = p.input.target
+        if (t === `button`) return `fr_b`
+        if (t === `buttonDestructive`) return `fr_bd`
+        if (t === `box`) return `fr_bx`
+        if (t === `field`) return `fr_i.field`
+        return p.input.selected ? `fr_r1` : `fr_r2`
+      }
+      const sel = (id: string) => `[data-xui-id="${id}"]`
+      const blank = () => page.mouse.click(880, 680)
+      const tabTo = async (id: string) => {
+        await blank()
+        for (let i = 0; i < 24; i++) {
+          await page.keyboard.press(`Tab`)
+          if (await page.evaluate((s) => document.activeElement?.matches(s) ?? false, sel(id))) return true
+        }
+        return false
+      }
+      const read = (id: string) =>
+        page.evaluate((s) => {
+          const el = document.querySelector<HTMLElement>(s)
+          if (!el) return null
+          const hex = (c: string) => {
+            const m = c.match(/rgba?\(([^)]+)\)/)
+            if (!m) return c
+            const [r, g, b] = m[1]!.split(/[ ,/]+/).map(Number)
+            return `#${[r, g, b].map((v) => Math.round(v!).toString(16).padStart(2, `0`)).join(``)}`
+          }
+          const cs = getComputedStyle(el)
+          const before = getComputedStyle(el, `::before`)
+          const width = parseFloat(cs.outlineWidth)
+          return {
+            outline: cs.outlineStyle !== `none` && width > 0 ? { width, offset: parseFloat(cs.outlineOffset), color: hex(cs.outlineColor) } : null,
+            marker: before.content !== `none` && before.content !== `normal` && parseFloat(before.width) > 0 ? { width: parseFloat(before.width), color: hex(before.backgroundColor), left: before.left, right: before.right } : null,
+          }
+        }, sel(id))
+      for (const [themeId, byMode] of Object.entries(f.themes))
+        for (const [modeKey, entry] of Object.entries(byMode)) {
+          const mode = modeKey.startsWith(`dark`) ? `dark` : `light`
+          const contrast = modeKey.endsWith(`-contrast`) ? `high` : `normal`
+          for (const dir of [`ltr`, `rtl`] as const) {
+            await mount(tree, { theme: themeId, mode, contrast, dir, width: 420 })
+            for (const p of f.probes) {
+              if ((p.input.direction === `rtl`) !== (dir === `rtl`)) continue
+              const id = elementOf(p)
+              const name = `${themeId} ${modeKey} ${p.name}`
+              const origin = p.input.origin
+              if (origin === `keyboard`) {
+                if (!(await tabTo(id))) {
+                  record(`focus-ring`, name, `Tab never reached ${id}`)
+                  continue
+                }
+              } else if (origin === `pointer`) await page.click(sel(id))
+              else if (origin === `autofocus`) {
+                await blank()
+                await page.evaluate((s) => document.querySelector<HTMLElement>(s)?.focus(), sel(id))
+              } else await blank()
+              // the theme's transitions (colour, width) settle first
+              await page.waitForTimeout(260)
+              const got = await read(id)
+              const want = entry.cases[p.name]!
+              const bad: string[] = []
+              if (!got) bad.push(`${id} not painted`)
+              else {
+                const o = want.outline
+                if (!o) {
+                  if (got.outline) bad.push(`outline ${JSON.stringify(got.outline)} painted`)
+                } else {
+                  const reach = p.input.frame.x - o.x
+                  if (!got.outline) bad.push(`no outline`)
+                  else {
+                    if (got.outline.width !== o.strokeWidth) bad.push(`width ${got.outline.width}≠${o.strokeWidth}`)
+                    if (got.outline.offset !== reach - o.strokeWidth) bad.push(`offset ${got.outline.offset}≠${reach - o.strokeWidth}`)
+                    if (got.outline.color !== o.color) bad.push(`colour ${got.outline.color}≠${o.color}`)
+                  }
+                }
+                const m = want.marker
+                if (!m) {
+                  if (got.marker) bad.push(`marker painted`)
+                } else if (!got.marker) bad.push(`no marker`)
+                else {
+                  if (got.marker.width !== m.width) bad.push(`marker width ${got.marker.width}≠${m.width}`)
+                  if (got.marker.color !== m.color) bad.push(`marker colour ${got.marker.color}≠${m.color}`)
+                  const edge = m.x === p.input.frame.x ? got.marker.left : got.marker.right
+                  if (edge !== `0px`) bad.push(`marker not on the leading edge`)
+                }
+              }
+              record(`focus-ring`, name, bad.length === 0, bad.join(`; `))
+            }
+          }
+        }
+      await context.close()
+    })
   }
 }
 
