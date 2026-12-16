@@ -212,7 +212,7 @@ pub struct Config {
 }
 
 /// The watch, running on its own thread.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Watch {
     seen: Arc<Mutex<Seen>>,
 }
