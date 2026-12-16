@@ -135,7 +135,13 @@ impl UnitRestart {
         if hint.is_none() && !self.refreshed {
             return;
         }
-        let Some(manager) = manager() else { return };
+        let Some(manager) = manager() else {
+            #[cfg(test)]
+            println!("@@ the manager could not be asked");
+            return;
+        };
+        #[cfg(test)]
+        println!("@@ tick: hint {:?} refreshed {} manager {manager:?} alone {}", hint.as_deref().map(str::trim), self.refreshed, alone_in_unit());
         // Nothing else in its cgroup either (an Actions runner, a helper):
         // the restart stops the whole unit.
         if !restart_due(hint.as_deref(), self.refreshed, std::process::id(), manager, alone_in_unit() && idle()) {
@@ -159,11 +165,29 @@ fn alone_in_unit() -> bool {
 }
 
 fn systemctl(args: &[&str]) -> bool {
-    std::process::Command::new("systemctl").arg("--user").args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).status().is_ok_and(|s| s.success())
+    match std::process::Command::new("systemctl").arg("--user").args(args).stdin(std::process::Stdio::null()).output() {
+        Ok(out) if out.status.success() => true,
+        Ok(out) => {
+            log::warn!("systemctl --user {}: {} {}", args.join(" "), out.status, String::from_utf8_lossy(&out.stderr).trim());
+            #[cfg(test)]
+            println!("@@ systemctl --user {}: {} {}", args.join(" "), out.status, String::from_utf8_lossy(&out.stderr).trim());
+            false
+        }
+        Err(e) => {
+            log::warn!("systemctl --user {}: {e}", args.join(" "));
+            #[cfg(test)]
+            println!("@@ systemctl --user {}: {e}", args.join(" "));
+            false
+        }
+    }
 }
 
 fn show(args: &[&str]) -> Option<std::collections::HashMap<String, String>> {
     let out = std::process::Command::new("systemctl").arg("--user").arg("show").args(args).stdin(std::process::Stdio::null()).output().ok()?;
+    #[cfg(test)]
+    if !out.status.success() {
+        println!("@@ systemctl --user show {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
+    }
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect())
 }
 

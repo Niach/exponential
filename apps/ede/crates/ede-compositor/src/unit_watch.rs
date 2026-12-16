@@ -891,7 +891,13 @@ mod tests {
             hint: Some(dir.join("watch-hint")),
             any_dirs: None,
         });
-        wait_for(&watch, "armed", |s| s.since.is_some() || s.lost);
+        for _ in 0..300 {
+            let s = watch.seen();
+            if s.since.is_some() || s.lost {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
         println!("@@ armed {:?}", watch.seen());
         while !dir.join("watch-stop").exists() {
             for entry in std::fs::read_dir(dir).unwrap().flatten() {
