@@ -98,6 +98,27 @@ pub struct Unit {
 
 /// Asks the person's user manager about `unit` (a `*.service`).
 pub fn unit(access: &Access, unit: &str) -> Result<Unit, String> {
+    let (conn, path) = connect(access, unit)?;
+    let path = path.as_str();
+    unit_over(&conn, path)
+}
+
+/// #EDE-327: the raw `GetAll` reply for the Service interface of `unit`
+/// (little-endian D-Bus body, `a{sv}`): a real manager's, pinned in tests.
+pub fn service_properties_raw(access: &Access, unit: &str) -> Result<Vec<u8>, String> {
+    let (conn, path) = connect(access, unit)?;
+    let reply = conn.call_method(None::<&str>, path.as_str(), Some("org.freedesktop.DBus.Properties"), "GetAll", &("org.freedesktop.systemd1.Service",)).map_err(|e| e.to_string())?;
+    Ok(reply.body().data().to_vec())
+}
+
+/// The properties [`unit`] judges by, of a `GetAll` reply.
+pub fn confining(all: &std::collections::HashMap<String, OwnedValue>) -> Vec<String> {
+    let mut set: Vec<String> = all.iter().filter(|(name, value)| confines(name) && !neutral(name, value)).map(|(name, _)| name.clone()).collect();
+    set.sort();
+    set
+}
+
+fn connect(access: &Access, unit: &str) -> Result<(zbus::blocking::Connection, OwnedObjectPath), String> {
     let (socket, manager) = match access {
         Access::System { uid } => (PathBuf::from(format!("/run/user/{uid}/systemd/private")), user_manager_pid(*uid)?),
         Access::StandIn { socket, manager } => (socket.clone(), *manager),
@@ -111,7 +132,11 @@ pub fn unit(access: &Access, unit: &str) -> Result<Unit, String> {
     #[allow(deprecated)]
     let conn = zbus::blocking::connection::Builder::unix_stream(stream).p2p().method_timeout(TIMEOUT).build().map_err(|e| format!("the user manager: {e}"))?;
     let path: OwnedObjectPath = call(&conn, "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager", "GetUnit", &(unit,))?;
-    let path = path.as_str();
+    Ok((conn, path))
+}
+
+fn unit_over(conn: &zbus::blocking::Connection, path: &str) -> Result<Unit, String> {
+    let conn = conn;
     const SERVICE: &str = "org.freedesktop.systemd1.Service";
     let mut extra_commands = Vec::new();
     for name in ["ExecStartPre", "ExecStartPost", "ExecCondition", "ExecReload"] {
@@ -123,8 +148,7 @@ pub fn unit(access: &Access, unit: &str) -> Result<Unit, String> {
     // process sees of the file system, its namespaces, its credentials or
     // its directory, read in one call and refused by family, not by name.
     let all: std::collections::HashMap<String, OwnedValue> = call(&conn, path, "org.freedesktop.DBus.Properties", "GetAll", &(SERVICE,))?;
-    let mut set_elsewhere: Vec<String> = all.iter().filter(|(name, value)| confines(name) && !neutral(name, value)).map(|(name, _)| name.clone()).collect();
-    set_elsewhere.sort();
+    let set_elsewhere = confining(&all);
     let working_directory = all.get("WorkingDirectory").and_then(|v| String::try_from(v.clone()).ok()).unwrap_or_default();
     let environment_files: Vec<(String, bool)> = get(&conn, path, SERVICE, "EnvironmentFiles")?;
     Ok(Unit {
@@ -482,6 +506,9 @@ mod tests {
         let uid = unsafe { libc::getuid() };
         let unit = unit(&Access::System { uid }, crate::signed::CLI_UNIT);
         println!("@@ unit {unit:#?}");
+        if let Ok(raw) = service_properties_raw(&Access::System { uid }, crate::signed::CLI_UNIT) {
+            let _ = std::fs::write("/tmp/e327/getall.bin", raw);
+        }
         let unit = unit.unwrap();
         let exe = std::fs::metadata(format!("/proc/{}/exe", unit.main_pid)).unwrap();
         let elf = crate::elf::parse(&std::fs::read(format!("/proc/{}/exe", unit.main_pid)).unwrap()).unwrap();
@@ -490,6 +517,10 @@ mod tests {
         println!("@@ judge {:?}", judge(&unit, unit.main_pid, (exe.dev(), exe.ino()), &elf.needed, &session, true));
         println!("@@ hardened {:?}", elf.hardened());
         println!("@@ injected {:?}", crate::signed::injected(unit.main_pid));
+        let file = crate::peer::Exe { dev: exe.dev(), ino: exe.ino(), path: std::fs::read_link(format!("/proc/{}/exe", unit.main_pid)).unwrap(), uid: exe.uid(), mode: exe.mode() };
+        println!("@@ mappings {:?}", crate::signed::untampered_system(unit.main_pid, &file, None));
+        let env = std::fs::read(format!("/proc/{}/environ", unit.main_pid)).unwrap_or_default();
+        println!("@@ environ {:?}", String::from_utf8_lossy(&env).split('\0').filter(|v| v.starts_with("LD_") || v.starts_with("EXP_") || v.starts_with("HIDE_") || v.starts_with("XXX")).collect::<Vec<_>>());
         let started = std::time::Instant::now();
         println!("@@ code_written {:?} ({:?})", crate::signed::code_written(unit.main_pid), started.elapsed());
         for pid in var("EDE327_PIDS").unwrap_or_default().split_whitespace().filter_map(|p| p.parse::<u32>().ok()) {
