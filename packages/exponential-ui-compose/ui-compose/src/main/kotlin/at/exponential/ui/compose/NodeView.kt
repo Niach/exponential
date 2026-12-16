@@ -435,6 +435,8 @@ private fun NodeBody(index: Int, node: NodeInfo, model: SurfaceModel, modifier: 
             .then(listReorderDrag(node, model, !invisible && !disabled))
             .then(tabPagerSwipe(node, model, !invisible))
             .then(composerDropTarget(node, model, !invisible && !disabled))
+            // #EDE-301: the keyboard focus outline + a selected Row's marker, outside the clip.
+            .focusRecipe(node, model, style, size)
             .paintedBox(style, size, rtl = rtl, picture = picture)
             .then(clip)
             .then(band),

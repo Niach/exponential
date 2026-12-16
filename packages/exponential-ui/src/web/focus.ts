@@ -28,6 +28,78 @@ function watchModality(doc: Document): void {
   doc.addEventListener(`pointerdown`, () => (keyboard = false), true)
 }
 
+/** #EDE-301: a text field shows the focus OUTLINE only when the keyboard
+ *  moved the focus there (Tab, Shift+Tab, an arrow in a group): browsers
+ *  match every focused text field with `:focus-visible`, so a click or an
+ *  autofocus would ring too. The field carries `data-xui-key-focus` while
+ *  such a focus lasts (base-css FOCUS_OUTLINE_CSS); its `strokeActive` edge
+ *  shows for any focus. Each surface calls this once per document. */
+export const KEY_FOCUS_ATTR = `data-xui-key-focus`
+const keyWatched = new WeakSet<Document>()
+let navKey = false
+const TEXT_ENTRY = `input:not([type=checkbox],[type=radio],[type=range],[type=button],[type=submit],[type=reset],[type=color],[type=file]),textarea,[contenteditable=""],[contenteditable=true]`
+
+export function watchFocusModality(doc: Document): void {
+  if (keyWatched.has(doc)) return
+  keyWatched.add(doc)
+  const pressed = new Set<HTMLElement>()
+  doc.addEventListener(
+    `keydown`,
+    (e) => {
+      navKey = e.key === `Tab` || e.key.startsWith(`Arrow`)
+      pressing = false
+      if (!navKey) return
+      for (const el of pressed) el.removeAttribute(QUIET_FOCUS_ATTR)
+      pressed.clear()
+    },
+    true
+  )
+  // A press never shows the outline, even on a control the keyboard had
+  // focused before (the browser keeps `:focus-visible` there): what a press
+  // focuses, or the focused control it lands in, turns quiet until the next
+  // Tab or arrow.
+  let pressing = false
+  const quietPressed = (a: HTMLElement) => {
+    a.removeAttribute(KEY_FOCUS_ATTR)
+    // a text field keeps its own focus edge; only its outline is keyed
+    if (a.matches(TEXT_ENTRY) || a.hasAttribute(QUIET_FOCUS_ATTR)) return
+    a.setAttribute(QUIET_FOCUS_ATTR, ``)
+    pressed.add(a)
+  }
+  doc.addEventListener(
+    `pointerdown`,
+    (e) => {
+      navKey = false
+      pressing = true
+      const a = doc.activeElement as HTMLElement | null
+      if (a && a !== doc.body && e.target instanceof Node && a.contains(e.target)) quietPressed(a)
+    },
+    true
+  )
+  const released = () => (pressing = false)
+  doc.addEventListener(`pointerup`, released, true)
+  doc.addEventListener(`pointercancel`, released, true)
+  doc.addEventListener(
+    `focusin`,
+    (e) => {
+      const el = e.target as HTMLElement | null
+      if (!el?.setAttribute) return
+      if (pressing) return quietPressed(el)
+      if (navKey && el.matches(TEXT_ENTRY) && !el.hasAttribute(QUIET_FOCUS_ATTR)) el.setAttribute(KEY_FOCUS_ATTR, ``)
+    },
+    true
+  )
+  doc.addEventListener(
+    `focusout`,
+    (e) => {
+      const el = e.target as HTMLElement | null
+      el?.removeAttribute?.(KEY_FOCUS_ATTR)
+      if (el && pressed.delete(el)) el.removeAttribute(QUIET_FOCUS_ATTR)
+    },
+    true
+  )
+}
+
 /** Where an opening overlay's focus goes: the marked part, else the
  *  AlertDialog's cancel, else the first tabbable (links excluded, as Radix). */
 export function openFocusTarget(content: HTMLElement): HTMLElement | null {

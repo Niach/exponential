@@ -14,6 +14,7 @@
 import { QR_SCANNER } from "./round5"
 import { CODE_BLOCK_GEOMETRY, LOG_VIEW } from "./ci"
 import { LAYOUT_CONSTANTS, TOUCH_TARGET } from "../layout"
+import { FOCUS_RING } from "../focus-recipe"
 import { ANIMATION_NAMES, CI_STATUS_SPIN_MS, ANIMATION_PROPERTIES_CSS, EXIT_ANIMATION_NAMES, RTL_MIRRORED_ICONS, SEARCH_LIST_FADE, SKELETON_OPACITY_HIGH, SKELETON_OPACITY_LOW, SKELETON_PULSE_MS, SKELETON_REDUCED_OPACITY, TAB_STRIP_MAX_WIDTH, TEXT_SHIMMER, keyframesCss } from "@exponential_app/eui"
 
 /** EXP-1324: the Text `shimmer` (catalog/style.json `textShimmer`, shadcn's
@@ -49,7 +50,7 @@ const CI_CSS = `[data-xui-c="LogLines"].xui-el{flex-direction:column;min-width:0
 .xui-log-rows{display:block;width:max-content;min-width:100%}
 .xui-log-gap{display:block}
 .xui-LogLines-section{display:flex;flex-direction:row;align-items:center;position:sticky;inset-inline-start:0;width:var(--xui-log-width,100%);cursor:pointer;user-select:none;white-space:nowrap;outline:none}
-.xui-LogLines-section:focus-visible{box-shadow:inset 0 0 0 2px var(--xui-color-ring)}
+.xui-LogLines-section:focus-visible{box-shadow:inset 0 0 0 ${FOCUS_RING.width}px var(--xui-color-ring)}
 .xui-LogLines-chevron,.xui-LogLines-sectionIcon{display:inline-flex;flex-shrink:0}
 .xui-LogLines-chevron>svg,.xui-LogLines-sectionIcon>svg,.xui-JobGraph-icon>svg,.xui-JobGraph-chevron>svg{width:100%;height:100%}
 [dir="rtl"] .xui-LogLines-chevron[data-r-open="false"]{scale:-1 1}
@@ -58,7 +59,7 @@ const CI_CSS = `[data-xui-c="LogLines"].xui-el{flex-direction:column;min-width:0
 .xui-LogLines-line{display:flex;flex-direction:row;height:1lh}
 .xui-log-indent{flex-shrink:0;width:${LOG_VIEW.indent}px}
 .xui-LogLines-gutter{box-sizing:content-box;display:inline-flex;justify-content:flex-end;flex-shrink:0;user-select:none;text-decoration:none;cursor:pointer;outline:none;font-variant-numeric:tabular-nums}
-.xui-LogLines-gutter:focus-visible{box-shadow:inset 0 0 0 2px var(--xui-color-ring);border-radius:2px}
+.xui-LogLines-gutter:focus-visible{box-shadow:inset 0 0 0 ${FOCUS_RING.width}px var(--xui-color-ring);border-radius:2px}
 .xui-LogLines-time{box-sizing:content-box;min-width:8ch;flex-shrink:0;user-select:none;font-variant-numeric:tabular-nums}
 .xui-LogLines-code{flex:0 0 auto;min-width:calc(var(--xui-log-cols,0) * 1ch)}
 [data-xui-c="JobGraph"].xui-el{flex-direction:column;min-width:0;overflow-x:auto;overflow-y:clip}
@@ -68,8 +69,7 @@ const CI_CSS = `[data-xui-c="LogLines"].xui-el{flex-direction:column;min-width:0
 .xui-JobGraph-edge{fill:none;stroke:currentColor}
 .xui-JobGraph-node{position:absolute;display:flex;flex-direction:row;align-items:center;cursor:pointer;outline:none;text-align:start}
 .xui-JobGraph-row{display:flex;flex-direction:row;align-items:center;width:100%;flex-shrink:0;cursor:pointer;outline:none;text-align:start}
-.xui-JobGraph-node:focus-visible,.xui-JobGraph-row:focus-visible{box-shadow:0 0 0 2px var(--xui-color-ring)}
-.xui-JobGraph-row:focus-visible{box-shadow:inset 0 0 0 2px var(--xui-color-ring)}
+.xui-JobGraph-row:focus-visible{box-shadow:inset 0 0 0 ${FOCUS_RING.width}px var(--xui-color-ring)}
 .xui-JobGraph-icon,.xui-JobGraph-chevron{display:inline-flex;flex-shrink:0}
 .xui-JobGraph-name{flex:1 1 auto;min-width:0;overflow:clip;text-overflow:ellipsis;white-space:nowrap}
 .xui-JobGraph-meta{flex-shrink:0;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -143,6 +143,24 @@ const REVEAL_REST = `:not(${REVEAL_CONTROL}):not(:has(${REVEAL_CONTROL}))`
 export const REVEAL_CSS = `${REVEAL_ROW}[data-m-reveal-trailing]:not(${REVEALED})>${REVEAL_TRAIL} ${REVEAL_TOP}{display:none!important}
 ${REVEAL_ROW}[data-m-reveal-trailing="swap"]${REVEALED}>${REVEAL_TRAIL}:has(${REVEAL_CONTROL})>${REVEAL_REST},${REVEAL_ROW}[data-m-reveal-trailing="swap"]${REVEALED}>${REVEAL_TRAIL} :not(${REVEAL_CONTROL}):has(${REVEAL_CONTROL}):not(${REVEAL_TRAIL} ${REVEAL_CONTROL} *)>${REVEAL_REST}{display:none!important}`
 
+/** #EDE-301 (src/focus-recipe.ts, fixtures/focus-ring.json): THE keyboard
+ *  focus outline, 1 px of `ring` 1 px outside the box (it follows the
+ *  corners); a destructive Button's in `destructive`; under more contrast
+ *  2 px of `foreground`. Keyboard only: `:focus-visible` minus the quiet
+ *  marks, and a text field only when Tab brought the focus there
+ *  (`data-xui-key-focus`, focus.ts `watchFocusModality`): a click or an
+ *  autofocus leaves it its `strokeActive` edge alone. */
+const FOCUS_ON = `:is(:focus-visible:not([data-xui-quiet-focus]),:is(button,a[href],[tabindex]:not([tabindex="-1"]))[data-xs~="focus"])`
+const FOCUS_TARGETS = `:is(.xui-el:not([data-xui-c="Input"],[data-xui-c="Textarea"],[data-xui-c="NumberField"],[data-xui-c="ChipInput"]),.xui-Menu-trigger,.xui-Resizable-handle,.xui-ChoiceTiles-tile,a.xui-CodeBlock-lineNumber,.xui-chart-svg,.xui-JobGraph-node)`
+const FIELD_TARGETS = `:is(.xui-Input-field,.xui-Textarea-field,.xui-NumberField-field,.xui-ChipInput-field)`
+const FIELD_ON = `:is([data-xui-key-focus],:has([data-xui-key-focus]),.xui-el[data-xs~="focus"],.xui-el[data-xs~="focus"] *)`
+export const FOCUS_OUTLINE_CSS = `${FOCUS_TARGETS}${FOCUS_ON},${FIELD_TARGETS}${FIELD_ON}{outline:${FOCUS_RING.width}px solid var(--xui-color-${FOCUS_RING.color});outline-offset:${FOCUS_RING.offset}px}
+[data-xui-c="Button"][data-r-variant="destructive"].xui-el${FOCUS_ON}{outline-color:var(--xui-color-${FOCUS_RING.destructiveColor})}
+.xui-el.xui-Row-root[data-xui-part="Row/root"]${FOCUS_ON}{outline-offset:-${FOCUS_RING.width}px}
+[data-xui-contrast="more"] .xui-el.xui-Row-root[data-xui-part="Row/root"]${FOCUS_ON}{outline-offset:-${FOCUS_RING.contrastWidth}px!important}
+[data-xui-contrast="more"] :is(${FOCUS_TARGETS}${FOCUS_ON},${FIELD_TARGETS}${FIELD_ON}){outline:${FOCUS_RING.contrastWidth}px solid var(--xui-color-${FOCUS_RING.contrastColor})!important;outline-offset:${FOCUS_RING.offset}px!important}
+[data-xui-part="Row/root"][data-m-selected="true"]::before{content:"";position:absolute;inset-block:0;inset-inline-start:0;width:${FOCUS_RING.markerWidth}px;background:var(--xui-color-${FOCUS_RING.markerColor});border-start-start-radius:inherit;border-end-start-radius:inherit;pointer-events:none}`
+
 export const BASE_CSS = `@layer xui-base, xui-recipe, xui-node, xui-part, xui-author;
 ${ANIMATION_PROPERTIES_CSS}
 @layer xui-base{
@@ -152,11 +170,9 @@ ${ROUND2_CSS}
 .xui-container{container-type:inline-size;container-name:xui;width:100%;position:relative}
 [data-xui-c="Embed"].xui-el>.xui-surface{flex:1 1 0%;min-width:0}
 :where([data-xui-part]){border:0 solid transparent}
-.xui-el{box-sizing:border-box;display:flex;flex-direction:row;position:relative;margin:0;padding:0;border:0 solid transparent;min-width:auto;min-height:auto;font:inherit;color:inherit;background:transparent;text-align:start;text-decoration:none;outline:none;appearance:none;-webkit-appearance:none}
+.xui-el{box-sizing:border-box;display:flex;flex-direction:row;position:relative;margin:0;padding:0;border:0 solid transparent;min-width:auto;min-height:auto;font:inherit;color:inherit;background:transparent;text-align:start;text-decoration:none;outline:0 solid transparent;appearance:none;-webkit-appearance:none}
 button:where([data-xui-part],.xui-calendar-nav,.xui-table-sort,.xui-carousel-nav){margin:0;padding:0;border:0 solid transparent;background:transparent;color:inherit;font:inherit;appearance:none;-webkit-appearance:none}
-:is(.xui-el,.xui-Menu-trigger):focus-visible:not([data-xui-quiet-focus]){outline:3px solid color-mix(in srgb,var(--xui-color-ring) 50%,transparent);outline-offset:0}
-[data-xui-c="Button"][data-r-variant="destructive"].xui-el:focus-visible:not([data-xui-quiet-focus]){outline-color:color-mix(in srgb,var(--xui-color-destructive) 20%,transparent)}
-[data-xui-mode="dark"] [data-xui-c="Button"][data-r-variant="destructive"].xui-el:focus-visible:not([data-xui-quiet-focus]){outline-color:color-mix(in srgb,var(--xui-color-destructive) 40%,transparent)}
+${FOCUS_OUTLINE_CSS}
 .xui-surface ::highlight(xui-match){background-color:var(--xui-color-match)}
 .xui-surface ::highlight(xui-match-current){background-color:var(--xui-color-matchCurrent)}
 .xui-KeyRecorder-field[data-m-recording="true"]:focus-visible{outline:none}
@@ -236,7 +252,6 @@ ${TOUCH_CSS}
 .xui-Resizable-handle{position:relative;display:flex;align-items:center;justify-content:center;flex:0 0 var(--xui-control-hairline);min-width:0;min-height:0;touch-action:none;user-select:none;outline:none;z-index:1}
 [data-orientation="horizontal"]>.xui-Resizable-handle{cursor:col-resize}
 [data-orientation="vertical"]>.xui-Resizable-handle{cursor:row-resize}
-.xui-Resizable-handle:focus-visible{outline:3px solid color-mix(in srgb,var(--xui-color-ring) 50%,transparent);outline-offset:0}
 .xui-resize-hit{position:absolute}
 [data-orientation="horizontal"]>.xui-Resizable-handle>.xui-resize-hit{top:0;bottom:0;left:50%;transform:translateX(-50%)}
 [data-orientation="vertical"]>.xui-Resizable-handle>.xui-resize-hit{left:0;right:0;top:50%;transform:translateY(-50%)}
@@ -413,7 +428,6 @@ ${REVEAL_CSS}
 .xui-radio-row{display:flex;align-items:center;gap:var(--xui-spacing-sm);cursor:pointer}
 .xui-Radio-item{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;padding:0;cursor:pointer}
 .xui-ChoiceTiles-tile{display:flex;flex-direction:column;align-items:stretch;min-width:0;margin:0;font:inherit;color:inherit;text-align:start;appearance:none;-webkit-appearance:none;cursor:pointer;outline:none}
-.xui-ChoiceTiles-tile:focus-visible{outline:3px solid color-mix(in srgb,var(--xui-color-ring) 50%,transparent);outline-offset:0}
 .xui-ChoiceTiles-tile:disabled{cursor:not-allowed}
 .xui-ChoiceTiles-picture{position:relative;display:flex;align-items:center;justify-content:center;align-self:stretch;aspect-ratio:1.6;flex-shrink:0;min-width:0;overflow:clip;color:var(--xui-color-mutedForeground)}
 .xui-ChoiceTiles-picture>img{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -633,7 +647,6 @@ ${REVEAL_CSS}
 .xui-codeblock-scroll{min-height:0}
 .xui-CodeBlock-line{position:relative}
 a.xui-CodeBlock-lineNumber{color:inherit;text-decoration:none;cursor:pointer;outline:none;border-radius:2px}
-a.xui-CodeBlock-lineNumber:focus-visible{outline:2px solid var(--xui-color-ring);outline-offset:0}
 .xui-codeblock-gap{display:block}
 .xui-CodeBlock-blame{display:flex;flex-direction:row;align-items:center;flex-shrink:0;width:${CODE_BLOCK_GEOMETRY.blameWidth}px;min-width:0;user-select:none;white-space:nowrap}
 .xui-CodeBlock-blame[data-border]::before{content:"";position:absolute;top:0;inset-inline:0;border-top:1px solid;border-top-color:inherit;pointer-events:none}
@@ -658,7 +671,7 @@ ${CI_CSS}
 .xui-Table-cell[data-type="number"]{font-variant-numeric:tabular-nums}
 .xui-Table-cell>svg{width:16px;height:16px}
 .xui-Table-row{outline:none}
-.xui-Table-row:focus-visible{box-shadow:inset 0 0 0 2px var(--xui-color-ring)}
+.xui-Table-row:focus-visible{box-shadow:inset 0 0 0 ${FOCUS_RING.width}px var(--xui-color-ring)}
 .xui-Table-row[tabindex]{cursor:pointer}
 .xui-table-sort{display:inline-flex;align-items:center;gap:var(--xui-spacing-xxs);padding:0;margin:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;min-width:0}
 .xui-Table-headerCell[data-r-align="end"]>.xui-table-sort{flex-direction:row}
@@ -667,8 +680,7 @@ ${CI_CSS}
 .xui-Table-empty{display:flex;justify-content:center}
 .xui-table-badge{display:inline-flex;align-items:center;height:var(--xui-control-badge);padding:0 var(--xui-spacing-sm);border-radius:var(--xui-radius-full);background:var(--xui-color-secondary);color:var(--xui-color-secondaryForeground);font-size:var(--xui-type-size-xs)}
 .xui-chart-plot{position:relative;width:100%;min-width:0;flex:1 1 0%;min-height:0;overflow:visible}
-.xui-chart-svg{position:absolute;top:0;left:0;display:block;overflow:visible;outline:none}
-.xui-chart-svg:focus-visible{outline:2px solid var(--xui-color-ring);outline-offset:2px;border-radius:var(--xui-radius-sm)}
+.xui-chart-svg{border-radius:var(--xui-radius-sm);position:absolute;top:0;left:0;display:block;overflow:visible;outline:none}
 .xui-Chart-grid{opacity:.7}
 .xui-Chart-tooltip{display:flex;flex-direction:column;gap:2px;z-index:2;min-width:120px;white-space:nowrap}
 .xui-chart-tip-row{display:inline-flex;align-items:center;gap:var(--xui-spacing-xxs)}

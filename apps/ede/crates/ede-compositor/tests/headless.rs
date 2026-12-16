@@ -1761,7 +1761,8 @@ fn preview(h: &Harness) -> Option<Rectangle<i32, smithay::utils::Logical>> {
 /// tiles: the top edge maximizes, a side takes half, a corner a quarter.
 #[test]
 fn a_move_to_an_edge_previews_the_tile_and_the_release_tiles_it() {
-    const RING: u32 = 0xff73_7373;
+    // The palette ring (#EDE-301: #a1a1aa; `text::colour::RING`).
+    const RING: u32 = 0xffa1_a1aa;
     let h = harness(&[(1280, 800)]);
     let mut c = Session::connect(h.connect());
     let t = c.toplevel("w");
