@@ -95,6 +95,11 @@ pub fn run(mode: Mode) {
     if mode == Mode::Component {
         ui::ede_component::set_component();
     }
+    // #EXP-2805: a run's relay to a local screen server (`__mcp-bridge
+    // <socket>`, its agent CLI's stdio MCP server): stdin to the socket.
+    if coding::mcp_bridge::requested() {
+        coding::mcp_bridge::run_and_exit();
+    }
     // EXP-1287: code mode's script worker (`__codemode-worker`, one
     // child per `exec`): the engine and nothing else, killable by its host.
     if coding::codemode::worker::requested() {

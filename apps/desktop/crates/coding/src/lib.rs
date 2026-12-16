@@ -151,7 +151,13 @@ pub mod worktree_lifecycle;
 /// (engine, ui, cli) reach it through the launcher crate they already link.
 pub use epilot as computer;
 /// EXP-1236: the device's code-mode server, re-exported for the same reason.
+/// #EXP-2805: the attacks on the local screen servers, as tests.
+#[cfg(all(test, target_os = "linux"))]
+mod local_endpoint_tests;
 pub use codemode;
+/// #EXP-2805: the hosts' `main`s dispatch the local servers' relay
+/// (`mcp_bridge::requested`) before anything else starts.
+pub use emcp::local::bridge as mcp_bridge;
 /// NEW-58: the voice device's screen memory, re-exported for the same reason.
 pub use epilot_screen as screen;
 

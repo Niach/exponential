@@ -21,7 +21,6 @@
 //! `sh` asks no one either; what bounds it is the worktree, the run's env
 //! and the device's sandbox, exactly as for the agent's own shell.
 
-use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
