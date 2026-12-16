@@ -110,10 +110,8 @@ pub struct Seen {
     pub lost: bool,
     /// An earlier watch of this login was lost before this one began.
     pub resumed: bool,
-    /// The manager's last load when the watch began, and whether the
-    /// files then were what it had loaded.
+    /// The manager's last load when the watch began.
     pub baseline_loaded: u64,
-    pub baseline_clean: bool,
     /// When a watched name changed.
     pub changes: Vec<u64>,
     /// The manager's loads seen since.
@@ -145,9 +143,6 @@ pub fn verdict(seen: Option<&Seen>, started: u64, units_loaded: u64, now: Option
     // The last load before it started that is known (an unseen one only
     // makes this earlier: more changes count).
     let loaded = seen.loads.iter().copied().chain([seen.baseline_loaded]).filter(|l| *l <= started).max().unwrap_or(0);
-    if !seen.baseline_clean && loaded <= seen.baseline_loaded {
-        return Err(Reason::UnitChanged);
-    }
     if seen.changes.iter().any(|c| *c >= loaded) {
         return Err(Reason::UnitChanged);
     }
@@ -172,15 +167,9 @@ pub struct Facts {
     /// The manager's unit path (`UnitPath`).
     pub unit_path: Vec<String>,
     pub main_pid: u32,
-    /// The daemon's start and the manager's last load (monotonic µs), and
-    /// that load in the real-time clock (µs since the epoch).
+    /// The daemon's start and the manager's last load (monotonic µs).
     pub started: u64,
     pub units_loaded: u64,
-    pub units_loaded_realtime: u64,
-    /// systemd's own comparison of the unit's files with what it loaded.
-    pub need_reload: bool,
-    /// `FragmentPath` and `DropInPaths`.
-    pub files: Vec<String>,
     /// The unit as the manager shows it now.
     pub view: Option<Unit>,
 }
@@ -381,41 +370,6 @@ fn arm(ino: &mut Inotify, t: &Targets) -> Result<(), String> {
     Ok(())
 }
 
-fn ctime_us(path: &Path) -> Option<u64> {
-    use std::os::unix::fs::MetadataExt;
-    let m = std::fs::symlink_metadata(path).ok()?;
-    Some(m.ctime() as u64 * 1_000_000 + m.ctime_nsec() as u64 / 1_000)
-}
-
-/// Whether the files were what the manager had loaded when the watch began.
-fn clean(facts: &Facts, t: &Targets) -> Result<(), String> {
-    if facts.need_reload {
-        return Err("the manager says its unit changed on disk".into());
-    }
-    let after = |p: &Path| ctime_us(p).is_some_and(|c| c > facts.units_loaded_realtime);
-    for f in &facts.files {
-        if !f.is_empty() && after(Path::new(f)) {
-            return Err(format!("{f} changed after the last load"));
-        }
-    }
-    for dir in &t.any {
-        if after(dir) {
-            return Err(format!("{} changed after the last load", dir.display()));
-        }
-        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            if after(&entry.path()) {
-                return Err(format!("{} changed after the last load", entry.path().display()));
-            }
-        }
-    }
-    for f in &t.files {
-        if after(f) {
-            return Err(format!("{} changed after the last load", f.display()));
-        }
-    }
-    Ok(())
-}
-
 /// FUSE mounted on, above or under a watched path (the person may mount
 /// FUSE over a folder of theirs, and the manager would read it).
 fn fuse_on_paths(t: &Targets) -> Option<String> {
@@ -520,13 +474,9 @@ fn run(config: &Config, shared: &Mutex<Seen>) {
         Some(Err(e)) => return lost(&format!("its user manager: {e}")),
         None => None,
     };
-    let baseline = clean(&facts, &t);
-    if let Err(why) = &baseline {
-        tracing::info!("the CLI daemon's unit at the watch's start: {why}");
-    }
     if let Ok(mut s) = shared.lock() {
         let resumed = s.resumed || s.lost;
-        *s = Seen { since: Some(since), lost: false, resumed, baseline_loaded: facts.units_loaded, baseline_clean: baseline.is_ok(), changes: Vec::new(), loads: vec![facts.units_loaded], views: Vec::new(), missed: Vec::new() };
+        *s = Seen { since: Some(since), lost: false, resumed, baseline_loaded: facts.units_loaded, changes: Vec::new(), loads: vec![facts.units_loaded], views: Vec::new(), missed: Vec::new() };
         if let Some(v) = &first_view {
             s.views.push((v.loaded, v.unit.clone()));
         }
@@ -811,7 +761,7 @@ mod tests {
     use super::*;
 
     fn seen(since: u64, baseline_loaded: u64) -> Seen {
-        Seen { since: Some(since), lost: false, resumed: false, baseline_loaded, baseline_clean: true, changes: Vec::new(), loads: vec![baseline_loaded], views: vec![(baseline_loaded, Some(Unit::default()))], missed: Vec::new() }
+        Seen { since: Some(since), lost: false, resumed: false, baseline_loaded, changes: Vec::new(), loads: vec![baseline_loaded], views: vec![(baseline_loaded, Some(Unit::default()))], missed: Vec::new() }
     }
 
     /// A load seen and its view read (the unit as it was).
@@ -845,9 +795,6 @@ mod tests {
         let mut changed = seen(200, 50);
         changed.changes.push(250);
         assert_eq!(verdict(Some(&changed), 100, 300, Some(&Unit::default())), Err(Reason::UnitChanged));
-        let mut unclean = seen(200, 50);
-        unclean.baseline_clean = false;
-        assert_eq!(verdict(Some(&unclean), 100, 300, Some(&Unit::default())), Err(Reason::UnitChanged));
     }
 
     #[test]
@@ -942,7 +889,7 @@ mod tests {
         std::fs::create_dir_all(&transient).unwrap();
         std::fs::write(config_user.join("exponential-daemon.service"), "[Service]\n").unwrap();
         let unit_path = vec![config_user.to_string_lossy().into_owned(), transient.to_string_lossy().into_owned(), root.path().join("run/systemd/generator.late").to_string_lossy().into_owned()];
-        let facts = Facts { unit_path, main_pid: 0, started: 0, units_loaded: 1, units_loaded_realtime: u64::MAX / 2, need_reload: false, files: Vec::new(), view: None };
+        let facts = Facts { unit_path, main_pid: 0, started: 0, units_loaded: 1 };
         let config = Config {
             home: root.path().join("home"),
             runtime_dir: root.path().join("run"),
@@ -1022,7 +969,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let config_user = root.path().join("home/.config/systemd/user");
         std::fs::create_dir_all(&config_user).unwrap();
-        let facts = Facts { unit_path: vec![config_user.to_string_lossy().into_owned()], units_loaded: 1, units_loaded_realtime: u64::MAX / 2, ..Facts::default() };
+        let facts = Facts { unit_path: vec![config_user.to_string_lossy().into_owned()], units_loaded: 1, ..Facts::default() };
         let watch = Watch::start(Config { home: root.path().join("home"), runtime_dir: root.path().join("run"), facts: Arc::new(move || Ok(facts.clone())), loaded: Arc::new(|| Ok(1)), hint: None, any_dirs: Some(Vec::new()), feed: None });
         wait_for(&watch, "armed", |s| s.since.is_some());
         std::fs::rename(root.path().join("home/.config"), root.path().join("home/.config-old")).unwrap();
@@ -1048,7 +995,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let late = root.path().join("run/systemd/generator.late");
         std::fs::create_dir_all(&late).unwrap();
-        let facts = Facts { unit_path: vec![late.to_string_lossy().into_owned()], units_loaded: 1, units_loaded_realtime: u64::MAX / 2, ..Facts::default() };
+        let facts = Facts { unit_path: vec![late.to_string_lossy().into_owned()], units_loaded: 1, ..Facts::default() };
         let load = Arc::new(AtomicU64::new(1));
         let read = load.clone();
         let watch = Watch::start(Config { home: root.path().join("home"), runtime_dir: root.path().join("run"), facts: Arc::new(move || Ok(facts.clone())), loaded: Arc::new(move || Ok(read.load(Ordering::SeqCst))), hint: None, any_dirs: Some(Vec::new()), feed: None });
@@ -1100,7 +1047,9 @@ mod tests {
         println!("@@ armed {:?}", watch.seen());
         // What reading a load's view costs (B1): the watch does it once per
         // load, the verdict itself compares in memory.
-        if let Ok(mut feed) = crate::user_manager::Feed::open(&access, crate::signed::CLI_UNIT) {
+        match crate::user_manager::Feed::open(&access, crate::signed::CLI_UNIT) {
+            Err(e) => println!("@@ view reads: the feed: {e}"),
+            Ok(mut feed) => {
             let mut times = Vec::new();
             for _ in 0..20 {
                 let t = std::time::Instant::now();
@@ -1113,6 +1062,7 @@ mod tests {
                 let _ = verdict(Some(&seen), 1, u64::MAX, seen.views.last().and_then(|v| v.1.as_ref()));
             }
             println!("@@ view reads (µs, ok): {times:?}; a verdict: {} ns", t.elapsed().as_nanos() / 1000);
+            }
         }
         while !dir.join("watch-stop").exists() {
             for entry in std::fs::read_dir(dir).unwrap().flatten() {

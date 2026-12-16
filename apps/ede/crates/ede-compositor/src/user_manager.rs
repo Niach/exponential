@@ -139,18 +139,13 @@ pub fn facts(access: &Access, unit: &str) -> Result<crate::unit_watch::Facts, St
     let mut facts = crate::unit_watch::Facts {
         unit_path: get(&mut conn, ROOT, MANAGER, "UnitPath")?,
         units_loaded: get(&mut conn, ROOT, MANAGER, "UnitsLoadTimestampMonotonic")?,
-        units_loaded_realtime: get(&mut conn, ROOT, MANAGER, "UnitsLoadTimestamp")?,
         ..Default::default()
     };
     let Ok(path) = call::<_, OwnedObjectPath>(&mut conn, ROOT, MANAGER, "GetUnit", &(unit,)) else { return Ok(facts) };
     let path = path.as_str();
     const SERVICE: &str = "org.freedesktop.systemd1.Service";
-    const UNIT: &str = "org.freedesktop.systemd1.Unit";
     facts.main_pid = get(&mut conn, path, SERVICE, "MainPID")?;
     facts.started = get(&mut conn, path, SERVICE, "ExecMainStartTimestampMonotonic")?;
-    facts.need_reload = get(&mut conn, path, UNIT, "NeedDaemonReload")?;
-    facts.files.push(get(&mut conn, path, UNIT, "FragmentPath")?);
-    facts.files.extend(get::<Vec<String>>(&mut conn, path, UNIT, "DropInPaths")?);
     facts.view = Some(unit_over(&mut conn, path)?);
     Ok(facts)
 }

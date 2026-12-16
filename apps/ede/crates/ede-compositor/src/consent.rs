@@ -395,7 +395,10 @@ pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::uni
     if unit_name.as_deref() == Some(crate::signed::CLI_UNIT) {
         if let Ok(u) = &unit {
             reason = if !crate::user_manager::not_unset(u).is_empty() {
-                Some(crate::unit_watch::Reason::OldUnit)
+                // An older CLI's unit: no `UnsetEnvironment=` at all and no
+                // drop-in (a drop-in that resets it is no older CLI's, and
+                // no restart heals it: no sentence then).
+                (u.unset_environment.is_empty() && u.drop_ins.is_empty()).then_some(crate::unit_watch::Reason::OldUnit)
             } else {
                 crate::unit_watch::verdict(input.watch.as_ref(), u.started, u.units_loaded, Some(u)).err()
             };
