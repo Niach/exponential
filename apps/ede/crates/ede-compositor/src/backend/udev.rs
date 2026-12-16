@@ -245,7 +245,7 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
             // the person's that may open /dev/uinput makes one).
             InputEvent::DeviceAdded { device } => {
                 if crate::secret::virtual_sysname(device.sysname()) {
-                    tracing::info!(device = device.name(), sysname = device.sysname(), "a virtual input device");
+                    tracing::info!(device = %device.name(), sysname = device.sysname(), "a virtual input device");
                     state.secret.virtual_devices.insert(device.sysname().to_string());
                 }
             }
