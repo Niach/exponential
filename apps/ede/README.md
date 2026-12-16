@@ -1281,8 +1281,17 @@ sends its signals and replies on that connection in the order it makes
 them, so the count of its `Reloading` signals when a view's first answer
 arrives says whether a load went by unread (two reloads in a row faster
 than one view); a daemon started between the two loads read around it is
-asked. One view costs about 20 calls on the private socket, once per load;
-the verdict compares in memory.
+asked. A view read after the daemon started is still the view of the load
+it started from, as long as both reads of the load's time agree: between two
+loads the loaded unit cannot change, and the signal count catches every load
+between. So a compositor stopped or starved across "hostile load, restart,
+clean load" reads two reloads at once and asks. The files are never read for
+this: the inotify events are only a cheap first test (a change after the
+load asks), and the old check of file times at the watch's start is gone
+(mapped writes move neither ctime nor mtime, on ext4 and on tmpfs). One view
+costs about 20 calls on the private socket, once per load; the verdict
+compares in memory. `unit_watch::LASTING` is the one switch for all of this:
+off, every start of the daemon is asked once, with its own sentence.
 
 Each such question says why in one sentence, from one table
 (`packages/ede/fixtures/screen-consent.json`): the login gap, an older
