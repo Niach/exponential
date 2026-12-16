@@ -1,4 +1,4 @@
-# The permission epoch (#EXP-2827, option 1b)
+# The permission epoch (#EXP-2827, option 1b, proof in check-desktop-macos.yml)
 
 macOS keeps Screen Recording and Accessibility for an app's designated requirement. Until now ours named no version, so every older signed Exponential met it and kept the permissions Danny gave the app. From epoch 2, a Developer ID build is signed with today's requirement plus `info [ExpTccEpoch] = "2"` (`Info.plist`, `build-macos-app.sh`, the `designated-requirement` input of `.github/actions/macos-app`). No older build has that key. Staging gets the same, under its own bundle id.
 
