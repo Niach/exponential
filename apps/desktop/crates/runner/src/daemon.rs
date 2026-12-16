@@ -432,7 +432,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     let mut adoption = (!space).then(|| coding::session_teardown::start_spaces(
         &ctx.data_dir,
         &device_id,
-        coding::Settings::load(&coding::Settings::default_path(&ctx.data_dir)).computer_use,
+        coding::computer_switch::effective(coding::Settings::load(&coding::Settings::default_path(&ctx.data_dir)).computer_use),
     ));
 
     // EXP-1794: every claude login onto the one conversation store (whichever
@@ -1217,6 +1217,13 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                     if let (Some(voice), Some(settings)) = (&voice, backend_exponential::presence::beat_voice(&result)) {
                         voice.settings(settings);
                     }
+                    // #EXP-2805 (c): the row's grandfather fact, before this
+                    // beat's defaults reconcile reads the switch.
+                    if result.ok {
+                        coding::computer_switch::note_grandfathered(
+                            result.extra.get(backend_exponential::presence::BEAT_GRANDFATHERED).and_then(serde_json::Value::as_bool),
+                        );
+                    }
                     // Only an ACCEPTED beat updates the last-sent copies: a
                     // failed one must resend on the next tick.
                     if send_accounts {
@@ -1885,7 +1892,7 @@ fn register_device(
     // (the server applies them only while its column is NULL); the response
     // carries the authoritative copy either way, reconciled off-loop.
     let settings = coding::Settings::load(&coding::Settings::default_path(&ctx.data_dir));
-    let launch_defaults = serde_json::to_value(coding::defaults_wire(&settings))
+    let launch_defaults = serde_json::to_value(coding::seed_defaults_wire(&settings))
         .expect("defaults serialize cannot fail");
     let accounts =
         if space { crate::space::host_status().accounts } else { doctor.agent_accounts_with_profiles(&settings, &ctx.data_dir, &coding::now_iso()) };
@@ -2674,7 +2681,10 @@ fn watch_computer_switch(settings_path: &std::path::Path) {
     // this machine saves it too; the server's copy used to be the only
     // reconcile that set it). NEW-59: the computer hub reads it from here.
     coding::computer::set_work_display(settings.computer_use_display_id);
-    let moved = WATCH.lock().unwrap().observe(settings.computer_use);
+    // #EXP-2805 (c): an off drops the held confirmation, whoever wrote it;
+    // the grants follow the switch as it works here.
+    coding::computer_switch::settle(settings.computer_use);
+    let moved = WATCH.lock().unwrap().observe(coding::computer_switch::effective(settings.computer_use));
     match moved {
         Some(coding::ComputerSwitchMove::On) => coding::computer::prepare_in_background(),
         Some(coding::ComputerSwitchMove::Off) => {

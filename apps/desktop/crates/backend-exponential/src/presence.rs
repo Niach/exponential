@@ -67,6 +67,10 @@ pub fn beat(trpc: &TrpcClient, beat: &Beat) -> Result<BeatAnswer, WorkError> {
     if let Some(voice) = result.voice.and_then(|voice| serde_json::to_value(voice).ok()) {
         extra.insert("voice".to_string(), voice);
     }
+    // #EXP-2805 (c): the row's grandfather fact (`computer_switch`).
+    if let Some(grandfathered) = result.computer_use_grandfathered {
+        extra.insert(BEAT_GRANDFATHERED.to_string(), serde_json::Value::Bool(grandfathered));
+    }
     Ok(BeatAnswer {
         ok: result.ok,
         update_requested: result.update_requested,
@@ -81,6 +85,9 @@ pub fn beat(trpc: &TrpcClient, beat: &Beat) -> Result<BeatAnswer, WorkError> {
         removed: result.removed,
     })
 }
+
+/// #EXP-2805 (c): the beat's grandfather fact, in [`BeatAnswer::extra`].
+pub const BEAT_GRANDFATHERED: &str = "computerUseGrandfathered";
 
 /// The beat's `voice` block (the member's voice settings), when it came.
 pub fn beat_voice(answer: &BeatAnswer) -> Option<etalk::voice::VoiceSettings> {

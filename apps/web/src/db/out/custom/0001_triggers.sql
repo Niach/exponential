@@ -1681,3 +1681,32 @@ BEGIN
       FOR EACH ROW EXECUTE FUNCTION boards_reidentify_issues();
   END IF;
 END $$;
+-- #EXP-2805 (c): devices.computer_use_grandfathered (a device whose Computer
+-- use switch was on before its build held the switch counts as confirmed
+-- until its first off) is set ONCE, by its migration. No write can set it:
+-- a new row starts false, an update can only clear it, and any write that
+-- leaves launch_defaults.computerUse not true clears it (the off, from any
+-- client or the device). Only this column is touched (no updated_at bump).
+CREATE OR REPLACE FUNCTION devices_computer_use_grandfathered() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    NEW.computer_use_grandfathered := false;
+  ELSIF NEW.computer_use_grandfathered AND NOT OLD.computer_use_grandfathered THEN
+    NEW.computer_use_grandfathered := false;
+  END IF;
+  IF NEW.computer_use_grandfathered AND (NEW.launch_defaults->>'computerUse') IS DISTINCT FROM 'true' THEN
+    NEW.computer_use_grandfathered := false;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_name = 'devices' AND column_name = 'computer_use_grandfathered'
+  ) THEN
+    CREATE OR REPLACE TRIGGER devices_computer_use_grandfathered BEFORE INSERT OR UPDATE ON devices
+      FOR EACH ROW EXECUTE FUNCTION devices_computer_use_grandfathered();
+  END IF;
+END $$;

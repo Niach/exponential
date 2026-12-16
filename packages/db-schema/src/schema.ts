@@ -1695,6 +1695,12 @@ export const devices = pgTable(
     launchDefaultsUpdatedAt: timestamp(`launch_defaults_updated_at`, {
       withTimezone: true,
     }),
+    // #EXP-2805 (c): the Computer use switch was on before a device held it
+    // (a Mac asks for the admin password to switch it on): that device
+    // counts as confirmed until its first off. Set ONCE by the migration;
+    // a trigger clears it whenever `launch_defaults.computerUse` is not true
+    // and refuses any write that sets it. Server-only (no shape).
+    computerUseGrandfathered: boolean(`computer_use_grandfathered`).notNull().default(false),
     // EXP-484: per-agent sign-in status (see DeviceAgentAccount above) as the
     // machine last probed it. NULL = never reported — clients
     // render no Agents section rather than claiming "signed out".

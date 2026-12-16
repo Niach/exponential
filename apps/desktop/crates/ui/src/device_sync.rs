@@ -952,6 +952,11 @@ fn beat(
             // #EDE-293: online (the offline watchdog's clock).
             coding::offline_watchdog::record_online();
             voice = result.voice.clone();
+            // #EXP-2805 (c): the row's grandfather fact, before this beat's
+            // defaults reconcile reads the switch.
+            if result.ok {
+                coding::computer_switch::note_grandfathered(result.computer_use_grandfathered);
+            }
             lock_recover(health).on_ok("[device-sync]", carried_optional);
             // Accepted — remember what the row now carries, so the next
             // unchanged pass sends nothing.

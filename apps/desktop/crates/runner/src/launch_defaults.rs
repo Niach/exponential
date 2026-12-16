@@ -89,7 +89,13 @@ pub fn push(at: &Defaults<'_>, settings: &coding::Settings, marker: &coding::Syn
     if api::member_spaces::active() {
         return false;
     }
-    let wire = serde_json::to_value(coding::defaults_wire(settings)).expect("defaults serialize cannot fail");
+    // #EXP-2805 (c): the switch as it works here; undecidable = wait a beat.
+    let Some(wire) = coding::local_defaults_wire(settings) else {
+        let queued = coding::SyncMarker { dirty: true, hash: marker.hash.clone(), synced_at: marker.synced_at.clone() };
+        let _ = coding::write_marker(at.settings_path, at.device_id, &queued);
+        return false;
+    };
+    let wire = serde_json::to_value(wire).expect("defaults serialize cannot fail");
     let expected = api::devices::ExpectedStamp::Expect(marker.synced_at.as_deref());
     match api::devices::set_launch_defaults(at.trpc, at.device_id, &wire, expected) {
         Ok(result) if result.conflict => {
