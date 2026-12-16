@@ -159,6 +159,21 @@ pub enum Command {
     VoiceRename { voice: String, name: String },
     /// `voice.delete {voice}`: here and on the user's other computers.
     VoiceDelete { voice: String },
+    /// Amendments 18 (#ARC-61), phone → endpoint only: a computer that only
+    /// listens. `listen.check {}`, answered with `listen.info`.
+    ListenCheck,
+    /// `listen.start {listen, lang}`: hear one turn (`listen` picked by the
+    /// phone, `lang` = the ARC's setting, `auto` | `de` | `en`). Answered
+    /// with `listen.ready`, then the sound comes as `listen.audio`.
+    ListenStart { listen: u32, lang: String },
+    /// `listen.audio {listen, seq, opus: [bytes]}`: the next mic packets
+    /// (Opus as the ARC's, 16 kHz / 20 ms), `seq` = the first one's number
+    /// (from 0, wraps). At most [`MAX_LISTEN_PACKETS`].
+    ListenAudio { listen: u32, seq: u16, opus: Vec<Vec<u8>> },
+    /// `listen.end {listen}`: the audio is complete; the final text is due.
+    ListenEnd { listen: u32 },
+    /// `listen.cancel {listen}`: drop it; nothing more comes for it.
+    ListenCancel { listen: u32 },
     /// Amendments 15 `display.tap {surface, frame, el}`: a tap on element
     /// `el` of the surface's input table; `frame` = the last one presented.
     /// Without one (amendments 17) the tap is checked against the current
@@ -172,6 +187,9 @@ pub enum Command {
 
 /// The mic stream of the voice wizard's takes (talk turns use 0x00).
 pub const VOICE_STREAM: u8 = 0x01;
+/// The most packets in one `listen.audio` (1 s), and a packet's size.
+pub const MAX_LISTEN_PACKETS: usize = 50;
+pub const MAX_LISTEN_PACKET: usize = 400;
 /// The most voices a `voices` list carries.
 pub const MAX_VOICES: usize = 16;
 /// The cap on a voice's name and a wizard line (bytes).
@@ -314,6 +332,18 @@ pub enum Event {
     /// `preview`, `reason` = `unknown` | `builtin` | `name` | `busy` |
     /// `unavailable`.
     VoiceError { op: String, voice: String, reason: String },
+    /// Amendments 18 (#ARC-61), endpoint → phone only: `listen.info {state}`,
+    /// `state` = `ready` | `loading` | `unavailable`.
+    ListenInfo { state: String },
+    /// `listen.ready {listen}`: send the audio.
+    ListenReady { listen: u32 },
+    /// `listen.text {listen, text, final}`: the words so far (cumulative);
+    /// the last one has `final: true`, also when nothing was heard (empty).
+    ListenText { listen: u32, text: String, is_final: bool },
+    /// `listen.error {listen, reason}`: over, unheard. `busy` | `loading` |
+    /// `unavailable` | `unknown` (no such turn here) | `timeout` (no sound
+    /// for 10 s) | `error`.
+    ListenError { listen: u32, reason: String },
     /// Amendments 15 `display.ack {surface, frame, el, ok}`: the answer to
     /// `display.tap` with its fields; `ok: false` = dropped as stale.
     DisplayAck {
@@ -391,6 +421,11 @@ impl Command {
             Command::VoicesGet => "voices.get",
             Command::VoiceRename { .. } => "voice.rename",
             Command::VoiceDelete { .. } => "voice.delete",
+            Command::ListenCheck => "listen.check",
+            Command::ListenStart { .. } => "listen.start",
+            Command::ListenAudio { .. } => "listen.audio",
+            Command::ListenEnd { .. } => "listen.end",
+            Command::ListenCancel { .. } => "listen.cancel",
             Command::DisplayTap { .. } => "display.tap",
             Command::DisplayClose { .. } => "display.close",
             Command::Unknown(t) => t,
@@ -427,6 +462,21 @@ impl Command {
             Command::VoiceRename { voice, name } => {
                 m.push(entry("voice", checked(voice)?));
                 m.push(entry("name", capped(name, MAX_VOICE_NAME)?));
+            }
+            Command::ListenCheck => {}
+            Command::ListenStart { listen, lang } => {
+                m.push(entry("listen", uint(*listen as u64)));
+                m.push(entry("lang", checked(lang)?));
+            }
+            Command::ListenAudio { listen, seq, opus } => {
+                listen_packets(opus.iter().map(Vec::len))?;
+                m.push(entry("listen", uint(*listen as u64)));
+                m.push(entry("seq", uint(*seq as u64)));
+                let packets = opus.iter().map(|p| Value::Bytes(p.clone())).collect();
+                m.push(entry("opus", Value::Array(packets)));
+            }
+            Command::ListenEnd { listen } | Command::ListenCancel { listen } => {
+                m.push(entry("listen", uint(*listen as u64)));
             }
             Command::DisplayTap { surface, frame, el } => {
                 m.push(entry("surface", uint(*surface as u64)));
@@ -492,6 +542,35 @@ impl Command {
             "voice.delete" => Command::VoiceDelete {
                 voice: cbor::req_text(m, "voice", W)?,
             },
+            "listen.check" => Command::ListenCheck,
+            "listen.start" => Command::ListenStart {
+                listen: u32_field(m, "listen", W)?,
+                lang: cbor::req_text(m, "lang", W)?,
+            },
+            "listen.audio" => {
+                let Some(Value::Array(a)) = cbor::get(m, "opus") else {
+                    return Err(Error::Malformed(W));
+                };
+                let opus = a
+                    .iter()
+                    .map(|p| match p {
+                        Value::Bytes(b) => Ok(b.clone()),
+                        _ => Err(Error::Malformed(W)),
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                listen_packets(opus.iter().map(Vec::len))?;
+                Command::ListenAudio {
+                    listen: u32_field(m, "listen", W)?,
+                    seq: u16_field(m, "seq", W)?,
+                    opus,
+                }
+            }
+            "listen.end" => Command::ListenEnd {
+                listen: u32_field(m, "listen", W)?,
+            },
+            "listen.cancel" => Command::ListenCancel {
+                listen: u32_field(m, "listen", W)?,
+            },
             "display.tap" => Command::DisplayTap {
                 surface: u32_field(m, "surface", W)?,
                 // Only a missing one is none; a bad one is an error.
@@ -528,6 +607,10 @@ impl Event {
             Event::VoiceFailed { .. } => "voice.failed",
             Event::VoiceSample { .. } => "voice.sample",
             Event::VoiceError { .. } => "voice.error",
+            Event::ListenInfo { .. } => "listen.info",
+            Event::ListenReady { .. } => "listen.ready",
+            Event::ListenText { .. } => "listen.text",
+            Event::ListenError { .. } => "listen.error",
             Event::DisplayAck { .. } => "display.ack",
             Event::Unknown(t) => t,
         }
@@ -648,6 +731,21 @@ impl Event {
             Event::VoiceError { op, voice, reason } => {
                 m.push(entry("op", checked(op)?));
                 m.push(entry("voice", checked(voice)?));
+                m.push(entry("reason", checked(reason)?));
+            }
+            Event::ListenInfo { state } => m.push(entry("state", checked(state)?)),
+            Event::ListenReady { listen } => m.push(entry("listen", uint(*listen as u64))),
+            Event::ListenText {
+                listen,
+                text: t,
+                is_final,
+            } => {
+                m.push(entry("listen", uint(*listen as u64)));
+                m.push(entry("text", checked(t)?));
+                m.push(entry("final", Value::Bool(*is_final)));
+            }
+            Event::ListenError { listen, reason } => {
+                m.push(entry("listen", uint(*listen as u64)));
                 m.push(entry("reason", checked(reason)?));
             }
             Event::DisplayAck { surface, frame, el, ok } => {
@@ -789,6 +887,21 @@ impl Event {
                 voice: cbor::req_text(m, "voice", W)?,
                 reason: cbor::req_text(m, "reason", W)?,
             },
+            "listen.info" => Event::ListenInfo {
+                state: cbor::req_text(m, "state", W)?,
+            },
+            "listen.ready" => Event::ListenReady {
+                listen: u32_field(m, "listen", W)?,
+            },
+            "listen.text" => Event::ListenText {
+                listen: u32_field(m, "listen", W)?,
+                text: cbor::req_text(m, "text", W)?,
+                is_final: cbor::req_bool(m, "final", W)?,
+            },
+            "listen.error" => Event::ListenError {
+                listen: u32_field(m, "listen", W)?,
+                reason: cbor::req_text(m, "reason", W)?,
+            },
             "display.ack" => Event::DisplayAck {
                 surface: u32_field(m, "surface", W)?,
                 frame: u16_field(m, "frame", W)?,
@@ -798,6 +911,19 @@ impl Event {
             t => Event::Unknown(t.to_owned()),
         })
     }
+}
+
+/// Checks the packets of a `listen.audio` by their sizes.
+fn listen_packets(sizes: impl ExactSizeIterator<Item = usize>) -> Result<()> {
+    if sizes.len() > MAX_LISTEN_PACKETS {
+        return Err(Error::TooLarge(sizes.len()));
+    }
+    for size in sizes {
+        if size > MAX_LISTEN_PACKET {
+            return Err(Error::TooLarge(size));
+        }
+    }
+    Ok(())
 }
 
 fn capped(s: &str, max: usize) -> Result<Value> {
