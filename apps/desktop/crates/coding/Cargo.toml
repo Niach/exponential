@@ -5,6 +5,13 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+# #EXP-2805 (c): macOS holds the Computer use switch (a root-owned record,
+# the admin password to switch it on). BUILD-TIME only, so nothing a run
+# sets in an environment can change it; off until the release candidate's
+# checks and the per-run yes (PR 2) ship with it.
+held-computer-switch = []
+
 [dependencies]
 # #EXP-2750: the runner core: the pickup plans on its `WorkItem`s and writes
 # back through its `WorkSink` / `RunSink`.

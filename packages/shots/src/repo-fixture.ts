@@ -21,7 +21,8 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 
 /** Where the fixture lives: `<base>/repos` is the repos root, `<base>/origin` its remote. */
-export const REPO_FIXTURE_BASE = `/Users/Shared/Exponential/shots`
+export const REPO_FIXTURE_BASE =
+  process.platform === `linux` ? `/var/tmp/Exponential/shots` : `/Users/Shared/Exponential/shots`
 export const REPO_FIXTURE_OWNER = `acme`
 export const REPO_FIXTURE_NAME = `mobile-app`
 

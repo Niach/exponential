@@ -56,11 +56,18 @@ final class NewComposerModel {
     private(set) var finished = false
     /// Create is in flight.
     private(set) var creating = false
+    /// #EXP-2782: the filter a move from another server's composer starts on
+    /// (the restored draft's never replaces it).
+    @ObservationIgnored private let startFilter: NewComposer.TeamFilter?
     /// The issue Create filed (the page opens it and consumes it).
     var createdIssueId: String?
 
-    init(accountId: String, deps: AppDependencies, teamState: TeamState, devicesModel: AgentsViewModel, seed: AgentComposerSeed) {
+    init(
+        accountId: String, deps: AppDependencies, teamState: TeamState, devicesModel: AgentsViewModel,
+        seed: AgentComposerSeed, moved: NewComposerMove? = nil
+    ) {
         self.accountId = accountId
+        startFilter = moved?.filter
         self.deps = deps
         self.teamState = teamState
         self.devicesModel = devicesModel
@@ -74,7 +81,9 @@ final class NewComposerModel {
             accountId: accountId, deps: deps, devicesModel: devicesModel,
             seed: AgentComposerSeed(promptId: seed.promptId, deviceId: seed.deviceId, text: seed.text, repositoryId: seed.repositoryId)
         )
+        if let filter = moved?.filter { teamFilter = filter }
         if NewComposer.kind(pickedTab ?? "") == .issue { ensureIssue() }
+        if let title = moved?.title, !title.isEmpty { ensureIssue(); issue?.title = title }
     }
 
     private static func makeChat(
@@ -396,7 +405,7 @@ final class NewComposerModel {
             pickedTab = tab
             wantsDeviceTab = false
         }
-        teamFilter = state.teams.map(NewComposer.TeamFilter.teams) ?? .all
+        teamFilter = startFilter ?? state.teams.map(NewComposer.TeamFilter.teams) ?? .all
         if let issueState = state.issue {
             if issue == nil {
                 ensureIssue(issueState)
@@ -502,4 +511,14 @@ final class NewComposerModel {
             }
         }
     }
+}
+
+/// #EXP-2782: the New composer moving to another signed-in server (a team
+/// of that server picked in its team filter): what the new composer starts
+/// with besides the seed (the text and tab ride it).
+struct NewComposerMove: Equatable {
+    let accountId: String
+    let filter: NewComposer.TeamFilter
+    let seed: AgentComposerSeed
+    let title: String
 }

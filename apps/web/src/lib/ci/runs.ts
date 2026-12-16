@@ -54,7 +54,7 @@ import {
   type DeviceRunnerSettings,
   type RepositoryCiConfig,
 } from "@/db/schema"
-import { forgeFor, type ForgeRepo } from "@/lib/ecode/forge"
+import { forgeFor, type ForgeFile, type ForgeRepo } from "@/lib/ecode/forge"
 import { repoInstallationId } from "@/lib/ecode/provider-config"
 import { writePullRequestChecks, type CheckInput } from "@/lib/integrations/pr-checks"
 import { writeCommitCheck } from "@/lib/merge-train/commit-checks"
@@ -291,12 +291,16 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
       ? [`/: invalid_json`]
       : validatePipeline(file as never).map((e) => `${e.path || `/`}: ${e.code}`)
   const errors = errorLines ?? []
+  // #EXP-2826: the paths the run changes, read BEFORE planning, so a job's
+  // `paths` skips it (null = unknown: every job runs). #EXP-2787: its steps
+  // see the same list.
+  const changed = errors.length === 0 ? await runChangedPaths(repo, input) : null
   const plan = errors.length === 0 ? planPipeline(file as never, {
     kind: input.trigger,
     branch: input.trigger === `push` ? input.ref ?? null : null,
     base: input.base ?? null,
     tag: input.trigger === `tag` ? input.ref ?? null : null,
-    changedFiles: input.changedFiles ?? null,
+    changedFiles: changed,
     fork: input.fork === true,
   }) : null
   if (errors.length === 0 && !plan) return { started: false, reason: `not_triggered` }
@@ -307,7 +311,7 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
   }
 
   // #EXP-2787: the paths this run changes, for its steps (changed-files.ts).
-  const runEnv = plan && plan.jobs.some((job) => !job.skip) ? changedFilesEnv(await runChangedPaths(repo, input)) : {}
+  const runEnv = plan && plan.jobs.some((job) => !job.skip) ? changedFilesEnv(changed) : {}
 
   const now = new Date()
   const prTitle = input.pullRequestId
@@ -405,16 +409,21 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
 
 /** #EXP-2787: what a `pull_request` run (the PR against its base, at the
  *  head the forge has now) or a `merge_train` run (the train ref against the
- *  default branch) changes; null = unknown (another trigger, a failed or
- *  slow read). An explicit `changedFiles` (tests, callers that know) wins. */
+ *  default branch: every PR of the train together) changes; null = unknown
+ *  (a push or another trigger, a failed or slow read, a list GitHub may have
+ *  cut off). An explicit `changedFiles` (tests, callers that know) wins.
+ *  #EXP-2826: the planner skips by it, so a list that may be short must be
+ *  null, never a part. */
 async function runChangedPaths(repo: RepoRow, input: StartRunInput): Promise<string[] | null> {
   if (input.changedFiles) return [...input.changedFiles].sort()
   const at = forgeRepo(repo)
+  const whole = (files: ReadonlyArray<Pick<ForgeFile, `path` | `previousPath`>> | null) =>
+    files && !(repo.provider === `github` && files.length >= GITHUB_FILES_PAGE) ? changedPaths(files) : null
   if (input.trigger === `pull_request` && input.pullRequestId) {
     return readWithin(async () => {
       const [pr] = await db.select({ number: pullRequests.number }).from(pullRequests).where(eq(pullRequests.id, input.pullRequestId!)).limit(1)
       if (!pr) return null
-      return changedPaths(await (await forgeFor(at)).files(at, pr.number))
+      return whole(await (await forgeFor(at)).files(at, pr.number))
     })
   }
   if (input.trigger === `merge_train` && input.ref) {
@@ -422,12 +431,15 @@ async function runChangedPaths(repo: RepoRow, input: StartRunInput): Promise<str
       const forge = await forgeFor(at)
       const base = await forge.defaultBranch(at)
       if (!base) return null
-      const files = await forge.branchFiles(at, { base, branch: input.ref! })
-      return files ? changedPaths(files) : null
+      return whole(await forge.branchFiles(at, { base, branch: input.ref! }))
     })
   }
   return null
 }
+
+/** GitHub lists a PR's files one page of 100 (and a compare at most 300):
+ *  a list this long may be cut off. */
+const GITHUB_FILES_PAGE = 100
 
 /** A `merge_train` run of ours at `sha`, pending or green, that holds every
  *  check the push would run (a push-only job, a deploy, still runs). */
@@ -472,7 +484,12 @@ async function supersedeOlderRuns(args: { repositoryId: string; pullRequestId: s
         eq(ciRuns.trigger, `pull_request`),
         eq(ciRuns.provider, OWN_CI),
         eq(ciRuns.name, args.name),
-        eq(ciRuns.state, `pending`),
+        // #EXP-2377: a run already red still holds queued jobs (a failure
+        // rolls the run up at once): an older head's are cancelled too.
+        or(
+          eq(ciRuns.state, `pending`),
+          sql`EXISTS (SELECT 1 FROM ${ciJobs} WHERE ${ciJobs.runId} = ${ciRuns.id} AND ${ciJobs.status} <> 'completed')`
+        ),
         sql`${ciRuns.sha} <> ${args.sha}`,
         sql`${ciRuns.id} <> ${args.keep}`
       )
@@ -637,6 +654,12 @@ export function runnerLimits(settings: DeviceRunnerSettings | null): { memoryMax
   }
 }
 
+/** #EXP-2377: a running job that has not beaten for this long is no longer
+ *  run by anyone (the runner beats every 15 s while a step runs; a job's
+ *  checkout does not beat, hence the margin). */
+export const JOB_SILENT_MS = 10 * 60_000
+const SILENT_RUNNER = `silent:`
+
 function runnerSpec(row: RunnerRow, lastBeat: number | null) {
   return {
     id: row.id,
@@ -688,12 +711,31 @@ async function applyToRun(
         state.runners.push({ id: row.runnerDeviceId, labels: [], slots: 1, lastSeen: 0, running: [row.id] })
       }
     }
+    // #EXP-2377: a job its runner no longer runs. A daemon that died mid-job
+    // (mint's reboot at 12:24Z on 2026-12-16) comes back as the same device,
+    // so the device-wide lastSeen never ages and the dead job held a slot
+    // until its timeout. On the clock, a job silent for JOB_SILENT_MS sits on
+    // a stand-in runner last seen at its last beat, and the tick treats it as
+    // a lost runner's (re-queued once, then `runner_lost`).
+    if (op === `tick`) {
+      for (const job of state.jobs) {
+        if (job.status !== `in_progress` || job.runner === null) continue
+        const row = rows.find((r) => r.id === job.id)
+        const last = (row?.lastBeatAt ?? row?.startedAt)?.getTime()
+        if (last === undefined || now.getTime() - last < JOB_SILENT_MS) continue
+        const real = state.runners.find((r) => r.id === job.runner)
+        if (real) real.running = real.running.filter((id) => id !== job.id)
+        state.runners.push({ id: `${SILENT_RUNNER}${job.id}`, labels: [], slots: 1, lastSeen: last, running: [job.id] })
+        job.runner = `${SILENT_RUNNER}${job.id}`
+      }
+    }
     const outcome = schedule(state, op, args, now.getTime())
     if (outcome.failure) return { changed: [], outcome, teamId: run.teamId }
     const changed: string[] = []
-    for (const next of outcome.state.jobs) {
-      const row = rows.find((r) => r.id === next.id)
+    for (const scheduled of outcome.state.jobs) {
+      const row = rows.find((r) => r.id === scheduled.id)
       if (!row) continue
+      const next = scheduled.runner?.startsWith(SILENT_RUNNER) ? { ...scheduled, runner: row.runnerDeviceId } : scheduled
       const set = jobDiff(row, next)
       if (Object.keys(set).length === 0) continue
       // A job that completes without its runner finishing it: close its steps.
@@ -831,16 +873,23 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
     for (const runId of runIds) {
       rowsByRun.set(runId, await db.select().from(ciJobs).where(eq(ciJobs.runId, runId)).orderBy(asc(ciJobs.position)))
     }
-    const runRepos = new Map(
-      (await db.select({ id: ciRuns.id, repositoryId: ciRuns.repositoryId }).from(ciRuns).where(inArray(ciRuns.id, runIds))).map(
-        (run) => [run.id, run.repositoryId]
-      )
-    )
+    const runMeta = await db
+      .select({ id: ciRuns.id, repositoryId: ciRuns.repositoryId, trigger: ciRuns.trigger })
+      .from(ciRuns)
+      .where(inArray(ciRuns.id, runIds))
+    const runRepos = new Map(runMeta.map((run) => [run.id, run.repositoryId]))
+    // #EXP-2377: a merge train's jobs before any single PR's.
+    const trainRuns = new Set(runMeta.filter((run) => run.trigger === `merge_train`).map((run) => run.id))
     // #EXP-2377: a repository's `maxRunning` caps its jobs running (or
     // dispatched) at once over every runner, so one repo never fills them all.
     const repoBusy = await repositoryLoad([...new Set(runRepos.values())], staleBefore)
     const expected = await expectedDurations(
       teamId,
+      [...new Set(runRepos.values())],
+      [...new Set([...rowsByRun.values()].flatMap((rows) => rows.filter((row) => row.status === `queued`).map((row) => row.check)))]
+    )
+    const longLoad = await longOptionalLoad(runners.map((r) => r.id), staleBefore, teamId)
+    await longLoad.load(
       [...new Set(runRepos.values())],
       [...new Set([...rowsByRun.values()].flatMap((rows) => rows.filter((row) => row.status === `queued`).map((row) => row.check)))]
     )
@@ -850,15 +899,22 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
     for (const runner of order) {
       const spec = runnerSpec(runner, null)
       while ((busy.get(runner.id) ?? 0) < spec.slots) {
+        // #EXP-2377: a runner with 2+ slots keeps one free of long optional
+        // jobs, so a train never waits behind them; they still run, one by one.
+        const longFull = spec.slots >= 2 && (longLoad.count.get(runner.id) ?? 0) >= spec.slots - 1
         // Each run's claim for this runner; the best of them wins.
         let best: SpecJob | null = null
         let bestRun: string | undefined
         for (const runId of runIds) {
           if (repoBusy.full(runRepos.get(runId))) continue
           const rows = rowsByRun.get(runId)!
+          const repoId = runRepos.get(runId) ?? ``
           // Jobs dispatched to someone else (and not stale) are not claimable here.
           const claimable = rows.filter(
-            (row) => !taken.has(row.id) && !(row.status === `queued` && row.dispatchedAt && row.dispatchedAt >= staleBefore)
+            (row) =>
+              !taken.has(row.id) &&
+              !(row.status === `queued` && row.dispatchedAt && row.dispatchedAt >= staleBefore) &&
+              !(longFull && longLoad.isLongOptional(repoId, row.check, row.timeoutMin))
           )
           const state = runState(
             rows.map((row) => (claimable.includes(row) || row.status !== `queued` ? row : { ...row, status: `in_progress` as const })),
@@ -868,7 +924,12 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
           const outcome = schedule(state, `claim`, { runner: runner.id }, now.getTime())
           const jobId = outcome.result?.job as string | null | undefined
           const job = jobId ? state.jobs.find((j) => j.id === jobId) : undefined
-          if (job && (!best || claimOrder(job, best) < 0)) {
+          if (!job) continue
+          // #EXP-2377: every required job before any optional one, then a
+          // train's before a single PR's, then the scheduler's order.
+          const rank = claimRank(longLoad.isRequired(repoId, job.check), trainRuns.has(runId))
+          const bestRank = best && bestRun !== undefined ? claimRank(longLoad.isRequired(runRepos.get(bestRun) ?? ``, best.check), trainRuns.has(bestRun)) : 0
+          if (!best || rank < bestRank || (rank === bestRank && claimOrder(job, best) < 0)) {
             best = job
             bestRun = runId
           }
@@ -898,11 +959,125 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
         })
         busy.set(runner.id, (busy.get(runner.id) ?? 0) + 1)
         repoBusy.add(bestRun ? runRepos.get(bestRun) : undefined)
+        const bestRepo = bestRun ? runRepos.get(bestRun) ?? `` : ``
+        if (longLoad.isLongOptional(bestRepo, best.check, best.timeoutMin)) {
+          longLoad.count.set(runner.id, (longLoad.count.get(runner.id) ?? 0) + 1)
+        }
         dispatched++
       }
     }
   }
   return dispatched
+}
+
+/** #EXP-2377: a job expected to run at least this long is "long". */
+export const LONG_JOB_MS = 10 * 60_000
+
+/** #EXP-2377: how many of a check's last runs decide whether it is long. */
+export const LONG_JOB_HISTORY = 10
+
+/** #EXP-2377: whether a job is long (the longest of its last runs, else its
+ *  timeout) and optional (not one of its repository's required checks). The
+ *  longest, not the last: a job like `desktop-touched` takes seconds when no
+ *  crate changed and half an hour when one did, so one quick run made it
+ *  "short" and two of them filled both of mint's slots (2026-12-16). */
+export function longOptional(required: ReadonlySet<string>, check: string, timeoutMin: number, longestMs: number | null | undefined): boolean {
+  return !required.has(check) && (longestMs ?? timeoutMin * 60_000) >= LONG_JOB_MS
+}
+
+/** #EXP-2377: the dispatch rank of a run's best job (lower first): required
+ *  jobs before optional ones, a train's before a single PR's. */
+export function claimRank(required: boolean, train: boolean): number {
+  return (required ? 0 : 2) + (train ? 0 : 1)
+}
+
+/** The longest of each check's last [`LONG_JOB_HISTORY`] finished runs. */
+async function longestRecentDurations(teamId: string, repositoryIds: readonly string[], checks: readonly string[]): Promise<Map<string, Map<string, number>>> {
+  const out = new Map<string, Map<string, number>>()
+  if (repositoryIds.length === 0 || checks.length === 0) return out
+  const ranked = db
+    .select({
+      repositoryId: ciRuns.repositoryId,
+      check: ciJobs.check,
+      ms: sql<number>`(extract(epoch from (${ciJobs.completedAt} - ${ciJobs.startedAt})) * 1000)::float8`.as(`ms`),
+      n: sql<number>`row_number() over (partition by ${ciRuns.repositoryId}, ${ciJobs.check} order by ${ciJobs.completedAt} desc)`.as(`n`),
+    })
+    .from(ciJobs)
+    .innerJoin(ciRuns, eq(ciRuns.id, ciJobs.runId))
+    .where(
+      and(
+        eq(ciJobs.teamId, teamId),
+        eq(ciJobs.provider, OWN_CI),
+        inArray(ciRuns.repositoryId, [...repositoryIds]),
+        inArray(ciJobs.check, [...checks]),
+        eq(ciJobs.status, `completed`),
+        inArray(ciJobs.conclusion, [`success`, `failure`, `timed_out`]),
+        isNull(ciJobs.reason),
+        sql`${ciJobs.startedAt} IS NOT NULL AND ${ciJobs.completedAt} IS NOT NULL`
+      )
+    )
+    .as(`ranked`)
+  const rows = await db
+    .select({ repositoryId: ranked.repositoryId, check: ranked.check, ms: sql<number>`max(${ranked.ms})::float8` })
+    .from(ranked)
+    .where(sql`${ranked.n} <= ${LONG_JOB_HISTORY}`)
+    .groupBy(ranked.repositoryId, ranked.check)
+  for (const row of rows) {
+    const byCheck = out.get(row.repositoryId) ?? new Map<string, number>()
+    byCheck.set(row.check, Math.max(0, Number(row.ms)))
+    out.set(row.repositoryId, byCheck)
+  }
+  return out
+}
+
+/** Long optional jobs each runner runs (or was handed) now. */
+async function longOptionalLoad(runnerIds: readonly string[], staleBefore: Date, teamId: string) {
+  const rows = runnerIds.length === 0 ? [] : await db
+    .select({
+      device: sql<string>`coalesce(${ciJobs.runnerDeviceId}, ${ciJobs.dispatchedDeviceId})`,
+      repositoryId: ciRuns.repositoryId,
+      check: ciJobs.check,
+      timeoutMin: ciJobs.timeoutMin,
+    })
+    .from(ciJobs)
+    .innerJoin(ciRuns, eq(ciRuns.id, ciJobs.runId))
+    .where(
+      and(
+        inArray(sql`coalesce(${ciJobs.runnerDeviceId}, ${ciJobs.dispatchedDeviceId})`, [...runnerIds]),
+        or(eq(ciJobs.status, `in_progress`), and(eq(ciJobs.status, `queued`), gt(ciJobs.dispatchedAt, staleBefore)))
+      )
+    )
+  const required = new Map<string, Set<string>>()
+  const requiredOf = (repositoryId: string) => required.get(repositoryId) ?? new Set<string>()
+  const longest = new Map<string, Map<string, number>>()
+  const load = async (ids: readonly string[], checks: readonly string[]) => {
+    const missing = ids.filter((id) => id && !required.has(id))
+    if (missing.length > 0) {
+      for (const repo of await db.select({ id: repositories.id, ciConfig: repositories.ciConfig }).from(repositories).where(inArray(repositories.id, missing))) {
+        required.set(repo.id, new Set((repo.ciConfig as RepositoryCiConfig | null)?.requiredChecks ?? []))
+      }
+    }
+    for (const [repositoryId, byCheck] of await longestRecentDurations(teamId, ids.filter(Boolean), checks)) {
+      const into = longest.get(repositoryId) ?? new Map<string, number>()
+      for (const [check, ms] of byCheck) into.set(check, ms)
+      longest.set(repositoryId, into)
+    }
+  }
+  const isLongOptional = (repositoryId: string, check: string, timeoutMin: number) =>
+    longOptional(requiredOf(repositoryId), check, timeoutMin, longest.get(repositoryId)?.get(check))
+  await load([...new Set(rows.map((row) => row.repositoryId))], [...new Set(rows.map((row) => row.check))])
+  const count = new Map<string, number>()
+  for (const row of rows) {
+    if (isLongOptional(row.repositoryId, row.check, row.timeoutMin)) {
+      count.set(row.device, (count.get(row.device) ?? 0) + 1)
+    }
+  }
+  return {
+    count,
+    load,
+    isLongOptional,
+    isRequired: (repositoryId: string, check: string) => requiredOf(repositoryId).has(check),
+  }
 }
 
 /** #EXP-2377: `ci_config.maxRunning` (a positive integer; unset = no cap). */

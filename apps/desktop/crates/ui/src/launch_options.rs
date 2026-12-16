@@ -1057,7 +1057,7 @@ impl LaunchOptionsSection {
             Some(remote) => remote.computer_use_offered,
             None => crate::coding_flow::CodingHub::global_ref(cx).is_some_and(|hub| {
                 let hub = hub.read(cx);
-                computer_use_offered(true, hub.doctor.device.as_ref(), hub.settings.computer_use)
+                computer_use_offered(true, hub.doctor.device.as_ref(), coding::computer_switch::effective(hub.settings.computer_use))
             }),
         }
     }

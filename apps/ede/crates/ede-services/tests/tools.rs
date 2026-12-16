@@ -32,3 +32,27 @@ fn every_domain_lists_its_tools_with_their_capability() {
     let seek = tools.iter().find(|t| t["name"] == "media_seek").unwrap();
     assert_eq!(seek["inputSchema"]["required"], serde_json::json!(["position"]));
 }
+
+/// #EDE-316: the `secrets` domain is never an MCP tool, not even in the
+/// daemon's own registry where it exists, and a tool name spelled like one
+/// finds nothing. Fails the moment a secrets action shows up on the face.
+#[test]
+fn secrets_never_reach_the_mcp_face() {
+    let registry = Registry::new(ede_services::domains::served());
+    assert!(registry.names().contains(&"secrets"), "the daemon serves it to the shell");
+    let tools = tools(&registry);
+    for t in &tools {
+        let name = t["name"].as_str().unwrap();
+        assert!(!name.starts_with("secrets"), "{name} is on the MCP face");
+        assert!(!t.to_string().contains("KeePass"), "{name} mentions the secret manager");
+    }
+    assert_eq!(tools.len(), tools_of_default().len(), "served() adds nothing to the face");
+    for name in ["secrets_get", "secrets_set_keeper", "secrets_merge", "secrets_revoke", "secrets_request_change"] {
+        assert_eq!(ede_services::mcp::split_tool(&registry, name), None, "{name}");
+    }
+    assert!(registry.call("secrets", "set_keeper", &serde_json::json!({"enabled": true}), &ede_protocol::Capability::ALL).is_err(), "and no non-person call reaches it");
+}
+
+fn tools_of_default() -> Vec<serde_json::Value> {
+    tools(&Registry::default())
+}

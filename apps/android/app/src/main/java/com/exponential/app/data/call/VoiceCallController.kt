@@ -134,11 +134,13 @@ class VoiceCallController @Inject constructor(
     private val driver = VoiceCallDriver(AndroidCallPlatform(), scope).also { it.onState = ::stepped }
 
     init {
-        // A call belongs to the account that started it: sign-out or an
-        // account switch ends it.
+        // A call belongs to the account that started it: that account's
+        // sign-out ends it (#EXP-2782: no active account; another server
+        // coming or going never does).
         scope.launch {
-            auth.defaultAccountId.collect { id ->
-                if (driver.caller.stage != VoiceCall.Caller.Stage.Idle && calling?.accountId != id) end()
+            auth.accounts.collect { accounts ->
+                val id = calling?.accountId
+                if (driver.caller.stage != VoiceCall.Caller.Stage.Idle && accounts.none { it.id == id && it.token != null }) end()
             }
         }
     }
@@ -162,9 +164,9 @@ class VoiceCallController @Inject constructor(
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     /** The RECORD_AUDIO request was refused: the call ends at once (`not_granted`). */
-    fun permissionDenied(device: String, language: String? = null) {
+    fun permissionDenied(device: String, language: String? = null, accountId: String? = null) {
         if (driver.caller.stage != VoiceCall.Caller.Stage.Idle) return
-        calling = Calling(agentName = "", accountId = auth.defaultAccountId.value, denied = true)
+        calling = Calling(agentName = "", accountId = accountId ?: auth.defaultAccountId.value, denied = true)
         driver.start("", device, language, fallback = false)
     }
 
@@ -182,11 +184,13 @@ class VoiceCallController @Inject constructor(
         agentIcon: String? = null,
         agentColor: String? = null,
         fallback: Boolean = false,
+        /** #EXP-2782: the agent's server (the calling screen's; null = the default). */
+        accountId: String? = null,
     ) {
         if (driver.caller.stage != VoiceCall.Caller.Stage.Idle || _ui.value.state.phase != VoiceCall.Phase.Hidden) return
         // A new call always opens full screen.
         _ui.update { it.copy(agent = agentName, agentIcon = agentIcon, agentColor = agentColor, toast = null, answeredAt = null, minimized = false, tab = VoiceCall.Tabs.INITIAL, agentId = agentId) }
-        calling = Calling(agentName, auth.defaultAccountId.value)
+        calling = Calling(agentName, accountId ?: auth.defaultAccountId.value)
         driver.start(agentId, device, language, fallback)
     }
 

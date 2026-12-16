@@ -36,14 +36,38 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **macOS, Windows, X11**: unchanged, the Screen memory switch decides.`,
   },
   {
-    id: `2026-12-15-ede-ctrl-alt-delete`,
-    date: `2026-12-15`,
+    id: `2026-12-16-ede-ctrl-alt-delete`,
+    date: `2026-12-16`,
     title: `Exponential Desktop: Ctrl+Alt+Delete for its own prompts`,
     summary: `Exponential Desktop's consent, screen-share, secret and password prompts answer only after you press Ctrl+Alt+Delete; then read the line at the top of the screen.`,
     body: `- **Ctrl+Alt+Delete**: a consent, screen-share, secret or password prompt of Exponential Desktop takes your answer only after you press Ctrl+Alt+Delete. No app ever receives that key.
 - **Read the line at the top**: after Ctrl+Alt+Delete, Exponential Desktop says at the top of the screen what it armed ("Exponential Desktop prompt armed: administrator password"), or "This is not an Exponential Desktop prompt. Do not type a password here.", so a window that only looks like a prompt gives itself away. Over the lock screen it says "Locked by Exponential Desktop".
 - **Virtual machines and remote desktops**: their window keeps Ctrl+Alt+Delete for itself; use its own Send Ctrl+Alt+Delete.
 - **Keyboard grabs**: only the shell, its prompts and system apps you start from the menu can hold the keyboard over other windows; any other overlay takes it on a click.`,
+  },
+  {
+    id: `2026-12-16-desktop-0-14-210`,
+    date: `2026-12-16`,
+    title: `Sign in for a signed-out agent login, screen memory off the disk, and eDE's start menu with every team's apps`,
+    summary: `Desktop/CLI 0.14.210, eDE 0.2.55 and Android 0.14.183: a signed-out or expired agent login offers Sign in, screen memory is no longer kept in files, and eDE lists every team's published apps.`,
+    body: `- **Agent logins**: a signed-out or expired agent login offers Sign in instead of Sign out on every client, and signing out an expired login works.
+- **Screen memory**: screen memory is no longer stored in files an agent run can read. A crash dump of the app can still contain the newest frame.
+- **Computer use on a Mac**: on macOS, computer use asks no question per run, and its switch is stored on the Mac, where your own programs can change it, so the switch does not yet protect you from a run.
+- **CI on other systems**: a device that can't run CI shows one line in its settings: CI is only available on Linux.
+- **Voice**: stopping the speech worker no longer crashes the desktop app.
+- **eDE**: the start menu lists the published apps of every team, its first issue opens in its own window, the tray's device button shows the device's status with a Reconnect, and the theme is a quieter zinc.
+- **Android**: Back from the Assistant's chat returns to Needs you.`,
+  },
+  {
+    id: `2026-12-16-screen-tools-by-connection`,
+    date: `2026-12-16`,
+    title: `Screen tools reached by who holds the connection, not by a token`,
+    summary: `Desktop and CLI: on Linux and macOS a run's computer use, screen memory and code mode are reached by who holds the connection, not by a token, so nothing a program can copy from a run lets it in.`,
+    body: `- **Screen tools**: on Linux and macOS a run's screen tools are reached by who holds the connection, not by a token: nothing a program can copy from a run lets it in.
+- **What still gets in**: anything that runs or relays inside the run: code the agent executes, a forwarding server the run starts (a dev-server proxy route, socat, an SSH forward: whoever reaches the forwarder reaches the run's access), a browser the run starts (the endpoint checks that requests come for its own address and not from a web page), and text written into pipes between the run's own processes.
+- **Debuggers**: a debugger that may attach to your processes (Yama 0 on Linux, developer mode on macOS) owns any run.
+- **macOS**: the peer is pinned by its start time, with a gap of an instant at connect.
+- **Windows**: keeps the token in the environment.`,
   },
   {
     id: `2026-12-16-screen-memory-in-memory`,

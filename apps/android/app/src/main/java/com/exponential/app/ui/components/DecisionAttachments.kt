@@ -226,12 +226,18 @@ internal interface DecisionUploadEntryPoint {
  * rest; the decision's `attachmentIds` (images first), or the failure
  * message ([thing] = "plan" | "question").
  */
-internal suspend fun DecisionDraft.uploadAttachments(context: Context, sessionId: String, thing: String): Result<List<String>?> {
+internal suspend fun DecisionDraft.uploadAttachments(
+    context: Context,
+    sessionId: String,
+    thing: String,
+    /** #EXP-2782: the card's screen's server (null = the default). */
+    screenAccount: String? = null,
+): Result<List<String>?> {
     if (attachments.isEmpty()) return Result.success(null)
     val fallback = "Couldn't answer the $thing"
     return try {
         val entry = EntryPointAccessors.fromApplication(context.applicationContext, DecisionUploadEntryPoint::class.java)
-        val accountId = entry.authRepository().defaultAccountId.value ?: return Result.failure(IllegalStateException(fallback))
+        val accountId = screenAccount ?: entry.authRepository().defaultAccountId.value ?: return Result.failure(IllegalStateException(fallback))
         val api = entry.issueImagesApi()
         for (item in attachments.toList()) {
             if (item.uploadedId != null) continue

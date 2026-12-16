@@ -174,7 +174,8 @@ class ChatViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            sessionRows.tree(rootId)
+            // #EXP-2782: the chat's own server, never the default's.
+            screenAccountId.value?.let { sessionRows.tree(it, rootId) }
             _treeLoading.value = false
         }
     }
@@ -388,7 +389,7 @@ class ChatViewModel @Inject constructor(
                 flowOf(emptyList())
             } else {
                 // #EXP-2744: a card's or an author's session outside the tree loads by id.
-                viewModelScope.launch { sessionRows.rows(ids) }
+                viewModelScope.launch { screenAccountId.value?.let { sessionRows.rows(it, ids) } }
                 dbFlow.scopedQuery(emptyList<SessionEntity>()) { it.sessionDao().observeByIds(ids) }
             }
         },

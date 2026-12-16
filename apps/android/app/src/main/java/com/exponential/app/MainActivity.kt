@@ -287,8 +287,8 @@ class MainActivity : ComponentActivity() {
     }
 
     // Signed out, or an id this build does not know: the normal start screen.
-    // The shortcuts follow the ACTIVE account (DirectShareShortcuts republishes
-    // them on a switch), so no account resolution here.
+    // #EXP-2782: the shortcuts list every signed-in server's chats; AppNavHost
+    // opens each on the server holding its id.
     private fun handleAppShortcut(intent: Intent, id: String) {
         intent.removeExtra(EXTRA_APP_SHORTCUT)
         if (authRepository.token.value == null) return
@@ -296,9 +296,10 @@ class MainActivity : ComponentActivity() {
         deepLinkBus.openAppShortcut(target)
     }
 
-    // #EXP-1830: the widgets follow the ACTIVE account, like the app
-    // shortcuts. Signed out, `home` or a link this build does not know: the
-    // app on its normal start screen.
+    // #EXP-1830: a home widget's tap. #EXP-2782: the widgets read every
+    // signed-in server; AppNavHost opens the id on the server holding it.
+    // Signed out, `home` or a link this build does not know: the app on its
+    // normal start screen.
     private fun handleWidgetLink(data: android.net.Uri) {
         if (authRepository.token.value == null) return
         val target = WidgetLinks.parse(data.host, data.pathSegments.orEmpty()) { name ->

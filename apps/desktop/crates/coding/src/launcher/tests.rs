@@ -2054,8 +2054,20 @@ fn a_skipped_mcp_pick_rides_the_prepared_launch() {
     );
     let names: Vec<&str> = prepared.acp.servers.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, vec!["codemode"]);
-    assert_eq!(prepared.acp.servers[0].token_env.as_deref(), Some(codemode::TOKEN_ENV));
+    // #EXP-2805: an unsandboxed run's code mode is a local grant: loopback
+    // with no header on Linux (a `__mcp-bridge` relay on macOS), and no
+    // code-mode token anywhere in its env.
+    assert_eq!(prepared.acp.servers[0].token_env, None);
+    assert!(prepared.acp.servers[0].headers.is_empty(), "{:?}", prepared.acp.servers[0].headers);
+    let local = match &prepared.acp.servers[0].transport {
+        eagent::mcp::McpWireTransport::Http { url } => cfg!(target_os = "linux") && url.starts_with("http://127.0.0.1:"),
+        eagent::mcp::McpWireTransport::Stdio { args, .. } => !cfg!(target_os = "linux") && args[0] == emcp::local::bridge::ARGV_MARKER,
+    };
+    assert!(local, "{:?}", prepared.acp.servers[0].transport);
+    assert!(!prepared.spawn.env.iter().any(|(key, _)| key == codemode::TOKEN_ENV), "{:?}", prepared.spawn.env);
     assert!(!prepared.acp.mcp_secrets.is_empty());
+    let secrets = prepared.acp.mcp_secrets.clone().into_vec();
+    assert!(secrets.iter().all(|secret| !prepared.spawn.env.iter().any(|(_, value)| value == secret)));
     // S-3: the codemode server explains itself; no playbook section.
     assert!(!prepared.acp.system_append.contains("# Code mode"));
 }

@@ -201,6 +201,34 @@ pub fn sealed_env_also(base: impl IntoIterator<Item = (OsString, OsString)>, way
     env
 }
 
+/// #EDE-316: what the secrets helper's environment holds of the
+/// compositor's: the home and runtime folders (the Syncthing check,
+/// KeePassXC's socket) and the session bus (the keyring). Nothing else of
+/// the person's environment reaches it; its state folder and its config
+/// file are the ones the compositor resolved ([`secrets_env`]).
+pub const SECRETS_ENV: [&str; 4] = ["HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"];
+/// The state folder the compositor resolved for the secrets helper.
+pub const SECRETS_STATE_ENV: &str = "EDE_SECRETS_STATE_DIR";
+/// The `compositor.toml` the compositor read (`[secrets] enabled`).
+pub const SECRETS_CONFIG_ENV: &str = "EDE_SECRETS_CONFIG";
+
+/// The secrets helper's whole environment: [`SECRETS_ENV`] from `base`
+/// (absolute paths only), its state folder
+/// (`$XDG_STATE_HOME/exponential-desktop/secrets`, else under
+/// `$HOME/.local/state`) and `config`.
+pub fn secrets_env(base: &[(OsString, OsString)], config: Option<&Path>) -> Vec<(OsString, OsString)> {
+    let get = |k: &str| base.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()).filter(|v| !v.is_empty());
+    let mut env: Vec<(OsString, OsString)> = SECRETS_ENV.iter().filter_map(|k| Some((OsString::from(k), get(k)?))).filter(|(k, v)| k == "DBUS_SESSION_BUS_ADDRESS" || Path::new(v).is_absolute()).collect();
+    let state_home = get("XDG_STATE_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).or_else(|| get("HOME").map(PathBuf::from).filter(|p| p.is_absolute()).map(|h| h.join(".local/state")));
+    if let Some(state_home) = state_home {
+        env.push((SECRETS_STATE_ENV.into(), state_home.join("exponential-desktop").join("secrets").into_os_string()));
+    }
+    if let Some(config) = config {
+        env.push((SECRETS_CONFIG_ENV.into(), config.as_os_str().to_owned()));
+    }
+    env
+}
+
 /// Where eDE's programs are: next to this compositor, else `/usr/bin`
 /// (`/usr/libexec` for the portal), else `PATH`.
 fn installed(name: &str, libexec: bool) -> String {
@@ -214,15 +242,16 @@ fn installed(name: &str, libexec: bool) -> String {
     dirs.iter().map(|d| d.join(name)).find(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| name.to_string())
 }
 
-/// The session's helpers, as their units ran them.
-pub fn session_specs() -> Vec<Spec> {
+/// The session's helpers, as their units ran them; with `secrets` (#EDE-316,
+/// `[secrets] enabled`) the secret manager too.
+pub fn session_specs(secrets: bool) -> Vec<Spec> {
     let mut portal_env = Vec::new();
     if Path::new(PIPEWIRE_SYSTEM).join("client.conf").is_file() {
         portal_env.push(("PIPEWIRE_CONFIG_DIR".to_string(), PIPEWIRE_SYSTEM.to_string()));
     }
     let mut specs = vec![
         Spec {
-            name: "exponential-shell".into(),
+            name: SHELL.into(),
             argv: vec![installed("exponential-ui", false), "supervise".into(), "--".into(), installed("exponential-shell", false)],
             channel: Some(Channel::Root),
             wayland: Some(Wayland::Asked(Kind::Shell)),
@@ -244,9 +273,23 @@ pub fn session_specs() -> Vec<Spec> {
             wayland: None,
             env: portal_env,
         },
-        // #EDE-172 (P13): no services.sock; connections come over its intake.
-        Spec { name: "exponential-services".into(), argv: vec![installed("exponential-services", false), "serve".into()], channel: Some(Channel::Intake), wayland: None, env: vec![("RUST_LOG".into(), "info".into())] },
     ];
+    // #EDE-316: the secret manager, before the services daemon (which then
+    // gets its link intake, [`crate::services`]). Its channel is a bound
+    // child grant with no capability: the one the sealed prompt answers.
+    if secrets {
+        specs.push(Spec {
+            name: crate::services::SECRETS.into(),
+            argv: vec![installed(crate::services::SECRETS, false), "serve".into()],
+            channel: Some(Channel::Child { session: crate::services::SECRETS.into(), capabilities: vec![] }),
+            wayland: None,
+            env: vec![],
+        });
+    }
+    specs.extend([
+        // #EDE-172 (P13): no services.sock; connections come over its intake.
+        Spec { name: crate::services::SERVICES.into(), argv: vec![installed("exponential-services", false), "serve".into()], channel: Some(Channel::Intake), wayland: None, env: vec![("RUST_LOG".into(), "info".into())] },
+    ]);
     // #EDE-227: the app as the session's component, the login's holder
     // (its account, install, keys, device and coding sessions). Started
     // here, it is known: the root token from it is root's with no prompt
@@ -257,6 +300,36 @@ pub fn session_specs() -> Vec<Spec> {
     specs
 }
 
+/// #EDE-316: `link` (a link intake) at [`crate::services::LINK_FD`] in the
+/// helper, named by [`crate::services::LINK_FD_ENV`]; without one, neither.
+fn hand_over_link(command: &mut Command, link: Option<OwnedFd>) -> std::io::Result<()> {
+    use std::os::{fd::AsRawFd, unix::process::CommandExt};
+    let Some(link) = link else {
+        command.env_remove(crate::services::LINK_FD_ENV);
+        return Ok(());
+    };
+    // Above every number the helper gets, as `hand_over` does.
+    // Safety: fcntl on a descriptor this function owns; the copy is ours.
+    let raw = unsafe { libc::fcntl(link.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 10) };
+    if raw < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // Safety: a new descriptor nothing else owns.
+    let link = unsafe { <OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(raw) };
+    command.env(crate::services::LINK_FD_ENV, crate::services::LINK_FD.to_string());
+    // Safety: dup2 only, between fork and exec, from a descriptor this
+    // closure owns above the target; the copy stays open across exec.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::dup2(link.as_raw_fd(), crate::services::LINK_FD) != crate::services::LINK_FD {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    Ok(())
+}
+
 /// #EDE-227: the component's spec when `path` is an installed program.
 pub fn app_spec(path: &str) -> Option<Spec> {
     Path::new(path).is_file().then(|| Spec { name: APP.into(), argv: vec![path.to_string()], channel: None, wayland: None, env: vec![] })
@@ -264,6 +337,9 @@ pub fn app_spec(path: &str) -> Option<Spec> {
 
 /// The polkit agent's helper name.
 pub const POLKIT: &str = "exponential-polkit-agent";
+
+/// The shell's helper name (its supervisor's channel is root's).
+pub const SHELL: &str = "exponential-shell";
 
 /// #EDE-227: the component's helper name (its scope's, its log's).
 pub const APP: &str = "exponential-app";
@@ -447,7 +523,7 @@ impl Ede {
             // #EDE-322: units mode: the polkit agent alone, as in
             // compositor mode (its unit's copy finds no channel and ends).
             self.helpers.journal = true;
-            let Some(spec) = session_specs().into_iter().find(|s| s.name == POLKIT) else { return };
+            let Some(spec) = session_specs(false).into_iter().find(|s| s.name == POLKIT) else { return };
             tracing::info!(helper = spec.name, "units mode: the compositor starts the polkit agent itself");
             let now = Instant::now();
             self.helpers.running.push(Running { spec, child: None, conn: None, grant: None, unit: None, started: now, respawns: 0, retry_at: now, starts: 0 });
@@ -458,7 +534,7 @@ impl Ede {
             return;
         }
         self.helpers.journal = true;
-        self.start_helpers_with(session_specs());
+        self.start_helpers_with(session_specs(self.config.secrets.enabled));
     }
 
     /// Starts `specs` as the compositor's helpers (a test's own list).
@@ -519,13 +595,20 @@ impl Ede {
             }
         };
         let base = self.helpers.base_env.clone().unwrap_or_else(|| std::env::vars_os().collect());
-        cmd.env_clear().envs(pinned_env(base));
+        // #EDE-316: the secret manager gets an allow list, not the person's
+        // environment, and the folders the compositor resolved.
+        let secrets = name == crate::services::SECRETS;
+        if secrets {
+            cmd.env_clear().envs(secrets_env(&base, self.config_path.as_deref()));
+        } else {
+            cmd.env_clear().envs(pinned_env(base));
+        }
         // The displays, as every client of ours gets them.
-        if let Some(socket) = &self.socket_name {
+        if let Some(socket) = self.socket_name.as_ref().filter(|_| !secrets) {
             cmd.env("WAYLAND_DISPLAY", socket);
         }
         #[cfg(feature = "xwayland")]
-        if let Some(n) = self.xdisplay {
+        if let Some(n) = self.xdisplay.filter(|_| !secrets) {
             cmd.env("DISPLAY", format!(":{n}"));
             if let Some(xauthority) = self.xauthority(crate::desk::DeskId::PERSON) {
                 cmd.env("XAUTHORITY", xauthority);
@@ -587,6 +670,10 @@ impl Ede {
             },
             None => None,
         };
+        // #EDE-316: the secrets helper and, while it is one of ours, the
+        // services daemon get a link intake ([`crate::services`]).
+        let linked = spec.name == crate::services::SECRETS || (spec.name == crate::services::SERVICES && self.helpers.running.iter().any(|r| r.spec.name == crate::services::SECRETS));
+        let link = if linked { self.secrets_link_intake(&spec.name) } else { None };
         let wayland = match spec.wayland {
             Some(Wayland::AtStart(kind)) => self.helper_wayland_client(kind),
             _ => None,
@@ -605,7 +692,7 @@ impl Ede {
             Some((client, fd)) => (Some(client), Some(fd)),
             None => (None, None),
         };
-        let started = ede_protocol::process::hand_over(&mut cmd, fd, wayland_fd).and_then(|()| cmd.spawn());
+        let started = ede_protocol::process::hand_over(&mut cmd, fd, wayland_fd).and_then(|()| hand_over_link(&mut cmd, link)).and_then(|()| cmd.spawn());
         drop(cmd);
         let r = &mut self.helpers.running[i];
         match started {

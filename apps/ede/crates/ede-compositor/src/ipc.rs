@@ -1235,7 +1235,8 @@ impl Ede {
                 if self.ipc.cu_minted(&grant.token) && !self.screen_run_allows(&grant.session_id, grant.run_id.as_ref()) {
                     return Err(fail(ErrorCode::Forbidden, "the person has not allowed this run to use their screen (confirm_screen_run)"));
                 }
-                let fd = self.services_open(&grant.session_id, capabilities)?;
+                let person = self.ipc_is_shell(id);
+                let fd = self.services_open(&grant.session_id, capabilities, person)?;
                 if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
                     c.pending_fd = Some(fd);
                 }
@@ -1912,6 +1913,8 @@ impl Ede {
         // token is gated are decided at the start.
         config.session.helpers = self.config.session.helpers;
         config.control.consent = self.config.control.consent;
+        // #EDE-316: whether the secrets helper runs is decided at the start.
+        config.secrets = self.config.secrets.clone();
         let kb = config.keyboard.clone();
         self.config = config;
         let keyboard = self.desk.seat.get_keyboard().unwrap();

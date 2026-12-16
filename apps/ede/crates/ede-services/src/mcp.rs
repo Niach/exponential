@@ -45,10 +45,11 @@ pub fn audit_path() -> PathBuf {
     base.join("exponential-desktop").join("mcp-audit.jsonl")
 }
 
-/// `<domain>_<action>` and `<domain>_get`.
+/// `<domain>_<action>` and `<domain>_get`. #EDE-316: never of a
+/// person-only domain (`secrets`): agents get no tool for it.
 pub fn tools(registry: &Registry) -> Vec<Value> {
     let mut out = Vec::new();
-    for name in registry.names() {
+    for name in registry.names_for(false) {
         let s = registry.service(name).unwrap();
         out.push(json!({"name": format!("{name}_get"), "description": format!("{} The current state.", s.description()), "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}}));
         for a in s.actions() {
@@ -61,7 +62,7 @@ pub fn tools(registry: &Registry) -> Vec<Value> {
 
 /// `(domain, action)` of a tool name; `None` for `<domain>_get`.
 pub fn split_tool(registry: &Registry, tool: &str) -> Option<(String, Option<String>)> {
-    for name in registry.names() {
+    for name in registry.names_for(false) {
         if let Some(rest) = tool.strip_prefix(name).and_then(|r| r.strip_prefix('_')) {
             return Some((name.to_string(), if rest == "get" { None } else { Some(rest.to_string()) }));
         }
@@ -113,15 +114,16 @@ impl emcp::ToolProvider for Provider {
         let held = self.inner.grants.lock().unwrap_or_else(|p| p.into_inner()).get(&session).cloned().unwrap_or_default();
         let (status, error, out) = match split_tool(&self.registry, name) {
             None => (CallStatus::Invalid, Some("unknown_tool"), result(format!("no tool {name}"), Value::Null, true)),
-            Some((domain, None)) => match self.registry.snapshot(&domain) {
-                Some(snapshot) => (CallStatus::Ok, None, result(snapshot.to_string(), snapshot, false)),
-                None => (CallStatus::Failed, Some("failed"), result(format!("no domain {domain}"), Value::Null, true)),
+            Some((domain, None)) => match self.registry.snapshot_as(&domain, false) {
+                Ok(snapshot) => (CallStatus::Ok, None, result(snapshot.to_string(), snapshot, false)),
+                Err(e) => (CallStatus::Failed, Some("failed"), result(e.to_string(), Value::Null, true)),
             },
             Some((domain, Some(action))) => match self.registry.call(&domain, &action, &arguments, &held) {
                 Ok(v) => (CallStatus::Ok, None, result(v.to_string(), v, false)),
                 Err(CallError::Denied(cap)) => (CallStatus::Denied, Some("denied"), result(format!("{name} needs the {} capability, which this session does not hold", cap.as_str()), Value::Null, true)),
                 Err(CallError::Invalid(m)) => (CallStatus::Invalid, Some("invalid"), result(m, Value::Null, true)),
                 Err(CallError::Unknown(m)) => (CallStatus::Invalid, Some("unknown_tool"), result(m, Value::Null, true)),
+                Err(e @ CallError::NotPerson) => (CallStatus::Denied, Some("denied"), result(e.to_string(), Value::Null, true)),
                 Err(CallError::Failed(m)) => (CallStatus::Failed, Some("failed"), result(m, Value::Null, true)),
             },
         };
