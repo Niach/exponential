@@ -502,7 +502,7 @@ pub fn remove_worktree(clone: &Path, worktree: &Path, op: &str, verified: &Verif
     // #FEED-405: never while a save reads the tree; a save that got here
     // first moved `HEAD`, which the guards below see.
     let refused = |detail: String| GitError { op: op.to_string(), detail };
-    let _lock = guard::lock(worktree, guard::SHORT_WAIT).map_err(refused)?;
+    let _lock = guard::lock(worktree, guard::LONG_WAIT).map_err(refused)?;
     guard::settle(worktree).map_err(refused)?;
     if let Some(detail) = removal_refused(clone, worktree, verified) {
         return Err(GitError { op: op.to_string(), detail });
@@ -536,6 +536,42 @@ pub fn remove_worktree(clone: &Path, worktree: &Path, op: &str, verified: &Verif
         return Err(restore(err.detail));
     }
     Ok(())
+}
+
+/// #FEED-405: a person removes `worktree` with whatever is in it (the
+/// settings screen asked first): no checks, but the same lock and note as
+/// [`remove_worktree`], so no save reads it half deleted. The branch stays.
+pub fn force_remove_worktree(clone: &Path, worktree: &Path) -> Result<(), String> {
+    let _lock = guard::lock(worktree, guard::LONG_WAIT)?;
+    // A folder git cannot read has no save to mislead.
+    if let Err(err) = guard::mark_removing(worktree) {
+        log::info!("{}: removed without a note: {err}", worktree.display());
+    }
+    let path = worktree.to_string_lossy();
+    run_git(
+        Some(clone),
+        &["-c", "core.longpaths=true", "worktree", "remove", "--force", &path],
+        None,
+        "git worktree remove",
+    )
+    .map(|_| ())
+    .map_err(|err| err.detail)
+}
+
+/// #FEED-405: the folder of `clone`'s worktrees goes with everything in it,
+/// each one under its lock and noted like in [`force_remove_worktree`].
+pub fn remove_worktrees_dir(clone: &Path) -> io::Result<()> {
+    let worktrees = crate::git_worktree::worktrees_dir(clone);
+    for dir in std::fs::read_dir(&worktrees)?.flatten().map(|entry| entry.path()) {
+        if !dir.join(".git").exists() {
+            continue;
+        }
+        let _lock = guard::lock(&dir, guard::LONG_WAIT).map_err(io::Error::other)?;
+        let _ = guard::mark_removing(&dir);
+        remove_contents(&dir)?;
+        remove_tree(&dir)?;
+    }
+    remove_tree(&worktrees)
 }
 
 #[cfg(test)]

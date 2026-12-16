@@ -153,7 +153,7 @@ fn remove_locked(cleanup: &RunCleanup, live: &LiveHolders) -> CleanupOutcome {
         return CleanupOutcome::Skipped(SkipReason::GitFailed("HEAD unreadable".to_string()));
     };
     // #FEED-405: a removal cut short earlier reads as tracked changes.
-    if let Err(detail) = crate::worktree_guard::lock(&cleanup.worktree, crate::worktree_guard::SHORT_WAIT)
+    if let Err(detail) = crate::worktree_guard::lock(&cleanup.worktree, crate::worktree_guard::LONG_WAIT)
         .and_then(|_lock| crate::worktree_guard::settle(&cleanup.worktree))
     {
         return CleanupOutcome::Skipped(SkipReason::GitFailed(detail));

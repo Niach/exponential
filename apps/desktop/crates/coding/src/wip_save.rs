@@ -66,21 +66,30 @@ pub fn save_tracked_wip_commit(worktree: &Path) -> WipSave {
 }
 
 fn save(worktree: &Path, add: &[&str], message: &str) -> WipSave {
+    save_locked(worktree, add, message).unwrap_or_else(|why| {
+        log::warn!("WIP save in {} refused: {why}", worktree.display());
+        crate::auto_push::tell_incomplete(worktree, &why);
+        WipSave::Failed(why)
+    })
+}
+
+/// Err = the tree is incomplete ([`guard::incomplete`]): nothing was saved.
+fn save_locked(worktree: &Path, add: &[&str], message: &str) -> Result<WipSave, String> {
     // A worktree has a `.git` FILE, a clone a `.git` dir; a scratch dir has
     // neither (and may sit inside some unrelated repo, which is not ours).
     if !worktree.join(".git").exists() {
-        return WipSave::NotARepo;
+        return Ok(WipSave::NotARepo);
     }
     // #FEED-405: never while the worktree is being removed or made.
     let _lock = match guard::lock(worktree, guard::LONG_WAIT) {
         Ok(lock) => lock,
-        Err(detail) => return WipSave::Failed(detail),
+        Err(detail) => return Ok(WipSave::Failed(detail)),
     };
     if !worktree.join(".git").exists() {
-        return WipSave::NotARepo;
+        return Ok(WipSave::NotARepo);
     }
     if let Err(detail) = guard::settle(worktree) {
-        return WipSave::Failed(detail);
+        return Ok(WipSave::Failed(detail));
     }
     let tracked_only = add.contains(&"-u");
     let nothing_to_save = |state: DirtyState| match state {
@@ -89,7 +98,7 @@ fn save(worktree: &Path, add: &[&str], message: &str) -> WipSave {
         DirtyState::TrackedChanges => false,
     };
     if nothing_to_save(worktree_dirty_state(worktree)) {
-        return WipSave::Clean;
+        return Ok(WipSave::Clean);
     }
     // FEED-67: a Stop mid-rebase leaves HEAD detached. A commit there lands
     // on no branch, the tree then reads clean and run cleanup removes the
@@ -97,43 +106,38 @@ fn save(worktree: &Path, add: &[&str], message: &str) -> WipSave {
     // what cleanup keeps, so leave it be.
     let branch = current_branch(worktree);
     if branch.as_deref() == Some("HEAD") {
-        return WipSave::Failed(
+        return Ok(WipSave::Failed(
             "detached HEAD (a rebase or checkout in progress) — the uncommitted work stays in the worktree"
                 .to_string(),
-        );
+        ));
     }
     // #EXP-2059: files still at the state BEFORE `HEAD` are no work; saved,
     // they would be the revert of `HEAD`.
     let stale = match crate::stale_worktree::bring_up_to_head(worktree) {
         Ok(stale) => stale,
-        Err(detail) => return WipSave::Failed(detail),
+        Err(detail) => return Ok(WipSave::Failed(detail)),
     };
     match guard::incomplete(worktree) {
         Ok(None) => {}
-        Ok(Some(why)) => {
-            log::warn!("WIP save in {} refused: {why}", worktree.display());
-            crate::auto_push::tell_incomplete(worktree, &why);
-            return WipSave::Failed(why);
-        }
-        Err(detail) => return WipSave::Failed(detail),
+        Ok(Some(why)) => return Err(why),
+        Err(detail) => return Ok(WipSave::Failed(detail)),
     }
     let mut message = message.to_string();
     if let Some(stale) = &stale {
         log::warn!("WIP save in {}: {}", worktree.display(), stale.note());
         if nothing_to_save(worktree_dirty_state(worktree)) {
-            return WipSave::Clean;
+            return Ok(WipSave::Clean);
         }
         message = format!("{message}\n\n{}\n", stale.note());
     }
-    let message = message.as_str();
     if tracked_only {
         if let Err(err) = run_git(Some(worktree), add, None, "git add") {
-            return WipSave::Failed(err.detail);
+            return Ok(WipSave::Failed(err.detail));
         }
     } else {
         let (paths, skipped) = match crate::auto_push::stop_save_paths(worktree) {
             Ok(selected) => selected,
-            Err(detail) => return WipSave::Failed(detail),
+            Err(detail) => return Ok(WipSave::Failed(detail)),
         };
         if !skipped.is_empty() {
             log::info!(
@@ -143,16 +147,25 @@ fn save(worktree: &Path, add: &[&str], message: &str) -> WipSave {
             );
         }
         if paths.is_empty() {
-            return WipSave::Clean;
+            return Ok(WipSave::Clean);
         }
         for chunk in paths.chunks(ADD_CHUNK) {
             let mut args = vec!["--literal-pathspecs", "add", "-A", "--"];
             args.extend(chunk.iter().map(String::as_str));
             if let Err(err) = run_git(Some(worktree), &args, None, "git add (WIP)") {
-                return WipSave::Failed(err.detail);
+                return Ok(WipSave::Failed(err.detail));
             }
         }
     }
+    let mark = run_git(Some(worktree), &["write-tree"], None, "git write-tree (WIP)")
+        .map_err(|err| err.detail)
+        .and_then(|tree| guard::checked_mark(worktree, tree.trim()));
+    match mark {
+        Ok(mark) if mark.is_empty() => {}
+        Ok(mark) => message = format!("{}\n{mark}", message.trim_end()),
+        Err(detail) => return Ok(WipSave::Failed(detail)),
+    }
+    let message = message.as_str();
     let commit = |identity: &[&str]| {
         let mut args: Vec<&str> = identity.to_vec();
         args.extend([
@@ -168,15 +181,15 @@ fn save(worktree: &Path, add: &[&str], message: &str) -> WipSave {
     };
     if let Err(err) = commit(&[]) {
         if !is_missing_identity(&err.detail) {
-            return WipSave::Failed(err.detail);
+            return Ok(WipSave::Failed(err.detail));
         }
         if let Err(err) = commit(&["-c", FALLBACK_NAME, "-c", FALLBACK_EMAIL]) {
-            return WipSave::Failed(err.detail);
+            return Ok(WipSave::Failed(err.detail));
         }
     }
-    WipSave::Committed {
+    Ok(WipSave::Committed {
         branch: branch.unwrap_or_else(|| "HEAD".to_string()),
-    }
+    })
 }
 
 /// `git rev-parse --abbrev-ref HEAD`: the branch name, `HEAD` when detached,

@@ -833,6 +833,8 @@ fn create_at(
     // that exists instead of demanding our own path.
     if let Some(existing) = checked_out_at(clone, branch) {
         if !same_path(&existing, clone) {
+            // #FEED-405: a sibling whose removal was cut short is made whole.
+            let _lock = (!same_path(&existing, &worktree)).then(|| settled(&existing)).transpose()?;
             refresh_worktree_stamp(&existing);
             return Ok(existing);
         }

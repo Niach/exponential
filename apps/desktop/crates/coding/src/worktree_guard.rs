@@ -28,18 +28,19 @@ use std::time::{Duration, Instant};
 use crate::auto_push::git_dir;
 use crate::git_worktree::run_git;
 
-/// How long a save or a launch waits for a removal (a big build dir takes a
-/// while to delete).
+/// How long a save, a removal or a launch waits for another one (a big build
+/// dir takes a while to delete, a snapshot to push).
 pub const LONG_WAIT: Duration = Duration::from_secs(300);
-/// How long a removal or a background snapshot waits: both come again.
+/// How long a background snapshot waits: it comes again.
 pub const SHORT_WAIT: Duration = Duration::from_secs(10);
 
 const POLL: Duration = Duration::from_millis(50);
 const LOCKS_DIR: &str = ".exp-locks";
 const REMOVING: &str = "exp-removing";
 
-/// Paths per git argv (well under any OS argv limit).
-const PATH_CHUNK: usize = 200;
+/// The line a save carries that deletes most of the top level and passed
+/// [`incomplete`] (the session staged it): [`incomplete_commit`] trusts it.
+const CHECKED: &str = "Exp-Worktree: complete";
 
 /// The held lock of one worktree; dropping it releases.
 #[derive(Debug)]
@@ -142,33 +143,47 @@ pub fn settle(worktree: &Path) -> Result<usize, String> {
         return Ok(0);
     }
     let git = |args: &[&str], op: &str| run_git(Some(worktree), args, None, op).map_err(|err| err.detail);
-    let out = git(&["ls-files", "-z", "--deleted"], "git ls-files --deleted")?;
-    let missing: Vec<&str> = out.split('\0').filter(|path| !path.is_empty()).collect();
-    for chunk in missing.chunks(PATH_CHUNK) {
-        let mut args = vec!["--literal-pathspecs", "-c", "core.longpaths=true", "checkout", "--"];
-        args.extend_from_slice(chunk);
-        git(&args, "git checkout (restore after a removal cut short)")?;
+    let missing = || {
+        git(&["ls-files", "-z", "--deleted"], "git ls-files --deleted")
+            .map(|out| out.split('\0').filter(|path| !path.is_empty()).count())
+    };
+    let before = missing()?;
+    if before > 0 {
+        // Never forced: it fills in what is missing and fails on each file
+        // edited since, which stays; so only what is still missing counts.
+        let filled = git(&["-c", "core.longpaths=true", "checkout-index", "--all", "--quiet", "--index"], "git checkout-index");
+        let left = missing()?;
+        if left > 0 {
+            return Err(format!("{left} file(s) of a removal cut short are not back: {}", filled.err().unwrap_or_default()));
+        }
     }
     std::fs::remove_file(&note).map_err(|err| format!("the removal note: {err}"))?;
-    log::warn!("{}: its removal was cut short, {} file(s) restored", worktree.display(), missing.len());
-    Ok(missing.len())
+    log::warn!("{}: its removal was cut short, {before} file(s) restored", worktree.display());
+    Ok(before)
 }
 
 /// Why `worktree` looks like a half-removed one, `None` when its changes
 /// read as a session's work: more than half of the top-level entries of
 /// `HEAD` are gone, a whole directory among them, every tracked change is a
-/// deletion and none is staged. A session's own large deletion (below the
+/// deletion, none is staged and there is no new file (build output aside: a
+/// missing `.gitignore` lists it). A session's own large deletion (below the
 /// top level, a few top-level directories, anything staged, or along with
-/// edits) is work.
+/// edits or new files) is work.
 pub fn incomplete(worktree: &Path) -> Result<Option<String>, String> {
     let git = |args: &[&str], op: &str| run_git(Some(worktree), args, None, op).map_err(|err| err.detail);
     let status = git(
-        &["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=no", "--no-renames"],
+        &["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--no-renames"],
         "git status (complete?)",
     )?;
     let mut deleted = 0usize;
     let mut tops: BTreeSet<&str> = BTreeSet::new();
     for entry in status.split('\0').filter(|entry| !entry.is_empty()) {
+        if let Some(new) = entry.strip_prefix("?? ") {
+            if new.split('/').any(crate::worktree_lifecycle::is_build_output_name) {
+                continue;
+            }
+            return Ok(None);
+        }
         let Some(path) = entry.strip_prefix(" D ") else {
             return Ok(None);
         };
@@ -193,10 +208,19 @@ pub fn incomplete_commit(worktree: &Path, parent: &str, commit: &str) -> Result<
     if fields.is_empty() || fields.chunks(2).any(|change| change[0] != "D") {
         return Ok(None);
     }
+    if git(&["log", "-1", "--format=%b", commit], "git log (snapshot)").is_ok_and(|body| body.lines().any(|line| line == CHECKED)) {
+        return Ok(None);
+    }
     let kept = git(&["ls-tree", "-z", "--name-only", commit], "git ls-tree (snapshot)")?;
     let kept: BTreeSet<&str> = kept.split('\0').collect();
     let tree = git(&["ls-tree", "-z", parent], "git ls-tree (snapshot's parent)")?;
     Ok(mostly_gone(&tree, fields.len() / 2, |name| !kept.contains(name)))
+}
+
+/// What a save of `tree` on `HEAD` adds to its message: [`CHECKED`] when the
+/// tree would read as half removed, else nothing.
+pub fn checked_mark(worktree: &Path, tree: &str) -> Result<String, String> {
+    Ok(incomplete_commit(worktree, "HEAD", tree)?.map_or_else(String::new, |_| format!("\n{CHECKED}\n")))
 }
 
 /// Whether `gone` names more than half of the top-level entries of `tree`
@@ -353,6 +377,27 @@ mod tests {
         assert_eq!(incomplete_commit(&worktree, "HEAD^", "HEAD").unwrap(), None);
     }
 
+    /// A resume skips such a snapshot and keeps the commits under it.
+    #[test]
+    fn a_resume_skips_a_half_removed_snapshot_and_keeps_the_commits_under_it() {
+        let (root, clone, worktree) = fixture("resume");
+        let origin = root.0.join("origin.git");
+        git(&root.0, &["clone", "-q", "--bare", clone.to_str().unwrap(), origin.to_str().unwrap()]);
+        git(&clone, &["remote", "add", "origin", origin.to_str().unwrap()]);
+        let start = git(&worktree, &["rev-parse", "HEAD"]);
+        std::fs::write(worktree.join("docs/1.txt"), "agent work\n").unwrap();
+        git(&worktree, &["commit", "-qam", "agent work"]);
+        half_removed(&worktree);
+        git(&worktree, &["commit", "-qam", crate::wip_save::WIP_COMMIT_MESSAGE]);
+        git(&worktree, &["push", "-q", "origin", "HEAD:refs/exp-wip/exp/A-1"]);
+        git(&worktree, &["reset", "-q", "--hard", &start]);
+        let restored = crate::auto_push::restore_wip(&clone, &worktree, "exp/A-1", None);
+        assert!(matches!(&restored, crate::auto_push::WipRestore::Skipped(why) if why.contains("half-removed")), "{restored:?}");
+        assert_eq!(git(&worktree, &["log", "-1", "--format=%s"]), "agent work");
+        assert_eq!(git(&worktree, &["status", "--porcelain"]), "");
+        assert_eq!(std::fs::read_to_string(worktree.join("docs/1.txt")).unwrap(), "agent work\n");
+    }
+
     /// Both really racing, many times: the branch never gets a deletion.
     #[test]
     fn a_save_and_a_removal_racing_never_commit_a_deletion() {
@@ -431,6 +476,14 @@ mod tests {
         let (_root, _clone, worktree) = fixture("own-staged");
         git(&worktree, &["rm", "-rq", "docs", "samples", "scripts", "packages", "README.md"]);
         assert!(matches!(save_tracked_wip_commit(&worktree), WipSave::Committed { .. }));
+        assert_eq!(incomplete_commit(&worktree, "HEAD^", "HEAD").unwrap(), None, "a checked save is restored");
+
+        let (_root, _clone, worktree) = fixture("own-moved");
+        std::fs::create_dir_all(worktree.join("new")).unwrap();
+        for dir in DIRS {
+            std::fs::rename(worktree.join(dir), worktree.join("new").join(dir)).unwrap();
+        }
+        assert!(matches!(save_wip_commit(&worktree), WipSave::Committed { .. }));
 
         let (_root, _clone, worktree) = fixture("own-edits");
         half_removed(&worktree);
