@@ -227,6 +227,8 @@ export const ciRouter = router({
         githubStatuses: z.boolean().optional(),
         actionsRunners: z.boolean().optional(),
         pullRequestSecrets: z.boolean().optional(),
+        // #EXP-2377: 0 = no cap.
+        maxRunning: z.number().int().min(0).max(64).optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -240,7 +242,9 @@ export const ciRouter = router({
         ...(input.githubStatuses !== undefined ? { githubStatuses: input.githubStatuses } : {}),
         ...(input.actionsRunners !== undefined ? { actionsRunners: input.actionsRunners } : {}),
         ...(input.pullRequestSecrets !== undefined ? { pullRequestSecrets: input.pullRequestSecrets } : {}),
+        ...(input.maxRunning ? { maxRunning: input.maxRunning } : {}),
       }
+      if (input.maxRunning === 0) delete next.maxRunning
       await ctx.db.transaction(async (tx) => {
         await tx.update(repositories).set({ ciConfig: next }).where(eq(repositories.id, repo.id))
         // #EXP-2180: who let pull request runs take the secrets (or stopped it).

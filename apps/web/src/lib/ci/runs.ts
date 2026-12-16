@@ -836,6 +836,9 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
         (run) => [run.id, run.repositoryId]
       )
     )
+    // #EXP-2377: a repository's `maxRunning` caps its jobs running (or
+    // dispatched) at once over every runner, so one repo never fills them all.
+    const repoBusy = await repositoryLoad([...new Set(runRepos.values())], staleBefore)
     const expected = await expectedDurations(
       teamId,
       [...new Set(runRepos.values())],
@@ -849,7 +852,9 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
       while ((busy.get(runner.id) ?? 0) < spec.slots) {
         // Each run's claim for this runner; the best of them wins.
         let best: SpecJob | null = null
+        let bestRun: string | undefined
         for (const runId of runIds) {
+          if (repoBusy.full(runRepos.get(runId))) continue
           const rows = rowsByRun.get(runId)!
           // Jobs dispatched to someone else (and not stale) are not claimable here.
           const claimable = rows.filter(
@@ -863,7 +868,10 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
           const outcome = schedule(state, `claim`, { runner: runner.id }, now.getTime())
           const jobId = outcome.result?.job as string | null | undefined
           const job = jobId ? state.jobs.find((j) => j.id === jobId) : undefined
-          if (job && (!best || claimOrder(job, best) < 0)) best = job
+          if (job && (!best || claimOrder(job, best) < 0)) {
+            best = job
+            bestRun = runId
+          }
         }
         if (!best) break
         const jobId = best.id
@@ -889,11 +897,57 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
           onDuplicate: `reuse`,
         })
         busy.set(runner.id, (busy.get(runner.id) ?? 0) + 1)
+        repoBusy.add(bestRun ? runRepos.get(bestRun) : undefined)
         dispatched++
       }
     }
   }
   return dispatched
+}
+
+/** #EXP-2377: `ci_config.maxRunning` (a positive integer; unset = no cap). */
+export function repoMaxRunning(config: RepositoryCiConfig | null | undefined): number | null {
+  const max = config?.maxRunning
+  return typeof max === `number` && Number.isInteger(max) && max > 0 ? max : null
+}
+
+/** The capped repositories' load: jobs running, or dispatched and not stale
+ *  yet, over every runner. `full` = no more may start; `add` = one dispatched. */
+async function repositoryLoad(repositoryIds: readonly string[], staleBefore: Date) {
+  const caps = new Map<string, number>()
+  const load = new Map<string, number>()
+  if (repositoryIds.length > 0) {
+    for (const repo of await db
+      .select({ id: repositories.id, ciConfig: repositories.ciConfig })
+      .from(repositories)
+      .where(inArray(repositories.id, [...repositoryIds]))) {
+      const max = repoMaxRunning(repo.ciConfig as RepositoryCiConfig)
+      if (max !== null) caps.set(repo.id, max)
+    }
+  }
+  if (caps.size > 0) {
+    const rows = await db
+      .select({ repositoryId: ciRuns.repositoryId, count: sql<number>`count(*)::int` })
+      .from(ciJobs)
+      .innerJoin(ciRuns, eq(ciRuns.id, ciJobs.runId))
+      .where(
+        and(
+          inArray(ciRuns.repositoryId, [...caps.keys()]),
+          or(eq(ciJobs.status, `in_progress`), and(eq(ciJobs.status, `queued`), gt(ciJobs.dispatchedAt, staleBefore)))
+        )
+      )
+      .groupBy(ciRuns.repositoryId)
+    for (const row of rows) load.set(row.repositoryId, row.count)
+  }
+  return {
+    full: (repositoryId: string | undefined) => {
+      const max = repositoryId ? caps.get(repositoryId) : undefined
+      return max !== undefined && (load.get(repositoryId!) ?? 0) >= max
+    },
+    add: (repositoryId: string | undefined) => {
+      if (repositoryId && caps.has(repositoryId)) load.set(repositoryId, (load.get(repositoryId) ?? 0) + 1)
+    },
+  }
 }
 
 // ── the runner's side ───────────────────────────────────────────────────
@@ -979,6 +1033,24 @@ export async function claimJob(args: { userId: string; deviceId: string; jobId: 
       .where(and(eq(ciJobs.runnerDeviceId, device.id), eq(ciJobs.status, `in_progress`)))
     const spec = runnerSpec(device, null)
     if (running >= spec.slots) return null
+    // #EXP-2377: the repository's cap, over every runner (one lock per
+    // repository, so two claims never both take its last place).
+    const [repo] = await tx
+      .select({ id: repositories.id, ciConfig: repositories.ciConfig })
+      .from(repositories)
+      .innerJoin(ciRuns, eq(ciRuns.repositoryId, repositories.id))
+      .where(eq(ciRuns.id, job.runId))
+      .limit(1)
+    const max = repoMaxRunning(repo?.ciConfig as RepositoryCiConfig | undefined)
+    if (repo && max !== null) {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`ci_repo:` + repo.id}))`)
+      const [{ repoRunning }] = await tx
+        .select({ repoRunning: sql<number>`count(*)::int` })
+        .from(ciJobs)
+        .innerJoin(ciRuns, eq(ciRuns.id, ciJobs.runId))
+        .where(and(eq(ciRuns.repositoryId, repo.id), eq(ciJobs.status, `in_progress`)))
+      if (repoRunning >= max) return null
+    }
     // Only THIS job is claimable: every other queued one is hidden.
     const state = runState(
       rows.map((row) => (row.id === job.id || row.status !== `queued` ? row : { ...row, status: `in_progress` as const })),

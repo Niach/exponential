@@ -454,6 +454,8 @@ object RunnerSettings {
         val TIMEOUT = runnerCopy("timeout")
         val MEMORY = runnerCopy("memory")
         val PAUSE = runnerCopy("pause")
+        /** #EXP-2816: the one line an unsupported device shows instead. */
+        val UNAVAILABLE = runnerCopy("unavailable")
         val NOTICE: Map<Notice, NoticeCopy> = Notice.entries.associateWith {
             NoticeCopy(runnerCopy("notice.${it.wire}.type"), runnerCopy("notice.${it.wire}.title"), runnerCopy("notice.${it.wire}.message"))
         }
@@ -580,6 +582,9 @@ object RunnerSettings {
     const val SPECIMEN_LABEL = "mint"
     const val SPECIMEN_PLATFORM = "linux"
     const val SPECIMEN_KIND = "desktop"
+    /** #EXP-2816 `specimen.unsupported`: the desktop app on Windows (runner off). */
+    const val SPECIMEN_UNSUPPORTED_KIND = "desktop"
+    const val SPECIMEN_UNSUPPORTED_PLATFORM = "windows"
     val SPECIMEN_CAPS = listOf("ci-runner")
     val SPECIMEN_SETTINGS = Settings(enabled = true, labels = listOf("gpu"), slots = 2, timeoutMin = 60)
 }
