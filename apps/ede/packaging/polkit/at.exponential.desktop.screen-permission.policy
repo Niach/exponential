@@ -4,9 +4,12 @@
 <!-- Exponential Desktop (#EDE-327): the CLI daemon's screen permission,
      kept by root in /var/lib/exponential-desktop/screen/<uid>. pkexec runs
      /usr/libexec/exponential-screen-permission for one argument per action:
-     `withdraw` the person may do at will; `restore` takes an administrator's
-     password every time (auth_admin, never _keep, so no cached
-     authorization restores it). 00-00-exponential-agent-spaces.rules
+     `withdraw` the person may do at will, also from outside the active
+     session (locked, switched away, logged out with the daemon lingering:
+     an off made from a phone must hold; it only ever writes the caller's
+     own record); `restore` takes an administrator's password every time in
+     the active session (auth_admin, never _keep, so no cached
+     authorization restores it) and is refused outside it. 00-00-exponential-agent-spaces.rules
      refuses both to a process of an agent space. -->
 <policyconfig>
   <vendor>Exponential</vendor>
@@ -15,8 +18,8 @@
     <description>Stop the Exponential CLI from using your screen without asking</description>
     <message>Stop Exponential from using your screen without asking</message>
     <defaults>
-      <allow_any>no</allow_any>
-      <allow_inactive>no</allow_inactive>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
       <allow_active>yes</allow_active>
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/exponential-screen-permission</annotate>

@@ -702,7 +702,7 @@ impl Ede {
         let token = self.ipc.clients.iter().find(|c| c.id == id).and_then(|c| c.token.clone());
         let channel = self.ipc.clients.iter().any(|c| c.id == id && c.channel);
         let anonymous = self.ipc.clients.iter().any(|c| c.id == id && c.anonymous);
-        if let Request::Hello { version, token: named } = &request {
+        if let Request::Hello { version, token: named, runs_on } = &request {
             if *version != PROTOCOL_VERSION {
                 return Err(fail(ErrorCode::Invalid, &format!("this compositor speaks ede-protocol v{PROTOCOL_VERSION}")));
             }
@@ -723,6 +723,10 @@ impl Ede {
             // #EDE-172 (P5'): the root token, presented on a socket
             // connection, goes through the gate: by who presents it.
             let principal = if named.is_some() && !channel && grant.session_id.as_str() == ROOT_SESSION && self.ipc.consent.on {
+                if let Some((pid, start, uid)) = self.ipc.clients.iter().find(|c| c.id == id).and_then(|c| c.peer.as_ref()).map(|p| (p.pid, p.start, p.uid)) {
+                    let said = crate::consent::runs_on_defaults(runs_on.as_ref(), crate::user_manager::home_of(uid).as_deref());
+                    self.ipc.consent.stated(pid, start, said);
+                }
                 match self.ipc_gate(id, call_id, None)? {
                     Some(principal) => principal,
                     None => return Ok(None),
@@ -754,6 +758,12 @@ impl Ede {
         let principal = self.ipc.clients.iter().find(|c| c.id == id).map_or(Principal::Root, |c| c.principal);
         if principal == Principal::ComputerUse {
             self.ipc_computer_use(&request)?;
+            // #EDE-327 (review V5): a process trusted without a question is
+            // checked again at every call it makes (one `smaps` read).
+            self.computer_use_recheck(id)?;
+        } else if let Some(maker) = self.ipc.cu_makers.get(&grant.token).copied() {
+            // And at every use of a grant it made, by whoever presents it.
+            self.computer_use_recheck_process(maker)?;
         }
         // #EDE-126: a space connection never reaches the arms below.
         let (desk, request) = if let Some(Scope::Space(session)) = self.ipc.clients.iter().find(|c| c.id == id).and_then(|c| c.scope.clone()) {
@@ -1011,9 +1021,6 @@ impl Ede {
                 if !principal.may_mint(&capabilities) {
                     return Err(fail(ErrorCode::Forbidden, "computer use mints {capture, input:person, ui} or [space], nothing wider"));
                 }
-                if principal == Principal::ComputerUse {
-                    self.computer_use_recheck(id)?;
-                }
                 let minted = Grant { token: new_token(), session_id, run_id, capabilities, expires_at };
                 if principal == Principal::ComputerUse {
                     self.ipc.cu_grants.insert(minted.token.clone());
@@ -1114,9 +1121,6 @@ impl Ede {
             Request::OpenChannel { session_id, capabilities, expires_at } => {
                 if principal == Principal::ComputerUse && (session_id.is_none() || capabilities.contains(&Capability::Space) || !principal.may_mint(&capabilities)) {
                     return Err(fail(ErrorCode::Forbidden, "computer use opens children of {capture, input:person, ui}, never root's own"));
-                }
-                if principal == Principal::ComputerUse {
-                    self.computer_use_recheck(id)?;
                 }
                 let opened = self.ipc_open_channel(&grant, session_id, capabilities, expires_at, now)?;
                 if principal == Principal::ComputerUse {
@@ -1377,7 +1381,19 @@ impl Ede {
     /// is checked again before it mints or opens anything; what changed
     /// ends what it holds.
     fn computer_use_recheck(&mut self, id: u64) -> Result<(), Failure> {
-        let Some((pid, start, uid)) = self.ipc.clients.iter().find(|c| c.id == id).and_then(|c| c.peer.as_ref()).map(|p| (p.pid, p.start, p.uid)) else { return Ok(()) };
+        let Some(process) = self.ipc.clients.iter().find(|c| c.id == id).and_then(|c| c.peer.as_ref()).map(|p| (p.pid, p.start)) else { return Ok(()) };
+        self.computer_use_recheck_process(process)
+    }
+
+    /// [`Ede::computer_use_recheck`] of process `(pid, start)`.
+    fn computer_use_recheck_process(&mut self, (pid, start): (u32, u64)) -> Result<(), Failure> {
+        // Safety: getuid has no preconditions; the person's processes are the compositor's user's.
+        let uid = unsafe { libc::getuid() };
+        // A maker that is gone (a daemon's update) left its grants as they
+        // were made: there is no process left to have changed.
+        if crate::peer::stat_of(pid).is_none_or(|(now, _)| now != start) {
+            return Ok(());
+        }
         if let Err(why) = self.ipc.consent.recheck(pid, start, uid) {
             let process = (pid, start);
             self.end_computer_use(|_, maker| maker == process, "a process trusted for the screen changed");

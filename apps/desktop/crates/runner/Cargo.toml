@@ -57,6 +57,10 @@ libc = { workspace = true }
 sha2 = { workspace = true }
 log = "0.4"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# #EDE-327 (review V8): the daemon states its data directory to eDE.
+ede-protocol = { path = "../ede-protocol" }
+
 [dev-dependencies]
 # #ERR-29: etalk's log capture, for the voice host's tests of its dead ends.
 etalk = { path = "../etalk", default-features = false, features = ["test-support"] }

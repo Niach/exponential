@@ -64,7 +64,7 @@ fn a_descriptor_arrives_with_its_reply_frame() {
     assert!(h.with(move |ede| ede.ipc_insert_root_channel(theirs)));
     raw.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     let send = |raw: &mut UnixStream, id, request| write_frame(raw, &serde_json::to_vec(&Call { id, request }).unwrap()).unwrap();
-    send(&mut raw, 1, Request::Hello { version: PROTOCOL_VERSION, token: None });
+    send(&mut raw, 1, Request::Hello { version: PROTOCOL_VERSION, token: None, runs_on: None });
     let hello: serde_json::Value = serde_json::from_slice(&read_frame(&mut raw).unwrap()).unwrap();
     let root = h.with(|ede| ede.ipc.root_grant().token);
     assert_eq!(hello["result"]["grant"], root.as_str(), "a channel's hello names the grant it holds: {hello}");
@@ -114,9 +114,9 @@ fn a_bound_grants_token_is_refused_at_hello() {
     assert!(apps.windows().is_ok());
     assert_eq!(code(h.ipc_with(grant.token.clone())), ErrorCode::Unauthorized, "its token is its id, not a bearer");
     let mut root = h.ipc();
-    assert_eq!(code(root.call(Request::Hello { version: PROTOCOL_VERSION, token: Some(grant.token.clone()) })), ErrorCode::Unauthorized);
+    assert_eq!(code(root.call(Request::Hello { version: PROTOCOL_VERSION, token: Some(grant.token.clone()), runs_on: None })), ErrorCode::Unauthorized);
     assert!(root.windows().is_ok(), "the refused hello left the connection as it was");
-    assert_eq!(code(apps.call(Request::Hello { version: PROTOCOL_VERSION, token: Some(root.token().clone()) })), ErrorCode::Forbidden, "a channel never takes another grant");
+    assert_eq!(code(apps.call(Request::Hello { version: PROTOCOL_VERSION, token: Some(root.token().clone()), runs_on: None })), ErrorCode::Forbidden, "a channel never takes another grant");
     assert_eq!(apps.hello.capabilities, [Capability::Capture, Capability::Ui]);
     let (ours, theirs) = UnixStream::pair().unwrap();
     h.with(move |ede| ede.ipc_insert(theirs));

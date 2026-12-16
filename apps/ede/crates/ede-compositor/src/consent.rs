@@ -351,11 +351,16 @@ pub fn examine(input: &Examine) -> (Examined, Vec<String>) {
         (Some(_), None) => Err("its user manager is not asked here".to_string()),
         (None, _) => Err("it is no service of the user manager".to_string()),
     };
-    let needed = std::fs::read(format!("/proc/{}/exe", input.pid)).map_err(|e| e.to_string()).and_then(|b| crate::user_manager::needed(&b));
+    let elf = std::fs::read(format!("/proc/{}/exe", input.pid)).map_err(|e| e.to_string()).and_then(|b| crate::elf::parse(&b));
     let judged = |cli: bool| -> Result<(), String> {
         let unit = unit.as_ref().map_err(Clone::clone)?;
-        let needed = needed.as_ref().map_err(|e| format!("its libraries: {e}"))?;
-        crate::user_manager::judge(unit, input.pid, (input.exe.dev, input.exe.ino), needed, &input.session, cli)
+        let elf = elf.as_ref().map_err(|e| format!("its binary: {e}"))?;
+        // #EDE-327 (review V5): the daemon is PIE with full RELRO, so its
+        // GOT is read-only once loaded ([`crate::signed::code_written`]).
+        if cli {
+            elf.hardened()?;
+        }
+        crate::user_manager::judge(unit, input.pid, (input.exe.dev, input.exe.ino), &elf.needed, &input.session, cli)
     };
     if let Some(rule) = &input.cli {
         match crate::signed::check_cli(input.pid, input.start, input.uid, &input.exe, &input.hash, &input.cgroup, rule) {
@@ -410,6 +415,41 @@ pub fn recheck(pid: u32, start: u64, unit: Option<&str>, uid: u32, cgroup: Optio
         };
         if crate::signed::service_unit(crate::signed::cgroup_path(&now), uid).as_deref() != Some(unit) {
             return Err(format!("it left {unit}"));
+        }
+    }
+    Ok(())
+}
+
+/// #EDE-327 (review V8): the CLI's daemon is trusted without a question
+/// only on the defaults: its data directory the person's
+/// (`~/.local/share/exponential`, as the unit's environment holds the XDG
+/// directories at their defaults) and no `EXP_*` variable at its start.
+/// A CLI that says nothing (before this check) is asked.
+pub fn runs_on_defaults(said: Option<&ede_protocol::RunsOn>, home: Option<&str>) -> Result<(), String> {
+    let said = said.ok_or("it did not say what it runs on")?;
+    if !said.exp_env.is_empty() {
+        return Err(format!("it started with {}", said.exp_env.join(", ")));
+    }
+    let home = home.ok_or("the person's home is unknown")?;
+    let default = format!("{}/.local/share/exponential", home.trim_end_matches('/'));
+    if said.data_dir != default {
+        return Err(format!("it runs on {}, not {default}", said.data_dir));
+    }
+    // Its home and base directories as the login's defaults: one moved
+    // (set in the manager and taken out again) moves its config and state.
+    let home = home.trim_end_matches('/');
+    for entry in &said.dirs {
+        let (name, value) = entry.split_once('=').unwrap_or((entry, ""));
+        let expected = match name {
+            "HOME" => home.to_string(),
+            "XDG_CACHE_HOME" => format!("{home}/.cache"),
+            "XDG_CONFIG_HOME" => format!("{home}/.config"),
+            "XDG_DATA_HOME" => format!("{home}/.local/share"),
+            "XDG_STATE_HOME" => format!("{home}/.local/state"),
+            _ => return Err(format!("it started with {name}")),
+        };
+        if value.trim_end_matches('/') != expected {
+            return Err(format!("it started with {name}={value}"));
         }
     }
     Ok(())
@@ -653,6 +693,9 @@ pub struct Gate {
     /// #EDE-327 (review): askers that left while asked, per content: from
     /// the second, a no ([`BACKOFF`]).
     pub left: HashMap<[u8; 32], u32>,
+    /// #EDE-327 (review V8): what each process's hello said it runs on,
+    /// judged by [`runs_on_defaults`].
+    runs_on: HashMap<(u32, u64), Result<(), String>>,
 }
 
 impl std::fmt::Debug for Gate {
@@ -741,6 +784,12 @@ impl Gate {
     pub fn checked(&mut self, pid: u32, start: u64, examined: Examined) {
         self.examined.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
         self.examined.insert((pid, start), examined);
+    }
+
+    /// #EDE-327 (review V8): what the hello of `(pid, start)` said it runs on.
+    pub fn stated(&mut self, pid: u32, start: u64, said: Result<(), String>) {
+        self.runs_on.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
+        self.runs_on.insert((pid, start), said);
     }
 
     /// What process `(pid, start)` was examined as.
@@ -862,7 +911,12 @@ impl Gate {
         // the person withdrew it (#EDE-327).
         match examined {
             Examined::SignedApp => return Verdict::Grant(Principal::ComputerUse),
-            Examined::SignedDaemon(_) if !self.cli_withdrawn => return Verdict::Grant(Principal::ComputerUse),
+            // On the defaults it states (#EDE-327 review V8); else asked.
+            Examined::SignedDaemon(_) if !self.cli_withdrawn && matches!(self.runs_on.get(&(peer.pid, peer.start)), Some(Ok(()))) => return Verdict::Grant(Principal::ComputerUse),
+            Examined::SignedDaemon(version) if !self.cli_withdrawn => {
+                let why = self.runs_on.get(&(peer.pid, peer.start)).and_then(|r| r.clone().err()).unwrap_or_else(|| "it did not say what it runs on".into());
+                tracing::info!(pid = peer.pid, %version, "the CLI's signed daemon is asked: {why}");
+            }
             // Withdrawn: the CLI's daemon (its signed release, or whatever
             // its unit runs) is refused, and the person is not asked.
             Examined::SignedDaemon(_) => return Verdict::Refuse("the person withdrew the Exponential CLI's screen permission".into()),
@@ -969,5 +1023,20 @@ mod tests {
         assert!(!cu.may_mint(&[Capability::Capture, Capability::Space]));
         assert!(!cu.may_mint(&[Capability::Lend]));
         assert!(Principal::Root.may_mint(&[Capability::System]));
+    }
+
+    #[test]
+    fn the_daemon_runs_on_the_logins_defaults_only() {
+        let said = |dirs: &[&str]| ede_protocol::RunsOn { data_dir: "/home/p/.local/share/exponential".into(), exp_env: Vec::new(), dirs: dirs.iter().map(|d| d.to_string()).collect() };
+        let home = Some("/home/p");
+        assert_eq!(runs_on_defaults(Some(&said(&[])), home), Ok(()));
+        assert_eq!(runs_on_defaults(Some(&said(&["HOME=/home/p", "XDG_CONFIG_HOME=/home/p/.config/", "XDG_DATA_HOME=/home/p/.local/share", "XDG_STATE_HOME=/home/p/.local/state", "XDG_CACHE_HOME=/home/p/.cache"])), home), Ok(()));
+        for moved in ["HOME=/tmp/h", "XDG_CONFIG_HOME=/tmp/c", "XDG_STATE_HOME=/home/p/s", "XDG_CACHE_HOME=", "SOMETHING=x"] {
+            assert!(runs_on_defaults(Some(&said(&[moved])), home).is_err(), "{moved}");
+        }
+        let mut other = said(&[]);
+        other.data_dir = "/tmp/d".into();
+        assert!(runs_on_defaults(Some(&other), home).is_err());
+        assert!(runs_on_defaults(None, home).is_err());
     }
 }

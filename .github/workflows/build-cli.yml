@@ -125,6 +125,14 @@ jobs:
           if [ "${{ runner.os }}" = "macOS" ]; then
             codesign -s - -f "$bin"
           fi
+          # #EDE-327 (review V5): eDE trusts the Linux daemon only as a PIE
+          # with full RELRO (its GOT read-only once loaded); a release that
+          # is not linked so would be asked at every login.
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            LC_ALL=C readelf -hW "$bin" | grep -q 'Type:.*DYN' || { echo "::error::$bin is not PIE"; exit 1; }
+            LC_ALL=C readelf -lW "$bin" | grep -q 'GNU_RELRO' || { echo "::error::$bin has no RELRO"; exit 1; }
+            LC_ALL=C readelf -dW "$bin" | grep -Eq 'BIND_NOW|Flags:.* NOW' || { echo "::error::$bin is not linked -z now"; exit 1; }
+          fi
           mkdir -p dist
           cp "$bin" "dist/exponential-${{ matrix.target }}"
           shot="apps/desktop/target/${{ matrix.target }}/release/exponential-shot"

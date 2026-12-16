@@ -18,6 +18,8 @@ pub mod config;
 pub mod consent;
 pub mod desk;
 pub mod doctor;
+pub mod elf;
+pub mod private_bus;
 pub mod fallback;
 pub mod focus;
 pub mod frames;

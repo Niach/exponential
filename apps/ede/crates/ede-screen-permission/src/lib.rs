@@ -296,16 +296,21 @@ mod tests {
     }
 
     #[test]
-    fn withdraw_is_free_and_restore_always_takes_a_password() {
+    fn withdraw_is_free_anywhere_and_restore_always_takes_a_password() {
         let policy = packaging("at.exponential.desktop.screen-permission.policy");
         let withdraw = action(&policy, ede_protocol::screen::ACTION_WITHDRAW);
         let restore = action(&policy, ede_protocol::screen::ACTION_RESTORE);
         for (body, verb) in [(withdraw, "withdraw"), (restore, "restore")] {
             assert!(body.contains(&format!("<annotate key=\"org.freedesktop.policykit.exec.path\">{}</annotate>", ede_protocol::screen::HELPER)), "{verb}: another program");
             assert!(body.contains(&format!("<annotate key=\"org.freedesktop.policykit.exec.argv1\">{verb}</annotate>")), "{verb}: matched by another argument");
-            assert!(body.contains("<allow_any>no</allow_any>") && body.contains("<allow_inactive>no</allow_inactive>"), "{verb}: outside the active session");
         }
-        assert!(withdraw.contains("<allow_active>yes</allow_active>"));
+        // #EDE-327 (O1): an off holds when it is made while the person is
+        // away (locked, switched away, the daemon lingering); on again only
+        // in the active session, with a password.
+        for (field, value) in [("allow_any", "yes"), ("allow_inactive", "yes"), ("allow_active", "yes")] {
+            assert!(withdraw.contains(&format!("<{field}>{value}</{field}>")), "withdraw: {field}");
+        }
+        assert!(restore.contains("<allow_any>no</allow_any>") && restore.contains("<allow_inactive>no</allow_inactive>"), "restore outside the active session");
         assert!(restore.contains("<allow_active>auth_admin</allow_active>"), "restore must ask every time (never _keep)");
         assert!(!policy.contains(">auth_admin_keep<") && !policy.contains(">auth_self_keep<"), "no cached authorization");
         assert!(restore.contains("<message>Allow Exponential to use your screen again</message>"));

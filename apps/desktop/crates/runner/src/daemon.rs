@@ -361,6 +361,10 @@ struct HostExit {
 }
 
 fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) -> anyhow::Result<HostExit> {
+    // #EDE-327 (review V8): the data directory this daemon uses, stated in
+    // its hello to eDE.
+    #[cfg(target_os = "linux")]
+    ede_protocol::runs_on::uses(worker.map_or(&ctx.data_dir, |worker| &worker.data_dir));
     // #EXP-2751: a backend's worker under a host keeps its own pidfile; the
     // machine's is the host's.
     let pid_path = worker.map_or_else(|| pidfile(&ctx.data_dir), Worker::pidfile);

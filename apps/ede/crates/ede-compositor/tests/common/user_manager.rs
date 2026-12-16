@@ -37,6 +37,17 @@ pub struct Unit {
     pub environment_files: Vec<String>,
     pub manager_environment: Vec<String>,
     pub bind_paths: Vec<(String, String)>,
+    /// #EDE-327 (review N4): as a real user manager says them by default.
+    pub working_directory: String,
+    pub inaccessible_paths: Vec<String>,
+    pub protect_home: String,
+    pub selinux_context: (bool, String),
+    /// #EDE-327: `UnsetEnvironment` (the shipped unit's list by default),
+    /// `ExecMainStartTimestampMonotonic` and the manager's
+    /// `UnitsLoadTimestampMonotonic`.
+    pub unset_environment: Vec<String>,
+    pub started: u64,
+    pub units_loaded: u64,
 }
 
 impl Default for Unit {
@@ -54,6 +65,13 @@ impl Default for Unit {
             environment_files: Vec::new(),
             manager_environment: vec!["PATH=/usr/local/bin:/usr/bin:/bin".into(), "LANG=C.UTF-8".into()],
             bind_paths: Vec::new(),
+            working_directory: format!("!{}", std::env::var("HOME").unwrap_or_default()),
+            inaccessible_paths: Vec::new(),
+            protect_home: "no".into(),
+            selinux_context: (false, String::new()),
+            unset_environment: ede_protocol::runs_on::UNSET.iter().map(|n| n.to_string()).collect(),
+            started: 2_000_000,
+            units_loaded: 1_000_000,
         }
     }
 }
@@ -82,6 +100,11 @@ impl Systemd {
     #[zbus(property)]
     fn environment(&self) -> Vec<String> {
         self.state.lock().unwrap().manager_environment.clone()
+    }
+
+    #[zbus(property, name = "UnitsLoadTimestampMonotonic")]
+    fn units_loaded(&self) -> u64 {
+        self.state.lock().unwrap().units_loaded
     }
 }
 
@@ -195,7 +218,12 @@ impl Service {
 
     #[zbus(property, name = "UnsetEnvironment")]
     fn unset_environment(&self) -> Vec<String> {
-        Vec::new()
+        self.unit.lock().unwrap().unset_environment.clone()
+    }
+
+    #[zbus(property, name = "ExecMainStartTimestampMonotonic")]
+    fn started(&self) -> u64 {
+        self.unit.lock().unwrap().started
     }
 
     #[zbus(property, name = "RootDirectory")]
@@ -206,6 +234,41 @@ impl Service {
     #[zbus(property, name = "BindPaths")]
     fn bind_paths(&self) -> Vec<(String, String, bool, u64)> {
         self.unit.lock().unwrap().bind_paths.iter().map(|(a, b)| (a.clone(), b.clone(), false, 0)).collect()
+    }
+
+    #[zbus(property, name = "WorkingDirectory")]
+    fn working_directory(&self) -> String {
+        self.unit.lock().unwrap().working_directory.clone()
+    }
+
+    #[zbus(property, name = "InaccessiblePaths")]
+    fn inaccessible_paths(&self) -> Vec<String> {
+        self.unit.lock().unwrap().inaccessible_paths.clone()
+    }
+
+    #[zbus(property, name = "ProtectHome")]
+    fn protect_home(&self) -> String {
+        self.unit.lock().unwrap().protect_home.clone()
+    }
+
+    #[zbus(property, name = "ProtectProc")]
+    fn protect_proc(&self) -> String {
+        "default".into()
+    }
+
+    #[zbus(property, name = "MountFlags")]
+    fn mount_flags(&self) -> u64 {
+        0
+    }
+
+    #[zbus(property, name = "RestrictNamespaces")]
+    fn restrict_namespaces(&self) -> u64 {
+        u64::MAX
+    }
+
+    #[zbus(property, name = "SELinuxContext")]
+    fn selinux_context(&self) -> (bool, String) {
+        self.unit.lock().unwrap().selinux_context.clone()
     }
 }
 
