@@ -122,8 +122,6 @@ extern "C" {
 
 #[link(name = "Carbon", kind = "framework")]
 extern "C" {
-    /// #EXP-2805: a password field (the OS prompts' among them) has the keyboard.
-    fn IsSecureEventInputEnabled() -> u8;
     static kTISPropertyUnicodeKeyLayoutData: CFStringRef;
     fn TISCopyCurrentKeyboardLayoutInputSource() -> CFTypeRef;
     fn TISGetInputSourceProperty(source: CFTypeRef, key: CFStringRef) -> CFTypeRef;
@@ -804,56 +802,122 @@ pub(crate) fn app_id(pid: u32) -> Option<String> {
 // #EXP-2805: windows our input never reaches
 // ---------------------------------------------------------------------------
 
-/// The processes whose windows computer use never clicks or types into:
-/// macOS's password and Touch ID prompts, its alerts, its settings and the
-/// login window, and Exponential itself (where the person switches computer
-/// use on or allows a run). Another run that already works on the screen
-/// cannot answer those for itself.
-const PROTECTED_OWNERS: &[&str] = &[
+extern "C" {
+    /// libproc (libSystem): the executable path of `pid`.
+    fn proc_pidpath(pid: i32, buffer: *mut c_void, size: u32) -> i32;
+}
+
+/// The OS's prompt hosts, by executable name inside a system location: a
+/// password, Touch ID or Allow question of theirs may hold the keyboard
+/// without being the app in front, so while one of them has a window on
+/// screen no key goes anywhere.
+const PROMPT_HOSTS: &[&str] = &[
     "SecurityAgent",
+    "authorizationhost",
     "coreautha",
     "coreauthd",
     "LocalAuthenticationRemoteService",
     "LocalAuthenticationUIService",
+    "AuthenticationServicesAgent",
     "UserNotificationCenter",
-    "System Settings",
-    "System Preferences",
+    "CoreServicesUIAgent",
+    "universalAccessAuthWarn",
     "loginwindow",
-    "Exponential",
-    "Exponential (staging)",
-    "exp-desktop",
 ];
 
-/// What a click or a keystroke into a protected window answers.
+/// The OS's apps where the person grants permissions or reads secrets: no
+/// click on them, no key while one of them is in front. Control Centre is
+/// here for its screen-sharing picker (its menu bar items go with it).
+const PROTECTED_APPS: &[&str] = &["System Settings", "System Preferences", "Keychain Access", "Passwords", "ControlCenter"];
+
+/// What computer use answers for a refused press or keystroke.
 pub(crate) const PROTECTED_INPUT: &str = "That is a macOS security prompt, System Settings or Exponential itself: computer use never clicks or types there. Nothing was done; ask the person to do it.";
 
-/// How a window under the pointer counts (pure).
+/// How a window's owner counts for input (pure).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Landing {
-    Protected,
-    /// Not a window a click lands on (our click-through banner, the window
-    /// server's own overlays): look below it.
+pub(crate) enum Owner {
+    /// One of [`PROMPT_HOSTS`].
+    PromptHost,
+    /// One of [`PROTECTED_APPS`], or Exponential itself.
+    ProtectedApp,
+    /// Exponential's click-through banner, or the window server's overlays:
+    /// a click lands below it.
     Through,
     Open,
 }
 
-pub(crate) fn under_kind(owner: &str, pid: Option<u32>, layer: i64, own_pid: u32) -> Landing {
-    let ours = pid == Some(own_pid) || ["Exponential", "Exponential (staging)", "exp-desktop"].contains(&owner);
-    if owner == "Window Server" || (ours && layer != 0) {
-        Landing::Through
-    } else if ours || PROTECTED_OWNERS.contains(&owner) {
-        Landing::Protected
+/// Where the OS keeps its own executables (read-only under SIP).
+fn system_path(path: &str) -> bool {
+    ["/System/", "/usr/libexec/", "/usr/sbin/", "/usr/bin/"].iter().any(|dir| path.starts_with(dir))
+}
+
+/// `path`'s executable name.
+fn exe_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+/// A window's owner, from its executable path (never its localized name):
+/// `ours` = this process or this app's bundle; `banner` = it is the banner.
+pub(crate) fn owner_kind(path: Option<&str>, ours: bool, banner: bool) -> Owner {
+    if ours {
+        return if banner { Owner::Through } else { Owner::ProtectedApp };
+    }
+    // An owner whose path cannot be read is refused (fail closed).
+    let Some(path) = path else { return Owner::ProtectedApp };
+    if !system_path(path) {
+        return Owner::Open;
+    }
+    let name = exe_name(path);
+    if name == "WindowServer" {
+        Owner::Through
+    } else if PROMPT_HOSTS.contains(&name) {
+        Owner::PromptHost
+    } else if PROTECTED_APPS.contains(&name) {
+        Owner::ProtectedApp
     } else {
-        Landing::Open
+        Owner::Open
     }
 }
 
-/// Whether the topmost window at `(x, y)` is protected.
-fn protected_at(x: f64, y: f64) -> bool {
-    let Some(list) = copy_window_info(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID) else {
-        return false;
-    };
-    let own = std::process::id();
+static BANNER_WINDOW: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(-1);
+
+/// [`crate::note_click_through_window`].
+pub(crate) fn note_banner_window(id: Option<i64>) {
+    BANNER_WINDOW.store(id.unwrap_or(-1), std::sync::atomic::Ordering::SeqCst);
+}
+
+fn pid_path(pid: u32) -> Option<String> {
+    let mut buffer = vec![0u8; 4096];
+    // SAFETY: `buffer` is writable for its length (PROC_PIDPATHINFO_MAXSIZE).
+    let len = unsafe { proc_pidpath(pid as i32, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
+    (len > 0).then(|| String::from_utf8_lossy(&buffer[..len as usize]).into_owned())
+}
+
+/// This app's own executables: its process, and its bundle (the CLI daemon
+/// on the same Mac reaches the app's windows too).
+fn ours(pid: Option<u32>, path: Option<&str>) -> bool {
+    if pid == Some(std::process::id()) {
+        return true;
+    }
+    let Some(path) = path else { return false };
+    let own = std::env::current_exe().ok().map(|exe| exe.to_string_lossy().into_owned());
+    own.as_deref() == Some(path) || path.contains("/Exponential.app/") || path.contains("/Exponential (staging).app/")
+}
+
+/// One on-screen window, as the guard reads it.
+pub(crate) struct Seen {
+    pid: Option<u32>,
+    owner: Owner,
+    bounds: CGRect,
+}
+
+/// Every on-screen window, front to back; `None` = the list cannot be read
+/// (the guard then refuses).
+fn seen_windows() -> Option<Vec<Seen>> {
+    let list = copy_window_info(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID)?;
+    let banner = BANNER_WINDOW.load(std::sync::atomic::Ordering::SeqCst);
+    let mut paths: std::collections::HashMap<u32, Option<String>> = std::collections::HashMap::new();
+    let mut windows = Vec::new();
     for item in list.iter() {
         // SAFETY: every entry of the window list is a CFDictionary with
         // CFString keys, alive as long as `list`.
@@ -865,41 +929,48 @@ fn protected_at(x: f64, y: f64) -> bool {
         else {
             continue;
         };
-        let inside = x >= bounds.origin.x && y >= bounds.origin.y && x < bounds.origin.x + bounds.size.width && y < bounds.origin.y + bounds.size.height;
-        if !inside {
+        let pid = number(&entry, window_key(KeyName::OwnerPid)).and_then(|pid| u32::try_from(pid).ok());
+        let path = pid.and_then(|pid| paths.entry(pid).or_insert_with(|| pid_path(pid)).clone());
+        let id = number(&entry, window_key(KeyName::Number));
+        let owner = owner_kind(path.as_deref(), ours(pid, path.as_deref()), id.is_some() && id == Some(banner));
+        windows.push(Seen { pid, owner, bounds });
+    }
+    Some(windows)
+}
+
+/// Whether a press at `(x, y)` would land on a protected window (the
+/// topmost one there that takes clicks).
+pub(crate) fn press_refused(windows: Option<&[Seen]>, x: f64, y: f64) -> bool {
+    let Some(windows) = windows else { return true };
+    for window in windows {
+        let b = window.bounds;
+        if x < b.origin.x || y < b.origin.y || x >= b.origin.x + b.size.width || y >= b.origin.y + b.size.height {
             continue;
         }
-        let owner = text(&entry, window_key(KeyName::OwnerName)).unwrap_or_default();
-        let pid = number(&entry, window_key(KeyName::OwnerPid)).and_then(|pid| u32::try_from(pid).ok());
-        let layer = number(&entry, window_key(KeyName::Layer)).unwrap_or(0);
-        match under_kind(&owner, pid, layer, own) {
-            Landing::Through => continue,
-            Landing::Protected => return true,
-            Landing::Open => return false,
+        match window.owner {
+            Owner::Through => continue,
+            Owner::PromptHost | Owner::ProtectedApp => return true,
+            Owner::Open => return false,
         }
     }
     false
 }
 
-/// Whether a keystroke now would reach a protected window: the app in front
-/// is one, or a password field has the keyboard while one of macOS's
-/// prompts is on screen.
-fn keyboard_protected() -> bool {
-    let Some(list) = copy_window_info(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID) else {
-        return false;
-    };
-    let own = std::process::id();
-    let front = frontmost_pid();
-    // SAFETY: a plain query without arguments.
-    let secure = unsafe { IsSecureEventInputEnabled() } != 0;
-    list.iter().any(|item| {
-        // SAFETY: as in [`protected_at`].
-        let entry: CFDictionary<CFString, CFType> = unsafe { CFDictionary::wrap_under_get_rule(*item as CFDictionaryRef) };
-        let owner = text(&entry, window_key(KeyName::OwnerName)).unwrap_or_default();
-        let pid = number(&entry, window_key(KeyName::OwnerPid)).and_then(|pid| u32::try_from(pid).ok());
-        let protected = under_kind(&owner, pid, 0, own) == Landing::Protected;
-        protected && ((pid.is_some() && pid == front) || (secure && PROTECTED_OWNERS[..5].contains(&owner.as_str())))
+/// Whether a keystroke now would be refused: any prompt host has a window
+/// on screen, or a protected app (Exponential included) is in front.
+pub(crate) fn keys_refused(windows: Option<&[Seen]>, front: Option<u32>) -> bool {
+    let Some(windows) = windows else { return true };
+    windows.iter().any(|window| {
+        window.owner == Owner::PromptHost || (window.owner == Owner::ProtectedApp && window.pid.is_some() && window.pid == front)
     })
+}
+
+fn protected_at(x: f64, y: f64) -> bool {
+    press_refused(seen_windows().as_deref(), x, y)
+}
+
+fn keyboard_protected() -> bool {
+    keys_refused(seen_windows().as_deref(), frontmost_pid())
 }
 
 /// The app in front, asked fresh (#EXP-1921): Accessibility's focused
@@ -1723,17 +1794,39 @@ mod tests {
     /// #EXP-2805: what a click or a keystroke may land on.
     #[test]
     fn protected_windows_are_never_input_targets() {
-        let own = 4242;
-        for owner in ["SecurityAgent", "coreautha", "UserNotificationCenter", "System Settings", "loginwindow"] {
-            assert_eq!(under_kind(owner, Some(1), 0, own), Landing::Protected, "{owner}");
-            assert_eq!(under_kind(owner, Some(1), 1000, own), Landing::Protected, "{owner} at any layer");
-        }
-        assert_eq!(under_kind("Exponential", Some(7), 0, own), Landing::Protected, "the app's own window, from the daemon too");
-        assert_eq!(under_kind("anything", Some(own), 0, own), Landing::Protected, "this process's window");
-        assert_eq!(under_kind("Exponential", Some(own), 25, own), Landing::Through, "the click-through banner");
-        assert_eq!(under_kind("Window Server", Some(1), 0, own), Landing::Through);
-        assert_eq!(under_kind("Safari", Some(9), 0, own), Landing::Open);
-        assert!(PROTECTED_OWNERS[..5].iter().all(|owner| ["SecurityAgent", "coreautha", "coreauthd", "LocalAuthenticationRemoteService", "LocalAuthenticationUIService"].contains(owner)), "the first five are the OS prompts");
+        let sa = "/System/Library/Frameworks/Security.framework/Versions/A/MachServices/SecurityAgent.bundle/Contents/MacOS/SecurityAgent";
+        assert_eq!(owner_kind(Some(sa), false, false), Owner::PromptHost);
+        assert_eq!(owner_kind(Some("/System/Library/CoreServices/UserNotificationCenter.app/Contents/MacOS/UserNotificationCenter"), false, false), Owner::PromptHost);
+        assert_eq!(owner_kind(Some("/System/Applications/System Settings.app/Contents/MacOS/System Settings"), false, false), Owner::ProtectedApp);
+        assert_eq!(owner_kind(Some("/Users/me/bin/SecurityAgent"), false, false), Owner::Open, "a look-alike name outside a system location is just an app");
+        assert_eq!(owner_kind(Some("/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder"), false, false), Owner::Open);
+        assert_eq!(owner_kind(Some("/System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer"), false, false), Owner::Through);
+        assert_eq!(owner_kind(None, false, false), Owner::ProtectedApp, "an unreadable owner is refused");
+        assert_eq!(owner_kind(Some("/Applications/Exponential.app/Contents/MacOS/exp-desktop"), true, false), Owner::ProtectedApp, "every window of ours");
+        assert_eq!(owner_kind(Some("/Applications/Exponential.app/Contents/MacOS/exp-desktop"), true, true), Owner::Through, "but the click-through banner");
+        assert!(ours(None, Some("/Applications/Exponential.app/Contents/MacOS/exp-desktop")), "the app's bundle, from the daemon too");
+        assert!(!ours(None, Some("/Applications/Safari.app/Contents/MacOS/Safari")));
+    }
+
+    fn seen(pid: u32, owner: Owner, x: f64, y: f64, w: f64, h: f64) -> Seen {
+        Seen { pid: Some(pid), owner, bounds: CGRect::new(&CGPoint::new(x, y), &CGSize::new(w, h)) }
+    }
+
+    #[test]
+    fn presses_and_keys_are_refused_on_protected_windows_and_fail_closed() {
+        let banner = seen(1, Owner::Through, 0.0, 900.0, 560.0, 64.0);
+        let prompt = seen(2, Owner::PromptHost, 400.0, 300.0, 400.0, 200.0);
+        let app = seen(3, Owner::Open, 0.0, 0.0, 1440.0, 960.0);
+        let screen = [banner, prompt, app];
+        assert!(press_refused(Some(&screen), 500.0, 350.0), "on the prompt");
+        assert!(!press_refused(Some(&screen), 100.0, 920.0), "through the banner onto the app");
+        assert!(!press_refused(Some(&screen), 100.0, 100.0));
+        assert!(press_refused(None, 100.0, 100.0), "no window list: refused");
+        assert!(keys_refused(Some(&screen), Some(3)), "a prompt on screen takes no keys from anyone");
+        let calm = [seen(4, Owner::ProtectedApp, 0.0, 0.0, 800.0, 600.0), seen(3, Owner::Open, 0.0, 0.0, 1440.0, 960.0)];
+        assert!(!keys_refused(Some(&calm), Some(3)), "Exponential on screen but behind: keys go to the app in front");
+        assert!(keys_refused(Some(&calm), Some(4)), "Exponential in front");
+        assert!(keys_refused(None, Some(3)), "no window list: refused");
     }
 
     /// The tests that publish [`PERSON_BUTTONS`] (the tap callback does), one

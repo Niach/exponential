@@ -76,5 +76,6 @@ Limits:
 - Only builds made with `held-computer-switch` hold the switch. An older signed copy of Exponential does not know this rule and keeps the permissions you gave the app.
 - A program on your Mac can still make the password question appear, and it can reset the wait after a no by restarting the app. Any program can also show a password question that looks the same, or print a similar `sudo` line: answer only if you just asked for it.
 - While Computer use is on, sessions with it see and control your Mac without a question per session.
+- Computer use never clicks or types into macOS's password and permission prompts, System Settings, Keychain Access, Passwords or Exponential itself. That guard is a second line, checked just before each click or key: the prompts that matter need your password or fingerprint anyway.
 
 Next: [Guides](/docs/sdk/computer-use/guides/) · [Reference](/docs/sdk/computer-use/reference/)

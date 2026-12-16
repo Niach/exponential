@@ -87,3 +87,21 @@ pub(crate) fn ignore_mouse(window: &Window) -> bool {
     let ignores: BOOL = unsafe { msg_send![ns_window, ignoresMouseEvents] };
     ignores != NO
 }
+
+/// #EXP-2805: `window`'s window-server number (the input guard lets a
+/// press through only this one of ours, the banner).
+pub(crate) fn window_number(window: &Window) -> Option<i64> {
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return None;
+    };
+    let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
+        return None;
+    };
+    let ns_view = appkit.ns_view.as_ptr() as id;
+    let ns_window: id = unsafe { msg_send![ns_view, window] };
+    if ns_window == nil {
+        return None;
+    }
+    let number: cocoa::foundation::NSInteger = unsafe { msg_send![ns_window, windowNumber] };
+    Some(number as i64)
+}

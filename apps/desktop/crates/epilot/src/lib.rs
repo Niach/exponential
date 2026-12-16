@@ -190,6 +190,16 @@ impl ScreenLayout {
 
 /// The screen layout the banner is placed by (X11 only; `None` elsewhere
 /// and without a display).
+/// #EXP-2805: the host's click-through banner window (macOS window number;
+/// `None` = closed): the input guard lets a press land below it, and every
+/// other window of Exponential's stays out of computer use's reach.
+pub fn note_click_through_window(id: Option<i64>) {
+    #[cfg(target_os = "macos")]
+    backend::macos::note_banner_window(id);
+    #[cfg(not(target_os = "macos"))]
+    let _ = id;
+}
+
 pub fn screen_layout() -> Option<ScreenLayout> {
     #[cfg(target_os = "linux")]
     {

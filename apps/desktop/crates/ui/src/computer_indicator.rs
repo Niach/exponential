@@ -442,7 +442,11 @@ pub(crate) fn init(cx: &mut App) {
                                 // Windows only.
                                 #[cfg(target_os = "macos")]
                                 match crate::macos_window::ignore_mouse(window) {
-                                    true => log::debug!("[computer] the banner ignores mouse events"),
+                                    true => {
+                                        log::debug!("[computer] the banner ignores mouse events");
+                                        // #EXP-2805: the one window of ours a press may pass.
+                                        coding::computer::note_click_through_window(crate::macos_window::window_number(window));
+                                    }
                                     false => log::warn!("[computer] the banner could not be made click-through"),
                                 }
                             });
@@ -455,6 +459,7 @@ pub(crate) fn init(cx: &mut App) {
                     if let Some(handle) = banner.take() {
                         let _ = handle.update(cx, |_, window, _| window.remove_window());
                     }
+                    coding::computer::note_click_through_window(None);
                 }
             });
         }
