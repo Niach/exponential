@@ -1,0 +1,1633 @@
+//! The endpoint's core: one value, driven by [`Input`]s, answering with
+//! [`Output`]s (messages for phones). No I/O and no threads of its own: the
+//! worker ([`crate::worker`]) feeds it from eNet, speech, the agent and the
+//! tools, and a test feeds it a simulated phone.
+//!
+//! A voice turn (`docs/arcd.md`):
+//!
+//! ```text
+//! talk.start {turn}  → state listening; speech.begin
+//! AUDIO 0x00…        → Opus → 16 kHz PCM → speech (each utterance it hears:
+//!                      transcript {final: false})
+//! talk.end {turn}    → flush; the open utterance's end closes it (none open
+//!                      and something heard: SETTLE; FINAL_WAIT at most):
+//!                      transcript {final: true}, state thinking, agent.prompt
+//!                      (nothing heard before speech could listen: notify
+//!                      "Getting ready…", state idle)
+//! agent reply        → reply {turn, text}; speech.speak
+//! TTS audio          → state speaking, AUDIO 0x80+ (paced), AUDIO_END
+//!                    → state idle
+//! talk.cancel        → drop it all, state idle
+//! ```
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use arc_core::bridge::Surface;
+use arc_proto::frame::Kind;
+use arc_proto::local::{Local, Screen};
+use arc_proto::relay::{Channel, Envelope};
+use arc_proto::sealed::{Command, Event, Priority, Sealed, State, VoiceItem, VOICE_STREAM};
+use eagent::wire::ActivityEvent;
+use eui_core::surface::OutEvent;
+use serde_json::json;
+
+use crate::accounts::Moved;
+use crate::agent::{Agent, AgentEvent};
+use crate::audio::{MicIn, TtsOut, TTS_STREAM_BASE};
+use crate::modules::{clip, Modules};
+use crate::publisher::{self, Publisher};
+use crate::session::{hex, ArcSession, Me, SessionError, Step, Trust};
+use crate::speech::{SpeakAs, Speech, SpeechEvent, VoiceRef};
+use crate::trouble::Trouble;
+use arc_display::{tap_text, Display};
+use arc_voice::{Lang, Setting};
+
+/// How long after `talk.end` the transcript waits for its last utterance, at most.
+pub const FINAL_WAIT: Duration = Duration::from_millis(2500);
+/// After `talk.end` with every utterance already said (none open): the grace
+/// for events still on their way before the transcript closes.
+pub const SETTLE: Duration = Duration::from_millis(300);
+/// While the agent works: `state thinking` this often, so the ARC knows the
+/// turn is alive (the phone's beat).
+pub const THINKING_BEAT: Duration = Duration::from_secs(3);
+/// An agent that shows no sign of work this long after the prompt is given
+/// up: the CLI retries a dead connection for minutes without a word (#ARC-40).
+pub const FIRST_SIGN: Duration = Duration::from_secs(45);
+/// The same once it has shown one: a long command says nothing meanwhile.
+pub const SILENCE: Duration = Duration::from_secs(300);
+/// Speech that gives no sound this long is not waited for: the ARC has the
+/// reply's text already.
+pub const SPEECH_STALL: Duration = Duration::from_secs(60);
+/// What the ARC shows when speech could not listen yet (its models still
+/// download or load): plain words, nothing technical.
+pub const NOT_READY: &str = "Getting ready. Try again in a moment.";
+/// The cap on every text field of an EVENT.
+pub const MAX_TEXT: usize = 1000;
+
+/// What reaches the hub.
+pub enum Input {
+    /// A chat message or call frame from a phone (`from` = its endpoint id).
+    Relay {
+        from: String,
+        bytes: Vec<u8>,
+    },
+    /// A phone's connection closed.
+    PeerGone {
+        from: String,
+    },
+    Speech(SpeechEvent),
+    Agent(AgentEvent),
+    /// The show tool: a surface, or `None` to clear. The answer goes to
+    /// `reply` (the tool's text, or why not).
+    Show {
+        surface: Option<Surface>,
+        reply: Option<flume::Sender<Result<String, String>>>,
+    },
+    /// A module changed (`tasks` | `ci`): send its glance.
+    Glance {
+        g: &'static str,
+    },
+    /// The voices here changed (a copy arrived, one was deleted or renamed
+    /// elsewhere): the ARCs get the new list.
+    VoicesChanged,
+    /// Timers (TTS pacing, the transcript's wait, animations).
+    Tick,
+}
+
+/// What the hub sends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Output {
+    Send {
+        to: String,
+        channel: Channel,
+        bytes: Vec<u8>,
+    },
+}
+
+/// The live state of a turn, for the doctor and the feed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Listening,
+    /// `ended` = talk.end; `deadline` = when the transcript closes anyway.
+    Finishing {
+        ended: Instant,
+        deadline: Instant,
+    },
+    Thinking,
+    Speaking,
+}
+
+struct Turn {
+    arc: [u8; 32],
+    turn: u32,
+    /// The language the reply is spoken in (set when the transcript closes).
+    lang: Lang,
+    phase: Phase,
+    mic: MicIn,
+    heard: Vec<String>,
+    /// An utterance is open: speech started (or a partial came) since the
+    /// last one was said.
+    open: bool,
+    /// Speech listens to this turn's call (its recognizer is loaded).
+    listening: bool,
+    tts: Option<TtsOut>,
+    /// The first TTS packet went out (and `state speaking` with it).
+    speaking_sent: bool,
+    /// Speech said the reply is done.
+    spoken: bool,
+    /// Since when speech owes sound: the last of it, or the start.
+    voiced: Option<Instant>,
+    /// The agent works on it (set when the transcript closes).
+    work: Option<Work>,
+    /// A voice preview (`voice.preview`), not the user's turn: the line and
+    /// the voice id, spoken once speech listens; no `reply` EVENT.
+    preview: Option<(String, String)>,
+}
+
+/// The agent's work on a spoken turn, as far as the ARC must know.
+struct Work {
+    /// The last `state thinking`.
+    beat: Instant,
+    /// The prompt, then the agent's last sign of work.
+    sign: Instant,
+    seen: bool,
+    /// It waits for the person's answer to this: no hurry.
+    ask: Option<String>,
+}
+
+/// Whether `a` shows the agent at work (not only the engine's bookkeeping).
+fn is_work(a: &ActivityEvent) -> bool {
+    use ActivityEvent as A;
+    matches!(
+        a,
+        A::Narration { .. } | A::Thought { .. } | A::Tool { .. } | A::ToolUpdate { .. } | A::Diff { .. }
+    )
+}
+
+/// The turn number of a voice preview (the ARC counts its turns from 0).
+pub const PREVIEW_TURN: u32 = u32::MAX;
+
+/// Who runs a voice wizard: an ARC (sealed EVENTs back) or, amendments 14
+/// (#ARC-21), a phone app talking to us directly (`AV1` chat, its eNet id).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Asker {
+    Arc([u8; 32]),
+    Phone(String),
+}
+
+/// The agent's turn number of a tap's event (not a turn of the ARC's).
+pub const TAP_TURN: u32 = u32::MAX - 2;
+/// The most tap events that wait for the agent; a tap beyond is refused.
+pub const MAX_TAPS: usize = 8;
+/// How long a spoken turn waits for the agent to finish a tap's event
+/// before it cuts it off.
+pub const TAP_WAIT: Duration = Duration::from_secs(20);
+
+/// A tap's event for the agent that showed the surface.
+struct TapEvent {
+    arc: [u8; 32],
+    text: String,
+}
+
+/// A voice sample a phone app asked for (`voice.preview`, amendments 14):
+/// spoken like an ARC's preview, collected here and sent as one WAV.
+struct SampleRun {
+    phone: String,
+    voice: String,
+    text: String,
+    lang: Lang,
+    pcm: Vec<f32>,
+    started: Instant,
+}
+
+/// The speech turn number of a phone's voice sample.
+pub const SAMPLE_TURN: u32 = u32::MAX - 1;
+/// A sample that never finished (speech down) is given up after this.
+pub const SAMPLE_WAIT: Duration = Duration::from_secs(60);
+
+/// A running voice wizard (#ARC-20): the takes live only here, in memory.
+struct WizardRun {
+    owner: Asker,
+    id: u32,
+    lang: Lang,
+    takes: Vec<Option<Vec<i16>>>,
+    /// The take being recorded: its line, decoder and samples.
+    rec: Option<(u32, MicIn, Vec<i16>)>,
+}
+
+struct Connected {
+    session: ArcSession,
+    /// The phone relaying it.
+    via: String,
+}
+
+/// What speech knows of one ARC (#ARC-19): its `lang` and `voice` settings
+/// (amendments 12, forwarded by the phone) and the language it last spoke.
+#[derive(Debug, Clone, Default)]
+struct ArcSpeech {
+    /// `None` until the ARC's settings arrive (the backend's own then).
+    lang: Option<Setting>,
+    voice: Option<String>,
+    last: Option<Lang>,
+}
+
+/// The speech side of an endpoint: the user's voices here, and the
+/// language setting used before an ARC sent its own.
+pub struct VoiceSetup {
+    pub store: arc_voice::Store,
+    pub default_lang: Setting,
+}
+
+/// The endpoint.
+pub struct Hub {
+    me: Me,
+    trust: Arc<dyn Trust>,
+    arcs: HashMap<[u8; 32], Connected>,
+    speech: Box<dyn Speech>,
+    agent: Box<dyn Agent>,
+    display: Display,
+    modules: Arc<Mutex<Modules>>,
+    publisher: Publisher,
+    turn: Option<Turn>,
+    out: Vec<Output>,
+    voice: Option<VoiceSetup>,
+    speech_of: HashMap<[u8; 32], ArcSpeech>,
+    wizard: Option<WizardRun>,
+    /// Phone apps that asked for the voice list: they get every change.
+    voice_phones: std::collections::BTreeSet<String>,
+    sample: Option<SampleRun>,
+    /// Tap events waiting for the agent. It gets one thing at a time, so a
+    /// tap's answer is never taken for a spoken turn's.
+    taps: VecDeque<TapEvent>,
+    /// The ARC whose tap event the agent works on.
+    tap_running: Option<[u8; 32]>,
+    /// The spoken turn waiting for that: its words, and until when.
+    voice_waiting: Option<(u32, String, Instant)>,
+    /// The agent runs on another login than the chosen one: said with the
+    /// next spoken answer (#EXP-2806).
+    moved: Option<Moved>,
+}
+
+impl Hub {
+    pub fn new(
+        me: Me,
+        trust: Arc<dyn Trust>,
+        speech: Box<dyn Speech>,
+        agent: Box<dyn Agent>,
+        display: Display,
+        modules: Arc<Mutex<Modules>>,
+    ) -> Self {
+        Hub {
+            me,
+            trust,
+            arcs: HashMap::new(),
+            speech,
+            agent,
+            display,
+            modules,
+            publisher: Publisher::default(),
+            turn: None,
+            out: Vec::new(),
+            voice: None,
+            speech_of: HashMap::new(),
+            wizard: None,
+            voice_phones: Default::default(),
+            sample: None,
+            taps: VecDeque::new(),
+            tap_running: None,
+            voice_waiting: None,
+            moved: None,
+        }
+    }
+
+    /// #ARC-19: speak in the ARC's language and voice, from `setup`'s
+    /// voices. Without it every reply is the built-in voice in English.
+    pub fn with_voice(mut self, setup: VoiceSetup) -> Self {
+        self.voice = Some(setup);
+        self
+    }
+
+    fn lang_setting(&self, arc: &[u8; 32]) -> Setting {
+        self.speech_of
+            .get(arc)
+            .and_then(|s| s.lang)
+            .or(self.voice.as_ref().map(|v| v.default_lang))
+            .unwrap_or_default()
+    }
+
+    /// The language the recognizer is told to expect (it hears both).
+    fn hint(&self, arc: &[u8; 32]) -> Lang {
+        self.lang_setting(arc)
+            .fixed()
+            .or(self.speech_of.get(arc).and_then(|s| s.last))
+            .unwrap_or(arc_voice::lang::FALLBACK)
+    }
+
+    /// The reply's language for a turn heard as `transcript`; remembers it
+    /// as the ARC's last language when the turn told it.
+    fn reply_lang(&mut self, arc: [u8; 32], transcript: &str) -> Lang {
+        let setting = self.lang_setting(&arc);
+        let s = self.speech_of.entry(arc).or_default();
+        let lang = arc_voice::spoken(setting, transcript, s.last);
+        if setting.fixed().is_some() || arc_voice::detect(transcript).lang.is_some() {
+            s.last = Some(lang);
+        }
+        lang
+    }
+
+    fn speak_as(&self, arc: &[u8; 32], lang: Lang) -> SpeakAs {
+        let wanted = self.speech_of.get(arc).and_then(|s| s.voice.clone());
+        self.speak_in(wanted.as_deref(), lang)
+    }
+
+    fn speak_in(&self, wanted: Option<&str>, lang: Lang) -> SpeakAs {
+        let voice = self
+            .voice
+            .as_ref()
+            .and_then(|v| v.store.resolve(wanted))
+            .map(|v| VoiceRef {
+                wav: v.wav,
+                text: v.meta.text,
+            });
+        SpeakAs { lang, voice }
+    }
+
+    /// LOCAL `settings` of `arc`, forwarded by the phone (amendments 12):
+    /// only `lang` and `voice` matter here.
+    fn on_settings(&mut self, arc: [u8; 32], settings: &arc_proto::local::Settings) {
+        let s = self.speech_of.entry(arc).or_default();
+        if let Some(lang) = settings.lang.as_deref().and_then(Setting::parse) {
+            s.lang = Some(lang);
+        }
+        if let Some(voice) = &settings.voice {
+            s.voice = Some(voice.clone());
+        }
+        log::debug!("arc: {} speaks {:?} in voice {:?}", &hex(&arc)[..8], s.lang, s.voice);
+    }
+
+    /// Whether someone is waiting for this endpoint: a turn, a tap's answer,
+    /// a voice wizard or a sample.
+    pub fn busy(&self) -> bool {
+        self.turn.is_some()
+            || self.tap_running.is_some()
+            || !self.taps.is_empty()
+            || self.voice_waiting.is_some()
+            || self.wizard.is_some()
+            || self.sample.is_some()
+    }
+
+    /// The ARCs with a sealed session now.
+    pub fn sealed_arcs(&self) -> Vec<[u8; 32]> {
+        self.arcs
+            .iter()
+            .filter(|(_, c)| c.session.is_sealed())
+            .map(|(k, _)| *k)
+            .collect()
+    }
+
+    pub fn handle(&mut self, input: Input, now: Instant) -> Vec<Output> {
+        match input {
+            Input::Relay { from, bytes } => self.on_relay(from, &bytes, now),
+            Input::PeerGone { from } => {
+                self.publisher.drop_peer(&from);
+                self.voice_phones.remove(&from);
+                let me = Asker::Phone(from.clone());
+                if self.wizard.take_if(|w| w.owner == me).is_some() {
+                    log::info!("arc: the phone running the voice wizard left; its takes are gone");
+                }
+                let gone: Vec<[u8; 32]> = self
+                    .arcs
+                    .iter()
+                    .filter(|(_, c)| c.via == from)
+                    .map(|(k, _)| *k)
+                    .collect();
+                for arc in gone {
+                    self.arcs.remove(&arc);
+                    self.display.away(&arc);
+                    if self.turn.as_ref().is_some_and(|t| t.arc == arc) {
+                        self.drop_turn(false);
+                    }
+                }
+            }
+            Input::Speech(e) => self.on_speech(e, now),
+            Input::Agent(e) => self.on_agent(e, now),
+            Input::Show { surface, reply } => {
+                let answer = self.on_show(surface);
+                if let Some(reply) = reply {
+                    let _ = reply.send(answer);
+                }
+            }
+            Input::Glance { g } => {
+                for arc in self.sealed_arcs() {
+                    self.send_glance(arc, g);
+                }
+            }
+            Input::VoicesChanged => self.voices_changed(),
+            Input::Tick => self.on_tick(now),
+        }
+        self.feed_agent(now);
+        std::mem::take(&mut self.out)
+    }
+
+    // ---- the wire ----
+
+    fn send_env(&mut self, to: &str, env: &Envelope) {
+        match env.encode() {
+            Ok(bytes) => self.out.push(Output::Send {
+                to: to.to_string(),
+                channel: env.channel(),
+                bytes,
+            }),
+            Err(e) => log::warn!("arc: encode envelope: {e}"),
+        }
+    }
+
+    fn seal_to(&mut self, arc: [u8; 32], msg: Sealed) {
+        let Some(c) = self.arcs.get_mut(&arc) else { return };
+        match c.session.seal(&msg) {
+            Ok(env) => {
+                let via = c.via.clone();
+                self.send_env(&via, &env);
+            }
+            Err(e) => log::debug!("arc: seal to {}: {e}", &hex(&arc)[..8]),
+        }
+    }
+
+    fn event(&mut self, arc: [u8; 32], e: Event) {
+        self.seal_to(arc, Sealed::Event(e));
+    }
+
+    fn state(&mut self, arc: [u8; 32], s: State) {
+        let name = s.as_str().to_string();
+        self.event(arc, Event::State { s });
+        self.publish("state", json!({ "s": name }));
+    }
+
+    fn publish(&mut self, t: &str, fields: serde_json::Value) {
+        for (to, bytes) in self.publisher.publish(t, fields) {
+            self.out.push(Output::Send {
+                to,
+                channel: Channel::Chat,
+                bytes,
+            });
+        }
+    }
+
+    fn send_display(&mut self, arc: [u8; 32], messages: Vec<Vec<u8>>) {
+        let Some(via) = self.arcs.get(&arc).map(|c| c.via.clone()) else {
+            return;
+        };
+        for bytes in messages {
+            self.send_env(
+                &via,
+                &Envelope {
+                    arc_pk: arc,
+                    kind: Kind::Display,
+                    bytes,
+                },
+            );
+        }
+    }
+
+    fn on_relay(&mut self, from: String, bytes: &[u8], now: Instant) {
+        if publisher::is_feed(bytes) {
+            if let Some(req) = publisher::decode_request(bytes) {
+                for b in self.publisher.request(&from, req) {
+                    self.out.push(Output::Send {
+                        to: from.clone(),
+                        channel: Channel::Chat,
+                        bytes: b,
+                    });
+                }
+            }
+            return;
+        }
+        if arc_proto::voice_wire::is_voice(bytes) {
+            return self.on_phone_voice(from, bytes);
+        }
+        let env = match Envelope::decode(bytes) {
+            Ok(env) => env,
+            Err(e) => return log::debug!("arc: not an envelope from {from}: {e}"),
+        };
+        let arc = env.arc_pk;
+        if env.kind == Kind::Local {
+            // Amendments 7: `display.refresh` comes this way; #ARC-19: and
+            // the ARC's `settings`, from the phone that relays it.
+            match Local::decode(&env.bytes) {
+                Ok(Local::Settings(s)) if self.arcs.get(&arc).is_none_or(|c| c.via == from) => {
+                    self.on_settings(arc, &s)
+                }
+                Ok(Local::DisplayRefresh { input, screen })
+                    if self
+                        .arcs
+                        .get(&arc)
+                        .is_some_and(|c| c.via == from && c.session.is_sealed()) =>
+                {
+                    self.on_refresh(arc, input, screen)
+                }
+                _ => {}
+            }
+            return;
+        }
+        let c = self.arcs.entry(arc).or_insert_with(|| Connected {
+            session: ArcSession::new(arc),
+            via: from.clone(),
+        });
+        // The ARC may reach us through another phone after a reconnect.
+        if env.kind == Kind::Handshake {
+            c.via = from.clone();
+        } else if c.via != from {
+            return log::debug!("arc: {} sealed from another phone, dropped", &hex(&arc)[..8]);
+        }
+        let step = c.session.on_envelope(&self.me, self.trust.as_ref(), &env);
+        if !c.session.is_sealed() {
+            self.display.away(&arc);
+        }
+        match step {
+            Ok(Step::None) => {}
+            Ok(Step::Reply(reply)) => self.send_env(&from, &reply),
+            Ok(Step::Established { .. }) => self.on_established(arc),
+            Ok(Step::Opened(msg)) => self.on_sealed(arc, msg, now),
+            Err(SessionError::Untrusted(why)) => {
+                log::warn!("arc: refused ARC {}: {why}", &hex(&arc)[..8]);
+                self.arcs.remove(&arc);
+            }
+            Err(e) => log::debug!("arc: {} {:?}: {e}", &hex(&arc)[..8], env.kind),
+        }
+    }
+
+    fn on_established(&mut self, arc: [u8; 32]) {
+        log::info!("arc: ARC {} sealed", &hex(&arc)[..8]);
+        let busy = self.turn.as_ref().filter(|t| t.arc == arc).map(|t| t.phase);
+        if busy.is_some() {
+            // A reconnect mid-turn: the ARC lost the turn; so do we.
+            self.drop_turn(true);
+        }
+        self.state(arc, State::Idle);
+        self.send_glance(arc, "tasks");
+        self.send_glance(arc, "ci");
+        self.send_voices(arc);
+        let key = self.display.established(arc);
+        self.send_display(arc, key);
+    }
+
+    /// LOCAL `display.refresh`: a keyframe, or `display.clear` when there is
+    /// nothing to paint, so a surface the ARC kept from before goes away
+    /// (amendments 15).
+    fn on_refresh(&mut self, arc: [u8; 32], input: Option<u32>, screen: Option<Screen>) {
+        let key = self.display.refresh(arc, input, screen);
+        if key.is_empty() {
+            self.send_clear(arc);
+        } else {
+            self.send_display(arc, key);
+        }
+    }
+
+    fn send_clear(&mut self, arc: [u8; 32]) {
+        let Some(via) = self.arcs.get(&arc).map(|c| c.via.clone()) else {
+            return;
+        };
+        match Local::DisplayClear.encode() {
+            Ok(bytes) => self.send_env(
+                &via,
+                &Envelope {
+                    arc_pk: arc,
+                    kind: Kind::Local,
+                    bytes,
+                },
+            ),
+            Err(e) => log::warn!("arc: encode display.clear: {e}"),
+        }
+    }
+
+    /// The voice list to `arc`; nothing without a voice store (the plain
+    /// voice turn's tests).
+    fn send_voices(&mut self, arc: [u8; 32]) {
+        self.send_voices_to(&Asker::Arc(arc));
+    }
+
+    fn send_voices_to(&mut self, to: &Asker) {
+        if let Some(e) = self.voices_event() {
+            self.voice_event(to, e);
+        }
+    }
+
+    /// The voice list changed here: every sealed ARC and every phone app
+    /// that asked gets it.
+    fn voices_changed(&mut self) {
+        for arc in self.sealed_arcs() {
+            self.send_voices(arc);
+        }
+        let phones: Vec<String> = self.voice_phones.iter().cloned().collect();
+        for p in phones {
+            self.send_voices_to(&Asker::Phone(p));
+        }
+    }
+
+    fn voices_event(&self) -> Option<Event> {
+        let v = self.voice.as_ref()?;
+        let mut items = vec![VoiceItem {
+            id: arc_voice::store::BUILTIN_ID.into(),
+            name: arc_voice::store::BUILTIN_NAME.into(),
+            lang: "auto".into(),
+        }];
+        items.extend(
+            v.store
+                .list()
+                .into_iter()
+                .take(arc_proto::sealed::MAX_VOICES - 1)
+                .map(|v| VoiceItem {
+                    id: v.meta.id,
+                    name: v.meta.name,
+                    lang: v.meta.lang.code().into(),
+                }),
+        );
+        let default = v
+            .store
+            .default_id()
+            .unwrap_or_else(|| arc_voice::store::BUILTIN_ID.into());
+        Some(Event::Voices { items, default })
+    }
+
+    /// An EVENT to an ARC (sealed) or a phone app (`AV1` chat).
+    fn voice_event(&mut self, to: &Asker, e: Event) {
+        match to {
+            Asker::Arc(arc) => self.event(*arc, e),
+            Asker::Phone(phone) => match arc_proto::voice_wire::encode(&Sealed::Event(e)) {
+                Ok(bytes) => self.out.push(Output::Send {
+                    to: phone.clone(),
+                    channel: Channel::Chat,
+                    bytes,
+                }),
+                Err(e) => log::warn!("arc: encode voice message: {e}"),
+            },
+        }
+    }
+
+    // ---- a phone app's voices (amendments 14) ----
+
+    fn on_phone_voice(&mut self, from: String, bytes: &[u8]) {
+        let msg = match arc_proto::voice_wire::decode(bytes) {
+            Ok(m) => m,
+            Err(e) => return log::debug!("arc: voice message from {from}: {e}"),
+        };
+        let me = Asker::Phone(from.clone());
+        let now_s = unix_now();
+        match msg {
+            Sealed::Command(Command::VoicesGet) => {
+                self.voice_phones.insert(from);
+                if self.voice.is_some() {
+                    self.send_voices_to(&me);
+                } else {
+                    self.voice_error(&me, "list", arc_voice::store::BUILTIN_ID, "unavailable");
+                }
+            }
+            Sealed::Command(Command::VoiceRename { voice, name }) => {
+                self.voice_phones.insert(from);
+                let Some(setup) = self.voice.as_ref() else {
+                    return self.voice_error(&me, "rename", &voice, "unavailable");
+                };
+                if voice == arc_voice::store::BUILTIN_ID {
+                    return self.voice_error(&me, "rename", &voice, "builtin");
+                }
+                match setup.store.rename(&voice, name.trim(), now_s) {
+                    Ok(_) => {
+                        log::info!("arc: voice {voice} renamed from the app");
+                        self.voices_changed();
+                    }
+                    Err(arc_voice::store::StoreError::BadInput(_)) => self.voice_error(&me, "rename", &voice, "name"),
+                    Err(e) => {
+                        log::debug!("arc: rename voice {voice}: {e}");
+                        self.voice_error(&me, "rename", &voice, "unknown");
+                    }
+                }
+            }
+            Sealed::Command(Command::VoiceDelete { voice }) => {
+                self.voice_phones.insert(from);
+                let Some(setup) = self.voice.as_ref() else {
+                    return self.voice_error(&me, "delete", &voice, "unavailable");
+                };
+                if voice == arc_voice::store::BUILTIN_ID {
+                    return self.voice_error(&me, "delete", &voice, "builtin");
+                }
+                if setup.store.get(&voice).is_err() {
+                    return self.voice_error(&me, "delete", &voice, "unknown");
+                }
+                match setup.store.delete(&voice, now_s) {
+                    Ok(_) => {
+                        log::info!("arc: voice {voice} deleted from the app (here and on the other computers)");
+                        self.voices_changed();
+                    }
+                    Err(e) => {
+                        log::warn!("arc: delete voice {voice}: {e}");
+                        self.voice_error(&me, "delete", &voice, "unknown");
+                    }
+                }
+            }
+            Sealed::Command(Command::VoicePreview { voice }) => self.start_sample(from, voice),
+            Sealed::Command(
+                cmd @ (Command::VoiceNew { .. }
+                | Command::VoiceRecStart { .. }
+                | Command::VoiceRecEnd { .. }
+                | Command::VoiceMake { .. }
+                | Command::VoiceCancel { .. }),
+            ) => self.on_wizard(me, cmd),
+            Sealed::Audio {
+                stream: VOICE_STREAM,
+                seq,
+                opus,
+            } => self.wizard_audio(&me, seq, &opus),
+            _ => {}
+        }
+    }
+
+    fn voice_error(&mut self, to: &Asker, op: &str, voice: &str, reason: &str) {
+        self.voice_event(
+            to,
+            Event::VoiceError {
+                op: op.into(),
+                voice: voice.into(),
+                reason: reason.into(),
+            },
+        );
+    }
+
+    /// `voice.preview` from a phone app: the line in that voice, as one WAV.
+    fn start_sample(&mut self, phone: String, voice: String) {
+        let me = Asker::Phone(phone.clone());
+        let Some(setup) = self.voice.as_ref() else {
+            return self.voice_error(&me, "preview", &voice, "unavailable");
+        };
+        if self.turn.is_some() || self.sample.is_some() {
+            return self.voice_error(&me, "preview", &voice, "busy");
+        }
+        let lang = setup
+            .store
+            .get(&voice)
+            .ok()
+            .map(|v| v.meta.lang)
+            .or(setup.default_lang.fixed())
+            .unwrap_or(arc_voice::lang::FALLBACK);
+        self.speech.begin(SAMPLE_TURN, lang);
+        self.sample = Some(SampleRun {
+            phone,
+            voice,
+            text: crate::voice_cli::preview_line(lang).to_string(),
+            lang,
+            pcm: Vec::new(),
+            started: Instant::now(),
+        });
+    }
+
+    /// Speech for the sample; `true` = it was the sample's.
+    fn on_sample_speech(&mut self, e: &SpeechEvent) -> bool {
+        let Some(s) = self.sample.as_mut() else { return false };
+        match e {
+            SpeechEvent::Listening { turn } if *turn == SAMPLE_TURN => {
+                let (text, voice, lang) = (s.text.clone(), s.voice.clone(), s.lang);
+                let how = self.speak_in(Some(&voice), lang);
+                self.speech.speak(SAMPLE_TURN, &text, &how);
+            }
+            SpeechEvent::Audio { turn, pcm, rate } if *turn == SAMPLE_TURN => {
+                let max = 10 * arc_voice::wizard::RATE as usize - 1;
+                let f: Vec<f32> = pcm.iter().map(|x| *x as f32 / 32768.0).collect();
+                s.pcm
+                    .extend(arc_voice::wav::resample(&f, *rate, arc_voice::wizard::RATE));
+                s.pcm.truncate(max);
+            }
+            SpeechEvent::Spoken { turn } if *turn == SAMPLE_TURN => {
+                let s = self.sample.take().expect("sample");
+                self.speech.end(SAMPLE_TURN);
+                let me = Asker::Phone(s.phone);
+                if s.pcm.is_empty() {
+                    self.voice_error(&me, "preview", &s.voice, "unavailable");
+                } else {
+                    let wav = arc_voice::wav::encode(arc_voice::wizard::RATE, &s.pcm);
+                    self.voice_event(&me, Event::VoiceSample { voice: s.voice, wav });
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn wizard_audio(&mut self, owner: &Asker, seq: u16, frame: &[u8]) {
+        if let Some((_, mic, pcm)) = self
+            .wizard
+            .as_mut()
+            .filter(|w| w.owner == *owner)
+            .and_then(|w| w.rec.as_mut())
+        {
+            pcm.extend(mic.push(seq, frame));
+        }
+    }
+
+    // ---- the voice wizard (#ARC-20) ----
+
+    fn wizard_failed(&mut self, to: &Asker, wizard: u32, reason: &str) {
+        self.voice_event(
+            to,
+            Event::VoiceFailed {
+                wizard,
+                reason: reason.into(),
+            },
+        );
+    }
+
+    fn on_wizard(&mut self, owner: Asker, cmd: Command) {
+        let now_s = unix_now();
+        match cmd {
+            Command::VoiceNew { wizard, lang } => {
+                if self.voice.is_none() {
+                    return self.wizard_failed(&owner, wizard, "unavailable");
+                }
+                if self.wizard.as_ref().is_some_and(|w| w.owner != owner) {
+                    return self.wizard_failed(&owner, wizard, "busy");
+                }
+                let lang = Lang::parse(&lang).unwrap_or(arc_voice::lang::FALLBACK);
+                let lines = arc_voice::wizard::lines(lang);
+                log::info!("arc: voice wizard {wizard} started ({})", lang.code());
+                self.wizard = Some(WizardRun {
+                    owner: owner.clone(),
+                    id: wizard,
+                    lang,
+                    takes: vec![None; lines.len()],
+                    rec: None,
+                });
+                self.voice_event(
+                    &owner,
+                    Event::VoiceLines {
+                        wizard,
+                        lang: lang.code().into(),
+                        lines: lines.iter().map(|l| l.to_string()).collect(),
+                    },
+                );
+            }
+            Command::VoiceRecStart { wizard, line } => {
+                let Some(w) = self.wizard.as_mut().filter(|w| w.owner == owner && w.id == wizard) else {
+                    return;
+                };
+                if line as usize >= w.takes.len() {
+                    return;
+                }
+                match MicIn::new() {
+                    Ok(mic) => w.rec = Some((line, mic, Vec::new())),
+                    Err(e) => log::warn!("arc: opus decoder: {e}"),
+                }
+            }
+            Command::VoiceRecEnd { wizard, line } => {
+                let Some(w) = self.wizard.as_mut().filter(|w| w.owner == owner && w.id == wizard) else {
+                    return;
+                };
+                let Some((l, _, pcm)) = w.rec.take().filter(|(l, _, _)| *l == line) else {
+                    return;
+                };
+                let verdict = arc_voice::wizard::check(&pcm);
+                w.takes[l as usize] = verdict.is_ok().then_some(pcm);
+                log::debug!("arc: voice wizard {wizard}: line {line}: {verdict:?}");
+                self.voice_event(
+                    &owner,
+                    Event::VoiceTake {
+                        wizard,
+                        line,
+                        ok: verdict.is_ok(),
+                        reason: verdict.err().map(|r| r.code().into()),
+                    },
+                );
+            }
+            Command::VoiceMake { wizard } => {
+                let Some(w) = self.wizard.take_if(|w| w.owner == owner && w.id == wizard) else {
+                    return;
+                };
+                self.voice_event(&owner, Event::VoiceMaking { wizard });
+                let lines = arc_voice::wizard::lines(w.lang);
+                let Some((clip, text)) = arc_voice::wizard::assemble(lines, &w.takes) else {
+                    return self.wizard_failed(&owner, wizard, "takes");
+                };
+                let Some(setup) = self.voice.as_ref() else {
+                    return self.wizard_failed(&owner, wizard, "unavailable");
+                };
+                let name = setup.store.free_name("My voice");
+                match setup.store.add(&name, w.lang, &text, &clip, false, "wizard", now_s) {
+                    Ok(v) => {
+                        log::info!("arc: voice wizard {wizard}: made voice {}", v.meta.id);
+                        self.voice_event(
+                            &owner,
+                            Event::VoiceDone {
+                                wizard,
+                                voice: v.meta.id,
+                                name: v.meta.name,
+                            },
+                        );
+                        self.voices_changed();
+                    }
+                    Err(e) => {
+                        log::warn!("arc: voice wizard {wizard}: {e}");
+                        self.wizard_failed(&owner, wizard, "error");
+                    }
+                }
+            }
+            Command::VoiceCancel { wizard } => {
+                if self.wizard.take_if(|w| w.owner == owner && w.id == wizard).is_some() {
+                    log::info!("arc: voice wizard {wizard} cancelled; its takes are gone");
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `voice.preview` from an ARC: the line on its TTS streams.
+    fn on_preview(&mut self, arc: [u8; 32], voice: String) {
+        if self.turn.is_some() || self.sample.is_some() {
+            return;
+        }
+        let lang = self.hint(&arc);
+        let text = crate::voice_cli::preview_line(lang).to_string();
+        self.speech.begin(PREVIEW_TURN, lang);
+        let mic = match MicIn::new() {
+            Ok(mic) => mic,
+            Err(e) => return log::warn!("arc: opus decoder: {e}"),
+        };
+        self.turn = Some(Turn {
+            arc,
+            turn: PREVIEW_TURN,
+            lang,
+            phase: Phase::Thinking,
+            mic,
+            heard: vec![],
+            open: false,
+            listening: false,
+            tts: None,
+            speaking_sent: false,
+            spoken: false,
+            voiced: None,
+            work: None,
+            preview: Some((text, voice)),
+        });
+    }
+
+    fn send_glance(&mut self, arc: [u8; 32], g: &'static str) {
+        let items = {
+            let m = self.modules.lock().unwrap();
+            if g == "tasks" {
+                m.tasks_glance()
+            } else {
+                m.ci_glance()
+            }
+        };
+        self.event(
+            arc,
+            Event::Glance {
+                g: g.to_string(),
+                items,
+            },
+        );
+    }
+
+    // ---- a turn ----
+
+    fn on_sealed(&mut self, arc: [u8; 32], msg: Sealed, now: Instant) {
+        match msg {
+            Sealed::Command(Command::Ping) => self.event(arc, Event::Pong),
+            Sealed::Command(Command::TalkStart { turn }) => {
+                if self.turn.is_some() {
+                    // Barge-in: the ARC already stopped playing.
+                    self.drop_turn(true);
+                }
+                let mic = match MicIn::new() {
+                    Ok(mic) => mic,
+                    Err(e) => return log::warn!("arc: opus decoder: {e}"),
+                };
+                log::debug!("arc: turn {turn}: talk started");
+                let hint = self.hint(&arc);
+                self.speech.begin(turn, hint);
+                self.turn = Some(Turn {
+                    arc,
+                    turn,
+                    lang: hint,
+                    phase: Phase::Listening,
+                    mic,
+                    heard: vec![],
+                    open: false,
+                    listening: false,
+                    tts: None,
+                    speaking_sent: false,
+                    spoken: false,
+                    voiced: None,
+                    work: None,
+                    preview: None,
+                });
+                self.state(arc, State::Listening);
+            }
+            Sealed::Audio {
+                stream: VOICE_STREAM,
+                seq,
+                opus: frame,
+            } => self.wizard_audio(&Asker::Arc(arc), seq, &frame),
+            Sealed::Command(Command::VoicePreview { voice }) => self.on_preview(arc, voice),
+            Sealed::Command(
+                cmd @ (Command::VoiceNew { .. }
+                | Command::VoiceRecStart { .. }
+                | Command::VoiceRecEnd { .. }
+                | Command::VoiceMake { .. }
+                | Command::VoiceCancel { .. }),
+            ) => self.on_wizard(Asker::Arc(arc), cmd),
+            Sealed::Audio {
+                stream,
+                seq,
+                opus: frame,
+            } if stream <= arc_proto::sealed::MAX_UPLINK_STREAM => {
+                let Some(t) = self.turn.as_mut().filter(|t| t.arc == arc) else {
+                    return;
+                };
+                if !matches!(t.phase, Phase::Listening | Phase::Finishing { .. }) {
+                    return;
+                }
+                let pcm = t.mic.push(seq, &frame);
+                let turn = t.turn;
+                if !pcm.is_empty() {
+                    self.speech.audio(turn, &pcm);
+                }
+            }
+            Sealed::Command(Command::TalkEnd { turn }) => {
+                let Some(t) = self.turn.as_mut().filter(|t| t.arc == arc && t.turn == turn) else {
+                    return;
+                };
+                log::debug!("arc: turn {turn}: talk ended ({} piece(s) heard so far)", t.heard.len());
+                if t.phase == Phase::Listening {
+                    let wait = if t.open || t.heard.is_empty() {
+                        FINAL_WAIT
+                    } else {
+                        SETTLE
+                    };
+                    log::debug!("arc: turn {turn}: closing in {} ms at most", wait.as_millis());
+                    t.phase = Phase::Finishing {
+                        ended: now,
+                        deadline: now + wait,
+                    };
+                    self.speech.finish(turn);
+                }
+            }
+            Sealed::Command(Command::TalkCancel { turn }) => {
+                if self.turn.as_ref().is_some_and(|t| t.arc == arc && t.turn == turn) {
+                    self.drop_turn(true);
+                    self.state(arc, State::Idle);
+                }
+            }
+            Sealed::Command(Command::AskAnswer { ask, option, .. }) => {
+                self.publish("answer", json!({ "ask": ask, "option": option }));
+                if let Some(w) = self.turn.as_mut().and_then(|t| t.work.as_mut()) {
+                    if w.ask.as_ref() == Some(&ask) {
+                        (w.ask, w.sign) = (None, now);
+                    }
+                }
+                self.agent.answer(&ask, option);
+            }
+            Sealed::Command(Command::DisplayTap { surface, frame, el }) => self.on_tap(arc, surface, frame, el),
+            Sealed::Command(Command::DisplayClose { surface }) => self.display.close(&arc, surface),
+            // AUDIO_END from the ARC: talk.end follows and closes the turn.
+            _ => {}
+        }
+    }
+
+    /// Ends the current turn; `interrupt` = stop the agent's run too.
+    fn drop_turn(&mut self, interrupt: bool) {
+        let Some(t) = self.turn.take() else { return };
+        self.speech.end(t.turn);
+        let waited = self.voice_waiting.take().is_some();
+        if interrupt && !waited && matches!(t.phase, Phase::Thinking) {
+            self.agent.interrupt();
+        }
+    }
+
+    /// The agent's next job: the spoken turn that waited, else a tap's event
+    /// (not while a turn runs).
+    fn feed_agent(&mut self, now: Instant) {
+        if self.tap_running.is_some() {
+            if !self.voice_waiting.as_ref().is_some_and(|(_, _, until)| now >= *until) {
+                return;
+            }
+            log::info!("arc: a spoken turn cut off the agent's work on a tap");
+            self.agent.interrupt();
+            self.tap_running = None;
+        }
+        if let Some((turn, text, _)) = self.voice_waiting.take() {
+            if let Some(w) = self.turn.as_mut().and_then(|t| t.work.as_mut()) {
+                (w.sign, w.seen) = (now, false);
+            }
+            self.agent.prompt(turn, &text);
+        } else if self.turn.is_none() {
+            if let Some(tap) = self.taps.pop_front() {
+                log::debug!("arc: agent told of a tap ({})", preview(&tap.text));
+                self.tap_running = Some(tap.arc);
+                self.agent.prompt(TAP_TURN, &tap.text);
+            }
+        }
+    }
+
+    /// `display.tap`: the ack first, then what changed on the screen, then
+    /// the agent. The ack of a tap without a `frame` names the one it was
+    /// checked against.
+    fn on_tap(&mut self, arc: [u8; 32], surface: u32, frame: Option<u16>, el: u16) {
+        let frame = frame.unwrap_or_else(|| self.display.last_frame(&arc));
+        let fired = if self.taps.len() < MAX_TAPS {
+            self.display.tap(&arc, surface, frame, el)
+        } else {
+            log::warn!("arc: {MAX_TAPS} taps wait for the agent, another one refused");
+            None
+        };
+        self.event(
+            arc,
+            Event::DisplayAck {
+                surface,
+                frame,
+                el,
+                ok: fired.is_some(),
+            },
+        );
+        let Some(events) = fired else { return };
+        let messages = self.display.after_tap(&arc);
+        self.send_display(arc, messages);
+        for e in events {
+            match e {
+                OutEvent::Action {
+                    name,
+                    component_id,
+                    context,
+                    user_message,
+                    ..
+                } => self.taps.push_back(TapEvent {
+                    arc,
+                    text: tap_text(&component_id, &name, &context, user_message.as_deref()),
+                }),
+                // These need permissions an agent's surface does not have.
+                OutEvent::FunctionCall { name, .. } => log::info!("arc: a tap asked for {name}, not run"),
+                OutEvent::OpenUrl { .. } => log::info!("arc: a tap asked to open a link, not done"),
+                _ => {}
+            }
+        }
+    }
+
+    /// What the agent made of a tap's event: text (a new screen is a `show`).
+    fn on_tap_answer(&mut self, text: &str) {
+        let Some(arc) = self.tap_running.take() else { return };
+        let text = clip(text.trim(), MAX_TEXT);
+        if text.is_empty() {
+            return;
+        }
+        self.publish("reply", json!({ "turn": TAP_TURN, "text": text }));
+        self.event(arc, Event::Reply { turn: TAP_TURN, text });
+    }
+
+    fn finalize(&mut self, now: Instant) {
+        let Some(t) = self.turn.as_mut() else { return };
+        let text = t.heard.join(" ").trim().to_string();
+        let (arc, turn) = (t.arc, t.turn);
+        if text.is_empty() {
+            let listening = t.listening;
+            self.drop_turn(false);
+            if listening {
+                log::debug!("arc: turn {turn}: nothing heard, back to idle");
+            } else {
+                log::warn!("arc: turn {turn}: speech is not listening yet (its models are still downloading or loading); the ARC was told to try again");
+                // As the phone's "No agent yet": notify, then idle, which
+                // the ARC shows as a toast after its talk screen.
+                self.event(
+                    arc,
+                    Event::Notify {
+                        title: None,
+                        text: NOT_READY.into(),
+                        priority: Priority::Normal,
+                    },
+                );
+            }
+            self.state(arc, State::Idle);
+            return;
+        }
+        t.phase = Phase::Thinking;
+        let text = clip(&text, MAX_TEXT);
+        let lang = self.reply_lang(arc, &text);
+        if let Some(t) = self.turn.as_mut() {
+            t.lang = lang;
+            t.work = Some(Work {
+                beat: now,
+                sign: now,
+                seen: false,
+                ask: None,
+            });
+        }
+        self.event(
+            arc,
+            Event::Transcript {
+                turn,
+                text: text.clone(),
+                is_final: true,
+            },
+        );
+        self.publish("transcript", json!({ "turn": turn, "text": text, "final": true }));
+        self.state(arc, State::Thinking);
+        log::debug!("arc: turn {turn}: agent prompted ({})", preview(&text));
+        // The agent gets it now, or once it is done with a tap's event.
+        self.voice_waiting = Some((turn, text, now + TAP_WAIT));
+        self.feed_agent(now);
+    }
+
+    fn on_speech(&mut self, e: SpeechEvent, now: Instant) {
+        if self.on_sample_speech(&e) {
+            return;
+        }
+        match e {
+            SpeechEvent::Heard { turn, text } => {
+                let Some(t) = self.turn.as_mut().filter(|t| t.turn == turn) else {
+                    return;
+                };
+                log::debug!("arc: turn {turn}: heard ({}) in {:?}", preview(&text), t.phase);
+                if text.trim().is_empty() {
+                    return;
+                }
+                t.heard.push(text.trim().to_string());
+                t.open = false;
+                match t.phase {
+                    Phase::Listening => {
+                        let (arc, so_far) = (t.arc, clip(&t.heard.join(" "), MAX_TEXT));
+                        self.event(
+                            arc,
+                            Event::Transcript {
+                                turn,
+                                text: so_far.clone(),
+                                is_final: false,
+                            },
+                        );
+                        self.publish("transcript", json!({ "turn": turn, "text": so_far, "final": false }));
+                    }
+                    Phase::Finishing { .. } => self.finalize(now),
+                    _ => {}
+                }
+            }
+            SpeechEvent::Audio { turn, pcm, rate } => {
+                let Some(t) = self
+                    .turn
+                    .as_mut()
+                    .filter(|t| t.turn == turn && t.phase == Phase::Speaking)
+                else {
+                    return;
+                };
+                if t.tts.is_none() {
+                    match TtsOut::new(TTS_STREAM_BASE | (turn % 0x80) as u8) {
+                        Ok(tts) => t.tts = Some(tts),
+                        Err(e) => return log::warn!("arc: opus encoder: {e}"),
+                    }
+                }
+                t.tts.as_mut().expect("set").push(&pcm, rate);
+                t.voiced = Some(now);
+                self.pump_tts(now);
+            }
+            SpeechEvent::Spoken { turn } => {
+                let Some(t) = self
+                    .turn
+                    .as_mut()
+                    .filter(|t| t.turn == turn && t.phase == Phase::Speaking)
+                else {
+                    return;
+                };
+                log::debug!("arc: turn {turn}: speech synthesis done");
+                t.spoken = true;
+                if let Some(tts) = t.tts.as_mut() {
+                    tts.end();
+                }
+                self.pump_tts(now);
+            }
+            SpeechEvent::Open { turn } => {
+                let Some(t) = self.turn.as_mut().filter(|t| t.turn == turn) else {
+                    return;
+                };
+                t.open = true;
+                // Speech after talk.end: its end closes the turn, FINAL_WAIT at most.
+                if let Phase::Finishing { ended, .. } = t.phase {
+                    t.phase = Phase::Finishing {
+                        ended,
+                        deadline: ended + FINAL_WAIT,
+                    };
+                }
+            }
+            SpeechEvent::Listening { turn } => {
+                let Some(t) = self.turn.as_mut().filter(|t| t.turn == turn) else {
+                    return;
+                };
+                t.listening = true;
+                self.speech.listening(turn);
+                if let Some((text, voice)) = t.preview.take() {
+                    t.phase = Phase::Speaking;
+                    let lang = t.lang;
+                    let how = self.speak_in(Some(&voice), lang);
+                    self.speech.speak(turn, &text, &how);
+                    return;
+                }
+                // It listens only now (a cold recognizer): the turn's audio is
+                // still ahead of it, so the wait starts over from here.
+                if let Phase::Finishing { .. } = t.phase {
+                    t.phase = Phase::Finishing {
+                        ended: now,
+                        deadline: now + FINAL_WAIT,
+                    };
+                }
+            }
+            SpeechEvent::Unavailable { reason } => {
+                log::warn!("arc: speech unavailable: {reason}");
+                self.publish("speech", json!({ "unavailable": reason }));
+                self.speech_gone(now);
+            }
+        }
+    }
+
+    /// Speech can't go on with the turn (its worker crashed, or went quiet):
+    /// the turn ends, it never waits for sound that won't come.
+    fn speech_gone(&mut self, now: Instant) {
+        let Some(t) = self.turn.as_mut() else { return };
+        match t.phase {
+            Phase::Speaking => {
+                t.spoken = true;
+                if let Some(tts) = t.tts.as_mut() {
+                    tts.end();
+                }
+                self.pump_tts(now);
+            }
+            Phase::Thinking if t.preview.is_some() => {
+                let arc = t.arc;
+                self.drop_turn(false);
+                self.state(arc, State::Idle);
+            }
+            // The words so far count; without any, the ARC is told to try again.
+            Phase::Listening | Phase::Finishing { .. } => (t.listening, t.open) = (false, false),
+            Phase::Thinking => {}
+        }
+    }
+
+    /// Sends the TTS that is due; ends the turn once it all went out.
+    fn pump_tts(&mut self, now: Instant) {
+        let Some(t) = self.turn.as_mut() else { return };
+        let (arc, turn) = (t.arc, t.turn);
+        let due = t.tts.as_mut().map(|tts| tts.due(now)).unwrap_or_default();
+        let first = !due.is_empty() && !t.speaking_sent;
+        if first {
+            t.speaking_sent = true;
+        }
+        let finished = t.spoken && t.tts.as_ref().is_none_or(TtsOut::done);
+        if first {
+            log::debug!("arc: turn {turn}: first speech audio out");
+            self.state(arc, State::Speaking);
+        }
+        for msg in due {
+            self.seal_to(arc, msg);
+        }
+        if finished {
+            log::debug!("arc: turn {turn}: reply fully sent, idle");
+            self.speech.end(turn);
+            self.turn = None;
+            self.state(arc, State::Idle);
+        }
+    }
+
+    fn on_agent(&mut self, e: AgentEvent, now: Instant) {
+        match e {
+            AgentEvent::Activity(a) => {
+                if self.voice_waiting.is_none() && is_work(&a) {
+                    if let Some(w) = self.turn.as_mut().and_then(|t| t.work.as_mut()) {
+                        (w.sign, w.seen) = (now, true);
+                    }
+                }
+                if let Ok(v) = serde_json::to_value(&a) {
+                    self.publish("activity", json!({ "event": v }));
+                }
+            }
+            AgentEvent::Moved(moved) => {
+                self.publish("note", json!({ "text": moved.say(arc_voice::lang::FALLBACK) }));
+                self.moved = Some(moved);
+            }
+            AgentEvent::Ask { ask, text, options } => {
+                let (text, options): (String, Vec<String>) = (
+                    clip(&text, MAX_TEXT),
+                    options.iter().map(|o| clip(o, MAX_TEXT)).collect(),
+                );
+                self.publish("ask", json!({ "ask": ask, "text": text, "options": options }));
+                if let Some(w) = self.turn.as_mut().and_then(|t| t.work.as_mut()) {
+                    (w.sign, w.seen, w.ask) = (now, true, Some(ask.clone()));
+                }
+                let target = self
+                    .turn
+                    .as_ref()
+                    .map(|t| t.arc)
+                    .or(self.tap_running)
+                    .map(|arc| vec![arc])
+                    .unwrap_or_else(|| self.sealed_arcs());
+                for arc in target {
+                    self.event(
+                        arc,
+                        Event::Ask {
+                            ask: ask.clone(),
+                            text: text.clone(),
+                            options: options.clone(),
+                        },
+                    );
+                }
+            }
+            AgentEvent::Reply { turn: TAP_TURN, text } => self.on_tap_answer(&text),
+            AgentEvent::Failed {
+                turn: TAP_TURN,
+                trouble,
+                error,
+            } => {
+                log::warn!("arc: the agent failed on a tap: {error}");
+                if let Some(arc) = self.tap_running {
+                    self.agent.reset();
+                    let lang = self.hint(&arc);
+                    self.on_tap_answer(&trouble.say(lang));
+                }
+            }
+            AgentEvent::Reply { turn, text } => {
+                log::debug!(
+                    "arc: turn {turn}: agent replied ({}); current turn {:?}",
+                    preview(&text),
+                    self.turn.as_ref().map(|t| (t.turn, t.phase))
+                );
+                let lang = self
+                    .turn
+                    .as_ref()
+                    .filter(|t| t.turn == turn && t.phase == Phase::Thinking)
+                    .map(|t| t.lang);
+                let text = match lang.and_then(|lang| Some(self.moved.take()?.say(lang))) {
+                    Some(note) => format!("{note} {}", text.trim()),
+                    None => text,
+                };
+                self.on_reply(turn, text)
+            }
+            AgentEvent::Failed { turn, trouble, error } => {
+                log::debug!(
+                    "arc: turn {turn}: agent failed ({error}); current turn {:?}",
+                    self.turn.as_ref().map(|t| (t.turn, t.phase))
+                );
+                if self
+                    .turn
+                    .as_ref()
+                    .is_some_and(|t| t.turn == turn && t.phase == Phase::Thinking)
+                {
+                    log::warn!("arc: the agent failed turn {turn}: {error}");
+                    self.give_up(trouble);
+                }
+            }
+        }
+    }
+
+    /// The agent can't answer the turn: the ARC says why, then idles.
+    fn give_up(&mut self, trouble: Trouble) {
+        let Some((turn, lang)) = self.turn.as_ref().map(|t| (t.turn, t.lang)) else {
+            return;
+        };
+        self.agent.reset();
+        self.tap_running = None;
+        self.on_reply(turn, trouble.say(lang));
+    }
+
+    /// `state thinking` while the agent works; gives up on one that went quiet.
+    fn watch_agent(&mut self, now: Instant) {
+        let waiting = self.voice_waiting.is_some();
+        let Some(t) = self.turn.as_mut().filter(|t| t.phase == Phase::Thinking) else {
+            return;
+        };
+        let (arc, turn) = (t.arc, t.turn);
+        let Some(w) = t.work.as_mut() else { return };
+        let quiet = now.saturating_duration_since(w.sign);
+        if !waiting && w.ask.is_none() && quiet >= if w.seen { SILENCE } else { FIRST_SIGN } {
+            log::warn!(
+                "arc: turn {turn}: the agent was quiet for {} s; given up",
+                quiet.as_secs()
+            );
+            self.give_up(Trouble::Unreachable);
+        } else if now.saturating_duration_since(w.beat) >= THINKING_BEAT {
+            w.beat = now;
+            self.state(arc, State::Thinking);
+        }
+    }
+
+    fn on_reply(&mut self, turn: u32, text: String) {
+        let Some(t) = self
+            .turn
+            .as_mut()
+            .filter(|t| t.turn == turn && t.phase == Phase::Thinking)
+        else {
+            // A reply outside a voice turn (an answered ask): show it.
+            let text = clip(text.trim(), MAX_TEXT);
+            if !text.is_empty() {
+                self.publish("reply", json!({ "turn": turn, "text": text }));
+                for arc in self.sealed_arcs() {
+                    self.event(
+                        arc,
+                        Event::Reply {
+                            turn,
+                            text: text.clone(),
+                        },
+                    );
+                }
+            }
+            return;
+        };
+        let text = clip(text.trim(), MAX_TEXT);
+        let text = if text.is_empty() { "Done.".to_string() } else { text };
+        t.phase = Phase::Speaking;
+        let (arc, lang) = (t.arc, t.lang);
+        // Always the text: an ARC with its sound off shows only this.
+        self.event(
+            arc,
+            Event::Reply {
+                turn,
+                text: text.clone(),
+            },
+        );
+        self.publish("reply", json!({ "turn": turn, "text": text }));
+        log::debug!("arc: turn {turn}: speaking the reply ({})", lang.code());
+        let how = self.speak_as(&arc, lang);
+        self.speech.speak(turn, &text, &how);
+    }
+
+    fn on_show(&mut self, surface: Option<Surface>) -> Result<String, String> {
+        match surface {
+            Some(surface) => {
+                let arcs = self.sealed_arcs();
+                let frames = self.display.show(surface, &arcs)?;
+                let shown = frames.len();
+                log::debug!("arc: show: {shown} ARC(s) get a surface");
+                for (arc, messages) in frames {
+                    self.send_display(arc, messages);
+                }
+                self.publish("surface", json!({ "shown": shown }));
+                Ok(if shown > 0 {
+                    "Shown on the ARC (it stays until the next show).".into()
+                } else {
+                    "Kept for the ARC: it shows when the ARC connects.".into()
+                })
+            }
+            None => {
+                self.display.clear();
+                for arc in self.sealed_arcs() {
+                    self.send_clear(arc);
+                }
+                self.publish("surface", json!({ "cleared": true }));
+                Ok("Cleared the ARC's screen.".into())
+            }
+        }
+    }
+
+    fn on_tick(&mut self, now: Instant) {
+        if self
+            .sample
+            .as_ref()
+            .is_some_and(|s| now.saturating_duration_since(s.started) > SAMPLE_WAIT)
+        {
+            let s = self.sample.take().expect("sample");
+            self.speech.end(SAMPLE_TURN);
+            log::warn!("arc: the voice sample for the app never finished; given up");
+            self.voice_error(&Asker::Phone(s.phone), "preview", &s.voice, "unavailable");
+        }
+        if let Some(Phase::Finishing { deadline, .. }) = self.turn.as_ref().map(|t| t.phase) {
+            if now >= deadline {
+                self.finalize(now);
+            }
+        }
+        self.watch_agent(now);
+        if let Some(t) = self.turn.as_mut() {
+            if !t.spoken && (t.phase == Phase::Speaking || t.preview.is_some()) {
+                let quiet = now.saturating_duration_since(*t.voiced.get_or_insert(now));
+                if quiet >= SPEECH_STALL {
+                    log::warn!(
+                        "arc: turn {}: speech gave no sound for {} s; given up",
+                        t.turn,
+                        quiet.as_secs()
+                    );
+                    self.speech_gone(now);
+                }
+            }
+        }
+        if self.turn.as_ref().is_some_and(|t| t.phase == Phase::Speaking) {
+            self.pump_tts(now);
+        }
+        for (arc, messages) in self.display.tick() {
+            self.send_display(arc, messages);
+        }
+    }
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// A log-safe glimpse of spoken text: its length and first few words.
+fn preview(text: &str) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let head = words.iter().take(5).copied().collect::<Vec<_>>().join(" ");
+    let more = if words.len() > 5 { " …" } else { "" };
+    format!("{} chars: \"{head}{more}\"", text.len())
+}

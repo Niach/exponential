@@ -125,6 +125,7 @@ Commands:
   daemon [--foreground] [--label <name>]  Run the device daemon (runs the sessions queued here)
   daemon install|uninstall|status         Manage the systemd/launchd service
   backends list|add|remove                The backends this machine's daemon runs (several accounts at once)
+  arc [pair|agent|voice|doctor|…]         Answer your ARC from this machine (also: `arcd`)
   update [--auto on|off]                  Self-update now, or switch auto-update
   lane ask|state|release|status           The device job queue (lane.sh asks through it)
   computer-use on|off|status              This machine's Computer use switch
@@ -244,7 +245,11 @@ fn main() -> ExitCode {
     // The ONE process-wide blocking HTTP client (EXP-304) — main-thread init.
     api::http::init();
 
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // #EXP-2807: `arcd` is this binary under another name.
+    if commands::arc::invoked_as_arcd() {
+        args = commands::arc::as_arcd(args);
+    }
     let command = args.first().map(String::as_str).unwrap_or("");
     let rest = &args[1.min(args.len())..];
     if space::is_space_command(command) {
@@ -292,6 +297,7 @@ fn main() -> ExitCode {
         "devices" => commands::devices::run(rest),
         "agents" => commands::agents::run(rest),
         "backends" => commands::backends::run(rest),
+        "arc" => commands::arc::run(rest),
         "sessions" => commands::sessions::run(rest),
         "mcp" => commands::mcp::run(rest),
         "members" => commands::members::run(rest),

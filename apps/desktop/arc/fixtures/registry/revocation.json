@@ -1,0 +1,16 @@
+{
+  "context": "device-registry/revoke/v1",
+  "description": "Revocation v1 (docs/registry.md#revocation): the user key takes device_pk out for good. Little-endian. sig = Ed25519(user key, context ‖ bytes[0 .. 73]).",
+  "device_pk": "4ed32f63bf35f0eeefcb25f28a2e1fbdc873ae2835671b0c9460f5f12e4556a8",
+  "invalid": [
+    {
+      "error": "bad_signature",
+      "name": "time_tampered",
+      "revocation": "01241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad67474ed32f63bf35f0eeefcb25f28a2e1fbdc873ae2835671b0c9460f5f12e4556a83cd2496b00010000fbfb39b5a3b3811ca3b0b1af8936d450d1569b84ac92e47c8f0d2ec9af12dfadfec87f2f91cf911e785e95b6f2577b3750ffdc6e2ebfa44a6a5bb6f3f81ab30a"
+    }
+  ],
+  "revocation": "01241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad67474ed32f63bf35f0eeefcb25f28a2e1fbdc873ae2835671b0c9460f5f12e4556a83cd2496b00000000fbfb39b5a3b3811ca3b0b1af8936d450d1569b84ac92e47c8f0d2ec9af12dfadfec87f2f91cf911e785e95b6f2577b3750ffdc6e2ebfa44a6a5bb6f3f81ab30a",
+  "revoked_at": 1800000060,
+  "signed_bytes": "6465766963652d72656769737472792f7265766f6b652f763101241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad67474ed32f63bf35f0eeefcb25f28a2e1fbdc873ae2835671b0c9460f5f12e4556a83cd2496b00000000",
+  "user_pk": "241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad6747"
+}
