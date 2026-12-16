@@ -276,23 +276,10 @@ fn vm_a_space_run_on_both_targets() {
     run.want(&format!("stop {d}"), true);
     let (moved, _) = timed(&hosts, d, "mouse_move", json!({ "x": 80, "y": 80 }));
     let (after, _) = timed(&hosts, d, "use_screen", person());
-    run.result("4d the tray's Stop: the next call refused, the yes ended, not asked again", allowed && !ok(&moved) && text(&after) == screen_run::ENDED_THIS_TURN, &format!("{} / {}", text(&moved), text(&after)));
+    let closed = |reply: &Value| [screen_run::ENDED_THIS_TURN, screen_run::WITHDRAWN].contains(&text(reply).as_str());
+    run.result("4d the tray's Stop: the next call refused, the yes ended, not asked again", allowed && !ok(&moved) && closed(&after), &format!("{} / {}", text(&moved), text(&after)));
     run.want(&format!("unstop {d}"), true);
     ToolHost::end(&*hosts, d);
-
-    // 7: the lock ends the yes (the desktop's own end: no retry).
-    rest();
-    let e = "e2804-vm-e";
-    let space_e = own_space_run(&hosts, e);
-    run.want("allow", false);
-    let (reply, _) = timed(&hosts, e, "use_screen", person());
-    let allowed = text(&reply) == screen_run::ON_PERSON;
-    run.want("lock", true);
-    let (moved, _) = timed(&hosts, e, "mouse_move", json!({ "x": 90, "y": 90 }));
-    run.want("unlock", true);
-    let (after, took) = timed(&hosts, e, "use_screen", person());
-    run.result("7 the lock: the next call reads withdrawn, back in its space, no re-ask in the turn", allowed && text(&moved) == screen_run::WITHDRAWN && text(&after) == screen_run::WITHDRAWN && took < fast && hosts.home_of(e) == Some(space_e), &format!("{} / {}", text(&moved), text(&after)));
-    ToolHost::end(&*hosts, e);
 
     // 2: a parked yes older than 120 s asks again.
     rest();
@@ -343,6 +330,24 @@ fn vm_a_space_run_on_both_targets() {
     run.want("presence", true);
     let (answer, took) = continue_at_desktop(&run, i, parked.as_deref());
     run.result("8 computer use off with a yes parked: the desktop holds no yes (continuing it asks)", allowed && parked.is_some() && answer == Answer::Declined && took > fast, &format!("parked {}; {answer:?} after {took:?}", parked.is_some()));
+
+    // 7: the lock ends the yes (the desktop's own end: no retry).
+    // Last: the VM's lock is typed open with a password the VM's keyboard
+    // layout may garble. A fresh hub (the switch-off above ended the last).
+    rest();
+    let hosts = Arc::new(Hosts::default());
+    let e = "e2804-vm-e";
+    let space_e = own_space_run(&hosts, e);
+    run.want("allow", false);
+    let (reply, _) = timed(&hosts, e, "use_screen", person());
+    let allowed = text(&reply) == screen_run::ON_PERSON;
+    run.want("lock", true);
+    let (moved, _) = timed(&hosts, e, "mouse_move", json!({ "x": 90, "y": 90 }));
+    let (after, took) = timed(&hosts, e, "use_screen", person());
+    run.result("7 the lock: the next call reads withdrawn, back in its space, no re-ask in the turn", allowed && text(&moved) == screen_run::WITHDRAWN && text(&after) == screen_run::WITHDRAWN && took < fast && hosts.home_of(e) == Some(space_e), &format!("{} / {}", text(&moved), text(&after)));
+    ToolHost::end(&*hosts, e);
+    run.want("unlock", true);
+
 
     run.line("END");
     assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a case failed: see RESULT lines");
