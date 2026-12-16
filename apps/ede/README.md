@@ -1412,6 +1412,13 @@ there), its button is
 | Ends by time | 10 idle minutes in a turn; 120 s parked | 30 minutes after the yes (`screen_run::VOICE`, the compositor's clock, not from its last use), in a turn or parked; 10 idle minutes in a turn |
 | Ends at once | Esc during a hold, the tray's Stop, the lock, `end_screen_run`, the asking connection's end, a question for another run of the session | the same |
 
+Every time in these rules (120 s, 60 s, 10 minutes, 30 minutes) is read from
+`CLOCK_BOOTTIME` (`screen_run::At`), which counts suspend: no yes keeps its
+remaining time across a sleep, whether or not `[lock] on_suspend` locks. The
+compositor hears logind's `PrepareForSleep` only with that setting on (and
+then locks, which ends every yes); nothing else listens, so the clock is
+the rule.
+
 A turn that names another conversation, another session, or asks on another
 connection is asked. A turn of the session that names no conversation is
 answered by the turn rule, and the yes is one turn's from then on. Between

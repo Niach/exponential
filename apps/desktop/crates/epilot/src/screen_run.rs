@@ -180,8 +180,12 @@ pub(crate) fn carries_over(session: &str) -> bool {
 }
 
 /// #EXP-2818: the voice conversations of this device's microphone, per
-/// session: the id the desktop binds the conversation's yes to, and
-/// whether an utterance was sent that no turn has taken yet.
+/// session: the id the desktop binds the conversation's yes to, and the
+/// `messages` rows its utterances were stored as (the newest
+/// [`UTTERANCES_KEPT`]). A turn is a spoken one only when the row that
+/// opened it is one of them: a typed message, a steer, an answered card or
+/// a message a program sent with the person's key right after an utterance
+/// is another row, and an utterance nothing was sent for leaves nothing.
 ///
 /// A voice conversation begins with the first utterance this device's
 /// microphone sends to the session (push to talk, the wake word) and ENDS,
@@ -193,19 +197,30 @@ pub(crate) fn carries_over(session: &str) -> bool {
 /// with another id: its turn is asked. The END OF AN UTTERANCE (the push to
 /// talk key let go, the wake turn heard) and a pause in speaking, however
 /// long, end nothing: only the desktop's 30 minutes do then.
-static VOICES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, (String, bool)>>> = std::sync::LazyLock::new(Default::default);
+static VOICES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, (String, std::collections::VecDeque<String>)>>> = std::sync::LazyLock::new(Default::default);
+
+/// How many of a conversation's utterances are remembered.
+const UTTERANCES_KEPT: usize = 32;
 
 /// [`crate::voice_said`].
-pub(crate) fn voice_said(session: &str) {
+pub(crate) fn voice_said(session: &str, message: &str) {
     let mut voices = VOICES.lock().unwrap_or_else(|p| p.into_inner());
-    voices.entry(session.to_string()).or_insert_with(|| (run_id(), false)).1 = true;
+    let (_, said) = voices.entry(session.to_string()).or_insert_with(|| (run_id(), Default::default()));
+    said.push_back(message.to_string());
+    if said.len() > UTTERANCES_KEPT {
+        said.pop_front();
+    }
 }
 
-/// A turn of `session` begins with the person's own message: whether an
-/// utterance of its voice conversation waited for it (taken: the turn
-/// after it is spoken only if another one was sent).
-pub(crate) fn voice_takes(session: &str) -> bool {
-    VOICES.lock().unwrap_or_else(|p| p.into_inner()).get_mut(session).is_some_and(|(_, said)| std::mem::take(said))
+/// The `messages` row `message` is an utterance of `session`'s voice
+/// conversation.
+pub(crate) fn voice_spoke(session: &str, message: &str) -> bool {
+    VOICES.lock().unwrap_or_else(|p| p.into_inner()).get(session).is_some_and(|(_, said)| said.iter().any(|id| id == message))
+}
+
+/// The sessions that have a voice conversation now.
+pub(crate) fn voice_sessions() -> Vec<String> {
+    VOICES.lock().unwrap_or_else(|p| p.into_inner()).keys().cloned().collect()
 }
 
 /// `session`'s voice conversation, as the desktop is told it.
@@ -369,15 +384,19 @@ pub(crate) mod tests {
     /// id) until it ends; the next one is another.
     #[test]
     fn utterances_are_one_voice_conversation_until_it_ends() {
-        voice_said("voices-a");
+        voice_said("voices-a", "m1");
         let first = voice_of("voices-a").unwrap();
-        assert!(voice_takes("voices-a") && !voice_takes("voices-a"), "one utterance, one spoken turn");
-        voice_said("voices-a");
-        voice_said("voices-a");
+        assert!(voice_spoke("voices-a", "m1") && !voice_spoke("voices-a", "m2") && !voice_spoke("voices-b", "m1"), "only the row the utterance was stored as");
+        voice_said("voices-a", "m2");
         assert_eq!(voice_of("voices-a"), Some(first.clone()));
+        for n in 0..UTTERANCES_KEPT {
+            voice_said("voices-a", &format!("n{n}"));
+        }
+        assert!(!voice_spoke("voices-a", "m1") && voice_spoke("voices-a", "n0"), "the oldest are forgotten");
         assert_eq!(voice_ended(Some("voices-a")), ["voices-a"]);
         assert_eq!(voice_of("voices-a"), None);
-        voice_said("voices-a");
+        assert!(!voice_spoke("voices-a", "n0"), "nothing of an ended conversation is a spoken turn");
+        voice_said("voices-a", "m3");
         assert!(voice_of("voices-a").is_some_and(|second| second != first));
         voice_ended(Some("voices-a"));
     }

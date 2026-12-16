@@ -662,10 +662,11 @@ pub(crate) struct Hosts {
     /// (the one furthest from the person's own, [`screen_run::Opener::and`]);
     /// gone at the turn's end, so a turn nobody told of is nobody's.
     openers: Mutex<HashMap<String, screen_run::Opener>>,
-    /// #EXP-2818: the sessions whose running turn began with an utterance
-    /// of their voice conversation ([`screen_run::voice_takes`]); gone at
-    /// the turn's end.
-    spoken: Mutex<HashSet<String>>,
+    /// #EXP-2818: per session, the `messages` row the person's own prompt
+    /// of its running turn is ([`Hosts::turn_prompt_of`]); gone at the
+    /// turn's end. The turn is a spoken one when that row is an utterance
+    /// of the session's voice conversation ([`screen_run::voice_spoke`]).
+    rows: Mutex<HashMap<String, String>>,
     /// A test's Work screen pick (`Some(None)` = Auto), instead of the
     /// process's.
     #[cfg(test)]
@@ -844,15 +845,24 @@ impl Hosts {
     pub(crate) fn turn_ended(&self, session_id: &str) {
         self.end_turn(session_id);
         self.openers.lock().unwrap().remove(session_id);
-        self.spoken.lock().unwrap().remove(session_id);
+        self.rows.lock().unwrap().remove(session_id);
     }
 
     /// #EXP-2804: a prompt went into the session's turn, written by `opener`.
     pub(crate) fn turn_prompt(&self, session_id: &str, opener: screen_run::Opener) {
-        // #EXP-2818: the person's own message after an utterance of the
-        // session's voice conversation: a spoken turn.
-        if opener == screen_run::Opener::Own && screen_run::voice_takes(session_id) {
-            self.spoken.lock().unwrap().insert(session_id.to_string());
+        self.turn_prompt_of(session_id, opener, None);
+    }
+
+    /// #EXP-2818: [`Hosts::turn_prompt`]; `message_id` = the `messages` row
+    /// the prompt is. The person's own prompt names the turn's row (one
+    /// without a row, a steer or a run's seed, names none).
+    pub(crate) fn turn_prompt_of(&self, session_id: &str, opener: screen_run::Opener, message_id: Option<&str>) {
+        if opener == screen_run::Opener::Own {
+            let mut rows = self.rows.lock().unwrap();
+            match message_id {
+                Some(id) => rows.insert(session_id.to_string(), id.to_string()),
+                None => rows.remove(session_id),
+            };
         }
         let mut openers = self.openers.lock().unwrap();
         let now = openers.get(session_id).map_or(opener, |was| was.and(opener));
@@ -916,7 +926,7 @@ impl Hosts {
             self.end_parked(&session_id);
         }
         self.openers.lock().unwrap().clear();
-        self.spoken.lock().unwrap().clear();
+        self.rows.lock().unwrap().clear();
         // The readers' voice conversations end with the switch (their yes
         // ended above); nobody else's conversation ever asks for one.
         let readers: Vec<String> = self.remembers.lock().unwrap().iter().cloned().collect();
@@ -1151,7 +1161,7 @@ impl Hosts {
     /// the screen-memory reader's, and the turn began with an utterance.
     fn talks(&self, session_id: &str) -> Option<String> {
         let reader = self.remembers.lock().unwrap().contains(session_id);
-        let spoken = self.spoken.lock().unwrap().contains(session_id);
+        let spoken = self.rows.lock().unwrap().get(session_id).is_some_and(|row| screen_run::voice_spoke(session_id, row));
         if reader && spoken { screen_run::voice_of(session_id) } else { None }
     }
 
@@ -1160,9 +1170,18 @@ impl Hosts {
     /// once, the parked one between two turns and a spoken turn's own; the
     /// next turn is asked.
     pub(crate) fn voice_over(&self, session_id: Option<&str>) {
-        for session_id in screen_run::voice_ended(session_id) {
+        let over = match session_id {
+            Some(session_id) => vec![session_id.to_string()],
+            None => screen_run::voice_sessions(),
+        };
+        for session_id in over {
+            // A spoken turn's yes is the conversation's: it ends with it.
+            let talking = self.talks(&session_id).is_some();
+            if screen_run::voice_ended(Some(&session_id)).is_empty() {
+                continue;
+            }
             self.end_parked(&session_id);
-            if self.spoken.lock().unwrap().remove(&session_id) {
+            if talking {
                 self.forget_screen(&session_id);
             }
             log::info!("[computer] session {session_id}'s voice conversation ended");
@@ -2541,10 +2560,11 @@ mod tests {
     /// A turn of `session`: `spoken` = an utterance of this microphone was
     /// sent before it, `opener` wrote its prompt.
     fn turn(hosts: &Hosts, session: &str, spoken: bool, opener: screen_run::Opener) {
+        let row = screen_run::run_id();
         if spoken {
-            screen_run::voice_said(session);
+            screen_run::voice_said(session, &row);
         }
-        hosts.turn_prompt(session, opener);
+        hosts.turn_prompt_of(session, opener, Some(&row));
         hosts.turn_started(session);
         rested(hosts);
     }
@@ -2589,9 +2609,9 @@ mod tests {
         assert_eq!(fake.kept.lock().unwrap().last(), Some(&false), "one turn's yes of an agent's run is never parked");
         // An utterance was sent, but a child's report opens the turn: not
         // the conversation's, and the parked yes ends at the desktop.
-        screen_run::voice_said("talk-a");
+        screen_run::voice_said("talk-a", "row-woken");
         let ended = fake.ended.lock().unwrap().len();
-        hosts.turn_prompt("talk-a", Opener::Other);
+        hosts.turn_prompt_of("talk-a", Opener::Other, Some("row-woken"));
         hosts.turn_started("talk-a");
         rested(&hosts);
         assert!(hosts.memory_gate("talk-a", "Assistant").is_none());
@@ -2600,9 +2620,9 @@ mod tests {
         assert_eq!(fake.kept.lock().unwrap().len(), ended, "nothing was parked to end");
         hosts.turn_ended("talk-a");
         // The person's own message next to a teammate's in one turn.
-        screen_run::voice_said("talk-a");
-        hosts.turn_prompt("talk-a", Opener::Own);
-        hosts.turn_prompt("talk-a", Opener::Member);
+        screen_run::voice_said("talk-a", "row-mixed");
+        hosts.turn_prompt_of("talk-a", Opener::Own, Some("row-mixed"));
+        hosts.turn_prompt_of("talk-a", Opener::Member, Some("row-mate"));
         hosts.turn_started("talk-a");
         rested(&hosts);
         assert!(hosts.memory_gate("talk-a", "Assistant").is_none());
@@ -2680,5 +2700,46 @@ mod tests {
         assert!(fake.held.lock().unwrap().is_empty());
         assert_eq!(screen_run::voice_of("talk-b"), None);
         assert!(third != second);
+    }
+
+    /// ATTACK (#EXP-2818, review): the spoken mark is the utterance's own
+    /// `messages` row, never "the next prompt". A message typed, steered or
+    /// sent with the person's key right after a real utterance is another
+    /// row and is asked as one turn; an utterance nothing was stored for
+    /// (not recognised, the send failed) leaves no mark for a later turn;
+    /// a prompt without a row (a steer, a run's seed) is never spoken.
+    #[test]
+    fn only_the_utterances_own_message_opens_a_spoken_turn() {
+        use screen_run::Opener;
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed; 5]));
+        crate::set_run_origin("mark-a", "queued by a team agent", false);
+        hosts.set_remembers("mark-a", true);
+        let ask = |row: Option<&str>| {
+            hosts.turn_prompt_of("mark-a", Opener::Own, row);
+            hosts.turn_started("mark-a");
+            rested(&hosts);
+            assert!(hosts.memory_gate("mark-a", "Assistant").is_none());
+            let voice = voiced(&fake);
+            hosts.turn_ended("mark-a");
+            voice
+        };
+        // The utterance was stored as `said-1`; another message of the
+        // person's own arrives first.
+        screen_run::voice_said("mark-a", "said-1");
+        assert_eq!(ask(Some("typed-1")), None, "typed, or sent with the key, right after the utterance");
+        assert_eq!(ask(None), None, "a steer has no row");
+        let conversation = ask(Some("said-1"));
+        assert!(conversation.is_some(), "the utterance's own turn");
+        // Nothing was stored for the next utterance: no mark waits.
+        assert_eq!(ask(Some("typed-2")), None);
+        // The turn begins before the send's answer names its row (the
+        // device heard of the row first): spoken once the row is known.
+        hosts.turn_prompt_of("mark-a", Opener::Own, Some("said-2"));
+        hosts.turn_started("mark-a");
+        rested(&hosts);
+        screen_run::voice_said("mark-a", "said-2");
+        assert!(hosts.memory_gate("mark-a", "Assistant").is_none());
+        assert_eq!(voiced(&fake), conversation);
+        hosts.set_remembers("mark-a", false);
     }
 }

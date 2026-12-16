@@ -1272,11 +1272,6 @@ impl PushToTalk {
         let Some(mut outgoing) = host::outgoing(&turn_agent, &heard, cx) else {
             return;
         };
-        // #EXP-2818: this microphone's utterance for a session: its voice
-        // conversation (`epilot::voice_said`).
-        if let etalk::voice::UtteranceTarget::Session { session_id, .. } = &outgoing.target {
-            crate::screen_voice::said(session_id);
-        }
         let key = self.turn_key.take();
         outgoing.client_message_id = key.clone();
         let text = match &outgoing.target {
@@ -1296,6 +1291,12 @@ impl PushToTalk {
                 }
                 match result {
                     Ok(output) => {
+                        // #EXP-2818: this microphone's utterance, stored as
+                        // that row: its session's voice conversation, and
+                        // the one turn that is a spoken one.
+                        if let Some(row) = output.message_id.as_deref() {
+                            crate::screen_voice::said(&output.session_id, row);
+                        }
                         // S-3: the reply to a spoken turn is read aloud.
                         crate::speak_replies::voice_turn(&output.session_id, &agent_id, output.message_id.as_deref(), cx);
                         this.sent = Some(Sent { session_id: output.session_id, message_id: output.message_id, at: None });
@@ -1603,7 +1604,8 @@ mod tests {
     /// #EXP-2818: a voice conversation outlives its utterances: the key
     /// let go, a pause in speaking and the next hold tell the screen of
     /// utterances only, never of an end (the SAME conversation goes on;
-    /// only its 30 minutes at the desktop end it then). Mute ends it.
+    /// only its 30 minutes at the desktop end it then). Mute ends it. An
+    /// utterance nothing was heard of tells the screen nothing.
     #[gpui::test]
     async fn letting_the_key_go_never_ends_the_voice_conversation(cx: &mut gpui::TestAppContext) {
         use crate::screen_voice::told;
@@ -1613,7 +1615,7 @@ mod tests {
             key(false, cx);
             rig.worker(etalk::Event::Heard { id: format!("ptt-{n}"), text: text.into() }, cx);
         };
-        let utterance = format!("said {}", crate::test_support::CONVERSATION);
+        let utterance = format!("said {} {SENT}", crate::test_support::CONVERSATION);
         told();
         said("what is on my screen", 1, cx);
         // The key is up, nothing is heard, the reply comes and goes.
@@ -1626,6 +1628,10 @@ mod tests {
         cx.update(|cx| mute_changed(false, cx));
         said("once more", 3, cx);
         assert_eq!(told(), [utterance], "the next utterance: epilot begins another conversation");
+        key(true, cx);
+        key(false, cx);
+        rig.worker(etalk::Event::Empty { id: "ptt-4".into() }, cx);
+        assert!(told().is_empty(), "nothing heard, nothing sent: no mark");
     }
 
     /// #EXP-1936: Stop on the capsule (the speaker's `stop`) ends Speaking:
