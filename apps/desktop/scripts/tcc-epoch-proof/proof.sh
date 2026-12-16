@@ -124,3 +124,60 @@ echo "$WORK/installed/Exponential.app" > bundle.path
 echo "$WORK/new.dmg" > first.dmg
 echo "$WORK/new2.dmg" > second.dmg
 ok "stand-in DMGs ready for the updater test"
+
+# --- the canary (#EXP-2827 review P1/P2) --------------------------------------
+# A tiny bundle INSIDE the app: the same bundle id, the same signature, but NO
+# epoch key, so it meets only the OLD requirement. Started with its
+# responsibility disclaimed it asks TCC for itself: if it is granted, the
+# stored row accepts old builds (reset and ask again), whatever any marker says.
+clang -O2 -o disclaim_run "$REPO/apps/desktop/scripts/tcc-epoch-proof/disclaim_run.c"
+mkdir -p canary canaried canaried2
+MACOS_SIGN_TIMESTAMP=none "$REPO/.github/actions/macos-app/bundle.sh" --binary standin --app-name ExpTccCanary \
+  --bundle-id "$BUNDLE_ID" --executable exp-tcc-canary --plist old.plist --out-dir canary --version 0.15.0 \
+  --identity "$IDENTITY" --requirement "$OLD_DR" >/dev/null
+CANARY_APP="$WORK/canary/ExpTccCanary.app"
+codesign -d -r- "$CANARY_APP" 2>&1 | grep -q ExpTccEpoch && fail "the canary carries the epoch"
+ok "the canary is signed with the OLD requirement shape (no epoch)"
+for out in canaried canaried2; do
+  MACOS_SIGN_TIMESTAMP=none "$REPO/.github/actions/macos-app/bundle.sh" --binary standin --app-name Exponential \
+    --bundle-id "$BUNDLE_ID" --executable exp-desktop --plist epoch2.plist --out-dir "$out" --version 0.15.0 \
+    --identity "$IDENTITY" --requirement "$NEW_DR" --helper "$CANARY_APP" >/dev/null
+done
+OUTER="$WORK/canaried/Exponential.app"
+NESTED="$OUTER/Contents/Helpers/ExpTccCanary.app"
+codesign --verify --strict "$OUTER" && ok "the outer app verifies strictly with the canary nested" || fail "the nested canary breaks the outer signature"
+codesign --verify --strict -R new.req "$OUTER" && ok "the outer app still meets the new requirement" || fail "outer requirement"
+codesign --verify --strict -R new.req "$NESTED" 2>/dev/null && fail "the nested canary meets the new requirement" || ok "the nested canary fails the new requirement"
+codesign --verify --strict -R old.req "$NESTED" && ok "the nested canary meets the old requirement" || fail "canary old requirement"
+canary() { "$WORK/disclaim_run" "$NESTED/Contents/MacOS/exp-tcc-canary"; }
+
+# A row under the OLD requirement (what an old build or a re-seeded row holds).
+csreq -r old.req -b old.csreq
+OLDHEX="$(xxd -p old.csreq | tr -d '\n')"
+grant_hex() { # <service> <hex>
+  sudo sqlite3 "$DB" "DELETE FROM access WHERE service='$1' AND client='$BUNDLE_ID';
+    INSERT INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, flags, last_modified)
+    VALUES ('$1', '$BUNDLE_ID', 0, 2, 4, 1, X'$2', 0, CAST(strftime('%s','now') AS INTEGER));"
+}
+grant_hex kTCCServiceScreenCapture "$OLDHEX"; grant_hex kTCCServiceAccessibility "$OLDHEX"
+sudo killall -HUP tccd 2>/dev/null || true
+since="$(date '+%Y-%m-%d %H:%M:%S')"
+echo "canary, old row: $(canary)"
+canary | grep -q 'accessibility=true screen=true' && ok "under an OLD row the canary reads granted (old builds accepted: reset)" || fail "the canary did not read the old row"
+sudo log show --style compact --start "$since" --predicate 'process == "tccd"' 2>/dev/null | grep -iE 'exp-tcc-canary|ExpTccCanary' | grep -iE 'ATTRIBUTION|responsible' | head -3 \
+  && ok "tccd attributes the canary to itself (log lines above)" || echo "note: no tccd attribution line matched the canary"
+
+# A row under the NEW requirement (the genuine epoch-2 app's grant).
+grant_hex kTCCServiceScreenCapture "$HEX"; grant_hex kTCCServiceAccessibility "$HEX"
+sudo killall -HUP tccd 2>/dev/null || true
+echo "canary, new row: $(canary)"
+canary | grep -q 'accessibility=false screen=false' && ok "under a NEW row the canary reads not granted" || fail "the canary read a new row as granted"
+ask canaried | grep -q 'accessibility=true screen=true' && ok "while the epoch-2 app (canary inside) reads granted" || fail "the epoch-2 app with the canary is refused"
+
+# The updater installs the canary-bearing builds too (the next step reads these).
+rm -rf installed && mkdir -p installed && cp -R old/Exponential.app installed/
+hdiutil create -quiet -fs HFS+ -volname Exponential -srcfolder canaried/Exponential.app canaried.dmg
+hdiutil create -quiet -fs HFS+ -volname Exponential -srcfolder canaried2/Exponential.app canaried2.dmg
+echo "$WORK/canaried.dmg" > first.dmg
+echo "$WORK/canaried2.dmg" > second.dmg
+ok "canary-bearing DMGs ready for the updater test"
