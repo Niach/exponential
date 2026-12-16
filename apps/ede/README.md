@@ -1269,6 +1269,21 @@ read when the unit is loaded afresh without a reload (an enabled unit never
 is, a stopped and disabled one may be) is in the manager's view the judge
 reads, and taking it out of that view needs a reload after a change seen.
 
+Events alone are not enough (#EDE-327 B1): a file written through a shared
+mapping raises none, and its times may not move (a page already dirty, or
+tmpfs). So the watch also keeps a connection to the manager open and, at
+each load, reads the unit as that load left it (everything the judge reads
+of it but the process, its start and the manager's environment, read
+between two reads of the load's time). The daemon is trusted only if the
+view of the last load before its start was read and equals the view now:
+what counts is what the manager loaded, on any file system. The manager
+sends its signals and replies on that connection in the order it makes
+them, so the count of its `Reloading` signals when a view's first answer
+arrives says whether a load went by unread (two reloads in a row faster
+than one view); a daemon started between the two loads read around it is
+asked. One view costs about 20 calls on the private socket, once per load;
+the verdict compares in memory.
+
 Each such question says why in one sentence, from one table
 (`packages/ede/fixtures/screen-consent.json`): the login gap, an older
 CLI's unit (no `UnsetEnvironment=`), a watched name changed, the watch

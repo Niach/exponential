@@ -387,7 +387,7 @@ pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::uni
         crate::user_manager::judge(unit, input.pid, (input.exe.dev, input.exe.ino), &elf.needed, &input.session, cli)?;
         // #EDE-327 (N1): the unit judged is the one it started from.
         if cli {
-            crate::unit_watch::verdict(input.watch.as_ref(), unit.started, unit.units_loaded).map_err(|r| format!("its unit may not be the one it started from ({})", r.code()))?;
+            crate::unit_watch::verdict(input.watch.as_ref(), unit.started, unit.units_loaded, Some(unit)).map_err(|r| format!("its unit may not be the one it started from ({})", r.code()))?;
         }
         Ok(())
     };
@@ -397,7 +397,7 @@ pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::uni
             reason = if !crate::user_manager::not_unset(u).is_empty() {
                 Some(crate::unit_watch::Reason::OldUnit)
             } else {
-                crate::unit_watch::verdict(input.watch.as_ref(), u.started, u.units_loaded).err()
+                crate::unit_watch::verdict(input.watch.as_ref(), u.started, u.units_loaded, Some(u)).err()
             };
         }
     }

@@ -151,7 +151,76 @@ pub fn facts(access: &Access, unit: &str) -> Result<crate::unit_watch::Facts, St
     facts.need_reload = get(&mut conn, path, UNIT, "NeedDaemonReload")?;
     facts.files.push(get(&mut conn, path, UNIT, "FragmentPath")?);
     facts.files.extend(get::<Vec<String>>(&mut conn, path, UNIT, "DropInPaths")?);
+    facts.view = Some(unit_over(&mut conn, path)?);
     Ok(facts)
+}
+
+/// #EDE-327 (B1): a connection to the person's user manager kept open by
+/// the unit watch, which counts its finished reloads ([`Bus::reloads_done`])
+/// and reads the unit as each load left it ([`Feed::view`]).
+pub struct Feed {
+    conn: Bus,
+    unit: String,
+}
+
+/// The unit as one load of the manager left it.
+#[derive(Clone, Debug)]
+pub struct View {
+    /// That load (`UnitsLoadTimestampMonotonic`, µs).
+    pub loaded: u64,
+    /// None = the manager did not hold the unit.
+    pub unit: Option<Unit>,
+    /// The reloads the manager had finished when it answered.
+    pub reloads_done: u64,
+}
+
+impl Feed {
+    pub fn open(access: &Access, unit: &str) -> Result<Feed, String> {
+        let mut conn = connect_manager(access)?;
+        // A direct connection gets the manager's signals; asked anyway.
+        let _ = conn.call_raw(ROOT, MANAGER, "Subscribe", &());
+        Ok(Feed { conn, unit: unit.to_string() })
+    }
+
+    pub fn fd(&self) -> std::os::fd::RawFd {
+        self.conn.fd()
+    }
+
+    /// Reads what the manager sent; an error = the connection is gone.
+    pub fn pump(&mut self) -> Result<(), String> {
+        self.conn.pump()
+    }
+
+    pub fn reloads_done(&self) -> u64 {
+        self.conn.reloads_done
+    }
+
+    /// The unit as the manager's current load left it: read between two
+    /// reads of that load's time, again if they differ (a reload between).
+    pub fn view(&mut self) -> Result<View, String> {
+        for _ in 0..5 {
+            let before: u64 = get(&mut self.conn, ROOT, MANAGER, "UnitsLoadTimestampMonotonic")?;
+            let reloads_done = self.conn.reloads_done;
+            let unit = match call::<_, OwnedObjectPath>(&mut self.conn, ROOT, MANAGER, "GetUnit", &(self.unit.as_str(),)) {
+                Ok(path) => Some(unit_over(&mut self.conn, path.as_str())?),
+                Err(e) if e.contains("NoSuchUnit") => None,
+                Err(e) => return Err(e),
+            };
+            let after: u64 = get(&mut self.conn, ROOT, MANAGER, "UnitsLoadTimestampMonotonic")?;
+            if after == before {
+                return Ok(View { loaded: before, unit, reloads_done });
+            }
+        }
+        Err("the manager kept reloading while its unit was read".into())
+    }
+}
+
+/// Whether two views of the unit judge alike: everything [`judge`] reads
+/// of the unit but the process, its start, the load and the manager's own
+/// environment (that changes without a load; [`not_unset`] covers it).
+pub fn same_view(a: &Unit, b: &Unit) -> bool {
+    let plain = |u: &Unit| Unit { main_pid: 0, started: 0, units_loaded: 0, manager_environment: Vec::new(), ..u.clone() };
+    plain(a) == plain(b)
 }
 
 /// The manager's last load of its units (monotonic µs).

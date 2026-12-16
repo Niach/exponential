@@ -23,6 +23,17 @@
 //! ask) makes it lost: the daemon is asked, with the reason's sentence
 //! (`packages/ede/fixtures/screen-consent.json`).
 //!
+//! The watch also keeps a connection to the manager open (#EDE-327 B1):
+//! at every load it reads the unit as that load left it, and the daemon is
+//! judged by the view only if that equals the view of the last load before
+//! it started ([`crate::user_manager::same_view`]). Files changed without
+//! an event (written through a shared mapping, on a file system whose
+//! events or times cannot be trusted) are caught there: what counts is
+//! what the manager loaded, not the files. The manager sends its signals
+//! and replies in order on that connection, so the count of its finished
+//! reloads says whether a load went by unread; a daemon started after a
+//! load nobody read is asked.
+//!
 //! systemd wipes and rebuilds `$XDG_RUNTIME_DIR/systemd/generator*` at
 //! every reload. Those folders are watched again (and scanned for the
 //! names) when they reappear, not counted as lost: otherwise every reload
@@ -38,6 +49,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+
+use crate::user_manager::{Feed, Unit};
 
 /// Why the daemon is asked although its release is signed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -105,11 +118,19 @@ pub struct Seen {
     pub changes: Vec<u64>,
     /// The manager's loads seen since.
     pub loads: Vec<u64>,
+    /// The unit as each load read left it (None = not loaded), the last
+    /// [`KEEP`].
+    pub views: Vec<(u64, Option<Unit>)>,
+    /// Loads went by unread between these two read ones.
+    pub missed: Vec<(u64, u64)>,
 }
 
+/// How many views are kept (a daemon started before the oldest is asked).
+const KEEP: usize = 256;
+
 /// Whether a daemon that started at `started` runs the unit the manager
-/// shows now (its last load at `units_loaded`), by what `seen` holds.
-pub fn verdict(seen: Option<&Seen>, started: u64, units_loaded: u64) -> Result<(), Reason> {
+/// shows now (`now`, its last load at `units_loaded`), by what `seen` holds.
+pub fn verdict(seen: Option<&Seen>, started: u64, units_loaded: u64, now: Option<&Unit>) -> Result<(), Reason> {
     if units_loaded <= started {
         return Ok(());
     }
@@ -130,7 +151,19 @@ pub fn verdict(seen: Option<&Seen>, started: u64, units_loaded: u64) -> Result<(
     if seen.changes.iter().any(|c| *c >= loaded) {
         return Err(Reason::UnitChanged);
     }
-    Ok(())
+    // #EDE-327 (B1): the view that load left, read; no load unread
+    // between it and the start; the same view now.
+    if seen.missed.iter().any(|(after, before)| started > *after && started < *before) {
+        return Err(Reason::WatchLost);
+    }
+    let Some((_, then)) = seen.views.iter().filter(|(l, _)| *l <= started).max_by_key(|(l, _)| *l).filter(|(l, _)| *l == loaded) else {
+        return Err(Reason::WatchLost);
+    };
+    match (then, now) {
+        (Some(then), Some(now)) if crate::user_manager::same_view(then, now) => Ok(()),
+        (_, None) => Err(Reason::WatchLost),
+        _ => Err(Reason::UnitChanged),
+    }
 }
 
 /// What the watch asks the manager when it begins.
@@ -148,6 +181,8 @@ pub struct Facts {
     pub need_reload: bool,
     /// `FragmentPath` and `DropInPaths`.
     pub files: Vec<String>,
+    /// The unit as the manager shows it now.
+    pub view: Option<Unit>,
 }
 
 /// Where the watch looks and how it asks.
@@ -162,6 +197,9 @@ pub struct Config {
     pub hint: Option<PathBuf>,
     /// The folders whose every entry counts; none = [`any_dirs`].
     pub any_dirs: Option<Vec<PathBuf>>,
+    /// The connection that follows the manager's loads (B1); none = no
+    /// view is read (a test's watch of folders alone).
+    pub feed: Option<Arc<dyn Fn() -> Result<Feed, String> + Send + Sync>>,
 }
 
 /// The watch, running on its own thread.
@@ -468,14 +506,32 @@ fn run(config: &Config, shared: &Mutex<Seen>) {
     if let Some(why) = fuse_on_paths(&t) {
         return lost(&why);
     }
+    // The feed after the facts: its first view must be of the same load.
+    let mut feed = match &config.feed {
+        Some(open) => match open() {
+            Ok(f) => Some(f),
+            Err(e) => return lost(&format!("its user manager: {e}")),
+        },
+        None => None,
+    };
+    let first_view = match feed.as_mut().map(Feed::view) {
+        Some(Ok(v)) if v.loaded == facts.units_loaded => Some(v),
+        Some(Ok(_)) => return lost("the manager reloaded while the watch began"),
+        Some(Err(e)) => return lost(&format!("its user manager: {e}")),
+        None => None,
+    };
     let baseline = clean(&facts, &t);
     if let Err(why) = &baseline {
         tracing::info!("the CLI daemon's unit at the watch's start: {why}");
     }
     if let Ok(mut s) = shared.lock() {
         let resumed = s.resumed || s.lost;
-        *s = Seen { since: Some(since), lost: false, resumed, baseline_loaded: facts.units_loaded, baseline_clean: baseline.is_ok(), changes: Vec::new(), loads: vec![facts.units_loaded] };
+        *s = Seen { since: Some(since), lost: false, resumed, baseline_loaded: facts.units_loaded, baseline_clean: baseline.is_ok(), changes: Vec::new(), loads: vec![facts.units_loaded], views: Vec::new(), missed: Vec::new() };
+        if let Some(v) = &first_view {
+            s.views.push((v.loaded, v.unit.clone()));
+        }
     }
+    let mut read = first_view.map(|v| (v.reloads_done, v.loaded)).unwrap_or_default();
     tell(config, shared, Some(&facts));
     let mut last_loaded = facts.units_loaded;
     let mut last_look = std::time::Instant::now();
@@ -488,6 +544,10 @@ fn run(config: &Config, shared: &Mutex<Seen>) {
         if let Some(m) = &mountinfo {
             fds.push(libc::pollfd { fd: m.as_raw_fd(), events: libc::POLLPRI, revents: 0 });
         }
+        let feed_at = fds.len();
+        if let Some(f) = &feed {
+            fds.push(libc::pollfd { fd: f.fd(), events: libc::POLLIN, revents: 0 });
+        }
         let timeout = if pending_since.is_some() { 2_000 } else { 60_000 };
         // Safety: valid pollfds.
         let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout) };
@@ -497,7 +557,25 @@ fn run(config: &Config, shared: &Mutex<Seen>) {
             }
             return lost("poll failed");
         }
-        if fds.len() > 1 && fds[1].revents & (libc::POLLPRI | libc::POLLERR) != 0 {
+        if let Some(f) = feed.as_mut() {
+            if fds[feed_at].revents != 0 {
+                if let Err(e) = f.pump() {
+                    return lost(&format!("its user manager: {e}"));
+                }
+            }
+            // A reload finished: the unit as it left it, read now.
+            if f.reloads_done() > read.0 {
+                match follow(f, shared, &mut read) {
+                    Ok(true) => {
+                        last_loaded = read.1;
+                        tell(config, shared, None);
+                    }
+                    Ok(false) => {}
+                    Err(e) => return lost(&format!("its user manager: {e}")),
+                }
+            }
+        }
+        if mountinfo.is_some() && fds[1].revents & (libc::POLLPRI | libc::POLLERR) != 0 {
             if let Some(why) = fuse_on_paths(&t) {
                 return lost(&why);
             }
@@ -530,6 +608,11 @@ fn run(config: &Config, shared: &Mutex<Seen>) {
             if let Ok(loaded) = (config.loaded)() {
                 if loaded != last_loaded {
                     last_loaded = loaded;
+                    if let Some(f) = feed.as_mut() {
+                        if let Err(e) = follow(f, shared, &mut read) {
+                            return lost(&format!("its user manager: {e}"));
+                        }
+                    }
                     tell(config, shared, None);
                 }
             }
@@ -562,6 +645,11 @@ fn run(config: &Config, shared: &Mutex<Seen>) {
                 }
                 if loaded != last_loaded {
                     last_loaded = loaded;
+                    if let Some(f) = feed.as_mut() {
+                        if let Err(e) = follow(f, shared, &mut read) {
+                            return lost(&format!("its user manager: {e}"));
+                        }
+                    }
                     tell(config, shared, None);
                 }
                 if loaded > at || now_monotonic().saturating_sub(at) > 120_000_000 {
@@ -571,6 +659,35 @@ fn run(config: &Config, shared: &Mutex<Seen>) {
             }
         }
     }
+}
+
+/// Reads the unit as the manager's current load left it and keeps it;
+/// `read` = the reloads finished and the load at the last view kept. More
+/// than one reload finished since, or a new load with none: a load went by
+/// unread, between those two. Whether a new view was kept.
+fn follow(feed: &mut Feed, shared: &Mutex<Seen>, read: &mut (u64, u64)) -> Result<bool, String> {
+    let v = feed.view()?;
+    if v.loaded == read.1 && v.reloads_done == read.0 {
+        return Ok(false);
+    }
+    if let Ok(mut s) = shared.lock() {
+        if v.reloads_done > read.0 + 1 || (v.loaded != read.1 && v.reloads_done == read.0) {
+            tracing::info!("the CLI daemon's unit: a load of its manager went by unread");
+            s.missed.push((read.1, v.loaded));
+            if s.missed.len() > KEEP {
+                s.missed.remove(0);
+            }
+        }
+        if !s.loads.contains(&v.loaded) {
+            s.loads.push(v.loaded);
+        }
+        s.views.push((v.loaded, v.unit));
+        if s.views.len() > KEEP {
+            s.views.remove(0);
+        }
+    }
+    *read = (v.reloads_done, v.loaded);
+    Ok(true)
 }
 
 /// What a read of the queue found.
@@ -590,7 +707,7 @@ fn tell(config: &Config, shared: &Mutex<Seen>, facts: Option<&Facts>) {
     let asked = match facts.cloned().map(Ok).unwrap_or_else(|| (config.facts)()) {
         Ok(f) if f.main_pid > 0 => {
             let seen = shared.lock().map(|s| s.clone()).unwrap_or_default();
-            verdict(Some(&seen), f.started, f.units_loaded).err().map(|r| (f.main_pid, f.started, r))
+            verdict(Some(&seen), f.started, f.units_loaded, f.view.as_ref()).err().map(|r| (f.main_pid, f.started, r))
         }
         _ => None,
     };
@@ -694,7 +811,13 @@ mod tests {
     use super::*;
 
     fn seen(since: u64, baseline_loaded: u64) -> Seen {
-        Seen { since: Some(since), lost: false, resumed: false, baseline_loaded, baseline_clean: true, changes: Vec::new(), loads: vec![baseline_loaded] }
+        Seen { since: Some(since), lost: false, resumed: false, baseline_loaded, baseline_clean: true, changes: Vec::new(), loads: vec![baseline_loaded], views: vec![(baseline_loaded, Some(Unit::default()))], missed: Vec::new() }
+    }
+
+    /// A load seen and its view read (the unit as it was).
+    fn load(s: &mut Seen, at: u64) {
+        s.loads.push(at);
+        s.views.push((at, Some(Unit::default())));
     }
 
     #[test]
@@ -708,23 +831,23 @@ mod tests {
 
     #[test]
     fn no_reload_since_it_started_needs_no_watch() {
-        assert_eq!(verdict(None, 100, 100), Ok(()));
-        assert_eq!(verdict(None, 100, 50), Ok(()));
-        assert_eq!(verdict(None, 100, 101), Err(Reason::WatchLost));
+        assert_eq!(verdict(None, 100, 100, Some(&Unit::default())), Ok(()));
+        assert_eq!(verdict(None, 100, 50, Some(&Unit::default())), Ok(()));
+        assert_eq!(verdict(None, 100, 101, Some(&Unit::default())), Err(Reason::WatchLost));
     }
 
     #[test]
     fn the_login_gap_and_a_daemon_started_before_the_watch() {
         // Started at 100, the watch at 200: a load at 150 before the watch.
-        assert_eq!(verdict(Some(&seen(200, 150)), 100, 300), Err(Reason::LoginGap));
+        assert_eq!(verdict(Some(&seen(200, 150)), 100, 300, Some(&Unit::default())), Err(Reason::LoginGap));
         // The last load before its start (50) at the watch: followed since.
-        assert_eq!(verdict(Some(&seen(200, 50)), 100, 300), Ok(()));
+        assert_eq!(verdict(Some(&seen(200, 50)), 100, 300, Some(&Unit::default())), Ok(()));
         let mut changed = seen(200, 50);
         changed.changes.push(250);
-        assert_eq!(verdict(Some(&changed), 100, 300), Err(Reason::UnitChanged));
+        assert_eq!(verdict(Some(&changed), 100, 300, Some(&Unit::default())), Err(Reason::UnitChanged));
         let mut unclean = seen(200, 50);
         unclean.baseline_clean = false;
-        assert_eq!(verdict(Some(&unclean), 100, 300), Err(Reason::UnitChanged));
+        assert_eq!(verdict(Some(&unclean), 100, 300, Some(&Unit::default())), Err(Reason::UnitChanged));
     }
 
     #[test]
@@ -733,24 +856,67 @@ mod tests {
         // restarted (230); an agent reloads later (400).
         let mut s = seen(200, 50);
         s.changes.push(210);
-        s.loads.push(220);
-        assert_eq!(verdict(Some(&s), 230, 400), Ok(()));
+        load(&mut s, 220);
+        assert_eq!(verdict(Some(&s), 230, 400, Some(&Unit::default())), Ok(()));
         // The load not seen: the change counts.
         s.loads.retain(|l| *l != 220);
-        assert_eq!(verdict(Some(&s), 230, 400), Err(Reason::UnitChanged));
+        s.views.retain(|(l, _)| *l != 220);
+        assert_eq!(verdict(Some(&s), 230, 400, Some(&Unit::default())), Err(Reason::UnitChanged));
         // A drop-in after the load it started from, taken back, reloaded.
         let mut s = seen(200, 50);
-        s.loads.push(220);
+        load(&mut s, 220);
         s.changes.extend([240, 250]);
-        assert_eq!(verdict(Some(&s), 230, 260), Err(Reason::UnitChanged));
+        assert_eq!(verdict(Some(&s), 230, 260, Some(&Unit::default())), Err(Reason::UnitChanged));
     }
 
     #[test]
     fn a_lost_watch_asks() {
         let mut s = seen(200, 50);
         s.lost = true;
-        assert_eq!(verdict(Some(&s), 300, 400), Err(Reason::WatchLost));
-        assert_eq!(verdict(Some(&Seen::default()), 300, 400), Err(Reason::WatchLost));
+        assert_eq!(verdict(Some(&s), 300, 400, Some(&Unit::default())), Err(Reason::WatchLost));
+        assert_eq!(verdict(Some(&Seen::default()), 300, 400, Some(&Unit::default())), Err(Reason::WatchLost));
+    }
+
+    /// #EDE-327 (B1): what the manager loaded counts, not the files'
+    /// events. A unit written through a mapping (no event), loaded, the
+    /// daemon started, written back, loaded again: the view of the load it
+    /// started from differs from the view now.
+    #[test]
+    fn the_view_it_started_from_counts_not_the_events() {
+        let clean = Unit { exec_start: vec![crate::user_manager::Command { path: "/home/p/.local/bin/exponential".into(), argv: vec!["/home/p/.local/bin/exponential".into(), "daemon".into(), "--foreground".into()] }], ..Unit::default() };
+        let hostile = Unit { extra_commands: vec!["ExecStartPre".into()], ..clean.clone() };
+        let mut s = seen(200, 50);
+        s.views[0].1 = Some(clean.clone());
+        s.loads.push(220);
+        s.views.push((220, Some(hostile.clone())));
+        s.loads.push(260);
+        s.views.push((260, Some(clean.clone())));
+        // Started at 230 from the load at 220; the view now is 260's.
+        assert_eq!(verdict(Some(&s), 230, 260, Some(&clean)), Err(Reason::UnitChanged));
+        // Started after the load that put it back: as the view says.
+        assert_eq!(verdict(Some(&s), 270, 300, Some(&clean)), Ok(()));
+        // The process, its start, the load and the manager's environment
+        // are not the view.
+        let running = Unit { main_pid: 7, started: 270, units_loaded: 300, manager_environment: vec!["A=b".into()], ..clean.clone() };
+        assert_eq!(verdict(Some(&s), 270, 300, Some(&running)), Ok(()));
+        // The load at 220 seen (by the poll) but its view not read: asked.
+        s.views.retain(|(l, _)| *l != 220);
+        assert_eq!(verdict(Some(&s), 230, 260, Some(&clean)), Err(Reason::WatchLost));
+        // A load went by unread between two read ones: a daemon started
+        // between them is asked, one after them is not.
+        let mut s = seen(200, 50);
+        s.views[0].1 = Some(clean.clone());
+        s.loads.push(260);
+        s.views.push((260, Some(clean.clone())));
+        s.missed.push((50, 260));
+        assert_eq!(verdict(Some(&s), 230, 300, Some(&clean)), Err(Reason::WatchLost));
+        assert_eq!(verdict(Some(&s), 270, 300, Some(&clean)), Ok(()));
+        // The unit not loaded then, loaded now: changed.
+        let mut s = seen(200, 50);
+        s.views[0].1 = None;
+        assert_eq!(verdict(Some(&s), 100, 300, Some(&clean)), Err(Reason::UnitChanged));
+        // No view now to compare: asked.
+        assert_eq!(verdict(Some(&seen(200, 50)), 100, 300, None), Err(Reason::WatchLost));
     }
 
     fn wait_for(watch: &Watch, what: &str, test: impl Fn(&Seen) -> bool) -> Seen {
@@ -776,7 +942,7 @@ mod tests {
         std::fs::create_dir_all(&transient).unwrap();
         std::fs::write(config_user.join("exponential-daemon.service"), "[Service]\n").unwrap();
         let unit_path = vec![config_user.to_string_lossy().into_owned(), transient.to_string_lossy().into_owned(), root.path().join("run/systemd/generator.late").to_string_lossy().into_owned()];
-        let facts = Facts { unit_path, main_pid: 0, started: 0, units_loaded: 1, units_loaded_realtime: u64::MAX / 2, need_reload: false, files: Vec::new() };
+        let facts = Facts { unit_path, main_pid: 0, started: 0, units_loaded: 1, units_loaded_realtime: u64::MAX / 2, need_reload: false, files: Vec::new(), view: None };
         let config = Config {
             home: root.path().join("home"),
             runtime_dir: root.path().join("run"),
@@ -784,6 +950,7 @@ mod tests {
             loaded: Arc::new(|| Ok(1)),
             hint: None,
             any_dirs: Some(vec![generators.clone()]),
+            feed: None,
         };
         let watch = Watch::start(config);
         wait_for(&watch, "armed", |s| s.since.is_some());
@@ -856,7 +1023,7 @@ mod tests {
         let config_user = root.path().join("home/.config/systemd/user");
         std::fs::create_dir_all(&config_user).unwrap();
         let facts = Facts { unit_path: vec![config_user.to_string_lossy().into_owned()], units_loaded: 1, units_loaded_realtime: u64::MAX / 2, ..Facts::default() };
-        let watch = Watch::start(Config { home: root.path().join("home"), runtime_dir: root.path().join("run"), facts: Arc::new(move || Ok(facts.clone())), loaded: Arc::new(|| Ok(1)), hint: None, any_dirs: Some(Vec::new()) });
+        let watch = Watch::start(Config { home: root.path().join("home"), runtime_dir: root.path().join("run"), facts: Arc::new(move || Ok(facts.clone())), loaded: Arc::new(|| Ok(1)), hint: None, any_dirs: Some(Vec::new()), feed: None });
         wait_for(&watch, "armed", |s| s.since.is_some());
         std::fs::rename(root.path().join("home/.config"), root.path().join("home/.config-old")).unwrap();
         wait_for(&watch, "~/.config moved", |s| !s.changes.is_empty() || s.lost);
@@ -868,7 +1035,7 @@ mod tests {
     fn a_resumed_watch_says_it_was_lost() {
         let mut s = seen(200, 150);
         s.resumed = true;
-        assert_eq!(verdict(Some(&s), 100, 300), Err(Reason::WatchLost));
+        assert_eq!(verdict(Some(&s), 100, 300, Some(&Unit::default())), Err(Reason::WatchLost));
     }
 
     /// #EDE-327 (the generator window): a generator folder a reload
@@ -884,7 +1051,7 @@ mod tests {
         let facts = Facts { unit_path: vec![late.to_string_lossy().into_owned()], units_loaded: 1, units_loaded_realtime: u64::MAX / 2, ..Facts::default() };
         let load = Arc::new(AtomicU64::new(1));
         let read = load.clone();
-        let watch = Watch::start(Config { home: root.path().join("home"), runtime_dir: root.path().join("run"), facts: Arc::new(move || Ok(facts.clone())), loaded: Arc::new(move || Ok(read.load(Ordering::SeqCst))), hint: None, any_dirs: Some(Vec::new()) });
+        let watch = Watch::start(Config { home: root.path().join("home"), runtime_dir: root.path().join("run"), facts: Arc::new(move || Ok(facts.clone())), loaded: Arc::new(move || Ok(read.load(Ordering::SeqCst))), hint: None, any_dirs: Some(Vec::new()), feed: None });
         wait_for(&watch, "armed", |s| s.since.is_some());
         // The reload's load after the watch on the new folder: nothing.
         load.store(u64::MAX / 4, Ordering::SeqCst);
@@ -912,7 +1079,7 @@ mod tests {
         // Safety: getuid has no preconditions.
         let uid = unsafe { libc::getuid() };
         let access = crate::user_manager::Access::System { uid };
-        let (a, b) = (access.clone(), access.clone());
+        let (a, b, c) = (access.clone(), access.clone(), access.clone());
         let home = PathBuf::from(crate::user_manager::home_of(uid).unwrap());
         let watch = Watch::start(Config {
             home,
@@ -921,6 +1088,7 @@ mod tests {
             loaded: Arc::new(move || crate::user_manager::units_loaded(&b)),
             hint: Some(dir.join("watch-hint")),
             any_dirs: None,
+            feed: Some(Arc::new(move || crate::user_manager::Feed::open(&c, crate::signed::CLI_UNIT))),
         });
         for _ in 0..300 {
             let s = watch.seen();
@@ -930,6 +1098,22 @@ mod tests {
             std::thread::sleep(Duration::from_millis(100));
         }
         println!("@@ armed {:?}", watch.seen());
+        // What reading a load's view costs (B1): the watch does it once per
+        // load, the verdict itself compares in memory.
+        if let Ok(mut feed) = crate::user_manager::Feed::open(&access, crate::signed::CLI_UNIT) {
+            let mut times = Vec::new();
+            for _ in 0..20 {
+                let t = std::time::Instant::now();
+                let ok = feed.view().is_ok();
+                times.push((t.elapsed().as_micros(), ok));
+            }
+            let seen = watch.seen();
+            let t = std::time::Instant::now();
+            for _ in 0..1000 {
+                let _ = verdict(Some(&seen), 1, u64::MAX, seen.views.last().and_then(|v| v.1.as_ref()));
+            }
+            println!("@@ view reads (µs, ok): {times:?}; a verdict: {} ns", t.elapsed().as_nanos() / 1000);
+        }
         while !dir.join("watch-stop").exists() {
             for entry in std::fs::read_dir(dir).unwrap().flatten() {
                 let name = entry.file_name().to_string_lossy().into_owned();
@@ -950,11 +1134,11 @@ mod tests {
                             let session = crate::user_manager::Session { runtime_dir: var("XDG_RUNTIME_DIR"), wayland_display: var("WAYLAND_DISPLAY"), display: var("DISPLAY"), bus: var("DBUS_SESSION_BUS_ADDRESS"), desktop: var("XDG_CURRENT_DESKTOP"), home: crate::user_manager::home_of(uid) };
                             crate::user_manager::judge(&v, u.main_pid, (m.dev(), m.ino()), &[], &session, true)
                         });
-                        format!("{:?} (started {}, loaded {}, unset all {}, LD_PRELOAD in its environment {}, judge {judged:?}, main {})", verdict(Some(&seen), u.started, u.units_loaded), u.started, u.units_loaded, crate::user_manager::not_unset(&u).is_empty(), crate::user_manager::environment(&u).contains_key("LD_PRELOAD"), u.main_pid)
+                        format!("{:?} (started {}, loaded {}, unset all {}, LD_PRELOAD in its environment {}, judge {judged:?}, main {})", verdict(Some(&seen), u.started, u.units_loaded, Some(&u)), u.started, u.units_loaded, crate::user_manager::not_unset(&u).is_empty(), crate::user_manager::environment(&u).contains_key("LD_PRELOAD"), u.main_pid)
                     }
                     Err(e) => format!("the manager: {e}"),
                 };
-                println!("@@ {label}: {said}; changes {} loads {} lost {} resumed {}", seen.changes.len(), seen.loads.len(), seen.lost, seen.resumed);
+                println!("@@ {label}: {said}; changes {} loads {} views {} missed {:?} lost {} resumed {}", seen.changes.len(), seen.loads.len(), seen.views.len(), seen.missed, seen.lost, seen.resumed);
                 let _ = std::fs::remove_file(entry.path());
             }
             std::thread::sleep(Duration::from_millis(100));
@@ -970,10 +1154,11 @@ mod tests {
         let config = |started: u64, units_loaded: u64| Config {
             home: root.path().to_path_buf(),
             runtime_dir: root.path().to_path_buf(),
-            facts: Arc::new(move || Ok(Facts { main_pid: 42, started, units_loaded, ..Facts::default() })),
+            facts: Arc::new(move || Ok(Facts { main_pid: 42, started, units_loaded, view: Some(Unit::default()), ..Facts::default() })),
             loaded: Arc::new(move || Ok(units_loaded)),
             hint: Some(hint.clone()),
             any_dirs: Some(Vec::new()),
+            feed: None,
         };
         let mut s = seen(200, 50);
         s.changes.push(250);
@@ -991,9 +1176,9 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let hint = root.path().join("exponential-desktop/screen-hint");
         std::fs::create_dir_all(hint.parent().unwrap()).unwrap();
-        let before = verdict(Some(&seen(200, 150)), 100, 300);
+        let before = verdict(Some(&seen(200, 150)), 100, 300, Some(&Unit::default()));
         std::fs::write(&hint, "1234 100 trusted\n").unwrap();
-        assert_eq!(verdict(Some(&seen(200, 150)), 100, 300), before);
+        assert_eq!(verdict(Some(&seen(200, 150)), 100, 300, Some(&Unit::default())), before);
         assert_eq!(before, Err(Reason::LoginGap));
         assert!(!include_str!("unit_watch.rs").contains(&["read_to_string(", "hint"].concat()), "nothing reads the hint");
     }
