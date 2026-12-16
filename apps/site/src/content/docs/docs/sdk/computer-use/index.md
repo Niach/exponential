@@ -79,7 +79,7 @@ Limits:
 
 ## The switch on Exponential Desktop
 
-On Exponential Desktop, switching Computer use off is free and takes effect at once; switching it on again needs an administrator's password. The off is a record only root can write (`/var/lib/exponential-desktop/screen/<uid>`); without one, Computer use stays as you set it, so an update never turns it off. `exponential computer-use on` raises the same password question.
+On Exponential Desktop, switching Computer use off is free and takes effect at once; switching it on again needs an administrator's password. A program on your computer cannot switch it on once it is off. The off is a record only root can write (`/var/lib/exponential-desktop/screen/<uid>`); without one, Computer use stays as you set it, so an update never turns it off. `exponential computer-use on` raises the same password question. The switch does not replace the desktop's own question: each time the Exponential CLI starts, Exponential Desktop asks whether it may use your screen.
 
 Limits:
 

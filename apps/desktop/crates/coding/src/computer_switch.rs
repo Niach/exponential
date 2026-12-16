@@ -22,8 +22,9 @@
 //! macOS holds the record in a root-owned folder the person may delete from
 //! but not create in ([`macos`]); Exponential Desktop holds root's WITHDRAW
 //! record behind the same [`HeldStore`] (`ede`: no record = on, so an
-//! update keeps an on without asking). Elsewhere nothing is held and the
-//! asked value is the switch, as before.
+//! update leaves the switch on; the compositor's own screen question at each
+//! daemon start is separate). Elsewhere nothing is held and the asked value
+//! is the switch, as before.
 
 use std::sync::atomic::Ordering;
 use std::time::{Duration, SystemTime};
@@ -665,7 +666,8 @@ pub mod macos {
 /// #EXP-2805 (c) on Exponential Desktop: the person's OFF, held by root
 /// (#EDE-327, `ede_protocol::screen`). The record means WITHDRAWN, so the
 /// confirmation is held while there is none: an install that never switched
-/// off (an update included) stays on without asking. `clear` = `pkexec …
+/// off (an update included) stays on; the compositor still asks for the
+/// screen at each daemon start (#EDE-327). `clear` = `pkexec …
 /// withdraw` (no password for the active session), `request_on` = `pkexec …
 /// restore` (the administrator's password on the polkit prompt, every time).
 /// The compositor reads the same record: a withdrawn daemon is refused there
