@@ -936,7 +936,22 @@ mod tests {
                 let Some(label) = name.strip_prefix("ask-") else { continue };
                 let seen = watch.seen();
                 let said = match crate::user_manager::unit(&access, crate::signed::CLI_UNIT) {
-                    Ok(u) => format!("{:?} (started {}, loaded {}, unset all {})", verdict(Some(&seen), u.started, u.units_loaded), u.started, u.units_loaded, crate::user_manager::not_unset(&u).is_empty()),
+                    Ok(u) => {
+                        // The judge on this view; the stand-in runs through a
+                        // wrapper, so its ExecStart is taken as naming the
+                        // binary the main process runs.
+                        let judged = std::fs::metadata(format!("/proc/{}/exe", u.main_pid)).ok().zip(std::fs::read_link(format!("/proc/{}/exe", u.main_pid)).ok()).map(|(m, path)| {
+                            use std::os::unix::fs::MetadataExt;
+                            let mut v = u.clone();
+                            if let Some(c) = v.exec_start.first_mut() {
+                                c.path = path.display().to_string();
+                            }
+                            let var = |n: &str| std::env::var(n).ok();
+                            let session = crate::user_manager::Session { runtime_dir: var("XDG_RUNTIME_DIR"), wayland_display: var("WAYLAND_DISPLAY"), display: var("DISPLAY"), bus: var("DBUS_SESSION_BUS_ADDRESS"), desktop: var("XDG_CURRENT_DESKTOP"), home: crate::user_manager::home_of(uid) };
+                            crate::user_manager::judge(&v, u.main_pid, (m.dev(), m.ino()), &[], &session, true)
+                        });
+                        format!("{:?} (started {}, loaded {}, unset all {}, LD_PRELOAD in its environment {}, judge {judged:?}, main {})", verdict(Some(&seen), u.started, u.units_loaded), u.started, u.units_loaded, crate::user_manager::not_unset(&u).is_empty(), crate::user_manager::environment(&u).contains_key("LD_PRELOAD"), u.main_pid)
+                    }
                     Err(e) => format!("the manager: {e}"),
                 };
                 println!("@@ {label}: {said}; changes {} loads {} lost {} resumed {}", seen.changes.len(), seen.loads.len(), seen.lost, seen.resumed);
