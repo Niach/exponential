@@ -713,6 +713,18 @@ impl Hosts {
     }
 
     /// The run's own target; `None` = never admitted.
+    /// The VM check's view of a run's own target ([`crate::vm_run`]).
+    #[cfg(test)]
+    pub(crate) fn home_of(&self, session_id: &str) -> Option<Target> {
+        self.home(session_id)
+    }
+
+    /// The VM check's view of a session's parked yes.
+    #[cfg(test)]
+    pub(crate) fn parked_of(&self, session_id: &str) -> Option<String> {
+        self.parked.lock().unwrap().get(session_id).cloned()
+    }
+
     fn home(&self, session_id: &str) -> Option<Target> {
         self.runs.lock().unwrap().get(session_id).copied()
     }

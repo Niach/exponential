@@ -24,6 +24,8 @@ mod notice;
 mod screen_run;
 mod server;
 mod tools;
+#[cfg(test)]
+mod vm_run;
 pub mod work_screen;
 pub mod visible;
 

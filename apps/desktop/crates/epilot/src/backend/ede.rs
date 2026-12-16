@@ -728,6 +728,14 @@ impl Session {
     /// first call and again once less than [`RUN_GRANT_RENEW`] is left (or
     /// the compositor no longer knows it); `None`, or a root that cannot
     /// mint, = [`Session::connect`].
+    /// The VM check's tray Stop (`park_session`).
+    #[cfg(test)]
+    pub(crate) fn vm_park(&self, run: &str, parked: bool) -> Result<(), String> {
+        let mut root = self.connect_token(self.root_token()?)?;
+        let session = SessionId::new(run).map_err(|err| err.to_string())?;
+        root.park_session(Some((session, parked))).map(|_| ()).map_err(|err| err.to_string())
+    }
+
     fn connect_as(&self, run: Option<&str>) -> Result<Client, String> {
         let client = match run {
             None => self.connect()?,

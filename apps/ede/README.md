@@ -1299,7 +1299,11 @@ keep chatting at the computer, the same chat's next reply continues
 without a new question, only when you typed the message that opened it.
 The prompt names who started the session from its record, and what
 opened the turn when it was not your message; a program using your key
-reads as your account. Screen memory is separate: while it is on, the
+reads as your account. A message sent with your key counts as yours: a
+program holding it, or your other devices, can open such a turn, and
+that buys only a continuation while the yes is under 120 s old, on the
+same connection, with your own keyboard or pointer used within 60 s.
+Screen memory is separate: while it is on, the
 last ten minutes of your screen live only in the app's memory (#EXP-2818);
 a crash dump can hold the newest frame. The Exponential app itself can see
 your screen without a question (screen memory, the banner); it cannot

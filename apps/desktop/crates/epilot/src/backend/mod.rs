@@ -746,6 +746,14 @@ pub(crate) fn end_screen_run(run: &str, question: &str, keep: bool) {
     let _ = (run, question, keep);
 }
 
+/// The VM check's tray Stop ([`crate::vm_run`]): `park_session` on a
+/// root connection, as the shell sends it.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn vm_park(run: &str, parked: bool) -> Result<(), String> {
+    let session = ede::session().ok_or("no eDE session")??;
+    session.vm_park(run, parked)
+}
+
 /// #EXP-1514: a space run of `run` was admitted ([`crate::grant_space`]).
 pub(crate) fn admit_space(run: &str, had_space: bool) {
     #[cfg(target_os = "linux")]
