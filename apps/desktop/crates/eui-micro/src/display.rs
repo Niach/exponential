@@ -6,21 +6,95 @@
 //! painter replays any subset of the list against a rectangle (a patch) and
 //! gets the same pixels as a full repaint there.
 
-/// The ARC's screen: 466 × 466 device px, round.
+/// The edge of the default screen ([`ScreenSpec::DEFAULT`]): 466 device px.
 pub const SCREEN: i32 = 466;
-/// Device px per logical px: eui-core lays out at 233 × 233.
+/// Device px per logical px, on every screen: the default lays out at
+/// 233 × 233, a 368 × 448 one at 184 × 224.
 pub const SCALE: f32 = 2.0;
-/// The logical edge eui-core lays out at.
-pub const LOGICAL: f32 = SCREEN as f32 / SCALE;
-/// #EXP-2764: the round screen's safe area, in logical px: the root's
-/// minimum padding per side, so its content box is the square inscribed in
-/// the circle (233 × (1 − 1/√2) / 2 ≈ 34.1, on the device-pixel grid).
-pub const SAFE_INSET: f32 = 34.5;
+/// #ARC-43: a rectangular screen's safe area, in logical px: the root's
+/// minimum padding on every side.
+pub const RECT_INSET: f32 = 8.0;
 
-/// Whether `rect` (device px) is fully visible on the round screen: every
-/// pixel centre it covers lies inside the circle.
-pub fn inside_circle(rect: &Rect) -> bool {
-    let c = SCREEN as f32 / 2.0;
+/// #ARC-43: the screen a surface is laid out for: its size in device px and
+/// whether it is round.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ScreenSpec {
+    w: i32,
+    h: i32,
+    round: bool,
+}
+
+impl Default for ScreenSpec {
+    fn default() -> Self {
+        ScreenSpec::DEFAULT
+    }
+}
+
+impl ScreenSpec {
+    /// 466 × 466, round.
+    pub const DEFAULT: ScreenSpec = ScreenSpec { w: SCREEN, h: SCREEN, round: true };
+    /// The smallest and the largest edge.
+    pub const MIN: u32 = 128;
+    pub const MAX: u32 = 1024;
+
+    /// Refuses an edge outside [`Self::MIN`]..=[`Self::MAX`] and a round
+    /// screen that is not square.
+    pub fn new(w: u32, h: u32, round: bool) -> Result<ScreenSpec, String> {
+        let edges = Self::MIN..=Self::MAX;
+        if !edges.contains(&w) || !edges.contains(&h) {
+            return Err(format!("a {w} × {h} screen (each edge is {} to {})", Self::MIN, Self::MAX));
+        }
+        if round && w != h {
+            return Err(format!("a round {w} × {h} screen is not square"));
+        }
+        Ok(ScreenSpec { w: w as i32, h: h as i32, round })
+    }
+
+    /// Device px.
+    pub fn width(&self) -> i32 {
+        self.w
+    }
+
+    /// Device px.
+    pub fn height(&self) -> i32 {
+        self.h
+    }
+
+    pub fn is_round(&self) -> bool {
+        self.round
+    }
+
+    /// The whole screen: what a keyframe's patches tile.
+    pub fn rect(&self) -> Rect {
+        Rect::new(0, 0, self.w, self.h)
+    }
+
+    /// The size eui-core lays out at.
+    pub fn logical(&self) -> (f32, f32) {
+        (self.w as f32 / SCALE, self.h as f32 / SCALE)
+    }
+
+    /// The safe area, in logical px: the root's minimum padding per side.
+    /// Round (#EXP-2764): the content box is the square inscribed in the
+    /// circle, rounded inwards to a device pixel (34.5 at 466). Rectangular:
+    /// [`RECT_INSET`].
+    pub fn safe_inset(&self) -> f32 {
+        if self.round {
+            (self.w as f64 * (1.0 - std::f64::consts::FRAC_1_SQRT_2) / 2.0).ceil() as f32 / SCALE
+        } else {
+            RECT_INSET
+        }
+    }
+
+    /// Whether `rect` (device px) is fully visible: on the screen and, on a
+    /// round one, every pixel centre it covers lies inside the circle.
+    pub fn shows(&self, rect: &Rect) -> bool {
+        rect.intersect(&self.rect()) == *rect && (!self.round || inside_circle(rect, self.w))
+    }
+}
+
+fn inside_circle(rect: &Rect, edge: i32) -> bool {
+    let c = edge as f32 / 2.0;
     let (x0, y0, x1, y1) = (rect.x as f32 + 0.5, rect.y as f32 + 0.5, (rect.x + rect.w) as f32 - 0.5, (rect.y + rect.h) as f32 - 0.5);
     [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].iter().all(|(x, y)| (x - c).powi(2) + (y - c).powi(2) <= c * c)
 }
@@ -84,9 +158,6 @@ impl Rect {
     pub const fn new(x: i32, y: i32, w: i32, h: i32) -> Rect {
         Rect { x, y, w, h }
     }
-
-    /// The whole screen.
-    pub const SCREEN: Rect = Rect::new(0, 0, SCREEN, SCREEN);
 
     pub fn is_empty(&self) -> bool {
         self.w <= 0 || self.h <= 0
@@ -191,6 +262,8 @@ pub struct Item {
 /// order.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct DisplayList {
+    /// The screen it was laid out for; every item's bounds lie on it.
+    pub screen: ScreenSpec,
     pub background: Color,
     pub items: Vec<Item>,
 }

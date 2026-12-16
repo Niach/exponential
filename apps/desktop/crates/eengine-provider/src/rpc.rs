@@ -93,7 +93,18 @@ pub struct Job {
     pub files: Vec<String>,
     /// The secret slots `secret()` may hand out (declared, granted).
     pub secrets: Vec<String>,
+    /// The locators `locator()` may hand out (declared, the ui port granted).
+    #[serde(default)]
+    pub locators: Vec<JobLocator>,
     pub limits: Limits,
+}
+
+/// A locator a script may name, with the params it takes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobLocator {
+    pub name: String,
+    /// Sorted.
+    pub params: Vec<String>,
 }
 
 /// A finished call, as the worker reports it.

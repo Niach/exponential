@@ -463,7 +463,7 @@ struct Shell {
     share: share::Share,
     /// The Local desktop opened for a share (its store, blobs, identity).
     local: Option<Arc<elocal::LocalDesktop>>,
-    /// #EXP-2782: what the Engine runs now (`local:<id>`, `team:<id>`;
+    /// #EXP-2782: what the Engine runs now (`local:<id>`, `login:<account>`;
     /// none: nothing booted), so a store change re-boots only when it moves.
     engine_on: Option<String>,
     /// #VAPP-273: the apps on the Engine (their windows and widgets).
@@ -479,8 +479,9 @@ struct Shell {
     engine_apps: Vec<engine::EngineApp>,
     /// The launcher's entries, for the `launch` capability.
     launchable: Arc<Vec<apps::App>>,
-    /// #VAPP-273: the connected team's synced store, when the current entry is a team.
-    team_stores: Option<Arc<engine::synced::TeamStores>>,
+    /// #VAPP-273: the login's synced store and its teams' own, while the
+    /// Engine runs the login's apps (#EXP-2782: every team's).
+    engine_login: Option<engine::synced::Login>,
     /// #EDE-65: the start menu's issue pool (built when the menu opens),
     /// the hits for the current query and the debounce's generation.
     issue_index: Arc<Vec<issues::Indexed>>,
@@ -684,7 +685,7 @@ impl HostPlugin for Host {
                         cx.defer(move |cx| {
                             let engine = s.borrow().engine.clone();
                             if let Some(engine) = engine {
-                                engine::open_window(&engine, &app, cx);
+                                engine::open_app(&engine, &app, cx);
                             }
                         });
                     } else if app.trim_end_matches(".desktop") == system_settings::APP_ID {
@@ -1514,31 +1515,30 @@ fn settings_step(shell: &SharedShell, event: uicore_model::settings::SettingsEve
 }
 
 /// #EXP-2782: what the Engine runs: the open Local desktop's packages, else
-/// (on the login: no team is current) the published apps of the login's
-/// first team, by name, that publishes any.
+/// the login's: the published apps of EVERY team (no team is current).
 fn engine_target(shell: &SharedShell) -> Option<String> {
     let s = shell.borrow();
     if let Some(open) = &s.model.local.open {
         return Some(format!("local:{open}"));
     }
-    let account = s.workspaces.session_account()?;
-    let store = s.workspaces.store(&account.id)?;
-    let apps_rows = sync::shapes::shape_by_name("apps").and_then(|spec| store.read_all(spec).ok()).unwrap_or_default();
-    s.workspaces.login_teams().into_iter().find(|(team, _)| !engine::synced::team_apps(&apps_rows, team).is_empty()).map(|(team, _)| format!("team:{team}"))
+    Some(format!("login:{}", s.workspaces.session_account()?.id))
 }
 
-/// #EXP-2782: the Engine follows [`engine_target`] (a boot only when it moves).
+/// #EXP-2782: the Engine follows [`engine_target`]: a boot only when it
+/// moves; on the login the teams' apps come and go beside the running ones.
 fn engine_follow(shell: &SharedShell, cx: &mut App) {
     let target = engine_target(shell);
     let running = shell.borrow().engine.is_some();
     if target != shell.borrow().engine_on || (target.is_some() && !running) {
         engine_boot(shell, cx);
+    } else if target.is_some_and(|t| t.starts_with("login:")) {
+        engine_login_follow(shell, cx);
     }
 }
 
 /// #VAPP-273: the apps on the Engine ([`engine_target`]): a Local desktop
-/// runs the installed packages over the local records; a connected team
-/// runs the team's published apps over its synced records as the member
+/// runs the installed packages over the local records; the login runs its
+/// teams' published apps over the synced records as the member
 /// (`engine::synced`). Any earlier set goes first.
 fn engine_boot(shell: &SharedShell, cx: &mut App) {
     if let Some(engine) = shell.borrow_mut().engine.take() {
@@ -1548,75 +1548,96 @@ fn engine_boot(shell: &SharedShell, cx: &mut App) {
     // chat that stays holds none of their stores); the boot below seats the new ones.
     let seats = shell.borrow().engine_seats.clone();
     seats.write().unwrap_or_else(|p| p.into_inner()).clear();
-    shell.borrow_mut().team_stores = None;
+    shell.borrow_mut().engine_login = None;
     let target = engine_target(shell);
     shell.borrow_mut().engine_on = target.clone();
     let Some(target) = target else { return };
-    let connect: Arc<dyn engine::capabilities::Connect> = Arc::new(engine::capabilities::Minted::default());
-    let capabilities = engine::capabilities::ede_capabilities(connect, shell.borrow().launchable.clone());
-    let (apps, stores) = if let Some(team_id) = target.strip_prefix("team:") {
-        let (account, store) = {
-            let s = shell.borrow();
-            let account = s.workspaces.session_account();
-            let store = account.as_ref().and_then(|a| s.workspaces.store(&a.id));
-            (account, store)
-        };
-        let (Some(account), Some(store)) = (account, store) else {
-            tracing::info!(team = %team_id, "no synced store for the team yet");
+    if target.starts_with("login:") {
+        engine_login_follow(shell, cx);
+        return;
+    }
+    let apps = shell.borrow().engine_apps.clone();
+    if apps.is_empty() {
+        return;
+    }
+    // #EDE-65 J5b: the Local desktop's own records, files and vaults.
+    let Some(desktop) = local_desktop(shell) else { return };
+    let current = shell.borrow().workspaces.desktops.current().map(str::to_string);
+    let stores = match engine::Stores::open(engine::local_data_dir(&desktop.dir, &desktop.entry.id, current.as_deref(), &engine::data_dir()), engine_capabilities(shell)) {
+        Ok(stores) => stores,
+        Err(e) => {
+            tracing::warn!("apps: {e}");
             return;
-        };
-        let apps_rows = sync::shapes::shape_by_name("apps").and_then(|spec| store.read_all(spec).ok()).unwrap_or_default();
-        let members = sync::shapes::shape_by_name("team_members").and_then(|spec| store.read_all(spec).ok()).unwrap_or_default();
-        let team_apps = engine::synced::team_apps(&apps_rows, team_id);
-        if team_apps.is_empty() {
-            return;
-        }
-        let team = match engine::synced::TeamStores::open(&shell.borrow().workspaces, &account, team_id) {
-            Ok(t) => Arc::new(t),
-            Err(e) => {
-                tracing::warn!(team = %team_id, "team records: {e}");
-                return;
-            }
-        };
-        team.feed(&store);
-        let identity: Arc<dyn eengine::Identity> = Arc::new(engine::synced::MemberIdentity(engine::synced::member_identity(&members, &account.user_id, team_id)));
-        let data_dir = engine::data_dir().join("teams").join(team_id);
-        let stores = match engine::Stores::open(data_dir, capabilities) {
-            Ok(s) => s.connected(identity, team.clone()),
-            Err(e) => {
-                tracing::warn!("apps: {e}");
-                return;
-            }
-        };
-        shell.borrow_mut().team_stores = Some(team);
-        (team_apps.into_iter().map(|t| t.app).collect::<Vec<_>>(), stores)
-    } else {
-        let apps = shell.borrow().engine_apps.clone();
-        if apps.is_empty() {
-            return;
-        }
-        // #EDE-65 J5b: the Local desktop's own records, files and vaults.
-        let Some(desktop) = local_desktop(shell) else { return };
-        let current = shell.borrow().workspaces.desktops.current().map(str::to_string);
-        match engine::Stores::open(engine::local_data_dir(&desktop.dir, &desktop.entry.id, current.as_deref(), &engine::data_dir()), capabilities) {
-            Ok(stores) => (apps, stores),
-            Err(e) => {
-                tracing::warn!("apps: {e}");
-                return;
-            }
         }
     };
     let eng = engine::boot(apps, &stores, cx);
+    engine_seat(shell, &eng, cx);
+    shell.borrow_mut().engine = Some(eng);
+}
+
+fn engine_capabilities(shell: &SharedShell) -> Vec<Arc<dyn eengine::Capability>> {
+    let connect: Arc<dyn engine::capabilities::Connect> = Arc::new(engine::capabilities::Minted::default());
+    engine::capabilities::ede_capabilities(connect, shell.borrow().launchable.clone())
+}
+
+/// The running set moved: the agent's seats, the window's room, the widgets' column.
+fn engine_seat(shell: &SharedShell, eng: &engine::SharedEngine, cx: &mut App) {
+    let seats = shell.borrow().engine_seats.clone();
     *seats.write().unwrap_or_else(|p| p.into_inner()) = engine::app_seats(&eng.borrow());
     eng.borrow_mut().window_max = {
         let s = shell.borrow();
         engine::window_max(output_size(&s))
     };
-    engine::open_widgets(&eng, cx);
-    if let Some(team) = &stores.synced {
-        team.flush();
+    engine::open_widgets(eng, cx);
+}
+
+/// #EXP-2782: the running apps are the published ones of every team of the
+/// login, each over its own team's records, files, grants and role. Nothing
+/// while the holder has no store yet (its first delta comes back here).
+fn engine_login_follow(shell: &SharedShell, cx: &mut App) {
+    let (account, store, teams) = {
+        let s = shell.borrow();
+        let Some(account) = s.workspaces.session_account() else { return };
+        let Some(store) = s.workspaces.store(&account.id) else {
+            tracing::info!("no synced store for the login yet");
+            return;
+        };
+        (account, store, s.workspaces.login_teams())
+    };
+    let rows = |shape: &str| sync::shapes::shape_by_name(shape).and_then(|spec| store.read_all(spec).ok()).unwrap_or_default();
+    let apps = engine::synced::login_apps(&rows("apps"), &teams);
+    // Out of the shell while apps boot: they may borrow it.
+    let (login, eng) = {
+        let mut s = shell.borrow_mut();
+        (s.engine_login.take(), s.engine.take())
+    };
+    let opened = login.is_none();
+    let mut login = match login {
+        Some(login) => login,
+        None if apps.is_empty() => return,
+        None => {
+            let synced = engine::synced::LoginStores::open(&shell.borrow().workspaces, &account);
+            match synced {
+                Ok(synced) => engine::synced::Login::new(synced, &account.user_id, engine::data_dir().join("teams"), engine_capabilities(shell)),
+                Err(e) => {
+                    tracing::warn!("the login's records: {e}");
+                    return;
+                }
+            }
+        }
+    };
+    let eng = eng.unwrap_or_else(|| engine::empty(cx));
+    login.synced.set_apps(&apps);
+    login.synced.feed(&store);
+    if login.follow(&eng, &apps, &rows("team_members"), cx) {
+        engine_seat(shell, &eng, cx);
     }
-    shell.borrow_mut().engine = Some(eng);
+    if opened {
+        login.synced.flush();
+    }
+    let mut s = shell.borrow_mut();
+    s.engine = Some(eng);
+    s.engine_login = Some(login);
 }
 
 /// The open Local desktop, else the index's current, opened once
@@ -4893,7 +4914,7 @@ fn main() {
             focus_next: system::FocusNext::default(),
             engine_apps: Vec::new(),
             launchable: Arc::new(Vec::new()),
-            team_stores: None,
+            engine_login: None,
             issue_index: Arc::new(Vec::new()),
             issue_hits: Vec::new(),
             issue_search: 0,
@@ -4993,7 +5014,7 @@ fn main() {
         let eng = shell.borrow().engine.clone();
         if let Some(eng) = eng {
             for app in open_apps {
-                engine::open_window(&eng, &app, cx);
+                engine::open_app(&eng, &app, cx);
             }
         }
 
@@ -5111,7 +5132,7 @@ fn main() {
                 }
                 // #EDE-56: a team store changed, a callback URL arrived, Connect reported.
                 let mut teams_changed = false;
-                let mut records_changed = false;
+                let mut apps_changed = false;
                 let mut tray_changed = false;
                 while let Ok(delta) = team_deltas.try_recv() {
                     if let sync::ShapeDelta::Applied { shape, account_id, .. } = &delta {
@@ -5120,24 +5141,19 @@ fn main() {
                         }
                         match *shape {
                             "teams" | "team_members" => teams_changed = true,
-                            // #VAPP-273: the connected team's apps and records.
+                            // #VAPP-273: the login's apps and records (#EXP-2782: every team's).
                             "apps" | "app_records" => {
-                                if s.borrow().team_stores.as_ref().is_some_and(|t| &t.account_id == account_id) {
-                                    records_changed = true;
+                                if s.borrow().engine_on.as_deref() == Some(format!("login:{account_id}").as_str()) {
+                                    apps_changed = true;
                                 }
                             }
                             _ => {}
                         }
                     }
                 }
-                if records_changed {
-                    let (team, store) = {
-                        let sh = s.borrow();
-                        (sh.team_stores.clone(), sh.team_stores.as_ref().and_then(|t| sh.workspaces.store(&t.account_id)))
-                    };
-                    if let (Some(team), Some(store)) = (team, store) {
-                        team.feed(&store);
-                    }
+                // A change of the teams follows below (`local_refresh`), apps and records with it.
+                if apps_changed && !teams_changed {
+                    cx.update(|cx| engine_follow(&s, cx));
                 }
                 while let Ok(url) = urls_rx.try_recv() {
                     // #EDE-226: the shell is this desktop's handler of

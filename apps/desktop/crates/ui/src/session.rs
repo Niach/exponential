@@ -119,6 +119,30 @@ fn reconcile_and_sweep(account: &api::Account, cx: &mut App) {
         .detach();
 }
 
+fn sync_config(account: &api::Account, auth: &AuthContext) -> sync::AccountSyncConfig {
+    sync::AccountSyncConfig {
+        account_id: account.id.clone(),
+        base_url: account.instance_url.clone(),
+        db_path: api::account_db_path(&auth.data_dir, &account.id),
+        token: auth.auth.token_provider_fn(&account.id),
+        // The desktop syncs all 23 shapes; only the CLI daemon subsets.
+        shapes: None,
+    }
+}
+
+/// #EXP-2782: the store shows a Local desktop now: the login's sync runs on
+/// and its work rows stay in memory beside it (the pickup, the ended sweep
+/// and eNet's allowlist read them, `queries::login_rows`).
+pub(crate) fn keep_login_beside(cx: &mut App) {
+    let Some(login) = crate::queries::login_account(cx) else { return };
+    let auth = AuthContext::global(cx).clone();
+    let device_id = crate::queries::own_device_id(cx);
+    let store = Store::global(cx).clone();
+    if let Err(err) = store.keep_beside(sync_config(&login, &auth), &device_id, crate::session_pickup::MOVE_EVENTS, cx) {
+        log::warn!("[exp-desktop] session: the login's rows beside the Local desktop: {err}");
+    }
+}
+
 /// Start (or resume) syncing `account`: builds the [`sync::AccountSyncConfig`]
 /// (per-account DB path + call-time token provider, §5.7) and flips the
 /// session machine to `Synced` via [`Store::connect`]. Returns `false` (and
@@ -126,14 +150,7 @@ fn reconcile_and_sweep(account: &api::Account, cx: &mut App) {
 pub fn connect_account(account: &api::Account, cx: &mut App) -> bool {
     let auth = AuthContext::global(cx).clone();
     let store = Store::global(cx).clone();
-    let config = sync::AccountSyncConfig {
-        account_id: account.id.clone(),
-        base_url: account.instance_url.clone(),
-        db_path: api::account_db_path(&auth.data_dir, &account.id),
-        token: auth.auth.token_provider_fn(&account.id),
-        // The desktop syncs all 23 shapes; only the CLI daemon subsets.
-        shapes: None,
-    };
+    let config = sync_config(account, &auth);
     // Sealed rows open from the first frame: the persisted tree keys are
     // in memory before the store hydrates its rows.
     crate::sealing::preload(account, &auth.data_dir);
@@ -350,6 +367,10 @@ pub(crate) fn signed_out_elsewhere(account_id: &str, cx: &mut App) {
     crate::device_sync::stop_device_sync(account_id, cx);
     if active {
         store.sign_out(account_id, cx);
+    } else if store.beside_account(cx).as_deref() == Some(account_id) {
+        // #EXP-2782: the login, kept beside the open Local desktop.
+        store.drop_beside(cx);
+        store.manager().stop_account(account_id);
     }
 }
 

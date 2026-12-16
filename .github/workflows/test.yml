@@ -416,7 +416,10 @@ jobs:
       # #EXP-2784: eengine-provider, the `provider` kind's runtime: the
       # express-provider.json replay, the sandbox in its worker process (the
       # test binary's CARGO_BIN_EXE_eengine-provider-worker), the Steam
-      # sample's recorded tests (samples/providers/steam), MCP on loopback.
+      # sample's recorded tests (samples/providers/steam), MCP on loopback;
+      # epilot-wrap, the GUI wrapper's read-only `ui` port, on recorded and
+      # hostile trees (+ samples/providers/tree-fixture; its live space test
+      # skips without EDE_COMPOSITOR).
       # #EXP-76: ONE invocation, ONE feature set, so every crate builds once;
       # eagent, coding, ui and enet-core stay lib-only. None of these crates has a doc test.
       # #EXP-2415: but eagent's dependency_gate (it only parses Cargo.toml)
@@ -431,7 +434,7 @@ jobs:
           cargo nextest run --locked --no-fail-fast
           -p ecore -p ecode-core -p ecode -p eengine -p eengine-core -p eengine-express -p eengine-gates -p eengine-ffi -p eengine-desktop -p eengine-runner -p eengine-bundle -p erechner-sample -p eengine-provider
           -p eagent -p history-index -p coding -p ui -p engine -p elocal -p api -p exp-http -p exp-cli -p runner -p runner-core -p backend-exponential -p git-remote-exp -p eui-shot -p updater
-          -p epilot -p epilot-tree -p epilot-screen -p emcp -p enet-core -p exponential-net-ffi -p steer -p etalk -p ci-runner -p cloud-host
+          -p epilot -p epilot-tree -p epilot-wrap -p epilot-screen -p emcp -p enet-core -p exponential-net-ffi -p steer -p etalk -p ci-runner -p cloud-host
           --features eengine/sqlite,eengine/hub,eengine-ffi/hub,eagent/local-model,ecode/github,ecode/exponential,ecode/workflows,emcp/codemode
           -E 'kind(lib) | (package(eagent) & binary(dependency_gate)) | not (package(eagent) | package(coding) | package(ui) | package(enet-core) | package(steer) | (package(exponential-net-ffi) & binary(facade)) | test(the_sweep_skips_a_download_in_progress_elsewhere))'
       # #EXP-2444: the domain core's phone facade replays the CI page group's

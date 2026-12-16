@@ -91,9 +91,8 @@ impl Workspaces {
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local").join("share"))
             .join("exponential-desktop");
-        // #EXP-2782: the old switcher's saved pick goes (no team is current).
         if !demo {
-            let _ = std::fs::remove_file(config_dir.join("switcher.json"));
+            forget_switcher_pick(config_dir);
         }
         Ok(Self::with(desktops, auth, api::default_data_dir(), data_dir, demo))
     }
@@ -387,6 +386,13 @@ fn demo_desktops() -> Vec<LocalDesktop> {
     vec![LocalDesktop::new("local", "Local"), LocalDesktop::new("work", "Work")]
 }
 
+/// #EXP-2782: the old switcher's saved pick goes (no team is current). An
+/// eDE up to 0.2.53 started on a saved Local pick with the login signed in,
+/// its start menu, Chats and Devices empty (mint, 2026-12-15).
+fn forget_switcher_pick(config_dir: &Path) {
+    let _ = std::fs::remove_file(config_dir.join("switcher.json"));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -423,6 +429,26 @@ mod tests {
         assert_eq!(workspaces.start_open(), None);
         assert_eq!(workspaces.login_teams(), vec![("t1".to_string(), "Acme".to_string()), ("t2".to_string(), "Side project".to_string())]);
         assert_eq!(workspaces.local_list().len(), 1, "only Local desktops are listed");
+    }
+
+    /// The 0.2.50 → 0.2.53 upgrade on mint (2026-12-15): the login's last
+    /// pick was a Local desktop (`switcher.json` `local`, the index's current
+    /// = that desktop), so eDE started on it and its start menu showed only
+    /// Local, Chats and Devices empty. Signed in, it starts on the login with
+    /// every team, and the old pick is gone.
+    #[test]
+    fn an_upgrade_with_a_saved_local_pick_starts_on_the_login() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut workspaces, _account) = signed_in(dir.path(), &[("t2", "Side project"), ("t1", "Acme")]);
+        let local = workspaces.desktops.active()[0].id.clone();
+        assert!(workspaces.desktops.set_current(&local).unwrap());
+        let config = tempfile::tempdir().unwrap();
+        let saved = config.path().join("switcher.json");
+        std::fs::write(&saved, format!(r#"{{"kind":"local","id":"{local}","account":null}}"#)).unwrap();
+        forget_switcher_pick(config.path());
+        assert!(!saved.exists(), "the 0.2.50 pick is forgotten");
+        assert_eq!(workspaces.start_open(), None, "signed in: never a Local desktop at the start");
+        assert_eq!(workspaces.login_teams().len(), 2, "every team of the login");
     }
 
     #[test]

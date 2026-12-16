@@ -297,7 +297,7 @@ fn spawn_probe(
         batch.agent.id()
     );
     // #EXP-2593: the runs' team rotation accounts are read beside the probe.
-    let trpc = crate::queries::trpc_client(cx);
+    let trpc = crate::queries::login_client(cx);
     cx.spawn(async move |cx| {
         // Releases the agent however this task ends (a dropped task, a
         // panicking probe), not only on the normal path below.

@@ -60,14 +60,14 @@ struct ChatStoreGlobal {
     store: Arc<SqliteStore>,
     writes: flume::Sender<Write>,
     catch_up: Option<Task<()>>,
-    _messages: Option<Subscription>,
+    _messages: Vec<Subscription>,
     /// #EDE-108: the eNet catch-up loop, once the account's node is up.
     enet: Option<CatchUpHandle>,
     /// The chats the loop walks (the synced `sessions` rows).
     sessions: Arc<Mutex<Vec<CatchUpSession>>>,
     /// Ms of the last time an app window was active.
     last_active: Arc<AtomicU64>,
-    _sessions: Option<Subscription>,
+    _sessions: Vec<Subscription>,
     _activity: Option<Task<()>>,
     /// #EXP-2021: tells the open views which chats the store took rows of.
     changed: flume::Sender<Vec<String>>,
@@ -135,10 +135,12 @@ pub(crate) fn start(account_id: &str, cx: &mut App) {
         log::warn!("[chat-store] no writer thread: {err}");
         return;
     }
-    let messages = Store::try_global(cx).map(|sync| sync.collections().messages.clone());
-    let messages = messages.map(|messages| cx.observe(&messages, |_, cx| schedule_catch_up(cx)));
-    let sessions = Store::try_global(cx).map(|sync| sync.collections().sessions.clone());
-    let sessions = sessions.map(|sessions| cx.observe(&sessions, |_, cx| sessions_changed(cx)));
+    // #EXP-2782: the shown rows and the login's kept beside a Local desktop.
+    let sync = Store::try_global(cx).cloned();
+    let messages = sync.iter().flat_map(|sync| [sync.collections().messages.clone(), sync.beside_rows().messages.clone()]);
+    let messages = messages.map(|messages| cx.observe(&messages, |_, cx| schedule_catch_up(cx))).collect();
+    let sessions = sync.iter().flat_map(|sync| [sync.collections().sessions.clone(), sync.beside_rows().sessions.clone()]);
+    let sessions = sessions.map(|sessions| cx.observe(&sessions, |_, cx| sessions_changed(cx))).collect();
     *lock(&serving_slot()) = Some(Arc::clone(&store));
     let last_active = Arc::new(AtomicU64::new(now_ms() as u64));
     let activity = {
@@ -192,24 +194,23 @@ pub(crate) fn serving_slot() -> ChatStoreSlot {
 /// starts, once the account's eNet node is up) and runs a pass.
 fn sessions_changed(cx: &mut App) {
     let Some(global) = cx.try_global::<ChatStoreGlobal>() else { return };
-    let list: Vec<CatchUpSession> = Store::try_global(cx)
-        .map(|sync| {
-            sync.collections()
-                .sessions
-                .read(cx)
-                .iter()
-                .filter_map(|row| {
-                    Some(CatchUpSession {
-                        session_id: row.id.clone(),
-                        root_id: row.root_id_or_self().to_string(),
-                        device_id: row.device_id.clone().filter(|device| !device.is_empty())?,
-                        updated_at: row.updated_at.clone(),
-                        busy: row.busy,
-                    })
-                })
-                .collect()
+    // #EXP-2782: the store's own account's sessions, never a Local
+    // desktop's; none in memory (a switch under way) changes nothing.
+    let Some(rows) = Store::try_global(cx).and_then(|sync| sync.work_rows(&global.account_id, cx)) else { return };
+    let list: Vec<CatchUpSession> = rows
+        .sessions
+        .read(cx)
+        .iter()
+        .filter_map(|row| {
+            Some(CatchUpSession {
+                session_id: row.id.clone(),
+                root_id: row.root_id_or_self().to_string(),
+                device_id: row.device_id.clone().filter(|device| !device.is_empty())?,
+                updated_at: row.updated_at.clone(),
+                busy: row.busy,
+            })
         })
-        .unwrap_or_default();
+        .collect();
     *lock(&global.sessions) = list;
     match &global.enet {
         Some(enet) => enet.kick(),
@@ -319,10 +320,11 @@ fn schedule_catch_up(cx: &mut App) {
         let _ = cx.update(|cx| {
             let device_id = crate::queries::own_device_id(cx);
             let data_dir = crate::coding_flow::coding_data_dir(cx);
-            let sqlite = Store::try_global(cx).and_then(|sync| {
-                let account_id = sync.session(cx).account_id()?.to_string();
-                sync.manager().store(&account_id)
-            });
+            // #EXP-2782: the chat store's own account's, whatever the app
+            // shows (a Local desktop's chats never land in the login's).
+            let sqlite = Store::try_global(cx)
+                .zip(cx.try_global::<ChatStoreGlobal>())
+                .and_then(|(sync, global)| sync.manager().store(&global.account_id));
             if let Some(global) = cx.try_global::<ChatStoreGlobal>() {
                 let _ = global.writes.send(Write::CatchUp { sqlite, data_dir, device_id });
             }

@@ -4,8 +4,9 @@
 //! wrappers talk to its executor over the Transport seam, and agent runs go
 //! through `elocal::runs`. Nothing of it leaves the machine. #EXP-2782: it
 //! is never the app's account: the login stays signed in and its background
-//! work (presence, the device loop, the control socket, eNet) keeps running
-//! on it (`queries::login_account`). There is no switcher: a desktop opens
+//! work (presence, the device loop, the control socket, eNet, the session
+//! pickup, the ended sweep) keeps running on it (`queries::login_account`),
+//! off its rows kept beside the desktop's (`queries::login_rows`). There is no switcher: a desktop opens
 //! from eDE's start menu (`exponential://local/<id>`).
 
 use std::path::PathBuf;
@@ -195,6 +196,7 @@ pub(crate) fn enter(id: &str, cx: &mut App) -> bool {
         cx.global_mut::<LocalDesktops>().open = None;
         return false;
     }
+    crate::session::keep_login_beside(cx);
     crate::ui_prefs::set_on_local_desktop(true);
     true
 }

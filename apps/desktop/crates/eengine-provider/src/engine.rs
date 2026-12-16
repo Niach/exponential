@@ -2,7 +2,7 @@
 //! functions (each a call over a [`HostLink`]) and the helpers.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -10,12 +10,13 @@ use rhai::packages::{
     ArithmeticPackage, BasicArrayPackage, BasicBlobPackage, BasicFnPackage, BasicIteratorPackage, BasicMapPackage, BasicMathPackage, BasicStringPackage, BitFieldPackage, LogicPackage,
     MoreStringPackage, Package,
 };
-use rhai::{CallFnOptions, Dynamic, Engine, EvalAltResult, FnAccess, Map, ParseErrorType, Position, Scope};
+use rhai::{ASTNode, CallFnOptions, Dynamic, Engine, EvalAltResult, Expr, FnAccess, FnPtr, Map, ParseErrorType, Position, Scope, Stmt, INT};
 use serde_json::{json, Value};
 
 use crate::convert::{from_json, to_json};
 use crate::error::{ErrorKind, Failure, FailureKind, HostError};
-use crate::rpc::{Done, Job};
+use crate::ports::UiFunction;
+use crate::rpc::{Done, Job, JobLocator};
 use crate::{helpers, Limits};
 
 /// The capability for a path slot (`path_slot()`). A script holds it but
@@ -28,8 +29,19 @@ pub struct PathSlot(pub String);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SecretHandle(pub String);
 
+/// A declared locator of the `ui` port (`locator()`): the only way a
+/// script names an element of its app. A script holds it but cannot make
+/// one from a string: the ui_* functions take only this type, and only
+/// names the package declares are handed out (TYPED LOCATORS).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Locator {
+    pub name: String,
+    /// Its `{param}` values.
+    pub params: BTreeMap<String, String>,
+}
+
 /// The functions that cross to the host (`kind: host` in `host-api.json`).
-pub const HOST_FUNCTIONS: &[&str] = &["files_list", "files_read", "files_read_many", "net_get", "open_url", "log"];
+pub const HOST_FUNCTIONS: &[&str] = &["files_list", "files_read", "files_read_many", "net_get", "open_url", "log", "ui_find", "ui_names", "ui_read", "ui_table", "ui_exists", "ui_wait_for", "ui_expect"];
 
 /// The levels `log` takes.
 pub const LOG_LEVELS: &[&str] = &["debug", "info", "warn", "error"];
@@ -96,9 +108,48 @@ fn json_of(d: &Dynamic) -> Result<Value, Box<EvalAltResult>> {
     to_json(d).map_err(throw)
 }
 
-fn register_host(engine: &mut Engine, host: &Host, files: &[String], secrets: &[String]) {
+/// A locator value from a declared name and the script's params: exactly
+/// the params the locator (and its `within` chain) takes, as text.
+fn make_locator(declared: &[JobLocator], name: &str, params: Map) -> Result<Locator, Box<EvalAltResult>> {
+    let Some(def) = declared.iter().find(|l| l.name == name) else {
+        return Err(throw(HostError::denied(format!("no granted ui port declares the locator {name}"))));
+    };
+    let mut values = BTreeMap::new();
+    for (k, v) in params {
+        let text = if v.is_string() { v.into_string().unwrap_or_default() } else if let Ok(i) = v.as_int() { i.to_string() } else { return Err(throw(HostError::invalid(format!("the locator param {k} is neither text nor an integer")))) };
+        values.insert(k.to_string(), text);
+    }
+    if values.keys().ne(def.params.iter()) {
+        return Err(throw(HostError::invalid(format!("the locator {name} takes the params {:?}", def.params))));
+    }
+    Ok(Locator { name: name.to_string(), params: values })
+}
+
+fn register_ui(engine: &mut Engine, host: &Host, locators: &[JobLocator]) {
+    engine.register_type_with_name::<Locator>("Locator");
+    let declared: Rc<Vec<JobLocator>> = Rc::new(locators.to_vec());
+    let d = declared.clone();
+    engine.register_fn("locator", move |name: &str| make_locator(&d, name, Map::new()));
+    engine.register_fn("locator", move |name: &str, params: Map| make_locator(&declared, name, params));
+    for f in UiFunction::ALL {
+        let (h, name) = (host.clone(), f.name());
+        match f {
+            UiFunction::WaitFor => engine.register_fn(name, move |loc: Locator, timeout_ms: INT| {
+                if timeout_ms < 0 {
+                    return Err(throw(HostError::invalid("a timeout is not negative")));
+                }
+                h.call(name, json!({ "locator": crate::convert::locator_json(&loc), "timeout_ms": timeout_ms }))
+            }),
+            UiFunction::Expect => engine.register_fn(name, move |loc: Locator, text: &str| h.call(name, json!({ "locator": crate::convert::locator_json(&loc), "text": text }))),
+            _ => engine.register_fn(name, move |loc: Locator| h.call(name, json!({ "locator": crate::convert::locator_json(&loc) }))),
+        };
+    }
+}
+
+fn register_host(engine: &mut Engine, host: &Host, files: &[String], secrets: &[String], locators: &[JobLocator]) {
     engine.register_type_with_name::<PathSlot>("PathSlot");
     engine.register_type_with_name::<SecretHandle>("SecretHandle");
+    register_ui(engine, host, locators);
     let files: Rc<Vec<String>> = Rc::new(files.to_vec());
     engine.register_fn("path_slot", move |slot: &str| -> Result<PathSlot, Box<EvalAltResult>> {
         if files.iter().any(|s| s == slot) {
@@ -161,7 +212,7 @@ fn register_host(engine: &mut Engine, host: &Host, files: &[String], secrets: &[
 /// The engine of one call: the standard package, the limits, the
 /// capabilities for `files`/`secrets`, the host functions over `link`, the
 /// helpers. `operations` follows the count.
-pub fn build(limits: &Limits, link: &Link, operations: Rc<Cell<u64>>, files: &[String], secrets: &[String]) -> Engine {
+pub fn build(limits: &Limits, link: &Link, operations: Rc<Cell<u64>>, files: &[String], secrets: &[String], locators: &[JobLocator]) -> Engine {
     let mut engine = Engine::new_raw();
     // Rhai's standard packages WITHOUT LanguageCorePackage (`sleep`, `exit`,
     // `parse_json`, fn metadata, tags): the whole callable surface is pinned
@@ -200,7 +251,7 @@ pub fn build(limits: &Limits, link: &Link, operations: Rc<Cell<u64>>, files: &[S
         }
         (n % 1024 == 0 && start.elapsed() > timeout).then(|| Dynamic::from("timeout".to_string()))
     });
-    register_host(&mut engine, &host, files, secrets);
+    register_host(&mut engine, &host, files, secrets, locators);
     helpers::register(&mut engine);
     engine
 }
@@ -216,7 +267,7 @@ impl HostLink for NoHost {
 
 fn offline() -> Engine {
     let link: Link = Rc::new(RefCell::new(NoHost));
-    build(&Limits::default(), &link, Rc::default(), &[], &[])
+    build(&Limits::default(), &link, Rc::default(), &[], &[], &[])
 }
 
 /// The `(name, arity)` of every function the worker registers, for the
@@ -259,6 +310,59 @@ pub fn script_functions(script: &str) -> Result<Vec<ScriptFn>, String> {
     Ok(ast.iter_functions().filter(|f| !f.name.starts_with("anon$")).map(|f| ScriptFn { name: f.name.to_string(), arity: f.params.len(), public: f.access == FnAccess::Public }).collect())
 }
 
+/// The locators a script names (`script_locators`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LocatorUse {
+    /// Every name in a `locator("…")` call.
+    pub names: BTreeSet<String>,
+    /// The first line where a locator is made from anything but a string
+    /// literal: `locator(x)`, a method call, `Fn("locator")`, `Fn(x)`.
+    pub not_literal: Option<usize>,
+}
+
+/// The locators a script names, read from its syntax tree without running
+/// it: every element it can name is known at load (TYPED LOCATORS, the
+/// load-time half; the worker and the host check again at run time).
+pub fn script_locators(script: &str) -> Result<LocatorUse, String> {
+    let ast = offline().compile(script).map_err(|e| e.to_string())?;
+    let mut out = LocatorUse::default();
+    let mut bad = |pos: &Position| {
+        let line = pos.line().unwrap_or(0);
+        out.not_literal = Some(out.not_literal.map_or(line, |l| l.min(line)));
+    };
+    let mut names = BTreeSet::new();
+    ast.walk(&mut |path: &[ASTNode]| {
+        // A call in statement position (`locator(x);`) is a `Stmt::FnCall`,
+        // not an `Expr::FnCall`: both are checked.
+        let call = match path.last() {
+            Some(ASTNode::Expr(Expr::FnCall(x, pos))) | Some(ASTNode::Stmt(Stmt::FnCall(x, pos))) => Some((x, pos, false)),
+            Some(ASTNode::Expr(Expr::MethodCall(x, pos))) => Some((x, pos, true)),
+            Some(ASTNode::Expr(Expr::DynamicConstant(d, pos))) => {
+                if d.read_lock::<FnPtr>().is_some_and(|f| f.fn_name() == "locator") {
+                    bad(pos);
+                }
+                None
+            }
+            _ => None,
+        };
+        if let Some((x, pos, method)) = call {
+            if x.name == "locator" {
+                match x.args.first() {
+                    Some(Expr::StringConstant(name, _)) if !method => {
+                        names.insert(name.to_string());
+                    }
+                    _ => bad(pos),
+                }
+            } else if x.name == "Fn" && !matches!(x.args.first(), Some(Expr::StringConstant(name, _)) if name.as_str() != "locator") {
+                bad(pos);
+            }
+        }
+        true
+    });
+    out.names = names;
+    Ok(out)
+}
+
 /// Whether a script compiles in the worker's engine.
 pub fn compile_check(script: &str) -> Result<(), String> {
     script_functions(script).map(|_| ())
@@ -290,6 +394,7 @@ fn failure(err: &EvalAltResult) -> Failure {
                 limit: None,
                 error: field("kind").and_then(|k| ErrorKind::from_name(&k)),
                 message: format!("{} (uncaught, at {pos})", field("message").unwrap_or_else(|| v.to_string())),
+                ui: None,
             }
         }
         e => Failure::new(FailureKind::Script, e.to_string()),
@@ -299,7 +404,7 @@ fn failure(err: &EvalAltResult) -> Failure {
 /// Runs a job: compiles the script and calls the op's fn with its args.
 pub fn execute(job: &Job, link: &Link) -> Result<Done, Failure> {
     let operations = Rc::new(Cell::new(0));
-    let engine = build(&job.limits, link, operations.clone(), &job.files, &job.secrets);
+    let engine = build(&job.limits, link, operations.clone(), &job.files, &job.secrets, &job.locators);
     let ast = engine.compile(&job.script).map_err(|e| {
         if matches!(e.err_type(), ParseErrorType::ExprTooDeep) {
             Failure::limit("expr_depth", format!("{}: {e}", job.entry))
@@ -313,6 +418,6 @@ pub fn execute(job: &Job, link: &Link) -> Result<Done, Failure> {
     let args: Vec<Dynamic> = job.args.iter().map(from_json).collect();
     let mut scope = Scope::new();
     let value = engine.call_fn_with_options::<Dynamic>(CallFnOptions::new(), &mut scope, &ast, &job.function, args).map_err(|e| failure(&e))?;
-    let value = to_json(&value).map_err(|e| Failure { kind: FailureKind::Script, limit: None, error: Some(e.kind), message: format!("the result: {}", e.message) })?;
+    let value = to_json(&value).map_err(|e| Failure { kind: FailureKind::Script, limit: None, error: Some(e.kind), message: format!("the result: {}", e.message), ui: None })?;
     Ok(Done { value, operations: operations.get() })
 }
