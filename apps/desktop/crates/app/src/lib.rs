@@ -140,6 +140,10 @@ pub fn run(mode: Mode) {
         );
     }
     coding::logging::install_panic_hook();
+    // #EXP-2818: the plain screen memory files of an older version go
+    // before anything else starts, whatever the switch says and whether or
+    // not this start ever reaches the voice tray.
+    coding::old_screen_memory::purge(&log_data_dir);
     // #LOGS-2: diagnostics from the cached server config (before any
     // network, so an early panic is caught), off unless the server and the
     // person's "Send diagnostics" switch both say on. On this thread: it is

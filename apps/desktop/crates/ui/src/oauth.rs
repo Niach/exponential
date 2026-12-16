@@ -479,6 +479,8 @@ fn open_found_issue((issue_id, board_id): (String, String), cx: &mut App) -> boo
     OPENED_ISSUE.with(|o| *o.borrow_mut() = Some(issue_id.clone()));
     // eDE's component may have no window at all (the start menu's first
     // issue of a login): the issue's own page window, focus-or-open.
+    // eDE is Linux-only (`ede_windows::open_key` has no Windows twin).
+    #[cfg(target_os = "linux")]
     if crate::ede_component::is_component() {
         return crate::ede_windows::open_key(&format!("issue:{issue_id}"), cx);
     }

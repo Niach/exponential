@@ -407,9 +407,14 @@ object CiRunView {
     ): JsonObject {
         val copy = RunnerSettings.Copy
         val ids = RunnerSettings.TestIds
+        // #EXP-2816: a device that can't run CI (its runner off) gets one
+        // muted line instead of the section.
+        if (RunnerSettings.unsupported(kind, platform) && !settings.enabled) {
+            return node(ids.SECTION, "Text", { put("text", copy.UNAVAILABLE); put("variant", "muted") })
+        }
         val disabled = !owner
         val notice = RunnerSettings.notice(client, caps, kind, platform)
-        val switchDisabled = disabled || (RunnerSettings.unsupported(kind, platform) && !settings.enabled)
+        val switchDisabled = disabled
         val os = RunnerSettings.osLabel(platform)
         val children = mutableListOf<JsonElement>()
         if (notice != null) {
