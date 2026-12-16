@@ -87,7 +87,7 @@ prune "$arch" '-[0-9]'
 rm -f "$arch"/exponential.db* "$arch"/exponential.files*
 if ls "$arch"/*.pkg.tar.zst >/dev/null 2>&1; then
   # repo-add is Arch's; the database is plain tar + desc files it writes.
-  docker run --rm -v "$arch:/repo" -w /repo archlinux:latest bash -c 'repo-add -q exponential.db.tar.gz *.pkg.tar.zst && chown -R '"$(id -u):$(id -g)"' /repo'
+  docker run --rm -v "$arch:/repo" -w /repo mirror.gcr.io/library/archlinux:latest@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c bash -c 'repo-add -q exponential.db.tar.gz *.pkg.tar.zst && chown -R '"$(id -u):$(id -g)"' /repo'
   for f in exponential.db.tar.gz exponential.files.tar.gz; do
     gpg --batch --yes --local-user "$key" --detach-sign --no-armor -o "$arch/$f.sig" "$arch/$f"
   done
