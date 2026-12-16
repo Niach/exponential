@@ -654,6 +654,12 @@ export function runnerLimits(settings: DeviceRunnerSettings | null): { memoryMax
   }
 }
 
+/** #EXP-2377: a running job that has not beaten for this long is no longer
+ *  run by anyone (the runner beats every 15 s while a step runs; a job's
+ *  checkout does not beat, hence the margin). */
+export const JOB_SILENT_MS = 10 * 60_000
+const SILENT_RUNNER = `silent:`
+
 function runnerSpec(row: RunnerRow, lastBeat: number | null) {
   return {
     id: row.id,
@@ -705,12 +711,31 @@ async function applyToRun(
         state.runners.push({ id: row.runnerDeviceId, labels: [], slots: 1, lastSeen: 0, running: [row.id] })
       }
     }
+    // #EXP-2377: a job its runner no longer runs. A daemon that died mid-job
+    // (mint's reboot at 12:24Z on 2026-12-16) comes back as the same device,
+    // so the device-wide lastSeen never ages and the dead job held a slot
+    // until its timeout. On the clock, a job silent for JOB_SILENT_MS sits on
+    // a stand-in runner last seen at its last beat, and the tick treats it as
+    // a lost runner's (re-queued once, then `runner_lost`).
+    if (op === `tick`) {
+      for (const job of state.jobs) {
+        if (job.status !== `in_progress` || job.runner === null) continue
+        const row = rows.find((r) => r.id === job.id)
+        const last = (row?.lastBeatAt ?? row?.startedAt)?.getTime()
+        if (last === undefined || now.getTime() - last < JOB_SILENT_MS) continue
+        const real = state.runners.find((r) => r.id === job.runner)
+        if (real) real.running = real.running.filter((id) => id !== job.id)
+        state.runners.push({ id: `${SILENT_RUNNER}${job.id}`, labels: [], slots: 1, lastSeen: last, running: [job.id] })
+        job.runner = `${SILENT_RUNNER}${job.id}`
+      }
+    }
     const outcome = schedule(state, op, args, now.getTime())
     if (outcome.failure) return { changed: [], outcome, teamId: run.teamId }
     const changed: string[] = []
-    for (const next of outcome.state.jobs) {
-      const row = rows.find((r) => r.id === next.id)
+    for (const scheduled of outcome.state.jobs) {
+      const row = rows.find((r) => r.id === scheduled.id)
       if (!row) continue
+      const next = scheduled.runner?.startsWith(SILENT_RUNNER) ? { ...scheduled, runner: row.runnerDeviceId } : scheduled
       const set = jobDiff(row, next)
       if (Object.keys(set).length === 0) continue
       // A job that completes without its runner finishing it: close its steps.
@@ -864,7 +889,10 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
       [...new Set([...rowsByRun.values()].flatMap((rows) => rows.filter((row) => row.status === `queued`).map((row) => row.check)))]
     )
     const longLoad = await longOptionalLoad(runners.map((r) => r.id), staleBefore, teamId)
-    await longLoad.loadRequired([...new Set(runRepos.values())])
+    await longLoad.load(
+      [...new Set(runRepos.values())],
+      [...new Set([...rowsByRun.values()].flatMap((rows) => rows.filter((row) => row.status === `queued`).map((row) => row.check)))]
+    )
     // Least loaded first, so parallel jobs spread over the runners.
     const order = [...runners].sort((a, b) => (busy.get(a.id) ?? 0) - (busy.get(b.id) ?? 0))
     const taken = new Set<string>()
@@ -886,7 +914,7 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
             (row) =>
               !taken.has(row.id) &&
               !(row.status === `queued` && row.dispatchedAt && row.dispatchedAt >= staleBefore) &&
-              !(longFull && longLoad.isLongOptional(repoId, row.check, row.timeoutMin, expected.get(repoId)?.get(row.check)))
+              !(longFull && longLoad.isLongOptional(repoId, row.check, row.timeoutMin))
           )
           const state = runState(
             rows.map((row) => (claimable.includes(row) || row.status !== `queued` ? row : { ...row, status: `in_progress` as const })),
@@ -897,9 +925,11 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
           const jobId = outcome.result?.job as string | null | undefined
           const job = jobId ? state.jobs.find((j) => j.id === jobId) : undefined
           if (!job) continue
-          const train = trainRuns.has(runId)
-          const bestTrain = bestRun !== undefined && trainRuns.has(bestRun)
-          if (!best || (train && !bestTrain) || (train === bestTrain && claimOrder(job, best) < 0)) {
+          // #EXP-2377: every required job before any optional one, then a
+          // train's before a single PR's, then the scheduler's order.
+          const rank = claimRank(longLoad.isRequired(repoId, job.check), trainRuns.has(runId))
+          const bestRank = best && bestRun !== undefined ? claimRank(longLoad.isRequired(runRepos.get(bestRun) ?? ``, best.check), trainRuns.has(bestRun)) : 0
+          if (!best || rank < bestRank || (rank === bestRank && claimOrder(job, best) < 0)) {
             best = job
             bestRun = runId
           }
@@ -930,7 +960,7 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
         busy.set(runner.id, (busy.get(runner.id) ?? 0) + 1)
         repoBusy.add(bestRun ? runRepos.get(bestRun) : undefined)
         const bestRepo = bestRun ? runRepos.get(bestRun) ?? `` : ``
-        if (longLoad.isLongOptional(bestRepo, best.check, best.timeoutMin, expected.get(bestRepo)?.get(best.check))) {
+        if (longLoad.isLongOptional(bestRepo, best.check, best.timeoutMin)) {
           longLoad.count.set(runner.id, (longLoad.count.get(runner.id) ?? 0) + 1)
         }
         dispatched++
@@ -943,10 +973,61 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
 /** #EXP-2377: a job expected to run at least this long is "long". */
 export const LONG_JOB_MS = 10 * 60_000
 
-/** #EXP-2377: whether a job is long (its last run time, else its timeout)
- *  and optional (not one of its repository's required checks). */
-export function longOptional(required: ReadonlySet<string>, check: string, timeoutMin: number, expectMs: number | null | undefined): boolean {
-  return !required.has(check) && (expectMs ?? timeoutMin * 60_000) >= LONG_JOB_MS
+/** #EXP-2377: how many of a check's last runs decide whether it is long. */
+export const LONG_JOB_HISTORY = 10
+
+/** #EXP-2377: whether a job is long (the longest of its last runs, else its
+ *  timeout) and optional (not one of its repository's required checks). The
+ *  longest, not the last: a job like `desktop-touched` takes seconds when no
+ *  crate changed and half an hour when one did, so one quick run made it
+ *  "short" and two of them filled both of mint's slots (2026-12-16). */
+export function longOptional(required: ReadonlySet<string>, check: string, timeoutMin: number, longestMs: number | null | undefined): boolean {
+  return !required.has(check) && (longestMs ?? timeoutMin * 60_000) >= LONG_JOB_MS
+}
+
+/** #EXP-2377: the dispatch rank of a run's best job (lower first): required
+ *  jobs before optional ones, a train's before a single PR's. */
+export function claimRank(required: boolean, train: boolean): number {
+  return (required ? 0 : 2) + (train ? 0 : 1)
+}
+
+/** The longest of each check's last [`LONG_JOB_HISTORY`] finished runs. */
+async function longestRecentDurations(teamId: string, repositoryIds: readonly string[], checks: readonly string[]): Promise<Map<string, Map<string, number>>> {
+  const out = new Map<string, Map<string, number>>()
+  if (repositoryIds.length === 0 || checks.length === 0) return out
+  const ranked = db
+    .select({
+      repositoryId: ciRuns.repositoryId,
+      check: ciJobs.check,
+      ms: sql<number>`(extract(epoch from (${ciJobs.completedAt} - ${ciJobs.startedAt})) * 1000)::float8`.as(`ms`),
+      n: sql<number>`row_number() over (partition by ${ciRuns.repositoryId}, ${ciJobs.check} order by ${ciJobs.completedAt} desc)`.as(`n`),
+    })
+    .from(ciJobs)
+    .innerJoin(ciRuns, eq(ciRuns.id, ciJobs.runId))
+    .where(
+      and(
+        eq(ciJobs.teamId, teamId),
+        eq(ciJobs.provider, OWN_CI),
+        inArray(ciRuns.repositoryId, [...repositoryIds]),
+        inArray(ciJobs.check, [...checks]),
+        eq(ciJobs.status, `completed`),
+        inArray(ciJobs.conclusion, [`success`, `failure`, `timed_out`]),
+        isNull(ciJobs.reason),
+        sql`${ciJobs.startedAt} IS NOT NULL AND ${ciJobs.completedAt} IS NOT NULL`
+      )
+    )
+    .as(`ranked`)
+  const rows = await db
+    .select({ repositoryId: ranked.repositoryId, check: ranked.check, ms: sql<number>`max(${ranked.ms})::float8` })
+    .from(ranked)
+    .where(sql`${ranked.n} <= ${LONG_JOB_HISTORY}`)
+    .groupBy(ranked.repositoryId, ranked.check)
+  for (const row of rows) {
+    const byCheck = out.get(row.repositoryId) ?? new Map<string, number>()
+    byCheck.set(row.check, Math.max(0, Number(row.ms)))
+    out.set(row.repositoryId, byCheck)
+  }
+  return out
 }
 
 /** Long optional jobs each runner runs (or was handed) now. */
@@ -968,27 +1049,34 @@ async function longOptionalLoad(runnerIds: readonly string[], staleBefore: Date,
     )
   const required = new Map<string, Set<string>>()
   const requiredOf = (repositoryId: string) => required.get(repositoryId) ?? new Set<string>()
-  const repoIds = [...new Set(rows.map((row) => row.repositoryId))]
-  const loadRequired = async (ids: readonly string[]) => {
+  const longest = new Map<string, Map<string, number>>()
+  const load = async (ids: readonly string[], checks: readonly string[]) => {
     const missing = ids.filter((id) => id && !required.has(id))
-    if (missing.length === 0) return
-    for (const repo of await db.select({ id: repositories.id, ciConfig: repositories.ciConfig }).from(repositories).where(inArray(repositories.id, missing))) {
-      required.set(repo.id, new Set((repo.ciConfig as RepositoryCiConfig | null)?.requiredChecks ?? []))
+    if (missing.length > 0) {
+      for (const repo of await db.select({ id: repositories.id, ciConfig: repositories.ciConfig }).from(repositories).where(inArray(repositories.id, missing))) {
+        required.set(repo.id, new Set((repo.ciConfig as RepositoryCiConfig | null)?.requiredChecks ?? []))
+      }
+    }
+    for (const [repositoryId, byCheck] of await longestRecentDurations(teamId, ids.filter(Boolean), checks)) {
+      const into = longest.get(repositoryId) ?? new Map<string, number>()
+      for (const [check, ms] of byCheck) into.set(check, ms)
+      longest.set(repositoryId, into)
     }
   }
-  await loadRequired(repoIds)
-  const expected = await expectedDurations(teamId, repoIds, [...new Set(rows.map((row) => row.check))])
+  const isLongOptional = (repositoryId: string, check: string, timeoutMin: number) =>
+    longOptional(requiredOf(repositoryId), check, timeoutMin, longest.get(repositoryId)?.get(check))
+  await load([...new Set(rows.map((row) => row.repositoryId))], [...new Set(rows.map((row) => row.check))])
   const count = new Map<string, number>()
   for (const row of rows) {
-    if (longOptional(requiredOf(row.repositoryId), row.check, row.timeoutMin, expected.get(row.repositoryId)?.get(row.check))) {
+    if (isLongOptional(row.repositoryId, row.check, row.timeoutMin)) {
       count.set(row.device, (count.get(row.device) ?? 0) + 1)
     }
   }
   return {
     count,
-    loadRequired,
-    isLongOptional: (repositoryId: string, check: string, timeoutMin: number, expectMs: number | null | undefined) =>
-      longOptional(requiredOf(repositoryId), check, timeoutMin, expectMs),
+    load,
+    isLongOptional,
+    isRequired: (repositoryId: string, check: string) => requiredOf(repositoryId).has(check),
   }
 }
 

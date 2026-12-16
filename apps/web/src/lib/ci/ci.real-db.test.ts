@@ -510,6 +510,35 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect([timedOut.conclusion, timedOut.reason]).toEqual([`timed_out`, null])
   })
 
+  it(`#EXP-2377: a job its restarted runner no longer runs is re-queued, though the device is online`, async () => {
+    const f = await fixture()
+    const started = await runs.startRun({ repositoryId: f.repositoryId, sha: `5a`.repeat(20), trigger: `push`, ref: `main`, file: PIPELINE })
+    const [build] = await jobsOf((started as { runId: string }).runId)
+    expect(await runs.claimJob({ userId: f.userId, deviceId: f.deviceId, jobId: build.id })).not.toBeNull()
+    // A live job that prints nothing for 15 minutes (a cargo link): its runner
+    // still beats it every 15 s (the step loop polls `cancelled()` every 250 ms,
+    // output or not), so it stays running.
+    await db.update(devices).set({ lastSeenAt: new Date() }).where(eq(devices.id, f.deviceRowId))
+    await db.update(ciJobs).set({ startedAt: new Date(Date.now() - 15 * 60_000), lastBeatAt: new Date(Date.now() - 15_000) }).where(eq(ciJobs.id, build.id))
+    await runs.ciTick(new Date())
+    const [live] = await db.select().from(ciJobs).where(eq(ciJobs.id, build.id))
+    expect([live.status, live.logBytes]).toEqual([`in_progress`, 0])
+    // The daemon died mid-job and came back: the device is seen, the job never beats again.
+    await db.update(ciJobs).set({ lastBeatAt: new Date(Date.now() - runs.JOB_SILENT_MS + 60_000) }).where(eq(ciJobs.id, build.id))
+    await runs.ciTick(new Date())
+    expect((await db.select().from(ciJobs).where(eq(ciJobs.id, build.id)))[0]!.status).toBe(`in_progress`)
+    await db.update(ciJobs).set({ lastBeatAt: new Date(Date.now() - runs.JOB_SILENT_MS - 60_000) }).where(eq(ciJobs.id, build.id))
+    await runs.ciTick(new Date())
+    const [requeued] = await db.select().from(ciJobs).where(eq(ciJobs.id, build.id))
+    expect([requeued.status, requeued.runnerDeviceId, requeued.requeuedAt !== null]).toEqual([`queued`, null, true])
+    // A second silence fails it, with its real runner kept.
+    expect(await runs.claimJob({ userId: f.userId, deviceId: f.deviceId, jobId: build.id })).not.toBeNull()
+    await db.update(ciJobs).set({ lastBeatAt: new Date(Date.now() - runs.JOB_SILENT_MS - 60_000) }).where(eq(ciJobs.id, build.id))
+    await runs.ciTick(new Date())
+    const [lost] = await db.select().from(ciJobs).where(eq(ciJobs.id, build.id))
+    expect([lost.status, lost.reason, lost.runnerDeviceId]).toEqual([`completed`, `runner_lost`, f.deviceRowId])
+  })
+
   it(`ci.release: a quitting runner hands its job back at once, every time (#EXP-2193, #EXP-2377)`, async () => {
     const f = await fixture()
     const started = await runs.startRun({ repositoryId: f.repositoryId, sha: `9`.repeat(40), trigger: `push`, ref: `main`, file: PIPELINE })
@@ -587,6 +616,38 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     await runs.dispatchQueued({ teamId: f.teamId })
     const third = (await dispatchedChecks()).filter((row) => row.runId === older.runId || row.runId === train.runId)
     expect(third.map((row) => row.runId)).toEqual([train.runId])
+  })
+
+  it(`#EXP-2377: one quick run never makes a long optional job short; a train's optional job waits for every required one`, async () => {
+    const f = await fixture()
+    await db.update(devices).set({ lastSeenAt: new Date(), runner: { enabled: true, labels: [], slots: 2, timeoutMin: 120 } }).where(eq(devices.id, f.deviceRowId))
+    await db.update(repositories).set({ ciConfig: { enabled: true, requiredChecks: [`gate`] } }).where(eq(repositories.id, f.repositoryId))
+    const job = (timeoutMin: number) => ({ runsOn: [`linux`], timeoutMin, steps: [{ name: `s`, run: `true` }] })
+    const file = { ...PIPELINE, on: { ...PIPELINE.on, merge_train: {} }, jobs: { touched: job(90) } }
+    const start = (sha: string, trigger: `push` | `merge_train` = `push`, pipeline: object = file) =>
+      runs.startRun({ repositoryId: f.repositoryId, sha, trigger, ref: trigger === `push` ? `main` : `exp-train/t-${sha.slice(0, 4)}`, file: pipeline }) as Promise<{ runId: string }>
+    const finish = async (runId: string, ms: number, at: Date) =>
+      db.update(ciJobs).set({ status: `completed`, conclusion: `success`, startedAt: new Date(at.getTime() - ms), completedAt: at, dispatchedDeviceId: null }).where(eq(ciJobs.runId, runId))
+    // History: a 30-minute run, then a 5-second one (no crate touched).
+    const long = await start(`a8`.repeat(20))
+    await finish(long.runId, 30 * 60_000, new Date(Date.now() - 120_000))
+    const quick = await start(`b8`.repeat(20))
+    await finish(quick.runId, 5_000, new Date(Date.now() - 60_000))
+    // Two queued `touched` jobs on a two-slot runner: still only one runs.
+    const c = await start(`c8`.repeat(20))
+    const d = await start(`d8`.repeat(20), `merge_train`)
+    await runs.dispatchQueued({ teamId: f.teamId })
+    const handed = async (runIds: string[]) =>
+      (await db.select({ check: ciJobs.check, runId: ciJobs.runId }).from(ciJobs).where(and(inArray(ciJobs.runId, runIds), sql`${ciJobs.dispatchedDeviceId} IS NOT NULL`)))
+    expect((await handed([c.runId, d.runId])).length).toBe(1)
+    // One slot: a single PR's required job goes before a train's optional one.
+    await db.update(ciJobs).set({ dispatchedDeviceId: null, dispatchedAt: null }).where(inArray(ciJobs.runId, [c.runId, d.runId]))
+    await db.update(ciJobs).set({ status: `completed`, conclusion: `cancelled`, completedAt: new Date() }).where(eq(ciJobs.runId, c.runId))
+    await db.update(devices).set({ runner: { enabled: true, labels: [], slots: 1, timeoutMin: 120 } }).where(eq(devices.id, f.deviceRowId))
+    const pr = await start(`e8`.repeat(20), `push`, { ...file, jobs: { gate: job(30) } })
+    await runs.dispatchQueued({ teamId: f.teamId })
+    expect((await handed([d.runId, pr.runId])).map((row) => row.check)).toEqual([`gate`])
+    expect([runs.claimRank(true, true), runs.claimRank(true, false), runs.claimRank(false, true), runs.claimRank(false, false)]).toEqual([0, 1, 2, 3])
   })
 
   it(`secrets reach only default-branch, tag and merge-train runs unless the repo allows pull requests (#EXP-2180)`, async () => {
