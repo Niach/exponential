@@ -64,12 +64,21 @@ pub enum Reason {
     UnitChanged,
     /// The watch could not follow every change.
     WatchLost,
+    /// [`LASTING`] is off: every start of the daemon is asked once.
+    EachStart,
 }
+
+/// #EDE-327: the one switch for the lasting permission. On, a signed
+/// daemon its manager started from a unit proven to be the one it started
+/// from is trusted without a question. Off, the judge refuses every start
+/// of the CLI's daemon (asked once per process, [`Reason::EachStart`]);
+/// everything else stays as it is.
+pub const LASTING: bool = true;
 
 const FIXTURE: &str = include_str!("../../../../../packages/ede/fixtures/screen-consent.json");
 
 impl Reason {
-    pub const ALL: [Reason; 4] = [Reason::LoginGap, Reason::OldUnit, Reason::UnitChanged, Reason::WatchLost];
+    pub const ALL: [Reason; 5] = [Reason::LoginGap, Reason::OldUnit, Reason::UnitChanged, Reason::WatchLost, Reason::EachStart];
 
     pub fn code(self) -> &'static str {
         match self {
@@ -77,6 +86,7 @@ impl Reason {
             Reason::OldUnit => "old_unit",
             Reason::UnitChanged => "unit_changed",
             Reason::WatchLost => "watch_lost",
+            Reason::EachStart => "each_start",
         }
     }
 
@@ -654,6 +664,11 @@ struct Events {
 /// its manager when idle; it checks everything itself first.
 fn tell(config: &Config, shared: &Mutex<Seen>, facts: Option<&Facts>) {
     let Some(hint) = &config.hint else { return };
+    // No restart heals a question asked at every start.
+    if !LASTING {
+        let _ = std::fs::remove_file(hint);
+        return;
+    }
     let asked = match facts.cloned().map(Ok).unwrap_or_else(|| (config.facts)()) {
         Ok(f) if f.main_pid > 0 => {
             let seen = shared.lock().map(|s| s.clone()).unwrap_or_default();

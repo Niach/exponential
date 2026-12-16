@@ -387,6 +387,9 @@ pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::uni
         crate::user_manager::judge(unit, input.pid, (input.exe.dev, input.exe.ino), &elf.needed, &input.session, cli)?;
         // #EDE-327 (N1): the unit judged is the one it started from.
         if cli {
+            if !crate::unit_watch::LASTING {
+                return Err("every start of the CLI's daemon is asked (the lasting permission is off)".into());
+            }
             crate::unit_watch::verdict(input.watch.as_ref(), unit.started, unit.units_loaded, Some(unit)).map_err(|r| format!("its unit may not be the one it started from ({})", r.code()))?;
         }
         Ok(())
@@ -394,7 +397,9 @@ pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::uni
     // Why the prompt says it asks (the CLI's unit only).
     if unit_name.as_deref() == Some(crate::signed::CLI_UNIT) {
         if let Ok(u) = &unit {
-            reason = if !crate::user_manager::not_unset(u).is_empty() {
+            reason = if !crate::unit_watch::LASTING {
+                Some(crate::unit_watch::Reason::EachStart)
+            } else if !crate::user_manager::not_unset(u).is_empty() {
                 // An older CLI's unit: no `UnsetEnvironment=` at all and no
                 // drop-in (a drop-in that resets it is no older CLI's, and
                 // no restart heals it: no sentence then).
