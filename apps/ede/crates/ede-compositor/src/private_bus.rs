@@ -5,7 +5,8 @@
 //! panics (systemd 259, zbus 5.19, found in the eDE VM). This client does
 //! only what the consent gate needs: `EXTERNAL` authentication, method
 //! calls one at a time and their replies, with zvariant marshalling the
-//! values. Signals and anything else the manager sends are skipped.
+//! values. Of the signals it counts the manager's finished reloads
+//! ([`Bus::reloads_done`], #EDE-327 B1); anything else is skipped.
 
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
@@ -21,6 +22,11 @@ pub struct Bus {
     begin: bool,
     /// The first call is sent again until answered ([`Bus::open`]).
     first: bool,
+    /// How many `Reloading(false)` signals (a reload finished) were read.
+    /// The manager sends its signals and replies on this connection in the
+    /// order it makes them, so when a reply is read this counts every
+    /// reload the manager finished before it answered.
+    pub reloads_done: u64,
 }
 
 /// How long the first call waits before it is sent again.
@@ -29,6 +35,7 @@ const RESEND: std::time::Duration = std::time::Duration::from_millis(400);
 const METHOD_CALL: u8 = 1;
 const METHOD_RETURN: u8 = 2;
 const ERROR: u8 = 3;
+const SIGNAL: u8 = 4;
 /// The largest message the manager may send (the D-Bus limit).
 const MAX: usize = 128 * 1024 * 1024;
 
@@ -53,19 +60,19 @@ impl Bus {
         #[cfg(test)]
         if let Ok(mode) = std::env::var("EDE327_BEGIN") {
             match mode.as_str() {
-                "pipe" => return Ok(Self { stream, serial: 0, begin: true, first: false }),
+                "pipe" => return Ok(Self { stream, serial: 0, begin: true, first: false, reloads_done: 0 }),
                 "separate" | "gap" => {
                     stream.write_all(b"BEGIN\r\n").map_err(|e| format!("authentication: {e}"))?;
                     if mode == "gap" {
                         std::thread::sleep(std::time::Duration::from_millis(200));
                     }
-                    return Ok(Self { stream, serial: 0, begin: false, first: false });
+                    return Ok(Self { stream, serial: 0, begin: false, first: false, reloads_done: 0 });
                 }
                 _ => {}
             }
         }
         stream.write_all(b"BEGIN\r\n").map_err(|e| format!("authentication: {e}"))?;
-        Ok(Self { stream, serial: 0, begin: false, first: true })
+        Ok(Self { stream, serial: 0, begin: false, first: true, reloads_done: 0 })
     }
 
     /// Calls `iface.member` on `path` with `body` and returns the reply.
@@ -151,6 +158,27 @@ impl Bus {
         Ok(())
     }
 
+    /// The connection, to wait on with `poll`.
+    pub fn fd(&self) -> std::os::fd::RawFd {
+        use std::os::fd::AsRawFd;
+        self.stream.as_raw_fd()
+    }
+
+    /// Reads every message waiting now (signals counted, the rest skipped);
+    /// an error = the connection is gone.
+    pub fn pump(&mut self) -> Result<(), String> {
+        while readable(&self.stream, std::time::Duration::ZERO) {
+            let mut probe = [0u8; 1];
+            // Safety: a valid descriptor and a one-byte buffer.
+            let n = unsafe { libc::recv(self.fd(), probe.as_mut_ptr().cast(), 1, libc::MSG_PEEK | libc::MSG_DONTWAIT) };
+            if n <= 0 {
+                return Err("the user manager closed the connection".into());
+            }
+            self.read_message()?;
+        }
+        Ok(())
+    }
+
     fn read_message(&mut self) -> Result<Message, String> {
         let mut fixed = [0u8; 16];
         self.stream.read_exact(&mut fixed).map_err(|e| e.to_string())?;
@@ -172,12 +200,25 @@ impl Bus {
         type Header<'a> = (u8, u8, u8, u8, u32, u32, Vec<(u8, Value<'a>)>);
         let ((_, kind, _, _, _, _, fields), _) = data.deserialize_for_signature::<_, Header<'_>>("(yyyyuua(yv))").map_err(|e| format!("a reply's header: {e}"))?;
         let mut message = Message { kind, reply_serial: None, error: None, signature: String::new(), body };
+        let (mut interface, mut member) = (String::new(), String::new());
         for (code, value) in fields {
             match (code, value) {
+                (2, Value::Str(s)) => interface = s.to_string(),
+                (3, Value::Str(s)) => member = s.to_string(),
                 (4, Value::Str(s)) => message.error = Some(s.to_string()),
                 (5, Value::U32(n)) => message.reply_serial = Some(n),
                 (8, Value::Signature(s)) => message.signature = s.to_string(),
                 _ => {}
+            }
+        }
+        // `Reloading(b)`: false = a reload finished. One that does not read
+        // as that breaks the count: an error, so the connection is given up
+        // (the unit watch then asks about every daemon it cannot vouch for).
+        if kind == SIGNAL && interface == "org.freedesktop.systemd1.Manager" && member == "Reloading" {
+            match (message.signature.as_str(), message.body.get(..4)) {
+                ("b", Some([0, 0, 0, 0])) => self.reloads_done += 1,
+                ("b", Some([1, 0, 0, 0])) => {}
+                _ => return Err(format!("a Reloading signal this client cannot read ({:?})", message.signature)),
             }
         }
         Ok(message)

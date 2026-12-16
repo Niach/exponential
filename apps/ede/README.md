@@ -1126,7 +1126,7 @@ at a `hello` with the root token:
 | A binary `/etc/exponential-desktop/control.toml` names (root-owned, writable by root only, or it is ignored) | Its principal, no prompt |
 | The root-owned `exponential-ctl` | The sealed consent for every ctl process; Allow = root for that process |
 | The genuine Exponential app: `exp-desktop` whose AppImage carries `usr/share/exponential/binaries.sha256` signed with the updater's minisign key (the build pins it, `EXP_UPDATE_PUBKEY`), its executable and every file it maps executable either root's or in that list, not traced, not started with `LD_PRELOAD`/`LD_AUDIT` (`crate::signed`, checked once per process) | The `computer-use` principal, no prompt |
-| #EDE-327: the CLI's genuine daemon: `exponential` started by the user manager as the main process of `exponential-daemon.service` (its answers, not the process's: below), not traced, running no code but its own and root's files as they are, whose content (read through the process) is this machine's asset line (`exponential-<arch>-unknown-linux-gnu`) of a CLI release's `SHA256SUMS.txt` kept under `<data dir>/cli-release/<version>/` with its minisign signature under the pinned key, trusted comment `repo:Niach/exponential ref:cli-v<version>`, the version at or above eDE's floor (`signed::CLI_FLOOR`, raised when a CLI release closes a hole) | The `computer-use` principal, no prompt, across restarts, logins and updates; unless the person withdrew it in System Settings → Privacy |
+| #EDE-327: the CLI's genuine daemon: `exponential` started by the user manager as the main process of `exponential-daemon.service` (its answers, not the process's: below), not traced, running no code but its own and root's files as they are, whose content (read through the process) is this machine's asset line (`exponential-<arch>-unknown-linux-gnu`) of a CLI release's `SHA256SUMS.txt` kept under `<data dir>/cli-release/<version>/` with its minisign signature under the pinned key, trusted comment `repo:Niach/exponential ref:cli-v<version>`, the version at or above eDE's floor (`signed::CLI_FLOOR`, raised when a CLI release closes a hole) | Asked once per start of the daemon in this release (`unit_watch::LASTING = false`, below), with its own sentence; Allow = the `computer-use` principal for that process. With the switch on: no prompt, across restarts, logins and updates, unless the person withdrew it in System Settings → Privacy |
 | An executable named `exp-desktop` or `exponential` (the app inside its AppImage, the CLI) that is not that | The sealed consent, naming its path, pid and who started it (its service, else its parent). Allow = the `computer-use` principal until logout for that content run by that service of the user manager when the process is uninjected and maps no code but its own and root's (a dev daemon's restarts are not asked again); else for that process alone (started by hand, by another program, traced or preloaded: the prompt says so). Never by content alone (before #EDE-327 an Allow let any process of the same file in, preloaded or not) |
 | Anything else | `unauthorized`, logged with its path, no prompt |
 
@@ -1291,6 +1291,46 @@ put in a generator folder after the watch is armed is a change it sees; one
 read when the unit is loaded afresh without a reload (an enabled unit never
 is, a stopped and disabled one may be) is in the manager's view the judge
 reads, and taking it out of that view needs a reload after a change seen.
+
+Events alone are not enough (#EDE-327 B1): a file written through a shared
+mapping raises none, and its times may not move (a page already dirty, or
+tmpfs). So the watch also keeps a connection to the manager open and, at
+each load, reads the unit as that load left it (everything the judge reads
+of it but the process, its start and the manager's environment, read
+between two reads of the load's time). The daemon is trusted only if the
+view of the last load before its start was read and equals the view now:
+what counts is what the manager loaded, on any file system. The manager
+sends its signals and replies on that connection in the order it makes
+them, so the count of its `Reloading` signals when a view's first answer
+arrives says whether a load went by unread (two reloads in a row faster
+than one view); a daemon started between the two loads read around it is
+asked. A view read after the daemon started is still the view of the load
+it started from, as long as both reads of the load's time agree: between two
+loads the loaded unit cannot change, and the signal count catches every load
+between. So a compositor stopped or starved across "hostile load, restart,
+clean load" reads two reloads at once and asks. The examination itself may
+run before the watch has read its queue (found in the eDE VM with 3,000
+reloads queued on a stopped compositor), so the record counts only once it
+holds the manager's load of now, as the judge has just read it: it waits up
+to two seconds for the watch, asks the manager for its load again, and asks
+the person if the two never meet. The files are never read for
+this: the inotify events are only a cheap first test (a change after the
+load asks), and the old check of file times at the watch's start is gone
+(mapped writes move neither ctime nor mtime, on ext4 and on tmpfs). One view
+costs about 20 calls on the private socket, once per load; the verdict
+compares in memory. `unit_watch::LASTING` is the one switch for all of this:
+off, every start of the daemon is asked once, with its own sentence.
+
+**In this release the switch is off.** In it: the signed CLI daemon is told
+from a copy, an injected or a hand-started one, each start is asked once and
+says why, an Allow is that process's alone, and Settings shows who holds the
+screen. Not in it: an answer that outlives the daemon's process, so the
+question comes back at every login, update and restart. One gap is open (3 of 3 in the eDE
+VM): a unit that systemd dropped from memory is read from disk again when it
+is started, which moves no load time and sends no `Reloading`; a hostile text
+written through a mapping for that moment raises no event either, so the
+record above never sees it. #EDE-338 holds the two ways to close it. Turn the
+switch on only with one of them in, and with that VM row asked.
 
 Each such question says why in one sentence, from one table
 (`packages/ede/fixtures/screen-consent.json`): the login gap, an older
