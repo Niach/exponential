@@ -50,17 +50,13 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-16-desktop-0-14-210",
+    id: "2026-12-16-macos-agent-permissions",
     date: "2026-12-16",
-    title: "Sign in for a signed-out agent login, screen memory off the disk, and eDE's start menu with every team's apps",
-    summary: "Desktop/CLI 0.14.210, eDE 0.2.55 and Android 0.14.183: a signed-out or expired agent login offers Sign in, screen memory is no longer kept in files, and eDE lists every team's published apps.",
-    body: r##"- **Agent logins**: a signed-out or expired agent login offers Sign in instead of Sign out on every client, and signing out an expired login works.
-- **Screen memory**: screen memory is no longer stored in files an agent run can read. A crash dump of the app can still contain the newest frame.
-- **Computer use on a Mac**: on macOS, computer use asks no question per run, and its switch is stored on the Mac, where your own programs can change it, so the switch does not yet protect you from a run.
-- **CI on other systems**: a device that can't run CI shows one line in its settings: CI is only available on Linux.
-- **Voice**: stopping the speech worker no longer crashes the desktop app.
-- **eDE**: the start menu lists the published apps of every team, its first issue opens in its own window, the tray's device button shows the device's status with a Reconnect, and the theme is a quieter zinc.
-- **Android**: Back from the Assistant's chat returns to Needs you."##,
+    title: "Agent runs on a Mac no longer share the app's screen access",
+    summary: "Desktop and CLI on macOS: an agent run and every command it starts answer for their own privacy permissions, so none of them can record the screen on the app's Screen Recording access.",
+    body: r##"- **Screen access**: agent runs on macOS no longer use Exponential's privacy permissions: macOS judges the agent's own program, and so for everything the app starts on a run's behalf (git, CI steps, sign-in, tools).
+- **Still true**: with Computer use on, a session that has it sees and controls your Mac through the app, and macOS shows no question per run; the switch is stored on this Mac where programs of yours can change it. Your own Shell tab has the app's permissions, like any terminal. An agent can start another app that has permissions of its own. An agent CLI you start by hand in your tab runs with the tab's permissions.
+- **Folder prompts**: repositories in Desktop, Documents or Downloads now ask for the agent's program."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

@@ -205,7 +205,7 @@ impl RunnerDist for OfficialDist {
             return Err(format!("{file}: sha256 {actual}, expected {expected}"));
         }
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        let status = Command::new("tar").arg("-xzf").arg(&tarball).arg("-C").arg(dir).status().map_err(|e| e.to_string())?;
+        let status = terminal::process::background_command(terminal::process::system_tool("tar")).arg("-xzf").arg(&tarball).arg("-C").arg(dir).status().map_err(|e| e.to_string())?;
         if !status.success() {
             return Err(format!("tar exited with {status}"));
         }
@@ -484,13 +484,17 @@ impl<H: RunnerHost, D: RunnerDist> Supervisor<H, D> {
         // the process list (the dogfood saw it in `ps`).
         let mut config = Command::new(dir.join("config.sh"));
         Self::runner_env(&mut config, dir, target.docker);
-        let out = config
+        config
             .current_dir(dir)
             .env(TOKEN_ENV, &token)
             .args(["--unattended", "--ephemeral", "--replace", "--disableupdate"])
             .args(["--url", &target.url, "--name", &target.name])
             .args(["--labels", &labels, "--work", "_work"])
-            .stdin(Stdio::null())
+            .stdin(Stdio::null());
+        // #EXP-2820: the runner's code and its jobs' never carry the host's
+        // privacy grants on macOS.
+        terminal::disclaim::prepare(&mut config, terminal::disclaim::BaseEnv::Cleared).map_err(|e| format!("config.sh: {e}"))?;
+        let out = config
             .output()
             .map_err(|e| format!("config.sh: {e}"))?;
         if !out.status.success() {
@@ -513,6 +517,8 @@ impl<H: RunnerHost, D: RunnerDist> Supervisor<H, D> {
         base.current_dir(dir);
         let mut run = ci_runner::sandbox::contain(&base, &containment);
         run.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        // `contain` rebuilt it over the inherited environment.
+        terminal::disclaim::prepare(&mut run, terminal::disclaim::BaseEnv::Inherited).map_err(|e| format!("run.sh: {e}"))?;
         let mut child = spawn_group(&mut run).map_err(|e| format!("run.sh: {e}"))?;
         let confined = match (&containment.helper, containment.memory_max_mb) {
             (Some(_), Some(mb)) => format!("sandboxed, {mb} MB, docker {}", if target.docker { "allowed" } else { "hidden" }),
@@ -530,7 +536,7 @@ impl<H: RunnerHost, D: RunnerDist> Supervisor<H, D> {
         }
         match self.host.token(repository_id, "remove") {
             Ok(token) => {
-                let _ = Command::new(dir.join("config.sh"))
+                let _ = terminal::process::background_command(dir.join("config.sh"))
                     .current_dir(dir)
                     .env(TOKEN_ENV, &token)
                     .arg("remove")

@@ -40,6 +40,7 @@ fn answer_of(runner: &Runner) -> (bool, Value) {
 
 #[test]
 fn a_daemon_job_runs_in_its_child_and_answers() {
+    plain_spawn_policy();
     let (ok, answer) = answer_of(&runner(false, "plain"));
     assert!(!ok);
     assert_eq!(answer["ok"], json!(false));
@@ -49,6 +50,7 @@ fn a_daemon_job_runs_in_its_child_and_answers() {
 
 #[test]
 fn a_desktop_job_runs_in_its_child_inside_the_sandbox() {
+    plain_spawn_policy();
     let runner = runner(true, "hidden");
     if runner.readiness().is_err() {
         eprintln!("skipped: no unprivileged user namespaces here");
@@ -58,4 +60,10 @@ fn a_desktop_job_runs_in_its_child_inside_the_sandbox() {
     assert!(!ok);
     let message = answer["message"].as_str().unwrap_or_default();
     assert!(!message.contains("stopped") && !message.contains("could not start"), "{answer}");
+}
+
+/// #EXP-2820: a test process is no host: it spawns with the plain policy
+/// (a host installs the disclaiming one; without any, macOS refuses).
+fn plain_spawn_policy() {
+    ecode::spawn_policy::install(|_, _| Ok(()));
 }

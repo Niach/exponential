@@ -542,7 +542,7 @@ pub fn power() -> Power {
     }
     #[cfg(target_os = "macos")]
     {
-        match std::process::Command::new("pmset").args(["-g", "ps"]).output() {
+        match terminal::process::background_command(terminal::process::system_tool("pmset")).args(["-g", "ps"]).output() {
             Ok(out) if String::from_utf8_lossy(&out.stdout).contains("'Battery Power'") => Power::Battery,
             Ok(out) if out.status.success() => Power::Ac,
             _ => Power::Unknown,

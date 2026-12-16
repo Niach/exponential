@@ -1166,6 +1166,10 @@ object Chats {
         val unreadCount: Int,
         val needsYou: Boolean,
         val busy: Boolean,
+        /** #EXP-2782: the server's name ahead of the preview, only while two
+         *  or more signed-in servers each pin an Assistant (Android's
+         *  [com.exponential.app.ui.chats.withAssistantServers]); null = none. */
+        val server: String? = null,
     )
 
     /** S-3: the Chats list's pinned AGENTS section (`agentRowCases`): one row

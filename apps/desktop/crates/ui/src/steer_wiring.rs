@@ -60,6 +60,14 @@ pub(crate) fn runtime(cx: &App) -> Option<Arc<SteerRuntime>> {
     cx.try_global::<SteerRuntimeGlobal>().map(|g| g.0.clone())
 }
 
+/// The steer runtime alone, for a test that starts an engine.
+#[cfg(test)]
+pub(crate) fn install_runtime_for_test(cx: &mut App) {
+    if !cx.has_global::<SteerRuntimeGlobal>() {
+        cx.set_global(SteerRuntimeGlobal(SteerRuntime::new().expect("the steer runtime")));
+    }
+}
+
 /// Stand up the steer subsystem. Called ONCE from the app bootstrap, after the
 /// `Store` + `AuthContext` globals are set and before the session bootstrap
 /// connects an account (so the control-channel infra is ready).

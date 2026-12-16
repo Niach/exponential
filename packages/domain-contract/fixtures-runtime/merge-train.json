@@ -6031,7 +6031,7 @@
     ],
     "followUps": [
       {
-        "name": "a red batch's re-run yields to a queued Merge now",
+        "name": "a red batch's re-run yields to a queued Merge now and goes on right after it",
         "input": {
           "followUp": true,
           "mergeNowQueued": true,

@@ -196,7 +196,16 @@ impl Git {
             let builder = builder.ok_or_else(|| io::Error::other("the device sandbox's git is not available here"))?;
             return builder(self, &root);
         }
+        // #EXP-2820: disclaimed on macOS (`background_command`'s default). A
+        // worktree's hooks and config (`core.fsmonitor`, filters, diff
+        // drivers) are the agent's to write, and the git this app runs
+        // executes them: never with the app's privacy grants. Its `PATH`
+        // carries the `git-remote-exp` link's dir, which is never on the
+        // app's own.
         let mut command = crate::process::background_command("git");
+        if let Some(path) = helper_path() {
+            command.env("PATH", path);
+        }
         command.args(&self.args);
         if let Some(cwd) = &self.cwd {
             command.current_dir(cwd);
@@ -206,6 +215,36 @@ impl Git {
         }
         Ok(command)
     }
+}
+
+/// #EXP-2820: the dir of the `git-remote-exp` link (`<data dir>/bin` when
+/// it cannot sit beside the binary). On macOS it goes only into the PATH of
+/// the git this app runs and of the runs it starts ([`helper_path`]), never
+/// onto the app's own PATH: a run can write that dir, and a bare-name
+/// housekeeping spawn (`ps`) would find what it dropped there.
+static HELPER_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Record the helper link's dir (first call wins).
+pub fn set_helper_dir(dir: PathBuf) {
+    let _ = HELPER_DIR.set(dir);
+}
+
+/// This process's PATH with the helper dir in front, `None` when no helper
+/// dir was recorded or it is already on it.
+pub fn helper_path() -> Option<std::ffi::OsString> {
+    path_with_helper(std::env::var_os("PATH"))
+}
+
+/// `base` with the helper dir in front (`None` = no dir, or already there).
+pub fn path_with_helper(base: Option<std::ffi::OsString>) -> Option<std::ffi::OsString> {
+    let dir = HELPER_DIR.get()?;
+    let base = base.unwrap_or_default();
+    if std::env::split_paths(&base).any(|entry| entry == *dir) {
+        return None;
+    }
+    let mut parts = vec![dir.clone()];
+    parts.extend(std::env::split_paths(&base).filter(|entry| !entry.as_os_str().is_empty()));
+    std::env::join_paths(parts).ok()
 }
 
 #[cfg(test)]

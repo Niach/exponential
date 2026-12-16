@@ -1950,6 +1950,50 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect((await prRow(c)).mergeState).toBe(`merged`)
   })
 
+  // #EXP-2377: the 2026-12-16 case. Two PRs whose eDE goldens drift only
+  // together; a Merge now arrives while their batch runs. The batch's
+  // follow-up (one unit per run) yields to the Merge now and then goes on:
+  // the queue never recomposes the same red batch.
+  it(`#EXP-2377: a follow-up that yields to a Merge now goes on after it; the red pair is never recomposed`, async () => {
+    const w = await world()
+    const repoConfig = (await import(`../../../../../.exponential/merge-train.json`, { with: { type: `json` } })).default
+    fake.trainConfig = JSON.stringify(repoConfig)
+    retried.calls = []
+    retried.then = () => {}
+    try {
+      const a = await w.pr(2611)
+      const b = await w.pr(2612)
+      const m = await w.pr(2614)
+      await db.update(pullRequestChecks).set({ conclusion: `failure` }).where(eq(pullRequestChecks.pullRequestId, m))
+      await w.idle()
+      const landed = new Set<number>()
+      fake.judge = (prs) => {
+        if (prs.includes(2614)) return {}
+        const drift = prs.includes(2612) && (prs.includes(2611) || landed.has(2611))
+        for (const n of drift ? [] : prs) landed.add(n)
+        return { drift }
+      }
+      fake.hold = true
+      await pass(w.repoId)
+      expect((await prRow(a)).mergeState).toBe(`testing`)
+      await worker.mergeNowPullRequest(m, { keepPersonHolds: true, by: w.owner })
+      await worker.drainMergeTrainEdges()
+      fake.hold = false
+      await pass(w.repoId, 8)
+      expect(fake.dispatches.map((d) => [d.inputs.mode, d.units.flatMap((u) => u.prs.map((p) => p.number))])).toEqual([
+        [`test`, [2611, 2612]],
+        [`untested`, [2614]],
+        [`test`, [2611]],
+        [`test`, [2612]],
+      ])
+      expect((await prRow(m)).state).toBe(`merged`)
+      expect((await prRow(a)).state).toBe(`merged`)
+      expect((await prRow(b)).mergeState).toBe(`failing`)
+    } finally {
+      retried.then = null
+    }
+  })
+
   it(`#FEED-293: a Merge now of a draft or a person's Hold is refused with its reason, nothing queues`, async () => {
     const w = await world()
     const a = await w.pr(974)
