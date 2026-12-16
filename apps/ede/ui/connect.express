@@ -18,7 +18,7 @@ $/connecting/state = "idle"
 $/connecting/uri = ""
 $/installs/code = ""
 $/installs/waiting = false
-root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.md", padding: "$spacing.lg", width: 520, height: 360, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg"}, children=[connect_head, connect_idle, connect_browser_wait, connect_code, connect_done, connect_failed])
+root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.md", padding: "$spacing.lg", width: 520, height: 360, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[connect_head, connect_idle, connect_browser_wait, connect_code, connect_done, connect_failed])
 connect_head = Stack(direction="horizontal", gap="sm", align="center", justify="between", children=[connect_title, connect_close])
 connect_title = Heading(text="Connect Exponential", level="h3")
 connect_close = Button(label="Close", icon="ui-close", variant="ghost", size="icon", on={press: ede_close_document(name="connect")})

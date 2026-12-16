@@ -45,6 +45,11 @@ pub(crate) fn encode_percent() -> u32 {
     number(&["store", "encodePercent"]) as u32
 }
 
+/// `store.maxBytes`: what the store holds at most (app + title + WebP).
+pub(crate) fn max_store_bytes() -> usize {
+    number(&["store", "maxBytes"]) as usize
+}
+
 pub(crate) fn retention_ms() -> i64 {
     number(&["retentionMs"]) as i64
 }

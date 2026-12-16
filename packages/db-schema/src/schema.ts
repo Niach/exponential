@@ -1369,6 +1369,9 @@ export interface RepositoryCiConfig {
   /** #EXP-2180: pull request runs get the repository's secrets too (owner
    *  only; unset = off: only default-branch, tag and merge-train runs). */
   pullRequestSecrets?: boolean
+  /** #EXP-2377: at most this many of the repository's jobs run at once over
+   *  every runner (unset = no cap), so one repo never takes every slot. */
+  maxRunning?: number
 }
 
 // #EXP-1617: one step of a CI job as the runner reports it.

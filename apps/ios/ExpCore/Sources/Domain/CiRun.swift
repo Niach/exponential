@@ -597,6 +597,8 @@ public enum RunnerSettings {
         public static let timeout = text("timeout")
         public static let memory = text("memory")
         public static let pause = text("pause")
+        /// #EXP-2816: the one line an unsupported device shows instead.
+        public static let unavailable = text("unavailable")
 
         static func text(_ path: String) -> String { dc("") { try runnerCopy(path: path) } }
     }
@@ -763,6 +765,9 @@ public enum RunnerSettings {
     public static let specimenDeviceId = "d1"
     public static let specimenKind = "desktop"
     public static let specimenPlatform = "linux"
+    /// #EXP-2816 `specimen.unsupported`: the desktop app on Windows (runner off).
+    public static let specimenUnsupportedKind = "desktop"
+    public static let specimenUnsupportedPlatform = "windows"
     public static let specimenCaps = ["ci-runner"]
     public static let specimenSettings = Settings(enabled: true, labels: ["gpu"], slots: 2, timeoutMin: 60)
 }

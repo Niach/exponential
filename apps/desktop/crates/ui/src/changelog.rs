@@ -50,13 +50,14 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-15-android-memory",
-    date: "2026-12-15",
-    title: "Android uses about half the memory on large accounts",
-    summary: "Android 0.14.182: large accounts use about half the memory, so the app no longer runs out, and chat previews take two lines.",
-    body: r##"- **Android memory**: the Chats list keeps one copy of each preview, and long issue descriptions are cut for lists, so a large account uses about half the memory.
-- **Chat previews**: previews in Chats take two lines.
-- **Crash reports**: out-of-memory crashes are easier to trace."##,
+    id: "2026-12-16-screen-memory-in-memory",
+    date: "2026-12-16",
+    title: "Screen memory stays in the app's memory",
+    summary: "Desktop: Screen memory keeps the last ten minutes of your screen in the app's memory only, so agent sessions on the same computer can no longer read it from disk. The old files are deleted at the first start.",
+    body: r##"- **Screen memory**: the last ten minutes of your screen (pictures and window titles) now live only in the desktop app's memory. No file holds them, so an agent session on the same computer cannot read them from disk.
+- **Old files**: the files earlier versions kept in Exponential's data folder are deleted the first time the new version starts, whether Screen memory is on or off.
+- **Restart**: quitting or restarting the app forgets the ten minutes.
+- **Still true**: a picture your Assistant fetched stays in that conversation's transcript on the computer."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored
