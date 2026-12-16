@@ -430,8 +430,13 @@ public enum CiRunView {
     ) -> CardJSON {
         let copy = RunnerSettings.Copy.self
         let ids = RunnerSettings.TestIds.self
+        // #EXP-2816: a device that can't run CI (its runner off) gets one
+        // muted line instead of the section.
+        if RunnerSettings.unsupported(kind: kind, platform: platform) && !settings.enabled {
+            return node(ids.section, "Text", props: ["text": .string(copy.unavailable), "variant": .string("muted")])
+        }
         let disabled = CardJSON.bool(!owner)
-        let switchDisabled = CardJSON.bool(!owner || (RunnerSettings.unsupported(kind: kind, platform: platform) && !settings.enabled))
+        let switchDisabled = disabled
         let os = RunnerSettings.osLabel(platform)
         var children: [CardJSON] = []
         if let key = RunnerSettings.notice(client: client, caps: caps, kind: kind, platform: platform), let n = RunnerSettings.notices[key] {

@@ -151,5 +151,16 @@ class CiRunTest {
         assertEquals(device.getValue("caps").jsonArray.map { it.jsonPrimitive.content }, RunnerSettings.SPECIMEN_CAPS)
         assertEquals(RunnerSettings.parse(device.getValue("runner").toString()), RunnerSettings.SPECIMEN_SETTINGS)
         assertEquals(null, RunnerSettings.parse(null))
+        // #EXP-2816: the unsupported device drawn under it = the one muted line.
+        val unsupported = specimen.obj("unsupported")
+        assertEquals(unsupported.str("kind"), RunnerSettings.SPECIMEN_UNSUPPORTED_KIND)
+        assertEquals(unsupported.str("platform"), RunnerSettings.SPECIMEN_UNSUPPORTED_PLATFORM)
+        val line = CiRunView.runnerSectionTree(
+            "android", RunnerSettings.SPECIMEN_CAPS, RunnerSettings.SPECIMEN_UNSUPPORTED_KIND,
+            RunnerSettings.SPECIMEN_UNSUPPORTED_PLATFORM, RunnerSettings.DEFAULTS, owner = true, refused = false,
+        )
+        assertEquals("Text", line.getValue("component").jsonPrimitive.content)
+        assertEquals("CI is only available on Linux.", line.obj("props").str("text"))
+        assertEquals("muted", line.obj("props").str("variant"))
     }
 }

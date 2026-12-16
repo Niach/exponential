@@ -126,17 +126,20 @@ mod tests {
         }
     }
 
-    /// #EDE-235: the factory theme is the Rerusted palette over the
-    /// exponential theme, with eDE's spacing scale.
+    /// #EDE-301 (was #EDE-235's Rerusted): the factory theme is a quiet zinc
+    /// over the exponential theme, with eDE's spacing, control and radius
+    /// scales; the ring is neutral, chroma only on the active mark.
     #[test]
-    fn the_factory_theme_is_rerusted_with_room() {
+    fn the_factory_theme_is_zinc_with_room() {
         let theme = factory_theme();
         let dark = &theme.modes.dark.color;
         let base = eui_core::themes::builtin_theme("exponential").expect("the exponential theme");
         assert_eq!(dark.get("success"), base.modes.dark.color.get("success"), "the rest is the exponential theme's");
-        assert_eq!(dark.get("background").map(String::as_str), Some("#0f0807"));
-        assert_eq!(dark.get("accent"), dark.get("muted"), "eUI's accent is the hover surface");
-        assert_eq!(dark.get("ring").map(String::as_str), Some("#ba4f1f"));
+        assert_eq!(dark.get("background").map(String::as_str), Some("#141416"));
+        assert_eq!(dark.get("ring").map(String::as_str), Some("#a1a1aa"), "a neutral focus ring, >= 4:1 on every eDE surface");
+        assert_eq!(dark.get("strokeActive").map(String::as_str), Some("#a9b5ff"), "the one chroma: the active mark");
+        let radius = theme.tokens.numbers("radius").expect("radius");
+        assert_eq!((radius["md"], radius["lg"], radius["xl"]), (7.0, 9.0, 12.0), "controls, groups, floating corners");
         let spacing = theme.tokens.numbers("spacing").expect("spacing");
         assert_eq!((spacing["xs"], spacing["sm"], spacing["md"], spacing["lg"]), (6.0, 10.0, 16.0, 20.0));
         let control = theme.tokens.numbers("control").expect("control");

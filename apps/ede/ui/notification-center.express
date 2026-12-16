@@ -10,7 +10,7 @@ surface("notification-center", extensions={ede: {popup: {parent: "taskbar", anch
 $/notifications/count = 0
 $/notifications/list = []
 $/notifications/toasts = []
-root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm", padding: "$spacing.sm", height: 480, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.md"}, children=[center_head, center_scroll])
+root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm", padding: "$spacing.sm", height: 480, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[center_head, center_scroll])
 center_head = Stack(direction="horizontal", gap="sm", align="center", justify="between", children=[center_title, center_clear])
 center_title = Heading(text="Notifications", level="h4")
 center_clear = Button(label="Clear all", variant="ghost", size="sm", on={press: ede_notify_clear()}, visible=not(value=eq(a=$/notifications/count, b=0)))

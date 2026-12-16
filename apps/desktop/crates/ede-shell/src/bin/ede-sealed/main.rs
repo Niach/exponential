@@ -937,12 +937,11 @@ fn preselect(ask: &Value, multiple: bool, outputs: &mut [Value], windows: &mut [
 }
 
 fn main() {
+    // A crash-monitor process (ede-observability) runs and exits here, and
+    // only when its own argument comes first: never in a secret prompt,
+    // whose first argument is `secret` (#EDE-316 S8).
+    ede_observability::run_crash_monitor_if_requested();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // A crash-monitor process (ede-observability) runs and exits here; never
-    // in a secret prompt (#EDE-316 S8).
-    if args.first().map(String::as_str) != Some("secret") {
-        ede_observability::run_crash_monitor_if_requested();
-    }
     let mode = args.first().map(String::as_str).unwrap_or_default();
     let component = match mode {
         "lock" => "sealed-lock",

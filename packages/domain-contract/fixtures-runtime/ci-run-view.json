@@ -744,7 +744,7 @@
       }
     },
     {
-      "name": "the desktop app on a Mac: no runner yet",
+      "name": "#EXP-2816 the desktop app on a Mac: one muted line, no section",
       "client": "desktop",
       "caps": [
         "ci-runner"
@@ -753,6 +753,58 @@
       "platform": "macos",
       "settings": {
         "enabled": false,
+        "labels": [],
+        "slots": 1,
+        "timeoutMin": 60,
+        "memoryMaxMb": 8192,
+        "pauseWhenBusy": true
+      },
+      "owner": true,
+      "refused": false,
+      "tree": {
+        "id": "runner-settings",
+        "component": "Text",
+        "props": {
+          "text": "CI is only available on Linux.",
+          "variant": "muted"
+        }
+      }
+    },
+    {
+      "name": "#EXP-2816 the desktop app on Windows, a viewer on Android: the same line",
+      "client": "android",
+      "caps": [],
+      "kind": "desktop",
+      "platform": "windows",
+      "settings": {
+        "enabled": false,
+        "labels": [],
+        "slots": 1,
+        "timeoutMin": 60,
+        "memoryMaxMb": 8192,
+        "pauseWhenBusy": true
+      },
+      "owner": false,
+      "refused": false,
+      "tree": {
+        "id": "runner-settings",
+        "component": "Text",
+        "props": {
+          "text": "CI is only available on Linux.",
+          "variant": "muted"
+        }
+      }
+    },
+    {
+      "name": "#EXP-2816 a Mac whose runner is already on keeps the section (to turn it off)",
+      "client": "desktop",
+      "caps": [
+        "ci-runner"
+      ],
+      "kind": "desktop",
+      "platform": "macos",
+      "settings": {
+        "enabled": true,
         "labels": [],
         "slots": 1,
         "timeoutMin": 60,
@@ -834,13 +886,209 @@
                 "props": {
                   "label": "",
                   "name": "runner-enabled",
-                  "checked": false,
-                  "disabled": true
+                  "checked": true,
+                  "disabled": false
                 },
                 "on": {
                   "change": {
                     "event": {
                       "name": "runner-enabled"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "runner-labels-row",
+            "component": "SettingsRow",
+            "props": {
+              "label": "Labels",
+              "stackBelow": "sm"
+            },
+            "children": [
+              {
+                "id": "runner-labels",
+                "component": "ChipInput",
+                "props": {
+                  "name": "runner-labels",
+                  "values": {
+                    "@path": "/labels"
+                  },
+                  "placeholder": "gpu, big",
+                  "max": 16,
+                  "suggestions": [
+                    {
+                      "label": "mac",
+                      "value": "mac"
+                    }
+                  ],
+                  "disabled": false
+                },
+                "on": {
+                  "change": {
+                    "event": {
+                      "name": "runner-labels"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "runner-slots-row",
+            "component": "SettingsRow",
+            "props": {
+              "label": "Parallel jobs",
+              "stackBelow": "never"
+            },
+            "children": [
+              {
+                "id": "runner-slots",
+                "component": "NumberField",
+                "props": {
+                  "label": "",
+                  "name": "runner-slots",
+                  "value": 1,
+                  "min": 1,
+                  "max": 16,
+                  "step": 1,
+                  "disabled": false
+                },
+                "on": {
+                  "change": {
+                    "event": {
+                      "name": "runner-slots"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "runner-timeout-row",
+            "component": "SettingsRow",
+            "props": {
+              "label": "Job timeout",
+              "stackBelow": "never"
+            },
+            "children": [
+              {
+                "id": "runner-timeout",
+                "component": "Select",
+                "props": {
+                  "name": "runner-timeout",
+                  "options": [
+                    {
+                      "value": "15",
+                      "label": "15 min"
+                    },
+                    {
+                      "value": "30",
+                      "label": "30 min"
+                    },
+                    {
+                      "value": "60",
+                      "label": "1 h"
+                    },
+                    {
+                      "value": "120",
+                      "label": "2 h"
+                    },
+                    {
+                      "value": "240",
+                      "label": "4 h"
+                    },
+                    {
+                      "value": "360",
+                      "label": "6 h"
+                    }
+                  ],
+                  "value": "60",
+                  "disabled": false
+                },
+                "on": {
+                  "change": {
+                    "event": {
+                      "name": "runner-timeout"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "runner-memory-row",
+            "component": "SettingsRow",
+            "props": {
+              "label": "Memory per job",
+              "stackBelow": "never"
+            },
+            "children": [
+              {
+                "id": "runner-memory",
+                "component": "Select",
+                "props": {
+                  "name": "runner-memory",
+                  "options": [
+                    {
+                      "value": "2048",
+                      "label": "2 GB"
+                    },
+                    {
+                      "value": "4096",
+                      "label": "4 GB"
+                    },
+                    {
+                      "value": "8192",
+                      "label": "8 GB"
+                    },
+                    {
+                      "value": "16384",
+                      "label": "16 GB"
+                    },
+                    {
+                      "value": "32768",
+                      "label": "32 GB"
+                    },
+                    {
+                      "value": "65536",
+                      "label": "64 GB"
+                    }
+                  ],
+                  "value": "8192",
+                  "disabled": false
+                },
+                "on": {
+                  "change": {
+                    "event": {
+                      "name": "runner-memory"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "runner-pause-row",
+            "component": "SettingsRow",
+            "props": {
+              "label": "Pause for games"
+            },
+            "children": [
+              {
+                "id": "runner-pause",
+                "component": "Switch",
+                "props": {
+                  "label": "",
+                  "name": "runner-pause",
+                  "checked": true,
+                  "disabled": false
+                },
+                "on": {
+                  "change": {
+                    "event": {
+                      "name": "runner-pause"
                     }
                   }
                 }

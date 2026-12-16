@@ -205,6 +205,15 @@ final class CiRunTests: XCTestCase {
         XCTAssertEqual(ciString(device["kind"]), RunnerSettings.specimenKind)
         XCTAssertEqual(ciString(device["platform"]), RunnerSettings.specimenPlatform)
         XCTAssertEqual(device["caps"] as? [String], RunnerSettings.specimenCaps)
+        // #EXP-2816: the unsupported device drawn under it = the one muted line.
+        let unsupported = try XCTUnwrap(specimen["unsupported"] as? [String: Any])
+        XCTAssertEqual(ciString(unsupported["kind"]), RunnerSettings.specimenUnsupportedKind)
+        XCTAssertEqual(ciString(unsupported["platform"]), RunnerSettings.specimenUnsupportedPlatform)
+        let line = CiRunView.runnerSectionTree(
+            client: "ios", caps: RunnerSettings.specimenCaps, kind: RunnerSettings.specimenUnsupportedKind,
+            platform: RunnerSettings.specimenUnsupportedPlatform, settings: .defaults, owner: true, refused: false
+        )
+        XCTAssertEqual(line, .object(["id": .string("runner-settings"), "component": .string("Text"), "props": .object(["text": .string("CI is only available on Linux."), "variant": .string("muted")])]))
         let runner = try JSONSerialization.data(withJSONObject: try XCTUnwrap(device["runner"]))
         XCTAssertEqual(RunnerSettings.Settings(json: String(data: runner, encoding: .utf8)), RunnerSettings.specimenSettings)
         // Unreadable JSON and NULL both take the fixture's defaults.

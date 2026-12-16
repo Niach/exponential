@@ -5610,8 +5610,7 @@ mod toast_presses {
 #[cfg(test)]
 mod diagnostics {
     /// `lead` = the statements `main` starts with: the crash monitor's
-    /// dispatch first, or (a binary with modes) right after reading the
-    /// mode, guarded as the binary says.
+    /// dispatch first.
     fn starts_diagnostics(bin: &str, source: &str, lead: &[&str], components: &[&str]) {
         // The body of `main` alone (this test's own text is in the file too).
         let main = &source[source.find("\nfn main(").expect("a main") + 1..];
@@ -5630,14 +5629,15 @@ mod diagnostics {
     #[test]
     fn the_shell_and_the_sealed_surfaces_start_diagnostics() {
         starts_diagnostics("exponential-shell", include_str!("main.rs"), &["ede_observability::run_crash_monitor_if_requested();"], &["shell"]);
-        // #EDE-316 (S8), #EDE-322: the mode first; a secret prompt never
-        // reaches the crash monitor's dispatch, and the password prompts
-        // (secret, lock, polkit) never start the reporting diagnostics.
+        // #EDE-316 (S8), #EDE-322: the dispatch first, as in the shell (it
+        // runs only when its own argument comes first, never for a secret
+        // prompt's `secret`), and the password prompts (secret, lock,
+        // polkit) never start the reporting diagnostics.
         let sealed = include_str!("bin/ede-sealed/main.rs");
         starts_diagnostics(
             "exponential-sealed",
             sealed,
-            &["let args: Vec<String> = std::env::args().skip(1).collect();", "if args.first().map(String::as_str) != Some(\"secret\") {", "ede_observability::run_crash_monitor_if_requested();", "}"],
+            &["ede_observability::run_crash_monitor_if_requested();"],
             &["sealed-lock", "sealed-polkit", "sealed-consent", "sealed-share"],
         );
         let reporting = sealed.find("ede_observability::init_with(").expect("consent and share report");

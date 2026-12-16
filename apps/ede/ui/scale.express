@@ -5,7 +5,7 @@
 surface("scale", extensions={ede: {layer: "overlay", size: {width: 960, height: 520}, onDemand: true, functions: ["ede_focus", "ede_close"]}})
 $/scale/label = "Workspace 1"
 $/scale/windows = []
-root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.md", padding: "$spacing.lg", width: 960, height: 520, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg"}, children=[scale_title, scale_windows, scale_empty])
+root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.md", padding: "$spacing.lg", width: 960, height: 520, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[scale_title, scale_windows, scale_empty])
 scale_title = Heading(text=$/scale/label, level="h4")
 scale_windows = Stack(direction="horizontal", gap="md", align="start", wrap=true, children=_template($/scale/windows, scale_window, key="id"))
 scale_window = Box(style={position: "relative", display: "flex", flexDirection: "column", gap: "$spacing.xs", padding: "$spacing.xs", width: 296, borderRadius: "$radius.md"}, pressable=true, children=[scale_focused, scale_thumb, scale_foot], on={press: ede_focus(window=$id)})
