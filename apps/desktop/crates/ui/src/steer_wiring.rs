@@ -507,7 +507,7 @@ fn register_device(
     // EXP-481: the local defaults ride as a first-ever SEED (server-side no-op
     // once the column is set); the device-sync beat reconciles the response
     // copy within one interval, so it is deliberately dropped here.
-    let launch_defaults = serde_json::to_value(coding::defaults_wire(settings))
+    let launch_defaults = serde_json::to_value(coding::seed_defaults_wire(settings))
         .expect("defaults serialize cannot fail");
     // EXP-1196: the readiness block, always on register (once the doctor
     // probe has landed). NEW-78: its microphone row probes the OS, so it is
