@@ -37,6 +37,9 @@ pub const HINT: &str = "exponential-desktop/screen-hint";
 /// daemon then started after every load and change it knows of).
 pub const RESTART_HEALS: &[&str] = &["login_gap", "unit_changed", "watch_lost"];
 
+/// How long a daemon runs before a hint may restart it.
+pub const MIN_RAN: Duration = Duration::from_secs(10 * 60);
+
 /// How often the daemon looks.
 pub const EVERY: Duration = Duration::from_secs(60);
 
@@ -85,18 +88,24 @@ pub struct Manager {
     pub main_pid: u32,
     pub started: u64,
     pub units_loaded: u64,
+    /// The monotonic clock when asked.
+    pub now: u64,
 }
 
 /// Whether to restart now: wanted (the hint names this process as the
 /// manager started it, or its old unit was refreshed), the manager
 /// confirms it (its main process, units loaded after it started), and
 /// idle. The hint alone never decides.
-pub fn restart_due(hint: Option<&str>, refreshed: bool, own_pid: u32, manager: Manager, idle: bool) -> bool {
+pub fn restart_due(hint: Option<&str>, refreshed: bool, own_pid: u32, manager: Manager, idle: bool, min_ran: Duration) -> bool {
     let named = hint.is_some_and(|hint| {
         let mut parts = hint.split_whitespace();
         parts.next().and_then(|p| p.parse::<u32>().ok()) == Some(own_pid) && parts.next().and_then(|s| s.parse::<u64>().ok()) == Some(manager.started) && parts.next().is_some_and(|reason| RESTART_HEALS.contains(&reason))
     });
-    (named || refreshed) && manager.main_pid == own_pid && manager.main_pid != 0 && manager.units_loaded > manager.started && idle
+    // A hint restarts a daemon that has run [`MIN_RAN`] at least: something
+    // rewriting a watched file again and again costs one restart per
+    // [`MIN_RAN`] at most (the refresh of an old unit happens once).
+    let ran = manager.now.saturating_sub(manager.started) >= min_ran.as_micros() as u64;
+    ((named && ran) || refreshed) && manager.main_pid == own_pid && manager.main_pid != 0 && manager.units_loaded > manager.started && idle
 }
 
 /// The daemon's state for this.
@@ -107,6 +116,7 @@ pub struct UnitRestart {
     runtime_dir: Option<PathBuf>,
     asked: bool,
     every: Duration,
+    min_ran: Duration,
 }
 
 impl UnitRestart {
@@ -128,7 +138,7 @@ impl UnitRestart {
                 }
             }
         }
-        UnitRestart { on, refreshed, last: None, runtime_dir: std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from), asked: false, every: EVERY }
+        UnitRestart { on, refreshed, last: None, runtime_dir: std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from), asked: false, every: EVERY, min_ran: MIN_RAN }
     }
 
     /// Every loop pass; `idle` is read only when it is time.
@@ -150,7 +160,7 @@ impl UnitRestart {
         println!("@@ tick: hint {:?} refreshed {} manager {manager:?} alone {}", hint.as_deref().map(str::trim), self.refreshed, alone_in_unit());
         // Nothing else in its cgroup either (an Actions runner, a helper):
         // the restart stops the whole unit.
-        if !restart_due(hint.as_deref(), self.refreshed, std::process::id(), manager, alone_in_unit() && idle()) {
+        if !restart_due(hint.as_deref(), self.refreshed, std::process::id(), manager, alone_in_unit() && idle(), self.min_ran) {
             return;
         }
         log::info!("restarting through the user manager (idle; Exponential Desktop trusts a daemon started from the unit it shows)");
@@ -168,6 +178,13 @@ fn alone_in_unit() -> bool {
     let Ok(cgroup) = std::fs::read_to_string("/proc/self/cgroup") else { return false };
     let Some(path) = cgroup.lines().find_map(|l| l.strip_prefix("0::")) else { return false };
     std::fs::read_to_string(format!("/sys/fs/cgroup{}/cgroup.procs", path.trim())).is_ok_and(|procs| procs.split_whitespace().all(|p| p.parse::<u32>().ok() == Some(std::process::id())))
+}
+
+fn now_monotonic() -> u64 {
+    let mut ts: libc::timespec = unsafe { std::mem::zeroed() };
+    // Safety: a valid timespec.
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
+    ts.tv_sec as u64 * 1_000_000 + ts.tv_nsec as u64 / 1_000
 }
 
 fn systemctl(args: &[&str]) -> bool {
@@ -204,6 +221,7 @@ fn manager() -> Option<Manager> {
         main_pid: unit.get("MainPID")?.parse().ok()?,
         started: unit.get("ExecMainStartTimestampMonotonic")?.parse().ok()?,
         units_loaded: mgr.get("UnitsLoadTimestampMonotonic")?.parse().ok()?,
+        now: now_monotonic(),
     })
 }
 
@@ -242,6 +260,7 @@ mod tests {
     fn as_the_unit() {
         let mut restart = UnitRestart::start(true);
         restart.every = Duration::from_secs(5);
+        restart.min_ran = Duration::from_secs(std::env::var("E327_MIN_RAN").ok().and_then(|v| v.parse().ok()).unwrap_or(600));
         println!("@@ pid {} on {} refreshed {}", std::process::id(), restart.on, restart.refreshed);
         loop {
             let busy = Path::new("/tmp/e327/busy").exists();
@@ -256,25 +275,31 @@ mod tests {
     #[test]
     fn the_hint_alone_never_restarts() {
         let me = 4242;
-        let gap = Manager { main_pid: me, started: 100, units_loaded: 200 };
+        let min = Duration::from_secs(600);
+        let gap = Manager { main_pid: me, started: 100, units_loaded: 200, now: 100 + 601_000_000 };
         let hint = format!("{me} 100 login_gap\n");
-        assert!(restart_due(Some(&hint), false, me, gap, true));
+        assert!(restart_due(Some(&hint), false, me, gap, true, min));
         // Not idle: a live session, something starting.
-        assert!(!restart_due(Some(&hint), false, me, gap, false));
+        assert!(!restart_due(Some(&hint), false, me, gap, false, min));
         // The manager has not loaded its units since it started.
-        assert!(!restart_due(Some(&hint), false, me, Manager { units_loaded: 50, ..gap }, true));
+        assert!(!restart_due(Some(&hint), false, me, Manager { units_loaded: 50, ..gap }, true, min));
         // Not the unit's main process.
-        assert!(!restart_due(Some(&hint), false, me, Manager { main_pid: 7, ..gap }, true));
+        assert!(!restart_due(Some(&hint), false, me, Manager { main_pid: 7, ..gap }, true, min));
         // Another process, another start, or no hint at all.
-        assert!(!restart_due(Some("7 100 login_gap"), false, me, gap, true));
-        assert!(!restart_due(Some(&format!("{me} 99 login_gap")), false, me, gap, true));
-        assert!(!restart_due(Some(&format!("{me} 100 trusted")), false, me, gap, true));
-        assert!(!restart_due(Some(&format!("{me} 100 old_unit")), false, me, gap, true), "a restart does not heal an old unit");
-        assert!(restart_due(Some(&format!("{me} 100 unit_changed")), false, me, gap, true));
-        assert!(restart_due(Some(&format!("{me} 100 watch_lost")), false, me, gap, true));
-        assert!(!restart_due(None, false, me, gap, true));
+        assert!(!restart_due(Some("7 100 login_gap"), false, me, gap, true, min));
+        assert!(!restart_due(Some(&format!("{me} 99 login_gap")), false, me, gap, true, min));
+        assert!(!restart_due(Some(&format!("{me} 100 trusted")), false, me, gap, true, min));
+        assert!(!restart_due(Some(&format!("{me} 100 old_unit")), false, me, gap, true, min), "a restart does not heal an old unit");
+        assert!(restart_due(Some(&format!("{me} 100 unit_changed")), false, me, gap, true, min));
+        assert!(restart_due(Some(&format!("{me} 100 watch_lost")), false, me, gap, true, min));
+        assert!(!restart_due(None, false, me, gap, true, min));
         // The refreshed old unit, confirmed by the manager.
-        assert!(restart_due(None, true, me, gap, true));
-        assert!(!restart_due(None, true, me, Manager { units_loaded: 50, ..gap }, true));
+        assert!(restart_due(None, true, me, gap, true, min));
+        assert!(!restart_due(None, true, me, Manager { units_loaded: 50, ..gap }, true, min));
+        // A daemon restarted a moment ago is not restarted again by a hint
+        // (a file rewritten again and again); the refresh is not held.
+        let young = Manager { now: 100 + 599_000_000, ..gap };
+        assert!(!restart_due(Some(&format!("{me} 100 unit_changed")), false, me, young, true, min));
+        assert!(restart_due(None, true, me, young, true, min));
     }
 }

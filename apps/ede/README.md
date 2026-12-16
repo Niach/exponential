@@ -1280,10 +1280,29 @@ it would be asked for a reason a restart heals (the login gap, a watched
 name changed, the watch lost, each once a load follows:
 `$XDG_RUNTIME_DIR/exponential-desktop/screen-hint`, written only: the
 compositor never reads it back, so it can make the daemon restart, never
-spare a question). Exponential Desktop's own theme bridge, when on, writes
-`~/.config/environment.d/90-ede-theme.conf` at each login and removes it at
-logout: a watched change, healed by one idle restart after the next
-reload. The daemon decides itself: it restarts only when the
+spare a question). A hint restarts a daemon only after it has run ten
+minutes (`unit_restart::MIN_RAN`): something that rewrites a watched file
+again and again costs at most one restart every ten minutes, and the daemon
+is asked in between. Exponential Desktop's own theme bridge, when on, writes
+`~/.config/environment.d/90-ede-theme.conf` at each login (`exponential-theme
+sync`, whether or not its content changed) and removes it at logout: a
+watched change, so with the bridge on, every login costs one daemon restart
+(when idle, after the next reload).
+
+The manager is asked through a client of its own (`private_bus.rs`: zbus's
+peer-to-peer client panics on systemd 259's replies). systemd's manager
+drops a call that reaches it together with `BEGIN` or right after it,
+unanswered; so `BEGIN` goes on its own and the first call is sent again
+every 400 ms (a new serial, any answer taken) until one is answered, never
+past the 10 s the manager gets. Every call it makes only reads. Measured in
+the eDE VM (systemd 259), eight connections each:
+
+| The first call | Answered |
+| --- | --- |
+| in the same write as `BEGIN` | 0 of 8 (each after the full 10 s) |
+| in a write of its own right after `BEGIN` | 4 of 8 (run 10; 6 of 8 in run 9) |
+| 200 ms after `BEGIN` | 8 of 8 |
+| sent again until answered (shipped) | 8 of 8 (5 needed one resend, about 0.4 s) | The daemon decides itself: it restarts only when the
 manager confirms it is the unit's main process and loaded its units after
 it started, and only when idle (no live session, none starting, no sign-in,
 agent update, CI job, update or member space in flight, no other process in
