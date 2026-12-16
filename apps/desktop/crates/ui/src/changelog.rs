@@ -53,8 +53,8 @@ pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
     id: "2026-12-15-screen-permission",
     date: "2026-12-15",
     title: "Exponential Desktop says why it asks for your screen",
-    summary: "Exponential Desktop asks once each time the Exponential CLI daemon starts and says why, and System Settings shows what uses your screen.",
-    body: r##"- **Screen permission**: "Allow Exponential to use your screen?" still comes once each time the CLI daemon starts, so at every login for now, and says why it asks. Your Allow counts until the daemon restarts.
+    summary: "Exponential Desktop asks once at every start of the Exponential CLI's daemon (at login, and after it updates or restarts) and says why, and System Settings shows what uses your screen.",
+    body: r##"- **Screen permission**: "Allow Exponential to use your screen?" still comes for now, once at every start of the Exponential CLI's daemon: at login, and after it updates or restarts. The prompt says why it asks. Your Allow counts until the daemon restarts.
 - **Settings**: System Settings, Privacy shows what uses your screen now.
 - **Safer Allow**: an Allow for a development build counts only for the daemon's own service; the same program started by hand or with another program's code inside it is asked again."##,
 };
