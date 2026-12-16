@@ -1367,12 +1367,11 @@ impl VoiceCall {
         let Some(mut outgoing) = host::outgoing(agent_id, &text, cx) else { return };
         outgoing.client_message_id = self.active.as_ref().and_then(|active| active.turn_key.clone());
         // #EXP-1961: into the call's own session (sealed with the chat's tree key).
+        let mut said_here = None;
         if let Some(session) = session {
-            // #EXP-2818: an utterance of this microphone's own call: its
-            // voice conversation (`epilot::voice_said`).
-            if self.here.as_deref() == Some(session.as_str()) {
-                crate::screen_voice::said(&session);
-            }
+            // #EXP-2818: an utterance of this microphone's own call is its
+            // voice conversation, once stored (below).
+            said_here = Some(session.clone()).filter(|session| self.here.as_deref() == Some(session.as_str()));
             let text = match &outgoing.target {
                 etalk::voice::UtteranceTarget::Session { text, .. } | etalk::voice::UtteranceTarget::Agent { text, .. } => text.clone(),
             };
@@ -1405,7 +1404,17 @@ impl VoiceCall {
                         }
                     });
                 }
-                Ok(_) => {}
+                // #EXP-2818: stored as that row: only its turn is a
+                // spoken one (`epilot::voice_said`), while the call runs.
+                Ok(sent) => {
+                    if let (Some(session), Some(row)) = (said_here, sent.message_id) {
+                        let _ = this.update(cx, |this, _| {
+                            if this.here.as_deref() == Some(session.as_str()) {
+                                crate::screen_voice::said(&session, &row);
+                            }
+                        });
+                    }
+                }
             }
         })
         .detach();
@@ -2627,7 +2636,7 @@ mod tests {
         rig.worker(etalk::Event::Said { id: id.clone(), text: "what is on my screen".into() }, cx);
         cx.update(|cx| end(cx));
         cx.run_until_parked();
-        assert_eq!(told(), ["over", "call call-screen", "said call-screen", "call over call-screen"], "this microphone's own call: began, its utterance, the hang-up");
+        assert_eq!(told(), ["over".to_string(), "call call-screen".to_string(), format!("said call-screen {}", crate::test_support::SENT), "call over call-screen".to_string()], "this microphone's own call: began, its utterance, the hang-up");
     }
 
     /// #EXP-1981: a call that ends while its session is still asked: the

@@ -560,12 +560,13 @@ pub fn set_screen_memory_reader(session_id: &str, on: bool) {
 }
 
 /// #EXP-2818: this device's microphone sent an utterance to `session_id`
-/// (push to talk, the wake word): its voice conversation began, or goes
-/// on. On Exponential Desktop the screen-memory reader's spoken turns then
+/// (push to talk, the wake word) and the server stored it as the
+/// `messages` row `message_id`: its voice conversation began, or goes on,
+/// and only the turn THAT row opens is a spoken one. On Exponential Desktop the screen-memory reader's spoken turns then
 /// ask the person once for the conversation (30 minutes at most, the
 /// desktop's clock) instead of every turn; nothing else changes anywhere.
-pub fn voice_said(session_id: &str) {
-    screen_run::voice_said(session_id);
+pub fn voice_said(session_id: &str, message_id: &str) {
+    screen_run::voice_said(session_id, message_id);
 }
 
 /// #EXP-2818: [`set_screen_memory_reader`] for a CALL's own session
@@ -597,11 +598,12 @@ pub fn voice_call_here(session_id: &str) -> bool {
 /// session reads no more, and its voice conversation's yes ends at the
 /// desktop at once.
 pub fn voice_call_ended(session_id: &str) {
-    screen_run::call_here(session_id, false);
+    // The conversation first: its yes is the call's while the call is here.
     match LIVE.get() {
         Some(Ok(live)) => live.host.voice_over(Some(session_id)),
         _ => drop(screen_run::voice_ended(Some(session_id))),
     }
+    screen_run::call_here(session_id, false);
 }
 
 /// #EXP-2818: `session_id`'s voice conversation now (its id), if this
@@ -641,8 +643,15 @@ pub fn screen_memory_gate(session_id: &str, label: &str) -> Result<(), String> {
 /// a yes for the person's screen continues into the next turn only when
 /// every prompt of it was the person's own.
 pub fn turn_prompt(session_id: &str, opener: Opener) {
+    turn_prompt_of(session_id, opener, None);
+}
+
+/// #EXP-2818: [`turn_prompt`] with the id of the `messages` row the prompt
+/// is (`None` = no row: a run's seed, a steer): only the turn of a row
+/// this device's microphone sent ([`voice_said`]) is a spoken turn.
+pub fn turn_prompt_of(session_id: &str, opener: Opener, message_id: Option<&str>) {
     if let Some(Ok(live)) = LIVE.get() {
-        live.host.turn_prompt(session_id, opener);
+        live.host.turn_prompt_of(session_id, opener, message_id);
     }
 }
 
