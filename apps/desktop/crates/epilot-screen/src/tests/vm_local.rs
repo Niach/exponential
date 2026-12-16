@@ -286,6 +286,8 @@ fn vm_screen_memory_over_the_local_endpoint() {
     let space = epilot::grant_space(&g, "VM g", false).expect("a computer grant");
     let url_g = run_url(&space.url, &space.token);
     own_turn(&g);
+    // The desktop asks again only after a rest (else "too recently").
+    std::thread::sleep(Duration::from_secs(10));
     steps.want("allow", false);
     let live = rig.from_run(&g, &url_g, "use_screen", PERSON);
     let live_text = live.refusal.clone().unwrap_or_default();
