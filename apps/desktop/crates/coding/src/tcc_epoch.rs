@@ -61,10 +61,13 @@ pub fn parse_reading(line: &str) -> Canary {
 /// epoch (a dev or older build: nothing to do here).
 pub fn canary_requirement(own: &str) -> Option<String> {
     let own = own.trim().strip_prefix("designated => ").unwrap_or(own.trim());
-    let at = own.find(" and info [ExpTccEpoch] = ")?;
-    let rest = &own[at + " and info [ExpTccEpoch] = ".len()..];
-    // The clause is the requirement's last; nothing may follow its value.
-    let value = rest.strip_prefix('"')?.strip_suffix('"')?;
+    // codesign prints `info [ExpTccEpoch] = 2` (bare digits) where the
+    // signing text said `= "2"`; both forms, and the clause must be last.
+    let (at, key) = [" and info [ExpTccEpoch]", " and info[ExpTccEpoch]"]
+        .iter()
+        .find_map(|key| own.find(key).map(|at| (at, *key)))?;
+    let value = own[at + key.len()..].trim_start().strip_prefix('=')?.trim();
+    let value = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')).unwrap_or(value);
     if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -644,5 +647,10 @@ mod tests {
         assert_eq!(canary_requirement(r#"designated => cdhash H"0123""#), None, "a dev build: nothing to do");
         assert_eq!(canary_requirement(r#"identifier "x" and info [ExpTccEpoch] = "2" or anchor apple"#), None, "the clause must be last");
         assert_eq!(canary_requirement(r#"identifier "x" and info [ExpTccEpoch] = "two""#), None);
+        assert_eq!(
+            canary_requirement(r#"designated => identifier "at.exponential.desktop" and certificate leaf = H"7e48" and info [ExpTccEpoch] = 2"#).as_deref(),
+            Some(r#"identifier "at.exponential.desktop" and certificate leaf = H"7e48""#),
+            "codesign's own print (bare digits)"
+        );
     }
 }

@@ -24,7 +24,7 @@ mount_copy "$WORK/old.dmg" "$WORK/old"; mount_copy "$WORK/older.dmg" "$WORK/olde
 APP="$WORK/cand/Exponential.app"
 codesign -d -r- "$APP" 2>&1 | sed -n 's/^designated => //p' > "$WORK/new.req"
 cat "$WORK/new.req"
-grep -q 'info \[ExpTccEpoch\] = "2"' "$WORK/new.req" && grep -q 'anchor apple generic' "$WORK/new.req" && grep -q 'V6W7BVCSM8' "$WORK/new.req" \
+grep -qE 'info ?\[ExpTccEpoch\] = "?2"?' "$WORK/new.req" && grep -q 'anchor apple generic' "$WORK/new.req" && grep -q 'V6W7BVCSM8' "$WORK/new.req" \
   || fail "the candidate's requirement is not the epoch's"
 ok "the candidate carries the epoch's requirement on our Developer ID chain"
 codesign -d -r- "$WORK/staging/Exponential (staging).app" 2>&1 | grep -q 'at.exponential.desktop.staging".*ExpTccEpoch' \
