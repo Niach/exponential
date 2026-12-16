@@ -1178,7 +1178,12 @@ the same way. Said plainly: **a program running as the person can switch
 it OFF at will** (a nuisance, never a way in; the person then needs their
 password to switch it on again), and none can switch it on without that
 password. A nested or headless compositor reads no record (never the
-person's home instead); its tests bring their own store.
+person's home instead); its tests bring their own store. Seen in the eDE
+VM (systemd 259, eDE 0.2.48): `loginctl lock-session` does not lock eDE
+0.2.48 (the session stays active, so a restore there asks as in an open
+session), and a restore from a seat switched to another console waits on a
+password question nobody sees until pkexec's own time runs out, rather than
+being refused at once (#EDE-332).
 
 **How it was started counts, not what the process says (review T1-T3).**
 A process's environment is its own memory, its mappings show what it left
