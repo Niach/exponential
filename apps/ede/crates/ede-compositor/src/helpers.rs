@@ -519,7 +519,7 @@ impl Ede {
             // #EDE-322: units mode: the polkit agent alone, as in
             // compositor mode (its unit's copy finds no channel and ends).
             self.helpers.journal = true;
-            let Some(spec) = session_specs().into_iter().find(|s| s.name == POLKIT) else { return };
+            let Some(spec) = session_specs(false).into_iter().find(|s| s.name == POLKIT) else { return };
             tracing::info!(helper = spec.name, "units mode: the compositor starts the polkit agent itself");
             let now = Instant::now();
             self.helpers.running.push(Running { spec, child: None, conn: None, grant: None, unit: None, started: now, respawns: 0, retry_at: now, starts: 0 });
