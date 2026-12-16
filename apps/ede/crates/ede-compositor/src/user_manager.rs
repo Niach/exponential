@@ -39,6 +39,10 @@ use crate::private_bus::Bus;
 
 /// How long one question to a manager may take.
 const TIMEOUT: Duration = Duration::from_secs(2);
+/// How long the user manager may take to answer on its private socket: it
+/// answers between its own work (a real one took over 2 s in the eDE VM
+/// right after restarting a unit), and the examination runs off the loop.
+const MANAGER_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The system bus, by its fixed path (never the compositor's environment).
 const SYSTEM_BUS: &str = "unix:path=/run/dbus/system_bus_socket";
@@ -129,8 +133,8 @@ fn connect(access: &Access, unit: &str) -> Result<(Bus, OwnedObjectPath), String
     if peer != manager {
         return Err(format!("{} is served by process {peer}, not the user manager ({manager})", socket.display()));
     }
-    stream.set_read_timeout(Some(TIMEOUT)).ok();
-    stream.set_write_timeout(Some(TIMEOUT)).ok();
+    stream.set_read_timeout(Some(MANAGER_TIMEOUT)).ok();
+    stream.set_write_timeout(Some(MANAGER_TIMEOUT)).ok();
     let mut conn = Bus::open(stream).map_err(|e| format!("the user manager: {e}"))?;
     let path: OwnedObjectPath = call(&mut conn, "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager", "GetUnit", &(unit,))?;
     Ok((conn, path))
@@ -504,8 +508,9 @@ mod tests {
         use std::os::unix::fs::MetadataExt;
         // Safety: getuid has no preconditions.
         let uid = unsafe { libc::getuid() };
+        let asked = std::time::Instant::now();
         let unit = unit(&Access::System { uid }, crate::signed::CLI_UNIT);
-        println!("@@ unit {unit:#?}");
+        println!("@@ unit after {:?}: {unit:#?}", asked.elapsed());
         if let Ok(raw) = service_properties_raw(&Access::System { uid }, crate::signed::CLI_UNIT) {
             let _ = std::fs::write("/tmp/e327/getall.bin", raw);
         }
