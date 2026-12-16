@@ -1398,9 +1398,12 @@ yes that holds counts as used. Root-grant holders only, like the question.
 true, voice: "<id>"}`: the turn is a spoken one of voice conversation `<id>`
 (an id the app makes; without `memory` the field is ignored and the turn is
 asked as one turn). The prompt then says, in the compositor's words, "For
-this voice conversation, for up to 30 minutes: … Esc or Stop in the
-computer-use tray takes your screen back. This includes what was on your
-screen in the last 10 minutes (Screen memory).", its button is
+this voice conversation, for up to 30 minutes: … Mute (ends the
+conversation), locking your screen, switching Computer use off or Esc while
+it types or clicks takes your screen back. This includes what was on your
+screen in the last 10 minutes (Screen memory)." (no "Stop in the
+computer-use tray": the conversation has no agent space and so no row
+there), its button is
 "Allow for this conversation", and the reply says `voice: true`.
 
 | | A turn's yes | A voice conversation's yes |

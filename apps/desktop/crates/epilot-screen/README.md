@@ -136,7 +136,7 @@ words (30 minutes at most, the last 10 minutes included) and its button reads
 | --- | --- |
 | Which turns ask this way | A turn of the screen-memory reader that the person's own message opened after this device's microphone sent an utterance to it (push to talk, the wake word). The Assistant's conversation is an agent's, so its run is never "from your account": who queued the run does not count here, the reader and the person's own spoken message do. |
 | How long it holds | Until 30 minutes after the yes, by the compositor's clock, not from its last use; then it ends, also in the middle of a turn, and the next turn is asked. |
-| What ends it at once | Esc during a hold, the tray's Stop, the lock, Computer use off, the conversation's end, the run's end, the app quitting. |
+| What ends it at once | Mute, the lock, Computer use off, Esc during a hold, the conversation's end, the run's end, the app quitting. (The tray's Stop would too, but the conversation has no row in the computer-use tray, so the prompt does not name it.) |
 | What does NOT end it | The end of an utterance (the push-to-talk key let go, a wake turn heard) and a pause in speaking, however long: only the 30 minutes end it then. |
 | When the conversation ends | Listening ends or changes on this device (voice switched off or moved to another device, another agent or language, sign-out, Mute, the speech worker gone), a call takes the microphone, or the session's run ends. The next utterance begins another conversation, with a new id, which is asked. |
 | What is still asked every turn | A typed message, a turn a child, an event, a steer or an answered card opened, a call (its own session never holds screen memory), every coding run and every other session. |
@@ -158,7 +158,11 @@ Its limits:
   message opens takes the mark. A message typed (on any device) right after
   speaking can be the one that takes it; both are the person's own.
 - **A dialled wake turn** (the wake word heard here, the turn run by another
-  desktop) and a call are asked as one turn.
+  desktop) is asked as one turn.
+- **A call is not covered yet.** A call runs in its own session, which holds
+  no screen memory, so in a call nothing reads the stored screen and every
+  turn that wants the live screen asks. A follow-up covers a call whose
+  microphone is this desk's own.
 
 ## Who can read it (#EXP-2818)
 
