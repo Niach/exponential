@@ -423,8 +423,11 @@ private fun CommentCard(ref: EntityRef, open: (EntityTarget) -> Unit) {
 private fun SessionCard(ref: EntityRef, open: (EntityTarget) -> Unit) {
     val session by observeScoped(ref.id, null) { it.sessionDao().observeById(ref.id) }
     // #EXP-2744: an ended child is not synced up front: a card naming one loads it.
-    androidx.compose.runtime.LaunchedEffect(ref.id) {
-        com.exponential.app.data.electric.SessionRows.shared?.rows(listOf(ref.id))
+    // #EXP-2782: on the screen's own server.
+    val screenAccount = com.exponential.app.data.auth.LocalScreenAccount.current
+    androidx.compose.runtime.LaunchedEffect(ref.id, screenAccount) {
+        val rows = com.exponential.app.data.electric.SessionRows.shared ?: return@LaunchedEffect
+        rows.accountOf(screenAccount)?.let { rows.rows(it, listOf(ref.id)) }
     }
     val row: SessionEntity = session ?: run {
         SlimCard(ref, onOpen = { open(EntityTarget.Session(ref.id)) })

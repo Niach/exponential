@@ -145,6 +145,7 @@ class SteerConnectionStore @Inject constructor(
                     json = json,
                     issueImagesApi = issueImagesApi,
                     auth = auth,
+                    accountId = accountId,
                     // EXP-1522: a long replay folds off the main thread.
                     foldDispatcher = Dispatchers.Default,
                     stats = connStats,

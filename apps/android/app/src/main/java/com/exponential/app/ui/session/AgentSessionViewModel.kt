@@ -223,8 +223,10 @@ class AgentSessionViewModel @AssistedInject constructor(
         // #EXP-2744: only the roots and the live children sync up front; an
         // ended child (a deep link, a push) and its tree load here.
         viewModelScope.launch {
-            val row = sessionRows.ensure(codingSessionId) ?: return@launch
-            sessionRows.tree(row.rootId.ifEmpty { row.id })
+            // #EXP-2782: on the screen's own server, never the default's.
+            val account = screenAccountId.value ?: return@launch
+            val row = sessionRows.ensure(account, codingSessionId) ?: return@launch
+            sessionRows.tree(account, row.rootId.ifEmpty { row.id })
         }
     }
 
@@ -1945,7 +1947,7 @@ class AgentSessionViewModel @AssistedInject constructor(
                 flowOf(WaitsSubjects())
             } else {
                 // #EXP-2744: a watched session may be an ended child: load it by id.
-                if (w.sessions.isNotEmpty()) viewModelScope.launch { sessionRows.rows(w.sessions) }
+                if (w.sessions.isNotEmpty()) viewModelScope.launch { screenAccountId.value?.let { sessionRows.rows(it, w.sessions) } }
                 val sessionsFlow: Flow<List<SessionEntity>> = if (w.sessions.isEmpty()) flowOf(emptyList()) else
                     dbFlow.scopedQuery(emptyList<SessionEntity>()) { it.sessionDao().observeByIds(w.sessions) }
                 val linksFlow: Flow<List<SessionIssueEntity>> = if (w.sessions.isEmpty()) flowOf(emptyList()) else
