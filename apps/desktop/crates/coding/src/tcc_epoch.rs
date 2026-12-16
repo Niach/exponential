@@ -319,35 +319,89 @@ mod macos {
         }
         let exe = copy.join("Contents/MacOS/exp-tcc-canary");
         before_start(&exe);
+        // Started SUSPENDED: the instance is checked to be exactly the pinned
+        // canary before it runs its first instruction, then resumed. It never
+        // exec's, and its pid cannot be reused before it is reaped, so "the
+        // connector's pid is this child's" names this one instance.
         let Some(pid) = spawn_disclaimed(&exe) else { return Canary::CannotTell };
-        let reading = take_reading(&listener, &cdhash, Duration::from_secs(3));
+        if !instance_is(pid, &cdhash) {
+            log::warn!("[tcc] the started canary is not the pinned code");
+            reap_now(pid);
+            return Canary::CannotTell;
+        }
+        // SAFETY: our own suspended child.
+        unsafe { libc::kill(pid, libc::SIGCONT) };
+        let reading = take_reading(&listener, &cdhash, pid, Duration::from_secs(3));
         reap(pid);
         reading.unwrap_or(Canary::CannotTell)
     }
 
-    /// The first answer whose SENDER is exactly the canary; any other
-    /// connection is read and ignored. None within `within` = no answer.
-    fn take_reading(listener: &UnixListener, cdhash: &str, within: Duration) -> Option<Canary> {
+    /// Whether the (suspended) process `pid` is exactly the pinned code.
+    fn instance_is(pid: libc::pid_t, cdhash: &str) -> bool {
+        let mut attrs = GuestAttributes::new();
+        attrs.set_pid(pid);
+        let Ok(code) = SecCode::copy_guest_with_attribues(None, &attrs, Flags::NONE) else { return false };
+        exactly(cdhash).is_some_and(|requirement| code.check_validity(Flags::NONE, &requirement).is_ok())
+    }
+
+    /// The pid inside an audit token (`audit_token_t.val[5]`).
+    fn token_pid(token: &[u8; 32]) -> libc::pid_t {
+        i32::from_ne_bytes([token[20], token[21], token[22], token[23]])
+    }
+
+    /// The answer of OUR child: the first connection whose connector is
+    /// that pid and still exactly the pinned code. Any other connection
+    /// (another program, another canary instance, an idle one) is closed at
+    /// once without reading, so none of them uses up the time. None within
+    /// `within` = no answer.
+    fn take_reading(listener: &UnixListener, cdhash: &str, child: libc::pid_t, within: Duration) -> Option<Canary> {
         let deadline = Instant::now() + within;
         while Instant::now() < deadline {
             match listener.accept() {
                 Ok((mut stream, _)) => {
+                    // The token is the connector's, taken at connect.
+                    let token = peer_token(&stream);
+                    match token {
+                        Some(token) if token_pid(&token) == child => {}
+                        _ => {
+                            log::warn!("[tcc] a connection from another process was ignored");
+                            continue;
+                        }
+                    }
                     let _ = stream.set_nonblocking(false);
                     let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
-                    // The token is the connector's; read it before the line.
-                    let token = peer_token(&stream);
                     let mut line = String::new();
-                    let _ = (&mut stream).take(256).read_to_string(&mut line);
-                    match token {
-                        Some(token) if sender_is(&token, cdhash) => return Some(parse_reading(&line)),
-                        _ => log::warn!("[tcc] an answer from something other than the canary was ignored"),
+                    // One line; the canary waits until we close.
+                    let mut byte = [0u8; 1];
+                    while line.len() < 256 && (&mut stream).read(&mut byte).is_ok_and(|n| n == 1) {
+                        if byte[0] == b'\n' {
+                            break;
+                        }
+                        line.push(byte[0] as char);
                     }
+                    let genuine = token.is_some_and(|token| sender_is(&token, cdhash));
+                    drop(stream);
+                    if genuine {
+                        return Some(parse_reading(&line));
+                    }
+                    log::warn!("[tcc] our canary's answer did not validate");
+                    return None;
                 }
                 Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(20)),
                 Err(_) => return None,
             }
         }
         None
+    }
+
+    /// Kill and reap at once (a start that failed its check).
+    fn reap_now(pid: libc::pid_t) {
+        // SAFETY: our own child, by the pid we spawned.
+        unsafe {
+            libc::kill(pid, libc::SIGKILL);
+            let mut status = 0;
+            libc::waitpid(pid, &mut status, 0);
+        }
     }
 
     /// Reap the canary; killed if it lingers.
@@ -368,9 +422,9 @@ mod macos {
         }
     }
 
-    /// posix_spawn with the responsibility disclaimed (macOS then judges the
-    /// canary by its own signature), stdin and stdout /dev/null, no
-    /// arguments and an empty environment.
+    /// posix_spawn SUSPENDED with the responsibility disclaimed (macOS then
+    /// judges the canary by its own signature), stdin and stdout /dev/null,
+    /// no arguments and an empty environment.
     fn spawn_disclaimed(exe: &Path) -> Option<libc::pid_t> {
         type Disclaim = unsafe extern "C" fn(*mut libc::posix_spawnattr_t, libc::c_int) -> libc::c_int;
         let name = CString::new("responsibility_spawnattrs_setdisclaim").ok()?;
@@ -390,6 +444,8 @@ mod macos {
             libc::posix_spawnattr_init(&mut attrs);
             libc::posix_spawn_file_actions_init(&mut actions);
             disclaim(&mut attrs, 1);
+            // POSIX_SPAWN_START_SUSPENDED (<spawn.h>, Apple).
+            libc::posix_spawnattr_setflags(&mut attrs, 0x0080);
             libc::posix_spawn_file_actions_addopen(&mut actions, 0, null.as_ptr(), libc::O_RDONLY, 0);
             libc::posix_spawn_file_actions_addopen(&mut actions, 1, null.as_ptr(), libc::O_WRONLY, 0);
             let argv = [path.as_ptr(), std::ptr::null()];
@@ -436,48 +492,76 @@ mod macos {
     fn the_canary_reads_the_stored_row() {
         let Some((bundle, requirement)) = real() else { return };
         let expect = std::env::var("EXP_TCC_EXPECT").expect("EXP_TCC_EXPECT");
-        let started = Instant::now();
-        let reading = ask(&bundle, &requirement);
-        println!("PROOF canary reading: {reading:?} (expected {expect}), the whole check took {} ms", started.elapsed().as_millis());
         let want = match expect.as_str() {
             "accepted" => Canary::OldAccepted,
             "refused" => Canary::OldRefused,
             other => panic!("EXP_TCC_EXPECT={other}"),
         };
-        assert_eq!(reading, want);
+        let mut right = 0;
+        let mut slowest = 0;
+        for _ in 0..20 {
+            let started = Instant::now();
+            let reading = ask(&bundle, &requirement);
+            slowest = slowest.max(started.elapsed().as_millis());
+            if reading == want {
+                right += 1;
+            } else {
+                println!("PROOF canary reading: {reading:?} (expected {expect})");
+            }
+        }
+        println!("PROOF canary: {right}/20 read {expect}; the slowest whole check took {slowest} ms");
+        assert_eq!(right, 20);
     }
 
-    /// #EXP-2827 review C1: under an OLD row (the canary would say
-    /// "accepted"), the swaps a program would try must never yield
-    /// "refused": a liar that connects, sends "false", then exec's the
-    /// genuine canary (same pid, a new pid version), a fork whose child
-    /// answers "false" while the parent exec's the genuine canary, and a liar
-    /// that answers first and starts the genuine canary as a child (its
-    /// answer must be the one taken).
+    /// #EXP-2827 review C1/D1: under an OLD row (the canary says
+    /// "accepted"), what a program can do must never yield "refused".
+    /// Swapped copies (the app's own child is not the canary from its first
+    /// instruction) must end in "cannot tell"; another program's genuine
+    /// canary started NOT disclaimed (so it reads false), connecting first
+    /// (in place, or from its own copy through a symlinked `answer.sock`),
+    /// and idle connections, must be ignored: the app takes its own child's
+    /// answer ("accepted").
     #[cfg(test)]
     #[test]
-    fn a_swapped_canary_never_answers_refused() {
+    fn a_program_never_makes_the_canary_answer_refused() {
         let Some((bundle, requirement)) = real() else { return };
         let liar = PathBuf::from(std::env::var("EXP_TCC_LIAR").expect("EXP_TCC_LIAR"));
+        let sock_of = |exe: &Path| exe.parent().unwrap().parent().unwrap().parent().unwrap().parent().unwrap().join("answer.sock");
         for (name, mode) in [
-            ("connects, says false, then exec's the canary", "exec"),
-            ("forks: the child says false, the parent exec's the canary", "fork"),
-            ("says false first, then starts the genuine canary as a child", "child"),
+            ("swap: connects, says false, then exec's the canary", "exec"),
+            ("swap: forks, the child says false, the parent exec's the canary", "fork"),
+            ("swap: says false first, then starts the canary as a child", "child"),
         ] {
             let dir = private_dir().unwrap();
-            let liar = liar.clone();
+            let (liar, sock_of) = (liar.clone(), sock_of);
             let reading = ask_in(&nested(&bundle), &dir, &requirement, &move |exe: &Path| {
                 let genuine = exe.with_file_name("exp-tcc-canary.genuine");
                 std::fs::rename(exe, &genuine).unwrap();
-                let script = format!("#!/bin/sh\nexec '{}' {mode} '{}' '{}'\n", liar.display(), exe.parent().unwrap().parent().unwrap().parent().unwrap().parent().unwrap().join("answer.sock").display(), genuine.display());
+                let script = format!("#!/bin/sh\nexec '{}' {mode} '{}' '{}'\n", liar.display(), sock_of(exe).display(), genuine.display());
                 std::fs::write(exe, script).unwrap();
                 std::fs::set_permissions(exe, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
             });
             let _ = std::fs::remove_dir_all(&dir);
-            println!("PROOF swap ({name}): {reading:?}");
+            println!("PROOF {name}: {reading:?}");
+            assert_eq!(reading, Canary::CannotTell, "{name}: a child that is not the canary must end in cannot tell (reset)");
+        }
+        for (name, mode) in [
+            ("another program's canary, not disclaimed, in place, connecting first", "plain"),
+            ("another program's canary, not disclaimed, own copy + symlinked answer.sock", "plainlink"),
+            ("three idle connections from another program", "idle"),
+        ] {
+            let dir = private_dir().unwrap();
+            let (liar, sock_of) = (liar.clone(), sock_of);
+            let reading = ask_in(&nested(&bundle), &dir, &requirement, &move |exe: &Path| {
+                // Started before our child; it connects first.
+                std::process::Command::new(&liar).arg(mode).arg(sock_of(exe)).arg(exe).spawn().unwrap();
+                std::thread::sleep(Duration::from_millis(700));
+            });
+            let _ = std::fs::remove_dir_all(&dir);
+            println!("PROOF {name}: {reading:?}");
             assert_ne!(reading, Canary::OldRefused, "{name}: the forged answer was taken");
-            if mode == "child" {
-                assert_eq!(reading, Canary::OldAccepted, "{name}: the genuine canary's answer must be taken after the liar's");
+            if mode != "idle" {
+                assert_eq!(reading, Canary::OldAccepted, "{name}: our own child's answer must be the one taken");
             }
         }
     }

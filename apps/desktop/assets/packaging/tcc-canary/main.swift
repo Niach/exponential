@@ -9,9 +9,10 @@
 // It reads two booleans and nothing else: no capture, no Accessibility call,
 // no argument or environment changes what it does. It prints the reading
 // and, when its copy's folder holds the app's socket (`answer.sock`, next to
-// ExpTccCanary.app), connects to it AS ITSELF and sends the same line: the
-// app takes the reading only from a connection whose sender is this exact
-// code (its audit token, checked against this binary's code hash).
+// ExpTccCanary.app), connects to it AS ITSELF, sends the same line and waits
+// until the app closes. The app started it suspended and checked it before
+// its first instruction, and takes the reading only from a connection whose
+// connector is that very process and this exact code.
 import ApplicationServices
 import CoreGraphics
 import Foundation
@@ -36,6 +37,10 @@ if fd >= 0 {
         }
         if connected == 0 {
             _ = line.withCString { write(fd, $0, strlen($0)) }
+            // Stay until the app has checked us and closes (the 10 s alarm
+            // caps it): a lookup of a process that already exited fails.
+            var byte: UInt8 = 0
+            while read(fd, &byte, 1) > 0 {}
         }
     }
     close(fd)

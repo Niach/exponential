@@ -149,10 +149,10 @@ jobs:
           EXP_TCC_EXPECT=accepted cargo test --locked --manifest-path apps/desktop/Cargo.toml -p coding --lib the_canary_reads_the_stored_row -- --nocapture
           apps/desktop/scripts/tcc-epoch-proof/set_rows.sh "$w" new
           EXP_TCC_EXPECT=refused cargo test --locked --manifest-path apps/desktop/Cargo.toml -p coding --lib the_canary_reads_the_stored_row -- --nocapture
-          # Review C1: the swaps a program would try, under an OLD row, never yield "refused".
+          # Review C1/D1: what a program can do, under an OLD row, never yields "refused".
           clang -O2 -o "$w/liar" apps/desktop/scripts/tcc-epoch-proof/liar.c
           apps/desktop/scripts/tcc-epoch-proof/set_rows.sh "$w" old
-          EXP_TCC_LIAR="$w/liar" cargo test --locked --manifest-path apps/desktop/Cargo.toml -p coding --lib a_swapped_canary_never_answers_refused -- --nocapture
+          EXP_TCC_LIAR="$w/liar" cargo test --locked --manifest-path apps/desktop/Cargo.toml -p coding --lib a_program_never_makes_the_canary_answer_refused -- --nocapture
       - name: tccd's lines
         if: always()
         uses: actions/upload-artifact@v4
