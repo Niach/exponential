@@ -1413,3 +1413,6 @@ fn nothing_in_this_crate_writes_a_frame_to_disk() {
 // #EXP-2818: the real run in the eDE VM (ignored).
 #[cfg(target_os = "linux")]
 mod vm;
+// #EXP-2818 × #EXP-2805: the same over the local endpoint (ignored).
+#[cfg(target_os = "linux")]
+mod vm_local;
