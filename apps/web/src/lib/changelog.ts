@@ -25,6 +25,19 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-16-desktop-0-14-210`,
+    date: `2026-12-16`,
+    title: `Sign in for a signed-out agent login, screen memory off the disk, and eDE's start menu with every team's apps`,
+    summary: `Desktop/CLI 0.14.210, eDE 0.2.55 and Android 0.14.183: a signed-out or expired agent login offers Sign in, screen memory is no longer kept in files, and eDE lists every team's published apps.`,
+    body: `- **Agent logins**: a signed-out or expired agent login offers Sign in instead of Sign out on every client, and signing out an expired login works.
+- **Screen memory**: screen memory is no longer stored in files an agent run can read. A crash dump of the app can still contain the newest frame.
+- **Computer use on a Mac**: on macOS, computer use asks no question per run, and its switch is stored on the Mac, where your own programs can change it, so the switch does not yet protect you from a run.
+- **CI on other systems**: a device that can't run CI shows one line in its settings: CI is only available on Linux.
+- **Voice**: stopping the speech worker no longer crashes the desktop app.
+- **eDE**: the start menu lists the published apps of every team, its first issue opens in its own window, the tray's device button shows the device's status with a Reconnect, and the theme is a quieter zinc.
+- **Android**: Back from the Assistant's chat returns to Needs you.`,
+  },
+  {
     id: `2026-12-16-screen-tools-by-connection`,
     date: `2026-12-16`,
     title: `Screen tools reached by who holds the connection, not by a token`,
