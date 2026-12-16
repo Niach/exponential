@@ -1285,7 +1285,12 @@ asked. A view read after the daemon started is still the view of the load
 it started from, as long as both reads of the load's time agree: between two
 loads the loaded unit cannot change, and the signal count catches every load
 between. So a compositor stopped or starved across "hostile load, restart,
-clean load" reads two reloads at once and asks. The files are never read for
+clean load" reads two reloads at once and asks. The examination itself may
+run before the watch has read its queue (found in the eDE VM with 3,000
+reloads queued on a stopped compositor), so the record counts only once it
+holds the manager's load of now, as the judge has just read it: it waits up
+to two seconds for the watch, asks the manager for its load again, and asks
+the person if the two never meet. The files are never read for
 this: the inotify events are only a cheap first test (a change after the
 load asks), and the old check of file times at the watch's start is gone
 (mapped writes move neither ctime nor mtime, on ext4 and on tmpfs). One view

@@ -136,6 +136,9 @@ pub struct Seen {
 /// How many views are kept (a daemon started before the oldest is asked).
 const KEEP: usize = 256;
 
+/// How long an examination waits for a watch behind its manager.
+const CATCH_UP: Duration = Duration::from_secs(2);
+
 /// Whether a daemon that started at `started` runs the unit the manager
 /// shows now (`now`, its last load at `units_loaded`), by what `seen` holds.
 pub fn verdict(seen: Option<&Seen>, started: u64, units_loaded: u64, now: Option<&Unit>) -> Result<(), Reason> {
@@ -159,6 +162,13 @@ pub fn verdict(seen: Option<&Seen>, started: u64, units_loaded: u64, now: Option
     // #EDE-327 (B1): the view that load left, read; no load unread
     // between it and the start; the same view now.
     if seen.missed.iter().any(|(after, before)| started > *after && started < *before) {
+        return Err(Reason::WatchLost);
+    }
+    // The watch has read the manager's load of now: that view and what went
+    // by unread are kept together, so nothing before it is still uncounted.
+    // A watch behind (a compositor stopped, then examining before the watch
+    // has read its queue: found in the eDE VM) vouches for nothing.
+    if !seen.views.iter().any(|(l, _)| *l == units_loaded) {
         return Err(Reason::WatchLost);
     }
     let Some((_, then)) = seen.views.iter().filter(|(l, _)| *l <= started).max_by_key(|(l, _)| *l).filter(|(l, _)| *l == loaded) else {
@@ -226,6 +236,20 @@ impl Watch {
 
     pub fn seen(&self) -> Seen {
         self.seen.lock().map(|s| s.clone()).unwrap_or_default()
+    }
+
+    /// What it has seen once it has read the load at `units_loaded`, for a
+    /// daemon that started before that load: waits [`CATCH_UP`] for it at
+    /// most ([`verdict`] asks if it is still behind). Off the loop only.
+    pub fn caught_up(&self, started: u64, units_loaded: u64) -> Seen {
+        let until = std::time::Instant::now() + CATCH_UP;
+        loop {
+            let seen = self.seen();
+            if units_loaded <= started || seen.lost || seen.views.iter().any(|(l, _)| *l == units_loaded) || std::time::Instant::now() >= until {
+                return seen;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 }
 
@@ -806,7 +830,9 @@ mod tests {
         // Started at 100, the watch at 200: a load at 150 before the watch.
         assert_eq!(verdict(Some(&seen(200, 150)), 100, 300, Some(&Unit::default())), Err(Reason::LoginGap));
         // The last load before its start (50) at the watch: followed since.
-        assert_eq!(verdict(Some(&seen(200, 50)), 100, 300, Some(&Unit::default())), Ok(()));
+        let mut followed = seen(200, 50);
+        load(&mut followed, 300);
+        assert_eq!(verdict(Some(&followed), 100, 300, Some(&Unit::default())), Ok(()));
         let mut changed = seen(200, 50);
         changed.changes.push(250);
         assert_eq!(verdict(Some(&changed), 100, 300, Some(&Unit::default())), Err(Reason::UnitChanged));
@@ -819,6 +845,7 @@ mod tests {
         let mut s = seen(200, 50);
         s.changes.push(210);
         load(&mut s, 220);
+        load(&mut s, 400);
         assert_eq!(verdict(Some(&s), 230, 400, Some(&Unit::default())), Ok(()));
         // The load not seen: the change counts.
         s.loads.retain(|l| *l != 220);
@@ -855,7 +882,10 @@ mod tests {
         s.views.push((260, Some(clean.clone())));
         // Started at 230 from the load at 220; the view now is 260's.
         assert_eq!(verdict(Some(&s), 230, 260, Some(&clean)), Err(Reason::UnitChanged));
-        // Started after the load that put it back: as the view says.
+        // Started after the load that put it back: as the view says, once
+        // the load of now (300) is read too; until then it is asked.
+        assert_eq!(verdict(Some(&s), 270, 300, Some(&clean)), Err(Reason::WatchLost));
+        s.views.push((300, Some(clean.clone())));
         assert_eq!(verdict(Some(&s), 270, 300, Some(&clean)), Ok(()));
         // The process, its start, the load and the manager's environment
         // are not the view.
@@ -871,14 +901,45 @@ mod tests {
         s.loads.push(260);
         s.views.push((260, Some(clean.clone())));
         s.missed.push((50, 260));
+        s.views.push((300, Some(clean.clone())));
         assert_eq!(verdict(Some(&s), 230, 300, Some(&clean)), Err(Reason::WatchLost));
         assert_eq!(verdict(Some(&s), 270, 300, Some(&clean)), Ok(()));
         // The unit not loaded then, loaded now: changed.
         let mut s = seen(200, 50);
         s.views[0].1 = None;
+        s.views.push((300, Some(clean.clone())));
         assert_eq!(verdict(Some(&s), 100, 300, Some(&clean)), Err(Reason::UnitChanged));
         // No view now to compare: asked.
         assert_eq!(verdict(Some(&seen(200, 50)), 100, 300, None), Err(Reason::WatchLost));
+    }
+
+    /// #EDE-327 (the eDE VM's flood row): a stopped compositor continued
+    /// and asked before its watch has read the queue: the record still says
+    /// clean, the manager has loaded twice since. Asked, not trusted; an
+    /// examination waits for the watch, and takes what it then says.
+    #[test]
+    fn a_watch_behind_its_manager_vouches_for_nothing() {
+        let clean = Unit::default();
+        // Hostile load at 220, the daemon at 230, clean again at 260; the
+        // watch knows only the load at 50.
+        let s = seen(200, 50);
+        assert_eq!(verdict(Some(&s), 230, 260, Some(&clean)), Err(Reason::WatchLost));
+        let watch = Watch { seen: Arc::new(Mutex::new(s)) };
+        let late = watch.seen.clone();
+        let reader = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            let mut s = late.lock().unwrap();
+            s.missed.push((50, 260));
+            load(&mut s, 260);
+        });
+        let caught = watch.caught_up(230, 260);
+        reader.join().unwrap();
+        assert_eq!(caught.missed, vec![(50, 260)]);
+        assert_eq!(verdict(Some(&caught), 230, 260, Some(&clean)), Err(Reason::WatchLost));
+        // No load since it started: no wait.
+        let t = std::time::Instant::now();
+        watch.caught_up(300, 260);
+        assert!(t.elapsed() < Duration::from_millis(100));
     }
 
     fn wait_for(watch: &Watch, what: &str, test: impl Fn(&Seen) -> bool) -> Seen {
