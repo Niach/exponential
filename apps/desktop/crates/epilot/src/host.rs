@@ -729,6 +729,13 @@ impl Hosts {
         self.parked.lock().unwrap().get(session_id).cloned()
     }
 
+    /// #EXP-2818: the VM check's view of the turn id the session's live yes
+    /// was given for ([`crate::vm_run`]).
+    #[cfg(test)]
+    pub(crate) fn turn_of(&self, session_id: &str) -> Option<String> {
+        self.screens.lock().unwrap().get(session_id).filter(|run| run.allowed).and_then(|run| run.run.clone())
+    }
+
     fn home(&self, session_id: &str) -> Option<Target> {
         self.runs.lock().unwrap().get(session_id).copied()
     }

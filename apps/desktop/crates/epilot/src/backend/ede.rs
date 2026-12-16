@@ -760,6 +760,35 @@ impl Session {
         root.park_session(Some((session, parked))).map(|_| ()).map_err(|err| err.to_string())
     }
 
+    /// #EXP-2818, the VM check of `screen_run_holds` ([`crate::vm_run`]):
+    /// the answer on a root connection (what the app asks).
+    #[cfg(test)]
+    pub(crate) fn vm_holds(&self, run: &str, question: &str) -> Result<ede_protocol::prompt::screen_run::Answer, String> {
+        let mut root = self.connect_token(self.root_token()?)?;
+        root.screen_run_holds(SessionId::new(run).map_err(|err| err.to_string())?, RunId::new(question).map_err(|err| err.to_string())?).map_err(|err| err.to_string())
+    }
+
+    /// #EXP-2818, the VM check: what `screen_run_holds` answers on `space_run`'s
+    /// space grant (`Some`) or on an anonymous connection (`None`): the
+    /// refusal's code, or what went through.
+    #[cfg(test)]
+    pub(crate) fn vm_holds_refused(&self, space_run: Option<&str>, run: &str, question: &str) -> String {
+        let client = match space_run {
+            Some(space_run) => self.connect_space(space_run, SPACE_TIMING),
+            None => Client::anonymous_at(&self.socket).map_err(|err| self.said(err)),
+        };
+        let mut client = match client {
+            Ok(client) => client,
+            Err(err) => return format!("no connection: {err}"),
+        };
+        let (Ok(session), Ok(turn)) = (SessionId::new(run), RunId::new(question)) else { return "bad ids".to_string() };
+        match client.screen_run_holds(session, turn) {
+            Err(ede_protocol::Error::Failed(failure)) => format!("{:?}", failure.code),
+            Err(err) => format!("error: {err}"),
+            Ok(answer) => format!("went through: {answer:?}"),
+        }
+    }
+
     fn connect_as(&self, run: Option<&str>) -> Result<Client, String> {
         let client = match run {
             None => self.connect()?,

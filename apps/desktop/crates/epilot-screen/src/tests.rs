@@ -1390,3 +1390,7 @@ fn nothing_in_this_crate_writes_a_frame_to_disk() {
     let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
     assert!(!manifest.contains("rusqlite") && !manifest.contains("sqlite"), "the crate has no database");
 }
+
+// #EXP-2818: the real run in the eDE VM (ignored).
+#[cfg(target_os = "linux")]
+mod vm;

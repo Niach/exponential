@@ -765,6 +765,24 @@ pub(crate) fn vm_park(run: &str, parked: bool) -> Result<(), String> {
     session.vm_park(run, parked)
 }
 
+/// #EXP-2818, the VM check ([`crate::vm_run`]): `screen_run_holds` on a
+/// root connection.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn vm_holds(run: &str, question: &str) -> Result<ede_protocol::prompt::screen_run::Answer, String> {
+    ede::session().ok_or("no eDE session")??.vm_holds(run, question)
+}
+
+/// #EXP-2818, the VM check: `screen_run_holds` from `space_run`'s space
+/// grant (`Some`) or an anonymous connection (`None`).
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn vm_holds_refused(space_run: Option<&str>, run: &str, question: &str) -> String {
+    match ede::session() {
+        Some(Ok(session)) => session.vm_holds_refused(space_run, run, question),
+        Some(Err(err)) => err,
+        None => "no eDE session".to_string(),
+    }
+}
+
 /// #EXP-1514: a space run of `run` was admitted ([`crate::grant_space`]).
 pub(crate) fn admit_space(run: &str, had_space: bool) {
     #[cfg(target_os = "linux")]

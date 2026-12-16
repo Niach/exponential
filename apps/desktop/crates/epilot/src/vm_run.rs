@@ -353,6 +353,110 @@ fn vm_a_space_run_on_both_targets() {
     assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a case failed: see RESULT lines");
 }
 
+/// #EXP-2818: `screen_run_holds` on a root connection, timed.
+fn holds(session: &str, question: &str) -> (Result<ede_protocol::prompt::screen_run::Answer, String>, Duration) {
+    let at = Instant::now();
+    let answer = crate::backend::vm_holds(session, question);
+    (answer, at.elapsed())
+}
+
+/// #EXP-2818: what stands between a run and the stored screen, timed.
+fn memory_gate(hosts: &Hosts, session: &str) -> (Option<String>, Duration) {
+    let at = Instant::now();
+    let refused = hosts.memory_gate(session, "Your Assistant").map(|reply| text(&reply));
+    (refused, at.elapsed())
+}
+
+fn yes_of(answer: &Result<ede_protocol::prompt::screen_run::Answer, String>) -> (bool, bool) {
+    answer.as_ref().map(|answer| (answer.allowed, answer.memory)).unwrap_or((false, false))
+}
+
+/// #EXP-2818, the real run in the eDE VM: screen memory's gate
+/// ([`Hosts::memory_gate`], [`Hosts::set_remembers`]) on the real desktop
+/// confirm, and `screen_run_holds` in every state. The frames themselves:
+/// `epilot-screen`'s `vm_screen_memory_frames`. Same rig as
+/// [`vm_a_space_run_on_both_targets`] (`E2804_DIR`, the host at the VM's
+/// keyboard). `PROMPTS <n>` = how many prompts this run raises.
+#[test]
+#[ignore = "the eDE VM only: E2804_DIR, a seated eDE session"]
+fn vm_screen_memory_gate() {
+    let dir = PathBuf::from(std::env::var("E2804_DIR").expect("E2804_DIR"));
+    let run = Arc::new(Run { dir, step: Default::default(), failed: Default::default() });
+    let hosts = Arc::new(Hosts::default());
+    let fast = Duration::from_secs(2);
+    run.line("PROMPTS 2");
+
+    // h: no yes at all.
+    let (answer, took) = holds("e2818-vm-none", &screen_run::run_id());
+    run.result("h1 screen_run_holds, no yes: no, no prompt", yes_of(&answer) == (false, false) && answer.is_ok() && took < fast, &format!("{answer:?} after {took:?}"));
+
+    // f: Agent space only.
+    let f = "e2818-vm-f";
+    hosts.set_remembers(f, true);
+    crate::set_run_origin(f, "from your account (VM check)", true);
+    hosts.turn_prompt(f, Opener::Own);
+    hosts.turn_started(f);
+    crate::set_work_display(Some(crate::work_screen::SPACE_PICK.to_string()));
+    let (refused, took) = memory_gate(&hosts, f);
+    crate::set_work_display(None);
+    run.result("f Work screen = Agent space only: screen memory refused, no prompt", refused.as_deref() == Some(screen_run::MEMORY_SPACE_ONLY) && took < fast, &format!("{refused:?} after {took:?}"));
+    hosts.set_remembers(f, false);
+
+    // g: not a reader; a yes for the live screen (the prompt WITHOUT the
+    // sentence: the host's picture).
+    let g = "e2818-vm-g";
+    let space_g = own_space_run(&hosts, g);
+    run.want("allow", false);
+    let (reply, took) = timed(&hosts, g, "use_screen", person());
+    let allowed = text(&reply) == screen_run::ON_PERSON && took > fast;
+    let (refused, took) = memory_gate(&hosts, g);
+    run.result("g1 a live-screen yes of a run that is not a reader: screen memory refused, no prompt", allowed && refused.as_deref() == Some(screen_run::MEMORY_NOT_ASKED) && took < fast, &format!("live yes {allowed}; {refused:?} after {took:?}"));
+    hosts.set_remembers(g, true);
+    let (refused, took) = memory_gate(&hosts, g);
+    let (again, took2) = timed(&hosts, g, "use_screen", person());
+    run.result("g2 it becomes a reader in the same turn: still refused, no prompt, its live yes stands", refused.as_deref() == Some(screen_run::MEMORY_NOT_ASKED) && took < fast && text(&again) == screen_run::ON_PERSON && took2 < fast, &format!("{refused:?} after {took:?}; use_screen {took2:?}"));
+    let turn_g = hosts.turn_of(g).unwrap_or_default();
+    let (answer, took) = holds(g, &turn_g);
+    run.result("h2 screen_run_holds, a yes asked without the sentence: allowed, memory false, no prompt", yes_of(&answer) == (true, false) && took < fast, &format!("{answer:?} after {took:?}"));
+    let space = crate::backend::vm_holds_refused(Some(g), g, &turn_g);
+    let anonymous = crate::backend::vm_holds_refused(None, g, &turn_g);
+    run.result("h3 screen_run_holds from a space grant and from an anonymous connection: Forbidden", space == "Forbidden" && anonymous == "Forbidden", &format!("space grant {space}; anonymous {anonymous}"));
+
+    // A reader asked with the sentence: the yes covers screen memory.
+    rest();
+    let r = "e2818-vm-r";
+    hosts.set_remembers(r, true);
+    crate::set_run_origin(r, "from your account (VM check)", true);
+    hosts.turn_prompt(r, Opener::Own);
+    hosts.turn_started(r);
+    run.want("allow", false);
+    let (refused, took) = memory_gate(&hosts, r);
+    let (again, took2) = memory_gate(&hosts, r);
+    run.result("b2 a reader, Allow at the prompt with the sentence: the gate opens, once asked", refused.is_none() && took > fast && again.is_none() && took2 < fast, &format!("{refused:?} after {took:?}; again {again:?} after {took2:?}"));
+    let turn_r = hosts.turn_of(r).unwrap_or_default();
+    let (answer, took) = holds(r, &turn_r);
+    run.result("h4 screen_run_holds, a yes asked with the sentence: allowed, memory true, no prompt", yes_of(&answer) == (true, true) && took < fast, &format!("{answer:?} after {took:?}"));
+    hosts.turn_ended(r);
+    let parked = hosts.parked_of(r);
+    let (answer, took) = holds(r, parked.as_deref().unwrap_or(&turn_r));
+    run.result("h5 screen_run_holds, the yes parked: no, no prompt", parked.is_some() && yes_of(&answer) == (false, false) && answer.is_ok() && took < fast, &format!("parked {}; {answer:?} after {took:?}", parked.is_some()));
+    ToolHost::end(&*hosts, r);
+    hosts.set_remembers(r, false);
+    let (answer, took) = holds(r, parked.as_deref().unwrap_or(&turn_r));
+    run.result("h6 screen_run_holds, the yes ended: no, no prompt", yes_of(&answer) == (false, false) && answer.is_ok() && took < fast, &format!("{answer:?} after {took:?}"));
+
+    // h: the lock (g's live yes); last, as in the space run's check.
+    run.want("lock", true);
+    let (answer, took) = holds(g, &turn_g);
+    let (refused, took2) = memory_gate(&hosts, g);
+    run.result("h7 screen_run_holds, the screen locked: no (locked), no prompt; the gate refuses", yes_of(&answer) == (false, false) && answer.as_ref().is_ok_and(|answer| answer.reason.as_deref() == Some("locked")) && took < fast && refused.is_some() && took2 < fast && hosts.home_of(g) == Some(space_g), &format!("{answer:?} after {took:?}; gate {refused:?} after {took2:?}"));
+    ToolHost::end(&*hosts, g);
+    run.want("unlock", true);
+
+    run.line("END");
+    assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a case failed: see RESULT lines");
+}
+
 /// The tray's Stop for `E2804_PARK` (`true`/`false` in `E2804_PARKED`), as
 /// the shell sends it (`park_session`); run by a binary root's policy names.
 #[test]
