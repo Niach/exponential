@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { and, asc, eq, inArray } from "drizzle-orm"
+import { and, asc, eq, inArray, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import {
   ciJobs,
@@ -552,6 +552,41 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     await db.update(repositories).set({ ciConfig: { enabled: true } }).where(eq(repositories.id, f.repositoryId))
     expect(await runs.claimJob({ userId: f.userId, deviceId: f.deviceId, jobId: jobB.id })).not.toBeNull()
     expect([runs.repoMaxRunning({ maxRunning: 0 }), runs.repoMaxRunning({ maxRunning: 2 }), runs.repoMaxRunning({})]).toEqual([null, 2, null])
+  })
+
+  it(`#EXP-2377: two slots keep one free of long optional jobs; a train's jobs go first`, async () => {
+    const f = await fixture()
+    await db.update(devices).set({ lastSeenAt: new Date(), runner: { enabled: true, labels: [], slots: 2, timeoutMin: 120 } }).where(eq(devices.id, f.deviceRowId))
+    await db.update(repositories).set({ ciConfig: { enabled: true, requiredChecks: [`required-long`] } }).where(eq(repositories.id, f.repositoryId))
+    const job = (timeoutMin: number) => ({ runsOn: [`linux`], timeoutMin, steps: [{ name: `s`, run: `true` }] })
+    const file = { ...PIPELINE, on: { ...PIPELINE.on, merge_train: {} }, jobs: { desktop: job(90), quick: job(5) } }
+    const push = (sha: string, pipeline: object = file) => runs.startRun({ repositoryId: f.repositoryId, sha, trigger: `push`, ref: `main`, file: pipeline }) as Promise<{ runId: string }>
+    const dispatchedChecks = async () =>
+      (await db.select({ check: ciJobs.check, runId: ciJobs.runId }).from(ciJobs).innerJoin(ciRuns, eq(ciRuns.id, ciJobs.runId)).where(and(eq(ciRuns.repositoryId, f.repositoryId), sql`${ciJobs.dispatchedDeviceId} IS NOT NULL`)))
+    // Two runs, each with a 90-minute optional job and a short one: one long job and one short.
+    const a = await push(`a7`.repeat(20))
+    const b = await push(`b7`.repeat(20))
+    await runs.dispatchQueued({ teamId: f.teamId })
+    const first = await dispatchedChecks()
+    expect(first.length).toBe(2)
+    expect(first.filter((row) => row.check === `desktop`).length).toBe(1)
+    // A long optional job already runs: the other waits, a required long job is never held back.
+    await db.update(ciJobs).set({ dispatchedDeviceId: null, dispatchedAt: null }).where(inArray(ciJobs.runId, [a.runId, b.runId]))
+    await db.update(ciJobs).set({ status: `completed`, conclusion: `success`, completedAt: new Date() }).where(and(inArray(ciJobs.runId, [a.runId, b.runId]), eq(ciJobs.check, `quick`)))
+    const required = { ...file, jobs: { 'required-long': job(90) } }
+    await push(`c7`.repeat(20), required)
+    await runs.dispatchQueued({ teamId: f.teamId })
+    const second = await dispatchedChecks()
+    expect(second.map((row) => row.check).sort()).toEqual([`desktop`, `required-long`])
+    // A train's job is handed out before an older single run's.
+    await db.update(ciJobs).set({ status: `completed`, conclusion: `success`, completedAt: new Date(), dispatchedDeviceId: null }).where(sql`${ciJobs.runId} IN (SELECT id FROM ci_runs WHERE repository_id = ${f.repositoryId})`)
+    const older = await push(`d7`.repeat(20), { ...file, jobs: { quick: job(5) } })
+    const train = (await runs.startRun({ repositoryId: f.repositoryId, sha: `e7`.repeat(20), trigger: `merge_train`, ref: `exp-train/t-e7`, file: { ...file, jobs: { slow: job(9) } } })) as { runId: string }
+    await db.update(devices).set({ runner: { enabled: true, labels: [], slots: 1, timeoutMin: 120 } }).where(eq(devices.id, f.deviceRowId))
+    await db.update(ciJobs).set({ dispatchedDeviceId: null, dispatchedAt: null }).where(inArray(ciJobs.runId, [older.runId, train.runId]))
+    await runs.dispatchQueued({ teamId: f.teamId })
+    const third = (await dispatchedChecks()).filter((row) => row.runId === older.runId || row.runId === train.runId)
+    expect(third.map((row) => row.runId)).toEqual([train.runId])
   })
 
   it(`secrets reach only default-branch, tag and merge-train runs unless the repo allows pull requests (#EXP-2180)`, async () => {
