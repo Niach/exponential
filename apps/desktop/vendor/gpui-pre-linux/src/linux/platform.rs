@@ -1355,6 +1355,25 @@ pub(super) fn get_xkb_compose_state(cx: &xkb::Context) -> Option<xkb::compose::S
 #[cfg(any(feature = "wayland", feature = "x11"))]
 pub(super) const PIPE_READ_TIMEOUT: Duration = Duration::from_secs(4);
 
+// Exponential patch (#EDE-316): how long a Wayland clipboard read waits for
+// the clipboard's owner, [`PIPE_READ_TIMEOUT`] unless the program set it.
+#[cfg(any(feature = "wayland", feature = "x11"))]
+static CLIPBOARD_READ_TIMEOUT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(PIPE_READ_TIMEOUT.as_millis() as u64);
+
+/// Exponential patch (#EDE-316): how long a clipboard read (a paste) waits
+/// for the clipboard's owner before it gives up with nothing. The read
+/// blocks the app's main thread: eDE's sealed password prompt stalled for
+/// the default 4 s on an owner that never answered.
+#[cfg(any(feature = "wayland", feature = "x11"))]
+pub fn set_clipboard_read_timeout(timeout: Duration) {
+    CLIPBOARD_READ_TIMEOUT_MS.store(timeout.as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(any(feature = "wayland", feature = "x11"))]
+pub(super) fn clipboard_read_timeout() -> Duration {
+    Duration::from_millis(CLIPBOARD_READ_TIMEOUT_MS.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 #[cfg(any(feature = "wayland", feature = "x11"))]
 pub(super) fn read_fd_with_timeout(
     mut fd: filedescriptor::FileDescriptor,

@@ -20,6 +20,8 @@ mkdir -p "$out"
 stage="$(mktemp -d)"; chmod 755 "$stage"
 trap 'rm -rf "$stage"' EXIT
 cp -a "$src/." "$stage/"; rm -f "$stage/.version"
+# #EDE-316 (review S9): the sealed prompts unreadable by others (stage.sh).
+chmod 0711 "$stage/usr/bin/exponential-sealed"
 install -Dm644 "$src/usr/share/licenses/exponential-desktop/LICENSE" "$stage/usr/share/doc/exponential-desktop/copyright"
 rm -rf "$stage/usr/share/licenses"
 # The lock screen's PAM service (#EDE-17); a conffile, so a local edit survives upgrades.
