@@ -151,7 +151,9 @@ codesign --verify --strict -R new.req "$NESTED" 2>/dev/null && fail "the nested 
 codesign --verify --strict -R old.req "$NESTED" && ok "the nested canary meets the old requirement" || fail "canary old requirement"
 canary() { "$WORK/disclaim_run" "$NESTED/Contents/MacOS/exp-tcc-canary"; }
 
-# A row under the OLD requirement (what an old build or a re-seeded row holds).
+# Rows under each requirement, in BOTH orders, with tccd restarted (system and
+# the user's) between, to tell TCC's verdict from a cache (run 49716395690:
+# screen read granted under a new row right after an old row).
 csreq -r old.req -b old.csreq
 OLDHEX="$(xxd -p old.csreq | tr -d '\n')"
 grant_hex() { # <service> <hex>
@@ -159,21 +161,23 @@ grant_hex() { # <service> <hex>
     INSERT INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, flags, last_modified)
     VALUES ('$1', '$BUNDLE_ID', 0, 2, 4, 1, X'$2', 0, CAST(strftime('%s','now') AS INTEGER));"
 }
-grant_hex kTCCServiceScreenCapture "$OLDHEX"; grant_hex kTCCServiceAccessibility "$OLDHEX"
-sudo killall -HUP tccd 2>/dev/null || true
+fresh() { sudo killall tccd 2>/dev/null || true; killall tccd 2>/dev/null || true; sleep 3; }
+rows_as() { # <label> <hex>
+  grant_hex kTCCServiceScreenCapture "$2"; grant_hex kTCCServiceAccessibility "$2"; fresh
+  echo "canary, $1 row: $(canary)"
+  echo "app, $1 row: $(ask canaried)"
+}
 since="$(date '+%Y-%m-%d %H:%M:%S')"
-echo "canary, old row: $(canary)"
-canary | grep -q 'accessibility=true screen=true' && ok "under an OLD row the canary reads granted (old builds accepted: reset)" || fail "the canary did not read the old row"
-sudo log show --style compact --start "$since" --predicate 'process == "tccd"' 2>/dev/null | grep -iE 'exp-tcc-canary|ExpTccCanary' | grep -iE 'ATTRIBUTION|responsible' | head -3 \
-  && ok "tccd attributes the canary to itself (log lines above)" || echo "note: no tccd attribution line matched the canary"
-
-# A row under the NEW requirement (the genuine epoch-2 app's grant).
-grant_hex kTCCServiceScreenCapture "$HEX"; grant_hex kTCCServiceAccessibility "$HEX"
-sudo killall -HUP tccd 2>/dev/null || true
-echo "canary, new row: $(canary)"
-canary | grep -q 'accessibility=false screen=false' && ok "under a NEW row the canary reads not granted" || fail "the canary read a new row as granted"
-ask canaried | grep -q 'accessibility=true screen=true' && ok "while the epoch-2 app (canary inside) reads granted" || fail "the epoch-2 app with the canary is refused"
-
+rows_as new-first "$HEX"
+rows_as old "$OLDHEX"
+rows_as new-after-old "$HEX"
+sudo log show --style compact --start "$since" --predicate 'process == "tccd"' 2>/dev/null | grep -iE 'exp-tcc-canary' | grep -iE 'ScreenCapture|kTCCService|auth' | cut -c1-300 | head -20
+rows_as new-first "$HEX" > verdict.new
+rows_as old "$OLDHEX" > verdict.old
+cat verdict.new verdict.old
+grep -q 'canary, new-first row: accessibility=false screen=false' verdict.new && ok "under a NEW row the canary reads not granted" || fail "the canary read a new row as granted (see the lines above)"
+grep -q 'app, new-first row: accessibility=true screen=true' verdict.new && ok "while the epoch-2 app (canary inside) reads granted" || fail "the epoch-2 app with the canary is refused"
+grep -q 'canary, old row: accessibility=true screen=true' verdict.old && ok "under an OLD row the canary reads granted (old builds accepted: reset)" || fail "the canary did not read the old row"
 # The updater installs the canary-bearing builds too (the next step reads these).
 rm -rf installed && mkdir -p installed && cp -R old/Exponential.app installed/
 hdiutil create -quiet -fs HFS+ -volname Exponential -srcfolder canaried/Exponential.app canaried.dmg
