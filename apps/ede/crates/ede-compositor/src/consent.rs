@@ -448,6 +448,23 @@ pub fn runs_on_defaults(said: Option<&ede_protocol::RunsOn>, home: Option<&str>)
     if said.data_dir != default {
         return Err(format!("it runs on {}, not {default}", said.data_dir));
     }
+    // Its home and base directories as the login's defaults: one moved
+    // (set in the manager and taken out again) moves its config and state.
+    let home = home.trim_end_matches('/');
+    for entry in &said.dirs {
+        let (name, value) = entry.split_once('=').unwrap_or((entry, ""));
+        let expected = match name {
+            "HOME" => home.to_string(),
+            "XDG_CACHE_HOME" => format!("{home}/.cache"),
+            "XDG_CONFIG_HOME" => format!("{home}/.config"),
+            "XDG_DATA_HOME" => format!("{home}/.local/share"),
+            "XDG_STATE_HOME" => format!("{home}/.local/state"),
+            _ => return Err(format!("it started with {name}")),
+        };
+        if value.trim_end_matches('/') != expected {
+            return Err(format!("it started with {name}={value}"));
+        }
+    }
     Ok(())
 }
 
@@ -1011,5 +1028,20 @@ mod tests {
         assert!(!cu.may_mint(&[Capability::Capture, Capability::Space]));
         assert!(!cu.may_mint(&[Capability::Lend]));
         assert!(Principal::Root.may_mint(&[Capability::System]));
+    }
+
+    #[test]
+    fn the_daemon_runs_on_the_logins_defaults_only() {
+        let said = |dirs: &[&str]| ede_protocol::RunsOn { data_dir: "/home/p/.local/share/exponential".into(), exp_env: Vec::new(), dirs: dirs.iter().map(|d| d.to_string()).collect() };
+        let home = Some("/home/p");
+        assert_eq!(runs_on_defaults(Some(&said(&[])), home), Ok(()));
+        assert_eq!(runs_on_defaults(Some(&said(&["HOME=/home/p", "XDG_CONFIG_HOME=/home/p/.config/", "XDG_DATA_HOME=/home/p/.local/share", "XDG_STATE_HOME=/home/p/.local/state", "XDG_CACHE_HOME=/home/p/.cache"])), home), Ok(()));
+        for moved in ["HOME=/tmp/h", "XDG_CONFIG_HOME=/tmp/c", "XDG_STATE_HOME=/home/p/s", "XDG_CACHE_HOME=", "SOMETHING=x"] {
+            assert!(runs_on_defaults(Some(&said(&[moved])), home).is_err(), "{moved}");
+        }
+        let mut other = said(&[]);
+        other.data_dir = "/tmp/d".into();
+        assert!(runs_on_defaults(Some(&other), home).is_err());
+        assert!(runs_on_defaults(None, home).is_err());
     }
 }

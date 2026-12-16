@@ -181,10 +181,16 @@ fn install(args: &[String]) -> CommandResult {
             .join("systemd/user");
         std::fs::create_dir_all(&unit_dir)?;
         let unit = unit_dir.join("exponential-daemon.service");
+        // #EDE-327: what the manager's environment may not hand the daemon
+        // (code the loader would map); Exponential Desktop requires it.
+        #[cfg(target_os = "linux")]
+        let unset = format!("{}\n", ede_protocol::runs_on::unset_environment_line());
+        #[cfg(not(target_os = "linux"))]
+        let unset = String::new();
         std::fs::write(
             &unit,
             format!(
-                "[Unit]\nDescription=Exponential remote-start daemon\nAfter=network-online.target\n\n[Service]\nExecStart={exe} daemon --foreground{label_args_unit}\nRestart=on-failure\nRestartSec=5\nStandardOutput=append:{log}\nStandardError=append:{log}\n\n[Install]\nWantedBy=default.target\n",
+                "[Unit]\nDescription=Exponential remote-start daemon\nAfter=network-online.target\n\n[Service]\nExecStart={exe} daemon --foreground{label_args_unit}\n{unset}Restart=on-failure\nRestartSec=5\nStandardOutput=append:{log}\nStandardError=append:{log}\n\n[Install]\nWantedBy=default.target\n",
                 exe = exe.display(),
                 log = service_log.display()
             ),
