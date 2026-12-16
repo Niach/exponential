@@ -392,8 +392,9 @@ umask 022
 for d in "/Library/Application Support/Exponential" "/Library/Application Support/Exponential/ComputerUse" "/Library/Application Support/Exponential/ComputerUse/$uid"; do
   if [ -L "$d" ]; then echo "$d is a link" >&2; exit 3; fi
   [ -d "$d" ] || /bin/mkdir -m 755 "$d"
-  /usr/sbin/chown root:wheel "$d"
-  /bin/chmod 755 "$d"
+  if [ -L "$d" ] || [ "$(/usr/bin/stat -f %u "$d")" != 0 ]; then echo "$d is not root's" >&2; exit 3; fi
+  /usr/sbin/chown -h root:wheel "$d"
+  /bin/chmod -h 755 "$d"
   /bin/chmod -N "$d"
 done
 dir="/Library/Application Support/Exponential/ComputerUse/$uid"

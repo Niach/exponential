@@ -89,7 +89,8 @@ jobs:
           out="$("$bin" computer-use on)"
           printf '%s\n' "$out"
           "$bin" computer-use status | grep -q "not confirmed on this Mac"
-          line="$(printf '%s\n' "$out" | grep '^sudo ')"
+          # The line spans the script's lines: from `sudo` to the end.
+          line="$(printf '%s\n' "$out" | sed -n '/^sudo /,$p')"
           sh -c "$line"
           "$bin" computer-use status | grep -q "Computer use is on."
           "$bin" computer-use off
