@@ -1041,7 +1041,7 @@ private fun AuthenticatedNav(
             NeedsYouPage(
                 target = entry.arguments?.getString(NeedsYou.DEEP_LINK),
                 onBack = { navController.popBackStack() },
-                onOpen = { row -> ScreenAccounts.open(chatsVm.accountOf(row.messageId)) { navController.open(Routes.needsYou(row), tabSwitch) } },
+                onOpen = { row -> ScreenAccounts.open(chatsVm.accountOf(row.messageId)) { navController.openFromNeedsYou(row) } },
                 onOpenIssue = { id -> navController.navigate("issue/$id") },
                 viewModel = chatsVm,
             )

@@ -1,0 +1,144 @@
+{
+  "format": "exponential-app",
+  "version": 7,
+  "kind": "provider",
+  "id": "tree-fixture",
+  "packageVersion": "0.1.0",
+  "engine": 1,
+  "name": "Tree Fixture",
+  "description": "A read-only GUI wrapper for epilot-tree's throwaway GTK3 test app: the rows of its table and its status label. A sample of the ui port; it wraps no real app or service.",
+  "assets": [
+    {
+      "path": "main.rhai",
+      "mime": "text/plain",
+      "size": 492,
+      "hash": "blake3:677b4a950755b0c7da4dbfd6369c277555aa16b8af4a9e1952c3f0d316fea0f5"
+    },
+    {
+      "path": "tests/entries.json",
+      "mime": "application/json",
+      "size": 4680,
+      "hash": "blake3:54bbd4667e9cb330d02bd31e7aed83473cf1e41e5a06e886312839dcefc3e524"
+    },
+    {
+      "path": "tests/status.json",
+      "mime": "application/json",
+      "size": 4439,
+      "hash": "blake3:3547f4576daee59547f715f924ab8dd3d848c9bb064ecf39c27eb808d67aac51"
+    },
+    {
+      "path": "tests/needs-login.json",
+      "mime": "application/json",
+      "size": 4918,
+      "hash": "blake3:f232b085886279853da75567fe501d6e64fc70107069ad5590e41f3e8279f67b"
+    },
+    {
+      "path": "tests/status-renamed.json",
+      "mime": "application/json",
+      "size": 4572,
+      "hash": "blake3:248058ae55535e891d2a07fbf14b5a6df015c6b314e03a37067638948b930bc7"
+    }
+  ],
+  "body": {
+    "interface": {
+      "kind": "fixture.tree",
+      "ops": {
+        "entries": {
+          "class": "read",
+          "description": "The rows of the fixture's table.",
+          "params": [],
+          "result": "List<Entry>",
+          "maxItems": 500
+        },
+        "status": {
+          "class": "read",
+          "description": "The fixture's status label.",
+          "params": [],
+          "result": "Text"
+        }
+      },
+      "types": {
+        "Entry": {
+          "fields": {
+            "title": {
+              "type": "Text"
+            },
+            "user": {
+              "type": "Text"
+            }
+          }
+        }
+      }
+    },
+    "feeds": {
+      "entries": {
+        "op": "entries",
+        "change": {
+          "poll": 60
+        }
+      }
+    },
+    "runtime": "rhai",
+    "entry": "main.rhai",
+    "ports": {
+      "screen": {
+        "kind": "ui",
+        "why": "Read the fixture's table and status label.",
+        "group": "window",
+        "scope": {}
+      }
+    },
+    "app": {
+      "name": "Tree Fixture",
+      "argv": [
+        "python3",
+        "tree_app.py",
+        "gtk3",
+        "at.exponential.TreeFixture.gtk3"
+      ],
+      "window": "Tree Fixture*",
+      "language": "en",
+      "theme": "light",
+      "size": {
+        "width": 800,
+        "height": 600
+      },
+      "versions": [
+        "epilot-tree tree_app.py (EDE-27)"
+      ]
+    },
+    "locators": {
+      "window": {
+        "role": "Window",
+        "name": "Tree Fixture*"
+      },
+      "entries": {
+        "role": "Table",
+        "name": "Entries",
+        "within": "window"
+      },
+      "status": {
+        "role": "Label",
+        "name": "pressed*",
+        "within": "window"
+      }
+    },
+    "dialogs": {
+      "login": {
+        "window": "Sign in*",
+        "means": "needs_login"
+      },
+      "update": {
+        "window": "Update available",
+        "means": "update_available"
+      }
+    },
+    "tests": [
+      "tests/entries.json",
+      "tests/status.json",
+      "tests/needs-login.json",
+      "tests/status-renamed.json"
+    ]
+  },
+  "hash": "blake3:079059e72da0dd50f96c2c5fea3d31b8b8291fe2758b698ed022c1d110a882a7"
+}

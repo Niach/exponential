@@ -188,6 +188,11 @@ impl Instance {
             args,
             files: granted_slots("files"),
             secrets: granted_slots("secret"),
+            // The declared locators, once the ui port is granted.
+            locators: match &spec.ui {
+                Some(ui) if self.grants.ports.contains(&ui.port) => ui.locators.keys().map(|name| crate::rpc::JobLocator { name: name.clone(), params: ui.params(name) }).collect(),
+                _ => Vec::new(),
+            },
             limits: self.limits,
         };
         let mut host = HostSide::new(&self.provider.id, spec, op.class, &self.ports, &self.grants.ports, self.limits, self.in_flight.clone());
@@ -205,8 +210,9 @@ impl Instance {
                 limit: f.limit.clone(),
                 error: f.error,
                 message: format!("the effect may have happened: {f}"),
+                ui: f.ui.clone(),
             }),
-            (Err(f), OpClass::Effect) if fx.failed > 0 => Err(Failure { kind: FailureKind::EffectFailed, limit: None, error: f.error, message: format!("nothing happened: {f}") }),
+            (Err(f), OpClass::Effect) if fx.failed > 0 => Err(Failure { kind: FailureKind::EffectFailed, limit: None, error: f.error, message: format!("nothing happened: {f}"), ui: None }),
             (Err(f), _) => Err(f),
         };
         CallResult { op: op.name.clone(), outcome, labels: op.source.clone(), trace, operations }

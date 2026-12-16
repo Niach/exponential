@@ -24,6 +24,9 @@
 //! `engine::run_scope`, `api::atomic_file`, `terminal::process`, …) re-export
 //! these modules, so no caller changed.
 
+// #EXP-2806: Exponential's agent account store (logins, usage, the start
+// pick), out of `coding`.
+pub mod accounts;
 pub mod atomic_config;
 pub mod atomic_file;
 // #EXP-1892: which writers a full disk refuses (the doctor's Disk writes row).

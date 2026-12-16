@@ -2213,15 +2213,15 @@
         "file": "shots/device/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 40734,
-        "sha256": "9c8cfbc453e6d731af50f25bc8ee9dad9801150cf72935e069d1b351af469c01"
+        "bytes": 53840,
+        "sha256": "34315595b37d1540fdd5f90ab347152b66bdc2c5a6c2069f787a18a806c14d00"
       },
       "web": {
         "file": "shots/device/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 57700,
-        "sha256": "a0869962de3f9c50d2f050d7b30f8f873d302a3d03535fd3eed3ecad76da0bdd"
+        "bytes": 63812,
+        "sha256": "7e0e156bf8c888bbc5b0b65dd8c6a0c6f57a8dbd7ca40a29a683e994186ee33e"
       }
     },
     "device-attention": {

@@ -333,7 +333,7 @@ pub struct Node {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub protected: bool,
     /// How many children it has where they were not read (the depth, the
-    /// node or child limit).
+    /// node or child limit, a child that went or could not be read).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unread_children: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
