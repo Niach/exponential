@@ -27,10 +27,11 @@
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
-/// Whether this build holds the switch. macOS only, and (until the per-run
-/// yes of PR 2 ships in the same release) only in a build made with
-/// `EXP_HELD_COMPUTER_SWITCH=1`; every other build keeps today's switch.
-pub const ENFORCED: bool = cfg!(target_os = "macos") && matches!(option_env!("EXP_HELD_COMPUTER_SWITCH"), Some("1"));
+/// Whether this build holds the switch: macOS, built with the
+/// `held-computer-switch` feature (a BUILD-TIME choice nothing at run time
+/// can change; off until the per-run yes ships in the same release). Every
+/// other build keeps today's switch.
+pub const ENFORCED: bool = cfg!(target_os = "macos") && cfg!(feature = "held-computer-switch");
 
 /// The switch as it works on this device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -462,6 +463,11 @@ pub mod macos {
             let uid = unsafe { libc::getuid() };
             AclStore { uid, path: record_path(uid), distrust: Mutex::new(false) }
         }
+    }
+
+    /// [`record_ok`] on this disk.
+    pub fn record_ok_on_disk(path: &Path, uid: u32) -> bool {
+        record_ok(path, uid, lstat, read)
     }
 
     pub(crate) fn lstat(path: &Path) -> Option<Node> {
