@@ -4,7 +4,9 @@
 //! Where the switch is held (`coding::computer_switch`), `on` asks for it
 //! and PRINTS the one root command that confirms it, for the person to run
 //! with their own `sudo`: this binary sits in a folder its user can write,
-//! so it never runs as root itself. `off` needs no root: it drops the
+//! so it never runs as root itself. Under Exponential Desktop `on` raises
+//! the polkit prompt instead (`pkexec` runs eDE's root-owned helper; a no
+//! leaves the switch off). `off` needs no password: it drops the
 //! confirmation at once.
 
 use std::process::ExitCode;
@@ -26,8 +28,20 @@ pub fn run(args: &[String]) -> CommandResult {
                 settings.computer_use = true;
                 settings.save(&path)?;
             }
-            if !switch::ENFORCED || switch::store().held() {
+            if !switch::enforced() || switch::store().held() {
                 println!("Computer use is on.");
+            } else if cfg!(target_os = "linux") {
+                // Exponential Desktop: the polkit prompt asks for the
+                // administrator's password (pkexec, never this binary as root).
+                match switch::store().request_on() {
+                    Ok(()) => println!("Computer use is on."),
+                    Err(why) => {
+                        log::info!("computer-use on: not confirmed: {why:?}");
+                        settings.computer_use = false;
+                        settings.save(&path)?;
+                        println!("Computer use stays off: it was not confirmed on this computer.");
+                    }
+                }
             } else {
                 println!("To turn Computer use on, confirm it on this Mac: run this in Terminal (it asks for your password):\n");
                 println!("sudo {}", switch::root_command(uid()));
@@ -42,13 +56,15 @@ pub fn run(args: &[String]) -> CommandResult {
             println!("Computer use is off.");
         }
         "status" => {
-            let held = switch::ENFORCED && switch::store().held();
-            let state = switch::state_of(switch::ENFORCED, settings.computer_use, held);
+            let enforced = switch::enforced();
+            let held = enforced && switch::store().held();
+            let state = switch::state_of(enforced, settings.computer_use, held);
             println!(
                 "{}",
                 match state {
                     Switch::On => "Computer use is on.",
                     Switch::Off => "Computer use is off.",
+                    Switch::NeedsConfirm if cfg!(target_os = "linux") => "Computer use is not confirmed on this computer yet (`exponential computer-use on` asks for it).",
                     Switch::NeedsConfirm => "Computer use is not confirmed on this Mac yet (`exponential computer-use on` prints how).",
                 }
             );

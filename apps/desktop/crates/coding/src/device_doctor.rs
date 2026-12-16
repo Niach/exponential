@@ -93,6 +93,20 @@ pub const CONFIRM_ON_THIS_MAC: &str = "Confirm on this Mac";
 /// #EXP-2805 (c): switched off, but its confirmation could not be dropped
 /// yet (retried at every look; `copy.offPending`).
 pub const OFF_PENDING: &str = "Off · restart Exponential to finish";
+
+/// The same under Exponential Desktop: the administrator's password on the
+/// polkit prompt (`copy.confirmOnThisComputer`).
+pub const CONFIRM_ON_THIS_COMPUTER: &str = "Confirm on this computer";
+
+/// The confirm row's detail on this platform.
+pub fn confirm_here() -> &'static str {
+    if cfg!(target_os = "macos") {
+        CONFIRM_ON_THIS_MAC
+    } else {
+        CONFIRM_ON_THIS_COMPUTER
+    }
+}
+
 /// An agent whose version passes the floor but whose deep ACP probe failed
 /// (`exponential doctor`'s codex handshake). Not in the fixture's copy.
 pub const NOT_RESPONDING: &str = "Not responding";
@@ -581,13 +595,13 @@ fn computer_items(settings: &Settings, computer: &ComputerState) -> Vec<DoctorIt
     let group = DoctorGroup::ComputerUse;
     match crate::computer_switch::current(settings.computer_use) {
         // #EXP-2805 (c): an off whose record could not be dropped yet.
-        crate::computer_switch::Switch::Off if crate::computer_switch::ENFORCED && crate::computer_switch::store().clear_pending() => {
+        crate::computer_switch::Switch::Off if crate::computer_switch::enforced() && crate::computer_switch::store().clear_pending() => {
             return vec![item(KEY_COMPUTER_USE, group, DoctorState::Action).detail(OFF_PENDING)];
         }
         crate::computer_switch::Switch::Off => return vec![item(KEY_COMPUTER_USE, group, DoctorState::Off)],
         // #EXP-2805 (c): asked for, not confirmed on this machine yet.
         crate::computer_switch::Switch::NeedsConfirm => {
-            return vec![item(KEY_COMPUTER_USE, group, DoctorState::Action).detail(CONFIRM_ON_THIS_MAC)];
+            return vec![item(KEY_COMPUTER_USE, group, DoctorState::Action).detail(confirm_here())];
         }
         crate::computer_switch::Switch::On => {}
     }
@@ -1527,6 +1541,7 @@ mod tests {
             ("unavailable", UNAVAILABLE),
             ("confirmOnThisMac", CONFIRM_ON_THIS_MAC),
             ("offPending", OFF_PENDING),
+            ("confirmOnThisComputer", CONFIRM_ON_THIS_COMPUTER),
             ("noInputDevice", NO_INPUT_DEVICE),
             ("needsRuntime", NEEDS_RUNTIME),
             ("downloading", DOWNLOADING),

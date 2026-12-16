@@ -1901,6 +1901,7 @@ dependencies = [
  "domain",
  "eagent",
  "ecode",
+ "ede-protocol",
  "emcp",
  "enet-core",
  "epilot",
