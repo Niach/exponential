@@ -2519,8 +2519,8 @@
         "file": "shots/ede-notification-center/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 16350,
-        "sha256": "471644fd6366a368678051e175738f3a4c4430ec33c2143f62c5f52c43f20f38"
+        "bytes": 15232,
+        "sha256": "0002ad2bec679f9c25e42018da22cbc2f878b80be94717d94f18721916d9bc1f"
       }
     },
     "ede-notifications": {
@@ -2555,8 +2555,8 @@
         "file": "shots/ede-panel-menu/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 20944,
-        "sha256": "90299e2ccdc86be53291e61509443553b83bcdf633fd2d89eeb0616276fa58c7"
+        "bytes": 19160,
+        "sha256": "1f2a2c6579cf85bba435b1719e8681eb937468bea5a562cfc3db5ae97397e825"
       }
     },
     "ede-scale": {
@@ -2573,8 +2573,8 @@
         "file": "shots/ede-settings/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 29066,
-        "sha256": "96906d35f964e6b12c09a616bdc7cce71bd929c319c3953e690aacae4b5fa152"
+        "bytes": 27634,
+        "sha256": "4039c79b919a35b940884314025dca3da2fb346a61bfa141ce4da86ff9bb55bd"
       }
     },
     "ede-settings-module": {
