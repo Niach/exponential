@@ -1,6 +1,6 @@
 # The permission epoch (#EXP-2827, option 1b, proof in check-desktop-macos.yml)
 
-macOS keeps Screen Recording and Accessibility for an app's designated requirement. Until now ours named no version, so every older signed Exponential met it and kept the permissions Danny gave the app. From epoch 2, a Developer ID build is signed with today's requirement plus `info [ExpTccEpoch] = "2"` (`Info.plist`, `build-macos-app.sh`, the `designated-requirement` input of `.github/actions/macos-app`). No older build has that key. Staging gets the same, under its own bundle id.
+macOS keeps Screen Recording and Accessibility for an app's designated requirement. Until now ours named no version, so every older signed Exponential met it and kept the permissions Danny gave the app. From epoch 2, a Developer ID build is signed with today's requirement plus `info [ExpTccEpoch] = "2"` (whether that keeps older copies out on a real Mac is pending the signed-build proof) (`Info.plist`, `build-macos-app.sh`, the `designated-requirement` input of `.github/actions/macos-app`). No older build has that key. Staging gets the same, under its own bundle id.
 
 Whether the stored grant still accepts OLDER builds is asked of the **canary** (`assets/packaging/tcc-canary`, `coding::tcc_epoch`): `Contents/Helpers/ExpTccCanary.app`. It has the app's own bundle id and signature but no epoch, so it meets only the older requirement. It is signed with that requirement, the hardened runtime and NO entitlements, so nothing can be loaded into it. It reads `AXIsProcessTrusted` and `CGPreflightScreenCaptureAccess`, prints them, waits for its stdin to close and exits. No argument or environment changes that.
 
@@ -37,7 +37,16 @@ It installs by `hdiutil attach -readonly` and `rsync -a --delete` of the `.app` 
 
 **Evidence:** `check-desktop-macos.yml` (jobs `tcc-epoch-*`, dispatch only). Job `stand-ins` runs the updater's install path between stand-in bundles, old to epoch 2 and epoch 2 to epoch 2. Job `candidate` repeats it with the signed candidate and the public 0.14.209.
 
+## After the merge: the signed-build proof
+
+#314 merges first; no macOS release goes out before this is green.
+1. **Build a signed master artifact:** `gh workflow run build-desktop.yml --repo Niach/exponential --ref master -f channels=both`. On master, `desktop-build.yml` gets the `release` environment, so it signs and notarises. Its `release` job publishes only on `desktop-v*` tags, so nothing is published.
+2. **Note its run id:** `gh run list --repo Niach/exponential --workflow build-desktop.yml --branch master --limit 1`. The artifacts are `exp-desktop-production-universal-apple-darwin` and `exp-desktop-staging-universal-apple-darwin`.
+3. **Run the candidate job on master:** `gh workflow run check-desktop-macos.yml --repo Niach/exponential --ref master -f candidate_run=<that run id>`. Optionally add `-f candidate2_run=<a second master build>` for the epoch 2 → epoch 2 update; `old_version` defaults to 0.14.209. The `tcc-epoch-*` jobs and the dispatch trigger are on master after the merge.
+
 ## Proof
+
+**Status:** shown with stand-in signing (run 49740961194); the signed-build proof is pending, see the release gate in #314 / the section below.
 
 `gh workflow run check-desktop-macos.yml --repo Niach/exponential --ref exp/EXP-2827-tcc-epoch` runs `stand-ins`. It uses a self-signed identity and a tiny stand-in executable, signed through the release's own `bundle.sh`, and proves:
 - the requirement shape;
@@ -56,7 +65,7 @@ It installs by `hdiutil attach -readonly` and `rsync -a --delete` of the `.app` 
 
 ## Limits
 
-Older copies of Exponential lose Screen Recording and Accessibility when you allow them again after this update. A copy that is already running keeps them until it quits; log out or restart your Mac once to be sure. A program on your Mac that interferes at the exact moment Exponential checks can, with luck, hide an older grant; when it fails you are asked again. If macOS asks again for Exponential and you didn't just update, say no.
+New releases are signed so that permissions granted from this version on are tied to it; the app checks at start whether an older copy would still be accepted and, if so, asks you to allow Screen Recording and Accessibility again. Whether that keeps older copies out on a real Mac is shown on the signed build; until then it is pending. A copy that is already running keeps them until it quits; log out or restart your Mac once to be sure. A program on your Mac that interferes at the exact moment Exponential checks can, with luck, hide an older grant; when it fails you are asked again. If macOS asks again for Exponential and you didn't just update, say no.
 
 - **Running copies:** in run 49725160094 a running old copy kept both readings after its grant was rewritten, through every daemon restart tried; freshly started copies were refused at once.
 - **Moment of the check (review R1):** the canary is started suspended and checked before it runs. A program that resumes it in that instant could swap what runs. That needs exact timing, and a miss resets and asks again.
