@@ -1436,9 +1436,14 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
             log::info!("server rejected this build (426) — updating now");
             pending_update = Some(PendingUpdate::new(UpdateTrigger::Gated));
         }
-        // #EXP-2174: while an update waits, the CI runner takes no new job;
-        // the running ones hold the restart (at most to their timeout).
-        ci_runner_for(&ctx).set_draining(pending_update.is_some());
+        // #EXP-2174: the running CI jobs hold the restart (at most to their
+        // timeout). #EXP-2796: the runner stops taking new ones only once the
+        // sessions would let the restart go (now or draining), as the app
+        // does (#EXP-2465): an update waiting on busy sessions no longer
+        // stops the team's CI for the whole wait.
+        if pending_update.is_none() {
+            ci_runner_for(&ctx).set_draining(false);
+        }
         if let Some(PendingUpdate { trigger, since }) = pending_update {
             // EXP-1489: every live session paused between turns, the cap
             // reached, or an immediate trigger: install, and on a new build
@@ -1468,7 +1473,9 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                     updater_busy || starting,
                 );
                 seen.ci_left = ci_runner::hold_left(now);
-                updater::restart::decide(&seen, rested, now.saturating_duration_since(since))
+                let waited = now.saturating_duration_since(since);
+                ci_runner_for(&ctx).set_draining(updater::restart::ci_drains(&seen, rested, waited));
+                updater::restart::decide(&seen, rested, waited)
             };
             // #EXP-2144: turns are held for an update that is there, never
             // for a check that finds nothing.
