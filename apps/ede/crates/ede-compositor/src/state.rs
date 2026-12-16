@@ -97,6 +97,11 @@ pub struct Ede {
     /// #EDE-138: the person's Xwayland's source, X authority and deaths.
     #[cfg(feature = "xwayland")]
     pub(crate) person_x11: crate::handlers::xwayland::PersonX11,
+    /// #EDE-341: the highest display the person's Xwayland may take. Always
+    /// [`crate::handlers::xwayland::PERSON_X_DISPLAY_MAX`] (one digit) in
+    /// production; only a test raises it (`set_person_x_display_max_for_tests`).
+    #[cfg(feature = "xwayland")]
+    pub(crate) person_x_display_max: u32,
 
     /// ext-session-lock: while locked only the lock client is shown and
     /// gets input ([`crate::lock`]).
@@ -331,6 +336,8 @@ impl Ede {
             xdisplay: None,
             #[cfg(feature = "xwayland")]
             person_x11: Default::default(),
+            #[cfg(feature = "xwayland")]
+            person_x_display_max: crate::handlers::xwayland::PERSON_X_DISPLAY_MAX,
             session_lock_state: smithay::wayland::session_lock::SessionLockManagerState::new::<Self, _>(&dh, on_person),
             lock: crate::lock::LockState::default(),
             idle_notifier,
