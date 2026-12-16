@@ -177,14 +177,26 @@ export function RunnerSettingsSpecimen() {
   const s = RUNNER_SETTINGS_SPECIMEN
   const [settings, setSettings] = useState<RunnerSettings>(() => runnerSettingsOf(s.device.runner))
   return (
-    <RunnerSectionView
-      client={s.client as RunnerClient}
-      caps={s.device.caps}
-      kind={s.device.kind}
-      platform={s.device.platform}
-      settings={settings}
-      owner={s.owner}
-      onChange={setSettings}
-    />
+    <div className="flex w-full min-w-0 flex-col gap-6">
+      <RunnerSectionView
+        client={s.client as RunnerClient}
+        caps={s.device.caps}
+        kind={s.device.kind}
+        platform={s.device.platform}
+        settings={settings}
+        owner={s.owner}
+        onChange={setSettings}
+      />
+      {/* #EXP-2816: a device that can't run CI = the one muted line. */}
+      <RunnerSectionView
+        client={s.client as RunnerClient}
+        caps={s.unsupported.caps}
+        kind={s.unsupported.kind}
+        platform={s.unsupported.platform}
+        settings={runnerSettingsOf(null)}
+        owner={s.owner}
+        onChange={() => {}}
+      />
+    </div>
   )
 }

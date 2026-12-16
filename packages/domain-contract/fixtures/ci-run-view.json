@@ -1,5 +1,5 @@
 {
- "$comment": "#EXP-1804 THE CI RUN PAGE AND RUNNER SECTION AS genUI TREES, the same on every platform (ci-run.json and runner-settings.json say what; this pins HOW, node for node). `detailCases`: inputs of the run page builder (`model` {run, jobs with runnerLabel and steps}, `selected` job id, `log` = the selected job's log as read so far (null = not read), `now`, `phone`, `busy` = the button in flight: rerun | rerunAll | cancel | null, `jobOpen` = a phone drilled into the selected job; #EXP-2172 (the approved redesign): the model also carries the run's title, createdAt, ref, provider, externalUrl, externalAccess, the repository's full name, the PR {number, base} and the author's name) → `tree` (A2UI nested nodes: id, component, props, children, slots, on). `runner`: the runner section (`client`, `caps`, `kind` = the device's desktop | server, `platform`, `settings`, `owner`, `refused` = the last labels entry was refused) → `tree`. `after`: a control event of the section (`event` id, `payload`) on `current` settings → the `settings` to write (null = nothing to write) and `refused`. The reference is apps/web/src/lib/ci-run-view.ts (its test replays this file); desktop, iOS and Android build the same trees. Regenerate after a deliberate change with `bun apps/web/scripts/bless-ci-run-view.ts` and review the diff. #EXP-2214: the model may carry `context` (ci-page.json `ciRunContext`): its kind Badge leads the chip strip, a merge queue run's title falls back to its batch title, and its What happened Section (`ci-run-outcome`) sits under the bar; ci-open-pr {pr} opens a PR, Open log fires ci-select-job {job}. #EXP-2439: `filter` (default empty) = the jobs filter field's text: the rows are those whose title holds it (trimmed, any case), a muted `ci-run-jobs-none` (copy.noJobMatches) when none; the list is a head Stack (`ci-run-jobs-title` + the counts as a wrapping `ci-run-jobs-caption`), the search Input `ci-run-jobs-filter` (only above ci-run.json `jobFilterAbove` jobs; hidden, it filters nothing; variant box, its text kept in renderer data `/jobFilter`; `change` fires ci-filter-jobs, payload value = the text, the host rebuilds with it), and the title-less Section; wide, the list sits in the ScrollArea `ci-run-jobs-scroll` (maxHeight 560). #EXP-2439: the selected job is no Card: `ci-run-job-card.<id>` is a Stack (gap md) of its head (`.head`: a `title` Text `.title` = the check name over a `muted` Text `.summary` = jobSummary) and its log. #EXP-2665 (\"just like in github\"): the wide page adds `ci-run-graph` (a `JobGraph`, ci-run.json `ciJobGraph`, `value` = the selected job, `select` → ci-graph-select) between the bar and the jobs grid when the run has more than one job; the selected job (`ci-run-job-card.<id>`) is its head over ONE `LogView` `ci-run-log.<id>` (lines, sections = ci-run.json `ciLogSections`, follow, maxLines), no Trace and no CodeBlock; the muted copy.emptyLog stays for a finished job without a log. No Fix button (ci-run.json #EXP-2665).",
+ "$comment": "#EXP-1804 THE CI RUN PAGE AND RUNNER SECTION AS genUI TREES, the same on every platform (ci-run.json and runner-settings.json say what; this pins HOW, node for node). `detailCases`: inputs of the run page builder (`model` {run, jobs with runnerLabel and steps}, `selected` job id, `log` = the selected job's log as read so far (null = not read), `now`, `phone`, `busy` = the button in flight: rerun | rerunAll | cancel | null, `jobOpen` = a phone drilled into the selected job; #EXP-2172 (the approved redesign): the model also carries the run's title, createdAt, ref, provider, externalUrl, externalAccess, the repository's full name, the PR {number, base} and the author's name) → `tree` (A2UI nested nodes: id, component, props, children, slots, on). `runner`: the runner section (`client`, `caps`, `kind` = the device's desktop | server, `platform`, `settings`, `owner`, `refused` = the last labels entry was refused) → `tree` (#EXP-2816: an unsupported device whose runner is off = one muted Text, runner-settings.json). `after`: a control event of the section (`event` id, `payload`) on `current` settings → the `settings` to write (null = nothing to write) and `refused`. The reference is apps/web/src/lib/ci-run-view.ts (its test replays this file); desktop, iOS and Android build the same trees. Regenerate after a deliberate change with `bun apps/web/scripts/bless-ci-run-view.ts` and review the diff. #EXP-2214: the model may carry `context` (ci-page.json `ciRunContext`): its kind Badge leads the chip strip, a merge queue run's title falls back to its batch title, and its What happened Section (`ci-run-outcome`) sits under the bar; ci-open-pr {pr} opens a PR, Open log fires ci-select-job {job}. #EXP-2439: `filter` (default empty) = the jobs filter field's text: the rows are those whose title holds it (trimmed, any case), a muted `ci-run-jobs-none` (copy.noJobMatches) when none; the list is a head Stack (`ci-run-jobs-title` + the counts as a wrapping `ci-run-jobs-caption`), the search Input `ci-run-jobs-filter` (only above ci-run.json `jobFilterAbove` jobs; hidden, it filters nothing; variant box, its text kept in renderer data `/jobFilter`; `change` fires ci-filter-jobs, payload value = the text, the host rebuilds with it), and the title-less Section; wide, the list sits in the ScrollArea `ci-run-jobs-scroll` (maxHeight 560). #EXP-2439: the selected job is no Card: `ci-run-job-card.<id>` is a Stack (gap md) of its head (`.head`: a `title` Text `.title` = the check name over a `muted` Text `.summary` = jobSummary) and its log. #EXP-2665 (\"just like in github\"): the wide page adds `ci-run-graph` (a `JobGraph`, ci-run.json `ciJobGraph`, `value` = the selected job, `select` → ci-graph-select) between the bar and the jobs grid when the run has more than one job; the selected job (`ci-run-job-card.<id>`) is its head over ONE `LogView` `ci-run-log.<id>` (lines, sections = ci-run.json `ciLogSections`, follow, maxLines), no Trace and no CodeBlock; the muted copy.emptyLog stays for a finished job without a log. No Fix button (ci-run.json #EXP-2665).",
  "queueSpecimen": {
   "$comment": "#EXP-2214: the `?dev=ci-run-queue` specimen (a merge queue run: its batch, What happened, Open log); the inputs of its detailCases case.",
   "model": {
@@ -746,7 +746,7 @@
    }
   },
   {
-   "name": "the desktop app on a Mac: no runner yet",
+   "name": "#EXP-2816 the desktop app on a Mac: one muted line, no section",
    "client": "desktop",
    "caps": [
     "ci-runner"
@@ -755,6 +755,58 @@
    "platform": "macos",
    "settings": {
     "enabled": false,
+    "labels": [],
+    "slots": 1,
+    "timeoutMin": 60,
+    "memoryMaxMb": 8192,
+    "pauseWhenBusy": true
+   },
+   "owner": true,
+   "refused": false,
+   "tree": {
+    "id": "runner-settings",
+    "component": "Text",
+    "props": {
+     "text": "CI is only available on Linux.",
+     "variant": "muted"
+    }
+   }
+  },
+  {
+   "name": "#EXP-2816 the desktop app on Windows, a viewer on Android: the same line",
+   "client": "android",
+   "caps": [],
+   "kind": "desktop",
+   "platform": "windows",
+   "settings": {
+    "enabled": false,
+    "labels": [],
+    "slots": 1,
+    "timeoutMin": 60,
+    "memoryMaxMb": 8192,
+    "pauseWhenBusy": true
+   },
+   "owner": false,
+   "refused": false,
+   "tree": {
+    "id": "runner-settings",
+    "component": "Text",
+    "props": {
+     "text": "CI is only available on Linux.",
+     "variant": "muted"
+    }
+   }
+  },
+  {
+   "name": "#EXP-2816 a Mac whose runner is already on keeps the section (to turn it off)",
+   "client": "desktop",
+   "caps": [
+    "ci-runner"
+   ],
+   "kind": "desktop",
+   "platform": "macos",
+   "settings": {
+    "enabled": true,
     "labels": [],
     "slots": 1,
     "timeoutMin": 60,
@@ -836,13 +888,209 @@
         "props": {
          "label": "",
          "name": "runner-enabled",
-         "checked": false,
-         "disabled": true
+         "checked": true,
+         "disabled": false
         },
         "on": {
          "change": {
           "event": {
            "name": "runner-enabled"
+          }
+         }
+        }
+       }
+      ]
+     },
+     {
+      "id": "runner-labels-row",
+      "component": "SettingsRow",
+      "props": {
+       "label": "Labels",
+       "stackBelow": "sm"
+      },
+      "children": [
+       {
+        "id": "runner-labels",
+        "component": "ChipInput",
+        "props": {
+         "name": "runner-labels",
+         "values": {
+          "@path": "/labels"
+         },
+         "placeholder": "gpu, big",
+         "max": 16,
+         "suggestions": [
+          {
+           "label": "mac",
+           "value": "mac"
+          }
+         ],
+         "disabled": false
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "runner-labels"
+          }
+         }
+        }
+       }
+      ]
+     },
+     {
+      "id": "runner-slots-row",
+      "component": "SettingsRow",
+      "props": {
+       "label": "Parallel jobs",
+       "stackBelow": "never"
+      },
+      "children": [
+       {
+        "id": "runner-slots",
+        "component": "NumberField",
+        "props": {
+         "label": "",
+         "name": "runner-slots",
+         "value": 1,
+         "min": 1,
+         "max": 16,
+         "step": 1,
+         "disabled": false
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "runner-slots"
+          }
+         }
+        }
+       }
+      ]
+     },
+     {
+      "id": "runner-timeout-row",
+      "component": "SettingsRow",
+      "props": {
+       "label": "Job timeout",
+       "stackBelow": "never"
+      },
+      "children": [
+       {
+        "id": "runner-timeout",
+        "component": "Select",
+        "props": {
+         "name": "runner-timeout",
+         "options": [
+          {
+           "value": "15",
+           "label": "15 min"
+          },
+          {
+           "value": "30",
+           "label": "30 min"
+          },
+          {
+           "value": "60",
+           "label": "1 h"
+          },
+          {
+           "value": "120",
+           "label": "2 h"
+          },
+          {
+           "value": "240",
+           "label": "4 h"
+          },
+          {
+           "value": "360",
+           "label": "6 h"
+          }
+         ],
+         "value": "60",
+         "disabled": false
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "runner-timeout"
+          }
+         }
+        }
+       }
+      ]
+     },
+     {
+      "id": "runner-memory-row",
+      "component": "SettingsRow",
+      "props": {
+       "label": "Memory per job",
+       "stackBelow": "never"
+      },
+      "children": [
+       {
+        "id": "runner-memory",
+        "component": "Select",
+        "props": {
+         "name": "runner-memory",
+         "options": [
+          {
+           "value": "2048",
+           "label": "2 GB"
+          },
+          {
+           "value": "4096",
+           "label": "4 GB"
+          },
+          {
+           "value": "8192",
+           "label": "8 GB"
+          },
+          {
+           "value": "16384",
+           "label": "16 GB"
+          },
+          {
+           "value": "32768",
+           "label": "32 GB"
+          },
+          {
+           "value": "65536",
+           "label": "64 GB"
+          }
+         ],
+         "value": "8192",
+         "disabled": false
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "runner-memory"
+          }
+         }
+        }
+       }
+      ]
+     },
+     {
+      "id": "runner-pause-row",
+      "component": "SettingsRow",
+      "props": {
+       "label": "Pause for games"
+      },
+      "children": [
+       {
+        "id": "runner-pause",
+        "component": "Switch",
+        "props": {
+         "label": "",
+         "name": "runner-pause",
+         "checked": true,
+         "disabled": false
+        },
+        "on": {
+         "change": {
+          "event": {
+           "name": "runner-pause"
           }
          }
         }
