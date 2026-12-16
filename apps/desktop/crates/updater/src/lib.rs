@@ -634,7 +634,7 @@ fn install_bundle(bundle: &Path, staged: &Path) -> Result<()> {
             .join("mount");
         fs::create_dir_all(&mount_root).context("create mount root")?;
 
-        let output = Command::new("hdiutil")
+        let output = Command::new("/usr/bin/hdiutil")
             .args(["attach", "-nobrowse", "-readonly", "-mountroot"])
             .arg(&mount_root)
             .arg(staged)
@@ -648,7 +648,7 @@ fn install_bundle(bundle: &Path, staged: &Path) -> Result<()> {
         struct Unmounter(PathBuf);
         impl Drop for Unmounter {
             fn drop(&mut self) {
-                let _ = Command::new("hdiutil")
+                let _ = Command::new("/usr/bin/hdiutil")
                     .args(["detach", "-force"])
                     .arg(&self.0)
                     .output();
@@ -672,7 +672,7 @@ fn install_bundle(bundle: &Path, staged: &Path) -> Result<()> {
 
         // Trailing slash: sync the bundle's CONTENTS over the running bundle
         // in place (Zed's auto_update does exactly this).
-        let output = Command::new("rsync")
+        let output = Command::new("/usr/bin/rsync")
             .args(["-a", "--delete"])
             .arg(format!("{}/", mounted_app.display()))
             .arg(bundle)

@@ -428,7 +428,8 @@ fn drive(
     scrape_token: bool,
 ) -> DriveOutcome {
     let mut emulator = Emulator::new(COLS, ROWS);
-    let mut pty = match pty::open(&plan.spawn, COLS, ROWS) {
+    // #EXP-2820: the agent's sign-in, on its own privacy permissions.
+    let mut pty = match terminal::disclaim::pty_spec(&plan.spawn).map_err(anyhow::Error::from).and_then(|spawn| pty::open(&spawn, COLS, ROWS)) {
         Ok(pty) => pty,
         Err(err) => {
             log::warn!("agent_login: {} would not start: {err:#}", agent.id());

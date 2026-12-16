@@ -179,6 +179,7 @@ fn skip() -> bool {
 
 #[test]
 fn a_unit_that_conflicts_only_behind_an_earlier_unit_of_the_batch_reports_against_batch() {
+    plain_spawn_policy();
     if skip() { return }
     let p = policy();
     let r = Repo::new(&[("a.txt", "a\n")], Some(&p));
@@ -191,6 +192,7 @@ fn a_unit_that_conflicts_only_behind_an_earlier_unit_of_the_batch_reports_agains
 
 #[test]
 fn a_unit_that_conflicts_with_the_base_itself_stays_a_plain_conflict() {
+    plain_spawn_policy();
     if skip() { return }
     let p = policy();
     let r = Repo::new(&[("a.txt", "a\n"), ("c.txt", "c\n")], Some(&p));
@@ -228,6 +230,7 @@ fn changelog_repo() -> Repo {
 
 #[test]
 fn three_units_three_whole_entries_newest_first_the_mirror_the_latest_units() {
+    plain_spawn_policy();
     if skip() { return }
     let r = changelog_repo();
     let (b, c, d) = (changelog_files(&r, "b"), changelog_files(&r, "c"), changelog_files(&r, "d"));
@@ -252,6 +255,7 @@ fn three_units_three_whole_entries_newest_first_the_mirror_the_latest_units() {
 
 #[test]
 fn an_edit_beside_the_prepend_bounces_the_unit_instead_of_a_line_union() {
+    plain_spawn_policy();
     if skip() { return }
     let r = changelog_repo();
     let b = changelog_files(&r, "b");
@@ -264,6 +268,7 @@ fn an_edit_beside_the_prepend_bounces_the_unit_instead_of_a_line_union() {
 
 #[test]
 fn a_merge_now_that_had_to_resolve_a_conflict_runs_ci_a_clean_one_stays_instant() {
+    plain_spawn_policy();
     if skip() { return }
     let r = changelog_repo();
     let landed = changelog_files(&r, "b");
@@ -277,6 +282,7 @@ fn a_merge_now_that_had_to_resolve_a_conflict_runs_ci_a_clean_one_stays_instant(
 
 #[test]
 fn a_merge_now_composed_on_a_base_that_moved_past_its_pr_runs_ci_once_rebased_it_stays_instant() {
+    plain_spawn_policy();
     if skip() { return }
     // 2026-11-10: #2590 was green on master B; #2597 was admin-merged (B → B');
     // #2590's Merge now composed cleanly on B' and landed untested.
@@ -314,6 +320,7 @@ fn lock_repo() -> Repo {
 
 #[test]
 fn a_clean_lockfile_merge_onto_a_moved_base_is_dispatched_onto_an_unmoved_base_skipped() {
+    plain_spawn_policy();
     if skip() { return }
     let r = lock_repo();
     let moved = r.branch(&[("ede/Cargo.lock", Some(&lock("smithay git", "sentry 0")))]);
@@ -329,6 +336,7 @@ fn a_clean_lockfile_merge_onto_a_moved_base_is_dispatched_onto_an_unmoved_base_s
 
 #[test]
 fn a_manifest_changed_while_the_base_moved_its_paired_lock_is_dispatched() {
+    plain_spawn_policy();
     if skip() { return }
     let r = lock_repo();
     let moved = r.branch(&[("ede/Cargo.lock", Some(&lock("smithay git", "sentry 0")))]);
@@ -342,6 +350,7 @@ fn a_manifest_changed_while_the_base_moved_its_paired_lock_is_dispatched() {
 
 #[test]
 fn squashes_every_pr_in_order_with_its_title_a_stack_bottom_first() {
+    plain_spawn_policy();
     if skip() { return }
     let r = Repo::new(&[("a.txt", "a\n"), ("b.txt", "b\n")], Some(&policy()));
     let first = r.branch(&[("a.txt", Some("a1\n"))]);
@@ -358,6 +367,7 @@ fn squashes_every_pr_in_order_with_its_title_a_stack_bottom_first() {
 
 #[test]
 fn feed318_a_merge_unit_is_one_merge_commit_that_keeps_the_heads_own_commits() {
+    plain_spawn_policy();
     if skip() { return }
     let r = Repo::new(&[("a.txt", "a\n"), ("b.txt", "b\n")], Some(&policy()));
     let main = r.branch(&[("b.txt", Some("hotfix\n"))]);
@@ -381,6 +391,7 @@ fn feed318_a_merge_unit_is_one_merge_commit_that_keeps_the_heads_own_commits() {
 
 #[test]
 fn each_squash_is_authored_by_its_pr_author() {
+    plain_spawn_policy();
     // Not in compose.test.ts: the `author` field compose.ts passes as --author.
     if skip() { return }
     let r = Repo::new(&[("a.txt", "a\n")], Some(&policy()));
@@ -395,6 +406,7 @@ fn each_squash_is_authored_by_its_pr_author() {
 
 #[test]
 fn a_changelog_both_prepended_keeps_both_entries_the_later_units_first() {
+    plain_spawn_policy();
     if skip() { return }
     let r = Repo::new(&[("changelog.ts", CHANGELOG)], Some(&policy()));
     let a = r.branch(&[("changelog.ts", Some(&CHANGELOG.replacen("[\n", "[\n  { v: 2 },\n", 1)))]);
@@ -406,6 +418,7 @@ fn a_changelog_both_prepended_keeps_both_entries_the_later_units_first() {
 
 #[test]
 fn two_raised_budgets_sum() {
+    plain_spawn_policy();
     if skip() { return }
     // #EXP-2580 (json-sum): each unit raised the same budget by its own
     // growth and appended to `$comment`; the composed budget carries both.
@@ -423,6 +436,7 @@ fn two_raised_budgets_sum() {
 
 #[test]
 fn the_shots_index_unions_the_later_webp_wins() {
+    plain_spawn_policy();
     if skip() { return }
     let r = Repo::new(&[("shots/index.json", "{\"a\":1}\n"), ("shots/v/web.webp", "0")], Some(&policy()));
     let a = r.branch(&[("shots/index.json", Some("{\"a\":1,\"b\":1}\n")), ("shots/v/web.webp", Some("A"))]);
@@ -437,6 +451,7 @@ fn the_shots_index_unions_the_later_webp_wins() {
 
 #[test]
 fn generated_bindings_regenerate_from_the_merged_source() {
+    plain_spawn_policy();
     if skip() { return }
     let r = Repo::new(&[("src/enum.txt", "a\nm\nz\n"), ("gen/enum.txt", "a\nm\nz\n")], Some(&policy()));
     let a = r.branch(&[("src/enum.txt", Some("a\nb\nm\nz\n")), ("gen/enum.txt", Some("a\nb\nm\nz\n"))]);
@@ -448,6 +463,7 @@ fn generated_bindings_regenerate_from_the_merged_source() {
 
 #[test]
 fn a_rule_both_units_touched_through_its_inputs_regenerates() {
+    plain_spawn_policy();
     if skip() { return }
     // #EXP-2580: the first unit's source edit never reached the generated
     // file; the second regenerated it from the old source. Git merges both
@@ -465,6 +481,7 @@ fn a_rule_both_units_touched_through_its_inputs_regenerates() {
 
 #[test]
 fn a_regenerate_that_keeps_the_bases_blob_for_a_path_the_unit_changed_bounces_it() {
+    plain_spawn_policy();
     if skip() { return }
     // #FEED-212: the lockfiles rule claimed both workspaces' locks but
     // regenerated only one: the other came out as master's.
@@ -491,6 +508,7 @@ fn a_regenerate_that_keeps_the_bases_blob_for_a_path_the_unit_changed_bounces_it
 
 #[test]
 fn any_other_conflict_drops_that_whole_unit_naming_only_the_unmatched_files_and_the_next_unit_still_rides() {
+    plain_spawn_policy();
     if skip() { return }
     let r = Repo::new(&[("src/x.ts", "1\n"), ("gen/enum.txt", "0\n"), ("y.ts", "y\n")], Some(&policy()));
     let a = r.branch(&[("src/x.ts", Some("2\n")), ("gen/enum.txt", Some("2\n"))]);
@@ -505,6 +523,7 @@ fn any_other_conflict_drops_that_whole_unit_naming_only_the_unmatched_files_and_
 
 #[test]
 fn a_failing_command_bounces_the_unit_with_the_rules_paths() {
+    plain_spawn_policy();
     if skip() { return }
     let r = Repo::new(&[("src/enum.txt", "a\n"), ("gen/enum.txt", "a\n")], Some(&policy()));
     let a = r.branch(&[("gen/enum.txt", Some("b\n"))]);
@@ -515,6 +534,7 @@ fn a_failing_command_bounces_the_unit_with_the_rules_paths() {
 
 #[test]
 fn a_failing_setup_is_a_pipeline_error_not_a_bounce() {
+    plain_spawn_policy();
     // #FEED-372: #34 bounced 5× on fixtures-runtime/*.json because the
     // composing desktop had no ~/.bun/bin on its PATH (`bun install` failed).
     if skip() { return }
@@ -545,6 +565,7 @@ fn migration_repo() -> Repo {
 
 #[test]
 fn migrations_the_later_units_migration_takes_the_next_number() {
+    plain_spawn_policy();
     if skip() { return }
     let r = migration_repo();
     let a = r.branch(&[("schema.txt", Some("t1\nt2\n1\n2\n3\nend\n")), ("db/0002_owl.sql", Some("t2\n")), ("db/meta/journal.txt", Some("0001\n0002\n"))]);
@@ -558,6 +579,7 @@ fn migrations_the_later_units_migration_takes_the_next_number() {
 
 #[test]
 fn migrations_a_hand_edited_migration_the_command_cannot_regenerate_bounces() {
+    plain_spawn_policy();
     if skip() { return }
     let r = migration_repo();
     let a = r.branch(&[("schema.txt", Some("t1\nt2\n1\n2\n3\nend\n")), ("db/0002_owl.sql", Some("t2\n")), ("db/meta/journal.txt", Some("0001\n0002\n"))]);
@@ -574,6 +596,7 @@ fn migrations_a_hand_edited_migration_the_command_cannot_regenerate_bounces() {
 
 #[test]
 fn a_lone_unit_tested_on_this_base_is_proven_merge_now_is_untested() {
+    plain_spawn_policy();
     if skip() { return }
     let r = Repo::new(&[("a.txt", "a\n")], Some(&policy()));
     let a = r.branch(&[("a.txt", Some("a1\n"))]);
@@ -587,6 +610,7 @@ fn a_lone_unit_tested_on_this_base_is_proven_merge_now_is_untested() {
 
 #[test]
 fn nothing_composed_is_one_empty_marker_commit_on_the_base_no_ci() {
+    plain_spawn_policy();
     if skip() { return }
     let r = Repo::new(&[("x.ts", "1\n")], None);
     let a = r.branch(&[("x.ts", Some("2\n"))]);
@@ -600,6 +624,7 @@ fn nothing_composed_is_one_empty_marker_commit_on_the_base_no_ci() {
 
 #[test]
 fn no_repo_config_no_resolvers_no_ci() {
+    plain_spawn_policy();
     if skip() { return }
     let r = Repo::new(&[("a.txt", "a\n")], None);
     let a = r.branch(&[("a.txt", Some("a1\n"))]);
@@ -608,6 +633,7 @@ fn no_repo_config_no_resolvers_no_ci() {
 
 #[test]
 fn the_bases_policy_rules_never_a_units() {
+    plain_spawn_policy();
     if skip() { return }
     let r = Repo::new(&[("changelog.ts", CHANGELOG)], None);
     let p = serde_json::to_string(&policy()).unwrap();
@@ -695,6 +721,7 @@ fn licence_repo(extra: &[(&str, &str)]) -> Repo {
 
 #[test]
 fn two_units_that_each_add_an_npm_dependency_compose_the_inventory_and_the_notices_carry_both_ci_runs() {
+    plain_spawn_policy();
     if skip() { return }
     let r = licence_repo(&[]);
     let one_ = r.branch(&as_files(&licence_files(&["a", "b", "m", "z"])));
@@ -718,6 +745,7 @@ fn two_units_that_each_add_an_npm_dependency_compose_the_inventory_and_the_notic
 
 #[test]
 fn a_merge_now_the_rule_fired_for_runs_ci() {
+    plain_spawn_policy();
     if skip() { return }
     let r = licence_repo(&[]);
     let landed = r.branch(&as_files(&licence_files(&["a", "b", "m", "z"])));
@@ -736,6 +764,7 @@ fn a_merge_now_the_rule_fired_for_runs_ci() {
 
 #[test]
 fn an_inventory_the_runner_cannot_collect_ios_bounces_instead_of_keeping_ours() {
+    plain_spawn_policy();
     if skip() { return }
     const IOS: &str = "packages/licenses/inventory/ios.json";
     let r = licence_repo(&[(IOS, "{\"v\":0}\n")]);
@@ -762,6 +791,7 @@ fn erechner_locks() -> (String, String, String, String) {
 
 #[test]
 fn feed340_git_alone_merges_the_erechner_locks_cleanly_into_a_duplicate() {
+    plain_spawn_policy();
     if skip() { return }
     let (base, ours, theirs, merged) = erechner_locks();
     let r = Repo::new(&[("Cargo.lock", &base)], None);
@@ -774,6 +804,7 @@ fn feed340_git_alone_merges_the_erechner_locks_cleanly_into_a_duplicate() {
 
 #[test]
 fn feed340_in_one_batch_the_second_lock_waits_behind_the_first() {
+    plain_spawn_policy();
     if skip() { return }
     let (base, ours, theirs, _) = erechner_locks();
     let p = policy();
@@ -788,6 +819,7 @@ fn feed340_in_one_batch_the_second_lock_waits_behind_the_first() {
 
 #[test]
 fn feed340_onto_a_base_that_landed_the_first_the_second_bounces_on_cargo_lock() {
+    plain_spawn_policy();
     if skip() { return }
     let (base, ours, theirs, _) = erechner_locks();
     let p = policy();
@@ -797,4 +829,10 @@ fn feed340_onto_a_base_that_landed_the_first_the_second_bounces_on_cargo_lock() 
     let out = r.compose(&landed, TrainMode::Test, vec![one(4, &p4)]).outcome;
     assert_eq!(as_json(&out.units), json!([{ "prs": [4], "outcome": "conflict", "files": ["Cargo.lock"], "resolved": [] }]));
     assert_eq!(out.checks, TrainChecksMode::None);
+}
+
+/// #EXP-2820: a test process is no host: it spawns with the plain policy
+/// (a host installs the disclaiming one; without any, macOS refuses).
+fn plain_spawn_policy() {
+    ecode::spawn_policy::install(|_, _| Ok(()));
 }

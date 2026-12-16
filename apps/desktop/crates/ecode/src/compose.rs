@@ -56,7 +56,14 @@ pub type RunCommand<'a> = &'a dyn Fn(&str, &Path) -> bool;
 
 /// The default runner: `bash -euo pipefail -c <command>` in `dir`.
 pub fn run_shell(command: &str, dir: &Path) -> bool {
-    match Command::new("bash").args(["-euo", "pipefail", "-c", command]).current_dir(dir).output() {
+    let mut shell = Command::new("bash");
+    shell.args(["-euo", "pipefail", "-c", command]).current_dir(dir);
+    // #EXP-2820: the repo's command, never with the host's privacy grants.
+    if let Err(err) = crate::spawn_policy::apply(&mut shell, false) {
+        eprintln!("[merge-train] `{command}` refused: {err}");
+        return false;
+    }
+    match shell.output() {
         Ok(out) if out.status.success() => true,
         Ok(out) => {
             let err = String::from_utf8_lossy(if out.stderr.is_empty() { &out.stdout } else { &out.stderr }).into_owned();

@@ -750,7 +750,7 @@ fn sim_manifests() -> Vec<SimManifest> {
 fn simctl(args: &[&str], timeout: Duration) -> Option<(bool, String)> {
     use std::io::Read as _;
     use wait_timeout::ChildExt as _;
-    let mut child = terminal::process::background_command("xcrun")
+    let mut child = terminal::process::background_command(terminal::process::system_tool("xcrun"))
         .arg("simctl")
         .args(args)
         .env("PATH", terminal::pty::login_path())

@@ -188,6 +188,8 @@ fn maybe_prompt_auto_update() {
 }
 
 fn main() -> ExitCode {
+    // #EXP-2820: first: the PTY trampoline execs here and never returns.
+    coding::disclaim_agent_spawns();
     // #EXP-2181: a CI step's namespace sandbox (`__ci-sandbox`): it unshares
     // namespaces, so before any thread, and it never returns.
     if let Some(code) = ci_runner::sandbox_main() {
