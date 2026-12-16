@@ -84,6 +84,8 @@ On Exponential Desktop, switching Computer use off is free and takes effect at o
 Limits:
 
 - A program on your computer can make the password question appear: answer only if you just asked.
+- An off cannot be recorded from inside an agent space: switch it off from your own session.
+- While your session is switched away, nobody sees the password question: `exponential computer-use on` gives up after 60 seconds with "no answer".
 - The wait after a no and an off that could not be recorded yet live in your own file (`~/.local/share/Exponential/computer-switch.json`); deleting it resets both.
 - Anyone who can become root (a member of the `docker` group, for example) can remove the record.
 

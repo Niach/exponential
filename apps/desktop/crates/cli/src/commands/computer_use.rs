@@ -18,6 +18,9 @@ use crate::context;
 
 const USAGE: &str = "usage: exponential computer-use on|off|status";
 
+/// How long `on` waits for the password question's answer.
+const ON_PROMPT_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
 pub fn run(args: &[String]) -> CommandResult {
     let [verb] = args else { anyhow::bail!(USAGE) };
     let path = coding::Settings::default_path(&context::data_dir());
@@ -33,13 +36,24 @@ pub fn run(args: &[String]) -> CommandResult {
             } else if cfg!(target_os = "linux") {
                 // Exponential Desktop: the polkit prompt asks for the
                 // administrator's password (pkexec, never this binary as root).
-                match switch::store().request_on() {
-                    Ok(()) => println!("Computer use is on."),
-                    Err(why) => {
-                        log::info!("computer-use on: not confirmed: {why:?}");
+                // A seat switched away shows the prompt to nobody: give up
+                // after a bounded wait (the asked value goes back to off, so
+                // a late yes turns nothing on).
+                let (tx, rx) = std::sync::mpsc::channel();
+                std::thread::spawn(move || {
+                    let _ = tx.send(switch::store().request_on());
+                });
+                match rx.recv_timeout(ON_PROMPT_WAIT) {
+                    Ok(Ok(())) => println!("Computer use is on."),
+                    outcome => {
+                        log::info!("computer-use on: not confirmed: {outcome:?}");
                         settings.computer_use = false;
                         settings.save(&path)?;
-                        println!("Computer use stays off: it was not confirmed on this computer.");
+                        match outcome {
+                            Err(_) => println!("Computer use stays off: no answer to the password question."),
+                            Ok(_) => println!("Computer use stays off: it was not confirmed on this computer."),
+                        }
+                        return Ok(ExitCode::FAILURE);
                     }
                 }
             } else {
@@ -53,6 +67,15 @@ pub fn run(args: &[String]) -> CommandResult {
                 settings.save(&path)?;
             }
             switch::settle(false);
+            if switch::enforced() && switch::store().clear_pending() {
+                #[cfg(target_os = "linux")]
+                if switch::ede::in_agent_space() {
+                    println!("Computer use is off here, but the switch cannot be locked from an agent space. Run this again from your own session.");
+                    return Ok(ExitCode::FAILURE);
+                }
+                println!("Computer use is off here, but the switch could not be locked. Run this again from your own session.");
+                return Ok(ExitCode::FAILURE);
+            }
             println!("Computer use is off.");
         }
         "status" => {

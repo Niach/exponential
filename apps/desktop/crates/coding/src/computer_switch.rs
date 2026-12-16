@@ -751,6 +751,12 @@ pub mod ede {
         }
     }
 
+    /// Whether this process runs inside one of Exponential Desktop's agent
+    /// spaces: polkit refuses a withdraw and a restore from there.
+    pub fn in_agent_space() -> bool {
+        ede_protocol::process::space_by_cgroup(std::process::id()).is_some()
+    }
+
     /// pkexec's exit 126 (the prompt dismissed: `run_helper` reads it
     /// "dismissed", before #298's last round "not authorized") is the
     /// person's no; anything else failed. Either way the switch reverts to
