@@ -67,4 +67,6 @@ The work screen decides what the agent sees and drives: every display without a 
 
 Desktop only: there are no Swift, Kotlin or npm packages.
 
+On macOS, Screen Recording and Accessibility belong to this release's signature: an older copy of Exponential does not get them. If macOS asks again for Exponential and you didn't just update, say no.
+
 Next: [Guides](/docs/sdk/computer-use/guides/) · [Reference](/docs/sdk/computer-use/reference/)

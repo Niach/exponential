@@ -204,6 +204,10 @@ pub fn run(mode: Mode) {
     // (self-registration parity with Linux). No-op when run unbundled. macOS
     // needs no single-instance socket — Launch Services delivers exponential:// to the
     // already-running bundle via on_open_urls below.
+    // #EXP-2827: a new permission epoch drops this app's own Screen
+    // Recording and Accessibility once, before anything asks for them.
+    #[cfg(target_os = "macos")]
+    macos_integration::reset_permissions_for_new_epoch();
     #[cfg(target_os = "macos")]
     macos_integration::ensure_scheme_registered();
     #[cfg(target_os = "macos")]

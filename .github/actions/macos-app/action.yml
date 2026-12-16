@@ -54,6 +54,9 @@ inputs:
   volume-name:
     description: The .dmg volume name (default the app name).
     default: ""
+  designated-requirement:
+    description: "Signed builds only: the app's explicit designated requirement (codesign -r), as data. Empty → codesign's default (unchanged behaviour)."
+    default: ""
   cert-p12:
     description: SECRET — base64 Developer ID Application .p12. Empty → ad-hoc .zip fallback.
     default: ""
@@ -149,6 +152,7 @@ runs:
         LSUIELEMENT: ${{ inputs.lsuielement }}
         OUT_DIR: ${{ inputs.output-dir }}
         IDENTITY: ${{ steps.cert.outputs.identity }}
+        DESIGNATED_REQUIREMENT: ${{ inputs.designated-requirement }}
       run: |
         set -euo pipefail
         args=(--app-name "$APP_NAME" --bundle-id "$BUNDLE_ID" --executable "$EXECUTABLE"
@@ -159,6 +163,10 @@ runs:
         [ -n "$ENTITLEMENTS" ] && args+=(--entitlements "$ENTITLEMENTS")
         [ -n "$ICON" ] && args+=(--icon "$ICON")
         [ -n "$FRAMEWORKS_DIR" ] && args+=(--frameworks-dir "$FRAMEWORKS_DIR")
+        # #EXP-2827: only for a signed build, and only when given.
+        if [ -n "$IDENTITY" ] && [ -n "$DESIGNATED_REQUIREMENT" ]; then
+          args+=(--requirement "$DESIGNATED_REQUIREMENT")
+        fi
         app="$("$GITHUB_ACTION_PATH/bundle.sh" "${args[@]}")"
         echo "app=$app" >> "$GITHUB_OUTPUT"
 

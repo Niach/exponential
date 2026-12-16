@@ -1,0 +1,94 @@
+name: tcc-epoch-proof
+
+# #EXP-2827 (option 1b): the permission epoch proved on GitHub's hosted Mac (a
+# throwaway Mac: SIP off, password-free sudo). Started by hand only. NO
+# secrets and nothing from the release environment: `stand-ins` uses a
+# self-signed identity it makes itself; `candidate` downloads a signed
+# build's ARTIFACT from another run (GITHUB_TOKEN, actions: read) and public
+# releases. Never on a person's Mac.
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_run:
+        description: "build-desktop.yml run id of the signed epoch-2 candidate (empty = stand-ins only)"
+        default: ""
+      candidate2_run:
+        description: "a second epoch-2 build's run id (the epoch 2 → epoch 2 update; empty = the candidate itself)"
+        default: ""
+      old_version:
+        description: "the released build that updates to the candidate"
+        default: "0.14.209"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  stand-ins:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop
+          key: tcc-epoch-proof
+          save-if: "false"
+      - uses: ./.github/actions/cargo-fetch
+      - name: the requirement, TCC and the reset (stand-ins)
+        env:
+          EXP_DISPOSABLE_MAC: "1"
+        run: apps/desktop/scripts/tcc-epoch-proof/proof.sh "$RUNNER_TEMP/tcc"
+      - name: the updater between such bundles (stand-ins)
+        env:
+          EXP_DISPOSABLE_MAC: "1"
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/tcc"
+          export EXP_TCC_BUNDLE="$(cat "$w/bundle.path")" EXP_TCC_FIRST_DMG="$(cat "$w/first.dmg")" EXP_TCC_SECOND_DMG="$(cat "$w/second.dmg")"
+          export EXP_TCC_REQUIREMENT="$w/new.req"
+          cargo test --locked --manifest-path apps/desktop/Cargo.toml -p updater --lib an_update_installs_across_and_within_a_permission_epoch -- --nocapture
+      - name: the app's own reset logic
+        run: cargo test --locked --manifest-path apps/desktop/Cargo.toml -p app --lib the_epoch_resets_once
+
+  candidate:
+    if: inputs.candidate_run != ''
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exp-desktop-production-universal-apple-darwin
+          run-id: ${{ inputs.candidate_run }}
+          github-token: ${{ github.token }}
+          path: candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: exp-desktop-production-universal-apple-darwin
+          run-id: ${{ inputs.candidate2_run || inputs.candidate_run }}
+          github-token: ${{ github.token }}
+          path: candidate2
+      - uses: actions/download-artifact@v4
+        with:
+          name: exp-desktop-staging-universal-apple-darwin
+          run-id: ${{ inputs.candidate_run }}
+          github-token: ${{ github.token }}
+          path: staging
+      - name: the signed candidate (real Developer ID chain)
+        env:
+          EXP_DISPOSABLE_MAC: "1"
+          OLD_VERSION: ${{ inputs.old_version }}
+        run: apps/desktop/scripts/tcc-epoch-proof/candidate.sh "$RUNNER_TEMP/cand"
+      - uses: ./.github/actions/rust-toolchain
+      - uses: ./.github/actions/cargo-fetch
+      - name: (c) the updater, old release → candidate → second epoch-2 build
+        env:
+          EXP_DISPOSABLE_MAC: "1"
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/cand"
+          export EXP_TCC_BUNDLE="$(cat "$w/bundle.path")" EXP_TCC_FIRST_DMG="$(cat "$w/first.dmg")" EXP_TCC_SECOND_DMG="$(cat "$w/second.dmg")"
+          export EXP_TCC_REQUIREMENT="$w/new.req.keep"
+          cargo test --locked --manifest-path apps/desktop/Cargo.toml -p updater --lib an_update_installs_across_and_within_a_permission_epoch -- --nocapture

@@ -99,6 +99,89 @@ pub fn ensure_scheme_registered() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// #EXP-2827 (option 1b): the permission epoch
+// ---------------------------------------------------------------------------
+
+/// The Info.plist key the release's designated requirement names
+/// (`info [ExpTccEpoch] = "<n>"`): macOS keeps Screen Recording and
+/// Accessibility for a requirement, so an older signed Exponential (which
+/// has no such key) cannot use a grant made for this epoch.
+const EPOCH_KEY: &str = "ExpTccEpoch";
+
+/// Whether this start must drop the two grants (pure): the bundle carries
+/// an epoch and the marker does not name it. Whether a stored grant already
+/// carries the new requirement cannot be read without Full Disk Access, so
+/// this is once per epoch.
+fn epoch_needs_reset(epoch: Option<&str>, marker: Option<&str>) -> bool {
+    match epoch.map(str::trim).filter(|epoch| !epoch.is_empty()) {
+        Some(epoch) => marker.map(str::trim) != Some(epoch),
+        None => false,
+    }
+}
+
+/// Where the epoch this app last reset for is kept, per bundle id (prod and
+/// staging apart). A program that deletes it makes the next start reset and
+/// ask the person again: a nuisance, never a way in.
+fn epoch_marker(bundle_id: &str) -> Option<std::path::PathBuf> {
+    dirs::data_dir().map(|dir| dir.join("Exponential").join(format!("tcc-epoch-{bundle_id}")))
+}
+
+/// At the first start of a build with a new permission epoch: reset this
+/// app's own Screen Recording and Accessibility (`tccutil`, the app's own id
+/// only), once, before anything asks for them; the ordinary permission flow
+/// then asks again and macOS stores the new requirement. Only the user's
+/// app: never a test instance (`EXP_DATA_DIR`), the CLI daemon or a helper
+/// mode (they never reach here).
+pub fn reset_permissions_for_new_epoch() {
+    let Some(bundle_id) = main_bundle_identifier() else { return };
+    if std::env::var_os("EXP_DATA_DIR").is_some() {
+        return;
+    }
+    let epoch = info_string(EPOCH_KEY);
+    let Some(marker) = epoch_marker(&bundle_id) else { return };
+    let stored = std::fs::read_to_string(&marker).ok();
+    if !epoch_needs_reset(epoch.as_deref(), stored.as_deref()) {
+        return;
+    }
+    let epoch = epoch.unwrap_or_default();
+    for service in ["ScreenCapture", "Accessibility"] {
+        let status = std::process::Command::new("/usr/bin/tccutil")
+            .args(["reset", service, &bundle_id])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        if !status.as_ref().is_ok_and(|status| status.success()) {
+            log::warn!("[tcc] could not reset {service} for epoch {epoch}: {status:?}");
+        }
+    }
+    log::info!("[tcc] permissions reset for epoch {epoch}");
+    if let Some(dir) = marker.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Err(err) = std::fs::write(&marker, &epoch) {
+        log::warn!("[tcc] the epoch marker could not be written: {err}");
+    }
+}
+
+/// A string value of the main bundle's Info.plist.
+fn info_string(key: &str) -> Option<String> {
+    unsafe {
+        let bundle = CFBundleGetMainBundle();
+        if bundle.is_null() {
+            return None;
+        }
+        let key = CFString::new(key);
+        let value = CFBundleGetValueForInfoDictionaryKey(bundle, key.as_concrete_TypeRef());
+        if value.is_null() {
+            return None;
+        }
+        // Get Rule: not owned.
+        CFType::wrap_under_get_rule(value).downcast::<CFString>().map(|value| value.to_string())
+    }
+}
+
 /// The running process's bundle identifier, or `None` when not launched from a
 /// `.app` (a bare executable has a main bundle but no `CFBundleIdentifier`).
 fn main_bundle_identifier() -> Option<String> {
@@ -153,4 +236,18 @@ fn declared_url_schemes() -> Vec<String> {
         .flat_map(items)
         .filter_map(|scheme| scheme.downcast::<CFString>().map(|scheme| scheme.to_string()))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_epoch_resets_once() {
+        assert!(epoch_needs_reset(Some("2"), None), "first start of epoch 2");
+        assert!(epoch_needs_reset(Some("2"), Some("1")));
+        assert!(!epoch_needs_reset(Some("2"), Some("2\n")), "already reset for it");
+        assert!(!epoch_needs_reset(None, None), "a build without an epoch never resets");
+        assert!(!epoch_needs_reset(Some(" "), None));
+    }
 }

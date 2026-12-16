@@ -224,6 +224,8 @@ jobs:
           bundle-id: ${{ steps.stage.outputs.bundle_id }}
           executable: exp-desktop
           info-plist: apps/desktop/assets/packaging/Info.plist
+          # #EXP-2827: the permission epoch's designated requirement (signed builds).
+          designated-requirement: ${{ steps.stage.outputs.designated_requirement }}
           # NEW-78: device.audio-input (push to talk's microphone).
           entitlements: apps/desktop/assets/packaging/exp-desktop.entitlements
           icon: apps/desktop/assets/icons/logo-macos.svg

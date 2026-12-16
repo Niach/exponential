@@ -17,6 +17,9 @@
 #             [--resource <file|dir>] …             → Contents/Resources (a dir's contents), copied BEFORE signing
 #             [--lsuielement true|false]            true → LSUIElement (tray-only, no Dock icon); false → key removed
 #             [--identity <codesign identity>]      also MACOS_SIGN_IDENTITY; empty → ad-hoc `-s -`
+#             [--requirement <designated requirement>]  signed builds only: the app's explicit
+#                                                   designated requirement (codesign -r); empty → codesign's default
+#             MACOS_SIGN_TIMESTAMP=none             no secure timestamp (stand-in identities in tests only)
 #
 # Signed (identity set) = hardened runtime + secure timestamp, inner code first
 # (the notarization prerequisite); ad-hoc = launches locally, not Gatekeeper-clean.
@@ -27,6 +30,7 @@ APP_NAME=""; BUNDLE_ID=""; EXECUTABLE=""; PLIST_SRC=""; OUT_DIR=""
 VERSION="${VERSION:-0.0.0}"; BUILD="${BUILD:-0}"
 ENTITLEMENTS=""; ICON=""; FRAMEWORKS_DIR=""; LSUIELEMENT=""
 IDENTITY="${MACOS_SIGN_IDENTITY:-}"
+REQUIREMENT=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -44,6 +48,7 @@ while [ $# -gt 0 ]; do
     --resource) RESOURCES+=("$2"); shift 2 ;;
     --lsuielement) LSUIELEMENT="$2"; shift 2 ;;
     --identity) IDENTITY="$2"; shift 2 ;;
+    --requirement) REQUIREMENT="$2"; shift 2 ;;
     *) echo "bundle.sh: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -144,14 +149,32 @@ fi
 if [ -n "$IDENTITY" ]; then
   echo "signing with Developer ID: ${IDENTITY}" >&2
   ent=(); [ -n "$ENTITLEMENTS" ] && ent=(--entitlements "$ENTITLEMENTS")
+  stamp=(--timestamp); [ "${MACOS_SIGN_TIMESTAMP:-}" = none ] && stamp=(--timestamp=none)
+  # #EXP-2827: an explicit designated requirement, as DATA: written to files
+  # (a requirement set for signing, the bare requirement for the check),
+  # never spliced into a command line; compiled first so a bad one fails here.
+  req=()
+  if [ -n "$REQUIREMENT" ]; then
+    reqdir="$(mktemp -d)"
+    printf 'designated => %s\n' "$REQUIREMENT" > "$reqdir/set"
+    printf '%s\n' "$REQUIREMENT" > "$reqdir/designated"
+    csreq -r "$reqdir/designated" -b "$reqdir/designated.bin" \
+      || { echo "bundle.sh: --requirement does not compile" >&2; exit 2; }
+    req=(--requirements "$reqdir/set")
+  fi
   # Bundled libraries get OUR identity, so library validation (left on) accepts them.
   for f in ${inner[@]+"${inner[@]}"}; do
-    codesign --force --options runtime --timestamp --sign "$IDENTITY" "$f"
+    codesign --force --options runtime "${stamp[@]}" --sign "$IDENTITY" "$f"
   done
-  codesign --force --options runtime --timestamp ${ent[@]+"${ent[@]}"} --sign "$IDENTITY" "$EXE"
+  codesign --force --options runtime "${stamp[@]}" ${ent[@]+"${ent[@]}"} ${req[@]+"${req[@]}"} --sign "$IDENTITY" "$EXE"
   # The bundle's signature re-signs its main executable: same entitlements.
-  codesign --force --options runtime --timestamp ${ent[@]+"${ent[@]}"} --sign "$IDENTITY" "$APP_DIR"
+  codesign --force --options runtime "${stamp[@]}" ${ent[@]+"${ent[@]}"} ${req[@]+"${req[@]}"} --sign "$IDENTITY" "$APP_DIR"
   codesign --verify --strict --verbose=2 "$APP_DIR"
+  if [ -n "$REQUIREMENT" ]; then
+    # The bundle carries it and satisfies it.
+    codesign --verify --strict -R "$reqdir/designated" "$APP_DIR"
+    rm -rf "$reqdir"
+  fi
 else
   for f in ${inner[@]+"${inner[@]}"}; do
     codesign --force --sign - "$f" 2>/dev/null || true
