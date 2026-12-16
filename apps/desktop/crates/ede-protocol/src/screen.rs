@@ -168,7 +168,7 @@ mod tests {
         let said = std::fs::read_to_string(&out).unwrap();
         assert!(said.starts_with(&format!("{HELPER} withdraw\n")), "{said}");
         assert!(!said.contains("EDE_SCREEN_TEST_SECRET"), "the caller's environment stays: {said}");
-        assert_eq!(run_helper(&fake, "restore"), Err("restore: not authorized".into()));
+        assert_eq!(run_helper(&fake, "restore"), Err("restore: dismissed".into()));
         std::fs::remove_dir_all(&tmp).unwrap();
     }
 }
