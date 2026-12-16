@@ -91,14 +91,51 @@ pub(crate) fn set_origin(session: &str, origin: &str, persons_own: bool) {
     ORIGINS.lock().unwrap_or_else(|p| p.into_inner()).insert(session.to_string(), (origin.to_string(), persons_own));
 }
 
-/// What the prompt names the run: its label and who started it.
-pub(crate) fn summary(session: &str, label: &str) -> String {
-    let origin = ORIGINS.lock().unwrap_or_else(|p| p.into_inner()).get(session).map(|(origin, _)| origin.clone());
-    match origin {
-        Some(origin) if !origin.trim().is_empty() => format!("{label} · {origin}"),
-        _ => format!("{label} · {UNKNOWN_ORIGIN}"),
+/// #EXP-2804: who wrote what a turn reads: this device's signed-in
+/// member, another member (a teammate in a shared session), or nobody
+/// (a child's report, a CI wake, a trigger, another session, the agent or
+/// the host itself).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opener {
+    Own,
+    Member,
+    Other,
+}
+
+impl Opener {
+    /// A turn that read prompts of several: the one furthest from the
+    /// person's own counts.
+    pub(crate) fn and(self, other: Opener) -> Opener {
+        let rank = |opener: Opener| match opener {
+            Opener::Own => 0,
+            Opener::Member => 1,
+            Opener::Other => 2,
+        };
+        if rank(other) > rank(self) { other } else { self }
     }
 }
+
+/// What the prompt names the run: its label, what opened its turn (when
+/// not the person's own message; an unknown one is not theirs) and who
+/// started the session.
+pub(crate) fn summary(session: &str, label: &str, opener: Option<Opener>) -> String {
+    let origin = ORIGINS.lock().unwrap_or_else(|p| p.into_inner()).get(session).map(|(origin, _)| origin.clone());
+    let origin = match origin {
+        Some(origin) if !origin.trim().is_empty() => origin,
+        _ => UNKNOWN_ORIGIN.to_string(),
+    };
+    match opener {
+        Some(Opener::Own) => format!("{label} · {origin}"),
+        Some(Opener::Member) => format!("{label} · {MEMBER_OPENED} · {origin}"),
+        Some(Opener::Other) | None => format!("{label} · {WOKEN} · {origin}"),
+    }
+}
+
+/// A turn a teammate's message opened.
+pub(crate) const MEMBER_OPENED: &str = "a message from another member of your team";
+
+/// A turn no person's message opened.
+pub(crate) const WOKEN: &str = "woken by another session or an event";
 
 /// A run whose start this host does not know.
 pub(crate) const UNKNOWN_ORIGIN: &str = "started by someone this computer cannot name";
@@ -110,9 +147,11 @@ pub(crate) const UNKNOWN_ORIGIN: &str = "started by someone this computer cannot
 /// `continues`); otherwise it asks. Decided for Danny's chats.
 pub(crate) const CARRY_OVER: bool = true;
 
-/// #EXP-2804: the scope of a yes, the one policy: a turn's yes may carry
-/// over only for a run the person's own account started; an app's, a team
-/// agent's, another session's or a trigger's turn always asks.
+/// #EXP-2804: the scope of a yes, the one policy: a turn's yes may be
+/// parked only for a run the person's own account started; an app's, a
+/// team agent's, another session's or a trigger's turn always asks. A
+/// parked yes is continued only by a turn the person's own message opened
+/// ([`Opener::Own`], `Hosts::ask`).
 pub(crate) fn carries_over(session: &str) -> bool {
     CARRY_OVER && ORIGINS.lock().unwrap_or_else(|p| p.into_inner()).get(session).is_some_and(|(_, own)| *own)
 }
@@ -226,12 +265,16 @@ pub(crate) mod tests {
     /// the row's facts; an unknown start says so, never nothing.
     #[test]
     fn the_summary_says_who_started_the_run() {
-        assert_eq!(summary("origin-unknown", "EXP-1"), format!("EXP-1 · {UNKNOWN_ORIGIN}"));
+        assert_eq!(summary("origin-unknown", "EXP-1", Some(Opener::Own)), format!("EXP-1 · {UNKNOWN_ORIGIN}"));
+        assert_eq!(summary("origin-unknown", "EXP-1", None), format!("EXP-1 · {WOKEN} · {UNKNOWN_ORIGIN}"), "an unknown opener is not the person's");
+        assert_eq!(summary("origin-unknown", "EXP-1", Some(Opener::Member)), format!("EXP-1 · {MEMBER_OPENED} · {UNKNOWN_ORIGIN}"));
+        assert_eq!(Opener::Own.and(Opener::Member).and(Opener::Own), Opener::Member);
+        assert_eq!(Opener::Member.and(Opener::Other), Opener::Other);
         set_origin("origin-agent", "queued by a team agent", false);
         assert!(!carries_over("origin-agent") && !carries_over("origin-unknown"), "never for a run the person did not start");
         set_origin("origin-own", "from your account", true);
         assert!(carries_over("origin-own"));
-        assert_eq!(summary("origin-agent", "Book a table"), "Book a table · queued by a team agent");
+        assert_eq!(summary("origin-agent", "Book a table", Some(Opener::Own)), "Book a table · queued by a team agent");
         let (a, b) = (run_id(), run_id());
         assert!(a != b && a.len() == 32, "{a}");
     }

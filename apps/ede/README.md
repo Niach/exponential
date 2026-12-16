@@ -1266,12 +1266,28 @@ yes governs CONTROL and a run's own captures:
 
 ePilot (`apps/desktop/crates/epilot`) drives an eDE session through this
 socket instead of XTest: `XDG_CURRENT_DESKTOP=Exponential` and the socket
-present = the eDE backend (`epilot::backend_name()` says `eDE`). On first
-use it mints its own grant (`capture`, `input:person`) from the root token
-and keeps it for the process; a tool call is `input` (keysyms, so the
-compositor's layout decides the key) / `capture` / `list_windows`; its lock
-is `hold_input` on a connection of its own, so the IDE's banner and Esc
-work as on X11. Headless test: `EDE_COMPOSITOR=<target>/debug/exponential-compositor
+present = the eDE backend (`epilot::backend_name()` says `eDE`). A run on
+the person's desk works only through a grant minted for it
+(`mint_for_run`) after that run's `confirm_screen_run` yes, never the
+process's own (`capture`, `ui`) grant; screen memory and the doctor read
+(capture, `list_windows`, `list_workspaces`) on the app's root connection
+and control nothing. A tool call is `input` (keysyms, so the compositor's
+layout decides the key) / `capture` / `list_windows`; its lock is
+`hold_input` on a connection of its own, so the IDE's banner and Esc work
+as on X11.
+
+What this promises, and what not: a run sees and controls your screen
+only after you allow that run on Exponential Desktop's own prompt; the
+yes ends with the reply, Esc, Stop, a lock or the run's end. While you
+keep chatting at the computer, the same chat's next reply continues
+without a new question, only when you typed the message that opened it.
+The prompt names who started the session from its record, and what
+opened the turn when it was not your message; a program using your key
+reads as your account. Screen memory is separate: while it is on, the
+last ten minutes of your screen live only in the app's memory (#EXP-2818);
+a crash dump can hold the newest frame. The Exponential app itself can see
+your screen without a question (screen memory, the banner); it cannot
+control it. On X11, macOS and Windows there is no such prompt. Headless test: `EDE_COMPOSITOR=<target>/debug/exponential-compositor
 cargo test -p epilot headless_ede` (in `apps/desktop`); the gate's `ede` job
 runs it on every PR that touches eDE or ePilot (#EDE-140).
 

@@ -1984,6 +1984,13 @@ pub trait LiveEngine: Send + Sync {
     fn deliver_wake(&self, message_id: String, text: String) {
         self.deliver(message_id, text);
     }
+    /// #EXP-2804: [`Self::deliver`] for a person's row by another member
+    /// than this device's own (a teammate in a shared session): answered
+    /// like the person's, but it answers no Esc and continues no yes for
+    /// the person's screen. Unless an engine tells it apart: a wake.
+    fn deliver_member(&self, message_id: String, text: String) {
+        self.deliver_wake(message_id, text);
+    }
     /// Drop a handed-but-unconsumed message (its row was unqueued).
     fn unqueue(&self, message_id: &str);
     /// Feed an answered question/plan card to the engine's open question.
@@ -4769,7 +4776,13 @@ fn hand(
         // (a schedule tick, an event: an `event` card the server authors as
         // the member so every device delivers it) is no person's turn.
         if (message.is_from_user() && input_tag(message).is_none()) || is_answered_tool_card(message) {
-            engine.deliver(message.id.clone(), body);
+            // #EXP-2804: the person's own only when this device's signed-in
+            // member wrote it; a teammate's is answered but is not theirs.
+            if is_own_member(&deps.coding.user_id, message.author_id.as_deref()) {
+                engine.deliver(message.id.clone(), body);
+            } else {
+                engine.deliver_member(message.id.clone(), body);
+            }
         } else {
             engine.deliver_wake(message.id.clone(), body);
         }
@@ -4778,6 +4791,12 @@ fn hand(
     // #FEED-237: received = the one check (a re-delivery acks nothing new).
     ack_received(deps, session_id, messages);
     ids
+}
+
+/// #EXP-2804: `author_id` is this device's signed-in member (`user_id`).
+/// No author is nobody's.
+pub fn is_own_member(user_id: &str, author_id: Option<&str>) -> bool {
+    !user_id.is_empty() && author_id == Some(user_id)
 }
 
 /// `deps.launch` + the registry entry (holding `claim`); a failed spawn is

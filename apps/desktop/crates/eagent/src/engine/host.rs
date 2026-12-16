@@ -290,6 +290,10 @@ pub trait RunBackend: Send + Sync + 'static {
     /// answer).
     fn turn_started(&self, _session_id: &str) {}
 
+    /// #EXP-2804: a prompt went into the run's turn, written by `author`
+    /// (every one, a mid-turn one too).
+    fn turn_prompt(&self, _session_id: &str, _author: PromptAuthor) {}
+
     /// #EDE-69: the person stopped the turn: what drives the screen for it
     /// stops now.
     fn turn_cancelled(&self, _session_id: &str) {}
@@ -502,9 +506,14 @@ pub enum EngineCommand {
 /// ([`RunBackend::turn_started`]); a child's report, a CI wake, another
 /// session's message and the host's own lines start turns too, and are
 /// `Other`.
+/// #EXP-2804: `Member` = a person's message, but not by this device's own
+/// signed-in member (a teammate's, in a shared session): it is no wake
+/// (the agent answers it), and answers no Esc and continues no yes for the
+/// person's screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PromptAuthor {
     Person,
+    Member,
     Other,
 }
 
@@ -3422,8 +3431,11 @@ fn start_turn(
     // `tools::ABORTED` promises their input stays theirs until they do.
     // EXP-1896: nor is a turn somebody ELSE's message opens (a child's
     // report, a CI wake, another session, the host's own lines).
-    if author == PromptAuthor::Person {
-        if let Some(backend) = ctx.backend.get() {
+    if let Some(backend) = ctx.backend.get() {
+        // #EXP-2804: who wrote what this turn reads (a yes for the
+        // person's screen carries over only into the person's own turn).
+        backend.turn_prompt(&ctx.session_id, author);
+        if author == PromptAuthor::Person {
             backend.turn_started(&ctx.session_id);
         }
     }

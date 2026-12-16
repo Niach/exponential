@@ -733,8 +733,9 @@ pub(crate) fn confirm_screen_run(run: &str, question: &str, summary: &str, conti
 /// #EXP-2804: `run`'s yes ends; the desktop drops it too.
 pub(crate) fn end_screen_run(run: &str, question: &str, keep: bool) {
     #[cfg(target_os = "linux")]
-    if let Some(Ok(session)) = ede::session() {
-        ede::end_screen_run(&session, run, question, keep);
+    match ede::session() {
+        Some(Ok(session)) => ede::end_screen_run(&session, run, question, keep),
+        _ => ede::forget_screen_run(run),
     }
     #[cfg(not(target_os = "linux"))]
     let _ = (run, question, keep);

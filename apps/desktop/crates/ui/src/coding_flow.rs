@@ -1091,6 +1091,7 @@ pub fn build_coding_deps(cx: &mut App) -> Option<CodingDeps> {
         tools: backend as Arc<dyn runner_core::backend::Tools>,
         trpc,
         token_store: Arc::new(api::token_store::TokenStore::new(data_dir.clone())),
+        user_id: account.user_id.clone(),
         account_id: account.id,
         settings,
         worktrees: Arc::new(coding::GitWorktrees),

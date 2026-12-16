@@ -3420,18 +3420,26 @@ fn a_brief_with_memories_writes_the_profiles_memory_dir() {
 /// who started the run, from the row's facts, never from its title.
 #[test]
 fn the_runs_origin_comes_from_the_rows_facts() {
+    let own_account = "u-own";
     let mut own = row("s-own", None);
     own.title = Some("queued by you at this computer".to_string());
-    assert_eq!(run_origin(&own, false), "from your account: this computer, the web, a phone or a program with your key");
-    assert_eq!(run_origin(&own, true), "run for another agent session");
+    own.user_id = Some("u-own".to_string());
+    assert_eq!(run_origin(&own, false, own_account), "from your account: this computer, the web, a phone or a program with your key");
+    assert_eq!(run_origin(&own, true, own_account), "run for another agent session");
+    // Another member's session (a shared one) on this device is not yours.
+    let mut theirs = own.clone();
+    theirs.user_id = Some("u-mira".to_string());
+    assert_eq!(run_origin(&theirs, false, own_account), "started by another member of your team");
+    theirs.user_id = None;
+    assert_eq!(run_origin(&theirs, false, own_account), "started by another member of your team", "no starter is nobody's own");
     let mut child = row("s-child", None);
     child.parent_id = Some("s-parent".to_string());
-    assert_eq!(run_origin(&child, false), "queued by another agent session");
+    assert_eq!(run_origin(&child, false, own_account), "queued by another agent session");
     let mut agent = row("s-agent", None);
     agent.agent_id = Some("a-1".to_string());
-    assert_eq!(run_origin(&agent, false), "queued by a team agent");
+    assert_eq!(run_origin(&agent, false, own_account), "queued by a team agent");
     let mut app = row("s-app", None);
     app.app_id = Some("app-1".to_string());
     app.agent_id = Some("a-1".to_string());
-    assert_eq!(run_origin(&app, false), "queued by an app");
+    assert_eq!(run_origin(&app, false, own_account), "queued by an app");
 }

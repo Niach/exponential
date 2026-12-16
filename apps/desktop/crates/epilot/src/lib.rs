@@ -508,6 +508,17 @@ pub fn set_run_origin(session_id: &str, origin: &str, persons_own: bool) {
     screen_run::set_origin(session_id, origin, persons_own);
 }
 
+pub use screen_run::Opener;
+
+/// #EXP-2804: a prompt went into `session_id`'s turn, written by `opener`:
+/// a yes for the person's screen continues into the next turn only when
+/// every prompt of it was the person's own.
+pub fn turn_prompt(session_id: &str, opener: Opener) {
+    if let Some(Ok(live)) = LIVE.get() {
+        live.host.turn_prompt(session_id, opener);
+    }
+}
+
 /// The run ended: its token is dead, its call in flight stopped (this waits
 /// for it to return, [`host::Host::end`]), its abort state gone, the lock
 /// released when it was the last user. A person run's desktop grant is

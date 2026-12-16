@@ -553,9 +553,10 @@ fn an_older_compositor_makes_no_space_and_is_asked_nothing() {
     let _ = std::fs::remove_dir_all(&faked.dir);
 }
 
-/// #EDE-126: the two ways a person run ends up on this process's own
-/// grant are errors for a space run: it has no hold, no gate and no
-/// Esc, so a person grant there would type on the person's seat.
+/// #EDE-126: the two ways a run would end up on this process's own grant
+/// are errors for a space run: it has no hold, no gate and no Esc, so a
+/// person grant there would type on the person's seat. #EXP-2804 (review
+/// S4): for a person run too: it works only through a grant minted for it.
 #[test]
 fn a_person_grant_never_stands_in_for_a_space_grant() {
     // `EDE_TOKEN` is a grant handed to this process: it cannot mint.
@@ -567,7 +568,8 @@ fn a_person_grant_never_stands_in_for_a_space_grant() {
         let refused = open_as(&faked.session, Some(admitted("epilot-test-space-p")), Target::Space(1)).err().unwrap();
         assert!(refused.contains("space grant"), "{refused}");
         assert_eq!(logged(faked), Vec::<String>::new(), "nothing was minted, created or driven");
-        assert!(faked.session.connect_as(Some("epilot-test-person-p")).is_ok(), "a person run still falls back");
+        let refused = faked.session.connect_as(Some("epilot-test-person-p")).err().unwrap();
+        assert_eq!(refused, NO_RUN_GRANT, "a person run never falls back to the process's grant");
         let _ = std::fs::remove_dir_all(&faked.dir);
     }
 }

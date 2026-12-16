@@ -119,6 +119,13 @@ impl EngineSession {
         self.send(EngineCommand::Deliver { message_id, text, fresh: false, author: PromptAuthor::Person });
     }
 
+    /// #EXP-2804: [`Self::deliver`] for a person's row by ANOTHER member
+    /// than this device's own (a teammate in a shared session): the agent
+    /// answers it, but it answers no Esc and continues no yes.
+    pub fn deliver_member(&self, message_id: String, text: String) {
+        self.send(EngineCommand::Deliver { message_id, text, fresh: false, author: PromptAuthor::Member });
+    }
+
     /// EXP-1896: [`Self::deliver`] for a row NO person wrote: a child's
     /// report, a CI wake, another session's message. Queued, sent and
     /// consumed the same way; it answers no Esc (the run's computer use

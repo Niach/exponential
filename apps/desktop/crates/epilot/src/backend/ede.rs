@@ -553,6 +553,19 @@ pub(crate) fn end_screen_run(session: &Session, run: &str, question: &str, keep:
     }
 }
 
+/// #EXP-2804 (review S4): a person run where this process cannot mint
+/// (no `system` on its root, a handed `EDE_TOKEN`).
+const NO_RUN_GRANT: &str = "Exponential Desktop gave this app no way to make this run its own grant on the person's screen; nothing was done.";
+
+/// #EXP-2804 (review S2): `run`'s yes ended where no desktop answers (its
+/// session is gone): what this process holds of it goes all the same (the
+/// allowed turn, the asking connection, the cached grants).
+pub(crate) fn forget_screen_run(run: &str) {
+    lock(&ALLOWED_TURNS).remove(run);
+    drop(lock(&YES_CONNECTIONS).remove(run));
+    lock(&RUN_GRANTS).remove(run);
+}
+
 /// #EXP-1925: the person run `run` ended: the grants minted for it end.
 /// Touches nothing when none was.
 pub(crate) fn end_run(run: &str) {
@@ -718,9 +731,11 @@ impl Session {
     fn connect_as(&self, run: Option<&str>) -> Result<Client, String> {
         let client = match run {
             None => self.connect()?,
+            // #EXP-2804 (review S4): a run works on the person's seat only
+            // through a grant minted for it, never this process's own.
             Some(run) => match self.connect_run(run, &CAPABILITIES, RUN_TIMING)? {
                 Some(client) => client,
-                None => self.connect()?,
+                None => return Err(NO_RUN_GRANT.to_string()),
             },
         };
         // #EXP-1514: a space grant is never a person run's: its scope is an

@@ -19,7 +19,9 @@ A change of the pick applies from a session's next start.
 
 ## Your own screen, for one run
 
-When you ask an agent about your own screen ("look at what I see", "click this for me"), it can ask to work there too. Exponential Desktop shows its own prompt for that; no program can press it for you, and you confirm it with Ctrl+Alt+Del. **Allow for this run** lets it see and control your screen for that reply. While you keep chatting at the computer, its next replies go on without asking again; when you have been away for a while, it asks again. **Don't allow** holds for that reply. A session that an app, a team agent or another session started asks every time, and the prompt says who started it.
+When you ask an agent about your own screen ("look at what I see", "click this for me"), it can ask to work there too. Exponential Desktop shows its own prompt for that; no program can press it for you, and you confirm it with Ctrl+Alt+Del. **Allow for this run** lets it see and control your screen for that reply. While you keep chatting at the computer, its next reply to a message you typed goes on without asking again; when you have been away for a while, it asks again. A reply to anything else (a teammate's message, another session's report, a CI result, a trigger) asks again, and the prompt says what woke it. **Don't allow** holds for that reply. A session that an app, a team agent, another session or another member started asks every time, and the prompt says who started it.
+
+Screen memory is separate: while it is on, the last ten minutes of your screen are kept only in the app's memory, never in files a run could read.
 
 - A session placed on your screen by **Display n** asks the same way before its first step there.
 - **Agent space only** is a hard no: nothing is asked.
