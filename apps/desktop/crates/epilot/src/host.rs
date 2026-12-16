@@ -917,7 +917,12 @@ impl Hosts {
         }
         self.openers.lock().unwrap().clear();
         self.spoken.lock().unwrap().clear();
-        screen_run::voice_ended(None);
+        // The readers' voice conversations end with the switch (their yes
+        // ended above); nobody else's conversation ever asks for one.
+        let readers: Vec<String> = self.remembers.lock().unwrap().iter().cloned().collect();
+        for session_id in readers {
+            screen_run::voice_ended(Some(&session_id));
+        }
         self.escaped.lock().unwrap().clear();
         let hosts: Vec<Arc<Host>> = self.hosts.lock().unwrap().values().cloned().collect();
         for host in hosts {
@@ -2616,8 +2621,9 @@ mod tests {
         assert!(hosts.memory_gate("talk-b", "Assistant").is_none());
         let first = voiced(&fake).unwrap();
         hosts.turn_ended("talk-b");
-        // Between two turns (Mute, a call, voice switched off, sign-out).
-        hosts.voice_over(None);
+        // Between two turns (Mute, a call, voice switched off, sign-out:
+        // every session's then; here this one's, other tests run beside it).
+        hosts.voice_over(Some("talk-b"));
         assert_eq!(fake.kept.lock().unwrap().as_slice(), [true, false], "the parked yes ended at the desktop");
         turn(&hosts, "talk-b", true, Opener::Own);
         assert!(hosts.memory_gate("talk-b", "Assistant").is_none());
@@ -2627,7 +2633,7 @@ mod tests {
         // In a spoken turn: the yes ends at once, and the turn asks again
         // as one turn.
         assert_eq!(fake.held.lock().unwrap().len(), 1);
-        hosts.voice_over(None);
+        hosts.voice_over(Some("talk-b"));
         assert!(fake.held.lock().unwrap().is_empty(), "the turn's yes ended with the conversation");
         rested(&hosts);
         assert!(hosts.memory_gate("talk-b", "Assistant").is_none());

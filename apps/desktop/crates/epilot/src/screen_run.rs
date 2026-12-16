@@ -359,6 +359,23 @@ pub(crate) mod tests {
         }
     }
 
+    /// #EXP-2818: utterance after utterance is ONE conversation (the same
+    /// id) until it ends; the next one is another.
+    #[test]
+    fn utterances_are_one_voice_conversation_until_it_ends() {
+        voice_said("voices-a");
+        let first = voice_of("voices-a").unwrap();
+        assert!(voice_takes("voices-a") && !voice_takes("voices-a"), "one utterance, one spoken turn");
+        voice_said("voices-a");
+        voice_said("voices-a");
+        assert_eq!(voice_of("voices-a"), Some(first.clone()));
+        assert_eq!(voice_ended(Some("voices-a")), ["voices-a"]);
+        assert_eq!(voice_of("voices-a"), None);
+        voice_said("voices-a");
+        assert!(voice_of("voices-a").is_some_and(|second| second != first));
+        voice_ended(Some("voices-a"));
+    }
+
     #[test]
     fn every_refusal_says_nothing_was_done() {
         for answer in [Answer::Declined, Answer::Busy, Answer::Locked, Answer::Timeout, Answer::Unavailable("update eDE".into()), Answer::Later(9)] {
