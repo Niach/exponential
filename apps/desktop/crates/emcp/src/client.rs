@@ -466,6 +466,8 @@ impl Client {
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::null())
                 .kill_on_drop(true);
+            // #EXP-2820: the server is the run's code, not the app's.
+            crate::spawn_policy::apply(command.as_std_mut()).map_err(|err| ClientError::Transport(format!("{}: could not start {} ({err})", spec.name, spec.command)))?;
             let mut child = command.spawn().map_err(|err| ClientError::Transport(format!("{}: could not start {} ({err})", spec.name, spec.command)))?;
             let stdin = child.stdin.take().ok_or_else(|| ClientError::Transport(format!("{}: no stdin", spec.name)))?;
             let stdout = child.stdout.take().ok_or_else(|| ClientError::Transport(format!("{}: no stdout", spec.name)))?;

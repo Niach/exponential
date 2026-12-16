@@ -113,18 +113,25 @@ extension SurfaceModel {
     public var focusedIndex: Int? { focusedId.flatMap { byId[$0] } }
 
     /// Move focus to `id` and ask the views to follow (`focusRequest`).
-    public func requestFocus(_ id: String, keyboard: Bool) {
+    /// `visible` overrides whether it rings (#EDE-301: an autofocused field
+    /// or a programmatic focus keeps the keyboard modality without the
+    /// outline); nil = `keyboard`.
+    public func requestFocus(_ id: String, keyboard: Bool, visible: Bool? = nil) {
         guard let i = byId[id] else { return }
-        setFocus(id, keyboard: keyboard)
+        setFocus(id, keyboard: keyboard, visible: visible)
         focusSerial += 1
         focusRequest = FocusRequest(id: id, index: i, keyboard: keyboard, serial: focusSerial)
     }
 
     /// The platform moved focus (a `@FocusState` change, a text field began
     /// / ended editing, a tap on a focusable view).
+    /// #EDE-301: the echo of the model's own request keeps its ring as
+    /// set; a text field the platform focused by itself (a tap) never rings.
     public func focusMoved(id: String, focused: Bool) {
         if focused {
-            setFocus(id, keyboard: keyboardFocus)
+            guard focusedId != id else { return }
+            let field = byId[id].flatMap { node($0) }?.isTextField ?? false
+            setFocus(id, keyboard: keyboardFocus, visible: field ? false : nil)
         } else if focusedId == id {
             setFocus(nil, keyboard: keyboardFocus)
         }
@@ -133,7 +140,7 @@ extension SurfaceModel {
     /// The model's focus moved: `focus` (+ `focus-visible` from the
     /// keyboard) follows; a toast with focus pauses; keyboard focus inside a
     /// hover-opened trigger is that trigger's `focus-visible` (it opens).
-    func setFocus(_ id: String?, keyboard: Bool) {
+    func setFocus(_ id: String?, keyboard: Bool, visible: Bool? = nil) {
         let prev = focusedId
         // VAPP-162: a held hold Button losing focus cancels the hold.
         if prev != id, let p = prev, let pi = byId[p], isHoldButton(nodes[pi]), isHeld(id: p) {
@@ -152,7 +159,7 @@ extension SurfaceModel {
         if let id {
             setInteraction(id) {
                 $0.focus = true
-                $0.focusVisible = keyboard
+                $0.focusVisible = visible ?? keyboard
             }
             if let toast = toastOwner(of: id) { toastHold(toast, "focus", true) }
         }

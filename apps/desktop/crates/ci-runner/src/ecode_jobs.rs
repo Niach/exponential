@@ -313,6 +313,12 @@ fn run_child(runner: &Runner, server: &str, command: &EcodeCommand, deadline: In
             });
         }
     }
+    // #EXP-2820: the job runs a pushed branch's steps; its child starts
+    // disclaimed on macOS (env cleared above). Each step is disclaimed again
+    // where it is spawned (ecode's runner).
+    if let Err(err) = ecode::spawn_policy::apply(&mut child, true) {
+        return refusal(&format!("This machine could not start the eCode job: {err}"));
+    }
     let mut child = match child.spawn() {
         Ok(child) => child,
         Err(err) => return refusal(&format!("This machine could not start the eCode job: {err}")),

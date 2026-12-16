@@ -749,7 +749,7 @@ fn open_files() -> Option<Vec<PathBuf>> {
     use wait_timeout::ChildExt;
     // -F n: one `n<path>` line per open file; -b: never block in the kernel
     // on a hung mount; -w: no warnings.
-    let mut child = Command::new("lsof")
+    let mut child = terminal::process::background_command(terminal::process::system_tool("lsof"))
         .args(["-n", "-b", "-w", "-F", "n"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

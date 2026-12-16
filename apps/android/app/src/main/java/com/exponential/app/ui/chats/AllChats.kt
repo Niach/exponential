@@ -6,6 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.exponential.app.data.api.AnswerInput
+import com.exponential.app.data.auth.ServerAccount
 import com.exponential.app.data.db.TeamEntity
 import com.exponential.app.data.db.UserEntity
 import com.exponential.app.domain.Chats
@@ -14,6 +15,7 @@ import com.exponential.app.domain.SessionTree
 import com.exponential.app.navigation.AccountScope
 import com.exponential.app.ui.components.FailedAction
 import com.exponential.app.ui.markdown.IssueRefTarget
+import java.net.URI
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -62,9 +64,10 @@ interface ChatsModel {
     fun accountOf(id: String): String? = null
 }
 
-/** Every signed-in server's [ChatsViewModel], each under its own account. */
+/** Every signed-in server's [ChatsViewModel], each under its own account;
+ *  [serverNames] = each one's name ([serverLabels]). */
 @Composable
-fun rememberAllChats(accountIds: List<String>): ChatsModel {
+fun rememberAllChats(accountIds: List<String>, serverNames: Map<String, String> = emptyMap()): ChatsModel {
     val parts = accountIds.map { id ->
         key(id) {
             var vm: ChatsViewModel? = null
@@ -73,7 +76,35 @@ fun rememberAllChats(accountIds: List<String>): ChatsModel {
         }
     }
     val scope = rememberCoroutineScope()
-    return remember(parts) { if (parts.size == 1) parts.single().second else AllChats(parts, scope) }
+    return remember(parts, serverNames) { if (parts.size == 1) parts.single().second else AllChats(parts, scope, serverNames) }
+}
+
+/**
+ * #EXP-2782: each signed-in account's server name for a row: its
+ * [ServerAccount.displayName]; where two share it, the host with its port;
+ * where two still share it (two people on one server), the email after it.
+ */
+fun serverLabels(accounts: List<ServerAccount>): Map<String, String> {
+    fun authority(a: ServerAccount) = runCatching { URI(a.instanceUrl).authority }.getOrNull() ?: a.instanceUrl
+    val byName = accounts.groupBy { it.displayName }
+    val first = accounts.associate { a -> a.id to if (byName.getValue(a.displayName).size > 1) authority(a) else a.displayName }
+    val byLabel = accounts.groupBy { first.getValue(it.id) }
+    return accounts.associate { a ->
+        val label = first.getValue(a.id)
+        a.id to if (byLabel.getValue(label).size > 1 && !a.userEmail.isNullOrBlank()) "$label (${a.userEmail})" else label
+    }
+}
+
+/**
+ * #EXP-2782 (two servers' Assistant rows looked identical): with two or more
+ * servers each pinning an Assistant row, every Assistant row carries its
+ * server's name ([Chats.AgentChatRow.server], read in the row's subtitle);
+ * with one such server nothing changes. [perServer] = (server name, rows).
+ */
+fun withAssistantServers(perServer: List<Pair<String?, List<Chats.AgentChatRow>>>): List<Chats.AgentChatRow> {
+    val servers = perServer.count { (_, rows) -> rows.any { it.assistant } }
+    if (servers < 2) return perServer.flatMap { it.second }
+    return perServer.flatMap { (name, rows) -> rows.map { if (it.assistant && name != null) it.copy(server = name) else it } }
 }
 
 /** [ChatsModel] over several servers: lists concatenated (the chats by
@@ -81,6 +112,7 @@ fun rememberAllChats(accountIds: List<String>): ChatsModel {
 class AllChats(
     private val parts: List<Pair<String, ChatsViewModel>>,
     private val scope: CoroutineScope,
+    private val serverNames: Map<String, String> = emptyMap(),
 ) : ChatsModel {
     private val models = parts.map { it.second }
 
@@ -116,7 +148,9 @@ class AllChats(
     override val chatList = merged({ it.chatList }) { all ->
         Chats.ChatList(all.flatMap { it.rows }.sortedByDescending { it.activityAt }, archived = all.sumOf { it.archived })
     }
-    override val agentRows = lists { it.agentRows }
+    override val agentRows = merged({ it.agentRows }) { all ->
+        withAssistantServers(all.mapIndexed { i, rows -> serverNames[parts[i].first] to rows })
+    }
     override val appRows = lists { it.appRows }
     override val rootFacts = maps { it.rootFacts }
     override val owned = merged<Set<String>, Set<String>>({ it.owned }) { all -> all.fold(emptySet()) { acc, s -> acc + s } }

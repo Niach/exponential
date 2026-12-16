@@ -1,0 +1,194 @@
+//! `exponential arc …` (#EXP-2807): this machine as the endpoint of the
+//! user's ARCs. The ARC backend kind ([`backend_arc::ArcKind`]) runs beside
+//! the Exponential accounts under the one daemon; these commands pair it and
+//! set it up. No Exponential account is needed.
+//!
+//! `arcd` is another name of this binary (a link to it): [`as_arcd`] turns
+//! `arcd <command>` into the command here.
+
+use std::path::Path;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use anyhow::{anyhow, bail};
+use backend_arc::{accounts, doctor, genui, voice_cli, ArcKind};
+use runner_core::backends::Registry;
+
+use super::{arc_migrate, reject_unknown_flags, CommandResult};
+use crate::context;
+
+/// The name the link to this binary has.
+pub const ARCD: &str = "arcd";
+
+/// The commands of `exponential arc` (and of `arcd`, which shares the rest
+/// with `exponential`).
+const COMMANDS: &[&str] = &["pair", "agent", "voice", "genui", "doctor", "caps", "migrate"];
+
+/// Whether this process was started under the name `arcd`.
+pub fn invoked_as_arcd() -> bool {
+    std::env::args_os()
+        .next()
+        .is_some_and(|name| Path::new(&name).file_stem().is_some_and(|stem| stem == ARCD))
+}
+
+/// `arcd <args>` as this binary's own command line. What is not ARC's or the
+/// service's stays as it is (`arcd daemon`, `arcd backends`, `arcd update`).
+pub fn as_arcd(args: Vec<String>) -> Vec<String> {
+    let to = |words: &[&str], rest: &[String]| -> Vec<String> {
+        words.iter().map(|word| word.to_string()).chain(rest.iter().cloned()).collect()
+    };
+    match args.first().map(String::as_str) {
+        None | Some("help" | "--help" | "-h") => to(&["arc", "help"], &[]),
+        Some("install") => to(&["arc", "install"], &args[1..]),
+        // Never `exponential uninstall`, which deletes the binary.
+        Some("uninstall") => to(&["daemon", "uninstall"], &args[1..]),
+        Some(command) if COMMANDS.contains(&command) => to(&["arc"], &args),
+        Some(_) => args,
+    }
+}
+
+/// The ARC kind of this binary.
+pub fn kind() -> ArcKind {
+    let binary = runner::self_update::BinaryStamp::now();
+    ArcKind {
+        speech_exe: runner_core::host::running_exe().ok(),
+        stop: Some(Arc::new(runner::daemon::shutdown_requested)),
+        renew: Some(Arc::new(move || binary.replaced())),
+    }
+}
+
+fn usage() -> String {
+    format!(
+        "\
+Your ARC answered by this computer, with your own claude or codex.
+
+Usage: exponential arc <command>   (or: arcd <command>)
+
+  arcd pair [flags]                 pair this computer with your phone
+  arcd install                      run at login; brings over an older arcd's pairing
+  arcd doctor                       check pairing, agent and speech
+  arcd caps                         what this build can do
+{}
+{}
+{}
+  arcd migrate [--dry-run] [--now]  move an older arcd's pairing into this runner
+  arcd migrate --rollback           put the older arcd back
+  arcd daemon | backends | update | uninstall
+                                    the machine's runner, shared with `exponential`
+
+pair flags: {}
+",
+        accounts::USAGE,
+        genui::USAGE,
+        voice_cli::USAGE,
+        backend_arc::kind::USAGE
+    )
+}
+
+pub fn run(args: &[String]) -> CommandResult {
+    let data = context::data_dir();
+    let rest = args.get(1..).unwrap_or_default();
+    match args.first().map(String::as_str) {
+        None | Some("help" | "--help" | "-h") => print!("{}", usage()),
+        Some("pair") => {
+            if let Some(old) = arc_migrate::legacy(&data) {
+                bail!(
+                    "an older arcd on this computer is paired already ({}): `arcd migrate` brings it over",
+                    old.display()
+                );
+            }
+            let mut add = vec!["add".to_string(), "arc".to_string()];
+            add.extend(rest.iter().cloned());
+            return super::backends::run(&add);
+        }
+        Some("install") => return install(&data, rest),
+        Some("migrate") => return arc_migrate::run(rest),
+        Some("doctor") => return doctor_command(&data),
+        Some("caps") => {
+            for cap in doctor::caps(true) {
+                println!("{cap}");
+            }
+        }
+        Some("agent") => println!("{}", accounts::cli(&data, rest).map_err(|err| anyhow!(err))?),
+        Some("genui") => println!("{}", genui::cli(&data, rest).map_err(|err| anyhow!(err))?),
+        Some("voice") => {
+            let exe = runner_core::host::running_exe()?;
+            let speak = |preview: &voice_cli::Preview| voice_cli::preview_with_worker(exe.clone(), preview);
+            println!("{}", voice_cli::cli(&data, rest, Some(&speak)).map_err(|err| anyhow!(err))?);
+        }
+        Some(other) => {
+            eprintln!("Unknown command `{other}`.\n");
+            print!("{}", usage());
+            return Ok(ExitCode::from(2));
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `arcd install`: an older arcd's pairing first, then the one service.
+fn install(data: &Path, args: &[String]) -> CommandResult {
+    reject_unknown_flags(args)?;
+    if arc_migrate::legacy(data).is_some() {
+        // It starts the service itself.
+        return arc_migrate::run(&[]);
+    }
+    super::daemon::run(&["install".to_string()])
+}
+
+fn doctor_command(data: &Path) -> CommandResult {
+    let registry = Registry::load(data).map_err(|err| anyhow!(err))?.unwrap_or_default();
+    println!("arcd {} ({})", crate::cli_version(), data.display());
+    match runner_core::host::daemon_pid(data) {
+        Some(pid) => println!("  ok   daemon       running (pid {pid})"),
+        None => println!("  ??   daemon       not running (`arcd install`)"),
+    }
+    let mut failed = false;
+    let mut paired = false;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    for entry in registry.backends.iter().filter(|entry| entry.kind == "arc") {
+        paired = true;
+        println!("{}:", entry.id);
+        for check in doctor::backend(entry, data, true, now) {
+            failed |= check.ok == Some(false);
+            println!("  {}", check.line());
+        }
+    }
+    if !paired {
+        failed = true;
+        match arc_migrate::legacy(data) {
+            Some(old) => println!("  FAIL pairing      an older arcd has it ({}): `arcd migrate`", old.display()),
+            None => println!("  FAIL pairing      none (`arcd pair`)"),
+        }
+    }
+    println!("genUI:");
+    for line in genui::status(data).lines() {
+        println!("  {line}");
+    }
+    Ok(ExitCode::from(u8::from(failed)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn arcd(line: &str) -> String {
+        as_arcd(line.split_whitespace().map(str::to_string).collect()).join(" ")
+    }
+
+    #[test]
+    fn arcds_commands_are_this_binarys() {
+        assert_eq!(arcd(""), "arc help");
+        assert_eq!(arcd("pair --name desk"), "arc pair --name desk");
+        assert_eq!(arcd("agent use claude work opus"), "arc agent use claude work opus");
+        assert_eq!(arcd("doctor"), "arc doctor");
+        assert_eq!(arcd("daemon --backend arc"), "daemon --backend arc");
+        assert_eq!(arcd("backends list"), "backends list");
+        assert_eq!(arcd("update"), "update");
+        assert_eq!(arcd("--version"), "--version");
+        assert_eq!(arcd("install"), "arc install");
+        // `exponential uninstall` would delete the binary.
+        assert_eq!(arcd("uninstall"), "daemon uninstall");
+    }
+}

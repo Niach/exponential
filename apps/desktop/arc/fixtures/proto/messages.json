@@ -1,0 +1,840 @@
+{
+  "audio": [
+    {
+      "fields": {
+        "opus": "f8fffe",
+        "seq": 0,
+        "stream": 1
+      },
+      "link_kind": 7,
+      "name": "audio_voice_take",
+      "plaintext": "01010000f8fffe"
+    },
+    {
+      "fields": {
+        "opus": "f8fffe",
+        "seq": 258,
+        "stream": 0
+      },
+      "link_kind": 7,
+      "name": "audio_mic",
+      "plaintext": "01000201f8fffe"
+    },
+    {
+      "fields": {
+        "frames": 51,
+        "stream": 128
+      },
+      "link_kind": 7,
+      "name": "audio_end_tts",
+      "plaintext": "02803300"
+    }
+  ],
+  "commands": [
+    {
+      "fields": {
+        "t": "talk.start",
+        "turn": 1
+      },
+      "link_kind": 3,
+      "name": "talk.start",
+      "plaintext": "10a261746a74616c6b2e7374617274647475726e01"
+    },
+    {
+      "fields": {
+        "t": "talk.end",
+        "turn": 1
+      },
+      "link_kind": 3,
+      "name": "talk.end",
+      "plaintext": "10a261746874616c6b2e656e64647475726e01"
+    },
+    {
+      "fields": {
+        "t": "talk.cancel",
+        "turn": 300
+      },
+      "link_kind": 3,
+      "name": "talk.cancel",
+      "plaintext": "10a261746b74616c6b2e63616e63656c647475726e19012c"
+    },
+    {
+      "fields": {
+        "ask": "a-7",
+        "option": 1,
+        "t": "ask.answer",
+        "turn": 2
+      },
+      "link_kind": 3,
+      "name": "ask.answer",
+      "plaintext": "10a461746a61736b2e616e737765726361736b63612d37666f7074696f6e01647475726e02"
+    },
+    {
+      "fields": {
+        "ask": "a-7",
+        "option": 0,
+        "t": "ask.answer"
+      },
+      "link_kind": 3,
+      "name": "ask.answer_no_turn",
+      "plaintext": "10a361746a61736b2e616e737765726361736b63612d37666f7074696f6e00"
+    },
+    {
+      "fields": {
+        "t": "ping"
+      },
+      "link_kind": 3,
+      "name": "ping",
+      "plaintext": "10a161746470696e67"
+    },
+    {
+      "fields": {
+        "lang": "de",
+        "t": "voice.new",
+        "wizard": 3
+      },
+      "link_kind": 3,
+      "name": "voice.new",
+      "plaintext": "10a3617469766f6963652e6e65776677697a61726403646c616e67626465"
+    },
+    {
+      "fields": {
+        "line": 0,
+        "t": "voice.rec.start",
+        "wizard": 3
+      },
+      "link_kind": 3,
+      "name": "voice.rec.start",
+      "plaintext": "10a361746f766f6963652e7265632e73746172746677697a61726403646c696e6500"
+    },
+    {
+      "fields": {
+        "line": 0,
+        "t": "voice.rec.end",
+        "wizard": 3
+      },
+      "link_kind": 3,
+      "name": "voice.rec.end",
+      "plaintext": "10a361746d766f6963652e7265632e656e646677697a61726403646c696e6500"
+    },
+    {
+      "fields": {
+        "t": "voice.make",
+        "wizard": 3
+      },
+      "link_kind": 3,
+      "name": "voice.make",
+      "plaintext": "10a261746a766f6963652e6d616b656677697a61726403"
+    },
+    {
+      "fields": {
+        "t": "voice.cancel",
+        "wizard": 3
+      },
+      "link_kind": 3,
+      "name": "voice.cancel",
+      "plaintext": "10a261746c766f6963652e63616e63656c6677697a61726403"
+    },
+    {
+      "fields": {
+        "t": "voice.preview",
+        "voice": "builtin"
+      },
+      "link_kind": 3,
+      "name": "voice.preview",
+      "plaintext": "10a261746d766f6963652e7072657669657765766f696365676275696c74696e"
+    },
+    {
+      "fields": {
+        "el": 2,
+        "frame": 258,
+        "surface": 4000000001,
+        "t": "display.tap"
+      },
+      "link_kind": 3,
+      "name": "display.tap",
+      "plaintext": "10a461746b646973706c61792e74617067737572666163651aee6b2801656672616d6519010262656c02"
+    },
+    {
+      "fields": {
+        "surface": 4000000001,
+        "t": "display.close"
+      },
+      "link_kind": 3,
+      "name": "display.close",
+      "plaintext": "10a261746d646973706c61792e636c6f736567737572666163651aee6b2801"
+    }
+  ],
+  "description": "CBOR and binary message bodies (docs/proto.md). `relay_plain` = amendments 7: LOCAL/DISPLAY envelopes and whether the phone forwards them in `direction`. `plaintext` = sealed plaintext (type u8 | body) with the link kind that carries it; `fields` = the decoded map (byte strings as hex). Encoders write \"t\" first, then fields in spec order, definite lengths, shortest ints; decoders accept any order and ignore unknown keys. `ignored` must decode without error and be ignored.",
+  "events": [
+    {
+      "fields": {
+        "s": "thinking",
+        "t": "state"
+      },
+      "link_kind": 3,
+      "name": "state",
+      "plaintext": "11a261746573746174656173687468696e6b696e67"
+    },
+    {
+      "fields": {
+        "t": "reply",
+        "text": "Merged. CI is green.",
+        "turn": 1
+      },
+      "link_kind": 3,
+      "name": "reply",
+      "plaintext": "11a36174657265706c79647475726e016474657874744d65726765642e20434920697320677265656e2e"
+    },
+    {
+      "fields": {
+        "ask": "a-7",
+        "options": [
+          "Yes",
+          "Not now"
+        ],
+        "t": "ask",
+        "text": "Ship it?"
+      },
+      "link_kind": 3,
+      "name": "ask",
+      "plaintext": "11a461746361736b6361736b63612d37647465787468536869702069743f676f7074696f6e738263596573674e6f74206e6f77"
+    },
+    {
+      "fields": {
+        "priority": 2,
+        "t": "notify",
+        "text": "Build failed",
+        "title": "CI"
+      },
+      "link_kind": 3,
+      "name": "notify",
+      "plaintext": "11a46174666e6f74696679657469746c6562434964746578746c4275696c64206661696c6564687072696f7269747902"
+    },
+    {
+      "fields": {
+        "priority": 1,
+        "t": "notify",
+        "text": "Hi"
+      },
+      "link_kind": 3,
+      "name": "notify_no_title",
+      "plaintext": "11a36174666e6f746966796474657874624869687072696f7269747901"
+    },
+    {
+      "fields": {
+        "t": "pong"
+      },
+      "link_kind": 3,
+      "name": "pong",
+      "plaintext": "11a1617464706f6e67"
+    },
+    {
+      "fields": {
+        "final": false,
+        "t": "transcript",
+        "text": "ship the",
+        "turn": 3
+      },
+      "link_kind": 3,
+      "name": "transcript",
+      "plaintext": "11a461746a7472616e736372697074647475726e0364746578746873686970207468656566696e616cf4"
+    },
+    {
+      "fields": {
+        "final": true,
+        "t": "transcript",
+        "text": "ship the fix",
+        "turn": 3
+      },
+      "link_kind": 3,
+      "name": "transcript_final",
+      "plaintext": "11a461746a7472616e736372697074647475726e0364746578746c7368697020746865206669786566696e616cf5"
+    },
+    {
+      "fields": {
+        "g": "tasks",
+        "items": [
+          {
+            "meta": "ARC-4",
+            "state": "doing",
+            "title": "Pair the ARC"
+          },
+          {
+            "state": "todo",
+            "title": "Glance screens"
+          }
+        ],
+        "t": "glance"
+      },
+      "link_kind": 3,
+      "name": "glance_tasks",
+      "plaintext": "11a3617466676c616e63656167657461736b73656974656d7382a3657469746c656c50616972207468652041524365737461746565646f696e67646d657461654152432d34a2657469746c656e476c616e63652073637265656e7365737461746564746f646f"
+    },
+    {
+      "fields": {
+        "g": "ci",
+        "items": [
+          {
+            "meta": "2m",
+            "state": "passed",
+            "title": "main"
+          }
+        ],
+        "t": "glance"
+      },
+      "link_kind": 3,
+      "name": "glance_ci",
+      "plaintext": "11a3617466676c616e63656167626369656974656d7381a3657469746c65646d61696e65737461746566706173736564646d65746162326d"
+    },
+    {
+      "fields": {
+        "default": "builtin",
+        "items": [
+          {
+            "id": "builtin",
+            "lang": "auto",
+            "name": "Standard"
+          },
+          {
+            "id": "0123456789abcdef",
+            "lang": "de",
+            "name": "My voice"
+          }
+        ],
+        "t": "voices"
+      },
+      "link_kind": 3,
+      "name": "voices",
+      "plaintext": "11a3617466766f69636573656974656d7382a3626964676275696c74696e646e616d65685374616e64617264646c616e67646175746fa36269647030313233343536373839616263646566646e616d65684d7920766f696365646c616e676264656764656661756c74676275696c74696e"
+    },
+    {
+      "fields": {
+        "lang": "en",
+        "lines": [
+          "Hi, it's me.",
+          "Thanks a lot!"
+        ],
+        "t": "voice.lines",
+        "wizard": 3
+      },
+      "link_kind": 3,
+      "name": "voice.lines",
+      "plaintext": "11a461746b766f6963652e6c696e65736677697a61726403646c616e6762656e656c696e6573826c48692c2069742773206d652e6d5468616e6b732061206c6f7421"
+    },
+    {
+      "fields": {
+        "line": 0,
+        "ok": true,
+        "t": "voice.take",
+        "wizard": 3
+      },
+      "link_kind": 3,
+      "name": "voice.take_ok",
+      "plaintext": "11a461746a766f6963652e74616b656677697a61726403646c696e6500626f6bf5"
+    },
+    {
+      "fields": {
+        "line": 1,
+        "ok": false,
+        "reason": "quiet",
+        "t": "voice.take",
+        "wizard": 3
+      },
+      "link_kind": 3,
+      "name": "voice.take_quiet",
+      "plaintext": "11a561746a766f6963652e74616b656677697a61726403646c696e6501626f6bf466726561736f6e657175696574"
+    },
+    {
+      "fields": {
+        "t": "voice.making",
+        "wizard": 3
+      },
+      "link_kind": 3,
+      "name": "voice.making",
+      "plaintext": "11a261746c766f6963652e6d616b696e676677697a61726403"
+    },
+    {
+      "fields": {
+        "name": "My voice",
+        "t": "voice.done",
+        "voice": "0123456789abcdef",
+        "wizard": 3
+      },
+      "link_kind": 3,
+      "name": "voice.done",
+      "plaintext": "11a461746a766f6963652e646f6e656677697a6172640365766f6963657030313233343536373839616263646566646e616d65684d7920766f696365"
+    },
+    {
+      "fields": {
+        "reason": "takes",
+        "t": "voice.failed",
+        "wizard": 3
+      },
+      "link_kind": 3,
+      "name": "voice.failed",
+      "plaintext": "11a361746c766f6963652e6661696c65646677697a6172640366726561736f6e6574616b6573"
+    },
+    {
+      "fields": {
+        "el": 2,
+        "frame": 258,
+        "ok": true,
+        "surface": 4000000001,
+        "t": "display.ack"
+      },
+      "link_kind": 3,
+      "name": "display.ack",
+      "plaintext": "11a561746b646973706c61792e61636b67737572666163651aee6b2801656672616d6519010262656c02626f6bf5"
+    },
+    {
+      "fields": {
+        "el": 0,
+        "frame": 0,
+        "ok": false,
+        "surface": 7,
+        "t": "display.ack"
+      },
+      "link_kind": 3,
+      "name": "display.ack_stale",
+      "plaintext": "11a561746b646973706c61792e61636b677375726661636507656672616d650062656c00626f6bf4"
+    }
+  ],
+  "handshake_payloads": [
+    {
+      "cert": null,
+      "ed25519_pk": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+      "name": "no_cert",
+      "payload": "a101582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7"
+    },
+    {
+      "cert": "63657274",
+      "ed25519_pk": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+      "name": "with_cert",
+      "payload": "a201582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7024463657274"
+    }
+  ],
+  "ignored": [
+    {
+      "name": "unknown_type",
+      "plaintext": "7e0102"
+    },
+    {
+      "name": "unknown_event_t",
+      "plaintext": "11a261746564616e6365617801"
+    }
+  ],
+  "local": [
+    {
+      "body": "a26174657472757374646b65797381582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+      "fields": {
+        "keys": [
+          "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7"
+        ],
+        "t": "trust"
+      },
+      "name": "trust"
+    },
+    {
+      "body": "a3617468656e64706f696e74636b6579582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7646e616d65646465736b",
+      "fields": {
+        "key": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+        "name": "desk",
+        "t": "endpoint"
+      },
+      "name": "endpoint"
+    },
+    {
+      "body": "a4617468656e64706f696e74636b6579582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7646e616d65646465736b65636865636b01",
+      "fields": {
+        "check": 1,
+        "key": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+        "name": "desk",
+        "t": "endpoint"
+      },
+      "name": "endpoint_check"
+    },
+    {
+      "body": "a361746474696d6564756e69781a6b1e88c062747a183c",
+      "fields": {
+        "t": "time",
+        "tz": 60,
+        "unix": 1797163200
+      },
+      "name": "time"
+    },
+    {
+      "body": "a361746474696d6564756e69780062747a39012b",
+      "fields": {
+        "t": "time",
+        "tz": -300,
+        "unix": 0
+      },
+      "name": "time_negative_tz"
+    },
+    {
+      "body": "a3617464636572746463657274589a000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f9091929394959697989964757365725820a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "fields": {
+        "cert": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f90919293949596979899",
+        "t": "cert",
+        "user": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+      },
+      "name": "cert"
+    },
+    {
+      "body": "a26174677265766f6b65646472657673815889000306090c0f1215181b1e2124272a2d303336393c3f4245484b4e5154575a5d606366696c6f7275787b7e8184878a8d909396999c9fa2a5a8abaeb1b4b7babdc0c3c6c9cccfd2d5d8dbdee1e4e7eaedf0f3f6f9fcff0205080b0e1114171a1d202326292c2f3235383b3e4144474a4d505356595c5f6265686b6e7174777a7d808386898c8f929598",
+      "fields": {
+        "revs": [
+          "000306090c0f1215181b1e2124272a2d303336393c3f4245484b4e5154575a5d606366696c6f7275787b7e8184878a8d909396999c9fa2a5a8abaeb1b4b7babdc0c3c6c9cccfd2d5d8dbdee1e4e7eaedf0f3f6f9fcff0205080b0e1114171a1d202326292c2f3235383b3e4144474a4d505356595c5f6265686b6e7174777a7d808386898c8f929598"
+        ],
+        "t": "revoked"
+      },
+      "name": "revoked"
+    },
+    {
+      "body": "a26174677265766f6b6564647265767380",
+      "fields": {
+        "revs": [],
+        "t": "revoked"
+      },
+      "name": "revoked_none"
+    },
+    {
+      "body": "a161746d646973706c61792e636c656172",
+      "fields": {
+        "t": "display.clear"
+      },
+      "name": "display_clear"
+    },
+    {
+      "body": "a161746f646973706c61792e72656672657368",
+      "fields": {
+        "t": "display.refresh"
+      },
+      "name": "display_refresh"
+    },
+    {
+      "body": "a261746f646973706c61792e7265667265736865696e70757401",
+      "fields": {
+        "input": 1,
+        "t": "display.refresh"
+      },
+      "name": "display_refresh_input"
+    },
+    {
+      "body": "a561746f646973706c61792e7265667265736865696e7075740161771901d261681901d265726f756e64f5",
+      "fields": {
+        "h": 466,
+        "input": 1,
+        "round": true,
+        "t": "display.refresh",
+        "w": 466
+      },
+      "name": "display_refresh_screen_round"
+    },
+    {
+      "body": "a561746f646973706c61792e7265667265736865696e70757401617719017061681901c065726f756e64f4",
+      "fields": {
+        "h": 448,
+        "input": 1,
+        "round": false,
+        "t": "display.refresh",
+        "w": 368
+      },
+      "name": "display_refresh_screen_rect"
+    },
+    {
+      "body": "a361746762617474657279637063741857686368617267696e67f4",
+      "fields": {
+        "charging": false,
+        "pct": 87,
+        "t": "battery"
+      },
+      "name": "battery"
+    },
+    {
+      "body": "a361746673746174757368656e64706f696e74582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7667365616c6564f5",
+      "fields": {
+        "endpoint": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+        "sealed": true,
+        "t": "status"
+      },
+      "name": "status"
+    },
+    {
+      "body": "a461746673746174757368656e64706f696e74582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7667365616c6564f466726561736f6e69636572745f63617073",
+      "fields": {
+        "endpoint": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+        "reason": "cert_caps",
+        "sealed": false,
+        "t": "status"
+      },
+      "name": "status_refused"
+    },
+    {
+      "body": "a361746673746174757368656e64706f696e74f6667365616c6564f4",
+      "fields": {
+        "endpoint": null,
+        "sealed": false,
+        "t": "status"
+      },
+      "name": "status_none"
+    },
+    {
+      "body": "a761746873657474696e6773646c616e67646175746f65766f696365676275696c74696e6a6272696768746e657373185065736f756e64183c6768617074696373f5666176617461726570696e6e61",
+      "fields": {
+        "avatar": "pinna",
+        "brightness": 80,
+        "haptics": true,
+        "lang": "auto",
+        "sound": 60,
+        "t": "settings",
+        "voice": "builtin"
+      },
+      "name": "settings"
+    },
+    {
+      "body": "a261746c73657474696e67732e736574646c616e67626465",
+      "fields": {
+        "lang": "de",
+        "t": "settings.set"
+      },
+      "name": "settings_set_lang"
+    },
+    {
+      "body": "a361746c73657474696e67732e73657465766f696365703031323334353637383961626364656665736f756e6400",
+      "fields": {
+        "sound": 0,
+        "t": "settings.set",
+        "voice": "0123456789abcdef"
+      },
+      "name": "settings_set_voice_sound"
+    }
+  ],
+  "local_lenient": [
+    {
+      "body": "a561746f646973706c61792e7265667265736865696e70757401617719017061681901c065726f756e64f5",
+      "fields": {
+        "input": 1,
+        "t": "display.refresh"
+      },
+      "name": "display_refresh_screen_round_not_square"
+    },
+    {
+      "body": "a561746f646973706c61792e7265667265736865696e707574016177190170616819040165726f756e64f4",
+      "fields": {
+        "input": 1,
+        "t": "display.refresh"
+      },
+      "name": "display_refresh_screen_too_large"
+    }
+  ],
+  "relay": [
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+      "channel": "chat",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b80202035820808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+      "kind": 2,
+      "name": "handshake"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d",
+      "channel": "chat",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8020303581e000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d",
+      "kind": 3,
+      "name": "sealed"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2021222324252627",
+      "channel": "call",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b80207035828000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2021222324252627",
+      "kind": 7,
+      "name": "sealed_audio"
+    }
+  ],
+  "relay_plain": [
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "8701010100010080",
+      "channel": "chat",
+      "direction": "to_arc",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8020603488701010100010080",
+      "forward": true,
+      "kind": 6,
+      "name": "display"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a161746d646973706c61792e636c656172",
+      "channel": "chat",
+      "direction": "to_arc",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802050351a161746d646973706c61792e636c656172",
+      "forward": true,
+      "kind": 5,
+      "name": "display_clear"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a161746f646973706c61792e72656672657368",
+      "channel": "chat",
+      "direction": "to_endpoint",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802050353a161746f646973706c61792e72656672657368",
+      "forward": true,
+      "kind": 5,
+      "name": "display_refresh"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a261746f646973706c61792e7265667265736865696e70757401",
+      "channel": "chat",
+      "direction": "to_endpoint",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8020503581aa261746f646973706c61792e7265667265736865696e70757401",
+      "forward": true,
+      "kind": 5,
+      "name": "display_refresh_input"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a561746f646973706c61792e7265667265736865696e7075740161771901d261681901d265726f756e64f5",
+      "channel": "chat",
+      "direction": "to_endpoint",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8020503582ba561746f646973706c61792e7265667265736865696e7075740161771901d261681901d265726f756e64f5",
+      "forward": true,
+      "kind": 5,
+      "name": "display_refresh_screen_round"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a561746f646973706c61792e7265667265736865696e70757401617719017061681901c065726f756e64f4",
+      "channel": "chat",
+      "direction": "to_endpoint",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8020503582ba561746f646973706c61792e7265667265736865696e70757401617719017061681901c065726f756e64f4",
+      "forward": true,
+      "kind": 5,
+      "name": "display_refresh_screen_rect"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a561746f646973706c61792e7265667265736865696e70757401617719017061681901c065726f756e64f5",
+      "channel": "chat",
+      "direction": "to_endpoint",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8020503582ba561746f646973706c61792e7265667265736865696e70757401617719017061681901c065726f756e64f5",
+      "forward": true,
+      "kind": 5,
+      "name": "display_refresh_screen_invalid"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "80",
+      "channel": "chat",
+      "direction": "to_endpoint",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b80206034180",
+      "forward": false,
+      "kind": 6,
+      "name": "dropped_display_to_endpoint"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a161746f646973706c61792e72656672657368",
+      "channel": "chat",
+      "direction": "to_arc",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802050353a161746f646973706c61792e72656672657368",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_refresh_to_arc"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a161746d646973706c61792e636c656172",
+      "channel": "chat",
+      "direction": "to_endpoint",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802050351a161746d646973706c61792e636c656172",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_clear_to_endpoint"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a26174657472757374646b65797381582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+      "channel": "chat",
+      "direction": "to_arc",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b80205035831a26174657472757374646b65797381582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_trust"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a3617468656e64706f696e74636b6579582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7646e616d656178",
+      "channel": "chat",
+      "direction": "to_arc",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b80205035839a3617468656e64706f696e74636b6579582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7646e616d656178",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_endpoint"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a361746474696d6564756e69781a6b49d20062747a183c",
+      "channel": "chat",
+      "direction": "to_arc",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802050357a361746474696d6564756e69781a6b49d20062747a183c",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_time"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a361746463657274646365727441016475736572582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+      "channel": "chat",
+      "direction": "to_arc",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b80205035836a361746463657274646365727441016475736572582029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_cert"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a26174677265766f6b65646472657673814102",
+      "channel": "chat",
+      "direction": "to_arc",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802050353a26174677265766f6b65646472657673814102",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_revoked"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a361746673746174757368656e64706f696e74f6667365616c6564f4",
+      "channel": "chat",
+      "direction": "to_endpoint",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8020503581ca361746673746174757368656e64706f696e74f6667365616c6564f4",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_status"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a261746873657474696e6773646c616e67646175746f",
+      "channel": "chat",
+      "direction": "to_endpoint",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b802050356a261746873657474696e6773646c616e67646175746f",
+      "forward": true,
+      "kind": 5,
+      "name": "settings_to_endpoint"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a261746c73657474696e67732e736574646c616e6762656e",
+      "channel": "chat",
+      "direction": "to_arc",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b80205035818a261746c73657474696e67732e736574646c616e6762656e",
+      "forward": false,
+      "kind": 5,
+      "name": "dropped_settings_set_to_arc"
+    }
+  ]
+}

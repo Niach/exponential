@@ -25,7 +25,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use crate::agent::CodingAgent;
-use crate::doctor::{check_tool, output_with_timeout, Tool};
+use crate::doctor::{agent_output_with_timeout, check_tool, Tool};
 use crate::settings::Settings;
 
 /// The device-command kind, byte-identical with the server's `createCommand`
@@ -114,7 +114,7 @@ pub fn update_agent(
     cmd.env("PATH", &path_env).arg("update");
     // The updaters detect a terminal to draw progress; a plain pipe gets the
     // line-mode output, which is what lands in the log on failure.
-    let output = output_with_timeout(cmd, UPDATE_TIMEOUT).map_err(|err| {
+    let output = agent_output_with_timeout(cmd, UPDATE_TIMEOUT).map_err(|err| {
         if err.kind() == std::io::ErrorKind::TimedOut {
             format!(
                 "{} update did not finish within {} minutes.",

@@ -3,6 +3,9 @@
 //! #EXP-2304) instead.
 
 fn main() {
+    // #EXP-2820: a test helper, never shipped: the plain spawn policy (the
+    // hosts install the disclaiming one; without any, macOS refuses).
+    ecode::spawn_policy::install(|_, _| Ok(()));
     if let Some(code) = ci_runner::ecode_job_main() {
         std::process::exit(code);
     }

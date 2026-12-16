@@ -1,0 +1,440 @@
+# ARC wire v1
+
+The protocol between the ARC, the phone and an agent endpoint. It is frozen
+in #ARC-3 ("ARC wire v1: frozen" + amendments 1–15). Changing it needs a v2
+or the lead's OK. The reference implementation is `crates/arc-proto`; the
+test vectors are in `fixtures/proto/*.json` (all byte strings are lowercase
+hex). Every implementation (firmware, phones, `arcd`, bridge) replays those
+vectors byte for byte.
+
+Regenerate or check the vectors:
+
+```sh
+cargo test -p arc-proto --test fixtures                    # fails on drift
+ARC_PROTO_BLESS=1 cargo test -p arc-proto --test fixtures  # rewrites them
+```
+
+## Roles and keys
+
+- **ARC** = Noise initiator. **Endpoint** = the agent endpoint the user
+  picked: a runner (`arcd`) or the phone itself (local model, bridge
+  backends). When the phone is not the endpoint it only relays, and it can't
+  read sealed frames.
+- Every party has an ed25519 identity (its eNet key). Its Noise static key
+  is the X25519 form of that key, as libsodium's
+  `crypto_sign_ed25519_{pk,sk}_to_curve25519` computes it:
+  - public = the Montgomery u of the Edwards point (rejecting small-order
+    and non-prime-order points);
+  - secret = `clamp(SHA-512(seed)[0..32])`.
+  - `arc_proto::identity::{ed25519_pk_to_x25519, ed25519_sk_to_x25519}`;
+    vectors in `identity.json` (`x25519_*`) and `handshake.json`
+    (`static_*`).
+
+## GATT
+
+Service `8d3f0001-5b1e-4c6a-9b7e-2c0a6f3c1a00`; characteristics
+`8d3f00NN-5b1e-4c6a-9b7e-2c0a6f3c1a00`.
+
+Since amendments 11 (#ARC-18) the link is not bonded: access is gated by the
+Noise session. Without one, only identity (02) and HANDSHAKE framing on 04/05
+are served; SEALED, LOCAL, DISPLAY and OTA need an established session, and a
+connection with no session after 10 s is dropped. (Before: every
+characteristic needed an LESC-bonded, encrypted, MITM-protected link.)
+
+| NN | name | props | content |
+|---|---|---|---|
+| 02 | identity | read | `IdentityRecord` |
+| 03 | command | (removed in v1) | |
+| 04 | uplink | notify | link frames ARC → phone |
+| 05 | downlink | write, write-no-rsp | link frames phone → ARC |
+| 06 | display | write-no-rsp | link frames of kind DISPLAY only |
+
+The phone requests an ATT MTU of 247. Each GATT value carries MTU − 3 bytes.
+
+## IdentityRecord
+
+`ver u8 = 1 | ed25519_pk [32] | p256_pk [65, SEC1 uncompressed] | ed_sig [64] | p256_sig_len u8 | p256_sig DER`, at most 235 B.
+
+- `signed_bytes = "arc/identity/v1" ‖ ed25519_pk ‖ p256_pk`
+- `ed_sig` = Ed25519(ed25519 key, `signed_bytes`). Verifiers use strict
+  verification.
+- `p256_sig` = ECDSA-P256-SHA256 with the #CHRM-8 device key over
+  `signed_bytes`, DER-encoded (≤ 72 B). This binds the ed25519 key to the
+  device key.
+
+`IdentityRecord::{sign, encode, decode, verify}`. Vector: `identity.json`,
+including invalid records and the error each must produce.
+
+## Link frames
+
+One GATT value is one fragment: `hdr u8 | seq u8 | body…`.
+
+- `hdr`: bit 7 = FIRST, bit 6 = LAST, bits 0-5 = kind.
+- `seq` is a message counter per direction and per characteristic. It
+  wraps, and every fragment of one message carries the same value.
+- A reassembled body is at most 4096 B.
+- The reassembler starts a message on FIRST. When a FIRST arrives while
+  another message is incomplete, that message is dropped. A non-FIRST
+  fragment whose seq or kind doesn't match the message in progress (or
+  that arrives with none in progress) drops the message and is rejected
+  (`gap`). A lost *middle* fragment can't be detected here, because all
+  fragments share `seq` and carry no index; the AEAD, Noise or CBOR layer
+  above rejects the short message instead.
+- An empty body is a single FIRST|LAST fragment.
+
+| kind | name | body |
+|---|---|---|
+| 0x01 | HELLO | `proto_ver u8 = 1 \| max_msg u16 LE \| features u32 LE` (trailing bytes ignored) |
+| 0x02 | HANDSHAKE | a Noise message |
+| 0x03 | SEALED | a transport message whose plaintext is not audio |
+| 0x04 | CLOSE | `code u8`: `0x10` pairing (amendments 11: the ARC shows a pairing code and drops a connection that isn't pairing; back off 30 s, retry only once the advert has no tag) |
+| 0x05 | LOCAL | plaintext CBOR, phone ↔ ARC only ([LOCAL](#local-messages)) |
+| 0x06 | DISPLAY | plaintext display list (#CHRM-4), display characteristic only |
+| 0x07 | SEALED_AUDIO | a transport message whose plaintext is AUDIO or AUDIO_END |
+
+Unknown kinds are reassembled and then ignored. Code:
+`frame::{fragment, Fragmenter, Reassembler, Hello, Close}`. Vectors:
+`frames.json` has every kind, an empty body, multi-fragment messages at
+MTU 247 and 23, and `reassembly` step lists with the expected result of
+each push (pending | message | gap | too_large).
+
+## Handshake
+
+`Noise_XX_25519_ChaChaPoly_BLAKE2b`, prologue `"arc/noise/v1"`. The ARC
+initiates on connect and whenever the endpoint changes.
+
+- msg1 → `e`, empty payload (a non-empty one is ignored)
+- msg2 ← `e, ee, s, es`, payload = CBOR `{1: endpoint ed25519_pk (bstr 32), 2: device cert (bstr, optional until #ARC-5)}`
+- msg3 → `s, se`, payload = CBOR `{1: ARC ed25519_pk, 2: cert (optional)}`
+
+Each side checks that the peer's Noise static key equals the X25519 form
+of the payload's ed25519 key. It then asks its trust policy about that
+key:
+
+- On the ARC, the policy is the endpoint list the phone writes over LOCAL
+  `trust`, until #ARC-5 certificates replace it.
+- On the endpoint, it is the #ARC-5 registry.
+
+`noise::Initiator::{start, read_msg2}` and
+`noise::Responder::{respond, read_msg3}` take the trust callback. They
+return `Established { peer, handshake_hash, transport }`.
+
+Vector: `handshake.json`. It has both identities, fixed ephemerals
+(`*_with_ephemeral`, feature `test-vectors`, tests only), the three
+messages, both payloads, the 64-byte handshake hash and the split keys
+`k1` (ARC → endpoint) and `k2` (endpoint → ARC). The generator also checks
+these against snow's own transport.
+
+## Transport
+
+After Split, `k1` carries ARC → endpoint and `k2` carries endpoint → ARC.
+
+`ctr u64 LE | ChaCha20-Poly1305-IETF(k, nonce = 00 00 00 00 ‖ ctr LE, aad = empty, plaintext)`
+
+- The overhead is 24 B. Counter 2^64 − 1 is reserved.
+- The counter is explicit, so audio over lossy, reordering eNet datagrams
+  still decrypts.
+- The receiver keeps a 64-message replay window: the newest counter and
+  the 63 below it. It rejects a counter it has already seen, or one more
+  than 63 behind the newest (`replay`). The window only advances after a
+  message authenticates, so a forgery can't burn a counter.
+- Counters start at 0 for each handshake. Every reconnect re-handshakes,
+  so a key is never reused across connections.
+
+`transport::{Transport, Sender, Receiver, ReplayWindow}`. Vector:
+`transport.json` has messages in both directions and a `receive` sequence
+with out-of-order, replayed, too-old, tampered and truncated messages and
+the expected result of each (ok | replay | decrypt | malformed).
+
+## Sealed plaintext
+
+`type u8 | body`. Unknown types and unknown `"t"` values are ignored, not
+treated as errors.
+
+| type | name | body |
+|---|---|---|
+| 0x01 | AUDIO | `stream u8 \| seq u16 LE \| Opus frame` (16 kHz mono, 20 ms). Streams 0x00-0x7F: ARC → endpoint (mic); 0x80-0xFF: endpoint → ARC (TTS) |
+| 0x02 | AUDIO_END | `stream u8 \| frames u16 LE` |
+| 0x10 | COMMAND | CBOR map, ARC → endpoint |
+| 0x11 | EVENT | CBOR map, endpoint → ARC |
+| 0x12 | PAIR | `proof[32]`, phone → ARC: the first transport message of a session started from a scanned QR ([Scan to connect](#scan-to-connect)) |
+
+AUDIO and AUDIO_END travel in SEALED_AUDIO link frames; everything else
+travels in SEALED frames (`Sealed::link_kind`).
+
+**COMMAND** `"t"`:
+
+- `talk.start {turn}`
+- `talk.end {turn}`
+- `talk.cancel {turn}`
+- `ask.answer {ask, option, turn?}`
+- `ping`
+- Amendments 13 (#ARC-20), the voice wizard and preview:
+  - `voice.new {wizard: uint, lang: "de"|"en"}`: start the wizard;
+    `wizard` is allocated by the ARC.
+  - `voice.rec.start {wizard, line: uint}`: line `line` (0-based) is being
+    read; mic AUDIO on stream **0x01** follows (the talk profile, seq from
+    0; talk turns stay on 0x00). Again for the same line = a retake.
+  - `voice.rec.end {wizard, line}`
+  - `voice.make {wizard}`: make the voice from the good takes.
+  - `voice.cancel {wizard}`: drop it; the endpoint deletes every take
+    (takes only ever live in memory).
+  - `voice.preview {voice: text}`: say a short line in that voice on the
+    TTS streams, with no `reply` EVENT.
+- Amendments 15 (#ARC-34), [input on painted surfaces](#input-on-painted-surfaces):
+  - `display.tap {surface: u32, frame?: u16, el: u16}`: a tap on element `el`
+    of the surface's input table, or the orange key on its primary element.
+    `frame` is the last frame presented on the ARC; a tap without one is
+    checked against the current table (amendments 17), and its ack names the
+    frame of the last one sent.
+  - `display.close {surface: u32}`: the person left the surface.
+
+**EVENT** `"t"`:
+
+- `state {s: "idle"|"listening"|"thinking"|"speaking"}`
+- `reply {turn, text}`
+- `ask {ask, text, options[]}`
+- `notify {title?, text, priority}`
+- `pong`
+- `transcript {turn, text, final: bool}`: live speech-to-text of the user's
+  own turn while talking; the last one has `final: true`.
+- `glance {g, items: [{title, state, meta?}]}`, `g` ∈ `tasks` | `ci`
+  (unknown `g` ignored): at most 8 items, every text ≤ 120 B; `state` is
+  `todo` | `doing` | `done` (tasks) or `running` | `passed` | `failed` (ci).
+  Each replaces the previous glance of the same `g`; the endpoint sends it
+  after the handshake and whenever the module changes.
+- Amendments 13 (#ARC-19/#ARC-20):
+  - `voices {items: [{id, name, lang}], default}`: the user's voices on
+    the endpoint, at most 16, `name` ≤ 40 B, `lang` ∈ `de` | `en` | `auto`;
+    `builtin` ("Standard", `auto`) first. Sent after the handshake and on
+    every change. The ARC keeps only its selected `voice` id (amendments 12).
+  - `voice.lines {wizard, lang, lines: [text ≤ 120 B]}`: six lines to read.
+  - `voice.take {wizard, line, ok: bool, reason?}`: `reason` (with `ok:
+    false`) ∈ `quiet` | `loud` | `short` | `long` | `empty`.
+  - `voice.making {wizard}`
+  - `voice.done {wizard, voice, name}`: the new voice, named "My voice"
+    ("My voice 2", …); a fresh `voices` follows.
+  - `voice.failed {wizard, reason}`: `takes` (fewer than three good takes) |
+    `busy` | `unavailable` | `error`. The wizard is over.
+- Amendments 15: `display.ack {surface, frame, el, ok: bool}`, sent at once
+  with the tap's own fields. `ok: true` = accepted, its action started;
+  `ok: false` = dropped as stale.
+
+Field types:
+
+| field | type |
+|---|---|
+| `turn` | uint, allocated by the ARC |
+| `ask` | text, the endpoint's id |
+| `option` | uint, an index into `options` |
+| `options` | [text] |
+| `priority` | uint: 0 low, 1 normal, 2 high |
+| `s`, `title`, `text` | text |
+
+Every text field is at most 1000 B.
+
+CBOR rules:
+
+- Encoders write `"t"` first, then the fields in the order listed above.
+  Lengths are definite and integers use their shortest form.
+- Decoders accept any key order and ignore unknown keys.
+- Phones map these fields to #ARC-8's bridge shape: `turnId` as a string,
+  the option as its text, the priority as a string.
+
+`sealed::{Sealed, Command, Event, State, Priority}`. Vectors are in
+`messages.json`: `commands`, `events`, `audio` and `ignored`.
+
+## LOCAL messages
+
+Plaintext CBOR in LOCAL frames, between the phone and the ARC only, with
+`"t"` first. Unknown `"t"` values are ignored.
+
+Phone → ARC:
+
+- `trust {keys: [bstr 32]}`: the endpoint ed25519 keys the ARC trusts.
+- `endpoint {key: bstr 32, name: text, check?: uint}`: the endpoint the user
+  picked. Amendments 16 (#ARC-24): `check: 1` = the phone saw the picked
+  computer come back on the relay after a disconnect (a restarted runner, or
+  a network gap: the phone can't tell). The ARC sends a sealed `ping` at once:
+  a `pong` within 3 s changes nothing (a running turn carries on); no answer
+  starts a new handshake, and an ARC already waiting for one with its last
+  msg1 ≥ 15 s old sends msg1 again. On its own, after any COMMAND with no
+  sealed traffic back for 2 s, the ARC pings too; no `pong` 3 s later = a new
+  handshake and the turn ends with "Not connected". Older firmware ignores
+  `check`; endpoints already answer `ping`.
+- `time {unix: uint, tz: int (minutes)}`
+- `cert {cert: bstr, user: bstr 32}`: the ARC's own #ARC-5 certificate
+  (`docs/registry.md`). The first one pins `user`; a cert for another user
+  is refused until a factory reset.
+- `revoked {revs: [bstr]}`: signed #ARC-5 revocations, kept permanently.
+
+After both HELLOs the phone sends `time`, `cert`, `revoked`, `trust`
+(only for an ARC with no pinned user: dev and tests), then `endpoint`.
+
+ARC → phone:
+
+- `battery {pct: uint, charging: bool}`
+- `status {endpoint: bstr 32 | null, sealed: bool, reason?: text}`:
+  `reason` only when `sealed` is false because the endpoint was refused:
+  `cert_layout` | `cert_user` | `cert_key` | `cert_sig` | `cert_caps` |
+  `cert_expired` | `revoked` | `untrusted`, and from amendments 11
+  `pair_proof` (the PAIR proof doesn't match), `pair_expired` (the QR's
+  secret was used or expired) and `owned` (another user is pinned).
+  Phones show it in the device row; unknown values as "refused".
+- `display.refresh {input?: uint, w?: uint, h?: uint, round?: bool}`: a DISPLAY part was missing, didn't
+  decode, or its `asset_id` isn't the ARC's asset pack; from amendments 15 also
+  once after every established session. The endpoint answers with a
+  keyframe, or with `display.clear` when it has no surface (the phone as
+  the endpoint always does: it paints none). `input` ≥ 1 (amendments 15) =
+  the ARC takes input tables; without it none may be sent in this session.
+  `w`, `h`, `round` (amendments 17): [the ARC's screen](#the-arcs-screen).
+
+Phone → ARC also: `display.clear {}`: the ARC drops its current surface and
+goes back to its own screens. The phone sends a DISPLAY keyframe after every
+(re)connect, right after `endpoint`.
+
+Amendments 12 (#ARC-21), the live settings sync:
+
+- ARC → phone `settings {…}`: the full snapshot, after `endpoint` on
+  connect and whenever a setting changes on the ARC.
+- Phone → ARC `settings.set {key: value, …}`: a partial update; the ARC
+  applies it and answers with a fresh `settings` (the ack). The last write
+  to reach the ARC wins; the ARC is the source of truth.
+- Keys, in this order: `lang` text `auto` | `de` | `en` (one per ARC, `auto`
+  by default), `voice` text (a voice id; the list lives on the endpoints),
+  `brightness` uint 0–100, `sound` uint 0–100, `haptics` bool, `avatar`
+  text. Unknown keys are ignored and kept out of the snapshot; a known key
+  with a bad type or range is dropped (`local::Settings`).
+- Like every LOCAL message after amendments 11, these need an established
+  session.
+
+`local::Local`. Vectors: `messages.json` `local`, and `local_lenient`: valid
+messages with values a decoder ignores (`fields` = what is left).
+
+## Input on painted surfaces
+
+Amendments 15 (#ARC-34, #ARC-35). The
+endpoint with the session paints the surface and gets its taps.
+
+- The input table travels in the DISPLAY message (flag bit 1; eui-micro's
+  `micro-display.md`): the surface's id (u32, not 0) and its elements. An
+  endpoint sends it only after `display.refresh {input ≥ 1}` in this session.
+- Every show gets a new surface id; diffs and keyframes of the same surface
+  keep it, and its frame number keeps counting over a `display.refresh`.
+- After `display.close` the surface is over for that ARC, as if the endpoint
+  had none: no keyframe on a new session, `display.clear` on a
+  `display.refresh`, until the next show. A close for another id is ignored.
+- A tap is dropped (`display.ack {ok: false}`) when `surface` isn't the
+  current one or `frame` is older (u16, wrapping) than the frame its table,
+  or the element's content or action, came from.
+- Endpoints answer `ping` with `pong`: the ARC takes a missing one (5 s), or a
+  missing `display.ack` (3 s), as a lost endpoint and starts a new handshake.
+
+## The ARC's screen
+
+Amendments 17 (#ARC-43). Every `display.refresh` carries the ARC's screen: `w`
+and `h` in device px and `round` (a circle, then `w` = `h`; false = a
+rectangle). StopWatch: 466, 466, true. Waveshare 368×448: 368, 448, false.
+
+- **All or nothing:** one missing or of the wrong type, an edge outside
+  128–1024, or `round` with `w` ≠ `h`, and the endpoint ignores all three. It
+  still answers.
+- No screen = the 466 × 466 round layout, byte for byte as before; 466/466/true
+  gives the same bytes.
+- The latest `display.refresh` counts. Another screen than before lays the same
+  surface out again and sends a keyframe: same surface id, the next `frame`, a
+  new input table. A tap on a frame from before it is stale.
+- DISPLAY has no size field: a keyframe's patches tile the endpoint's canvas
+  from (0, 0), and their extent is its size.
+
+## Scan to connect
+
+Amendments 11 (#ARC-18). Vectors:
+`pairing.json`; `pairing::{QrLink, tag, proof, verify_proof, arc_name}`.
+
+- **The QR** is a link: `https://agentremotecontrols.com/a#1` + unpadded
+  base64url(`ed_pk[32] ‖ secret[16]`), 99 characters. `1` is the format
+  version. `secret` is fresh per QR, single use, valid 3 minutes, at most 5
+  failed attempts, never written to flash.
+- **The advert** while the QR shows: flags + 128-bit service data (AD `0x21`)
+  on the ARC service UUID = `tag = BLAKE2b-512(secret)[0..4]`. The UUID list
+  and the name move to the scan response. The name is `ARC-` + uppercase hex
+  of `ed_pk[0..2]`.
+- **The session:** HELLO, LOCAL `time` and `endpoint` (the phone's own key; no
+  `trust` needed while the QR shows), then Noise XX as above. The phone
+  aborts unless the ARC's static is the X25519 form of the QR's `ed_pk`.
+  Its first transport message is PAIR, `proof = BLAKE2b-keyed(key = secret,
+  msg = h)` with a 32-byte output, `h` = the handshake hash; the ARC checks it
+  in constant time. Then the phone certifies the ARC and sends LOCAL `cert`;
+  the ARC answers `status {endpoint: phone, sealed: true}`. A failure is
+  `status {sealed: false, reason: pair_proof | pair_expired | owned}`
+  (`owned` may come after msg2 or after `cert`).
+- **A forgotten ARC** scanned again is certified after its revocation, which
+  brings it back on every device (`docs/registry.md`).
+
+## Over eNet
+
+When the phone is not the endpoint, it relays between the ARC and the
+runner. The envelope is CBOR
+`{1: ARC ed25519_pk (bstr 32), 2: link kind (2 HANDSHAKE | 3 SEALED | 5 LOCAL | 6 DISPLAY | 7 SEALED_AUDIO), 3: bytes}`,
+where `bytes` is the reassembled link message body. SEALED_AUDIO goes on
+eNet's `call` channel (datagrams); everything else goes on `chat`. The
+phone routes by link kind and never decrypts.
+
+Amendments 7 (#ARC-6): the endpoint also lays out what the ARC shows.
+Envelope kinds 5 LOCAL and 6 DISPLAY are plain (unsealed) and go on `chat`
+too, and the phone enforces their direction:
+
+| kind | endpoint → ARC | phone → endpoint |
+| --- | --- | --- |
+| 6 DISPLAY | forwarded (eui-micro frames) | dropped |
+| 5 LOCAL `display.clear` | forwarded | dropped |
+| 5 LOCAL `display.refresh` | dropped | forwarded unchanged, every key included (the ARC asks for a keyframe) |
+| 5 LOCAL `settings` | dropped | forwarded, and the app gets it too (amendments 13: the endpoint speaks in the ARC's `lang` and `voice`) |
+| any other LOCAL | dropped | dropped |
+
+`relay::{Envelope, Channel, Direction, forwards, kind_forwards}`. Vectors:
+`messages.json` `relay` (sealed kinds) and `relay_plain` (LOCAL/DISPLAY,
+forwarded and dropped cases).
+
+### The app's voices (amendments 14, #ARC-21)
+
+In relay mode the phone can't read or write the ARC's sealed session, so
+the app's voice list, rename, delete, sample and wizard talk to the runner
+endpoint directly, on eNet `chat`:
+
+- A message is `AV1` ‖ a sealed plaintext (type byte + body, as above), so
+  COMMAND 0x10, EVENT 0x11, AUDIO 0x01 and AUDIO_END 0x02 code the same.
+  Like the live feed's `AF1` it can't be taken for an envelope (a CBOR map)
+  or a pairing message.
+- No Noise layer: eNet authenticates the peer, and the endpoint's access
+  list admits only the user's current devices.
+- Phone → endpoint, COMMAND:
+  - `voices.get {}` → `voices`;
+  - `voice.rename {voice, name ≤ 40 B}` → copied to the user's other
+    computers (the newer `meta.updated` wins); a fresh `voices` to this
+    phone, every phone that asked, and every sealed ARC;
+  - `voice.delete {voice}` → here and a tombstone everywhere; a fresh
+    `voices` likewise;
+  - `builtin` is never renamed or deleted;
+  - the wizard, with amendments 13's fields: `voice.new {wizard, lang}`
+    (`wizard` picked by the phone), `voice.rec.start`, AUDIO on stream
+    0x01 (Opus 16 kHz / 20 ms, seq from 0) + AUDIO_END `{0x01, n}`,
+    `voice.rec.end`, `voice.make`, `voice.cancel`. AUDIO rides `chat` (a
+    take must arrive whole). One wizard per endpoint across ARCs and phones,
+    else `voice.failed busy`; a phone that goes away loses its wizard;
+  - `voice.preview {voice}` → `voice.sample`.
+- Endpoint → phone, EVENT: `voices`, `voice.lines`, `voice.take`,
+  `voice.making`, `voice.done`, `voice.failed` (amendments 13), and
+  - `voice.sample {voice, wav: bstr}`: 16 kHz mono 16-bit WAV, ≤ 10 s
+    (≤ 320 044 B, under eNet chat's 1 MiB), played on the phone;
+  - `voice.error {op, voice, reason}`: `op` = `list` | `rename` | `delete`
+    | `preview`, `reason` = `unknown` | `builtin` | `name` | `busy` |
+    `unavailable`.
+- "Use this voice" in the app is LOCAL `settings.set {voice}` to the ARC
+  (amendments 12), like the watch's tap.
+- The phone as the endpoint makes no voices (it speaks with the system
+  voice): to the ARC it lists only `builtin` and answers `voice.new` with
+  `voice.failed unavailable`.
+
+`voice_wire`. Vectors: `voice_wire.json`.

@@ -134,6 +134,26 @@ fn dry() -> bool {
     false
 }
 
+/// The launch inbox: each prepared launch a pickup step hands over starts
+/// its engine (the agent process) and answers the step.
+fn serve_launches(inbox: flume::Receiver<LaunchRequest>, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        while let Ok((prepared, reply)) = inbox.recv_async().await {
+            let hosted = in_three_hops(
+                cx,
+                |cx| coding_flow::begin_host(prepared, cx),
+                |start| async move { start.run() },
+                coding_flow::finish_host,
+            )
+            .await;
+            let _ = reply.send(
+                hosted.map(|session| -> Arc<dyn LiveEngine> { Arc::new(session) }),
+            );
+        }
+    })
+    .detach();
+}
+
 /// Stand the host up (once, from [`crate::steer_wiring::install`], after the
 /// `Store` exists): the launch inbox plus the collection watches that
 /// schedule a pass.
@@ -160,21 +180,7 @@ pub(crate) fn install(cx: &mut App) {
         replan: false,
         hosted: HostedCache::default(),
     });
-    cx.spawn(async move |cx| {
-        while let Ok((prepared, reply)) = inbox.recv_async().await {
-            let hosted = in_three_hops(
-                cx,
-                |cx| coding_flow::begin_host(prepared, cx),
-                |start| async move { start.run() },
-                coding_flow::finish_host,
-            )
-            .await;
-            let _ = reply.send(
-                hosted.map(|session| -> Arc<dyn LiveEngine> { Arc::new(session) }),
-            );
-        }
-    })
-    .detach();
+    serve_launches(inbox, cx);
     let Some(store) = Store::try_global(cx).cloned() else {
         return;
     };
@@ -1362,6 +1368,28 @@ enum StepOutcome {
 /// How long a FAILED step waits before the same step is planned again.
 const STEP_RETRY: Duration = Duration::from_secs(30);
 
+/// A test that starts a real engine runs its steps on threads of their
+/// own: a launch step blocks until the foreground answers
+/// ([`launch_fn`]), and the test executor runs background work on the
+/// foreground's thread.
+#[cfg(test)]
+thread_local! {
+    static STEPS_ON_THREADS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// One blocking step off the foreground.
+async fn run_blocking_step(cx: &gpui::AsyncApp, step: impl FnOnce() -> StepOutcome + Send + 'static) -> StepOutcome {
+    #[cfg(test)]
+    if STEPS_ON_THREADS.get() {
+        let (done, outcome) = flume::bounded(1);
+        std::thread::spawn(move || {
+            let _ = done.send(step());
+        });
+        return outcome.recv_async().await.unwrap_or(StepOutcome::Failed);
+    }
+    cx.background_executor().spawn(async move { step() }).await
+}
+
 /// Run one blocking pickup step on the background executor with
 /// `session_id` marked in flight, then plan again. A step that changed
 /// nothing parks the session at `at` (its [`fingerprint`] when planned).
@@ -1375,7 +1403,7 @@ fn spawn_step(
     host.in_flight.insert(session_id.clone());
     host.begun.insert(session_id.clone(), Instant::now());
     cx.spawn(async move |cx| {
-        let outcome = cx.background_executor().spawn(async move { step() }).await;
+        let outcome = run_blocking_step(cx, step).await;
         let failed = matches!(outcome, StepOutcome::Failed);
         let _ = cx.update(|cx| {
             let host = cx.global_mut::<PickupHost>();
@@ -1580,6 +1608,210 @@ mod tests {
         });
         std::mem::forget(dir);
         let _ = cx.add_window_view(|_, _| gpui::Empty);
+    }
+
+    /// The login's server for [`the_logins_agent_starts_while_a_local_desktop_is_open`]:
+    /// every tRPC call answered (a launch's own by name, the rest with a
+    /// bare txid) and recorded as `<procedure> <body>`; anything else (the
+    /// shape sync) is closed unanswered, like a server not there.
+    fn login_server() -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = Arc::clone(&calls);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let seen = Arc::clone(&seen);
+                std::thread::spawn(move || {
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                    let (mut buf, mut chunk) = (Vec::new(), [0u8; 8192]);
+                    let mut wanted = None::<usize>;
+                    while let Ok(n) = stream.read(&mut chunk) {
+                        if n == 0 {
+                            break;
+                        }
+                        buf.extend_from_slice(&chunk[..n]);
+                        if wanted.is_none() {
+                            if let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                                let head = String::from_utf8_lossy(&buf[..end]).to_ascii_lowercase();
+                                let length = head
+                                    .lines()
+                                    .find_map(|line| line.strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok()))
+                                    .unwrap_or(0);
+                                wanted = Some(end + 4 + length);
+                            }
+                        }
+                        if wanted.is_some_and(|wanted| buf.len() >= wanted) {
+                            break;
+                        }
+                    }
+                    let request = String::from_utf8_lossy(&buf).to_string();
+                    let path = request.split_whitespace().nth(1).unwrap_or_default().to_string();
+                    let Some(procedure) = path.strip_prefix("/api/trpc/").map(|p| p.split('?').next().unwrap_or_default().to_string()) else {
+                        return;
+                    };
+                    let body = request.split_once("\r\n\r\n").map(|(_, body)| body.to_string()).unwrap_or_default();
+                    seen.lock().unwrap().push(format!("{procedure} {body}"));
+                    let data = match procedure.as_str() {
+                        "sessions.brief" => r#"{"brief":"Say hello.","teamPrompt":null,"agentInstructions":null,"parentBranch":null}"#,
+                        "mcpServers.resolveForLaunch" => r#"{"servers":[],"skipped":[],"warnings":[],"members":[]}"#,
+                        "skills.resolveForLaunch" => r#"{"skills":[],"skipped":[]}"#,
+                        "users.mintPersonalApiKey" => r#"{"key":"expu_stand_in","id":"k1"}"#,
+                        _ => r#"{"txid":"1"}"#,
+                    };
+                    let json = format!(r#"{{"result":{{"data":{data}}}}}"#);
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{json}",
+                        json.len()
+                    );
+                });
+            }
+        });
+        (base, calls)
+    }
+
+    /// #EXP-2782: while the app shows a Local desktop, a queued session of
+    /// the LOGIN starts its agent: the pass claims it on the login's server
+    /// and the engine spawns the agent CLI in that session's own directory.
+    /// The agent is a stand-in (the engine tests' `fake-claude.sh` behind a
+    /// wrapper answering the doctor's `--version` and `auth status`): no
+    /// real agent, no real credentials.
+    #[gpui::test]
+    fn the_logins_agent_starts_while_a_local_desktop_is_open(cx: &mut gpui::TestAppContext) {
+        use std::os::unix::fs::PermissionsExt;
+        use sync::protocol::{RowKey, ShapeMessage};
+        cx.executor().allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().to_path_buf();
+        let (base, calls) = login_server();
+        let auth = api::AuthStore::load(data_dir.clone());
+        let user: api::AuthUser = serde_json::from_value(serde_json::json!({"id": "u1", "email": "u1@example.com"})).unwrap();
+        let login = auth.sign_in(&base, "token", &user).unwrap();
+
+        // The stand-in agent.
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/tests/fixtures/claude");
+        let started = data_dir.join("agent-started");
+        let wrapper = data_dir.join("bin").join("claude");
+        std::fs::create_dir_all(wrapper.parent().unwrap()).unwrap();
+        std::fs::write(
+            &wrapper,
+            format!(
+                "#!/bin/sh\ncase \"$1\" in\n--version) echo '9.9.9 (Claude Code)'; exit 0;;\n\
+auth) echo '{{\"loggedIn\": true, \"authMethod\": \"claude.ai\"}}'; exit 0;;\nesac\n\
+pwd > '{started}.tmp' && mv '{started}.tmp' '{started}'\n\
+EXP_FAKE_CLAUDE_DIR='{scenario}' exec sh '{fake}' \"$@\"\n",
+                started = started.display(),
+                scenario = fixtures.join("basic").display(),
+                fake = fixtures.join("fake-claude.sh").display(),
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        coding::Settings {
+            claude_path: wrapper.to_string_lossy().into_owned(),
+            repos_root: data_dir.join("repos").to_string_lossy().into_owned(),
+            ..coding::Settings::default()
+        }
+        .save(&coding::Settings::default_path(&data_dir))
+        .unwrap();
+        // One claude profile: the doctor reads sign-in per profile (the
+        // stand-in answers `auth status` signed in), and none = disabled.
+        coding::agent_profiles::create(&data_dir, coding::CodingAgent::Claude).unwrap();
+
+        // The login's rows: one session queued on this device. A clear
+        // tree: no key holder runs here, and a sealed tree would wait for
+        // one on every write (`sealing::sealer`, 20 s each).
+        let db = api::account_db_path(&data_dir, &login.id);
+        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+        let device = steer::persistent_device_id(&data_dir);
+        let sqlite = sync::store::ShapeStore::open(&db).unwrap();
+        let put = |shape: &str, rows: Vec<serde_json::Value>| {
+            let inserts: Vec<ShapeMessage> = rows
+                .iter()
+                .map(|row| ShapeMessage::Insert { key: RowKey::Single(row["id"].as_str().unwrap().to_string()), value: row.as_object().unwrap().clone() })
+                .collect();
+            sqlite.apply_batch(sync::shapes::shape_by_name(shape).unwrap(), &inserts, None).unwrap();
+        };
+        put("teams", vec![serde_json::json!({"id": "t1", "name": "Team", "slug": "team"})]);
+        put(
+            "sessions",
+            vec![serde_json::json!({
+                "id": "q1", "root_id": "q1", "team_id": "t1", "user_id": "u1", "device_id": device,
+                "status": "queued", "cli": "claude", "title": "Stand-in", "clear_tree": true, "digest": {"messages": []}
+            })],
+        );
+        sqlite.mark_live(&["teams", "sessions", "messages", "events", "users", "agents"]).unwrap();
+
+        cx.update(|cx| {
+            cx.set_global(crate::AuthContext { auth: auth.clone(), client: Arc::new(api::AuthClient::new()), data_dir: data_dir.clone() });
+            let store = Store::open(cx, None, None);
+            cx.set_global(store.clone());
+            store
+                .connect(
+                    sync::AccountSyncConfig {
+                        account_id: login.id.clone(),
+                        base_url: login.instance_url.clone(),
+                        db_path: db.clone(),
+                        token: Arc::new(|| None),
+                        shapes: None,
+                    },
+                    cx,
+                )
+                .unwrap();
+            crate::steer_wiring::install_runtime_for_test(cx);
+            let (launches, inbox) = flume::unbounded();
+            cx.set_global(PickupHost {
+                launches,
+                live: Arc::new(pickup::LiveRegistry::default()),
+                in_flight: HashSet::new(),
+                begun: HashMap::new(),
+                stalled: HashMap::new(),
+                scheduled: false,
+                boot_swept: true,
+                reclaim_retry: false,
+                hosted_messages_at: 0,
+                move_events_at: 0,
+                awaiting_hydrate: false,
+                planning: false,
+                hosted: HostedCache::default(),
+                replan: false,
+            });
+            serve_launches(inbox, cx);
+            STEPS_ON_THREADS.set(true);
+            crate::local_desktops::install(data_dir.join("desktops"), cx);
+            assert!(crate::local_desktops::enter_current(cx));
+            assert!(queries::active_account(cx).is_some_and(|account| account.is_local()), "the app shows the Local desktop");
+        });
+
+        // Passes run until the agent process is up (the rows beside the
+        // desktop land first).
+        let mut cwd = None;
+        let deadline = std::time::Instant::now() + Duration::from_secs(120);
+        while std::time::Instant::now() < deadline {
+            cx.update(schedule);
+            cx.run_until_parked();
+            if let Ok(dir) = std::fs::read_to_string(&started) {
+                cwd = Some(dir.trim().to_string());
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let cwd = cwd.unwrap_or_else(|| panic!("the agent never started; the login's server saw {:?}", calls.lock().unwrap()));
+        // In the login's session q1: its scratch directory, its claim on
+        // the login's server naming this device.
+        assert!(cwd.ends_with("/scratch/q1/q1"), "{cwd}");
+        assert!(std::fs::canonicalize(&cwd).unwrap().starts_with(std::fs::canonicalize(&data_dir).unwrap()), "{cwd}");
+        let calls = calls.lock().unwrap().clone();
+        let claim = calls.iter().find(|call| call.starts_with("sessions.claim ")).expect("claimed on the login's server");
+        assert!(claim.contains(r#""sessionId":"q1""#) && claim.contains(&format!(r#""deviceId":"{device}""#)), "{claim}");
+        cx.update(|cx| {
+            assert!(queries::active_account(cx).is_some_and(|account| account.is_local()), "still showing the Local desktop");
+            assert!(cx.global::<PickupHost>().live.contains_live("q1"), "the engine is live");
+        });
+        std::mem::forget(dir);
     }
 
     /// #EXP-2659: while a hosted launch starts its engine (`run`), the

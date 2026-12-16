@@ -74,6 +74,7 @@ import { LIMITS } from "../src/limits"
 import { treeGuideDepth, treeGuides } from "../src/tree-guides"
 import { treeKey, treeRows, type TreeKeyRow } from "../src/tree"
 import { conformanceManifest } from "../src/conformance"
+import { focusRingFixture } from "../src/focus-ring"
 import styleJson from "../catalog/style.json" with { type: "json" }
 import localeJson from "../catalog/locale.json" with { type: "json" }
 import type { CatalogSource, ComponentDef, ExtensionDef, FlatComponent, NestedNode, PropSchema, UiNode } from "../src/types"
@@ -3187,6 +3188,7 @@ function renderFiles(): Record<string, string> {
     "fixtures/qr-code.json": json(qrCases(readJson<QrCaseFile>(`fixtures/qr-code.json`))),
     "fixtures/zoom.json": json(zoomCases(readJson<ZoomCaseFile>(`fixtures/zoom.json`))),
     "fixtures/ci-log.json": json(ciLogFixture(HEADER)),
+    "fixtures/focus-ring.json": json(focusRingFixture(HEADER)),
     "fixtures/job-graph.json": json(jobGraphFixture(HEADER)),
     "fixtures/specimens.json": json(renderSpecimens(cases, readJson<NestedNode>(`fixtures/demo-surface.json`))),
     ...themeOutputs,

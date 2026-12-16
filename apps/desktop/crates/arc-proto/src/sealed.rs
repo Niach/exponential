@@ -1,0 +1,883 @@
+//! What a transport message carries: `type u8 | body`.
+//!
+//! - `0x01` AUDIO `stream u8 | seq u16 LE | Opus frame` (16 kHz mono, 20 ms;
+//!   ARC → endpoint streams 0x00-0x7F, endpoint → ARC 0x80-0xFF)
+//! - `0x02` AUDIO_END `stream u8 | frames u16 LE`
+//! - `0x10` COMMAND (ARC → endpoint), CBOR map, [`Command`]
+//! - `0x11` EVENT (endpoint → ARC), CBOR map, [`Event`]
+//! - `0x12` PAIR (phone → ARC, amendments 11): `proof[32]`
+//!   ([`crate::pairing::proof`]), the first transport message of a session
+//!   started from a scanned QR
+//!
+//! Unknown types and unknown `"t"` values decode to `Unknown` and are
+//! ignored, not errors. AUDIO and AUDIO_END travel in SEALED_AUDIO link
+//! frames ([`Sealed::link_kind`]).
+
+use ciborium::Value;
+
+use crate::cbor::{self, entry, text, uint};
+use crate::frame::Kind;
+use crate::{Error, Result};
+
+pub const TYPE_AUDIO: u8 = 0x01;
+pub const TYPE_AUDIO_END: u8 = 0x02;
+pub const TYPE_COMMAND: u8 = 0x10;
+pub const TYPE_EVENT: u8 = 0x11;
+pub const TYPE_PAIR: u8 = 0x12;
+/// The last ARC → endpoint (mic) stream id; higher ids are endpoint → ARC (TTS).
+pub const MAX_UPLINK_STREAM: u8 = 0x7f;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Sealed {
+    Audio {
+        stream: u8,
+        seq: u16,
+        opus: Vec<u8>,
+    },
+    AudioEnd {
+        stream: u8,
+        frames: u16,
+    },
+    Command(Command),
+    Event(Event),
+    /// Scan to connect: the proof that this phone saw the ARC's QR.
+    Pair {
+        proof: [u8; crate::pairing::PROOF_LEN],
+    },
+    /// A type this version doesn't know: ignore it.
+    Unknown(u8),
+}
+
+impl Sealed {
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        let mut v = Vec::new();
+        match self {
+            Sealed::Audio { stream, seq, opus } => {
+                v.extend_from_slice(&[TYPE_AUDIO, *stream]);
+                v.extend_from_slice(&seq.to_le_bytes());
+                v.extend_from_slice(opus);
+            }
+            Sealed::AudioEnd { stream, frames } => {
+                v.extend_from_slice(&[TYPE_AUDIO_END, *stream]);
+                v.extend_from_slice(&frames.to_le_bytes());
+            }
+            Sealed::Command(c) => {
+                v.push(TYPE_COMMAND);
+                v.extend_from_slice(&cbor::to_bytes(&c.to_value()?));
+            }
+            Sealed::Event(e) => {
+                v.push(TYPE_EVENT);
+                v.extend_from_slice(&cbor::to_bytes(&e.to_value()?));
+            }
+            Sealed::Pair { proof } => {
+                v.push(TYPE_PAIR);
+                v.extend_from_slice(proof);
+            }
+            Sealed::Unknown(_) => return Err(Error::Malformed("unknown type")),
+        }
+        Ok(v)
+    }
+
+    pub fn decode(b: &[u8]) -> Result<Self> {
+        let (&ty, body) = b.split_first().ok_or(Error::Malformed("sealed plaintext"))?;
+        Ok(match ty {
+            TYPE_AUDIO => {
+                if body.len() < 3 {
+                    return Err(Error::Malformed("audio"));
+                }
+                Sealed::Audio {
+                    stream: body[0],
+                    seq: u16::from_le_bytes([body[1], body[2]]),
+                    opus: body[3..].to_vec(),
+                }
+            }
+            TYPE_AUDIO_END => {
+                if body.len() < 3 {
+                    return Err(Error::Malformed("audio end"));
+                }
+                Sealed::AudioEnd {
+                    stream: body[0],
+                    frames: u16::from_le_bytes([body[1], body[2]]),
+                }
+            }
+            TYPE_COMMAND => Sealed::Command(Command::from_value(&cbor::from_bytes(body, "command")?)?),
+            TYPE_EVENT => Sealed::Event(Event::from_value(&cbor::from_bytes(body, "event")?)?),
+            TYPE_PAIR => Sealed::Pair {
+                proof: body.try_into().map_err(|_| Error::Malformed("pair"))?,
+            },
+            t => Sealed::Unknown(t),
+        })
+    }
+
+    /// The link frame kind that carries this plaintext: SEALED_AUDIO for
+    /// AUDIO/AUDIO_END (eNet `call`), SEALED otherwise (eNet `chat`).
+    pub fn link_kind(&self) -> Kind {
+        match self {
+            Sealed::Audio { .. } | Sealed::AudioEnd { .. } => Kind::SealedAudio,
+            _ => Kind::Sealed,
+        }
+    }
+}
+
+/// ARC → endpoint.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    /// `talk.start {turn}`: push-to-talk pressed; mic audio follows.
+    TalkStart { turn: u32 },
+    /// `talk.end {turn}`: released; the turn's audio is complete.
+    TalkEnd { turn: u32 },
+    /// `talk.cancel {turn}`.
+    TalkCancel { turn: u32 },
+    /// `ask.answer {ask, option, turn?}`: `option` indexes the ask's `options`.
+    AskAnswer {
+        ask: String,
+        option: u32,
+        turn: Option<u32>,
+    },
+    /// `ping`.
+    Ping,
+    /// #ARC-20 `voice.new {wizard, lang}`: start the voice wizard (`wizard`
+    /// allocated by the ARC, `lang` = `de` | `en`).
+    VoiceNew { wizard: u32, lang: String },
+    /// `voice.rec.start {wizard, line}`: line `line` (0-based) is being read;
+    /// mic AUDIO on [`VOICE_STREAM`] follows (seq from 0). Again for the
+    /// same line = a re-take that replaces it.
+    VoiceRecStart { wizard: u32, line: u32 },
+    /// `voice.rec.end {wizard, line}`: the take is complete.
+    VoiceRecEnd { wizard: u32, line: u32 },
+    /// `voice.make {wizard}`: every line is read; make the voice.
+    VoiceMake { wizard: u32 },
+    /// `voice.cancel {wizard}`: drop it; the endpoint deletes every take.
+    VoiceCancel { wizard: u32 },
+    /// `voice.preview {voice}`: say a short line in that voice (TTS
+    /// streams as a reply's, no `reply` EVENT).
+    VoicePreview { voice: String },
+    /// Amendments 14, phone → endpoint only ([`crate::voice_wire`]):
+    /// `voices.get {}`, answered with `voices`.
+    VoicesGet,
+    /// `voice.rename {voice, name}` (`name` ≤ [`MAX_VOICE_NAME`] B).
+    VoiceRename { voice: String, name: String },
+    /// `voice.delete {voice}`: here and on the user's other computers.
+    VoiceDelete { voice: String },
+    /// Amendments 15 `display.tap {surface, frame, el}`: a tap on element
+    /// `el` of the surface's input table; `frame` = the last one presented.
+    /// Without one (amendments 17) the tap is checked against the current
+    /// table.
+    DisplayTap { surface: u32, frame: Option<u16>, el: u16 },
+    /// `display.close {surface}`: the person left the surface.
+    DisplayClose { surface: u32 },
+    /// An unknown `"t"`: ignore it.
+    Unknown(String),
+}
+
+/// The mic stream of the voice wizard's takes (talk turns use 0x00).
+pub const VOICE_STREAM: u8 = 0x01;
+/// The most voices a `voices` list carries.
+pub const MAX_VOICES: usize = 16;
+/// The cap on a voice's name and a wizard line (bytes).
+pub const MAX_VOICE_NAME: usize = 40;
+pub const MAX_VOICE_LINE: usize = 120;
+/// The cap on a `voice.sample` clip: 10 s of 16 kHz mono 16-bit WAV.
+pub const MAX_VOICE_SAMPLE: usize = 44 + 10 * 16_000 * 2;
+
+/// One row of `voices`: `{id, name, lang}` (`lang` = the language the
+/// voice was recorded in; every voice speaks both).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VoiceItem {
+    pub id: String,
+    pub name: String,
+    pub lang: String,
+}
+
+/// `s` of `state`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum State {
+    Idle,
+    Listening,
+    Thinking,
+    Speaking,
+    /// A value this version doesn't know.
+    Other(String),
+}
+
+impl State {
+    pub fn as_str(&self) -> &str {
+        match self {
+            State::Idle => "idle",
+            State::Listening => "listening",
+            State::Thinking => "thinking",
+            State::Speaking => "speaking",
+            State::Other(s) => s,
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "idle" => State::Idle,
+            "listening" => State::Listening,
+            "thinking" => State::Thinking,
+            "speaking" => State::Speaking,
+            s => State::Other(s.to_owned()),
+        }
+    }
+}
+
+/// `notify.priority`: uint 0 low, 1 normal, 2 high.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Priority {
+    Low,
+    Normal,
+    High,
+    /// A value this version doesn't know.
+    Other(u64),
+}
+
+impl Priority {
+    pub fn to_u64(self) -> u64 {
+        match self {
+            Priority::Low => 0,
+            Priority::Normal => 1,
+            Priority::High => 2,
+            Priority::Other(n) => n,
+        }
+    }
+
+    pub fn from_u64(n: u64) -> Self {
+        match n {
+            0 => Priority::Low,
+            1 => Priority::Normal,
+            2 => Priority::High,
+            n => Priority::Other(n),
+        }
+    }
+}
+
+/// Endpoint → ARC. Every text field is ≤ 1000 B.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    /// `state {s}`.
+    State { s: State },
+    /// `reply {turn, text}`.
+    Reply { turn: u32, text: String },
+    /// `ask {ask, text, options[]}`.
+    Ask {
+        ask: String,
+        text: String,
+        options: Vec<String>,
+    },
+    /// `notify {title?, text, priority}`.
+    Notify {
+        title: Option<String>,
+        text: String,
+        priority: Priority,
+    },
+    /// `pong`.
+    Pong,
+    /// `transcript {turn, text, final}`: live speech-to-text of the user's
+    /// own turn; the last one has `final: true`.
+    Transcript { turn: u32, text: String, is_final: bool },
+    /// `glance {g, items[]}`: `g` = `tasks` | `ci` (others are ignored by
+    /// the ARC); replaces the previous glance of the same `g`. At most
+    /// [`MAX_GLANCE_ITEMS`] items, every text ≤ [`MAX_GLANCE_TEXT`] B.
+    Glance { g: String, items: Vec<GlanceItem> },
+    /// #ARC-20 `voices {items[], default}`: the user's voices on the
+    /// endpoint (`builtin` first), after the handshake and on every change.
+    /// At most [`MAX_VOICES`]; `default` = the endpoint's default id.
+    Voices { items: Vec<VoiceItem>, default: String },
+    /// `voice.lines {wizard, lang, lines[]}`: what to read aloud, in order
+    /// (each ≤ [`MAX_VOICE_LINE`] B).
+    VoiceLines {
+        wizard: u32,
+        lang: String,
+        lines: Vec<String>,
+    },
+    /// `voice.take {wizard, line, ok, reason?}`: a take checked; `reason`
+    /// (with `ok: false`) = `quiet` | `loud` | `short` | `long` | `empty`.
+    VoiceTake {
+        wizard: u32,
+        line: u32,
+        ok: bool,
+        reason: Option<String>,
+    },
+    /// `voice.making {wizard}`: making the voice.
+    VoiceMaking { wizard: u32 },
+    /// `voice.done {wizard, voice, name}`: the new voice; a `voices` follows.
+    VoiceDone { wizard: u32, voice: String, name: String },
+    /// `voice.failed {wizard, reason}`: `takes` | `busy` | `unavailable` |
+    /// `error`. The wizard is over; every take is deleted.
+    VoiceFailed { wizard: u32, reason: String },
+    /// Amendments 14, endpoint → phone only: `voice.sample {voice, wav}`,
+    /// the answer to `voice.preview` (16 kHz mono 16-bit WAV, ≤
+    /// [`MAX_VOICE_SAMPLE`] B), played on the phone.
+    VoiceSample { voice: String, wav: Vec<u8> },
+    /// `voice.error {op, voice, reason}`: `op` = `list` | `rename` | `delete` |
+    /// `preview`, `reason` = `unknown` | `builtin` | `name` | `busy` |
+    /// `unavailable`.
+    VoiceError { op: String, voice: String, reason: String },
+    /// Amendments 15 `display.ack {surface, frame, el, ok}`: the answer to
+    /// `display.tap` with its fields; `ok: false` = dropped as stale.
+    DisplayAck {
+        surface: u32,
+        frame: u16,
+        el: u16,
+        ok: bool,
+    },
+    /// An unknown `"t"`: ignore it.
+    Unknown(String),
+}
+
+/// The most items a `glance` carries.
+pub const MAX_GLANCE_ITEMS: usize = 8;
+/// The cap on every text field of a `glance`.
+pub const MAX_GLANCE_TEXT: usize = 120;
+
+/// One row of a `glance`: `{title, state, meta?}`. `state`: tasks `todo` |
+/// `doing` | `done`; ci `running` | `passed` | `failed`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GlanceItem {
+    pub title: String,
+    pub state: String,
+    pub meta: Option<String>,
+}
+
+fn glance_text(s: &str) -> Result<Value> {
+    if s.len() > MAX_GLANCE_TEXT {
+        return Err(Error::TooLarge(s.len()));
+    }
+    Ok(text(s))
+}
+
+fn glance_field(m: &[(Value, Value)], k: &str, what: &'static str) -> Result<Option<String>> {
+    match cbor::get(m, k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Text(s)) if s.len() <= MAX_GLANCE_TEXT => Ok(Some(s.clone())),
+        Some(Value::Text(s)) => Err(Error::TooLarge(s.len())),
+        Some(_) => Err(Error::Malformed(what)),
+    }
+}
+
+fn t_of<'a>(m: &'a [(Value, Value)], what: &'static str) -> Result<&'a str> {
+    cbor::get(m, "t").and_then(Value::as_text).ok_or(Error::Malformed(what))
+}
+
+fn u32_field(m: &[(Value, Value)], k: &str, what: &'static str) -> Result<u32> {
+    u32::try_from(cbor::req_uint(m, k, what)?).map_err(|_| Error::Malformed(what))
+}
+
+fn u16_field(m: &[(Value, Value)], k: &str, what: &'static str) -> Result<u16> {
+    u16::try_from(cbor::req_uint(m, k, what)?).map_err(|_| Error::Malformed(what))
+}
+
+fn checked(s: &str) -> Result<Value> {
+    cbor::check_text(s)?;
+    Ok(text(s))
+}
+
+impl Command {
+    /// The `"t"` value.
+    pub fn t(&self) -> &str {
+        match self {
+            Command::TalkStart { .. } => "talk.start",
+            Command::TalkEnd { .. } => "talk.end",
+            Command::TalkCancel { .. } => "talk.cancel",
+            Command::AskAnswer { .. } => "ask.answer",
+            Command::Ping => "ping",
+            Command::VoiceNew { .. } => "voice.new",
+            Command::VoiceRecStart { .. } => "voice.rec.start",
+            Command::VoiceRecEnd { .. } => "voice.rec.end",
+            Command::VoiceMake { .. } => "voice.make",
+            Command::VoiceCancel { .. } => "voice.cancel",
+            Command::VoicePreview { .. } => "voice.preview",
+            Command::VoicesGet => "voices.get",
+            Command::VoiceRename { .. } => "voice.rename",
+            Command::VoiceDelete { .. } => "voice.delete",
+            Command::DisplayTap { .. } => "display.tap",
+            Command::DisplayClose { .. } => "display.close",
+            Command::Unknown(t) => t,
+        }
+    }
+
+    pub fn to_value(&self) -> Result<Value> {
+        let mut m = vec![entry("t", text(self.t()))];
+        match self {
+            Command::TalkStart { turn } | Command::TalkEnd { turn } | Command::TalkCancel { turn } => {
+                m.push(entry("turn", uint(*turn as u64)));
+            }
+            Command::AskAnswer { ask, option, turn } => {
+                m.push(entry("ask", checked(ask)?));
+                m.push(entry("option", uint(*option as u64)));
+                if let Some(turn) = turn {
+                    m.push(entry("turn", uint(*turn as u64)));
+                }
+            }
+            Command::Ping => {}
+            Command::VoiceNew { wizard, lang } => {
+                m.push(entry("wizard", uint(*wizard as u64)));
+                m.push(entry("lang", checked(lang)?));
+            }
+            Command::VoiceRecStart { wizard, line } | Command::VoiceRecEnd { wizard, line } => {
+                m.push(entry("wizard", uint(*wizard as u64)));
+                m.push(entry("line", uint(*line as u64)));
+            }
+            Command::VoiceMake { wizard } | Command::VoiceCancel { wizard } => {
+                m.push(entry("wizard", uint(*wizard as u64)));
+            }
+            Command::VoicePreview { voice } | Command::VoiceDelete { voice } => m.push(entry("voice", checked(voice)?)),
+            Command::VoicesGet => {}
+            Command::VoiceRename { voice, name } => {
+                m.push(entry("voice", checked(voice)?));
+                m.push(entry("name", capped(name, MAX_VOICE_NAME)?));
+            }
+            Command::DisplayTap { surface, frame, el } => {
+                m.push(entry("surface", uint(*surface as u64)));
+                if let Some(frame) = frame {
+                    m.push(entry("frame", uint(*frame as u64)));
+                }
+                m.push(entry("el", uint(*el as u64)));
+            }
+            Command::DisplayClose { surface } => m.push(entry("surface", uint(*surface as u64))),
+            Command::Unknown(_) => return Err(Error::Malformed("unknown command")),
+        }
+        Ok(Value::Map(m))
+    }
+
+    pub fn from_value(v: &Value) -> Result<Self> {
+        const W: &str = "command";
+        let m = cbor::map(v, W)?;
+        Ok(match t_of(m, W)? {
+            "talk.start" => Command::TalkStart {
+                turn: u32_field(m, "turn", W)?,
+            },
+            "talk.end" => Command::TalkEnd {
+                turn: u32_field(m, "turn", W)?,
+            },
+            "talk.cancel" => Command::TalkCancel {
+                turn: u32_field(m, "turn", W)?,
+            },
+            "ask.answer" => Command::AskAnswer {
+                ask: cbor::req_text(m, "ask", W)?,
+                option: u32_field(m, "option", W)?,
+                turn: cbor::opt_uint(m, "turn", W)?
+                    .map(u32::try_from)
+                    .transpose()
+                    .map_err(|_| Error::Malformed(W))?,
+            },
+            "ping" => Command::Ping,
+            "voice.new" => Command::VoiceNew {
+                wizard: u32_field(m, "wizard", W)?,
+                lang: cbor::req_text(m, "lang", W)?,
+            },
+            "voice.rec.start" => Command::VoiceRecStart {
+                wizard: u32_field(m, "wizard", W)?,
+                line: u32_field(m, "line", W)?,
+            },
+            "voice.rec.end" => Command::VoiceRecEnd {
+                wizard: u32_field(m, "wizard", W)?,
+                line: u32_field(m, "line", W)?,
+            },
+            "voice.make" => Command::VoiceMake {
+                wizard: u32_field(m, "wizard", W)?,
+            },
+            "voice.cancel" => Command::VoiceCancel {
+                wizard: u32_field(m, "wizard", W)?,
+            },
+            "voice.preview" => Command::VoicePreview {
+                voice: cbor::req_text(m, "voice", W)?,
+            },
+            "voices.get" => Command::VoicesGet,
+            "voice.rename" => Command::VoiceRename {
+                voice: cbor::req_text(m, "voice", W)?,
+                name: capped_field(m, "name", MAX_VOICE_NAME, W)?,
+            },
+            "voice.delete" => Command::VoiceDelete {
+                voice: cbor::req_text(m, "voice", W)?,
+            },
+            "display.tap" => Command::DisplayTap {
+                surface: u32_field(m, "surface", W)?,
+                // Only a missing one is none; a bad one is an error.
+                frame: match cbor::get(m, "frame") {
+                    None => None,
+                    Some(_) => Some(u16_field(m, "frame", W)?),
+                },
+                el: u16_field(m, "el", W)?,
+            },
+            "display.close" => Command::DisplayClose {
+                surface: u32_field(m, "surface", W)?,
+            },
+            t => Command::Unknown(t.to_owned()),
+        })
+    }
+}
+
+impl Event {
+    /// The `"t"` value.
+    pub fn t(&self) -> &str {
+        match self {
+            Event::State { .. } => "state",
+            Event::Reply { .. } => "reply",
+            Event::Ask { .. } => "ask",
+            Event::Notify { .. } => "notify",
+            Event::Pong => "pong",
+            Event::Transcript { .. } => "transcript",
+            Event::Glance { .. } => "glance",
+            Event::Voices { .. } => "voices",
+            Event::VoiceLines { .. } => "voice.lines",
+            Event::VoiceTake { .. } => "voice.take",
+            Event::VoiceMaking { .. } => "voice.making",
+            Event::VoiceDone { .. } => "voice.done",
+            Event::VoiceFailed { .. } => "voice.failed",
+            Event::VoiceSample { .. } => "voice.sample",
+            Event::VoiceError { .. } => "voice.error",
+            Event::DisplayAck { .. } => "display.ack",
+            Event::Unknown(t) => t,
+        }
+    }
+
+    pub fn to_value(&self) -> Result<Value> {
+        let mut m = vec![entry("t", text(self.t()))];
+        match self {
+            Event::State { s } => m.push(entry("s", checked(s.as_str())?)),
+            Event::Reply { turn, text: t } => {
+                m.push(entry("turn", uint(*turn as u64)));
+                m.push(entry("text", checked(t)?));
+            }
+            Event::Ask { ask, text: t, options } => {
+                m.push(entry("ask", checked(ask)?));
+                m.push(entry("text", checked(t)?));
+                m.push(entry(
+                    "options",
+                    Value::Array(options.iter().map(|o| checked(o)).collect::<Result<_>>()?),
+                ));
+            }
+            Event::Notify {
+                title,
+                text: t,
+                priority,
+            } => {
+                if let Some(title) = title {
+                    m.push(entry("title", checked(title)?));
+                }
+                m.push(entry("text", checked(t)?));
+                m.push(entry("priority", uint(priority.to_u64())));
+            }
+            Event::Pong => {}
+            Event::Transcript {
+                turn,
+                text: t,
+                is_final,
+            } => {
+                m.push(entry("turn", uint(*turn as u64)));
+                m.push(entry("text", checked(t)?));
+                m.push(entry("final", Value::Bool(*is_final)));
+            }
+            Event::Glance { g, items } => {
+                if items.len() > MAX_GLANCE_ITEMS {
+                    return Err(Error::TooLarge(items.len()));
+                }
+                m.push(entry("g", glance_text(g)?));
+                let items = items
+                    .iter()
+                    .map(|i| {
+                        let mut e = vec![
+                            entry("title", glance_text(&i.title)?),
+                            entry("state", glance_text(&i.state)?),
+                        ];
+                        if let Some(meta) = &i.meta {
+                            e.push(entry("meta", glance_text(meta)?));
+                        }
+                        Ok(Value::Map(e))
+                    })
+                    .collect::<Result<_>>()?;
+                m.push(entry("items", Value::Array(items)));
+            }
+            Event::Voices { items, default } => {
+                if items.len() > MAX_VOICES {
+                    return Err(Error::TooLarge(items.len()));
+                }
+                let items = items
+                    .iter()
+                    .map(|v| {
+                        Ok(Value::Map(vec![
+                            entry("id", checked(&v.id)?),
+                            entry("name", capped(&v.name, MAX_VOICE_NAME)?),
+                            entry("lang", checked(&v.lang)?),
+                        ]))
+                    })
+                    .collect::<Result<_>>()?;
+                m.push(entry("items", Value::Array(items)));
+                m.push(entry("default", checked(default)?));
+            }
+            Event::VoiceLines { wizard, lang, lines } => {
+                m.push(entry("wizard", uint(*wizard as u64)));
+                m.push(entry("lang", checked(lang)?));
+                m.push(entry(
+                    "lines",
+                    Value::Array(lines.iter().map(|l| capped(l, MAX_VOICE_LINE)).collect::<Result<_>>()?),
+                ));
+            }
+            Event::VoiceTake {
+                wizard,
+                line,
+                ok,
+                reason,
+            } => {
+                m.push(entry("wizard", uint(*wizard as u64)));
+                m.push(entry("line", uint(*line as u64)));
+                m.push(entry("ok", Value::Bool(*ok)));
+                if let Some(r) = reason {
+                    m.push(entry("reason", checked(r)?));
+                }
+            }
+            Event::VoiceMaking { wizard } => m.push(entry("wizard", uint(*wizard as u64))),
+            Event::VoiceDone { wizard, voice, name } => {
+                m.push(entry("wizard", uint(*wizard as u64)));
+                m.push(entry("voice", checked(voice)?));
+                m.push(entry("name", capped(name, MAX_VOICE_NAME)?));
+            }
+            Event::VoiceFailed { wizard, reason } => {
+                m.push(entry("wizard", uint(*wizard as u64)));
+                m.push(entry("reason", checked(reason)?));
+            }
+            Event::VoiceSample { voice, wav } => {
+                if wav.len() > MAX_VOICE_SAMPLE {
+                    return Err(Error::TooLarge(wav.len()));
+                }
+                m.push(entry("voice", checked(voice)?));
+                m.push(entry("wav", Value::Bytes(wav.clone())));
+            }
+            Event::VoiceError { op, voice, reason } => {
+                m.push(entry("op", checked(op)?));
+                m.push(entry("voice", checked(voice)?));
+                m.push(entry("reason", checked(reason)?));
+            }
+            Event::DisplayAck { surface, frame, el, ok } => {
+                m.push(entry("surface", uint(*surface as u64)));
+                m.push(entry("frame", uint(*frame as u64)));
+                m.push(entry("el", uint(*el as u64)));
+                m.push(entry("ok", Value::Bool(*ok)));
+            }
+            Event::Unknown(_) => return Err(Error::Malformed("unknown event")),
+        }
+        Ok(Value::Map(m))
+    }
+
+    pub fn from_value(v: &Value) -> Result<Self> {
+        const W: &str = "event";
+        let m = cbor::map(v, W)?;
+        Ok(match t_of(m, W)? {
+            "state" => Event::State {
+                s: State::parse(&cbor::req_text(m, "s", W)?),
+            },
+            "reply" => Event::Reply {
+                turn: u32_field(m, "turn", W)?,
+                text: cbor::req_text(m, "text", W)?,
+            },
+            "ask" => {
+                let options = match cbor::get(m, "options") {
+                    Some(Value::Array(a)) => a
+                        .iter()
+                        .map(|o| match o {
+                            Value::Text(s) if s.len() <= cbor::MAX_TEXT => Ok(s.clone()),
+                            Value::Text(s) => Err(Error::TooLarge(s.len())),
+                            _ => Err(Error::Malformed(W)),
+                        })
+                        .collect::<Result<_>>()?,
+                    _ => return Err(Error::Malformed(W)),
+                };
+                Event::Ask {
+                    ask: cbor::req_text(m, "ask", W)?,
+                    text: cbor::req_text(m, "text", W)?,
+                    options,
+                }
+            }
+            "notify" => Event::Notify {
+                title: cbor::opt_text(m, "title", W)?,
+                text: cbor::req_text(m, "text", W)?,
+                priority: Priority::from_u64(cbor::req_uint(m, "priority", W)?),
+            },
+            "pong" => Event::Pong,
+            "transcript" => Event::Transcript {
+                turn: u32_field(m, "turn", W)?,
+                text: cbor::req_text(m, "text", W)?,
+                is_final: cbor::req_bool(m, "final", W)?,
+            },
+            "glance" => {
+                let items = match cbor::get(m, "items") {
+                    Some(Value::Array(a)) if a.len() <= MAX_GLANCE_ITEMS => a
+                        .iter()
+                        .map(|i| {
+                            let im = cbor::map(i, W)?;
+                            Ok(GlanceItem {
+                                title: glance_field(im, "title", W)?.ok_or(Error::Malformed(W))?,
+                                state: glance_field(im, "state", W)?.ok_or(Error::Malformed(W))?,
+                                meta: glance_field(im, "meta", W)?,
+                            })
+                        })
+                        .collect::<Result<_>>()?,
+                    Some(Value::Array(a)) => return Err(Error::TooLarge(a.len())),
+                    _ => return Err(Error::Malformed(W)),
+                };
+                Event::Glance {
+                    g: glance_field(m, "g", W)?.ok_or(Error::Malformed(W))?,
+                    items,
+                }
+            }
+            "voices" => {
+                let items = match cbor::get(m, "items") {
+                    Some(Value::Array(a)) if a.len() <= MAX_VOICES => a
+                        .iter()
+                        .map(|i| {
+                            let im = cbor::map(i, W)?;
+                            Ok(VoiceItem {
+                                id: cbor::req_text(im, "id", W)?,
+                                name: capped_field(im, "name", MAX_VOICE_NAME, W)?,
+                                lang: cbor::req_text(im, "lang", W)?,
+                            })
+                        })
+                        .collect::<Result<_>>()?,
+                    Some(Value::Array(a)) => return Err(Error::TooLarge(a.len())),
+                    _ => return Err(Error::Malformed(W)),
+                };
+                Event::Voices {
+                    items,
+                    default: cbor::req_text(m, "default", W)?,
+                }
+            }
+            "voice.lines" => Event::VoiceLines {
+                wizard: u32_field(m, "wizard", W)?,
+                lang: cbor::req_text(m, "lang", W)?,
+                lines: match cbor::get(m, "lines") {
+                    Some(Value::Array(a)) => a
+                        .iter()
+                        .map(|l| match l {
+                            Value::Text(s) if s.len() <= MAX_VOICE_LINE => Ok(s.clone()),
+                            Value::Text(s) => Err(Error::TooLarge(s.len())),
+                            _ => Err(Error::Malformed(W)),
+                        })
+                        .collect::<Result<_>>()?,
+                    _ => return Err(Error::Malformed(W)),
+                },
+            },
+            "voice.take" => Event::VoiceTake {
+                wizard: u32_field(m, "wizard", W)?,
+                line: u32_field(m, "line", W)?,
+                ok: cbor::req_bool(m, "ok", W)?,
+                reason: cbor::opt_text(m, "reason", W)?,
+            },
+            "voice.making" => Event::VoiceMaking {
+                wizard: u32_field(m, "wizard", W)?,
+            },
+            "voice.done" => Event::VoiceDone {
+                wizard: u32_field(m, "wizard", W)?,
+                voice: cbor::req_text(m, "voice", W)?,
+                name: capped_field(m, "name", MAX_VOICE_NAME, W)?,
+            },
+            "voice.failed" => Event::VoiceFailed {
+                wizard: u32_field(m, "wizard", W)?,
+                reason: cbor::req_text(m, "reason", W)?,
+            },
+            "voice.sample" => Event::VoiceSample {
+                voice: cbor::req_text(m, "voice", W)?,
+                wav: match cbor::get(m, "wav") {
+                    Some(Value::Bytes(b)) if b.len() <= MAX_VOICE_SAMPLE => b.clone(),
+                    Some(Value::Bytes(b)) => return Err(Error::TooLarge(b.len())),
+                    _ => return Err(Error::Malformed(W)),
+                },
+            },
+            "voice.error" => Event::VoiceError {
+                op: cbor::req_text(m, "op", W)?,
+                voice: cbor::req_text(m, "voice", W)?,
+                reason: cbor::req_text(m, "reason", W)?,
+            },
+            "display.ack" => Event::DisplayAck {
+                surface: u32_field(m, "surface", W)?,
+                frame: u16_field(m, "frame", W)?,
+                el: u16_field(m, "el", W)?,
+                ok: cbor::req_bool(m, "ok", W)?,
+            },
+            t => Event::Unknown(t.to_owned()),
+        })
+    }
+}
+
+fn capped(s: &str, max: usize) -> Result<Value> {
+    if s.len() > max {
+        return Err(Error::TooLarge(s.len()));
+    }
+    Ok(text(s))
+}
+
+fn capped_field(m: &[(Value, Value)], k: &str, max: usize, what: &'static str) -> Result<String> {
+    match cbor::get(m, k) {
+        Some(Value::Text(s)) if s.len() <= max => Ok(s.clone()),
+        Some(Value::Text(s)) => Err(Error::TooLarge(s.len())),
+        _ => Err(Error::Malformed(what)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Amendments 17: only `frame` may be missing, and a bad one is an error.
+    #[test]
+    fn a_tap_may_come_without_a_frame() {
+        let decode = |keys: &[(&str, Value)]| {
+            let mut m = vec![entry("t", text("display.tap"))];
+            m.extend(keys.iter().map(|(k, v)| entry(k, v.clone())));
+            let mut b = vec![TYPE_COMMAND];
+            b.extend(cbor::to_bytes(&Value::Map(m)));
+            (Sealed::decode(&b), b)
+        };
+        let (surface, el) = (("surface", uint(7)), ("el", uint(2)));
+        let (got, bytes) = decode(&[surface.clone(), el.clone()]);
+        let got = got.unwrap();
+        assert_eq!(
+            got,
+            Sealed::Command(Command::DisplayTap {
+                surface: 7,
+                frame: None,
+                el: 2
+            })
+        );
+        assert_eq!(got.encode().unwrap(), bytes);
+        for bad in [uint(65_536), text("1"), Value::Null] {
+            assert!(decode(&[surface.clone(), ("frame", bad), el.clone()]).0.is_err());
+        }
+        assert!(decode(&[surface, ("frame", uint(1))]).0.is_err());
+        assert!(decode(&[("frame", uint(1)), el]).0.is_err());
+    }
+
+    #[test]
+    fn unknowns_are_ignored() {
+        assert_eq!(Sealed::decode(&[0x7e, 1, 2]).unwrap(), Sealed::Unknown(0x7e));
+        let mut b = vec![TYPE_EVENT];
+        b.extend(cbor::to_bytes(&Value::Map(vec![
+            entry("t", text("dance")),
+            entry("x", uint(1)),
+        ])));
+        assert_eq!(
+            Sealed::decode(&b).unwrap(),
+            Sealed::Event(Event::Unknown("dance".into()))
+        );
+    }
+
+    #[test]
+    fn any_key_order_and_extra_keys() {
+        let v = Value::Map(vec![
+            entry("turn", uint(7)),
+            entry("zz", Value::Null),
+            entry("t", text("talk.end")),
+        ]);
+        assert_eq!(Command::from_value(&v).unwrap(), Command::TalkEnd { turn: 7 });
+    }
+
+    #[test]
+    fn text_cap() {
+        let e = Event::Reply {
+            turn: 1,
+            text: "x".repeat(1001),
+        };
+        assert_eq!(Sealed::Event(e).encode(), Err(Error::TooLarge(1001)));
+    }
+}
