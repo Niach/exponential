@@ -156,6 +156,72 @@ pub(crate) fn banner_size(label: Option<&str>, max_width: f32, cx: &App) -> Size
 const FIXTURE: &str =
     include_str!("../../../../../packages/domain-contract/fixtures/computer-use-banner.json");
 
+// ---------------------------------------------------------------------------
+// #EXP-2827 + #EXP-2805 (c): why macOS is about to ask (`updateNotice`)
+// ---------------------------------------------------------------------------
+
+/// The app reset its own permissions for a new epoch at this start: say why
+/// before anything asks; until the person dismissed it, nothing asks.
+static NOTICE_DUE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static NOTICE_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Called by the app at start when it reset its permissions for a new
+/// permission epoch (macOS).
+pub fn note_permissions_epoch_reset() {
+    NOTICE_DUE.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Whether the notice still holds the permission flow and the password
+/// question back.
+fn notice_holds() -> bool {
+    NOTICE_DUE.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// The notice's words (`updateNotice`).
+fn notice_copy() -> (String, String, String) {
+    let fixture: serde_json::Value = serde_json::from_str(FIXTURE).expect("computer-use-banner.json parses");
+    let word = |key: &str| fixture["updateNotice"][key].as_str().expect("notice copy").to_string();
+    (word("title"), word("body"), word("ok"))
+}
+
+/// Show the notice once, over the first window there is (none yet = the next
+/// look tries again); dismissing it (OK, the ✕, Escape) lets the asking go on.
+fn show_notice_once(cx: &mut App) {
+    use std::sync::atomic::Ordering;
+    if !notice_holds() || NOTICE_SHOWN.load(Ordering::SeqCst) {
+        return;
+    }
+    let Some(handle) = cx.windows().into_iter().next() else { return };
+    let (title, body, ok) = notice_copy();
+    let shown = handle.update(cx, |_, window, cx| {
+        let spec = crate::native_dialog::AlertSpec::new(title, body, ok)
+            .without_cancel()
+            .on_closed(|_| {
+                coding::tcc_epoch::notice_dismissed();
+                coding::screen::hold_starts(false);
+                NOTICE_DUE.store(false, std::sync::atomic::Ordering::SeqCst);
+            });
+        crate::native_dialog::open_alert(window, cx, spec);
+    });
+    if shown.is_ok() {
+        NOTICE_SHOWN.store(true, Ordering::SeqCst);
+        log::info!("[computer] the update's permission notice is shown");
+    }
+}
+
+/// #EXP-2827: ask the permission canary once more right before the OS is
+/// asked for either permission (a grant re-seeded since the start resets
+/// first; at most one reset per start), then ask.
+pub(crate) fn prepare_after_epoch_check() {
+    let spawned = std::thread::Builder::new().name("exp-permission-check".to_string()).spawn(|| {
+        coding::tcc_epoch::check();
+        coding::computer::prepare_in_background();
+    });
+    if spawned.is_err() {
+        coding::computer::prepare_in_background();
+    }
+}
+
 /// The fixture's words.
 struct Copy {
     title: String,
@@ -380,12 +446,18 @@ pub(crate) fn init(cx: &mut App) {
             // #EXP-2805 (c): where the switch is held, an ask is confirmed
             // with the OS password prompt; the grants follow the switch as
             // it works here.
+            // #EXP-2827: after a permission epoch's reset, the notice first;
+            // nothing asks the OS or the person until it is dismissed.
+            if notice_holds() {
+                cx.update(show_notice_once);
+                continue;
+            }
             if coding::computer_switch::ENFORCED {
                 cx.update(|cx| held_switch(&mut switch_control, &answer, asked, cx));
             }
             let on = coding::computer_switch::effective(asked);
             if on && !switch_on {
-                coding::computer::prepare_in_background();
+                prepare_after_epoch_check();
             } else if !on && switch_on {
                 cx.background_executor().spawn(async { coding::computer::shutdown() }).detach();
             }
@@ -460,6 +532,19 @@ pub(crate) fn init(cx: &mut App) {
         }
     })
     .detach();
+}
+
+#[cfg(test)]
+mod notice_tests {
+    /// #EXP-2827: the notice's words come from the fixture, one sentence, no
+    /// subtitle.
+    #[test]
+    fn the_update_notice_reads_its_fixture() {
+        let (title, body, ok) = super::notice_copy();
+        assert_eq!(title, "Computer use");
+        assert!(body.starts_with("This update protects Computer use better.") && body.contains("Screen Recording and Accessibility"));
+        assert_eq!(ok, "Continue");
+    }
 }
 
 #[cfg(test)]

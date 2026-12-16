@@ -112,6 +112,13 @@ log = "0.4"
 
 # #EXP-1865: free disk on Windows (GetDiskFreeSpaceExW) for the `disk` row
 # and the cargo target sweep's trigger.
+[target.'cfg(target_os = "macos")'.dependencies]
+# #EXP-2827: the permission canary's reading is taken only from a sender whose
+# audit token is the pinned canary code (SecCode by audit token, its code
+# hash); both already in the tree (eengine-runner).
+security-framework = "3"
+core-foundation = "0.10"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem"] }
 
