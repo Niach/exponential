@@ -1295,8 +1295,8 @@ screen_run`, `apps/ede/sealed/screen-run.json`): the title "Exponential
 wants to see and control your screen", the body "For one run only:
 “<summary>” (as the app names it; session <first 8 characters>). It
 otherwise works in its own agent space. Stop in the computer-use tray,
-locking your screen or Esc while it types or clicks takes your screen
-back." for a session with an agent space (a tray row with Stop); without
+locking your screen, switching Computer use off or Esc while it types or
+clicks takes your screen back." for a session with an agent space (a tray row with Stop); without
 one (the Assistant, a run placed on a display) neither the space line nor
 Stop: "Locking your screen, switching Computer use off or Esc while it
 types or clicks takes your screen back." (`Question.space`, the

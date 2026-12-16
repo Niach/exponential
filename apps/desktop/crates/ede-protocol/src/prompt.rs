@@ -278,7 +278,7 @@ pub mod screen_run {
     /// without one.
     pub fn take_back_for(space: bool) -> String {
         match space {
-            true => take_back(&[BACK_TRAY_STOP, BACK_LOCK, BACK_ESC]),
+            true => take_back(&[BACK_TRAY_STOP, BACK_LOCK, BACK_OFF, BACK_ESC]),
             false => take_back(&[BACK_LOCK, BACK_OFF, BACK_ESC]),
         }
     }
@@ -322,7 +322,7 @@ pub mod screen_run {
     mod tests {
         #[test]
         fn the_words_are_fixed_and_the_answer_round_trips() {
-            assert_eq!(super::body("Book a table", "ab12cd34", true), "For one run only: \u{201c}Book a table\u{201d} (as the app names it; session ab12cd34). It otherwise works in its own agent space. Stop in the computer-use tray, locking your screen or Esc while it types or clicks takes your screen back.");
+            assert_eq!(super::body("Book a table", "ab12cd34", true), "For one run only: \u{201c}Book a table\u{201d} (as the app names it; session ab12cd34). It otherwise works in its own agent space. Stop in the computer-use tray, locking your screen, switching Computer use off or Esc while it types or clicks takes your screen back.");
             assert_eq!(super::body("Look at my screen", "ab12cd34", false), "For one run only: \u{201c}Look at my screen\u{201d} (as the app names it; session ab12cd34). Locking your screen, switching Computer use off or Esc while it types or clicks takes your screen back.");
             assert_eq!(super::take_back(&["Mute (ends the conversation)", super::BACK_LOCK]), "Mute (ends the conversation) or locking your screen takes your screen back.");
             assert_eq!(super::take_back(&[super::BACK_LOCK]), "Locking your screen takes your screen back.");
