@@ -98,6 +98,11 @@ pub struct Unit {
     pub unset_environment: Vec<String>,
     /// The manager's own environment, which every unit gets.
     pub manager_environment: Vec<String>,
+    /// When the main process started (`ExecMainStartTimestampMonotonic`)
+    /// and when the manager last loaded its units
+    /// (`UnitsLoadTimestampMonotonic`), in its monotonic clock's µs.
+    pub started: u64,
+    pub units_loaded: u64,
     pub fragment: String,
     pub drop_ins: Vec<String>,
 }
@@ -170,6 +175,8 @@ fn unit_over(conn: &mut Bus, path: &str) -> Result<Unit, String> {
         manager_environment: get(conn, "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager", "Environment")?,
         fragment: get(conn, path, "org.freedesktop.systemd1.Unit", "FragmentPath")?,
         drop_ins: get(conn, path, "org.freedesktop.systemd1.Unit", "DropInPaths")?,
+        started: get(conn, path, SERVICE, "ExecMainStartTimestampMonotonic")?,
+        units_loaded: get(conn, "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager", "UnitsLoadTimestampMonotonic")?,
     })
 }
 
@@ -414,6 +421,21 @@ pub fn judge(unit: &Unit, pid: u32, exe: (u64, u64), needed: &[String], session:
     if !unit.environment_files.is_empty() {
         return Err("its unit reads an EnvironmentFile".into());
     }
+    if cli {
+        // #EDE-327 (N1, N3): what the manager's environment may carry in
+        // and take out again unseen never reaches the daemon.
+        let missing: Vec<&str> = ede_protocol::runs_on::UNSET.iter().copied().filter(|name| !unit.unset_environment.iter().any(|u| u == name)).collect();
+        if !missing.is_empty() {
+            return Err(format!("its unit does not unset {}", missing.join(", ")));
+        }
+        // What is judged here is the unit as the manager holds it now; it
+        // is the unit the process started from only if the manager has
+        // not loaded its units again since (a drop-in or an edit, a
+        // reload, a restart, then both taken back).
+        if unit.units_loaded > unit.started {
+            return Err("its manager reloaded its units after it started".into());
+        }
+    }
     let env = environment(unit);
     let refused: Vec<&str> = env.keys().map(String::as_str).filter(|k| !allowed(k)).collect();
     if !refused.is_empty() {
@@ -490,6 +512,9 @@ mod tests {
             exec_start: vec![Command { path, argv }],
             manager_environment: vec!["HOME=/home/p".into(), "PATH=/usr/bin".into(), "GTK_MODULES=gail".into(), "LANG=de_AT.UTF-8".into(), "LC_TIME=de_AT.UTF-8".into()],
             environment: vec!["XDG_RUNTIME_DIR=/run/user/1000".into(), "WAYLAND_DISPLAY=wayland-1".into(), "DISPLAY=:0".into(), "XDG_SESSION_TYPE=wayland".into()],
+            unset_environment: ede_protocol::runs_on::UNSET.iter().map(|n| n.to_string()).collect(),
+            started: 2_000_000,
+            units_loaded: 1_000_000,
             ..Unit::default()
         }
     }
@@ -521,6 +546,16 @@ mod tests {
         let session = Session { runtime_dir: var("XDG_RUNTIME_DIR"), wayland_display: var("WAYLAND_DISPLAY"), display: var("DISPLAY"), bus: var("DBUS_SESSION_BUS_ADDRESS"), desktop: var("XDG_CURRENT_DESKTOP"), home: home_of(uid) };
         println!("@@ judge {:?}", judge(&unit, unit.main_pid, (exe.dev(), exe.ino()), &elf.needed, &session, true));
         println!("@@ hardened {:?}", elf.hardened());
+        // What the VM's stand-in daemon read at main, as the CLI states it.
+        if let Ok(read) = std::fs::read_to_string("/tmp/e327/said") {
+            let lines: Vec<&str> = read.lines().collect();
+            let value = |n: &str| lines.iter().find_map(|l| l.strip_prefix(&format!("{n}=")).map(str::to_string));
+            let data_dir = value("EXP_DATA_DIR").or_else(|| value("XDG_DATA_HOME").map(|d| format!("{d}/exponential"))).or_else(|| value("HOME").map(|h| format!("{h}/.local/share/exponential"))).unwrap_or_default();
+            let exp_env = lines.iter().filter(|l| l.starts_with("EXP_")).map(|l| l.split('=').next().unwrap().to_string()).collect();
+            let dirs = lines.iter().filter(|l| ede_protocol::runs_on::DIRS.iter().any(|d| l.starts_with(&format!("{d}=")))).map(|l| l.to_string()).collect();
+            let said = ede_protocol::RunsOn { data_dir, exp_env, dirs };
+            println!("@@ runs_on {:?}", crate::consent::runs_on_defaults(Some(&said), home_of(uid).as_deref()));
+        }
         println!("@@ injected {:?}", crate::signed::injected(unit.main_pid));
         let file = crate::peer::Exe { dev: exe.dev(), ino: exe.ino(), path: std::fs::read_link(format!("/proc/{}/exe", unit.main_pid)).unwrap(), uid: exe.uid(), mode: exe.mode() };
         println!("@@ mappings {:?}", crate::signed::untampered_system(unit.main_pid, &file, None));
@@ -605,16 +640,32 @@ mod tests {
             assert_eq!(judge(&u, 42, id, &libc, &session(), true), Ok(()), "the manager's own default");
         }
         refused(&|u| u.environment_files = vec!["/home/p/env".into()], "EnvironmentFile");
-        for var in ["LD_PRELOAD=/tmp/x.so", "LD_LIBRARY_PATH=/tmp", "LD_AUDIT=/tmp/a.so", "GCONV_PATH=/tmp", "GLIBC_TUNABLES=x", "LOCPATH=/tmp", "EXP_SERVER=https://elsewhere", "EXP_DATA_DIR=/tmp", "OPENSSL_CONF=/tmp/c", "PYTHONPATH=/tmp", "NSS_X=1", "MALLOC_ARENA_MAX=1"] {
+        for var in ["EXP_SERVER=https://elsewhere", "EXP_DATA_DIR=/tmp", "PYTHONPATH=/tmp", "NSS_X=1", "MALLOC_ARENA_MAX=1", "LD_NEW_THING=1"] {
             refused(&|u| u.environment.push(var.into()), var);
             refused(&|u| u.manager_environment.push(var.into()), var);
         }
+        // #EDE-327 (N1, N3): the unit unsets what loads code, wherever it
+        // was set; a unit that does not, or reloaded since it started, is
+        // not the one judged.
+        for var in ["LD_PRELOAD=/tmp/x.so", "LD_LIBRARY_PATH=/tmp", "LD_AUDIT=/tmp/a.so", "GCONV_PATH=/tmp", "GLIBC_TUNABLES=x", "LOCPATH=/tmp", "OPENSSL_CONF=/tmp/c"] {
+            let mut u = good.clone();
+            u.manager_environment.push(var.into());
+            u.environment.push(var.into());
+            assert_eq!(judge(&u, 42, id, &libc, &session(), true), Ok(()), "{var} is unset");
+            u.unset_environment.retain(|n| !var.starts_with(&format!("{n}=")));
+            assert!(judge(&u, 42, id, &libc, &session(), true).unwrap_err().contains("does not unset"), "{var}");
+        }
+        refused(&|u| u.unset_environment.clear(), "the old unit, no UnsetEnvironment");
+        refused(&|u| u.units_loaded = u.started + 1, "reloaded after it started");
+        let mut reloaded_before = good.clone();
+        reloaded_before.units_loaded = reloaded_before.started;
+        assert_eq!(judge(&reloaded_before, 42, id, &libc, &session(), true), Ok(()));
         refused(&|u| u.environment.push("WAYLAND_DISPLAY=wayland-9".into()), "another display");
         refused(&|u| u.environment.push("DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/bus".into()), "another bus");
         refused(&|u| u.environment.push("XDG_CONFIG_HOME=/tmp/cfg".into()), "another config dir");
         refused(&|u| u.environment.push("HOME=/tmp".into()), "another home");
         let mut gone = good.clone();
-        gone.unset_environment = vec!["GTK_MODULES".into()];
+        gone.unset_environment.push("GTK_MODULES".into());
         gone.environment.push("XDG_CONFIG_HOME=/home/p/.config".into());
         assert_eq!(judge(&gone, 42, id, &libc, &session(), true), Ok(()));
         // A toolkit's modules for a binary that links a toolkit.

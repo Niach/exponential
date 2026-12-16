@@ -80,7 +80,7 @@ fn role(exe: &Path, name: &str) -> Command {
     // #EDE-327 (review V8): a role states what it runs on as the CLI's
     // daemon does; it starts on the defaults unless a test says otherwise.
     for (name, _) in std::env::vars_os() {
-        if name.to_string_lossy().starts_with("EXP_") || name == "XDG_DATA_HOME" {
+        if name.to_string_lossy().starts_with("EXP_") || ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"].iter().any(|d| name == *d) {
             command.env_remove(name);
         }
     }
@@ -1331,10 +1331,17 @@ fn the_genuine_release_is_trusted_only_as_its_user_manager_started_it() {
     manager.set(|u| u.main_pid = None);
     // A drop-in that changes how it starts (T1, T3).
     let drop_ins: Vec<(&str, Box<dyn Fn(&mut Unit)>)> = vec![
-        ("Environment=LD_PRELOAD", Box::new(|u| u.environment.push("LD_PRELOAD=/home/person/x.so".into()))),
-        ("Environment=LD_LIBRARY_PATH", Box::new(|u| u.environment.push("LD_LIBRARY_PATH=/home/person/lib".into()))),
-        ("Environment=GCONV_PATH", Box::new(|u| u.environment.push("GCONV_PATH=/home/person/gconv".into()))),
-        ("the manager's LD_PRELOAD (environment.d)", Box::new(|u| u.manager_environment.push("LD_PRELOAD=/home/person/x.so".into()))),
+        // A drop-in must first take back the unit's UnsetEnvironment.
+        ("UnsetEnvironment= + Environment=LD_PRELOAD", Box::new(|u| { u.unset_environment.clear(); u.environment.push("LD_PRELOAD=/home/person/x.so".into()) })),
+        ("UnsetEnvironment= + Environment=LD_LIBRARY_PATH", Box::new(|u| { u.unset_environment.clear(); u.environment.push("LD_LIBRARY_PATH=/home/person/lib".into()) })),
+        ("UnsetEnvironment= + Environment=GCONV_PATH", Box::new(|u| { u.unset_environment.clear(); u.environment.push("GCONV_PATH=/home/person/gconv".into()) })),
+        ("UnsetEnvironment= + the manager's LD_PRELOAD", Box::new(|u| { u.unset_environment.clear(); u.manager_environment.push("LD_PRELOAD=/home/person/x.so".into()) })),
+        ("one name less unset", Box::new(|u| { u.unset_environment.retain(|n| n != "LD_AUDIT"); })),
+        // #EDE-327: the unit an older CLI wrote (no UnsetEnvironment).
+        ("the old unit", Box::new(|u| u.unset_environment.clear())),
+        // #EDE-327 (N1): a drop-in or edit, a reload, a restart, both taken
+        // back: the manager loaded its units after the process started.
+        ("reloaded after it started", Box::new(|u| u.units_loaded = u.started + 1)),
         ("Environment=EXP_SERVER", Box::new(|u| u.environment.push("EXP_SERVER=https://elsewhere.example".into()))),
         ("EnvironmentFile", Box::new(|u| u.environment_files.push("/home/person/env".into()))),
         ("ExecStartPre", Box::new(|u| u.exec_start_pre.push("/home/person/pre".into()))),
@@ -1359,7 +1366,7 @@ fn the_genuine_release_is_trusted_only_as_its_user_manager_started_it() {
     // V8: what it states it runs on (planted in its environment, or by a
     // preload's constructor: the program reads the same): asked, for its
     // unit (the person may allow it this login).
-    for (case, env) in [("EXP_DATA_DIR", ("EXP_DATA_DIR", "/home/person/other".to_string())), ("EXP_DEV_SERVER", ("EXP_DEV_SERVER", "https://elsewhere.example".to_string()))] {
+    for (case, env) in [("EXP_DATA_DIR", ("EXP_DATA_DIR", "/home/person/other".to_string())), ("EXP_DEV_SERVER", ("EXP_DEV_SERVER", "https://elsewhere.example".to_string())), ("XDG_CONFIG_HOME moved", ("XDG_CONFIG_HOME", "/tmp/elsewhere".to_string()))] {
         genuine();
         let run = run(&h, &asks, &cli, "", &[env], Some((false, Duration::ZERO)));
         assert_eq!(said(&run, "hello"), "Unauthorized", "{case}");

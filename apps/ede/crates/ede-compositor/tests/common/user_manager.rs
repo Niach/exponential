@@ -42,6 +42,12 @@ pub struct Unit {
     pub inaccessible_paths: Vec<String>,
     pub protect_home: String,
     pub selinux_context: (bool, String),
+    /// #EDE-327: `UnsetEnvironment` (the shipped unit's list by default),
+    /// `ExecMainStartTimestampMonotonic` and the manager's
+    /// `UnitsLoadTimestampMonotonic`.
+    pub unset_environment: Vec<String>,
+    pub started: u64,
+    pub units_loaded: u64,
 }
 
 impl Default for Unit {
@@ -63,6 +69,9 @@ impl Default for Unit {
             inaccessible_paths: Vec::new(),
             protect_home: "no".into(),
             selinux_context: (false, String::new()),
+            unset_environment: ede_protocol::runs_on::UNSET.iter().map(|n| n.to_string()).collect(),
+            started: 2_000_000,
+            units_loaded: 1_000_000,
         }
     }
 }
@@ -91,6 +100,11 @@ impl Systemd {
     #[zbus(property)]
     fn environment(&self) -> Vec<String> {
         self.state.lock().unwrap().manager_environment.clone()
+    }
+
+    #[zbus(property, name = "UnitsLoadTimestampMonotonic")]
+    fn units_loaded(&self) -> u64 {
+        self.state.lock().unwrap().units_loaded
     }
 }
 
@@ -204,7 +218,12 @@ impl Service {
 
     #[zbus(property, name = "UnsetEnvironment")]
     fn unset_environment(&self) -> Vec<String> {
-        Vec::new()
+        self.unit.lock().unwrap().unset_environment.clone()
+    }
+
+    #[zbus(property, name = "ExecMainStartTimestampMonotonic")]
+    fn started(&self) -> u64 {
+        self.unit.lock().unwrap().started
     }
 
     #[zbus(property, name = "RootDirectory")]
