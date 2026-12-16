@@ -1151,7 +1151,7 @@ itself, so where they lie does not matter. Each process is examined once at
 its first `hello`; the result is that process's, never its file's.
 
 System Settings → Privacy shows what holds the screen now and the switch
-"Exponential CLI uses the screen without asking" (`screen_permission` reads
+"Exponential CLI may use the screen" (`screen_permission` reads
 it, from the shell's own connection only; the switch acts only from the
 shell's unedited factory Settings document). Root keeps the withdraw: one
 record per person, `/var/lib/exponential-desktop/screen/<uid>` (the
