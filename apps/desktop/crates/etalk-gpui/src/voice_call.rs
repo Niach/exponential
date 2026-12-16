@@ -2594,6 +2594,44 @@ mod tests {
         assert_eq!(rig.session_asks(), [(AGENT.to_string(), None)], "a local call names no call id");
     }
 
+    /// #EXP-2818: only a call on THIS device's own microphone is told to
+    /// the screen (`epilot`): its session then reads screen memory, its
+    /// utterances are its voice conversation, and the hang-up ends both. A
+    /// call streamed in (the caller's microphone is a phone's, the web's or
+    /// another desktop's) is never told, whatever it says.
+    #[gpui::test]
+    async fn only_a_call_on_this_devices_microphone_is_told_to_the_screen(cx: &mut gpui::TestAppContext) {
+        let rig = Rig::install(settings(), cx);
+        rig.with_call_session("call-screen");
+        let (caller, _link) = rig.incoming_call();
+        cx.update(|cx| on_ring("c-9".into(), AGENT.into(), None, cx));
+        cx.run_until_parked();
+        caller.send(CallLinkEvent::Ready).unwrap();
+        cx.run_until_parked();
+        let id = cx.update(|cx| global(cx).unwrap().read(cx).active.as_ref().unwrap().id.clone());
+        answered(&rig, &id, cx);
+        cx.executor().advance_clock(Duration::from_millis(VOICE_CALL.call_session.opening_wait_ms));
+        cx.run_until_parked();
+        rig.worker(etalk::Event::Said { id: id.clone(), text: "what is on my screen".into() }, cx);
+        assert!(!epilot::voice_call_here("call-screen"), "a streamed call is not this desk's");
+        assert_eq!(epilot::voice_conversation("call-screen"), None);
+        caller.send(CallLinkEvent::Ended { reason: None }).unwrap();
+        cx.run_until_parked();
+
+        let id = rung(cx);
+        cx.run_until_parked();
+        answered(&rig, &id, cx);
+        cx.executor().advance_clock(Duration::from_millis(VOICE_CALL.call_session.opening_wait_ms));
+        cx.run_until_parked();
+        assert!(epilot::voice_call_here("call-screen"), "this microphone's own call");
+        rig.worker(etalk::Event::Said { id: id.clone(), text: "what is on my screen".into() }, cx);
+        assert!(epilot::voice_conversation("call-screen").is_some(), "its utterance is the call's voice conversation");
+        cx.update(|cx| end(cx));
+        cx.run_until_parked();
+        assert!(!epilot::voice_call_here("call-screen"), "the hang-up");
+        assert_eq!(epilot::voice_conversation("call-screen"), None);
+    }
+
     /// #EXP-1981: a call that ends while its session is still asked: the
     /// session that answers afterwards hears the hang-up (it would otherwise
     /// read as running and the next call would resume it).

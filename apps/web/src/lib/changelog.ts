@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-16-voice-call-yes`,
+    date: `2026-12-16`,
+    title: `Exponential Desktop: one yes for a call with your Assistant`,
+    summary: `Exponential Desktop: in a call with your Assistant on this computer's microphone, its screen prompt asks once for the call, for up to 30 minutes, and it can look at Screen memory.`,
+    body: `- **Calls**: when you call your Assistant and the microphone is this computer's, Exponential Desktop asks once for the call ("For this voice conversation, for up to 30 minutes") instead of at every reply. It ends when you hang up.
+- **Screen memory in a call**: with that yes your Assistant can also look at the last 10 minutes of your screen during the call.
+- **Not from elsewhere**: a call you make from a phone, the web or another computer never reads this computer's Screen memory, and nothing is asked here.`,
+  },
+  {
     id: `2026-12-16-voice-conversation-yes`,
     date: `2026-12-16`,
     title: `Exponential Desktop: one yes for a voice conversation with your Assistant`,

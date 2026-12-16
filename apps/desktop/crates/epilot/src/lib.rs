@@ -588,6 +588,11 @@ pub fn voice_call_began(session_id: &str) {
     screen_run::call_here(session_id, true);
 }
 
+/// #EXP-2818: this process's own microphone holds `session_id`'s call now.
+pub fn voice_call_here(session_id: &str) -> bool {
+    screen_run::call_is_here(session_id)
+}
+
 /// #EXP-2818: that call is over (hung up, failed, the app's end): its
 /// session reads no more, and its voice conversation's yes ends at the
 /// desktop at once.

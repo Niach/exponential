@@ -50,14 +50,13 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-16-voice-conversation-yes",
+    id: "2026-12-16-voice-call-yes",
     date: "2026-12-16",
-    title: "Exponential Desktop: one yes for a voice conversation with your Assistant",
-    summary: "Exponential Desktop: when you talk to your Assistant, its screen prompt asks once for the voice conversation, for up to 30 minutes, instead of at every reply.",
-    body: r##"- **One yes while you talk**: when you speak to your Assistant (push to talk or the wake word), Exponential Desktop's prompt asks once: "For this voice conversation, for up to 30 minutes". Its button is **Allow for this conversation**, and it includes the last 10 minutes of Screen memory.
-- **30 minutes at most**: it ends 30 minutes after your yes, not after its last use; then you are asked again.
-- **It ends at once** when you mute, lock the screen, switch voice or Computer use off, start a call or sign out, and on Esc while it types or clicks.
-- **Everything else asks as before**: typed messages, every other session and every coding session."##,
+    title: "Exponential Desktop: one yes for a call with your Assistant",
+    summary: "Exponential Desktop: in a call with your Assistant on this computer's microphone, its screen prompt asks once for the call, for up to 30 minutes, and it can look at Screen memory.",
+    body: r##"- **Calls**: when you call your Assistant and the microphone is this computer's, Exponential Desktop asks once for the call ("For this voice conversation, for up to 30 minutes") instead of at every reply. It ends when you hang up.
+- **Screen memory in a call**: with that yes your Assistant can also look at the last 10 minutes of your screen during the call.
+- **Not from elsewhere**: a call you make from a phone, the web or another computer never reads this computer's Screen memory, and nothing is asked here."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored
