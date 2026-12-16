@@ -19,6 +19,19 @@
 //!
 //! #EDE-172: `grant` (an MCP bearer over the socket) is gone; the MCP face
 //! ([`crate::mcp`]) serves nothing until agents reach it through a relay.
+//!
+//! #EDE-316: a connection is the person's when the compositor handed it
+//! over marked so ([`ede_protocol::intake::Handed::person`]): asked by the
+//! shell the compositor started itself, known by its connection, never by
+//! a session name (a consented `exponential-ctl` or a `control.toml`
+//! binary holds the root grant too, and is not the person here). This
+//! daemon trusts every message its intake delivers because only the
+//! compositor holds the intake's other end. Nothing on `services.sock` is
+//! the person's (any process of the person reaches it). A
+//! person-only domain ([`crate::Service::person_only`]) answers, lists and
+//! broadcasts to the person's connections alone; anyone else's `get` or
+//! `call` of it is refused and logged (the domain and action, never the
+//! arguments).
 
 use std::{
     collections::VecDeque,
@@ -38,19 +51,25 @@ use serde_json::{json, Value};
 
 use crate::Registry;
 
-/// Every subscriber's stream.
+/// Every subscriber's stream, and whether it is the person's (#EDE-316).
 #[derive(Clone, Default)]
-pub struct Subscribers(Arc<Mutex<Vec<UnixStream>>>);
+pub struct Subscribers(Arc<Mutex<Vec<(UnixStream, bool)>>>);
 
 impl Subscribers {
-    pub fn broadcast(&self, event: &Value) {
+    /// To every subscriber; with `person_only`, to the person's alone.
+    pub fn broadcast(&self, event: &Value, person_only: bool) {
         let bytes = serde_json::to_vec(event).unwrap_or_default();
         let mut subs = self.0.lock().unwrap_or_else(|p| p.into_inner());
-        subs.retain_mut(|s| write_frame(s, &bytes).is_ok());
+        subs.retain_mut(|(s, person)| (person_only && !*person) || write_frame(s, &bytes).is_ok());
     }
 
     pub fn is_empty(&self) -> bool {
         self.0.lock().unwrap_or_else(|p| p.into_inner()).is_empty()
+    }
+
+    /// Nobody who may hear a domain that is `person_only` or not.
+    pub fn none_for(&self, person_only: bool) -> bool {
+        !self.0.lock().unwrap_or_else(|p| p.into_inner()).iter().any(|(_, person)| *person || !person_only)
     }
 }
 
@@ -66,8 +85,10 @@ const IDLE_WAIT: Duration = Duration::from_secs(60);
 fn poll(name: &'static str, registry: &Registry, subscribers: &Subscribers) {
     let mut last: Option<Instant> = None;
     let mut seen = registry.poll_generation();
+    let person_only = registry.person_only(name);
     loop {
-        if subscribers.is_empty() {
+        // #EDE-316: a person-only domain is looked at only for the person.
+        if subscribers.none_for(person_only) {
             seen = registry.wait_poll(seen, IDLE_WAIT);
             continue;
         }
@@ -83,7 +104,7 @@ fn poll(name: &'static str, registry: &Registry, subscribers: &Subscribers) {
         if due {
             last = Some(Instant::now());
             if let Some(snapshot) = registry.refresh_one(name) {
-                subscribers.broadcast(&json!({"event": "services.changed", "domain": name, "snapshot": snapshot}));
+                subscribers.broadcast(&json!({"event": "services.changed", "domain": name, "snapshot": snapshot}), person_only);
             }
         }
         let next = last.map_or(Duration::ZERO, |t| interval.saturating_sub(t.elapsed()));
@@ -154,16 +175,18 @@ fn start_polls(registry: &Arc<Registry>, subscribers: &Subscribers) -> std::io::
     Ok(())
 }
 
-/// One connection, served on its own thread with `held` for its calls.
-fn spawn_client(stream: UnixStream, registry: &Arc<Registry>, subscribers: &Subscribers, held: Vec<Capability>) -> std::io::Result<()> {
+/// One connection, served on its own thread with `held` for its calls;
+/// `person` = it is the person's (#EDE-316).
+fn spawn_client(stream: UnixStream, registry: &Arc<Registry>, subscribers: &Subscribers, held: Vec<Capability>, person: bool) -> std::io::Result<()> {
     let registry = registry.clone();
     let subscribers = subscribers.clone();
-    thread::Builder::new().name("ede-services-client".into()).spawn(move || serve_client(stream, &registry, &subscribers, &held))?;
+    thread::Builder::new().name("ede-services-client".into()).spawn(move || serve_client(stream, &registry, &subscribers, &held, person))?;
     Ok(())
 }
 
 /// Serves `services.sock` until the listener fails: every connection's
-/// `call` holds every capability.
+/// `call` holds every capability, and none is the person's (#EDE-316: any
+/// process of the person reaches the path).
 pub fn serve(path: &Path, registry: Arc<Registry>) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -175,7 +198,7 @@ pub fn serve(path: &Path, registry: Arc<Registry>) -> std::io::Result<()> {
     tracing::info!(path = %path.display(), "services socket");
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
-        spawn_client(stream, &registry, &subscribers, Capability::ALL.to_vec())?;
+        spawn_client(stream, &registry, &subscribers, Capability::ALL.to_vec(), false)?;
     }
     Ok(())
 }
@@ -189,14 +212,15 @@ pub fn serve_intake(intake: OwnedFd, registry: Arc<Registry>) -> std::io::Result
     start_polls(&registry, &subscribers)?;
     tracing::info!("services served over the compositor's intake");
     while let Some((handed, connection)) = ede_protocol::intake::receive(&intake)? {
-        tracing::info!(session = handed.session_id.as_str(), capabilities = ?handed.capabilities, "a connection from the compositor");
-        spawn_client(UnixStream::from(connection), &registry, &subscribers, handed.capabilities)?;
+        tracing::info!(session = handed.session_id.as_str(), capabilities = ?handed.capabilities, person = handed.person, "a connection from the compositor");
+        let person = handed.person;
+        spawn_client(UnixStream::from(connection), &registry, &subscribers, handed.capabilities, person)?;
     }
     tracing::info!("the compositor closed the intake");
     Ok(())
 }
 
-fn serve_client(mut stream: UnixStream, registry: &Registry, subscribers: &Subscribers, held: &[Capability]) {
+fn serve_client(mut stream: UnixStream, registry: &Registry, subscribers: &Subscribers, held: &[Capability], person: bool) {
     loop {
         let Ok(frame) = read_frame(&mut stream) else { return };
         let call: Value = match serde_json::from_slice(&frame) {
@@ -208,12 +232,12 @@ fn serve_client(mut stream: UnixStream, registry: &Registry, subscribers: &Subsc
         };
         let id = call["id"].clone();
         let mut subscribed = false;
-        let reply = match handle(&call, registry, held) {
+        let reply = match handle_as(&call, registry, held, person) {
             Ok(Some(result)) => json!({"id": id, "result": result}),
             Ok(None) => {
                 // subscribe: this stream joins the broadcast.
                 if let Ok(clone) = stream.try_clone() {
-                    subscribers.0.lock().unwrap_or_else(|p| p.into_inner()).push(clone);
+                    subscribers.0.lock().unwrap_or_else(|p| p.into_inner()).push((clone, person));
                 }
                 subscribed = true;
                 json!({"id": id, "result": null})
@@ -233,18 +257,24 @@ fn serve_client(mut stream: UnixStream, registry: &Registry, subscribers: &Subsc
 }
 
 /// `Ok(None)` = subscribe. `held` = what this connection's `call` holds.
+/// A connection that is not the person's (#EDE-316).
 pub fn handle(call: &Value, registry: &Registry, held: &[Capability]) -> Result<Option<Value>, String> {
+    handle_as(call, registry, held, false)
+}
+
+/// [`handle`] for a connection that is the person's (`person`) or not.
+pub fn handle_as(call: &Value, registry: &Registry, held: &[Capability], person: bool) -> Result<Option<Value>, String> {
     match call["op"].as_str().unwrap_or_default() {
-        "list" => Ok(Some(json!(registry.names()))),
+        "list" => Ok(Some(json!(registry.names_for(person)))),
         "get" => {
             let domain = call["domain"].as_str().ok_or("domain")?;
-            registry.snapshot(domain).map(Some).ok_or_else(|| format!("no domain {domain}"))
+            registry.snapshot_as(domain, person).map(Some).map_err(|e| e.to_string())
         }
         "call" => {
             let domain = call["domain"].as_str().ok_or("domain")?;
             let action = call["action"].as_str().ok_or("action")?;
             let args = call.get("args").cloned().unwrap_or(json!({}));
-            registry.call(domain, action, &args, held).map(Some).map_err(|e| e.to_string())
+            registry.call_as(domain, action, &args, held, person).map(Some).map_err(|e| e.to_string())
         }
         "subscribe" => Ok(None),
         // #EDE-172: no MCP bearer is minted over a connection any more.

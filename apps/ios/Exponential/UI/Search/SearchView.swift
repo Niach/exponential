@@ -11,14 +11,19 @@ import SwiftUI
 /// search-list.json), the one the `#` typeahead and the composer's pickers
 /// draw: the input row on top (focused on open), the picker's own rows
 /// (status glyph, `IDENT Title`) under it, the result count once a query is
-/// typed; a row (or Return on the top one) opens the issue.
+/// typed; a row (or Return on the top one) opens the issue. #EXP-2782: over
+/// every signed-in server (one model each, their ranked rows taken in turn),
+/// a row opening in its own account.
 struct SearchView: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.accountId) private var accountId
     @Environment(\.pushRoute) private var pushRoute
     @Environment(SessionListsModel.self) private var lists
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accountScopes) private var scopes
     @State private var viewModel: SearchViewModel?
+    /// #EXP-2782: the other signed-in servers' models, in `scopes` order.
+    @State private var others: [SearchViewModel] = []
     @State private var query = ""
 
     /// The empty-query detail, the ×4 copy (`issue-search-surfaces.test.ts`
@@ -37,11 +42,19 @@ struct SearchView: View {
 
             if let vm = viewModel {
                 let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-                let shown = sections(vm)
+                let models = [vm] + others
+                let results = Self.results(models)
+                let chatRows = Self.chatRows(models)
+                let ranking = models.contains { $0.isRanking }
+                let issueAccount = Dictionary(results.map { ($0.value.id, $0.accountId) }, uniquingKeysWith: { a, _ in a })
+                let shown = sections(vm, issues: results.count, chats: chatRows.count, loading: models.contains { $0.chatsLoading })
                 // The results are the view model's STATE (ranked off the main
                 // actor, #EXP-1382) — the input paints every keystroke at once.
                 SearchListView(
-                    items: vm.results.map { Self.item($0, team: vm.boardStatuses[$0.issue.boardId] ?? []) },
+                    items: results.map { tagged in
+                        let statuses = models.first { $0.accountId == tagged.accountId }?.boardStatuses
+                        return Self.item(tagged.value, team: statuses?[tagged.value.issue.boardId] ?? [])
+                    },
                     query: $query,
                     // EXP-922: the ×4 copy set — same words on web, desktop,
                     // iOS and Android (web `lib/issue-search.ts`;
@@ -51,19 +64,19 @@ struct SearchView: View {
                     inputIdentifier: "search-field",
                     autofocus: true,
                     // No empty state while the rank is still owed (#EXP-1382).
-                    emptyText: trimmed.isEmpty || vm.isRanking ? nil
+                    emptyText: trimmed.isEmpty || ranking ? nil
                         : vm.hasChatStore ? SearchList.GlobalChats.Copy.noResults : "No issues match",
                     onPick: { issueId in
-                        pushRoute(.issue(accountId: accountId, id: issueId))
+                        pushRoute(.issue(accountId: issueAccount[issueId] ?? accountId, id: issueId))
                     },
                     leading: AnyView(backButton),
                     fieldChrome: true,
                     sections: shown.titled ? SearchListSections(
                         issuesTitle: SearchList.GlobalChats.Copy.issues,
-                        count: vm.isRanking && vm.results.isEmpty ? nil : shown.count,
+                        count: ranking && results.isEmpty ? nil : shown.count,
                         empty: shown.empty,
-                        after: chatsSection(vm, shown: shown),
-                        submit: { if let top = vm.chatRows.first { pick(top, vm: vm) } }
+                        after: chatsSection(vm, rows: chatRows, issues: results.count, shown: shown),
+                        submit: { if let top = chatRows.first { pick(top) } }
                     ) : nil,
                     // #NEW-133: a recognised sentence = ONE action row on
                     // top; a pick rewrites the field, the search re-runs.
@@ -97,9 +110,13 @@ struct SearchView: View {
             // observation (onDisappear), popping back must resume it. Same for
             // the server search — onDisappear cancels any in-flight request.
             viewModel?.startObserving()
+            syncOthers(start: false)
+            for other in others { other.startObserving() }
         }
+        .onChange(of: (scopes?.others ?? []).map(\.accountId)) { _, _ in syncOthers(start: true) }
         .onDisappear {
             viewModel?.stopObserving()
+            for other in others { other.stopObserving() }
         }
         // #EDE-99: the Chats rows name every synced root.
         .onChange(of: lists.searchRoots, initial: true) { _, roots in
@@ -112,7 +129,45 @@ struct SearchView: View {
             // Debounced + cancelled-on-keystroke inside the VM — never blocks
             // typing.
             viewModel?.queryChanged(newValue)
+            for other in others {
+                if let models = scopes?.models(other.accountId) { other.setChatRoots(models.sessionLists.searchRoots) }
+                other.queryChanged(newValue)
+            }
         }
+    }
+
+    /// #EXP-2782: one model per other signed-in server (kept while it stays
+    /// signed in), on the query typed so far.
+    private func syncOthers(start: Bool) {
+        let models = scopes?.others ?? []
+        let next = models.map { models in
+            others.first { $0.accountId == models.accountId } ?? {
+                let model = SearchViewModel(accountId: models.accountId, db: deps.db, issuesApi: deps.issuesApi)
+                model.setChatRoots(models.sessionLists.searchRoots)
+                if start { model.startObserving() }
+                model.queryChanged(query)
+                return model
+            }()
+        }
+        for gone in others where !next.contains(where: { $0 === gone }) { gone.stopObserving() }
+        others = next
+    }
+
+    /// Every server's ranked issues, one from each in turn (the home
+    /// account's first), at most the one search limit.
+    private static func results(_ models: [SearchViewModel]) -> [AllAccounts.Tagged<SearchViewModel.Result>] {
+        AllAccounts.interleave(
+            models.map { AllAccounts.Tagged(accountId: $0.accountId, value: $0.results) },
+            limit: IssueSearch.defaultLimit, id: \.id
+        )
+    }
+
+    /// Every server's Chats rows the same way, at most `chatsMax`.
+    private static func chatRows(_ models: [SearchViewModel]) -> [AllAccounts.Tagged<SearchList.GlobalChatRow>] {
+        AllAccounts.interleave(
+            models.map { AllAccounts.Tagged(accountId: $0.accountId, value: $0.chatRows) },
+            limit: SearchList.GlobalChats.chatsMax, id: \.key
+        )
     }
 
     /// #NEW-136 (search-list.json TRANSLATE): `Translate to a search`, the
@@ -156,33 +211,37 @@ struct SearchView: View {
     // MARK: - Chats (#EDE-99, search-list.json CHATS)
 
     /// Which sections show (`globalSections`): no store = today's list.
-    private func sections(_ vm: SearchViewModel) -> SearchList.GlobalSections {
+    private func sections(_ vm: SearchViewModel, issues: Int, chats: Int, loading: Bool) -> SearchList.GlobalSections {
         SearchList.globalSections(
             query: query,
-            issues: vm.results.count,
-            chats: vm.hasChatStore ? (rows: vm.chatRows.count, loading: vm.chatsLoading) : nil
+            issues: issues,
+            chats: vm.hasChatStore ? (rows: chats, loading: loading) : nil
         )
     }
 
     /// The Chats Section after the issues: THE Section band (count, the
     /// spinner while a newer query runs) over THE picker rows, each body the
     /// title, the snippet with genUI's `highlight` and the muted date.
-    private func chatsSection(_ vm: SearchViewModel, shown: SearchList.GlobalSections) -> AnyView? {
+    private func chatsSection(
+        _ vm: SearchViewModel, rows: [AllAccounts.Tagged<SearchList.GlobalChatRow>], issues: Int,
+        shown: SearchList.GlobalSections
+    ) -> AnyView? {
         guard let section = shown.sections.first(where: { $0.key == .chats }) else { return nil }
-        let preselect = vm.results.isEmpty && vm.suggestion == nil ? vm.chatRows.first?.key : nil
+        let preselect = issues == 0 && vm.suggestion == nil ? rows.first?.value.key : nil
         return AnyView(
             VStack(spacing: GlassPickerTokens.rowSpacing) {
                 GlassSectionBand(SearchList.GlobalChats.Copy.chats, count: section.count, loading: section.loading)
-                    .padding(.top, vm.results.isEmpty ? 0 : 8)
+                    .padding(.top, issues == 0 ? 0 : 8)
                     .accessibilityIdentifier(SearchList.GlobalChats.TestIds.chats)
-                ForEach(vm.chatRows) { row in
+                ForEach(rows, id: \.value.key) { tagged in
+                    let row = tagged.value
                     GlassPickerSheetRow(
                         item: PickerItem(value: row.key, label: row.title, icon: AppIcons.conceptOrName(row.icon) ?? row.icon),
                         checked: .none,
                         style: GlassPickerTokens.selectionStyle(for: .single),
                         content: AnyView(chatBody(row))
                     ) {
-                        pick(row, vm: vm)
+                        pick(tagged)
                     }
                     .background(
                         row.key == preselect ? GlassTokens.fillActive : Color.clear,
@@ -229,9 +288,10 @@ struct SearchView: View {
 
     /// A pick opens the hit's session with find in chat on the query, its
     /// start the hit's stop (`globalChatPick`).
-    private func pick(_ row: SearchList.GlobalChatRow, vm: SearchViewModel) {
+    private func pick(_ tagged: AllAccounts.Tagged<SearchList.GlobalChatRow>) {
+        let row = tagged.value
         let pick = SearchList.globalChatPick(query: query, hit: row.hit)
-        pushRoute(.chat(accountId: accountId, chatId: row.rootId, child: .find(ChatFindSeed(
+        pushRoute(.chat(accountId: tagged.accountId, chatId: row.rootId, child: .find(ChatFindSeed(
             sessionId: pick.sessionId == row.rootId ? nil : pick.sessionId, query: pick.query, target: pick.target
         ))))
     }

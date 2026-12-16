@@ -52,3 +52,36 @@ suspend fun teamAccount(auth: AuthRepository, holder: DatabaseHolder, teamId: St
     auth.accounts.value.filter { it.token != null }.firstOrNull { account ->
         runCatching { holder.database(forAccountId = account.id).teamDao().observeById(teamId).first() != null }.getOrDefault(false)
     }?.id
+
+/**
+ * #EXP-2782: the signed-in account whose database holds the row [exists]
+ * finds (null = none). Rows are uuids, so at most one server holds one; the
+ * default account is asked first.
+ */
+suspend fun accountHolding(
+    auth: AuthRepository,
+    holder: DatabaseHolder,
+    exists: suspend (ExponentialDatabase) -> Boolean,
+): String? {
+    val signedIn = auth.accounts.value.filter { it.token != null }
+    val default = auth.defaultAccountId.value
+    return signedIn.sortedBy { if (it.id == default) 0 else 1 }.firstOrNull { account ->
+        runCatching { exists(holder.database(forAccountId = account.id)) }.getOrDefault(false)
+    }?.id
+}
+
+/** The signed-in account holding the board [boardId]. */
+suspend fun boardAccount(auth: AuthRepository, holder: DatabaseHolder, boardId: String): String? =
+    accountHolding(auth, holder) { it.boardDao().getActiveById(boardId) != null }
+
+/** The signed-in account holding the issue [issueId]. */
+suspend fun issueAccount(auth: AuthRepository, holder: DatabaseHolder, issueId: String): String? =
+    accountHolding(auth, holder) { it.issueDao().observeById(issueId).first() != null }
+
+/** The signed-in account holding the session [sessionId]. */
+suspend fun sessionAccount(auth: AuthRepository, holder: DatabaseHolder, sessionId: String): String? =
+    accountHolding(auth, holder) { it.sessionDao().getById(sessionId) != null }
+
+/** The signed-in account holding the agent definition [agentId]. */
+suspend fun agentAccount(auth: AuthRepository, holder: DatabaseHolder, agentId: String): String? =
+    accountHolding(auth, holder) { it.agentDefinitionDao().getById(agentId) != null }

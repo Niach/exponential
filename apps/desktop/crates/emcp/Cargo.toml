@@ -85,15 +85,16 @@ async-trait = "0.1"
 
 # EXP-1287: the script worker's memory ceiling — the host reads the child's
 # resident size (macOS `proc_pidinfo`, Linux `/proc`), the Linux child caps
-# its own data segment.
+# its own data segment. #EXP-2805: the local endpoint's peer (`SO_PEERPIDFD`)
+# and its socket directory's owner.
 [target.'cfg(unix)'.dependencies]
-libc = { workspace = true, optional = true }
+libc = { workspace = true }
 
 [features]
 # EXP-1507: code mode (`emcp::codemode`): `exec` + `describe` over a run's
 # other MCP servers, scripts in a worker process, and the MCP gateway (a
 # transparent proxy, the one blocking reqwest user).
-codemode = ["dep:boa_engine", "dep:libc", "dep:ignore", "dep:globset", "dep:regex", "reqwest/blocking"]
+codemode = ["dep:boa_engine", "dep:ignore", "dep:globset", "dep:regex", "reqwest/blocking"]
 
 [dev-dependencies]
 # Raw fake upstreams for code mode's gateway tests.
