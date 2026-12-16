@@ -160,18 +160,24 @@ class AccountStores : androidx.lifecycle.ViewModel() {
  * account (their saved state is keyed by it).
  */
 @Composable
-fun AccountScope(accountId: String, content: @Composable () -> Unit) {
+fun AccountScope(
+    accountId: String,
+    /** The view models' arguments instead of the screen's (null = the screen's);
+     *  e.g. a composer moved to another server never re-applies its opener's seed. */
+    args: Bundle? = null,
+    content: @Composable () -> Unit,
+) {
     val parent = checkNotNull(LocalViewModelStoreOwner.current) { "AccountScope needs a ViewModelStoreOwner" }
     val context = LocalContext.current
     val stores: AccountStores = androidx.lifecycle.viewmodel.compose.viewModel(parent)
-    val owner = remember(parent, accountId) {
+    val owner = remember(parent, accountId, args) {
         val factory: ViewModelProvider.Factory = when (parent) {
             is NavBackStackEntry -> HiltViewModelFactory(context, parent.defaultViewModelProviderFactory)
             is HasDefaultViewModelProviderFactory -> parent.defaultViewModelProviderFactory
             else -> ViewModelProvider.NewInstanceFactory()
         }
         val base = (parent as? HasDefaultViewModelProviderFactory)?.defaultViewModelCreationExtras ?: CreationExtras.Empty
-        AccountStoreOwner(stores.of(accountId), factory, base, accountId)
+        AccountStoreOwner(stores.of(accountId), factory, base, accountId, args)
     }
     CompositionLocalProvider(
         LocalViewModelStoreOwner provides owner,
@@ -185,9 +191,10 @@ private class AccountStoreOwner(
     override val defaultViewModelProviderFactory: ViewModelProvider.Factory,
     base: CreationExtras,
     account: String,
+    replaceArgs: Bundle? = null,
 ) : ViewModelStoreOwner, HasDefaultViewModelProviderFactory {
     override val defaultViewModelCreationExtras: CreationExtras = MutableCreationExtras(base).apply {
-        val args = Bundle(get(DEFAULT_ARGS_KEY) ?: Bundle())
+        val args = Bundle(replaceArgs ?: get(DEFAULT_ARGS_KEY) ?: Bundle())
         args.putString(SCREEN_ACCOUNT_KEY, account)
         set(DEFAULT_ARGS_KEY, args)
     }

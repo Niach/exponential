@@ -63,6 +63,8 @@ pub use eagent::codex_app_server;
 pub use eagent::codex_sessions;
 pub use eagent::codex_trust;
 pub mod computer_place;
+/// #EXP-2805 (c): the Computer use switch, effectively (held on macOS).
+pub mod computer_switch;
 pub mod context_layout;
 pub mod continue_attempts;
 pub mod memory_wait;
@@ -149,7 +151,13 @@ pub mod worktree_lifecycle;
 /// (engine, ui, cli) reach it through the launcher crate they already link.
 pub use epilot as computer;
 /// EXP-1236: the device's code-mode server, re-exported for the same reason.
+/// #EXP-2805: the attacks on the local screen servers, as tests.
+#[cfg(all(test, target_os = "linux"))]
+mod local_endpoint_tests;
 pub use codemode;
+/// #EXP-2805: the hosts' `main`s dispatch the local servers' relay
+/// (`mcp_bridge::requested`) before anything else starts.
+pub use emcp::local::bridge as mcp_bridge;
 /// NEW-58: the voice device's screen memory, re-exported for the same reason.
 pub use epilot_screen as screen;
 
@@ -223,7 +231,7 @@ pub use launch_defaults_sync::{
     defaults_fingerprint, read_marker, reconcile, write_marker, ReconcileAction, SyncMarker,
 };
 pub use remote_admin::{
-    apply_defaults_patch, defaults_wire, ComputerSwitchMove, ComputerSwitchWatch, display_push_pending, mark_display_pushed,
+    apply_defaults_patch, defaults_wire, local_defaults_wire, seed_defaults_wire, ComputerSwitchMove, ComputerSwitchWatch, display_push_pending, mark_display_pushed,
     overlay_launch_defaults, upgrade_display_pick, AgentDefaultsPatch, DefaultsPatch, DisplayPick,
 };
 pub use prompt::{reclaimed_workspace_note, ACCOUNT_SWITCH_CONTINUE_PROMPT};

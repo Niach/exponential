@@ -4,12 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.DatabaseHolder
-import com.exponential.app.data.db.accountDatabaseFlow
-import com.exponential.app.data.db.scopedQuery
+import com.exponential.app.data.db.perAccountQuery
 import com.exponential.app.domain.SessionTree
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -21,28 +21,40 @@ data class ShareToState(val agents: List<SessionTree.AgentRow> = emptyList())
 
 @HiltViewModel
 class ShareToViewModel @Inject constructor(
-    auth: AuthRepository,
+    private val auth: AuthRepository,
     holder: DatabaseHolder,
     screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
-    /** #EXP-2782: the account this screen shows: its route's, else the default. */
-    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
-        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
-    /** #EXP-2782: the viewer's userId on this screen's server. */
-    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
-        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+    /** #EXP-2782: the account a route names (null = none: every server). */
+    private val routeAccount: String? =
+        screenHandle.get<String>(com.exponential.app.data.auth.SCREEN_ACCOUNT_KEY)?.takeIf { it.isNotBlank() }
 
-    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
+    /** The server each listed agent lives on. */
+    private val accounts = MutableStateFlow<Map<String, String>>(emptyMap())
 
     /** share-targets.json: the Agents section = every agent the viewer sees
-     *  in `orderedAgents` order (the Assistant first), the composer's row. */
+     *  in `orderedAgents` order (the Assistant first), the composer's row.
+     *  #EXP-2782 (no active account): every signed-in server's agents, each
+     *  listed with that server's own viewer id, the default server first. */
     val shareTo: StateFlow<ShareToState> = combine(
-        dbFlow.scopedQuery(emptyList()) { it.agentDefinitionDao().observeAll() },
-        screenUserId,
-    ) { agents, me ->
-        val listed = SessionTree.listAgents(agents.map(SessionTree::agentDefinition), emptyList(), teamId = null, me = me)
-        ShareToState(composerAgentRowState(listed, me, null).agents)
+        perAccountQuery(auth, holder) { it.agentDefinitionDao().observeAll() },
+        auth.accounts,
+        auth.defaultAccountId,
+    ) { parts, rows, default ->
+        val scoped = parts
+            .filter { (id, _) -> routeAccount == null || id == routeAccount }
+            .sortedBy { (id, _) -> if (id == default) 0 else 1 }
+        val byAccount = scoped.map { (id, agents) ->
+            val me = rows.firstOrNull { it.id == id }?.userId
+            val listed = SessionTree.listAgents(agents.map(SessionTree::agentDefinition), emptyList(), teamId = null, me = me)
+            id to composerAgentRowState(listed, me, null).agents
+        }
+        accounts.value = byAccount.flatMap { (id, agents) -> agents.map { it.agentId to id } }.toMap()
+        ShareToState(byAccount.flatMap { it.second }.distinctBy { it.agentId })
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ShareToState())
+
+    /** #EXP-2782: the server an agent row lives on (null = the default / not an agent). */
+    fun accountOf(agentId: String): String? = accounts.value[agentId]
 }
 
 /** The row's input: the launch data's [SessionTree.listAgents] rows (already

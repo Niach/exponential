@@ -13,11 +13,13 @@ fn ede_is_its_desktop_name_and_its_socket() {
     assert_eq!(session_of(env(&[("XDG_CURRENT_DESKTOP", "X-Cinnamon"), ("WAYLAND_DISPLAY", "wayland-0")])), None);
     assert_eq!(session_of(env(&[])), None);
     assert!(matches!(session_of(env(&[("XDG_CURRENT_DESKTOP", "Exponential")])), Some(Err(_))));
-    let session = session_of(env(&[("XDG_CURRENT_DESKTOP", "GNOME:Exponential"), ("XDG_RUNTIME_DIR", "/run/user/1000"), ("WAYLAND_DISPLAY", "wayland-1")]))
+    // A runtime dir of its own: the real one has a socket while eDE runs here.
+    let runtime = std::env::temp_dir().join(format!("epilot-session-{}", uuid::Uuid::new_v4()));
+    let session = session_of(env(&[("XDG_CURRENT_DESKTOP", "GNOME:Exponential"), ("XDG_RUNTIME_DIR", runtime.to_str().unwrap()), ("WAYLAND_DISPLAY", "wayland-1")]))
         .unwrap()
         .unwrap();
-    assert_eq!(session.socket, Path::new("/run/user/1000/exponential-desktop/wayland-1.sock"));
-    assert_eq!(session.token_file, Path::new("/run/user/1000/exponential-desktop/wayland-1.token"));
+    assert_eq!(session.socket, runtime.join("exponential-desktop/wayland-1.sock"));
+    assert_eq!(session.token_file, runtime.join("exponential-desktop/wayland-1.token"));
     let reason = unsupported(&Ok(session)).unwrap();
     assert!(reason.contains("control socket is missing"), "{reason}");
 }

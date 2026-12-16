@@ -68,8 +68,9 @@ class ShellState @Inject constructor(
         _pendingChatShare.compareAndSet(share, null)
 }
 
-/** Where a sharing shortcut leads: its team, then an agent pick or a chat. */
-data class ChatShareRoute(val teamId: String, val pick: String? = null, val sessionId: String? = null)
+/** Where a sharing shortcut leads: its team, then an agent pick or a chat;
+ *  [accountId] = the signed-in server holding it (#EXP-2782). */
+data class ChatShareRoute(val teamId: String, val pick: String? = null, val sessionId: String? = null, val accountId: String? = null)
 
 /** A share on its way into a composer. */
 data class ChatShare(

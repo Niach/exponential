@@ -127,6 +127,7 @@ Commands:
   backends list|add|remove                The backends this machine's daemon runs (several accounts at once)
   update [--auto on|off]                  Self-update now, or switch auto-update
   lane ask|state|release|status           The device job queue (lane.sh asks through it)
+  computer-use on|off|status              This machine's Computer use switch
   sweep-target [--if-low] [--dry-run] [<dir>]
                                           Delete stale build output from the shared cargo target
   diagnostics [on|off]                    Send diagnostics (errors, performance) to your server
@@ -213,6 +214,11 @@ fn main() -> ExitCode {
     // #ERR-12: the crash monitor (this binary, `__exp-crash-monitor`) runs
     // and exits here, before anything else starts.
     observability::run_crash_monitor_if_requested();
+    // #EXP-2805: a run's relay to a local screen server (`__mcp-bridge
+    // <socket>`, its agent CLI's stdio MCP server): stdin to the socket.
+    if coding::mcp_bridge::requested() {
+        coding::mcp_bridge::run_and_exit();
+    }
     // EXP-1287: code mode's script worker (`__codemode-worker`, one
     // child per `exec`): the engine and nothing else, killable by its host.
     if coding::codemode::worker::requested() {
@@ -267,7 +273,7 @@ fn main() -> ExitCode {
         let settings = coding::Settings::load(&coding::Settings::default_path(&data_dir));
         // NEW-59: the Work screen the computer hub gates by.
         coding::computer::set_work_display(settings.computer_use_display_id.clone());
-        if settings.computer_use {
+        if coding::computer_switch::effective(settings.computer_use) {
             coding::computer::prepare_in_background();
         }
     }
@@ -279,6 +285,7 @@ fn main() -> ExitCode {
         "status" => commands::account::status(rest),
         "doctor" => commands::doctor::run(rest),
         "code" => commands::code::run(rest),
+        "computer-use" => commands::computer_use::run(rest),
         "run" => commands::run::run(rest),
         "devices" => commands::devices::run(rest),
         "agents" => commands::agents::run(rest),

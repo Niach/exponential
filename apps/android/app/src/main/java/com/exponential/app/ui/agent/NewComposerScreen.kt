@@ -126,6 +126,13 @@ fun NewComposerScreen(
     viewModel: AgentComposerViewModel = hiltViewModel(),
     dataViewModel: AgentLaunchDataViewModel = hiltViewModel(),
     issueViewModel: IssueDraftViewModel = hiltViewModel(),
+    /** #EXP-2782: the other signed-in servers' agents, devices and teams
+     *  (ComposerAccounts); a pick of one moves the composer there ([onMove]). */
+    elsewhere: ComposerAccounts.Elsewhere = ComposerAccounts.Elsewhere.NONE,
+    onMove: (ComposerCarry) -> Unit = {},
+    /** #EXP-2782: what a move from another server's composer carried here. */
+    carried: ComposerCarry? = null,
+    onCarried: () -> Unit = {},
 ) {
     // ── The chat half ────────────────────────────────────────────────────────
     val teamId by viewModel.teamId.collectAsStateWithLifecycle()
@@ -183,46 +190,86 @@ fun NewComposerScreen(
 
     // ── The tabs ────────────────────────────────────────────────────────────
     // Reads the live states (a restore computes them again after its wait).
-    fun currentTabs(picked: String?) = NewComposer.tabs(
-            agents = agents.mapIndexed { index, a ->
-                NewComposer.TabsAgent(
-                    id = a.agentId,
-                    name = a.name,
-                    role = if (a.assistant) com.exponential.app.domain.DomainContract.agentRoleAssistant else null,
-                    ownerId = if (a.assistant) me else null,
-                    sortOrder = index,
-                )
-            },
+    // #EXP-2782: this server's agents and devices, then the other servers'
+    // (never their Assistant, ComposerAccounts); the default pick is always
+    // this server's, so only a person's pick moves the composer.
+    fun currentTabs(picked: String?): NewComposer.Tabs {
+        val localAgents = agents.mapIndexed { index, a ->
+            NewComposer.TabsAgent(
+                id = a.agentId,
+                name = a.name,
+                role = if (a.assistant) com.exponential.app.domain.DomainContract.agentRoleAssistant else null,
+                ownerId = if (a.assistant) me else null,
+                sortOrder = index,
+            )
+        }
+        val localDevices = candidateDevices.orEmpty().map { NewComposer.TabsDevice(it.deviceId, deviceOptionLabel(it), online = true, coding = true) }
+        val localIds = localDevices.map { it.id }.toSet()
+        val otherAgents = elsewhere.agents.mapIndexed { index, a ->
+            NewComposer.TabsAgent(id = a.agentId, name = a.name, role = null, ownerId = null, sortOrder = agents.size + index)
+        }
+        // One daemon on two other servers is ONE tab (the first server's).
+        val otherDevices = elsewhere.devices.filter { it.deviceId !in localIds }.distinctBy { it.deviceId }
+            .map { NewComposer.TabsDevice(it.deviceId, deviceOptionLabel(it), online = true, coding = true) }
+        val localDefault = NewComposer.tabs(localAgents, me, localDevices, null, NewComposer.FormFactor.Phone).selected
+        fun all(pick: String) = NewComposer.tabs(
+            agents = localAgents + otherAgents,
             me = me,
-            devices = candidateDevices.orEmpty().map { NewComposer.TabsDevice(it.deviceId, deviceOptionLabel(it), online = true, coding = true) },
-            picked = picked,
+            devices = localDevices + otherDevices,
+            picked = pick,
             formFactor = NewComposer.FormFactor.Phone,
         )
-    val tabs = remember(agents, me, candidateDevices, pickedTab) { currentTabs(pickedTab) }
+        // A pick not listed (yet) falls back to THIS server's default, never
+        // to another server's first agent.
+        val base = all(localDefault)
+        return if (picked != null && (base.visible + base.overflow).any { it.value == picked }) all(picked) else base
+    }
+    val tabs = remember(agents, me, candidateDevices, pickedTab, elsewhere) { currentTabs(pickedTab) }
+    // #EXP-2782: the tabs that are this server's (the rest move the composer).
+    val localTabValues = remember(agents, candidateDevices) {
+        setOf(NewComposer.ISSUE_TAB) + agents.map { NewComposer.agentTab(it.agentId) } +
+            candidateDevices.orEmpty().map { NewComposer.deviceTab(it.deviceId) }
+    }
+    val tabAgents = agents + elsewhere.agents
+    val tabDevices = candidateDevices.orEmpty() + elsewhere.devices
+    var pendingMove by remember { mutableStateOf<ComposerMove?>(null) }
+    // #EXP-2782: a share still being delivered holds a move back (the files
+    // read into THIS composer first, then go with it).
+    var deliveringShare by remember { mutableStateOf(false) }
     val allTabs = tabs.visible + tabs.overflow
     val selected = allTabs.firstOrNull { it.value == tabs.selected } ?: allTabs.first()
     val selectedAgent = selected.id?.takeIf { selected.kind == NewComposer.TabKind.Agent }?.let { id -> agents.firstOrNull { it.agentId == id } }
-    val tabIcons = remember(allTabs, agents, candidateDevices) {
+    val tabIcons = remember(allTabs, tabAgents, tabDevices) {
         allTabs.associate { tab ->
             tab.value to when (tab.kind) {
                 NewComposer.TabKind.Issue -> NewComposerGlyphs.ISSUE
                 // #EXP-2746: a phone's tab wears `smartphone`.
-                NewComposer.TabKind.Device -> if (candidateDevices.orEmpty().any { it.deviceId == tab.id && it.isPhone }) NewComposerGlyphs.PHONE else NewComposerGlyphs.DEVICE
-                NewComposer.TabKind.Agent -> agents.firstOrNull { it.agentId == tab.id }
+                NewComposer.TabKind.Device -> if (tabDevices.any { it.deviceId == tab.id && it.isPhone }) NewComposerGlyphs.PHONE else NewComposerGlyphs.DEVICE
+                NewComposer.TabKind.Agent -> tabAgents.firstOrNull { it.agentId == tab.id }
                     ?.let { if (it.assistant) NewComposerGlyphs.ASSISTANT else it.icon.ifEmpty { NewComposerGlyphs.AGENT } }
                     ?: NewComposerGlyphs.AGENT
             }
         }
     }
     // #EXP-2696: an agent's colour on its tab glyph (the Assistant keeps its mark's ink).
-    val tabIconColors = remember(allTabs, agents) {
+    val tabIconColors = remember(allTabs, tabAgents) {
         allTabs.mapNotNull { tab ->
             if (tab.kind != NewComposer.TabKind.Agent) return@mapNotNull null
-            agents.firstOrNull { it.agentId == tab.id }?.takeIf { !it.assistant && it.color.isNotEmpty() }?.let { tab.value to it.color }
+            tabAgents.firstOrNull { it.agentId == tab.id }?.takeIf { !it.assistant && it.color.isNotEmpty() }?.let { tab.value to it.color }
         }.toMap()
     }
     // The selected tab names the recipient / the machine (never a draft write).
-    LaunchedEffect(selected.value) {
+    LaunchedEffect(selected.value, candidateDevices == null) {
+        // #EXP-2782: another server's tab moves the composer there (looked
+        // at again once this server's devices land: a device tab picked before
+        // then may turn out to be another server's).
+        // A device can sit on two servers under one id: only once this
+        // server's devices are known does a device tab count as elsewhere.
+        val known = selected.kind != NewComposer.TabKind.Device || candidateDevices != null
+        if (known) elsewhere.accountOfTab(selected.value, localTabValues)?.let { account ->
+            pendingMove = ComposerMove(account, tab = selected.value)
+            return@LaunchedEffect
+        }
         viewModel.showTab(selected.value)
         when (selected.kind) {
             NewComposer.TabKind.Agent -> viewModel.setRecipient(selected.id)
@@ -239,6 +286,11 @@ fun NewComposerScreen(
         val raw = restoredRaw ?: return@LaunchedEffect
         withTimeoutOrNull(RESTORE_WAIT_MS) {
             snapshotFlow { agents.isNotEmpty() && memberTeams.isNotEmpty() }.first { it }
+        }
+        // #EXP-2782: moved here from another server: its text wins.
+        if (viewModel.carriedIn) {
+            viewModel.consumeRestored()
+            return@LaunchedEffect
         }
         val state = ComposerDraft.restore(
             raw,
@@ -293,6 +345,38 @@ fun NewComposerScreen(
     // The Issue tab's fields mirror into the draft's state (a write only
     // once the person touched them; a restore or a default never writes).
     var issueTouched by remember { mutableStateOf(false) }
+
+    // #EXP-2782: a move from another server's composer lands here: its tab,
+    // teams, text, title and files (the files upload to THIS server).
+    LaunchedEffect(carried) {
+        val carry = carried ?: return@LaunchedEffect
+        viewModel.adoptCarried(carry.tab, carry.teams)
+        setField(TextFieldValue(carry.text, TextRange(carry.text.length)))
+        carry.title?.let { title ->
+            issueTouched = true
+            issueViewModel.onTitleChange(title)
+        }
+        carry.files.forEach { viewModel.addImage(it.uri, it.bytes, it.filename, it.contentType) }
+        onCarried()
+    }
+    // #EXP-2782: a pick of another server's tab or team: the text, title and
+    // files go with the composer, and this server's draft of them goes.
+    LaunchedEffect(pendingMove, deliveringShare) {
+        val move = pendingMove ?: return@LaunchedEffect
+        if (deliveringShare) return@LaunchedEffect
+        pendingMove = null
+        val carry = ComposerCarry(
+            account = move.account,
+            tab = move.tab,
+            teams = move.teams,
+            text = composerField.text,
+            title = issue.title.takeIf { it.isNotEmpty() },
+            files = images.map { ComposerCarry.CarriedFile(it.uri, it.bytes, it.filename, it.contentType) },
+        )
+        viewModel.discardNew()
+        issueViewModel.clearComposer()
+        onMove(carry)
+    }
     LaunchedEffect(issue.title, issue.boardId, issue.status, issue.priority, issue.assigneeId, issue.labelIds, board?.teamId) {
         val empty = issue.title.isEmpty() && !issueTouched
         viewModel.setIssueDraft(
@@ -514,6 +598,8 @@ fun NewComposerScreen(
         LaunchedEffect(chatShare) {
             val waiting = chatShare?.takeIf { it.sessionId == null } ?: return@LaunchedEffect
             com.exponential.app.ui.share.takeChatShare(shareScope, { selection.takePendingChatShare(waiting) }) {
+                deliveringShare = true
+                try {
                 when (val pick = waiting.pick) {
                     null -> Unit
                     com.exponential.app.domain.ComposerAgentRow.TEMPORARY_PICK ->
@@ -529,6 +615,9 @@ fun NewComposerScreen(
                     onText = { text -> setField(TextFieldValue(text, TextRange(text.length))) },
                     onPick = addPick,
                 )
+                } finally {
+                    deliveringShare = false
+                }
             }
         }
     }
@@ -842,8 +931,26 @@ fun NewComposerScreen(
     if (teamsOpen) {
         GenUiSelect(
             surfaceId = "new-composer-teams",
-            props = teamFilterProps(namedTeams, teamFilter, memberTeams.associate { it.id to it.iconUrl }),
-            onChange = { raw -> viewModel.setTeamFilter(teamFilterChange(teamFilter, raw, teamIds)) },
+            // #EXP-2782: every signed-in server's teams; another server's
+            // moves the composer there with just it checked.
+            props = teamFilterProps(
+                namedTeams + elsewhere.teams.map { NewComposer.NamedTeam(it.id, it.name) },
+                teamFilter,
+                (memberTeams + elsewhere.teams).associate { it.id to it.iconUrl },
+            ),
+            onChange = { raw ->
+                when (val press = ComposerAccounts.teamPress(teamFilter, raw, teamIds, elsewhere)) {
+                    is ComposerAccounts.TeamPress.Local -> viewModel.setTeamFilter(press.filter)
+                    is ComposerAccounts.TeamPress.Move -> {
+                        teamsOpen = false
+                        pendingMove = ComposerMove(
+                            press.account,
+                            tab = selected.value.takeIf { selected.kind == NewComposer.TabKind.Issue },
+                            teams = listOf(press.teamId),
+                        )
+                    }
+                }
+            },
             open = true,
             hidden = true,
             onOpenChange = { if (!it) teamsOpen = false },
@@ -915,7 +1022,7 @@ fun NewComposerScreen(
                 ComposerMenuRowId.DesignSystem to designPick.label,
             ),
             // #EXP-2782 (`teamFilterShown`): never on an agent tab.
-            teamRow = if (NewComposer.teamFilterShown(selected.kind, namedTeams.size)) {
+            teamRow = if (NewComposer.teamFilterShown(selected.kind, namedTeams.size + elsewhere.teams.size)) {
                 NewComposer.teamFilterLabel(teamFilter, namedTeams) to {
                     plusMenuOpen = false
                     teamsOpen = true

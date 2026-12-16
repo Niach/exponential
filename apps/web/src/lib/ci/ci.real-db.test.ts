@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { and, asc, eq, inArray } from "drizzle-orm"
+import { and, asc, eq, inArray, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import {
   ciJobs,
@@ -187,6 +187,25 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect(oldCommitRows).toEqual([])
   })
 
+  it(`#EXP-2377: a push to a PR also cancels the queued jobs of an older head's run that is already red`, async () => {
+    const f = await fixture()
+    const [pr] = await db
+      .insert(pullRequests)
+      .values({ teamId: f.teamId, repositoryId: f.repositoryId, number: 8, url: `https://github.com/org/${f.slug}/pull/8`, title: `t`, head: `feat`, base: `main` })
+      .returning({ id: pullRequests.id })
+    const plan = (sha: string) =>
+      runs.startRun({ repositoryId: f.repositoryId, sha, trigger: `pull_request`, ref: `feat`, base: `main`, pullRequestId: pr!.id, fork: false, file: PIPELINE })
+    const first = (await plan(`f1`.repeat(20))) as { runId: string }
+    // One job failed, so the run rolled up red, while `mac` still waits for a runner.
+    const [build] = await jobsOf(first.runId)
+    const claimed = await runs.claimJob({ userId: f.userId, deviceId: f.deviceId, jobId: build.id })
+    await runs.finishJob({ jobId: build.id, token: claimed!.token, conclusion: `failure` })
+    expect((await db.select({ state: ciRuns.state }).from(ciRuns).where(eq(ciRuns.id, first.runId)))[0]!.state).toBe(`failure`)
+    expect((await jobsOf(first.runId)).find((job) => job.check === `mac`)!.status).toBe(`queued`)
+    await plan(`f2`.repeat(20))
+    expect((await jobsOf(first.runId)).every((job) => job.status === `completed`)).toBe(true)
+  })
+
   // #EXP-2787: a PR run's jobs see the paths the PR changes (the runner
   // fetches only the tested commit); a push run's do not (unknown).
   it(`a pull_request run's jobs get the PR's changed paths; a push run's none`, async () => {
@@ -223,6 +242,51 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
           listFiles: async () => null,
         })
       )
+    }
+  })
+
+  // #EXP-2826: the planner gets the changed paths, so `paths` skips a job.
+  it(`a job whose paths the PR or the train does not touch is skipped; an unknown or possibly cut-off list runs everything`, async () => {
+    const f = await fixture()
+    const [pr] = await db
+      .insert(pullRequests)
+      .values({ teamId: f.teamId, repositoryId: f.repositoryId, number: 11, url: `https://github.com/org/${f.slug}/pull/11`, title: `t`, head: `site`, base: `main` })
+      .returning({ id: pullRequests.id })
+    const file = (path: string) => ({ path, previousPath: null, change: `modified` as const, additions: 1, deletions: 0, patch: null })
+    let prFiles = [file(`web/site/index.html`)]
+    let trainFiles: ReturnType<typeof file>[] | null = [file(`web/site/a.css`), file(`docs/x.md`)]
+    const base = { kind: `github` as const, requiredChecks: async () => [], reportStatus: async () => {}, readFile: async () => null, listFiles: async () => null }
+    setForgeForTests(() =>
+      partialForgeForTests({ ...base, files: async () => prFiles, defaultBranch: async () => `main`, branchFiles: async () => trainFiles })
+    )
+    const pipeline = {
+      ...PIPELINE,
+      on: { ...PIPELINE.on, merge_train: {} },
+      jobs: {
+        site: { runsOn: [`linux`], paths: [`web/**`], steps: [{ name: `site`, run: `true` }] },
+        firmware: { runsOn: [`linux`], paths: [`main/**`, `components/**`], steps: [{ name: `fw`, run: `true` }] },
+        always: { runsOn: [`linux`], steps: [{ name: `all`, run: `true` }] },
+      },
+    }
+    const outcome = async (runId: string) =>
+      Object.fromEntries((await jobsOf(runId)).map((job) => [job.check, job.status === `completed` ? job.conclusion : job.status]))
+    const prRun = (sha: string) =>
+      runs.startRun({ repositoryId: f.repositoryId, sha, trigger: `pull_request`, ref: `site`, base: `main`, pullRequestId: pr!.id, fork: false, file: pipeline }) as Promise<{ runId: string }>
+    try {
+      expect(await outcome((await prRun(`a1`.repeat(20))).runId)).toEqual({ site: `queued`, firmware: `skipped`, always: `queued` })
+      // A whole page from GitHub may be cut off: nothing is skipped.
+      prFiles = Array.from({ length: 100 }, (_, i) => file(`web/site/${i}.html`))
+      expect(await outcome((await prRun(`a2`.repeat(20))).runId)).toEqual({ site: `queued`, firmware: `queued`, always: `queued` })
+      // A train: its PRs together against the default branch.
+      const train = (sha: string) => runs.startRun({ repositoryId: f.repositoryId, sha, trigger: `merge_train`, ref: `exp-train/t-${sha.slice(0, 4)}`, file: pipeline }) as Promise<{ runId: string }>
+      expect(await outcome((await train(`b1`.repeat(20))).runId)).toEqual({ site: `queued`, firmware: `skipped`, always: `queued` })
+      trainFiles = null
+      expect(await outcome((await train(`b2`.repeat(20))).runId)).toEqual({ site: `queued`, firmware: `queued`, always: `queued` })
+      // A push knows no list: everything runs.
+      const push = (await runs.startRun({ repositoryId: f.repositoryId, sha: `c1`.repeat(20), trigger: `push`, ref: `main`, file: pipeline })) as { runId: string }
+      expect(await outcome(push.runId)).toEqual({ site: `queued`, firmware: `queued`, always: `queued` })
+    } finally {
+      setForgeForTests(() => partialForgeForTests(base))
     }
   })
 
@@ -488,6 +552,41 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     await db.update(repositories).set({ ciConfig: { enabled: true } }).where(eq(repositories.id, f.repositoryId))
     expect(await runs.claimJob({ userId: f.userId, deviceId: f.deviceId, jobId: jobB.id })).not.toBeNull()
     expect([runs.repoMaxRunning({ maxRunning: 0 }), runs.repoMaxRunning({ maxRunning: 2 }), runs.repoMaxRunning({})]).toEqual([null, 2, null])
+  })
+
+  it(`#EXP-2377: two slots keep one free of long optional jobs; a train's jobs go first`, async () => {
+    const f = await fixture()
+    await db.update(devices).set({ lastSeenAt: new Date(), runner: { enabled: true, labels: [], slots: 2, timeoutMin: 120 } }).where(eq(devices.id, f.deviceRowId))
+    await db.update(repositories).set({ ciConfig: { enabled: true, requiredChecks: [`required-long`] } }).where(eq(repositories.id, f.repositoryId))
+    const job = (timeoutMin: number) => ({ runsOn: [`linux`], timeoutMin, steps: [{ name: `s`, run: `true` }] })
+    const file = { ...PIPELINE, on: { ...PIPELINE.on, merge_train: {} }, jobs: { desktop: job(90), quick: job(5) } }
+    const push = (sha: string, pipeline: object = file) => runs.startRun({ repositoryId: f.repositoryId, sha, trigger: `push`, ref: `main`, file: pipeline }) as Promise<{ runId: string }>
+    const dispatchedChecks = async () =>
+      (await db.select({ check: ciJobs.check, runId: ciJobs.runId }).from(ciJobs).innerJoin(ciRuns, eq(ciRuns.id, ciJobs.runId)).where(and(eq(ciRuns.repositoryId, f.repositoryId), sql`${ciJobs.dispatchedDeviceId} IS NOT NULL`)))
+    // Two runs, each with a 90-minute optional job and a short one: one long job and one short.
+    const a = await push(`a7`.repeat(20))
+    const b = await push(`b7`.repeat(20))
+    await runs.dispatchQueued({ teamId: f.teamId })
+    const first = await dispatchedChecks()
+    expect(first.length).toBe(2)
+    expect(first.filter((row) => row.check === `desktop`).length).toBe(1)
+    // A long optional job already runs: the other waits, a required long job is never held back.
+    await db.update(ciJobs).set({ dispatchedDeviceId: null, dispatchedAt: null }).where(inArray(ciJobs.runId, [a.runId, b.runId]))
+    await db.update(ciJobs).set({ status: `completed`, conclusion: `success`, completedAt: new Date() }).where(and(inArray(ciJobs.runId, [a.runId, b.runId]), eq(ciJobs.check, `quick`)))
+    const required = { ...file, jobs: { 'required-long': job(90) } }
+    await push(`c7`.repeat(20), required)
+    await runs.dispatchQueued({ teamId: f.teamId })
+    const second = await dispatchedChecks()
+    expect(second.map((row) => row.check).sort()).toEqual([`desktop`, `required-long`])
+    // A train's job is handed out before an older single run's.
+    await db.update(ciJobs).set({ status: `completed`, conclusion: `success`, completedAt: new Date(), dispatchedDeviceId: null }).where(sql`${ciJobs.runId} IN (SELECT id FROM ci_runs WHERE repository_id = ${f.repositoryId})`)
+    const older = await push(`d7`.repeat(20), { ...file, jobs: { quick: job(5) } })
+    const train = (await runs.startRun({ repositoryId: f.repositoryId, sha: `e7`.repeat(20), trigger: `merge_train`, ref: `exp-train/t-e7`, file: { ...file, jobs: { slow: job(9) } } })) as { runId: string }
+    await db.update(devices).set({ runner: { enabled: true, labels: [], slots: 1, timeoutMin: 120 } }).where(eq(devices.id, f.deviceRowId))
+    await db.update(ciJobs).set({ dispatchedDeviceId: null, dispatchedAt: null }).where(inArray(ciJobs.runId, [older.runId, train.runId]))
+    await runs.dispatchQueued({ teamId: f.teamId })
+    const third = (await dispatchedChecks()).filter((row) => row.runId === older.runId || row.runId === train.runId)
+    expect(third.map((row) => row.runId)).toEqual([train.runId])
   })
 
   it(`secrets reach only default-branch, tag and merge-train runs unless the repo allows pull requests (#EXP-2180)`, async () => {

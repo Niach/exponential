@@ -669,6 +669,22 @@ class AgentComposerViewModel @Inject constructor(
         if (touch) touchNew()
     }
 
+    /** #EXP-2782: true once a move from another server's composer handed
+     *  this one its text ([adoptCarried]): this server's saved state is not
+     *  restored over it. */
+    @Volatile
+    var carriedIn: Boolean = false
+        private set
+
+    /** #EXP-2782: the composer moved here from another server: its tab and
+     *  team filter land (the screen sets the text, title and files). */
+    fun adoptCarried(tab: String?, teams: List<String>?) {
+        carriedIn = true
+        _restored.value = null
+        tab?.let { _tab.value = it }
+        setTeamFilter(teams)
+    }
+
     /** A restored state's composer half (the screen clamped it); writes nothing. */
     fun applyRestored(state: com.exponential.app.domain.ComposerDraft.State) {
         state.tab?.let { _tab.value = it }
@@ -1550,7 +1566,9 @@ class AgentComposerViewModel @Inject constructor(
                     if (account != null && target != null && draftBinding.bound?.id?.key != target.key) {
                         val dao = runCatching { holder.database(forAccountId = account).composerDraftDao() }.getOrNull()
                         val row = dao?.let { runCatching { it.observeByKey(target.key).first() }.getOrNull() }
-                        if (row != null) {
+                        if (carriedIn) {
+                            // #EXP-2782: moved here from another server: its text wins.
+                        } else if (row != null) {
                             _restored.value = com.exponential.app.domain.ComposerDraft.parseState(row.state)
                         } else if (_draft.value.isBlank()) {
                             // An old `newChat` row is read once as the text.

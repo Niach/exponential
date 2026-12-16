@@ -252,6 +252,12 @@ pub fn grant(session_id: &str) -> Result<Grant, String> {
     }
     let id = emcp::SessionId::new(session_id).map_err(|err| err.to_string())?;
     let live = live()?;
+    // #EXP-2805: the LOCAL endpoint where there is one (the run's own
+    // process tree reaches it; the token never leaves this process).
+    if emcp::local::supported() {
+        let url = live.server.local_url()?;
+        return Ok(Grant { url, token: live.server.grant_local(&id, session_id).into() });
+    }
     Ok(Grant { url: live.server.url().to_string(), token: live.server.grant(&id, session_id).into() })
 }
 

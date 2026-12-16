@@ -20,9 +20,9 @@ struct InboxListContent: View {
     @Environment(\.accountId) private var accountId
     @Environment(\.pushRoute) private var pushRoute
     let viewModel: InboxViewModel
-    /// #EXP-2782: the other signed-in servers, whose rows follow this
-    /// account's (every server together; a row opens in its own account).
-    var otherAccountIds: [String] = []
+    /// #EXP-2782: the other signed-in servers' inboxes, whose rows follow
+    /// this account's (every server together; a row opens in its own account).
+    var others: [InboxViewModel] = []
     /// #EXP-2782: another server's block inside the list: its name over its
     /// rows, nothing while it has none.
     var embedded = false
@@ -35,14 +35,14 @@ struct InboxListContent: View {
                     rows
                 }
             }
-        } else if otherAccountIds.isEmpty || viewModel.entries.isEmpty && !viewModel.notificationsSynced {
+        } else if others.isEmpty || viewModel.entries.isEmpty && !viewModel.notificationsSynced {
             single
         } else {
             ScrollView {
                 VStack(spacing: 0) {
                     rows
-                    ForEach(otherAccountIds, id: \.self) { id in
-                        ServerInbox().accountScope(id)
+                    ForEach(others, id: \.accountId) { other in
+                        InboxListContent(viewModel: other, embedded: true).accountScope(other.accountId)
                     }
                 }
                 .padding()
@@ -355,29 +355,4 @@ struct InboxListContent: View {
         RelativeTime.compact(wire: s)
     }
 
-}
-
-/// #EXP-2782: another signed-in server's inbox rows inside the Inbox (the
-/// view sits in that server's `accountScope`).
-private struct ServerInbox: View {
-    @Environment(AppDependencies.self) private var deps
-    @Environment(\.accountId) private var accountId
-    @State private var viewModel: InboxViewModel?
-
-    var body: some View {
-        Group {
-            if let viewModel {
-                InboxListContent(viewModel: viewModel, embedded: true)
-            }
-        }
-        .onAppear {
-            if viewModel == nil {
-                viewModel = InboxViewModel(
-                    accountId: accountId, db: deps.db, auth: deps.auth, notificationsApi: deps.notificationsApi
-                )
-            }
-            viewModel?.startObserving()
-        }
-        .onDisappear { viewModel?.stopObserving() }
-    }
 }
