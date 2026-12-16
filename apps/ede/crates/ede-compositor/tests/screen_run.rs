@@ -936,6 +936,7 @@ fn a_suspend_counts_against_every_yes() {
     let (h, mut cu) = spoken();
     sleep(&h, VOICE - Duration::from_secs(60));
     assert_eq!(cu.ask_screen_run_of(s("talk"), r("t2"), Some(r("t1")), "Your Assistant", true, Some("v1")).unwrap(), Answer::yes_for(true, true));
+}
 
 /// The person at their own keyboard now (a real device's event).
 fn here(h: &Harness) {
