@@ -219,14 +219,16 @@ async function isWatched(sessionId: string): Promise<boolean> {
 /** NEW-58 (screen-memory.json TOOL): the session may be handed its device's
  *  screen memory: the member's private voice conversation (`voicePolicy`,
  *  not `shared`, the agent on their own device shared with no team), or,
- *  #EXP-2818, a CALL's own session directly under that conversation, the
- *  same member's (voice-call.json `callSession`: one talks to the same
+ *  #EXP-2818, a CALL's own session directly under that conversation while
+ *  the call runs (`voiceCall.endedAt` null), the same member's (voice-call.json `callSession`: one talks to the same
  *  agent, by voice). The device decides the rest: only a call whose
  *  microphone is that desk's own reads anything. Nothing else: no other
  *  child, no chat, no other agent's conversation. */
 async function readsScreenMemory(session: Session, root: Session, voicePolicy: boolean): Promise<boolean> {
   const callOfIt =
     session.voiceCall !== null &&
+    // A call that is running: the mark stays on the row after the hang-up.
+    session.voiceCall.endedAt === null &&
     session.parentId === root.id &&
     session.userId === root.userId &&
     (await isVoiceConversation(root))

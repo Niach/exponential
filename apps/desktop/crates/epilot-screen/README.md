@@ -170,13 +170,19 @@ Its limits:
   desktop) is asked as one turn.
 - **A call** runs in its own session. When that session belongs to the
   private voice conversation, it is handed the tool too and the call is its
-  voice conversation: one yes for the call, 30 minutes at most, ended at the
-  hang-up. Only a call whose microphone is this device's own: a call streamed
+  voice conversation: one yes for the call, 30 minutes at most. At the
+  hang-up the stored frames close at once and the call's yes ends at the
+  desktop; a new call (also one started again right away) is another
+  conversation and is asked. One exception, #EXP-2804's rule: a turn of the
+  call that holds a ONE-TURN yes for the live screen when the person hangs up
+  (a turn that was not spoken) keeps the live screen until that turn ends. Only a call whose microphone is this device's own: a call streamed
   in from a phone, the web or another desktop, one dialled out, a wake turn's
   call and a call that is over are refused and nothing is asked, on every
   desktop (nobody sits at that screen). It needs a server that says
-  `screenMemory` for a call's session; an older one never does, and the tool
-  stays away.
+  `screenMemory` for a call's session (only while the call runs); an older
+  one never does, and the tool stays away. The server only says "may": a
+  call session a program starts with the member's key while no call is on
+  this desk's microphone reads nothing, and nothing is asked.
 
 ## Who can read it (#EXP-2818)
 

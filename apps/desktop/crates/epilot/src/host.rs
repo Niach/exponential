@@ -2693,13 +2693,16 @@ mod tests {
     /// #EXP-2818 (decided): a CALL's own session reads the stored screen
     /// under one yes for the call, as the conversation it belongs to does.
     /// ATTACK: only while this desk's own microphone holds that call. A
-    /// call streamed in from a phone, the web or another desktop, one
-    /// dialled out and one that is over read nothing and ask nothing, also
-    /// where no desktop asks (macOS, Windows, X11).
+    /// call session a program started on the server with the member's key
+    /// while no call is on this desk, a call streamed in from a phone, the
+    /// web or another desktop, one dialled out and one that is over read
+    /// nothing and ask nothing, also where no desktop asks (macOS, Windows,
+    /// X11). A call started again after the hang-up is another
+    /// conversation: asked.
     #[test]
     fn a_calls_session_reads_only_while_this_desks_microphone_holds_the_call() {
         use screen_run::Opener;
-        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed; 2]));
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed; 3]));
         crate::set_run_origin("call-a", "queued by another agent session", false);
         hosts.set_remembers("call-a", true);
         hosts.set_call_reader("call-a");
@@ -2717,7 +2720,7 @@ mod tests {
         assert_eq!(fake.kept.lock().unwrap().last(), Some(&true));
         turn(&hosts, "call-a", true, Opener::Own);
         assert!(hosts.memory_gate("call-a", "Call").is_none());
-        assert_eq!(voiced(&fake), Some(call));
+        assert_eq!(voiced(&fake), Some(call.clone()));
         assert!(fake.continued.lock().unwrap().last().cloned().unwrap().is_some());
         // The hang-up, in a turn: the yes ends at the desktop at once and
         // the session reads no more.
@@ -2730,6 +2733,16 @@ mod tests {
         turn(&hosts, "call-a", true, Opener::Own);
         assert_eq!(refused(hosts.memory_gate("call-a", "Call")), screen_run::MEMORY_CALL_ELSEWHERE);
         assert_eq!(asked(&fake), 2);
+        hosts.turn_ended("call-a");
+        // The same session's call again, right away: another conversation.
+        screen_run::call_here("call-a", true);
+        turn(&hosts, "call-a", true, Opener::Own);
+        assert!(hosts.memory_gate("call-a", "Call").is_none());
+        assert!(voiced(&fake).is_some_and(|again| again != call), "a new id");
+        assert_eq!(fake.continued.lock().unwrap().last().cloned().unwrap(), None, "asked, never continued");
+        assert_eq!(asked(&fake), 3);
+        hosts.voice_over(Some("call-a"));
+        screen_run::call_here("call-a", false);
 
         // Where no desktop asks, the same rule stands.
         let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::default());

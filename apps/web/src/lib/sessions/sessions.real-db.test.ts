@@ -1028,6 +1028,11 @@ describe.skipIf(!ready.ok)(`sessions.send — children, messages, continuation`,
     const voiceCall = { callId: `call-1`, startedAt: new Date().toISOString(), segmentStartedAt: new Date().toISOString(), endedAt: null, durationMs: 0, summaryPending: false, readUpTo: null }
     await db.update(sessions).set({ voiceCall: voiceCall as never }).where(eq(sessions.id, callChild.sessionId))
     expect(await composeSessionBrief(callChild.sessionId)).toMatchObject({ voicePolicy: false, screenMemory: true, call: true })
+    // Only while the call runs: the mark stays on the row after the hang-up.
+    await db.update(sessions).set({ voiceCall: { ...voiceCall, endedAt: new Date().toISOString() } as never }).where(eq(sessions.id, callChild.sessionId))
+    expect(await composeSessionBrief(callChild.sessionId)).toMatchObject({ screenMemory: false, call: true })
+    await db.update(sessions).set({ voiceCall: voiceCall as never }).where(eq(sessions.id, callChild.sessionId))
+    expect((await composeSessionBrief(callChild.sessionId)).screenMemory).toBe(true)
     const elsewhere = await world()
     await db.update(devices).set({ sharedTeamIds: [elsewhere.teamId] }).where(eq(devices.deviceId, w.deviceId))
     expect(await composeSessionBrief(agent.sessionId)).toMatchObject({ voicePolicy: true, screenMemory: false })
