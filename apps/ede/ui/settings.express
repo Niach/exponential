@@ -237,7 +237,7 @@ privacy_screencast = Row(title="Screen sharing and screenshots", value="Asks eve
 privacy_screen_s1 = Separator()
 privacy_control = Row(title="Programs that control this desktop", value="Asks each program", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52})
 privacy_screen_s2 = Separator()
-privacy_cli = SettingsRow(label="Exponential CLI uses the screen without asking", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52}, children=[privacy_cli_c])
+privacy_cli = SettingsRow(label="Exponential CLI may use the screen", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52}, children=[privacy_cli_c])
 privacy_cli_c = Switch(label="", name="trusted", checked=$/privacy/screen/trusted, on={change: ede_screen_permission(trusted=$/privacy/screen/trusted)})
 privacy_screen_s3 = Separator()
 privacy_holders = List(gap="none", divided=true, children=_template($/privacy/screen/holders, privacy_holder, key="id"))

@@ -1151,7 +1151,7 @@ itself, so where they lie does not matter. Each process is examined once at
 its first `hello`; the result is that process's, never its file's.
 
 System Settings → Privacy shows what holds the screen now and the switch
-"Exponential CLI uses the screen without asking" (`screen_permission`, the
+"Exponential CLI may use the screen" (`screen_permission`, the
 shell's root grant only, and only from the shell's unedited factory
 Settings document). Off = withdrawn: the signed daemon is asked like any
 other build, every Allow given this login to the app or the CLI is
