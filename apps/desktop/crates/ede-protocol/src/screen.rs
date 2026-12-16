@@ -120,10 +120,11 @@ pub fn run_helper(pkexec: &Path, verb: &str) -> Result<(), String> {
     if out.status.success() {
         return Ok(());
     }
-    // pkexec: 126 = not authorized or dismissed, 127 = the helper could not run.
+    // pkexec(1): 126 = the dialog was dismissed, 127 = not authorized
+    // (a wrong password too) or an error, such as no helper installed.
     let why = match out.status.code() {
-        Some(126) => "not authorized".to_string(),
-        Some(127) => "the helper is not installed".to_string(),
+        Some(126) => "dismissed".to_string(),
+        Some(127) => "not authorized, or the helper could not run".to_string(),
         _ => String::from_utf8_lossy(&out.stderr).trim().chars().take(200).collect(),
     };
     Err(format!("{verb}: {why}"))
