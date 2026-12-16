@@ -790,9 +790,18 @@ struct MainNavigator: View {
         // #EXP-1830: the Needs you widget's rows (every team), newest first;
         // #EXP-2761: off the lists' own read, so every sync redraws it.
         .task(id: "\(deps.auth.activeAccountId ?? "")/\(deps.auth.userId ?? "")") {
-            await HomeWidgetsPublisher.shared.follow(
-                sessionLists, me: deps.auth.userId, accountId: deps.auth.activeAccountId
-            )
+            guard let accountId = deps.auth.activeAccountId else { return }
+            await HomeWidgetsPublisher.shared.follow(sessionLists, me: deps.auth.userId, accountId: accountId)
+        }
+        // #EXP-2782: every other signed-in server's Needs you rows too.
+        .background {
+            ForEach(accountScopes.others, id: \.accountId) { models in
+                Color.clear.task(id: "\(models.accountId)/\(deps.auth.userId(forAccountId: models.accountId) ?? "")") {
+                    await HomeWidgetsPublisher.shared.follow(
+                        models.sessionLists, me: deps.auth.userId(forAccountId: models.accountId), accountId: models.accountId
+                    )
+                }
+            }
         }
         .onAppear {
             if markdownLinks == nil {
@@ -961,7 +970,7 @@ struct MainNavigator: View {
             if showsDock, !tabBarChrome.suppressed {
                 PhoneDock(
                     selected: litTab,
-                    chatsBadge: sessionLists.chatsBadge,
+                    chatsBadge: NavBadges.sumBadges([sessionLists.chatsBadge] + accountScopes.others.map(\.sessionLists.chatsBadge)),
                     assistantBadge: sessionLists.assistantBadge,
                     issueEnabled: composeTarget != nil,
                     newDraft: newComposerDraft,
@@ -1080,9 +1089,9 @@ struct MainNavigator: View {
         let accountId = deps.auth.activeAccountId ?? ""
         return NewComposerView(seed: opening.seed, onClose: {
             withAnimation(composerAnimation) { composer = nil }
-        }, onIssueCreated: { issueId in
+        }, onIssueCreated: { createdIn, issueId in
             composer = nil
-            navigate { path.append(.issue(accountId: accountId, id: issueId)) }
+            navigate { path.append(.issue(accountId: createdIn, id: issueId)) }
         })
         .id(opening.id)
         .environment(\.accountId, accountId)
@@ -1748,8 +1757,8 @@ extension MainNavigator {
                 .environment(\.accountId, accountId)
         case let .agent(accountId, seed):
             // #EXP-2696: THE New composer (the phone's full-screen page).
-            NewComposerView(seed: seed, onIssueCreated: { issueId in
-                replaceTopRoute(with: .issue(accountId: accountId, id: issueId))
+            NewComposerView(seed: seed, onIssueCreated: { createdIn, issueId in
+                replaceTopRoute(with: .issue(accountId: createdIn, id: issueId))
             })
             .environment(\.accountId, accountId)
         case .settings:
@@ -1978,22 +1987,30 @@ extension MainNavigator {
             launch(.agent(accountId: accountId, seed: seed))
         case .shortcut(.search):
             launch(.search)
+        // #EXP-2782: a shortcut, widget or intent row opens in the signed-in
+        // account that holds it (no switch).
         case let .shortcut(.chat(sessionId)):
             landOnRoot(of: .chats)
             Task { @MainActor in
-                let exists = (try? await deps.db.pool(forAccountId: accountId).read { db in
-                    try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM \"sessions\" WHERE \"id\" = ?)", arguments: [sessionId])
-                }) ?? nil
-                guard exists == true else { return }
+                guard let accountId = await accountHolding(SessionEntity.databaseTableName, id: sessionId) else { return }
                 launch(await AppRoute.openingInbox(sessionId, accountId: accountId, deps: deps))
             }
         case let .shortcut(.agent(agentId)):
-            launch(.agentChannel(accountId: accountId, agentId: agentId))
+            Task { @MainActor in
+                let holder = await accountHolding(AgentDefinitionEntity.databaseTableName, id: agentId)
+                launch(.agentChannel(accountId: holder ?? accountId, agentId: agentId))
+            }
         case let .issue(issueId):
             landOnRoot(of: .chats)
-            appendIssueRoute(accountId: accountId, issueId: issueId)
+            Task { @MainActor in
+                let holder = await accountHolding(IssueEntity.databaseTableName, id: issueId)
+                appendIssueRoute(accountId: holder ?? accountId, issueId: issueId)
+            }
         case let .board(boardId):
-            launch(.board(accountId: accountId, id: boardId))
+            Task { @MainActor in
+                let holder = await accountHolding(BoardEntity.databaseTableName, id: boardId)
+                launch(.board(accountId: holder ?? accountId, id: boardId))
+            }
         case .myIssues:
             // The last board's own chip (no default: the first board's).
             guard let target = composeTarget,
@@ -2030,6 +2047,18 @@ extension MainNavigator {
     }
 
     private static let shortcutBoardWait: Duration = .seconds(15)
+
+    /// #EXP-2782: the signed-in account whose store holds row `id` of
+    /// `table`, the home account first; nil = none holds it.
+    private func accountHolding(_ table: String, id: String) async -> String? {
+        for account in deps.auth.signedInHomeFirst {
+            let held = (try? await deps.db.pool(forAccountId: account.id).read { db in
+                try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM \"\(table)\" WHERE \"id\" = ?)", arguments: [id])
+            }) ?? nil
+            if held == true { return account.id }
+        }
+        return nil
+    }
 
     /// #EXP-1674: land where a link resolved to. #EXP-2782 (app-link.json
     /// `openCases`): a readable link opens wherever it lives, on whichever

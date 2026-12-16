@@ -49,6 +49,17 @@ final class AuthRepositoryTests: XCTestCase {
         XCTAssertEqual(Set(auth.signedInAccounts.map(\.id)), [cloudId, selfHostedId])
     }
 
+    // #EXP-2782: a list over every server reads the home account first.
+    func testSignedInHomeFirst() {
+        let auth = makeAuth()
+        signIn(auth, url: cloud, userId: "A", token: "tA")
+        signIn(auth, url: selfHosted, userId: "B", token: "tB")
+        let cloudId = ServerAccount.makeId(instanceUrl: cloud, userId: "A")
+        let selfHostedId = ServerAccount.makeId(instanceUrl: selfHosted, userId: "B")
+        XCTAssertEqual(auth.activeAccountId, selfHostedId)
+        XCTAssertEqual(auth.signedInHomeFirst.map(\.id), [selfHostedId, cloudId])
+    }
+
     func testNoAccountsIsNotAuthenticated() {
         let auth = makeAuth()
         XCTAssertFalse(auth.hasAuthenticatedAccount)
