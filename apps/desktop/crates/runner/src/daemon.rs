@@ -396,6 +396,8 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     // #EXP-1618: the device's background pusher: every session branch and
     // its uncommitted work reach origin while the run goes on.
     coding::auto_push::ensure_started(&ctx.data_dir);
+    // #EXP-2833: a session whose snapshots stay local is told so.
+    coding::auto_push::set_notice_sink(ctx.work());
 
     let device_id = ctx.device_id();
     ctx.backend.set_device_id(&device_id);

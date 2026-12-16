@@ -115,6 +115,17 @@ mod linux {
             git(&remotes, &["clone", "-q", "--bare", seed.to_str().unwrap(), "origin.git"]);
             let remote = remotes.join("origin.git");
             git(&remote, &["config", "receive.denyCurrentBranch", "ignore"]);
+            // The same repository under a name that takes pushes but serves
+            // no reads: the session's push URL. #EXP-2833: a snapshot goes
+            // only where an anonymous read is refused, and `git://` has no
+            // login.
+            let push = remotes.join("push.git");
+            std::fs::create_dir_all(&push).unwrap();
+            std::fs::copy(remote.join("HEAD"), push.join("HEAD")).unwrap();
+            for shared in ["objects", "refs", "packed-refs"] {
+                std::os::unix::fs::symlink(remote.join(shared), push.join(shared)).unwrap();
+            }
+            write(&push.join("config"), "[core]\n\trepositoryformatversion = 0\n\tbare = true\n[daemon]\n\tuploadpack = false\n");
 
             let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
             let daemon = Command::new("git")
@@ -151,6 +162,7 @@ mod linux {
                 .unwrap();
             assert!(out.status.success(), "the sandboxed clone: {}", String::from_utf8_lossy(&out.stderr));
             let clone = clone.canonicalize().unwrap();
+            git(&clone, &["config", "remote.origin.pushurl", &url.replace("origin.git", "push.git")]);
             let worktree = git_worktree::create_worktree(&clone, "exp/session-1", "origin/main", &token()).expect("worktree add");
             let planted = clone.join(".git/planted");
             std::fs::create_dir_all(&planted).unwrap();
@@ -264,6 +276,12 @@ mod linux {
         check(world.remote_has("refs/heads/exp/session-1"), "clean clone: the branch reached origin".into());
         check(world.remote_has(&auto_push::wip_ref("exp/session-1")), "clean clone: the WIP snapshot reached origin".into());
         check(world.escaped().is_empty(), "clean clone: nothing outside".into());
+        // #EXP-2833: an origin anyone can read gets no snapshot. Only the
+        // space reaches this one, so the check itself ran inside.
+        git(&world.clone, &["config", "--unset", "remote.origin.pushurl"]);
+        let refusal = auto_push::snapshot_refusal(&world.worktree);
+        check(refusal.as_deref().is_some_and(|why| why.contains("is public")), format!("a readable git:// origin is public: {refusal:?}"));
+        git(&world.clone, &["config", "remote.origin.pushurl", &world.url.replace("origin.git", "push.git")]);
         // A plain git (outside every space) never reaches the instance's
         // stand-in: what worked above ran inside.
         let outside = Command::new("git").args(["ls-remote", &world.url]).env("GIT_TERMINAL_PROMPT", "0").output().unwrap();
