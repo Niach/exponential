@@ -482,6 +482,9 @@ fn cached_relro(dev: &str, inode: u64, path: &str) -> Option<Result<(Option<(u64
     if let Some(known) = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|p| p.into_inner()).get(&key) {
         return Some(known.clone());
     }
+    // The kernel writes a newline in a path as `\012`; a file that is gone
+    // reads ` (deleted)` and cannot be checked.
+    let path = &path.replace("\\012", "\n");
     let meta = match std::fs::metadata(path) {
         Ok(meta) => meta,
         Err(e) => return Some(Err(format!("{path}: {e}"))),
