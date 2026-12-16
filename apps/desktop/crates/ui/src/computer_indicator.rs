@@ -46,20 +46,26 @@ type PromptAnswer = std::sync::Arc<Mutex<Option<Result<(), coding::computer_swit
 /// back off.
 fn held_switch(control: &mut coding::computer_switch::Controller, answer: &PromptAnswer, asked: bool, cx: &mut App) {
     use coding::computer_switch::{self as switch, Step};
-    let now = std::time::Instant::now();
+    let now = std::time::SystemTime::now();
     let mut step = match answer.lock().unwrap_or_else(|p| p.into_inner()).take() {
         Some(outcome) => {
             match &outcome {
                 Ok(()) => log::info!("[computer] the switch was confirmed on this Mac"),
                 Err(why) => log::info!("[computer] the switch was not confirmed: {why:?}"),
             }
-            control.answered(&outcome, now)
+            let step = control.answered(&outcome, now);
+            switch::save_backoff(control.backoff());
+            step
         }
         None => Step::Nothing,
     };
     if step == Step::Nothing {
         let held = switch::store().held();
-        step = control.tick(asked, held, switch::grandfather(), switch::take_person_switched_on(), now);
+        // Nothing is decided before this process's first reconcile (a server
+        // off may still be on its way): the controller waits like it does
+        // for an unknown grandfather.
+        let grandfather = if switch::reconciled() { switch::grandfather() } else { switch::Grandfather::Unknown };
+        step = control.tick(asked, held, grandfather, switch::take_person_switched_on(), now);
     }
     match step {
         Step::Nothing => {}
@@ -79,9 +85,8 @@ fn held_switch(control: &mut coding::computer_switch::Controller, answer: &Promp
             }
         }
     }
-    if !asked {
-        switch::settle(false);
-    }
+    // An off drops the record; a clear still due is retried either way.
+    switch::settle(asked);
 }
 
 /// How often the switch (and the presence channel) is read.
@@ -358,7 +363,10 @@ pub(crate) fn init(cx: &mut App) {
     });
     cx.spawn(async move |cx| {
         let mut switch_on = false;
-        let mut switch_control = coding::computer_switch::Controller::new();
+        // #EXP-2805 (c): the backoff a previous run left still holds.
+        let mut switch_control = coding::computer_switch::Controller::with_backoff(
+            if coding::computer_switch::ENFORCED { coding::computer_switch::load_backoff() } else { None },
+        );
         let answer: PromptAnswer = Default::default();
         let mut banner: Option<gpui::WindowHandle<Banner>> = None;
         // EXP-1916: the hold's last word and the display the banner opened

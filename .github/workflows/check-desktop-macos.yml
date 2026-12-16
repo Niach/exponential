@@ -13,6 +13,9 @@ name: check-desktop-macos
 # self-hosted Macs, so it never queues behind an iOS leg.
 
 on:
+  # #EXP-2805 (c): started by hand for a branch of the hosted repo (its PRs
+  # are not GitHub PRs): only the `held-switch` job runs then.
+  workflow_dispatch:
   pull_request:
     paths:
       - ".github/workflows/check-desktop-macos.yml"
@@ -29,7 +32,7 @@ concurrency:
 
 jobs:
   check:
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -58,7 +61,7 @@ jobs:
   # signing. The OS password prompt itself cannot run headless: the release
   # candidate checks it.
   held-switch:
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: macos-26
     timeout-minutes: 60
     steps:

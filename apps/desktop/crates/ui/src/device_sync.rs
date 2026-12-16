@@ -1001,6 +1001,13 @@ fn beat(
                 // still act (EXP-490 — the retry the module doc promises).
                 defaults_changed = runner::launch_defaults::reconcile_local(&defaults_at(snapshot));
             }
+            // #EXP-2805 (c): this beat's server off (if any) is in the file
+            // now: drop the record before any grant reads the switch; from
+            // here on the switch may read on.
+            if file_current {
+                coding::computer_switch::settle(coding::Settings::load(&snapshot.settings_path).computer_use);
+                coding::computer_switch::note_reconciled();
+            }
             if !result.commands.is_empty() {
                 // One batch at a time — a long prune must not pile up.
                 if worker_busy

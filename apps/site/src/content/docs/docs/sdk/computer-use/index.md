@@ -67,4 +67,14 @@ The work screen decides what the agent sees and drives: every display without a 
 
 Desktop only: there are no Swift, Kotlin or npm packages.
 
+## The switch on macOS
+
+A build that holds the switch turns Computer use on only after your Mac password, in a prompt macOS draws; turning it off never asks. The confirmation is a file only root can create (`/Library/Application Support/Exponential/ComputerUse/<uid>/on`), so a program on your Mac cannot switch it on by changing a setting. Without the app, `exponential computer-use on` prints the one `sudo` line that confirms it.
+
+Limits:
+
+- Only builds made with `held-computer-switch` hold the switch, and the app and the CLI daemon must both be built that way; until then the switch is the setting itself.
+- A program on your Mac can still make the password question appear, and it can reset the wait after a no by restarting the app. Answer no if you did not ask.
+- While Computer use is on, sessions with it see and control your Mac without a question per session.
+
 Next: [Guides](/docs/sdk/computer-use/guides/) · [Reference](/docs/sdk/computer-use/reference/)

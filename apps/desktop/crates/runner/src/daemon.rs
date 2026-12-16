@@ -1307,7 +1307,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                         // EXP-490: no payload = the stamps matched — a queued
                         // dirty push (offline save) must still retry at beat
                         // cadence, not just the slow doctor tick.
-                        device_worker.send(DeviceWork::ReconcileLocal).ok();
+                        device_worker.send(DeviceWork::ReconcileLocal { beat: true }).ok();
                     }
                 }
                 // #EXP-2161: the key is gone (the space ended, or a newer
@@ -1621,7 +1621,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
             last_doctor = Instant::now();
             // EXP-481: the slow cadence also picks up hand-edited
             // settings.json defaults and re-checks the inventory.
-            device_worker.send(DeviceWork::ReconcileLocal).ok();
+            device_worker.send(DeviceWork::ReconcileLocal { beat: false }).ok();
             device_worker.send(DeviceWork::ReportWorktrees).ok();
             let (agents, report) = probe_agents(&ctx);
             doctor = report;
@@ -2511,7 +2511,9 @@ enum DeviceWork {
     },
     /// No fresh server copy this cycle — still detect + push local edits
     /// (hand-edited settings.json, marker left dirty by an offline push).
-    ReconcileLocal,
+    /// `beat` = a heartbeat said the server's copy is the marker's (so no
+    /// server off is pending): #EXP-2805 (c) lets the switch read on after.
+    ReconcileLocal { beat: bool },
     /// Pending commands pulled off a heartbeat. Redelivery until completed
     /// is the server's idempotency model — repeats are expected and safe.
     Commands(Vec<api::devices::PendingCommand>),
@@ -2547,8 +2549,11 @@ fn spawn_device_worker(
             match work {
                 DeviceWork::ServerDefaults { defaults, stamp } => {
                     reconcile_defaults(&ctx, &device_id, defaults.as_ref(), stamp.as_deref());
+                    // #EXP-2805 (c): the server's copy is applied (an off
+                    // dropped the record): the switch may read on from here.
+                    coding::computer_switch::note_reconciled();
                 }
-                DeviceWork::ReconcileLocal => {
+                DeviceWork::ReconcileLocal { beat } => {
                     let settings_path = coding::Settings::default_path(&ctx.data_dir);
                     let marker = coding::read_marker(&settings_path, &device_id);
                     // Without a fresh server observation, pretend the server
@@ -2562,6 +2567,9 @@ fn spawn_device_worker(
                         marker.synced_at.clone().as_deref(),
                         marker.synced_at.is_some(),
                     );
+                    if beat {
+                        coding::computer_switch::note_reconciled();
+                    }
                 }
                 DeviceWork::Commands(commands) => {
                     for command in commands {

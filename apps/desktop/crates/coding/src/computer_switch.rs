@@ -25,7 +25,7 @@
 //! switch, as before.
 
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, SystemTime};
 
 /// Whether this build holds the switch: macOS, built with the
 /// `held-computer-switch` feature (a BUILD-TIME choice nothing at run time
@@ -62,6 +62,11 @@ pub trait HeldStore: Send + Sync {
     fn clear(&self) -> Result<(), String>;
     /// Ask the person in a prompt the OS draws; blocks until they answer.
     fn request_on(&self) -> Result<(), Refused>;
+    /// A [`HeldStore::clear`] failed and is still due: the switch reads off
+    /// meanwhile and every look retries it ([`settle`]).
+    fn clear_pending(&self) -> bool {
+        false
+    }
 }
 
 /// Why [`HeldStore::request_on`] did not hold the confirmation.
@@ -82,6 +87,16 @@ pub fn state_of(enforced: bool, asked: bool, held: bool, grandfather: Grandfathe
     } else {
         Switch::NeedsConfirm
     }
+}
+
+/// [`state_of`] before this process's first defaults reconcile
+/// (`reconciled` false): nothing is on yet, so a server off still pending
+/// is applied (and drops the record) before any grant reads the switch.
+pub fn current_of(enforced: bool, reconciled: bool, asked: bool, held: bool, grandfather: Grandfather) -> Switch {
+    if enforced && !reconciled {
+        return if asked { Switch::NeedsConfirm } else { Switch::Off };
+    }
+    state_of(enforced, asked, held, grandfather)
 }
 
 /// The value this device pushes as its row's `computerUse` (pure): the
@@ -109,6 +124,19 @@ const GF_YES: u8 = 2;
 const GF_SPENT: u8 = 3;
 
 static GRANDFATHER: AtomicU8 = AtomicU8::new(GF_UNKNOWN);
+
+static RECONCILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// This process ran its first defaults reconcile (and dropped the record of
+/// any off it brought): from now on the switch may read on.
+pub fn note_reconciled() {
+    RECONCILED.store(true, Ordering::SeqCst);
+}
+
+/// Whether [`note_reconciled`] happened in this process.
+pub fn reconciled() -> bool {
+    RECONCILED.load(Ordering::SeqCst)
+}
 
 /// A heartbeat's answer for this device's row (`None` = a server that does
 /// not say: no grandfather).
@@ -163,7 +191,7 @@ impl HeldStore for NotHeld {
 /// The switch on this device for the asked value `asked`.
 pub fn current(asked: bool) -> Switch {
     let held = ENFORCED && asked && store().held();
-    state_of(ENFORCED, asked, held, grandfather())
+    current_of(ENFORCED, reconciled(), asked, held, grandfather())
 }
 
 /// THE check every grant decision makes: is Computer use on here?
@@ -173,6 +201,9 @@ pub fn effective(asked: bool) -> bool {
 
 /// The `computerUse` this device pushes for the asked value ([`push_value`]).
 pub fn local_push_value(asked: bool) -> Option<bool> {
+    if ENFORCED && asked && !reconciled() {
+        return None;
+    }
     let held = ENFORCED && asked && store().held();
     push_value(ENFORCED, asked, held, grandfather())
 }
@@ -205,6 +236,13 @@ pub fn take_person_switched_on() -> bool {
 pub fn settle(asked: bool) {
     if !ENFORCED {
         return;
+    }
+    // A clear that failed earlier (this run or a previous one) is retried
+    // first, whatever is asked now.
+    if store().clear_pending() {
+        if let Err(err) = store().clear() {
+            log::warn!("[computer] a switch-off still could not drop its confirmation: {err}");
+        }
     }
     if observe_asked(asked, !asked && store().held()) {
         if let Err(err) = store().clear() {
@@ -244,7 +282,7 @@ pub struct Controller {
     /// This ON edge was already handled (asked or reverted).
     edge_handled: bool,
     asking: bool,
-    backoff: Option<(Instant, Duration)>,
+    backoff: Option<(SystemTime, Duration)>,
 }
 
 impl Controller {
@@ -252,10 +290,21 @@ impl Controller {
         Controller { edge_handled: false, asking: false, backoff: None }
     }
 
+    /// A controller that keeps the backoff a previous run left
+    /// ([`load_backoff`]).
+    pub fn with_backoff(backoff: Option<(SystemTime, Duration)>) -> Self {
+        Controller { backoff, ..Self::new() }
+    }
+
+    /// The backoff to keep across restarts ([`save_backoff`]).
+    pub fn backoff(&self) -> Option<(SystemTime, Duration)> {
+        self.backoff
+    }
+
     /// One look: `asked` the asked value, `held` the store's answer,
     /// `clicked` = the person switched it on in the app's own window since
     /// the last look.
-    pub fn tick(&mut self, asked: bool, held: bool, grandfather: Grandfather, clicked: bool, now: Instant) -> Step {
+    pub fn tick(&mut self, asked: bool, held: bool, grandfather: Grandfather, clicked: bool, now: SystemTime) -> Step {
         if !asked {
             self.edge_handled = false;
             return if held { Step::Clear } else { Step::Nothing };
@@ -284,7 +333,7 @@ impl Controller {
     }
 
     /// The prompt's outcome. `Revert` = set the asked value back to off.
-    pub fn answered(&mut self, outcome: &Result<(), Refused>, now: Instant) -> Step {
+    pub fn answered(&mut self, outcome: &Result<(), Refused>, now: SystemTime) -> Step {
         self.asking = false;
         match outcome {
             Ok(()) => {
@@ -302,6 +351,84 @@ impl Controller {
     /// Whether a prompt is up now.
     pub fn asking(&self) -> bool {
         self.asking
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The local state file (best effort; only ever lowers the switch)
+// ---------------------------------------------------------------------------
+
+/// Where this macOS user's switch state lives beside the record: the
+/// prompt's backoff and a clear still due. It is the person's own file, so a
+/// program running as them can delete it: that resets the backoff (the
+/// genuine password question may come back sooner) and forgets a clear
+/// still due (the record, only root's to make, then reads as it is). It
+/// never turns anything on by itself.
+pub fn local_state_path() -> Option<std::path::PathBuf> {
+    dirs::data_dir().map(|dir| dir.join("Exponential").join("computer-switch.json"))
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LocalState {
+    /// Unix seconds until which a switch-on from elsewhere raises no prompt.
+    pub backoff_until: Option<u64>,
+    /// The current wait, seconds (doubles per no).
+    pub backoff_wait: Option<u64>,
+    /// A switch-off could not drop the record yet.
+    pub clear_due: bool,
+}
+
+pub fn load_local(path: &std::path::Path) -> LocalState {
+    std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+
+pub fn save_local(path: &std::path::Path, state: &LocalState) {
+    use std::io::Write as _;
+    #[cfg(unix)]
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let Some(dir) = path.parent() else { return };
+    if std::fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    let tmp = dir.join(format!(".computer-switch.{}.json", std::process::id()));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let written = options.open(&tmp).and_then(|mut file| file.write_all(serde_json::to_string(state).unwrap_or_default().as_bytes()));
+    if written.is_err() || std::fs::rename(&tmp, path).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        log::debug!("[computer] the switch's local state could not be saved");
+    }
+}
+
+fn unix(time: SystemTime) -> u64 {
+    time.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_secs())
+}
+
+/// The backoff a previous run left (none = no file, or none due).
+pub fn load_backoff() -> Option<(SystemTime, Duration)> {
+    let state = load_local(&local_state_path()?);
+    let until = SystemTime::UNIX_EPOCH + Duration::from_secs(state.backoff_until?);
+    Some((until, Duration::from_secs(state.backoff_wait.unwrap_or(BACKOFF_FIRST.as_secs()))))
+}
+
+/// Keep the backoff across restarts.
+pub fn save_backoff(backoff: Option<(SystemTime, Duration)>) {
+    let Some(path) = local_state_path() else { return };
+    let mut state = load_local(&path);
+    state.backoff_until = backoff.map(|(until, _)| unix(until));
+    state.backoff_wait = backoff.map(|(_, wait)| wait.as_secs());
+    save_local(&path, &state);
+}
+
+fn set_clear_due(due: bool) {
+    let Some(path) = local_state_path() else { return };
+    let mut state = load_local(&path);
+    if state.clear_due != due {
+        state.clear_due = due;
+        save_local(&path, &state);
     }
 }
 
@@ -392,7 +519,7 @@ umask 022
 for d in "/Library/Application Support/Exponential" "/Library/Application Support/Exponential/ComputerUse" "/Library/Application Support/Exponential/ComputerUse/$uid"; do
   if [ -L "$d" ]; then echo "$d is a link" >&2; exit 3; fi
   [ -d "$d" ] || /bin/mkdir -m 755 "$d"
-  if [ -L "$d" ] || [ "$(/usr/bin/stat -f %u "$d")" != 0 ]; then echo "$d is not root's" >&2; exit 3; fi
+  if [ -L "$d" ] || [ "$(/usr/bin/stat -f %u "$d")" != 0 ]; then echo "$d is not owned by root" >&2; exit 3; fi
   /usr/sbin/chown -h root:wheel "$d"
   /bin/chmod -h 755 "$d"
   /bin/chmod -N "$d"
@@ -462,7 +589,8 @@ pub mod macos {
         pub fn current() -> Self {
             // SAFETY: getuid cannot fail.
             let uid = unsafe { libc::getuid() };
-            AclStore { uid, path: record_path(uid), distrust: Mutex::new(false) }
+            let due = local_state_path().is_some_and(|path| load_local(&path).clear_due);
+            AclStore { uid, path: record_path(uid), distrust: Mutex::new(due) }
         }
     }
 
@@ -493,6 +621,18 @@ pub mod macos {
         Some(text)
     }
 
+    impl AclStore {
+        /// A clear due (or done): in memory and in the local state file, so
+        /// the next start retries it ([`settle`]).
+        fn set_distrust(&self, due: bool) {
+            let mut distrust = self.distrust.lock().unwrap_or_else(|p| p.into_inner());
+            if *distrust != due {
+                *distrust = due;
+                set_clear_due(due);
+            }
+        }
+    }
+
     impl HeldStore for AclStore {
         fn held(&self) -> bool {
             !*self.distrust.lock().unwrap_or_else(|p| p.into_inner()) && record_ok(&self.path, self.uid, lstat, read)
@@ -500,13 +640,23 @@ pub mod macos {
 
         fn clear(&self) -> Result<(), String> {
             match std::fs::remove_file(&self.path) {
-                Ok(()) => Ok(()),
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Ok(()) => {
+                    self.set_distrust(false);
+                    Ok(())
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                    self.set_distrust(false);
+                    Ok(())
+                }
                 Err(err) => {
-                    *self.distrust.lock().unwrap_or_else(|p| p.into_inner()) = true;
+                    self.set_distrust(true);
                     Err(err.to_string())
                 }
             }
+        }
+
+        fn clear_pending(&self) -> bool {
+            *self.distrust.lock().unwrap_or_else(|p| p.into_inner())
         }
 
         fn request_on(&self) -> Result<(), Refused> {
@@ -518,7 +668,7 @@ pub mod macos {
                 .output()
                 .map_err(|err| Refused::Failed(err.to_string()))?;
             prompt_outcome(output.status.success(), &String::from_utf8_lossy(&output.stderr))?;
-            *self.distrust.lock().unwrap_or_else(|p| p.into_inner()) = false;
+            self.set_distrust(false);
             if self.held() {
                 Ok(())
             } else {
@@ -551,6 +701,48 @@ mod tests {
         assert_eq!(state_of(true, true, false, Unknown), Switch::NeedsConfirm);
     }
 
+    /// #EXP-2805 (c) review: before this process's first reconcile a record
+    /// alone grants nothing (a server off may still be on its way).
+    #[test]
+    fn nothing_is_on_before_the_first_reconcile() {
+        use Grandfather::*;
+        assert_eq!(current_of(true, false, true, true, No), Switch::NeedsConfirm, "a local record alone, no reconcile yet");
+        assert_eq!(current_of(true, false, true, false, Yes), Switch::NeedsConfirm);
+        assert_eq!(current_of(true, false, false, true, No), Switch::Off);
+        assert_eq!(current_of(true, true, true, true, No), Switch::On);
+        assert_eq!(current_of(false, false, true, false, Unknown), Switch::On, "unchanged where the switch is not held");
+    }
+
+    #[test]
+    fn the_local_state_round_trips_and_a_missing_file_is_empty() {
+        let dir = std::env::temp_dir().join(format!("exp-switch-state-{}", std::process::id()));
+        let path = dir.join("computer-switch.json");
+        assert_eq!(load_local(&path), LocalState::default());
+        let state = LocalState { backoff_until: Some(1_800_000_000), backoff_wait: Some(1200), clear_due: true };
+        save_local(&path, &state);
+        assert_eq!(load_local(&path), state);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        std::fs::write(&path, "not json").unwrap();
+        assert_eq!(load_local(&path), LocalState::default(), "unreadable = nothing due, never an on");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_restored_backoff_holds_across_a_restart() {
+        use Grandfather::*;
+        let now = SystemTime::now();
+        let mut c = Controller::new();
+        assert_eq!(c.tick(true, false, No, false, now), Step::Prompt);
+        c.answered(&Err(Refused::Declined), now);
+        let mut restarted = Controller::with_backoff(c.backoff());
+        assert_eq!(restarted.tick(true, false, No, false, now), Step::Revert, "a restart does not reset the backoff");
+        assert_eq!(restarted.tick(true, false, No, true, now), Step::Prompt, "the person's click still asks");
+    }
+
     #[test]
     fn only_the_effective_switch_is_pushed() {
         use Grandfather::*;
@@ -574,7 +766,7 @@ mod tests {
     #[test]
     fn the_controller_asks_once_per_on_edge_and_backs_off_after_a_no() {
         use Grandfather::*;
-        let now = Instant::now();
+        let now = SystemTime::now();
         let mut c = Controller::new();
         assert_eq!(c.tick(true, false, Unknown, false, now), Step::Nothing, "never before the grandfather is known");
         assert_eq!(c.tick(true, false, No, false, now), Step::Prompt);
