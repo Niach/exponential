@@ -35,6 +35,8 @@ use std::{
 
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
+use crate::private_bus::Bus;
+
 /// How long one question to a manager may take.
 const TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -98,17 +100,16 @@ pub struct Unit {
 
 /// Asks the person's user manager about `unit` (a `*.service`).
 pub fn unit(access: &Access, unit: &str) -> Result<Unit, String> {
-    let (conn, path) = connect(access, unit)?;
-    let path = path.as_str();
-    unit_over(&conn, path)
+    let (mut conn, path) = connect(access, unit)?;
+    unit_over(&mut conn, path.as_str())
 }
 
 /// #EDE-327: the raw `GetAll` reply for the Service interface of `unit`
 /// (little-endian D-Bus body, `a{sv}`): a real manager's, pinned in tests.
 pub fn service_properties_raw(access: &Access, unit: &str) -> Result<Vec<u8>, String> {
-    let (conn, path) = connect(access, unit)?;
-    let reply = conn.call_method(None::<&str>, path.as_str(), Some("org.freedesktop.DBus.Properties"), "GetAll", &("org.freedesktop.systemd1.Service",)).map_err(|e| e.to_string())?;
-    Ok(reply.body().data().to_vec())
+    let (mut conn, path) = connect(access, unit)?;
+    let (body, _) = conn.call_raw(path.as_str(), "org.freedesktop.DBus.Properties", "GetAll", &("org.freedesktop.systemd1.Service",))?;
+    Ok(body)
 }
 
 /// The properties [`unit`] judges by, of a `GetAll` reply.
@@ -118,7 +119,7 @@ pub fn confining(all: &std::collections::HashMap<String, OwnedValue>) -> Vec<Str
     set
 }
 
-fn connect(access: &Access, unit: &str) -> Result<(zbus::blocking::Connection, OwnedObjectPath), String> {
+fn connect(access: &Access, unit: &str) -> Result<(Bus, OwnedObjectPath), String> {
     let (socket, manager) = match access {
         Access::System { uid } => (PathBuf::from(format!("/run/user/{uid}/systemd/private")), user_manager_pid(*uid)?),
         Access::StandIn { socket, manager } => (socket.clone(), *manager),
@@ -129,43 +130,42 @@ fn connect(access: &Access, unit: &str) -> Result<(zbus::blocking::Connection, O
         return Err(format!("{} is served by process {peer}, not the user manager ({manager})", socket.display()));
     }
     stream.set_read_timeout(Some(TIMEOUT)).ok();
-    #[allow(deprecated)]
-    let conn = zbus::blocking::connection::Builder::unix_stream(stream).p2p().method_timeout(TIMEOUT).build().map_err(|e| format!("the user manager: {e}"))?;
-    let path: OwnedObjectPath = call(&conn, "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager", "GetUnit", &(unit,))?;
+    stream.set_write_timeout(Some(TIMEOUT)).ok();
+    let mut conn = Bus::open(stream).map_err(|e| format!("the user manager: {e}"))?;
+    let path: OwnedObjectPath = call(&mut conn, "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager", "GetUnit", &(unit,))?;
     Ok((conn, path))
 }
 
-fn unit_over(conn: &zbus::blocking::Connection, path: &str) -> Result<Unit, String> {
-    let conn = conn;
+fn unit_over(conn: &mut Bus, path: &str) -> Result<Unit, String> {
     const SERVICE: &str = "org.freedesktop.systemd1.Service";
     let mut extra_commands = Vec::new();
     for name in ["ExecStartPre", "ExecStartPost", "ExecCondition", "ExecReload"] {
-        if !commands(&conn, path, name)?.is_empty() {
+        if !commands(conn, path, name)?.is_empty() {
             extra_commands.push(name.to_string());
         }
     }
     // #EDE-327 (review N4): the whole family that changes what the
     // process sees of the file system, its namespaces, its credentials or
     // its directory, read in one call and refused by family, not by name.
-    let all: std::collections::HashMap<String, OwnedValue> = call(&conn, path, "org.freedesktop.DBus.Properties", "GetAll", &(SERVICE,))?;
+    let all: std::collections::HashMap<String, OwnedValue> = call(conn, path, "org.freedesktop.DBus.Properties", "GetAll", &(SERVICE,))?;
     let set_elsewhere = confining(&all);
     let working_directory = all.get("WorkingDirectory").and_then(|v| String::try_from(v.clone()).ok()).unwrap_or_default();
-    let environment_files: Vec<(String, bool)> = get(&conn, path, SERVICE, "EnvironmentFiles")?;
+    let environment_files: Vec<(String, bool)> = get(conn, path, SERVICE, "EnvironmentFiles")?;
     Ok(Unit {
-        main_pid: get(&conn, path, SERVICE, "MainPID")?,
-        kind: get(&conn, path, SERVICE, "Type")?,
-        notify_access: get(&conn, path, SERVICE, "NotifyAccess")?,
-        pid_file: get(&conn, path, SERVICE, "PIDFile")?,
-        exec_start: commands(&conn, path, "ExecStart")?,
+        main_pid: get(conn, path, SERVICE, "MainPID")?,
+        kind: get(conn, path, SERVICE, "Type")?,
+        notify_access: get(conn, path, SERVICE, "NotifyAccess")?,
+        pid_file: get(conn, path, SERVICE, "PIDFile")?,
+        exec_start: commands(conn, path, "ExecStart")?,
         extra_commands,
         set_elsewhere,
         working_directory,
-        environment: get(&conn, path, SERVICE, "Environment")?,
+        environment: get(conn, path, SERVICE, "Environment")?,
         environment_files: environment_files.into_iter().map(|(f, _)| f).collect(),
-        unset_environment: get(&conn, path, SERVICE, "UnsetEnvironment")?,
-        manager_environment: get(&conn, "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager", "Environment")?,
-        fragment: get(&conn, path, "org.freedesktop.systemd1.Unit", "FragmentPath")?,
-        drop_ins: get(&conn, path, "org.freedesktop.systemd1.Unit", "DropInPaths")?,
+        unset_environment: get(conn, path, SERVICE, "UnsetEnvironment")?,
+        manager_environment: get(conn, "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager", "Environment")?,
+        fragment: get(conn, path, "org.freedesktop.systemd1.Unit", "FragmentPath")?,
+        drop_ins: get(conn, path, "org.freedesktop.systemd1.Unit", "DropInPaths")?,
     })
 }
 
@@ -209,19 +209,19 @@ fn peer_pid(stream: &std::os::unix::net::UnixStream) -> Result<u32, String> {
     Ok(cred.pid as u32)
 }
 
-fn call<B, R>(conn: &zbus::blocking::Connection, path: &str, iface: &str, method: &str, body: &B) -> Result<R, String>
+fn call<B, R>(conn: &mut Bus, path: &str, iface: &str, method: &str, body: &B) -> Result<R, String>
 where
     B: serde::Serialize + zbus::zvariant::DynamicType,
-    R: for<'d> serde::Deserialize<'d> + zbus::zvariant::Type,
+    R: for<'d> serde::Deserialize<'d>,
 {
-    conn.call_method(None::<&str>, path, Some(iface), method, body).and_then(|m| m.body().deserialize()).map_err(|e| format!("{method}: {e}"))
+    conn.call(path, iface, method, body)
 }
 
-fn value(conn: &zbus::blocking::Connection, path: &str, iface: &str, name: &str) -> Result<OwnedValue, zbus::Error> {
-    conn.call_method(None::<&str>, path, Some("org.freedesktop.DBus.Properties"), "Get", &(iface, name)).and_then(|m| m.body().deserialize())
+fn value(conn: &mut Bus, path: &str, iface: &str, name: &str) -> Result<OwnedValue, String> {
+    conn.call(path, "org.freedesktop.DBus.Properties", "Get", &(iface, name))
 }
 
-fn get<T>(conn: &zbus::blocking::Connection, path: &str, iface: &str, name: &str) -> Result<T, String>
+fn get<T>(conn: &mut Bus, path: &str, iface: &str, name: &str) -> Result<T, String>
 where
     T: TryFrom<OwnedValue>,
     T::Error: std::fmt::Display,
@@ -269,7 +269,7 @@ fn neutral(name: &str, value: &zbus::zvariant::Value<'_>) -> bool {
 
 type ExecTuple = (String, Vec<String>, bool, u64, u64, u64, u64, u32, i32, i32);
 
-fn commands(conn: &zbus::blocking::Connection, path: &str, name: &str) -> Result<Vec<Command>, String> {
+fn commands(conn: &mut Bus, path: &str, name: &str) -> Result<Vec<Command>, String> {
     let v = value(conn, path, "org.freedesktop.systemd1.Service", name).map_err(|e| format!("{name}: {e}"))?;
     let list: Vec<ExecTuple> = Vec::try_from(v).map_err(|e| format!("{name}: {e}"))?;
     Ok(list.into_iter().map(|(path, argv, ..)| Command { path, argv }).collect())
