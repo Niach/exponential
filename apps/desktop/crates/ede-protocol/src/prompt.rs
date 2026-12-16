@@ -320,6 +320,16 @@ pub mod screen_run {
             let plain = super::Question { summary: "s".into(), session: "ab12cd34".into(), memory: false };
             assert_eq!(serde_json::to_value(&plain).unwrap(), serde_json::json!({"summary": "s", "session": "ab12cd34"}));
             assert!(!serde_json::from_value::<super::Question>(serde_json::json!({"summary": "s", "session": "ab12cd34"})).unwrap().memory);
+            // A compositor that has the question but not `memory` (one built
+            // between #EXP-2804 and #EXP-2818) IGNORES the field, as this
+            // parser ignores one it does not know: it asks in the old words
+            // and its yes says no `memory`, so the app keeps the live screen
+            // and opens no stored frame. (Released Exponential Desktops up to
+            // 0.2.54 have no `confirm_screen_run` at all: the op itself is
+            // unsupported there, with or without the field.)
+            let later: crate::Call = serde_json::from_value(serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-9", "summary": "s", "memory": true, "a_later_field": 1})).unwrap();
+            assert!(matches!(later.request, crate::Request::ConfirmScreenRun { memory: true, .. }));
+            assert!(serde_json::from_value::<super::Answer>(serde_json::json!({"allowed": true, "a_later_field": 1})).unwrap().allowed);
             assert_eq!(serde_json::to_value(super::Answer::yes()).unwrap(), serde_json::json!({"allowed": true}));
             assert_eq!(serde_json::to_value(super::Answer::no("timeout")).unwrap(), serde_json::json!({"allowed": false, "reason": "timeout"}));
         }
