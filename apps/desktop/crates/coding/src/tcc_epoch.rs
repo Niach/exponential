@@ -450,14 +450,20 @@ mod macos {
     /// #EXP-2827 review C1: under an OLD row (the canary would say
     /// "accepted"), the swaps a program would try must never yield
     /// "refused": a liar that connects, sends "false", then exec's the
-    /// genuine canary (same pid, a new pid version), and a fork whose child
-    /// answers "false" while the parent exec's the genuine canary.
+    /// genuine canary (same pid, a new pid version), a fork whose child
+    /// answers "false" while the parent exec's the genuine canary, and a liar
+    /// that answers first and starts the genuine canary as a child (its
+    /// answer must be the one taken).
     #[cfg(test)]
     #[test]
     fn a_swapped_canary_never_answers_refused() {
         let Some((bundle, requirement)) = real() else { return };
         let liar = PathBuf::from(std::env::var("EXP_TCC_LIAR").expect("EXP_TCC_LIAR"));
-        for (name, mode) in [("connects, says false, then exec's the canary", "exec"), ("forks: the child says false, the parent exec's the canary", "fork")] {
+        for (name, mode) in [
+            ("connects, says false, then exec's the canary", "exec"),
+            ("forks: the child says false, the parent exec's the canary", "fork"),
+            ("says false first, then starts the genuine canary as a child", "child"),
+        ] {
             let dir = private_dir().unwrap();
             let liar = liar.clone();
             let reading = ask_in(&nested(&bundle), &dir, &requirement, &move |exe: &Path| {
@@ -470,6 +476,9 @@ mod macos {
             let _ = std::fs::remove_dir_all(&dir);
             println!("PROOF swap ({name}): {reading:?}");
             assert_ne!(reading, Canary::OldRefused, "{name}: the forged answer was taken");
+            if mode == "child" {
+                assert_eq!(reading, Canary::OldAccepted, "{name}: the genuine canary's answer must be taken after the liar's");
+            }
         }
     }
 }
