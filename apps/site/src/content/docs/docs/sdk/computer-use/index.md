@@ -73,8 +73,8 @@ A build that holds the switch turns Computer use on only after your Mac password
 
 Limits:
 
-- Only builds made with `held-computer-switch` hold the switch, and the app and the CLI daemon must both be built that way; until then the switch is the setting itself.
-- A program on your Mac can still make the password question appear, and it can reset the wait after a no by restarting the app. Answer no if you did not ask.
+- Only builds made with `held-computer-switch` hold the switch. An older signed copy of Exponential does not know this rule and keeps the permissions you gave the app.
+- A program on your Mac can still make the password question appear, and it can reset the wait after a no by restarting the app. Any program can also show a password question that looks the same, or print a similar `sudo` line: answer only if you just asked for it.
 - While Computer use is on, sessions with it see and control your Mac without a question per session.
 
 Next: [Guides](/docs/sdk/computer-use/guides/) · [Reference](/docs/sdk/computer-use/reference/)
