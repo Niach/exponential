@@ -73,7 +73,7 @@ pub enum Reason {
 /// from is trusted without a question. Off, the judge refuses every start
 /// of the CLI's daemon (asked once per process, [`Reason::EachStart`]);
 /// everything else stays as it is.
-pub const LASTING: bool = true;
+pub const LASTING: bool = false;
 
 const FIXTURE: &str = include_str!("../../../../../packages/ede/fixtures/screen-consent.json");
 
@@ -1190,6 +1190,10 @@ mod tests {
         s.changes.push(250);
         let shared = Mutex::new(s);
         tell(&config(100, 300), &shared, None);
+        if !LASTING {
+            assert!(!hint.exists(), "asked at every start: no restart heals it");
+            return;
+        }
         assert_eq!(std::fs::read_to_string(&hint).unwrap(), "42 100 unit_changed\n");
         tell(&config(100, 100), &shared, None);
         assert!(!hint.exists(), "no load since it started: not asked, no hint");

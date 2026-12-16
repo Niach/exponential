@@ -331,6 +331,8 @@ pub struct Examine {
     /// #EDE-327 (N1): what the CLI daemon's unit watch has seen; none = no
     /// watch (trusted only with no reload since the daemon started).
     pub watch: Option<crate::unit_watch::Watch>,
+    /// [`crate::unit_watch::LASTING`] (a test's own).
+    pub lasting: bool,
 }
 
 /// Off the loop: what process `input` is, and why it is not more (for
@@ -407,7 +409,7 @@ pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::uni
         crate::user_manager::judge(unit, input.pid, (input.exe.dev, input.exe.ino), &elf.needed, &input.session, cli)?;
         // #EDE-327 (N1): the unit judged is the one it started from.
         if cli {
-            if !crate::unit_watch::LASTING {
+            if !input.lasting {
                 return Err("every start of the CLI's daemon is asked (the lasting permission is off)".into());
             }
             crate::unit_watch::verdict(seen.as_ref(), unit.started, unit.units_loaded, Some(unit)).map_err(|r| format!("its unit may not be the one it started from ({})", r.code()))?;
@@ -417,7 +419,7 @@ pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::uni
     // Why the prompt says it asks (the CLI's unit only).
     if unit_name.as_deref() == Some(crate::signed::CLI_UNIT) {
         if let Ok(u) = &unit {
-            reason = if !crate::unit_watch::LASTING {
+            reason = if !input.lasting {
                 Some(crate::unit_watch::Reason::EachStart)
             } else if !crate::user_manager::not_unset(u).is_empty() {
                 // An older CLI's unit: no `UnsetEnvironment=` at all and no
@@ -753,6 +755,9 @@ pub struct Gate {
     pub cli_floor: Option<crate::signed::Version>,
     pub cli_dirs: Option<Vec<PathBuf>>,
     pub unit_stand_in: Option<crate::prompts::UnitStandIn>,
+    /// Tests: in place of [`crate::unit_watch::LASTING`], so the judge of
+    /// the lasting permission stays tested while it is off.
+    pub lasting_stand_in: Option<bool>,
     /// #EDE-327 (review): the person's user manager ([`crate::user_manager`]):
     /// a real session's; none = nothing is trusted for a unit.
     pub manager: Option<crate::user_manager::Access>,
@@ -820,7 +825,7 @@ impl Gate {
             mapped: mapped.clone(),
         });
         let ptrace_scope = crate::signed::ptrace_scope(self.ptrace_scope_path.as_deref().unwrap_or(Path::new(crate::signed::PTRACE_SCOPE)));
-        Some(Examine { pid: peer.pid, start: peer.start, uid: peer.uid, exe: peer.exe.clone()?, hash, cgroup, app_key: self.signing_key.clone(), cli, mapped, manager: self.manager.clone(), session, ptrace_scope, watch: self.unit_watch.clone() })
+        Some(Examine { pid: peer.pid, start: peer.start, uid: peer.uid, exe: peer.exe.clone()?, hash, cgroup, app_key: self.signing_key.clone(), cli, mapped, manager: self.manager.clone(), session, ptrace_scope, watch: self.unit_watch.clone(), lasting: self.lasting_stand_in.unwrap_or(crate::unit_watch::LASTING) })
     }
 
     /// #EDE-327 (review): the asker of `asking` left while the person was
