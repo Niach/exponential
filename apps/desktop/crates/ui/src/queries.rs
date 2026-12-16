@@ -1333,7 +1333,7 @@ pub(crate) fn device_computer_use_offered(device_id: &str, cx: &App) -> bool {
     if own == Some(device_id) {
         return crate::coding_flow::CodingHub::global_ref(cx).is_some_and(|hub| {
             let hub = hub.read(cx);
-            crate::launch_options::computer_use_offered(true, hub.doctor.device.as_ref(), hub.settings.computer_use)
+            crate::launch_options::computer_use_offered(true, hub.doctor.device.as_ref(), coding::computer_switch::effective(hub.settings.computer_use))
         });
     }
     let Some(store) = Store::try_global(cx) else {
@@ -1601,7 +1601,7 @@ pub(crate) fn launch_devices_with_phones(team_id: Option<&str>, cx: &mut App) ->
         computer_use_offered: crate::launch_options::computer_use_offered(
             true,
             own_doctor.as_ref(),
-            settings.computer_use,
+            coding::computer_switch::effective(settings.computer_use),
         ),
         defaults: settings,
         device_id: own_device_id.clone(),
