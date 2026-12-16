@@ -17,6 +17,8 @@ use zbus::zvariant::{DynamicType, ObjectPath, Value, LE};
 pub struct Bus {
     stream: UnixStream,
     serial: u32,
+    /// `BEGIN`, sent with the first call (as sd-bus's own clients do).
+    begin: bool,
 }
 
 const METHOD_CALL: u8 = 1;
@@ -35,8 +37,22 @@ impl Bus {
         if !line.starts_with("OK ") {
             return Err(format!("authentication refused: {line}"));
         }
-        stream.write_all(b"BEGIN\r\n").map_err(|e| format!("authentication: {e}"))?;
-        Ok(Self { stream, serial: 0 })
+        // `BEGIN` goes out in one write with the first call: systemd's
+        // manager (sd-bus, systemd 259) sometimes left a call that came in a
+        // read of its own after `BEGIN` unanswered (seen in the eDE VM).
+        // The VM probe compares: `separate` = BEGIN on its own write,
+        // `gap` = the same and a pause before the first call.
+        #[cfg(test)]
+        if let Ok(mode) = std::env::var("EDE327_BEGIN") {
+            if mode == "separate" || mode == "gap" {
+                stream.write_all(b"BEGIN\r\n").map_err(|e| format!("authentication: {e}"))?;
+                if mode == "gap" {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                }
+                return Ok(Self { stream, serial: 0, begin: false });
+            }
+        }
+        Ok(Self { stream, serial: 0, begin: true })
     }
 
     /// Calls `iface.member` on `path` with `body` and returns the reply.
@@ -79,6 +95,9 @@ impl Bus {
         message.extend_from_slice(&fields);
         message.resize(message.len().next_multiple_of(8), 0);
         message.extend_from_slice(&body_bytes);
+        if std::mem::take(&mut self.begin) {
+            message.splice(0..0, b"BEGIN\r\n".iter().copied());
+        }
         self.stream.write_all(&message).map_err(|e| format!("{member}: {e}"))?;
         loop {
             let reply = self.read_message().map_err(|e| format!("{member}: {e}"))?;
