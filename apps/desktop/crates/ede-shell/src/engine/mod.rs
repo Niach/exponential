@@ -218,6 +218,24 @@ pub fn launcher_entry(app: &EngineApp) -> apps::App {
     }
 }
 
+/// #EXP-2782: the start menu's entries of the login's published team apps
+/// (`synced::login_apps`): one per team app under its key (the server's app
+/// id: [`open_app`] opens that team's window), named like its window: the
+/// team's name after the app's when another team publishes the same package.
+pub fn team_entries(apps: &[synced::TeamApp]) -> Vec<apps::App> {
+    apps.iter()
+        .map(|t| {
+            let shared = apps.iter().filter(|o| o.app.id == t.app.id).count() > 1;
+            let name = match &t.app.team {
+                Some(team) if shared => format!("{} · {team}", t.app.name),
+                _ => t.app.name.clone(),
+            };
+            let keywords = format!("{} {} {}", name, t.app.id, t.app.team.as_deref().unwrap_or("")).to_lowercase();
+            apps::App { id: t.app.key().to_string(), name, keywords, ..launcher_entry(&t.app) }
+        })
+        .collect()
+}
+
 /// Icons by concept from the shell's embedded set; an `app-file:` src from
 /// the app's own files (VAPP-271).
 struct Plugin {
@@ -850,6 +868,11 @@ mod tests {
             let e = engine.borrow();
             assert!(e.has("at.exponential.notes") && e.has("22222222-bbbb"));
             assert_eq!((e.title(0), e.title(1)), ("Notes · Acme".to_string(), "Notes · Side".to_string()));
+            // The start menu lists each team's, named like its window, opening that one.
+            let entries = team_entries(&apps);
+            assert_eq!(entries.iter().map(|a| (a.id.as_str(), a.name.as_str())).collect::<Vec<_>>(), [("11111111-aaaa", "Notes · Acme"), ("22222222-bbbb", "Notes · Side")]);
+            assert!(entries.iter().all(|a| e.has(&a.id)));
+            assert_eq!(team_entries(&apps[..1])[0].name, "Notes", "one team's package: the app's own name");
             assert_ne!(e.running[0].app.vault_id(), e.running[1].app.vault_id(), "each team's grants are its own");
             assert_ne!(e.running[0].app.vault_id(), e.running[0].app.id, "nor a Local desktop's");
             let seats = app_seats(&e);
