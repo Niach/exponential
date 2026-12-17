@@ -1355,7 +1355,7 @@ fn a_reply_without_sound_still_ends() {
         got.events
     );
     let reason = "speech worker ended (SIGABRT)".to_string();
-    let got = r.run(Input::Speech(SpeechEvent::Unavailable { reason }));
+    let got = r.run(Input::Speech(SpeechEvent::Unavailable { reason, deaf: true }));
     assert_eq!(got.events, vec![idle.clone()]);
 
     // It only went quiet.

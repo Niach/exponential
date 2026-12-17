@@ -6,7 +6,8 @@
 //! capabilities, name, issue time and optional expiry. The user's devices
 //! keep the list ([`Registry`]) in a signed eNet records space and take
 //! devices out one at a time with revocations, which stick ([`net`]).
-//! Pairing is by `enet1…` ticket or BLE ([`pair`]). With feature
+//! Pairing is by a scanned link ([`scan`]), a pasted `enet1…` ticket or BLE
+//! ([`pair`]). With feature
 //! `arc-proto`, [`noise`] is the Noise handshake's trust callback.
 //!
 //! Product-neutral: nothing here knows what a device is used for beyond its
@@ -27,14 +28,16 @@ pub mod net;
 pub mod noise;
 pub mod pair;
 pub mod registry;
+pub mod scan;
 pub mod words;
 
 use std::fmt;
 
 pub use cert::{Caps, CertRequest, DeviceCert, DeviceKind, Revocation};
 pub use net::{space_id, RegistryNode};
-pub use pair::{accept_grant, pairing_code, Approver, Candidate, CandidateStep, PairMessage, PairRequest};
+pub use pair::{accept_grant, compare_code, pairing_code, Approver, Candidate, CandidateStep, PairMessage, PairRequest, Scanned};
 pub use registry::{Change, DeviceEntry, Presence, Registry, Status};
+pub use scan::{Answer, ScanLink, ScanRefusal, ScanWindow, ScannedOffer};
 pub use words::{Seed, UserKey, WordsError};
 
 /// A device's ed25519 public key (its eNet endpoint id).
@@ -61,6 +64,10 @@ pub enum Error {
     BadSignature,
     #[error("signed by another user")]
     OtherUser,
+    /// A message from a peer this device is not pairing with, or about
+    /// something it did not ask for.
+    #[error("not the device this one is pairing with")]
+    NotAsked,
     #[error("refused: {0}")]
     Refused(Refusal),
     #[error("enet: {0}")]

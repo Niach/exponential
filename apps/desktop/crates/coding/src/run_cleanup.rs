@@ -152,6 +152,12 @@ fn remove_locked(cleanup: &RunCleanup, live: &LiveHolders) -> CleanupOutcome {
     let Some(head) = crate::leftover::Verified::head_of(&cleanup.worktree) else {
         return CleanupOutcome::Skipped(SkipReason::GitFailed("HEAD unreadable".to_string()));
     };
+    // #FEED-405: a removal cut short earlier reads as tracked changes.
+    if let Err(detail) = crate::worktree_guard::lock(&cleanup.worktree, crate::worktree_guard::LONG_WAIT)
+        .and_then(|_lock| crate::worktree_guard::settle(&cleanup.worktree))
+    {
+        return CleanupOutcome::Skipped(SkipReason::GitFailed(detail));
+    }
     // Tracked work is sacred — a failing `git status` reads as dirty, so an
     // uninspectable worktree is never force-removed.
     let dirty = worktree_dirty_state(&cleanup.worktree);

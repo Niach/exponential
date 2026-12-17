@@ -81,7 +81,8 @@ export function subtreeWorking<T extends PlanSession>(
 }
 
 /** One run as the worker keeps it: units of PR keys (ids in the worker,
- *  numbers in the replay), `attempt` 1 = a follow-up run, `bisect` = a half
+ *  numbers in the replay), `attempt` 1 = a follow-up run, 2 =
+ *  one whose plan no longer joins (`JOINED`), `bisect` = a half
  *  or an isolation run (#EXP-2787),
  *  `pending` = the halves still to test after it. */
 export interface PlanRun<K> {
@@ -100,9 +101,23 @@ export interface RunDecision<K> {
   next: PlanRun<K> | null
 }
 
-function popPending<K>(pending: K[][][]): PlanRun<K> | null {
-  if (pending.length === 0) return null
-  return { units: pending[0]!, attempt: 1, bisect: true, pending: pending.slice(1) }
+/** #EXP-2377: the `attempt` of a plan that joined its pending halves once, or
+ *  split on drift: it goes on half by half. Joining after every culprit
+ *  would cost more runs than the halves when several are bad. */
+const JOINED = 2
+
+function popPending<K>(run: Pick<PlanRun<K>, `attempt` | `pending`>): PlanRun<K> | null {
+  if (run.pending.length === 0) return null
+  return { units: run.pending[0]!, attempt: Math.max(1, run.attempt), bisect: true, pending: run.pending.slice(1) }
+}
+
+/** #EXP-2377 (merge-train.json `bisect`): the split found its first culprit
+ *  (a lone unit, red): what is still to test goes on as ONE run instead of
+ *  half by half. Never an earlier composition: each red run before held the
+ *  culprit. */
+function joinPending<K>(run: PlanRun<K>): PlanRun<K> | null {
+  if (run.attempt >= JOINED || run.pending.length < 2) return popPending(run)
+  return { units: run.pending.flat(), attempt: JOINED, bisect: true, pending: [] }
 }
 
 /** What a settled verdict of `run` leads to. `unitOf` maps the verdict's
@@ -111,7 +126,8 @@ function popPending<K>(pending: K[][][]): PlanRun<K> | null {
  *  composition again (its same-head retry, `pipeline.retry`, came before);
  *  `suspects` (`trainSuspects`, mapped to the run's units) = the units its
  *  red checks point at: some but not all of them = the rest run first, then
- *  the suspects; else it bisects. */
+ *  the suspects; else it bisects. #EXP-2377: a lone unit's red (not drift)
+ *  names the first culprit: every pending half joins one next run, once. */
 export function decideRun<K>(
   run: PlanRun<K>,
   verdict: Pick<TrainVerdict, `state` | `composed` | `conflicts`>,
@@ -133,27 +149,28 @@ export function decideRun<K>(
     const unit = unitOf(prs)
     return unit ? [unit] : []
   })
-  if (verdict.state === `conflict`) return { ...empty, conflicts, next: popPending(run.pending) }
-  if (verdict.state === `green`) return { ...empty, land: composed, conflicts, next: popPending(run.pending) }
+  if (verdict.state === `conflict`) return { ...empty, conflicts, next: popPending(run) }
+  if (verdict.state === `green`) return { ...empty, land: composed, conflicts, next: popPending(run) }
   // red
-  if (composed.length === 0) return { ...empty, conflicts, next: popPending(run.pending) }
+  if (composed.length === 0) return { ...empty, conflicts, next: popPending(run) }
   // Drift is deterministic: no re-run; one unit per run, in queue order.
   if (drift && composed.length > 1) {
-    return { ...empty, conflicts, next: { units: [composed[0]!], attempt: 1, bisect: true, pending: [...composed.slice(1).map((u) => [u]), ...run.pending] } }
+    return { ...empty, conflicts, next: { units: [composed[0]!], attempt: JOINED, bisect: true, pending: [...composed.slice(1).map((u) => [u]), ...run.pending] } }
   }
-  if (drift) return { ...empty, conflicts, failing: composed, next: popPending(run.pending) }
-  if (composed.length === 1) return { ...empty, conflicts, failing: composed, next: popPending(run.pending) }
+  if (drift) return { ...empty, conflicts, failing: composed, next: popPending(run) }
+  if (composed.length === 1) return { ...empty, conflicts, failing: composed, next: joinPending(run) }
+  const attempt = Math.max(1, run.attempt)
   const same = (a: readonly K[], b: readonly K[]) => a.length === b.length && a.every((key, i) => key === b[i])
   const suspect = suspects ? composed.filter((unit) => suspects.some((s) => same(s, unit))) : []
   if (suspect.length > 0 && suspect.length < composed.length) {
     const rest = composed.filter((unit) => !suspect.includes(unit))
-    return { ...empty, conflicts, next: { units: rest, attempt: 1, bisect: true, pending: [suspect, ...run.pending] } }
+    return { ...empty, conflicts, next: { units: rest, attempt, bisect: true, pending: [suspect, ...run.pending] } }
   }
   const half = Math.ceil(composed.length / 2)
   return {
     ...empty,
     conflicts,
-    next: { units: composed.slice(0, half), attempt: 1, bisect: true, pending: [composed.slice(half), ...run.pending] },
+    next: { units: composed.slice(0, half), attempt, bisect: true, pending: [composed.slice(half), ...run.pending] },
   }
 }
 

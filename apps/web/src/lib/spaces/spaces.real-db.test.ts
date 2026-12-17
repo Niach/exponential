@@ -16,6 +16,9 @@ import { agents, deviceCommands, devices, installs, messages, notifications, ses
 import { probeRealDb } from "@/test/real-db"
 import { agentRunner } from "@/lib/agents/runner"
 
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+
 process.env.BETTER_AUTH_SECRET ||= `member-spaces-test-secret-0123456789abcdef`
 
 const nudges: string[] = []

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { TRPCError } from "@trpc/server"
 import { APIError } from "better-auth/api"
 import { auth } from "@/lib/auth"
 import { db } from "@/db/connection"
@@ -9,9 +10,12 @@ import {
 import { authDbFailureCount } from "@/lib/auth/db-failure-signal"
 import {
   apiKeySessionMetadata,
+  presentedApiKey,
   type ApiKeyKind,
   type ApiKeyScope,
 } from "@/lib/auth/api-key-kind"
+import { clearSignInRows, signInStands } from "@/lib/auth/sign-in-row"
+import { scrubbedError } from "@/lib/auth/auth-log"
 import type { SpaceGrant } from "@/lib/spaces/context"
 import { loadSpaceGrant } from "@/lib/spaces/grant"
 import { TtlPromiseCache } from "@/lib/ttl-promise-cache"
@@ -68,6 +72,16 @@ const sessionCache = new TtlPromiseCache<ResolvedCredential>({
 
 export function invalidateSessionCache(): void {
   sessionCache.clear()
+  clearSignInRows()
+}
+
+// A cookie session counts while its sign-in has a row (sign-in-row.ts).
+async function cookieSignInStands(session: NonNullable<Session>): Promise<boolean> {
+  try {
+    return await signInStands(session.session?.token)
+  } catch (err) {
+    throw new SessionResolveError(`Session lookup failed (sign-in row)`, { cause: err })
+  }
 }
 
 // The auth chokepoint for the general API surface (tRPC, shape proxies,
@@ -129,29 +143,24 @@ function touchClientPlatform(request: Request, session: Session): void {
   if (client) touchUserClientPlatform(db, { userId, ...client })
 }
 
-// Matches the apiKey plugin's `customAPIKeyGetter` (lib/auth/index.ts): the
-// only two header forms that can resolve to an `expu_` key row. A mobile
-// session bearer never pays the scope probe.
-function carriesApiKey(authorization: string | null, apiKey: string | null) {
-  return Boolean(apiKey) || /^Bearer\s+expu_/i.test(authorization ?? ``)
-}
-
 async function resolveCredentialCore(
   request: Request
 ): Promise<ResolvedCredential> {
   const authorization = request.headers.get(`authorization`)
   const apiKey = request.headers.get(`x-api-key`)
   if (!authorization && !apiKey) {
-    // Cookie-only: never an api key (the plugin reads only the two token
-    // headers), so no scope probe and no caching — cookieCache covers it.
-    return { session: await getSessionBearerOnly(request), keyScope: null, keyKind: null }
+    // Cookie-only: the web app. No session caching — cookieCache covers it,
+    // and its sign-in's row is asked for at most every 30 s.
+    const session = await getSessionBearerOnly(request)
+    const signIn = session?.user && (await cookieSignInStands(session)) ? session : null
+    return { session: signIn, keyScope: null, keyKind: null }
   }
   const cacheKey = createHash(`sha256`)
     .update(`${authorization ?? ``}\0${apiKey ?? ``}`)
     .digest(`base64url`)
   return sessionCache.get(cacheKey, async () => {
     const session = await getSessionBearerOnly(request)
-    if (!session?.user || !carriesApiKey(authorization, apiKey)) {
+    if (!session?.user || !presentedApiKey(request.headers)) {
       return { session, keyScope: null, keyKind: null }
     }
     let metadata
@@ -177,7 +186,12 @@ async function resolveCredentialCore(
 // Callers must keep the two apart: swallowing a failure as null makes a
 // transient outage look like a bad credential, and a native client answered
 // 401 stops retrying and enters its unauthorized backoff (EXP-264).
-export class SessionResolveError extends Error {}
+// A 503, never a 401: the client tries again.
+export class SessionResolveError extends TRPCError {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super({ code: `SERVICE_UNAVAILABLE`, message, cause: scrubbedError(options?.cause) })
+  }
+}
 
 // EXP-1313: the apiKey plugin REJECTS a credential by throwing (an
 // `APIError` 401/403/404: `INVALID_API_KEY`, `KEY_NOT_FOUND`, a disabled or

@@ -12,7 +12,7 @@ use enet_core::{NetConfig, Node, RelayChoice};
 use runner_core::backends::{Entry, Kind, Worker, EXIT_OK, EXIT_RESTART};
 use serde_json::{json, Value};
 
-use crate::pair::{pair, qr};
+use crate::pair::{pair, qr, Progress};
 use crate::session::hex;
 use crate::store::Store;
 use crate::worker::{self, WorkerConfig};
@@ -189,16 +189,23 @@ pub fn add(data_dir: &Path, a: &AddArgs) -> Result<Value, String> {
         if !a.local {
             let _ = node.online(Duration::from_secs(10)).await;
         }
-        let paired = pair(node.clone(), seed, &a.name, a.timeout, |w| {
-            eprintln!("{}", qr(&w.ticket));
-            eprintln!("Pair this machine in the ARC app: scan the code above, or paste this code.\n");
-            eprintln!("  Code:  {}", w.ticket);
-            eprintln!("  Match: {}   (the phone shows the same)\n", w.code);
-            eprintln!("Waiting for the phone…");
+        let paired = pair(node.clone(), seed, &a.name, a.timeout, |progress| {
+            match progress {
+                Progress::Waiting(w) => {
+                    eprintln!("{}", qr(&w.link));
+                    eprintln!("Connect this computer in the ARC app: scan the code above, or paste this one.\n");
+                    eprintln!("  {}\n", w.ticket);
+                    eprintln!("Waiting for the phone…");
+                }
+                Progress::Scanned { phone } => eprintln!("{phone} scanned the code."),
+                Progress::Compare { code, same } => {
+                    std::thread::spawn(move || same.send(ask_same(&code)));
+                }
+            }
         })
         .await;
         let _ = node.shutdown().await;
-        paired.map_err(|e| e.to_string())
+        paired.map(|p| p.paired).map_err(|e| e.to_string())
     });
     let paired = match result {
         Ok(p) => p,
@@ -226,6 +233,22 @@ pub fn add(data_dir: &Path, a: &AddArgs) -> Result<Value, String> {
         "speech": a.speech,
         "local": a.local,
     }))
+}
+
+/// Asks at the terminal whether the phone shows `code` too (stdin may be a
+/// script's pipe). Without a terminal nobody can say so: no.
+fn ask_same(code: &str) -> bool {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    let device = if cfg!(windows) { "CONIN$" } else { "/dev/tty" };
+    let Ok(terminal) = std::fs::File::open(device) else {
+        eprintln!("A phone wants to connect, but there is no terminal to compare its code on: scan the code instead.");
+        return false;
+    };
+    eprint!("Does your phone show the code {code}? [y/N] ");
+    let _ = std::io::stderr().flush();
+    let mut line = String::new();
+    BufReader::new(terminal).read_line(&mut line).is_ok()
+        && matches!(line.trim().to_lowercase().as_str(), "y" | "yes")
 }
 
 impl Kind for ArcKind {
