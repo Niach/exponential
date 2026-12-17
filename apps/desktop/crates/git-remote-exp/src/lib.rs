@@ -22,7 +22,7 @@ use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use ecode::exp_git::{ExpGit, RefPush};
+use ecode::exp_git::{common_dir, ExpGit, Kept, RefPush};
 use ecode::{CredentialSource, GitCommand};
 
 /// Where the helper talks to, and as whom.
@@ -44,22 +44,6 @@ pub fn auth_from_session(server: &str, bearer: &str, url: &str) -> Result<Auth, 
 /// The repo token file in a clone's shared git dir (`coding::git_credentials`
 /// writes it, git-credential form: `username=…\npassword=…\n`).
 pub const CREDENTIAL_FILE: &str = "exp-git-credentials";
-
-/// The common git dir of `git_dir` (a linked worktree's names it in
-/// `commondir`).
-fn common_dir(git_dir: &Path) -> PathBuf {
-    match std::fs::read_to_string(git_dir.join("commondir")) {
-        Ok(common) => {
-            let common = Path::new(common.trim_end_matches(['\n', '\r']));
-            if common.is_absolute() {
-                common.to_path_buf()
-            } else {
-                git_dir.join(common)
-            }
-        }
-        Err(_) => git_dir.to_path_buf(),
-    }
-}
 
 /// The repo token in `git_dir`'s repository's [`CREDENTIAL_FILE`].
 pub fn token_of_repository(git_dir: &Path) -> Option<String> {
@@ -123,6 +107,10 @@ pub fn run(git_dir: &Path, auth: &Auth, input: impl BufRead, mut output: impl Wr
     let git = ExpGit::new(&auth.server, auth.token.clone()).map_err(|e| e.to_string())?;
     let mut lines = input.lines();
     let io = |e: std::io::Error| e.to_string();
+    // #EXP-2836: every pack fetched stays kept until git hangs up (a blank
+    // line or EOF), which it does only after writing the fetched refs (or
+    // giving up); then this drops and the packs are ordinary ones gc packs.
+    let mut kept = Kept::default();
     while let Some(line) = lines.next() {
         let line = line.map_err(io)?;
         let command = line.trim_end();
@@ -154,7 +142,7 @@ pub fn run(git_dir: &Path, auth: &Auth, input: impl BufRead, mut output: impl Wr
                 wanted.extend(next.split(' ').nth(1).map(str::to_string));
             }
             let refs: Vec<&str> = wanted.iter().map(String::as_str).collect();
-            git.fetch_wanted(git_dir, &refs).map_err(|e| e.to_string())?;
+            kept.absorb(git.fetch_wanted(git_dir, &refs).map_err(|e| e.to_string())?);
             writeln!(output).map_err(io)?;
         } else if command.starts_with("push ") {
             let mut specs = vec![command["push ".len()..].to_string()];
@@ -197,6 +185,7 @@ pub fn run(git_dir: &Path, auth: &Auth, input: impl BufRead, mut output: impl Wr
         }
         output.flush().map_err(io)?;
     }
+    drop(kept);
     Ok(())
 }
 

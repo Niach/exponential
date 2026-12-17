@@ -1,10 +1,12 @@
 //! #EDE-138: X authority. Every Xwayland of this compositor (the person's,
 //! each agent space's) starts with `-auth <file>`: it admits only a client
 //! that shows the cookie in that file (MIT-MAGIC-COOKIE-1), and the file
-//! reaches that desk's programs as `XAUTHORITY`. Without it, any process of
-//! the user could open the person's X server over its abstract socket:
-//! `DISPLAY=:0 xdotool type …` from a space would type into the person's
-//! X11 apps.
+//! reaches that desk's programs as `XAUTHORITY`. The cookie separates users;
+//! the space guard refuses a space's connect to a one-digit X display from
+//! inside the space, on both of its sockets (#EDE-341) — a separation of
+//! well-behaved programs, not a barrier against one that works around it.
+//! Where the cookie file cannot be written, Xwayland starts without `-auth`,
+//! and only that guard refusal stands.
 //!
 //! The files are `$XDG_RUNTIME_DIR/xauth_<tag>` (the person's) and
 //! `$XDG_RUNTIME_DIR/xauth_<tag>-space-<n>` (a space's), `<tag>` being the

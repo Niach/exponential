@@ -9,7 +9,8 @@
 #   . scripts/lanes/lock.sh    # sh, bash or zsh; then take_lock / release_lock <dir> <owner>
 #   scripts/lanes/lane.sh <lane> <owner> -- <command...>   # the whole cycle
 #
-# Lane locks (lane_lock_dir): ios = the simulator, android = the emulator,
+# Lane locks (lane_lock_dir): ios = the simulator, android = the emulator
+# (one shared slot on a Mac: lane_devices_shared),
 # heavy = one heavy build or perf run at a time (cargo, gradle, xcodebuild,
 # captures), light = up to 3 short jobs at once (tsc, bun/vitest tests, small
 # scripts; #EXP-2570). A machine's exp-lane-slots file can change a lane's
@@ -113,10 +114,25 @@ lane_drop_root() {
   return 0
 }
 
+# True when the ios and android lanes share ONE slot: on a Mac by default
+# (EXP_LANE_DEVICES_SHARED=1/0 overrides). 2026-12-16: the MacBook ran an
+# Android emulator with gradle beside an xcodebuild + simulator, swap grew
+# from 4 to 16 GB in 15 minutes and free disk fell under the 30 GB floor.
+# Mint keeps two device lanes.
+lane_devices_shared() {
+  case "${EXP_LANE_DEVICES_SHARED:-}" in
+    1) return 0 ;;
+    0) return 1 ;;
+  esac
+  [ "$(uname -s)" = Darwin ]
+}
+
 lane_lock_dir() {
   case "$1" in
     ios) echo "${EXP_LANE_LOCK_ROOT:-/tmp}/exp-ios-sim-1" ;;
-    android) echo "${EXP_LANE_LOCK_ROOT:-/tmp}/exp-android-emu-1" ;;
+    android)
+      if lane_devices_shared; then echo "${EXP_LANE_LOCK_ROOT:-/tmp}/exp-ios-sim-1"
+      else echo "${EXP_LANE_LOCK_ROOT:-/tmp}/exp-android-emu-1"; fi ;;
     heavy) echo "${EXP_LANE_LOCK_ROOT:-/tmp}/exp-perf-heavy-1" ;;
     light) echo "${EXP_LANE_LOCK_ROOT:-/tmp}/exp-light-1" ;;
     *) echo "lane_lock_dir: unknown lane '$1' (ios, android, heavy, light)" >&2; return 2 ;;

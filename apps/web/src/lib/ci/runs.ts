@@ -651,7 +651,7 @@ export async function reportRun(runId: string, which: { all: true } | { jobIds: 
   if (inputs.length === 0 && !cleared) return
 
   for (const check of inputs) {
-    await writeCommitCheck({ repoFullName: repo.fullName, sha: run.sha, check }).catch((err) =>
+    await writeCommitCheck({ repositoryIds: [repo.id], sha: run.sha, check }).catch((err) =>
       console.error(`[ci] commit check write failed`, err)
     )
   }
@@ -689,7 +689,7 @@ export async function reportRun(runId: string, which: { all: true } | { jobIds: 
   // The merge train reads these rows: a completed one may advance it.
   if (inputs.some((check) => check.status === `completed`)) {
     const { mergeTrainEdge } = await import(`@/lib/merge-train/worker`)
-    mergeTrainEdge({ repoFullName: repo.fullName })
+    mergeTrainEdge({ repositoryId: repo.id })
   }
 }
 

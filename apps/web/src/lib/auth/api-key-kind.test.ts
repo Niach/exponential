@@ -7,7 +7,11 @@ import {
   assertNotAgentApiKeySession,
   assertNotApiKeySession,
   isAgentApiKeySession,
+  assertSignedIn,
   isApiKeySession,
+  isApiKeyToken,
+  presentedApiKey,
+  presentsTwoApiKeys,
 } from "@/lib/auth/api-key-kind"
 import { createFakeDb } from "@/lib/emcp/upstream/test-db"
 
@@ -162,6 +166,49 @@ describe(`apiKeySessionKind / isApiKeySession / the assert helpers`, () => {
     ).rejects.toMatchObject({ code: `FORBIDDEN`, message: `nope` })
     await expect(assertNotAgentApiKeySession(db, session(`key-person`), `nope`)).resolves.toBeUndefined()
     await expect(assertNotAgentApiKeySession(db, session(`sess-1`), `nope`)).resolves.toBeUndefined()
+  })
+})
+
+describe(`#EXP-2864: a key is told from a sign-in`, () => {
+  const db = createFakeDb({ apikeys: [{ id: `key-1`, referenceId: `actor`, metadata: null }] })
+  const session = (id: string, token: string) => ({ user: { id: `actor` }, session: { id, token } }) as never
+
+  it(`by the token or by the row`, async () => {
+    expect(isApiKeyToken(`expu_abc`)).toBe(true)
+    for (const token of [`abcDEF123`, `expi_abc`, `xexpu_abc`, ``, undefined, 7]) expect(isApiKeyToken(token)).toBe(false)
+    expect(await isApiKeySession(db, session(`other`, `expu_abc`))).toBe(true)
+    expect(await isApiKeySession(db, session(`key-1`, `abc`))).toBe(true)
+    expect(await isApiKeySession(db, session(`sess-1`, `abc`))).toBe(false)
+  })
+
+  it(`presentedApiKey reads both headers, never a session token`, () => {
+    const of = (headers: Record<string, string>) => presentedApiKey(new Headers(headers))
+    expect(of({ "x-api-key": `expu_abc` })).toBe(`expu_abc`)
+    expect(of({ authorization: `Bearer expu_abc` })).toBe(`expu_abc`)
+    expect(of({ authorization: `bearer  EXPU_abc` })).toBe(`EXPU_abc`)
+    expect(of({ authorization: `Bearer sess_abc` })).toBeNull()
+    expect(of({ authorization: `Bearer %zz` })).toBeNull()
+    expect(of({ authorization: `Basic expu_abc` })).toBeNull()
+    expect(of({})).toBeNull()
+    expect(of({ "x-api-key": ` `, authorization: `Bearer expu_abc` })).toBe(`expu_abc`)
+    expect(of({ "x-api-key": ``, authorization: `Bearer sess_abc` })).toBeNull()
+    expect(of({ "x-api-key": `expu_abc`, authorization: `Bearer sess_abc` })).toBe(`expu_abc`)
+    expect(presentedApiKey(undefined)).toBeNull()
+  })
+
+  it(`a request carries one API key`, () => {
+    const two = (headers: Record<string, string>) => presentsTwoApiKeys(new Headers(headers))
+    expect(two({ "x-api-key": `expu_abc`, authorization: `Bearer expu_def` })).toBe(true)
+    expect(two({ "x-api-key": `expu_abc`, authorization: `Bearer expu_abc` })).toBe(false)
+    expect(two({ "x-api-key": `expu_abc`, authorization: `Bearer sess_abc` })).toBe(false)
+    expect(two({ "x-api-key": ``, authorization: `Bearer expu_def` })).toBe(false)
+    expect(two({ "x-api-key": `expu_abc` })).toBe(false)
+    expect(presentsTwoApiKeys(undefined)).toBe(false)
+  })
+
+  it(`assertSignedIn passes a sign-in and answers a key FORBIDDEN`, async () => {
+    await expect(assertSignedIn(db, session(`sess-1`, `abc`), `x`)).resolves.toBeUndefined()
+    await expect(assertSignedIn(db, session(`key-1`, `expu_abc`), `x`)).rejects.toMatchObject({ code: `FORBIDDEN` })
   })
 })
 

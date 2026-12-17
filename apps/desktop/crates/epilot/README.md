@@ -119,6 +119,46 @@ agent's own injected events are tagged and pass the lock.
 | Linux Wayland (other) | not supported yet (sign in to an X11 "on Xorg" session, or eDE) | `Unsupported(…)` |
 | Windows | nothing up front (SendInput, GDI capture, per-monitor DPI awareness set on open) | — |
 
+## A run's own shell (#EXP-2843)
+
+The lock, the banner and Esc guard the screen tools above, not every program a
+run starts. Exponential's launcher (`coding::session_env`) starts a session's
+run without the person's screen addresses (`DISPLAY`, `WAYLAND_DISPLAY`,
+`XAUTHORITY`, and a few compositor sockets), so its shell does not use the
+person's screen by accident or by habit; a hidden display the run brings itself
+(`xvfb-run`, a nested compositor) keeps working. It is not a wall: a program
+can still find the display by itself (`DISPLAY=:0`, the sockets under
+`/tmp/.X11-unix` and `$XDG_RUNTIME_DIR`). On Exponential Desktop the compositor
+refusing a run's processes is a later piece; on plain X11 and Windows nothing
+enforces it, and macOS has no such variables (a run's programs share the app's
+login session).
+
+This covers a coding session's run. It does NOT cover an agent shell — the
+interactive agent TUI in the person's own terminal tab: that agent's commands
+still inherit the person's display, because the TUI reads the clipboard (a
+pasted image). Including it would be a separate change.
+
+**What a run loses, and what to do instead.** With no display, a command in a
+run can no longer pop a helper window on the person's screen. In practice:
+
+- A GPG pinentry for a signed commit with a passphrase-protected key, and
+  `ssh-askpass` for a locked SSH key. If the agent/keyring is already unlocked
+  (the passphrase cached), signing and SSH work with no display; cold, they
+  fail with a clear message, not a hang. Do: unlock the key/agent beforehand.
+- A git credential helper or `gh auth login --web` / an MCP OAuth flow that
+  opens a browser. Do: sign in from your own terminal, or paste the URL.
+- `xclip` / `wl-copy` to the person's clipboard, and a headed browser in a
+  test. Do: headless, or an `xvfb-run` / nested display the run brings itself.
+
+**The larger way around is the session bus, which stays.** `DBUS_SESSION_BUS_ADDRESS`
+is kept (agents need it for keyrings and `systemd-run --user`), and through it
+a determined program still reaches the screen: the Screenshot/ScreenCast
+portals, the accessibility bus, and `systemd-run --user` placing a unit in the
+person's graphical session. Removing the display addresses is the habit-and-
+accident fence described above, not that bus. The login-shell limit is pinned
+by a test: a run's own non-interactive commands never re-read an rc that
+exports `DISPLAY`, but an interactive login shell the run opens itself does.
+
 ## Exponential couplings
 
 None at runtime: no server, no settings file, no env var read. What is

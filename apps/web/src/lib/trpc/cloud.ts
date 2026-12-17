@@ -1,7 +1,7 @@
 import { z } from "zod"
 import { and, desc, eq, gt, isNull, lte, or } from "drizzle-orm"
 import { hoursUsedUp, type CloudTier } from "@exp/domain-contract/cloud-device"
-import { router, authedProcedure, generateTxId } from "@/lib/trpc"
+import { router, authedProcedure, generateTxId, standingProcedure } from "@/lib/trpc"
 import { cloudEntitlements } from "@/db/schema"
 import { currentUsage, runCloudAction, sqlCloudStore, type CloudActionInput } from "@/lib/cloud/devices"
 import { kickCloudScheduler } from "@/lib/cloud/scheduler"
@@ -28,7 +28,7 @@ export function cloudDeviceWire(row: DbRow): DbRow {
 const idInput = z.object({ id: z.string().uuid() })
 
 const act = (action: Exclude<CloudActionInput[`action`], `create`>) =>
-  authedProcedure.input(idInput).mutation(async ({ ctx, input }) => {
+  standingProcedure.input(idInput).mutation(async ({ ctx, input }) => {
     const done = await ctx.db.transaction(async (tx) => {
       const { device } = await runCloudAction(sqlCloudStore(tx), {
         action,
@@ -83,7 +83,7 @@ export const cloudRouter = router({
    *  host has room: a create never refuses for capacity). */
   //  #EXP-2372: `teamId` = the team the card was shown in; its owner gets
   //  the starter repository (`exp://<team>/hello`) cloned on the device.
-  create: authedProcedure
+  create: standingProcedure
     .input(z.object({ teamId: z.string().uuid().nullable().optional() }).optional())
     .mutation(async ({ ctx, input }) => {
     const done = await ctx.db.transaction(async (tx) => {

@@ -36,7 +36,15 @@ fn harness(outputs: &[(i32, i32)]) -> Harness {
     // own test below; every other geometry here reads off the output.
     let mut config = Config::default();
     config.windows.panel_margin = 0;
-    Harness::start(config, outputs)
+    let h = Harness::start(config, outputs);
+    // #EDE-341: these tests start many person Xwaylands in parallel on a
+    // shared host where :0 is the system's, which exhausts the one-digit
+    // range production confines the person to. Widen it for the test — there
+    // is no person to protect and no space guard, so a two-digit display is
+    // harmless; the guard rule (one-digit only) is unchanged.
+    #[cfg(feature = "xwayland")]
+    h.with(|ede| ede.set_person_x_display_max_for_tests(99));
+    h
 }
 
 /// Window geometries in the space, back to front, with their titles.

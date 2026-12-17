@@ -27,7 +27,7 @@ import {
   mcpTransportSchema,
   mcpVariableNameSchema,
 } from "@exp/db-schema/domain"
-import { router, authedProcedure, type Context } from "@/lib/trpc"
+import { router, authedProcedure, type Context, standingProcedure } from "@/lib/trpc"
 import {
   mcpCredentials,
   mcpOauthFlows,
@@ -425,14 +425,14 @@ export const mcpServersRouter = router({
       return probeMcpServer(input.url)
     }),
 
-  create: authedProcedure
+  create: standingProcedure
     .input(fieldsSchema.extend({ teamId: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
       await assertNotAgentKey(ctx)
       return insertMcpServer(ctx.db, ctx.session.user.id, input)
     }),
 
-  update: authedProcedure
+  update: standingProcedure
     .input(fieldsSchema.partial().extend({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
       await assertNotAgentKey(ctx)
@@ -621,7 +621,7 @@ export const mcpServersRouter = router({
   // hosted callback exchanges the code and stores the caller's tokens, then
   // 302s to `returnTo` (a same-origin RELATIVE path) with
   // `?mcp=connected|failed&server=<id>` — or renders a close-this-tab page.
-  connect: authedProcedure
+  connect: standingProcedure
     .input(
       z.object({
         serverId: z.string().uuid(),
@@ -661,7 +661,7 @@ export const mcpServersRouter = router({
 
   // The caller's values for a `secret` server's declared header/env names
   // (#EXP-1793: `values` keyed by name; `value` = a one-name server's).
-  setSecret: authedProcedure
+  setSecret: standingProcedure
     .input(
       z
         .object({

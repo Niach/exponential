@@ -11,12 +11,16 @@ cd "$DESKTOP"
 TARGET="${CARGO_TARGET_DIR:-$DESKTOP/target}"
 export CARGO_TARGET_DIR="$TARGET"
 case "$(uname -s)" in Darwin) EXT=dylib ;; *) EXT=so ;; esac
-LIB="$TARGET/release/libchat_store_ffi.$EXT"
+# BINDINGS_PROFILE=dev builds debug (CI's drift check: the bindings come from
+# the library's metadata, the same in every profile); default release.
+PROFILE="${BINDINGS_PROFILE:-release}"
+case "$PROFILE" in dev|debug) PROFILE=dev; PROFILE_DIR=debug ;; *) PROFILE_DIR="$PROFILE" ;; esac
+LIB="$TARGET/$PROFILE_DIR/libchat_store_ffi.$EXT"
 MODULE=ExponentialChatStoreFFI
-cargo build -p chat-store-ffi --release --features cli
+cargo build -p chat-store-ffi --profile "$PROFILE" --features cli
 for LANG in swift kotlin; do
   rm -rf "$HERE/out/$LANG" && mkdir -p "$HERE/out/$LANG"
-  cargo run -q -p chat-store-ffi --release --features cli --bin uniffi-bindgen -- generate \
+  cargo run -q -p chat-store-ffi --profile "$PROFILE" --features cli --bin uniffi-bindgen -- generate \
     --library "$LIB" --language "$LANG" --out-dir "$HERE/out/$LANG"
 done
 mkdir -p "$HERE/bindings/swift" "$HERE/bindings/kotlin"

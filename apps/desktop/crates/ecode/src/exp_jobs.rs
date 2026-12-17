@@ -38,8 +38,10 @@ pub fn sync_cache(git: &ExpGit, cache: &Path) -> Result<(LocalRepo, BTreeMap<Str
     };
     let refs = git.refs()?;
     let wanted: Vec<&str> = refs.refs.values().map(String::as_str).collect();
-    git.fetch_wanted(cache, &wanted)?;
+    // #EXP-2836: the fetched packs stay kept only until the refs name them.
+    let kept = git.fetch_wanted(cache, &wanted)?;
     mirror_refs(cache, &refs.refs)?;
+    drop(kept);
     Ok((repo.with_identity(job_identity()), refs.refs))
 }
 
@@ -251,10 +253,41 @@ fn restore(git: &ExpGit, bundle_key: &str) -> Result<Value> {
     result
 }
 
-/// Every live pack becomes one (every object kept, reachable or not: a
-/// squash commit uploaded a moment before its ref moves must survive).
+/// #EXP-2836: which live packs a repack rolls into one, as indices into
+/// `bytes`: geometric, like `git repack --geometric=2`. The smallest packs
+/// go together while the next one is under twice their sum; a pack at least
+/// twice the size of everything smaller stays as it is. So the repo's base
+/// pack is rewritten only once the packs on top of it reach half its size,
+/// and the one new pack a fetch downloads after a repack holds about what
+/// was pushed since, not the whole repository each time (every 48 pushes).
+/// Empty = nothing to repack.
+pub fn repack_set(bytes: &[u64]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..bytes.len()).collect();
+    order.sort_by_key(|&i| bytes[i]);
+    let mut sum = 0u64;
+    let mut taken = 0;
+    for &i in &order {
+        if taken > 0 && bytes[i] >= sum.saturating_mul(2) {
+            break;
+        }
+        sum = sum.saturating_add(bytes[i]);
+        taken += 1;
+    }
+    if taken < 2 {
+        return Vec::new();
+    }
+    let mut set = order[..taken].to_vec();
+    set.sort_unstable();
+    set
+}
+
+/// Live packs become one (every object kept, reachable or not: a squash
+/// commit uploaded a moment before its ref moves must survive); which ones:
+/// [`repack_set`].
 fn repack(git: &ExpGit, cache: &Path) -> Result<Value> {
-    let packs = git.packs(0)?;
+    let live = git.packs(0)?;
+    let sizes: Vec<u64> = live.iter().map(|p| p.bytes).collect();
+    let packs: Vec<_> = repack_set(&sizes).into_iter().map(|i| live[i].clone()).collect();
     if packs.len() < 2 {
         return Ok(json!({ "skipped": "nothing to repack" }));
     }
@@ -289,10 +322,11 @@ fn repack(git: &ExpGit, cache: &Path) -> Result<Value> {
 
 /// Every branch and tag to the mirror, forced and pruned: the mirror equals
 /// the bucket (a branch deleted here, a merged head included, goes there).
-/// #EXP-2176: the merge train's `exp-train/*` stay here; an EMPTY repository
+/// #EXP-2176: the merge train's `exp-train/*` stay here, #EXP-2833: so do
+/// the devices' `exp/leftover-*` (`MIRROR_EXCLUDED`); an EMPTY repository
 /// pushes nothing (a prune would wipe the other side).
 fn mirror(repo: &LocalRepo, refs: &BTreeMap<String, String>, args: &Value) -> Result<Value> {
-    let pushed = refs.keys().filter(|name| mirrored(name)).count();
+    let pushed = refs.keys().filter(|name| branch_or_tag(name) && !matches_any(name, crate::MIRROR_EXCLUDED)).count();
     if pushed == 0 {
         return Ok(json!({ "pushed": 0, "skipped": "empty repository" }));
     }
@@ -309,7 +343,7 @@ fn push_train(repo: &LocalRepo, refs: &BTreeMap<String, String>, args: &Value) -
     let branch = arg(args, "branch")?;
     let sha = arg(args, "sha")?;
     let name = format!("refs/heads/{branch}");
-    if !mirror_excluded(&name) || branch.contains("..") {
+    if !matches_any(&name, &[crate::TRAIN_REFS]) || branch.contains("..") {
         return Err(Error::Invalid(format!("`{branch}` is not a merge train ref")));
     }
     if refs.get(&name).map(String::as_str) != Some(sha) {
@@ -319,15 +353,19 @@ fn push_train(repo: &LocalRepo, refs: &BTreeMap<String, String>, args: &Value) -
     Ok(json!({ "pushed": branch, "sha": sha }))
 }
 
-/// A ref only Exponential holds (`MIRROR_EXCLUDED`).
-fn mirror_excluded(name: &str) -> bool {
-    crate::MIRROR_EXCLUDED.iter().any(|pattern| name.starts_with(pattern.trim_end_matches('*')))
+/// Whether `name` matches one of the `refs/…*` prefix patterns.
+fn matches_any(name: &str, patterns: &[&str]) -> bool {
+    patterns.iter().any(|pattern| name.starts_with(pattern.trim_end_matches('*')))
 }
 
-/// A branch or tag a mirror or import carries (`MIRROR_EXCLUDED` aside).
-fn mirrored(name: &str) -> bool {
-    (name.starts_with("refs/heads/") || name.starts_with("refs/tags/"))
-        && !mirror_excluded(name)
+fn branch_or_tag(name: &str) -> bool {
+    name.starts_with("refs/heads/") || name.starts_with("refs/tags/")
+}
+
+/// A branch or tag an import carries (and that makes a repository non-empty):
+/// all but the merge train's.
+fn imported_ref(name: &str) -> bool {
+    branch_or_tag(name) && !matches_any(name, &[crate::TRAIN_REFS])
 }
 
 /// The job's other side: its url with the job's credentials, or anonymous.
@@ -358,13 +396,13 @@ fn import(git: &ExpGit, cache: &Path, refs: &BTreeMap<String, String>, args: &Va
 }
 
 pub fn import_with(git: &ExpGit, cache: &Path, refs: &BTreeMap<String, String>, args: &Value, step_bytes: u64) -> Result<Value> {
-    if refs.keys().any(|name| mirrored(name)) {
+    if refs.keys().any(|name| imported_ref(name)) {
         return Err(Error::Invalid("only an empty repository can import".into()));
     }
     let remote = sync_remote(args)?;
     let remote_head = remote.head_branch(cache).ok().flatten();
     let mut specs = vec![format!("+refs/heads/*:{IMPORTED}heads/*"), format!("+refs/tags/*:{IMPORTED}tags/*")];
-    specs.extend(crate::MIRROR_EXCLUDED.iter().map(|pattern| format!("^{pattern}")));
+    specs.push(format!("^{}", crate::TRAIN_REFS));
     let spec_refs: Vec<&str> = specs.iter().map(String::as_str).collect();
     let result = (|| {
         remote.fetch(cache, &spec_refs)?;
@@ -375,7 +413,7 @@ pub fn import_with(git: &ExpGit, cache: &Path, refs: &BTreeMap<String, String>, 
                 let (name, sha) = line.split_once(' ')?;
                 Some((format!("refs/{}", name.strip_prefix(IMPORTED)?), sha.to_string()))
             })
-            .filter(|(name, _)| mirrored(name))
+            .filter(|(name, _)| imported_ref(name))
             .collect();
         if imported.is_empty() {
             return Ok(json!({ "head": Value::Null, "refs": 0, "steps": 0 }));
@@ -458,6 +496,31 @@ pub fn job_answer(outcome: Result<Value>) -> (bool, String) {
             };
             (false, answer.to_string())
         }
+    }
+}
+
+#[cfg(test)]
+mod repack_tests {
+    use super::repack_set;
+
+    /// #EXP-2836: 47 pushes on an 800 MB base roll up without the base; the
+    /// base is rewritten only once the rest reaches half of it.
+    #[test]
+    fn a_repack_leaves_the_base_pack_until_the_rest_is_half_of_it() {
+        const MB: u64 = 1 << 20;
+        let mut sizes = vec![800 * MB];
+        sizes.extend(std::iter::repeat_n(MB, 47));
+        assert_eq!(repack_set(&sizes), (1..48).collect::<Vec<_>>());
+        let mut grown = vec![800 * MB];
+        grown.extend(std::iter::repeat_n(10 * MB, 41));
+        assert_eq!(repack_set(&grown).len(), 42, "410 MB on top: everything");
+        // Equal packs (a young repo) all go together; one pack or a base and
+        // a single small pack is nothing to do.
+        assert_eq!(repack_set(&[1, 1, 1, 1]), vec![0, 1, 2, 3]);
+        assert!(repack_set(&[5]).is_empty());
+        assert!(repack_set(&[800 * MB, MB]).is_empty());
+        // Tiers: 1 + 1 roll up; 100 and 1000 stay.
+        assert_eq!(repack_set(&[1000, 1, 100, 1]), vec![1, 3]);
     }
 }
 

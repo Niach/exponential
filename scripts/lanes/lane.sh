@@ -24,6 +24,10 @@
 # worktree (own-target.sh). Before, each checkout kept its own 6-30 GB
 # apps/desktop/target forever (2026-12-15: mint under the 30 GB floor).
 #
+# On a Mac the ios and android lanes are ONE slot (lock.sh lane_devices_shared):
+# an emulator with gradle beside xcodebuild + a simulator took swap from 4 to
+# 16 GB on 2026-12-16. Mint keeps both.
+#
 # #EXP-2570: light = 3 slots for short jobs (tsc, bun/vitest tests, small
 # scripts), each capped at LANE_LIGHT_MEMORY_MAX (4G); heavy = 1 slot for
 # cargo, gradle, xcodebuild and captures. The light lane refuses a command
@@ -40,6 +44,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 lane_status() {
   now=$(date +%s)
   for lane in ios android heavy light; do
+    if [ "$lane" = android ] && lane_devices_shared; then echo "android: shares the ios slot (a Mac)"; continue; fi
     slots=$(lane_slots "$lane")
     k=1
     while [ "$k" -le "$slots" ]; do

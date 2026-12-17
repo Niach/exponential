@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router"
-import { blockingLabel, whileBlocking } from "@exp/ui"
+import { blockingLabel, toast, whileBlocking } from "@exp/ui"
 import { authClient, invalidateSessionCache } from "@/lib/auth/client"
 import { clearCachedQueries } from "@/lib/cached-query"
 import { dropSyncedCollections } from "@/lib/collections"
@@ -11,26 +11,34 @@ import { signOutChatStore } from "@/lib/chat-store/client"
 import { signOutSyncStore, syncStorePlanned } from "@/lib/sync-store/account"
 import { forgetGateMemory } from "@/lib/team-route-gate"
 
+export const SIGN_OUT_FAILED = `Couldn't sign out`
+
 /** Sign out and return to the login page. Shared by the sidebar and mobile topbar menus.
  *  EXP-1275: behind the blocking overlay ("Signing out") until the login page
  *  is up. */
 export function useSignOut() {
   const navigate = useNavigate()
-  return () =>
+  const signOut = (): Promise<void> =>
     whileBlocking(blockingLabel(`signOut`), async () => {
       // Background steer connections (EXP-621) are account-scoped state —
       // close them before the session dies so nothing keeps streaming.
       disposeAllSteerSessions()
-      // EXP-1635: a share waiting for its destination is account-scoped too.
-      await clearPendingShare()
       // EXP-1457: an explicit sign-out retires this install's eNet identity
       // (revoked server-side, forgotten locally). Best-effort: a failure
       // never blocks signing out.
       await signOutWebInstall().catch(() => {})
+      // The server ends the sign-in first; until it says so, nothing here is
+      // wiped and the person stays signed in.
+      const ended = await authClient.signOut().then(({ error }) => !error, () => false)
+      if (!ended) {
+        toast.error(SIGN_OUT_FAILED, { action: { label: `Retry`, onClick: () => void signOut() } })
+        return
+      }
+      // EXP-1635: a share waiting for its destination is account-scoped too.
+      await clearPendingShare()
       // #EDE-120: the chat store holds chats decrypted: a deliberate sign-out
       // stops it in every tab and deletes this account's files.
       await signOutChatStore().catch(() => {})
-      await authClient.signOut()
       // SPA navigation keeps the module alive — without this,
       // fetchSessionOnce's 30s cache would let the signed-out user back
       // through the auth guard.
@@ -62,4 +70,5 @@ export function useSignOut() {
       await new Promise((resolve) => setTimeout(resolve, 100))
       await dropSyncedCollections()
     })
+  return signOut
 }

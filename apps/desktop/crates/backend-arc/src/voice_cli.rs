@@ -307,7 +307,7 @@ pub fn preview_with_worker(exe: PathBuf, p: &Preview) -> Result<String, String> 
                 pcm.extend(chunk);
             }
             Ok(SpeechEvent::Spoken { .. }) if spoken => break,
-            Ok(SpeechEvent::Unavailable { reason }) => return Err(format!("speech is unavailable: {reason}")),
+            Ok(SpeechEvent::Unavailable { reason, .. }) => return Err(format!("speech is unavailable: {reason}")),
             _ => {}
         }
     }

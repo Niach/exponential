@@ -65,6 +65,8 @@ pub use eagent::codex_trust;
 pub mod computer_place;
 /// #EXP-2805 (c): the Computer use switch, effectively (held on macOS).
 pub mod computer_switch;
+/// #EXP-2827: the permission epoch and its canary (macOS).
+pub mod tcc_epoch;
 pub mod context_layout;
 pub mod continue_attempts;
 pub mod memory_wait;
