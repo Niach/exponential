@@ -1625,7 +1625,8 @@ mod tests {
         for (name, p) in [("plain", prompt(session(), Destination::Pipe)), ("reask", reask())] {
             let mut r = rig(&p, tiny, cx);
             let card = r.frame("card");
-            eprintln!("{name} at 300: held={} unseen={} last={:?} card={card:?} header={:?} footer={:?}", r.gate.held(), r.gate.unseen, r.gate.last, r.frame("header"), r.frame("footer"));
+            let (header, footer) = (r.frame("header"), r.frame("footer"));
+            eprintln!("{name} at 300: held={} unseen={} last={:?} card={card:?} header={header:?} footer={footer:?}", r.gate.held(), r.gate.unseen, r.gate.last);
             for id in ["deny", "once", "session"] {
                 eprintln!("{name} at 300: {id} disabled={} frame={:?}", r.disabled(id), r.frame(id));
             }
