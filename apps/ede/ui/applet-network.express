@@ -1,7 +1,7 @@
 # Exponential Desktop's factory network applet (#EDE-43): the taskbar's network button opens it as a
 # popup surface. Cinnamon's content in the IDE's language: the Wired and Wi-Fi switches (wired_enable,
 # wifi_enable), the saved VPNs each with its own switch (vpn_connect / vpn_disconnect), the Wi-Fi
-# networks in reach (a press joins one: connect), and the Network settings link. Every action is
+# networks in reach (a press joins one: connect), and the Network settings button. Every action is
 # ede_service on the network domain. #EDE-168: the popup hugs its rows (no empty height under a short
 # list) and stands on its button, never taller than the output has room for above the taskbar.
 # #EDE-235: room for the eDE spacing scale (the header's height is only its cap).
@@ -29,5 +29,5 @@ aps = List(gap="none", divided=true, children=_template($/services/network/acces
 ap = Row(title=$ssid, meta=concat(values=[$strength, "%"]), icon="ede-wifi", selected=$active, density="compact", pressable=true, slots={trailing: "ap_secured"}, on={press: ede_service(action="connect", args={ssid: $ssid}, domain="network")})
 ap_secured = Icon(name="ede-lock", size="sm", tone="neutral", label="Secured", visible=cond(if=$secured, then=true, else=false))
 no_aps = Text(text="No Wi-Fi network in reach", variant="muted", visible=eq(a=len(value=$/services/network/accessPoints), b=0))
-network_foot = Stack(direction="horizontal", gap="sm", align="center", children=[network_settings])
-network_settings = Link(label="Network settings", on={press: ede_open_document(name="settings", page="network")})
+network_foot = Stack(direction="horizontal", gap="sm", align="center", justify="end", children=[network_settings])
+network_settings = Button(label="Network settings", variant="ghost", size="sm", on={press: ede_open_document(name="settings", page="network")})

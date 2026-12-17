@@ -13,7 +13,9 @@
  * Call this once on page load and use the returned URL as the post-sign-in
  * destination.
  */
-const SIGNING_PARAMS = [`sig`, `exp`, `ba_iat`, `ba_pl`, `ba_param`, `redirect`]
+// `password` is the login page's own (#EXP-1153: `/auth/login?password`
+// shows the password form), never part of the authorize request.
+const SIGNING_PARAMS = [`sig`, `exp`, `ba_iat`, `ba_pl`, `ba_param`, `redirect`, `password`]
 
 export function oauthResumeUrlFor(search: string): string | null {
   const params = new URLSearchParams(search)

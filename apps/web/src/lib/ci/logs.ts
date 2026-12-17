@@ -267,6 +267,19 @@ export async function readLog(job: CiJob, offset: number): Promise<LogRead> {
   }
 }
 
+/** #FEED-407 (emcp pr-get.json): a log's last `bytes` (at most
+ *  CI_LOG_READ_MAX), starting at a whole line: a cut first line (perhaps
+ *  mid-character) is dropped. Reads only the chunks it covers. */
+export async function readLogTail(job: CiJob, bytes: number): Promise<string> {
+  const total = job.logChunks.reduce((sum, size) => sum + size, 0)
+  // One byte early: a log cut right after a newline keeps its first line.
+  const offset = Math.max(0, total - Math.min(bytes, CI_LOG_READ_MAX - 1) - 1)
+  const { text } = await readLog(job, offset)
+  if (offset === 0) return text
+  const newline = text.indexOf(`\n`)
+  return newline === -1 ? `` : text.slice(newline + 1)
+}
+
 const LOG_ROOT = `ci-logs/`
 const UUID = /^[0-9a-f-]{36}$/i
 /** The orphan sweep runs at most this often (the watchdog ticks every minute). */

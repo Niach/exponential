@@ -1,5 +1,8 @@
-# Exponential Desktop's factory Connect Exponential (#EDE-56): Settings' Connect
-# Exponential rows open it as an on-demand top layer surface in the middle of the screen. The person
+# Exponential Desktop's factory Connect Exponential (#EDE-56): Settings' Connect Exponential
+# rows open it. #EDE-305: a dialog window of the shell (a `window` surface: eDE's frame
+# with its ×, the heading its title, a taskbar entry, under other windows when they take the focus; asked again it
+# comes to the front), Escape closes it as the × does, and it hugs its content (the shell fits its
+# height to every state). The person
 # names the instance (app.exponential.at by default) and signs in the way the IDE does: the browser
 # (the PKCE flow; the exponential:// callback comes back to the shell when it is the registered
 # handler) or a code (the device-code flow: the code and the page to enter it at, the shell polls).
@@ -8,7 +11,7 @@
 # (the IDE's too) and its teams show in Exponential (#EXP-2782: no switcher). #EDE-226: it is the one sign-in of the login, shown
 # at the first one and in Settings, exactly one account; an install that waits for approval then shows
 # so with its code (install-trust.json's waiting state, /installs).
-surface("connect", extensions={ede: {layer: "top", size: {width: 520, height: 360}, keyboard: "on-demand", onDemand: true, functions: ["set", "ede_connect", "ede_close_document"]}})
+surface("connect", extensions={ede: {window: {title: "Connect Exponential", appId: "at.exponential.connect", size: {width: 480, height: 232}}, functions: ["set", "ede_connect", "ede_close_document"]}})
 $/connect/instance = "https://app.exponential.at"
 $/connecting/code = ""
 $/connecting/email = ""
@@ -18,10 +21,8 @@ $/connecting/state = "idle"
 $/connecting/uri = ""
 $/installs/code = ""
 $/installs/waiting = false
-root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.md", padding: "$spacing.lg", width: 520, height: 360, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[connect_head, connect_idle, connect_browser_wait, connect_code, connect_done, connect_failed])
-connect_head = Stack(direction="horizontal", gap="sm", align="center", justify="between", children=[connect_title, connect_close])
+root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.md", padding: "$spacing.lg", width: "100%", backgroundColor: "$color.background"}, children=[connect_title, connect_idle, connect_browser_wait, connect_code, connect_done, connect_failed])
 connect_title = Heading(text="Connect Exponential", level="h3")
-connect_close = Button(label="Close", icon="ui-close", variant="ghost", size="icon", on={press: ede_close_document(name="connect")})
 connect_idle = Stack(direction="vertical", gap="md", children=[connect_instance, connect_actions], visible=eq(a=$/connecting/state, b="idle"))
 connect_instance = Input(label="Instance", name="instance", type="url", placeholder="https://app.exponential.at", value=$/connect/instance)
 connect_actions = Stack(direction="horizontal", gap="sm", align="center", children=[connect_browser, connect_code_instead])

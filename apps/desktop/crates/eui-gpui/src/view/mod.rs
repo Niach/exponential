@@ -61,7 +61,7 @@ use state::NodeCache;
 
 pub(crate) use input::Field;
 pub use composer_paste::{clipboard_has_files, clipboard_images, PastedImage};
-pub use events::{ListExternalPhase, HOVER_GRACE, TOOLTIP_DELAY};
+pub use events::{ListExternalPhase, HOVER_GRACE, TOOLTIP_DELAY, TOOLTIP_SKIP};
 pub use motion::NodeEntrance;
 pub use paint::{focus_decor, focus_input};
 pub use state::{focus_order, is_focusable, next_focus, NodeFlags};
@@ -457,6 +457,11 @@ pub struct SurfaceView {
     /// trigger (moving from one trigger onto the next never cancels the
     /// other's).
     hover_timers: HashMap<String, Task<()>>,
+    /// #EDE-297: a Tooltip closed or is closing under the pointer's way
+    /// out: the next Tooltip trigger opens at once until
+    /// [`events::TOOLTIP_SKIP`] runs out (Radix's skipDelayDuration, Cinnamon's
+    /// panel: instant while moving between neighbours).
+    tooltip_warm: Option<Task<()>>,
     /// The core's hover-overlay close delays (`OutEvent::HoverTimer`).
     hover_close_timers: HashMap<String, Task<()>>,
     open_layers: Vec<String>,
@@ -768,6 +773,7 @@ impl SurfaceView {
             motion_background_pause: true,
             revisions: HashMap::new(),
             hover_timers: HashMap::new(),
+            tooltip_warm: None,
             hover_close_timers: HashMap::new(),
             open_layers: Vec::new(),
             layer_return: HashMap::new(),

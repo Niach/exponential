@@ -21,7 +21,11 @@ in="$(cd "$1" && pwd)"; mkdir -p "$2"; www="$(cd "$2" && pwd)"
 here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../repo.env
 . "$here/../repo.env"
-key="$PKG_KEY_FPR"
+# A build off a release ref signs with a key of its own run (build-ede.yml):
+# PKG_TEST_KEY_FPR + PKG_TEST_KEY_ASC, both or neither.
+key="${PKG_TEST_KEY_FPR:-$PKG_KEY_FPR}"
+asc="$here/exponential.asc"
+[ -z "${PKG_TEST_KEY_FPR:-}" ] || asc="${PKG_TEST_KEY_ASC:?the public half of PKG_TEST_KEY_FPR}"
 gpg --list-secret-keys "$key" >/dev/null
 
 # Keeps the newest $PKG_KEEP files of each package in <dir> (name = what
@@ -35,8 +39,8 @@ prune() {
   done
 }
 
-install -Dm644 "$here/exponential.asc" "$www/exponential.asc"
-sed -e "s|@PKG_HOST@|$PKG_HOST|g" -e "s|@PKG_KEY_FPR@|$PKG_KEY_FPR|g" -e "s|@PKG_APT_SUITES@|$PKG_APT_SUITES|g" "$here/setup.sh" > "$www/setup.sh"
+install -Dm644 "$asc" "$www/exponential.asc"
+sed -e "s|@PKG_HOST@|$PKG_HOST|g" -e "s|@PKG_KEY_FPR@|$key|g" -e "s|@PKG_APT_SUITES@|$PKG_APT_SUITES|g" "$here/setup.sh" > "$www/setup.sh"
 
 # apt: one pool per suite (hard links share the bytes of a deb in several).
 for suite in $PKG_APT_SUITES; do

@@ -197,6 +197,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // every grant they hold: no other process of the person reads its
     // memory or its descriptors, nor attaches to it.
     if config.session.helpers() == ede_compositor::config::Helpers::Compositor {
+        // #PERF-24: the loop watchdog's /proc file, opened while it can
+        // be (non-dumpable makes it root's); the loop runs on this thread.
+        ede_observability::blocked::keep_syscall_file();
         if let Err(e) = ede_protocol::process::refuse_ptrace() {
             tracing::warn!("PR_SET_DUMPABLE: {e}");
         }
