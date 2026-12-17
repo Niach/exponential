@@ -18,8 +18,10 @@ import { clientMetadataFetch } from "./client-metadata-fetch"
 //   default "web" refuses them).
 // - The grants 1.6 offered: authorization code + refresh (no
 //   client_credentials).
-// - Both protected resources (`/api/mcp`, `/api/mcp/apps`) open to every
-//   client: 1.6 had no per-client resource binding.
+// - The protected resources (`/api/mcp`, `/api/mcp/apps`, #EXP-1153's
+//   `/api/mcp/plugin`) open to every client: 1.6 had no per-client resource
+//   binding. A token minted for the plugin's resource alone is held to that
+//   endpoint by the gate instead.
 // - The same lifetimes: a one-day access token, a 90-day refresh window.
 
 export const MCP_ACCESS_TOKEN_TTL_SECONDS = 60 * 60 * 24
@@ -43,6 +45,12 @@ export function mcpAppsResource(env: NodeJS.ProcessEnv = process.env): string {
   return `${baseUrl(env)}/api/mcp/apps`
 }
 
+/** #EXP-1153: the ChatGPT/Codex plugin's endpoint's resource. A token minted
+ *  for it alone works there only (lib/emcp/gate.ts `pluginOnlyToken`). */
+export function mcpPluginResource(env: NodeJS.ProcessEnv = process.env): string {
+  return `${baseUrl(env)}/api/mcp/plugin`
+}
+
 /** The issuer oauth-provider stamps (`iss`, metadata): Better Auth's base URL. */
 export function mcpIssuer(env: NodeJS.ProcessEnv = process.env): string {
   return `${baseUrl(env)}/api/auth`
@@ -56,7 +64,10 @@ export function mcpOAuthOptions(env: NodeJS.ProcessEnv = process.env): McpOption
     // so no client skips it.
     consentPage: `/auth/consent`,
     resource: mcpResource(env),
-    resources: [{ identifier: mcpAppsResource(env), name: `Exponential apps` }],
+    resources: [
+      { identifier: mcpAppsResource(env), name: `Exponential apps` },
+      { identifier: mcpPluginResource(env), name: `Exponential` },
+    ],
     enforcePerClientResources: false,
     disableJwtPlugin: true,
     accessTokenExpiresIn: MCP_ACCESS_TOKEN_TTL_SECONDS,

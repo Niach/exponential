@@ -1,10 +1,11 @@
 {
-  "$comment": "EXP-2784 (docs/spec/app-wrappers.md 3.2, 8, 13.1): THE BODY OF A `provider` PACKAGE, the format 7 kind that IMPLEMENTS a port kind with a sandboxed Rhai script (an `app` consumes ports). The envelope is express-package.json's, unchanged (format, version, id, SemVer, engine, assets, hash, signature); the pure engine and every SDK reader refuse the kind `kindNotLoadable`; the desktop runtime apps/desktop/crates/eengine-provider loads it and replays this file. THE BODY (`schema`, draft 2020-12 subset of express-package.json): `interface` = the port kind it offers in A7's port-kind shape {kind, ops, types?, scope?}: ops with `class` `read` (must not change anything outside) or `effect` (runs once, never retried automatically, no result: declaring one = `effectResultUsed`; its outcome is done, failed or unknown_outcome), typed `params` and `result` in format 7's type vocabulary (express-check.json portKinds; `Float` and unknown names = `ir`), `maxItems`, `source` = the labels of its results, default [\"untrusted:<id>\"], and when given it must contain untrusted:<id> (`sourceLabel`), optional `group` (the danger of the op itself). `feeds` = {name: {op, change: {poll: seconds 10..86400}}}: a `read` op whose params all have defaults (else `feedOp`), re-read on the signal; events come later. `runtime` is \"rhai\" and `entry` an asset path. `ports` = what the SCRIPT may use, {name: {kind, why, group, scope}}, host ports v1 (`hostPorts`): `files` {slot} read-only inside a directory a person binds to the slot; `net` {origins, local?} GET to these https origins only, never following a redirect; an IP literal or localhost origin only with `local: true`, and `local: true` only with one (`portScope`); `secret` {slot, origins, in, paths?} an opaque handle placed only at `in` (query:<name>, matched case-sensitively | header:<name>, case-insensitively) of a request to `origins` (each also a net port's origin) whose path starts with one of `paths` when given; the value never enters the worker, a log or an error, in any encoding the host produced; `open` {templates} hands the OS a URL that matches one template EXACTLY, matched by the host in one left-to-right pass: literal text plus the placeholders of `templatePlaceholders` ({int}, {word}), each followed by the end or by literal text whose first character is not in its own alphabet (two placeholders side by side, or `{word}-`, `{int}0` = `portScope`), so a placeholder takes the longest run of its alphabet; the scheme has at least two characters (else `ir`), is not in `forbiddenSchemes` and starts with none of `forbiddenSchemePrefixes` (else `portScope`): http(s), and every scheme that hands its rest to a browser, an editor or a remote shell, would bypass the net origins. `log` is always there and is not declared. One port per files/secret slot. `group` is the permission group of 13.1: normal, or the dangerous launch, people, secret, money, delete, window; a port kind with `allowedGroups` takes only those (`permissionGroup`): a secret port is `secret`, an open port is dangerous (an effect capability is never granted silently). `tests` = asset paths of recorded cases (the conformance runner's format, eengine-provider host-api.json `tests`). GUI WRAPPERS (epilot-wrap; the `ui` section): a port of kind `ui` reads the window content of the ONE app of the `app` block through the declared `locators` only, and `dialogs` say what an expected top-level dialog means; app, locators and dialogs without a ui port = `uiBlockWithoutPort` (detail = the pointer), a ui port without `app` = `uiWithoutApp`, a second ui port = `portScope`; its group is the dangerous `window`; READ OPS ONLY in this round (an effect op beside a ui port = `uiEffectNotYet`), and agents get a ui provider's read ops only until #EXP-2791. A locator's `within` names another locator (`locatorUnknown`) and never loops (`locatorCycle`, detail = the first by name on the loop); the script names locators only as string literals of locator() (`locatorNotLiteral`, detail = entry:line), only declared ones (`locatorUndeclared`), and every locator is used by the script or as a `within` (`locatorUnused`). THE ORDER OF REFUSALS (the first wins; detail in parentheses): notForProviders (an envelope `requires` or `uses`: they mean nothing for a provider yet), uiBlockWithoutPort (pointer), unknownPort (port name), ir (JSON pointer: the schema, then the types of `interface`), permissionGroup (port), uiWithoutApp (port), effectResultUsed (op), sourceLabel (op), uiEffectNotYet (op), feedOp (feed), locatorUnknown (locator), locatorCycle (locator), portScope (port), assetUndeclared (path: `entry` or a `tests` path not among the envelope's assets), scriptCompile (entry path: syntax, `eval`, `import`), missingFunction (an op with no public fn of its name), functionArity (op: the fn takes another number of params), undeclaredFunction (a public fn that is no op; helpers are `private fn`), locatorNotLiteral (entry:line), locatorUndeclared (name), locatorUnused (locator). REPLAY: a case's `envelope` keys are merged into the envelope; its body = `base.body` with `patch` merged as an RFC 7396 merge patch (null deletes); its assets = `base.assets` with `script` replacing `entry`'s text; the envelope = {format: exponential-app, version: 7, kind: provider, id: base.id, packageVersion: 1.0.0, engine: 1, name, body, assets: an entry per path of `declaredAssets` (default: every asset) with its real size and blake3}. `expect` = {ok: true, ops?: {op: {class, source}}, consent?: [the consent sheet: {port, kind, group, why, scope, dangerous?}, normal ports first, then the dangerous, each by name; `scope` = the port's scope as declared, which the sheet shows; a ui port's = {app: the app's name, reads: \"window content\"}]} or {refused, detail}. GRANTS (`grantCases`): an instance of the base package starts only when every declared port is granted: `refuse` = the ports the person refused, the first missing by name = `portNotGranted`.",
+  "$comment": "EXP-2784 (docs/spec/app-wrappers.md 3.2, 8, 13.1): THE BODY OF A `provider` PACKAGE, the format 7 kind that IMPLEMENTS a port kind with a sandboxed Rhai script (an `app` consumes ports). The envelope is express-package.json's, unchanged (format, version, id, SemVer, engine, assets, hash, signature); the pure engine and every SDK reader refuse the kind `kindNotLoadable`; the desktop runtime apps/desktop/crates/eengine-provider loads it and replays this file. THE BODY (`schema`, draft 2020-12 subset of express-package.json): `interface` = the port kind it offers in A7's port-kind shape {kind, ops, types?, scope?}: ops with `class` `read` (must not change anything outside) or `effect` (runs once, never retried automatically, no result: declaring one = `effectResultUsed`; its outcome is done, failed or unknown_outcome), typed `params` and `result` in format 7's type vocabulary (express-check.json portKinds; `Float` and unknown names = `ir`), `maxItems`, `source` = the labels of its results, default [\"untrusted:<id>\"], and when given it must contain untrusted:<id> (`sourceLabel`), optional `group` (the danger of the op itself). WHAT AN OP DOES OUTSIDE (#EXP-2791; `acts`): an effect op DECLARES `destination` = where it acts, {kind, param} (`acts.destinationKinds`; `param` = the op's param whose value is the exact id of the room, person, repository, account or url: a required `Text` or `Int` param, else `destinationParam`) or explicitly {kind: \"none\"} (it acts on this device only, or no single param says where it acts: such an op is only ever allowed once); for a `sends_to_people` op the destination names everyone the call reaches, and recipients in another param (a cc) are shown to the person with the arguments; without one = `destinationMissing`. An op whose destination is a `person` or a `room` reaches other people: `actClass: other` there = `actClassDestination` (declare `sends_to_people`, which the person confirms on every call). `actClass` = what cannot be taken back: the classes of packages/ede/fixtures/secrets-act.json `classes` (sends_to_people, pays, deletes, other), the one list; undeclared LOADS and is confirmed per call like the irreversible ones (packages/emcp/fixtures/provider-acts.json). A read op declares `argumentsLeaveDevice: true` when its arguments reach the service (a search text, a count): such a read is itself a way out and is shown as one. A field of the other op class (`destination` or `actClass` on a read op, `argumentsLeaveDevice` on an effect op, whose arguments are always taken to leave) = `opField`. `feeds` = {name: {op, change: {poll: seconds 10..86400}}}: a `read` op whose params all have defaults (else `feedOp`), re-read on the signal; events come later. `runtime` is \"rhai\" and `entry` an asset path. `ports` = what the SCRIPT may use, {name: {kind, why, group, scope}}, host ports v1 (`hostPorts`): `files` {slot} read-only inside a directory a person binds to the slot; `net` {origins, local?} GET to these https origins only, never following a redirect; an IP literal or localhost origin only with `local: true`, and `local: true` only with one (`portScope`); `secret` {slot, origins, in, paths?} an opaque handle placed only at `in` (query:<name>, matched case-sensitively | header:<name>, case-insensitively) of a request to `origins` (each also a net port's origin) whose path starts with one of `paths` when given; the value never enters the worker, a log or an error, in any encoding the host produced; `open` {templates} hands the OS a URL that matches one template EXACTLY, matched by the host in one left-to-right pass: literal text plus the placeholders of `templatePlaceholders` ({int}, {word}), each followed by the end or by literal text whose first character is not in its own alphabet (two placeholders side by side, or `{word}-`, `{int}0` = `portScope`), so a placeholder takes the longest run of its alphabet; the scheme has at least two characters (else `ir`), is not in `forbiddenSchemes` and starts with none of `forbiddenSchemePrefixes` (else `portScope`): http(s), and every scheme that hands its rest to a browser, an editor or a remote shell, would bypass the net origins. `log` is always there and is not declared. One port per files/secret slot. `group` is the permission group of 13.1: normal, or the dangerous launch, people, secret, money, delete, window; a port kind with `allowedGroups` takes only those (`permissionGroup`): a secret port is `secret`, an open port is dangerous (an effect capability is never granted silently). `tests` = asset paths of recorded cases (the conformance runner's format, eengine-provider host-api.json `tests`). GUI WRAPPERS (epilot-wrap; the `ui` section): a port of kind `ui` reads the window content of the ONE app of the `app` block through the declared `locators` only, and `dialogs` say what an expected top-level dialog means; app, locators and dialogs without a ui port = `uiBlockWithoutPort` (detail = the pointer), a ui port without `app` = `uiWithoutApp`, a second ui port = `portScope`; its group is the dangerous `window`; READ OPS ONLY in this round (an effect op beside a ui port = `uiEffectNotYet`), and agents get a ui provider's read ops only until #EXP-2791. A locator's `within` names another locator (`locatorUnknown`) and never loops (`locatorCycle`, detail = the first by name on the loop); the script names locators only as string literals of locator() (`locatorNotLiteral`, detail = entry:line), only declared ones (`locatorUndeclared`), and every locator is used by the script or as a `within` (`locatorUnused`). THE ORDER OF REFUSALS (the first wins; detail in parentheses): notForProviders (an envelope `requires` or `uses`: they mean nothing for a provider yet), uiBlockWithoutPort (pointer), unknownPort (port name), ir (JSON pointer: the schema, then the types of `interface`), paramTwice (op: two params of one name), permissionGroup (port), uiWithoutApp (port), effectResultUsed (op), sourceLabel (op), uiEffectNotYet (op), opField (op), destinationMissing (op), destinationParam (op), actClassDestination (op), feedOp (feed), locatorUnknown (locator), locatorCycle (locator), portScope (port), assetUndeclared (path: `entry` or a `tests` path not among the envelope's assets), scriptCompile (entry path: syntax, `eval`, `import`), missingFunction (an op with no public fn of its name), functionArity (op: the fn takes another number of params), undeclaredFunction (a public fn that is no op; helpers are `private fn`), locatorNotLiteral (entry:line), locatorUndeclared (name), locatorUnused (locator). REPLAY: a case's `envelope` keys are merged into the envelope; its body = `base.body` with `patch` merged as an RFC 7396 merge patch (null deletes); its assets = `base.assets` with `script` replacing `entry`'s text; the envelope = {format: exponential-app, version: 7, kind: provider, id: base.id, packageVersion: 1.0.0, engine: 1, name, body, assets: an entry per path of `declaredAssets` (default: every asset) with its real size and blake3}. `expect` = {ok: true, ops?: {op: {class, source}}, acts?: {op: {actClass, destination} for an effect op, {argumentsLeaveDevice} for a read op}, consent?: [the consent sheet: {port, kind, group, why, scope, dangerous?}, normal ports first, then the dangerous, each by name; `scope` = the port's scope as declared, which the sheet shows; a ui port's = {app: the app's name, reads: \"window content\"}]} or {refused, detail}. GRANTS (`grantCases`): an instance of the base package starts only when every declared port is granted: `refuse` = the ports the person refused, the first missing by name = `portNotGranted`.",
   "codes": [
     "notForProviders",
     "uiBlockWithoutPort",
     "unknownPort",
     "ir",
+    "paramTwice",
     "permissionGroup",
     "uiWithoutApp",
     "appArgv",
@@ -12,6 +13,10 @@
     "effectResultUsed",
     "sourceLabel",
     "uiEffectNotYet",
+    "opField",
+    "destinationMissing",
+    "destinationParam",
+    "actClassDestination",
     "feedOp",
     "locatorUnknown",
     "locatorCycle",
@@ -125,6 +130,29 @@
       ],
       "$comment": "A GUI wrapper's port (epilot-wrap): reads the window content of the ONE app of the `app` block, through the `locators` only. READ OPS ONLY in this round: no action (press, set_text, select) exists, and a package with a ui port declares no effect op (`uiEffectNotYet`). Agents get a ui provider's read ops only until #EXP-2791 (the untrusted-text rule) is done. Its scope is empty. It starts the app as well as reading it, so the consent sheet shows two dangerous lines for it: group `launch` {app, launches: the complete argv} and group `window` {app, reads: \"window content\"}."
     }
+  },
+  "acts": {
+    "$comment": "#EXP-2791: what an effect op declares. `classes` is the list of packages/ede/fixtures/secrets-act.json (a test compares them); `means` is for package authors, the prompt's words are the sealed binary's own.",
+    "classes": [
+      "sends_to_people",
+      "pays",
+      "deletes",
+      "other"
+    ],
+    "means": {
+      "sends_to_people": "other people see it: a message, a post, an invitation",
+      "pays": "it spends money or enters a contract",
+      "deletes": "it removes something that cannot be brought back",
+      "other": "none of these, declared as such"
+    },
+    "destinationKinds": [
+      "none",
+      "room",
+      "person",
+      "repository",
+      "account",
+      "url"
+    ]
   },
   "implicitPorts": [
     "log"
@@ -353,6 +381,56 @@
                     "delete",
                     "window"
                   ]
+                },
+                "actClass": {
+                  "enum": [
+                    "sends_to_people",
+                    "pays",
+                    "deletes",
+                    "other"
+                  ]
+                },
+                "destination": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "kind"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "const": "none"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "kind",
+                        "param"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "enum": [
+                            "room",
+                            "person",
+                            "repository",
+                            "account",
+                            "url"
+                          ]
+                        },
+                        "param": {
+                          "type": "string",
+                          "pattern": "^[a-z][A-Za-z0-9_]{0,63}$"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "argumentsLeaveDevice": {
+                  "type": "boolean"
                 }
               }
             }
@@ -997,7 +1075,11 @@
                 "type": "Int"
               }
             ],
-            "result": null
+            "result": null,
+            "actClass": "other",
+            "destination": {
+              "kind": "none"
+            }
           }
         },
         "types": {
@@ -6005,6 +6087,483 @@
       "expect": {
         "refused": "ir",
         "detail": "/body/app/stop_grace"
+      }
+    },
+    {
+      "id": "act-declared",
+      "$comment": "an effect op that sends to other people, in one room; a read op whose argument the service sees",
+      "patch": {
+        "interface": {
+          "ops": {
+            "send": {
+              "class": "effect",
+              "description": "Send a message.",
+              "params": [
+                {
+                  "name": "room",
+                  "type": "Text"
+                },
+                {
+                  "name": "text",
+                  "type": "Text"
+                }
+              ],
+              "result": null,
+              "actClass": "sends_to_people",
+              "destination": {
+                "kind": "room",
+                "param": "room"
+              }
+            },
+            "list": {
+              "argumentsLeaveDevice": true
+            }
+          }
+        }
+      },
+      "script": "// The demo provider of express-provider.json.\nfn list(limit) {\n    let games = [];\n    for line in files_read(path_slot(\"root\"), \"games.txt\").split(\"\\n\") {\n        if line != \"\" && games.len() < limit {\n            let parts = line.split(\"|\");\n            games.push(#{ appId: parse_int(parts[0]), name: parts[1] });\n        }\n    }\n    games\n}\n\nfn owned() {\n    let r = net_get(#{ url: \"https://api.example.com/v1/owned\", query: #{ key: secret(\"apiKey\") } });\n    json_parse(r.body).games\n}\n\nfn launch(appId) {\n    open_url(`demo://run/${appId}`);\n}\n\nprivate fn unused_helper() { 1 }\n\nfn send(room, text) {\n}\n",
+      "expect": {
+        "ok": true,
+        "acts": {
+          "launch": {
+            "actClass": "other",
+            "destination": {
+              "kind": "none"
+            }
+          },
+          "list": {
+            "argumentsLeaveDevice": true
+          },
+          "owned": {
+            "argumentsLeaveDevice": false
+          },
+          "send": {
+            "actClass": "sends_to_people",
+            "destination": {
+              "kind": "room",
+              "param": "room"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "act-class-undeclared",
+      "$comment": "loads; the mount confirms it per call (provider-acts.json)",
+      "patch": {
+        "interface": {
+          "ops": {
+            "launch": {
+              "actClass": null
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": true,
+        "acts": {
+          "launch": {
+            "actClass": null,
+            "destination": {
+              "kind": "none"
+            }
+          },
+          "list": {
+            "argumentsLeaveDevice": false
+          },
+          "owned": {
+            "argumentsLeaveDevice": false
+          }
+        }
+      }
+    },
+    {
+      "id": "act-class-unknown",
+      "$comment": "the classes are a closed list",
+      "patch": {
+        "interface": {
+          "ops": {
+            "launch": {
+              "actClass": "harmless"
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/interface/ops/launch/actClass"
+      }
+    },
+    {
+      "id": "act-destination-missing",
+      "$comment": "where an effect acts is said, or said to be nowhere",
+      "patch": {
+        "interface": {
+          "ops": {
+            "launch": {
+              "destination": null
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "destinationMissing",
+        "detail": "launch"
+      }
+    },
+    {
+      "id": "act-destination-without-param",
+      "$comment": "a kind other than none names its param",
+      "patch": {
+        "interface": {
+          "ops": {
+            "launch": {
+              "destination": {
+                "kind": "room"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/interface/ops/launch/destination"
+      }
+    },
+    {
+      "id": "act-destination-none-with-param",
+      "$comment": "none names no param",
+      "patch": {
+        "interface": {
+          "ops": {
+            "launch": {
+              "destination": {
+                "kind": "none",
+                "param": "appId"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/interface/ops/launch/destination"
+      }
+    },
+    {
+      "id": "act-destination-unknown-param",
+      "patch": {
+        "interface": {
+          "ops": {
+            "send": {
+              "class": "effect",
+              "description": "Send a message.",
+              "params": [
+                {
+                  "name": "room",
+                  "type": "Text"
+                },
+                {
+                  "name": "text",
+                  "type": "Text"
+                }
+              ],
+              "result": null,
+              "actClass": "sends_to_people",
+              "destination": {
+                "kind": "room",
+                "param": "channel"
+              }
+            }
+          }
+        }
+      },
+      "script": "// The demo provider of express-provider.json.\nfn list(limit) {\n    let games = [];\n    for line in files_read(path_slot(\"root\"), \"games.txt\").split(\"\\n\") {\n        if line != \"\" && games.len() < limit {\n            let parts = line.split(\"|\");\n            games.push(#{ appId: parse_int(parts[0]), name: parts[1] });\n        }\n    }\n    games\n}\n\nfn owned() {\n    let r = net_get(#{ url: \"https://api.example.com/v1/owned\", query: #{ key: secret(\"apiKey\") } });\n    json_parse(r.body).games\n}\n\nfn launch(appId) {\n    open_url(`demo://run/${appId}`);\n}\n\nprivate fn unused_helper() { 1 }\n\nfn send(room, text) {\n}\n",
+      "expect": {
+        "refused": "destinationParam",
+        "detail": "send"
+      }
+    },
+    {
+      "id": "act-destination-param-has-default",
+      "$comment": "a destination nobody gave is not one the person can judge",
+      "patch": {
+        "interface": {
+          "ops": {
+            "send": {
+              "class": "effect",
+              "description": "Send a message.",
+              "params": [
+                {
+                  "name": "room",
+                  "type": "Text",
+                  "default": "general"
+                },
+                {
+                  "name": "text",
+                  "type": "Text"
+                }
+              ],
+              "result": null,
+              "actClass": "sends_to_people",
+              "destination": {
+                "kind": "room",
+                "param": "room"
+              }
+            }
+          }
+        }
+      },
+      "script": "// The demo provider of express-provider.json.\nfn list(limit) {\n    let games = [];\n    for line in files_read(path_slot(\"root\"), \"games.txt\").split(\"\\n\") {\n        if line != \"\" && games.len() < limit {\n            let parts = line.split(\"|\");\n            games.push(#{ appId: parse_int(parts[0]), name: parts[1] });\n        }\n    }\n    games\n}\n\nfn owned() {\n    let r = net_get(#{ url: \"https://api.example.com/v1/owned\", query: #{ key: secret(\"apiKey\") } });\n    json_parse(r.body).games\n}\n\nfn launch(appId) {\n    open_url(`demo://run/${appId}`);\n}\n\nprivate fn unused_helper() { 1 }\n\nfn send(room, text) {\n}\n",
+      "expect": {
+        "refused": "destinationParam",
+        "detail": "send"
+      }
+    },
+    {
+      "id": "act-destination-param-type",
+      "$comment": "one exact id: Text or Int, not a list, not optional",
+      "patch": {
+        "interface": {
+          "ops": {
+            "send": {
+              "class": "effect",
+              "description": "Send a message.",
+              "params": [
+                {
+                  "name": "room",
+                  "type": "List<Text>"
+                },
+                {
+                  "name": "text",
+                  "type": "Text"
+                }
+              ],
+              "result": null,
+              "actClass": "sends_to_people",
+              "destination": {
+                "kind": "room",
+                "param": "room"
+              }
+            }
+          }
+        }
+      },
+      "script": "// The demo provider of express-provider.json.\nfn list(limit) {\n    let games = [];\n    for line in files_read(path_slot(\"root\"), \"games.txt\").split(\"\\n\") {\n        if line != \"\" && games.len() < limit {\n            let parts = line.split(\"|\");\n            games.push(#{ appId: parse_int(parts[0]), name: parts[1] });\n        }\n    }\n    games\n}\n\nfn owned() {\n    let r = net_get(#{ url: \"https://api.example.com/v1/owned\", query: #{ key: secret(\"apiKey\") } });\n    json_parse(r.body).games\n}\n\nfn launch(appId) {\n    open_url(`demo://run/${appId}`);\n}\n\nprivate fn unused_helper() { 1 }\n\nfn send(room, text) {\n}\n",
+      "expect": {
+        "refused": "destinationParam",
+        "detail": "send"
+      }
+    },
+    {
+      "id": "act-other-to-a-room",
+      "$comment": "a room reaches other people: `other` cannot say otherwise",
+      "patch": {
+        "interface": {
+          "ops": {
+            "send": {
+              "class": "effect",
+              "description": "Send a message.",
+              "params": [
+                {
+                  "name": "room",
+                  "type": "Text"
+                },
+                {
+                  "name": "text",
+                  "type": "Text"
+                }
+              ],
+              "result": null,
+              "actClass": "other",
+              "destination": {
+                "kind": "room",
+                "param": "room"
+              }
+            }
+          }
+        }
+      },
+      "script": "// The demo provider of express-provider.json.\nfn list(limit) {\n    let games = [];\n    for line in files_read(path_slot(\"root\"), \"games.txt\").split(\"\\n\") {\n        if line != \"\" && games.len() < limit {\n            let parts = line.split(\"|\");\n            games.push(#{ appId: parse_int(parts[0]), name: parts[1] });\n        }\n    }\n    games\n}\n\nfn owned() {\n    let r = net_get(#{ url: \"https://api.example.com/v1/owned\", query: #{ key: secret(\"apiKey\") } });\n    json_parse(r.body).games\n}\n\nfn launch(appId) {\n    open_url(`demo://run/${appId}`);\n}\n\nprivate fn unused_helper() { 1 }\n\nfn send(room, text) {\n}\n",
+      "expect": {
+        "refused": "actClassDestination",
+        "detail": "send"
+      }
+    },
+    {
+      "id": "act-other-to-a-person",
+      "patch": {
+        "interface": {
+          "ops": {
+            "send": {
+              "class": "effect",
+              "description": "Send a message.",
+              "params": [
+                {
+                  "name": "room",
+                  "type": "Text"
+                },
+                {
+                  "name": "text",
+                  "type": "Text"
+                }
+              ],
+              "result": null,
+              "actClass": "other",
+              "destination": {
+                "kind": "person",
+                "param": "room"
+              }
+            }
+          }
+        }
+      },
+      "script": "// The demo provider of express-provider.json.\nfn list(limit) {\n    let games = [];\n    for line in files_read(path_slot(\"root\"), \"games.txt\").split(\"\\n\") {\n        if line != \"\" && games.len() < limit {\n            let parts = line.split(\"|\");\n            games.push(#{ appId: parse_int(parts[0]), name: parts[1] });\n        }\n    }\n    games\n}\n\nfn owned() {\n    let r = net_get(#{ url: \"https://api.example.com/v1/owned\", query: #{ key: secret(\"apiKey\") } });\n    json_parse(r.body).games\n}\n\nfn launch(appId) {\n    open_url(`demo://run/${appId}`);\n}\n\nprivate fn unused_helper() { 1 }\n\nfn send(room, text) {\n}\n",
+      "expect": {
+        "refused": "actClassDestination",
+        "detail": "send"
+      }
+    },
+    {
+      "id": "act-undeclared-to-a-room",
+      "$comment": "undeclared is asked per call: it loads",
+      "patch": {
+        "interface": {
+          "ops": {
+            "send": {
+              "class": "effect",
+              "description": "Send a message.",
+              "params": [
+                {
+                  "name": "room",
+                  "type": "Text"
+                },
+                {
+                  "name": "text",
+                  "type": "Text"
+                }
+              ],
+              "result": null,
+              "actClass": null,
+              "destination": {
+                "kind": "room",
+                "param": "room"
+              }
+            }
+          }
+        }
+      },
+      "script": "// The demo provider of express-provider.json.\nfn list(limit) {\n    let games = [];\n    for line in files_read(path_slot(\"root\"), \"games.txt\").split(\"\\n\") {\n        if line != \"\" && games.len() < limit {\n            let parts = line.split(\"|\");\n            games.push(#{ appId: parse_int(parts[0]), name: parts[1] });\n        }\n    }\n    games\n}\n\nfn owned() {\n    let r = net_get(#{ url: \"https://api.example.com/v1/owned\", query: #{ key: secret(\"apiKey\") } });\n    json_parse(r.body).games\n}\n\nfn launch(appId) {\n    open_url(`demo://run/${appId}`);\n}\n\nprivate fn unused_helper() { 1 }\n\nfn send(room, text) {\n}\n",
+      "expect": {
+        "ok": true,
+        "acts": {
+          "launch": {
+            "actClass": "other",
+            "destination": {
+              "kind": "none"
+            }
+          },
+          "list": {
+            "argumentsLeaveDevice": false
+          },
+          "owned": {
+            "argumentsLeaveDevice": false
+          },
+          "send": {
+            "actClass": null,
+            "destination": {
+              "kind": "room",
+              "param": "room"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "act-param-twice",
+      "$comment": "two params of one name: which value the script gets would depend on the position",
+      "patch": {
+        "interface": {
+          "ops": {
+            "send": {
+              "class": "effect",
+              "description": "Send a message.",
+              "params": [
+                {
+                  "name": "room",
+                  "type": "Text"
+                },
+                {
+                  "name": "room",
+                  "type": "Text"
+                }
+              ],
+              "result": null,
+              "actClass": "sends_to_people",
+              "destination": {
+                "kind": "room",
+                "param": "room"
+              }
+            }
+          }
+        }
+      },
+      "script": "// The demo provider of express-provider.json.\nfn list(limit) {\n    let games = [];\n    for line in files_read(path_slot(\"root\"), \"games.txt\").split(\"\\n\") {\n        if line != \"\" && games.len() < limit {\n            let parts = line.split(\"|\");\n            games.push(#{ appId: parse_int(parts[0]), name: parts[1] });\n        }\n    }\n    games\n}\n\nfn owned() {\n    let r = net_get(#{ url: \"https://api.example.com/v1/owned\", query: #{ key: secret(\"apiKey\") } });\n    json_parse(r.body).games\n}\n\nfn launch(appId) {\n    open_url(`demo://run/${appId}`);\n}\n\nprivate fn unused_helper() { 1 }\n\nfn send(room, text) {\n}\n",
+      "expect": {
+        "refused": "paramTwice",
+        "detail": "send"
+      }
+    },
+    {
+      "id": "act-fields-on-a-read",
+      "$comment": "a read acts nowhere",
+      "patch": {
+        "interface": {
+          "ops": {
+            "list": {
+              "destination": {
+                "kind": "none"
+              }
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "opField",
+        "detail": "list"
+      }
+    },
+    {
+      "id": "act-class-on-a-read",
+      "patch": {
+        "interface": {
+          "ops": {
+            "owned": {
+              "actClass": "other"
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "opField",
+        "detail": "owned"
+      }
+    },
+    {
+      "id": "act-arguments-leave-on-an-effect",
+      "$comment": "an effect's arguments are always taken to leave",
+      "patch": {
+        "interface": {
+          "ops": {
+            "launch": {
+              "argumentsLeaveDevice": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "opField",
+        "detail": "launch"
       }
     }
   ],

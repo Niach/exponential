@@ -523,6 +523,88 @@ window will bind. **Off by default, and no agent reaches it.**
   included, ends them too), `revoke`, `set_never`, `request_change` (answers the ticket),
   `confirm_change` (the sealed prompt again).
 
+### Provider actions in the policy (#EXP-2791, the secrets half)
+
+`ede_secrets::policy` (`src/policy/act.rs`, fixture
+`packages/ede/fixtures/secrets-act.json`) decides whether an agent (or the
+person) may run one EFFECT op of a provider package: `decide_act`,
+`approve_act` (the sealed prompt's proof), `confirm_act` (the second check,
+right before the call). This is a library API only. Nothing calls it yet:
+the mount that will call it is #EXP-2791's other half. No agent gets
+anything from this change.
+
+- **Scope.** A grant covers one provider (package id AND content hash),
+  one op and one destination (kind + exact id). "Send, to anyone" cannot
+  be one grant. An op with no destination is only ever allowed once.
+- **Lifetimes.** Agents get `once` or `session`, held in the broker's
+  memory only. A `session` grant is held by the session tree's root, so the
+  sessions it starts use it too. It ends with the tree, at a screen lock,
+  or after at most 8 hours (`SESSION_TTL`). No standing action grant exists, so none can be planted
+  in a file an agent's shell can write (#EDE-145). Choosing standing for an
+  agent is refused `standing_for_agent`. The person is always asked and
+  only ever allowed once. Apps are refused (`not_for_apps`).
+- **Per call.** Sending to other people, paying and deleting (the one list,
+  `ActClass::CONFIRM_PER_CALL` = the fixture's `classes.confirmPerCall`),
+  any call to a room or a person whatever its class
+  (`TargetKind::CONFIRM_PER_CALL`, `classes.confirmPerCallDestinations`),
+  and any op that declares no class, are confirmed per call when an agent
+  calls them, also under a session grant. An allowance the mount will not
+  use goes back through `release_act` (a `once` ends at once). The prompt shows the call's real
+  content as the mount will send it, and `confirm_act` refuses other bytes
+  (`arguments_changed`). Nothing is allowed unseen. A text that would be
+  shortened, a list over 32 items, and a list or object shown only as its
+  kind and size are refused (`arguments_too_large`). Lists are shown item
+  by item, each marked "Item i of n" so a list never looks like lines of a
+  text, and objects field by field (one level; one key twice is refused). **What is not shown:**
+  attachments (bytes) appear only as their size, marked "An attachment
+  you cannot see here". Outside these classes the prompt may shorten
+  content, since a session grant covers later calls anyway. An `other` op
+  shows the claim the person relies on: "The app says this neither sends
+  to people, pays nor deletes". One setting, `CONFIRM_IRREVERSIBLE_PER_CALL`
+  (default `true`, approved by the coordinator and provisionally by
+  Danny's Assistant, confirmed by Danny at the UI review), is the one line
+  to change for the other answer.
+- **Labels are facts.** The `untrusted:<provider>` labels a tree holds go
+  onto the prompt as one fixed fact line ("Messages it has read in these
+  apps can steer it") and into every log line. They never change allow,
+  ask or deny. A tree can never be shown clean: every agent has Bash and
+  the web outside our choke points.
+- **The prompt** (`sealed::act_view`) composes its sentences from fixed
+  words (`sealed::act_words`). Every name a package or an agent gave (the
+  app, the action, the destination's label, the session's title, the apps
+  it has read) is on a labelled line of its own, escaped and marked when
+  it fails the display rule. The digest covers all of it plus the
+  arguments' SHA-256, so an answer cannot be replayed for another
+  destination or other arguments. `exponential-sealed secret` draws it
+  through the same card as a secret use.
+- **What this protects:** it keeps a provider's own effect ops from being
+  the easy path for text an agent has read. It also shows the person the
+  consequential calls with their real content.
+- **What it does not protect:** an agent that wants to send out what it
+  read can still do so through Bash, the web or a commit (#EXP-2821,
+  reader sessions). For GUI wrappers, an agent that goes for the wrapped
+  app's profile files reaches the login around the mount (#EDE-145).
+- **What the mount must guarantee** (the policy cannot check either):
+  1. the rendering and `arguments.sha256` describe the very bytes the
+     call sends, and the sha it passes to `confirm_act` is over the bytes
+     it is about to send;
+  2. the destination id is where the call really goes, and for a
+     `sends_to_people` op it names everyone the call reaches (recipients
+     in another parameter must be in the shown content, or the op has no
+     single destination and is declared `none`).
+- **Known limits:** look-alike letters in destination ids (another
+  script's "a") are shown as they are, and only characters the display
+  rule refuses are refused. Numbers and booleans are shown as their text
+  (`true` and `"true"` look alike; the hash binds the real bytes). An
+  `other` op may be shown shortened: that rests on the package's
+  declaration, which the prompt states. A refusal's own audit line is best effort: the
+  call is refused even when its line could not be written.
+- **Open, not in this change:** a session tree holding an untrusted label
+  that rides grants made before the label for secret uses (`use:login`,
+  `use:totp`, fills, and also `sign` and passkeys per the Assistant's
+  provisional decision). This is a second, separate change; the secret-use
+  paths are untouched here.
+
 ## Tier B: `exponential-sealed` (#EDE-17)
 
 The surfaces a document on disk must never be: compiled into
@@ -678,6 +760,15 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
     actions) stay; the body scrolls inside a card no taller and no wider
     than the output. The password prompt says who asks and what for
     (Keys, the file, the conflict copies it merges).
+  - **What the person allows, they have seen** (#EXP-2791): a provider
+    action confirmed per call allows nothing until its whole body was
+    shown: it fits the card, or the person scrolled it to its end. Until
+    then Allow once is disabled and "Scroll to read all of it" stands
+    beside it; Deny and Escape always work. The prompt follows its output's
+    size, and one too small for the body holds Allow once again. A new
+    size moves the buttons, so every approval prompt arms again after it:
+    700 ms from the first frame drawn with the new layout, a fresh move of
+    the person's hand inside the card, and a click after both.
   - **Who makes one appear**: only the compositor, on `open_secret_prompt`
     from the channel it started the helper `exponential-secrets` with (by
     the connection, never a grant's name or an executable; a channel opened
@@ -1609,7 +1700,11 @@ app.slice/app-exponential_p<compositor pid>.slice    all spaces: CPU quota, memo
   holding the space's keyboard reads it, and the person's clipboard and
   X11 CLIPBOARD are never involved. A drag the space's X11 app starts runs
   on the space's seat. A space that closes in the middle of a paste ends
-  it there (an agent's read is answered `unavailable`).
+  it there (an agent's read is answered `unavailable`). An X server you
+  start yourself inside a space (Xvfb, Xephyr, a nested compositor) must
+  take `:10` or higher: the guard refuses a space's connect to a one-digit
+  display (#EDE-341), so a server on `:0`–`:9` is unreachable from the
+  space's own clients.
 - **A space's Xwayland costs the space (#EDE-149).** Right after its start
   it leaves the person's login session for a scope of its own in
   `app.slice` (`exponential-p<compositor>-s<space>-x11-<n>.scope`) whose
@@ -1634,11 +1729,15 @@ app.slice/app-exponential_p<compositor pid>.slice    all spaces: CPU quota, memo
   for each of its servers; only its launches get it, and it goes when the
   space closes. The `xauth_` names are the ones snaps can read: `snap run`
   copies only an `XAUTHORITY` under `/tmp`, and the x11 interface lets a
-  snap read `/run/user/<uid>/xauth_*`. So `DISPLAY=:0 xdotool type …` from a
-  space is refused by the person's server, and the person's apps cannot
-  reach a space's either. A snap app in a space that the space's Wayland
-  socket refuses (its AppArmor admits only `/run/user/<uid>/wayland-N`)
-  draws through the space's Xwayland.
+  snap read `/run/user/<uid>/xauth_*`. The cookie keeps other users (and
+  unauthenticated clients) out and gives each desk its own credential. The
+  cookie separates users; the space guard refuses a space's connect to a
+  one-digit X display from inside the space, on both of its sockets
+  (#EDE-341) — it separates well-behaved programs, not a barrier against one
+  that works around it; the person's apps are not given a space's display or
+  cookie. A snap app in a space that the
+  space's Wayland socket refuses (its AppArmor admits only
+  `/run/user/<uid>/wayland-N`) draws through the space's Xwayland.
 - **Browsers get the space's profile.** Snaps and Flatpaks keep their data
   under the person's `HOME`, which a space's own directories do not
   change. Without a profile of the space, its Chromium would hand its
@@ -1685,8 +1784,9 @@ app.slice/app-exponential_p<compositor pid>.slice    all spaces: CPU quota, memo
   (`Categories=WebBrowser`, or it opens `http`/`https` links): it would use
   the person's profile and may open on the person's desk (#EDE-166).
 - **The person's Xwayland starts again** when it dies, on the same display
-  and with the same cookie file, so the `DISPLAY` and `XAUTHORITY` the
-  session was given stay right. Its X11 windows are let go of, and its
+  if it is free (any free one-digit display otherwise) and with the same
+  cookie file, so the `DISPLAY` and `XAUTHORITY` the session was given stay
+  right. Its X11 windows are let go of, and its
   X11 copy goes too. It waits 1 s after the first death, and 2, 4, 8, 16,
   30, then 60 s after each further death of a server that ran less than
   a minute. After 8 such deaths in a row it is not started again, and X11
@@ -1752,16 +1852,16 @@ way to (`crates/ede-space-guard/src/connect.rs`):
 | `/run/docker.sock`, `/run/user/<uid>/docker.sock`, `/run/libvirt/…`, `/run/incus/…`, `/var/lib/incus/…`, `/var/lib/lxd/…`, `/var/snap/lxd/…` | daemons that act for their group as root, and a rootless docker of the person's |
 | `/run/…/pulse/native`, `/run/…/pipewire-<n>[-manager]`, `/dev/shm/jack…` | the person's sound servers: the microphone (a space has no speakers either), also as a snap's launch helper spells them (`/run/user/<uid>/snap.<name>/../pulse/native`) |
 | `/run/…/<wayland-N>` | the person's Wayland socket (#EDE-145): a program that names it (`WAYLAND_DISPLAY=/run/user/<uid>/wayland-1`) opens its windows on the person's desk. Its name is the one the directory of spaces carries (`<wayland-N>.spaces`, which `enter` hands the guard), and every path under `/run` ending in it is refused: also a snap's link to it (`/run/user/<uid>/snap.<name>/wayland-N`, which the snap's desktop launcher makes) and a Flatpak's bind of it (`/run/flatpak/wayland-N`). A space's own socket is in its directory, and eDE's socket is never `wayland-0`, the name a space's Flatpak gives the space's own |
+| `/tmp/.X11-unix/X<0..9>` and its abstract socket | the person's and the machine's X servers (#EDE-341). A one-digit display is the person's or the machine's; a space's own Xwayland takes `:10` and up, so a space's programs are refused a one-digit display from inside the space, and given their own. Refused under `/tmp` by the socket's last component and by the exact abstract name |
 | any path with `/../` | so no other rule is walked around by spelling |
 
 It reads the address as the caller passed it, bounded by its length
 (libdbus passes no NUL), before the kernel looks the path up; an address
-whose family is not AF_UNIX is refused (a misread layout fails closed). A
-symlink of the space's own, a relative path or `//` get around it, on
-purpose. Abstract sockets (the space's bus) are not paths and pass, and
-so does the person's Xwayland's abstract socket: until Xwayland gets an
-X authority (F3), `DISPLAY=:0 xdotool type …` from a space reaches the
-person's X11 apps.
+whose family is not AF_UNIX is refused (a misread layout fails closed). It
+matches the path string. Abstract sockets (the space's bus) are not
+paths and pass, EXCEPT the person's X server's abstract socket, which is
+matched exactly and refused (#EDE-341): a space's X clients are not given
+the person's display.
 
 Third, a signal program (#EDE-157, `crates/ede-space-guard/src/signals.rs`):
 the kernel lets a user signal all of its own processes, so from a space
@@ -2214,7 +2314,8 @@ Build deps: `libxkbcommon-dev libpixman-1-dev libwayland-dev pkg-config`
 (`xwayland` + `libegl1` at runtime and for the Xwayland test; Ubuntu's xwayland
 package does not pull in libEGL, and Xwayland aborts without it);
 the `udev` feature adds `libudev-dev libinput-dev libgbm-dev libseat-dev
-libdrm-dev`.
+libdrm-dev` (without them, on mint: `scripts/lanes/ede-udev.sh <cargo …>`,
+`scripts/lanes/README.md`).
 
 ## Latency + frame pacing bench (#EXP-2560, epic #EXP-2555)
 

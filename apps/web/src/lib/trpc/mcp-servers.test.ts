@@ -55,6 +55,9 @@ import { createFakeDb, type FakeDb } from "@/lib/emcp/upstream/test-db"
 import { encryptCredential, decryptCredential } from "@/lib/emcp/upstream/crypto"
 import { AS_ISSUER, MCP_URL, fakeProvider } from "@/lib/emcp/upstream/test-provider"
 
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+
 const TEAM = `44444444-4444-4444-8444-444444444444`
 const SERVER = `11111111-1111-4111-8111-111111111111`
 const SERVER_B = `11111111-1111-4111-8111-222222222222`

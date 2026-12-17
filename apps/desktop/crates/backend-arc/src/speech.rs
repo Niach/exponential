@@ -46,6 +46,10 @@ impl SpeakAs {
 
 /// What the hub asks of speech. Calls never block.
 pub trait Speech: Send {
+    /// Whether this machine has a recognizer at all.
+    fn hears(&self) -> bool {
+        true
+    }
     /// A turn starts: open a recognizer for its audio; `hint` = the
     /// language it is most likely in (the recognizer hears both).
     fn begin(&mut self, turn: u32, hint: Lang);
@@ -78,8 +82,9 @@ pub enum SpeechEvent {
     /// `turn`'s reply was spoken to the end (or could not be).
     Spoken { turn: u32 },
     /// Speech can't run here (no GPU, a failed download): replies are
-    /// text only; `reason` goes to the doctor.
-    Unavailable { reason: String },
+    /// text only; `reason` goes to the doctor. `deaf` = it can't hear
+    /// either (the recognizer failed, the worker ended).
+    Unavailable { reason: String, deaf: bool },
 }
 
 /// Delivers speech (and agent) events to the hub, from any thread.
@@ -211,11 +216,18 @@ fn map_event(event: etalk::Event) -> Option<SpeechEvent> {
         E::Finished { id, .. } | E::Failed { id, .. } => SpeechEvent::Spoken { turn: turn_of(&id)? },
         E::SpeechStarted { id } | E::Partial { id, .. } => SpeechEvent::Open { turn: call_turn(&id)? },
         E::CallListening { id } => SpeechEvent::Listening { turn: call_turn(&id)? },
-        E::NoGpu { reason } => SpeechEvent::Unavailable { reason },
-        E::DownloadFailed { error } => SpeechEvent::Unavailable { reason: error },
-        E::ListenFailed { detail, .. } => SpeechEvent::Unavailable { reason: detail },
+        E::NoGpu { reason } => SpeechEvent::Unavailable { reason, deaf: false },
+        E::DownloadFailed { error } => SpeechEvent::Unavailable {
+            reason: error,
+            deaf: false,
+        },
+        E::ListenFailed { detail, .. } => SpeechEvent::Unavailable {
+            reason: detail,
+            deaf: true,
+        },
         E::Exited { code, signal } => SpeechEvent::Unavailable {
             reason: format!("speech worker ended ({})", etalk::crash_cause(code, signal)),
+            deaf: true,
         },
         _ => return None,
     })
@@ -293,6 +305,9 @@ impl NoSpeech {
 }
 
 impl Speech for NoSpeech {
+    fn hears(&self) -> bool {
+        false
+    }
     // Nothing to wait for: a turn ends as "nothing heard", never "getting ready".
     fn begin(&mut self, turn: u32, _hint: Lang) {
         (self.emit)(SpeechEvent::Listening { turn });

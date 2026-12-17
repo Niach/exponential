@@ -1,3 +1,4 @@
+import { scrubbedDeep, scrubbedMessage } from "@/lib/auth/auth-log"
 // #LOGS-2: the ONE scrubber every web Sentry event, transaction, log and
 // breadcrumb passes through (beforeSend / beforeSendTransaction /
 // beforeSendLog / beforeBreadcrumb, client and server alike). Dependency-free.
@@ -174,8 +175,8 @@ function scrubUser(user: EventLike[`user`]): EventLike[`user`] {
 export function scrubBreadcrumb<T extends object | null>(crumb: T): T {
   if (!crumb) return crumb
   const out: BreadcrumbLike = { ...(crumb as BreadcrumbLike) }
-  if (out.data) out.data = scrubAttributes(out.data)
-  if (typeof out.message === `string`) out.message = scrubUrlsInText(out.message)
+  if (out.data) out.data = scrubbedDeep(scrubAttributes(out.data)) as typeof out.data
+  if (typeof out.message === `string`) out.message = scrubUrlsInText(scrubbedMessage(out.message))
   return out as T
 }
 
@@ -194,6 +195,23 @@ export function scrubEvent<T extends object | null>(event: T): T {
   if (out.breadcrumbs) out.breadcrumbs = out.breadcrumbs.map((b) => scrubBreadcrumb(b))
   if (typeof out.transaction === `string`) {
     out.transaction = scrubUrlsInText(out.transaction)
+  }
+  // An error's text can carry a query's parameters (tokens, keys).
+  if (typeof out.message === `string`) out.message = scrubbedMessage(out.message)
+  const logentry = out.logentry as { message?: unknown; formatted?: unknown } | undefined
+  if (logentry) {
+    out.logentry = {
+      ...logentry,
+      ...(typeof logentry.message === `string` ? { message: scrubbedMessage(logentry.message) } : {}),
+      ...(typeof logentry.formatted === `string` ? { formatted: scrubbedMessage(logentry.formatted) } : {}),
+    }
+  }
+  const exception = out.exception as { values?: { value?: unknown }[] } | undefined
+  if (exception?.values) {
+    out.exception = {
+      ...exception,
+      values: exception.values.map((entry) => (typeof entry.value === `string` ? { ...entry, value: scrubbedMessage(entry.value) } : entry)),
+    }
   }
   if (out.contexts?.trace?.data) {
     out.contexts = {
@@ -221,7 +239,7 @@ export function scrubLog<T extends object>(input: T): T {
   return {
     ...log,
     ...(typeof log.message === `string`
-      ? { message: scrubUrlsInText(log.message) }
+      ? { message: scrubUrlsInText(scrubbedMessage(log.message)) }
       : {}),
     ...(log.attributes ? { attributes: scrubAttributes(log.attributes) } : {}),
   } as T

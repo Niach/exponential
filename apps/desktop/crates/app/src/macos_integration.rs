@@ -99,6 +99,49 @@ pub fn ensure_scheme_registered() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// #EXP-2827 (option 1b): the permission epoch (coding::tcc_epoch)
+// ---------------------------------------------------------------------------
+
+/// At the GUI start: hand this bundle to the permission canary, reset when
+/// the stored grant still accepts older builds, and say whether the notice
+/// is owed (shown only where something will ask: the app held either
+/// permission before the reset, or Computer use is on). Never for a test
+/// instance (`EXP_DATA_DIR`) or an unbundled build.
+pub fn permission_epoch_start(computer_use_asked: bool) -> bool {
+    let Some(id) = main_bundle_identifier() else { return false };
+    if std::env::var_os("EXP_DATA_DIR").is_some() {
+        return false;
+    }
+    let Some(path) = main_bundle_path() else { return false };
+    let has_epoch = has_info_key("ExpTccEpoch");
+    coding::tcc_epoch::init(coding::tcc_epoch::Bundle { id, path, has_epoch });
+    let held = coding::tcc_epoch::holds_either();
+    if coding::tcc_epoch::check() && (held || computer_use_asked) {
+        coding::tcc_epoch::set_notice_due();
+    }
+    coding::tcc_epoch::notice_due()
+}
+
+/// Whether the main bundle's Info.plist carries `key`.
+fn has_info_key(key: &str) -> bool {
+    unsafe {
+        let bundle = CFBundleGetMainBundle();
+        if bundle.is_null() {
+            return false;
+        }
+        let key = CFString::new(key);
+        !CFBundleGetValueForInfoDictionaryKey(bundle, key.as_concrete_TypeRef()).is_null()
+    }
+}
+
+/// The `.app` this process runs from (`<app>/Contents/MacOS/<exe>`).
+fn main_bundle_path() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let app = exe.parent()?.parent()?.parent()?;
+    (app.extension().is_some_and(|ext| ext == "app")).then(|| app.to_path_buf())
+}
+
 /// The running process's bundle identifier, or `None` when not launched from a
 /// `.app` (a bare executable has a main bundle but no `CFBundleIdentifier`).
 fn main_bundle_identifier() -> Option<String> {
@@ -154,3 +197,4 @@ fn declared_url_schemes() -> Vec<String> {
         .filter_map(|scheme| scheme.downcast::<CFString>().map(|scheme| scheme.to_string()))
         .collect()
 }
+

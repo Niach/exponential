@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks"
+
 // REV2-20: Better Auth's customSession plugin SWALLOWS a failed session
 // lookup. Its /get-session endpoint re-invokes the core handler wrapped in
 // `.catch(() => null)` (better-auth/plugins/custom-session), and the core
@@ -21,6 +23,10 @@
 
 let failureCount = 0
 
+/** One `/api/auth` request: did an auth database call fail during it? Inside
+ *  it every sign-in is read from its row (sign-in-row.ts). */
+export const authRequest = new AsyncLocalStorage<{ dbFailed: boolean }>()
+
 export function authDbFailureCount(): number {
   return failureCount
 }
@@ -29,6 +35,8 @@ export function authDbFailureCount(): number {
 // swallowed failure without standing up a database.
 export function noteAuthDbFailure(): void {
   failureCount++
+  const request = authRequest.getStore()
+  if (request) request.dbFailed = true
 }
 
 // Wraps a Better Auth adapter factory so every failing adapter call bumps the

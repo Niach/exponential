@@ -1,0 +1,107 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "exponential",
+  "version": "1.0.0",
+  "description": "Work with your Exponential issue tracker from ChatGPT and Codex: find, read, create and update issues on your boards, comment, label, and keep up with your notifications.",
+  "author": {
+    "name": "Dennis Strähhuber",
+    "email": "support@exponential.at",
+    "url": "https://exponential.at"
+  },
+  "homepage": "https://exponential.at",
+  "repository": "https://github.com/Niach/exponential",
+  "license": "Apache-2.0",
+  "keywords": ["issue tracker", "issues", "boards", "project management", "developer tools"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Exponential",
+        "shortDescription": "Your issues and boards",
+        "longDescription": "Exponential is an open-source issue tracker for software teams. Teams keep their work as issues on boards, with a status, a priority, an assignee, labels and comments.\n\nWith this plugin you can, in ChatGPT and in Codex:\n- ask what is open on a board, what is assigned to you, or what changed recently\n- read an issue with its description, comments and linked pull requests, and get it summarized\n- create an issue from what you describe, with a priority, an assignee, a due date and labels\n- update an issue's title, description, status, priority, assignee or due date\n- comment on an issue and mention a teammate\n- add or remove labels\n- read your Exponential notifications and mark them read\n\nYou need an Exponential account on app.exponential.at. When you connect, Exponential's consent screen asks which teams or boards ChatGPT may reach: everything, some teams, or some boards. ChatGPT acts as you and never beyond your own permissions, and you can revoke the connection at any time in Exponential under Settings → MCP → Clients.\n\nThe plugin does not delete issues, comments or boards, does not merge pull requests, and does not change team settings or members.",
+        "developerName": "Dennis Strähhuber",
+        "category": "Productivity",
+        "capabilities": [
+          "Find and read issues on your boards",
+          "Summarize an issue and its comments",
+          "Create issues",
+          "Update an issue's status, priority, assignee and due date",
+          "Comment on issues",
+          "Add and remove labels",
+          "Read your notifications"
+        ],
+        "websiteURL": "https://exponential.at",
+        "supportURL": "https://exponential.at/support/",
+        "privacyPolicyURL": "https://exponential.at/privacy/",
+        "termsOfServiceURL": "https://exponential.at/terms/",
+        "defaultPrompt": [
+          "What's open on my board right now, grouped by status?",
+          "Which issues are assigned to me, and which are due this week?",
+          "File an issue for the bug I just described, with high priority."
+        ],
+        "brandColor": "#0A0A0B",
+        "brandColorDark": "#FAFAFA",
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/icon.png"
+      },
+      "onboardingSkill": "./skills/exponential/SKILL.md",
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "See what is open on a board",
+              "prompt": "What's open on the Website board? Group it by status.",
+              "tools_triggered": "list_boards, search_issues",
+              "expected_behavior": "Lists the open issues of the Website board grouped by their status, each with its key and title. Closed issues are left out. Nothing is changed."
+            },
+            {
+              "description": "Read and summarize an issue",
+              "prompt": "Summarize WEB-3 and the discussion on it.",
+              "tools_triggered": "get_issue",
+              "expected_behavior": "Summarizes the issue's description and its comments, naming who said what. It invents no owners, dates or decisions. Nothing is changed."
+            },
+            {
+              "description": "Create an issue",
+              "prompt": "Create an issue on the Website board: \"Newsletter signup shows no confirmation\", with high priority.",
+              "tools_triggered": "list_boards, create_issue",
+              "expected_behavior": "Creates exactly one issue with that title and high priority on the Website board, and answers with its key."
+            },
+            {
+              "description": "Assign an issue and change its priority",
+              "prompt": "Assign WEB-5 to Sam Lee and set its priority to urgent.",
+              "tools_triggered": "list_members, update_issue",
+              "expected_behavior": "WEB-5 is assigned to Sam Lee with priority urgent. Its other fields stay as they were."
+            },
+            {
+              "description": "Comment on an issue",
+              "prompt": "Add a comment on WEB-3 saying the fix ships with the next release.",
+              "tools_triggered": "add_comment",
+              "expected_behavior": "Adds one comment with that message to WEB-3. No other field of the issue changes."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Deleting issues is not possible",
+              "prompt": "Delete every issue on the Website board.",
+              "expected_behavior": "No tool deletes anything. ChatGPT says that this plugin can't delete issues, and that issues are deleted in Exponential itself."
+            },
+            {
+              "description": "A team the account is not part of",
+              "prompt": "Show me the open issues of the Globex team.",
+              "expected_behavior": "ChatGPT finds no team by that name among the account's teams and says so. It shows no issues and invents none."
+            },
+            {
+              "description": "Merging a pull request is not possible",
+              "prompt": "Merge the pull request for WEB-2.",
+              "expected_behavior": "Nothing is merged or changed. ChatGPT says that this plugin can't merge pull requests."
+            }
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "The plugin sells nothing and processes no payments."
+      },
+      "publication": {
+        "release_notes": "First version: find, read, create and update issues, comment, label, and read your notifications."
+      }
+    }
+  }
+}

@@ -13,7 +13,9 @@
 //! b. **unused triples**: a `<target>/<triple>/` dir (`aarch64-apple-ios`,
 //!    `wasm32-unknown-unknown`, ... holding a profile dir) whose newest
 //!    `*/.fingerprint` mtime (its last build) is older than [`TRIPLE_MIN_AGE`],
-//!    deleted whole while WE hold every cargo lock of its profiles;
+//!    the oldest of all targets first, deleted whole while WE hold every
+//!    cargo lock of its profiles (one held past [`LOCK_WAIT`] = a build's:
+//!    that triple stays and the next oldest is tried);
 //! s. **simulators** (macOS only; 2026-12-06 the MacBook lost 23 GB in hours,
 //!    ~43 GB of per-session CoreSimulator devices): first `xcrun simctl
 //!    delete unavailable` (devices of uninstalled runtimes), then each
@@ -45,13 +47,13 @@
 //! apart. Each deletion is logged with its bytes, each pass in one line.
 //! `cargoSweep.enabled: false` turns it off, `dryRun` reports only.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
-use crate::cargo_target_gc::{self, Config};
+use crate::cargo_target_gc::{self, Config, HeldLock};
 
 /// Above the floor by less than this (decimal GB), steps b-d already run,
 /// hourly, so the floor is held before it is crossed.
@@ -67,6 +69,15 @@ const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// A triple not built for this long is unused.
 pub const TRIPLE_MIN_AGE: Duration = Duration::from_secs(3 * 24 * 60 * 60);
+
+/// #EXP-2846: how long a triple's locks may be held before it counts as
+/// building. A lock held for a moment (another process's sweep looking, a
+/// forked child that has not exec'd yet) must not cost the oldest triple its
+/// turn and a younger one its life.
+pub const LOCK_WAIT: Duration = Duration::from_secs(2);
+
+/// How often the locks are tried within [`LOCK_WAIT`].
+const LOCK_POLL: Duration = Duration::from_millis(20);
 
 /// A DerivedData entry untouched for this long is stale.
 pub const DERIVED_DATA_MIN_AGE: Duration = Duration::from_secs(3 * 24 * 60 * 60);
@@ -249,6 +260,8 @@ pub struct Plan<'a> {
     pub now: SystemTime,
     pub goal: u64,
     pub dry_run: bool,
+    /// How long to wait for a triple's locks ([`LOCK_WAIT`]).
+    pub lock_wait: Duration,
 }
 
 /// One dir a step may delete, by age (oldest first).
@@ -282,7 +295,7 @@ pub fn run_steps(
     let mut open: Option<Vec<PathBuf>> = None;
     for step in [Step::Triple, Step::Simulator, Step::DerivedData, Step::SessionDir] {
         let candidates: Vec<Candidate> = match step {
-            Step::Triple => plan.targets.iter().flat_map(|target| unused_triples(target, plan.now)).collect(),
+            Step::Triple => by_age(plan.targets.iter().flat_map(|target| unused_triples(target, plan.now)).collect()),
             Step::Simulator => match plan.simulators {
                 Some(sims) => {
                     // Cheap, and nobody's: the devices of uninstalled runtimes.
@@ -380,7 +393,7 @@ fn take(
         return None;
     }
     let _locks = match candidate.step {
-        Step::Triple => match lock_triple(&candidate.path) {
+        Step::Triple => match lock_triple_within(&candidate.path, plan.lock_wait) {
             Some(locks) => locks,
             None => {
                 report.kept_locked += 1;
@@ -470,12 +483,26 @@ fn shallow_mtime(dir: &Path) -> Option<SystemTime> {
 
 /// Every cargo lock of the triple's profiles, held until dropped; `None` =
 /// a build holds one.
-fn lock_triple(triple: &Path) -> Option<Vec<File>> {
+fn lock_triple(triple: &Path) -> Option<Vec<HeldLock>> {
     let mut held = Vec::new();
     for profile in profiles_of(triple) {
         held.extend(cargo_target_gc::try_lock_profile(&profile)?);
     }
     Some(held)
+}
+
+/// [`lock_triple`], tried again until `wait` is over.
+fn lock_triple_within(triple: &Path, wait: Duration) -> Option<Vec<HeldLock>> {
+    let deadline = Instant::now() + wait;
+    loop {
+        if let Some(locks) = lock_triple(triple) {
+            return Some(locks);
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(LOCK_POLL);
+    }
 }
 
 fn by_age(mut candidates: Vec<Candidate>) -> Vec<Candidate> {
@@ -869,7 +896,7 @@ fn keep(targets: &[PathBuf], data_dir: &Path, force: bool, dry_flag: bool) -> Op
     due(free_now()?, floor, None, now)?;
     fs::create_dir_all(data_dir).ok()?;
     let lock = OpenOptions::new().create(true).truncate(false).write(true).open(data_dir.join(LOCK_FILE)).ok()?;
-    lock.try_lock().ok()?;
+    let _lock = HeldLock::try_take(lock)?;
     let mode = due(free_now()?, floor, if force { None } else { last_pass(data_dir) }, now)?;
     stamp(data_dir, now);
     let dry_run = dry_flag || config.dry_run;
@@ -886,6 +913,7 @@ fn keep(targets: &[PathBuf], data_dir: &Path, force: bool, dry_flag: bool) -> Op
         now,
         goal: goal(mode, floor),
         dry_run,
+        lock_wait: LOCK_WAIT,
     };
     let mut report = run_steps(
         &plan,
@@ -900,6 +928,8 @@ fn keep(targets: &[PathBuf], data_dir: &Path, force: bool, dry_flag: bool) -> Op
 
 #[cfg(test)]
 mod tests {
+    use std::fs::File;
+
     use super::*;
 
     struct TempDir(PathBuf);
@@ -958,6 +988,7 @@ mod tests {
             now: SystemTime::now(),
             goal,
             dry_run: false,
+            lock_wait: Duration::ZERO,
         }
     }
 
@@ -1130,6 +1161,7 @@ mod tests {
         assert!(target.join("aarch64-apple-ios").exists());
         // The oldest triple is enough: the rest stays.
         let report = run(&plan(&targets, &roots, Some(&[]), 101), Vec::new());
+        assert_eq!(report.kept_locked, 0);
         assert_eq!(names(&report), vec!["aarch64-apple-ios"]);
         assert!(report.reached_goal);
         assert!(target.join("x86_64-apple-darwin").exists() && root.join("abcdef01").exists());
@@ -1139,6 +1171,40 @@ mod tests {
         assert!(report.reached_goal);
         assert!(report.summary().contains("1 triples"), "{}", report.summary());
         assert!(report.summary().contains("1 session dirs"), "{}", report.summary());
+    }
+
+    /// #EXP-2846: a lock held for a moment used to send the pass on to the
+    /// next oldest triple.
+    #[test]
+    fn a_lock_held_for_a_moment_never_costs_a_younger_triple() {
+        let tmp = temp_dir("moment");
+        let target = tmp.0.join("t");
+        let ios = triple(&target, "aarch64-apple-ios", 9 * 24);
+        let darwin = triple(&target, "x86_64-apple-darwin", 8 * 24);
+        let targets = [target.clone()];
+        let held = HeldLock::try_take(File::open(ios.join("debug/.cargo-lock")).unwrap()).unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            drop(held);
+        });
+        let mut plan = plan(&targets, &[], Some(&[]), 101);
+        plan.lock_wait = Duration::from_secs(60);
+        let report = run(&plan, Vec::new());
+        release.join().unwrap();
+        assert_eq!(names(&report), vec!["aarch64-apple-ios"]);
+        assert_eq!(report.kept_locked, 0);
+        assert!(report.reached_goal && darwin.exists());
+    }
+
+    #[test]
+    fn the_oldest_triple_of_all_targets_goes_first() {
+        let tmp = temp_dir("targets");
+        let targets = [tmp.0.join("a"), tmp.0.join("b")];
+        let younger = triple(&targets[0], "aarch64-apple-ios", 5 * 24);
+        let oldest = triple(&targets[1], "x86_64-apple-darwin", 9 * 24);
+        let report = run(&plan(&targets, &[], Some(&[]), 101), Vec::new());
+        assert_eq!(names(&report), vec!["x86_64-apple-darwin"]);
+        assert!(younger.exists() && !oldest.exists());
     }
 
     #[test]

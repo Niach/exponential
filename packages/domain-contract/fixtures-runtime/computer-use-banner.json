@@ -14,5 +14,13 @@
     "The label is the session's label (the issue identifier, the action's name); without one the title stands alone.",
     "Esc is the one way out: the banner is not a target, it takes no click and no focus, and the hold ends on the key itself.",
     "One banner per machine, whatever the number of sessions: the label is the session that engaged the hold."
-  ]
+  ],
+  "updateNotice": {
+    "title": "Computer use",
+    "body": {
+      "heldSwitch": "This update protects Computer use better. macOS will ask you once more for Screen Recording and Accessibility, and for your password if Computer use is on.",
+      "plainSwitch": "This update protects Computer use better. macOS will ask you once more for Screen Recording and Accessibility."
+    },
+    "ok": "Continue"
+  }
 }

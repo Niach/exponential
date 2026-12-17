@@ -13,9 +13,20 @@ name: check-desktop-macos
 # self-hosted Macs, so it never queues behind an iOS leg.
 
 on:
-  # #EXP-2805 (c): started by hand for a branch of the hosted repo (its PRs
-  # are not GitHub PRs): only the `held-switch` job runs then.
+  # #EXP-2805 (c), #EXP-2827: started by hand for a branch of the hosted repo
+  # (its PRs are not GitHub PRs): the throwaway-Mac jobs run then (no
+  # secrets; a candidate is another run's artifact, read with GITHUB_TOKEN).
   workflow_dispatch:
+    inputs:
+      candidate_run:
+        description: "build-desktop.yml run id of the signed epoch-2 candidate (empty = stand-ins only)"
+        default: ""
+      candidate2_run:
+        description: "a second epoch-2 build's run id (empty = the candidate itself)"
+        default: ""
+      old_version:
+        description: "the released build that updates to the candidate"
+        default: "0.14.209"
   pull_request:
     paths:
       - ".github/workflows/check-desktop-macos.yml"
@@ -25,6 +36,8 @@ on:
 
 permissions:
   contents: read
+  # #EXP-2827: the candidate job reads another run's artifact.
+  actions: read
 
 concurrency:
   group: check-desktop-macos-${{ github.ref }}
@@ -109,3 +122,108 @@ jobs:
           test ! -e "$tree/ComputerUse/$(id -u)/on"
           "$bin" computer-use status | grep -q "Computer use is off."
           sudo rm -rf "$tree"
+
+  # #EXP-2827 (option 1b): the permission epoch on a throwaway hosted Mac
+  # (apps/desktop/scripts/tcc-epoch-proof/README.md).
+  tcc-epoch-stand-ins:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop
+          key: tcc-epoch-proof
+          save-if: "false"
+      - uses: ./.github/actions/cargo-fetch
+      - name: the requirement, TCC and the reset (stand-ins)
+        env:
+          EXP_DISPOSABLE_MAC: "1"
+        run: apps/desktop/scripts/tcc-epoch-proof/proof.sh "$RUNNER_TEMP/tcc"
+      - name: the canary, the threat shapes and the cache (rows only)
+        if: always()
+        env:
+          EXP_DISPOSABLE_MAC: "1"
+        run: apps/desktop/scripts/tcc-epoch-proof/canary_probe.sh "$RUNNER_TEMP/tcc"
+      - name: the app's own canary code against the stored rows
+        env:
+          EXP_DISPOSABLE_MAC: "1"
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/tcc"
+          export EXP_TCC_OUTER="$w/canaried/Exponential.app"
+          apps/desktop/scripts/tcc-epoch-proof/set_rows.sh "$w" old
+          EXP_TCC_EXPECT=accepted cargo test --locked --manifest-path apps/desktop/Cargo.toml -p coding --lib the_canary_reads_the_stored_row -- --nocapture
+          apps/desktop/scripts/tcc-epoch-proof/set_rows.sh "$w" new
+          EXP_TCC_EXPECT=refused cargo test --locked --manifest-path apps/desktop/Cargo.toml -p coding --lib the_canary_reads_the_stored_row -- --nocapture
+          # Review C1/D1: what a program can do, under an OLD row, never yields "refused".
+          clang -O2 -o "$w/liar" apps/desktop/scripts/tcc-epoch-proof/liar.c
+          apps/desktop/scripts/tcc-epoch-proof/set_rows.sh "$w" old
+          EXP_TCC_LIAR="$w/liar" cargo test --locked --manifest-path apps/desktop/Cargo.toml -p coding --lib a_program_never_makes_the_canary_answer_refused -- --nocapture
+          # Review R2: the folder moved into another bundle, Screen Recording alone.
+          apps/desktop/scripts/tcc-epoch-proof/set_rows.sh "$w" old-screen
+          EXP_TCC_SCREEN_ONLY=1 cargo test --locked --manifest-path apps/desktop/Cargo.toml -p coding --lib a_moved_folder_never_makes_the_canary_answer_refused -- --nocapture
+      - name: review R1, what tells a never-run child (rows only)
+        if: always()
+        run: |
+          clang -O2 -o "$RUNNER_TEMP/r1_probe" apps/desktop/scripts/tcc-epoch-proof/r1_probe.c
+          "$RUNNER_TEMP/r1_probe"
+      - name: tccd's lines
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tcc-epoch-tccd-log
+          path: ${{ runner.temp }}/tcc/tccd.log
+          if-no-files-found: warn
+      - name: the updater between such bundles (stand-ins)
+        env:
+          EXP_DISPOSABLE_MAC: "1"
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/tcc"
+          export EXP_TCC_BUNDLE="$(cat "$w/bundle.path")" EXP_TCC_FIRST_DMG="$(cat "$w/first.dmg")" EXP_TCC_SECOND_DMG="$(cat "$w/second.dmg")"
+          export EXP_TCC_REQUIREMENT="$w/new.req"
+          cargo test --locked --manifest-path apps/desktop/Cargo.toml -p updater --lib an_update_installs_across_and_within_a_permission_epoch -- --nocapture
+
+  tcc-epoch-candidate:
+    if: github.event_name == 'workflow_dispatch' && inputs.candidate_run != ''
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exp-desktop-production-universal-apple-darwin
+          run-id: ${{ inputs.candidate_run }}
+          github-token: ${{ github.token }}
+          path: candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: exp-desktop-production-universal-apple-darwin
+          run-id: ${{ inputs.candidate2_run || inputs.candidate_run }}
+          github-token: ${{ github.token }}
+          path: candidate2
+      - uses: actions/download-artifact@v4
+        with:
+          name: exp-desktop-staging-universal-apple-darwin
+          run-id: ${{ inputs.candidate_run }}
+          github-token: ${{ github.token }}
+          path: staging
+      - name: the signed candidate (real Developer ID chain)
+        env:
+          EXP_DISPOSABLE_MAC: "1"
+          OLD_VERSION: ${{ inputs.old_version }}
+        run: apps/desktop/scripts/tcc-epoch-proof/candidate.sh "$RUNNER_TEMP/cand"
+      - uses: ./.github/actions/rust-toolchain
+      - uses: ./.github/actions/cargo-fetch
+      - name: (c) the updater, old release → candidate → second epoch-2 build
+        env:
+          EXP_DISPOSABLE_MAC: "1"
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/cand"
+          export EXP_TCC_BUNDLE="$(cat "$w/bundle.path")" EXP_TCC_FIRST_DMG="$(cat "$w/first.dmg")" EXP_TCC_SECOND_DMG="$(cat "$w/second.dmg")"
+          export EXP_TCC_REQUIREMENT="$w/new.req.keep"
+          cargo test --locked --manifest-path apps/desktop/Cargo.toml -p updater --lib an_update_installs_across_and_within_a_permission_epoch -- --nocapture

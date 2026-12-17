@@ -131,7 +131,7 @@ pub(crate) struct PersonX11 {
     deaths: u32,
     /// #ERR-38: the last start on the old display failed (it could not
     /// start there, or ended before it was ready): the next takes any free
-    /// display (the old one too, when it is free again).
+    /// one-digit display (the old one too, when it is free again).
     fresh_display: bool,
     /// When the server that runs now became ready.
     ready_at: Option<Instant>,
@@ -159,10 +159,41 @@ impl Drop for PersonX11 {
     }
 }
 
+/// #EDE-341: the highest display the person's Xwayland may take in production.
+/// One digit (`:0..:9`): a space's own Xwayland is forced to `:10` and up, so
+/// a one-digit display is never a space's, and the guard — which refuses a
+/// space's connect to one-digit X sockets — covers exactly this range. The
+/// constructor hard-codes it ([`crate::state::Ede`]); nothing but a test
+/// raises the live bound, through [`Ede::set_person_x_display_max_for_tests`].
+pub(crate) const PERSON_X_DISPLAY_MAX: u32 = 9;
+
+/// #EDE-341: the displays the person's Xwayland tries, in order, up to `max`.
+/// `max` is [`PERSON_X_DISPLAY_MAX`] (9) in production: one digit only, so it
+/// never lands in a space's range (`:10`+) and stays inside the guard's reach.
+/// The last-used display first (when it is in range and not stale), so
+/// `DISPLAY` stays stable across a restart.
+fn person_x_displays(last: Option<u32>, fresh: bool, max: u32) -> Vec<u32> {
+    let keep = last.filter(|_| !fresh).filter(|&n| n <= max);
+    keep.into_iter().chain((0..=max).filter(move |n| keep != Some(*n))).collect()
+}
+
 impl Ede {
-    /// Starts Xwayland, on the display it had if it ran before (else the
-    /// next free one), admitting only clients with the session's cookie;
-    /// `DISPLAY` and `XAUTHORITY` are set for children once it is ready.
+    /// #EDE-341, tests only: widen the person's Xwayland display range beyond
+    /// the production one digit. A shared host (where `:0` is the system's)
+    /// leaves too few one-digit displays for parallel test Xwaylands. This is
+    /// safe ONLY in tests: there is no real person to protect and no space
+    /// guard, so the person landing on a two-digit display harms nothing. The
+    /// guard rule is unchanged (it still refuses one-digit displays); nothing
+    /// in production calls this, and no config key, env var, argv or IPC
+    /// reaches the bound.
+    #[doc(hidden)]
+    pub fn set_person_x_display_max_for_tests(&mut self, max: u32) {
+        self.person_x_display_max = max;
+    }
+
+    /// Starts Xwayland on a one-digit display (the one it had, if it ran
+    /// before), admitting only clients with the session's cookie; `DISPLAY`
+    /// and `XAUTHORITY` are set for children once it is ready.
     pub fn start_xwayland(&mut self) {
         // X sockets live in /tmp/.X11-unix, which systemd-tmpfiles creates on
         // a desktop but a container or minimal system may lack.
@@ -181,8 +212,9 @@ impl Ede {
             Some(cookie) => Ok(cookie),
             None => crate::xauth::new_cookie(),
         };
-        let display = if self.person_x11.fresh_display { None } else { self.xdisplay };
-        let auth = match cookie.and_then(|cookie| crate::xauth::write(&xauthority, display, &cookie).map(|()| cookie)) {
+        // The cookie is written wildcard (any display), then pinned below to
+        // the one the server takes.
+        let auth = match cookie.and_then(|cookie| crate::xauth::write(&xauthority, None, &cookie).map(|()| cookie)) {
             Ok(cookie) => {
                 self.person_x11.cookie = Some(cookie);
                 vec![std::ffi::OsString::from("-auth"), xauthority.clone().into_os_string()]
@@ -196,24 +228,38 @@ impl Ede {
         // The rest of the environment passes through (GPU drivers found via
         // LD_LIBRARY_PATH and the like).
         let path = crate::doctor::xwayland_search_path(std::env::var_os("PATH").as_deref(), std::path::Path::new(crate::doctor::BUNDLED_XWAYLAND_DIR));
-        let spawned = XWayland::spawn_with_inherited_env(&self.display_handle, display, [("PATH", path.clone())], auth.iter(), true, Stdio::null(), Stdio::inherit(), |data| {
-            // #EDE-125: the person's Xwayland; without the tag it would be nobody's.
-            data.insert_if_missing(|| crate::desk::DeskTag(DeskId::PERSON));
+        // #EDE-341: one-digit displays only, never smithay's own search.
+        let mut last_err = None;
+        let spawned = person_x_displays(self.xdisplay, self.person_x11.fresh_display, self.person_x_display_max).into_iter().find_map(|n| {
+            match XWayland::spawn_with_inherited_env(&self.display_handle, Some(n), [("PATH", path.clone())], auth.iter(), true, Stdio::null(), Stdio::inherit(), |data| {
+                // #EDE-125: the person's Xwayland; without the tag it would be nobody's.
+                data.insert_if_missing(|| crate::desk::DeskTag(DeskId::PERSON));
+            }) {
+                Ok(x) => Some(x),
+                Err(e) => {
+                    last_err = Some((n, e));
+                    None
+                }
+            }
         });
         let (xwayland, client) = match spawned {
-            Ok(x) => x,
-            Err(e) if self.xdisplay.is_some() => {
-                let on = display.map_or_else(|| "a free display".to_string(), |n| format!(":{n}"));
+            Some(x) => x,
+            None => {
                 // #ERR-38 (EDE-A): which binary, so an ENOENT says whether it was the binary.
                 let binary = crate::doctor::xwayland_binary(&path).map_or_else(|| "no Xwayland on PATH".to_string(), |b| b.display().to_string());
-                tracing::error!("Xwayland did not start again on {on} ({binary}): {e}");
-                self.person_x11.fresh_display = true;
-                self.person_xwayland_ended();
-                return;
-            }
-            Err(e) => {
-                tracing::warn!("Xwayland not started (X11 apps won't run): {e}");
-                self.run_autostart();
+                let detail = match &last_err {
+                    Some((n, e)) => format!("Xwayland not started on :0–:9 (last tried :{n}, {binary}): {e}"),
+                    None => format!("Xwayland not started on :0–:9 ({binary})"),
+                };
+                if self.xdisplay.is_some() {
+                    // #ERR-38: a restart that failed — keep the cause in the report.
+                    tracing::error!("{detail}");
+                    self.person_x11.fresh_display = true;
+                    self.person_xwayland_ended();
+                } else {
+                    tracing::warn!("{detail}");
+                    self.run_autostart();
+                }
                 return;
             }
         };
@@ -325,7 +371,7 @@ impl Ede {
     /// and it starts again on the same display with the same cookie file,
     /// later the more often it died young. A log line and an error report
     /// each time, until it is a crash loop. #ERR-38: one that never became
-    /// ready starts again on any free display.
+    /// ready starts again on any free one-digit display.
     fn person_xwayland_ended(&mut self) {
         let display = self.xdisplay;
         let surfaces: Vec<X11Surface> = self
@@ -885,4 +931,45 @@ impl XwmHandler for Ede {
 /// Xwayland's own client data carries its compositor state.
 pub fn client_compositor_state(client: &smithay::reexports::wayland_server::Client) -> Option<&smithay::wayland::compositor::CompositorClientState> {
     client.get_data::<smithay::xwayland::XWaylandClientData>().map(|d| &d.compositor_state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{person_x_displays, PERSON_X_DISPLAY_MAX};
+
+    /// #EDE-341: production's bound is one digit, hard-coded. The constructor
+    /// ([`crate::state::Ede`]) sets `person_x_display_max` to this constant,
+    /// and only [`super::Ede::set_person_x_display_max_for_tests`] raises it.
+    #[test]
+    fn the_production_display_bound_is_one_digit() {
+        assert_eq!(PERSON_X_DISPLAY_MAX, 9);
+    }
+
+    /// #EDE-341: the person's Xwayland tries one-digit displays only (at the
+    /// production bound), the last-used first, so it never lands in a space's
+    /// range (:10 and up).
+    #[test]
+    fn the_person_tries_only_one_digit_displays_last_used_first() {
+        let m = PERSON_X_DISPLAY_MAX;
+        assert_eq!(person_x_displays(None, false, m), (0..=9).collect::<Vec<_>>());
+        assert_eq!(person_x_displays(Some(3), false, m), vec![3, 0, 1, 2, 4, 5, 6, 7, 8, 9]);
+        // Stale (a failed restart) ignores the last number.
+        assert_eq!(person_x_displays(Some(3), true, m), (0..=9).collect::<Vec<_>>());
+        // A two-digit number is never kept (it is a space's range).
+        assert_eq!(person_x_displays(Some(15), false, m), (0..=9).collect::<Vec<_>>());
+        // Every list is one digit only, never :10 and up, and never empty.
+        for last in [None, Some(0), Some(9), Some(10), Some(42)] {
+            let d = person_x_displays(last, false, m);
+            assert!(!d.is_empty() && d.iter().all(|&n| n <= 9), "{d:?}");
+        }
+    }
+
+    /// #EDE-341: a raised bound (a test on a shared host) widens the range but
+    /// keeps the ordering — the last-used display still first when in range.
+    #[test]
+    fn a_raised_bound_widens_the_range_for_tests() {
+        assert_eq!(person_x_displays(None, false, 99).len(), 100);
+        assert_eq!(person_x_displays(Some(15), false, 99)[0], 15);
+        assert!(person_x_displays(None, false, 99).iter().all(|&n| n <= 99));
+    }
 }

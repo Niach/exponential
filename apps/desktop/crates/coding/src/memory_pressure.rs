@@ -21,6 +21,12 @@ use std::path::{Path, PathBuf};
 /// throttled even below its `memory.high` (reclaim keeps it just under).
 pub const FULL_PRESSURE_PERCENT: f64 = 10.0;
 
+/// "Just under": the share of `memory.high` a slice must hold for its
+/// pressure to count. A cgroup's pressure includes its children's, so one run
+/// stalling at its OWN smaller cap reads as the slice's stall (#EXP-2844: a
+/// CI job at its 8 GB in a 24 GB slice holding 6 GB).
+pub const PRESSURE_HELD_SHARE: f64 = 0.8;
+
 /// The slice (under the user manager) agent runs land in when it is not
 /// `expbg.slice`.
 pub const RUNS_SLICE_ENV: &str = "EXP_RUNS_SLICE";
@@ -32,6 +38,8 @@ pub const DEFAULT_RUNS_SLICE: &str = "expbg.slice";
 pub struct SliceMemory {
     /// The cgroup's last path component (`expbg.slice`).
     pub name: String,
+    /// Its memory reclaim cannot free at once ([`held_bytes`]): clean file
+    /// cache never counts (#EXP-2844).
     pub current: u64,
     pub high: u64,
     /// `full avg10` from `memory.pressure` (0 when unreadable).
@@ -39,9 +47,10 @@ pub struct SliceMemory {
 }
 
 impl SliceMemory {
-    /// Over its `memory.high`, or stalling on memory most of the time.
+    /// Over its `memory.high`, or just under it and stalling on memory.
     pub fn throttled(&self) -> bool {
-        self.current > self.high || self.full_avg10 >= FULL_PRESSURE_PERCENT
+        let near_high = self.current as f64 >= self.high as f64 * PRESSURE_HELD_SHARE;
+        self.current > self.high || (near_high && self.full_avg10 >= FULL_PRESSURE_PERCENT)
     }
 }
 
@@ -77,11 +86,29 @@ pub fn candidates(root: &Path, own: &str, runs_slice: &str) -> Vec<PathBuf> {
     dirs
 }
 
+/// #EXP-2844: `memory.current` minus the clean file cache in `memory.stat`
+/// (`file` - `file_dirty` - `file_writeback`): what reclaim cannot drop at
+/// once. Page cache filling a slice up to its `memory.high` is no shortage
+/// (the kernel only reclaims it past `high`): on 2026-12-16 mint's
+/// `expbg.slice` read 22.4 of 24 GB with 13.9 GB of it cache, and the hold
+/// stopped a live session. Dirty and writeback pages still count; an
+/// unreadable stat = `current` as is.
+pub fn held_bytes(current: u64, memory_stat: Option<&str>) -> u64 {
+    let Some(stat) = memory_stat else { return current };
+    let field = |name: &str| {
+        stat.lines()
+            .find_map(|line| line.strip_prefix(name)?.strip_prefix(' ')?.trim().parse::<u64>().ok())
+            .unwrap_or(0)
+    };
+    let clean = field("file").saturating_sub(field("file_dirty")).saturating_sub(field("file_writeback"));
+    current.saturating_sub(clean)
+}
+
 /// `dir`'s memory, `None` without a numeric `memory.high` (`max` = no limit).
 pub fn read_slice(dir: &Path) -> Option<SliceMemory> {
     let read = |file: &str| std::fs::read_to_string(dir.join(file)).ok();
     let high = read("memory.high")?.trim().parse::<u64>().ok()?;
-    let current = read("memory.current")?.trim().parse::<u64>().ok()?;
+    let current = held_bytes(read("memory.current")?.trim().parse::<u64>().ok()?, read("memory.stat").as_deref());
     let full_avg10 = read("memory.pressure").as_deref().and_then(parse_full_avg10).unwrap_or(0.0);
     let name = dir.file_name()?.to_string_lossy().into_owned();
     Some(SliceMemory { name, current, high, full_avg10 })
@@ -136,12 +163,26 @@ mod tests {
         assert_eq!(other.last().unwrap(), &root.join("user.slice/user-1000.slice/user@1000.service/agents.slice"));
     }
 
+    /// #EXP-2844: clean file cache is no shortage; dirty and writeback pages are.
+    #[test]
+    fn clean_file_cache_never_counts_as_held() {
+        let stat = |file: u64, dirty: u64, writeback: u64| {
+            format!("anon {}\nfile {file}\nkernel 1\nfile_mapped 5\nfile_dirty {dirty}\nfile_writeback {writeback}\n", 4 * GB)
+        };
+        // The 2026-12-16 state: 22.4 GB, 13.9 of it cache.
+        assert_eq!(held_bytes(22_400_000_000, Some(&stat(13_900_000_000, 0, 0))), 8_500_000_000);
+        assert_eq!(held_bytes(20 * GB, Some(&stat(10 * GB, 2 * GB, GB))), 13 * GB, "dirty + writeback still held");
+        assert_eq!(held_bytes(20 * GB, None), 20 * GB, "no stat = current as is");
+        assert_eq!(held_bytes(GB, Some(&stat(3 * GB, 0, 0))), 0, "never below zero");
+    }
+
     #[test]
     fn a_slice_over_its_high_reads_throttled() {
         let slice = |current, full_avg10| SliceMemory { name: "expbg.slice".into(), current, high: 16 * GB, full_avg10 };
         assert!(slice(17_400_000_000, 0.0).throttled(), "the 2026-11-15 state");
         assert!(slice(15 * GB, 75.0).throttled(), "reclaim holds it just under, everything stalls");
         assert!(!slice(12 * GB, 0.2).throttled());
+        assert!(!slice(6 * GB, 75.0).throttled(), "a run stalls at its own cap, the slice has room (#EXP-2844)");
     }
 
     /// The whole read on a fake cgroup tree: the throttled expbg.slice is
@@ -168,6 +209,13 @@ mod tests {
         std::fs::write(expbg.join("memory.current"), "12000000000\n").unwrap();
         std::fs::write(expbg.join("memory.pressure"), "full avg10=0.00 avg60=0 avg300=0 total=0\n").unwrap();
         assert_eq!(throttled_under(&root, own_path, DEFAULT_RUNS_SLICE), None);
+        // #EXP-2844: over its high, but mostly clean cache: not throttled.
+        std::fs::write(expbg.join("memory.current"), "18683000000\n").unwrap();
+        std::fs::write(expbg.join("memory.stat"), "anon 4700000000\nfile 13900000000\nfile_dirty 0\nfile_writeback 0\n").unwrap();
+        assert_eq!(throttled_under(&root, own_path, DEFAULT_RUNS_SLICE), None);
+        // Mostly anon: still throttled, and reads what it holds.
+        std::fs::write(expbg.join("memory.stat"), "anon 17000000000\nfile 1000000000\nfile_dirty 0\nfile_writeback 0\n").unwrap();
+        assert_eq!(throttled_under(&root, own_path, DEFAULT_RUNS_SLICE).map(|slice| slice.current), Some(17_683_000_000));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

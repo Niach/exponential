@@ -2378,9 +2378,7 @@
             1
           ],
           [
-            2
-          ],
-          [
+            2,
             3
           ]
         ],
@@ -2394,7 +2392,7 @@
       }
     },
     {
-      "name": "two culprits",
+      "name": "two culprits: the group after the first one is red and splits again",
       "input": {
         "batch": [
           [
@@ -2431,13 +2429,12 @@
             1
           ],
           [
-            2
-          ],
-          [
+            2,
             3,
             4
           ],
           [
+            2,
             3
           ],
           [
@@ -2687,7 +2684,7 @@
       }
     },
     {
-      "name": "#EXP-2787: a wrong suspect: the rest is red too and bisects, the suspect still runs after it",
+      "name": "#EXP-2787: a wrong suspect: the rest is red too and bisects; its culprit found, the suspect runs with the others",
       "input": {
         "batch": [
           [
@@ -2732,12 +2729,8 @@
             1
           ],
           [
-            2
-          ],
-          [
-            4
-          ],
-          [
+            2,
+            4,
             3
           ]
         ],
@@ -2908,6 +2901,212 @@
         ],
         "failing": [
           2
+        ]
+      }
+    },
+    {
+      "name": "#EXP-2377 (#331, 2026-12-16): one culprit among five: once it is out, the other four land in one run",
+      "input": {
+        "batch": [
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ],
+          [
+            4
+          ],
+          [
+            5
+          ]
+        ],
+        "culprits": [
+          1
+        ],
+        "failFast": true
+      },
+      "expected": {
+        "runs": [
+          [
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          [
+            1,
+            2,
+            3
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            1
+          ],
+          [
+            2,
+            3,
+            4,
+            5
+          ]
+        ],
+        "landed": [
+          2,
+          3,
+          4,
+          5
+        ],
+        "failing": [
+          1
+        ]
+      }
+    },
+    {
+      "name": "#EXP-2377: drift never joins: the units after a drifting one still run one by one",
+      "input": {
+        "batch": [
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ],
+          [
+            4
+          ]
+        ],
+        "culprits": [],
+        "drift": [
+          1,
+          2
+        ],
+        "failFast": true
+      },
+      "expected": {
+        "runs": [
+          [
+            1,
+            2,
+            3,
+            4
+          ],
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ],
+          [
+            4
+          ]
+        ],
+        "landed": [
+          1,
+          3,
+          4
+        ],
+        "failing": [
+          2
+        ]
+      }
+    },
+    {
+      "name": "#EXP-2377: a broken base, all five red: joined once, then half by half",
+      "input": {
+        "batch": [
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ],
+          [
+            4
+          ],
+          [
+            5
+          ]
+        ],
+        "culprits": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "failFast": true
+      },
+      "expected": {
+        "runs": [
+          [
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          [
+            1,
+            2,
+            3
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            1
+          ],
+          [
+            2,
+            3,
+            4,
+            5
+          ],
+          [
+            2,
+            3
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ],
+          [
+            4,
+            5
+          ],
+          [
+            4
+          ],
+          [
+            5
+          ]
+        ],
+        "landed": [],
+        "failing": [
+          1,
+          2,
+          3,
+          4,
+          5
         ]
       }
     }

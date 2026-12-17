@@ -218,6 +218,18 @@ impl RenderOnce for WindowFrame {
                     }),
             })
             .size_full()
+            .when_some(
+                match decorations {
+                    Decorations::Client { tiling } if !tiling.is_tiled() => Some(window_shadow(
+                        window_size,
+                        visual_shadow,
+                        radii,
+                        window.scale_factor(),
+                    )),
+                    _ => None,
+                },
+                |this, shadow| this.child(shadow),
+            )
             .child(
                 div()
                     .cursor(CursorStyle::default())
@@ -231,16 +243,7 @@ impl RenderOnce for WindowFrame {
                             .when(!tiling.top, |div| div.border_t(BORDER_SIZE))
                             .when(!tiling.bottom, |div| div.border_b(BORDER_SIZE))
                             .when(!tiling.left, |div| div.border_l(BORDER_SIZE))
-                            .when(!tiling.right, |div| div.border_r(BORDER_SIZE))
-                            .when(!tiling.is_tiled(), |div| {
-                                div.shadow(vec![gpui::BoxShadow {
-                                    color: Hsla { h: 0., s: 0., l: 0., a: 0.3 },
-                                    blur_radius: visual_shadow / 2.,
-                                    spread_radius: px(0.),
-                                    offset: point(px(0.0), px(0.0)),
-                                    inset: false,
-                                }])
-                            }),
+                            .when(!tiling.right, |div| div.border_r(BORDER_SIZE)),
                     })
                     // EXP-521: NO blanket `on_mouse_move` + `stop_propagation`
                     // here (it rode in with the Zed CSD example in EXP-269).
@@ -264,6 +267,79 @@ impl RenderOnce for WindowFrame {
                 )))
             })
     }
+}
+
+/// #EXP-2555: the window's drop shadow, painted only along the frame's rim.
+///
+/// One `BoxShadow` on the content box shaded every pixel of the window: the
+/// shadow quad spans the whole frame, and its gaussian (four samples per
+/// pixel) ran under all the opaque content too, on every redrawn pixel (a
+/// board switch redraws ~0.6 Mpx: ~0.9 ms of GPU on the Intel rig). The same
+/// shadow is now painted four times, each clipped to one strip of
+/// [`shadow_rim`]; the strips cover every pixel where the shadow shows (the
+/// padding and the rounded corners' notches) and leave out the content's
+/// opaque middle, where nothing of it shows.
+fn window_shadow(window_size: Size<Pixels>, shadow: Pixels, radii: Corners<Pixels>, scale: f32) -> AnyElement {
+    let radius = radii.top_left.max(radii.top_right).max(radii.bottom_right).max(radii.bottom_left);
+    let content = Size::new(window_size.width - shadow * 2., window_size.height - shadow * 2.);
+    // Laid out like the resize overlay: from the padded content box's origin.
+    let frame_origin = point(shadow, shadow);
+    div()
+        .absolute()
+        .size_full()
+        .children(shadow_rim(window_size, shadow, radius, scale).into_iter().map(|strip| {
+            let origin = strip.origin - frame_origin;
+            div()
+                .absolute()
+                .left(origin.x)
+                .top(origin.y)
+                .w(strip.size.width)
+                .h(strip.size.height)
+                .overflow_hidden()
+                .child(
+                    apply_radii(
+                        div()
+                            .absolute()
+                            .left(shadow - strip.origin.x)
+                            .top(shadow - strip.origin.y)
+                            .w(content.width)
+                            .h(content.height),
+                        radii,
+                    )
+                    .shadow(vec![gpui::BoxShadow {
+                        color: Hsla { h: 0., s: 0., l: 0., a: 0.3 },
+                        blur_radius: shadow / 2.,
+                        spread_radius: px(0.),
+                        offset: point(px(0.0), px(0.0)),
+                        inset: false,
+                    }]),
+                )
+        }))
+        .into_any_element()
+}
+
+/// The strips (window coordinates) [`window_shadow`] paints: top and bottom
+/// across the window, left and right between them, each reaching past the
+/// shadow padding by the corner radius plus a pixel, so the corners' notches
+/// are inside. Disjoint, so no pixel is shaded twice, with their edges on
+/// whole device pixels, so no pixel centre sits on the edge of two strips.
+fn shadow_rim(window_size: Size<Pixels>, shadow: Pixels, radius: Pixels, scale: f32) -> [gpui::Bounds<Pixels>; 4] {
+    let scale = scale.max(1. / 64.);
+    let up = |v: Pixels| px((f32::from(v) * scale - 1e-3).ceil() / scale);
+    let down = |v: Pixels| px((f32::from(v) * scale + 1e-3).floor() / scale);
+    let (w, h) = (window_size.width, window_size.height);
+    let depth = up(shadow + radius + px(1.0)).min(down(h / 2.)).min(down(w / 2.));
+    let (bottom, right) = (down(h - depth), down(w - depth));
+    let rect = |x: Pixels, y: Pixels, width: Pixels, height: Pixels| gpui::Bounds {
+        origin: point(x, y),
+        size: Size::new(width.max(px(0.0)), height.max(px(0.0))),
+    };
+    [
+        rect(px(0.0), px(0.0), w, depth),
+        rect(px(0.0), bottom, w, h - bottom),
+        rect(px(0.0), depth, depth, bottom - depth),
+        rect(right, depth, w - right, bottom - depth),
+    ]
 }
 
 fn cursor_style_for_resize_edge(edge: ResizeEdge) -> CursorStyle {
@@ -432,4 +508,124 @@ fn resize_edge(
         return Some(ResizeEdge::Right);
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::AppContext as _;
+
+    /// How many strips hold the device pixel whose centre is `(x, y)`, as
+    /// the GPU clips (both edges inclusive).
+    fn holding(strips: &[gpui::Bounds<Pixels>; 4], scale: f32, x: u32, y: u32) -> usize {
+        let (cx, cy) = ((x as f32 + 0.5) / scale, (y as f32 + 0.5) / scale);
+        strips
+            .iter()
+            .filter(|s| {
+                let (x0, y0) = (f32::from(s.origin.x), f32::from(s.origin.y));
+                let (x1, y1) = (x0 + f32::from(s.size.width), y0 + f32::from(s.size.height));
+                cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1
+            })
+            .count()
+    }
+
+    /// #EXP-2555: every pixel the shadow can show on (the padding and the
+    /// rounded corners' notches: within shadow + radius of an edge) is shaded
+    /// exactly once, the content's middle never, at every common scale.
+    #[test]
+    fn the_rim_shades_the_edge_once_and_skips_the_middle() {
+        let (shadow, radius) = (px(12.0), px(12.0));
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            // A window's device size is whole pixels.
+            let (w, h) = (1601u32, 1003u32);
+            let size = Size::new(px(w as f32 / scale), px(h as f32 / scale));
+            let strips = shadow_rim(size, shadow, radius, scale);
+            let edge = (f32::from(shadow + radius) * scale).ceil() as u32 + 1;
+            let middle = (f32::from(shadow + radius + px(1.0)) * scale).ceil() as u32 + 1;
+            let mut shaded = 0u64;
+            for y in 0..h {
+                for x in 0..w {
+                    let n = holding(&strips, scale, x, y);
+                    assert!(n <= 1, "pixel {x},{y} at {scale}x is shaded {n} times");
+                    let near = x < edge || y < edge || x + edge >= w || y + edge >= h;
+                    assert!(!near || n == 1, "edge pixel {x},{y} at {scale}x is not shaded");
+                    let inside = x > middle && y > middle && x + middle < w && y + middle < h;
+                    assert!(!inside || n == 0, "middle pixel {x},{y} at {scale}x is shaded");
+                    shaded += n as u64;
+                }
+            }
+            assert!(shaded * 6 < (w * h) as u64, "{shaded} of {} pixels at {scale}x", w * h);
+        }
+    }
+
+    struct ShadowProbe {
+        rim: bool,
+    }
+
+    impl gpui::Render for ShadowProbe {
+        fn render(&mut self, window: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let (shadow, radii) = (px(12.0), Corners::all(FRAME_RADIUS));
+            let size = window.viewport_size();
+            let content = apply_radii(div().flex_1().min_h_0().overflow_hidden().bg(gpui::rgb(0x1c1c20)), radii)
+                .border_1()
+                .border_color(gpui::rgb(0x34343a))
+                .child(div().m(px(40.0)).size(px(60.0)).bg(gpui::rgb(0x6b8cff)));
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .p(shadow)
+                .bg(gpui::rgb(0xe8e4dc))
+                .when(self.rim, |this| this.child(window_shadow(size, shadow, radii, window.scale_factor())))
+                .child(if self.rim {
+                    content
+                } else {
+                    content.shadow(vec![gpui::BoxShadow {
+                        color: Hsla { h: 0., s: 0., l: 0., a: 0.3 },
+                        blur_radius: shadow / 2.,
+                        spread_radius: px(0.),
+                        offset: point(px(0.0), px(0.0)),
+                        inset: false,
+                    }])
+                })
+        }
+    }
+
+    /// #EXP-2555: on the GPU (mint: NVIDIA Vulkan, the IDE's adapter there;
+    /// `ZED_DEVICE_ID` picks another), the rim's four clipped shadows draw
+    /// the pixels the one whole shadow drew, over a light ground where every
+    /// shade of it shows.
+    #[test]
+    fn the_rim_draws_what_the_whole_shadow_drew() {
+        if !crate::shell_bench::gpu_or_skip("the_rim_draws_what_the_whole_shadow_drew") {
+            return;
+        }
+        let mut cx = crate::shell_bench::headless();
+        let mut shot = |rim: bool| {
+            let window: gpui::AnyWindowHandle = cx
+                .open_window(Size::new(px(400.0), px(300.0)), |_, cx| cx.new(|_| ShadowProbe { rim }))
+                .expect("a headless window")
+                .into();
+            cx.run_until_parked();
+            cx.update_window(window, |_, window, _| window.render_to_image()).unwrap().expect("a frame's pixels")
+        };
+        let (whole, rim) = (shot(false), shot(true));
+        assert_eq!(whole.dimensions(), rim.dimensions());
+        let differing: Vec<_> = whole.enumerate_pixels().filter(|(x, y, p)| rim.get_pixel(*x, *y) != *p).map(|(x, y, _)| (x, y)).take(8).collect();
+        assert!(differing.is_empty(), "the rim's pixels differ from the whole shadow's at {differing:?}");
+        // The shadow shows: the padding is darker than the ground.
+        assert_ne!(whole.get_pixel(6, 150), whole.get_pixel(0, 0), "no shadow drawn");
+    }
+
+    #[test]
+    fn a_tiny_window_is_all_rim() {
+        let strips = shadow_rim(Size::new(px(40.0), px(30.0)), px(12.0), px(12.0), 1.0);
+        let area: f32 = strips.iter().map(|s| f32::from(s.size.width) * f32::from(s.size.height)).sum();
+        assert_eq!(area, 40.0 * 30.0);
+        for y in 0..30 {
+            for x in 0..40 {
+                assert_eq!(holding(&strips, 1.0, x, y), 1, "{x},{y}");
+            }
+        }
+    }
 }

@@ -18,6 +18,7 @@ import { Route as Char91DotwellKnownChar93AppleAppSiteAssociationRouteImport } f
 import { Route as Char91DotwellKnownChar93AssetlinksChar91DotChar93jsonRouteImport } from './routes/[.well-known]/assetlinks[.]json'
 import { Route as Char91DotwellKnownChar93OauthAuthorizationServerRouteImport } from './routes/[.well-known]/oauth-authorization-server'
 import { Route as Char91DotwellKnownChar93OauthProtectedResourceRouteImport } from './routes/[.well-known]/oauth-protected-resource'
+import { Route as Char91DotwellKnownChar93OpenaiAppsChallengeRouteImport } from './routes/[.well-known]/openai-apps-challenge'
 import { Route as AppAssistantRouteImport } from './routes/_app/assistant'
 import { Route as AppChatsRouteImport } from './routes/_app/chats'
 import { Route as AppCiRouteImport } from './routes/_app/ci'
@@ -72,6 +73,7 @@ import { Route as ApiMcpEventsSubscriptionIdRouteImport } from './routes/api/mcp
 import { Route as ApiMcpOauthCallbackRouteImport } from './routes/api/mcp-oauth/callback'
 import { Route as ApiMcpOauthClientDotjsonRouteImport } from './routes/api/mcp-oauth/client[.]json'
 import { Route as ApiMcpAppsRouteImport } from './routes/api/mcp_/apps'
+import { Route as ApiMcpPluginRouteImport } from './routes/api/mcp_/plugin'
 import { Route as ApiMonitoringIndexRouteImport } from './routes/api/monitoring/index'
 import { Route as ApiMonitoringConfigRouteImport } from './routes/api/monitoring/config'
 import { Route as ApiShapesSplatRouteImport } from './routes/api/shapes/$'
@@ -148,6 +150,7 @@ import { Route as ApiDownloadDesktopOsRouteImport } from './routes/api/download/
 import { Route as ApiEcodeGitOpRouteImport } from './routes/api/ecode/git/$op'
 import { Route as ApiIssueDraftsDraftIdFilesRouteImport } from './routes/api/issue-drafts/$draftId/files'
 import { Route as ApiIssuesIssueIdFilesRouteImport } from './routes/api/issues/$issueId/files'
+import { Route as ApiMcpPluginAuthorizeRouteImport } from './routes/api/mcp_/plugin_/authorize'
 import { Route as ApiMcpUploadsTokenRouteImport } from './routes/api/mcp_/uploads/$token'
 import { Route as ApiSessionsSessionIdFilesRouteImport } from './routes/api/sessions/$sessionId/files'
 import { Route as ApiTeamsTeamIdIconRouteImport } from './routes/api/teams/$teamId/icon'
@@ -188,6 +191,7 @@ import { Route as TTeamSlugSettingsStorageRouteImport } from './routes/t/$teamSl
 import { Route as TTeamSlugSettingsVoiceRouteImport } from './routes/t/$teamSlug/settings/voice'
 import { Route as TTeamSlugSettingsWidgetRouteImport } from './routes/t/$teamSlug/settings/widget'
 import { Route as Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRouteImport } from './routes/[.well-known]/oauth-protected-resource_/api/mcp/apps'
+import { Route as Char91DotwellKnownChar93OauthProtectedResourceApiMcpPluginRouteImport } from './routes/[.well-known]/oauth-protected-resource_/api/mcp/plugin'
 import { Route as ApiAppsHooksAppIdNameRouteImport } from './routes/api/apps/hooks/$appId/$name'
 import { Route as TTeamSlugAppsAppSlugScreenRouteImport } from './routes/t/$teamSlug/apps/$appSlug/$screen'
 import { Route as TTeamSlugBoardsBoardSlugIndexRouteImport } from './routes/t/$teamSlug/boards/$boardSlug/index'
@@ -262,6 +266,12 @@ const Char91DotwellKnownChar93OauthProtectedResourceRoute =
   Char91DotwellKnownChar93OauthProtectedResourceRouteImport.update({
     id: '/.well-known/oauth-protected-resource',
     path: '/.well-known/oauth-protected-resource',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const Char91DotwellKnownChar93OpenaiAppsChallengeRoute =
+  Char91DotwellKnownChar93OpenaiAppsChallengeRouteImport.update({
+    id: '/.well-known/openai-apps-challenge',
+    path: '/.well-known/openai-apps-challenge',
     getParentRoute: () => rootRouteImport,
   } as any)
 const AppAssistantRoute = AppAssistantRouteImport.update({
@@ -541,6 +551,11 @@ const ApiMcpOauthClientDotjsonRoute =
 const ApiMcpAppsRoute = ApiMcpAppsRouteImport.update({
   id: '/api/mcp_/apps',
   path: '/api/mcp/apps',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMcpPluginRoute = ApiMcpPluginRouteImport.update({
+  id: '/api/mcp_/plugin',
+  path: '/api/mcp/plugin',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiMonitoringIndexRoute = ApiMonitoringIndexRouteImport.update({
@@ -937,6 +952,11 @@ const ApiIssuesIssueIdFilesRoute = ApiIssuesIssueIdFilesRouteImport.update({
   path: '/api/issues/$issueId/files',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMcpPluginAuthorizeRoute = ApiMcpPluginAuthorizeRouteImport.update({
+  id: '/api/mcp_/plugin_/authorize',
+  path: '/api/mcp/plugin/authorize',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiMcpUploadsTokenRoute = ApiMcpUploadsTokenRouteImport.update({
   id: '/api/mcp_/uploads/$token',
   path: '/api/mcp/uploads/$token',
@@ -1155,6 +1175,12 @@ const Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute =
     path: '/.well-known/oauth-protected-resource/api/mcp/apps',
     getParentRoute: () => rootRouteImport,
   } as any)
+const Char91DotwellKnownChar93OauthProtectedResourceApiMcpPluginRoute =
+  Char91DotwellKnownChar93OauthProtectedResourceApiMcpPluginRouteImport.update({
+    id: '/.well-known/oauth-protected-resource_/api/mcp/plugin',
+    path: '/.well-known/oauth-protected-resource/api/mcp/plugin',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiAppsHooksAppIdNameRoute = ApiAppsHooksAppIdNameRouteImport.update({
   id: '/api/apps/hooks/$appId/$name',
   path: '/api/apps/hooks/$appId/$name',
@@ -1334,6 +1360,7 @@ export interface FileRoutesByFullPath {
   '/.well-known/assetlinks.json': typeof Char91DotwellKnownChar93AssetlinksChar91DotChar93jsonRoute
   '/.well-known/oauth-authorization-server': typeof Char91DotwellKnownChar93OauthAuthorizationServerRoute
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  '/.well-known/openai-apps-challenge': typeof Char91DotwellKnownChar93OpenaiAppsChallengeRoute
   '/assistant': typeof AppAssistantRoute
   '/chats': typeof AppChatsRoute
   '/ci': typeof AppCiRoute
@@ -1383,6 +1410,7 @@ export interface FileRoutesByFullPath {
   '/api/mcp-oauth/callback': typeof ApiMcpOauthCallbackRoute
   '/api/mcp-oauth/client.json': typeof ApiMcpOauthClientDotjsonRoute
   '/api/mcp/apps': typeof ApiMcpAppsRoute
+  '/api/mcp/plugin': typeof ApiMcpPluginRoute
   '/api/monitoring/config': typeof ApiMonitoringConfigRoute
   '/api/shapes/$': typeof ApiShapesSplatRoute
   '/api/shapes/agents': typeof ApiShapesAgentsRoute
@@ -1460,6 +1488,7 @@ export interface FileRoutesByFullPath {
   '/api/ecode/git/$op': typeof ApiEcodeGitOpRoute
   '/api/issue-drafts/$draftId/files': typeof ApiIssueDraftsDraftIdFilesRoute
   '/api/issues/$issueId/files': typeof ApiIssuesIssueIdFilesRoute
+  '/api/mcp/plugin/authorize': typeof ApiMcpPluginAuthorizeRoute
   '/api/mcp/uploads/$token': typeof ApiMcpUploadsTokenRoute
   '/api/sessions/$sessionId/files': typeof ApiSessionsSessionIdFilesRoute
   '/api/teams/$teamId/icon': typeof ApiTeamsTeamIdIconRoute
@@ -1501,6 +1530,7 @@ export interface FileRoutesByFullPath {
   '/t/$teamSlug/inbox/': typeof TTeamSlugInboxIndexRoute
   '/t/$teamSlug/settings/': typeof TTeamSlugSettingsIndexRoute
   '/.well-known/oauth-protected-resource/api/mcp/apps': typeof Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute
+  '/.well-known/oauth-protected-resource/api/mcp/plugin': typeof Char91DotwellKnownChar93OauthProtectedResourceApiMcpPluginRoute
   '/api/apps/hooks/$appId/$name': typeof ApiAppsHooksAppIdNameRoute
   '/t/$teamSlug/apps/$appSlug/$screen': typeof TTeamSlugAppsAppSlugScreenRoute
   '/t/$teamSlug/boards/$boardSlug/flow': typeof TTeamSlugBoardsBoardSlugFlowRoute
@@ -1538,6 +1568,7 @@ export interface FileRoutesByTo {
   '/.well-known/assetlinks.json': typeof Char91DotwellKnownChar93AssetlinksChar91DotChar93jsonRoute
   '/.well-known/oauth-authorization-server': typeof Char91DotwellKnownChar93OauthAuthorizationServerRoute
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  '/.well-known/openai-apps-challenge': typeof Char91DotwellKnownChar93OpenaiAppsChallengeRoute
   '/assistant': typeof AppAssistantRoute
   '/chats': typeof AppChatsRoute
   '/ci': typeof AppCiRoute
@@ -1586,6 +1617,7 @@ export interface FileRoutesByTo {
   '/api/mcp-oauth/callback': typeof ApiMcpOauthCallbackRoute
   '/api/mcp-oauth/client.json': typeof ApiMcpOauthClientDotjsonRoute
   '/api/mcp/apps': typeof ApiMcpAppsRoute
+  '/api/mcp/plugin': typeof ApiMcpPluginRoute
   '/api/monitoring/config': typeof ApiMonitoringConfigRoute
   '/api/shapes/$': typeof ApiShapesSplatRoute
   '/api/shapes/agents': typeof ApiShapesAgentsRoute
@@ -1663,6 +1695,7 @@ export interface FileRoutesByTo {
   '/api/ecode/git/$op': typeof ApiEcodeGitOpRoute
   '/api/issue-drafts/$draftId/files': typeof ApiIssueDraftsDraftIdFilesRoute
   '/api/issues/$issueId/files': typeof ApiIssuesIssueIdFilesRoute
+  '/api/mcp/plugin/authorize': typeof ApiMcpPluginAuthorizeRoute
   '/api/mcp/uploads/$token': typeof ApiMcpUploadsTokenRoute
   '/api/sessions/$sessionId/files': typeof ApiSessionsSessionIdFilesRoute
   '/api/teams/$teamId/icon': typeof ApiTeamsTeamIdIconRoute
@@ -1704,6 +1737,7 @@ export interface FileRoutesByTo {
   '/t/$teamSlug/inbox': typeof TTeamSlugInboxIndexRoute
   '/t/$teamSlug/settings': typeof TTeamSlugSettingsIndexRoute
   '/.well-known/oauth-protected-resource/api/mcp/apps': typeof Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute
+  '/.well-known/oauth-protected-resource/api/mcp/plugin': typeof Char91DotwellKnownChar93OauthProtectedResourceApiMcpPluginRoute
   '/api/apps/hooks/$appId/$name': typeof ApiAppsHooksAppIdNameRoute
   '/t/$teamSlug/apps/$appSlug/$screen': typeof TTeamSlugAppsAppSlugScreenRoute
   '/t/$teamSlug/boards/$boardSlug/flow': typeof TTeamSlugBoardsBoardSlugFlowRoute
@@ -1747,6 +1781,7 @@ export interface FileRoutesById {
   '/.well-known/assetlinks.json': typeof Char91DotwellKnownChar93AssetlinksChar91DotChar93jsonRoute
   '/.well-known/oauth-authorization-server': typeof Char91DotwellKnownChar93OauthAuthorizationServerRoute
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  '/.well-known/openai-apps-challenge': typeof Char91DotwellKnownChar93OpenaiAppsChallengeRoute
   '/_app/assistant': typeof AppAssistantRoute
   '/_app/chats': typeof AppChatsRoute
   '/_app/ci': typeof AppCiRoute
@@ -1796,6 +1831,7 @@ export interface FileRoutesById {
   '/api/mcp-oauth/callback': typeof ApiMcpOauthCallbackRoute
   '/api/mcp-oauth/client.json': typeof ApiMcpOauthClientDotjsonRoute
   '/api/mcp_/apps': typeof ApiMcpAppsRoute
+  '/api/mcp_/plugin': typeof ApiMcpPluginRoute
   '/api/monitoring/config': typeof ApiMonitoringConfigRoute
   '/api/shapes/$': typeof ApiShapesSplatRoute
   '/api/shapes/agents': typeof ApiShapesAgentsRoute
@@ -1873,6 +1909,7 @@ export interface FileRoutesById {
   '/api/ecode/git/$op': typeof ApiEcodeGitOpRoute
   '/api/issue-drafts/$draftId/files': typeof ApiIssueDraftsDraftIdFilesRoute
   '/api/issues/$issueId/files': typeof ApiIssuesIssueIdFilesRoute
+  '/api/mcp_/plugin_/authorize': typeof ApiMcpPluginAuthorizeRoute
   '/api/mcp_/uploads/$token': typeof ApiMcpUploadsTokenRoute
   '/api/sessions/$sessionId/files': typeof ApiSessionsSessionIdFilesRoute
   '/api/teams/$teamId/icon': typeof ApiTeamsTeamIdIconRoute
@@ -1914,6 +1951,7 @@ export interface FileRoutesById {
   '/t/$teamSlug/inbox/': typeof TTeamSlugInboxIndexRoute
   '/t/$teamSlug/settings/': typeof TTeamSlugSettingsIndexRoute
   '/.well-known/oauth-protected-resource_/api/mcp/apps': typeof Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute
+  '/.well-known/oauth-protected-resource_/api/mcp/plugin': typeof Char91DotwellKnownChar93OauthProtectedResourceApiMcpPluginRoute
   '/api/apps/hooks/$appId/$name': typeof ApiAppsHooksAppIdNameRoute
   '/t/$teamSlug/apps/$appSlug/$screen': typeof TTeamSlugAppsAppSlugScreenRoute
   '/t/$teamSlug/boards/$boardSlug/flow': typeof TTeamSlugBoardsBoardSlugFlowRoute
@@ -1956,6 +1994,7 @@ export interface FileRouteTypes {
     | '/.well-known/assetlinks.json'
     | '/.well-known/oauth-authorization-server'
     | '/.well-known/oauth-protected-resource'
+    | '/.well-known/openai-apps-challenge'
     | '/assistant'
     | '/chats'
     | '/ci'
@@ -2005,6 +2044,7 @@ export interface FileRouteTypes {
     | '/api/mcp-oauth/callback'
     | '/api/mcp-oauth/client.json'
     | '/api/mcp/apps'
+    | '/api/mcp/plugin'
     | '/api/monitoring/config'
     | '/api/shapes/$'
     | '/api/shapes/agents'
@@ -2082,6 +2122,7 @@ export interface FileRouteTypes {
     | '/api/ecode/git/$op'
     | '/api/issue-drafts/$draftId/files'
     | '/api/issues/$issueId/files'
+    | '/api/mcp/plugin/authorize'
     | '/api/mcp/uploads/$token'
     | '/api/sessions/$sessionId/files'
     | '/api/teams/$teamId/icon'
@@ -2123,6 +2164,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/inbox/'
     | '/t/$teamSlug/settings/'
     | '/.well-known/oauth-protected-resource/api/mcp/apps'
+    | '/.well-known/oauth-protected-resource/api/mcp/plugin'
     | '/api/apps/hooks/$appId/$name'
     | '/t/$teamSlug/apps/$appSlug/$screen'
     | '/t/$teamSlug/boards/$boardSlug/flow'
@@ -2160,6 +2202,7 @@ export interface FileRouteTypes {
     | '/.well-known/assetlinks.json'
     | '/.well-known/oauth-authorization-server'
     | '/.well-known/oauth-protected-resource'
+    | '/.well-known/openai-apps-challenge'
     | '/assistant'
     | '/chats'
     | '/ci'
@@ -2208,6 +2251,7 @@ export interface FileRouteTypes {
     | '/api/mcp-oauth/callback'
     | '/api/mcp-oauth/client.json'
     | '/api/mcp/apps'
+    | '/api/mcp/plugin'
     | '/api/monitoring/config'
     | '/api/shapes/$'
     | '/api/shapes/agents'
@@ -2285,6 +2329,7 @@ export interface FileRouteTypes {
     | '/api/ecode/git/$op'
     | '/api/issue-drafts/$draftId/files'
     | '/api/issues/$issueId/files'
+    | '/api/mcp/plugin/authorize'
     | '/api/mcp/uploads/$token'
     | '/api/sessions/$sessionId/files'
     | '/api/teams/$teamId/icon'
@@ -2326,6 +2371,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/inbox'
     | '/t/$teamSlug/settings'
     | '/.well-known/oauth-protected-resource/api/mcp/apps'
+    | '/.well-known/oauth-protected-resource/api/mcp/plugin'
     | '/api/apps/hooks/$appId/$name'
     | '/t/$teamSlug/apps/$appSlug/$screen'
     | '/t/$teamSlug/boards/$boardSlug/flow'
@@ -2368,6 +2414,7 @@ export interface FileRouteTypes {
     | '/.well-known/assetlinks.json'
     | '/.well-known/oauth-authorization-server'
     | '/.well-known/oauth-protected-resource'
+    | '/.well-known/openai-apps-challenge'
     | '/_app/assistant'
     | '/_app/chats'
     | '/_app/ci'
@@ -2417,6 +2464,7 @@ export interface FileRouteTypes {
     | '/api/mcp-oauth/callback'
     | '/api/mcp-oauth/client.json'
     | '/api/mcp_/apps'
+    | '/api/mcp_/plugin'
     | '/api/monitoring/config'
     | '/api/shapes/$'
     | '/api/shapes/agents'
@@ -2494,6 +2542,7 @@ export interface FileRouteTypes {
     | '/api/ecode/git/$op'
     | '/api/issue-drafts/$draftId/files'
     | '/api/issues/$issueId/files'
+    | '/api/mcp_/plugin_/authorize'
     | '/api/mcp_/uploads/$token'
     | '/api/sessions/$sessionId/files'
     | '/api/teams/$teamId/icon'
@@ -2535,6 +2584,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/inbox/'
     | '/t/$teamSlug/settings/'
     | '/.well-known/oauth-protected-resource_/api/mcp/apps'
+    | '/.well-known/oauth-protected-resource_/api/mcp/plugin'
     | '/api/apps/hooks/$appId/$name'
     | '/t/$teamSlug/apps/$appSlug/$screen'
     | '/t/$teamSlug/boards/$boardSlug/flow'
@@ -2576,6 +2626,7 @@ export interface RootRouteChildren {
   Char91DotwellKnownChar93AssetlinksChar91DotChar93jsonRoute: typeof Char91DotwellKnownChar93AssetlinksChar91DotChar93jsonRoute
   Char91DotwellKnownChar93OauthAuthorizationServerRoute: typeof Char91DotwellKnownChar93OauthAuthorizationServerRoute
   Char91DotwellKnownChar93OauthProtectedResourceRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  Char91DotwellKnownChar93OpenaiAppsChallengeRoute: typeof Char91DotwellKnownChar93OpenaiAppsChallengeRoute
   ApiAuthConfigRoute: typeof ApiAuthConfigRoute
   ApiContactRoute: typeof ApiContactRoute
   ApiHealthRoute: typeof ApiHealthRoute
@@ -2603,6 +2654,7 @@ export interface RootRouteChildren {
   ApiMcpOauthCallbackRoute: typeof ApiMcpOauthCallbackRoute
   ApiMcpOauthClientDotjsonRoute: typeof ApiMcpOauthClientDotjsonRoute
   ApiMcpAppsRoute: typeof ApiMcpAppsRoute
+  ApiMcpPluginRoute: typeof ApiMcpPluginRoute
   ApiMonitoringConfigRoute: typeof ApiMonitoringConfigRoute
   ApiShapesSplatRoute: typeof ApiShapesSplatRoute
   ApiShapesAgentsRoute: typeof ApiShapesAgentsRoute
@@ -2669,11 +2721,13 @@ export interface RootRouteChildren {
   ApiEcodeGitOpRoute: typeof ApiEcodeGitOpRoute
   ApiIssueDraftsDraftIdFilesRoute: typeof ApiIssueDraftsDraftIdFilesRoute
   ApiIssuesIssueIdFilesRoute: typeof ApiIssuesIssueIdFilesRoute
+  ApiMcpPluginAuthorizeRoute: typeof ApiMcpPluginAuthorizeRoute
   ApiMcpUploadsTokenRoute: typeof ApiMcpUploadsTokenRoute
   ApiSessionsSessionIdFilesRoute: typeof ApiSessionsSessionIdFilesRoute
   ApiTeamsTeamIdIconRoute: typeof ApiTeamsTeamIdIconRoute
   ApiTeamsTeamIdSessionFilesRoute: typeof ApiTeamsTeamIdSessionFilesRoute
   Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute
+  Char91DotwellKnownChar93OauthProtectedResourceApiMcpPluginRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceApiMcpPluginRoute
   ApiAppsHooksAppIdNameRoute: typeof ApiAppsHooksAppIdNameRoute
   ApiAppsHooksDeviceHookSplatRoute: typeof ApiAppsHooksDeviceHookSplatRoute
   ApiReposRepositoryIdRawRefSplatRoute: typeof ApiReposRepositoryIdRawRefSplatRoute
@@ -2742,6 +2796,13 @@ declare module '@tanstack/react-router' {
       path: '/.well-known/oauth-protected-resource'
       fullPath: '/.well-known/oauth-protected-resource'
       preLoaderRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/.well-known/openai-apps-challenge': {
+      id: '/.well-known/openai-apps-challenge'
+      path: '/.well-known/openai-apps-challenge'
+      fullPath: '/.well-known/openai-apps-challenge'
+      preLoaderRoute: typeof Char91DotwellKnownChar93OpenaiAppsChallengeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/assistant': {
@@ -3120,6 +3181,13 @@ declare module '@tanstack/react-router' {
       path: '/api/mcp/apps'
       fullPath: '/api/mcp/apps'
       preLoaderRoute: typeof ApiMcpAppsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/mcp_/plugin': {
+      id: '/api/mcp_/plugin'
+      path: '/api/mcp/plugin'
+      fullPath: '/api/mcp/plugin'
+      preLoaderRoute: typeof ApiMcpPluginRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/monitoring/': {
@@ -3654,6 +3722,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiIssuesIssueIdFilesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/mcp_/plugin_/authorize': {
+      id: '/api/mcp_/plugin_/authorize'
+      path: '/api/mcp/plugin/authorize'
+      fullPath: '/api/mcp/plugin/authorize'
+      preLoaderRoute: typeof ApiMcpPluginAuthorizeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/mcp_/uploads/$token': {
       id: '/api/mcp_/uploads/$token'
       path: '/api/mcp/uploads/$token'
@@ -3932,6 +4007,13 @@ declare module '@tanstack/react-router' {
       path: '/.well-known/oauth-protected-resource/api/mcp/apps'
       fullPath: '/.well-known/oauth-protected-resource/api/mcp/apps'
       preLoaderRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/.well-known/oauth-protected-resource_/api/mcp/plugin': {
+      id: '/.well-known/oauth-protected-resource_/api/mcp/plugin'
+      path: '/.well-known/oauth-protected-resource/api/mcp/plugin'
+      fullPath: '/.well-known/oauth-protected-resource/api/mcp/plugin'
+      preLoaderRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceApiMcpPluginRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/apps/hooks/$appId/$name': {
@@ -4417,6 +4499,8 @@ const rootRouteChildren: RootRouteChildren = {
     Char91DotwellKnownChar93OauthAuthorizationServerRoute,
   Char91DotwellKnownChar93OauthProtectedResourceRoute:
     Char91DotwellKnownChar93OauthProtectedResourceRoute,
+  Char91DotwellKnownChar93OpenaiAppsChallengeRoute:
+    Char91DotwellKnownChar93OpenaiAppsChallengeRoute,
   ApiAuthConfigRoute: ApiAuthConfigRoute,
   ApiContactRoute: ApiContactRoute,
   ApiHealthRoute: ApiHealthRoute,
@@ -4444,6 +4528,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiMcpOauthCallbackRoute: ApiMcpOauthCallbackRoute,
   ApiMcpOauthClientDotjsonRoute: ApiMcpOauthClientDotjsonRoute,
   ApiMcpAppsRoute: ApiMcpAppsRoute,
+  ApiMcpPluginRoute: ApiMcpPluginRoute,
   ApiMonitoringConfigRoute: ApiMonitoringConfigRoute,
   ApiShapesSplatRoute: ApiShapesSplatRoute,
   ApiShapesAgentsRoute: ApiShapesAgentsRoute,
@@ -4511,12 +4596,15 @@ const rootRouteChildren: RootRouteChildren = {
   ApiEcodeGitOpRoute: ApiEcodeGitOpRoute,
   ApiIssueDraftsDraftIdFilesRoute: ApiIssueDraftsDraftIdFilesRoute,
   ApiIssuesIssueIdFilesRoute: ApiIssuesIssueIdFilesRoute,
+  ApiMcpPluginAuthorizeRoute: ApiMcpPluginAuthorizeRoute,
   ApiMcpUploadsTokenRoute: ApiMcpUploadsTokenRoute,
   ApiSessionsSessionIdFilesRoute: ApiSessionsSessionIdFilesRoute,
   ApiTeamsTeamIdIconRoute: ApiTeamsTeamIdIconRoute,
   ApiTeamsTeamIdSessionFilesRoute: ApiTeamsTeamIdSessionFilesRoute,
   Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute:
     Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute,
+  Char91DotwellKnownChar93OauthProtectedResourceApiMcpPluginRoute:
+    Char91DotwellKnownChar93OauthProtectedResourceApiMcpPluginRoute,
   ApiAppsHooksAppIdNameRoute: ApiAppsHooksAppIdNameRoute,
   ApiAppsHooksDeviceHookSplatRoute: ApiAppsHooksDeviceHookSplatRoute,
   ApiReposRepositoryIdRawRefSplatRoute: ApiReposRepositoryIdRawRefSplatRoute,

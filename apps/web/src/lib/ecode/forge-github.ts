@@ -37,7 +37,7 @@ import {
   type GitHubFetch,
   type PullFile,
 } from "@/lib/integrations/github-pr"
-import { fetchGithubCheckRuns, requiredChecksFor } from "@/lib/integrations/pr-checks"
+import { checkFromGithubRun, fetchGithubCheckRuns, requiredChecksFor, type CheckInput } from "@/lib/integrations/pr-checks"
 import { loadPrFiles } from "@/lib/integrations/pr-files"
 import { inferBaseBranch } from "@/lib/pr-stacks"
 import {
@@ -46,6 +46,7 @@ import {
   type ForgeFile,
   type ForgeMergeOrderedResult,
   type ForgePullRequest,
+  type DispatchedRuns,
   type ForgeRepo,
 } from "@/lib/ecode/forge"
 import { checkFromGithubStatus } from "@/lib/ecode/github-status"
@@ -168,13 +169,69 @@ async function call(
   return { res, token }
 }
 
+/** The run a dispatch started: 200 names it (`return_run_details`), 204 not. */
+async function startedRunId(res: Response): Promise<string | null> {
+  if (res.status !== 200) return null
+  const data = (await res.json().catch(() => null)) as { workflow_run_id?: number } | null
+  return data?.workflow_run_id ? String(data.workflow_run_id) : null
+}
+
 /** #EXP-2787: the workflow runs at `sha` (newest attempt each); [] = none
  *  or unreadable. */
-async function workflowRunsAt(repo: ForgeRepo, sha: string): Promise<Array<{ id?: number; status?: string | null; conclusion?: string | null }>> {
+async function workflowRunsAt(repo: ForgeRepo, sha: string, only?: DispatchedRuns): Promise<WorkflowRun[]> {
+  if (only) return (await dispatchedRunsAt(repo, sha, only)) ?? []
   const { res } = await call(repo, `/repos/${repo.fullName}/actions/runs?head_sha=${encodeURIComponent(sha)}&per_page=100`)
   if (!res.ok) return []
-  const data = (await res.json().catch(() => null)) as { workflow_runs?: Array<{ id?: number; status?: string | null; conclusion?: string | null }> } | null
+  const data = (await res.json().catch(() => null)) as { workflow_runs?: WorkflowRun[] } | null
   return data?.workflow_runs ?? []
+}
+
+interface WorkflowRun {
+  id?: number
+  status?: string | null
+  conclusion?: string | null
+  event?: string
+  head_branch?: string | null
+  head_sha?: string
+  repository?: { id?: number } | null
+  head_repository?: { id?: number } | null
+}
+
+/** #EXP-2866: the runs at `sha` a train started itself (`DispatchedRuns`),
+ *  newest attempt each: a re-run keeps its run's id. Null = unreadable. */
+async function dispatchedRunsAt(repo: ForgeRepo, sha: string, only: DispatchedRuns): Promise<WorkflowRun[] | null> {
+  const query = `event=workflow_dispatch&branch=${encodeURIComponent(only.branch)}&head_sha=${encodeURIComponent(sha)}&per_page=100`
+  const { res } = await call(repo, `/repos/${repo.fullName}/actions/runs?${query}`)
+  if (!res.ok) return null
+  const data = (await res.json().catch(() => null)) as { workflow_runs?: WorkflowRun[] } | null
+  if (!data) return null
+  return (data.workflow_runs ?? []).filter(
+    (run) =>
+      typeof run.id === `number` &&
+      run.event === `workflow_dispatch` &&
+      run.head_branch === only.branch &&
+      run.head_sha === sha &&
+      typeof run.repository?.id === `number` &&
+      run.head_repository?.id === run.repository.id &&
+      (only.runIds.length === 0 || only.runIds.includes(String(run.id)))
+  )
+}
+
+const RUN_JOBS_MAX_PAGES = 10
+
+/** The jobs of one workflow run's newest attempt, as checks (GitHub names a
+ *  job's check run after the job). Null = unreadable, or more than it reads. */
+async function runJobs(repo: ForgeRepo, runId: number): Promise<CheckInput[] | null> {
+  const checks: CheckInput[] = []
+  for (let page = 1; page <= RUN_JOBS_MAX_PAGES; page++) {
+    const { res } = await call(repo, `/repos/${repo.fullName}/actions/runs/${runId}/jobs?filter=latest&per_page=100&page=${page}`)
+    if (!res.ok) return null
+    const data = (await res.json().catch(() => null)) as { jobs?: Array<Parameters<typeof checkFromGithubRun>[0]> } | null
+    if (!data?.jobs) return null
+    checks.push(...data.jobs.flatMap((job) => checkFromGithubRun(job) ?? []))
+    if (data.jobs.length < 100) return checks
+  }
+  return null
 }
 
 /** #EXP-2225: the code reads over the same transport (GraphQL POSTs are
@@ -516,12 +573,7 @@ export const githubForge: Forge & {
       return { ok: false, missing: res.status === 403 && /not accessible by integration/i.test(message), message }
     }
     // 200 with the run's id (return_run_details), or 204 without a body.
-    let runRef: string | null = null
-    if (res.status === 200) {
-      const data = (await res.json().catch(() => null)) as { workflow_run_id?: number } | null
-      if (data?.workflow_run_id) runRef = String(data.workflow_run_id)
-    }
-    return { ok: true, runRef }
+    return { ok: true, runRef: await startedRunId(res) }
   },
 
   // #EXP-2534: a hosted repo's train starts its mirror's workflows like
@@ -529,9 +581,10 @@ export const githubForge: Forge & {
   async dispatchWorkflow(repo, { workflow, ref, inputs }) {
     const { res } = await call(repo, `/repos/${repo.fullName}/actions/workflows/${encodeURIComponent(workflow)}/dispatches`, {
       method: `POST`,
-      body: { ref, inputs },
+      body: { ref, inputs, return_run_details: true },
     })
     if (!res.ok) throw new Error(`GitHub refused to start ${workflow} on ${repo.fullName}@${ref} (${res.status}): ${await githubErrorMessage(res)}`)
+    return { runId: await startedRunId(res) }
   },
 
   // #EXP-2334: the pipeline's branch goes with its run (404/422 = gone).
@@ -561,9 +614,22 @@ export const githubForge: Forge & {
     return { outcome: null, finished: data.status === `completed` }
   },
 
-  async checksAt(repo, sha) {
+  async checksAt(repo, sha, only) {
     const token = await tokenOf(repo)
     if (!token) return null
+    if (only) {
+      // #EXP-2866: a bridged train counts its own runs' jobs, nothing else
+      // at the commit.
+      const runs = await dispatchedRunsAt(repo, sha, only)
+      if (!runs) return null
+      const own: CheckInput[] = []
+      for (const run of runs) {
+        const jobs = await runJobs(repo, run.id!)
+        if (!jobs) return null
+        own.push(...jobs)
+      }
+      return own
+    }
     const read = await fetchGithubCheckRuns(repo.fullName, sha, token, deps)
     if (!read) return null
     const checks: TrainCheck[] = read.checks.map((c) => ({ name: c.name, status: c.status, conclusion: c.conclusion }))
@@ -581,9 +647,9 @@ export const githubForge: Forge & {
 
   // #EXP-2787: a failed train stops its other jobs (Android ~25 min) and
   // retries only its red runs, on the repo or a bridged train's mirror.
-  async cancelRunsAt(repo, sha) {
+  async cancelRunsAt(repo, sha, only) {
     let asked = 0
-    for (const run of await workflowRunsAt(repo, sha)) {
+    for (const run of await workflowRunsAt(repo, sha, only)) {
       if (run.status === `completed` || typeof run.id !== `number`) continue
       const { res } = await call(repo, `/repos/${repo.fullName}/actions/runs/${run.id}/cancel`, { method: `POST` })
       // 409 = it finished meanwhile.
@@ -593,9 +659,9 @@ export const githubForge: Forge & {
     return asked
   },
 
-  async retryFailedRunsAt(repo, sha) {
+  async retryFailedRunsAt(repo, sha, only) {
     let started = 0
-    for (const run of await workflowRunsAt(repo, sha)) {
+    for (const run of await workflowRunsAt(repo, sha, only)) {
       if (run.status !== `completed` || typeof run.id !== `number`) continue
       if (run.conclusion === `success` || run.conclusion === `skipped` || run.conclusion === `neutral`) continue
       const { res } = await call(repo, `/repos/${repo.fullName}/actions/runs/${run.id}/rerun-failed-jobs`, { method: `POST` })
@@ -605,7 +671,11 @@ export const githubForge: Forge & {
     return started
   },
 
-  async checksSettled(repo, sha) {
+  async checksSettled(repo, sha, only) {
+    if (only) {
+      const runs = await dispatchedRunsAt(repo, sha, only)
+      return runs && runs.length > 0 && runs.every((run) => run.status === `completed` && [`success`, `skipped`, `neutral`].includes(run.conclusion ?? ``))
+    }
     const { res } = await call(repo, `/repos/${repo.fullName}/commits/${encodeURIComponent(sha)}/check-suites?per_page=100`)
     if (!res.ok) return null
     const data = (await res.json().catch(() => null)) as {

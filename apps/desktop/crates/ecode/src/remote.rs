@@ -8,8 +8,13 @@ use std::path::Path;
 
 use crate::{CredentialSource, Credentials, GitCommand, Result};
 
-/// #EXP-2176: refs a mirror or an import never carries (the merge train's).
-pub const MIRROR_EXCLUDED: &[&str] = &["refs/heads/exp-train/*"];
+/// #EXP-2176: the merge train's refs: no mirror or import carries them.
+pub const TRAIN_REFS: &str = "refs/heads/exp-train/*";
+
+/// Refs a mirror never pushes nor prunes: the merge train's, and (#EXP-2833)
+/// the `exp/leftover-<id8>` branches a device parks a session's unpushed work
+/// on: nobody released it, and the mirror may be public.
+pub const MIRROR_EXCLUDED: &[&str] = &[TRAIN_REFS, "refs/heads/exp/leftover-*"];
 
 /// One ref update to push: `src` (a sha or local ref, empty = delete) to `dst`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,7 +95,8 @@ impl<C: CredentialSource> GitRemote<C> {
     /// one pushed forced, and every one the repository lacks deleted
     /// (`--prune`). A mirror push (#EXP-1616).
     /// #EXP-2176: the merge train's `exp-train/*` refs are internal: never
-    /// pushed, never pruned (a negative refspec, git 2.29+).
+    /// pushed, never pruned (a negative refspec, git 2.29+); so are the
+    /// devices' leftover branches ([`MIRROR_EXCLUDED`]).
     /// #EXP-2534: `prune` false keeps the remote's own branches (a hand-over
     /// while the other side still takes pushes); only ours are forced.
     pub fn push_mirror(&self, repo: &Path, prune: bool) -> Result<()> {
