@@ -489,6 +489,7 @@ dependencies = [
 name = "arc-tray"
 version = "0.14.210"
 dependencies = [
+ "embed-resource",
  "eui-core",
  "eui-gpui",
  "eui-shot",

@@ -304,7 +304,7 @@ fn main() -> ExitCode {
         "mcp" => commands::mcp::run(rest),
         "members" => commands::members::run(rest),
         "repo" => commands::repo::run(rest),
-        "__tray" => commands::tray::run(),
+        "__tray" => commands::tray::run(rest),
         "__space-daemon" => space::daemon(),
         "__space-save" => space::save(),
         "motion" => commands::motion::run(rest),

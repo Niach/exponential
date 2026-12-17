@@ -77,10 +77,13 @@ struct Tray {
     quitting: Cell<bool>,
 }
 
+/// Started by the system at sign-in: nothing opens by itself.
+const HIDDEN: &str = "--hidden";
+
 impl Tray {
-    fn start_runner(&self) {
+    fn start_runner(&self, hidden: bool) {
         let tx = self.tx.clone();
-        let started = runner::start(move |state| {
+        let started = runner::start(hidden, move |state| {
             let _ = tx.send(Inbound::Runner(state));
         });
         match started {
@@ -314,7 +317,7 @@ impl Tray {
                 let tray = self.clone();
                 cx.spawn(async move |cx| {
                     cx.background_executor().timer(RESTART).await;
-                    tray.start_runner();
+                    tray.start_runner(true);
                 })
                 .detach();
             }
@@ -503,7 +506,7 @@ fn main() {
             copied: Cell::new(None),
             quitting: Cell::new(false),
         });
-        tray.start_runner();
+        tray.start_runner(std::env::args().any(|arg| arg == HIDDEN));
         cx.spawn(async move |cx| {
             let _icon = icon;
             while let Ok(event) = rx.recv_async().await {

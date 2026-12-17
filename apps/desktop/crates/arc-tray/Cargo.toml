@@ -4,14 +4,14 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "#EXP-2808: the ARC tray app and its setup window. Every screen is a genUI template (ui/package.json); what they show comes from `exponential __tray`, the runner's own binary, as JSON lines."
+description = "#EXP-2808: the ARC tray app and its setup window. Every screen is a genUI template (crates/cli/src/commands/tray/ui); what they show comes from `exponential __tray`, the runner's own binary, as JSON lines."
 
 [[bin]]
 name = "arc-tray"
 path = "src/main.rs"
 
 # THE RULE: genUI and gpui, nothing of the runner: what the screens show and
-# what a button does is `crates/cli/src/commands/tray.rs`.
+# what a button does is `crates/cli/src/commands/tray/`.
 [dependencies]
 eui-core = { path = "../eui-core" }
 eui-gpui = { path = "../eui-gpui", default-features = false, features = ["overlay-anchor", "vendored-spinner"] }
@@ -41,6 +41,10 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 # The runner copied out of the bundle loses its download mark.
 libc.workspace = true
 
+[build-dependencies]
+# The icon of ARC.exe, as `app` does it; nothing off Windows.
+embed-resource = "3"
+
 [dev-dependencies]
-# The pictures (tests/shots.rs): the same templates, painted headless.
+# The pictures (tests/screens.rs): the same templates, painted headless.
 eui-shot = { path = "../eui-shot" }
