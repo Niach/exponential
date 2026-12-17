@@ -4202,6 +4202,7 @@ dependencies = [
  "image",
  "indexmap 2.14.0",
  "libc",
+ "naga",
  "reqwest",
  "rustls",
  "serde",

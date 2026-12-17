@@ -864,6 +864,131 @@ fn animation_frames_redraw_only_the_animation() {
     std::mem::forget(_dir);
 }
 
+/// A seed with nothing working or waiting: no run mark's spinner animates.
+#[cfg(target_os = "linux")]
+fn still_shapes(sessions: usize, issues: usize) -> Vec<(&'static str, Vec<serde_json::Value>)> {
+    let mut shapes = seed_shapes_of(sessions, issues);
+    for (shape, rows) in &mut shapes {
+        if *shape == "sessions" {
+            for row in rows.iter_mut() {
+                row["status"] = json!(if row["status"] == "ended" { "ended" } else { "idle" });
+                row["busy"] = json!(false);
+                row["needs_input"] = json!(false);
+                if let Some(digest) = row["digest"].as_object_mut() {
+                    digest.remove("waiting");
+                    digest.remove("waits");
+                }
+            }
+        }
+    }
+    shapes
+}
+
+/// #EXP-2555: a path batch (eUI's icons are paths) rasterizes into a
+/// canvas the size of what it shows. Upstream cleared and resolved a
+/// frame-sized 4x MSAA texture per batch, on every frame however small (two
+/// batches: ~1.4 ms of GPU per frame on mint's iGPU). The pixels are the
+/// ones the frame-sized canvas drew (within one level of 255), for whole
+/// frames and for a hover's partial ones, on whatever adapter the test
+/// machine has (`ZED_DEVICE_ID` picks another).
+#[cfg(target_os = "linux")]
+#[test]
+fn path_canvases_draw_what_a_frame_sized_canvas_drew() {
+    if !gpu_or_skip("path_canvases_draw_what_a_frame_sized_canvas_drew") {
+        return;
+    }
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    // Nothing working or waiting: a run mark's spinner turns between the
+    // kept frame and the upstream one (a board's rows show them).
+    let (mut cx, window, _dir) = open_shell(still_shapes(120, 20));
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let render = |cx: &mut HeadlessAppContext| cx.update_window(window, |_, window, _| window.render_to_image()).unwrap().expect("a frame's pixels");
+    render(&mut cx);
+    // The pixels two images differ in by more than `level` in a channel, and
+    // the box around them.
+    let differ = |a: &image::RgbaImage, b: &image::RgbaImage, level: u8| {
+        assert_eq!(a.dimensions(), b.dimensions());
+        let at: Vec<(u32, u32)> = a.enumerate_pixels().zip(b.pixels()).filter(|((_, _, p), q)| p.0.iter().zip(q.0.iter()).any(|(p, q)| p.abs_diff(*q) > level)).map(|((x, y, _), _)| (x, y)).collect();
+        let span = at.iter().fold(None, |acc: Option<(u32, u32, u32, u32)>, &(x, y)| Some(acc.map_or((x, y, x, y), |(a, b, c, d)| (a.min(x), b.min(y), c.max(x), d.max(y)))));
+        (at.len(), span)
+    };
+    let dump = |when: &str, images: &[(&str, &image::RgbaImage)]| {
+        if let Some(dir) = std::env::var_os("EXP_DIFF_DIR") {
+            for (name, image) in images {
+                image.save(std::path::Path::new(&dir).join(format!("{}-{name}.png", when.replace(' ', "-")))).expect("a diff image");
+            }
+        }
+    };
+    let same_as_frame_sized = |cx: &mut HeadlessAppContext, kept: image::RgbaImage, when: &str| {
+        gpui_wgpu::set_partial_redraw(false);
+        let ours = render(cx);
+        gpui_wgpu::set_path_canvas_whole(true);
+        let upstream = render(cx);
+        gpui_wgpu::set_path_canvas_whole(false);
+        gpui_wgpu::set_partial_redraw(true);
+        // One frame-sized canvas per path batch (a hover's frame can hold two).
+        let whole = gpui_wgpu::last_path_canvas_fraction().expect("the frame draws icons");
+        assert!(whole >= 1.0 && whole.fract() == 0.0, "{when}: the frame-sized canvases drew {whole} windows");
+        // A canvas moves a path's vertices by its origin: NVIDIA's
+        // rasterizer (mint's IDE adapter) shades a few antialiased edge
+        // pixels of a large curve (the Assistant's disc) one level apart.
+        let (paths, paths_at) = differ(&ours, &upstream, 1);
+        let (redraw, redraw_at) = differ(&kept, &ours, 0);
+        if paths + redraw > 0 {
+            dump(when, &[("kept", &kept), ("ours", &ours), ("upstream", &upstream)]);
+        }
+        // The canvases: a whole frame drawn with them is upstream's.
+        assert_eq!(paths, 0, "{when}: {paths} pixels differ by more than a level from frame-sized path canvases, within {paths_at:?}");
+        // The kept frame (partial redraws on small canvases) is the whole one.
+        assert_eq!(redraw, 0, "{when}: the kept frame differs from a whole redraw in {redraw} pixels, within {redraw_at:?}");
+        render(cx);
+    };
+    // A whole frame: the batches' canvases hold their icons, not the window.
+    gpui_wgpu::set_partial_redraw(false);
+    let whole = render(&mut cx);
+    gpui_wgpu::set_partial_redraw(true);
+    let share = gpui_wgpu::last_path_canvas_fraction().expect("the Home draws icons");
+    println!("[lag] a whole frame's path canvases: {:.1} % of the window", share * 100.0);
+    same_as_frame_sized(&mut cx, whole, "a whole frame");
+    // A hover's frames: only the icons in the redrawn row rasterize.
+    let mut most = 0.0f64;
+    for (k, y) in [332., 360., 332.].into_iter().enumerate() {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: point(px(130.), px(y)), pressed_button: None, modifiers: Modifiers::default() }), cx);
+        })
+        .unwrap();
+        drain(&mut cx);
+        let mut last = None;
+        for _ in 0..12 {
+            let at = frames(&spans);
+            std::thread::sleep(Duration::from_millis(17));
+            display_tick(window, &mut cx);
+            if frames(&spans) > at {
+                last = Some(render(&mut cx));
+                most = most.max(gpui_wgpu::last_path_canvas_fraction().unwrap_or(0.0));
+            }
+        }
+        let kept = match last {
+            Some(kept) => kept,
+            None => render(&mut cx),
+        };
+        same_as_frame_sized(&mut cx, kept, &format!("hover {k}"));
+    }
+    println!("[lag] a hover frame's path canvases: at most {:.2} % of the window", most * 100.0);
+    assert!(most <= 0.03, "a hover frame rasterized paths into {:.1} % of the window", most * 100.0);
+    // A board opened: its rows' icons.
+    cx.update_window(window, |_, window, cx| crate::navigation::navigate_from_rail(window, cx, crate::navigation::Screen::BoardIssues { board_id: "b0-0".into() })).unwrap();
+    drain(&mut cx);
+    // Settled: the navigation's transition is over before the two renders.
+    settle_wall_clock(window, &mut cx, &spans);
+    let board = render(&mut cx);
+    same_as_frame_sized(&mut cx, board, "a board opened");
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
 /// #EXP-2555 (the PR gate, machine-independent): ONE frame per session
 /// write, and the Assistant widget's chat view (its `root_chat_view`, the
 /// steer view's cards and suggestions) is not derived again by a write
