@@ -295,7 +295,7 @@ pub mod screen_run {
     /// The body, around the label as shown: only a run with an agent
     /// space "otherwise works" there.
     pub fn body(shown_summary: &str, session: &str, space: bool) -> String {
-        let space_line = if space { " It otherwise works in its own agent space." } else { "" };
+        let space_line = if space { " It otherwise works in its own agent space: a separate desktop, not a security barrier." } else { "" };
         format!("For one run only: \u{201c}{shown_summary}\u{201d} (as the app names it; session {session}).{space_line} {}", take_back_for(space))
     }
 
@@ -404,7 +404,7 @@ pub mod screen_run {
     mod tests {
         #[test]
         fn the_words_are_fixed_and_the_answer_round_trips() {
-            assert_eq!(super::body("Book a table", "ab12cd34", true), "For one run only: \u{201c}Book a table\u{201d} (as the app names it; session ab12cd34). It otherwise works in its own agent space. Stop in the computer-use tray, locking your screen, switching Computer use off or Esc while it types or clicks takes your screen back.");
+            assert_eq!(super::body("Book a table", "ab12cd34", true), "For one run only: \u{201c}Book a table\u{201d} (as the app names it; session ab12cd34). It otherwise works in its own agent space: a separate desktop, not a security barrier. Stop in the computer-use tray, locking your screen, switching Computer use off or Esc while it types or clicks takes your screen back.");
             assert_eq!(super::body("Look at my screen", "ab12cd34", false), "For one run only: \u{201c}Look at my screen\u{201d} (as the app names it; session ab12cd34). Locking your screen, switching Computer use off or Esc while it types or clicks takes your screen back.");
             assert_eq!(super::take_back(&["Mute (ends the conversation)", super::BACK_LOCK]), "Mute (ends the conversation) or locking your screen takes your screen back.");
             assert_eq!(super::take_back(&[super::BACK_LOCK]), "Locking your screen takes your screen back.");

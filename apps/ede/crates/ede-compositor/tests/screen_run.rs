@@ -1159,6 +1159,6 @@ fn the_prompt_names_stop_only_for_a_run_with_a_tray_row() {
     let space = h.with(|ede| ede.screen_run_question(&s("run-space"), "Book a table".into()));
     assert!(space.space);
     let body = screen_run::body(&space.summary, &space.session, space.space);
-    assert!(body.contains("It otherwise works in its own agent space. Stop in the computer-use tray, locking your screen, switching Computer use off or Esc while it types or clicks takes your screen back."), "{body}");
+    assert!(body.contains("It otherwise works in its own agent space: a separate desktop, not a security barrier. Stop in the computer-use tray, locking your screen, switching Computer use off or Esc while it types or clicks takes your screen back."), "{body}");
     assert!(!h.with(|ede| ede.screen_run_question(&s("run-desk"), "x".into())).space, "another session's space is not this run's");
 }
