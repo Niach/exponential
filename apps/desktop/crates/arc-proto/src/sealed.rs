@@ -174,6 +174,12 @@ pub enum Command {
     ListenEnd { listen: u32 },
     /// `listen.cancel {listen}`: drop it; nothing more comes for it.
     ListenCancel { listen: u32 },
+    /// Amendments 21 (#ARC-63), phone → endpoint only: who answers on this
+    /// computer. `agent.get {}`, answered with `agent.info`.
+    AgentGet,
+    /// `agent.use {who}`: `exponential` | `claude` | `codex` answers from now
+    /// on, also while its sign-in is missing. Answered with `agent.info`.
+    AgentUse { who: String },
     /// Amendments 15 `display.tap {surface, frame, el}`: a tap on element
     /// `el` of the surface's input table; `frame` = the last one presented.
     /// Without one (amendments 17) the tap is checked against the current
@@ -190,6 +196,8 @@ pub const VOICE_STREAM: u8 = 0x01;
 /// The most packets in one `listen.audio` (1 s), and a packet's size.
 pub const MAX_LISTEN_PACKETS: usize = 50;
 pub const MAX_LISTEN_PACKET: usize = 400;
+/// The most options in one `agent.info`.
+pub const MAX_AGENT_OPTIONS: usize = 8;
 /// The most voices a `voices` list carries.
 pub const MAX_VOICES: usize = 16;
 /// The cap on a voice's name and a wizard line (bytes).
@@ -197,6 +205,16 @@ pub const MAX_VOICE_NAME: usize = 40;
 pub const MAX_VOICE_LINE: usize = 120;
 /// The cap on a `voice.sample` clip: 10 s of 16 kHz mono 16-bit WAV.
 pub const MAX_VOICE_SAMPLE: usize = 44 + 10 * 16_000 * 2;
+
+/// One of `agent.info`'s options: `{who, state, code?}`. `state` = `ready` |
+/// `starting` | `sign_in` | `approve` | `agent_sign_in`; `code` only with
+/// `approve`: what the person compares on both devices.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentOption {
+    pub who: String,
+    pub state: String,
+    pub code: Option<String>,
+}
 
 /// One row of `voices`: `{id, name, lang}` (`lang` = the language the
 /// voice was recorded in; every voice speaks both).
@@ -344,6 +362,17 @@ pub enum Event {
     /// `unavailable` | `unknown` (no such turn here) | `timeout` (no sound
     /// for 10 s) | `error`.
     ListenError { listen: u32, reason: String },
+    /// Amendments 21 (#ARC-63), endpoint → phone only: `agent.info {who,
+    /// voice, progress?, options[]}`. `who` answers now (empty = nobody
+    /// chosen); `voice` = `ready` | `loading` | `unavailable`; `progress` =
+    /// the percent of its download, only while `loading`. At most [`MAX_AGENT_OPTIONS`].
+    /// Sent again when something changes.
+    AgentInfo {
+        who: String,
+        voice: String,
+        progress: Option<u8>,
+        options: Vec<AgentOption>,
+    },
     /// Amendments 15 `display.ack {surface, frame, el, ok}`: the answer to
     /// `display.tap` with its fields; `ok: false` = dropped as stale.
     DisplayAck {
@@ -426,6 +455,8 @@ impl Command {
             Command::ListenAudio { .. } => "listen.audio",
             Command::ListenEnd { .. } => "listen.end",
             Command::ListenCancel { .. } => "listen.cancel",
+            Command::AgentGet => "agent.get",
+            Command::AgentUse { .. } => "agent.use",
             Command::DisplayTap { .. } => "display.tap",
             Command::DisplayClose { .. } => "display.close",
             Command::Unknown(t) => t,
@@ -463,7 +494,8 @@ impl Command {
                 m.push(entry("voice", checked(voice)?));
                 m.push(entry("name", capped(name, MAX_VOICE_NAME)?));
             }
-            Command::ListenCheck => {}
+            Command::ListenCheck | Command::AgentGet => {}
+            Command::AgentUse { who } => m.push(entry("who", checked(who)?)),
             Command::ListenStart { listen, lang } => {
                 m.push(entry("listen", uint(*listen as u64)));
                 m.push(entry("lang", checked(lang)?));
@@ -571,6 +603,10 @@ impl Command {
             "listen.cancel" => Command::ListenCancel {
                 listen: u32_field(m, "listen", W)?,
             },
+            "agent.get" => Command::AgentGet,
+            "agent.use" => Command::AgentUse {
+                who: cbor::req_text(m, "who", W)?,
+            },
             "display.tap" => Command::DisplayTap {
                 surface: u32_field(m, "surface", W)?,
                 // Only a missing one is none; a bad one is an error.
@@ -611,6 +647,7 @@ impl Event {
             Event::ListenReady { .. } => "listen.ready",
             Event::ListenText { .. } => "listen.text",
             Event::ListenError { .. } => "listen.error",
+            Event::AgentInfo { .. } => "agent.info",
             Event::DisplayAck { .. } => "display.ack",
             Event::Unknown(t) => t,
         }
@@ -747,6 +784,32 @@ impl Event {
             Event::ListenError { listen, reason } => {
                 m.push(entry("listen", uint(*listen as u64)));
                 m.push(entry("reason", checked(reason)?));
+            }
+            Event::AgentInfo {
+                who,
+                voice,
+                progress,
+                options,
+            } => {
+                if options.len() > MAX_AGENT_OPTIONS {
+                    return Err(Error::TooLarge(options.len()));
+                }
+                let options = options
+                    .iter()
+                    .map(|o| {
+                        let mut m = vec![entry("who", checked(&o.who)?), entry("state", checked(&o.state)?)];
+                        if let Some(code) = &o.code {
+                            m.push(entry("code", checked(code)?));
+                        }
+                        Ok(Value::Map(m))
+                    })
+                    .collect::<Result<_>>()?;
+                m.push(entry("who", checked(who)?));
+                m.push(entry("voice", checked(voice)?));
+                if let Some(progress) = progress {
+                    m.push(entry("progress", uint(u64::from((*progress).min(100)))));
+                }
+                m.push(entry("options", Value::Array(options)));
             }
             Event::DisplayAck { surface, frame, el, ok } => {
                 m.push(entry("surface", uint(*surface as u64)));
@@ -902,6 +965,29 @@ impl Event {
                 listen: u32_field(m, "listen", W)?,
                 reason: cbor::req_text(m, "reason", W)?,
             },
+            "agent.info" => {
+                let options = match cbor::get(m, "options") {
+                    Some(Value::Array(a)) if a.len() <= MAX_AGENT_OPTIONS => a
+                        .iter()
+                        .map(|o| {
+                            let om = cbor::map(o, W)?;
+                            Ok(AgentOption {
+                                who: cbor::req_text(om, "who", W)?,
+                                state: cbor::req_text(om, "state", W)?,
+                                code: cbor::opt_text(om, "code", W)?,
+                            })
+                        })
+                        .collect::<Result<_>>()?,
+                    Some(Value::Array(a)) => return Err(Error::TooLarge(a.len())),
+                    _ => return Err(Error::Malformed(W)),
+                };
+                Event::AgentInfo {
+                    who: cbor::req_text(m, "who", W)?,
+                    voice: cbor::req_text(m, "voice", W)?,
+                    progress: cbor::opt_uint(m, "progress", W)?.map(|p| p.min(100) as u8),
+                    options,
+                }
+            }
             "display.ack" => Event::DisplayAck {
                 surface: u32_field(m, "surface", W)?,
                 frame: u16_field(m, "frame", W)?,

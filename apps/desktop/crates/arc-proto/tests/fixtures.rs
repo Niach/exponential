@@ -17,7 +17,7 @@ use arc_proto::local::{Local, Screen, Settings};
 use arc_proto::noise::{HandshakePayload, Initiator, Responder, PATTERN, PROLOGUE};
 use arc_proto::pairing::{self, QrLink};
 use arc_proto::relay::{forwards, kind_forwards, Direction, Envelope};
-use arc_proto::sealed::{Command, Event, GlanceItem, Priority, Sealed, State, VoiceItem};
+use arc_proto::sealed::{AgentOption, Command, Event, GlanceItem, Priority, Sealed, State, VoiceItem};
 use arc_proto::transport::{Receiver, Sender};
 use arc_proto::Error;
 use serde_json::{json, Value};
@@ -1191,11 +1191,7 @@ fn pairing_vectors(hs: &Handshake) -> Value {
 /// Amendments 14: the phone app's voice messages to an endpoint, `AV1` ‖
 /// a sealed plaintext, on eNet chat.
 fn voice_wire() -> Value {
-    let v = |name: &str, fields: Value, s: Sealed| -> Value {
-        let b = arc_proto::voice_wire::encode(&s).unwrap();
-        assert_eq!(arc_proto::voice_wire::decode(&b).unwrap(), s);
-        json!({ "name": name, "fields": fields, "bytes": h(b) })
-    };
+    let v = voice_vector;
     // A tiny synthetic WAV header + 4 samples (the real one is ≤ 10 s).
     let mut wav = b"RIFF".to_vec();
     wav.extend_from_slice(&[0x2c, 0, 0, 0]);
@@ -1255,6 +1251,12 @@ fn voice_wire() -> Value {
                 json!({"t": "listen.cancel", "listen": 9}),
                 Sealed::Command(Command::ListenCancel { listen: 9 }),
             ),
+            v("agent.get", json!({"t": "agent.get"}), Sealed::Command(Command::AgentGet)),
+            v(
+                "agent.use",
+                json!({"t": "agent.use", "who": "exponential"}),
+                Sealed::Command(Command::AgentUse { who: "exponential".into() }),
+            ),
         ],
         "endpoint_to_phone": [
             v(
@@ -1306,8 +1308,53 @@ fn voice_wire() -> Value {
                 json!({"t": "listen.error", "listen": 9, "reason": "timeout"}),
                 Sealed::Event(Event::ListenError { listen: 9, reason: "timeout".into() }),
             ),
+            agent_info("nobody chosen, nothing signed in", "", "ready", None, &[("exponential", "sign_in", None), ("claude", "sign_in", None), ("codex", "sign_in", None)]),
+            agent_info("the computer needs an approval", "exponential", "ready", None, &[("exponential", "approve", Some("1YNQ9 20192"))]),
+            agent_info("the agent's sign-in is missing", "exponential", "ready", None, &[("exponential", "agent_sign_in", None)]),
+            agent_info("the service starts", "exponential", "ready", None, &[("exponential", "starting", None)]),
+            agent_info("the voice downloads", "exponential", "loading", Some(42), &[("exponential", "ready", None)]),
+            agent_info("ready", "exponential", "ready", None, &[("exponential", "ready", None), ("claude", "ready", None), ("codex", "sign_in", None)]),
         ],
     })
+}
+
+fn voice_vector(name: &str, fields: Value, s: Sealed) -> Value {
+    let b = arc_proto::voice_wire::encode(&s).unwrap();
+    assert_eq!(arc_proto::voice_wire::decode(&b).unwrap(), s);
+    json!({ "name": name, "fields": fields, "bytes": h(b) })
+}
+
+/// An `agent.info` of amendments 21.
+fn agent_info(
+    name: &str,
+    who: &str,
+    voice: &str,
+    progress: Option<u8>,
+    options: &[(&str, &str, Option<&str>)],
+) -> serde_json::Value {
+    let mut fields = json!({"t": "agent.info", "who": who, "voice": voice});
+    if let Some(progress) = progress {
+        fields["progress"] = json!(progress);
+    }
+    fields["options"] = options
+        .iter()
+        .map(|(who, state, code)| match code {
+            Some(code) => json!({"who": who, "state": state, "code": code}),
+            None => json!({"who": who, "state": state}),
+        })
+        .collect();
+    let options = options.iter().map(|(who, state, code)| AgentOption {
+        who: who.to_string(),
+        state: state.to_string(),
+        code: code.map(str::to_string),
+    });
+    let message = Sealed::Event(Event::AgentInfo {
+        who: who.into(),
+        voice: voice.into(),
+        progress,
+        options: options.collect(),
+    });
+    voice_vector(&format!("agent.info: {name}"), fields, message)
 }
 
 fn canonical(value: serde_json::Value) -> serde_json::Value {

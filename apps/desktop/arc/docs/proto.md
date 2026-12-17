@@ -1,7 +1,7 @@
 # ARC wire v1
 
 The protocol between the ARC, the phone and an agent endpoint. It is frozen
-in #ARC-3 ("ARC wire v1: frozen" + amendments 1–18). Changing it needs a v2
+in #ARC-3 ("ARC wire v1: frozen" + amendments 1–18, 21). Changing it needs a v2
 or the lead's OK. The reference implementation is `crates/arc-proto`; the
 test vectors are in `fixtures/proto/*.json` (all byte strings are lowercase
 hex). Every implementation (firmware, phones, `arcd`, bridge) replays those
@@ -498,3 +498,31 @@ The same `AV1` messages on eNet `chat`, ordered and whole:
   ends, at most 2 minutes of it, and neither audio nor words go to a file,
   a log, the live feed or the agent there. A phone that goes away
   loses its turn.
+
+### Who answers on a computer (amendments 21, #ARC-63)
+
+The phone asks one of the user's computers who answers there and what is
+still missing, and can choose. The same `AV1` messages on eNet `chat`, the
+same device rule:
+
+- Phone → endpoint, COMMAND: `agent.get {}`; `agent.use {who}`, `who` =
+  `exponential` | `claude` | `codex`.
+- Endpoint → phone, EVENT: `agent.info {who, voice, progress?, options:
+  [{who, state, code?}]}`, at once for both, and again when something
+  changes while that phone is connected (≤ 8 options):
+  - `who`: who answers now, empty when nobody is chosen;
+  - `voice`: `ready` | `loading` | `unavailable`; `progress`: the percent of
+    its download, only while `loading`, and not always then;
+  - `state`: `ready` | `starting` (signed in, its service isn't up yet) |
+    `sign_in` | `approve` (Exponential must approve this computer on a
+    device the person already uses) | `agent_sign_in` (Exponential is
+    ready, Claude's or Codex's sign-in is missing);
+  - `code`: only with `approve`, what the person compares on both devices.
+    The phone shows it only next to "Check that your computer shows the
+    same code".
+- The choice is kept per computer and may come before the sign-ins; the last
+  one wins, from the phone or on the computer. An unknown `who` changes
+  nothing and gets the current `agent.info`.
+- No message carries an account's name, its address or a token.
+- An endpoint before amendments 21 ignores `agent.*`; the phone tells by a
+  `voices.get` right behind `agent.get`, as for `listen.check`.

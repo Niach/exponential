@@ -44,6 +44,21 @@ pub struct Endpoint {
     pub url: String,
     token: String,
     pid: u32,
+    /// #ARC-63: this install's approval code while it waits for approval
+    /// (nothing is sent until then), for a program that says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<String>,
+}
+
+impl Endpoint {
+    /// The endpoint as a tool call's upstream.
+    pub fn upstream(&self) -> codemode::Upstream {
+        codemode::Upstream {
+            name: "exponential".to_string(),
+            url: self.url.clone(),
+            headers: vec![("Authorization".to_string(), format!("Bearer {}", self.token))],
+        }
+    }
 }
 
 /// The file of a holder: `keyring` = its keyring's path.
@@ -97,9 +112,8 @@ impl ClientMcp {
                 return;
             }
         };
-        let endpoint = Endpoint { v: 1, url: format!("{}/api/mcp", grant.url), token: grant.token.clone(), pid: std::process::id() };
-        let text = serde_json::to_string(&endpoint).unwrap_or_default();
-        if let Err(err) = crate::sealing::write_private(&self.path, &text) {
+        let endpoint = Endpoint { v: 1, url: format!("{}/api/mcp", grant.url), token: grant.token.clone(), pid: std::process::id(), waiting: None };
+        if let Err(err) = write_endpoint(&self.path, endpoint) {
             log::warn!("client-mcp: writing {} failed: {err}", self.path.display());
             codemode::revoke(&self.run);
             return;
@@ -124,7 +138,38 @@ impl Drop for ClientMcp {
     }
 }
 
+/// Writes `endpoint` with the approval state as it is now.
+fn write_endpoint(path: &Path, mut endpoint: Endpoint) -> std::io::Result<()> {
+    endpoint.waiting = crate::sealing::install_waiting();
+    crate::sealing::write_private(path, &serde_json::to_string(&endpoint).unwrap_or_default())?;
+    let mut written = WRITTEN.lock().unwrap_or_else(|p| p.into_inner());
+    written.retain(|known| known != path);
+    written.push(path.to_path_buf());
+    Ok(())
+}
+
+/// The endpoint files this process wrote.
+static WRITTEN: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// The install's approval state changed: this process's files say so.
+pub(crate) fn waiting_changed() {
+    let paths = WRITTEN.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    for path in paths {
+        // Gone, or another process's by now.
+        let Some(endpoint) = read_endpoint(&path).filter(|endpoint| endpoint.pid == std::process::id()) else { continue };
+        if let Err(err) = write_endpoint(&path, endpoint) {
+            log::warn!("client-mcp: writing {} failed: {err}", path.display());
+        }
+    }
+}
+
 // --- client --------------------------------------------------------------
+
+/// #ARC-63: the running holder of `account` on this device (the daemon's
+/// first); `None` = none runs.
+pub fn running_endpoint(data_dir: &Path, account: &str) -> Option<Endpoint> {
+    find_endpoint(data_dir, Some(account)).ok()
+}
 
 fn read_endpoint(path: &Path) -> Option<Endpoint> {
     serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
@@ -177,12 +222,7 @@ fn selected_account(data_dir: &Path) -> Result<Option<String>, String> {
 /// tool's decoded JSON output. `None` = no holder runs here.
 pub fn call_tool(data_dir: &Path, account: &str, tool: &str, args: &Value) -> Option<Result<Value, api::ApiError>> {
     let endpoint = find_endpoint(data_dir, Some(account)).ok()?;
-    let upstream = codemode::Upstream {
-        name: "exponential".to_string(),
-        url: endpoint.url,
-        headers: vec![("Authorization".to_string(), format!("Bearer {}", endpoint.token))],
-    };
-    Some(api::mcp_tools::call_tool_at(&upstream, tool, args))
+    Some(api::mcp_tools::call_tool_at(&endpoint.upstream(), tool, args))
 }
 
 /// A forwarded message's answers, one JSON-RPC message each.
