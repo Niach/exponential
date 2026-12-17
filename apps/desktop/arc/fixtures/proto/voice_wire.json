@@ -1,5 +1,5 @@
 {
-  "description": "ARC wire v1 amendments 14 (#ARC-21): phone <-> endpoint voice messages on eNet chat. bytes = \"AV1\" ‖ sealed plaintext (type byte + body). Byte strings are lowercase hex.",
+  "description": "ARC wire v1 amendments 14 and 18 (#ARC-21, #ARC-61): phone <-> endpoint voice messages on eNet chat. bytes = \"AV1\" ‖ sealed plaintext (type byte + body). Byte strings are lowercase hex.",
   "endpoint_to_phone": [
     {
       "bytes": "41563111a3617466766f69636573656974656d7381a3626964676275696c74696e646e616d65685374616e64617264646c616e67646175746f6764656661756c74676275696c74696e",
@@ -43,6 +43,59 @@
         "wizard": 7
       },
       "name": "voice.failed"
+    },
+    {
+      "bytes": "41563111a261746b6c697374656e2e696e666f657374617465657265616479",
+      "fields": {
+        "state": "ready",
+        "t": "listen.info"
+      },
+      "name": "listen.info"
+    },
+    {
+      "bytes": "41563111a261746c6c697374656e2e7265616479666c697374656e09",
+      "fields": {
+        "listen": 9,
+        "t": "listen.ready"
+      },
+      "name": "listen.ready"
+    },
+    {
+      "bytes": "41563111a461746b6c697374656e2e74657874666c697374656e09647465787471576965207370c3a474206973742065733f6566696e616cf5",
+      "fields": {
+        "final": true,
+        "listen": 9,
+        "t": "listen.text",
+        "text": "Wie spät ist es?"
+      },
+      "name": "listen.text"
+    },
+    {
+      "bytes": "41563111a361746c6c697374656e2e6572726f72666c697374656e0966726561736f6e6462757379",
+      "fields": {
+        "listen": 9,
+        "reason": "busy",
+        "t": "listen.error"
+      },
+      "name": "listen.error"
+    },
+    {
+      "bytes": "41563111a361746c6c697374656e2e6572726f72666c697374656e0966726561736f6e67756e6b6e6f776e",
+      "fields": {
+        "listen": 9,
+        "reason": "unknown",
+        "t": "listen.error"
+      },
+      "name": "listen.error for an id the computer doesn't know"
+    },
+    {
+      "bytes": "41563111a361746c6c697374656e2e6572726f72666c697374656e0966726561736f6e6774696d656f7574",
+      "fields": {
+        "listen": 9,
+        "reason": "timeout",
+        "t": "listen.error"
+      },
+      "name": "listen.error after 10 s without audio"
     }
   ],
   "magic": "415631",
@@ -104,6 +157,51 @@
         "stream": 1
       },
       "name": "audio_end_take"
+    },
+    {
+      "bytes": "41563110a161746c6c697374656e2e636865636b",
+      "fields": {
+        "t": "listen.check"
+      },
+      "name": "listen.check"
+    },
+    {
+      "bytes": "41563110a361746c6c697374656e2e7374617274666c697374656e09646c616e67646175746f",
+      "fields": {
+        "lang": "auto",
+        "listen": 9,
+        "t": "listen.start"
+      },
+      "name": "listen.start"
+    },
+    {
+      "bytes": "41563110a461746c6c697374656e2e617564696f666c697374656e096373657100646f7075738243f8fffe43f8fffe",
+      "fields": {
+        "listen": 9,
+        "opus": [
+          "f8fffe",
+          "f8fffe"
+        ],
+        "seq": 0,
+        "t": "listen.audio"
+      },
+      "name": "listen.audio"
+    },
+    {
+      "bytes": "41563110a261746a6c697374656e2e656e64666c697374656e09",
+      "fields": {
+        "listen": 9,
+        "t": "listen.end"
+      },
+      "name": "listen.end"
+    },
+    {
+      "bytes": "41563110a261746d6c697374656e2e63616e63656c666c697374656e09",
+      "fields": {
+        "listen": 9,
+        "t": "listen.cancel"
+      },
+      "name": "listen.cancel"
     }
   ]
 }

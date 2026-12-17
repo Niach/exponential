@@ -1204,7 +1204,7 @@ fn voice_wire() -> Value {
     wav.extend_from_slice(b"data");
     wav.extend_from_slice(&[8, 0, 0, 0, 0, 0, 0xe8, 3, 0, 0, 0x18, 0xfc]);
     json!({
-        "description": "ARC wire v1 amendments 14 (#ARC-21): phone <-> endpoint voice messages on eNet chat. bytes = \"AV1\" ‖ sealed plaintext (type byte + body). Byte strings are lowercase hex.",
+        "description": "ARC wire v1 amendments 14 and 18 (#ARC-21, #ARC-61): phone <-> endpoint voice messages on eNet chat. bytes = \"AV1\" ‖ sealed plaintext (type byte + body). Byte strings are lowercase hex.",
         "magic": h(arc_proto::voice_wire::MAGIC),
         "phone_to_endpoint": [
             v("voices.get", json!({"t": "voices.get"}), Sealed::Command(Command::VoicesGet)),
@@ -1234,6 +1234,27 @@ fn voice_wire() -> Value {
                 Sealed::Audio { stream: 1, seq: 0, opus: vec![0xf8, 0xff, 0xfe] },
             ),
             v("audio_end_take", json!({"stream": 1, "frames": 1}), Sealed::AudioEnd { stream: 1, frames: 1 }),
+            v("listen.check", json!({"t": "listen.check"}), Sealed::Command(Command::ListenCheck)),
+            v(
+                "listen.start",
+                json!({"t": "listen.start", "listen": 9, "lang": "auto"}),
+                Sealed::Command(Command::ListenStart { listen: 9, lang: "auto".into() }),
+            ),
+            v(
+                "listen.audio",
+                json!({"t": "listen.audio", "listen": 9, "seq": 0, "opus": ["f8fffe", "f8fffe"]}),
+                Sealed::Command(Command::ListenAudio {
+                    listen: 9,
+                    seq: 0,
+                    opus: vec![vec![0xf8, 0xff, 0xfe]; 2],
+                }),
+            ),
+            v("listen.end", json!({"t": "listen.end", "listen": 9}), Sealed::Command(Command::ListenEnd { listen: 9 })),
+            v(
+                "listen.cancel",
+                json!({"t": "listen.cancel", "listen": 9}),
+                Sealed::Command(Command::ListenCancel { listen: 9 }),
+            ),
         ],
         "endpoint_to_phone": [
             v(
@@ -1258,6 +1279,32 @@ fn voice_wire() -> Value {
                 "voice.failed",
                 json!({"t": "voice.failed", "wizard": 7, "reason": "busy"}),
                 Sealed::Event(Event::VoiceFailed { wizard: 7, reason: "busy".into() }),
+            ),
+            v(
+                "listen.info",
+                json!({"t": "listen.info", "state": "ready"}),
+                Sealed::Event(Event::ListenInfo { state: "ready".into() }),
+            ),
+            v("listen.ready", json!({"t": "listen.ready", "listen": 9}), Sealed::Event(Event::ListenReady { listen: 9 })),
+            v(
+                "listen.text",
+                json!({"t": "listen.text", "listen": 9, "text": "Wie spät ist es?", "final": true}),
+                Sealed::Event(Event::ListenText { listen: 9, text: "Wie spät ist es?".into(), is_final: true }),
+            ),
+            v(
+                "listen.error",
+                json!({"t": "listen.error", "listen": 9, "reason": "busy"}),
+                Sealed::Event(Event::ListenError { listen: 9, reason: "busy".into() }),
+            ),
+            v(
+                "listen.error for an id the computer doesn't know",
+                json!({"t": "listen.error", "listen": 9, "reason": "unknown"}),
+                Sealed::Event(Event::ListenError { listen: 9, reason: "unknown".into() }),
+            ),
+            v(
+                "listen.error after 10 s without audio",
+                json!({"t": "listen.error", "listen": 9, "reason": "timeout"}),
+                Sealed::Event(Event::ListenError { listen: 9, reason: "timeout".into() }),
             ),
         ],
     })
