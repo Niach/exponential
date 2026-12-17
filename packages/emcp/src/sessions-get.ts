@@ -17,6 +17,8 @@ export interface TreeInput {
   issues: readonly Row[]
   pullRequests: readonly Row[]
   guide: readonly unknown[]
+  /** #FEED-406: the tree's result cards (the Results tab's), counted by the server. */
+  resultCards?: number
   children: readonly Row[]
   messages: readonly Row[]
   [extra: string]: unknown
@@ -70,7 +72,7 @@ export function sessionTreeView(tree: TreeInput, opts: TreeViewOptions = {}): Ro
       root: session(tree.root ?? {}, []),
       issues: (tree.issues ?? []).map((row) => pick(row, fixture.issueKeys)),
       pullRequests: (tree.pullRequests ?? []).map((row) => pick(row, fixture.pullRequestKeys)),
-      results: (tree.guide ?? []).length,
+      results: (tree.guide ?? []).length + (tree.resultCards ?? 0),
       children: (tree.children ?? []).map((row) => session(row, fixture.childKeys)),
       messages: (tree.messages ?? []).map((row) => message(row, bodyMax)),
     }
