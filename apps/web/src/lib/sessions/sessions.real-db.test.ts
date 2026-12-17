@@ -30,6 +30,9 @@ import { probeRealDb } from "@/test/real-db"
 import { inSession, messageWithSession } from "@/lib/sessions/messages"
 import { createTreeKeyInTx } from "@/lib/sessions/tree-keys"
 
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+
 // EXP-1291/NEW-1: the session tree's core against the REAL migrated
 // Postgres — sessions.send's three forms (a root that WORKS on its own
 // picks), visibility, the derived host, the tree caps, lifecycle, moves,
@@ -1405,13 +1408,13 @@ describe.skipIf(!ready.ok)(`EXP-1397: Guide ownership across PRs`, async () => {
     await t.write(a, `Alpha`, { text: `A's work.` })
     await t.write(b, `Beta`, { text: `B's work.` })
     // Two idle lineages on the branch: the push credits nobody.
-    expect(await attributePush({ fullName: t.repo.fullName, branch: `exp/shared` })).toBeNull()
+    expect(await attributePush({ repositoryIds: [t.repo.id], branch: `exp/shared` })).toBeNull()
     // B is mid-turn when the push lands: B pushed. updated_at stays put.
     await db.update(sessions).set({ busy: true }).where(eq(sessions.id, b))
     const before = (await row(b)).updatedAt
     // Another repository's branch of the same name credits nobody here.
-    expect(await attributePush({ fullName: `other/repo`, branch: `exp/shared` })).toBeNull()
-    expect(await attributePush({ fullName: t.repo.fullName, branch: `exp/shared` })).toBe(b)
+    expect(await attributePush({ repositoryIds: [], branch: `exp/shared` })).toBeNull()
+    expect(await attributePush({ repositoryIds: [t.repo.id], branch: `exp/shared` })).toBe(b)
     expect((await row(b)).updatedAt).toEqual(before)
     expect(await latestPush(t.repo.id, `exp/shared`)).toMatchObject({ sessionId: b })
 
@@ -1432,10 +1435,10 @@ describe.skipIf(!ready.ok)(`EXP-1397: Guide ownership across PRs`, async () => {
     const t1 = new Date(Date.now() - 60_000)
     const t2 = new Date(Date.now() - 30_000)
     await db.update(sessions).set({ busy: true }).where(eq(sessions.id, a))
-    expect(await attributePush({ fullName: t.repo.fullName, branch: `exp/stale`, at: t1 })).toBe(a)
+    expect(await attributePush({ repositoryIds: [t.repo.id], branch: `exp/stale`, at: t1 })).toBe(a)
     // Both idle now; B pushes: nobody is credited, and A's credit is gone.
     await db.update(sessions).set({ busy: false }).where(eq(sessions.id, a))
-    expect(await attributePush({ fullName: t.repo.fullName, branch: `exp/stale`, at: t2 })).toBeNull()
+    expect(await attributePush({ repositoryIds: [t.repo.id], branch: `exp/stale`, at: t2 })).toBeNull()
     expect(await latestPush(t.repo.id, `exp/stale`)).toMatchObject({ sessionId: null, pushedAt: t2 })
 
     const pr = await t.pr(1, null, `exp/stale`)
@@ -1454,7 +1457,7 @@ describe.skipIf(!ready.ok)(`EXP-1397: Guide ownership across PRs`, async () => {
     const t0 = new Date(Date.now() - 90_000)
     const t1 = new Date(Date.now() - 60_000)
     const t2 = new Date(Date.now() - 30_000)
-    const push = (at: Date) => attributePush({ fullName: t.repo.fullName, branch: `exp/redeliver`, at })
+    const push = (at: Date) => attributePush({ repositoryIds: [t.repo.id], branch: `exp/redeliver`, at })
     await db.update(sessions).set({ busy: true }).where(eq(sessions.id, b))
     expect(await push(t2)).toBe(b)
     expect(await latestPush(t.repo.id, `exp/redeliver`)).toMatchObject({ sessionId: b, pushedAt: t2 })
@@ -1479,6 +1482,7 @@ describe.skipIf(!ready.ok)(`EXP-1397: Guide ownership across PRs`, async () => {
 
   it(`#EXP-1540: only the delivering installation's repository counts`, async () => {
     const { attributePush } = await import(`@/lib/sessions/push-attribution`)
+    const { deliveredRepositories } = await import(`@/lib/integrations/github-deliveries`)
     const t = await chat()
     const other = await chat()
     const installation = 100_000 + Math.floor(Math.random() * 1_000_000)
@@ -1493,14 +1497,14 @@ describe.skipIf(!ready.ok)(`EXP-1397: Guide ownership across PRs`, async () => {
     await db.update(sessions).set({ status: `running`, repositoryId: t.repo.id }).where(eq(sessions.id, mine))
     await db.update(sessions).set({ status: `running`, repositoryId: theirs!.id }).where(eq(sessions.id, foreign))
     // Unscoped, the two teams' sessions are ambiguous.
-    expect(await attributePush({ fullName: t.repo.fullName, branch: `exp/scoped` })).toBeNull()
-    expect(await attributePush({ fullName: t.repo.fullName, branch: `exp/scoped`, installationId: installation })).toBe(
-      mine
-    )
+    expect(await attributePush({ repositoryIds: [t.repo.id, theirs!.id], branch: `exp/scoped` })).toBeNull()
+    const push = async (installationId: number) => {
+      const repos = await deliveredRepositories({ fullName: t.repo.fullName, installationId })
+      return attributePush({ repositoryIds: repos.map((repo) => repo.id), branch: `exp/scoped` })
+    }
+    expect(await push(installation)).toBe(mine)
     expect(await latestPush(theirs!.id, `exp/scoped`)).toMatchObject({ sessionId: null })
-    expect(
-      await attributePush({ fullName: t.repo.fullName, branch: `exp/scoped`, installationId: installation + 1 })
-    ).toBe(foreign)
+    expect(await push(installation + 1)).toBe(foreign)
     expect(await latestPush(t.repo.id, `exp/scoped`)).toMatchObject({ sessionId: mine })
     expect(await latestPush(theirs!.id, `exp/scoped`)).toMatchObject({ sessionId: foreign })
   })
@@ -1515,7 +1519,7 @@ describe.skipIf(!ready.ok)(`EXP-1397: Guide ownership across PRs`, async () => {
         .update(sessions)
         .set({ status: `ended`, endedAt: new Date(now.getTime() - ms), repositoryId: t.repo.id })
         .where(eq(sessions.id, a))
-    const push = (at: Date) => attributePush({ fullName: t.repo.fullName, branch: `exp/grace`, at, now })
+    const push = (at: Date) => attributePush({ repositoryIds: [t.repo.id], branch: `exp/grace`, at, now })
     await ended(PUSH_GRACE_MS + 1_000)
     expect(await push(new Date(now.getTime() - 1_000))).toBeNull()
     await ended(PUSH_GRACE_MS - 1_000)
@@ -1532,7 +1536,7 @@ describe.skipIf(!ready.ok)(`EXP-1397: Guide ownership across PRs`, async () => {
     await t.write(a, `Alpha`, { text: `A's work.` })
     const t1 = new Date(Date.now() - 60_000)
     const t2 = new Date(Date.now() - 30_000)
-    const push = (at: Date) => attributePush({ fullName: t.repo.fullName, branch: `exp/late`, at })
+    const push = (at: Date) => attributePush({ repositoryIds: [t.repo.id], branch: `exp/late`, at })
     // The newer push (both idle: nobody's) arrives first.
     expect(await push(t2)).toBeNull()
     // A's older push, delivered late while A is busy: still nobody's.

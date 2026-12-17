@@ -12,6 +12,9 @@
 /// `codemode` crate by Exponential's engine.
 pub const CODEMODE_SERVER_NAME: &str = "codemode";
 
+/// #EXP-2791: the device's provider mount's MCP name (`coding::provider_mount`).
+pub const PROVIDERS_SERVER_NAME: &str = "providers";
+
 /// One finished code-mode `exec`, as the activity feed shows it — the host's
 /// in-process code-mode server files it, the mapper takes it off when the
 /// exec call settles.

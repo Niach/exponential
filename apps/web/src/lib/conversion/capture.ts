@@ -1,3 +1,4 @@
+import { scrubbedError } from "@/lib/auth/auth-log"
 import { db } from "@/db/connection"
 import { auth } from "@/lib/auth"
 import { dailyAnonymousId } from "@/lib/conversion/anonymous"
@@ -104,9 +105,9 @@ export function captureReturnVisit(req: Request): void {
         properties: { day, path },
       })
     })().catch((err) => {
-      console.error(`[conversion] return-visit capture failed:`, err)
+      console.error(`[conversion] return-visit capture failed:`, scrubbedError(err))
     })
   } catch (err) {
-    console.error(`[conversion] return-visit capture failed:`, err)
+    console.error(`[conversion] return-visit capture failed:`, scrubbedError(err))
   }
 }

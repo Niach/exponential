@@ -413,6 +413,50 @@ pub fn damage_rects_for_tests(changed: &[(u32, u32, u32, u32)], width: i32, heig
     Damage::merged(changed, size).map(|d| d.rects.iter().map(|r| (r.x, r.y, r.width, r.height)).collect())
 }
 
+/// Exponential patch (#EXP-2555): the device-pixel rectangle a path batch
+/// rasterizes into: the paths' clipped bounds inside the redrawn
+/// rectangles (`None` = the whole target), inside the target. `None` =
+/// nothing of the batch shows, so it is skipped.
+pub(crate) fn path_canvas_rect(
+    paths: impl IntoIterator<Item = Bounds<ScaledPixels>>,
+    redrawn: Option<&[DamageRect]>,
+    size: Size<DevicePixels>,
+) -> Option<DamageRect> {
+    let mut canvas: Option<DamageRect> = None;
+    let mut add = |b: Bounds<ScaledPixels>| {
+        if let Some(r) = DamageRect::covering(&b, size) {
+            canvas = Some(canvas.map_or(r, |c| c.union(&r)));
+        }
+    };
+    for path in paths {
+        match redrawn {
+            None => add(path),
+            Some(rects) => {
+                for r in rects {
+                    add(clip(path, &rect(r.x as f32, r.y as f32, r.width as f32, r.height as f32)));
+                }
+            }
+        }
+    }
+    canvas
+}
+
+/// Tests: [`path_canvas_rect`] over rectangles (`x, y, width, height`):
+/// float path bounds, whole-pixel redrawn rectangles.
+#[doc(hidden)]
+pub fn path_canvas_for_tests(
+    paths: &[(f32, f32, f32, f32)],
+    redrawn: Option<&[(u32, u32, u32, u32)]>,
+    width: i32,
+    height: i32,
+) -> Option<(u32, u32, u32, u32)> {
+    let size = Size { width: DevicePixels(width), height: DevicePixels(height) };
+    let redrawn: Option<Vec<DamageRect>> =
+        redrawn.map(|r| r.iter().map(|&(x, y, width, height)| DamageRect { x, y, width, height }).collect());
+    path_canvas_rect(paths.iter().map(|&(x, y, w, h)| rect(x, y, w, h)), redrawn.as_deref(), size)
+        .map(|r| (r.x, r.y, r.width, r.height))
+}
+
 pub(crate) const CLEAR_SHADER: &str = r#"
 @vertex
 fn vs_clear(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -501,6 +545,34 @@ pub fn set_partial_redraw(enabled: bool) {
 #[doc(hidden)]
 pub fn last_redrawn_fraction() -> Option<f64> {
     LAST_REDRAWN.with(|last| last.get())
+}
+
+static PATH_CANVAS_WHOLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+thread_local! {
+    static LAST_PATH_CANVAS: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Tests (#EXP-2555): every path batch rasterizes into a canvas the size of
+/// the target, as upstream's frame-sized intermediate did.
+#[doc(hidden)]
+pub fn set_path_canvas_whole(whole: bool) {
+    PATH_CANVAS_WHOLE.store(whole, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn path_canvas_whole() -> bool {
+    PATH_CANVAS_WHOLE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The pixels the last frame drawn on this thread rasterized its path
+/// batches into, as a share of the target (`None` = no batch drew).
+#[doc(hidden)]
+pub fn last_path_canvas_fraction() -> Option<f64> {
+    LAST_PATH_CANVAS.with(|last| last.get())
+}
+
+pub(crate) fn note_path_canvases(pixels: Option<u64>, size: Size<DevicePixels>) {
+    let target = (size.width.0.max(1) as u64 * size.height.0.max(1) as u64) as f64;
+    LAST_PATH_CANVAS.with(|last| last.set(pixels.map(|p| p as f64 / target)));
 }
 
 /// A target's memory of the frame it holds.

@@ -10,6 +10,7 @@ pub mod events;
 pub mod exposes;
 pub mod hub;
 pub mod hub_client;
+pub mod provider_acts;
 pub mod upstream;
 pub mod vault;
 
@@ -35,6 +36,7 @@ pub mod fixture {
     fixture!(vault, "../../../../../../packages/emcp/fixtures/vault.json");
     fixture!(hub, "../../../../../../packages/emcp/fixtures/hub.json");
     fixture!(hub_client, "../../../../../../packages/emcp/fixtures/hub-client.json");
+    fixture!(provider_acts, "../../../../../../packages/emcp/fixtures/provider-acts.json");
     fixture!(skills, "../../../../../../packages/emcp/fixtures/skills.json");
     fixture!(upstream, "../../../../../../packages/emcp/fixtures/upstream.json");
     fixture!(app_actions, "../../../../../../packages/domain-contract/fixtures/app-actions.json");

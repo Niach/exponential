@@ -19,7 +19,7 @@ import type { Tx } from "@/lib/sessions/tx"
 import { assertOutsideSpace } from "@/lib/spaces/context"
 import { deleteSpaceKeys, detachTreesInTx, endSpacesInTx, finishEndedSpaces, spaceIdsOf, spacesOnHosts, type EndedSpace } from "@/lib/spaces/end"
 import { approvedSpaceInstallIds, SPACE_INSTALL_KIND, spaceRows } from "@/lib/spaces/grant"
-import { authedProcedure, generateTxId, router } from "@/lib/trpc"
+import { authedProcedure, generateTxId, router, standingProcedure } from "@/lib/trpc"
 import { nudgeDevice } from "@/lib/trpc/devices"
 
 const uuid = z.string().uuid()
@@ -28,7 +28,7 @@ export const SPACE_HOST_REFUSAL = `Members cannot run their Assistant on this de
 const notFound = () => new TRPCError({ code: `NOT_FOUND`, message: `Not found` })
 
 /** A person's own credential: never an agent's key, never through a space. */
-const personProcedure = authedProcedure.use(async ({ ctx, next }) => {
+const personProcedure = standingProcedure.use(async ({ ctx, next }) => {
   assertOutsideSpace()
   await assertNotAgentApiKeySession(ctx.db, ctx.session, AGENT_KEY_MESSAGE)
   return next()

@@ -12,6 +12,7 @@ const h = vi.hoisted(() => {
   const state = {
     lastHeaders: undefined as Headers | undefined,
     user: { id: `user-token` } as { id: string } | null,
+    session: undefined as { id: string; token: string } | undefined,
     calls: 0,
     throwNext: false,
     rejectKeyNext: false,
@@ -46,7 +47,7 @@ vi.mock(`@/lib/auth`, () => ({
           noteAuthDbFailure()
           return null
         }
-        return h.state.user ? { user: h.state.user } : null
+        return h.state.user ? { user: h.state.user, session: h.state.session } : null
       }),
     },
   },
@@ -54,7 +55,16 @@ vi.mock(`@/lib/auth`, () => ({
 
 // EXP-759: resolveSession touches the client-platform ledger. The db handle
 // is a stand-in (the touch is mocked) — DATABASE_URL is not set under vitest.
-vi.mock(`@/db/connection`, () => ({ db: {} }))
+// `signInRows` = what the sign-in row's lookup finds; undefined = it fails.
+const signInRows = vi.hoisted(() => ({ current: undefined as { id: string }[] | undefined }))
+vi.mock(`@/db/connection`, () => ({
+  db: {
+    select: () => {
+      if (!signInRows.current) throw new Error(`db down`)
+      return { from: () => ({ where: () => ({ limit: async () => signInRows.current }) }) }
+    },
+  },
+}))
 // FEED-76: the scoped-key probe is mocked too; `null` = a real session or an
 // unscoped key, so every pre-FEED-76 case below holds unchanged.
 const { apiKeySessionMetadata } = vi.hoisted(() => ({
@@ -86,6 +96,8 @@ import {
 beforeEach(() => {
   h.state.lastHeaders = undefined
   h.state.user = { id: `user-token` }
+  h.state.session = undefined
+  signInRows.current = undefined
   h.state.calls = 0
   h.state.throwNext = false
   h.state.swallowDbFailureNext = false
@@ -173,6 +185,28 @@ describe(`scoped api keys (FEED-76)`, () => {
     h.state.user = null
     expect(await resolveSession(keyRequest())).toBeNull()
     expect(apiKeySessionMetadata).not.toHaveBeenCalled()
+  })
+})
+
+// #EXP-2864: a cookie holds a sign-in; an API key authenticates by header only.
+describe(`a cookie session is a sign-in, never a key`, () => {
+  const cookieRequest = () => new Request(`https://x/api/trpc/x`, { headers: { cookie: `better-auth.session_token=a` } })
+
+  it(`needs a sign-in row`, async () => {
+    h.state.session = { id: `key-1`, token: `expu_abc` }
+    expect(await resolveSession(cookieRequest())).toBeNull()
+    expect((await resolveMcpCredential(cookieRequest())).session).toBeNull()
+    h.state.session = { id: `sess-1`, token: `abc` }
+    signInRows.current = []
+    expect(await resolveSession(cookieRequest())).toBeNull()
+    signInRows.current = [{ id: `sess-1` }]
+    expect((await resolveSession(cookieRequest()))?.user?.id).toBe(`user-token`)
+  })
+
+  it(`a lookup that fails is a SessionResolveError, never a pass`, async () => {
+    h.state.session = { id: `sess-1`, token: `abc` }
+    apiKeySessionMetadata.mockImplementation(async () => null)
+    await expect(resolveSession(cookieRequest())).rejects.toBeInstanceOf(SessionResolveError)
   })
 })
 
@@ -395,6 +429,8 @@ describe(`resolveSession token-session cache (REV2-7)`, () => {
 
 describe(`client-platform touch (EXP-759)`, () => {
   it(`records a cookie-only request as web`, async () => {
+    h.state.session = { id: `sess-1`, token: `abc` }
+    signInRows.current = [{ id: `sess-1` }]
     await resolveSession(
       new Request(`https://app.example/api/trpc/x`, {
         headers: { cookie: `better-auth.session_token=abc` },

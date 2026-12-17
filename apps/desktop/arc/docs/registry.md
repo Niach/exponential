@@ -132,13 +132,66 @@ Over BLE the same bytes travel on the link. Every message is `tag u8 ‖ body`:
 | 2 | request (→ approver) | `ver=1 ‖ device_pk [32] ‖ kind u8 ‖ caps u32 ‖ name_len u8 ‖ name ‖ sig [64]`, sig = Ed25519(device key, `"device-registry/pair/v1"` ‖ bytes before sig) |
 | 3 | grant (approver →) | `cert_len u8 ‖ cert ‖ registry export` |
 | 4 | decline | empty |
+| 5 | scanned offer (approver →) | `ver=1 ‖ user_pk [32] ‖ answer u8 ‖ name_len u8 ‖ name ‖ proof [32]` ([Scanning](#scanning)) |
+| 6 | scan refused (→ approver) | `reason u8`: 1 used or too old, 2 wrong proof (an unknown one = 2) |
 
 Registry export = `user_pk [32]`, then per entry `tag u8 (1 cert, 2 revocation) ‖ len u16 ‖ bytes`.
 
-Both screens show the **pairing code**: enet-core's install code of the
+The **pairing code** (a computer uses the [compare code](#comparing)
+instead) is enet-core's install code of the
 device key (`install_code(hex device_pk)`, the first 50 bits of
 `SHA-256("exp/enet/install-code/1" ‖ 0x00 ‖ device_pk)` in Crockford base32,
 `XXXXX XXXXX`), the same code Exponential shows to approve an install.
+
+### Scanning
+
+A computer's QR code is a web link, so the phone's own camera opens the app:
+`https://agentremotecontrols.com/c#1` + base64url(`secret [16] ‖ ticket bytes`).
+The secret is 128 fresh random bits per code, works once and for 3 minutes;
+the computer then shows a new code. The approver that scanned it sends the
+scanned offer (tag 5) in place of the plain one:
+
+- `proof` = keyed BLAKE2b-256(key = secret, `"device-registry/scan/v1"` ‖
+  device_pk ‖ approver_pk ‖ the body before the proof). `approver_pk` is the
+  approver's eNet endpoint id, `device_pk` the ticket's.
+- `answer` = who the person wants to answer: 0 not chosen, 1 Exponential,
+  2 Claude or Codex on the computer (an unknown one = 0). `name` = the
+  approver's name.
+- An offer that isn't taken changes nothing on the computer and is answered
+  with `scan refused`: 1 = scan the new code, 2 = go on with the plain offer
+  (tag 1) and compare the codes.
+
+A good proof means no codes are compared, and the computer hears nobody but
+that approver from then on. The same offer once more gets the request again.
+An approver that does not grant within 30 s is dropped and a new code shows.
+
+The proof tells the computer about the phone, not the reverse: anyone can make
+a link or print a code. So the phone:
+
+- asks before it offers ("Connect this computer?"), always when the link was
+  opened from outside the app's own scanner;
+- takes answers only from the ticket's endpoint id, and lets only that id dial
+  back, only while it pairs;
+- grants with `Approver::approve_scanned`: the request's `device_pk` is the
+  ticket's, its kind is runner, and the certificate gets the cap `runner` and
+  nothing else, whatever was asked for;
+- never logs, stores or copies the link, and reads `https` links only;
+- after "wrong proof" goes on to comparing only when the person chooses to.
+
+The web page at `/c` (the app is not installed) loads no third-party script or
+analytics, keeps nothing, and clears the fragment with `history.replaceState`.
+
+### Comparing
+
+A pasted `enet1…` ticket has no secret, so both people look: the phone sends
+the plain offer, and both screens show the compare code = the pairing code of
+`SHA-256("device-registry/compare/v1" ‖ device_pk ‖ user_pk)` (vector:
+`pairing.json` `compare_code`). It names both ends. The phone grants once its
+person confirms; the computer holds the grant until its own person confirms
+too. A no there forgets that peer. Only the peer whose offer the computer took
+may grant or decline.
+
+Vectors: `fixtures/registry/scan.json`.
 
 An ARC pairs over BLE: the phone reads its `IdentityRecord` (arc-proto,
 verified), shows the code of its ed25519 key, and certifies it with

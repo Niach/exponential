@@ -14,7 +14,7 @@ const startRun = vi.fn(
 )
 vi.mock(`@/lib/ci/runs`, () => ({ startRun }))
 // #EXP-2534: the GitHub mirror half (lib/ci/train-bridge.ts), faked: no mirror by default.
-const startBridge = vi.fn(async (_host: unknown, _repo: unknown, _run: unknown): Promise<string | null> => null)
+const startBridge = vi.fn(async (_host: unknown, _repo: unknown, _run: unknown): Promise<{ target: string; runIds: string[] } | null> => null)
 const mirrorTargetOf = vi.fn(async (_id: string): Promise<string | null> => null)
 vi.mock(`@/lib/ci/train-bridge`, () => ({ startBridge, mirrorTargetOf }))
 
@@ -168,14 +168,14 @@ describe(`the ecode merge train`, () => {
     const outcome = { train: `t1`, base_sha: BASE, head: `h`, checks: `dispatched`, units: [], error: null }
     expect(readEcodeTrain(`ecode:${JSON.stringify(outcome)}`)).toEqual({ outcome, finished: true })
     // #EXP-2534: the bridged mirror rides the record, never the outcome.
-    expect(readEcodeTrain(`ecode:${JSON.stringify({ ...outcome, bridge: `Niach/app` })}`)).toEqual({ outcome, finished: true, bridge: `Niach/app` })
+    expect(readEcodeTrain(`ecode:${JSON.stringify({ ...outcome, bridge: `Niach/app`, bridgeRuns: [`7`] })}`)).toEqual({ outcome, finished: true, bridge: `Niach/app`, bridgeRuns: [`7`] })
   })
 
   // #EXP-2534 (merge-train.json `pipeline.mirrorBridge`)
   it(`a mirrored repo's train also runs on GitHub: compose's dispatch goes to the bridge, the record names it`, async () => {
     startRun.mockClear()
     startBridge.mockClear()
-    startBridge.mockResolvedValueOnce(`Niach/app`)
+    startBridge.mockResolvedValueOnce({ target: `Niach/app`, runIds: [`7`] })
     const { fake } = host({
       answer: () => ({
         ok: true,
@@ -184,12 +184,12 @@ describe(`the ecode merge train`, () => {
     })
     const outcome = await compose(fake, repo, inputs([{ prs: [pr(1), pr(2)] }]), [`.exponential/ci.json`])
     expect(startBridge).toHaveBeenCalledWith(fake, repo, { trainId: `t1`, head: HEAD, baseSha: BASE, dispatch: [`test.yml`] })
-    expect(outcome).toMatchObject({ checks: `dispatched`, error: null, bridge: `Niach/app` })
+    expect(outcome).toMatchObject({ checks: `dispatched`, error: null, bridge: `Niach/app`, bridgeRuns: [`7`] })
     // Our own pipeline not firing on merge_train never turns a bridged run green.
-    startBridge.mockResolvedValueOnce(`Niach/app`)
+    startBridge.mockResolvedValueOnce({ target: `Niach/app`, runIds: [] })
     startRun.mockResolvedValueOnce({ started: false, reason: `not_triggered` })
     const githubOnly = await compose(host({ answer: engine(`dispatched`, [COMPOSED[0]!]) }).fake, repo, inputs([{ prs: [pr(1)] }]))
-    expect([githubOnly.checks, githubOnly.bridge]).toEqual([`dispatched`, `Niach/app`])
+    expect([githubOnly.checks, githubOnly.bridge, githubOnly.bridgeRuns]).toEqual([`dispatched`, `Niach/app`, undefined])
   })
 
   it(`a failed push or dispatch on the mirror errors the attempt; a mirror makes a repo without our pipeline no "missing"`, async () => {

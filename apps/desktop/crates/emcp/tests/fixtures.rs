@@ -23,6 +23,89 @@ fn opt_str(value: &Value) -> Option<&str> {
     value.as_str()
 }
 
+// -------------------------------------------------------- provider acts
+
+/// #EXP-2791: the rule, its lists and the mount's argument handling.
+#[test]
+fn provider_act_decide_cases() {
+    use emcp::contract::provider_acts::{decide, ActInput, Answer, Lifetime, Reason, Verdict};
+    for case in fixture::provider_acts()["decideCases"].as_array().unwrap() {
+        let i = &case["input"];
+        let answer = &i["answer"];
+        let answer = if answer.is_null() {
+            None
+        } else if let Some(l) = opt_str(&answer["allow"]) {
+            Some(Answer::Allow(Lifetime::parse(l)))
+        } else if let Some(r) = opt_str(&answer["deny"]) {
+            Some(Answer::Deny(Reason::of(r)))
+        } else {
+            assert_eq!(answer["timeout"], true);
+            Some(Answer::Timeout)
+        };
+        let got = decide(&ActInput {
+            effect: s(&i["op"]) == "effect",
+            read_granted: i["readGranted"].as_bool().unwrap(),
+            class: opt_str(&i["class"]),
+            destination: opt_str(&i["destination"]),
+            broker: i["broker"].as_bool().unwrap(),
+            root_here: i["rootHere"].as_bool().unwrap(),
+            answer,
+        });
+        let got = match got {
+            Verdict::Run => serde_json::json!({ "run": true }),
+            Verdict::Deny(r) => serde_json::json!({ "deny": r.name() }),
+            Verdict::Ask { per_call, lifetimes } => {
+                serde_json::json!({ "ask": { "perCall": per_call, "lifetimes": lifetimes.iter().map(|l| l.name()).collect::<Vec<_>>() } })
+            }
+        };
+        assert_eq!(got, case["expected"], "{}", case["name"]);
+    }
+}
+
+#[test]
+fn provider_act_lists_and_arguments() {
+    use emcp::contract::provider_acts as acts;
+    let f = fixture::provider_acts();
+    assert_eq!(serde_json::json!(acts::CLASSES), f["classes"]);
+    assert_eq!(serde_json::json!(acts::CONFIRM_PER_CALL), f["confirmPerCall"]);
+    assert_eq!(serde_json::json!(acts::DESTINATION_KINDS), f["destinationKinds"]);
+    assert_eq!(serde_json::json!(acts::PER_CALL_DESTINATIONS), f["perCallDestinations"]);
+    assert_eq!((f["maxArguments"].clone(), f["maxArgumentShown"].clone(), f["maxShownCharacters"].clone(), f["destinationIdMax"].clone(), f["maxItems"].clone()), (acts::MAX_ARGUMENTS.into(), acts::MAX_ARGUMENT_SHOWN.into(), acts::MAX_SHOWN_CHARACTERS.into(), acts::DESTINATION_ID_MAX.into(), acts::MAX_ITEMS.into()));
+    let mut reasons: Vec<&str> = acts::Reason::ALL.iter().map(|r| r.name()).collect();
+    let mut want: Vec<&str> = f["reasons"].as_object().unwrap().keys().map(String::as_str).collect();
+    reasons.sort();
+    want.sort();
+    assert_eq!(reasons, want);
+    for case in f["destinationIdCases"].as_array().unwrap() {
+        assert_eq!(acts::destination_id_ok(s(&case["id"])), case["expected"], "{:?}", case["id"]);
+    }
+    for case in f["argumentCases"].as_array().unwrap() {
+        let args = case["args"].as_object().unwrap();
+        assert_eq!(acts::arguments_sha256(args), s(&case["sha256"]), "{}", case["name"]);
+        let order: Vec<&str> = case["order"].as_array().unwrap().iter().map(s).collect();
+        match acts::shown_arguments(args, &order, case["perCall"].as_bool().unwrap()) {
+            Ok(shown) => {
+                let shown: Vec<Value> = shown
+                    .iter()
+                    .map(|a| {
+                        let mut v = match &a.value {
+                            acts::Shown::Text { lines, cut: false } => serde_json::json!({ "text": lines }),
+                            acts::Shown::Text { lines, cut: true } => serde_json::json!({ "text": lines, "cut": true }),
+                            acts::Shown::List(items) => serde_json::json!({ "list": items }),
+                            acts::Shown::Fields(fields) => serde_json::json!({ "fields": fields }),
+                            acts::Shown::Data { object, size } => serde_json::json!({ "data": if *object { "object" } else { "list" }, "size": size }),
+                        };
+                        v["name"] = a.name.clone().into();
+                        v
+                    })
+                    .collect();
+                assert_eq!(Value::Array(shown), case["shown"], "{}", case["name"]);
+            }
+            Err(reason) => assert_eq!(reason.name(), case["refused"], "{}", case["name"]),
+        }
+    }
+}
+
 // ---------------------------------------------------------------- vault
 
 fn slot(value: &Value) -> Slot<'_> {
@@ -1024,5 +1107,43 @@ fn events_advertised_cases() {
         let (advertised, list_changed) = events::events_advertised(&case["capabilities"]);
         let got = serde_json::json!({ "advertised": advertised, "listChanged": list_changed });
         assert_eq!(got, case["expected"], "{}", case["name"]);
+    }
+}
+
+/// #EXP-2791: the list of what is asked on every call is the secrets
+/// policy's (`packages/ede/fixtures/secrets-act.json`), read here at run
+/// time: the file is not in every checkout yet, and then only
+/// provider-acts.json pins the list.
+#[test]
+fn the_per_call_list_is_the_secrets_policys() {
+    // Compared with the pinned copy (`secretsAct`, naming its commit) always,
+    // and with the file itself once #359 has put it in the checkout.
+    let pinned = fixture::provider_acts()["secretsAct"].clone();
+    assert!(pinned["commit"].as_str().is_some_and(|c| c.len() == 40), "secretsAct names the commit it copies");
+    same_as_the_secrets_policy(&pinned);
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/ede/fixtures/secrets-act.json");
+    match std::fs::read_to_string(&path) {
+        Ok(text) => same_as_the_secrets_policy(&serde_json::from_str(&text).unwrap()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => eprintln!("compared with the pinned copy only: {} is not in this checkout", path.display()),
+        Err(e) => panic!("{}: {e}", path.display()),
+    }
+}
+
+fn same_as_the_secrets_policy(theirs: &Value) {
+    use emcp::contract::provider_acts::{CLASSES, CONFIRM_PER_CALL, DESTINATION_ID_MAX, DESTINATION_KINDS, MAX_ARGUMENTS, MAX_ARGUMENT_SHOWN, MAX_ITEMS, MAX_SHOWN_CHARACTERS, PER_CALL_DESTINATIONS};
+    assert_eq!(theirs["classes"]["all"], serde_json::json!(CLASSES));
+    assert_eq!(theirs["classes"]["confirmPerCall"], serde_json::json!(CONFIRM_PER_CALL));
+    let mut kinds: Vec<&str> = theirs["destinationKinds"].as_array().expect("destinationKinds").iter().map(s).collect();
+    let mut mine = DESTINATION_KINDS.to_vec();
+    kinds.sort();
+    mine.sort();
+    assert_eq!(kinds, mine, "destinationKinds");
+    let mut theirs_per_call: Vec<&str> = theirs["classes"]["confirmPerCallDestinations"].as_array().expect("confirmPerCallDestinations").iter().map(s).collect();
+    let mut mine_per_call = PER_CALL_DESTINATIONS.to_vec();
+    theirs_per_call.sort();
+    mine_per_call.sort();
+    assert_eq!(theirs_per_call, mine_per_call, "confirmPerCallDestinations");
+    for (key, mine) in [("arguments", MAX_ARGUMENTS), ("argumentShown", MAX_ARGUMENT_SHOWN), ("argumentsShown", MAX_SHOWN_CHARACTERS), ("destinationId", DESTINATION_ID_MAX), ("items", MAX_ITEMS)] {
+        assert_eq!(theirs["limits"][key], serde_json::json!(mine), "{key}");
     }
 }
