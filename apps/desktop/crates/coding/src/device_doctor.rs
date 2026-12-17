@@ -72,7 +72,12 @@ pub const KEY_SANDBOX: &str = "sandbox";
 pub const KEY_AGENT_SPACE: &str = "agent_space";
 pub const AGENT_SPACE_LABEL: &str = "Agent space";
 /// #EXP-1514: the agent space row's details (device-doctor.json `copy`).
-pub const SPACE_READY: &str = "Ready";
+pub const SPACE_READY: &str = "Ready · separate desktop, not a security barrier";
+/// #EDE-340: the row under it while the space guard cannot refuse a space's
+/// signals here (see [`add_space_signals`]).
+pub const KEY_SPACE_SIGNALS: &str = "space_signals";
+pub const SPACE_SIGNALS_LABEL: &str = "Space guard";
+pub const SPACE_SIGNALS: &str = "Programs in an agent space can end your apps";
 pub const SPACE_NEEDS_DESKTOP: &str = "Needs Exponential Desktop";
 pub const SPACE_NEEDS_NEWER_DESKTOP: &str = "Update Exponential Desktop";
 pub const SPACE_DRIVER: &str = "Not on this driver yet";
@@ -676,6 +681,7 @@ pub fn current(settings: &Settings, data_dir: &Path, report: &DoctorReport) -> D
     }
     let computer = computer_state(settings, ComputerState::read);
     let mut doctor = build(&report, settings, computer);
+    add_space_signals(&mut doctor, crate::computer::space_signals_open());
     add_storage(
         &mut doctor,
         crate::worktree_lifecycle::free_bytes(&settings.repos_root_path()),
@@ -703,6 +709,16 @@ pub fn current(settings: &Settings, data_dir: &Path, report: &DoctorReport) -> D
     // Work screen row can offer them before the switch is on.
     doctor.displays = crate::computer::displays().iter().map(DoctorDisplay::from).collect();
     doctor
+}
+
+/// #EDE-340 (device-doctor.json `spaceSignals`): under an agent space row
+/// that is ok, what the desktop says its space guard leaves open: a space's
+/// signals to the person's apps. Never a problem, no action.
+pub fn add_space_signals(doctor: &mut DeviceDoctor, open: bool) {
+    let Some(at) = doctor.items.iter().position(|item| item.key == KEY_AGENT_SPACE && item.state == DoctorState::Ok).filter(|_| open) else { return };
+    let mut row = item(KEY_SPACE_SIGNALS, DoctorGroup::ComputerUse, DoctorState::Missing).parent(KEY_COMPUTER_USE).detail(SPACE_SIGNALS);
+    row.label = Some(SPACE_SIGNALS_LABEL.to_string());
+    doctor.items.insert(at + 1, row);
 }
 
 /// The computer state, asked only while the switch is on: nothing is asked
@@ -1407,11 +1423,11 @@ mod tests {
             }
             // #EXP-1514: the first case's machine, switched on, on Linux:
             // the agent space row says what this desktop can do.
-            15..=18 => {
+            15..=18 | 22 => {
                 use crate::computer::{SpaceBlock, SpaceOffer};
                 let (report, _, _) = case_input(0);
                 let offer = match index {
-                    15 => SpaceOffer::Offered,
+                    15 | 22 => SpaceOffer::Offered,
                     16 => SpaceOffer::No(SpaceBlock::NotDesktop),
                     17 => SpaceOffer::No(SpaceBlock::OlderDesktop),
                     _ => SpaceOffer::No(SpaceBlock::Unavailable("no systemd user manager".into())),
@@ -1433,7 +1449,7 @@ mod tests {
     fn every_fixture_case_builds_exactly() {
         let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
         let cases = fixture["cases"].as_array().unwrap();
-        assert_eq!(cases.len(), 22, "a new fixture case needs an input here");
+        assert_eq!(cases.len(), 23, "a new fixture case needs an input here");
         for (index, case) in cases.iter().enumerate() {
             let name = case["name"].as_str().unwrap();
             let (report, settings, computer) = case_input(index);
@@ -1452,10 +1468,12 @@ mod tests {
                 add_cargo_sweep_at(&mut doctor, 31_200_000_000, false, "14 Nov 23:02", None, 0);
             }
             // #EXP-2144: an update it has not restarted into, then overdue.
-            if index >= 20 {
+            if matches!(index, 20 | 21) {
                 add_app_update_at(&mut doctor, "0.14.182", "25 Nov 07:56", index == 21);
             }
             add_key_holder(&mut doctor, index != 12, None);
+            // #EDE-340: signals open, said only under a space that is offered.
+            add_space_signals(&mut doctor, matches!(index, 11 | 16..=19 | 22));
             assert_eq!(
                 low_disk(&doctor),
                 case["composerWarning"].as_str() == Some(KEY_DISK),
@@ -1537,6 +1555,8 @@ mod tests {
             ("notResponding", NOT_RESPONDING),
             ("agentSpaceLabel", AGENT_SPACE_LABEL),
             ("spaceReady", SPACE_READY),
+            ("spaceSignalsLabel", SPACE_SIGNALS_LABEL),
+            ("spaceSignals", SPACE_SIGNALS),
             ("spaceNeedsDesktop", SPACE_NEEDS_DESKTOP),
             ("spaceNeedsNewerDesktop", SPACE_NEEDS_NEWER_DESKTOP),
             ("spaceDriver", SPACE_DRIVER),

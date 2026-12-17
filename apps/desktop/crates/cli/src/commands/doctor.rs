@@ -84,6 +84,8 @@ pub fn local_doctor(settings: &coding::Settings, data_dir: &Path, deep: bool) ->
     if deep && cfg!(target_os = "linux") {
         if let Ok(exe) = super::update::running_exe() {
             device_doctor::add_member_space(&mut doctor, &member_space::probe(&exe));
+            // #EDE-340: and the session sandbox's, so a person reads why.
+            device_doctor::add_sandbox(&mut doctor, &member_space::probe_session(&exe));
         }
     }
     doctor
@@ -263,11 +265,12 @@ mod tests {
     #[test]
     fn renders_the_agent_space_row_and_its_cause() {
         let tail = |index: usize, cause: Option<&str>| render_doctor(&case(index), None, cause)[7..].to_vec();
-        assert_eq!(tail(15, None), ["Computer use (optional)", "  ✓ On", "    ✓ Agent space       Ready"]);
+        assert_eq!(tail(15, None), ["Computer use (optional)", "  ✓ On", "    ✓ Agent space       Ready · separate desktop, not a security barrier"]);
         assert_eq!(tail(16, None)[2], "    – Agent space       Needs Exponential Desktop");
         assert_eq!(tail(17, Some("ignored")), ["Computer use (optional)", "  ✓ On", "    – Agent space       Update Exponential Desktop"], "a cause only behind Not available here");
         assert_eq!(tail(18, None)[2], "    – Agent space       Not available here");
         assert_eq!(tail(18, Some("no systemd user manager"))[2], "    – Agent space       Not available here  (no systemd user manager)");
+        assert_eq!(tail(22, None)[3], "    – Space guard       Programs in an agent space can end your apps");
         assert_eq!(tail(19, None), ["Computer use (optional)", "  – Agent space · Update Exponential Desktop"]);
         let mut blocked = case(19);
         blocked.items[3].detail = Some(device_doctor::space_only_blocked(device_doctor::UNAVAILABLE));

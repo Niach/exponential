@@ -78,11 +78,19 @@
     "memoryEscaped": "{unit} holds {used} outside session {session}'s run",
     "memoryEscapedMore": "{escaped} · {count} more",
     "agentSpaceLabel": "Agent space",
-    "spaceReady": "Ready",
+    "spaceReady": "Ready · separate desktop, not a security barrier",
+    "spaceSignalsLabel": "Space guard",
+    "spaceSignals": "Programs in an agent space can end your apps",
     "spaceNeedsDesktop": "Needs Exponential Desktop",
     "spaceNeedsNewerDesktop": "Update Exponential Desktop",
     "spaceDriver": "Not on this driver yet",
     "spaceOnlyBlocked": "Agent space · {reason}",
+    "sandboxAppArmor": "AppArmor blocks user namespaces · set kernel.apparmor_restrict_unprivileged_userns to 0",
+    "sandboxUsernsOff": "User namespaces are off · set {setting} to {value}",
+    "sandboxUsernsDenied": "User namespaces are not allowed here · in a container, allow them on its host",
+    "sandboxNoAnswer": "The test did not answer · it runs again by itself",
+    "sandboxFailed": "The test failed: {reason} · it runs again by itself",
+    "sandboxNotLinux": "Linux servers only",
     "saturatedLabel": "New sessions",
     "saturatedDisk": "Held · {free} free, needs {floor}",
     "saturatedMemory": "Held · {slice} at its memory cap"
@@ -91,6 +99,7 @@
     "#EXP-2805 (c): where a device HOLDS its Computer use switch (macOS builds made to hold it), launch_defaults.computerUse and settings.json only say what was asked; the switch is on only while the person confirmed it with their admin password on that machine (or the server knew it on before the switch was held, until its first off). Asked but not confirmed = the computer_use row is `action` with detail confirmOnThisMac and no child rows; the device raises the OS password prompt itself (at most once per switch-on, backed off after a no, which turns the switch back off). The device pushes only the switch as it works there, so the server never reads an unconfirmed on. A switch-off whose confirmation could not be dropped yet reads off and shows the row `action` with detail offPending until a retry drops it.",
     "#EXP-2582: a device that hosts the job queue (packages/eagent lanes.json; Linux, the desktop app and the CLI daemon) reads lanes.json SATURATED on every doctor run and, while saturated, takes no new session start (coding::pickup holds every action that starts an engine, like the memory hold: the row stays queued, its session is told once, nothing is ended) and adds ONE storage row: key `saturated`, its own `label` = saturatedLabel, state action (the warning tone, no pill, never a blocker), detail = saturatedDisk ({free} the build disk's free space, {floor} the lanes' minFreeGb, both in the disk row's GB format) or saturatedMemory ({slice} the throttled cgroup, as the Memory row names it). Not saturated = no row; the devices list draws THE SATURATED BADGE from it (devices-list.json `saturated`). The same report carries `lanes` beside `items` (absent on a device without the queue): one entry per job and free class, {class, state running|waiting|free, owner, sessionId (null = a person's shell), since (ISO), place (waiting: 1 = next)}, per class in lanes.json `rules.classes` order its holders by slot then its waiters by place, a class with neither one `free` entry; devices-list.json `lanes` draws it. Lenient like `displays`: a client that cannot read it draws no section.",
     "#EXP-1514: on Linux, while the computer_use row is `ok` or `action`, the device adds ONE row under it: key `agent_space`, parent `computer_use` (indented, hidden with a switch that is off), its own `label` = agentSpaceLabel (so every released client draws it), no action, never a problem. State `ok` · spaceReady when this desktop gives a run an agent space of its own; else `missing` with why: an X11 desktop that is not Exponential Desktop = spaceNeedsDesktop; an Exponential Desktop that cannot say a space is ready (no `space-readiness`) = spaceNeedsNewerDesktop; no systemd user manager, or a space whose session did not start = unavailable (`exponential doctor` and the log name the cause); a graphics driver on which apps do not start in a space = spaceDriver; no answer for three beats in a row = notResponding (until then the last answer stands). The row says what the DEVICE can do, whatever its Work screen pick is; `ok` is what lists the space options in that picker (work-screen.json) and what Auto follows. BLOCKED PICK: while the stored Work screen pick is the space value and the row would not be `ok`, agents can do nothing on this device, so the computer_use row itself is `missing` with detail = spaceOnlyBlocked ({reason} = the text the agent_space row would carry) and there is no child row: the switch row shows it as its second line and the composer offers no Computer use toggle (composer-menu.json `computerUse.offered`), with no client change. macOS and Windows add no row; a Wayland session that is not Exponential Desktop has none either (its switch row already says why).",
+    "#EDE-340 WHAT AN AGENT SPACE IS: a separate desktop for agents, never a security barrier: spaceReady says so, and no text of any client calls a space isolated, protected, contained or sandboxed. While the space is offered and the desktop says that the space guard cannot refuse signals there (`space-readiness` `signals: open`), the device adds ONE row after `agent_space`: key `space_signals`, parent `computer_use`, its own `label` = spaceSignalsLabel, state `missing` (never counted as a problem, no action: the person cannot always change it), detail = spaceSignals. What CAN be a barrier is the sandbox: the `sandbox` and `member_space` rows (device-sandbox.json, member-space.json) read `ok` · Ready only after a real probe, else `missing` with why and what to do: sandboxAppArmor, sandboxUsernsOff ({setting} the sysctl that turns them off, {value} what to set), sandboxUsernsDenied, sandboxNoAnswer, sandboxFailed ({reason} = the failed step), sandboxNotLinux.",
     "#EXP-2144: a device that knows a newer build it can install itself and does not run it yet (the desktop app, the CLI daemon) adds ONE storage row: key `app_update`, its own `label` = appUpdateLabel, no pill, detail = appUpdatePending with {when} since when it has known of a newer build, device-local (`25 Nov 07:56`; a still newer release keeps it). State off (grey) while the update waits for a moment every session is between turns, action (the warning tone, never a blocker) once it waited past `updater::restart::DRAIN_AFTER` (45 minutes: from then new turns wait for the restart, which cuts and resumes what still runs at 60). The new build starts without it. Clients draw it like the Memory row and never compose the detail.",
     "#EXP-1868: a device whose runs' slice is memory-throttled (coding::memory_pressure: the daemon's own cgroup ancestors with a memory.high, plus the user manager's expbg.slice; memory.current over memory.high, or memory.pressure full avg10 >= 10) adds ONE storage row: key `memory`, its own `label` = memoryLabel, state action (the warning tone, no pill), detail = memoryThrottled with {slice} the cgroup name and {used}/{high} in the disk row's GB format. Every command in that slice runs slowly then (docker, curl, ssh hang while ping answers): a session reads it as throttling, never as an outage. Never a blocker; the device never changes a cap. Not throttled = no row.",
     "#EXP-2351: a device whose runs live in systemd scopes (Linux) also adds ONE storage row while a process a session started lives outside that session's run scopes (its environment carries the session's EXP_MCP_SESSION_ID; a user service or a `systemd-run --user` unit, outside the runs' memory cap and every sweep; the app's and the daemon's own cgroups never count): key `memory_escaped`, its own `label` = memoryLabel, state action (the warning tone, no pill), detail = memoryEscaped for the biggest such unit ({unit} its systemd unit, {used} its resident memory in the disk row's GB format, {session} the first 8 characters of the session id), wrapped in memoryEscapedMore when {count} more units escaped. The session is told once per unit (a device reply: which process, its memory, stop it or run it inside the run). The device never stops it. Clients draw it like the Memory row and never compose the detail. None escaped = no row.",
@@ -373,7 +382,7 @@
           { "key": "claude", "group": "agents", "state": "ok", "detail": "2.1.289" },
           { "key": "codex", "group": "agents", "state": "missing", "detail": "Signed out", "action": "sign_in" },
           { "key": "computer_use", "group": "computer_use", "state": "ok" },
-          { "key": "agent_space", "group": "computer_use", "parent": "computer_use", "label": "Agent space", "state": "ok", "detail": "Ready" }
+          { "key": "agent_space", "group": "computer_use", "parent": "computer_use", "label": "Agent space", "state": "ok", "detail": "Ready · separate desktop, not a security barrier" }
         ]
       },
       "runnable": ["claude"],
@@ -484,6 +493,24 @@
       "localPrimary": null,
       "remotePills": { "codex": "sign_in" },
       "composerWarning": null
+    },
+    {
+      "name": "#EDE-340: an agent space is offered and the space guard cannot refuse signals there: its own row",
+      "doctor": {
+        "checkedAt": "2026-12-17T09:00:00.000Z",
+        "items": [
+          { "key": "git", "group": "required", "state": "ok", "detail": "2.55.0" },
+          { "key": "claude", "group": "agents", "state": "ok", "detail": "2.1.289" },
+          { "key": "codex", "group": "agents", "state": "missing", "detail": "Signed out", "action": "sign_in" },
+          { "key": "computer_use", "group": "computer_use", "state": "ok" },
+          { "key": "agent_space", "group": "computer_use", "parent": "computer_use", "label": "Agent space", "state": "ok", "detail": "Ready · separate desktop, not a security barrier" },
+          { "key": "space_signals", "group": "computer_use", "parent": "computer_use", "label": "Space guard", "state": "missing", "detail": "Programs in an agent space can end your apps" }
+        ]
+      },
+      "runnable": ["claude"],
+      "localPrimary": null,
+      "remotePills": { "codex": "sign_in" },
+      "spaceOffered": true
     }
   ]
 }
