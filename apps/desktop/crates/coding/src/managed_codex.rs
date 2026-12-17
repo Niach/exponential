@@ -594,7 +594,7 @@ fn sha256_file(path: &Path) -> std::io::Result<String> {
 /// `tar -xzf <archive> -C <into>` — bsdtar ships with macOS and Windows 10+,
 /// GNU tar with every Linux we run on; both read gzip tarballs.
 fn unpack(archive: &Path, into: &Path) -> Result<(), String> {
-    let mut cmd = terminal::process::background_command("tar");
+    let mut cmd = terminal::process::background_command(terminal::process::system_tool("tar"));
     cmd.arg("-xzf").arg(archive).arg("-C").arg(into);
     let output = crate::doctor::output_with_timeout(cmd, UNPACK_TIMEOUT)
         .map_err(|err| format!("could not run tar: {err}"))?;

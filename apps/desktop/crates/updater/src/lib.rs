@@ -634,7 +634,7 @@ fn install_bundle(bundle: &Path, staged: &Path) -> Result<()> {
             .join("mount");
         fs::create_dir_all(&mount_root).context("create mount root")?;
 
-        let output = Command::new("hdiutil")
+        let output = Command::new("/usr/bin/hdiutil")
             .args(["attach", "-nobrowse", "-readonly", "-mountroot"])
             .arg(&mount_root)
             .arg(staged)
@@ -648,7 +648,7 @@ fn install_bundle(bundle: &Path, staged: &Path) -> Result<()> {
         struct Unmounter(PathBuf);
         impl Drop for Unmounter {
             fn drop(&mut self) {
-                let _ = Command::new("hdiutil")
+                let _ = Command::new("/usr/bin/hdiutil")
                     .args(["detach", "-force"])
                     .arg(&self.0)
                     .output();
@@ -672,7 +672,7 @@ fn install_bundle(bundle: &Path, staged: &Path) -> Result<()> {
 
         // Trailing slash: sync the bundle's CONTENTS over the running bundle
         // in place (Zed's auto_update does exactly this).
-        let output = Command::new("rsync")
+        let output = Command::new("/usr/bin/rsync")
             .args(["-a", "--delete"])
             .arg(format!("{}/", mounted_app.display()))
             .arg(bundle)
@@ -693,6 +693,39 @@ fn install_bundle(bundle: &Path, staged: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EXP-2827: the macOS install path between bundles signed with the
+    /// permission epoch's requirement, on a throwaway Mac only
+    /// (`check-desktop-macos.yml` (jobs `tcc-epoch-*`, dispatch only) stages the bundle and two DMGs and sets
+    /// EXP_DISPOSABLE_MAC=1): an older build updates to epoch 2, epoch 2 to a
+    /// later epoch-2 build, and the result carries the requirement.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_update_installs_across_and_within_a_permission_epoch() {
+        if std::env::var("EXP_DISPOSABLE_MAC").as_deref() != Ok("1") {
+            return;
+        }
+        let read = |name: &str| PathBuf::from(std::env::var(name).unwrap_or_else(|_| panic!("{name} not set")).trim());
+        let bundle = read("EXP_TCC_BUNDLE");
+        let requirement = read("EXP_TCC_REQUIREMENT");
+        for (step, dmg) in [("old → epoch 2", read("EXP_TCC_FIRST_DMG")), ("epoch 2 → epoch 2", read("EXP_TCC_SECOND_DMG"))] {
+            let staged_dir = std::env::temp_dir().join(format!("exp-tcc-stage-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&staged_dir);
+            fs::create_dir_all(&staged_dir).unwrap();
+            let staged = staged_dir.join("update.dmg");
+            fs::copy(&dmg, &staged).unwrap();
+            install_bundle(&bundle, &staged).unwrap_or_else(|err| panic!("{step}: {err:#}"));
+            let verify = std::process::Command::new("codesign")
+                .args(["--verify", "--strict", "-R"])
+                .arg(&requirement)
+                .arg(&bundle)
+                .output()
+                .unwrap();
+            assert!(verify.status.success(), "{step}: the installed bundle does not meet the epoch's requirement: {}", String::from_utf8_lossy(&verify.stderr));
+            println!("PROOF ok: updater {step}");
+            let _ = fs::remove_dir_all(&staged_dir);
+        }
+    }
 
     fn sha256_hex(data: &[u8]) -> String {
         let mut hasher = sha2::Sha256::new();

@@ -43,7 +43,7 @@ import { NodeView } from "./node-view"
 import { useMediaQuery } from "./platform"
 import { openAllowed } from "@exponential_app/eui/web"
 import { compiledTheme } from "@exponential_app/eui/web"
-import { attachRowLongPress, attachRowRevealTab, layoutSize } from "@exponential_app/eui/web"
+import { attachRowLongPress, attachRowRevealTab, layoutSize, watchFocusModality } from "@exponential_app/eui/web"
 import type { SurfaceState } from "./use-surface"
 
 export type ThemeInput = ResolvedTheme | ThemeSource | string
@@ -400,7 +400,8 @@ export function ExponentialSurface({
   useEffect(() => {
     if (resolution.issues.length > 0) onThemeIssues?.(resolution.issues)
   }, [resolution, onThemeIssues])
-  const theme = surfaceTheme(baseTheme, density, contrast === `high` || (contrast === `system` && prefersContrast))
+  const highContrast = contrast === `high` || (contrast === `system` && prefersContrast)
+  const theme = surfaceTheme(baseTheme, density, highContrast)
   const global = useSyncExternalStore(subscribeExtensions, registeredExtensions, registeredExtensions)
   const extensions = useMemo(() => [...global, ...extensionsProp], [global, extensionsProp])
   const extensionDefs = useMemo(() => extensionCatalogs(extensions), [extensions])
@@ -488,6 +489,10 @@ export function ExponentialSurface({
   useEffect(() => (rootEl ? attachRowLongPress(rootEl) : undefined), [rootEl])
   // #EXP-2685: Tab inside a reveal Row reaches its controls.
   useEffect(() => (rootEl ? attachRowRevealTab(rootEl) : undefined), [rootEl])
+  // #EDE-301: a text field rings only when the keyboard focused it.
+  useEffect(() => {
+    if (rootEl) watchFocusModality(rootEl.ownerDocument)
+  }, [rootEl])
   // The box lives in a REF: the ResizeObserver tick updates it and only
   // pokes React when the derived layout (breakpoint + data-xq) changes, so
   // dragging a window edge does not re-render the tree 60 times a second.
@@ -678,6 +683,7 @@ export function ExponentialSurface({
       data-xui-mode={mode}
       data-xui-theme={theme.id}
       data-xui-density={density === `default` ? undefined : density}
+      data-xui-contrast={highContrast ? `more` : undefined}
       data-xui-motion={reducedMotion ? `reduce` : undefined}
       data-xui-overlays={inlineOverlays ? `inline` : undefined}
       data-xq={xq || undefined}

@@ -86,7 +86,7 @@ final class InboxViewModel {
     /// is in more than one team.
     var hasMultipleTeams = false
 
-    private let accountId: String
+    let accountId: String
     private let db: DatabaseManager
     private let auth: AuthRepository
     private let notificationsApi: NotificationsApi

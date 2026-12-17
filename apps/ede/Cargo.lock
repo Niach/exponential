@@ -724,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "crash-monitor"
-version = "0.14.209"
+version = "0.14.210"
 dependencies = [
  "crash-handler",
  "futures-executor",
@@ -1003,6 +1003,7 @@ dependencies = [
  "bitflags 2.13.2",
  "ede-observability",
  "ede-protocol",
+ "ede-secrets",
  "ede-space-guard",
  "libc",
  "minisign",
@@ -1084,7 +1085,7 @@ dependencies = [
 
 [[package]]
 name = "ede-protocol"
-version = "0.14.209"
+version = "0.14.210"
 dependencies = [
  "ecore",
  "libc",
@@ -1109,6 +1110,24 @@ dependencies = [
  "tempfile",
  "unicode-general-category",
  "zeroize",
+]
+
+[[package]]
+name = "ede-secrets-service"
+version = "0.2.32"
+dependencies = [
+ "ede-protocol",
+ "ede-secrets",
+ "ede-services",
+ "libc",
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml 0.8.23",
+ "tracing",
+ "tracing-subscriber",
+ "zbus",
 ]
 
 [[package]]
@@ -1192,6 +1211,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "libc",
  "log",
  "rand 0.8.8",
  "reqwest",

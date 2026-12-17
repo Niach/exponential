@@ -18,6 +18,7 @@
 
 pub mod adapter;
 pub mod audit; pub mod grants; pub mod policy; // #EDE-316: who may use a secret, the grants it keeps, the log (`policy` docs)
+pub mod sealed; // #EDE-316: what the sealed prompt reads, checks, shows and answers (`sealed` docs)
 #[cfg(feature = "keepassxc")]
 pub mod keepassxc;
 pub mod sync;

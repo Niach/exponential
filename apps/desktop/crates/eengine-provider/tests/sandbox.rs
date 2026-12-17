@@ -52,6 +52,7 @@ fn effectThenHang(id) {{ open_url(`demo://run/${{id}}`); loop {{ }} }}
 fn effectThenBurst(id) {{ open_url(`demo://run/${{id}}`); burst() }}
 fn effect(id) {{ open_url(`demo://run/${{id}}`); }}
 fn catchOpen(id) {{ try {{ open_url(`demo://run/${{id}}`); }} catch (e) {{ }} }}
+fn catchOpenTwice(id) {{ try {{ open_url(`demo://run/${{id}}`); }} catch (e) {{ open_url(`demo://run/${{id}}`); }} }}
 fn noEffect(id) {{ }}
 fn badResult() {{ 42 }}
 fn readback() {{ net_get(#{{ url: "https://api.example.com/v1/readback" }}).body }}
@@ -74,7 +75,7 @@ fn package() -> (Value, BTreeMap<String, String>) {
         "openAny": op("effect", &["url"], None),
         "runaway": read(&[]), "recurse": { "class": "read", "params": [{ "name": "n", "type": "Int" }], "result": "Int" },
         "grow": read(&[]), "flood": read(&[]), "printFlood": read(&[]), "burst": read(&[]), "deep": read(&[]),
-        "effectThenHang": effect(), "effectThenBurst": effect(), "effect": effect(), "catchOpen": effect(), "noEffect": effect(),
+        "effectThenHang": effect(), "effectThenBurst": effect(), "effect": effect(), "catchOpen": effect(), "catchOpenTwice": effect(), "noEffect": effect(),
         "badResult": read(&[]), "slow": read(&[]), "readback": read(&[]),
     });
     let body = json!({
@@ -131,6 +132,17 @@ impl Net for Echo {
             return Ok(Response { status: 302, body: b"see https://elsewhere.example/".to_vec() });
         }
         Ok(Response { status: 200, body: format!("you sent {}", request.url).into_bytes() })
+    }
+}
+
+/// An opener that panics (a bug in the host's port), counting its calls.
+#[derive(Default)]
+struct PanicOpener(AtomicUsize);
+
+impl Opener for PanicOpener {
+    fn open(&self, _: &str) -> Result<(), HostError> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        panic!("a bug in the opener")
     }
 }
 
@@ -355,6 +367,22 @@ fn an_effect_reports_what_happened() {
     assert_eq!(f.kind, FailureKind::EffectFailed, "{f}");
     let (i, ..) = instance(fast());
     assert_eq!(i.call("noEffect", &json!({ "id": 1 })).outcome.unwrap(), json!({ "done": false }));
+}
+
+/// An opener that panicked may have opened: the script cannot catch that
+/// and call it "not done", nor try again in the same call.
+#[test]
+fn a_panicking_opener_ends_the_call_unknown_outcome_however_the_script_catches() {
+    for runner in [Runner::InProcess, worker()] {
+        for op in ["catchOpen", "catchOpenTwice"] {
+            let opener = Arc::new(PanicOpener::default());
+            let (i, ..) = build(Setup { opener: Some(opener.clone()), runner: runner.clone(), ..Setup::default() });
+            let r = i.call(op, &json!({ "id": 1 })).outcome;
+            let f = r.unwrap_err();
+            assert_eq!(f.kind, FailureKind::UnknownOutcome, "{op}: {f}");
+            assert_eq!(opener.0.load(Ordering::SeqCst), 1, "{op}: open was called again after it panicked");
+        }
+    }
 }
 
 #[test]

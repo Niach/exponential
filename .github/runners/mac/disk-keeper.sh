@@ -49,7 +49,7 @@
 #      DISK_KEEPER_SCCACHE_GB (8)
 #   11. last resort, still low: whole profile dirs of the shared targets, least
 #      recently built first, none a build holds or wrote to in the last
-#      DISK_KEEPER_BUILD_MINUTES (60). On 2026-12-09 the hosted repo's new shared
+#      DISK_KEEPER_BUILD_MINUTES (60; under pressure DISK_KEEPER_PRESSURE_MIN_AGE_MIN, 10). On 2026-12-09 the hosted repo's new shared
 #      target grew to 20 GB within hours beside the old Niach/exponential one
 #      (12 GB): nothing was 12 hours old, so steps 1-10 freed nothing and free disk
 #      fell from 47 to 22 GB. A rebuild costs minutes; a full disk stops every lane.
@@ -79,9 +79,45 @@
 # where the repos and their worktrees live), CARGO_TARGET_DIR, DISK_KEEPER_SESSION_DAYS
 # (7), DISK_KEEPER_SCCACHE_GB (8), DISK_KEEPER_BUILD_MINUTES (60), DISK_KEEPER_SWAP_WARN_GB
 # (8), EXP_SESSION_MANIFEST_DIR (the session manifests), EXP_OWN_TARGET_IDLE_HOURS (4),
-# EXP_OWN_TARGET_ROOT (~/.cache/exp-targets).
+# EXP_OWN_TARGET_ROOT (~/.cache/exp-targets), DISK_KEEPER_SHARED_CAP_GB (12),
+# DISK_KEEPER_OWN_CAP_GB (6), DISK_KEEPER_PRESSURE_GB (35),
+# DISK_KEEPER_SHARED_PRESSURE_CAP_GB (8), DISK_KEEPER_OWN_PRESSURE_CAP_GB (4),
+# DISK_KEEPER_CAP_MIN_AGE_MIN (30), DISK_KEEPER_PRESSURE_MIN_AGE_MIN (10)
+# (caps in GB, decimals allowed).
 # Step 0, every run: the lanes' own targets (`lane.sh --own-target`), swept by
 # scripts/lanes/own-target.sh once their session ended or idle for 4 h.
+# Step 0d, every run: dead fetches' leftovers (`ecode-<pid>-*-fetch.pack` in the
+# user temp dir, a repo's `tmp_pack_*`), DISK_KEEPER_FETCH_MIN_AGE_MIN (60),
+# DISK_KEEPER_TMPDIR (getconf DARWIN_USER_TEMP_DIR).
+# Step 0c, every run, whatever the free space: SIZE CAPS, oldest output first
+# (mint's 0c, #272). 2026-12-16: free disk fell from 43 to 31 GB in 15 minutes
+# while the shared target's `debug` grew from 6 to 24 GB; step 11 skips
+# anything built in the last hour, so it freed nothing.
+#   The caps are sized from this MacBook (2026-12-16): with every Rust build
+#   output gone it would have ~61 GB free (31 GB free + 30 GB in the two
+#   active shared targets, exponential and arc), so the caps' sum is that
+#   budget: full at the normal caps (2 x 12 + 6 = 30 GB) free stays at about
+#   the 30 GB lane floor, full at the pressure caps (2 x 8 + 4 = 20 GB) at
+#   about 40 GB. 45 GB would leave ~15 GB for all build output, less than
+#   one desktop debug build (24 GB); the rest of the disk is not build output.
+#   - each shared target (CARGO_TARGET_DIR, every <repos>/<org>/<repo>.cargo-target,
+#     once per realpath) at DISK_KEEPER_SHARED_CAP_GB (12);
+#   - the lanes' own targets together (EXP_OWN_TARGET_ROOT) at
+#     DISK_KEEPER_OWN_CAP_GB (6); a target whose marker's lane_pid still runs
+#     is held whole;
+#   - under pressure (less than DISK_KEEPER_PRESSURE_GB, 35, free) the smaller
+#     DISK_KEEPER_SHARED_PRESSURE_CAP_GB (8) and DISK_KEEPER_OWN_PRESSURE_CAP_GB
+#     (4), and both DISK_KEEPER_CAP_MIN_AGE_MIN and step 11's
+#     DISK_KEEPER_BUILD_MINUTES drop to DISK_KEEPER_PRESSURE_MIN_AGE_MIN (10).
+#   A cargo artifact is one entry of a profile's `deps/` or `examples/`, a
+#   `build/` unit (`<crate>-<hash>/` or `<crate>/<hash>/`) or an `incremental/`
+#   session, aged by its newest file; none written in the last
+#   DISK_KEEPER_CAP_MIN_AGE_MIN (30) minutes goes. Skipped whole: a target a
+#   running cargo/rustc names (its CARGO_TARGET_DIR or cwd), a profile whose
+#   .cargo-lock/.cargo-build-lock/.cargo-artifact-lock a process holds, a
+#   profile some process has its cwd or a file open in. Nothing outside those
+#   four dirs of a profile is ever touched. Every pass and every skip is logged
+#   (`cap: …`).
 set -uo pipefail
 
 TARGET_GB="${DISK_KEEPER_TARGET_GB:-45}"
@@ -187,6 +223,165 @@ if [ -n "$ot" ]; then
 else
   log "WARN own-target.sh not found beside $0: own targets not swept (re-run install-disk-keeper.sh)"
 fi
+
+# 0c. The size caps (see the header), every run, oldest output first. Mint's
+# 0c (../linux/disk-keeper.sh) in bash 3.2 and BSD find/stat.
+gb_kb() { awk -v g="$1" 'BEGIN { printf "%d", g * 1048576 }'; }
+real_dir() { (cd "$1" 2>/dev/null && pwd -P); }
+# Is <path> some entry of the newline list <list>, or below one?
+listed_under() { printf '%s\n' "$2" | awk -v p="$1" '$0 == p || index($0, p "/") == 1 { f = 1 } END { exit !f }'; }
+# A build holds this profile: a process has one of cargo's locks open.
+building() {
+  local l
+  for l in "$1/.cargo-lock" "$1/.cargo-build-lock" "$1/.cargo-artifact-lock"; do
+    [ -e "$l" ] && [ -n "$(lsof -t "$l" 2>/dev/null)" ] && return 0
+  done
+  return 1
+}
+# A cargo target's profiles (classic `deps` or the per-unit layout's lock), one per line.
+profiles_of() {
+  find "$1" -mindepth 2 -maxdepth 3 \( -type d -name deps -o -type f -name .cargo-lock \) -print 2>/dev/null | sed 's#/[^/]*$##' | sort -u
+}
+# Who works where, read once per run and only when a pool is over its cap:
+# CAP_OPEN = every cwd and open file of the user's processes; CAP_CARGO = the
+# CARGO_TARGET_DIR and cwd of every running cargo/rustc (cargo-*, clippy-driver).
+CAP_SCANNED=""
+cap_scan() {
+  [ -n "$CAP_SCANNED" ] && return 0
+  CAP_SCANNED=1
+  CAP_OPEN="$(lsof -u "$(id -un)" -Fn 2>/dev/null | sed -n 's/^n\(\/.*\)/\1/p' | sort -u)"
+  local pid comm d
+  CAP_CARGO="$(ps -u "$(id -un)" -o pid= -o comm= 2>/dev/null | while read -r pid comm; do
+    case "${comm##*/}" in (cargo | cargo-* | rustc | clippy-driver) ;; (*) continue ;; esac
+    d="$(ps -wwE -o command= -p "$pid" 2>/dev/null | grep -o 'CARGO_TARGET_DIR=[^ ]*' | head -n 1)"
+    d="${d#CARGO_TARGET_DIR=}"
+    [ -n "$d" ] && { real_dir "$d" || printf '%s\n' "$d"; }
+    lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p'
+  done | sort -u)"
+}
+# Why <target> is busy as a whole (a running cargo/rustc builds into it or runs in it), or nothing.
+target_busy() {
+  cap_scan
+  listed_under "$1" "$CAP_CARGO" && echo "a running cargo/rustc names it (CARGO_TARGET_DIR or cwd)"
+}
+# One line per artifact of <target>'s free profiles: "<newest mtime>\t<kb>\t<path>".
+# A unit is one entry of `deps/` or `examples/`, a `build/` unit
+# (`<crate>-<hash>/` or `<crate>/<16 hex>/`) or an `incremental/` session,
+# aged by its newest file; nothing written in the last CAP_MIN_AGE minutes, no
+# profile a build holds or a process has a file open in.
+cargo_units() {
+  local t="$1" p cutoff why
+  why="$(target_busy "$t")"
+  if [ -n "$why" ]; then log "cap: skipped $t: $why" >&2; return 0; fi
+  cutoff=$(( $(date +%s) - CAP_MIN_AGE * 60 ))
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    if building "$p"; then log "cap: skipped $p: a build holds its lock" >&2; continue; fi
+    if listed_under "$p" "$CAP_OPEN"; then log "cap: skipped $p: a process has a file open in it" >&2; continue; fi
+    find "$p/deps" "$p/examples" "$p/build" "$p/incremental" -type f -print0 2>/dev/null \
+      | xargs -0 stat -f '%m%t%b%t%N' 2>/dev/null \
+      | awk -F'\t' -v p="$p" -v cutoff="$cutoff" '
+        {
+          rel = substr($3, length(p) + 2); n = split(rel, a, "/"); u = ""
+          if (n < 2) next
+          if (a[1] == "build" && n >= 4 && a[3] ~ /^[0-9a-f]{16}$/) u = p "/build/" a[2] "/" a[3]
+          else u = p "/" a[1] "/" a[2]
+          if (!(u in t) || $1 > t[u]) t[u] = $1
+          k[u] += $2 / 2
+        }
+        END { for (u in t) if (t[u] < cutoff) printf "%d\t%d\t%s\n", t[u], k[u], u }'
+  done < <(profiles_of "$t")
+}
+# The own targets' artifacts (cargo_units), none of a target whose marker's
+# lane_pid still runs (a lane run works in it: held whole, like a build's lock).
+own_units() {
+  local t lp st
+  for t in "$OWN_ROOT"/*; do
+    [[ "${t##*/}" =~ ^[0-9a-f]{16}$ ]] && [ -d "$t" ] || continue
+    lp="$(sed -n 's/^lane_pid=//p' "$t/exp-target" 2>/dev/null | head -n 1)"
+    case "$lp" in '' | - | *[!0-9]*) ;; *)
+      st="$(ps -o stat= -p "$lp" 2>/dev/null)"
+      case "$st" in '' | Z*) ;; *) log "cap: skipped $t: its lane run (pid $lp) works in it" >&2; continue ;; esac ;;
+    esac
+    cargo_units "$t"
+  done
+}
+# cap_pool <label> <cap kb> <total kb>: removes the units on stdin, oldest
+# first, until the total is under the cap; still over with nothing left = said.
+cap_pool() {
+  local label="$1" cap="$2" total="$3" ts kb path n=0 freed=0
+  [ "$total" -gt "$cap" ] || return 0
+  log "cap: $label $(human "$total") over $(human "$cap"): oldest output first"
+  while IFS=$'\t' read -r ts kb path; do
+    [ "$total" -le "$cap" ] && break
+    [ -e "$path" ] || continue
+    remove "$path"
+    total=$((total - kb)); freed=$((freed + kb)); n=$((n + 1))
+  done < <(sort -n)
+  log "cap: $label $([ "$MODE" = dry-run ] && echo "would free" || echo freed) $(human "$freed") in $n artifacts, now $(human "$total")"
+  [ "$total" -gt "$cap" ] && log "cap: $label still over cap (the rest is fresh or held)"
+  return 0
+}
+OWN_ROOT="${EXP_OWN_TARGET_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/exp-targets}"
+PRESSURE_GB="${DISK_KEEPER_PRESSURE_GB:-35}"
+CAP_MIN_AGE="${DISK_KEEPER_CAP_MIN_AGE_MIN:-30}"
+BUILD_MINUTES="${DISK_KEEPER_BUILD_MINUTES:-60}"
+PRESSURE=""
+size_caps() {
+  local shared_cap own_cap free t real total seen=$'\n'
+  free="$(free_gb)"
+  shared_cap="$(gb_kb "${DISK_KEEPER_SHARED_CAP_GB:-12}")"; own_cap="$(gb_kb "${DISK_KEEPER_OWN_CAP_GB:-6}")"
+  if [ "$free" -lt "$PRESSURE_GB" ]; then
+    PRESSURE=1
+    shared_cap="$(gb_kb "${DISK_KEEPER_SHARED_PRESSURE_CAP_GB:-8}")"; own_cap="$(gb_kb "${DISK_KEEPER_OWN_PRESSURE_CAP_GB:-4}")"
+    local m="${DISK_KEEPER_PRESSURE_MIN_AGE_MIN:-10}"
+    [ "$m" -lt "$CAP_MIN_AGE" ] && CAP_MIN_AGE="$m"
+    [ "$m" -lt "$BUILD_MINUTES" ] && BUILD_MINUTES="$m"
+    log "cap: ${free} GB free, under ${PRESSURE_GB} GB: pressure caps, min age ${CAP_MIN_AGE} min"
+  fi
+  # The lanes' own targets, one pool; a target its lane.sh works in is held.
+  if [ -d "$OWN_ROOT" ]; then
+    total="$(kb_of "$OWN_ROOT")"
+    [ "$total" -gt "$own_cap" ] && cap_scan && own_units | cap_pool "own targets ($OWN_ROOT)" "$own_cap" "$total"
+  fi
+  # Each shared target on its own, once: CARGO_TARGET_DIR is usually one of the repo targets.
+  for t in "${CARGO_TARGET_DIR:-}" "$REPOS"/*/*.cargo-target; do
+    [ -n "$t" ] && [ -d "$t" ] || continue
+    real="$(real_dir "$t")"
+    [ -n "$real" ] && [ "$real" != / ] && [ "$real" != "$(real_dir "$HOME")" ] || continue
+    case "$seen" in *$'\n'"$real"$'\n'*) continue ;; esac
+    seen="$seen$real"$'\n'
+    total="$(kb_of "$real")"
+    [ "$total" -gt "$shared_cap" ] || continue
+    cap_scan
+    cargo_units "$real" | cap_pool "$real" "$shared_cap" "$total"
+  done
+}
+size_caps
+
+# 0d. Dead fetches' leftovers, every run (2026-12-16: four ecode fetches died at
+# 12:29-12:31 and left 2.2 GB of `ecode-<pid>-<n>-fetch.pack` in the user temp
+# dir plus an 0.8 GB `tmp_pack_*` in the shared repo's pack dir; no step looked
+# there): a fetch pack whose pid no longer runs, and a repo's `tmp_pack_*` /
+# `tmp_idx_*` nothing wrote to for DISK_KEEPER_FETCH_MIN_AGE_MIN (60), neither
+# open in any process.
+fetch_leftovers() {
+  local tmp="${DISK_KEEPER_TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)}" f pid age="${DISK_KEEPER_FETCH_MIN_AGE_MIN:-60}"
+  if [ -n "$tmp" ] && [ -d "$tmp" ]; then
+    while IFS= read -r -d '' f; do
+      pid="${f##*/ecode-}"; pid="${pid%%-*}"
+      case "$pid" in '' | *[!0-9]*) continue ;; esac
+      ps -p "$pid" >/dev/null 2>&1 && continue
+      [ -n "$(lsof -t "$f" 2>/dev/null)" ] && continue
+      remove "$f"
+    done < <(find "$tmp" -maxdepth 1 -type f -name 'ecode-*-fetch.pack' -print0 2>/dev/null)
+  fi
+  while IFS= read -r -d '' f; do
+    [ -n "$(lsof -t "$f" 2>/dev/null)" ] && continue
+    remove "$f"
+  done < <(find "$REPOS" -mindepth 6 -maxdepth 6 -path '*/.git/objects/pack/*' -type f \( -name 'tmp_pack_*' -o -name 'tmp_idx_*' \) -mmin +"$age" -print0 2>/dev/null)
+}
+fetch_leftovers
 
 start="$(free_gb)"
 if [ "$MODE" != "dry-run" ] && [ "$start" -ge "$TARGET_GB" ]; then
@@ -442,7 +637,7 @@ fi
 
 # 11. Last resort: least recently built profile dirs of the shared targets.
 if low && [ ${#SHARED_TARGETS[@]} -gt 0 ]; then
-  mins="${DISK_KEEPER_BUILD_MINUTES:-60}"
+  mins="$BUILD_MINUTES"
   list="$(mktemp -t disk-keeper-lru)"
   for t in "${SHARED_TARGETS[@]}"; do
     [ -d "$t" ] || continue

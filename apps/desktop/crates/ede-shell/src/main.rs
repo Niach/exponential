@@ -28,7 +28,8 @@
 //! (Alt+Tab with thumbnails), `/previews` (a taskbar group's windows with
 //! thumbnails), `/osd`, `/notifications` (#EDE-65: with the accounts'
 //! unread inbox merged in), `/needsYou`, `/tray` (#EDE-252: each item's dbusmenu as Menu `items`),
-//! `/services/<domain>`, `/outputs`, `/config`, `/user`. The host functions a
+//! `/services/<domain>` (#EDE-316: a person-only domain's under
+//! `/personOnly/<domain>`, for the built-in documents alone, [`person_only`]), `/outputs`, `/config`, `/user`. The host functions a
 //! document may call are the `ede_*` names its `surface.functions` lists
 //! (#EDE-8's Tier C rule, checked again here): `ede_launch {command}`,
 //! `ede_focus {window}`, `ede_close {window}`, `ede_minimize {window}`,
@@ -99,6 +100,7 @@ mod holder_windows;
 mod holder_feeds;
 mod voice_tray;
 mod issues;
+mod person_only;
 mod assets;
 mod connect;
 mod session_account;
@@ -376,6 +378,9 @@ struct Shell {
     model: ShellState,
     ede: Option<ede_protocol::Client>,
     /// The installed applications, scanned at start (the launcher, the start menu).
+    installed: Vec<apps::App>,
+    /// [`Shell::installed`] and (#EXP-2782) the login's published team apps
+    /// ([`team_apps_set`]): the launcher's and the start menu's entries.
     apps: Vec<apps::App>,
     menu_apps: Vec<StartMenuApp>,
     /// #EDE-242: what Xwayland says about classes no entry names.
@@ -884,6 +889,11 @@ impl HostPlugin for Host {
             "ede_service" => {
                 let (domain, action) = (args.get("domain").and_then(Value::as_str).map(String::from), args.get("action").and_then(Value::as_str).map(String::from));
                 if let (Some(domain), Some(action)) = (domain, action) {
+                    // #EDE-316: a person-only domain only from a built-in document.
+                    let source = self.shell.borrow().ui.lock().unwrap_or_else(|p| p.into_inner()).document(&event.surface_id).map(|d| d.source.clone());
+                    if !person_only::may_call(&event.surface_id, source.as_ref(), &domain, person_only::trusted) {
+                        return;
+                    }
                     let call_args = args.get("args").cloned().unwrap_or_else(|| json!({}));
                     service_call(&shell, domain, action, call_args, cx);
                 }
@@ -1551,9 +1561,13 @@ fn engine_boot(shell: &SharedShell, cx: &mut App) {
     shell.borrow_mut().engine_login = None;
     let target = engine_target(shell);
     shell.borrow_mut().engine_on = target.clone();
-    let Some(target) = target else { return };
-    if target.starts_with("login:") {
+    if target.as_deref().is_some_and(|t| t.starts_with("login:")) {
         engine_login_follow(shell, cx);
+        return;
+    }
+    // The login's team apps leave the start menu with it.
+    team_apps_set(shell, &[], cx);
+    if target.is_none() {
         return;
     }
     let apps = shell.borrow().engine_apps.clone();
@@ -1595,12 +1609,36 @@ fn engine_seat(shell: &SharedShell, eng: &engine::SharedEngine, cx: &mut App) {
 /// login, each over its own team's records, files, grants and role. Nothing
 /// while the holder has no store yet (its first delta comes back here).
 fn engine_login_follow(shell: &SharedShell, cx: &mut App) {
+    let apps = engine_login_run(shell, cx);
+    team_apps_set(shell, &apps, cx);
+}
+
+/// #EXP-2782: the start menu lists the login's published team apps (one
+/// entry per team; none on a Local desktop) beside the installed ones; an
+/// installed package a team publishes is reached through the team's entry.
+fn team_apps_set(shell: &SharedShell, team: &[engine::synced::TeamApp], cx: &mut App) {
+    {
+        let mut s = shell.borrow_mut();
+        let mut all: Vec<apps::App> = s.installed.iter().filter(|a| !team.iter().any(|t| t.app.id == a.id)).cloned().collect();
+        all.extend(engine::team_entries(team));
+        all.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        if all.iter().map(|a| (&a.id, &a.name)).eq(s.apps.iter().map(|a| (&a.id, &a.name))) {
+            return;
+        }
+        s.menu_apps = all.iter().map(apps::App::start_menu_app).collect();
+        s.apps = all;
+    }
+    model_changed(shell, cx);
+}
+
+/// The login's published team apps (none while the holder has no store yet).
+fn engine_login_run(shell: &SharedShell, cx: &mut App) -> Vec<engine::synced::TeamApp> {
     let (account, store, teams) = {
         let s = shell.borrow();
-        let Some(account) = s.workspaces.session_account() else { return };
+        let Some(account) = s.workspaces.session_account() else { return Vec::new() };
         let Some(store) = s.workspaces.store(&account.id) else {
             tracing::info!("no synced store for the login yet");
-            return;
+            return Vec::new();
         };
         (account, store, s.workspaces.login_teams())
     };
@@ -1614,14 +1652,14 @@ fn engine_login_follow(shell: &SharedShell, cx: &mut App) {
     let opened = login.is_none();
     let mut login = match login {
         Some(login) => login,
-        None if apps.is_empty() => return,
+        None if apps.is_empty() => return apps,
         None => {
             let synced = engine::synced::LoginStores::open(&shell.borrow().workspaces, &account);
             match synced {
                 Ok(synced) => engine::synced::Login::new(synced, &account.user_id, engine::data_dir().join("teams"), engine_capabilities(shell)),
                 Err(e) => {
                     tracing::warn!("the login's records: {e}");
-                    return;
+                    return Vec::new();
                 }
             }
         }
@@ -1635,9 +1673,11 @@ fn engine_login_follow(shell: &SharedShell, cx: &mut App) {
     if opened {
         login.synced.flush();
     }
+    let running: Vec<_> = apps.into_iter().filter(|a| eng.borrow().has(a.app.key())).collect();
     let mut s = shell.borrow_mut();
     s.engine = Some(eng);
     s.engine_login = Some(login);
+    running
 }
 
 /// The open Local desktop, else the index's current, opened once
@@ -3320,16 +3360,15 @@ fn start_menu_open(shell: &SharedShell, target: Value, cx: &mut App) {
 }
 
 /// The holder on a Local desktop goes back to the login (the tree's pages
-/// are the login's). The Exponential app leaves the desktop on a team link
-/// (`exponential://team/<id>`: it reveals that team, none becomes current).
+/// are the login's). #EXP-2782: the Exponential app leaves the desktop on
+/// the login's own link (`exponential://login`: no team in it).
 fn holder_back_from_local(shell: &SharedShell, cx: &mut App) {
     if !on_local(shell) || shell.borrow().workspaces.session_account().is_none() {
         return;
     }
     local_close(shell, cx);
-    let team = shell.borrow().workspaces.login_teams().into_iter().next().map(|(id, _)| id);
-    if let Some(team) = team.filter(|_| !shell.borrow().workspaces.demo()) {
-        accounts::ide_send(&accounts::team_deep_link(&team));
+    if !shell.borrow().workspaces.demo() {
+        accounts::ide_send(&accounts::login_deep_link());
     }
 }
 
@@ -4843,7 +4882,9 @@ fn main() {
         };
         let on_frame: uicore_gpui::OnFrame = Rc::new(|name, digest| println!("{}", FrameLine::line_for_digest(name, digest)));
         let host: Box<dyn uicore_gpui::ShellHost> = if options.windowed { Box::new(WindowedHost) } else { Box::new(LayerShellHost::default()) };
-        let surfaces = Surfaces::new(host, theme, plugin_for, on_frame, "at.exponential.ede.shell");
+        let mut surfaces = Surfaces::new(host, theme, plugin_for, on_frame, "at.exponential.ede.shell");
+        // #EDE-316: the person-only snapshots reach the built-in documents alone.
+        surfaces.withhold(person_only::ROOT, Rc::new(person_only::sees));
         let shell: SharedShell = Rc::new(RefCell::new(Shell {
             options,
             ui: ui.clone(),
@@ -4851,7 +4892,8 @@ fn main() {
             feed,
             model,
             ede: control::connect().ok(),
-            apps: installed,
+            apps: installed.clone(),
+            installed,
             menu_apps,
             x11_hints: Default::default(),
             windows: Vec::new(),
@@ -5097,6 +5139,14 @@ fn main() {
                 }
                 while let Ok((domain, snapshot)) = services_rx.try_recv() {
                     let mut sh = s.borrow_mut();
+                    // #EDE-316: a person-only domain never under `/services`.
+                    if let Some(domain) = person_only::route(&domain) {
+                        let mut kept = sh.feed.get(person_only::ROOT).cloned().unwrap_or_else(|| json!({}));
+                        kept[domain] = snapshot;
+                        sh.feed.set(person_only::ROOT, kept);
+                        dirty = true;
+                        continue;
+                    }
                     let mut services = sh.feed.get("/services").cloned().unwrap_or_else(|| json!({}));
                     services[domain.as_str()] = settings::decorate(&domain, snapshot);
                     let applets = applets_json(&services);
@@ -6325,5 +6375,37 @@ mod keep_connected_tests {
         let mut sleeps = Vec::new();
         keep_connected("test", || tries.next().unwrap(), |d| sleeps.push(d.as_secs()), |c: i32| c == 1);
         assert_eq!(sleeps, [1, 2, 4, 8, 10, 1, 1]);
+    }
+}
+
+/// #EDE-316: trust in a person-only document is judged on `source` as
+/// loaded; the drawing helpers change the header and the tree, never
+/// `source`, so a drawn built-in document stays trusted, and a helper that
+/// did change `source` makes it fail closed.
+#[cfg(test)]
+mod person_only_drawn {
+    use super::*;
+
+    #[test]
+    fn the_drawing_helpers_keep_the_judged_source() {
+        let built_in = uicore_docs::doc("taskbar").unwrap().json();
+        let factory = |n: &str| (n == "applet-secrets").then(|| built_in.clone());
+        let doc = ede_ui::validate_document("applet-secrets", &built_in).expect("validates");
+        assert!(person_only::sees_with(&doc, factory));
+        for out in [(1280, 720), (1920, 1080)] {
+            let header = layer_header(&doc, out);
+            let drawn = as_drawn(&doc, header.clone());
+            assert_eq!(drawn.source, doc.source, "as_drawn keeps source");
+            assert!(person_only::sees_with(&drawn, factory), "{out:?}");
+            if let Some(relaid) = relaid(&doc, header) {
+                assert_eq!(relaid.source, doc.source, "relaid keeps source");
+                assert!(person_only::sees_with(&relaid, factory));
+            }
+        }
+        let mut changed = as_drawn(&doc, doc.surface.clone());
+        changed.source["data"] = json!({"x": 1});
+        assert!(!person_only::sees_with(&changed, factory), "a changed source fails closed");
+        // The pruning helper is the sidebar's alone, never a person-only document's.
+        assert!(!person_only::DOCUMENTS.iter().any(|d| *d == "sidebar" || NOT_DRAWN.contains(d)));
     }
 }

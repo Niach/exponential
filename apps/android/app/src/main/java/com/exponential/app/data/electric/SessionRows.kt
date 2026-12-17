@@ -207,9 +207,6 @@ class SessionRows @Inject constructor(
         return load(accountId, "tree:$rootId", SessionShapes.tree(rootId))
     }
 
-    /** [tree] on the active account. */
-    suspend fun tree(rootId: String): Boolean = auth.defaultAccountId.value?.let { tree(it, rootId) } ?: true
-
     /** Loads the rows [ids] names that are not here yet (each asked once per
      *  process: an id the viewer may not see stays unknown); true once done. */
     suspend fun rows(accountId: String, ids: Collection<String>): Boolean {
@@ -225,8 +222,8 @@ class SessionRows @Inject constructor(
         return ok
     }
 
-    /** [rows] on the active account. */
-    suspend fun rows(ids: Collection<String>): Boolean = auth.defaultAccountId.value?.let { rows(it, ids) } ?: true
+    /** #EXP-2782: a composable's account ([com.exponential.app.data.auth.LocalScreenAccount]; null = the default). */
+    fun accountOf(screenAccount: String?): String? = screenAccount ?: auth.defaultAccountId.value
 
     /** The row [id], loaded first when it is not here; null when it is not visible. */
     suspend fun ensure(accountId: String, id: String): SessionEntity? {
@@ -235,9 +232,6 @@ class SessionRows @Inject constructor(
         rows(accountId, listOf(id))
         return dao.getById(id)
     }
-
-    /** [ensure] on the active account. */
-    suspend fun ensure(id: String): SessionEntity? = auth.defaultAccountId.value?.let { ensure(it, id) }
 
     /** #EXP-2746: loads the live sessions targeted at the phone [deviceId]
      *  (its runner's pickup reads them; in the background no shape runs). */

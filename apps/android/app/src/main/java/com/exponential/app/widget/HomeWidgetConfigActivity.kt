@@ -18,8 +18,7 @@ import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.BoardEntity
 import com.exponential.app.data.db.DatabaseHolder
 import com.exponential.app.data.db.TeamEntity
-import com.exponential.app.data.db.accountDatabaseFlow
-import com.exponential.app.data.db.scopedQuery
+import com.exponential.app.data.db.allAccountsQuery
 import com.exponential.app.domain.HomeWidgets
 import com.exponential.app.ui.components.boardIconName
 import com.exponential.app.ui.components.picker.BoardPickerBoard
@@ -60,9 +59,9 @@ abstract class HomeWidgetConfigActivity(private val kind: HomeWidgetKind) : Comp
             return
         }
         val entry = EntryPointAccessors.fromApplication(applicationContext, HomeWidgetConfigEntryPoint::class.java)
-        val db = accountDatabaseFlow(entry.authRepository(), entry.databaseHolder())
-        val boards = db.scopedQuery(emptyList<BoardEntity>()) { it.boardDao().observeAll() }
-        val teams = db.scopedQuery(emptyList<TeamEntity>()) { it.teamDao().observeAll() }
+        // #EXP-2782 (no active account): every signed-in server's boards and teams.
+        val boards = allAccountsQuery(entry.authRepository(), entry.databaseHolder()) { it.boardDao().observeAll() }
+        val teams = allAccountsQuery(entry.authRepository(), entry.databaseHolder()) { it.teamDao().observeAll() }
         setContent {
             ExponentialTheme {
                 AppBackground {

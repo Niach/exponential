@@ -87,7 +87,9 @@ fn install(args: &[String]) -> CommandResult {
     let label = take_value(&mut args, "--label").filter(|value| !value.is_empty());
     reject_unknown_flags(&args)?;
     // Fail fast while interactive instead of from inside the service.
-    let _ = context::load()?;
+    if !super::backends::prepare_install(&context::data_dir())? {
+        let _ = context::load()?;
+    }
     let exe = service_exec()?;
     // EXP-1111: a re-install (the installer re-run over a new binary)
     // restarts the running daemon onto it — unless that would kill live
@@ -155,12 +157,12 @@ fn install(args: &[String]) -> CommandResult {
         } else {
             // Unload first (a no-op when it was never loaded): `load` on an
             // already-loaded label fails and would leave the old process.
-            let _ = std::process::Command::new("launchctl")
+            let _ = std::process::Command::new(terminal::process::system_tool("launchctl"))
                 .args(["unload"])
                 .arg(&plist)
                 .stderr(std::process::Stdio::null())
                 .status();
-            let loaded = std::process::Command::new("launchctl")
+            let loaded = std::process::Command::new(terminal::process::system_tool("launchctl"))
                 .args(["load", "-w"])
                 .arg(&plist)
                 .status()
@@ -214,7 +216,10 @@ fn install(args: &[String]) -> CommandResult {
     // EXP-1111: say whether it actually came up — the installer's summary
     // and a person at a terminal both need "running", not "unit written".
     match wait_for_daemon(&data_dir, if keep_running { None } else { previous }) {
-        Some(pid) => println!("Daemon running (pid {pid}) — this machine is registered as a device."),
+        Some(pid) if context::load().is_ok() => {
+            println!("Daemon running (pid {pid}) — this machine is registered as a device.")
+        }
+        Some(pid) => println!("Daemon running (pid {pid})."),
         None => println!(
             "The daemon is not running yet — check `exponential daemon status` and {}",
             service_log_path(&data_dir).display()
@@ -263,7 +268,7 @@ fn ensure_linger() {
         .ok()
         .filter(|user| !user.is_empty())
         .or_else(|| {
-            std::process::Command::new("id")
+            std::process::Command::new(terminal::process::system_tool("id"))
                 .arg("-un")
                 .output()
                 .ok()
@@ -307,6 +312,21 @@ fn uninstall(args: &[String]) -> CommandResult {
     Ok(ExitCode::SUCCESS)
 }
 
+/// The service file `daemon install` writes (systemd user unit, launchd agent).
+fn service_file() -> Option<PathBuf> {
+    if cfg!(target_os = "macos") {
+        Some(dirs::home_dir()?.join("Library/LaunchAgents/at.exponential.cli.plist"))
+    } else {
+        Some(dirs::config_dir()?.join("systemd/user/exponential-daemon.service"))
+    }
+}
+
+/// Whether the per-user service serves this process's data dir: installed,
+/// and no `EXP_DATA_DIR` override ([`service_guard`]).
+pub fn service_installed() -> bool {
+    api::data_dir_override().is_none() && service_file().is_some_and(|file| file.exists())
+}
+
 /// EXP-641: restart the installed service so a daemon it supervises picks up
 /// a freshly installed binary (`exponential update` swaps the file; the
 /// running process keeps the old inode until it re-execs). `Ok(false)` when
@@ -326,7 +346,7 @@ pub fn restart_service() -> anyhow::Result<bool> {
         }
         // `kickstart -k` restarts a loaded launchd service in place.
         let target = format!("gui/{}/at.exponential.cli", unsafe { libc::getuid() });
-        let status = std::process::Command::new("launchctl")
+        let status = std::process::Command::new(terminal::process::system_tool("launchctl"))
             .args(["kickstart", "-k", &target])
             .status()
             .context("run launchctl kickstart")?;
@@ -370,7 +390,7 @@ pub fn remove_service() -> anyhow::Result<()> {
         let plist = dirs::home_dir()
             .context("resolve home")?
             .join("Library/LaunchAgents/at.exponential.cli.plist");
-        let _ = std::process::Command::new("launchctl")
+        let _ = std::process::Command::new(terminal::process::system_tool("launchctl"))
             .args(["unload", "-w"])
             .arg(&plist)
             .status();

@@ -375,6 +375,45 @@ public enum HomeWidgets {
         }
     }
 
+    /// #EXP-2782 (no active account): every signed-in server's snapshot in
+    /// one, the home account's first. The first signed-in part's `me` is the
+    /// merged viewer; another server's issues assigned to ITS viewer are
+    /// re-pointed at it, so My issues lists the viewer's rows on every server.
+    /// The Needs you rows keep THE order (newest first). Nothing signed in =
+    /// `signedOut`.
+    public static func merged(_ parts: [Snapshot]) -> Snapshot {
+        let signedIn = parts.filter { $0.me != nil }
+        guard let me = signedIn.first?.me else { return .signedOut }
+        var statusIds = Set<String>()
+        var needsYouIds = Set<String>()
+        return Snapshot(
+            me: me,
+            teams: signedIn.flatMap(\.teams),
+            boards: signedIn.flatMap(\.boards),
+            statuses: signedIn.flatMap(\.statuses).filter { statusIds.insert($0.id).inserted },
+            issues: signedIn.flatMap { part in
+                part.issues.map { issue in
+                    guard part.me != me, issue.assigneeId == part.me else { return issue }
+                    return Issue(
+                        id: issue.id, identifier: issue.identifier, title: issue.title, statusId: issue.statusId,
+                        boardId: issue.boardId, teamId: issue.teamId, priority: issue.priority,
+                        sortOrder: issue.sortOrder, assigneeId: me, updatedAt: issue.updatedAt
+                    )
+                }
+            },
+            statusGlyphs: signedIn.reduce(into: [:]) { glyphs, part in
+                glyphs.merge(part.statusGlyphs) { first, _ in first }
+            },
+            needsYou: signedIn.flatMap(\.needsYou)
+                .sorted { a, b in
+                    a.createdAtMs != b.createdAtMs ? a.createdAtMs > b.createdAtMs : a.row.messageId > b.row.messageId
+                }
+                .filter { needsYouIds.insert($0.row.messageId).inserted },
+            sealedRootIds: Array(Set(signedIn.flatMap(\.sealedRootIds))).sorted(),
+            glyphs: signedIn.lazy.compactMap(\.glyphs).first
+        )
+    }
+
     /// PRIVACY: the snapshot's needs-you items with each withheld root's text
     /// already `copy.sealedRow` (#EXP-2761: the roots whose card the app could
     /// not open), so no such row's text lands in the app group (the widget's

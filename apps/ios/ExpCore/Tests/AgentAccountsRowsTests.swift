@@ -404,8 +404,13 @@ final class AgentAccountsRowsTests: XCTestCase {
         let dead = chip(false, true, .signedOut)
         XCTAssertTrue(AgentAccountsRows.chipSignsIn(dead))
         XCTAssertFalse(AgentAccountsRows.chipSignsOut(dead))
-        // A revoked credential still signs out: that is how it leaves.
-        XCTAssertTrue(AgentAccountsRows.chipSignsOut(chip(true, false, .needsRelogin)))
+        // #EXP-2815: an expired credential signs in, never out.
+        XCTAssertFalse(AgentAccountsRows.chipSignsOut(chip(true, false, .needsRelogin)))
+        // #EXP-2815: an older device's contradicting pair (signedIn beside
+        // `signed_out`) reads as signed out: Sign in, no persist, no Sign out.
+        let contradicting = chip(true, true, .signedOut)
+        XCTAssertTrue(AgentAccountsRows.chipSignsIn(contradicting))
+        XCTAssertFalse(AgentAccountsRows.chipSignsOut(contradicting))
         XCTAssertEqual(
             AgentAccountsRows.signOutConfirmCopy(account: "me@example.com", device: "mint"),
             "Sign me@example.com out on mint? The login stays listed so it can sign in again; the account itself is untouched."
@@ -449,6 +454,10 @@ final class AgentAccountsRowsTests: XCTestCase {
         XCTAssertNil(AgentAccountsRows.chipLongLivedLabel(chip("claude", signedIn: false)))
         XCTAssertNil(
             AgentAccountsRows.chipLongLivedLabel(chip("claude", health: .needsRelogin))
+        )
+        // #EXP-2815: no Persist login on a signed-out login reported signed in.
+        XCTAssertNil(
+            AgentAccountsRows.chipLongLivedLabel(chip("claude", health: .signedOut))
         )
         XCTAssertEqual(
             AgentAccountsRows.chipLongLivedLabel(

@@ -62,7 +62,7 @@ describe(`the MCP OAuth plugin per APP_URL`, () => {
   it(`serves the same resources on either path`, () => {
     const resources = (url: string) =>
       (boot(url).plugin.options as { resources?: unknown[] }).resources?.map((r) => (typeof r === `string` ? r : (r as { identifier: string }).identifier))
-    expect(resources(`http://10.0.2.2:36905`)).toEqual([`http://10.0.2.2:36905/api/mcp/apps`, `http://10.0.2.2:36905/api/mcp`])
-    expect(resources(`https://exp.test`)).toEqual([`https://exp.test/api/mcp/apps`, `https://exp.test/api/mcp`])
+    expect(resources(`http://10.0.2.2:36905`)).toEqual([`http://10.0.2.2:36905/api/mcp/apps`, `http://10.0.2.2:36905/api/mcp/plugin`, `http://10.0.2.2:36905/api/mcp`])
+    expect(resources(`https://exp.test`)).toEqual([`https://exp.test/api/mcp/apps`, `https://exp.test/api/mcp/plugin`, `https://exp.test/api/mcp`])
   })
 })

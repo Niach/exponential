@@ -28,7 +28,7 @@ import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.AgentDefinitionEntity
 import com.exponential.app.data.db.DatabaseHolder
 import com.exponential.app.data.db.SessionEntity
-import com.exponential.app.data.db.accountDatabaseFlow
+import com.exponential.app.data.db.signedInAccountIds
 import com.exponential.app.data.db.scopedQuery
 import com.exponential.app.domain.AppShortcuts
 import com.exponential.app.domain.DomainContract
@@ -71,10 +71,9 @@ import kotlinx.coroutines.launch
 class DirectShareShortcuts @Inject constructor(
     @ApplicationContext private val context: Context,
     private val auth: AuthRepository,
-    holder: DatabaseHolder,
+    private val holder: DatabaseHolder,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val dbFlow = accountDatabaseFlow(auth, holder)
 
     /** [recent] = a long-press chat entry (#EXP-1830: the Assistant, an
      *  agent, a recent chat), not a sharing shortcut. */
@@ -87,38 +86,63 @@ class DirectShareShortcuts @Inject constructor(
 
     fun start() {
         scope.launch {
-            val chats = dbFlow.scopedQuery(emptyList<SessionEntity>()) {
-                it.sessionDao().observeRecentChats(ShareTargets.MAX_ENTRIES)
+            // #EXP-2782 (no active account): every signed-in server's agents
+            // and chats, each listed with that server's own viewer id, ranked
+            // together ([mergeShareInputs]); a tap resolves the server holding
+            // the id (AppViewModel.resolveDirectShare, the app shortcut route).
+            signedInAccountIds(auth).flatMapLatest { ids ->
+                if (ids.isEmpty()) flowOf(emptyList<ShareInputs>()) else combine(ids.map(::accountInputs)) { it.toList() }
             }
-            val shortcutChats = auth.userId.flatMapLatest { me ->
-                if (me == null) {
-                    flowOf(emptyList<SessionEntity>())
-                } else {
-                    dbFlow.scopedQuery(emptyList<SessionEntity>()) {
-                        it.sessionDao().observeShortcutChats(me, SHORTCUT_CHAT_LIMIT)
-                    }
-                }
-            }
-            combine(
-                dbFlow.scopedQuery(emptyList<AgentDefinitionEntity>()) { it.agentDefinitionDao().observeAll() },
-                chats,
-                shortcutChats,
-                combine(auth.userId, auth.token.map { it != null }.distinctUntilChanged()) { me, signedIn -> me to signedIn },
-            ) { agents, sessions, shortcut, (me, signedIn) -> rows(agents, sessions, shortcut, me, signedIn) }
+                .map { parts -> mergeShareInputs(parts).let { rows(it.listed, it.sessions, it.shortcut, it.me, it.me != null) } }
                 .debounce(DEBOUNCE_MS)
                 .distinctUntilChanged()
                 .collect(::publish)
         }
     }
 
+    /** One signed-in server's share inputs (its own viewer id; null = signed out there). */
+    private fun accountInputs(accountId: String): kotlinx.coroutines.flow.Flow<ShareInputs> {
+        val dbFlow = flowOf(holder.database(forAccountId = accountId))
+        val me = auth.accounts.map { accounts -> accounts.firstOrNull { it.id == accountId && it.token != null }?.userId }
+            .distinctUntilChanged()
+        val chats = dbFlow.scopedQuery(emptyList<SessionEntity>()) {
+            it.sessionDao().observeRecentChats(ShareTargets.MAX_ENTRIES)
+        }
+        val shortcutChats = me.flatMapLatest { id ->
+            if (id == null) {
+                flowOf(emptyList<SessionEntity>())
+            } else {
+                dbFlow.scopedQuery(emptyList<SessionEntity>()) {
+                    it.sessionDao().observeShortcutChats(id, SHORTCUT_CHAT_LIMIT)
+                }
+            }
+        }
+        return combine(
+            dbFlow.scopedQuery(emptyList<AgentDefinitionEntity>()) { it.agentDefinitionDao().observeAll() },
+            chats,
+            shortcutChats,
+            me,
+        ) { agents, sessions, shortcut, id ->
+            if (id == null) {
+                ShareInputs(emptyList(), emptyList(), emptyList(), null)
+            } else {
+                ShareInputs(
+                    SessionTree.listAgents(agents.map(SessionTree::agentDefinition), emptyList(), teamId = null, me = id),
+                    sessions,
+                    shortcut,
+                    id,
+                )
+            }
+        }
+    }
+
     private fun rows(
-        agents: List<AgentDefinitionEntity>,
+        listed: List<SessionTree.AgentRow>,
         sessions: List<SessionEntity>,
         shortcut: List<SessionEntity>,
         me: String?,
         signedIn: Boolean,
     ): List<Row> {
-        val listed = SessionTree.listAgents(agents.map(SessionTree::agentDefinition), emptyList(), teamId = null, me = me)
         val order = listed.withIndex().associate { (index, row) -> row.agentId to index }
         val chats = sessions.map(::chat)
         val entries = ShareTargets.directShareEntries(listed, chats, me) { a ->
@@ -296,4 +320,30 @@ class DirectShareShortcuts @Inject constructor(
         const val GLYPH_FRACTION = 0.4f
         val ICON_FILL = Color(0xFF27272A)
     }
+}
+
+/** One server's (or every server's merged) share-sheet inputs; null [me] = signed out. */
+internal data class ShareInputs(
+    val listed: List<SessionTree.AgentRow>,
+    val sessions: List<SessionEntity>,
+    val shortcut: List<SessionEntity>,
+    val me: String?,
+)
+
+/**
+ * #EXP-2782: every signed-in server's share inputs as one: the agents in
+ * server order (the default first; each server listed them with its own
+ * viewer id, so each one's Assistant stays an Assistant), the chats together
+ * (the pure ranking orders them by activity), the viewer = the first
+ * signed-in server's. No signed-in part = signed out (no rows).
+ */
+internal fun mergeShareInputs(parts: List<ShareInputs>): ShareInputs {
+    val signedIn = parts.filter { it.me != null }
+    if (signedIn.isEmpty()) return ShareInputs(emptyList(), emptyList(), emptyList(), null)
+    return ShareInputs(
+        listed = signedIn.flatMap { it.listed }.distinctBy { it.agentId },
+        sessions = signedIn.flatMap { it.sessions }.distinctBy { it.id },
+        shortcut = signedIn.flatMap { it.shortcut }.distinctBy { it.id },
+        me = signedIn.first().me,
+    )
 }

@@ -402,9 +402,14 @@ fun AppOutboxRefusals() {
 @Composable
 fun AppOutboxPendingGlyph(appId: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val label by remember(appId) {
+    // #EXP-2782: the app's screen's server (null = the default).
+    val screenAccount = com.exponential.app.data.auth.LocalScreenAccount.current
+    val label by remember(appId, screenAccount) {
         val deps = EntryPointAccessors.fromApplication(context.applicationContext, AppHostEntryPoint::class.java)
-        accountDatabaseFlow(deps.authRepository(), deps.databaseHolder())
+        accountDatabaseFlow(
+            screenAccount?.let { kotlinx.coroutines.flow.flowOf<String?>(it) } ?: deps.authRepository().defaultAccountId,
+            deps.databaseHolder(),
+        )
             .scopedQuery(emptyList()) { AppRecordOutbox.entries(it, appId) }
             .map { AppRecords.outboxPendingLabel(it, appId) }
             .distinctUntilChanged()

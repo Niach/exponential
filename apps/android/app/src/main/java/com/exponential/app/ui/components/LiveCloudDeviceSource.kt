@@ -90,6 +90,33 @@ fun cloudDeviceView(row: CloudDeviceEntity, busySessions: Int, now: Instant = In
     )
 }
 
+/**
+ * #EXP-2782 (no active account): every signed-in server's snapshot as one,
+ * [parts] in the servers' order (the default first): the views united (row
+ * ids are uuids), the person's own cloud device = the first server that has
+ * one (its [CloudDeviceSnapshot.accountId] is where its actions run).
+ */
+fun mergeCloudSnapshots(parts: List<CloudDeviceSnapshot>): CloudDeviceSnapshot {
+    val own = parts.firstOrNull { it.mine != null }
+    return CloudDeviceSnapshot(
+        accountId = own?.accountId ?: parts.firstOrNull()?.accountId,
+        mineId = own?.mineId,
+        mine = own?.mine,
+        views = parts.fold(emptyMap()) { acc, part -> acc + part.views },
+        starter = own?.starter,
+    )
+}
+
+/**
+ * The server a cloud action runs on: the one holding the person's own cloud
+ * device, else the first whose `cloud.status` grants a plan, else the first
+ * signed-in one. [statuses] by account, [accounts] in the servers' order.
+ */
+fun cloudAccount(snapshot: CloudDeviceSnapshot, statuses: Map<String, CloudStatus>, accounts: List<String>): String? =
+    snapshot.mineId?.let { snapshot.accountId }
+        ?: accounts.firstOrNull { statuses[it]?.entitlement != null }
+        ?: accounts.firstOrNull()
+
 /** THE live seam: Room rows (reactive, snapshot state) + `cloud.status` + `cloud.*`. */
 @Singleton
 class LiveCloudDeviceSource @Inject constructor(
@@ -99,11 +126,18 @@ class LiveCloudDeviceSource @Inject constructor(
 ) : CloudDeviceSource {
     private var snapshot by mutableStateOf(CloudDeviceSnapshot())
 
-    /** The last `cloud.status` and the account it answered for. */
-    private var status by mutableStateOf<Pair<String, CloudStatus>?>(null)
+    /** The signed-in servers, the default first. */
+    private var accounts by mutableStateOf<List<String>>(emptyList())
+
+    /** The last `cloud.status` of each server. */
+    private var statuses by mutableStateOf<Map<String, CloudStatus>>(emptyMap())
+
+    /** The server the cloud pieces act on ([cloudAccount]). */
+    private val account: String?
+        get() = cloudAccount(snapshot, statuses, accounts)
 
     private val plan: CloudStatus?
-        get() = status?.takeIf { it.first == auth.defaultAccountId.value }?.second
+        get() = account?.let { statuses[it] }
 
     override val enabled: Boolean
         get() = plan?.entitlement != null || snapshot.mine != null
@@ -117,32 +151,45 @@ class LiveCloudDeviceSource @Inject constructor(
 
     override fun starter(): CloudStarter? = snapshot.starter
 
-    /** Mirrors the active account's rows while the app UI lives (the root's LaunchedEffect). */
+    /** Mirrors every signed-in server's rows while the app UI lives (the root's LaunchedEffect). */
     suspend fun run() {
-        val dbFlow = accountDatabaseFlow(auth, holder)
-        combine(
-            auth.defaultAccountId,
-            auth.userId,
-            dbFlow.scopedQuery(emptyList<CloudDeviceEntity>()) { it.cloudDeviceDao().observeAll() },
-            dbFlow.scopedQuery(emptyList<CloudBusyCount>()) { it.cloudDeviceDao().observeBusySessions() },
-            dbFlow.scopedQuery(emptyList<CloudStarterRow>()) { it.cloudDeviceDao().observeStarters() },
-        ) { accountId, userId, rows, busy, starters -> CloudDeviceSnapshot.of(accountId, userId, rows, busy, starters = starters) }
-            .collect { snapshot = it }
+        val ids = com.exponential.app.ui.session.signedInDefaultFirst(auth)
+        com.exponential.app.ui.session.perAccount(ids) { id ->
+            val dbFlow = accountDatabaseFlow(kotlinx.coroutines.flow.flowOf(id), holder)
+            combine(
+                com.exponential.app.ui.session.accountUserId(auth, id),
+                dbFlow.scopedQuery(emptyList<CloudDeviceEntity>()) { it.cloudDeviceDao().observeAll() },
+                dbFlow.scopedQuery(emptyList<CloudBusyCount>()) { it.cloudDeviceDao().observeBusySessions() },
+                dbFlow.scopedQuery(emptyList<CloudStarterRow>()) { it.cloudDeviceDao().observeStarters() },
+            ) { userId, rows, busy, starters -> CloudDeviceSnapshot.of(id, userId, rows, busy, starters = starters) }
+        }.collect { parts ->
+            accounts = parts.map { it.first }
+            statuses = statuses.filterKeys { it in accounts }
+            snapshot = mergeCloudSnapshots(parts.map { it.second })
+        }
     }
 
     override suspend fun refresh() {
-        val accountId = auth.defaultAccountId.value ?: return
-        try {
-            status = accountId to api.status(accountId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // Offline or refused: keep the last answer (the rows still decide).
+        val ids = accounts.ifEmpty { listOfNotNull(auth.defaultAccountId.value) }
+        for (accountId in ids) {
+            try {
+                statuses = statuses + (accountId to api.status(accountId))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Offline or refused: keep the last answer (the rows still decide).
+            }
         }
     }
 
     override suspend fun act(action: String, tier: String?, teamId: String?): Result<Unit> {
-        val accountId = auth.defaultAccountId.value
+        // A create runs on the server of the team it names (the team's own pick).
+        val teamServer = if (action == "create" && teamId != null) {
+            com.exponential.app.data.db.teamAccount(auth, holder, teamId)
+        } else {
+            null
+        }
+        val accountId = teamServer ?: account ?: auth.defaultAccountId.value
             ?: return Result.failure(IllegalStateException(CloudDevice.Copy.TITLE))
         return try {
             when (action) {

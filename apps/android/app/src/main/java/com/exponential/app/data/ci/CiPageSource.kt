@@ -11,7 +11,9 @@ import com.exponential.app.data.db.MergeTrainEventEntity
 import com.exponential.app.data.db.PullRequestEntity
 import com.exponential.app.data.db.RepositoryEntity
 import com.exponential.app.data.db.UserEntity
-import com.exponential.app.data.db.accountDatabaseFlow
+import com.exponential.app.data.db.allAccountsQuery
+import com.exponential.app.data.db.perAccountQuery
+import com.exponential.app.data.db.signedInAccountIds
 import com.exponential.app.data.db.scopedQuery
 import com.exponential.app.domain.CiPage
 import com.exponential.app.domain.NavBadges
@@ -25,6 +27,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
@@ -44,9 +48,38 @@ import kotlinx.serialization.json.contentOrNull
 @Singleton
 class CiPageSource @Inject constructor(
     private val auth: AuthRepository,
-    holder: DatabaseHolder,
+    private val holder: DatabaseHolder,
 ) {
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    /**
+     * #EXP-2782 (no active account): the page reads every signed-in server
+     * (ids are uuids, the rows never collide); [accountOf] names the server a
+     * run, a pull request or a PR's chat came from, so it opens there.
+     */
+    @Volatile
+    private var owners: Map<String, String> = emptyMap()
+    @Volatile
+    private var runOwners: Map<String, String> = emptyMap()
+    @Volatile
+    private var prOwners: Map<String, String> = emptyMap()
+
+    /** The server a run, pull request or PR chat id came from (null = unknown: the default). */
+    fun accountOf(id: String): String? = owners[id]
+
+    private fun <T> all(query: (ExponentialDatabase) -> Flow<List<T>>): Flow<List<T>> = allAccountsQuery(auth, holder, query)
+
+    private val runsAcross: Flow<List<CiRunEntity>> =
+        perAccountQuery(auth, holder) { it.ciRunDao().observeForPage(ciPageSinceDay()) }.map { parts ->
+            runOwners = ciOwners(parts) { listOf(it.id) }
+            owners = runOwners + prOwners
+            parts.flatMap { it.second }
+        }
+
+    private val prsAcross: Flow<List<PullRequestEntity>> =
+        perAccountQuery(auth, holder) { it.pullRequestDao().observeAll() }.map { parts ->
+            prOwners = ciOwners(parts) { listOfNotNull(it.id, it.rootSessionId) }
+            owners = runOwners + prOwners
+            parts.flatMap { it.second }
+        }
 
     private data class Rows(
         val runs: List<CiRunEntity>,
@@ -60,14 +93,14 @@ class CiPageSource @Inject constructor(
 
     /** Every input but `now`. */
     val input: Flow<CiPage.Input> = combine(
-        dbFlow.scopedQuery(emptyList<CiRunEntity>()) { it.ciRunDao().observeForPage(ciPageSinceDay()) },
-        dbFlow.scopedQuery(emptyList<CiJobPageRow>()) { it.ciJobDao().observeForPage(ciPageSinceDay()) },
-        dbFlow.scopedQuery(emptyList<PullRequestEntity>()) { it.pullRequestDao().observeAll() },
-        dbFlow.scopedQuery(emptyList<UserEntity>()) { it.userDao().observeAll() },
-    ) { runs, jobs, prs, users -> Rows(runs, jobs, prs, users) }
-        .combine(dbFlow.scopedQuery(emptyList<RepositoryEntity>()) { it.repositoryDao().observeAll() }) { rows, repos -> rows.copy(repos = repos) }
-        .combine(dbFlow.scopedQuery(emptyList<MergeTrainEntity>()) { it.mergeTrainDao().observeAll() }) { rows, trains -> rows.copy(trains = trains) }
-        .combine(dbFlow.scopedQuery(emptyList<MergeTrainEventEntity>()) { it.mergeTrainEventDao().observeAll() }) { rows, events -> rows.copy(events = events) }
+        runsAcross,
+        all { it.ciJobDao().observeForPage(ciPageSinceDay()) },
+        prsAcross,
+        all { it.userDao().observeAll() },
+    ) { runs, jobs, prs, users -> Rows(runs, jobs, prs, users.distinctBy { it.id }) }
+        .combine(all { it.repositoryDao().observeAll() }) { rows, repos -> rows.copy(repos = repos) }
+        .combine(all { it.mergeTrainDao().observeAll() }) { rows, trains -> rows.copy(trains = trains) }
+        .combine(all { it.mergeTrainEventDao().observeAll() }) { rows, events -> rows.copy(events = events) }
         .map(::toInput)
         .flowOn(Dispatchers.Default)
 
@@ -75,8 +108,15 @@ class CiPageSource @Inject constructor(
      *  in-progress jobs of the pending runs, muted; no clock needed).
      *  #EXP-2722: counted in SQL ([ciBadgeOf]); AppNavHost builds it at
      *  startup, so it never reads job rows. */
-    val badge: Flow<NavBadges.Badge> = dbFlow.scopedQuery(NavBadges.NONE) { ciBadgeOf(it) }
-        .distinctUntilChanged().flowOn(Dispatchers.Default)
+    val badge: Flow<NavBadges.Badge> = signedInAccountIds(auth).flatMapLatest { ids ->
+        if (ids.isEmpty()) {
+            flowOf(NavBadges.NONE)
+        } else {
+            combine(ids.map { id -> flowOf(holder.database(forAccountId = id)).scopedQuery(NavBadges.NONE) { ciBadgeOf(it) } }) {
+                NavBadges.sumBadges(it.toList())
+            }
+        }
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     // #EXP-2452: an unchanged synced row keeps its page row's instance across
     // emissions, so the CI page's CiPage.Index sends the core only the rows
@@ -101,6 +141,13 @@ class CiPageSource @Inject constructor(
             userRows.of(rows.users.filter { it.id in ids })
         },
     )
+}
+
+/** #EXP-2782: each id [ids] names in the per-server rows → its server. */
+internal fun <T> ciOwners(parts: List<Pair<String, List<T>>>, ids: (T) -> List<String>): Map<String, String> {
+    val out = HashMap<String, String>()
+    parts.forEach { (account, rows) -> rows.forEach { row -> ids(row).forEach { out.putIfAbsent(it, account) } } }
+    return out
 }
 
 /** #EXP-2722: the CI badge's value from ONE SQL count (the in-progress

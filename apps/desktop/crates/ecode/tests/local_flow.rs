@@ -8,6 +8,7 @@ use ecode::Event;
 
 #[test]
 fn a_pr_tree_lands_without_a_server() {
+    plain_spawn_policy();
     let dir = std::env::temp_dir().join(format!("ecode-local-flow-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -32,4 +33,10 @@ fn a_pr_tree_lands_without_a_server() {
         ["pushed", "pushed", "pushed", "pushed", "opened", "opened", "retargeted", "merged", "retargeted", "deleted", "merged", "deleted"]
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #EXP-2820: a test process is no host: it spawns with the plain policy
+/// (a host installs the disclaiming one; without any, macOS refuses).
+fn plain_spawn_policy() {
+    ecode::spawn_policy::install(|_, _| Ok(()));
 }

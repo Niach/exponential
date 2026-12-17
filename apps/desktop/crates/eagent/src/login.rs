@@ -28,7 +28,7 @@ use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize}
 use serde::{Deserialize, Serialize};
 
 use crate::agent::CodingAgent;
-use crate::detect::{output_with_timeout, PROBE_TIMEOUT};
+use crate::detect::{agent_output_with_timeout, PROBE_TIMEOUT};
 use crate::login_screen::{observe_login_screen, LoginObservation};
 
 pub use crate::detect::is_signed_in;
@@ -177,7 +177,7 @@ pub fn logout_in(
     if let Some((key, value)) = env {
         cmd.env(key, value);
     }
-    match output_with_timeout(cmd, PROBE_TIMEOUT) {
+    match agent_output_with_timeout(cmd, PROBE_TIMEOUT) {
         Ok(output) if output.status.success() => Ok(()),
         Ok(output) => {
             let stderr = String::from_utf8_lossy(&output.stderr);
@@ -405,7 +405,7 @@ impl LocalLogin {
             .map_err(std::io::Error::other)?;
         let child = pair
             .slave
-            .spawn_command(command_builder(command, path_env))
+            .spawn_command(command_builder(command, path_env)?)
             .map_err(std::io::Error::other)?;
         drop(pair.slave);
         let mut reader = pair.master.try_clone_reader().map_err(std::io::Error::other)?;
@@ -540,15 +540,20 @@ impl Drop for LocalLogin {
 /// The PTY command: argv, a terminal, the PATH, the plan's overlay. The
 /// inherited environment is otherwise untouched and NO config-dir variable
 /// is added, so the CLI signs in to its default home.
-fn command_builder(command: &LoginCommand, path_env: &str) -> CommandBuilder {
-    let mut cmd = CommandBuilder::new(&command.program);
-    cmd.args(&command.args);
+///
+/// #EXP-2820: on macOS through the disclaiming trampoline
+/// ([`crate::disclaim::pty_spec`]): the agent's sign-in runs on its own
+/// privacy permissions, never the app's. Err = refused.
+fn command_builder(command: &LoginCommand, path_env: &str) -> std::io::Result<CommandBuilder> {
+    let spec = crate::disclaim::pty_spec(&crate::spawn::SpawnSpec::new(&command.program).args(command.args.iter().cloned()))?;
+    let mut cmd = CommandBuilder::new(&spec.program);
+    cmd.args(&spec.args);
     cmd.env("TERM", "xterm-256color");
     cmd.env("PATH", path_env);
     for (key, value) in &command.env {
         cmd.env(key, value);
     }
-    cmd
+    Ok(cmd)
 }
 
 #[cfg(test)]
@@ -585,7 +590,12 @@ mod tests {
                 assert_eq!(plan.env, expected, "{agent}");
                 // The PTY command adds no config dir of its own either: it is
                 // whatever this process already had (the CLI's default home).
-                let cmd = command_builder(&plan, "/usr/bin");
+                // macOS: the test harness is no trampoline host, so the
+                // builder refuses there (tests/disclaim_macos.rs runs it).
+                let Ok(cmd) = command_builder(&plan, "/usr/bin") else {
+                    assert!(cfg!(target_os = "macos"));
+                    continue;
+                };
                 for var in CONFIG_VARS {
                     assert_eq!(cmd.get_env(var), std::env::var_os(var).as_deref(), "{var}");
                 }
@@ -693,8 +703,10 @@ mod tests {
     }
 
     /// The whole driver over a real PTY, with a stub CLI that prints codex's
-    /// device-auth screen and exits.
-    #[cfg(unix)]
+    /// device-auth screen and exits. Not on macOS: there the login starts
+    /// through the host's disclaiming trampoline (#EXP-2820), which this
+    /// test harness is not; `tests/disclaim_macos.rs` runs that path.
+    #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn a_local_login_reports_the_device_code_from_a_pty() {
         let command = LoginCommand {

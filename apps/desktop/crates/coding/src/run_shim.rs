@@ -50,6 +50,27 @@ pub fn install_xcrun(dir: &Path) -> std::io::Result<PathBuf> {
     install_script(dir, "xcrun", XCRUN_SCRIPT)
 }
 
+/// Write an executable script (0755) through a child `sh`, so this process
+/// never holds a write descriptor on it. One of ours could leak into another
+/// thread's fork (open there until that child execs), and running the script
+/// meanwhile fails with ETXTBSY; a rename does not help, the busy thing is
+/// the inode (#EXP-2814, #EXP-2847).
+#[cfg(unix)]
+fn write_script(path: &Path, script: &str) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    // `printf` is sh's own: no PATH needed.
+    let output = std::process::Command::new("/bin/sh")
+        .args(["-c", r#"printf '%s' "$1" > "$2""#, "sh", script])
+        .arg(path)
+        .stdin(std::process::Stdio::null())
+        .output()?;
+    if !output.status.success() {
+        let said = String::from_utf8_lossy(&output.stderr);
+        return Err(std::io::Error::other(format!("writing {}: {}", path.display(), said.trim())));
+    }
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+}
+
 #[cfg(unix)]
 fn install_script(dir: &Path, name: &str, script: &str) -> std::io::Result<PathBuf> {
     use std::os::unix::fs::PermissionsExt as _;
@@ -61,8 +82,7 @@ fn install_script(dir: &Path, name: &str, script: &str) -> std::io::Result<PathB
     }
     std::fs::create_dir_all(dir)?;
     let staged = dir.join(format!(".{name}.{}", std::process::id()));
-    std::fs::write(&staged, script)?;
-    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))?;
+    write_script(&staged, script)?;
     std::fs::rename(&staged, &path)?;
     Ok(path)
 }
@@ -116,15 +136,13 @@ mod tests {
     /// Run the shim against a stand-in "real" `systemd-run` that prints its
     /// argv, one argument a line; `cgroup` is the run's `/proc/self/cgroup`.
     fn run(args: &[&str], cgroup: &str, env: &[(&str, &str)]) -> (Vec<String>, String) {
-        use std::os::unix::fs::PermissionsExt as _;
         let dir = scratch("shim");
         let shim = install(&dir.join("shim")).unwrap();
         assert!(shim.ends_with("shim/systemd-run"));
         install(&dir.join("shim")).unwrap();
         let real = dir.join("real");
         std::fs::create_dir_all(&real).unwrap();
-        std::fs::write(real.join("systemd-run"), "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done\n").unwrap();
-        std::fs::set_permissions(real.join("systemd-run"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_script(&real.join("systemd-run"), "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done\n").unwrap();
         std::fs::write(dir.join("cgroup"), cgroup).unwrap();
         // Another data dir's shim (a second backend's) bounced back here forever.
         install(&dir.join("other")).unwrap();
@@ -212,7 +230,6 @@ mod tests {
     /// with a trailing blank line, and fails with 3 when an argument says
     /// `fail`. (stdout, exit code, argv seen, the manifest's text).
     fn xcrun(args: &[&str], session: Option<&str>) -> (String, i32, Vec<String>, Option<String>) {
-        use std::os::unix::fs::PermissionsExt as _;
         let dir = scratch("xcrun");
         let shim = install_xcrun(&dir.join("shim")).unwrap();
         assert!(shim.ends_with("shim/xcrun"));
@@ -224,8 +241,7 @@ mod tests {
              case \"$*\" in *fail*) echo nope; exit 3 ;; *create*) printf '{UDID}\\n\\n' ;; *) echo other ;; esac\n",
             dir.display()
         );
-        std::fs::write(real.join("xcrun"), fake).unwrap();
-        std::fs::set_permissions(real.join("xcrun"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_script(&real.join("xcrun"), &fake).unwrap();
         let path = format!("{}:{}:/usr/bin:/bin", dir.join("shim").display(), real.display());
         let manifests = dir.join("manifests");
         let mut command = std::process::Command::new(&shim);
@@ -287,6 +303,34 @@ mod tests {
             let (stdout, code, _, manifest) = xcrun(&["simctl", "create", "a", "b"], session);
             assert_eq!((stdout, code, manifest), (format!("{UDID}\n\n"), 0, None));
         }
+    }
+
+    /// #EXP-2814, #EXP-2847: other threads fork all the while, and a shim
+    /// just installed still runs (ETXTBSY when this process wrote it).
+    #[test]
+    fn a_fresh_shim_runs_while_other_threads_fork() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = scratch("forks");
+        let done = AtomicBool::new(false);
+        let failed = std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    while !done.load(Ordering::Relaxed) {
+                        // `current_dir` forces a fork (no posix_spawn).
+                        let _ = std::process::Command::new("/bin/sh").args(["-c", ":"]).current_dir("/").status();
+                    }
+                });
+            }
+            let failed = (0..100).find_map(|n| {
+                let ran = install_script(&dir.join(n.to_string()), "shim", "#!/bin/sh\nexit 0\n")
+                    .and_then(|shim| std::process::Command::new(shim).status());
+                ran.err()
+            });
+            done.store(true, Ordering::Relaxed);
+            failed
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(failed.is_none(), "{failed:?}");
     }
 
     #[test]

@@ -16,6 +16,10 @@ epilot-tree = { path = "../epilot-tree" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
+# Stopping the app gracefully (SIGTERM, wait, then the host ends it).
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = { workspace = true }
+
 [dev-dependencies]
 # In-memory envelopes for the tests (asset entries with their hashes).
 eui-core = { path = "../eui-core", default-features = false }

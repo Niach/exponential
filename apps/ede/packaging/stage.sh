@@ -10,7 +10,8 @@
 # never a release); --no-build stages what target/ already holds.
 # Contents (#EDE-2): exponential-compositor, exponential-session,
 # exponential-ui, exponential-shell, exponential-sealed (#EDE-17: lock,
-# polkit, consent), exponential-services (#EDE-13), exponential-theme
+# polkit, consent), exponential-services (#EDE-13) and its child
+# exponential-secrets (#EDE-316, off by default), exponential-theme
 # (#EDE-19) in /usr/bin, xdg-desktop-portal-exponential (#EDE-15) and the space
 # guard (#EDE-146..148, a system service started by its socket) in /usr/libexec, the
 # factory documents in /usr/share/exponential-desktop/ui, the factory apps in
@@ -44,18 +45,21 @@ shell_target="${CARGO_TARGET_DIR:-$desktop/target}"
 
 if [ "$build" = 1 ]; then
   release=(--release); [ "$profile" = debug ] && release=()
-  (cd "$ede" && cargo build "${release[@]}" --locked -p ede-compositor -p ede-session -p ede-ui -p ede-services -p ede-portal -p ede-theme -p ede-ctl -p ede-space-guard --features ede-compositor/udev)
+  (cd "$ede" && cargo build "${release[@]}" --locked -p ede-compositor -p ede-session -p ede-ui -p ede-services -p ede-secrets-service -p ede-portal -p ede-theme -p ede-ctl -p ede-space-guard --features ede-compositor/udev)
   # The shell builds in the IDE's workspace (gpui never enters the compositor's).
   (cd "$desktop" && cargo build "${release[@]}" --locked -p ede-shell --bins)
 fi
 
 rm -rf "$stage"; mkdir -p "$stage"; chmod 755 "$stage"
-for bin in exponential-compositor exponential-session exponential-ui exponential-services exponential-theme exponential-ctl; do
+for bin in exponential-compositor exponential-session exponential-ui exponential-services exponential-secrets exponential-theme exponential-ctl; do
   install -Dm755 "$target/$profile/$bin" "$stage/usr/bin/$bin"
 done
 install -Dm755 "$shell_target/$profile/exponential-shell" "$stage/usr/bin/exponential-shell"
 # Tier B (#EDE-17): the lock screen, the polkit agent and consent.
-install -Dm755 "$shell_target/$profile/exponential-sealed" "$stage/usr/bin/exponential-sealed"
+# #EDE-316 (review S9): 0711, never readable by others, so the kernel never
+# makes a sealed prompt dumpable at exec (its /proc files closed from the
+# first instruction, before its own PR_SET_DUMPABLE 0).
+install -Dm711 "$shell_target/$profile/exponential-sealed" "$stage/usr/bin/exponential-sealed"
 # The portal backend (#EDE-15): ScreenCast, Screenshot, RemoteDesktop,
 # GlobalShortcuts, Settings; the frontend routes them here (exponential-portals.conf).
 install -Dm755 "$target/$profile/xdg-desktop-portal-exponential" "$stage/usr/libexec/xdg-desktop-portal-exponential"
