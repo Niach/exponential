@@ -1,7 +1,9 @@
 {
   "code": "X67NZ WXKCG",
+  "compare_code": "KE815 5SWN0",
+  "compare_context": "device-registry/compare/v1",
   "context": "device-registry/pair/v1",
-  "description": "Pairing (docs/registry.md#pairing). request sig = Ed25519(device key, context ‖ bytes before sig). code = enet-core install_code(hex device_pk). space = SHA-256(\"device-registry/space/v1\" ‖ user_pk).",
+  "description": "Pairing (docs/registry.md#pairing). request sig = Ed25519(device key, context ‖ bytes before sig). code = enet-core install_code(hex device_pk). compare_code = install_code(hex SHA-256(compare_context ‖ device_pk ‖ user_pk)): what both screens show after a pasted ticket. space = SHA-256(\"device-registry/space/v1\" ‖ user_pk).",
   "device_pk": "4ed32f63bf35f0eeefcb25f28a2e1fbdc873ae2835671b0c9460f5f12e4556a8",
   "device_seed": "2020202020202020202020202020202020202020202020202020202020202020",
   "offer_message": "01241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad6747",

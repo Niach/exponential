@@ -23,16 +23,21 @@
 //!   2 request = request
 //!   3 grant   = cert_len u8 | cert | registry export (Registry::export)
 //!   4 decline = (empty)
+//!   5 scanned offer = crate::scan (no comparing of codes)
+//!   6 scan refused  = reason u8 (1 used or too old, 2 wrong proof)
 //! ```
 
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+use sha2::{Digest, Sha256};
 
 use crate::cert::{clip_name, Caps, CertRequest, DeviceCert, DeviceKind, Revocation, MAX_NAME};
 use crate::registry::Registry;
+use crate::scan::{Answer, ScanLink, ScanRefusal, ScanWindow, ScannedOffer};
 use crate::words::UserKey;
 use crate::{hex, DeviceKey, Error, UserId};
 
 pub const PAIR_CONTEXT: &[u8] = b"device-registry/pair/v1";
+pub const COMPARE_CONTEXT: &[u8] = b"device-registry/compare/v1";
 const VERSION: u8 = 1;
 const NAME_AT: usize = 1 + 32 + 1 + 4 + 1;
 
@@ -41,6 +46,13 @@ const NAME_AT: usize = 1 + 32 + 1 + 4 + 1;
 /// ‖ 0x00 ‖ key), Crockford base32, `XXXXX XXXXX`).
 pub fn pairing_code(device: &DeviceKey) -> String {
     enet_core::install_trust::install_code(&hex(device)).expect("64 hex chars")
+}
+
+/// The code two people compare when no QR code was scanned, `XXXXX XXXXX`:
+/// [`pairing_code`] of SHA-256([`COMPARE_CONTEXT`] ‖ device key ‖ user key).
+/// It names both ends, so each screen's person sees who the other one is.
+pub fn compare_code(device: &DeviceKey, user: &UserId) -> String {
+    pairing_code(&Sha256::digest([COMPARE_CONTEXT, device, &user.0].concat()).into())
 }
 
 /// A device asking to be certified, signed with its own key.
@@ -117,6 +129,11 @@ impl PairRequest {
     pub fn code(&self) -> String {
         pairing_code(&self.req.device)
     }
+
+    /// [`compare_code`] for the approver `user`.
+    pub fn compare_code(&self, user: &UserId) -> String {
+        compare_code(&self.req.device, user)
+    }
 }
 
 /// What travels between a new device and its approver.
@@ -133,6 +150,10 @@ pub enum PairMessage {
         registry: Vec<u8>,
     },
     Decline,
+    /// The offer of an approver that scanned the QR code.
+    Scanned(ScannedOffer),
+    /// The device's answer to a scanned offer it doesn't take.
+    ScanRefused(ScanRefusal),
 }
 
 impl PairMessage {
@@ -145,6 +166,8 @@ impl PairMessage {
                 [vec![3u8, c.len() as u8], c, registry.clone()].concat()
             }
             PairMessage::Decline => vec![4],
+            PairMessage::Scanned(offer) => [vec![5u8], offer.encode()].concat(),
+            PairMessage::ScanRefused(why) => vec![6, why.byte()],
         }
     }
 
@@ -167,6 +190,8 @@ impl PairMessage {
                 })
             }
             4 if body.is_empty() => Ok(PairMessage::Decline),
+            5 => Ok(PairMessage::Scanned(ScannedOffer::decode(body)?)),
+            6 if body.len() == 1 => Ok(PairMessage::ScanRefused(ScanRefusal::from_byte(body[0]))),
             _ => Err(Error::Malformed("pair message")),
         }
     }
@@ -223,6 +248,26 @@ impl Approver {
         )
     }
 
+    /// Certifies the computer whose `link` this approver scanned; `from` =
+    /// the peer eNet authenticated, which sent `req`. Whatever the request
+    /// asks for, it becomes a runner and nothing else.
+    pub fn approve_scanned(
+        &self,
+        link: &ScanLink,
+        from: &DeviceKey,
+        req: &PairRequest,
+        now: u64,
+    ) -> Result<DeviceCert, Error> {
+        let scanned = link.ticket.endpoint_id.as_bytes();
+        if from != scanned || req.req.device != *scanned {
+            return Err(Error::NotAsked);
+        }
+        if req.req.kind != DeviceKind::Runner {
+            return Err(Error::Malformed("not a computer"));
+        }
+        self.approve(req, Caps::RUNNER, now, None)
+    }
+
     /// Certifies a device known by other means (BLE: the ARC's verified
     /// `IdentityRecord`; or this device itself).
     pub fn certify(&self, req: &CertRequest, now: u64, expires_at: Option<u64>) -> Result<DeviceCert, Error> {
@@ -234,31 +279,56 @@ impl Approver {
     }
 }
 
-/// What a new device does with a message from its approver.
+/// What the new device does after a message.
 #[derive(Debug)]
 pub enum CandidateStep {
-    /// Send these bytes back (the request).
+    /// Send this to the peer the message came from.
     Reply(Vec<u8>),
-    /// Approved: this device's certificate and the user's list.
-    Paired {
-        cert: DeviceCert,
-        registry: Registry,
-    },
+    /// Send `reply`, show `code` and ask whether the approver's screen shows
+    /// the same one: [`Candidate::confirm`] or [`Candidate::reject`].
+    Compare { reply: Vec<u8>, code: String },
+    /// Granted, but the person has not confirmed the code yet.
+    Held,
+    Paired { cert: DeviceCert, registry: Registry },
+    /// The approver took its plain offer back: show the code for new ones.
+    Withdrawn,
     Declined,
 }
 
-/// The new device's side of pairing.
-#[derive(Debug)]
+/// The new device's side of pairing. One approver at a time: only the peer
+/// whose offer it took may grant or decline. After a scan its proof stands
+/// for the person at this device; a plain offer needs [`Self::confirm`].
 pub struct Candidate {
     request: PairRequest,
-    offered: Option<UserId>,
+    current: Option<Current>,
+    /// Peers the person said no to.
+    rejected: Vec<DeviceKey>,
+}
+
+/// The approver whose offer was taken.
+struct Current {
+    peer: DeviceKey,
+    user: UserId,
+    scan: Option<(ScannedOffer, Scanned)>,
+    confirmed: bool,
+    granted: Option<(DeviceCert, Registry)>,
+}
+
+/// The approver whose scan was proven.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Scanned {
+    pub approver: DeviceKey,
+    /// Safe to print: no control or text-direction characters.
+    pub name: String,
+    pub answer: Answer,
 }
 
 impl Candidate {
     pub fn new(device_seed: &[u8; 32], kind: DeviceKind, caps: Caps, name: &str) -> Self {
         Candidate {
             request: PairRequest::new(device_seed, kind, caps, name),
-            offered: None,
+            current: None,
+            rejected: Vec::new(),
         }
     }
 
@@ -266,31 +336,117 @@ impl Candidate {
         self.request.req.device
     }
 
-    /// The code this device shows while it waits.
-    pub fn code(&self) -> String {
-        self.request.code()
+    /// The peer whose offer was taken.
+    pub fn peer(&self) -> Option<DeviceKey> {
+        self.current.as_ref().map(|c| c.peer)
     }
 
-    /// The user an approver offered, once it did.
+    /// The user whose offer was taken.
     pub fn offered(&self) -> Option<UserId> {
-        self.offered
+        self.current.as_ref().map(|c| c.user)
     }
 
-    pub fn on_message(&mut self, b: &[u8]) -> Result<CandidateStep, Error> {
+    /// The approver that scanned this device's code, once one proved it.
+    pub fn scanned(&self) -> Option<&Scanned> {
+        Some(&self.current.as_ref()?.scan.as_ref()?.1)
+    }
+
+    /// `from` = the peer eNet authenticated, `window` = the code on the
+    /// screen. An error changes nothing and needs no answer. A scan that
+    /// isn't taken is answered with [`PairMessage::ScanRefused`], so the
+    /// approver can scan again or go on by comparing.
+    pub fn on_message(
+        &mut self,
+        from: &DeviceKey,
+        b: &[u8],
+        window: &mut ScanWindow,
+        now: u64,
+    ) -> Result<CandidateStep, Error> {
         match PairMessage::decode(b)? {
-            PairMessage::Offer { user } => {
-                self.offered = Some(user);
-                Ok(CandidateStep::Reply(
-                    PairMessage::Request(self.request.clone()).encode(),
-                ))
-            }
+            PairMessage::Scanned(offer) => Ok(self.on_scan(from, offer, window, now)),
+            PairMessage::Offer { user } => self.on_offer(from, user),
             PairMessage::Grant { cert, registry } => {
-                let user = self.offered.ok_or(Error::Malformed("grant before offer"))?;
-                let registry = accept_grant(&cert, &registry, &self.device(), &user)?;
-                Ok(CandidateStep::Paired { cert, registry })
+                let device = self.device();
+                let current = self.asked(from)?;
+                let registry = accept_grant(&cert, &registry, &device, &current.user)?;
+                if current.confirmed {
+                    return Ok(CandidateStep::Paired { cert, registry });
+                }
+                current.granted = Some((cert, registry));
+                Ok(CandidateStep::Held)
             }
-            PairMessage::Decline => Ok(CandidateStep::Declined),
-            PairMessage::Request(_) => Err(Error::Malformed("request sent to a candidate")),
+            PairMessage::Decline => {
+                if self.asked(from)?.confirmed {
+                    return Ok(CandidateStep::Declined);
+                }
+                self.current = None;
+                Ok(CandidateStep::Withdrawn)
+            }
+            PairMessage::Request(_) | PairMessage::ScanRefused(_) => Err(Error::Malformed("a candidate's own message")),
         }
     }
+
+    /// The person saw the same code on the approver's screen. Returns the
+    /// pairing when the grant is here already.
+    pub fn confirm(&mut self) -> Option<CandidateStep> {
+        let current = self.current.as_mut()?;
+        current.confirmed = true;
+        let (cert, registry) = current.granted.take()?;
+        Some(CandidateStep::Paired { cert, registry })
+    }
+
+    /// The codes differ: forget that approver and hear it no more.
+    pub fn reject(&mut self) {
+        if let Some(current) = self.current.take() {
+            self.rejected.push(current.peer);
+        }
+    }
+
+    /// The approver that scanned never granted: take offers again.
+    pub fn abandon(&mut self) {
+        self.current = None;
+    }
+
+    fn asked(&mut self, from: &DeviceKey) -> Result<&mut Current, Error> {
+        self.current.as_mut().filter(|c| c.peer == *from).ok_or(Error::NotAsked)
+    }
+
+    fn on_offer(&mut self, from: &DeviceKey, user: UserId) -> Result<CandidateStep, Error> {
+        if self.rejected.contains(from) {
+            return Err(Error::NotAsked);
+        }
+        if let Some(current) = &self.current {
+            if current.peer != *from || current.user != user || current.scan.is_some() {
+                return Err(Error::NotAsked);
+            }
+            return Ok(CandidateStep::Reply(self.request_message()));
+        }
+        self.current = Some(Current { peer: *from, user, scan: None, confirmed: false, granted: None });
+        Ok(CandidateStep::Compare { reply: self.request_message(), code: compare_code(&self.device(), &user) })
+    }
+
+    fn on_scan(&mut self, from: &DeviceKey, offer: ScannedOffer, window: &mut ScanWindow, now: u64) -> CandidateStep {
+        // The same offer once more: the answer got lost.
+        let again = self.current.as_ref().is_some_and(|c| c.peer == *from && c.scan.as_ref().is_some_and(|s| s.0 == offer));
+        if again {
+            return CandidateStep::Reply(self.request_message());
+        }
+        if let Err(why) = window.open(&offer, &self.device(), from, now) {
+            return CandidateStep::Reply(PairMessage::ScanRefused(why).encode());
+        }
+        let scanned = Scanned { approver: *from, name: printable(&offer.name), answer: Answer::from_byte(offer.answer) };
+        self.current =
+            Some(Current { peer: *from, user: offer.user, scan: Some((offer, scanned)), confirmed: true, granted: None });
+        CandidateStep::Reply(self.request_message())
+    }
+
+    fn request_message(&self) -> Vec<u8> {
+        PairMessage::Request(self.request.clone()).encode()
+    }
+}
+
+/// `name` without what could move a cursor or turn the text around it.
+fn printable(name: &str) -> String {
+    let turns = |c: char| matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    name.chars().filter(|c| !c.is_control() && !turns(*c)).collect()
 }
