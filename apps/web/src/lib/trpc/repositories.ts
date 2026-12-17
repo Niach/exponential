@@ -10,7 +10,7 @@ import {
 } from "@/lib/ecode/provider-config"
 import { githubRemote } from "@/lib/ecode/forge-github"
 import type { db } from "@/db/connection"
-import { router, authedProcedure } from "@/lib/trpc"
+import { router, authedProcedure, standingProcedure } from "@/lib/trpc"
 import { boardVisible } from "@/lib/board-visibility"
 import {
   issues,
@@ -348,6 +348,7 @@ export async function resolveBoardRepository(boardId: string) {
   const [row] = await db
     .select({
       repositoryId: repositories.id,
+      provider: repositories.provider,
       fullName: repositories.fullName,
       defaultBranch: repositories.defaultBranch,
       defaultBranchOverride: repositories.defaultBranchOverride,
@@ -849,7 +850,7 @@ export const repositoriesRouter = router({
   // connecting shares it with the team; the actor becomes its sharer). The
   // installation id is resolved server-side from GitHub — clients never
   // supply it.
-  add: authedProcedure
+  add: standingProcedure
     .input(
       z.object({
         teamId: z.string().uuid(),
@@ -1041,7 +1042,7 @@ export const repositoriesRouter = router({
 
   // #EXP-1616 (eCode's own git): an owner creates an EMPTY repo on the
   // team bucket; its first `git push exp://<team>/<name>` fills it.
-  create: authedProcedure
+  create: standingProcedure
     .input(
       z.object({
         teamId: z.string().uuid(),
@@ -1058,7 +1059,9 @@ export const repositoriesRouter = router({
     .mutation(async ({ ctx, input }) => {
       const { createEcodeRepository } = await import(`@/lib/ecode/repos`)
       const { sync, ...create } = input
-      const row = await createEcodeRepository(ctx.session.user.id, sync ? { ...create, mirrorUrl: null } : create)
+      // A mirror of its own deploy token needs no connection.
+      const mirrorNext = sync?.mode === `mirror` && !sync.token ? sync.url?.trim() : null
+      const row = await createEcodeRepository(ctx.session.user.id, sync ? { ...create, mirrorUrl: null, mirrorNext } : create)
       if (sync) {
         const { setRepositorySync } = await import(`@/lib/ecode/sync`)
         await setRepositorySync(ctx.session.user.id, { repositoryId: row.id, ...sync })
@@ -1138,7 +1141,7 @@ export const repositoriesRouter = router({
   // repository, `none` stops. `token` = a deploy token for a non-GitHub
   // remote (sealed; undefined keeps it, null clears it). Answers the
   // Settings tab's `sync` (never the token).
-  setSync: authedProcedure
+  setSync: standingProcedure
     .input(syncInput.extend({ repositoryId: z.string().uuid(), mode: z.enum([`none`, `mirror`, `import`]) }))
     .mutation(async ({ ctx, input }) => {
       const { setRepositorySync } = await import(`@/lib/ecode/sync`)
@@ -1146,7 +1149,7 @@ export const repositoriesRouter = router({
     }),
 
   // #EXP-2176: owner: Import once (`setSync` with mode `import`).
-  import: authedProcedure
+  import: standingProcedure
     .input(z.object({ repositoryId: z.string().uuid(), url: z.string().min(1).max(400), token: z.string().max(4096).nullish() }))
     .mutation(async ({ ctx, input }) => {
       const { setRepositorySync } = await import(`@/lib/ecode/sync`)
@@ -1155,7 +1158,7 @@ export const repositoriesRouter = router({
 
   // #EXP-1616: owner: the optional mirror. #EXP-2176: the released
   // clients' call, now `setSync` (mirror | none).
-  setMirror: authedProcedure
+  setMirror: standingProcedure
     .input(z.object({ repositoryId: z.string().uuid(), mirrorUrl: z.string().max(400).nullable(), enabled: z.boolean() }))
     .mutation(async ({ ctx, input }) => {
       const { setEcodeMirror } = await import(`@/lib/ecode/repos`)
@@ -1201,29 +1204,25 @@ export const repositoriesRouter = router({
       if (!issue?.identifier) return null
 
       const repo = await resolveBoardRepository(issueCtx.boardId)
-      if (!repo) return null
+      // #EXP-2863: GitHub's comparison is for a connected GitHub repository;
+      // a hosted one has none there.
+      if (!repo || repo.provider !== `github`) return null
 
       const branch = issueBranchName(issue.identifier)
       // Warm-cache hit short-circuits BEFORE the token/installation lookups
       // (both uncached GitHub round-trips) — fetchBranchDiff would peek the same
-      // cache, but only after resolveRepoInstallationTokenInfo already paid for a
-      // /repos/{repo}/installation call.
+      // cache, but only after the token's /repos/{repo}/installation call.
       const cached = peekBranchDiff(repo.fullName, repo.defaultBranch, branch)
       if (cached) return cached
 
-      // An unresolved installation degrades to an unauthenticated public-repo
-      // read.
-      const resolved = await resolveRepoInstallationTokenInfo(repo.fullName, {
-        fallbackInstallationId: repo.installationId,
-      })
-      const drifted =
-        resolved != null &&
-        installationDrifted(repo.installationId, resolved.installationId)
+      // No token (an unresolved or changed installation) degrades to an
+      // unauthenticated public-repo read.
+      const token = await resolveGatedRepoToken({ ...repo, id: repo.repositoryId, teamId: issueCtx.teamId })
       return fetchBranchDiff({
         repo: repo.fullName,
         base: repo.defaultBranch,
         branch,
-        token: drifted ? null : (resolved?.token ?? null),
+        token,
       })
     }),
 

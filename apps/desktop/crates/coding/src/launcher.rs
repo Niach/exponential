@@ -1908,6 +1908,16 @@ fn attach_screen_memory(allowed: bool, call: bool, team_mcp: &mut ResolvedMcp, s
     }
 }
 
+/// #EXP-2791: the provider packages of the developer switch
+/// ([`crate::provider_mount::config::SETTINGS_KEY`], off by default), for an
+/// unsandboxed run only and AFTER code mode, whose scripts never reach
+/// them. The engine's run end revokes it (`team_hub::run_ended`).
+fn attach_providers(deps: &CodingDeps, row: &WorkItem, agent: CodingAgent, team_mcp: &mut ResolvedMcp, label: &str) -> bool {
+    let id = crate::provider_mount::RunId { session_id: row.id.clone(), root_id: row.root_id_or_self().to_string(), label: label.to_string() };
+    let client = codemode_client_timeout(agent, std::env::var_os(CLAUDE_MCP_TOOL_TIMEOUT_ENV));
+    crate::provider_mount::attach(&deps.data_dir, team_mcp, id, client)
+}
+
 /// EXP-1236: wire the device's code-mode server for this run, AFTER
 /// [`attach_computer_use`] so the computer entry is among the upstreams its
 /// scripts may call. Returns whether the run got it. BEST-EFFORT like
@@ -2621,6 +2631,7 @@ fn prepare_session(
     let code_mode = attach_code_mode(&mut team_mcp, &agent_mcp, &mcp_key, &session_id, &label, sandbox.is_some());
     if sandbox.is_none() {
         attach_screen_memory(screen_memory_allowed(req), req.brief.call, &mut team_mcp, &session_id);
+        attach_providers(deps, row, agent, &mut team_mcp, &label);
     }
     sandbox_servers(sandbox.as_mut(), &mut team_mcp);
 
@@ -3496,6 +3507,7 @@ fn prepare_resume(
         !aside && attach_code_mode(&mut team_mcp, &agent_mcp, &mcp_key, &session_id, &label, sandbox.is_some());
     if !aside && sandbox.is_none() {
         attach_screen_memory(screen_memory_allowed(req), req.brief.call, &mut team_mcp, &session_id);
+        attach_providers(deps, row, agent, &mut team_mcp, &label);
     }
     sandbox_servers(sandbox.as_mut(), &mut team_mcp);
 

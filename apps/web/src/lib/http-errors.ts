@@ -16,6 +16,8 @@ function getStatusCode(error: TRPCError) {
       return 409
     case `PRECONDITION_FAILED`:
       return 412
+    case `SERVICE_UNAVAILABLE`:
+      return 503
     default:
       return 500
   }

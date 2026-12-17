@@ -156,7 +156,7 @@ describe(`fetchBranchDiff`, () => {
     })
     // Compare API hit with the base...branch range and the auth token.
     const [url, init] = fetchImpl.mock.calls[0]
-    expect(url).toContain(`/repos/acme/app/compare/main...exp/UNIQ-1`)
+    expect(url).toContain(`/repos/acme/app/compare/main...exp%2FUNIQ-1?per_page=100`)
     expect(init.headers.authorization).toBe(`Bearer t0k3n`)
   })
 

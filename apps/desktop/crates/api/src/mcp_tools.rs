@@ -83,7 +83,12 @@ pub fn call_tool_result_via(
 /// [`call_tool`] at another MCP endpoint (#FEED-311: the key holder on this
 /// device, whose gateway seals the call).
 pub fn call_tool_at(upstream: &emcp::Upstream, name: &str, arguments: &Value) -> Result<Value, ApiError> {
-    let result = emcp::client::call_once(upstream, CLIENT_NAME, name, arguments.clone(), MCP_TIMEOUT).map_err(mcp_error)?;
+    call_tool_at_within(upstream, name, arguments, MCP_TIMEOUT)
+}
+
+/// [`call_tool_at`] with the caller's own patience.
+pub fn call_tool_at_within(upstream: &emcp::Upstream, name: &str, arguments: &Value, timeout: Duration) -> Result<Value, ApiError> {
+    let result = emcp::client::call_once(upstream, CLIENT_NAME, name, arguments.clone(), timeout).map_err(mcp_error)?;
     decode_tool_result(&result)
 }
 

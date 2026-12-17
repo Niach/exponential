@@ -24,7 +24,7 @@
 //! clamped as the contract says); absent = `local` + the default fallback.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -452,7 +452,7 @@ fn run_capped(
     // An empty scratch dir: no project memory, no project settings.
     let scratch = std::env::temp_dir().join(format!("arcd-genui-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&scratch);
-    let mut child = Command::new(program)
+    let mut child = eagent::process::background_command(program)
         .args(args)
         .envs(env)
         .current_dir(&scratch)

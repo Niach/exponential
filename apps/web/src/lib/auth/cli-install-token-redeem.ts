@@ -8,6 +8,7 @@
 // 404-status responses), bar the per-IP ceiling's 429.
 import { db } from "@/db/connection"
 import { auth } from "@/lib/auth"
+import { logSignInEvent } from "@/lib/auth/sign-in-log"
 import { clientIpFromRequest } from "@/lib/widget/rate-limit"
 import {
   bindCloudSession,
@@ -76,6 +77,13 @@ export async function redeemInstallTokenRequest(
       { status: 500, headers: NO_STORE }
     )
   }
+  logSignInEvent({
+    kind: `sign-in`,
+    via: `install-token`,
+    userId: claim.userId,
+    sessionId: session.id,
+    ...(claim.cloudDeviceId ? { cloudDeviceId: claim.cloudDeviceId } : {}),
+  })
   if (claim.cloudDeviceId) await deps.bindCloud(claim.cloudDeviceId, session.id)
   return Response.json(
     { access_token: session.token, token_type: `Bearer` },

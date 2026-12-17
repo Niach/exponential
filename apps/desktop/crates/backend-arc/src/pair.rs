@@ -1,15 +1,19 @@
 //! Pairing this runner with the user's phone (`docs/registry.md`
-//! "Pairing"): the runner shows its `enet1…` ticket (a QR code) and its
-//! pairing code; the phone scans it, offers its user, and this side answers
-//! with a signed request (kind runner, caps `runner`). The person compares
-//! the codes on both screens; the phone's `Approver` grants the certificate
-//! and the user's device list.
+//! "Pairing"): the runner shows a link as a QR code; the phone offers its user, and this side answers with a
+//! signed request (kind runner, caps `runner`). The phone's `Approver` grants
+//! the certificate and the user's device list. A phone that scanned the link
+//! ([`Waiting::link`], `device_registry::scan`) proves it saw the screen; for
+//! one that came with the pasted ticket, the person compares a code on both
+//! screens and confirms on both.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use device_registry::{Candidate, CandidateStep, Caps, DeviceKind};
-use enet_core::{Event, Node};
+use device_registry::scan::{SCAN_TTL_SECS, SECRET_LEN};
+use device_registry::{Answer, Candidate, CandidateStep, Caps, DeviceKind, ScanLink, ScanWindow};
+use enet_core::{EndpointId, Event, Node};
+use tokio::sync::oneshot;
+use tokio::time::Instant;
 
 use crate::store::Paired;
 
@@ -29,13 +33,51 @@ pub enum PairError {
 /// would show the phone an error for a pairing that went through.
 const ANSWERED_GRACE: Duration = Duration::from_secs(1);
 
-/// What the person sees while it waits.
-#[derive(Clone, Debug)]
+/// How long a phone that scanned may take to grant; then the computer shows
+/// a new code.
+const GRANT_WAIT: Duration = Duration::from_secs(30);
+/// How long an answer to a phone may take.
+const REPLY_WAIT: Duration = Duration::from_secs(10);
+/// No pairing message comes near this.
+const MAX_MESSAGE: usize = 256 * 1024;
+
+/// The code on the screen. A new one replaces it every [`SCAN_TTL_SECS`]
+/// (the ticket stays).
+#[derive(Clone)]
 pub struct Waiting {
-    /// The `enet1…` ticket the phone scans.
+    /// The web link for the QR code; it carries a one-time secret, so it
+    /// is shown, never logged or copied.
+    pub link: String,
+    /// The `enet1…` ticket a person may paste instead; then both people
+    /// compare a code ([`Progress::Compare`]).
     pub ticket: String,
-    /// The code both screens show, `XXXXX XXXXX`.
-    pub code: String,
+}
+
+/// What happens while a computer pairs, for its screen. Each one replaces
+/// the one before.
+pub enum Progress {
+    /// Show this code (the first one, or the next).
+    Waiting(Waiting),
+    /// A phone scanned it; its grant follows.
+    Scanned { phone: String },
+    /// A phone came without a scan: ask whether it shows the same `code`,
+    /// and send the person's answer. Dropping `same` is a no.
+    Compare { code: String, same: oneshot::Sender<bool> },
+}
+
+/// A finished pairing.
+pub struct Pairing {
+    pub paired: Paired,
+    /// Who should answer, when the phone that scanned said so.
+    pub answer: Answer,
+}
+
+/// What ends the wait for the next message.
+enum Wake {
+    Event(Option<Event>),
+    /// The code is too old, or the phone that scanned it never granted.
+    Renew,
+    Compared(bool),
 }
 
 /// Runs the candidate's side on `node` (whose identity is `seed`) until a
@@ -46,46 +88,114 @@ pub async fn pair(
     seed: [u8; 32],
     name: &str,
     timeout: Duration,
-    on_waiting: impl FnOnce(&Waiting),
-) -> Result<Paired, PairError> {
+    mut on_progress: impl FnMut(Progress),
+) -> Result<Pairing, PairError> {
     let mut events = node
         .events()
         .ok_or_else(|| PairError::Failed("the node's events are taken".into()))?;
     let mut candidate = Candidate::new(&seed, DeviceKind::Runner, Caps::RUNNER, name);
+    let clock = Instant::now();
+    let now = || clock.elapsed().as_secs();
+    let fresh = || -> Result<[u8; SECRET_LEN], PairError> {
+        let mut secret = [0u8; SECRET_LEN];
+        getrandom::fill(&mut secret).map_err(|e| PairError::Failed(e.to_string()))?;
+        Ok(secret)
+    };
+    let waiting = |secret| {
+        let ticket = node.ticket();
+        Progress::Waiting(Waiting { ticket: ticket.to_string(), link: ScanLink { ticket, secret }.encode() })
+    };
+    let secret = fresh()?;
+    let mut window = ScanWindow::new(secret, now());
     // Open before anyone sees the ticket: a phone that dials at once is let in.
     node.access().set_open(true);
-    on_waiting(&Waiting {
-        ticket: node.ticket().to_string(),
-        code: candidate.code(),
-    });
+    on_progress(waiting(secret));
+    let mut renew_at = Instant::now() + Duration::from_secs(SCAN_TTL_SECS);
+    let mut compared: Option<oneshot::Receiver<bool>> = None;
     let mut answered = None;
     let result = tokio::time::timeout(timeout, async {
-        while let Some(e) = events.recv().await {
-            let Event::Chat { from, message } = e else { continue };
-            let step = match candidate.on_message(&message.body) {
-                Ok(step) => step,
-                Err(err) => {
-                    log::warn!("arc pairing: from {from}: {err}");
-                    continue;
+        loop {
+            let wake = tokio::select! {
+                event = events.recv() => Wake::Event(event),
+                _ = tokio::time::sleep_until(renew_at), if compared.is_none() => Wake::Renew,
+                same = async { compared.as_mut().expect("checked").await }, if compared.is_some() => {
+                    Wake::Compared(same.unwrap_or(false))
+                }
+            };
+            let mut show_next = false;
+            let (from, step) = match wake {
+                Wake::Event(None) => return Err(PairError::Failed("the node stopped".into())),
+                Wake::Event(Some(Event::Chat { from, message })) => {
+                    if message.body.len() > MAX_MESSAGE {
+                        continue;
+                    }
+                    let had_scan = candidate.scanned().is_some();
+                    match candidate.on_message(from.as_bytes(), &message.body, &mut window, now()) {
+                        Ok(step) => {
+                            if let Some(scan) = candidate.scanned().filter(|_| !had_scan) {
+                                compared = None;
+                                renew_at = Instant::now() + GRANT_WAIT;
+                                on_progress(Progress::Scanned { phone: scan.name.clone() });
+                            }
+                            (Some(from), step)
+                        }
+                        Err(err) => {
+                            log::warn!("arc pairing: from {from}: {err}");
+                            continue;
+                        }
+                    }
+                }
+                Wake::Event(Some(_)) => continue,
+                Wake::Renew => {
+                    candidate.abandon();
+                    (None, CandidateStep::Withdrawn)
+                }
+                Wake::Compared(same) => {
+                    compared = None;
+                    let peer = candidate.peer().and_then(|peer| EndpointId::from_bytes(&peer).ok());
+                    if same {
+                        // The grant may still be on its way.
+                        renew_at = Instant::now() + Duration::from_secs(SCAN_TTL_SECS);
+                        match candidate.confirm() {
+                            Some(step) => (peer, step),
+                            None => continue,
+                        }
+                    } else {
+                        candidate.reject();
+                        (None, CandidateStep::Withdrawn)
+                    }
                 }
             };
             match step {
-                CandidateStep::Reply(bytes) => {
-                    node.send_chat(from, bytes)
-                        .await
-                        .map_err(|e| PairError::Failed(e.to_string()))?;
+                CandidateStep::Reply(bytes) => reply(&node, from, bytes),
+                CandidateStep::Compare { reply: bytes, code } => {
+                    reply(&node, from, bytes);
+                    let (same, answer) = oneshot::channel();
+                    compared = Some(answer);
+                    on_progress(Progress::Compare { code, same });
+                }
+                CandidateStep::Held => {}
+                CandidateStep::Withdrawn => {
+                    compared = None;
+                    show_next = true;
                 }
                 CandidateStep::Paired { cert, registry } => {
-                    answered = Some(from);
-                    return Ok(Paired { seed, cert, registry });
+                    answered = from;
+                    let answer = candidate.scanned().map_or(Answer::Unset, |scan| scan.answer);
+                    return Ok(Pairing { paired: Paired { seed, cert, registry }, answer });
                 }
                 CandidateStep::Declined => {
-                    answered = Some(from);
+                    answered = from;
                     return Err(PairError::Declined);
                 }
             }
+            if show_next {
+                let secret = fresh()?;
+                window.renew(secret, now());
+                renew_at = Instant::now() + Duration::from_secs(SCAN_TTL_SECS);
+                on_progress(waiting(secret));
+            }
         }
-        Err(PairError::Failed("the node stopped".into()))
     })
     .await
     .unwrap_or(Err(PairError::Timeout(timeout)));
@@ -100,6 +210,19 @@ pub async fn pair(
         access.revoke(&phone);
     }
     result
+}
+
+/// Answers a peer beside the pairing: one that can't be reached is its own
+/// problem.
+fn reply(node: &Arc<Node>, to: Option<EndpointId>, bytes: Vec<u8>) {
+    let (Some(to), node) = (to, node.clone()) else { return };
+    tokio::spawn(async move {
+        match tokio::time::timeout(REPLY_WAIT, node.send_chat(to, bytes)).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(err)) => log::warn!("arc pairing: answer {to}: {err}"),
+            Err(_) => log::warn!("arc pairing: answer {to}: no answer in time"),
+        }
+    });
 }
 
 /// The ticket as a terminal QR code (two rows per line).

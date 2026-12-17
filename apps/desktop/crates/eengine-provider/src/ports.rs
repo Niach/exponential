@@ -388,7 +388,7 @@ pub struct SystemOpener;
 impl Opener for SystemOpener {
     fn open(&self, url: &str) -> Result<(), HostError> {
         let mut cmd = if cfg!(target_os = "macos") {
-            std::process::Command::new("open")
+            std::process::Command::new("/usr/bin/open")
         } else if cfg!(windows) {
             let mut c = std::process::Command::new("rundll32");
             c.arg("url.dll,FileProtocolHandler");
@@ -396,7 +396,8 @@ impl Opener for SystemOpener {
         } else {
             std::process::Command::new("xdg-open")
         };
-        let child = cmd.arg(url).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+        cmd.arg(url).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        let child = crate::spawn_policy::apply(&mut cmd, false).and_then(|()| cmd.spawn());
         match child {
             Ok(mut c) => {
                 std::thread::spawn(move || c.wait());

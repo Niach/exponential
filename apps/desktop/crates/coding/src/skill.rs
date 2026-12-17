@@ -209,7 +209,7 @@ You have an agent space on this device: a desktop of your own (one screen, its o
 keyboard and clipboard), apart from the person's, through the `computer` MCP server: \
 `screenshot`, `list_windows`, `activate_window`, `left_click`, `double_click`, `right_click`, \
 `drag`, `scroll`, `type`, `paste_text`, `copy_selection`, `read_clipboard`, `key`, `mouse_move`, \
-`cursor_position`, `wait`, `launch_app`, `ax_snapshot`, `ax_act`; read the tool schemas. Nothing of the person's is touched; \
+`cursor_position`, `wait`, `launch_app`, `ax_snapshot`, `ax_act`; read the tool schemas. These tools act only in this space; \
 the person at this computer can watch your space.
 
 - Pixels come last. Prefer the Exponential tools, the team's MCP servers, your shell, a CLI or \

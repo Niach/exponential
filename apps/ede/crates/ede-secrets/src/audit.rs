@@ -2,7 +2,9 @@
 //! asked, approved, denied with its reason, revoked, spent, expired) with
 //! the time, the consumer, the item (backend, id, name), the operation, the
 //! destination, what the consumer could read, the outcome, the grant's
-//! lifetime and the ticket id.
+//! lifetime and the ticket id; for a provider action (#EXP-2791) its
+//! provider, op, destination, class and the labels the consumer's tree
+//! held, and never its arguments.
 //!
 //! **No value ever.** [`Entry`] and [`LogLine`] hold only ids, names and
 //! closed enums; [`crate::adapter::Secret`] has no `Serialize`, so no field
@@ -50,7 +52,7 @@ use sha2::{Digest as _, Sha256};
 use crate::{
     adapter::{BackendId, ItemId},
     grants::{check_private, lock_exclusive, write_replace, GrantId, Holder, Lifetime},
-    policy::{to_hex, Consumer, ConsumerKind, DenyReason, Destination, DestinationKind, Now, Operation, Readable, TicketId, UnixTime},
+    policy::{to_hex, ActClass, Consumer, ConsumerKind, ProviderRef, TargetKind, DenyReason, Destination, DestinationKind, Now, Operation, Readable, TicketId, UnixTime},
 };
 
 pub const GENESIS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
@@ -78,6 +80,28 @@ pub struct LogItem {
     pub id: ItemId,
     /// The catalog's name; empty when the item is unknown.
     pub name: String,
+}
+
+/// A provider action as a line holds it (#EXP-2791): its scope and class,
+/// never an argument or a name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActLine {
+    pub provider: ProviderRef,
+    pub op: String,
+    pub destination: TargetLine,
+    /// The declared class (`null` = none declared). Lines about a grant
+    /// (revoked, expired) carry neither class nor `per_call`.
+    pub class: Option<ActClass>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub per_call: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TargetLine {
+    pub kind: TargetKind,
+    pub id: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,11 +136,16 @@ pub struct Entry {
     /// A clock jump's ticks.
     pub from_tick: Option<u64>,
     pub to_tick: Option<u64>,
+    /// A provider action.
+    pub act: Option<ActLine>,
+    /// The labels the consumer's tree held (action lines): facts, never
+    /// a reason.
+    pub labels: Option<Vec<String>>,
 }
 
 impl Entry {
     pub fn new(outcome: Outcome) -> Self {
-        Self { consumer: None, item: None, folder: None, operation: None, destination: None, readable: None, destination_kind: None, holder: None, outcome, reason: None, lifetime: None, ticket: None, grant: None, setting: None, field: None, from_tick: None, to_tick: None }
+        Self { consumer: None, item: None, folder: None, operation: None, destination: None, readable: None, destination_kind: None, holder: None, outcome, reason: None, lifetime: None, ticket: None, grant: None, setting: None, field: None, from_tick: None, to_tick: None, act: None, labels: None }
     }
     pub fn consumer(mut self, c: &Consumer) -> Self {
         self.consumer = Some(c.clone());
@@ -181,6 +210,10 @@ pub struct LogLine {
     pub from_tick: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to_tick: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub act: Option<ActLine>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub labels: Option<Vec<String>>,
     /// A `recovered` line: how many damaged lines precede it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damaged: Option<u64>,
@@ -443,6 +476,8 @@ impl Audit {
             field: entry.field,
             from_tick: entry.from_tick,
             to_tick: entry.to_tick,
+            act: entry.act,
+            labels: entry.labels,
             damaged,
             prev: self.prev.clone(),
         };

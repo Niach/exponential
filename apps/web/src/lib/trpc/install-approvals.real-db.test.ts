@@ -17,6 +17,8 @@ import { APPROVAL_SIGNATURE_REFUSAL, ROOT_CONFLICT } from "@/lib/install-approva
 
 process.env.BETTER_AUTH_SECRET ||= `install-approvals-test-secret-0123456789abcdef`
 
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
 vi.mock(`@/lib/steer`, async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/steer")>()),
   relayPostNudge: async () => ({ delivered: false }),

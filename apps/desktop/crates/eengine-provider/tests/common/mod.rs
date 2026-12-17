@@ -12,6 +12,8 @@ use serde_json::{json, Value};
 
 /// The worker process cargo built for these tests.
 pub fn worker() -> Runner {
+    // A test is its own host (macOS refuses without a hook).
+    eengine_provider::spawn_policy::install(|_, _| Ok(()));
     Runner::process(env!("CARGO_BIN_EXE_eengine-provider-worker"))
 }
 
