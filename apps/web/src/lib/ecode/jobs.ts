@@ -146,7 +146,12 @@ export async function runJob<K extends EcodeJob[`op`]>(
   const id = await queueJob(repo, device, job)
   const { awaitDeviceCommand } = await import(`@/lib/trpc/devices`)
   const outcome = await awaitDeviceCommand(db, id, WAIT_MS[job.op])
-  if (`token` in job) await stripJobToken(id).catch((err: unknown) => console.error(`[ecode] stripping job ${id}'s token failed`, err))
+  if (`token` in job) {
+    // #EXP-2863: a GitHub token of its own ends with the job, answered or not.
+    const { releaseJobToken } = await import(`@/lib/ecode/sync`)
+    void releaseJobToken(job.token, id)
+    await stripJobToken(id).catch((err: unknown) => console.error(`[ecode] stripping job ${id}'s token failed`, err))
+  }
   if (!outcome) {
     await db
       .update(deviceCommands)

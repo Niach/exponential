@@ -126,7 +126,90 @@ const tokenCache = new Map<string, { token: string; expiresAt: number }>()
 // tokens) the cached one still lacks it for up to 50 minutes.
 export function forgetRepoInstallationTokens(repo: string): void {
   for (const key of tokenCache.keys()) {
-    if (key.endsWith(`#${repo}`)) tokenCache.delete(key)
+    const scoped = key.slice(key.indexOf(`#`) + 1)
+    if (key.includes(`#`) && scoped.split(`?`)[0] === repo) tokenCache.delete(key)
+  }
+}
+
+/** #EXP-2863: an installation permission set (`contents: 'write'`, …). */
+export type AppPermissions = Record<string, `read` | `write`>
+
+/** What one mint asks for: `permissions` = only these rights (none = the
+ *  installation's full grant), `fresh` = a token of its own, never cached,
+ *  that `revokeInstallationToken` ends once its job is over. */
+export interface TokenScope {
+  permissions?: AppPermissions
+  fresh?: boolean
+}
+
+function permissionsKey(permissions?: AppPermissions): string {
+  if (!permissions) return ``
+  return `?${Object.keys(permissions)
+    .sort()
+    .map((key) => `${key}=${permissions[key]}`)
+    .join(`&`)}`
+}
+
+/** The rights of `wanted` the installation `granted`, a `write` only where
+ *  both say so. */
+export function narrowPermissions(wanted: AppPermissions, granted: AppPermissions | null): AppPermissions {
+  if (!granted) return { ...wanted }
+  const narrowed: AppPermissions = {}
+  for (const [key, level] of Object.entries(wanted)) {
+    const has = granted[key]
+    if (!has) continue
+    narrowed[key] = level === `write` && has === `write` ? `write` : `read`
+  }
+  return narrowed
+}
+
+/** The repository rights a member's token may carry (`memberPermissions`),
+ *  at most at this level: what a device's git and pull request work needs
+ *  (runs and logs are read by the server). Checks and statuses are read
+ *  only: a member never reports a check. Never actions, administration,
+ *  secrets, environments, hooks or any organization right. */
+export const MEMBER_PERMISSIONS: Readonly<Record<string, `read` | `write`>> = {
+  checks: `read`,
+  contents: `write`,
+  issues: `write`,
+  metadata: `read`,
+  pull_requests: `write`,
+  statuses: `read`,
+  workflows: `write`,
+}
+
+/** The installation's grant, kept to `MEMBER_PERMISSIONS`. */
+export function memberPermissions(granted: AppPermissions): AppPermissions {
+  return narrowPermissions(MEMBER_PERMISSIONS, granted)
+}
+
+/** Tokens minted `fresh` for a job, until revoked or expired. */
+const revocableTokens = new Map<string, number>()
+
+/** #EXP-2863: ends a token minted `fresh` (a job's), best effort; any other
+ *  token is left alone. A failure is logged with `label` (the job) and the
+ *  token's remaining life, never the token. → whether GitHub was asked. */
+export async function revokeInstallationToken(token: string, label = `a job`): Promise<boolean> {
+  const expiresAt = revocableTokens.get(token)
+  if (expiresAt === undefined) return false
+  revocableTokens.delete(token)
+  const left = Math.round((expiresAt - Date.now()) / 60_000)
+  if (left <= 0) return false
+  try {
+    const res = await githubFetch(`https://api.github.com/installation/token`, {
+      method: `DELETE`,
+      headers: githubApiHeaders(token),
+    })
+    if (!res.ok && res.status !== 401) console.warn(`[github] ending ${label}'s token answered ${res.status}; it expires in ${left} min`)
+  } catch (err) {
+    console.warn(`[github] ending ${label}'s token failed (${err instanceof Error ? err.message : String(err)}); it expires in ${left} min`)
+  }
+  return true
+}
+
+function forgetSpentRevocable(now: number): void {
+  for (const [token, expiresAt] of revocableTokens) {
+    if (expiresAt <= now) revocableTokens.delete(token)
   }
 }
 
@@ -145,21 +228,33 @@ const TOKEN_SERVE_MARGIN_MS = 10 * 60_000
 // field takes bare repo names — the owner is implied by the installation.
 // Omitting `repo` mints installation-wide: allowed ONLY for server-internal
 // enumeration (listInstallationRepos); never hand that token to a client.
+// #EXP-2863: `scope.permissions` narrows the rights (its own cache slot, so a
+// narrow token never serves a wide request nor the other way round);
+// `scope.fresh` mints one for a single job, outside the cache.
 async function installationToken(
   installationId: number,
-  repo?: string
+  repo?: string,
+  scope: TokenScope = {}
 ): Promise<{ token: string; expiresAt: number }> {
-  const cacheKey = repo ? `${installationId}#${repo}` : `${installationId}`
-  const cached = tokenCache.get(cacheKey)
+  const cacheKey = `${repo ? `${installationId}#${repo}` : `${installationId}`}${permissionsKey(scope.permissions)}`
+  const cached = scope.fresh ? undefined : tokenCache.get(cacheKey)
   if (cached && cached.expiresAt - TOKEN_SERVE_MARGIN_MS > Date.now()) {
     return cached
   }
+  // An empty set would mean "everything" to nobody reading it: refused.
+  if (scope.permissions && Object.keys(scope.permissions).length === 0) {
+    throw new Error(`No rights to ask for${repo ? ` on ${repo}` : ``}`)
+  }
+  const body = {
+    ...(repo ? { repositories: [repo.split(`/`)[1] ?? repo] } : {}),
+    ...(scope.permissions ? { permissions: scope.permissions } : {}),
+  }
   const res = await ghApp(`/app/installations/${installationId}/access_tokens`, {
     method: `POST`,
-    ...(repo
+    ...(Object.keys(body).length > 0
       ? {
           headers: { "content-type": `application/json` },
-          body: JSON.stringify({ repositories: [repo.split(`/`)[1] ?? repo] }),
+          body: JSON.stringify(body),
         }
       : {}),
   })
@@ -181,7 +276,12 @@ async function installationToken(
       ? parsedExpiry
       : Date.now() + 55 * 60_000,
   }
-  tokenCache.set(cacheKey, minted)
+  if (scope.fresh) {
+    forgetSpentRevocable(Date.now())
+    revocableTokens.set(minted.token, minted.expiresAt)
+  } else {
+    tokenCache.set(cacheKey, minted)
+  }
   // EXP-1609: the client keys its rate-limit budget per installation.
   registerGithubToken(minted.token, installationId)
   return minted
@@ -231,16 +331,28 @@ export async function resolveRepoInstallationToken(
 }
 
 // Same resolution, but returns the installation id alongside the token.
+// #EXP-2863: `permissions` narrows the token, given as a set or as a
+// function of the installation the repo resolved to (its own grant);
+// `fresh` = a job's own token (`TokenScope`).
 export async function resolveRepoInstallationTokenInfo(
   repo: string,
-  opts?: { fallbackInstallationId?: number | null }
+  opts?: {
+    fallbackInstallationId?: number | null
+    permissions?: AppPermissions | ((installationId: number) => Promise<AppPermissions>)
+    fresh?: boolean
+  }
 ): Promise<RepoInstallationToken | null> {
   if (!githubAppConfigured()) return null
+  const scopeFor = async (installationId: number): Promise<TokenScope> => {
+    const wanted = opts?.permissions
+    const permissions = typeof wanted === `function` ? await wanted(installationId) : wanted
+    return { ...(permissions ? { permissions } : {}), ...(opts?.fresh ? { fresh: true } : {}) }
+  }
   return resolveInstallationTokenWith(repo, opts?.fallbackInstallationId, {
     resolveId: installationIdForRepo,
     // Bind the repo here so EVERY minted token in this funnel is repo-scoped
     // — the pure resolver's injected-ops signature stays repo-agnostic.
-    mintToken: (installationId) => installationToken(installationId, repo),
+    mintToken: async (installationId) => installationToken(installationId, repo, await scopeFor(installationId)),
     verifyRepo: verifyRepoAccessible,
   })
 }
@@ -567,32 +679,38 @@ export interface AppInstallation {
   accountType: string
 }
 
-// #EXP-2172: the installation's Actions permission (`read` | `write`, null =
-// none or unknown), cached 10 min: the GitHub run rows say whether Re-run and
-// Cancel can work there (they need `write`), so a run page never offers them
-// to an installation that has not accepted the grant. A failed read is null
-// and not cached.
-const actionsAccessCache = new Map<number, { at: number; value: `read` | `write` | null }>()
-export async function installationActionsAccess(installationId: number): Promise<`read` | `write` | null> {
-  const hit = actionsAccessCache.get(installationId)
+// #EXP-2172 / #EXP-2863: the installation's granted permissions, cached
+// 10 min (null = unknown; a failed read is not cached). The GitHub run rows
+// say from it whether Re-run and Cancel can work (they need `actions:
+// write`); member and device tokens are narrowed to it.
+const permissionsCache = new Map<number, { at: number; value: AppPermissions }>()
+export async function installationPermissions(installationId: number): Promise<AppPermissions | null> {
+  const hit = permissionsCache.get(installationId)
   if (hit && Date.now() - hit.at < 10 * 60_000) return hit.value
   if (!githubAppConfigured()) return null
   try {
     const res = await ghApp(`/app/installations/${installationId}`)
     if (!res.ok) return null
-    const data = (await res.json()) as { permissions?: { actions?: string } }
-    const actions = data.permissions?.actions
-    const value = actions === `write` || actions === `read` ? actions : null
-    actionsAccessCache.set(installationId, { at: Date.now(), value })
+    const data = (await res.json()) as { permissions?: Record<string, unknown> }
+    const value: AppPermissions = {}
+    for (const [key, level] of Object.entries(data.permissions ?? {})) {
+      if (level === `read` || level === `write`) value[key] = level
+    }
+    permissionsCache.set(installationId, { at: Date.now(), value })
     return value
   } catch {
     return null
   }
 }
 
+/** #EXP-2172: the installation's Actions permission (null = none or unknown). */
+export async function installationActionsAccess(installationId: number): Promise<`read` | `write` | null> {
+  return (await installationPermissions(installationId))?.actions ?? null
+}
+
 /** #EXP-2172: an `installation` `new_permissions_accepted` delivery. */
 export function forgetInstallationActionsAccess(installationId: number): void {
-  actionsAccessCache.delete(installationId)
+  permissionsCache.delete(installationId)
 }
 
 export interface InstallationRepo {

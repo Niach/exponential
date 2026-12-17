@@ -14,7 +14,8 @@
 //   the 2 GB upload cap).
 //
 // Credentials (#EXP-2863): a github.com remote this team CONNECTED gets a
-// fresh installation token per job, checked each time one is issued
+// fresh installation token per job, only the rights the job needs, checked
+// each time one is issued and ended once the job answers
 // (`syncCredentials`); any other remote the repository's sealed deploy token
 // (`sync_token_ciphertext`,
 // the eMCP vault), never the device's own git credentials. A job's token is
@@ -115,26 +116,60 @@ export async function connectedInstallations(teamId: string, fullName: string): 
   return rows.map((row) => Number(row.installationId))
 }
 
+/** #EXP-2863: what a sync's credentials are for. A device's push (mirror,
+ *  the train's ref) or read (import) gets a token of its own with only
+ *  those rights, ended once its job answers (`releaseJobToken`); the
+ *  server's own calls on the mirror (the train's workflow runs and checks)
+ *  use the connection's token. */
+export type SyncPurpose = `push` | `read` | `server`
+
+/** The rights of a device's sync token, narrowed to what the installation
+ *  granted. */
+export const SYNC_PERMISSIONS = {
+  push: { contents: `write`, workflows: `write`, metadata: `read` },
+  read: { contents: `read`, metadata: `read` },
+} as const satisfies Record<Exclude<SyncPurpose, `server`>, Record<string, `read` | `write`>>
+
 /** #EXP-2863: the App's token for a sync's GitHub repository, through the
  *  installation the team connected it with. */
-async function connectedToken(teamId: string, fullName: string): Promise<string | null> {
+async function connectedToken(teamId: string, fullName: string, purpose: SyncPurpose): Promise<string | null> {
   const installations = await connectedInstallations(teamId, fullName)
   if (installations.length === 0) return null
-  const { resolveRepoInstallationTokenInfo } = await import(`@/lib/integrations/github-app`)
-  const resolved = await resolveRepoInstallationTokenInfo(fullName).catch(() => null)
-  return resolved && installations.includes(Number(resolved.installationId)) ? resolved.token : null
+  const { installationPermissions, narrowPermissions, resolveRepoInstallationTokenInfo } = await import(`@/lib/integrations/github-app`)
+  const scope =
+    purpose === `server`
+      ? undefined
+      : {
+          permissions: async (installationId: number) =>
+            narrowPermissions(SYNC_PERMISSIONS[purpose], await installationPermissions(installationId)),
+          fresh: true,
+        }
+  const resolved = await resolveRepoInstallationTokenInfo(fullName, scope).catch(() => null)
+  if (!resolved) return null
+  if (installations.includes(Number(resolved.installationId))) return resolved.token
+  if (scope) await releaseJobToken(resolved.token)
+  return null
+}
+
+/** #EXP-2863: ends a device job's own GitHub token once the job is over
+ *  (answered, withdrawn or given up). Best effort. */
+export async function releaseJobToken(token: unknown, jobId?: string): Promise<void> {
+  if (typeof token !== `string` || !token) return
+  const { revokeInstallationToken } = await import(`@/lib/integrations/github-app`)
+  await revokeInstallationToken(token, jobId ? `job ${jobId}` : undefined)
 }
 
 /** The other side's URL with the credentials a job (or the server, #EXP-2534)
  *  reaches it with, checked each time they are issued: a GitHub repository
- *  the sync's own team connected = a fresh installation token, else the
- *  sealed deploy token, else none. */
+ *  the sync's own team connected = an installation token for `purpose`,
+ *  else the sealed deploy token, else none. */
 export async function syncCredentials(
   repo: { id: string; teamId: string; syncTokenCiphertext: string | null },
-  url: string
+  url: string,
+  purpose: SyncPurpose
 ): Promise<{ url: string; username?: string; token?: string }> {
   const github = githubPath(url)
-  const token = github ? await connectedToken(repo.teamId, github) : null
+  const token = github ? await connectedToken(repo.teamId, github, purpose) : null
   if (token) return { url: `https://github.com/${github}.git`, username: `x-access-token`, token }
   const plain = repo.syncTokenCiphertext ? openSecret(repo.syncTokenCiphertext, syncTokenSlot(repo.id)) : null
   return plain ? { url, ...splitSyncToken(plain) } : { url }
@@ -159,7 +194,7 @@ export async function syncJob(
   repo: { id: string; teamId: string; syncTokenCiphertext: string | null; sync?: RepositorySync },
   url: string
 ): Promise<EcodeMaintenanceJob> {
-  const credentials = await syncCredentials(repo, url)
+  const credentials = await syncCredentials(repo, url, op === `mirror` ? `push` : `read`)
   // #EXP-2534: only a mirror prunes, and only unless switched off.
   if (op === `mirror` && repo.sync?.prune === false) return { op, ...credentials, prune: false }
   return { op, ...credentials }
@@ -238,14 +273,16 @@ export function noteRefChangeLater(repositoryId: string, refs: readonly string[]
 
 type CommandPayload = Record<string, string | number | boolean>
 
-/** A job row's payload without its credentials (the token never outlives the job). */
-function strippedPayload(payload: Record<string, unknown>): CommandPayload {
+/** A job row's payload without its credentials (the token never outlives
+ *  the job: a GitHub token of its own is ended here too). */
+function strippedPayload(payload: Record<string, unknown>, jobId: string): CommandPayload {
   const kept: CommandPayload = {}
   for (const [key, value] of Object.entries(payload)) {
     if (key !== `token` && (typeof value === `string` || typeof value === `number` || typeof value === `boolean`)) kept[key] = value
   }
   try {
     const args = JSON.parse(String(payload.args ?? `{}`)) as Record<string, unknown>
+    void releaseJobToken(args.token, jobId)
     delete args.token
     delete args.username
     kept.args = JSON.stringify(args)
@@ -285,7 +322,7 @@ export async function recordSyncOutcome(command: SyncCommand, now = new Date()):
   const op = command.payload.op
   if (command.kind !== ECODE_JOB_KIND || (op !== `mirror` && op !== `import`)) return
   const repositoryId = String(command.payload.repositoryId ?? ``)
-  await db.update(deviceCommands).set({ payload: strippedPayload(command.payload) }).where(eq(deviceCommands.id, command.id))
+  await db.update(deviceCommands).set({ payload: strippedPayload(command.payload, command.id) }).where(eq(deviceCommands.id, command.id))
   const ok = command.status === `done`
   const error = ok ? null : syncErrorMessage(command.result)
   const at = now.toISOString()
@@ -338,7 +375,7 @@ async function withdrawPending(repositoryId: string): Promise<void> {
   for (const row of rows) {
     await db
       .update(deviceCommands)
-      .set({ payload: strippedPayload(row.payload as Record<string, unknown>) })
+      .set({ payload: strippedPayload(row.payload as Record<string, unknown>, row.id) })
       .where(eq(deviceCommands.id, row.id))
   }
 }
@@ -460,7 +497,7 @@ export async function sweepSync(now = new Date()): Promise<number> {
     const command = { ...job, status: `failed`, result, payload: job.payload as Record<string, unknown> }
     // Offline: withdrawn quietly (re-queued below on another device).
     if (stale) await recordSyncOutcome(command, now)
-    else await db.update(deviceCommands).set({ payload: strippedPayload(command.payload) }).where(eq(deviceCommands.id, job.id))
+    else await db.update(deviceCommands).set({ payload: strippedPayload(command.payload, job.id) }).where(eq(deviceCommands.id, job.id))
   }
   const retryBefore = new Date(now.getTime() - SYNC_RETRY_MS).toISOString()
   const behind = await db

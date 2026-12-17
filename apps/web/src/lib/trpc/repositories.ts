@@ -30,7 +30,9 @@ import {
   resolveRepoDefaultBranchCached,
   resolveRenamedRepo,
   type LiveRepoMeta,
+  installationPermissions,
   resolveRepoInstallationTokenInfo,
+  memberPermissions,
 } from "@/lib/integrations/github-app"
 import { forgeFor, type ForgeRepo } from "@/lib/ecode/forge"
 import { branchName, ecodeRepoName, formerNamesOf } from "@/lib/ecode/repo-names"
@@ -557,9 +559,36 @@ async function mintRepoCredentials(
   // no-access badge, and tell the caller how to fix it. A repo GitHub now
   // places under a DIFFERENT installation is refused the same way
   // (installationDrifted): the team reconnects it.
+  // #EXP-2863: the token carries the member rights the installation granted
+  // (`memberPermissions`; runner registration stays the server's own call).
+  let grant: `unknown` | `empty` | null = null
   const resolved = await resolveRepoInstallationTokenInfo(repo.fullName, {
     fallbackInstallationId: repo.installationId,
+    permissions: async (installationId) => {
+      const granted = await installationPermissions(installationId)
+      const kept = granted ? memberPermissions(granted) : null
+      if (!kept || Object.keys(kept).length === 0) {
+        grant = kept ? `empty` : `unknown`
+        throw new Error(`No member rights to ask for`)
+      }
+      return kept
+    },
+  }).catch((err: unknown) => {
+    if (grant) return null
+    throw err
   })
+  if (grant === `unknown`) {
+    throw new TRPCError({
+      code: `INTERNAL_SERVER_ERROR`,
+      message: `GitHub did not answer which rights the App has on ${repo.fullName}. Try again in a moment.`,
+    })
+  }
+  if (grant === `empty`) {
+    throw new TRPCError({
+      code: `PRECONDITION_FAILED`,
+      message: `The GitHub App has none of the rights a member's token carries on ${repo.fullName}.`,
+    })
+  }
   if (
     !resolved ||
     installationDrifted(repo.installationId, resolved.installationId)
