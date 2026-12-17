@@ -2296,8 +2296,8 @@
         "file": "shots/device-sandbox/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 53538,
-        "sha256": "321a8cfc5a2cfc3ccad2ebd90aaa5fdd05ecd2c0c67fa35a9edefb2d999d9c57"
+        "bytes": 52490,
+        "sha256": "bd07434d6ad7dbc3cfc2c3299813f67b0c03536ada86d369addadd2475a84ed8"
       },
       "web": {
         "file": "shots/device-sandbox/web.webp",
