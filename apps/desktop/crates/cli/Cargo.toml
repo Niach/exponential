@@ -32,6 +32,10 @@ runner-service = { path = "../runner-service" }
 backend-exponential = { path = "../backend-exponential" }
 # #EXP-2807: the ARC backend kind (`exponential arc`, `arcd`).
 backend-arc = { path = "../backend-arc" }
+# #EXP-2808: the tray app's half (`__tray`): the user's devices, the CLIs' sign-in.
+device-registry = { path = "../device-registry" }
+eagent = { path = "../eagent" }
+tokio = { workspace = true }
 api = { path = "../api" }
 domain = { path = "../domain" }
 coding = { path = "../coding" }

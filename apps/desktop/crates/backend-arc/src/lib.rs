@@ -28,6 +28,7 @@ pub mod backend;
 pub mod doctor;
 pub mod exponential;
 pub mod genui;
+pub mod here;
 pub mod hub;
 pub mod kind;
 pub mod modules;

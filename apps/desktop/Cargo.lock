@@ -486,6 +486,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "arc-tray"
+version = "0.14.210"
+dependencies = [
+ "eui-core",
+ "eui-gpui",
+ "eui-shot",
+ "flume 0.11.1",
+ "gpui-component",
+ "gpui-pre",
+ "gpui-pre-platform",
+ "log",
+ "objc2 0.6.4",
+ "objc2-app-kit 0.3.2",
+ "resvg 0.45.1",
+ "rust-embed",
+ "serde_json",
+ "tray-icon",
+ "windows-sys 0.59.0",
+ "zbus",
+]
+
+[[package]]
 name = "arc-voice"
 version = "0.14.210"
 dependencies = [
@@ -4305,8 +4327,10 @@ dependencies = [
  "chrono",
  "ci-runner",
  "coding",
+ "device-registry",
  "dirs 6.0.0",
  "domain",
+ "eagent",
  "ecode",
  "eengine-bundle",
  "enet-core",
@@ -4333,6 +4357,7 @@ dependencies = [
  "steer",
  "sync",
  "terminal",
+ "tokio",
  "updater",
  "uuid",
 ]

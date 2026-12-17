@@ -1,0 +1,47 @@
+{
+ "$schema": "https://ui.exponential.at/schemas/theme/v1.json",
+ "id": "arc",
+ "name": "ARC",
+ "modes": {
+  "dark": {
+   "color": {
+    "card": "#121418",
+    "link": "#478be9",
+    "ring": "#478be9",
+    "muted": "#121418",
+    "accent": "#478be9",
+    "border": "#282c29",
+    "primary": "#f3f1eb",
+    "success": "#8ad6b0",
+    "warning": "#efb347",
+    "secondary": "#121418",
+    "background": "#080909",
+    "foreground": "#f3f1eb",
+    "destructive": "#f08b91",
+    "cardForeground": "#f3f1eb",
+    "mutedForeground": "#a6aaa6",
+    "accentForeground": "#080909",
+    "primaryForeground": "#080909",
+    "secondaryForeground": "#f3f1eb"
+   }
+  }
+ },
+ "tokens": {
+  "motion": {
+   "fast": 160,
+   "slow": 240
+  },
+  "radius": {
+   "lg": 20,
+   "md": 12,
+   "xl": 28
+  },
+  "spacing": {
+   "lg": 16,
+   "md": 12,
+   "sm": 8,
+   "xl": 24
+  }
+ },
+ "extends": "exponential"
+}

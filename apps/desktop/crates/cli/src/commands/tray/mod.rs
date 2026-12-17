@@ -1,0 +1,607 @@
+//! `exponential __tray` (#EXP-2808): the runner's half of the ARC tray app
+//! (`crates/arc-tray`, which starts it). It prints what the app shows as
+//! JSON lines ([`view`] has the words) and does what was pressed: connects
+//! the ARC, signs in, starts the service. Other lines on stdout (the
+//! commands it uses print for a terminal) the app skips.
+//!
+//! It ends when its stdin closes.
+
+pub mod view;
+
+use std::io::{BufRead as _, Write as _};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::{bail, Context as _};
+use api::accounts::AuthStore;
+use api::login::{AuthClient, DevicePoll};
+use backend_arc::answers::{self, Info, State, Who};
+use backend_arc::here::{unix_now, Here};
+use backend_arc::kind::{self, AddArgs, Settings};
+use backend_arc::pair::Progress;
+use eagent::agent::CodingAgent;
+use runner::prefs;
+use runner_core::backends::{AgentPolicy, Entry, Registry};
+use serde_json::{json, Value};
+use tokio::sync::oneshot;
+
+use self::view::{Browser, Computer, Offered, Setup};
+use super::{backends, CommandResult};
+use crate::context;
+
+/// How often files are looked at, and the CLIs are asked (each is a process
+/// started): often while the setup window waits for them.
+const LOOK: Duration = Duration::from_secs(1);
+const ASK_SOON: Duration = Duration::from_secs(2);
+const ASK_IDLE: Duration = Duration::from_secs(60);
+/// A phone that was here this recently is online (it says so every minute).
+const ONLINE: Duration = Duration::from_secs(150);
+/// How long a browser sign-in of a CLI may take.
+const SIGN_IN: Duration = Duration::from_secs(15 * 60);
+/// How long "Remove" and a fresh start may take until the popup may say that
+/// the service isn't running.
+const START_GRACE: Duration = Duration::from_secs(20);
+
+const LOCK: &str = "tray.lock";
+/// A second start asks the first one to the front with this file.
+const FRONT: &str = "tray.front";
+
+enum Event {
+    Press(Value),
+    Closed,
+    Pairing { run: u64, progress: Progress },
+    Paired { run: u64, result: Result<Offered, String> },
+    /// A sign-in in the browser ended.
+    SignedIn { run: u64, result: Result<(), String> },
+    /// The CLI's program is there; its browser page opens.
+    Installed { run: u64 },
+    Info(Option<Info>),
+    Removed { run: u64 },
+    /// Something that ran beside failed.
+    Failed(Setup),
+}
+
+pub fn run() -> CommandResult {
+    let data_dir = context::data_dir();
+    std::fs::create_dir_all(&data_dir).with_context(|| format!("create {}", data_dir.display()))?;
+    let lock = std::fs::File::create(data_dir.join(LOCK)).context("open the tray's lock")?;
+    if lock.try_lock().is_err() {
+        std::fs::write(data_dir.join(FRONT), "").context("ask the running app to the front")?;
+        print_line(&json!({"already": true}));
+        return Ok(ExitCode::SUCCESS);
+    }
+    let (tx, rx) = flume::unbounded();
+    {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+                match serde_json::from_str(&line) {
+                    Ok(press) => drop(tx.send(Event::Press(press))),
+                    Err(err) => log::warn!("tray: {err}"),
+                }
+            }
+            let _ = tx.send(Event::Closed);
+        });
+    }
+    let mut tray = Tray::new(data_dir, tx);
+    // Nothing connected yet: the app's first start is the setup.
+    if tray.entry().is_none() {
+        tray.pair();
+    }
+    let mut printed = Value::Null;
+    loop {
+        let mut state = tray.state();
+        if state != printed {
+            print_line(&state);
+            // Asked once, not a state to come back to.
+            state["front"] = Value::Null;
+            printed = state;
+        }
+        match rx.recv_timeout(LOOK) {
+            Ok(Event::Closed) | Err(flume::RecvTimeoutError::Disconnected) => break,
+            Ok(Event::Press(press)) if press["do"] == "quit" => break,
+            Ok(event) => tray.on(event),
+            Err(flume::RecvTimeoutError::Timeout) => {}
+        }
+        tray.look();
+    }
+    tray.stop_running();
+    Ok(ExitCode::SUCCESS)
+}
+
+fn print_line(line: &Value) {
+    let mut out = std::io::stdout().lock();
+    // A line of its own, whatever a command left unfinished.
+    let _ = write!(out, "\n{line}\n").and_then(|()| out.flush());
+}
+
+struct Tray {
+    data_dir: PathBuf,
+    tx: flume::Sender<Event>,
+    setup: Option<Setup>,
+    info: Option<Info>,
+    /// Asks the CLIs; `true` = soon again.
+    ask: flume::Sender<bool>,
+    asked: Instant,
+    /// What runs beside: only the newest one's events count.
+    run: u64,
+    stop: Arc<AtomicBool>,
+    stop_pairing: Option<oneshot::Sender<()>>,
+    /// The person's answer to "Does this code match?".
+    same: Option<oneshot::Sender<bool>>,
+    /// The sign-in page to open again.
+    page: Arc<std::sync::Mutex<Option<String>>>,
+    /// The setup window came up by itself after a pairing: it ends with
+    /// hello. Otherwise it closes once nothing is missing.
+    first: bool,
+    /// Since when the service may still be coming up.
+    starting: Option<Instant>,
+}
+
+impl Tray {
+    fn new(data_dir: PathBuf, tx: flume::Sender<Event>) -> Self {
+        let (ask, asks) = flume::unbounded::<bool>();
+        let (dir, told) = (data_dir.clone(), tx.clone());
+        std::thread::spawn(move || {
+            while asks.recv().is_ok() {
+                // One answer for everyone who asked meanwhile.
+                while asks.try_recv().is_ok() {}
+                let info = arc_entry(&dir).and_then(|entry| answers::info(&entry, &dir).map_err(|err| log::warn!("tray: {err}")).ok());
+                if told.send(Event::Info(info)).is_err() {
+                    break;
+                }
+            }
+        });
+        let _ = ask.send(true);
+        Tray {
+            data_dir,
+            tx,
+            setup: None,
+            info: None,
+            ask,
+            asked: Instant::now(),
+            run: 0,
+            stop: Arc::default(),
+            stop_pairing: None,
+            same: None,
+            page: Arc::default(),
+            first: false,
+            starting: None,
+        }
+    }
+
+    fn entry(&self) -> Option<Entry> {
+        arc_entry(&self.data_dir)
+    }
+
+    fn state(&mut self) -> Value {
+        let computer = self.computer();
+        let front = std::fs::remove_file(self.data_dir.join(FRONT)).is_ok();
+        json!({
+            "setup": self.setup.as_ref().map(|setup| view::setup(setup, self.info.as_ref())),
+            "tray": view::tray(&computer, self.info.as_ref()),
+            "settings": view::settings(&computer, self.info.as_ref()),
+            "front": front.then_some(true),
+        })
+    }
+
+    fn computer(&mut self) -> Computer {
+        let entry = self.entry();
+        let up = runner_core::host::daemon_pid(&self.data_dir).is_some();
+        if up {
+            self.starting = None;
+        }
+        let mut computer = Computer {
+            name: api::users::hostname(),
+            version: crate::cli_version().to_string(),
+            paired: entry.is_some(),
+            running: up || self.starting.is_some_and(|since| since.elapsed() < START_GRACE),
+            auto_update: prefs::auto_update(&self.data_dir).unwrap_or(false),
+            ..Default::default()
+        };
+        if let Some(settings) = entry.and_then(|entry| Settings::of(&entry, &self.data_dir).ok()) {
+            let here = Here::load(settings.store.dir());
+            if let Ok(paired) = settings.store.load() {
+                let now = unix_now();
+                let name_of = |device: &str| {
+                    let named = paired.registry.certs().find(|cert| backend_arc::session::hex(&cert.device) == device);
+                    named.map_or_else(|| "your phone".to_string(), |cert| cert.name.clone())
+                };
+                for device in paired.registry.devices(now).into_iter().filter(|device| device.status == device_registry::Status::Current) {
+                    let id = backend_arc::session::hex(&device.cert.device);
+                    match device.cert.kind {
+                        device_registry::DeviceKind::Remote => computer.arcs.push((device.cert.name, here.arcs.get(&id).map(|via| name_of(via)))),
+                        device_registry::DeviceKind::Phone => {
+                            let seen = device.presence.map_or(0, |presence| presence.seen_ms / 1000);
+                            let online = now.saturating_sub(seen) < ONLINE.as_secs() || here.arcs.values().any(|via| *via == id);
+                            computer.phones.push((device.cert.name, online));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        let auth = AuthStore::load(self.data_dir.clone());
+        if let Some(account) = auth.signed_in_accounts().into_iter().find(|account| !account.is_local()) {
+            computer.emails.insert(Who::Exponential.id().into(), account.email);
+        }
+        computer
+    }
+
+    /// What changes without anybody pressing: files, time.
+    fn look(&mut self) {
+        let waiting = matches!(self.setup, Some(Setup::Steps { .. }));
+        if self.asked.elapsed() >= if waiting { ASK_SOON } else { ASK_IDLE } {
+            self.ask_now();
+        }
+        if let (Some(Setup::Hello { since }), Some(entry)) = (&self.setup, self.entry()) {
+            let here = Settings::of(&entry, &self.data_dir).map(|settings| Here::load(settings.store.dir())).unwrap_or_default();
+            if here.answered.is_some_and(|at| at >= *since) {
+                self.setup = Some(Setup::Works);
+            }
+        }
+    }
+
+    fn ask_now(&mut self) {
+        self.asked = Instant::now();
+        let _ = self.ask.send(true);
+    }
+
+    /// The thing beside (a pairing, a sign-in) ends; what it still says is
+    /// old. The number of the next one.
+    fn stop_running(&mut self) -> u64 {
+        self.stop.store(true, Ordering::SeqCst);
+        self.stop = Arc::default();
+        self.stop_pairing = None;
+        self.same = None;
+        *self.page.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        self.run += 1;
+        self.run
+    }
+
+    fn on(&mut self, event: Event) {
+        match event {
+            Event::Press(press) => self.press(&press),
+            Event::Pairing { run, progress } if run == self.run => {
+                self.setup = Some(match progress {
+                    Progress::Waiting(waiting) => Setup::Scan { link: waiting.link, ticket: waiting.ticket },
+                    Progress::Scanned { phone } => Setup::Connecting { title: format!("Connecting {phone}…") },
+                    Progress::Compare { code, same } => {
+                        self.same = Some(same);
+                        Setup::Compare { code }
+                    }
+                });
+            }
+            Event::Paired { run, result } if run == self.run => match result {
+                Ok(offered) => {
+                    self.first = true;
+                    self.setup = Some(Setup::Steps { offered, browser: None });
+                    self.start_service();
+                    self.ask_now();
+                }
+                Err(err) => {
+                    log::warn!("tray: pairing: {err}");
+                    self.setup = Some(trouble("Couldn’t connect", true));
+                }
+            },
+            Event::Installed { run } if run == self.run => {
+                if let Some(Setup::Steps { browser: Some(Browser::Agent { installing, .. }), .. }) = &mut self.setup {
+                    *installing = false;
+                }
+            }
+            Event::SignedIn { run, result } if run == self.run => {
+                self.stop_running();
+                match result {
+                    Ok(()) => {
+                        if let Some(Setup::Steps { browser, .. }) = &mut self.setup {
+                            *browser = None;
+                        }
+                        // A new account is one more the service runs.
+                        self.start_service();
+                        self.ask_now();
+                    }
+                    Err(err) => {
+                        log::warn!("tray: sign in: {err}");
+                        self.setup = Some(trouble("Couldn’t sign in", false));
+                    }
+                }
+            }
+            Event::Info(info) => {
+                self.info = info;
+                let done = self.info.as_ref().is_some_and(view::ready);
+                if done && matches!(self.setup, Some(Setup::Steps { browser: None, .. })) {
+                    self.setup = self.first.then(|| Setup::Hello { since: unix_now() });
+                }
+            }
+            Event::Removed { run } if run == self.run => {
+                self.setup = None;
+                self.info = None;
+            }
+            Event::Failed(setup) => self.setup = Some(setup),
+            _ => {}
+        }
+    }
+
+    fn press(&mut self, press: &Value) {
+        let who = || press["who"].as_str().or(press["id"].as_str()).and_then(Who::parse);
+        match press["do"].as_str().unwrap_or_default() {
+            "connect" => self.pair(),
+            "code_same" | "code_differs" => {
+                if let Some(same) = self.same.take() {
+                    let matches = press["do"] == "code_same";
+                    let _ = same.send(matches);
+                    if matches {
+                        self.setup = Some(Setup::Connecting { title: "Now tap “It matches” on your phone".into() });
+                    }
+                }
+            }
+            "sign_in_exponential" => self.sign_in_exponential(),
+            "sign_in_agent" => {
+                if let Some(who) = who() {
+                    self.sign_in_agent(who);
+                }
+            }
+            "choose" => {
+                if let Some(who) = who() {
+                    self.choose(who);
+                }
+            }
+            "retry" => match &self.setup {
+                Some(Setup::Remove) => self.remove(),
+                Some(Setup::Trouble { connect: true, .. }) => self.pair(),
+                _ => {
+                    self.start_service();
+                    self.steps();
+                }
+            },
+            "need" => {
+                if runner_core::host::daemon_pid(&self.data_dir).is_none() {
+                    self.start_service();
+                } else {
+                    self.steps();
+                }
+            }
+            "later" | "done" => {
+                self.stop_running();
+                self.first = false;
+                self.setup = None;
+            }
+            "remove" => self.setup = Some(Setup::Remove),
+            "set" if press["key"] == "autoUpdate" => {
+                if let Some(on) = press["value"].as_bool() {
+                    prefs::set_auto_update(&self.data_dir, on);
+                }
+            }
+            "logs" => {
+                let _ = open::that_detached(coding::logging::logs_dir(&self.data_dir));
+            }
+            other => log::warn!("tray: unknown press `{other}`"),
+        }
+    }
+
+    /// The setup window, on whatever is missing.
+    fn steps(&mut self) {
+        self.stop_running();
+        self.setup = Some(Setup::Steps { offered: Offered::All, browser: None });
+        self.ask_now();
+    }
+
+    fn choose(&mut self, who: Who) {
+        let Some(settings) = self.entry().and_then(|entry| Settings::of(&entry, &self.data_dir).ok()) else { return };
+        if let Err(err) = answers::choose(&settings.store, Some(who)) {
+            log::warn!("tray: save who answers: {err}");
+            return;
+        }
+        // Shown at once; the CLIs are asked again behind it.
+        if let Some(info) = &mut self.info {
+            info.who = Some(who);
+            let missing = view::state(info, who) != &State::Ready;
+            if missing && self.setup.is_none() {
+                self.setup = Some(Setup::Steps { offered: Offered::All, browser: None });
+            }
+        }
+        self.ask_now();
+    }
+
+    fn pair(&mut self) {
+        let run = self.stop_running();
+        let (stop, stopped) = oneshot::channel::<()>();
+        self.stop_pairing = Some(stop);
+        self.setup = Some(Setup::Connecting { title: "One moment…".into() });
+        let (data_dir, tx) = (self.data_dir.clone(), self.tx.clone());
+        std::thread::spawn(move || {
+            let result = pair(&data_dir, stopped, |progress| {
+                let _ = tx.send(Event::Pairing { run, progress });
+            });
+            let _ = tx.send(Event::Paired { run, result });
+        });
+    }
+
+    fn sign_in_exponential(&mut self) {
+        let page = self.page.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        if let Some(page) = page {
+            let _ = open::that_detached(page);
+            return;
+        }
+        let run = self.stop_running();
+        self.browser(Browser::Exponential);
+        let (tx, stop, page) = (self.tx.clone(), self.stop.clone(), self.page.clone());
+        let data_dir = self.data_dir.clone();
+        std::thread::spawn(move || {
+            let result = sign_in_exponential(&data_dir, &stop, &page).map_err(|err| format!("{err:#}"));
+            let _ = tx.send(Event::SignedIn { run, result });
+        });
+    }
+
+    fn sign_in_agent(&mut self, who: Who) {
+        let agent = match who {
+            Who::Exponential => return,
+            Who::Claude => CodingAgent::Claude,
+            Who::Codex => CodingAgent::Codex,
+        };
+        // The one whose account the person has is the one to answer, unless
+        // Exponential does.
+        if self.info.as_ref().is_some_and(|info| info.who != Some(Who::Exponential)) {
+            self.choose(who);
+        }
+        let run = self.stop_running();
+        self.browser(Browser::Agent { who, installing: true });
+        let (tx, stop, data_dir) = (self.tx.clone(), self.stop.clone(), self.data_dir.clone());
+        std::thread::spawn(move || {
+            let installed = || drop(tx.send(Event::Installed { run }));
+            let result = sign_in_agent(&data_dir, agent, &stop, installed);
+            let _ = tx.send(Event::SignedIn { run, result });
+        });
+    }
+
+    fn browser(&mut self, now: Browser) {
+        let offered = match self.setup {
+            Some(Setup::Steps { offered, .. }) => offered,
+            _ => Offered::All,
+        };
+        self.setup = Some(Setup::Steps { offered, browser: Some(now) });
+    }
+
+    /// Installs or starts the service; one that runs picks changes up itself.
+    fn start_service(&mut self) {
+        if runner_core::host::daemon_pid(&self.data_dir).is_some() {
+            return;
+        }
+        self.starting = Some(Instant::now());
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let started = super::daemon::run(&["install".to_string()]);
+            if let Err(err) = started {
+                log::error!("tray: start the service: {err:#}");
+                let _ = tx.send(Event::Failed(trouble("ARC couldn’t start", false)));
+            }
+        });
+    }
+
+    fn remove(&mut self) {
+        let Some(entry) = self.entry() else { return };
+        self.stop_running();
+        self.first = false;
+        self.setup = Some(Setup::Connecting { title: "Removing…".into() });
+        let (data_dir, tx) = (self.data_dir.clone(), self.tx.clone());
+        let run = self.run;
+        std::thread::spawn(move || {
+            if let Err(err) = backends::unregister(&data_dir, &entry.id) {
+                log::error!("tray: remove: {err:#}");
+            }
+            let _ = tx.send(Event::Removed { run });
+        });
+    }
+}
+
+fn trouble(title: &str, connect: bool) -> Setup {
+    Setup::Trouble { title: title.into(), connect }
+}
+
+fn arc_entry(data_dir: &Path) -> Option<Entry> {
+    let registry = Registry::load(data_dir).map_err(|err| log::warn!("tray: {err}")).ok()??;
+    registry.backends.into_iter().find(|entry| entry.kind == "arc")
+}
+
+fn pair(data_dir: &Path, stopped: oneshot::Receiver<()>, on_progress: impl FnMut(Progress)) -> Result<Offered, String> {
+    let args = AddArgs { name: api::users::hostname(), timeout: Duration::from_secs(u64::from(u32::MAX)), ..AddArgs::parse(&[])? };
+    let stop = async {
+        let _ = stopped.await;
+    };
+    let (config, answer) = kind::pair_new(data_dir, &args, stop, on_progress)?;
+    // Newcomers keep it up to date without knowing there is something to update.
+    if prefs::auto_update(data_dir).is_none() {
+        prefs::set_auto_update(data_dir, true);
+    }
+    let kind = super::arc::kind();
+    backends::register(data_dir, &kind, config.clone(), None, AgentPolicy::default()).map_err(|err| {
+        if let Some(device) = config["device"].as_str() {
+            let _ = backend_arc::store::Store::of(data_dir, device).remove();
+        }
+        format!("{err:#}")
+    })?;
+    Ok(if answer == device_registry::Answer::Computer { Offered::Clis } else { Offered::All })
+}
+
+/// The browser sign-in of `exponential login`.
+fn sign_in_exponential(data_dir: &Path, stop: &AtomicBool, page: &std::sync::Mutex<Option<String>>) -> anyhow::Result<()> {
+    let client = AuthClient::new();
+    let instance = std::env::var("EXP_INSTANCE").unwrap_or_else(|_| super::login::DEFAULT_INSTANCE.to_string());
+    let instance = api::login::normalize_instance_url(&instance);
+    let grant = client.request_device_code(&instance).context("start the sign-in")?;
+    let url = grant.verification_uri_complete.clone().unwrap_or_else(|| grant.verification_uri.clone());
+    *page.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(url.clone());
+    open::that_detached(url).context("open the browser")?;
+    let deadline = Instant::now() + Duration::from_secs(grant.expires_in);
+    let mut interval = Duration::from_secs(grant.interval.max(1));
+    loop {
+        if Instant::now() >= deadline {
+            bail!("the sign-in page expired");
+        }
+        std::thread::sleep(interval);
+        if stop.load(Ordering::SeqCst) {
+            bail!("stopped");
+        }
+        match client.poll_device_token(&instance, &grant.device_code)? {
+            DevicePoll::Authorized { token } => {
+                super::login::finish(&client, &instance, token)?;
+                backends::prepare_install(data_dir)?;
+                return Ok(());
+            }
+            DevicePoll::Pending => {}
+            DevicePoll::SlowDown => interval += Duration::from_secs(5),
+            DevicePoll::Expired => bail!("the sign-in page expired"),
+            DevicePoll::Denied => bail!("declined in the browser"),
+        }
+    }
+}
+
+/// Claude's or Codex's own browser sign-in, with the program installed first
+/// when it is missing. It lands in this computer's logins.
+fn sign_in_agent(data_dir: &Path, agent: CodingAgent, stop: &AtomicBool, installed: impl Fn()) -> Result<(), String> {
+    let settings = coding::Settings::load(&coding::Settings::default_path(data_dir));
+    coding::managed_codex::ensure_for(&settings, data_dir, agent)?;
+    let path = eagent::spawn::login_path();
+    let tool = match agent {
+        CodingAgent::Claude => eagent::detect::Tool::Claude,
+        CodingAgent::Codex => eagent::detect::Tool::Codex,
+    };
+    let mut program = settings.resolved_path_for(agent);
+    if !eagent::detect::check_tool(tool, &program, &path).ok {
+        eagent::install::install(agent, &path)?;
+        program = eagent::install::resolve_program(agent, &path);
+    }
+    installed();
+    let (staging, env) = coding::agent_login::begin_login(data_dir, agent)?;
+    let signed_in = (|| {
+        let mut command = eagent::login::login_command(agent, program, false);
+        if agent == CodingAgent::Codex {
+            // With a browser right here it needs no code to type.
+            command.args = vec!["login".to_string()];
+        }
+        command.env.push(env);
+        let mut login = eagent::login::LocalLogin::spawn(agent, &command, &path).map_err(|err| err.to_string())?;
+        let started = Instant::now();
+        loop {
+            // Answers a question on its screen; the link is in the browser.
+            let _ = login.poll();
+            if let Some(done) = login.try_wait().map_err(|err| err.to_string())? {
+                return done.then_some(()).ok_or_else(|| "the sign-in ended without an account".to_string());
+            }
+            if stop.load(Ordering::SeqCst) || started.elapsed() > SIGN_IN {
+                return Err("stopped".to_string());
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    })();
+    match signed_in {
+        Ok(()) => coding::agent_login::commit_login(&settings, data_dir, agent, &staging, None).map(drop),
+        Err(err) => {
+            coding::agent_login::abandon_login(agent, &staging);
+            Err(err)
+        }
+    }
+}

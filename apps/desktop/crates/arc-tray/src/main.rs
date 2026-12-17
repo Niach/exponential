@@ -1,0 +1,439 @@
+//! ARC in the menu bar or tray: the popup behind the icon, and the setup
+//! window that connects this computer to the user's ARC. It paints the genUI
+//! templates of `ui/package.json`; what is in them and what a button does is
+//! the runner's (`exponential __tray`, [`arc_tray::runner`]).
+
+#![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
+
+mod tray;
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use arc_tray::{assets, fill, package, popup_height, runner, theme, POPUP_WIDTH, SETTINGS_HEIGHT, SETUP};
+use eui_gpui::host::HostPlugin;
+use eui_gpui::runtime::{resolve_surface_theme, ExponentialHost, HostOptions};
+use eui_gpui::view::SurfaceView;
+use gpui::{
+    div, point, prelude::*, px, size, AnyWindowHandle, App, Bounds, ClipboardItem, Context, Entity, Hsla, Pixels, Point, SharedString, Window,
+    WindowBounds, WindowDecorations, WindowKind, WindowOptions,
+};
+use serde_json::{json, Value};
+
+/// Everything that reaches the main thread.
+enum Inbound {
+    Runner(Option<Value>),
+    /// A pressed button's event.
+    Action(Value),
+    /// The tray icon, pressed at this screen position (when it is known).
+    Icon(Option<(f32, f32)>),
+    Quit,
+}
+
+/// How long the copied code's button says so.
+const COPIED: Duration = Duration::from_secs(2);
+/// A press on the icon closes the popup by taking its focus; the same press
+/// must not open it again.
+const REOPEN: Duration = Duration::from_millis(300);
+/// The runner ended by itself: start it again after this long.
+const RESTART: Duration = Duration::from_secs(2);
+
+struct Icons;
+
+impl HostPlugin for Icons {
+    fn icon(&self, name: &str) -> Option<SharedString> {
+        assets::icon_path(name)
+    }
+}
+
+/// One of the app's two windows: what it shows.
+#[derive(Default)]
+struct Pane {
+    /// The surface on screen and its template.
+    shown: RefCell<Option<(String, String)>>,
+    window: Cell<Option<AnyWindowHandle>>,
+}
+
+struct Tray {
+    host: Entity<ExponentialHost>,
+    background: Hsla,
+    runner: RefCell<Option<runner::Runner>>,
+    tx: flume::Sender<Inbound>,
+    state: RefCell<Value>,
+    setup: Pane,
+    popup: Pane,
+    /// The popup shows its settings page.
+    settings: Cell<bool>,
+    popup_closed: Cell<Option<Instant>>,
+    copied: Cell<Option<Instant>>,
+    quitting: Cell<bool>,
+}
+
+impl Tray {
+    fn start_runner(&self) {
+        let tx = self.tx.clone();
+        let started = runner::start(move |state| {
+            let _ = tx.send(Inbound::Runner(state));
+        });
+        match started {
+            Ok(runner) => *self.runner.borrow_mut() = Some(runner),
+            Err(err) => {
+                log::error!("start the runner: {err}");
+                let _ = self.tx.send(Inbound::Runner(None));
+            }
+        }
+    }
+
+    fn send(&self, press: Value) {
+        if let Some(runner) = self.runner.borrow().as_ref() {
+            runner.send(press);
+        }
+    }
+
+    /// Paints `template` with `data` in `pane`: the same screen only takes
+    /// the new data, so nothing on it jumps.
+    fn paint(&self, pane: &Pane, template: &str, data: &Value, cx: &mut App) {
+        let mut data = data.clone();
+        fill(&mut data);
+        let same = pane.shown.borrow().as_ref().filter(|(_, shown)| shown == template).map(|(id, _)| id.clone());
+        self.host.update(cx, |host, cx| {
+            let mut messages = Vec::new();
+            match same {
+                Some(id) => messages.push(json!({"version": eui_core::catalog::A2UI_VERSION, "updateDataModel": {"surfaceId": id, "path": "/", "value": data}})),
+                None => {
+                    let id = host.mint_surface_id(template);
+                    messages.extend(eui_core::host::package::template_messages(&package(), template, &id, Some(&data)).unwrap_or_default());
+                    let before = pane.shown.borrow_mut().replace((id, template.to_string()));
+                    messages.extend(before.map(|(id, _)| json!({"version": eui_core::catalog::A2UI_VERSION, "deleteSurface": {"surfaceId": id}})));
+                }
+            }
+            for message in &messages {
+                host.receive_trusted(message, cx);
+            }
+        });
+    }
+
+    fn surface(&self, pane: &Pane, cx: &App) -> Option<Entity<SurfaceView>> {
+        let shown = pane.shown.borrow();
+        self.host.read(cx).surface(&shown.as_ref()?.0)
+    }
+
+    fn close(&self, pane: &Pane, cx: &mut App) {
+        if let Some(window) = pane.window.take() {
+            let _ = window.update(cx, |_, window, _| window.remove_window());
+        }
+    }
+
+    /// The state changed: both windows follow.
+    fn show(self: &Rc<Self>, cx: &mut App) {
+        let state = self.state.borrow().clone();
+        match state["setup"]["screen"].as_str() {
+            Some(screen) => {
+                let mut data = state["setup"]["data"].clone();
+                if screen == "scan" {
+                    let copied = self.copied.get().is_some_and(|at| at.elapsed() < COPIED);
+                    data["copyLabel"] = if copied { "Copied" } else { "Can’t scan? Copy the code" }.into();
+                }
+                self.paint(&self.setup, screen, &data, cx);
+                if self.setup.window.get().is_none() {
+                    self.open_setup(cx);
+                }
+            }
+            None => self.close(&self.setup, cx),
+        }
+        self.paint_popup(cx);
+        if state["front"] == true {
+            match self.setup.window.get() {
+                Some(window) => {
+                    let _ = window.update(cx, |_, window, _| window.activate_window());
+                    cx.activate(true);
+                }
+                None => self.open_popup(None, cx),
+            }
+        }
+    }
+
+    fn paint_popup(&self, cx: &mut App) {
+        let state = self.state.borrow().clone();
+        let template = if self.settings.get() { "settings" } else { "tray" };
+        if state[template].is_object() {
+            self.paint(&self.popup, template, &state[template], cx);
+        }
+    }
+
+    fn open_setup(self: &Rc<Self>, cx: &mut App) {
+        self.close(&self.popup, cx);
+        let bounds = Bounds::centered(None, size(px(SETUP.0), px(SETUP.1)), cx);
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: Some(gpui::TitlebarOptions { title: Some("ARC".into()), appears_transparent: cfg!(target_os = "macos"), ..Default::default() }),
+            is_resizable: false,
+            app_id: Some(tray::APP_ID.into()),
+            window_decorations: Some(WindowDecorations::Server),
+            ..Default::default()
+        };
+        let opened = cx.open_window(options, |window, cx| {
+            let tray = self.clone();
+            window.on_window_should_close(cx, move |_, _| {
+                tray.setup.window.take();
+                tray.send(json!({"do": "later"}));
+                true
+            });
+            cx.new(|cx| View::new(self.clone(), true, window, cx))
+        });
+        match opened {
+            Ok(window) => self.setup.window.set(Some(window.into())),
+            Err(err) => log::error!("the setup window: {err:#}"),
+        }
+        cx.activate(true);
+    }
+
+    fn open_popup(self: &Rc<Self>, at: Option<(f32, f32)>, cx: &mut App) {
+        if self.popup.window.get().is_some() {
+            return self.close(&self.popup, cx);
+        }
+        if self.popup_closed.get().is_some_and(|closed| closed.elapsed() < REOPEN) {
+            return;
+        }
+        self.settings.set(false);
+        self.paint_popup(cx);
+        let height = popup_height(&self.state.borrow()["tray"]);
+        let (kind, bounds) = place(at, size(px(POPUP_WIDTH), px(height)), cx);
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: None,
+            kind,
+            is_resizable: false,
+            is_movable: false,
+            is_minimizable: false,
+            app_id: Some(tray::APP_ID.into()),
+            window_decorations: Some(WindowDecorations::Client),
+            ..Default::default()
+        };
+        match cx.open_window(options, |window, cx| cx.new(|cx| View::new(self.clone(), false, window, cx))) {
+            Ok(window) => self.popup.window.set(Some(window.into())),
+            Err(err) => log::error!("the popup: {err:#}"),
+        }
+        cx.activate(true);
+    }
+
+    fn resize_popup(&self, height: f32, cx: &mut App) {
+        if let Some(window) = self.popup.window.get() {
+            let _ = window.update(cx, |_, window, _| window.resize(size(px(POPUP_WIDTH), px(height))));
+        }
+    }
+
+    fn act(self: &Rc<Self>, action: &Value, cx: &mut App) {
+        let name = action["name"].as_str().unwrap_or_default();
+        match name {
+            "settings" | "back" => {
+                self.settings.set(name == "settings");
+                self.paint_popup(cx);
+                let height = if name == "settings" { SETTINGS_HEIGHT } else { popup_height(&self.state.borrow()["tray"]) };
+                self.resize_popup(height, cx);
+            }
+            "copy_code" => {
+                let ticket = self.state.borrow()["setup"]["data"]["ticket"].as_str().unwrap_or_default().to_string();
+                cx.write_to_clipboard(ClipboardItem::new_string(ticket));
+                self.copied.set(Some(Instant::now()));
+                self.show(cx);
+                let tray = self.clone();
+                cx.spawn(async move |cx| {
+                    cx.background_executor().timer(COPIED).await;
+                    cx.update(|cx| tray.show(cx));
+                })
+                .detach();
+            }
+            "quit" => {
+                self.quitting.set(true);
+                self.send(json!({"do": "quit"}));
+            }
+            _ => {
+                let mut press = action["context"].as_object().cloned().unwrap_or_default();
+                press.insert("do".into(), name.into());
+                self.send(press.into());
+            }
+        }
+    }
+
+    fn handle(self: &Rc<Self>, event: Inbound, cx: &mut App) {
+        match event {
+            Inbound::Runner(Some(state)) => {
+                // A second start: the first app came to the front instead.
+                if state["already"] == true {
+                    return cx.quit();
+                }
+                *self.state.borrow_mut() = state;
+                self.show(cx);
+            }
+            Inbound::Runner(None) if self.quitting.get() => cx.quit(),
+            Inbound::Runner(None) => {
+                self.runner.take();
+                let tray = self.clone();
+                cx.spawn(async move |cx| {
+                    cx.background_executor().timer(RESTART).await;
+                    tray.start_runner();
+                })
+                .detach();
+            }
+            Inbound::Action(action) => self.act(&action, cx),
+            Inbound::Icon(at) => match self.setup.window.get() {
+                Some(window) => {
+                    let _ = window.update(cx, |_, window, _| window.activate_window());
+                    cx.activate(true);
+                }
+                None => self.open_popup(at, cx),
+            },
+            Inbound::Quit => self.act(&json!({"name": "quit"}), cx),
+        }
+    }
+}
+
+/// Where the popup goes: at the icon, inside its screen. Wayland places no
+/// windows for an app: there it is a layer in the corner the panel is in.
+fn place(at: Option<(f32, f32)>, size: gpui::Size<Pixels>, cx: &App) -> (WindowKind, Bounds<Pixels>) {
+    const GAP: f32 = 8.0;
+    let at = at.filter(|at| *at != (0.0, 0.0));
+    let screens = cx.displays();
+    let screen = at
+        .and_then(|(x, y)| screens.iter().find(|screen| screen.bounds().contains(&point(px(x), px(y)))).cloned())
+        .or_else(|| cx.primary_display());
+    let Some(screen) = screen.map(|screen| screen.bounds()) else {
+        return (WindowKind::Normal, Bounds { origin: Point::default(), size });
+    };
+    let top = match at {
+        Some((_, y)) => px(y) < screen.center().y,
+        None => cfg!(target_os = "macos") || std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| desktop.to_lowercase().contains("gnome")),
+    };
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
+        let layer = LayerShellOptions {
+            namespace: tray::APP_ID.into(),
+            layer: Layer::Top,
+            anchor: Anchor::RIGHT | if top { Anchor::TOP } else { Anchor::BOTTOM },
+            margin: Some((px(GAP), px(GAP), px(GAP), px(GAP))),
+            keyboard_interactivity: KeyboardInteractivity::OnDemand,
+            ..Default::default()
+        };
+        return (WindowKind::LayerShell(layer), Bounds { origin: Point::default(), size });
+    }
+    // The panel's own height, when the icon's place isn't known.
+    const PANEL: f32 = 40.0;
+    let x = at.map_or(screen.right() - size.width, |(x, _)| px(x) - size.width / 2.0);
+    let y = match at {
+        Some((_, y)) if top => px(y + GAP),
+        Some((_, y)) => px(y - GAP) - size.height,
+        None if top => screen.top() + px(PANEL),
+        None => screen.bottom() - px(PANEL) - size.height,
+    };
+    let x = x.min(screen.right() - size.width - px(GAP)).max(screen.left() + px(GAP));
+    let y = y.min(screen.bottom() - size.height - px(GAP)).max(screen.top() + px(GAP));
+    (WindowKind::Normal, Bounds { origin: point(x, y), size })
+}
+
+/// A window's content.
+struct View {
+    tray: Rc<Tray>,
+    setup: bool,
+    _subscriptions: Vec<gpui::Subscription>,
+}
+
+impl View {
+    fn new(tray: Rc<Tray>, setup: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut subscriptions = vec![cx.observe(&tray.host, |_, _, cx| cx.notify())];
+        if !setup {
+            // A press anywhere else puts the popup away.
+            let was = Cell::new(false);
+            subscriptions.push(cx.observe_window_activation(window, move |view: &mut Self, window, _| {
+                if window.is_window_active() {
+                    was.set(true);
+                } else if was.get() {
+                    view.tray.popup.window.take();
+                    view.tray.popup_closed.set(Some(Instant::now()));
+                    window.remove_window();
+                }
+            }));
+        }
+        View { tray, setup, _subscriptions: subscriptions }
+    }
+}
+
+impl Render for View {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let pane = if self.setup { &self.tray.setup } else { &self.tray.popup };
+        let surface = self.tray.surface(pane, cx);
+        if let Some(surface) = &surface {
+            let height = f32::from(window.viewport_size().height);
+            surface.update(cx, |view, cx| view.set_viewport_height(height, cx));
+        }
+        div().id("page").size_full().overflow_y_scroll().bg(self.tray.background).children(surface)
+    }
+}
+
+fn main() {
+    let (tx, rx) = flume::unbounded::<Inbound>();
+    // The setup window and the popup come and go; the icon stays.
+    let application = gpui_platform::application().with_assets(assets::Assets).with_quit_mode(gpui::QuitMode::Explicit);
+    {
+        let tx = tx.clone();
+        // macOS: the app opened again from Finder.
+        application.on_reopen(move |_| {
+            let _ = tx.send(Inbound::Icon(None));
+        });
+    }
+    application.run(move |cx: &mut App| {
+        gpui_component::init(cx);
+        let _ = cx.text_system().add_fonts(assets::fonts());
+        let theme = resolve_surface_theme(&theme()).expect("ui/theme.json");
+        let mode = eui_core::theme::Mode::Dark;
+        let background = eui_gpui::paint::parts::theme_color(Some(&theme), mode, "background").unwrap_or_else(gpui::black);
+        let actions = tx.clone();
+        let options = HostOptions {
+            theme: Some(theme),
+            mode,
+            plugin: Rc::new(Icons),
+            on_send: Some(Rc::new(move |message: &Value| {
+                if let Some(action) = message.get("action") {
+                    let _ = actions.send(Inbound::Action(action.clone()));
+                }
+            })),
+            on_issue: Some(Rc::new(|issue| log::error!("genUI: {issue:?}"))),
+            ..Default::default()
+        };
+        let host = cx.new(|cx| ExponentialHost::new(options, cx));
+        let issues = host.update(cx, |host, _| host.install_package(&package()));
+        debug_assert!(issues.is_empty(), "{issues:?}");
+
+        let clicks = tx.clone();
+        let icon = tray::start(move |event| {
+            let _ = clicks.send(match event {
+                tray::Event::Press(at) => Inbound::Icon(at),
+                #[cfg(target_os = "linux")]
+                tray::Event::Quit => Inbound::Quit,
+            });
+        });
+        let tray = Rc::new(Tray {
+            host,
+            background,
+            runner: RefCell::new(None),
+            tx,
+            state: RefCell::new(json!({})),
+            setup: Pane::default(),
+            popup: Pane::default(),
+            settings: Cell::new(false),
+            popup_closed: Cell::new(None),
+            copied: Cell::new(None),
+            quitting: Cell::new(false),
+        });
+        tray.start_runner();
+        cx.spawn(async move |cx| {
+            let _icon = icon;
+            while let Ok(event) = rx.recv_async().await {
+                cx.update(|cx| tray.handle(event, cx));
+            }
+        })
+        .detach();
+    });
+}
