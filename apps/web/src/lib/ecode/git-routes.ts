@@ -13,6 +13,10 @@
 //   POST bundle {key, refs}  → {ok} (a backup landed)               job
 //   POST repack {pack, replaces} → {ok}                             job
 //   POST restore {pack, refs}→ {ok} (replaces every pack and ref)   job
+//
+// #EXP-2860: a push never changes a protected default branch
+// (protected-branch.ts); a job's token is good for its own op while its
+// command is pending, and only an import's moves refs by push.
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
 import { z } from "zod"
@@ -33,8 +37,11 @@ import {
   swapPacks,
   validRef,
   validSha,
+  JobOver,
   type RefUpdate,
 } from "@/lib/ecode/git-store"
+import type { EcodeMaintenanceJob, TokenJob } from "@/lib/ecode/jobs"
+import { PROTECTED_BRANCH_MESSAGE } from "@/lib/ecode/protected-branch"
 import { verifyRepoToken, type RepoTokenPayload } from "@/lib/ecode/repo-token"
 
 /** The largest object one upload may be (a repo's first push included). */
@@ -69,6 +76,12 @@ async function authorize(request: Request): Promise<Caller> {
     .where(eq(repositories.id, token.r))
     .limit(1)
   if (!repo || repo.provider !== `ecode` || repo.archivedAt) fail(`NOT_FOUND`, `Repository not found`)
+  // #EXP-2860: a job's token ends with its job.
+  if (token.s === `job`) {
+    const { jobRuns } = await import(`@/lib/ecode/jobs`)
+    const job = tokenJob(token)
+    if (!job || !(await jobRuns(job))) fail(`UNAUTHORIZED`, `This job is over`)
+  }
   // Members push (#EXP-1616 access); a removed member's token stops here.
   await resolveTeamAccess(token.u, repo.teamId)
   return {
@@ -77,8 +90,14 @@ async function authorize(request: Request): Promise<Caller> {
   }
 }
 
-function requireJob(caller: Caller) {
-  if (caller.token.s !== `job`) fail(`FORBIDDEN`, `Only a device job may do this`)
+/** The job a token was minted for (#EXP-2860). */
+function tokenJob(token: RepoTokenPayload): TokenJob | undefined {
+  return token.s === `job` && token.c && token.j ? { commandId: token.c, op: token.j, repositoryId: token.r, userId: token.u } : undefined
+}
+
+/** Only the device job of `op` (#EXP-2860). */
+function requireJob(caller: Caller, op: EcodeMaintenanceJob[`op`]) {
+  if (caller.token.s !== `job` || caller.token.j !== op) fail(`FORBIDDEN`, `Only a ${op} job may do this`)
 }
 
 /** A key this repo owns (an upload it was handed). */
@@ -129,7 +148,7 @@ const routes: Record<string, Partial<Record<`GET` | `POST`, Handler>>> = {
   upload: {
     POST: async (caller, request) => {
       const input = await body(request, z.object({ kind: z.enum([`pack`, `bundle`]), bytes: z.number().int().positive().max(MAX_UPLOAD_BYTES) }))
-      if (input.kind === `bundle`) requireJob(caller)
+      if (input.kind === `bundle`) requireJob(caller, `backup`)
       const { assertWithinStorageLimit } = await import(`@/lib/billing`)
       await assertWithinStorageLimit(caller.repo.teamId, input.bytes)
       const key = `${repoObjectPrefix(caller.repo.teamId, caller.repo.id)}${input.kind}s/${crypto.randomUUID()}.${input.kind}`
@@ -144,6 +163,9 @@ const routes: Record<string, Partial<Record<`GET` | `POST`, Handler>>> = {
     POST: async (caller, request) => {
       const input = await body(request, z.object({ pack: z.string().nullable().optional(), updates: z.array(updateSchema).max(500) }))
       const updates: RefUpdate[] = input.updates
+      const isJob = caller.token.s === `job`
+      // #EXP-2860: the other jobs only send objects.
+      if (isJob && updates.length > 0) requireJob(caller, `import`)
       for (const u of updates) {
         // #EXP-2393: plus the desktop's work-in-progress snapshots.
         if (!u.ref.startsWith(HEADS) && !u.ref.startsWith(`refs/tags/`) && !u.ref.startsWith(WIP)) {
@@ -154,7 +176,8 @@ const routes: Record<string, Partial<Record<`GET` | `POST`, Handler>>> = {
       }
       const pack = input.pack ? { key: ownedKey(caller, input.pack, `pack`), bytes: 0 } : null
       if (pack) pack.bytes = await storedBytes(pack.key)
-      const pushed = await recordPush({ teamId: caller.repo.teamId, repositoryId: caller.repo.id, pack, updates })
+      const pushed = await recordPush({ teamId: caller.repo.teamId, repositoryId: caller.repo.id, pack, updates, importJob: updates.length > 0 ? tokenJob(caller.token) : undefined })
+      if (`protected` in pushed) fail(`FORBIDDEN`, PROTECTED_BRANCH_MESSAGE)
       if (!pushed.ok) return { status: 409, body: { ok: false, rejected: pushed.rejected } }
       await afterPush(caller, updates)
       return { ok: true }
@@ -163,7 +186,7 @@ const routes: Record<string, Partial<Record<`GET` | `POST`, Handler>>> = {
 
   object: {
     GET: async (caller, _request, url) => {
-      requireJob(caller)
+      requireJob(caller, `restore`)
       const key = url.searchParams.get(`key`) ?? ``
       const owned = key.includes(`/bundles/`) ? ownedKey(caller, key, `bundle`) : ownedKey(caller, key, `pack`)
       const { presignGet } = await import(`@/lib/storage`)
@@ -173,7 +196,7 @@ const routes: Record<string, Partial<Record<`GET` | `POST`, Handler>>> = {
 
   bundle: {
     POST: async (caller, request) => {
-      requireJob(caller)
+      requireJob(caller, `backup`)
       const input = await body(request, z.object({ key: z.string(), refs: refsSchema }))
       const key = ownedKey(caller, input.key, `bundle`)
       await recordBundle({ teamId: caller.repo.teamId, repositoryId: caller.repo.id, key, bytes: await storedBytes(key), refs: input.refs })
@@ -183,7 +206,7 @@ const routes: Record<string, Partial<Record<`GET` | `POST`, Handler>>> = {
 
   repack: {
     POST: async (caller, request) => {
-      requireJob(caller)
+      requireJob(caller, `repack`)
       const input = await body(request, z.object({ pack: z.string(), replaces: z.array(z.string().uuid()).max(10_000) }))
       const key = ownedKey(caller, input.pack, `pack`)
       await swapPacks({ teamId: caller.repo.teamId, repositoryId: caller.repo.id, pack: { key, bytes: await storedBytes(key) }, replaces: input.replaces })
@@ -194,10 +217,10 @@ const routes: Record<string, Partial<Record<`GET` | `POST`, Handler>>> = {
 
   restore: {
     POST: async (caller, request) => {
-      requireJob(caller)
+      requireJob(caller, `restore`)
       const input = await body(request, z.object({ pack: z.string(), refs: refsSchema }))
       const key = ownedKey(caller, input.pack, `pack`)
-      await replaceRepository({ teamId: caller.repo.teamId, repositoryId: caller.repo.id, pack: { key, bytes: await storedBytes(key) }, refs: input.refs })
+      await replaceRepository({ teamId: caller.repo.teamId, repositoryId: caller.repo.id, pack: { key, bytes: await storedBytes(key) }, refs: input.refs, job: tokenJob(caller.token) })
       // #EXP-2176: a restore moves every ref; the mirror follows.
       const { noteRefChangeLater } = await import(`@/lib/ecode/sync`)
       noteRefChangeLater(caller.repo.id, `all`)
@@ -255,6 +278,7 @@ export async function handleGitRequest(request: Request, op: string): Promise<Re
     if (out && typeof out.status === `number` && `body` in out) return Response.json(out.body, { status: out.status })
     return Response.json(out)
   } catch (err) {
+    if (err instanceof JobOver) return errorToResponse(new TRPCError({ code: `UNAUTHORIZED`, message: err.message }))
     return errorToResponse(err)
   }
 }

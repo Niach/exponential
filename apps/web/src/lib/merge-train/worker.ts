@@ -20,9 +20,10 @@
 import { redactUrlQueries } from "@/lib/ecode/redact-urls"
 import { repoInstallationId } from "@/lib/ecode/provider-config"
 import { and, asc, desc, eq, gte, inArray, isNotNull, ne, notInArray, sql } from "drizzle-orm"
-import { gatedChecks, isFailingCheck, trainChecksState } from "@exp/domain-contract/pr-checks"
+import { gatedChecks, isFailingCheck, requiredChecksState, trainChecksState } from "@exp/domain-contract/pr-checks"
 import type { RepositoryCiConfig } from "@exp/db-schema"
 import { withRepoRequired } from "@/lib/ci/required"
+import { defaultBranchProtected } from "@/lib/ecode/protected-branch"
 import {
   baseChecks,
   composeBatch,
@@ -155,6 +156,10 @@ export interface StepContext {
   /** #EXP-2580 (merge-train.json `pipeline.drift`): red on drift alone: the
    *  bounce names what drifted, the landed PRs that change it, the command. */
   drift?: { labels: string[]; command: string; culprits: number[] }
+  /** #EXP-2860: the head a Merge now was asked for (its event's `sha`). */
+  forcedHead?: string | null
+  /** #EXP-2860: a session's or an API key's Merge now (its event's `reason`). */
+  forcedBySession?: boolean
   /** #EXP-2214: the commit a landing put on the base (the Landed history). */
   landedSha?: string | null
   /** Extra columns written with the step (merge_wait, the run id, …). */
@@ -283,12 +288,12 @@ async function recordTrainEvent(
     kind,
     base: pr.base,
     attempt: after.attempts,
-    reason: kind === `held` ? (after.holdReason ?? null) : null,
+    reason: kind === `held` ? (after.holdReason ?? null) : kind === `merge_now` && ctx.forcedBySession ? `session` : null,
     checks,
     ciJobId,
     jobUrl,
     files: kind === `conflict` ? (ctx.files ?? []).slice(0, 50) : [],
-    sha: kind === `landed` ? (ctx.landedSha ?? null) : null,
+    sha: kind === `landed` ? (ctx.landedSha ?? null) : kind === `merge_now` ? (ctx.forcedHead ?? null) : null,
     byUserId: kind === `merge_now` ? (ctx.extra?.mergeNowBy ?? null) : null,
   })
 }
@@ -1294,6 +1299,33 @@ async function provenHead(pr: PrRow, head: string): Promise<boolean> {
   return required.length > 0 && required.every((r) => r.status === `completed` && PASSING.has(r.conclusion ?? ``))
 }
 
+/** #EXP-2860: every required check of the PR's base is green at `head`
+ *  (unreadable names = red; none named = `none`). A stack's member is read
+ *  against the base the stack lands on. A protected repository's Merge now from a
+ *  session needs it, when it asks and when the PR rides. */
+async function requiredGreen(repo: RepoRow, forge: Forge, pr: Pick<PrRow, `id` | `base` | `mergeBaseChangedAt`>, head: string | null): Promise<`green` | `red` | `none`> {
+  const names = await forge.requiredChecks(forgeRepo(repo), pr.base).catch(() => null)
+  if (!names || !head) return `red`
+  const rows = await db.select().from(pullRequestChecks).where(and(eq(pullRequestChecks.pullRequestId, pr.id), eq(pullRequestChecks.headSha, head)))
+  const since = pr.mergeBaseChangedAt
+  const required = withRepoRequired(repo.ciConfig, names)
+  // None required: nothing proves green.
+  if (required.length === 0) return `none`
+  const counted = rows.filter((row) => !since || (row.startedAt ?? row.createdAt) >= since)
+  return requiredChecksState(counted, required) === `success` ? `green` : `red`
+}
+
+/** The head the PR's latest Merge now was asked for (null = unread then). */
+async function forcedHeadOf(pullRequestId: string): Promise<string | null> {
+  const [event] = await db
+    .select({ sha: mergeTrainEvents.sha })
+    .from(mergeTrainEvents)
+    .where(and(eq(mergeTrainEvents.pullRequestId, pullRequestId), eq(mergeTrainEvents.kind, `merge_now`)))
+    .orderBy(desc(mergeTrainEvents.createdAt))
+    .limit(1)
+  return event?.sha ?? null
+}
+
 async function startRun(
   repo: RepoRow,
   forge: Forge,
@@ -1327,6 +1359,25 @@ async function startRun(
       console.warn(`[merge-train] ${repo.fullName}: skipped ${members.map((pr) => `#${pr?.number ?? `?`}`).join(`, `)}: ${why}`)
       await requeue(unit.filter((id) => prs.get(id)?.mergeState === `testing`), base, now)
       continue
+    }
+    // #EXP-2860: a Merge now is for the head it was asked for; with another
+    // one, or a session's (no red list: `mergeNowPullRequest`) that is not
+    // green any more, the PR rides the queue like any other.
+    if (opts.mergeNow) {
+      const shielded = defaultBranchProtected(repo)
+      const late: string[] = []
+      for (const [i, pr] of members.entries()) {
+        if (!pr!.mergeNow) continue
+        const head = reads[i]!.headSha!
+        const asked = await forcedHeadOf(pr!.id)
+        const same = asked ? asked === head : !shielded
+        if (!same || (shielded && pr!.mergeNowRed === null && (await requiredGreen(repo, forge, { ...pr!, base }, head)) !== `green`)) late.push(pr!.id)
+      }
+      if (late.length > 0) {
+        await db.update(pullRequests).set({ mergeNow: false }).where(inArray(pullRequests.id, unit))
+        await requeue(unit.filter((id) => prs.get(id)?.mergeState === `testing`), base, now)
+        continue
+      }
     }
     units.push(unit)
     const pipelinePrs = members.map((pr, i) => {
@@ -1853,21 +1904,73 @@ export interface MergeNowResult {
   red: string[]
 }
 
+async function repoRow(repositoryId: string): Promise<RepoRow | null> {
+  const [repo] = await db
+    .select({
+      id: repositories.id,
+      teamId: repositories.teamId,
+      fullName: repositories.fullName,
+      installationId: repoInstallationId(),
+      provider: repositories.provider,
+      defaultBranch: repositories.defaultBranch,
+      defaultBranchOverride: repositories.defaultBranchOverride,
+      ciConfig: repositories.ciConfig,
+    })
+    .from(repositories)
+    .where(eq(repositories.id, repositoryId))
+    .limit(1)
+  return repo ?? null
+}
+
 /** An owner's Merge now: next, alone, untested (`stack`: its stack lands
  *  whole; without it only this PR, #FEED-307), past its own red checks; `by` = who forced it (#FEED-293: recorded with the
  *  red checks, named in the merged line). A draft is refused, and so is a
- *  person's Hold when `keepPersonHolds` (an agent's force, #FEED-283). */
+ *  person's Hold when `keepPersonHolds` (an agent's force, #FEED-283).
+ *  `viaKey` = an API key asked: no person's untested way in a protected
+ *  repository (#EXP-2860). It holds for the head it was asked for. */
 export async function mergeNowPullRequest(
   pullRequestId: string,
-  opts: { keepPersonHolds?: boolean; by?: string | null; stack?: boolean } = {}
+  opts: { keepPersonHolds?: boolean; viaKey?: boolean; by?: string | null; stack?: boolean } = {}
 ): Promise<MergeNowResult> {
   const line = await stackLine(pullRequestId)
   const ids = opts.stack ? await stackOf(pullRequestId) : [pullRequestId]
   const rows = await db
-    .select({ id: pullRequests.id, number: pullRequests.number, state: pullRequests.state, mergeState: pullRequests.mergeState, mergeHold: pullRequests.mergeHold })
+    .select({
+      id: pullRequests.id,
+      number: pullRequests.number,
+      state: pullRequests.state,
+      mergeState: pullRequests.mergeState,
+      mergeHold: pullRequests.mergeHold,
+      repositoryId: pullRequests.repositoryId,
+      base: pullRequests.base,
+      head: pullRequests.head,
+      mergeBaseChangedAt: pullRequests.mergeBaseChangedAt,
+    })
     .from(pullRequests)
     .where(inArray(pullRequests.id, ids))
   const self = rows.find((row) => row.id === pullRequestId)
+  // #EXP-2860: in a repository with a protected default branch a session's
+  // force never goes past a red or missing required check (a person's does).
+  const of = self ? await repoRow(self.repositoryId) : null
+  const repo = of && (opts.keepPersonHolds || opts.viaKey) && defaultBranchProtected(of) ? of : null
+  // The forge's own heads: a hosted PR's row carries none.
+  const heads = new Map<string, string | null>()
+  let notGreen = false
+  let noRequired = false
+  if (of) {
+    const forge = await forgeFor(forgeRepo(of))
+    // A stack lands on its bottom's base: its required checks count for all.
+    const heads_ = new Set(rows.map((row) => row.head))
+    const landing = rows.find((row) => !heads_.has(row.base))?.base ?? self!.base
+    for (const row of rows) {
+      const read = await forge.readPullRequest(forgeRepo(of), row.number).catch(() => null)
+      heads.set(row.id, read?.headSha ?? null)
+      if (!repo) continue
+      const state = await requiredGreen(repo, forge, { ...row, base: landing }, read?.headSha ?? null)
+      noRequired ||= state === `none`
+      notGreen ||= state === `red`
+    }
+  }
   const refused = mergeNowRefusal({
     number: self?.number ?? 0,
     draft: rows.some((row) => row.state === `draft` || row.mergeState === `draft`),
@@ -1875,6 +1978,8 @@ export async function mergeNowPullRequest(
     // (only that person's Resume does): a held stack stays as it is.
     personHold: opts.keepPersonHolds === true && rows.some((row) => row.mergeState === `held` && row.mergeHold === `person`),
     stackedOn: opts.stack ? null : (line[1]?.number ?? null),
+    notGreen,
+    noRequired,
   })
   const checks = await db
     .select({ pullRequestId: pullRequestChecks.pullRequestId, name: pullRequestChecks.name, status: pullRequestChecks.status, conclusion: pullRequestChecks.conclusion, required: pullRequestChecks.required })
@@ -1887,7 +1992,9 @@ export async function mergeNowPullRequest(
     await stepPullRequest(id, { type: `merge_now`, at: now.toISOString() }, {
       base: ``,
       now,
-      extra: { mergeWait: null, mergeNowBy: opts.by ?? null, mergeNowRed: redOf(id) },
+      forcedHead: heads.get(id) ?? null,
+      forcedBySession: Boolean(opts.keepPersonHolds || opts.viaKey),
+      extra: { mergeWait: null, mergeNowBy: opts.by ?? null, mergeNowRed: repo ? null : redOf(id) },
     })
   }
   mergeTrainEdge({ pullRequestId })

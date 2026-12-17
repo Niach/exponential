@@ -26,6 +26,7 @@ import {
 } from "@/lib/placeholder-members"
 import { isUniqueViolation } from "@/lib/trpc/db-errors"
 import { recordConversionEvent } from "@/lib/conversion/events"
+import { assertWebForProtectingTeam } from "@/lib/ecode/protected-branch"
 import { deliveryStatus, sendTeamInviteEmail } from "@/lib/email"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 
@@ -139,6 +140,7 @@ export const teamInvitesRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       await assertCanManageMembers(ctx.session.user.id, input.teamId)
+      if (input.role === `owner`) await assertWebForProtectingTeam(ctx, input.teamId)
 
       const token = randomBytes(32).toString(`hex`)
       const now = new Date()

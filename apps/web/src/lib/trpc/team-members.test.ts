@@ -92,6 +92,8 @@ const fakeDb: FakeDb = {
 
 // `@/lib/trpc` (imported by the router) pulls in the real connection module;
 // keep Postgres out of the test.
+// Where a protecting team changes: protected-branch.real-db.test.ts.
+vi.mock(`@/lib/ecode/protected-branch`, () => ({ assertWebForProtectingTeam: async () => {} }))
 vi.mock(`@/db/connection`, () => ({ db: {} }))
 
 // #VAPP-184: the MCP grant/policy cascade (its SQL is real-DB tested in

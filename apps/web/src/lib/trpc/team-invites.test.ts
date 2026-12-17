@@ -127,6 +127,8 @@ function connectionSelectChain(): Promise<unknown[]> &
   return p
 }
 
+// Where a protecting team changes: protected-branch.real-db.test.ts.
+vi.mock(`@/lib/ecode/protected-branch`, () => ({ assertWebForProtectingTeam: async () => {} }))
 vi.mock(`@/db/connection`, () => ({
   db: { select: () => connectionSelectChain() },
 }))

@@ -31,6 +31,7 @@ import {
 } from "@/lib/ci/runs"
 import { appendLog, CI_LOG_CHUNK_MAX, CI_LOG_READ_MAX, readLog } from "@/lib/ci/logs"
 import { repoCheckNames, runJobs } from "@/lib/ci/run-reads"
+import { assertWebForProtected, REQUIRED_CHECKS_EVENT } from "@/lib/ecode/protected-branch"
 import { cancelGithubRun, GITHUB_CI, githubJobLog, rerunGithubRun } from "@/lib/ci/github-runs"
 import { actionsRunnerTargets, actionsRunnerToken } from "@/lib/ci/actions-runners"
 import { emitEventInTx } from "@/lib/events"
@@ -234,19 +235,34 @@ export const ciRouter = router({
     .mutation(async ({ ctx, input }) => {
       const repo = await memberRepo(ctx.session.user.id, input.repositoryId)
       await assertRepoManager(ctx.session.user.id, repo)
-      const before = (repo.ciConfig as RepositoryCiConfig | null)?.pullRequestSecrets === true
-      const next: RepositoryCiConfig = {
-        ...(repo.ciConfig as RepositoryCiConfig),
-        ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
-        ...(input.requiredChecks ? { requiredChecks: [...new Set(input.requiredChecks)] } : {}),
-        ...(input.githubStatuses !== undefined ? { githubStatuses: input.githubStatuses } : {}),
-        ...(input.actionsRunners !== undefined ? { actionsRunners: input.actionsRunners } : {}),
-        ...(input.pullRequestSecrets !== undefined ? { pullRequestSecrets: input.pullRequestSecrets } : {}),
-        ...(input.maxRunning ? { maxRunning: input.maxRunning } : {}),
-      }
-      if (input.maxRunning === 0) delete next.maxRunning
-      await ctx.db.transaction(async (tx) => {
+      // #EXP-2860: what a protected branch requires is part of its protection.
+      if (input.requiredChecks) await assertWebForProtected(ctx, repo.id, { owner: true })
+      const next = await ctx.db.transaction(async (tx) => {
+        // Locked: two changes at once both land.
+        const [row] = await tx.select({ ciConfig: repositories.ciConfig }).from(repositories).where(eq(repositories.id, repo.id)).for(`update`)
+        const stored = row?.ciConfig as RepositoryCiConfig | null | undefined
+        const before = stored?.pullRequestSecrets === true
+        const next: RepositoryCiConfig = {
+          ...stored,
+          ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+          ...(input.requiredChecks ? { requiredChecks: [...new Set(input.requiredChecks)] } : {}),
+          ...(input.githubStatuses !== undefined ? { githubStatuses: input.githubStatuses } : {}),
+          ...(input.actionsRunners !== undefined ? { actionsRunners: input.actionsRunners } : {}),
+          ...(input.pullRequestSecrets !== undefined ? { pullRequestSecrets: input.pullRequestSecrets } : {}),
+          ...(input.maxRunning ? { maxRunning: input.maxRunning } : {}),
+        }
+        if (input.maxRunning === 0) delete next.maxRunning
         await tx.update(repositories).set({ ciConfig: next }).where(eq(repositories.id, repo.id))
+        const had = stored?.requiredChecks ?? []
+        const now = next.requiredChecks ?? []
+        if (had.length !== now.length || had.some((name) => !now.includes(name))) {
+          await emitEventInTx(tx, {
+            teamId: repo.teamId,
+            name: REQUIRED_CHECKS_EVENT,
+            payload: { repositoryId: repo.id, before: had, after: now },
+            emittedBy: { userId: ctx.session.user.id },
+          })
+        }
         // #EXP-2180: who let pull request runs take the secrets (or stopped it).
         if (input.pullRequestSecrets !== undefined && input.pullRequestSecrets !== before) {
           await emitEventInTx(tx, {
@@ -256,6 +272,7 @@ export const ciRouter = router({
             emittedBy: { userId: ctx.session.user.id },
           })
         }
+        return next
       })
       return { config: next }
     }),

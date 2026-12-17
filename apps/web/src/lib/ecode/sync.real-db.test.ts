@@ -208,13 +208,13 @@ describe.skipIf(!ready.ok)(`#EXP-2176: GitHub sync`, () => {
     await sync.setRepositorySync(w.owner, { repositoryId: w.repoId, mode: `import`, url: `https://example.org/acme/old` })
     const [job] = await pendingJobs(w.repoId, `import`)
     expect(JSON.parse(String(job!.payload.args))).toEqual({ op: `import`, url: `https://example.org/acme/old` })
+    await compareAndSwapRefs(w.repoId, [{ ref: `refs/heads/master`, old: null, new: SHA_A }])
     await answer(job!.id, true, { ok: true, result: { head: `master`, refs: 3 } })
     const [row] = await db.select({ sync: repositories.sync, defaultBranch: repositories.defaultBranch }).from(repositories).where(eq(repositories.id, w.repoId))
     expect(row!.defaultBranch).toBe(`master`)
     expect(row!.sync).toMatchObject({ mode: `import`, url: `https://example.org/acme/old`, lastError: null })
     expect(row!.sync.lastSyncedAt).toBeTruthy()
 
-    await compareAndSwapRefs(w.repoId, [{ ref: `refs/heads/master`, old: null, new: SHA_A }])
     await expect(sync.setRepositorySync(w.owner, { repositoryId: w.repoId, mode: `import`, url: `https://example.org/acme/old` })).rejects.toThrow(/empty/)
     // An import's ref changes queue no mirror.
     await sync.noteRefChange(w.repoId, [`refs/heads/master`])
