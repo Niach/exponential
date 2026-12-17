@@ -11,6 +11,8 @@ import { probeRealDb } from "@/test/real-db"
 // it, the server's own merge and an import do, and the setting is an owner's,
 // in the web app.
 
+// The sign-in itself stands (#383); what this file tests comes after it.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
 vi.mock(`@/lib/auth`, () => ({ auth: {} }))
 vi.mock(`@/lib/storage`, () => ({
   headObject: async () => ({ sizeBytes: 10, contentType: null }),
