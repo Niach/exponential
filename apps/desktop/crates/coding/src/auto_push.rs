@@ -46,6 +46,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::git_worktree::{origin_has_ref, run_git, TokenUrl};
+use crate::worktree_guard as guard;
 
 /// The hidden ref namespace a branch's uncommitted-work snapshot lives in,
 /// on `origin` and (as "what was last pushed") in the clone.
@@ -541,9 +542,10 @@ pub fn snapshot(worktree: &Path, branch: &str) -> Result<Option<Snapshot>, Strin
         if tree == head_tree {
             return Ok(None);
         }
+        let mark = guard::checked_mark(worktree, &tree)?;
         let message = format!(
             "{WIP_SNAPSHOT_SUBJECT}\n\nUncommitted work on {branch}, saved by the device so the session can \
-continue anywhere. Not part of the branch.\n"
+continue anywhere. Not part of the branch.\n{mark}"
         );
         let commit = local(&["-c", "commit.gpgsign=false", "commit-tree", &tree, "-p", &head, "-m", &message])?;
         Ok(Some(Snapshot { commit, tree, parent: head.clone(), skipped: skipped.clone() }))
@@ -563,7 +565,14 @@ fn tree_and_parent(worktree: &Path, commit: &str) -> Option<(String, Option<Stri
     Some((tree, rev(worktree, &format!("{commit}^1"))))
 }
 
+/// Park `commit` on the branch's hidden ref, under the worktree's lock: a
+/// background snapshot still on its way never lands on top of it.
 pub(crate) fn push_wip_commit(target: &PushTarget, commit: &str) -> Result<(), String> {
+    let _lock = guard::lock(&target.worktree, guard::LONG_WAIT)?;
+    push_wip_commit_locked(target, commit)
+}
+
+fn push_wip_commit_locked(target: &PushTarget, commit: &str) -> Result<(), String> {
     if let Some(reason) = snapshot_refusal(&target.worktree) {
         return Err(reason);
     }
@@ -636,26 +645,51 @@ pub fn set_notice_sink(sink: std::sync::Arc<dyn runner_core::WorkSink>) {
     *NOTICE_SINK.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink);
 }
 
-/// Posts [`no_remote_copy_note`] into the worktree's session (sealed, like
-/// every line); `true` once it is posted.
+/// Posts [`no_remote_copy_note`] into the worktree's session; `true` once it
+/// is posted.
 fn tell_no_remote_copy(data_dir: &Path, target: &PushTarget, reason: &str) -> bool {
-    let Some(session_id) = crate::run_registry::all(data_dir).into_iter().find(|r| r.cwd == target.worktree).map(|r| r.session_id) else {
+    tell_session(data_dir, &target.worktree, &no_remote_copy_note(reason))
+}
+
+/// #FEED-405: tells the worktree's session, once per process, that its tree
+/// is incomplete and was not saved.
+pub(crate) fn tell_incomplete(worktree: &Path, why: &str) {
+    static TOLD: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+    let Some(data_dir) = STARTED.get().map(|pusher| pusher.data_dir.clone()) else {
+        return;
+    };
+    if TOLD.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|told| told == worktree) {
+        return;
+    }
+    let note = format!(
+        "This session's uncommitted changes were not saved: {why}. That looks like a worktree that was being removed, not like your work, so nothing was committed or pushed and `{}` stays as it is. `git checkout -- .` there brings the files back; if you did delete them, commit that yourself.",
+        worktree.display()
+    );
+    if tell_session(&data_dir, worktree, &note) {
+        TOLD.lock().unwrap_or_else(|e| e.into_inner()).push(worktree.to_path_buf());
+    }
+}
+
+/// Posts `note` into the session that runs in `worktree` (sealed, like every
+/// line); `true` once it is posted.
+fn tell_session(data_dir: &Path, worktree: &Path, note: &str) -> bool {
+    let Some(session_id) = crate::run_registry::all(data_dir).into_iter().find(|r| r.cwd == worktree).map(|r| r.session_id) else {
         return false;
     };
     let Some(sink) = NOTICE_SINK.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
         return false;
     };
-    let body = match crate::sealing::seal_body_for_session(&session_id, &no_remote_copy_note(reason)) {
+    let body = match crate::sealing::seal_body_for_session(&session_id, note) {
         Ok(body) => body,
         Err(err) => {
-            log::warn!("auto-push [{session_id}]: the no-remote-copy note could not be encrypted ({err})");
+            log::warn!("auto-push [{session_id}]: a note could not be encrypted ({err})");
             return false;
         }
     };
     match sink.reply(&session_id, &body, None) {
         Ok(_) => true,
         Err(err) => {
-            log::warn!("auto-push [{session_id}]: the no-remote-copy note was not posted: {err}");
+            log::warn!("auto-push [{session_id}]: a note was not posted: {err}");
             false
         }
     }
@@ -793,6 +827,11 @@ fn probe_verdict(stderr: &str) -> OriginVisibility {
 /// Delete the branch's snapshot from `origin` (and the clone's memory of
 /// it): the work it held is committed and pushed, or deliberately gone.
 pub fn drop_wip(target: &PushTarget) -> Result<bool, String> {
+    let _lock = guard::lock(&target.worktree, guard::LONG_WAIT)?;
+    drop_wip_locked(target)
+}
+
+fn drop_wip_locked(target: &PushTarget) -> Result<bool, String> {
     let wip = wip_ref(&target.branch);
     if pushed_wip(&target.worktree, &target.branch).is_none() {
         return Ok(false);
@@ -815,33 +854,62 @@ pub fn drop_wip(target: &PushTarget) -> Result<bool, String> {
 /// `head_unpushed` (`origin`'s branch lacks commits of `HEAD`) — `HEAD` itself
 /// when nothing is uncommitted, so its commits are on origin all the same.
 /// A clean tree whose `HEAD` is on origin drops an old snapshot.
+///
+/// #FEED-405: under the worktree's lock from the first look to the push, so
+/// it never sees a tree being removed or made, and never replaces or drops
+/// what a cleanup parked meanwhile.
 pub fn push_wip(target: &PushTarget, head_unpushed: bool) -> WipPush {
     let worktree = &target.worktree;
     if !is_repo(worktree) {
         return WipPush::Skipped("not a repository".into());
     }
+    let pushed = match guard::lock(worktree, guard::SHORT_WAIT) {
+        Ok(_lock) => push_wip_locked(target, head_unpushed),
+        Err(detail) => Ok(WipPush::Skipped(detail)),
+    };
+    pushed.unwrap_or_else(|why| {
+        tell_incomplete(worktree, &why);
+        WipPush::Skipped(why)
+    })
+}
+
+/// Err = the tree is incomplete ([`guard::incomplete`]).
+fn push_wip_locked(target: &PushTarget, head_unpushed: bool) -> Result<WipPush, String> {
+    let worktree = &target.worktree;
+    if !is_repo(worktree) {
+        return Ok(WipPush::Skipped("not a repository".into()));
+    }
     if protected(target) {
-        return WipPush::Skipped("protected branch".into());
+        return Ok(WipPush::Skipped("protected branch".into()));
     }
     if git_dir(worktree).is_some_and(|dir| op_in_progress(&dir)) {
-        return WipPush::Skipped("a rebase or merge is in progress".into());
+        return Ok(WipPush::Skipped("a rebase or merge is in progress".into()));
+    }
+    if let Err(detail) = guard::settle(worktree) {
+        return Ok(WipPush::Failed(detail));
+    }
+    match guard::incomplete(worktree) {
+        Ok(None) => {}
+        Ok(Some(why)) => return Err(why),
+        Err(detail) => return Ok(WipPush::Failed(detail)),
     }
     let snap = match snapshot(worktree, &target.branch) {
         Ok(snap) => snap,
-        Err(detail) => return WipPush::Failed(detail),
+        Err(detail) => return Ok(WipPush::Failed(detail)),
     };
     let (commit, skipped, parked) = match snap {
         Some(snap) => (snap.commit, snap.skipped, false),
-        None if head_unpushed => match rev(worktree, "HEAD") {
+        // Asked again: a commit made since the caller looked is not dropped.
+        None if head_unpushed || !branch_state(target).on_origin() => match rev(worktree, "HEAD") {
             Some(head) => (head, Vec::new(), true),
-            None => return WipPush::Skipped("no HEAD".into()),
+            None => return Ok(WipPush::Skipped("no HEAD".into())),
         },
         None => {
-            return match drop_wip(target) {
+            return Ok(match drop_wip_locked(target) {
                 Ok(true) => WipPush::Dropped,
                 Ok(false) => WipPush::Clean,
                 Err(detail) => WipPush::Failed(detail),
-            };
+            });
         }
     };
     if let Some(pushed) = pushed_wip(worktree, &target.branch) {
@@ -850,16 +918,16 @@ pub fn push_wip(target: &PushTarget, head_unpushed: bool) -> WipPush {
         let same = pushed == commit
             || (!parked && tree_and_parent(worktree, &pushed) == tree_and_parent(worktree, &commit));
         if same {
-            return WipPush::Unchanged;
+            return Ok(WipPush::Unchanged);
         }
     }
     if let Some(reason) = snapshot_refusal(worktree) {
-        return WipPush::Skipped(reason);
+        return Ok(WipPush::Skipped(reason));
     }
-    match push_wip_commit(target, &commit) {
+    Ok(match push_wip_commit_locked(target, &commit) {
         Ok(()) => WipPush::Pushed { commit, skipped },
         Err(detail) => WipPush::Failed(detail),
-    }
+    })
 }
 
 /// One pass: the snapshot, when due (`with_wip`) or when `HEAD` carries
@@ -958,6 +1026,11 @@ pub fn restore_wip(clone: &Path, worktree: &Path, branch: &str, url: Option<&Tok
     let Some(snapshot) = rev(worktree, &wip) else {
         return WipRestore::None;
     };
+    // #FEED-405: no snapshot of a tree the restore is still writing.
+    let _lock = match guard::lock(worktree, guard::LONG_WAIT) {
+        Ok(lock) => lock,
+        Err(detail) => return WipRestore::Skipped(detail),
+    };
     match status(worktree) {
         Ok(changes) if changes.is_empty() => {}
         Ok(_) => return WipRestore::Skipped("the worktree has local changes".into()),
@@ -967,6 +1040,21 @@ pub fn restore_wip(clone: &Path, worktree: &Path, branch: &str, url: Option<&Tok
         return WipRestore::Skipped("no HEAD".into());
     };
     let subject = git(worktree, &["log", "-1", "--format=%s", &snapshot], "git log (wip)").unwrap_or_default();
+    // #FEED-405: one pushed while its worktree was being removed is no work.
+    let saved = [WIP_SNAPSHOT_SUBJECT, crate::wip_save::WIP_COMMIT_MESSAGE, crate::wip_save::WIP_FINISH_COMMIT_MESSAGE];
+    if saved.contains(&subject.trim()) {
+        let parent = format!("{snapshot}^1");
+        if let Ok(Some(why)) = guard::incomplete_commit(worktree, &parent, &snapshot) {
+            log::warn!("{branch}: the saved work {snapshot} was not restored: {why}");
+            // It holds deletions only; the commits under it are work.
+            if is_ancestor(worktree, &head, &parent) {
+                if let Err(detail) = git(worktree, &["merge", "--ff-only", "--quiet", &parent], "git merge --ff-only (wip)") {
+                    log::warn!("{branch}: the commits under {snapshot} were not restored: {detail}");
+                }
+            }
+            return WipRestore::Skipped(format!("{snapshot} is a half-removed worktree: {why}"));
+        }
+    }
     if subject.trim() != WIP_SNAPSHOT_SUBJECT {
         // `HEAD` parked on the ref (its branch push was refused).
         if head == snapshot || is_ancestor(worktree, &snapshot, &head) {

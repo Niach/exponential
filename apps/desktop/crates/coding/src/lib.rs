@@ -147,6 +147,7 @@ pub mod usage_cache;
 pub mod usage_worker;
 pub mod worktree_agents;
 // EXP-1375: build-output prune, worktree prune + stale locks, the kept list, free disk.
+pub mod worktree_guard;
 pub mod worktree_lifecycle;
 
 /// EXP-1196: the device's computer-use server, re-exported so the hosts
