@@ -1130,10 +1130,10 @@ fn nonce() -> u128 {
 }
 
 /// device-doctor.json `copy.sandbox*` (#EDE-340): why this machine builds no
-/// sandbox, and what the person can do.
-const APPARMOR: &str = "AppArmor blocks it · set kernel.apparmor_restrict_unprivileged_userns to 0";
-const USERNS_OFF: &str = "User namespaces are off · set {setting} to {value}";
-const USERNS_DENIED: &str = "User namespaces are not allowed here · in a container, allow them on its host";
+/// sandbox. The docs' Sandbox setup lists the person's choices.
+const APPARMOR: &str = "AppArmor blocks it · see Sandbox setup";
+const USERNS_OFF: &str = "User namespaces are off · see Sandbox setup";
+const USERNS_DENIED: &str = "User namespaces are not allowed here · see Sandbox setup";
 const NO_ANSWER: &str = "The test did not answer · it runs again by itself";
 const FAILED: &str = "The test failed: {reason} · it runs again by itself";
 
@@ -1147,10 +1147,8 @@ fn explain_with(line: &str, sysctl: impl Fn(&str) -> String) -> String {
     if sysctl("kernel.apparmor_restrict_unprivileged_userns") == "1" {
         return APPARMOR.into();
     }
-    for (setting, value) in [("kernel.unprivileged_userns_clone", "1"), ("user.max_user_namespaces", "10000")] {
-        if sysctl(setting) == "0" {
-            return USERNS_OFF.replace("{setting}", setting).replace("{value}", value);
-        }
+    if ["kernel.unprivileged_userns_clone", "user.max_user_namespaces"].into_iter().any(|setting| sysctl(setting) == "0") {
+        return USERNS_OFF.into();
     }
     if line.starts_with("namespaces:") {
         return USERNS_DENIED.into();
@@ -1162,8 +1160,7 @@ fn explain_with(line: &str, sysctl: impl Fn(&str) -> String) -> String {
 mod explain_tests {
     use super::*;
 
-    /// #EDE-340: the doctor's sandbox reasons are the fixture's, and each
-    /// says what the person can do.
+    /// #EDE-340: the doctor's sandbox reasons are the fixture's.
     #[test]
     fn the_reasons_are_the_fixtures() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/device-doctor.json")).unwrap();
@@ -1171,9 +1168,9 @@ mod explain_tests {
         assert_eq!(NO_ANSWER, copy("sandboxNoAnswer"));
         let with = |name: &'static str, value: &'static str| move |asked: &str| if asked == name { value.to_string() } else { String::new() };
         assert_eq!(explain_with("namespaces: EPERM", with("kernel.apparmor_restrict_unprivileged_userns", "1")), copy("sandboxAppArmor"));
-        let off = |setting: &str, value: &str| copy("sandboxUsernsOff").replace("{setting}", setting).replace("{value}", value);
-        assert_eq!(explain_with("x", with("kernel.unprivileged_userns_clone", "0")), off("kernel.unprivileged_userns_clone", "1"));
-        assert_eq!(explain_with("x", with("user.max_user_namespaces", "0")), off("user.max_user_namespaces", "10000"));
+        for setting in ["kernel.unprivileged_userns_clone", "user.max_user_namespaces"] {
+            assert_eq!(explain_with("x", with(setting, "0")), copy("sandboxUsernsOff"));
+        }
         let none = |_: &str| String::new();
         assert_eq!(explain_with("namespaces: EPERM", none), copy("sandboxUsernsDenied"));
         assert_eq!(explain_with("/home is visible", none), copy("sandboxFailed").replace("{reason}", "/home is visible"));

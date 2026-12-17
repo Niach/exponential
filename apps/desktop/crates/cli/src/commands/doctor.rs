@@ -148,6 +148,9 @@ fn git_install_hint() -> &'static str {
 /// the longest label, still gets a two-space gap.
 const LABEL_WIDTH: usize = 20;
 
+/// The docs section Sandbox setup (device-doctor.json `sandbox*`).
+const SANDBOX_SETUP: &str = "https://exponential.at/docs/using/sessions/#sandbox-setup";
+
 fn row(indent: usize, item: &DoctorItem, label: &str) -> String {
     let pad = (LABEL_WIDTH + 2).saturating_sub(indent);
     let mut line = format!("{}{} {label:<pad$}", " ".repeat(indent), glyph(item.state));
@@ -204,7 +207,12 @@ pub fn render_doctor(doctor: &DeviceDoctor, device_label: Option<&str>, space_ca
             } else if item.parent.is_some() {
                 lines.push(caused(row(4, item, device_doctor::item_label(item))));
             } else {
-                lines.push(row(2, item, device_doctor::item_label(item)));
+                let mut line = row(2, item, device_doctor::item_label(item));
+                // #EDE-340: the docs section a sandbox reason names.
+                if item.detail.as_deref().is_some_and(|detail| detail.ends_with("see Sandbox setup")) {
+                    line.push_str(&format!("  ({SANDBOX_SETUP})"));
+                }
+                lines.push(line);
             }
         }
     }
@@ -271,6 +279,11 @@ mod tests {
         assert_eq!(tail(18, None)[2], "    – Agent space       Not available here");
         assert_eq!(tail(18, Some("no systemd user manager"))[2], "    – Agent space       Not available here  (no systemd user manager)");
         assert_eq!(tail(22, None)[3], "    – Space guard       Agents can end your apps");
+        let mut blocked = case(0);
+        device_doctor::add_sandbox(&mut blocked, &Err("AppArmor blocks it · see Sandbox setup".into()));
+        if cfg!(target_os = "linux") {
+            assert_eq!(render_block(&blocked, None).last().unwrap(), "  – Sandbox support       AppArmor blocks it · see Sandbox setup  (https://exponential.at/docs/using/sessions/#sandbox-setup)");
+        }
         assert_eq!(tail(19, None), ["Computer use (optional)", "  – Agent space · Update Exponential Desktop"]);
         let mut blocked = case(19);
         blocked.items[3].detail = Some(device_doctor::space_only_blocked(device_doctor::UNAVAILABLE));
