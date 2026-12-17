@@ -20,6 +20,9 @@ const { auth } = await import(`@/lib/auth`)
 const { Route: AuthRoute } = await import(`@/routes/api/auth/$`)
 const { invalidateSessionCache, resolveSession } = await import(`./resolve-bearer`)
 const { devicesRouter } = await import(`@/lib/trpc/devices`)
+const { usersRouter } = await import(`@/lib/trpc/users`)
+const { cloudRouter } = await import(`@/lib/trpc/cloud`)
+const { API_KEY_NOT_ACCEPTED_MESSAGE } = await import(`./api-key-kind`)
 const { redeemInstallTokenRequest } = await import(`./cli-install-token-redeem`)
 
 type Headers_ = Record<string, string>
@@ -73,6 +76,31 @@ describe.skipIf(!ready.ok)(`an API key on the sign-in routes`, () => {
     const two = { "x-api-key": a.key, authorization: `Bearer ${b.key}` }
     expect(await who(two)).toBeNull()
     expect((await get(`/get-session`, two)).status).toBe(401)
+  })
+})
+
+describe.skipIf(!ready.ok)(`what an API key may do on the account`, () => {
+  const ctxOf = async (headers: Headers_) => ({ session: await auth.api.getSession({ headers: new Headers(headers) }), db, request: new Request(BASE, { headers }) }) as never
+  const codeOf = (promise: Promise<unknown>) =>
+    promise.then(() => `ok`, (err: { code?: string; message?: string }) => (err.message === API_KEY_NOT_ACCEPTED_MESSAGE ? `key refused` : (err.code ?? `error`)))
+
+  it(`a key mints agent keys only; a signed-in browser mints personal ones`, async () => {
+    const { userId, cookie } = await signedUp()
+    const { key } = await mint(userId, KINDS.unscoped!)
+    const byKey = usersRouter.createCaller(await ctxOf({ "x-api-key": key }))
+    expect(await codeOf(byKey.mintPersonalApiKey({ name: `p` }))).toBe(`key refused`)
+    expect(await codeOf(byKey.mintPersonalApiKey({ name: `p`, purpose: `personal` }))).toBe(`key refused`)
+    expect(await codeOf(byKey.mintPersonalApiKey({ name: `a`, purpose: `agent` }))).toBe(`ok`)
+    expect(await codeOf(usersRouter.createCaller(await ctxOf({ cookie })).mintPersonalApiKey({ name: `p` }))).toBe(`ok`)
+  })
+
+  it(`a cloud device is made and reset from a signed-in browser or app`, async () => {
+    const { userId, cookie } = await signedUp()
+    const { key } = await mint(userId, KINDS.unscoped!)
+    const byKey = cloudRouter.createCaller(await ctxOf({ "x-api-key": key }))
+    expect(await codeOf(byKey.create())).toBe(`key refused`)
+    expect(await codeOf(byKey.reset({ id: crypto.randomUUID() }))).toBe(`key refused`)
+    expect(await codeOf(cloudRouter.createCaller(await ctxOf({ cookie })).reset({ id: crypto.randomUUID() }))).toBe(`NOT_FOUND`)
   })
 })
 
@@ -178,6 +206,23 @@ describe.skipIf(!ready.ok)(`ordinary sign-ins`, () => {
       const lines = info.mock.calls.map(([line]) => String(line))
       expect(lines).toHaveLength(1)
       expect(JSON.parse(lines[0]!.slice(10))).toMatchObject({ kind: `key-refused`, where: `/sign-out`, userId, keyId: id })
+      expect(lines[0]).not.toContain(key)
+    } finally {
+      info.mockRestore()
+    }
+  })
+
+  it(`a refused key that no longer exists is logged with no ids`, async () => {
+    const { userId } = await signedUp()
+    const { key, id } = await mint(userId, KINDS.agent!)
+    await db.execute(sql`DELETE FROM apikeys WHERE id = ${id}`)
+    const info = vi.spyOn(console, `info`).mockImplementation(() => {})
+    try {
+      await post(`/sign-out`, {}, { "x-api-key": key })
+      await vi.waitFor(() => expect(info).toHaveBeenCalled())
+      const lines = info.mock.calls.map(([line]) => String(line))
+      expect(lines).toHaveLength(1)
+      expect(JSON.parse(lines[0]!.slice(10))).toMatchObject({ kind: `key-refused`, where: `/sign-out`, userId: null, keyId: null })
       expect(lines[0]).not.toContain(key)
     } finally {
       info.mockRestore()

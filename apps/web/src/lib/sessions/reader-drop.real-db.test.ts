@@ -14,6 +14,9 @@ import { devices, installs, sessionKeys, sessions, teamMembers, teams } from "@/
 import { inRollback, probeRealDb } from "@/test/real-db"
 import { generateTreeKey, openBody, sealBody, unwrapTreeKey, wrapTreeKey } from "@exp/domain-contract/sealed-content"
 
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+
 process.env.BETTER_AUTH_SECRET ||= `reader-drop-test-secret-0123456789`
 
 vi.mock(`@/lib/steer`, async (importOriginal) => ({

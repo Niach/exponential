@@ -1053,7 +1053,7 @@ export const devicesRouter = router({
   // `label` only SEEDS the row — a re-register must not stomp a user's
   // rename with the hostname default (explicit renames, incl. the daemon's
   // `--label`, go through `rename`).
-  register: authedProcedure
+  register: standingProcedure
     .input(
       z.object({
         deviceId: deviceIdInput,
@@ -2380,7 +2380,7 @@ export const devicesRouter = router({
   // `resolveStartAttribution`). FEED-33: the share is a SET of teams and
   // `shared` moves ONE team in or out of it — what every client's per-team
   // switch sends. `{teamId: null, shared: false}` clears the whole set.
-  setShared: authedProcedure
+  setShared: standingProcedure
     .input(
       z
         .object({
