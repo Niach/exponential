@@ -9,17 +9,21 @@ cd "$DESKTOP"
 TARGET="${CARGO_TARGET_DIR:-$DESKTOP/target}"
 export CARGO_TARGET_DIR="$TARGET"
 case "$(uname -s)" in Darwin) EXT=dylib ;; *) EXT=so ;; esac
-LIB="$TARGET/release/libeengine_ffi.$EXT"
+# BINDINGS_PROFILE=dev builds debug (CI's drift check: the bindings come from
+# the library's metadata, the same in every profile); default release.
+PROFILE="${BINDINGS_PROFILE:-release}"
+case "$PROFILE" in dev|debug) PROFILE=dev; PROFILE_DIR=debug ;; *) PROFILE_DIR="$PROFILE" ;; esac
+LIB="$TARGET/$PROFILE_DIR/libeengine_ffi.$EXT"
 BINDINGS="$HERE/bindings"
 
 # EENGINE_FFI_FEATURES="sqlite,hub" (or "" for none) replaces the default
 # features (`sqlite`); the shipped products keep the defaults.
 FEATURES=()
 if [ -n "${EENGINE_FFI_FEATURES+x}" ]; then FEATURES=(--no-default-features --features "$EENGINE_FFI_FEATURES"); fi
-cargo build -p eengine-ffi --release --features cli ${FEATURES[@]+"${FEATURES[@]}"}
+cargo build -p eengine-ffi --profile "$PROFILE" --features cli ${FEATURES[@]+"${FEATURES[@]}"}
 for LANG in swift kotlin; do
   rm -rf "$HERE/out/$LANG" && mkdir -p "$HERE/out/$LANG"
-  cargo run -q -p eengine-ffi --release --features cli ${FEATURES[@]+"${FEATURES[@]}"} --bin uniffi-bindgen -- generate \
+  cargo run -q -p eengine-ffi --profile "$PROFILE" --features cli ${FEATURES[@]+"${FEATURES[@]}"} --bin uniffi-bindgen -- generate \
     --library "$LIB" --language "$LANG" --out-dir "$HERE/out/$LANG"
 done
 mkdir -p "$BINDINGS/swift" "$BINDINGS/kotlin"

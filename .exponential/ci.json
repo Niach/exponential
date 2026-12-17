@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-2377: the gate's Linux legs that need neither sudo, Docker, services nor KVM, mirroring test.yml's jobs and their `changes` filters (paths), as informational `ecode` checks beside Actions until they agree; then the merge train reads them. Dropped (#EXP-1812): `web unit` (4 vitest shards took 17-30 min on a loaded mint vs ~4 on Actions). Still Actions-only: Postgres legs (web-build, migrations, embeddings), sudo legs (desktop-sandbox, ede-scope), the KVM emulator, the other Rust legs and Android (next), Mac and Windows. #EXP-2787 (#196 passed every hosted check, then broke three trains on `nav_badges.rs`): `desktop-domain` = test.yml desktop's step \"Domain core, its facade + slim fixture replays\" (the domain crate replays every packages/domain-contract fixture the desktop and the phones' slim copies read), behind the paths it compiles and reads, so a fixture edit its Rust replay missed reds the PR itself. #EXP-2377 step 3: also on `merge_train` (the train's composed exp-train/<id> ref), so the train can require the ecode checks next to Actions' `gate` (repo ci_config.requiredChecks) once they agree there too. The merge-train leg's git tests get a 30 s per-test timeout: at idle CPU priority on a busy desktop one took 5.8 s against bun's default 5 s (train run 226, 2026-12-04).",
+  "$comment": "#EXP-2377: the gate's Linux legs that need neither sudo, Docker, services nor KVM, mirroring test.yml's jobs and their `changes` filters (paths), as informational `ecode` checks beside Actions until they agree; then the merge train reads them. Dropped (#EXP-1812): `web unit` (4 vitest shards took 17-30 min on a loaded mint vs ~4 on Actions). Still Actions-only: Postgres legs (web-build, migrations, embeddings), sudo legs (desktop-sandbox, ede-scope), the KVM emulator, the other Rust legs and Android (next), Mac and Windows. #EXP-2787 (#196 passed every hosted check, then broke three trains on `nav_badges.rs`): `desktop-domain` = test.yml desktop's step \"Domain core, its facade + slim fixture replays\" (the domain crate replays every packages/domain-contract fixture the desktop and the phones' slim copies read), behind the paths it compiles and reads, so a fixture edit its Rust replay missed reds the PR itself. #EXP-2377 step 3: also on `merge_train` (the train's composed exp-train/<id> ref), so the train can require the ecode checks next to Actions' `gate` (repo ci_config.requiredChecks) once they agree there too. The merge-train leg's git tests get a 30 s per-test timeout: at idle CPU priority on a busy desktop one took 5.8 s against bun's default 5 s (train run 226, 2026-12-04). #EXP-2803 (#312 moved chat-store-ffi's UniFFI checksum with a doc comment and left the Swift binding stale: every iOS build crashed at launch): `ffi-bindings` regenerates the committed Swift + Kotlin bindings of chat-store-ffi, domain-ffi, eengine-ffi and phone-runner-ffi (scripts/ci/ffi-bindings.sh, a debug build: the bindings come from the library's metadata) and fails on any diff, behind the ffi crates, the crates they wrap and the lock; ecode only (a warm target on mint keeps it inside the gate's budget; a cold hosted release build would not).",
   "version": 1,
   "name": "ecode",
   "on": {
@@ -101,6 +101,35 @@
           "name": "eCode train policy replay",
           "run": "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:$PATH\"\ncargo test --locked -p ecode-core --test train",
           "workingDirectory": "apps/desktop"
+        }
+      ]
+    },
+    "ffi-bindings": {
+      "name": "ecode ffi-bindings",
+      "runsOn": [
+        "linux"
+      ],
+      "timeoutMin": 45,
+      "paths": [
+        "apps/desktop/crates/chat-store-ffi/**",
+        "apps/desktop/crates/domain-ffi/**",
+        "apps/desktop/crates/eengine-ffi/**",
+        "apps/desktop/crates/phone-runner-ffi/**",
+        "apps/desktop/crates/chat-store/**",
+        "apps/desktop/crates/domain/**",
+        "apps/desktop/crates/eengine/**",
+        "apps/desktop/crates/eengine-express/**",
+        "apps/desktop/crates/phone-runner/**",
+        "apps/desktop/crates/runner-core/**",
+        "apps/desktop/Cargo.lock",
+        "apps/desktop/Cargo.toml",
+        "scripts/ci/ffi-bindings.sh",
+        ".exponential/ci.json"
+      ],
+      "steps": [
+        {
+          "name": "Committed UniFFI bindings match generate-bindings.sh",
+          "run": "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:$HOME/.bun/bin:$PATH\"\n# One warm target for this check across runs, one job at a time, wiped above 20 GB (desktop-touched's pattern).\nexport CARGO_TARGET_DIR=\"${EXP_CI_FFI_BINDINGS_TARGET:-$HOME/.cache/exp-ci/ffi-bindings-target}\" CARGO_INCREMENTAL=0\nmkdir -p \"$CARGO_TARGET_DIR\"\nexec 9>\"$CARGO_TARGET_DIR.lock\"\nflock 9\nif [ \"$(du -s --block-size=1G \"$CARGO_TARGET_DIR\" | cut -f1)\" -gt 20 ]; then echo \"target over 20 GB: starting cold\"; rm -rf \"$CARGO_TARGET_DIR\"; mkdir -p \"$CARGO_TARGET_DIR\"; fi\nbash scripts/ci/ffi-bindings.sh"
         }
       ]
     },
@@ -312,6 +341,10 @@
           "run": "bash .github/scripts/pick-runner.test.sh"
         },
         {
+          "name": "desktop release files dry run",
+          "run": "bash .github/scripts/desktop-release-files.test.sh"
+        },
+        {
           "name": "actionlint",
           "env": {
             "VERSION": "1.7.12",
@@ -342,7 +375,7 @@
         },
         {
           "name": "test.yml desktop nextest step, touched crates only",
-          "run": "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:$HOME/.bun/bin:$PATH\"\n# One target for this check across runs (a cold one per job rebuilt gpui every time), one job at a time,\n# wiped above 40 GB so it never grows unbounded on the shared runner.\nexport CARGO_TARGET_DIR=\"${EXP_CI_DESKTOP_TARGET:-$HOME/.cache/exp-ci/desktop-touched-target}\" CARGO_INCREMENTAL=0\nmkdir -p \"$CARGO_TARGET_DIR\"\nexec 9>\"$CARGO_TARGET_DIR.lock\"\nflock 9\nif [ \"$(du -s --block-size=1G \"$CARGO_TARGET_DIR\" | cut -f1)\" -gt 40 ]; then echo \"target over 40 GB: starting cold\"; rm -rf \"$CARGO_TARGET_DIR\"; mkdir -p \"$CARGO_TARGET_DIR\"; fi\nbash scripts/ci/changed-files.sh | bun scripts/ci/desktop-touched.ts"
+          "run": "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:$HOME/.bun/bin:$PATH\"\n# One target for this check across runs (a cold one per job rebuilt gpui every time), one job at a time,\n# wiped above 25 GB so it never grows unbounded on the shared runner.\nexport CARGO_TARGET_DIR=\"${EXP_CI_DESKTOP_TARGET:-$HOME/.cache/exp-ci/desktop-touched-target}\" CARGO_INCREMENTAL=0\nmkdir -p \"$CARGO_TARGET_DIR\"\nexec 9>\"$CARGO_TARGET_DIR.lock\"\nflock 9\n# Test binaries are about half of it and the next job relinks them anyway (our sources are always newer):\n# they go before and after each run, or one busy hour leaves 48 GB (2026-12-16).\ndrop_binaries() { find \"$CARGO_TARGET_DIR\"/*/deps -maxdepth 1 -type f ! -name '*.*' -delete 2>/dev/null || true; }\ntrap drop_binaries EXIT\ndrop_binaries\nif [ \"$(du -s --block-size=1G \"$CARGO_TARGET_DIR\" | cut -f1)\" -gt 25 ]; then echo \"target over 25 GB: starting cold\"; rm -rf \"$CARGO_TARGET_DIR\"; mkdir -p \"$CARGO_TARGET_DIR\"; fi\n# Cargo compares mtimes: a job that built while this one waited for the lock left artifacts newer than this\n# checkout, and cargo took another branch's crate for ours. Our sources must be the newest.\ngit ls-files -z | xargs -0 touch -c -h --\nbash scripts/ci/changed-files.sh | bun scripts/ci/desktop-touched.ts"
         }
       ]
     },

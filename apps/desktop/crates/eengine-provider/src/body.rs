@@ -80,6 +80,83 @@ pub struct Op {
     pub source: Vec<String>,
     /// The permission group of the op itself.
     pub group: String,
+    /// #EXP-2791: what an effect op does to the world (`actClass`); None =
+    /// undeclared (or a read op): whoever asks the person treats it like an
+    /// irreversible one.
+    pub act: Option<ActClass>,
+    /// #EXP-2791: where an effect op acts. Always Some on an effect op
+    /// (`destinationMissing`), always None on a read op (`opField`).
+    pub destination: Option<OpDestination>,
+    /// #EXP-2791: a read op whose arguments reach the service (a search
+    /// text): the read is itself a way out.
+    pub arguments_leave_device: bool,
+}
+
+/// What an effect op does that cannot be taken back
+/// (packages/ede/fixtures/secrets-act.json `classes`, the one list).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActClass {
+    SendsToPeople,
+    Pays,
+    Deletes,
+    Other,
+}
+
+impl ActClass {
+    pub const ALL: &[ActClass] = &[ActClass::SendsToPeople, ActClass::Pays, ActClass::Deletes, ActClass::Other];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            ActClass::SendsToPeople => "sends_to_people",
+            ActClass::Pays => "pays",
+            ActClass::Deletes => "deletes",
+            ActClass::Other => "other",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|c| c.name() == name)
+    }
+}
+
+/// The kinds of place an effect acts on (`acts.destinationKinds`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DestinationKind {
+    /// This device only, or no single place.
+    None,
+    Room,
+    Person,
+    Repository,
+    Account,
+    Url,
+}
+
+impl DestinationKind {
+    pub const ALL: &[DestinationKind] =
+        &[DestinationKind::None, DestinationKind::Room, DestinationKind::Person, DestinationKind::Repository, DestinationKind::Account, DestinationKind::Url];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            DestinationKind::None => "none",
+            DestinationKind::Room => "room",
+            DestinationKind::Person => "person",
+            DestinationKind::Repository => "repository",
+            DestinationKind::Account => "account",
+            DestinationKind::Url => "url",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|k| k.name() == name)
+    }
+}
+
+/// An effect op's `destination`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpDestination {
+    pub kind: DestinationKind,
+    /// The param whose value is the exact id; None exactly for kind `none`.
+    pub param: Option<String>,
 }
 
 /// A port's scope by kind.
@@ -500,6 +577,14 @@ pub fn check(id: &str, body: &Value, assets: &BTreeSet<String>, text: &dyn Fn(&s
             return Err(Refusal::new("ir", format!("/body/interface/ops/{name}/result")));
         }
     }
+    // paramTwice: a param named twice would reach the script by position,
+    // and the person would be shown one value while the script used another.
+    for (name, sig) in &port_kind.ops {
+        let mut seen = std::collections::BTreeSet::new();
+        if !sig.params.iter().all(|p| seen.insert(p.name.as_str())) {
+            return Err(Refusal::new("paramTwice", name.clone()));
+        }
+    }
     // The ports, parsed (the schema made every scope well-formed).
     let mut ports = BTreeMap::new();
     for (name, p) in sorted(ports_json) {
@@ -593,6 +678,12 @@ pub fn check(id: &str, body: &Value, assets: &BTreeSet<String>, text: &dyn Fn(&s
                 max_items: sig.max_items,
                 source: if raw.get("source").is_some() { sig.source.clone() } else { vec![untrusted.clone()] },
                 group: raw["group"].as_str().unwrap_or("normal").into(),
+                act: raw["actClass"].as_str().and_then(ActClass::from_name),
+                destination: raw["destination"]["kind"]
+                    .as_str()
+                    .and_then(DestinationKind::from_name)
+                    .map(|kind| OpDestination { kind, param: raw["destination"]["param"].as_str().map(String::from) }),
+                arguments_leave_device: raw["argumentsLeaveDevice"] == true,
             },
         );
     }
@@ -607,6 +698,37 @@ pub fn check(id: &str, body: &Value, assets: &BTreeSet<String>, text: &dyn Fn(&s
         if let Some(op) = ops.values().find(|o| o.class == OpClass::Effect) {
             return Err(Refusal::new("uiEffectNotYet", op.name.clone()));
         }
+    }
+    // opField: a field of the other op class.
+    for op in ops.values() {
+        let raw = &ops_json.expect("the schema")[&op.name];
+        let others: &[&str] = match op.class {
+            OpClass::Read => &["destination", "actClass"],
+            OpClass::Effect => &["argumentsLeaveDevice"],
+        };
+        if others.iter().any(|field| raw.get(field).is_some()) {
+            return Err(Refusal::new("opField", op.name.clone()));
+        }
+    }
+    // destinationMissing
+    if let Some(op) = ops.values().find(|o| o.class == OpClass::Effect && o.destination.is_none()) {
+        return Err(Refusal::new("destinationMissing", op.name.clone()));
+    }
+    // destinationParam: one exact id the caller gave (no default, no list,
+    // nothing optional).
+    for op in ops.values() {
+        let Some(name) = op.destination.as_ref().and_then(|d| d.param.as_ref()) else { continue };
+        if !op.params.iter().any(|p| &p.name == name && matches!(p.ty, Ty::Text | Ty::Int) && p.default.is_none()) {
+            return Err(Refusal::new("destinationParam", op.name.clone()));
+        }
+    }
+    // actClassDestination: a room or a person is other people, whatever
+    // class the package claims (`other` would make it grantable for the
+    // session).
+    if let Some(op) = ops.values().find(|o| {
+        o.act == Some(ActClass::Other) && o.destination.as_ref().is_some_and(|d| matches!(d.kind, DestinationKind::Room | DestinationKind::Person))
+    }) {
+        return Err(Refusal::new("actClassDestination", op.name.clone()));
     }
     // feedOp
     let mut feeds = BTreeMap::new();

@@ -25,6 +25,7 @@ export function buildServerActorContext(
   return {
     db,
     request: new Request(`http://${tag}.local/`),
+    serverActor: true as const,
     ...(opts.viaMcp ? { viaMcp: true as const } : {}),
     session: {
       user: {

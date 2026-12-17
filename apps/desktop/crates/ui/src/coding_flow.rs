@@ -165,7 +165,15 @@ impl SettingsWriter {
     /// feedback-states.json: a failed action is a toast. A write that failed
     /// on the writer thread is toasted on the active window, on the main
     /// thread. Once per process (the hub's creation).
+    ///
+    /// Not on gpui's test scheduler (#EXP-2845): the writer is shared by the
+    /// whole test process, so a failed write in one test would wake this task
+    /// in every other running test from the `settings-writer` thread, which
+    /// the deterministic scheduler aborts on.
     pub(crate) fn toast_failures(&self, cx: &mut App) {
+        if cx.is_test() {
+            return;
+        }
         let failures = self.failures();
         cx.spawn(async move |cx| {
             while let Ok(err) = failures.recv_async().await {
@@ -2085,6 +2093,27 @@ mod tests {
         });
         holder.join().unwrap();
         assert!(waited < std::time::Duration::from_millis(500), "the save waited {waited:?} on the lock");
+        // The queued write lands before its directory goes.
+        wait_current(&SettingsWriter::global());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #EXP-2845: a write that fails on the `settings-writer` thread never
+    /// wakes a task on gpui's test scheduler ("Your test is not
+    /// deterministic" took the whole test binary down).
+    #[gpui::test]
+    fn a_failed_write_never_wakes_the_test_scheduler(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("exp-settings-wake-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let blocker = dir.join("not-a-dir");
+        std::fs::write(&blocker, "x").unwrap();
+        let writer = SettingsWriter::new();
+        cx.update(|cx| writer.toast_failures(cx));
+        cx.run_until_parked();
+        writer.save(&blocker.join("settings.json"), Settings::default());
+        wait_current(&writer);
+        cx.run_until_parked();
+        assert!(writer.failures().try_recv().is_ok(), "the failure stays queued");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

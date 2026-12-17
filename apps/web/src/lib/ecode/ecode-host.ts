@@ -119,7 +119,7 @@ export const pgEcodeHost: EcodeHost = {
     // The `pr_opened` event: what GitHub's `opened` webhook records (the
     // issues its branch, title and body name). The in-app opener's own
     // record then gives the row its chat (pr-sync's "webhook first" path).
-    const links = await findPrLinkIssueIds(repo.fullName, { head: pr.head, title: pr.title, body: pr.body })
+    const links = await findPrLinkIssueIds([teamId], { head: pr.head, title: pr.title, body: pr.body })
     await recordPullRequestOpened({
       teamId,
       rootSessionId: null,
@@ -196,7 +196,7 @@ export const pgEcodeHost: EcodeHost = {
         case `pushed`: {
           // GitHub's `push` webhook: the session on that branch gets the credit.
           const { attributePush } = await import(`@/lib/sessions/push-attribution`)
-          await attributePush({ fullName: repo.fullName, branch: event.branch }).catch(() => null)
+          await attributePush({ repositoryIds: [repo.id], branch: event.branch }).catch(() => null)
           // #EXP-1617: and our CI plans its runs (fire and forget).
           const { onEcodePush } = await import(`@/lib/ci/triggers`)
           onEcodePush({ repositoryId: repo.id, branch: event.branch, sha: event.sha })

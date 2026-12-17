@@ -987,6 +987,16 @@ fn vs_shadow(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) ins
         geometry.origin -= vec2<f32>(margin);
         geometry.size += 2.0 * vec2<f32>(margin);
     }
+    // Exponential patch (#EXP-2555): rasterize only the part inside the
+    // content mask (plus a pixel, so no pixel the clip keeps is lost to the
+    // rasterizer's edge rule): outside it every fragment returned nothing,
+    // after running the gaussian's four samples. A window's drop shadow
+    // painted in rim strips shaded the whole window otherwise.
+    let lo = max(geometry.origin, shadow.content_mask.origin - vec2<f32>(1.0));
+    let hi = min(geometry.origin + geometry.size,
+        shadow.content_mask.origin + shadow.content_mask.size + vec2<f32>(1.0));
+    geometry.origin = lo;
+    geometry.size = max(hi - lo, vec2<f32>(0.0));
 
     var out = ShadowVarying();
     out.position = to_device_position(unit_vertex, geometry);
@@ -1052,6 +1062,14 @@ struct PathRasterizationVertex {
     st_position: vec2<f32>,
     color: Background,
     bounds: Bounds,
+    // Exponential patch (#EXP-2555): where the batch's intermediate texture
+    // sits in the frame (origin) and its size, in device pixels.
+    canvas: Bounds,
+}
+
+fn to_canvas_position(position: vec2<f32>, canvas: Bounds) -> vec4<f32> {
+    let device_position = (position - canvas.origin) / canvas.size * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0);
+    return vec4<f32>(device_position, 0.0, 1.0);
 }
 
 
@@ -1069,7 +1087,7 @@ fn vs_path_rasterization(@builtin(vertex_index) vertex_id: u32) -> PathRasteriza
     let v = load_path_vertex(vertex_id);
 
     var out = PathRasterizationVarying();
-    out.position = to_device_position_impl(v.xy_position);
+    out.position = to_canvas_position(v.xy_position, v.canvas);
     out.st_position = v.st_position;
     out.vertex_id = vertex_id;
     out.clip_distances = distance_from_clip_rect_impl(v.xy_position, v.bounds);
@@ -1104,7 +1122,7 @@ fn fs_path_rasterization(input: PathRasterizationVarying) -> @location(0) vec4<f
         background.solid,
         background.colors,
     );
-    let color = gradient_color(background, input.position.xy, bounds,
+    let color = gradient_color(background, input.position.xy + v.canvas.origin, bounds,
         prepared_gradient.solid, prepared_gradient.color0, prepared_gradient.color1);
     return vec4<f32>(color.rgb * color.a * alpha, color.a * alpha);
 }
@@ -1113,6 +1131,9 @@ fn fs_path_rasterization(input: PathRasterizationVarying) -> @location(0) vec4<f
 
 struct PathSprite {
     bounds: Bounds,
+    // Exponential patch (#EXP-2555): the intermediate texture's place in
+    // the frame, as in `PathRasterizationVertex`.
+    canvas: Bounds,
 }
 
 
@@ -1129,7 +1150,7 @@ fn vs_path(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) insta
     let device_position = to_device_position(unit_vertex, sprite.bounds);
     // For screen-space intermediate texture, convert screen position to texture coordinates
     let screen_position = sprite.bounds.origin + unit_vertex * sprite.bounds.size;
-    let texture_coords = screen_position / globals.viewport_size;
+    let texture_coords = (screen_position - sprite.canvas.origin) / sprite.canvas.size;
 
     var out = PathVarying();
     out.position = device_position;
@@ -1141,7 +1162,11 @@ fn vs_path(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) insta
 @fragment
 fn fs_path(input: PathVarying) -> @location(0) vec4<f32> {
     let sample = textureSample(t_sprite, s_sprite, input.texture_coords);
-    return sample;
+    // Exponential patch (#EXP-2555): the canvas holds only what the batch
+    // shows; past its edge nothing was rasterized (a merged sprite spans
+    // the gaps between its paths).
+    let inside = all(input.texture_coords >= vec2<f32>(0.0)) && all(input.texture_coords <= vec2<f32>(1.0));
+    return select(vec4<f32>(0.0), sample, inside);
 }
 
 // --- underlines --- //

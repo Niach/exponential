@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { FORMER_NAMES_MAX, formerNamesOf, nextFormerNames, renamedRepoSlug, repositorySlugFor, repositorySlugPart } from "@/lib/ecode/repo-names"
+import { FORMER_NAMES_MAX, formerNamesOf, gitBranchName, nextFormerNames, renamedRepoSlug, repositorySlugFor, repositorySlugPart } from "@/lib/ecode/repo-names"
 
 // #EXP-2745: what a hosted repository's rename computes.
 
@@ -21,6 +21,17 @@ describe(`repositorySlugFor`, () => {
   it(`falls back to the whole owner/name, then the id's first 8`, () => {
     expect(repositorySlugFor(`exponential/exponential`, id, new Set([`exponential`]))).toBe(`exponential-exponential`)
     expect(repositorySlugFor(`a/b`, id, new Set([`b`, `a-b`]))).toBe(`a-b-78c46eba`)
+  })
+})
+
+describe(`gitBranchName`, () => {
+  const ok = (name: string) => gitBranchName.safeParse(name).success
+  it(`takes what git takes as a branch`, () => {
+    for (const name of [`main`, `release/1.2`, `fix#12`, `a+b`, `dependabot/npm/@types/node`, `größe`]) expect(ok(name), name).toBe(true)
+  })
+  it(`refuses what it does not`, () => {
+    for (const name of [``, `a..b`, `../x`, `/a`, `a/`, `a//b`, `a/.b`, `.a`, `a.`, `a.lock`, `a b`, `a?b`, `a:b`, `a~1`, `a^`, `a*`, `a[b`, `a\\b`, `@`, `a@{1}`, `-a`, `a\nb`, `x`.repeat(256)])
+      expect(ok(name), JSON.stringify(name)).toBe(false)
   })
 })
 

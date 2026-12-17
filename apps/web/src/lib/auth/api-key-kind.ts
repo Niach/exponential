@@ -34,6 +34,7 @@
 import { and, eq } from "drizzle-orm"
 import { TRPCError } from "@trpc/server"
 import { apikeys } from "@/db/auth-schema"
+import { logSignInEvent } from "@/lib/auth/sign-in-log"
 import type { Context } from "@/lib/trpc"
 
 // #EXP-2161 (member-space.json, THE CREDENTIAL): `space` = a member space's
@@ -65,6 +66,42 @@ export interface ApiKeyMetadata {
   sessionId?: string | null
   /** #EXP-2161: the member space the key belongs to (`null` = none). */
   spaceId?: string | null
+}
+
+/** The api-key plugin's `defaultPrefix` (lib/auth/index.ts): every key has it. */
+export const API_KEY_PREFIX = `expu_`
+
+/** Pure: is this an API key's token, not a sign-in's? */
+export function isApiKeyToken(token: unknown): boolean {
+  return typeof token === `string` && token.slice(0, API_KEY_PREFIX.length).toLowerCase() === API_KEY_PREFIX
+}
+
+/** Pure: the API key in an `Authorization: Bearer` header, else null. */
+function bearerApiKey(headers: Headers): string | null {
+  const bearer = headers.get(`authorization`)?.match(/^\s*Bearer\s+(.*)$/i)?.[1]?.trim()
+  if (!bearer) return null
+  if (isApiKeyToken(bearer)) return bearer
+  try {
+    const decoded = decodeURIComponent(bearer)
+    return isApiKeyToken(decoded) ? decoded : null
+  } catch {
+    return null
+  }
+}
+
+/** Pure: THE answer to "which API key does this request carry", for the
+ * api-key plugin, the account routes and every guard: `x-api-key`, else the
+ * Bearer; an empty header is no key. */
+export function presentedApiKey(headers: Headers | null | undefined): string | null {
+  if (!headers) return null
+  return headers.get(`x-api-key`)?.trim() || bearerApiKey(headers)
+}
+
+/** Pure: does the request carry two different API keys? No route takes that. */
+export function presentsTwoApiKeys(headers: Headers | null | undefined): boolean {
+  if (!headers) return false
+  const bearer = bearerApiKey(headers)
+  return bearer !== null && presentedApiKey(headers) !== bearer
 }
 
 const UNSCOPED_PERSONAL: ApiKeyMetadata = { kind: `personal`, scope: null }
@@ -179,12 +216,14 @@ export async function isAgentApiKeySession(
   return (await apiKeySessionKind(db, session)) === `agent`
 }
 
-/** True when the request authenticated with ANY `expu_` key (a person's or
- * an agent's), never with a browser/native session. */
+/** True when the session belongs to ANY `expu_` key (a person's or an
+ * agent's), never a browser/native sign-in: its token or its `apikeys` row
+ * says so. An MCP tool's context has a session of its own (`ctx.viaMcp`). */
 export async function isApiKeySession(
   db: Context[`db`],
   session: NonNullable<Context[`session`]>
 ): Promise<boolean> {
+  if (isApiKeyToken(session.session?.token)) return true
   return (await apiKeySessionKind(db, session)) !== null
 }
 
@@ -195,6 +234,12 @@ export async function isApiKeySession(
 // (lib/auth/sign-in-methods.ts) answers with the same code and message.
 export const API_KEY_IDENTITY_CODE = `API_KEY_CANNOT_CHANGE_IDENTITY`
 export const API_KEY_IDENTITY_MESSAGE = `Sign-in methods and the account email can only be changed from a signed-in browser or app, not with an API key.`
+
+// The account routes take a signed-in browser or app (#EXP-2864).
+export const API_KEY_NOT_ACCEPTED_CODE = `API_KEY_NOT_ACCEPTED`
+export const API_KEY_NOT_ACCEPTED_MESSAGE = `This needs a signed-in browser or app. An API key is not accepted here.`
+
+export const TWO_API_KEYS_MESSAGE = `This request carries two different API keys. Send one.`
 
 /** tRPC flavour: refuse an identity-changing mutation reached with a key. */
 export async function assertNotApiKeySession(
@@ -207,6 +252,18 @@ export async function assertNotApiKeySession(
       message: API_KEY_IDENTITY_MESSAGE,
     })
   }
+}
+
+/** tRPC flavour: for what only a signed-in browser or app may do. FORBIDDEN,
+ * so no client reads it as an ended session. */
+export async function assertSignedIn(
+  db: Context[`db`],
+  session: NonNullable<Context[`session`]>,
+  where: string
+): Promise<void> {
+  if (!(await isApiKeySession(db, session))) return
+  logSignInEvent({ kind: `key-refused`, where, userId: session.user.id, keyId: session.session.id })
+  throw new TRPCError({ code: `FORBIDDEN`, message: API_KEY_NOT_ACCEPTED_MESSAGE })
 }
 
 /** tRPC flavour: refuse the agent's own key (a person's key passes). */

@@ -108,6 +108,9 @@ pub struct MentionInput {
     /// composer turns it OFF — it lives inside a glass card that already owns
     /// the chrome, and a nested box-in-box read as two stacked inputs.
     appearance: bool,
+    /// #EXP-2841: fill the parent's height (the expanded New composer): the
+    /// text box takes the room and scrolls inside itself.
+    fill: bool,
     _subscription: Subscription,
 }
 
@@ -134,6 +137,7 @@ impl MentionInput {
             pending_typeahead: None,
             typeahead_gate: TypeaheadGate::default(),
             appearance: true,
+            fill: false,
             _subscription: subscription,
         }
     }
@@ -142,6 +146,15 @@ impl MentionInput {
     /// the host's card supplies both.
     pub fn set_appearance(&mut self, appearance: bool) {
         self.appearance = appearance;
+    }
+
+    /// #EXP-2841: fill the parent's height instead of growing with the text
+    /// (the expanded New composer's description).
+    pub fn set_fill(&mut self, fill: bool, cx: &mut gpui::Context<Self>) {
+        if self.fill != fill {
+            self.fill = fill;
+            cx.notify();
+        }
     }
 
     /// The completion source (re-pointed on issue/team change; `None`
@@ -500,6 +513,7 @@ impl Render for MentionInput {
             .key_context("MentionInput")
             .relative()
             .w_full()
+            .when(self.fill, |this| this.h_full().min_h_0())
             .capture_action(cx.listener(Self::on_move_up))
             .capture_action(cx.listener(Self::on_move_down))
             .capture_action(cx.listener(Self::on_escape))
@@ -509,7 +523,12 @@ impl Render for MentionInput {
             // wrapper is a flex ROW — without an explicit width an empty
             // input collapses to its content (the tiny comment composer,
             // EXP-67).
-            .child(Textarea::new(&self.input).w_full().appearance(self.appearance))
+            .child(
+                Textarea::new(&self.input)
+                    .w_full()
+                    .when(self.fill, |this| this.h(gpui::relative(1.)))
+                    .appearance(self.appearance),
+            )
             .child(
                 canvas(
                     move |element_bounds, _, _| bounds.set(element_bounds),

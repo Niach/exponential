@@ -53,6 +53,9 @@ vi.mock(`@/lib/auth`, () => ({
 
 import { mcpGrantsRouter } from "@/lib/trpc/mcp-grants"
 
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+
 const REDIRECT = `https://client.example/cb?code=x`
 const WS1 = `11111111-1111-4111-8111-111111111111`
 const WS2 = `22222222-2222-4222-8222-222222222222`

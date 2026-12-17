@@ -273,6 +273,8 @@ pub fn run_ended(session_id: &str, ended: bool) {
     // #EXP-2524: the run's `generate_ui` grant dies with it too (the
     // engine's run end calls only this of the coding-side revokes).
     crate::genui_tool::revoke(session_id);
+    // #EXP-2791: and so do its provider tools.
+    crate::provider_mount::revoke(session_id, ended);
     let (Some(Ok(hub)), Ok(session)) = (HUB.get(), SessionId::new(session_id)) else {
         return;
     };

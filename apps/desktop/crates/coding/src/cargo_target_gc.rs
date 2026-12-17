@@ -690,10 +690,32 @@ fn profile_dirs(target: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// A file lock given back by an explicit unlock when dropped (#EXP-2846).
+/// Closing the file is not enough: a child another thread forked meanwhile
+/// shares the open file until it execs (`O_CLOEXEC` acts no sooner), and the
+/// lock would stay taken that long with nobody holding it.
+#[derive(Debug)]
+pub(crate) struct HeldLock(File);
+
+impl HeldLock {
+    /// `None` = somebody else holds it.
+    pub(crate) fn try_take(file: File) -> Option<Self> {
+        file.try_lock().ok()?;
+        Some(Self(file))
+    }
+}
+
+impl Drop for HeldLock {
+    fn drop(&mut self) {
+        // A failure leaves it to the close right after.
+        let _ = self.0.unlock();
+    }
+}
+
 /// All of the profile's cargo locks, held until dropped; `None` = a build
 /// holds one (or one can't be opened). Lock files an older cargo never
 /// made are skipped.
-pub(crate) fn try_lock_profile(profile: &Path) -> Option<Vec<File>> {
+pub(crate) fn try_lock_profile(profile: &Path) -> Option<Vec<HeldLock>> {
     let mut held = Vec::new();
     for name in LOCK_FILES {
         let path = profile.join(name);
@@ -701,8 +723,7 @@ pub(crate) fn try_lock_profile(profile: &Path) -> Option<Vec<File>> {
             continue;
         }
         let file = OpenOptions::new().read(true).write(true).open(path).ok()?;
-        file.try_lock().ok()?;
-        held.push(file);
+        held.push(HeldLock::try_take(file)?);
     }
     Some(held)
 }
@@ -1159,6 +1180,20 @@ mod tests {
         let started = Instant::now();
         retry_skipped(vec![debug.clone()], poll, Instant::now() + Duration::from_secs(30), &mut |_| None);
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    /// #EXP-2846: a duplicate shares the lock exactly as a forked child's
+    /// inherited descriptor does; dropping ours must still free it.
+    #[test]
+    fn a_dropped_lock_is_free_though_a_forked_child_still_has_the_file() {
+        let tmp = temp_dir("inherited");
+        let debug = seed(&tmp.0).join("debug");
+        let held = try_lock_profile(&debug).unwrap();
+        assert!(!held.is_empty());
+        let inherited: Vec<File> = held.iter().map(|lock| lock.0.try_clone().unwrap()).collect();
+        assert!(try_lock_profile(&debug).is_none(), "held");
+        drop(held);
+        assert!(try_lock_profile(&debug).is_some(), "free though {} files are still open", inherited.len());
     }
 
     #[test]

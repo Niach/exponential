@@ -1,0 +1,5 @@
+# While this file exists, a desktop-v* release ships Linux and Windows only
+# (.github/scripts/desktop-release-files.sh). Part of the next macOS release:
+# delete this file, then advertise the new desktop version.
+reason: The macOS build follows in a later release.
+macos-version: 0.14.210
