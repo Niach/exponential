@@ -17,7 +17,9 @@
 //!
 //! Every key is an #EDE-237 window key (`ede_windows::window_key`'s
 //! scheme), so a row's press is the bus's `page {key}`. Rebuilt ~100 ms
-//! after any synced change; [`FeedBoard::set`] drops an equal object.
+//! after any synced change, at most a tenth of the main thread under load
+//! (#PERF-41, [`crate::duty_cycle`]); [`FeedBoard::set`] drops an equal
+//! object.
 
 use std::{
     collections::HashMap,
@@ -252,6 +254,10 @@ pub(crate) fn account_value(name: Option<&str>, email: &str) -> Value {
 
 struct Publisher {
     pending: bool,
+    /// #PERF-41: the next rebuild waits until then ([`crate::duty_cycle`]):
+    /// under load a rebuild costs 100-200 ms of the main thread, and a
+    /// synced change every 100 ms rebuilt back to back.
+    next_at: Option<std::time::Instant>,
     /// #EDE-239: a [`TRACE_REFRESH`] rebuild is on its way.
     ticking: bool,
     _subscriptions: Vec<Subscription>,
@@ -266,13 +272,17 @@ pub(crate) fn install(cx: &mut App) {
     if !crate::ede_component::is_component() || cx.has_global::<Feeds>() {
         return;
     }
+    start(cx);
+}
+
+fn start(cx: &mut App) {
     let Some(store) = Store::try_global(cx) else { return };
     let collections = store.collections().clone();
     let state = store.state();
     let publisher = cx.new(|cx: &mut Context<Publisher>| {
         let mut subscriptions = collections.observe_all_with(cx, |this: &mut Publisher, cx| this.schedule(cx));
         subscriptions.push(cx.observe(&state, |this: &mut Publisher, _, cx| this.schedule(cx)));
-        let mut this = Publisher { pending: false, ticking: false, _subscriptions: subscriptions };
+        let mut this = Publisher { pending: false, next_at: None, ticking: false, _subscriptions: subscriptions };
         this.schedule(cx);
         this
     });
@@ -285,11 +295,16 @@ impl Publisher {
             return;
         }
         self.pending = true;
+        let now = cx.background_executor().now();
+        let wait = self.next_at.and_then(|at| at.checked_duration_since(now)).map_or(DEBOUNCE, |wait| wait.max(DEBOUNCE));
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(DEBOUNCE).await;
+            cx.background_executor().timer(wait).await;
             let Ok((mut feeds, reads)) = this.update(cx, |this, cx| {
                 this.pending = false;
-                gather(cx)
+                let started = std::time::Instant::now();
+                let gathered = gather(cx);
+                this.next_at = crate::duty_cycle::next_run(started.elapsed(), cx.background_executor().now());
+                gathered
             }) else {
                 return;
             };
@@ -328,6 +343,7 @@ fn gather(cx: &mut App) -> (Value, Vec<crate::ede_sessions::TraceRead>) {
         return (json!({"tree": [], "recents": [], "assistant": null, "account": account, "onLocal": on_local, "sessions": []}), Vec::new());
     }
     // The sidebar with every team, folder and Devices open.
+    let sidebar_span = tracing::trace_span!("feeds.sidebar").entered();
     let mut input: IdeSidebarInput = crate::shell_regions::sidebar_input(cx);
     input.devices_open = true;
     input.closed.clear();
@@ -336,10 +352,13 @@ fn gather(cx: &mut App) -> (Value, Vec<crate::ede_sessions::TraceRead>) {
         team.open = true;
     }
     let sidebar = uicore_model::ide::ide_sidebar(&input);
+    drop(sidebar_span);
+    let recents_span = tracing::trace_span!("feeds.recents").entered();
     let recents: Vec<Value> = crate::session_data::chats_model_all(cx).list.rows.iter().take(RECENTS_MAX).map(recent_item).collect();
-    let needs_rows = crate::needs_you::rows_in_all_teams(cx);
+    drop(recents_span);
+    let needs_rows = tracing::trace_span!("feeds.needs_you").in_scope(|| crate::needs_you::rows_in_all_teams(cx));
     let needs_you = needs_you_items(&needs_rows);
-    let (sessions, reads) = crate::ede_sessions::gather(&input, &needs_rows, cx);
+    let (sessions, reads) = tracing::trace_span!("feeds.sessions").in_scope(|| crate::ede_sessions::gather(&input, &needs_rows, cx));
     let team_images: HashMap<String, String> = collections
         .teams
         .read(cx)
@@ -351,6 +370,7 @@ fn gather(cx: &mut App) -> (Value, Vec<crate::ede_sessions::TraceRead>) {
     // #EDE-306: a Local desktop's agent is not the member's Assistant: none
     // while on one (the shell keeps the login's), and the page key is the
     // holder's own resolver (`session_bus::ASSISTANT_KEY`).
+    let _assistant_span = tracing::trace_span!("feeds.assistant").entered();
     let assistant = assistant_row.filter(|_| !on_local).map(|assistant| {
         let conversation = crate::session_data::my_conversation(&assistant.id, cx);
         let messages = conversation
@@ -564,5 +584,124 @@ mod tests {
     fn the_account_names_itself() {
         assert_eq!(account_value(Some("Danny"), "danny@x.at"), json!({"name": "Danny", "login": "danny", "email": "danny@x.at"}));
         assert_eq!(account_value(Some(" "), "a@b"), json!({"name": "a@b", "login": "a", "email": "a@b"}));
+    }
+
+    /// #PERF-41: ede.feeds' derive ([`gather`]) on the lag bench's account
+    /// (~820 roots, ~4,100 sessions), idle and under load. DESKTOP-53 hung
+    /// 2.7 s in it (`sidebar_agents_in_team`, a futex) while enet catch-up
+    /// passes churned the allocator. `EXP_LAG_STRESS` = busy threads (as
+    /// the lag bench), `EXP_FEEDS_CHURN` = threads that allocate and free
+    /// like a catch-up pass (small rows and 90-360 KB buffers), with the
+    /// app's 4-arena cap. Prints p50/p95/max per derive and where it went.
+    ///
+    /// ```sh
+    /// EXP_LAG_STRESS=all EXP_FEEDS_CHURN=8 cargo test -p ui --release --lib feeds_bench -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "a release bench: run with --ignored --nocapture"]
+    fn feeds_bench() {
+        use std::time::Instant;
+        // The app's allocator (`app::allocator::tune`): before any thread.
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        unsafe {
+            libc::mallopt(libc::M_ARENA_MAX, 4);
+            libc::mallopt(libc::M_MMAP_THRESHOLD, 256 * 1024);
+            libc::mallopt(libc::M_TRIM_THRESHOLD, 1024 * 1024);
+        }
+        let (spans, _guard) = crate::span_clock::SpanClock::install();
+        let (mut cx, _window, _dir) = crate::lag_bench::open_shell(crate::lag_bench::seed_shapes_of(crate::lag_bench::ROOTS, crate::lag_bench::RUNS));
+        println!("[feeds] stress: {} busy threads", crate::lag_bench::stress());
+        let churn: usize = std::env::var("EXP_FEEDS_CHURN").ok().and_then(|n| n.parse().ok()).unwrap_or(0);
+        for seed in 0..churn {
+            std::thread::spawn(move || {
+                // At nice 10, as the sync and engine threads run
+                // (`thread_priority::background`).
+                #[cfg(target_os = "linux")]
+                unsafe {
+                    libc::setpriority(libc::PRIO_PROCESS, libc::syscall(libc::SYS_gettid) as libc::id_t, 10);
+                }
+                let mut ring: std::collections::VecDeque<Vec<u8>> = std::collections::VecDeque::new();
+                let mut x = 0x9e3779b97f4a7c15u64.wrapping_mul(seed as u64 + 1);
+                loop {
+                    x ^= x << 13;
+                    x ^= x >> 7;
+                    x ^= x << 17;
+                    let size = if x % 64 == 0 { 90_000 + (x as usize >> 8) % 270_000 } else { 16 + (x as usize >> 8) % 512 };
+                    ring.push_back(std::hint::black_box(vec![x as u8; size]));
+                    if ring.len() > 4096 {
+                        ring.pop_front();
+                    }
+                }
+            });
+        }
+        println!("[feeds] churn: {churn} allocating threads");
+        let signed_in = cx.update(|cx| crate::queries::active_account(cx).is_some());
+        assert!(signed_in, "the bench's account is signed in");
+        spans.reset();
+        let mut feeds = Vec::new();
+        let mut agents = Vec::new();
+        let mut size = 0;
+        for _ in 0..40 {
+            let started = Instant::now();
+            let (value, _) = cx.update(|cx| gather(cx));
+            feeds.push(started.elapsed().as_secs_f64() * 1e3);
+            size = value.to_string().len();
+            let started = Instant::now();
+            cx.update(|cx| {
+                for t in 0..4 {
+                    std::hint::black_box(crate::session_data::sidebar_agents_in_team(&format!("t{t}"), cx));
+                }
+            });
+            agents.push(started.elapsed().as_secs_f64() * 1e3);
+        }
+        println!("[feeds] feeds JSON: {size} bytes");
+        println!("[feeds] gather: {}", crate::lag_bench::stats(&feeds));
+        crate::lag_bench::summary("ede.feeds gather", &feeds);
+        println!("[feeds] sidebar_agents_in_team ×4 teams: {}", crate::lag_bench::stats(&agents));
+        crate::lag_bench::summary("sidebar_agents_in_team x4", &agents);
+        println!("[feeds] self time: {}", spans.top(20));
+        // The allocator alone: 2,000 rounds of 64 small allocations on this
+        // thread (what a derive does between its reads), the slowest rounds.
+        let mut rounds = Vec::new();
+        for _ in 0..2_000 {
+            let started = Instant::now();
+            let held: Vec<Vec<u8>> = (0..64).map(|n| std::hint::black_box(vec![n as u8; 24 + n * 8])).collect();
+            drop(std::hint::black_box(held));
+            rounds.push(started.elapsed().as_secs_f64() * 1e3);
+        }
+        println!("[feeds] 64 small allocations: {}", crate::lag_bench::stats(&rounds));
+        crate::lag_bench::summary("64 allocations", &rounds);
+
+        // #PERF-41: a sync storm (a session row written every 25 ms for 10 s
+        // of the clock, what catch-up passes and CI deliver) with the
+        // publisher running: its rebuilds and their main-thread time,
+        // without the duty cycle (before) and with it.
+        cx.update(|cx| start(cx));
+        for cycle in [false, true] {
+            crate::duty_cycle::enable_for_test(cycle);
+            cx.advance_clock(std::time::Duration::from_secs(2));
+            crate::lag_bench::drain(&mut cx);
+            spans.reset();
+            let started = Instant::now();
+            for step in 0..400 {
+                cx.update(|cx| {
+                    let sessions = sync::Store::global(cx).collections().sessions.clone();
+                    crate::lag_bench::seed_rows(
+                        &sessions,
+                        vec![json!({
+                            "id": "s0-1", "team_id": "t0", "root_id": "s0-1", "user_id": "u1", "status": "idle", "busy": false, "shared": true, "cli": "claude",
+                            "created_at": crate::lag_bench::at(1), "updated_at": crate::lag_bench::at(1_000 + step), "title": format!("Storm {step}"),
+                        })],
+                        cx,
+                    );
+                });
+                cx.advance_clock(std::time::Duration::from_millis(25));
+                crate::lag_bench::drain(&mut cx);
+            }
+            let wall = started.elapsed().as_secs_f64() * 1e3;
+            let busy = spans.inclusive_ms("ede.feeds");
+            println!("[feeds] storm duty_cycle={cycle}: {} rebuilds in 10 s of clock, {busy:.0} ms in ede.feeds of {wall:.0} ms wall ({:.0} %)", spans.entries("ede.feeds"), 100. * busy / wall);
+            println!("[lag-summary] storm rebuild ms duty_cycle={cycle}\t{busy:.0}\t{}\t{wall:.0}\t0", spans.entries("ede.feeds"));
+        }
     }
 }

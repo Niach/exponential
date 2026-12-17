@@ -1,0 +1,47 @@
+// #EXP-2688: Maven Central through Google's mirror of it, for every build
+// (included builds too) on a GitHub-hosted runner; gradle-home installs it in
+// ~/.gradle/init.d. Every cold-fill failure was Central (repo.maven.apache.org)
+// answering 429 or nothing: the plugin markers (kotlin.plugin.compose,
+// roborazzi) and Robolectric's android-all come from Central, and the Gradle
+// Plugin Portal redirects such artifacts to Central too, so all three sources
+// of "Plugin [...] was not found" failed together, retries included
+// (2026-12-17, trains 9520 and 9522, when the seed had been evicted). Gradle
+// stops at a repository that ERRORS instead of falling through, so the mirror
+// takes Central's place (same artifacts, same checksums, Google Cloud Storage:
+// no rate limit), and Central itself goes last, for a release the mirror has
+// not synced yet (a 404 does fall through).
+// run-binding-tests.sh fetches its jars from the same mirror.
+
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+def central = 'https://repo.maven.apache.org/maven2/'
+
+def viaMirror = { RepositoryHandler repos ->
+    repos.withType(MavenArtifactRepository).configureEach { repo ->
+        if (repo.name == 'MavenRepo' && repo.url.toString() == central) {
+            repo.url = mirror
+        }
+    }
+}
+def centralLast = { RepositoryHandler repos ->
+    if (repos.any { it.name == 'MavenRepo' } && !repos.any { it.name == 'MavenCentralDirect' }) {
+        repos.maven { name = 'MavenCentralDirect'; url = central }
+    }
+}
+
+beforeSettings { settings ->
+    viaMirror(settings.pluginManagement.repositories)
+    viaMirror(settings.dependencyResolutionManagement.repositories)
+    viaMirror(settings.buildscript.repositories)
+}
+settingsEvaluated { settings ->
+    centralLast(settings.pluginManagement.repositories)
+    centralLast(settings.dependencyResolutionManagement.repositories)
+}
+// A build that declares its repositories in the project instead of settings.
+allprojects {
+    viaMirror(buildscript.repositories)
+    viaMirror(repositories)
+    afterEvaluate {
+        centralLast(repositories)
+    }
+}

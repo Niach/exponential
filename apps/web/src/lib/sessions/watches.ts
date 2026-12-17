@@ -4,6 +4,7 @@ import { spaceReachCondition } from "@/lib/spaces/grant"
 import { and, asc, eq, inArray, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm"
 import { TRPCError } from "@trpc/server"
 import { checksWakeState, checksWakeText, isFailingCheck } from "@exp/domain-contract/pr-checks"
+import { gatingRows, mirrorWarning } from "@/lib/ci/mirror-names"
 import { parseSessionWatchSpec, UUID_RE, type SessionWatchSpec } from "@exp/db-schema/domain"
 import { contract } from "@exp/domain-contract"
 import { db } from "@/db/connection"
@@ -345,12 +346,14 @@ async function settledAtHead(
   const rows = await tx.select().from(pullRequestChecks).where(eq(pullRequestChecks.pullRequestId, pr.id))
   const head = pr.headSha ?? rows[0]?.headSha ?? null
   if (!head || rows.length === 0 || rows.some((row) => row.headSha !== head)) return null
-  const wake = checksWakeState(rows, rows.filter((row) => row.required).map((row) => row.name))
+  const required = rows.filter((row) => row.required).map((row) => row.name)
+  // #EXP-2857: a `github …` check neither fails nor delays the wake.
+  const wake = checksWakeState(gatingRows(rows, required), required)
   if (!wake) return null
   const failing = wake.gated
     .filter((row) => isFailingCheck(row) && row.conclusion !== `cancelled`)
     .map((row) => ({ name: row.name, detailsUrl: row.detailsUrl }))
-  return { text: checksWakeText(pr.number, wake.state, failing), settled: `${head}:${wake.state}` }
+  return { text: `${checksWakeText(pr.number, wake.state, failing)}${mirrorWarning(rows, required)}`, settled: `${head}:${wake.state}` }
 }
 
 /** The EVENT watches of parsed `wakeOn` entries resolved against the watcher's tree teams (the session ids stay
