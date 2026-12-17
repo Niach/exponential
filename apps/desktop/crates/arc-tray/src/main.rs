@@ -5,6 +5,8 @@
 
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 
+#[cfg(target_os = "macos")]
+mod login;
 mod tray;
 
 use std::cell::{Cell, RefCell};
@@ -298,6 +300,11 @@ impl Tray {
                 if state["package"].is_object() {
                     return self.install(&state["package"], cx);
                 }
+                // Set up: from now on it opens at sign-in.
+                #[cfg(target_os = "macos")]
+                if state["settings"]["paired"] == true {
+                    login::open_at_login();
+                }
                 *self.state.borrow_mut() = state;
                 self.show(cx);
             }
@@ -312,6 +319,9 @@ impl Tray {
                 .detach();
             }
             Inbound::Action(action) => self.act(&action, cx),
+            // Opened again: the popup hangs from the icon all the same.
+            #[cfg(not(target_os = "linux"))]
+            Inbound::Icon(None) if self.setup.window.get().is_none() => self.open_popup(tray::at(), cx),
             Inbound::Icon(at) => match self.setup.window.get() {
                 Some(window) => {
                     let _ = window.update(cx, |_, window, _| window.activate_window());
@@ -329,11 +339,9 @@ impl Tray {
 fn place(at: Option<(f32, f32)>, size: gpui::Size<Pixels>, cx: &App) -> (WindowKind, Bounds<Pixels>) {
     const GAP: f32 = 8.0;
     let at = at.filter(|at| *at != (0.0, 0.0));
-    let screens = cx.displays();
-    let screen = at
-        .and_then(|(x, y)| screens.iter().find(|screen| screen.bounds().contains(&point(px(x), px(y)))).cloned())
-        .or_else(|| cx.primary_display());
-    let Some(screen) = screen.map(|screen| screen.bounds()) else {
+    let (screens, primary) = screens(cx);
+    let screen = at.and_then(|(x, y)| screens.iter().find(|screen| screen.contains(&point(px(x), px(y)))).copied()).or(primary);
+    let Some(screen) = screen else {
         return (WindowKind::Normal, Bounds { origin: Point::default(), size });
     };
     let top = match at {
@@ -365,6 +373,22 @@ fn place(at: Option<(f32, f32)>, size: gpui::Size<Pixels>, cx: &App) -> (WindowK
     let x = x.min(screen.right() - size.width - px(GAP)).max(screen.left() + px(GAP));
     let y = y.min(screen.bottom() - size.height - px(GAP)).max(screen.top() + px(GAP));
     (WindowKind::Normal, Bounds { origin: point(x, y), size })
+}
+
+/// Every screen, and the main one. A window without a display is placed
+/// on the main one, at these coordinates.
+#[cfg(not(target_os = "macos"))]
+fn screens(cx: &App) -> (Vec<Bounds<Pixels>>, Option<Bounds<Pixels>>) {
+    (cx.displays().iter().map(|screen| screen.bounds()).collect(), cx.primary_display().map(|screen| screen.bounds()))
+}
+
+/// gpui's displays on macOS each have their origin at 0; a window without a
+/// display takes these, the screen with the menu bar's top left at 0.
+#[cfg(target_os = "macos")]
+fn screens(_: &App) -> (Vec<Bounds<Pixels>>, Option<Bounds<Pixels>>) {
+    let screens: Vec<_> = tray::screens().into_iter().map(|(bounds, _)| bounds).collect();
+    let primary = screens.first().copied();
+    (screens, primary)
 }
 
 /// A window's content.
@@ -406,10 +430,34 @@ impl Render for View {
     }
 }
 
+/// What went wrong, on stderr.
+struct Stderr;
+
+impl log::Log for Stderr {
+    fn enabled(&self, metadata: &log::Metadata) -> bool {
+        metadata.level() <= log::Level::Info
+    }
+
+    fn log(&self, record: &log::Record) {
+        if self.enabled(record.metadata()) {
+            eprintln!("arc-tray {}: {}", record.level(), record.args());
+        }
+    }
+
+    fn flush(&self) {}
+}
+
 fn main() {
+    if log::set_logger(&Stderr).is_ok() {
+        log::set_max_level(log::LevelFilter::Info);
+    }
     let (tx, rx) = flume::unbounded::<Inbound>();
     // The setup window and the popup come and go; the icon stays.
     let application = gpui_platform::application().with_assets(assets::Assets).with_quit_mode(gpui::QuitMode::Explicit);
+    // In the menu bar only: no Dock icon, from the start (LSUIElement says so
+    // too, but gpui would make it a regular app once it launched).
+    #[cfg(target_os = "macos")]
+    let application = application.with_windowing(gpui::WindowingRequest::Headless);
     {
         let tx = tx.clone();
         // macOS: the app opened again from Finder.

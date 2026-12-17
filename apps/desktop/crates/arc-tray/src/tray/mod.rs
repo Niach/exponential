@@ -7,8 +7,10 @@ mod linux;
 mod native;
 #[cfg(target_os = "linux")]
 pub use linux::start;
+#[cfg(target_os = "macos")]
+pub use native::screens;
 #[cfg(not(target_os = "linux"))]
-pub use native::start;
+pub use native::{at, start};
 
 pub const APP_ID: &str = "com.agentremotecontrols.arc";
 const TITLE: &str = "ARC";

@@ -66,7 +66,22 @@ fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to.parent().unwrap_or(to))?;
     let next = to.with_extension("new");
     std::fs::copy(from, &next)?;
+    #[cfg(target_os = "macos")]
+    unmark(&next)?;
     std::fs::rename(&next, to)
+}
+
+/// The copy keeps the app's "downloaded from the internet" mark, which
+/// Gatekeeper asks about when the service starts it; the app it came with
+/// was already opened, so the copy goes without it.
+#[cfg(target_os = "macos")]
+fn unmark(file: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt as _;
+    let path = std::ffi::CString::new(file.as_os_str().as_bytes())?;
+    // SAFETY: two NUL-terminated strings.
+    let removed = unsafe { libc::removexattr(path.as_ptr(), c"com.apple.quarantine".as_ptr(), libc::XATTR_NOFOLLOW) };
+    let err = std::io::Error::last_os_error();
+    if removed == 0 || err.raw_os_error() == Some(libc::ENOATTR) { Ok(()) } else { Err(err) }
 }
 
 pub struct Runner {
@@ -141,6 +156,14 @@ mod tests {
         std::fs::write(dir.join("b"), "old").unwrap();
         copy(&dir.join("a"), &dir.join("b")).unwrap();
         copy(&dir.join("a"), &dir.join("sub/c")).unwrap();
+        #[cfg(target_os = "macos")]
+        {
+            let marked = std::process::Command::new("/usr/bin/xattr").args(["-w", "com.apple.quarantine", "0083;00000000;Safari;"]).arg(dir.join("a")).status().unwrap();
+            assert!(marked.success());
+            copy(&dir.join("a"), &dir.join("b")).unwrap();
+            let left = std::process::Command::new("/usr/bin/xattr").arg(dir.join("b")).output().unwrap();
+            assert!(!String::from_utf8_lossy(&left.stdout).contains("com.apple.quarantine"));
+        }
         assert_eq!(std::fs::read_to_string(dir.join("b")).unwrap(), "new");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
         std::fs::remove_dir_all(&dir).unwrap();

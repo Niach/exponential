@@ -60,7 +60,11 @@ jobs:
           add-job-id-key: 'false'
       - uses: ./.github/actions/cargo-fetch
       - name: cargo check
-        run: cargo check --locked --manifest-path apps/desktop/Cargo.toml -p app -p exp-cli
+        run: cargo check --locked --manifest-path apps/desktop/Cargo.toml -p app -p exp-cli -p arc-tray
+      # #EXP-2808: ARC's menu bar: the popup's place on several screens, and
+      # the runner copied out of the bundle without its download mark.
+      - name: cargo test (the ARC tray)
+        run: cargo test --locked --manifest-path apps/desktop/Cargo.toml -p arc-tray
       # #EDE-140: computer use's macOS backend has tests of its own that no
       # Linux job compiles. They run in release-suite's desktop-macos
       # (#EXP-1979); this compiles them on the PR.

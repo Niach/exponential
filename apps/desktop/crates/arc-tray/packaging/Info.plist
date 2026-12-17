@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- #EXP-2808: ARC.app, the template the macos-app action fills (build-cli.yml).
+     LSUIElement: in the menu bar only, no Dock icon. -->
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>ARC</string>
+    <key>CFBundleDisplayName</key>
+    <string>ARC</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.agentremotecontrols.arc</string>
+    <key>CFBundleExecutable</key>
+    <string>ARC</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>${VERSION}</string>
+    <key>CFBundleVersion</key>
+    <string>${BUILD}</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>LSMultipleInstancesProhibited</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>ARC uses the microphone when you talk to it on this computer.</string>
+</dict>
+</plist>
