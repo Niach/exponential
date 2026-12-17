@@ -192,13 +192,35 @@ impl Pictures {
         self.surface.reset();
         let frames = self.surface.frame(0.0);
         assert!(!frames.is_empty(), "{name}: nothing painted");
+        let mut screen = eui_micro::raster::Screen::new(eui_micro::ScreenSpec::DEFAULT);
+        for f in &frames {
+            screen.apply(eui_micro::assets::Assets::embedded(), &eui_micro::wire::decode(f).unwrap());
+        }
+        let picture = screen.golden();
+        fits_the_circle(&picture, name);
         if let Some(dir) = &self.dir {
-            let mut screen = eui_micro::raster::Screen::new(eui_micro::ScreenSpec::DEFAULT);
-            for f in &frames {
-                screen.apply(eui_micro::assets::Assets::embedded(), &eui_micro::wire::decode(f).unwrap());
-            }
             std::fs::create_dir_all(dir).unwrap();
-            screen.golden().save(dir.join(format!("{name}.png"))).unwrap();
+            picture.save(dir.join(format!("{name}.png"))).unwrap();
+        }
+    }
+}
+
+/// Nothing is painted within [`MARGIN`] px of the round screen's edge.
+const MARGIN: f32 = 16.0;
+
+fn fits_the_circle(picture: &image::RgbaImage, name: &str) {
+    let (w, h) = picture.dimensions();
+    let (cx, cy, r) = (w as f32 / 2.0, h as f32 / 2.0, w as f32 / 2.0);
+    let ground = *picture.get_pixel(w / 2, 2);
+    for y in 0..h {
+        for x in 0..w {
+            let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
+            if d < r - MARGIN || d > r - 1.0 {
+                continue;
+            }
+            let p = picture.get_pixel(x, y);
+            let near = p.0.iter().zip(ground.0.iter()).take(3).all(|(a, b)| a.abs_diff(*b) <= 8);
+            assert!(near, "{name}: something is painted at ({x}, {y}), {:.0} px from the edge", r - d);
         }
     }
 }

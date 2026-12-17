@@ -220,6 +220,10 @@ impl HoursScreen {
         let p = self.phase;
         let main = matches!(p, Phase::Ready | Phase::Saving | Phase::Checking | Phase::Saved | Phase::Failed);
         let editing = matches!(p, Phase::Ready | Phase::Saved | Phase::Failed);
+        let unsaved = p == Phase::Ready && self.dirty();
+        // A status line takes the place of "Stunden heute": the round screen
+        // has room for one of them.
+        let status = unsaved || matches!(p, Phase::Saving | Phase::Checking | Phase::Saved | Phase::Failed);
         let m = json!({
             "title": self.title,
             "loading": p == Phase::Loading,
@@ -230,7 +234,8 @@ impl HoursScreen {
             "remaining": hours_text(self.remaining),
             "negative": self.remaining < 0.0,
             "positive": self.remaining >= 0.0,
-            "unsaved": matches!(p, Phase::Ready) && self.dirty(),
+            "todayLabel": main && !status,
+            "unsaved": unsaved,
             "saving": matches!(p, Phase::Saving | Phase::Checking),
             "saved": p == Phase::Saved,
             "failed": p == Phase::Failed,
@@ -312,7 +317,7 @@ fn components() -> Vec<Value> {
         // Today's hours.
         json!({"id": "main", "component": "Stack", "direction": "vertical", "gap": "xs", "align": "center", "visible": bound("/main"),
                "children": ["today", "hours", "steps", "left", "unsaved", "saving", "saved", "failed", "save", "saveOff"]}),
-        json!({"id": "today", "component": "Text", "text": "Stunden heute", "variant": "caption"}),
+        json!({"id": "today", "component": "Text", "text": "Stunden heute", "variant": "caption", "visible": bound("/todayLabel")}),
         json!({"id": "hours", "component": "Heading", "text": bound("/hours"), "level": "h2"}),
         json!({"id": "steps", "component": "Stack", "direction": "horizontal", "gap": "sm", "align": "center", "children": ["minus", "plus"]}),
         json!({"id": "minus", "component": "Button", "label": "−0,25 h", "variant": "secondary", "size": "sm", "disabled": bound("/noMinus"), "on": press("minus")}),
