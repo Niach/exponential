@@ -375,6 +375,52 @@ fn unanswered_questions_back_the_asker_off_and_never_pause_the_seat() {
     assert!(h.with(|ede| ede.prompts.busy_until.is_some_and(|u| u > Instant::now())), "the person's no pauses the seat");
 }
 
+/// #EDE-322: the stand-in for the real prompt ([`common::prompt`]).
+#[test]
+#[ignore = "#EDE-322: a role of the screen-use tests"]
+fn role_prompt() {
+    common::prompt::role();
+}
+
+/// #EDE-322: the display changes under the question (its output's scale):
+/// it ends as `display_changed`, neither the person's no (no seat pause)
+/// nor the asker's silence (no backoff); the next question is asked.
+#[test]
+fn a_question_the_display_ended_is_nobodys_no() {
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("prompt");
+    let hold = common::prompt::script(dir.path(), "hold", &out);
+    h.with(move |ede| ede.prompts.binary = Some(hold));
+    let mut cu = app(&h);
+    let asked = std::thread::spawn(move || cu.confirm_screen_run(s("run-d"), r("r1"), "x").unwrap());
+    wait("the prompt never drew", || common::prompt::lines(&out).iter().any(|l| l == "drawn"));
+    // As the person's config changes it: a program's `set_output` is
+    // refused while the question is up.
+    assert_eq!(code(h.ipc().set_output("HEADLESS-1", None, Some(1.5), None)), Some(ErrorCode::Conflict));
+    let scale = |h: &Harness, scale: f64| h.with(move |ede| ede.set_output("HEADLESS-1", &ede_compositor::outputs::OutputChange { scale: Some(scale), ..Default::default() })).unwrap();
+    scale(&h, 1.5);
+    assert_eq!(asked.join().unwrap(), Answer::no("display_changed"));
+    wait("the prompt is gone", || prompts(&h) == 0);
+    assert!(!allows(&h, "run-d", "r1"));
+    assert!(h.with(|ede| ede.prompts.busy_until.is_none_or(|u| u <= Instant::now() + ede_compositor::prompts::BUSY_AFTER_NO)), "the seat pauses longer than its 3 s");
+    assert_eq!(backoff(&h), None, "the first one backs the asker off");
+
+    // Read: the second in a row backs it off as an unanswered one.
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+    let mut cu = app(&h);
+    let asked = std::thread::spawn(move || cu.confirm_screen_run(s("run-d"), r("r1"), "x").unwrap());
+    wait("the prompt never drew again", || common::prompt::lines(&out).iter().filter(|l| *l == "drawn").count() == 2);
+    scale(&h, 1.0);
+    assert_eq!(asked.join().unwrap(), Answer::no("display_changed"));
+    assert_eq!(backoff(&h), Some((0, true)), "the second one in a row did not back the asker off");
+    wait("the prompt is gone", || prompts(&h) == 0);
+    no_wait(&h);
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+    answer_with(&h, Some(true));
+    assert!(app(&h).confirm_screen_run(s("run-d"), r("r1"), "x").unwrap().allowed, "the next question is asked");
+}
+
 #[test]
 fn without_a_prompt_installed_it_is_unavailable() {
     let h = harness();

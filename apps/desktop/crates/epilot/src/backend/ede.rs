@@ -545,6 +545,9 @@ fn answer_of(said: Result<ede_protocol::prompt::screen_run::Answer, ede_protocol
             Some("locked") => Answer::Locked,
             Some("timeout") => Answer::Timeout,
             Some("unavailable") => Answer::Unavailable("Exponential Desktop could not show its prompt".to_string()),
+            // #EDE-322: the prompt's display changed under it and the
+            // compositor ended it unanswered: nobody's no.
+            Some("display_changed") => Answer::DisplayChanged,
             // `declined`, and a reason this build does not know: a no.
             _ => Answer::Declined,
         },
