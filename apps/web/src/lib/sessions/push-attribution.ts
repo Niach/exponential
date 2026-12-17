@@ -1,7 +1,6 @@
-import { repoInstallationId } from "@/lib/ecode/provider-config"
-import { and, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm"
+import { and, eq, gte, inArray, isNotNull, lt, or, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { branchPushes, repositories, sessions } from "@/db/schema"
+import { branchPushes, sessions } from "@/db/schema"
 import { soleHeadSession, type GuideTreeRow } from "@/lib/sessions/guide-entries"
 
 /** #EXP-1540: how long after it ended a session may still be credited with
@@ -58,22 +57,6 @@ export async function headPusher(args: { repositoryId?: string | null; branch: s
   return row?.sessionId ?? null
 }
 
-/** #EXP-1540: the repositories a `push` delivery is about: its full name,
- *  bound to the delivering installation or still unbound (the
- *  `installation_repositories` heal's rule). The same full name may be
- *  registered by several teams; another installation's row never counts. */
-export function pushedRepositoryIds(args: { fullName: string; installationId?: number | null }) {
-  const name = eq(repositories.fullName, args.fullName)
-  return db
-    .select({ id: repositories.id })
-    .from(repositories)
-    .where(
-      args.installationId == null
-        ? name
-        : and(name, or(isNull(repoInstallationId()), eq(repoInstallationId(), args.installationId)))
-    )
-}
-
 /** #EXP-1540: when a push happened, from its own payload (a redelivered
  *  old push is never "now"): the head commit's timestamp, else the
  *  repository's `pushed_at` (unix seconds), else undefined. Never later
@@ -94,16 +77,16 @@ export function pushTime(
   return undefined
 }
 
-/** #EXP-1540: records a GitHub `push` of `branch` in `fullName` as that
+/** #EXP-1540: records a GitHub `push` of `branch` in these repositories as that
  *  branch's latest push (`branch_pushes`, per repository), credited to its
  *  session (`pushAuthor`) or to nobody. A row only ever moves forward (the
  *  push's own time `at`): a redelivered or late-delivered older push changes
  *  nothing and credits nobody, so an uncredited newer push is never undone
  *  by an older credited one. Returns the credited session, if any. */
 export async function attributePush(args: {
-  fullName: string
+  /** The rows the delivery is about (`deliveredRepositories`). */
+  repositoryIds: readonly string[]
   branch: string
-  installationId?: number | null
   /** When the push happened (`pushTime`); defaults to `now`. */
   at?: Date
   /** When the delivery arrived: the ended grace window's clock. */
@@ -111,7 +94,7 @@ export async function attributePush(args: {
 }): Promise<string | null> {
   const now = args.now ?? new Date()
   const at = args.at ?? now
-  const repoIds = (await pushedRepositoryIds(args)).map((row) => row.id)
+  const repoIds = [...args.repositoryIds]
   if (repoIds.length === 0) return null
   const candidates = await db
     .select({

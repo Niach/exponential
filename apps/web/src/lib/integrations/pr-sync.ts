@@ -71,31 +71,27 @@ export function parseIssueIdentifierFromBranch(branch: string): string | null {
   return branchIdentifier(branch)
 }
 
-// Resolve an issue by (repo full name + head branch), for the webhook's
+// Resolve an issue by (the repo's teams + head branch), for the webhook's
 // out-of-band PR linking. The SAME GitHub repo may be registered by several
 // teams and board prefixes are not unique, so on ambiguity we REFUSE to link
 // (REV-22). EXP-57: a retired identifier (cross-board move) matches through
 // its board_moved event, team-scoped.
 export async function findIssueIdByBranch(
-  repoFullName: string,
+  teamIds: readonly string[],
   branch: string
 ): Promise<string | null> {
   const identifier = parseIssueIdentifierFromBranch(branch)
-  return identifier ? findIssueIdByIdentifier(repoFullName, identifier) : null
+  return identifier ? findIssueIdByIdentifier(teamIds, identifier) : null
 }
 
-/** One identifier across the boards of the teams that registered the repo,
+/** One identifier across the boards of these teams (those of the repo),
  *  unique across those teams (REV-22). #EXP-2171: a board's repository is
  *  only its DEFAULT, so an issue of any board of the team matches. */
 export async function findIssueIdByIdentifier(
-  repoFullName: string,
+  teams: readonly string[],
   identifier: string
 ): Promise<string | null> {
-  const repoRows = await db
-    .select({ teamId: repositories.teamId })
-    .from(repositories)
-    .where(eq(repositories.fullName, repoFullName))
-  const teamIds = [...new Set(repoRows.map((row) => row.teamId))]
+  const teamIds = [...new Set(teams)]
   if (teamIds.length === 0) return null
   // #EXP-2767: a board's previous prefix names its issue too (exact first:
   // a team holding the identifier now beats another's alias).
@@ -109,7 +105,7 @@ export async function findIssueIdByIdentifier(
   if (issueRows.length === 1) return issueRows[0]!.id
   if (issueRows.length > 1) {
     console.warn(
-      `pr-sync: identifier ${identifier} on ${repoFullName} matches issues in multiple teams — refusing to link`
+      `pr-sync: identifier ${identifier} matches issues in multiple teams — refusing to link`
     )
     return null
   }
@@ -132,7 +128,7 @@ export async function findIssueIdByIdentifier(
     .limit(2)
   if (movedRows.length > 1) {
     console.warn(
-      `pr-sync: retired identifier ${identifier} on ${repoFullName} matches moved issues in multiple teams — refusing to link`
+      `pr-sync: retired identifier ${identifier} matches moved issues in multiple teams — refusing to link`
     )
   }
   return movedRows.length === 1 ? movedRows[0]!.issueId : null
@@ -141,11 +137,11 @@ export async function findIssueIdByIdentifier(
 /**
  * EXP-1706 (issue-lifecycle.json `links`): the issues an out-of-band PR
  * links: its head branch's ident, every ident of its title prefix and its
- * body's closing lines, each resolved on the repo's boards. They must share
+ * body's closing lines, each resolved on the boards of the repo's teams. They must share
  * one team (the first resolved one's); the others are dropped.
  */
 export async function findPrLinkIssueIds(
-  repoFullName: string,
+  teamIds: readonly string[],
   pr: { head: string; title: string | null; body: string | null }
 ): Promise<{ teamId: string; issueIds: string[] } | null> {
   const { link } = prLinks({
@@ -158,7 +154,7 @@ export async function findPrLinkIssueIds(
   })
   const ids: string[] = []
   for (const identifier of link) {
-    const id = await findIssueIdByIdentifier(repoFullName, identifier)
+    const id = await findIssueIdByIdentifier(teamIds, identifier)
     if (id && !ids.includes(id)) ids.push(id)
   }
   if (ids.length === 0) return null
@@ -1574,6 +1570,8 @@ async function inNativeStack(forge: Forge, at: ForgeRepo, prNumber: number): Pro
  * team's repo row. A known url only learns its base.
  */
 export async function adoptOutOfBandPullRequest(opts: {
+  /** The rows the delivery is about (`deliveredRepositories`). */
+  repositories: ReadonlyArray<{ id: string; teamId: string }>
   repoFullName: string
   url: string
   number: number
@@ -1589,21 +1587,17 @@ export async function adoptOutOfBandPullRequest(opts: {
 }): Promise<void> {
   const known = await loadPullRequestByUrl(opts.url)
   if (known) {
-    if (known.base !== opts.base) await applyPullRequestBase({ pullRequestId: known.id, base: opts.base })
+    if (known.base !== opts.base && opts.repositories.some((row) => row.id === known.repositoryId)) await applyPullRequestBase({ pullRequestId: known.id, base: opts.base })
     return
   }
-  const links = await findPrLinkIssueIds(opts.repoFullName, {
+  const links = await findPrLinkIssueIds(opts.repositories.map((row) => row.teamId), {
     head: opts.head,
     title: opts.title,
     body: opts.body ?? null,
   })
   if (!links) return
   const issue = { teamId: links.teamId }
-  const [repo] = await db
-    .select({ id: repositories.id })
-    .from(repositories)
-    .where(and(eq(repositories.teamId, issue.teamId), eq(repositories.fullName, opts.repoFullName)))
-    .limit(1)
+  const repo = opts.repositories.find((row) => row.teamId === issue.teamId)
   if (!repo) return
   await recordPullRequestOpened({
     teamId: issue.teamId,

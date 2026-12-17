@@ -111,7 +111,7 @@ async function chatWithPr(opts: { provider?: `ecode` } = {}) {
     issueIds: [],
     actorUserId: owner,
   })
-  return { owner, chat, child, prId: pullRequest.id, fullName }
+  return { owner, chat, child, prId: pullRequest.id, fullName, repositoryId: repo!.id }
 }
 
 const ciLines = (sessionId: string) =>
@@ -244,7 +244,7 @@ describe.skipIf(!ready.ok)(`EXP-1610: CI checks`, () => {
   // head was green on GitHub.
   it(`#FEED-315: rows are the head's: an older head's later run is dropped, cancelled is pending`, async () => {
     const w = await chatWithPr()
-    expect(await recordGithubPullRequestHead({ repoFullName: w.fullName, number: 7, headSha: `new1` })).toEqual([w.prId])
+    expect(await recordGithubPullRequestHead({ repositoryIds: [w.repositoryId], number: 7, headSha: `new1` })).toEqual([w.prId])
     await writePullRequestChecks({ pullRequestId: w.prId, headSha: `new1`, checks: [run(`gate`, `completed`, `success`, 0)] })
     expect(await stateOf(w.prId)).toBe(`success`)
     // The old head's cancelled and dispatched runs, matched by branch, start LATER.
@@ -267,7 +267,7 @@ describe.skipIf(!ready.ok)(`EXP-1610: CI checks`, () => {
     const w = await chatWithPr()
     await writePullRequestChecks({ pullRequestId: w.prId, headSha: `r1`, checks: [run(`gate`, `completed`, `failure`)] })
     // The push's synchronize was lost; only the head moved.
-    await recordGithubPullRequestHead({ repoFullName: w.fullName, number: 7, headSha: `r2` })
+    await recordGithubPullRequestHead({ repositoryIds: [w.repositoryId], number: 7, headSha: `r2` })
     githubRuns.reads = []
     githubRuns.runs = [
       { name: `gate`, status: `completed`, conclusion: `success`, head_sha: `r2`, started_at: at(0).toISOString(), completed_at: at(3).toISOString() },

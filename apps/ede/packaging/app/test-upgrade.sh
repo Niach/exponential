@@ -30,7 +30,7 @@ desktop 0.2.51 "$T/a"; app 0.14.208 0.2.51 "$T/a"
 desktop 0.2.51 "$T/b"; app 0.14.209 0.2.51 "$T/b"
 desktop 0.2.51 "$T/c"; desktop 0.2.52 "$T/c"; app 0.14.210 0.2.52 "$T/c"
 chmod -R a+rX "$T"
-docker run --rm -v "$T:/t:ro" ubuntu:24.04 bash -euc '
+docker run --rm -v "$T:/t:ro" mirror.gcr.io/library/ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18 bash -euc '
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq >/dev/null; apt-get install -y -qq dpkg-dev >/dev/null 2>&1
   old="$(mktemp -d)"; mkdir -p "$old/DEBIAN" "$old/usr/bin"
