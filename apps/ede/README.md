@@ -605,12 +605,16 @@ anything from this change.
   label it holds was held when the grant was made. Otherwise the person is
   asked again, for logins, one-time codes, fills, signatures and passkeys
   alike, and the prompt says which apps it has read. "Always allow" (made
-  in Keys, under no label) covers only trees that read nothing. Labels only
+  in Keys, under no label) covers only trees that hold no label. Labels only
   ever make the policy ask more; a read between the decision and the use
-  refuses it (`read_since_granted`). **What this does not do:** it does
-  not take back a value handed over before the read, and labels are only
-  as complete as the mount records them (Bash and web reads are never
-  labelled, so no label proves nothing).
+  refuses it (`read_since_granted`). **What a label is:** only the
+  provider mount's record that the tree was handed a provider's result. Text
+  read by Bash, curl, WebFetch, an MCP answer, any other tool result, a
+  repository file or a subagent's web read records no label, and until
+  #EDE-145 the label store is writable by the agent's own shell. No label
+  never means a clean tree: the rule asks more when it knows, and today it
+  knows little. **What this does not do:** it does not take back a value
+  handed over before the read.
 
 ## Tier B: `exponential-sealed` (#EDE-17)
 

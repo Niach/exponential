@@ -1810,6 +1810,9 @@ impl Policy {
     /// end. Every call above runs it first.
     pub fn sweep(&mut self, now: Now) -> Result<(), DenyReason> {
         let now = self.clock(now);
+        // What a gone grant was made under goes with it.
+        let (grants, once) = (&self.grants, &self.once);
+        self.made_under.retain(|id, _| grants.iter().chain(once).any(|g| g.id == *id));
         let mut ended = Vec::new();
         for list in [&mut self.grants, &mut self.once] {
             let (gone, kept): (Vec<Grant>, Vec<Grant>) = std::mem::take(list).into_iter().partition(|g| !g.live(now.tick));

@@ -238,8 +238,10 @@ impl Gate {
 }
 
 /// Whether `prompt` allows nothing before its whole body was shown.
+/// A per-call action; and a secret use asked again after outside text
+/// (#403's review: why it is asked again must have been seen).
 fn whole_body_first(prompt: &ShownPrompt) -> bool {
-    matches!(&prompt.subject, ShownSubject::Act { act, .. } if act.per_call)
+    matches!(&prompt.subject, ShownSubject::Act { act, .. } if act.per_call) || matches!(&prompt.subject, ShownSubject::Use { facts, .. } if !facts.is_empty())
 }
 
 /// Whether `choice` counts now, however it was made (the one check every
@@ -659,6 +661,14 @@ pub fn approve_data(prompt: &ShownPrompt, position: Option<Position>, target: Op
     let (who, detail, ask, item, goes_text, readable) = match &prompt.subject {
         ShownSubject::Use { consumer, item, operation, destination, readable, payload_sha256, facts } => {
             let actor = actor(consumer);
+            // #EXP-2791: the agent's tree has read outside text (the policy
+            // asks again): the fact line first, each source on its own line.
+            for (i, source) in facts.sources.iter().enumerate() {
+                line(if i == 0 { sealed::act_words::FACT } else { "" }, source);
+            }
+            if facts.more > 0 {
+                line(sealed::act_words::MORE_READ, &facts.more.to_string());
+            }
             let (who, detail) = match consumer {
                 ShownConsumer::Session { id } => ("Agent session", iso(id)),
                 ShownConsumer::Package { id, hash } => {
@@ -693,15 +703,7 @@ pub fn approve_data(prompt: &ShownPrompt, position: Option<Position>, target: Op
             if let Some(hash) = payload_sha256 {
                 line(if *operation == Operation::Sign { "Data to sign (SHA-256)" } else { "Request (SHA-256)" }, hash);
             }
-            // #EXP-2791: the agent's tree has read outside text since (the
-            // policy asks again); the fact line names where, each source on
-            // its own line.
-            for (i, source) in facts.sources.iter().enumerate() {
-                line(if i == 0 { sealed::act_words::FACT } else { "" }, source);
-            }
-            if facts.more > 0 {
-                line(sealed::act_words::MORE_READ, &facts.more.to_string());
-            }
+
             (who, detail, wants(*operation).to_string(), Some(item), goes(destination, actor).to_string(), readable_line(*readable, actor))
         }
         ShownSubject::Act { .. } => {
@@ -1460,5 +1462,28 @@ mod tests {
             // A real move inside the card and a new click.
             assert_eq!(r.click("once"), Some(AnswerChoice::Once));
         }
+    }
+
+    /// #403's review: a secret use asked again after outside text holds
+    /// Allow once until the whole body (with why) was shown, as a per-call
+    /// action does; one without facts does not wait.
+    #[gpui::test]
+    fn a_use_with_facts_waits_for_the_whole_body(cx: &mut TestAppContext) {
+        let mut p = prompt(session(), Destination::Pipe);
+        if let ShownSubject::Use { facts, .. } = &mut p.subject {
+            *facts = ede_secrets::policy::Facts { sources: (0..8).map(|i| format!("p{i}-wrapper")).collect(), more: 3, marked: false };
+        }
+        let small = (1280.0, 360.0);
+        let mut r = rig(&p, small, cx);
+        let (_, viewport, content) = r.extent();
+        assert!(content > viewport, "the body is taller than the card: {viewport} of {content}");
+        assert!(r.gate.held());
+        assert_eq!(r.click("once"), None, "allowed with why unseen");
+        r.wheel(100_000.0);
+        assert!(!r.gate.held());
+        assert_eq!(r.click("once"), Some(AnswerChoice::Once));
+        let mut plain = rig(&prompt(session(), Destination::Pipe), small, cx);
+        assert!(!plain.gate.held(), "nothing read, nothing to wait for");
+        assert_eq!(plain.click("once"), Some(AnswerChoice::Once));
     }
 }
