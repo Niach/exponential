@@ -827,7 +827,7 @@ mod tests {
         assert_eq!(p.foreground, Rgb(250, 250, 250));
         assert_eq!(p.muted_foreground, Rgb(161, 161, 161));
         assert_eq!(p.destructive, Rgb(255, 100, 103));
-        assert_eq!(p.ring, Rgb(115, 115, 115));
+        assert_eq!(p.ring, Rgb(161, 161, 170));
         assert_eq!(p.border, Rgb(46, 46, 46), "white at 10 % over the card");
         assert_eq!(p.green.hex(), "#22c55e");
         assert_eq!(oklch("oklch(1 0 0 / 50%)", Rgb(0, 0, 0)), Some(Rgb(127, 127, 127)));

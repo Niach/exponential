@@ -51,8 +51,7 @@ pub fn starved_under(root: &Path, cgroup: &str) -> Option<String> {
     let over_high = dirs.iter().find(|dir| {
         let read = |file: &str| std::fs::read_to_string(dir.join(file)).ok();
         let high = read("memory.high").and_then(|high| high.trim().parse::<u64>().ok());
-        let current = read("memory.current").and_then(|current| current.trim().parse::<u64>().ok());
-        matches!((current, high), (Some(current), Some(high)) if current > high)
+        matches!((held(dir), high), (Some(current), Some(high)) if current > high)
     });
     if let Some(dir) = over_high {
         return name(dir);
@@ -65,6 +64,24 @@ pub fn starved_under(root: &Path, cgroup: &str) -> Option<String> {
         .and_then(|pressure| full_avg10(&pressure))
         .filter(|full| *full >= FULL_PRESSURE_PERCENT)
         .and_then(|_| name(own))
+}
+
+/// #EXP-2844: a cgroup's memory reclaim cannot drop at once:
+/// `memory.current` minus its clean file cache (`memory.stat` `file` -
+/// `file_dirty` - `file_writeback`). Page cache up to `memory.high` is no
+/// shortage (2026-12-16: mint's `expbg.slice` at 22.4 of 24 GB, 13.9 of it
+/// cache, held a live session). No stat = `memory.current` as is; the same
+/// rule as `coding::memory_pressure::held_bytes`.
+fn held(dir: &Path) -> Option<u64> {
+    let current = std::fs::read_to_string(dir.join("memory.current")).ok()?.trim().parse::<u64>().ok()?;
+    let Ok(stat) = std::fs::read_to_string(dir.join("memory.stat")) else { return Some(current) };
+    let field = |name: &str| {
+        stat.lines()
+            .find_map(|line| line.strip_prefix(name)?.strip_prefix(' ')?.trim().parse::<u64>().ok())
+            .unwrap_or(0)
+    };
+    let clean = field("file").saturating_sub(field("file_dirty")).saturating_sub(field("file_writeback"));
+    Some(current.saturating_sub(clean))
 }
 
 /// `full avg10=<x>` of a `memory.pressure` file.
@@ -148,7 +165,7 @@ pub fn device_pressure_under(root: &Path, cgroup: &str) -> Option<DevicePressure
                 || some_avg10(&pressure).is_some_and(|some| some >= SOME_PRESSURE_PERCENT)
         })
     };
-    let over_high = |dir: &Path| matches!((number(dir, "memory.current"), number(dir, "memory.high")), (Some(current), Some(high)) if current > high);
+    let over_high = |dir: &Path| matches!((held(dir), number(dir, "memory.high")), (Some(current), Some(high)) if current > high);
     let dir = dirs
         .iter()
         .find(|dir| over_high(dir))
@@ -158,11 +175,11 @@ pub fn device_pressure_under(root: &Path, cgroup: &str) -> Option<DevicePressure
         .ok()?
         .filter_map(Result::ok)
         .filter(|entry| entry.path().is_dir())
-        .filter_map(|entry| Some((entry.file_name().to_string_lossy().into_owned(), number(&entry.path(), "memory.current")?)))
+        .filter_map(|entry| Some((entry.file_name().to_string_lossy().into_owned(), held(&entry.path())?)))
         .max_by_key(|(_, bytes)| *bytes);
     Some(DevicePressure {
         cgroup: dir.file_name()?.to_string_lossy().into_owned(),
-        current: number(dir, "memory.current")?,
+        current: held(dir)?,
         limit: limit(dir),
         top,
     })
@@ -265,6 +282,27 @@ mod tests {
         // Under its cap but stalling (reclaim holds it just below).
         cgroup(&root, scope, "300000000\n", "max\n", "12.50");
         assert_eq!(starved_under(&root, &format!("/{scope}")).as_deref(), Some("run-exp-s1-1x0.scope"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// #EXP-2844: a slice over its `memory.high` with mostly clean file
+    /// cache starves nothing; dirty pages and anon still do.
+    #[test]
+    fn clean_file_cache_over_the_high_starves_nothing() {
+        let root = tree("cache");
+        let slice = "user.slice/user@1000.service/expbg.slice";
+        let scope = format!("{slice}/run-exp-s1-1x0.scope");
+        cgroup(&root, slice, "22400000000\n", "25769803776\n", "0.00");
+        cgroup(&root, &scope, "300000000\n", "max\n", "0.00");
+        std::fs::write(root.join(slice).join("memory.current"), "30000000000\n").unwrap();
+        let stat = |anon: u64, file: u64, dirty: u64| format!("anon {anon}\nfile {file}\nfile_dirty {dirty}\nfile_writeback 0\n");
+        std::fs::write(root.join(slice).join("memory.stat"), stat(4_700_000_000, 25_300_000_000, 0)).unwrap();
+        assert_eq!(starved_under(&root, &format!("/{scope}")), None);
+        assert_eq!(device_pressure_under(&root, &format!("/{scope}")), None);
+        // The same cache, but 23 GB of it dirty: over the high again.
+        std::fs::write(root.join(slice).join("memory.stat"), stat(4_700_000_000, 25_300_000_000, 23_000_000_000)).unwrap();
+        assert_eq!(starved_under(&root, &format!("/{scope}")).as_deref(), Some("expbg.slice"));
+        assert_eq!(device_pressure_under(&root, &format!("/{scope}")).map(|p| p.current), Some(30_000_000_000 - 2_300_000_000));
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -646,6 +646,10 @@ impl Render for DialogShell {
                     .map(|this| if hug { this.min_h_0() } else { this.h_full() })
                     // EXP-771: the panel wash the dialog body always wore.
                     .bg(t::glass::FILL_PANEL.to_hsla())
+                    // #EXP-2841: rounded like the panel (inside its 1px
+                    // border): gpui clips children to a RECTANGLE, so a
+                    // square wash showed as a lighter box at the corners.
+                    .rounded(px(PANEL_RADIUS - 1.))
                     .children(header)
                     .child(body),
             );

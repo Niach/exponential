@@ -215,6 +215,17 @@ pub fn run(mode: Mode) {
     // (self-registration parity with Linux). No-op when run unbundled. macOS
     // needs no single-instance socket — Launch Services delivers exponential:// to the
     // already-running bundle via on_open_urls below.
+    // #EXP-2827: when the stored grant still accepts older builds (the
+    // permission canary), this app's own Screen Recording and Accessibility
+    // are reset before anything asks; the notice explains it first.
+    #[cfg(target_os = "macos")]
+    {
+        let asked = coding::Settings::load(&coding::Settings::default_path(&api::default_data_dir())).computer_use;
+        if macos_integration::permission_epoch_start(asked) {
+            ui::computer_indicator::note_permissions_epoch_reset();
+            coding::screen::hold_starts(true);
+        }
+    }
     #[cfg(target_os = "macos")]
     macos_integration::ensure_scheme_registered();
     #[cfg(target_os = "macos")]

@@ -1099,6 +1099,23 @@ impl Ede {
                 }
                 json(serde_json::Value::Null)
             }
+            // #EDE-316: the secrets service raises a sealed prompt; the
+            // prompt takes its request. Both by the connection alone.
+            Request::OpenSecretPrompt { kind } => {
+                let fd = self.open_secret_prompt(id, kind)?;
+                if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
+                    c.pending_fd = Some(fd);
+                }
+                json(serde_json::Value::Null)
+            }
+            Request::TakeSecretRequest => {
+                let (kind, fd) = self.take_secret_request(id)?;
+                if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
+                    c.pending_fd = Some(fd);
+                }
+                json(serde_json::json!({ "kind": kind }))
+            }
+            Request::SecretFillTarget { space } => json(self.secret_fill_target(id, space)?),
             // #EDE-316: a helper proves the compositor started it.
             Request::HelperHello => {
                 let helper = self.helpers.running.iter().find(|r| r.conn == Some(id)).and_then(|r| Some((r.spec.name.clone(), r.child.as_ref()?.id())));
@@ -1195,6 +1212,8 @@ impl Ede {
             Request::PickRegion { .. } => true,
             // #EDE-172 (P13): the services are the shell's buttons.
             Request::OpenServices { .. } => true,
+            // #EDE-316: the secrets service's and its prompt's alone.
+            Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => true,
             // #EDE-266: who drives a space is the person's say, in the shell's tray.
             Request::ControlSpace { .. } => true,
             // #EDE-272: the park is the person's say too; reading it is not.
@@ -1394,7 +1413,11 @@ impl Ede {
             }
             return;
         }
-        let mut argv = vec![crate::sealed::sealed_binary(), "consent".into(), "--title".into(), asking.title.clone(), "--body".into(), asking.body.clone(), "--allow".into(), "Allow".into(), "--deny".into(), "Don't allow".into()];
+        let Some(binary) = crate::sealed::sealed_binary() else {
+            self.consent_failed(&key, "no sealed prompt is installed");
+            return;
+        };
+        let mut argv = vec![binary, "consent".into(), "--title".into(), asking.title.clone(), "--body".into(), asking.body.clone(), "--allow".into(), "Allow".into(), "--deny".into(), "Don't allow".into()];
         // #EDE-172 (P7): the size it covers, so the prompt asks nothing back.
         if let Some(o) = self.output_infos().into_iter().find(|o| o.primary) {
             argv.extend(["--size".into(), format!("{}x{}", o.width, o.height)]);
@@ -1527,6 +1550,11 @@ impl Ede {
         // a space's desk mixed with them would type into the person's focus.
         if bindings && desk != DeskId::PERSON {
             return Err(fail(ErrorCode::Forbidden, "the bindings drive the person's desk alone"));
+        }
+        // #EDE-316: while a secret prompt is up only the person's own hands
+        // reach the desk; the bindings path reaches protected surfaces.
+        if bindings && self.secret_prompt_up() {
+            return Err(fail(ErrorCode::Forbidden, "a secret prompt is up: only the person's own input"));
         }
         // `bindings` = the person's own input (the harness): it
         // reaches the lock screen and protected surfaces like a

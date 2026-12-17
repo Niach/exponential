@@ -325,3 +325,16 @@ published crate: `Cargo.lock`, `Cargo.toml.orig`, `.cargo_vcs_info.json`,
 `.cargo-ok`. Tests: `cargo test -p gpui-pre-linux --lib -- uri_list input_shape pointer_left clipboard handed_activation frame_demand x11_connection background_priority input_frame present_mode acquire_backoff`
 from `apps/desktop` (the input shape and clipboard round-trip tests start a
 private Xvfb and are skipped without one).
+
+## A clipboard read's timeout (#EDE-316)
+
+Marked `Exponential patch (#EDE-316)` in the source.
+
+- **`src/linux/platform.rs`:** `set_clipboard_read_timeout(Duration)` sets
+  how long a Wayland clipboard read (a paste) waits for the clipboard's
+  owner; unset it stays `PIPE_READ_TIMEOUT` (4 s, upstream's). The read runs
+  on the main thread, so an owner that never answers froze the app that
+  long: eDE's sealed password prompt (`exponential-sealed secret`) sets
+  300 ms.
+- **`src/linux/wayland/clipboard.rs`:** `read_bytes` waits that long.
+- **`src/linux.rs`, `src/gpui_linux.rs`:** re-export it.

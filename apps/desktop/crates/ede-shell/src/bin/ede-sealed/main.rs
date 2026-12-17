@@ -24,6 +24,12 @@
 //!   `--size` (#EDE-172 P7): the logical size of the output it covers, from
 //!   its caller; with it, consent (and the share chooser, whose ask says
 //!   its `size`) asks the compositor nothing.
+//! - `exponential-sealed secret` (#EDE-316): the secret manager's approval
+//!   and password prompts, started by the compositor alone for the
+//!   `exponential-secrets` service; the request and the answer over a
+//!   socket the compositor hands this process on its channel, never argv,
+//!   the environment, stdout or a file ([`secret`]). Anything else that
+//!   starts it gets nothing shown and exit 3.
 //! - `exponential-sealed share`: the screen-share chooser the portal runs
 //!   (#EDE-15): the ask as JSON on stdin (`app_id`, `app_name`, `types`, `multiple`,
 //!   `remote_control`, `outputs`, `windows`, `selected` = the rows a
@@ -39,6 +45,7 @@ mod assets;
 mod control;
 mod pam;
 mod polkit;
+mod secret;
 
 use std::{
     cell::RefCell,
@@ -57,22 +64,47 @@ const LOCK: &str = include_str!("../../../../../../ede/sealed/lock.json");
 const POLKIT: &str = include_str!("../../../../../../ede/sealed/polkit.json");
 const CONSENT: &str = include_str!("../../../../../../ede/sealed/consent.json");
 const SHARE: &str = include_str!("../../../../../../ede/sealed/share.json");
+const SECRET: &str = include_str!("../../../../../../ede/sealed/secret.json");
+const SECRET_PASSWORD: &str = include_str!("../../../../../../ede/sealed/secret-password.json");
 
 struct Surface {
     view: Entity<SurfaceView>,
 }
 
 impl Render for Surface {
-    fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
-        div().size_full().child(self.view.clone())
+    fn render(&mut self, window: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        // #EDE-316: when the prompt showed, the person's moves inside its
+        // card and their last click into it: the only way a secret
+        // prompt's allowing press counts (`secret::armed`, review S6).
+        secret::note_drawn(window);
+        let view = self.view.clone();
+        div()
+            .size_full()
+            .capture_any_mouse_down(|_, _, _| secret::note_click())
+            .on_mouse_move(move |event, _, cx| {
+                let (x, y) = (f32::from(event.position.x), f32::from(event.position.y));
+                let v = view.read(cx);
+                let inside = v.surface().index_of("card").and_then(|i| v.frame(i)).is_some_and(|f| x >= f.x && x < f.x + f.w && y >= f.y && y < f.y + f.h);
+                secret::note_move((x, y), inside);
+            })
+            .child(self.view.clone())
     }
 }
 
 /// What the person did in a surface.
-#[derive(Debug)]
 enum Act {
     Call { name: String, args: Value },
     Input { path: String, value: Value },
+}
+
+/// #EDE-316: the names, never the values (a password rides in both).
+impl std::fmt::Debug for Act {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Act::Call { name, .. } => f.debug_struct("Call").field("name", name).finish_non_exhaustive(),
+            Act::Input { path, .. } => f.debug_struct("Input").field("path", path).finish_non_exhaustive(),
+        }
+    }
 }
 
 struct Host {
@@ -288,7 +320,7 @@ fn user_name() -> String {
 }
 
 fn usage() -> ! {
-    eprintln!("usage: exponential-sealed lock | polkit | consent --title TITLE --body BODY [--allow LABEL] [--deny LABEL] [--size WxH] | share (the ask as JSON on stdin)");
+    eprintln!("usage: exponential-sealed lock | polkit | consent --title TITLE --body BODY [--allow LABEL] [--deny LABEL] [--size WxH] | share (the ask as JSON on stdin) | secret (started by the compositor only)");
     std::process::exit(2)
 }
 
@@ -302,7 +334,11 @@ fn exit(code: i32) -> ! {
 }
 
 fn run_app(f: impl FnOnce(&mut App) + 'static) {
-    gpui_platform::application().with_assets(assets::Assets).run(move |cx: &mut App| {
+    run_on(gpui_platform::application(), f)
+}
+
+fn run_on(app: gpui::Application, f: impl FnOnce(&mut App) + 'static) {
+    app.with_assets(assets::Assets).run(move |cx: &mut App| {
         // #EDE-172 (P4): gpui's Wayland connection did its first roundtrip.
         control::refuse_ptrace();
         gpui_component::init(cx);
@@ -742,7 +778,9 @@ fn preselect(ask: &Value, multiple: bool, outputs: &mut [Value], windows: &mut [
 }
 
 fn main() {
-    // A crash-monitor process (ede-observability) runs and exits here.
+    // A crash-monitor process (ede-observability) runs and exits here, and
+    // only when its own argument comes first: never in a secret prompt,
+    // whose first argument is `secret` (#EDE-316 S8).
     ede_observability::run_crash_monitor_if_requested();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mode = args.first().map(String::as_str).unwrap_or_default();
@@ -751,20 +789,42 @@ fn main() {
         "polkit" => "sealed-polkit",
         "consent" => "sealed-consent",
         "share" => "sealed-share",
+        "secret" => "sealed-secret",
         _ => usage(),
     };
+    // #EDE-316: before this process reads anything, no other process of
+    // the person attaches to it, reads its memory or opens its /proc files.
+    if mode == "secret" {
+        if let Err(e) = ede_protocol::process::refuse_ptrace() {
+            eprintln!("exponential-sealed secret: PR_SET_DUMPABLE: {e}");
+            std::process::exit(3);
+        }
+    }
     // #EDE-172 (P4): the channel the compositor started the lock or the
     // polkit agent with, before the crash monitor or any thread starts.
     control::take();
     // #ERR-29: the compositor's diagnostics (panics, errors, native
     // crashes), tagged per mode; stdout is consent's and share's answer. A
     // report says where a line was logged, never what it said.
-    let _diagnostics = ede_observability::init_with(component, "info", ede_observability::Output::Stderr, ede_observability::Trail::Places);
-    ede_observability::watch_native_crashes(component);
+    // #EDE-316 (review S1, S8): the secret prompt reports nothing off the
+    // machine (no Sentry, no minidump, no crash monitor: a panic's message
+    // must not leave it) and logs through a filter fixed here, whatever
+    // `RUST_LOG` says: no dependency logs below WARN (a text shaper's
+    // trace line carried the typed password).
+    let _diagnostics = if mode == "secret" {
+        secret::init_log();
+        None
+    } else {
+        let guard = ede_observability::init_with(component, "info", ede_observability::Output::Stderr, ede_observability::Trail::Places);
+        ede_observability::watch_native_crashes(component);
+        Some(guard)
+    };
     match mode {
         "lock" => lock(),
         "polkit" => polkit_agent(),
         "consent" => consent(&args[1..]),
+        "secret" if args.len() == 1 => secret::run(),
+        "secret" => usage(),
         _ => share(),
     }
 }
@@ -774,7 +834,7 @@ mod tests {
     use super::*;
 
     /// The host functions this binary answers (A2UI 1.0's flat names).
-    const FUNCTIONS: &[&str] = &["sealed_unlock", "sealed_authenticate", "sealed_cancel", "sealed_answer", "sealed_pick"];
+    const FUNCTIONS: &[&str] = &["sealed_unlock", "sealed_authenticate", "sealed_cancel", "sealed_answer", "sealed_pick", "sealed_merge"];
 
     fn calls(node: &Value, out: &mut Vec<String>) {
         match node {
@@ -885,7 +945,7 @@ mod tests {
     #[test]
     fn every_sealed_card_lies_on_an_opaque_colour() {
         let theme = uicore_docs::factory_theme();
-        for (name, doc) in [("lock", LOCK), ("polkit", POLKIT), ("consent", CONSENT), ("share", SHARE)] {
+        for (name, doc) in [("lock", LOCK), ("polkit", POLKIT), ("consent", CONSENT), ("share", SHARE), ("secret", SECRET), ("secret-password", SECRET_PASSWORD)] {
             let parsed: Value = serde_json::from_str(doc).expect(name);
             let path = path_to(&parsed["root"], "card").unwrap_or_else(|| panic!("{name} has a card"));
             for mode in [Mode::Light, Mode::Dark] {
@@ -904,8 +964,8 @@ mod tests {
     /// documents' calls; the lock screen must keep unlocking).
     #[test]
     fn the_sealed_documents_call_what_the_binary_answers() {
-        let source = include_str!("main.rs");
-        for (name, doc) in [("lock", LOCK), ("polkit", POLKIT), ("consent", CONSENT), ("share", SHARE)] {
+        let source = [include_str!("main.rs"), include_str!("secret.rs")].concat();
+        for (name, doc) in [("lock", LOCK), ("polkit", POLKIT), ("consent", CONSENT), ("share", SHARE), ("secret", SECRET), ("secret-password", SECRET_PASSWORD)] {
             let parsed: Value = serde_json::from_str(doc).expect(name);
             let mut found = Vec::new();
             calls(&parsed, &mut found);

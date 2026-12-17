@@ -58,6 +58,8 @@ package_exponential-desktop() {
   install=exponential-desktop.install
   cp -a "$src/." "\$pkgdir/"
   rm -f "\$pkgdir/.version"
+  # #EDE-316 (review S9): the sealed prompts unreadable by others (stage.sh).
+  chmod 0711 "\$pkgdir/usr/bin/exponential-sealed"
   install -Dm644 "$work/pam" "\$pkgdir/etc/pam.d/exponential-desktop"
 }
 
