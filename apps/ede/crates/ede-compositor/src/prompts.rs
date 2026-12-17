@@ -68,6 +68,16 @@ pub const BUSY_AFTER_NO: Duration = Duration::from_secs(3);
 /// its last one was answered yes.
 pub const BUSY_AFTER_YES: Duration = Duration::from_secs(1);
 
+/// #EDE-322 (read): display changes that end an asker's prompts one after
+/// another, each within this of the last, count as one run.
+pub const DISPLAY_WINDOW: Duration = Duration::from_secs(60);
+
+/// #EDE-322 (read): from the second prompt of an asker the display ended in
+/// a run ([`DISPLAY_WINDOW`]), its next waits this long after the last end,
+/// one step further each time (the steps of an unanswered screen-use
+/// question): ending prompts by moving outputs never re-asks at once.
+pub const DISPLAY_BACKOFF: [Duration; 5] = [Duration::from_secs(3), Duration::from_secs(10), Duration::from_secs(30), Duration::from_secs(120), Duration::from_secs(600)];
+
 /// Who raised a prompt, for [`MAX_OPEN`] and [`BUSY_AFTER_NO`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Asker {
@@ -197,6 +207,9 @@ pub struct Prompts {
     /// Sealed prompts whose output went away while no other was left: they
     /// wait for the next one ([`Ede::sealed_prompts_rehome`]).
     pub(crate) homeless: Vec<LayerSurface>,
+    /// #EDE-322 (read): when the display ended each asker's prompts
+    /// ([`DISPLAY_BACKOFF`]).
+    pub display_ends: Vec<(Asker, Instant)>,
 }
 
 /// Where a sealed prompt is on the person's screens: its surface, its
@@ -204,11 +217,40 @@ pub struct Prompts {
 /// its output, whatever the panels reserve).
 pub(crate) type SealedPlace = (WlSurface, Output, Option<crate::layout::Rect>, f64, Transform);
 
+/// Where an output is: its rect, scale and rotation.
+type OutputPlace = (Output, Option<crate::layout::Rect>, f64, Transform);
+
+/// What an output change is compared against ([`Ede::sealed_places`]): the
+/// sealed prompts' places, every output's, and the primary one.
+pub(crate) struct Before {
+    places: Vec<SealedPlace>,
+    layout: Vec<OutputPlace>,
+    primary: Option<Output>,
+}
+
+/// Another output in `layout` overlaps `output`'s rect.
+fn overlapped(layout: &[OutputPlace], output: &Output) -> bool {
+    let Some(rect) = layout.iter().find(|p| p.0 == *output).and_then(|p| p.1) else { return false };
+    layout.iter().any(|p| p.0 != *output && p.1.is_some_and(|r| r.overlaps(rect)))
+}
+
 impl Prompts {
     /// `asker`'s next press prompt is refused now (rule 4).
     pub fn is_busy(&mut self, asker: &Asker, now: Instant) -> bool {
         self.busy.retain(|(_, until)| *until > now);
-        self.busy_until.is_some_and(|until| until > now) || self.busy.iter().any(|(a, _)| a == asker)
+        self.busy_until.is_some_and(|until| until > now) || self.busy.iter().any(|(a, _)| a == asker) || self.display_backing_off(asker, now)
+    }
+
+    /// The display ended `asker`'s prompts twice or more in a run: its next
+    /// waits ([`DISPLAY_BACKOFF`]).
+    fn display_backing_off(&mut self, asker: &Asker, now: Instant) -> bool {
+        let longest = DISPLAY_WINDOW + DISPLAY_BACKOFF[DISPLAY_BACKOFF.len() - 1];
+        self.display_ends.retain(|(_, at)| now.saturating_duration_since(*at) < longest);
+        let ends: Vec<Instant> = self.display_ends.iter().filter(|(a, _)| a == asker).map(|(_, at)| *at).collect();
+        let Some(last) = ends.last() else { return false };
+        // The run: the last end and those before it, each within the window of the next.
+        let run = 1 + ends.windows(2).rev().take_while(|w| w[1].saturating_duration_since(w[0]) < DISPLAY_WINDOW).count();
+        run >= 2 && *last + DISPLAY_BACKOFF[(run - 2).min(DISPLAY_BACKOFF.len() - 1)] > now
     }
 
     /// A press prompt ended at `now`, answered yes or not.
@@ -391,9 +433,14 @@ impl Ede {
     /// #EDE-322: where every sealed prompt is (not the lock's surfaces),
     /// from where its output was last laid out: before an output change,
     /// for [`Ede::sealed_prompts_moved`].
-    pub(crate) fn sealed_places(&self) -> Vec<SealedPlace> {
+    pub(crate) fn sealed_places(&self) -> Before {
         let laid = self.laid_out();
-        self.places_with(|o| laid.iter().find(|(l, _)| l == o).map(|(_, r)| *r))
+        let rect = |o: &Output| laid.iter().find(|(l, _)| l == o).map(|(_, r)| *r);
+        Before { places: self.places_with(rect), layout: self.layout_with(rect), primary: self.primary_output() }
+    }
+
+    fn layout_with(&self, rect: impl Fn(&Output) -> Option<crate::layout::Rect>) -> Vec<OutputPlace> {
+        self.desk.space.outputs().map(|o| (o.clone(), rect(o), o.current_scale().fractional_scale(), o.current_transform())).collect()
     }
 
     fn places_with(&self, rect: impl Fn(&Output) -> Option<crate::layout::Rect>) -> Vec<SealedPlace> {
@@ -421,13 +468,29 @@ impl Ede {
     /// Called in the same turn of the loop as the change: no press comes
     /// between. A prompt that did not move stays as it is. The askers are
     /// told it was the display ([`ede_protocol::prompt::DISPLAY_CHANGED`]):
-    /// never the person's no, so nothing but [`BUSY_AFTER_NO`] follows.
-    pub(crate) fn sealed_prompts_moved(&mut self, before: &[SealedPlace]) {
-        if before.is_empty() {
+    /// never the person's no: [`BUSY_AFTER_NO`] follows, and from an
+    /// asker's second in a run [`DISPLAY_BACKOFF`].
+    ///
+    /// Read: any other change of the outputs while a sealed prompt is up
+    /// (another output moved, removed, turned, the primary) may put the
+    /// pointer on a prompt that stayed: nothing ends, but no prompt stays
+    /// armed. A prompt whose output another one starts to overlap counts as
+    /// moved.
+    pub(crate) fn sealed_prompts_moved(&mut self, before: &Before) {
+        let geometry = |o: &Output| self.desk.space.output_geometry(o);
+        let layout = self.layout_with(geometry);
+        let changed = layout != before.layout || self.primary_output() != before.primary;
+        if !changed && before.places.is_empty() {
             return;
         }
-        let now = self.places_with(|o| self.desk.space.output_geometry(o));
-        if before.iter().filter(|p| p.0.is_alive()).all(|p| now.contains(p)) {
+        let now = self.places_with(geometry);
+        let moved = before.places.iter().filter(|p| p.0.is_alive()).any(|p| !now.contains(p) || (overlapped(&layout, &p.1) && !overlapped(&before.layout, &p.1)));
+        if !moved {
+            if changed && self.sealed_prompt_up() {
+                self.arm.disarm();
+                self.render_hint = true;
+                tracing::info!("the outputs changed while a sealed prompt is up: it is no longer armed");
+            }
             return;
         }
         self.arm.disarm();
@@ -469,6 +532,7 @@ impl Ede {
     /// the display changed under them: their askers are told.
     fn close_prompts(&mut self, password: bool, display: bool) -> usize {
         let mut closed = 0;
+        let now = Instant::now();
         for open in &mut self.prompts.open {
             if let Some(child) = open.child.as_mut() {
                 let _ = child.kill();
@@ -476,6 +540,7 @@ impl Ede {
                 closed += 1;
                 if display {
                     tell_ended(open.tell.take());
+                    self.prompts.display_ends.push((open.asker.clone(), now));
                 }
             }
         }
@@ -486,6 +551,7 @@ impl Ede {
                 closed += 1;
                 if display {
                     tell_ended(open.tell.take());
+                    self.prompts.display_ends.push((Asker::Secrets, now));
                 }
             }
         }

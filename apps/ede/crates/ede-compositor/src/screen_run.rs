@@ -121,6 +121,8 @@ pub struct ScreenRuns {
     pub taken_back: Vec<(SessionId, Option<RunId>, Instant)>,
     /// Askers backing off: the step reached and until when.
     pub backoff: Vec<(AskerKey, usize, Instant)>,
+    /// #EDE-322 (read): when the display last ended each asker's question.
+    pub display_ends: Vec<(AskerKey, Instant)>,
     /// A test's prompt answer instead of the prompt (`Some(yes)`); only
     /// code inside this process sets it.
     pub answer_with: Option<bool>,
@@ -259,9 +261,21 @@ impl Ede {
                 self.prompts.ended(prompt_asker, false, now);
                 screen_run::Answer::no("declined")
             }
-            // The lock, logout or a display change closed it: not the
-            // asker's doing, nor the person's no.
-            (Some(why @ ("locked" | "logout" | DISPLAY_CHANGED)), _) => screen_run::Answer::no(if why == "logout" { "unavailable" } else { why }),
+            // A display change closed it: nobody's no. From the second in a
+            // row (each within a minute of the last) the asker backs off as
+            // after its own silence: moving outputs never re-asks at once.
+            (Some(DISPLAY_CHANGED), _) => {
+                self.screen_run.display_ends.retain(|(_, at)| now.saturating_duration_since(*at) < crate::prompts::DISPLAY_WINDOW);
+                let again = self.screen_run.display_ends.iter().any(|(a, _)| *a == pending.asker);
+                self.screen_run.display_ends.retain(|(a, _)| *a != pending.asker);
+                self.screen_run.display_ends.push((pending.asker, now));
+                if again {
+                    self.screen_run.unanswered(pending.asker, now);
+                }
+                screen_run::Answer::no(DISPLAY_CHANGED)
+            }
+            // The lock or logout closed it: not the asker's doing.
+            (Some(why @ ("locked" | "logout")), _) => screen_run::Answer::no(if why == "logout" { "unavailable" } else { why }),
             // Unanswered: the asker backs off; the seat does not pause.
             (ended, _) => {
                 self.screen_run.unanswered(pending.asker, now);
