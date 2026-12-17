@@ -348,6 +348,7 @@ export async function resolveBoardRepository(boardId: string) {
   const [row] = await db
     .select({
       repositoryId: repositories.id,
+      provider: repositories.provider,
       fullName: repositories.fullName,
       defaultBranch: repositories.defaultBranch,
       defaultBranchOverride: repositories.defaultBranchOverride,
@@ -1203,29 +1204,25 @@ export const repositoriesRouter = router({
       if (!issue?.identifier) return null
 
       const repo = await resolveBoardRepository(issueCtx.boardId)
-      if (!repo) return null
+      // #EXP-2863: GitHub's comparison is for a connected GitHub repository;
+      // a hosted one has none there.
+      if (!repo || repo.provider !== `github`) return null
 
       const branch = issueBranchName(issue.identifier)
       // Warm-cache hit short-circuits BEFORE the token/installation lookups
       // (both uncached GitHub round-trips) — fetchBranchDiff would peek the same
-      // cache, but only after resolveRepoInstallationTokenInfo already paid for a
-      // /repos/{repo}/installation call.
+      // cache, but only after the token's /repos/{repo}/installation call.
       const cached = peekBranchDiff(repo.fullName, repo.defaultBranch, branch)
       if (cached) return cached
 
-      // An unresolved installation degrades to an unauthenticated public-repo
-      // read.
-      const resolved = await resolveRepoInstallationTokenInfo(repo.fullName, {
-        fallbackInstallationId: repo.installationId,
-      })
-      const drifted =
-        resolved != null &&
-        installationDrifted(repo.installationId, resolved.installationId)
+      // No token (an unresolved or changed installation) degrades to an
+      // unauthenticated public-repo read.
+      const token = await resolveGatedRepoToken({ ...repo, id: repo.repositoryId, teamId: issueCtx.teamId })
       return fetchBranchDiff({
         repo: repo.fullName,
         base: repo.defaultBranch,
         branch,
-        token: drifted ? null : (resolved?.token ?? null),
+        token,
       })
     }),
 
