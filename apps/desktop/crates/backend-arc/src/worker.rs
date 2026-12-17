@@ -11,6 +11,7 @@ use eagent::agent::CodingAgent;
 use enet_core::{NetConfig, Node};
 
 use crate::agent::{AgentConfig, EagentAgent, ToolsEndpoint};
+use crate::answers::Chosen;
 use crate::hub::{Hub, Input, Output};
 use crate::modules::Modules;
 use crate::net::{Net, RegistryTrust};
@@ -145,6 +146,7 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
         };
         let (speech_exe, language) = (cfg.speech_exe.clone(), cfg.language.clone());
         let (machine_dir, busy) = (cfg.machine_dir.clone(), busy.clone());
+        let (answers_dir, paired_agent, speaks) = (cfg.machine_dir.clone(), cfg.agent, cfg.speech_exe.is_some());
         std::thread::Builder::new()
             .name("arc-hub".into())
             .spawn(move || {
@@ -166,12 +168,21 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
                     None => Box::new(NoSpeech::new(speech_emit)),
                 };
                 let tx = hub_tx.clone();
-                let agent = EagentAgent::new(
-                    agent_cfg,
-                    Arc::new(move |e| {
-                        let _ = tx.send(Input::Agent(e));
-                    }),
+                let agent_emit: crate::speech::Emit<_> = Arc::new(move |e| {
+                    let _ = tx.send(Input::Agent(e));
+                });
+                let desk = crate::exponential::LocalDesk {
+                    machine_dir: answers_dir.clone(),
+                };
+                let agent = Chosen::new(
+                    store.clone(),
+                    Box::new(EagentAgent::new(agent_cfg, agent_emit.clone())),
+                    Box::new(crate::exponential::ExponentialAgent::new(Box::new(desk), agent_emit)),
                 );
+                let tx = hub_tx.clone();
+                let answers = crate::answers::watch(store.clone(), answers_dir, paired_agent, speaks, move |to, event| {
+                    let _ = tx.send(Input::AgentInfo { to, event });
+                });
                 let mut hub = Hub::new(
                     me,
                     Arc::new(RegistryTrust(registry)),
@@ -183,7 +194,8 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
                 .with_voice(crate::hub::VoiceSetup {
                     store: voices,
                     default_lang: setting,
-                });
+                })
+                .with_answers(answers);
                 let mut last_tick = Instant::now();
                 while !stopping.load(Ordering::SeqCst) {
                     let input = match hub_rx.recv_timeout(TICK) {

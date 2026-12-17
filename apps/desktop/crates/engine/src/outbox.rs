@@ -9,6 +9,8 @@
 //!   remembered against its question id — the host's
 //!   [`coding::pickup::LiveView::open_cards`] — so an answer given IN the
 //!   card finds the engine's open ask again.
+//!   A reply waits for the consumes queued before it: the server takes it as
+//!   the answer to the newest consumed message.
 //! - **consumes**: the ids of the person messages the engine actually handed
 //!   to the agent → `sessions.consume`, batched (whatever is waiting goes in
 //!   one call; `api::session_device::consume` chunks at its cap). A transient
@@ -73,6 +75,11 @@ pub const RETRY_BACKOFF: [Duration; 7] = [
 
 /// How often a waiting worker re-checks its queue and the close flag.
 const POLL: Duration = Duration::from_millis(50);
+
+/// How long a reply waits for the consumes queued before it, and while the
+/// run ends (within [`FLUSH_GRACE`]).
+const CONSUMES_FIRST: Duration = Duration::from_secs(10);
+const CONSUMES_FIRST_CLOSING: Duration = Duration::from_secs(2);
 
 /// The two device procedures the outbox calls — the real tRPC client, or a
 /// test's recording fake.
@@ -344,7 +351,8 @@ pub(crate) fn ask_text(session_id: &str, card: &Value) -> Option<String> {
 /// (#EXP-1731) a CLI subagent's child-row edge — one queue, so an `ended`
 /// never overtakes its `running`, nor the subagent card beside it.
 enum Outgoing {
-    Reply(Reply),
+    /// And the ids whose consume was owed when it was posted: they go first.
+    Reply(Reply, Vec<String>),
     Subagent(SubagentRow),
 }
 
@@ -372,6 +380,31 @@ struct Shared {
     unconsumed: Mutex<HashSet<String>>,
 }
 
+impl Shared {
+    /// #ARC-63: the server tells by the newest consumed message which turn a
+    /// reply belongs to. One that overtook its question's consume was taken
+    /// for the turn before: it replaced that turn's answer, or was dropped
+    /// when no member had started it.
+    fn consumes_first(&self, owed: &[String]) {
+        let began = Instant::now();
+        loop {
+            let settled = self
+                .unconsumed
+                .lock()
+                .map_or(true, |unconsumed| !owed.iter().any(|id| unconsumed.contains(id)));
+            if settled {
+                return;
+            }
+            let closing = self.closing.load(Ordering::SeqCst);
+            if began.elapsed() >= if closing { CONSUMES_FIRST_CLOSING } else { CONSUMES_FIRST } {
+                log::warn!("engine: a reply goes out before the message it answers is marked as taken");
+                return;
+            }
+            std::thread::sleep(POLL);
+        }
+    }
+}
+
 impl Outbox {
     /// Spawn both workers for `session_id`, as tasks on `runtime`
     /// (#PERF-12: two threads per run before). A worker waits for its queue
@@ -397,7 +430,10 @@ impl Outbox {
             let mut listeners: Option<Vec<ListenerTree>> = None;
             spawn_worker(runtime, reply_rx, closing_rx.clone(), reply_done, move |item, _queue| {
                 let reply = match item {
-                    Outgoing::Reply(reply) => reply,
+                    Outgoing::Reply(reply, owed) => {
+                        shared.consumes_first(&owed);
+                        reply
+                    }
                     Outgoing::Subagent(mut row) => {
                         // #FEED-192: a keyed tree takes no plaintext from the device: its
                         // subagent rows go out without the model's title and summary.
@@ -429,6 +465,9 @@ impl Outbox {
                     if sealed {
                         listeners = Some(result.listeners);
                     }
+                    // Never its words: whether an answer missing in the
+                    // chat left this device (#ARC-63).
+                    log::info!("engine: session {session_id}: message {} posted", result.message_id);
                     result.message_id
                 });
                 // A sealed question card's full form, for the device's
@@ -484,8 +523,9 @@ impl Outbox {
 
     /// Queue rows for the Conversation, in order.
     pub fn post(&self, replies: Vec<Reply>) {
+        let owed = self.unconsumed();
         for reply in replies {
-            let _ = self.replies.send(Outgoing::Reply(reply));
+            let _ = self.replies.send(Outgoing::Reply(reply, owed.clone()));
         }
     }
 
@@ -780,6 +820,8 @@ mod tests {
         extras: Mutex<Vec<ReplyExtras>>,
         trees: Mutex<Vec<ListenerTree>>,
         listener_calls: Mutex<usize>,
+        /// How long a consume takes.
+        consume_takes: Duration,
         /// #EXP-1959: `sessions.noKeyHolder` calls, `(session, reason)`.
         no_key_holder: Mutex<Vec<(String, String)>>,
     }
@@ -811,6 +853,7 @@ mod tests {
         }
 
         fn consume(&self, _session: &str, ids: &[String]) -> Result<(), WorkError> {
+            std::thread::sleep(self.consume_takes);
             if self.stale.as_ref().is_some_and(|stale| ids.contains(stale)) {
                 return Err(WorkError::Http { status: 400, message: "unknown message".into() });
             }
@@ -919,6 +962,23 @@ mod tests {
             vec![Call::Reply("one".into(), None), Call::Reply("two".into(), None)]
         );
         outbox.close(Duration::from_secs(1));
+    }
+
+    /// #ARC-63: a quick answer never overtakes its question's consume.
+    #[test]
+    fn a_reply_waits_for_the_consume_queued_before_it() {
+        let fake = Arc::new(Fake {
+            consume_takes: Duration::from_millis(300),
+            ..Fake::default()
+        });
+        let outbox = Outbox::spawn(test_runtime(), fake.clone(), clear("sess-1"));
+        outbox.consume(["m-1".to_string()]);
+        outbox.post(vec![Reply { body: "one".into(), card: None }]);
+        outbox.close(Duration::from_secs(5));
+        assert_eq!(
+            *fake.calls.lock().unwrap(),
+            vec![Call::Consume(vec!["m-1".into()]), Call::Reply("one".into(), None)]
+        );
     }
 
     /// A card the engine resolved before its post landed never reads open.

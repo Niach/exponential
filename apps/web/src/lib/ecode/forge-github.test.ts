@@ -99,9 +99,9 @@ describe(`githubForge`, () => {
   // train ref with base_sha, as train.yml's `gh workflow run` does.
   it(`dispatches one workflow on a train ref with base_sha; a refusal throws`, async () => {
     on(`POST`, `/actions/workflows/test.yml/dispatches`, 204)
-    await githubForge.dispatchWorkflow!(repo, { workflow: `test.yml`, ref: `exp-train/t1`, inputs: { base_sha: `b0` } })
+    expect(await githubForge.dispatchWorkflow!(repo, { workflow: `test.yml`, ref: `exp-train/t1`, inputs: { base_sha: `b0` } })).toEqual({ runId: null })
     expect(calls[0]!.url).toBe(`https://api.github.com/repos/org/repo/actions/workflows/test.yml/dispatches`)
-    expect(calls[0]!.body).toEqual({ ref: `exp-train/t1`, inputs: { base_sha: `b0` } })
+    expect(calls[0]!.body).toEqual({ ref: `exp-train/t1`, inputs: { base_sha: `b0` }, return_run_details: true })
     routes = []
     on(`POST`, `/actions/workflows/test.yml/dispatches`, 422, { message: `Workflow does not have 'workflow_dispatch' trigger` })
     await expect(githubForge.dispatchWorkflow!(repo, { workflow: `test.yml`, ref: `exp-train/t1`, inputs: { base_sha: `b0` } })).rejects.toThrow(/workflow_dispatch/)

@@ -12,6 +12,9 @@ import { apikeys } from "@/db/auth-schema"
 import { boards, devices, sessions, teamMembers, teams } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
 
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+
 vi.mock(`@/lib/steer`, async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/steer")>()
   return {

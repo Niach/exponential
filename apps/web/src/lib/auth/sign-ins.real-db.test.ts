@@ -1,0 +1,186 @@
+// @vitest-environment node
+// #EXP-2864 against the REAL migrated Postgres and the PRODUCTION auth config:
+// web, app, CLI and daemon sign-ins work, renew and end; a key reads its identity.
+import { createHmac, randomBytes } from "node:crypto"
+import { afterAll, describe, expect, it, vi } from "vitest"
+import { probeRealDb } from "@/test/real-db"
+
+const BASE = `http://localhost:3000`
+process.env.BETTER_AUTH_URL = BASE
+process.env.BETTER_AUTH_SECRET ||= `real-db-sign-ins-secret-0123456789`
+process.env.AUTH_RATE_LIMIT_ENABLED = `false`
+process.env.AUTH_SIGNUP_ENABLED = `true`
+
+const ready = await probeRealDb(`SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'cli_install_tokens') AS ok`)
+if (!ready.ok) console.info(`[sign-ins.real-db] skipped: ${ready.reason}`)
+
+const { db } = await import(`@/db/connection`)
+const { sql } = await import(`drizzle-orm`)
+const { auth } = await import(`@/lib/auth`)
+const { Route: AuthRoute } = await import(`@/routes/api/auth/$`)
+const { invalidateSessionCache, resolveSession } = await import(`./resolve-bearer`)
+const { devicesRouter } = await import(`@/lib/trpc/devices`)
+const { redeemInstallTokenRequest } = await import(`./cli-install-token-redeem`)
+
+type Headers_ = Record<string, string>
+type Handler = (ctx: { request: Request }) => Promise<Response>
+const { GET, POST } = (AuthRoute as unknown as { options: { server: { handlers: { GET: Handler; POST: Handler } } } }).options.server.handlers
+const get = (path: string, headers: Headers_) => GET({ request: new Request(`${BASE}/api/auth${path}`, { headers: { origin: BASE, ...headers } }) })
+const post = (path: string, json: unknown, headers: Headers_ = {}) =>
+  POST({ request: new Request(`${BASE}/api/auth${path}`, { method: `POST`, headers: { origin: BASE, "content-type": `application/json`, ...headers }, body: JSON.stringify(json) }) })
+const cookiesOf = (res: Response) => res.headers.getSetCookie().map((line) => line.split(`;`)[0]!).join(`; `)
+const who = async (headers: Headers_) => (await resolveSession(new Request(`${BASE}/api/trpc/x`, { headers })))?.user?.id ?? null
+
+const emails: string[] = []
+async function signedUp() {
+  const email = `keys-${crypto.randomUUID().slice(0, 8)}@sign-ins.test`
+  const password = `pw-${randomBytes(9).toString(`hex`)}`
+  emails.push(email)
+  const res = await post(`/sign-up/email`, { email, password, name: `Key Tester` })
+  const body = (await res.json()) as { user: { id: string }; token: string }
+  return { email, password, userId: body.user.id, token: body.token, cookie: cookiesOf(res) }
+}
+
+const KINDS: Record<string, Record<string, unknown>> = {
+  unscoped: { kind: `personal` },
+  agent: { kind: `agent` },
+  teamScoped: { kind: `personal`, scope: { allTeams: false, teamIds: [crypto.randomUUID()], boardIds: [] } },
+  sessionBound: { kind: `agent`, sessionId: crypto.randomUUID() },
+}
+async function mint(userId: string, metadata: Record<string, unknown>) {
+  const { key, id } = await auth.api.createApiKey({ body: { userId, name: `k`, expiresIn: null, metadata } })
+  return { key, id }
+}
+
+afterAll(async () => {
+  if (!ready.ok) return
+  for (const email of emails) await db.execute(sql`DELETE FROM users WHERE email = ${email}`)
+})
+
+describe.skipIf(!ready.ok)(`an API key on the sign-in routes`, () => {
+  it.each(Object.keys(KINDS))(`%s: reads its own identity`, async (kind) => {
+    const { userId } = await signedUp()
+    const { key } = await mint(userId, KINDS[kind]!)
+    for (const headers of [{ "x-api-key": key }, { authorization: `Bearer ${key}` }] as Headers_[]) {
+      expect(((await (await get(`/get-session`, headers)).json()) as { user: { id: string } }).user.id).toBe(userId)
+    }
+  })
+
+  it(`one key per request: the same one twice is fine, two different ones are nobody`, async () => {
+    const { userId } = await signedUp()
+    const [a, b] = [await mint(userId, KINDS.unscoped!), await mint(userId, KINDS.agent!)]
+    expect(await who({ "x-api-key": a.key, authorization: `Bearer ${a.key}` })).toBe(userId)
+    const two = { "x-api-key": a.key, authorization: `Bearer ${b.key}` }
+    expect(await who(two)).toBeNull()
+    expect((await get(`/get-session`, two)).status).toBe(401)
+  })
+})
+
+describe.skipIf(!ready.ok)(`ordinary sign-ins`, () => {
+  const age = (userId: string) =>
+    db.execute(sql`UPDATE auth_sessions SET expires_at = now() + interval '1 day', updated_at = now() - interval '2 days' WHERE user_id = ${userId}`)
+  const daysLeft = async (token: string) =>
+    Number((await db.execute<{ days: number }>(sql`SELECT extract(epoch FROM expires_at - now()) / 86400 AS days FROM auth_sessions WHERE token = ${token}`)).rows[0]!.days)
+
+  it(`web: the cookie resolves, renews and signs out`, async () => {
+    const { userId, cookie, token } = await signedUp()
+    expect(await who({ cookie })).toBe(userId)
+    await age(userId)
+    const onlyToken = cookie.split(`; `).filter((c) => !c.includes(`session_data`)).join(`; `)
+    const renewed = await get(`/get-session`, { cookie: onlyToken })
+    expect(cookiesOf(renewed)).toContain(`session_token=`)
+    expect(await daysLeft(token)).toBeGreaterThan(59)
+    expect((await post(`/sign-out`, {}, { cookie })).status).toBe(200)
+  })
+
+  it(`web: a cached cookie of an earlier version counts by its sign-in row only`, async () => {
+    const { secret } = await auth.$context
+    const earlier = (cookie: string) =>
+      cookie.split(`; `).map((pair) => {
+        const [name, value] = [pair.slice(0, pair.indexOf(`=`)), pair.slice(pair.indexOf(`=`) + 1)]
+        if (!name.endsWith(`session_data`)) return pair
+        const { session, expiresAt } = JSON.parse(Buffer.from(decodeURIComponent(value), `base64url`).toString()) as { session: object; expiresAt: number }
+        const cached = { ...session, version: `1` }
+        const signature = createHmac(`sha256`, secret).update(JSON.stringify({ ...cached, expiresAt })).digest(`base64url`)
+        return `${name}=${Buffer.from(JSON.stringify({ session: cached, expiresAt, signature })).toString(`base64url`)}`
+      }).join(`; `)
+
+    const { userId, cookie, token } = await signedUp()
+    expect(cookie).toContain(`session_data=`)
+    const old = earlier(cookie)
+    expect(old).not.toBe(cookie)
+    expect(await who({ cookie: old })).toBe(userId)
+    expect((await get(`/list-sessions`, { cookie: old })).status).toBe(200)
+    expect(cookiesOf(await get(`/get-session`, { cookie: old }))).toContain(`session_data=`)
+
+    await db.execute(sql`DELETE FROM auth_sessions WHERE token = ${token}`)
+    expect(await who({ cookie: old })).toBeNull()
+    for (const path of [`/list-sessions`, `/passkey/list-user-passkeys`, `/passkey/generate-register-options`]) {
+      expect((await get(path, { cookie: old })).status, path).toBe(401)
+    }
+    for (const [path, json] of [[`/api-key/create`, { name: `k` }], [`/update-user`, { name: `Ida` }]] as const) {
+      const res = await post(path, json, { cookie: old })
+      expect(res.status, path).toBe(401)
+      expect(cookiesOf(res), path).not.toMatch(/session_(token|data)=[^;]/)
+    }
+  })
+
+  it(`apps: the bearer resolves, renews by any request, updates the name and signs out`, async () => {
+    const { userId, token, email, password } = await signedUp()
+    const bearer = { authorization: `Bearer ${token}`, "x-client-version": `ios/0.14.159` }
+    await age(userId)
+    invalidateSessionCache()
+    expect(await who(bearer)).toBe(userId)
+    expect(await daysLeft(token)).toBeGreaterThan(59)
+    expect((await post(`/update-user`, { name: `Ida` }, bearer)).status).toBe(200)
+    expect((await post(`/sign-in/email`, { email, password }, { "x-client-version": `android/0.14.183` })).status).toBe(200)
+    expect((await post(`/sign-out`, {}, bearer)).status).toBe(200)
+  })
+
+  it(`CLI and daemon: the device code and the install token each make a sign-in, logged by ids only`, async () => {
+    const { userId, cookie, token } = await signedUp()
+    const info = vi.spyOn(console, `info`).mockImplementation(() => {})
+    try {
+      const code = (await (await post(`/device/code`, { client_id: `exponential-cli` })).json()) as { device_code: string; user_code: string }
+      await get(`/device?user_code=${code.user_code}`, { cookie })
+      expect((await post(`/device/approve`, { userCode: code.user_code }, { authorization: `Bearer ${token}` })).status).toBe(200)
+      const polled = await post(`/device/token`, { grant_type: `urn:ietf:params:oauth:grant-type:device_code`, device_code: code.device_code, client_id: `exponential-cli` })
+      const viaCode = ((await polled.json()) as { access_token: string }).access_token
+      expect(await who({ authorization: `Bearer ${viaCode}` })).toBe(userId)
+
+      const headers = new Headers({ cookie })
+      const devices = devicesRouter.createCaller({ session: await auth.api.getSession({ headers }), db, request: new Request(BASE, { headers }) } as never)
+      const install = await devices.createInstallToken()
+      const redeemed = await redeemInstallTokenRequest(new Request(`${BASE}/api/cli/install-token/redeem`, { method: `POST`, body: JSON.stringify({ token: install.token }) }))
+      const viaInstall = ((await redeemed.json()) as { access_token: string }).access_token
+      expect(await who({ authorization: `Bearer ${viaInstall}` })).toBe(userId)
+
+      const lines = info.mock.calls.map(([line]) => String(line)).filter((line) => line.startsWith(`[sign-in] `))
+      expect(lines.map((line) => JSON.parse(line.slice(10)) as { kind: string; via?: string; userId: string }).map((e) => [e.kind, e.via ?? null, e.userId])).toEqual([
+        [`sign-in`, `device-code`, userId],
+        [`install-token-created`, null, userId],
+        [`sign-in`, `install-token`, userId],
+      ])
+      for (const secret of [viaCode, viaInstall, install.token, token]) expect(lines.join(`\n`)).not.toContain(secret)
+    } finally {
+      info.mockRestore()
+    }
+  })
+
+  it(`a refused key is logged once by its row id, never by the key`, async () => {
+    const { userId } = await signedUp()
+    const { key, id } = await mint(userId, KINDS.agent!)
+    const info = vi.spyOn(console, `info`).mockImplementation(() => {})
+    try {
+      await post(`/sign-out`, {}, { "x-api-key": key })
+      await post(`/sign-out`, {}, { "x-api-key": key })
+      await vi.waitFor(() => expect(info).toHaveBeenCalled())
+      const lines = info.mock.calls.map(([line]) => String(line))
+      expect(lines).toHaveLength(1)
+      expect(JSON.parse(lines[0]!.slice(10))).toMatchObject({ kind: `key-refused`, where: `/sign-out`, userId, keyId: id })
+      expect(lines[0]).not.toContain(key)
+    } finally {
+      info.mockRestore()
+    }
+  })
+})

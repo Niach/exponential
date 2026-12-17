@@ -14,6 +14,26 @@ pub enum Trouble {
     SignedOut {
         agent: &'static str,
     },
+    /// The person isn't signed in to Exponential on this computer (#ARC-63).
+    ExponentialSignIn,
+    /// Exponential waits for the person to approve this computer.
+    ExponentialApprove,
+    /// Nothing of Exponential runs on this computer.
+    ExponentialOff,
+    /// The Assistant has no Claude or Codex to run on.
+    AssistantSignIn,
+    /// The message is certainly not in the chat.
+    NotArrived,
+    /// The chat could not be read, so nobody knows.
+    MaybeArrived,
+    /// It is in the chat, but the Assistant hasn't taken it.
+    AssistantAway,
+    /// It works on it, longer than the ARC waits.
+    StillWorking,
+    /// It finished and said nothing.
+    NoWords,
+    /// It asks for something the ARC can't show.
+    AssistantAsks,
     /// Anything else: no connection, no sign of life, the CLI ended.
     Unreachable,
 }
@@ -26,6 +46,7 @@ impl Trouble {
     /// [`Self::say`] at `now`, in its time zone.
     pub fn say_at<Tz: TimeZone>(&self, lang: Lang, now: &DateTime<Tz>) -> String {
         let german = lang == Lang::De;
+        let both = |en: &str, de: &str| if german { de.to_string() } else { en.to_string() };
         match *self {
             Trouble::OutOfQuota { agent, resets_at } => match (german, until(resets_at, now, german)) {
                 (false, Some(t)) => format!("{agent} is out of quota until {t}."),
@@ -35,6 +56,46 @@ impl Trouble {
             },
             Trouble::SignedOut { agent } if german => format!("{agent} ist auf deinem Computer abgemeldet."),
             Trouble::SignedOut { agent } => format!("{agent} is signed out on your computer."),
+            Trouble::ExponentialSignIn => both(
+                "Sign in to Exponential on your computer, then ask again.",
+                "Melde dich auf deinem Computer bei Exponential an und frag dann noch einmal.",
+            ),
+            Trouble::ExponentialApprove => both(
+                "Exponential hasn't approved your computer yet. Approve it on a device you already use, then ask again.",
+                "Exponential hat deinen Computer noch nicht freigegeben. Gib ihn auf einem Gerät frei, das du schon nutzt, und frag dann noch einmal.",
+            ),
+            Trouble::ExponentialOff => both(
+                "Exponential isn't running on your computer. Open it there, then ask again.",
+                "Exponential läuft auf deinem Computer nicht. Öffne es dort und frag dann noch einmal.",
+            ),
+            Trouble::AssistantSignIn => both(
+                "Your Assistant needs Claude or ChatGPT. Sign in on your computer, then ask again.",
+                "Dein Assistant braucht Claude oder ChatGPT. Melde dich auf deinem Computer an und frag dann noch einmal.",
+            ),
+            Trouble::NotArrived => both(
+                "Your message didn't arrive. Please ask again.",
+                "Deine Nachricht ist nicht angekommen. Frag bitte noch einmal.",
+            ),
+            Trouble::MaybeArrived => both(
+                "I couldn't check whether your message arrived. Look in Exponential before you ask again.",
+                "Ich konnte nicht prüfen, ob deine Nachricht angekommen ist. Schau in Exponential nach, bevor du noch einmal fragst.",
+            ),
+            Trouble::AssistantAway => both(
+                "Your Assistant's computer isn't answering. Your message waits in Exponential.",
+                "Der Computer deines Assistants antwortet nicht. Deine Nachricht wartet in Exponential.",
+            ),
+            Trouble::StillWorking => both(
+                "Your Assistant is still working on it. You'll find the answer in Exponential.",
+                "Dein Assistant arbeitet noch daran. Die Antwort findest du in Exponential.",
+            ),
+            Trouble::NoWords => both(
+                "Your Assistant finished without an answer. Have a look in Exponential.",
+                "Dein Assistant ist fertig, hat aber nichts geantwortet. Sieh in Exponential nach.",
+            ),
+            Trouble::AssistantAsks => both(
+                "Your Assistant needs your decision. Answer it in Exponential.",
+                "Dein Assistant braucht deine Entscheidung. Antworte in Exponential.",
+            ),
             Trouble::Unreachable if german => "Der Agent ist nicht erreichbar.".into(),
             Trouble::Unreachable => "Couldn't reach the agent.".into(),
         }

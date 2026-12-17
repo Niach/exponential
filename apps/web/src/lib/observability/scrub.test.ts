@@ -122,3 +122,26 @@ describe(`scrubBreadcrumb / scrubLog / scrubAttributes / scrubData`, () => {
     ])
   })
 })
+
+describe(`an error's text that carries a query's parameters`, () => {
+  const TOKEN = `FakeSessionToken9f3kQz71XyWv`
+  const text = `Failed query: select "id" from "auth_sessions" where "token" = $1\nparams: ${TOKEN}`
+
+  it(`reaches neither the event nor the log entry`, () => {
+    const event = scrubEvent({
+      message: text,
+      logentry: { message: text, formatted: text },
+      exception: { values: [{ type: `Error`, value: text }, { type: `DrizzleQueryError`, value: `invalid input syntax for type uuid: "${TOKEN}"` }] },
+    })
+    expect(JSON.stringify(event)).not.toContain(TOKEN)
+    expect(JSON.stringify(event)).toContain(`auth_sessions`)
+    expect(JSON.stringify(scrubLog({ message: text }))).not.toContain(TOKEN)
+  })
+
+  it(`reaches no breadcrumb, not even a console one riding a later event`, () => {
+    const crumb = { category: `console`, level: `error`, message: `[conversion] failed: ${text}`, data: { arguments: [`[conversion] failed:`, { message: text, query: `q`, params: [TOKEN] }, `value out of range: "${TOKEN}"`] } }
+    expect(JSON.stringify(scrubBreadcrumb(crumb))).not.toContain(TOKEN)
+    expect(JSON.stringify(scrubEvent({ breadcrumbs: [crumb] }))).not.toContain(TOKEN)
+    expect(JSON.stringify(scrubBreadcrumb(crumb))).toContain(`[conversion] failed:`)
+  })
+})

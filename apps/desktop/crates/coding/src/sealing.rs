@@ -589,6 +589,7 @@ pub fn activate(ctx: &'static SealContext) {
 
 pub fn set_install_waiting(code: Option<String>) {
     *write(&context().install_waiting) = code;
+    crate::client_mcp::waiting_changed();
 }
 
 pub fn install_waiting() -> Option<String> {

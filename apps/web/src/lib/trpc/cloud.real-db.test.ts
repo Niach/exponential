@@ -20,6 +20,9 @@ import {
 import { probeRealDb } from "@/test/real-db"
 import { CLOUD_DEVICE } from "@exp/domain-contract/cloud-device"
 
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+
 vi.mock(`@/lib/steer`, async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/steer")>()),
   getSteerRelayConfig: () => null,

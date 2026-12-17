@@ -1222,7 +1222,6 @@ mod tests {
     /// EXP-1419: opening a file points the viewer at it and keeps the window
     /// on the Files screen (the click used to reset the navigation to Home).
     #[gpui::test]
-    #[ignore = "Flake: EXP-2845"]
     fn opening_a_file_keeps_the_files_screen(cx: &mut gpui::TestAppContext) {
         let cx = cx.add_empty_window();
         cx.update(|window, cx| {

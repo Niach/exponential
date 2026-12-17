@@ -43,6 +43,7 @@ import {
   NO_CHECKS_GRACE_MS,
   noChecksVerdict,
   trainQueue,
+  trainRef,
   trainVerdict,
   trainSuspects,
   failFastRed,
@@ -75,7 +76,7 @@ import {
 import { db, pool } from "@/db/connection"
 import { ciJobs, ciRuns, commitChecks, mergeTrainEvents, mergeTrains, pullRequestChecks, pullRequests, repositories, sessions, sessionWatches, teams, users } from "@/db/schema"
 import { forgeFor, type Forge, type ForgeRepo } from "@/lib/ecode/forge"
-import { readCommitChecks, TRAIN_REF_PREFIX } from "@/lib/merge-train/commit-checks"
+import { readBridgedChecks, readCommitChecks, TRAIN_REF_PREFIX } from "@/lib/merge-train/commit-checks"
 import { confirmLanding } from "@/lib/merge-train/confirm"
 import { cancelRunningAt, recordFlakes, retryFailedAt, retryForgeRunsAt } from "@/lib/merge-train/retry"
 import {
@@ -831,14 +832,16 @@ async function startOwnTrainRun(repo: RepoRow, trainId: string, head: string): P
 
 /** #EXP-2534: a bridged run's GitHub side: the target (keyed by the hosted
  *  row, with the mirror's credentials), its forge and its required names
- *  for `base` (null = unreadable). */
-async function bridgeOf(repo: RepoRow, target: string, base: string) {
+ *  for the run's base (null = unreadable). */
+async function bridgeOf(repo: RepoRow, run: RunRow, target: string, runIds: readonly string[]) {
   const { bridgeTarget } = await import(`@/lib/ci/train-bridge`)
   const fr = await bridgeTarget(repo.id, target)
   const forge = await forgeFor(fr)
   // No credential = no read of the target's rules: no verdict (never "none required").
-  const required = fr.token ? await forge.requiredChecks(fr, base).catch(() => null) : null
-  return { target: fr, forge, required }
+  const required = fr.token ? await forge.requiredChecks(fr, run.base).catch(() => null) : null
+  // #EXP-2866: what counts there are the runs this train started.
+  const only = { branch: trainRef(run.id), runIds }
+  return { target: fr, forge, required, only }
 }
 
 async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Promise<boolean> {
@@ -881,12 +884,12 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
   if (dispatched && repo.provider === `github`) await startOwnTrainRun(repo, run.id, outcome.head!)
   // #EXP-2534 (`pipeline.mirrorBridge`): a hosted train also ran on its
   // GitHub mirror: the target's required names for the base gate it too, and
-  // the checks are read through the target (its deliveries land on our row).
-  const bridged = dispatched && report.bridge ? await bridgeOf(repo, report.bridge, run.base) : null
+  // the checks of the runs it started there are read through the target.
+  const bridged = dispatched && report.bridge ? await bridgeOf(repo, run, report.bridge, report.bridgeRuns ?? []) : null
   const checks = !dispatched
     ? []
     : bridged
-      ? ((await readCommitChecks(bridged.forge, bridged.target, outcome.head!, { want: bridged.required ?? [] })) ?? [])
+      ? ((await readBridgedChecks(bridged.forge, bridged.target, outcome.head!, { want: bridged.required ?? [], only: bridged.only })) ?? [])
       : ((await readCommitChecks(forge, fr, outcome.head!)) ?? [])
   // #FEED-221: unreadable is no verdict (an empty list would read as green).
   const ownRequired = dispatched ? await forge.requiredChecks(fr, run.base).catch(() => null) : []
@@ -908,8 +911,9 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
   // #FEED-340: no required names = every check of the run gates: green only
   // once the forge says every started suite finished (a job waiting on
   // `needs` has no check yet).
-  if (verdict.state === `green` && dispatched && required.length === 0 && forge.checksSettled) {
-    const settled = await forge.checksSettled(fr, outcome.head!).catch(() => null)
+  const settles = bridged ? { forge: bridged.forge, target: bridged.target } : { forge, target: fr }
+  if (verdict.state === `green` && dispatched && required.length === 0 && settles.forge.checksSettled) {
+    const settled = await settles.forge.checksSettled(settles.target, outcome.head!, bridged?.only).catch(() => null)
     if (settled !== true) verdict.state = `pending`
   }
   if (verdict.state === `pending`) {
@@ -943,7 +947,7 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
     // on the mirror (before, nothing re-ran and the same units ran again).
     if (bridged?.forge.retryFailedRunsAt) {
       const target = bridged
-      started += await retryForgeRunsAt(repo.id, outcome.head!, failing, () => target.forge.retryFailedRunsAt!(target.target, outcome.head!))
+      started += await retryForgeRunsAt(repo.id, outcome.head!, failing, () => target.forge.retryFailedRunsAt!(target.target, outcome.head!, target.only))
     }
     if (started > 0) {
       await db.update(mergeTrains).set({ retriedAt: now, retryFailing: failing }).where(eq(mergeTrains.id, run.id))
@@ -952,8 +956,8 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
   }
   if (verdict.early) {
     // #EXP-2787: red is decided; what still runs at the head is waste.
-    const target = bridged ?? (forge.cancelRunsAt ? { forge, target: fr } : null)
-    await cancelRunningAt(repo.id, outcome.head!, target?.forge.cancelRunsAt ? () => target.forge.cancelRunsAt!(target.target, outcome.head!) : null)
+    const target = bridged ?? (forge.cancelRunsAt ? { forge, target: fr, only: undefined } : null)
+    await cancelRunningAt(repo.id, outcome.head!, target?.forge.cancelRunsAt ? () => target.forge.cancelRunsAt!(target.target, outcome.head!, target.only) : null)
   }
   if (run.retriedAt && (verdict.state === `green` || verdict.state === `red`)) {
     const flakes = passedOnRetry(run.retryFailing ?? [], checks)
@@ -1341,7 +1345,7 @@ async function startRun(
     pipelineUnits.push({ prs: pipelinePrs, ...(tested ? { tested_sha: tested } : {}) })
   }
   if (units.length === 0) {
-    const next = plan.pending.length > 0 ? { units: plan.pending[0]!, attempt: 1, bisect: true, pending: plan.pending.slice(1) } : null
+    const next = plan.pending.length > 0 ? { units: plan.pending[0]!, attempt: Math.max(1, plan.attempt), bisect: true, pending: plan.pending.slice(1) } : null
     if (next) await startRun(repo, forge, next, opts)
     return
   }
@@ -1776,14 +1780,10 @@ async function locked(repositoryId: string, fn: () => Promise<void>): Promise<vo
 
 const pending = new Set<Promise<void>>()
 
-export type EdgeScope = { rootId: string } | { pullRequestId: string } | { repositoryId: string } | { repoFullName: string }
+export type EdgeScope = { rootId: string } | { pullRequestId: string } | { repositoryId: string }
 
 async function repositoriesOf(scope: EdgeScope): Promise<string[]> {
   if (`repositoryId` in scope) return [scope.repositoryId]
-  if (`repoFullName` in scope) {
-    const rows = await db.select({ id: repositories.id }).from(repositories).where(eq(repositories.fullName, scope.repoFullName))
-    return rows.map((r) => r.id)
-  }
   const where =
     `rootId` in scope ? eq(pullRequests.rootSessionId, scope.rootId) : eq(pullRequests.id, scope.pullRequestId)
   const rows = await db.selectDistinct({ id: pullRequests.repositoryId }).from(pullRequests).where(where)

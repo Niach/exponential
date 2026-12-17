@@ -2,6 +2,9 @@ import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { withAccountTokenVault } from "@/lib/emcp/account-vault"
 import { openAccountToken } from "@/lib/emcp/vault"
+import { presentedApiKey } from "@/lib/auth/api-key-kind"
+import { cookieCacheVersion } from "@/lib/auth/sign-in-row"
+import { authLogLine } from "@/lib/auth/auth-log"
 import { isAllowedDeviceClient } from "@/lib/auth/device-clients"
 import {
   bearer,
@@ -33,6 +36,7 @@ import {
   passkeyRelyingParty,
 } from "@/lib/auth/config"
 import { androidPasskeyOrigins, parseFingerprints } from "@/lib/app-links"
+import { logSignInEvent } from "./sign-in-log"
 import { stepUpPlugin } from "./step-up"
 import {
   recordEmailDelivery,
@@ -263,6 +267,7 @@ export const auth = betterAuth({
     cookieCache: {
       enabled: true,
       maxAge: 60 * 5,
+      version: cookieCacheVersion,
     },
   },
   user: {
@@ -412,11 +417,7 @@ export const auth = betterAuth({
     log: (level, message, ...args) => {
       // stderr is unbuffered in Bun; console.log goes to stdout which can
       // get held in a buffer when not attached to a TTY (e.g. inside docker).
-      const payload =
-        args.length > 0
-          ? `[better-auth][${level}] ${message} ${JSON.stringify(args)}\n`
-          : `[better-auth][${level}] ${message}\n`
-      process.stderr.write(payload)
+      process.stderr.write(authLogLine(level, message, args))
     },
   },
   databaseHooks: {
@@ -446,7 +447,10 @@ export const auth = betterAuth({
     },
     session: {
       create: {
-        after: async (session) => {
+        after: async (session, ctx) => {
+          if (ctx?.path === `/device/token`) {
+            logSignInEvent({ kind: `sign-in`, via: `device-code`, userId: session.userId, sessionId: session.id })
+          }
           try {
             await claimPlaceholder(db, session.userId)
           } catch (err) {
@@ -711,14 +715,7 @@ export const auth = betterAuth({
       // Accept the key from either `x-api-key` (api-key plugin default) or
       // `Authorization: Bearer expu_...` so MCP clients that only know the
       // bearer convention can authenticate without a custom header.
-      customAPIKeyGetter: (ctx) => {
-        const direct = ctx.headers?.get(`x-api-key`)
-        if (direct) return direct
-        const authz = ctx.headers?.get(`authorization`)
-        if (!authz) return null
-        const match = authz.match(/^Bearer\s+(expu_[^\s]+)$/i)
-        return match ? match[1] : null
-      },
+      customAPIKeyGetter: (ctx) => presentedApiKey(ctx.headers),
     }),
     // RFC 8628 device-code login for the `exponential` CLI (EXP-403): the CLI
     // POSTs /api/auth/device/code, the user approves on /auth/device, and the

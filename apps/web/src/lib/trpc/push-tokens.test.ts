@@ -10,6 +10,9 @@ vi.mock(`@/db/connection`, () => ({ db: {} }))
 import { pushTokensRouter } from "@/lib/trpc/push-tokens"
 import { createFakeDb, type FakeDb } from "@/lib/emcp/upstream/test-db"
 
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+
 const PUB = Buffer.alloc(32, 7).toString(`base64url`)
 let db: FakeDb
 
