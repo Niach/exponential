@@ -1105,6 +1105,9 @@ mod tests {
 
     const TALL: (f32, f32) = (1280.0, 1400.0);
     const LAPTOP: (f32, f32) = (1280.0, 800.0);
+    /// An output whose body has no room for one line (with the card at
+    /// 500: from 346 px, where header and footer still fit, to 357).
+    const TOO_SMALL_AT: (f32, f32) = (1280.0, 350.0);
 
     /// More lines than a List shows without windowing.
     fn long_text() -> String {
@@ -1502,10 +1505,10 @@ mod tests {
         if let ShownSubject::Use { facts, .. } = &mut p.subject {
             *facts = ede_secrets::policy::Facts { sources: (0..8).map(|i| format!("p{i}-wrapper")).collect(), more: 3, marked: false };
         }
-        // At 1280x360 the body gets no room for one line: nothing to
+        // At 1280x350 the body gets no room for one line: nothing to
         // scroll, so it stays held (fails closed).
-        let mut none = rig(&p, (1280.0, 360.0), cx);
-        assert!(none.extent().1 < ONE_LINE, "the body has room for a line at 360");
+        let mut none = rig(&p, TOO_SMALL_AT, cx);
+        assert!(none.extent().1 < ONE_LINE, "the body has room for a line at 350");
         none.wheel(100_000.0);
         assert!(none.gate.held());
         assert_eq!(none.click("once"), None, "allowed with no body shown");
@@ -1562,40 +1565,40 @@ mod tests {
         p
     }
 
-    /// #403's read: at 1280x360 the two-sentence too-small cue never pushes
+    /// #403's read: at 1280x350 the two-sentence too-small cue never pushes
     /// Deny off the card or the output, and Deny still answers.
     #[gpui::test]
     fn too_small_keeps_deny_on_the_card_and_the_output(cx: &mut TestAppContext) {
-        let mut none = rig(&reask(), (1280.0, 360.0), cx);
+        let mut none = rig(&reask(), TOO_SMALL_AT, cx);
         assert_eq!(none.gate.cue(), sealed::act_words::TOO_SMALL);
         let (cx0, cy0, cw, ch) = none.frame("card");
         for id in ["deny", "once", "session"] {
-            eprintln!("at 360: {id} disabled={} frame={:?} card={:?}", none.disabled(id), none.frame(id), (cx0, cy0, cw, ch));
+            eprintln!("at 350: {id} disabled={} frame={:?} card={:?}", none.disabled(id), none.frame(id), (cx0, cy0, cw, ch));
         }
         let (x, y, w, h) = none.frame("deny");
         assert!(x >= cx0 && y >= cy0 && x + w <= cx0 + cw && y + h <= cy0 + ch, "deny {:?} leaves the card {:?}", (x, y, w, h), (cx0, cy0, cw, ch));
-        assert!(x >= 0.0 && y >= 0.0 && x + w <= 1280.0 && y + h <= 360.0, "deny {:?} leaves the 1280x360 output", (x, y, w, h));
-        assert_eq!(none.click("deny"), Some(AnswerChoice::Deny), "deny at 360");
+        assert!(x >= 0.0 && y >= 0.0 && x + w <= TOO_SMALL_AT.0 && y + h <= TOO_SMALL_AT.1, "deny {:?} leaves the 1280x350 output", (x, y, w, h));
+        assert_eq!(none.click("deny"), Some(AnswerChoice::Deny), "deny at 350");
     }
 
-    /// #403: at 1280x360 the body has no room for one line, so EVERY prompt
+    /// #403: at 1280x350 the body has no room for one line, so EVERY prompt
     /// holds (a use that would not wait too) and says the screen is too
     /// small; every allowing button looks held and Deny does not.
     #[gpui::test]
     fn too_small_holds_every_prompt_and_greys_every_allowing_button(cx: &mut TestAppContext) {
         for (name, p) in [("reask", reask()), ("plain", prompt(session(), Destination::Pipe))] {
-            let mut none = rig(&p, (1280.0, 360.0), cx);
+            let mut none = rig(&p, TOO_SMALL_AT, cx);
             for id in ["deny", "once", "session"] {
-                eprintln!("{name} at 360: {id} disabled={} frame={:?}", none.disabled(id), none.frame(id));
+                eprintln!("{name} at 350: {id} disabled={} frame={:?}", none.disabled(id), none.frame(id));
             }
-            eprintln!("{name} at 360: body {:?} card {:?}", none.extent(), none.frame("card"));
-            assert!(none.gate.held(), "{name} at 360 is not held");
+            eprintln!("{name} at 350: body {:?} card {:?}", none.extent(), none.frame("card"));
+            assert!(none.gate.held(), "{name} at 350 is not held");
             assert_eq!(none.gate.cue(), sealed::act_words::TOO_SMALL, "{name}");
-            assert!(none.disabled("once"), "{name}: Allow once looks live at 360");
-            assert!(none.disabled("session"), "{name}: Allow for this session looks live at 360");
-            assert!(!none.disabled("deny"), "{name}: deny looks held at 360");
+            assert!(none.disabled("once"), "{name}: Allow once looks live at 350");
+            assert!(none.disabled("session"), "{name}: Allow for this session looks live at 350");
+            assert!(!none.disabled("deny"), "{name}: deny looks held at 350");
             assert_eq!(none.click("once"), None, "{name}: allowed with nothing shown");
-            assert_eq!(none.click("deny"), Some(AnswerChoice::Deny), "{name}: deny at 360");
+            assert_eq!(none.click("deny"), Some(AnswerChoice::Deny), "{name}: deny at 350");
         }
         let mut plain = rig(&prompt(session(), Destination::Pipe), LAPTOP, cx);
         assert!(!plain.gate.held(), "a plain use with room holds");
@@ -1644,8 +1647,8 @@ mod tests {
         let person = Consumer::from_channel("person", None, None).unwrap();
         vec![
             ("use by a session", prompt(session(), Destination::Pipe)),
-            ("use by a package", prompt(package, Destination::Pipe)),
-            ("use by the person", prompt(person, Destination::Pipe)),
+            ("use by a package", prompt(package, Destination::Fill { space: 2, field: "password".into() })),
+            ("use by the person", prompt(person, Destination::Clipboard)),
             ("action per call", act_prompt("Table for two at 8?", true)),
             ("action", act_prompt("Table for two at 8?", false)),
             ("change", change_prompt()),
@@ -1653,7 +1656,7 @@ mod tests {
     }
 
     /// #403's read: for each set of buttons the policy offers, held and
-    /// not, at 360, 600 and 800, every offered button lies inside the card
+    /// not, at 350, 360, 600 and 800, every offered button lies inside the card
     /// and the output, the actions wrapping inside the pinned footer; Deny
     /// or Refuse comes first and is never disabled.
     #[gpui::test]
@@ -1664,7 +1667,7 @@ mod tests {
         for (name, p) in offered_prompts() {
             let offered: Vec<String> = p.offered().into_iter().map(id_of).collect();
             sets.push(offered.clone());
-            for (w, h) in [(1280.0, 360.0), (1280.0, 600.0), LAPTOP] {
+            for (w, h) in [TOO_SMALL_AT, (1280.0, 360.0), (1280.0, 600.0), LAPTOP] {
                 for held in [false, true] {
                     let mut r = rig(&p, (w, h), cx);
                     if held && !r.gate.held() {

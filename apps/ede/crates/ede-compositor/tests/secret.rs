@@ -829,19 +829,23 @@ fn a_use_after_outside_text_is_asked_again_and_says_what_it_read() {
     tap(&r.h, KEY_ESC);
     assert_eq!(wait_lines(&out, 2), [r#"{"choice":"deny","n":1,"valid":true,"window":""}"#, "done"]);
     drop(r);
-    // #403's read: at 1280x360 the body has no room; the card says the
-    // screen is too small (`secret-use-reask-too-small`) and stays on it.
-    let mut r = rig_at((1280, 360));
-    let out = r.dir.path().join("answers");
-    let request = serde_json::from_slice(&sealed::approve_frame(&again, Some(Position { index: 1, of: 1 }))).unwrap();
-    start_asker(&r.h, &Plan { mode: "approve".into(), requests: vec![request], out: out.clone() });
-    let small = settled(&r);
-    picture(&r.h, "secret-use-reask-too-small");
-    let bounds = card(&r.before, &small);
-    assert!(bounds.1 >= 0 && bounds.3 <= 360, "the card runs off the screen: {bounds:?}");
-    nothing_else_reaches(&mut r, bounds, &out, 0);
-    tap(&r.h, KEY_ESC);
-    assert_eq!(wait_lines(&out, 2), [r#"{"choice":"deny","n":1,"valid":true,"window":""}"#, "done"]);
+    // #403's read: at 1280x360 the body still shows one line to scroll
+    // (`secret-use-reask-360`); at 1280x350 it has no room for one and the
+    // card says the screen is too small (`secret-use-reask-too-small`).
+    // Both keep the card, with every button, on the screen.
+    for (height, name) in [(360, "secret-use-reask-360"), (350, "secret-use-reask-too-small")] {
+        let mut r = rig_at((1280, height));
+        let out = r.dir.path().join("answers");
+        let request = serde_json::from_slice(&sealed::approve_frame(&again, Some(Position { index: 1, of: 1 }))).unwrap();
+        start_asker(&r.h, &Plan { mode: "approve".into(), requests: vec![request], out: out.clone() });
+        let small = settled(&r);
+        picture(&r.h, name);
+        let bounds = card(&r.before, &small);
+        assert!(bounds.1 >= 0 && bounds.3 <= height, "the card runs off the screen at {height}: {bounds:?}");
+        nothing_else_reaches(&mut r, bounds, &out, 0);
+        tap(&r.h, KEY_ESC);
+        assert_eq!(wait_lines(&out, 2), [r#"{"choice":"deny","n":1,"valid":true,"window":""}"#, "done"]);
+    }
 }
 
 /// The call of `packages/ede/fixtures/secrets-act.json`'s `prompt`, as the
