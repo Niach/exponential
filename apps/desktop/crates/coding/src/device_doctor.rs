@@ -72,12 +72,12 @@ pub const KEY_SANDBOX: &str = "sandbox";
 pub const KEY_AGENT_SPACE: &str = "agent_space";
 pub const AGENT_SPACE_LABEL: &str = "Agent space";
 /// #EXP-1514: the agent space row's details (device-doctor.json `copy`).
-pub const SPACE_READY: &str = "Ready · separate desktop, not a security barrier";
+pub const SPACE_READY: &str = "Ready · not a security barrier";
 /// #EDE-340: the row under it while the space guard cannot refuse a space's
 /// signals here (see [`add_space_signals`]).
 pub const KEY_SPACE_SIGNALS: &str = "space_signals";
 pub const SPACE_SIGNALS_LABEL: &str = "Space guard";
-pub const SPACE_SIGNALS: &str = "Programs in an agent space can end your apps";
+pub const SPACE_SIGNALS: &str = "Agents can end your apps";
 pub const SPACE_NEEDS_DESKTOP: &str = "Needs Exponential Desktop";
 pub const SPACE_NEEDS_NEWER_DESKTOP: &str = "Update Exponential Desktop";
 pub const SPACE_DRIVER: &str = "Not on this driver yet";

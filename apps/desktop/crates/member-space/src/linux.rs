@@ -1131,7 +1131,7 @@ fn nonce() -> u128 {
 
 /// device-doctor.json `copy.sandbox*` (#EDE-340): why this machine builds no
 /// sandbox, and what the person can do.
-const APPARMOR: &str = "AppArmor blocks user namespaces · set kernel.apparmor_restrict_unprivileged_userns to 0";
+const APPARMOR: &str = "AppArmor blocks it · set kernel.apparmor_restrict_unprivileged_userns to 0";
 const USERNS_OFF: &str = "User namespaces are off · set {setting} to {value}";
 const USERNS_DENIED: &str = "User namespaces are not allowed here · in a container, allow them on its host";
 const NO_ANSWER: &str = "The test did not answer · it runs again by itself";

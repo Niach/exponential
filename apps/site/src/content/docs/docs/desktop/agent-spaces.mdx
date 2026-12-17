@@ -42,13 +42,13 @@ Device settings show the row **Agent space** under **Computer use**:
 
 | The row | Why |
 |---|---|
-| **Ready · separate desktop, not a security barrier** | This desktop gives a session an agent space. |
+| **Ready · not a security barrier** | This desktop gives a session an agent space. |
 | **Needs Exponential Desktop** | An X11 desktop that is not Exponential Desktop. |
 | **Update Exponential Desktop** | An Exponential Desktop from before agent spaces. |
 | **Not available here** | No systemd user manager, the space guard or polkit's rule missing, or a space whose session did not start. `exponential doctor` names the cause. |
 | **Not responding** | Exponential Desktop did not answer for three checks in a row. |
 
-While a space is offered, a second row **Space guard** says *Programs in an agent space can end your apps* where the space guard cannot refuse their signals.
+While a space is offered, a second row **Space guard** says *Agents can end your apps* where the space guard cannot refuse their signals.
 
 With **Agent space only** picked and no space offered, the Computer use row itself says why (for example *Agent space · Update Exponential Desktop*).
 

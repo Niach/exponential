@@ -2266,15 +2266,15 @@
         "file": "shots/device-readiness/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 53214,
-        "sha256": "77eb31d0ac918d72ce2b319b4d2ec9d22ad4b621be5a0534498cffd1b51b43b6"
+        "bytes": 52426,
+        "sha256": "460d3606da3329ecd739bdd216e6d01175e3d1ab4b4697522b2df349413934a0"
       },
       "web-mobile": {
         "file": "shots/device-readiness/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 33138,
-        "sha256": "c5dc2a3daf05ba6901bdb318050516e40f77535dad1608410ff6f02d8fef4fbc"
+        "bytes": 33566,
+        "sha256": "aeb9c794b7bb5a1a4d45bc51d593257b7ef97d4fc7f690341691618d7e6603e0"
       }
     },
     "device-sandbox": {
@@ -2303,15 +2303,15 @@
         "file": "shots/device-sandbox/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 62982,
-        "sha256": "24424e26dcb9594fd7e80f8d267ff2a1c7af3d573efff1f363a0bed49999b721"
+        "bytes": 62854,
+        "sha256": "61b52e6903d2d0d54d67bb9f1afd812ac5004354df4b76c4c22529060ca47990"
       },
       "web-mobile": {
         "file": "shots/device-sandbox/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 46360,
-        "sha256": "31a84bb7f35d1d782d468ca5667e601b1e24baa4d34b9dcea0c5b10dad4a01a5"
+        "bytes": 43458,
+        "sha256": "548bfe0340e68dfe9444afedcc9c6a38ec3835aafd3801f4f1af556f64c2e8ba"
       }
     },
     "dock-card": {

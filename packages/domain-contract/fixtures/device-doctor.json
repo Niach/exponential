@@ -78,14 +78,14 @@
     "memoryEscaped": "{unit} holds {used} outside session {session}'s run",
     "memoryEscapedMore": "{escaped} · {count} more",
     "agentSpaceLabel": "Agent space",
-    "spaceReady": "Ready · separate desktop, not a security barrier",
+    "spaceReady": "Ready · not a security barrier",
     "spaceSignalsLabel": "Space guard",
-    "spaceSignals": "Programs in an agent space can end your apps",
+    "spaceSignals": "Agents can end your apps",
     "spaceNeedsDesktop": "Needs Exponential Desktop",
     "spaceNeedsNewerDesktop": "Update Exponential Desktop",
     "spaceDriver": "Not on this driver yet",
     "spaceOnlyBlocked": "Agent space · {reason}",
-    "sandboxAppArmor": "AppArmor blocks user namespaces · set kernel.apparmor_restrict_unprivileged_userns to 0",
+    "sandboxAppArmor": "AppArmor blocks it · set kernel.apparmor_restrict_unprivileged_userns to 0",
     "sandboxUsernsOff": "User namespaces are off · set {setting} to {value}",
     "sandboxUsernsDenied": "User namespaces are not allowed here · in a container, allow them on its host",
     "sandboxNoAnswer": "The test did not answer · it runs again by itself",
@@ -382,7 +382,7 @@
           { "key": "claude", "group": "agents", "state": "ok", "detail": "2.1.289" },
           { "key": "codex", "group": "agents", "state": "missing", "detail": "Signed out", "action": "sign_in" },
           { "key": "computer_use", "group": "computer_use", "state": "ok" },
-          { "key": "agent_space", "group": "computer_use", "parent": "computer_use", "label": "Agent space", "state": "ok", "detail": "Ready · separate desktop, not a security barrier" }
+          { "key": "agent_space", "group": "computer_use", "parent": "computer_use", "label": "Agent space", "state": "ok", "detail": "Ready · not a security barrier" }
         ]
       },
       "runnable": ["claude"],
@@ -503,8 +503,8 @@
           { "key": "claude", "group": "agents", "state": "ok", "detail": "2.1.289" },
           { "key": "codex", "group": "agents", "state": "missing", "detail": "Signed out", "action": "sign_in" },
           { "key": "computer_use", "group": "computer_use", "state": "ok" },
-          { "key": "agent_space", "group": "computer_use", "parent": "computer_use", "label": "Agent space", "state": "ok", "detail": "Ready · separate desktop, not a security barrier" },
-          { "key": "space_signals", "group": "computer_use", "parent": "computer_use", "label": "Space guard", "state": "missing", "detail": "Programs in an agent space can end your apps" }
+          { "key": "agent_space", "group": "computer_use", "parent": "computer_use", "label": "Agent space", "state": "ok", "detail": "Ready · not a security barrier" },
+          { "key": "space_signals", "group": "computer_use", "parent": "computer_use", "label": "Space guard", "state": "missing", "detail": "Agents can end your apps" }
         ]
       },
       "runnable": ["claude"],
