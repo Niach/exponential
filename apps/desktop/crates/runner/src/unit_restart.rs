@@ -188,7 +188,7 @@ fn now_monotonic() -> u64 {
 }
 
 fn systemctl(args: &[&str]) -> bool {
-    match std::process::Command::new("systemctl").arg("--user").args(args).stdin(std::process::Stdio::null()).output() {
+    match terminal::process::background_command("systemctl").arg("--user").args(args).stdin(std::process::Stdio::null()).output() {
         Ok(out) if out.status.success() => true,
         Ok(out) => {
             log::warn!("systemctl --user {}: {} {}", args.join(" "), out.status, String::from_utf8_lossy(&out.stderr).trim());
@@ -206,7 +206,7 @@ fn systemctl(args: &[&str]) -> bool {
 }
 
 fn show(args: &[&str]) -> Option<std::collections::HashMap<String, String>> {
-    let out = std::process::Command::new("systemctl").arg("--user").arg("show").args(args).stdin(std::process::Stdio::null()).output().ok()?;
+    let out = terminal::process::background_command("systemctl").arg("--user").arg("show").args(args).stdin(std::process::Stdio::null()).output().ok()?;
     #[cfg(test)]
     if !out.status.success() {
         println!("@@ systemctl --user show {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
