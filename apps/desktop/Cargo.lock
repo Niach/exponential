@@ -2043,6 +2043,7 @@ dependencies = [
  "domain",
  "eagent",
  "ecode",
+ "eengine-provider",
  "emcp",
  "enet-core",
  "epilot",

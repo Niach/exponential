@@ -50,6 +50,9 @@ history-index = { path = "../history-index" }
 # mounted behind ONE entry, the hub their MCP client (elicitation, tasks,
 # skills).
 emcp = { path = "../emcp" }
+# #EXP-2791: the runtime of provider packages, reached by agents only
+# through `provider_mount` (off unless the developer switch is set).
+eengine-provider = { path = "../eengine-provider" }
 # EXP-1458: sealed session content (`sealing.rs`): the seal/open primitives
 # alone (no iroh node; the node lives in `steer::enet`).
 enet-core = { path = "../enet-core", default-features = false }
