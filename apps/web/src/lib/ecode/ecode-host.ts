@@ -14,6 +14,12 @@ import type { EcodeEvent, EcodeHost, EcodePr } from "@/lib/ecode/forge-ecode"
 import { HEADS, compareAndSwapRefs, listRefs } from "@/lib/ecode/git-store"
 import { queueMaintenance, runJob } from "@/lib/ecode/jobs"
 import { noteRefChangeLater } from "@/lib/ecode/sync"
+import { repoObjects } from "@/lib/ecode/code/object-store"
+import { defaultBranchProtected } from "@/lib/ecode/protected-branch"
+import { emitEventInTx } from "@/lib/events"
+
+/** #EXP-2866: a landing the server checked and logged (names and ids only). */
+export const LANDING_CHECK_EVENT = `repository.landing_check`
 import { appBaseUrl } from "@/lib/notification-email-policy"
 
 interface RepoFacts {
@@ -216,6 +222,34 @@ export const pgEcodeHost: EcodeHost = {
   async job(repo, job) {
     const { teamId } = await facts(repo)
     return runJob({ ...repo, teamId }, job)
+  },
+
+  // #EXP-2866: checked and logged everywhere; refused only where an owner
+  // protects the default branch and the server is set to enforce.
+  async landingCheck(repo) {
+    const mode = process.env.ECODE_LANDING_CHECK
+    if (mode === `off`) return `off`
+    if (mode !== `enforce`) return `log`
+    const [row] = await db.select({ ciConfig: repositories.ciConfig }).from(repositories).where(eq(repositories.id, repo.id)).limit(1)
+    return defaultBranchProtected({ ciConfig: row?.ciConfig ?? null }) ? `enforce` : `log`
+  },
+
+  objects(repo) {
+    return repoObjects(repo.id)
+  },
+
+  async noteLanding(repo, note) {
+    const [row] = await db.select({ teamId: repositories.teamId }).from(repositories).where(eq(repositories.id, repo.id)).limit(1)
+    const payload = {
+      repositoryId: repo.id,
+      number: note.number,
+      method: note.method,
+      sha: note.sha,
+      ok: note.check.ok,
+      ...(note.check.ok ? { both: note.check.both.slice(0, 50) } : { reason: note.check.reason, paths: note.check.paths ?? [] }),
+    }
+    if (!note.check.ok) console.error(`[ecode] ${repo.fullName} #${note.number}: landing check failed: ${note.check.reason}`)
+    if (row) await db.transaction((tx) => emitEventInTx(tx, { teamId: row.teamId, name: LANDING_CHECK_EVENT, payload, emittedBy: { server: true } }))
   },
 
   landed(repo) {

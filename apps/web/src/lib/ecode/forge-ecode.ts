@@ -35,6 +35,8 @@ import {
   type ForgeRepo,
 } from "@/lib/ecode/forge"
 import { ecodeCodeReads } from "@/lib/ecode/forge-ecode-code"
+import type { ObjectReader } from "@/lib/ecode/code/object-reader"
+import { checkLanding, type LandingCheck } from "@/lib/ecode/landing-check"
 
 /** A PR as eCode's forge holds it (a `pull_requests` row of an ecode repo). */
 export interface EcodePr {
@@ -139,7 +141,16 @@ export interface EcodeHost {
   requiredChecks(repo: ForgeRepo, base: string): Promise<string[]>
   checksAt(repo: ForgeRepo, sha: string): Promise<TrainCheck[] | null>
   credentials(repo: ForgeRepo): Promise<ForgeCredentials | null>
+  /** #EXP-2866: how the server checks a landing's commit (absent = off). */
+  landingCheck?(repo: ForgeRepo): Promise<LandingCheckMode>
+  /** The repository's objects, for the landing check. */
+  objects?(repo: ForgeRepo): Promise<ObjectReader>
+  /** A landing check that failed, or passed with paths both sides changed (the log). */
+  noteLanding?(repo: ForgeRepo, note: { number: number; method: TrainMergeMethod; sha: string; check: LandingCheck }): Promise<void>
 }
+
+/** `log` = checked and recorded, never refused; `enforce` = a failure refuses the landing. */
+export type LandingCheckMode = `off` | `log` | `enforce`
 
 const LIVE: ReadonlySet<PrState> = new Set([`open`, `draft`])
 const isLive = (pr: EcodePr) => LIVE.has(pr.state)
@@ -230,6 +241,17 @@ export function createEcodeForge(host: EcodeHost): Forge {
     if (merge.mergeability === `dirty`) refuse(`dirty`, `#${number} conflicts with ${pr.base}: ${merge.conflicts.join(`, `)}`)
     const message = `${title ?? pr.title} (#${number})`
     const { sha } = unwrap(await host.job(repo, { op: method, base, head, message }))
+    // #EXP-2866: the commit must be the PR on the base the server read.
+    const mode = (await host.landingCheck?.(repo)) ?? `off`
+    if (mode !== `off` && host.objects) {
+      const reader = await host.objects(repo)
+      const check: LandingCheck = await checkLanding(reader, { method, base, head, sha, message }).catch((err: unknown) => ({
+        ok: false as const,
+        reason: `the check failed: ${err instanceof Error ? err.message : String(err)}`,
+      }))
+      if (!check.ok || check.both.length > 0) await host.noteLanding?.(repo, { number, method, sha, check }).catch(() => {})
+      if (!check.ok && mode === `enforce`) refuse(`commit`, `The commit made for #${number} is not the pull request on ${pr.base}: ${check.reason}`)
+    }
     const defaultBranch = (await host.defaultBranch(repo)) ?? `main`
     const children = prs.filter((child) => isLive(child) && child.base === pr.head)
     // The head goes unless it is the default branch or another live PR's head.
