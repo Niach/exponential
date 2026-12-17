@@ -752,14 +752,18 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
   end, unanswered, in the same turn as the change; the log and the asker read
   `ended: the display changed` (the screen-use reply says `display_changed`). It is nobody's no: the seat's 3 s follow, and an asker whose
   prompts the display ends twice or more in a row (each within 60 s of the
-  last) waits 3 s, 10 s, 30 s, 2 min, then 10 min before its next. polkit and
+  last) waits 3 s, 10 s, 30 s, 2 min, then 10 min before its next (a change
+  that ends several of its prompts, and changes within 2 s of each other,
+  count once; the person's answer to one of its prompts ends the run). polkit and
   the secret password prompt stay, on an output that is left (or, with none
   left, keeping the keyboard until the next one comes: no window takes it),
   and wait for the next Ctrl+Alt+Delete. Any other output change while a
   prompt is up ends nothing but disarms every prompt (the pointer may be
-  somewhere else now). While a press prompt is open, `set_output` over the
-  socket answers `conflict`; the person's config and a hotplug still change
-  the outputs. The secret approval also disarms itself when its own surface
+  somewhere else now). While a press prompt is open, `set_output` and
+  `reload_config` over the socket answer `conflict`; a hotplug, and the
+  config the next reload reads, still change the outputs. A typed prompt
+  waiting for an output stays protected: no driven key, no input method's
+  grab, no hold reaches it, and an unlock gives it the keyboard back. The secret approval also disarms itself when its own surface
   changes size: keep both, an output change ends it before that matters, and
   a size change that is no output change is caught only there.
 - **Devices other programs can control** (review K4): a keyboard or mouse

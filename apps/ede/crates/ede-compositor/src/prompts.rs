@@ -76,6 +76,10 @@ pub const DISPLAY_WINDOW: Duration = Duration::from_secs(60);
 /// a run ([`DISPLAY_WINDOW`]), its next waits this long after the last end,
 /// one step further each time (the steps of an unanswered screen-use
 /// question): ending prompts by moving outputs never re-asks at once.
+/// #EDE-322 (read): ends of an asker's prompts this close together are one
+/// (a dock or a waking screen sends two or three changes).
+pub const DISPLAY_SAME: Duration = Duration::from_secs(2);
+
 pub const DISPLAY_BACKOFF: [Duration; 5] = [Duration::from_secs(3), Duration::from_secs(10), Duration::from_secs(30), Duration::from_secs(120), Duration::from_secs(600)];
 
 /// Who raised a prompt, for [`MAX_OPEN`] and [`BUSY_AFTER_NO`].
@@ -165,6 +169,9 @@ pub struct OpenPrompt {
     /// The same end again: the compositor tells the asker on it why it
     /// ended the prompt ([`ede_protocol::prompt::ended`]).
     tell: Option<UnixStream>,
+    /// The compositor ended it (the lock, a device, the display): not the
+    /// person's answer.
+    killed: bool,
     pub(crate) client: Option<Client>,
 }
 
@@ -251,6 +258,20 @@ impl Prompts {
         // The run: the last end and those before it, each within the window of the next.
         let run = 1 + ends.windows(2).rev().take_while(|w| w[1].saturating_duration_since(w[0]) < DISPLAY_WINDOW).count();
         run >= 2 && *last + DISPLAY_BACKOFF[(run - 2).min(DISPLAY_BACKOFF.len() - 1)] > now
+    }
+
+    /// The display ended `asker`'s prompts at `now`: one end of its run
+    /// (ends within [`DISPLAY_SAME`] of its last are the same one).
+    fn display_ended(&mut self, asker: &Asker, now: Instant) {
+        if self.display_ends.iter().any(|(a, at)| a == asker && now.saturating_duration_since(*at) < DISPLAY_SAME) {
+            return;
+        }
+        self.display_ends.push((asker.clone(), now));
+    }
+
+    /// The person answered one of `asker`'s prompts: its run is over.
+    pub fn answered(&mut self, asker: &Asker) {
+        self.display_ends.retain(|(a, _)| a != asker);
     }
 
     /// A press prompt ended at `now`, answered yes or not.
@@ -369,7 +390,7 @@ impl Ede {
         };
         let started = self.spawn_sealed_prompt(PROMPT_SESSION, &[binary, prompt.mode().into()])?;
         tracing::info!(pid = started.child.id(), ?prompt, "a sealed prompt asks the person");
-        self.prompts.open.push(OpenPrompt { prompt, asker, child: Some(started.child), conn: started.conn, grant: started.grant, request: Some(theirs.into()), tell, client: Some(started.client) });
+        self.prompts.open.push(OpenPrompt { prompt, asker, child: Some(started.child), conn: started.conn, grant: started.grant, request: Some(theirs.into()), tell, killed: false, client: Some(started.client) });
         Ok(ours.into())
     }
 
@@ -398,6 +419,10 @@ impl Ede {
             let status = open.child.as_mut().and_then(|c| c.try_wait().ok().flatten());
             if let Some(status) = status {
                 tracing::info!(%status, prompt = ?open.prompt, "a sealed prompt ended");
+            }
+            // Read: it ended by itself: the person's answer.
+            if !open.killed && status.is_some() {
+                self.prompts.answered(&open.asker);
             }
             // Rule 4: both are press prompts; anything but a yes (exit 0).
             // #EXP-2804: the screen-use question reports its own end
@@ -533,14 +558,18 @@ impl Ede {
     fn close_prompts(&mut self, password: bool, display: bool) -> usize {
         let mut closed = 0;
         let now = Instant::now();
+        let mut askers: Vec<Asker> = Vec::new();
         for open in &mut self.prompts.open {
             if let Some(child) = open.child.as_mut() {
                 let _ = child.kill();
                 let _ = child.wait();
+                open.killed = true;
                 closed += 1;
                 if display {
                     tell_ended(open.tell.take());
-                    self.prompts.display_ends.push((open.asker.clone(), now));
+                    if !askers.contains(&open.asker) {
+                        askers.push(open.asker.clone());
+                    }
                 }
             }
         }
@@ -549,11 +578,16 @@ impl Ede {
                 let _ = child.kill();
                 let _ = child.wait();
                 closed += 1;
+                open.killed = true;
                 if display {
                     tell_ended(open.tell.take());
-                    self.prompts.display_ends.push((Asker::Secrets, now));
+                    askers.push(Asker::Secrets);
                 }
             }
+        }
+        // Read: one end per asker per change, however many of its prompts.
+        for asker in &askers {
+            self.prompts.display_ended(asker, now);
         }
         self.sealed_prompts_tick();
         self.secret_prompt_tick();
