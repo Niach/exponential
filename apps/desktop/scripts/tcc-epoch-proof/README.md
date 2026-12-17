@@ -46,7 +46,7 @@ It installs by `hdiutil attach -readonly` and `rsync -a --delete` of the `.app` 
 
 ## Proof
 
-**Status:** shown with stand-in signing (run 49740961194); the signed-build proof is pending, see the release gate in #314 / the section below.
+**Status:** shown with stand-in signing (run 49740961194) and on the signed master build: run 49963777395 (job `tcc-epoch-candidate`, script of #376) against the build of run 49939311012 passed (a), (b) and (c): the reset once, the candidate granted (tccd: Allowed (System Set) for both services), 0.14.209 and 0.14.150 refused, the canary under our Developer ID, and the updater.
 
 `gh workflow run check-desktop-macos.yml --repo Niach/exponential --ref exp/EXP-2827-tcc-epoch` runs `stand-ins`. It uses a self-signed identity and a tiny stand-in executable, signed through the release's own `bundle.sh`, and proves:
 - the requirement shape;
@@ -65,7 +65,7 @@ It installs by `hdiutil attach -readonly` and `rsync -a --delete` of the `.app` 
 
 ## Limits
 
-New releases are signed so that permissions granted from this version on are tied to it; the app checks at start whether an older copy would still be accepted and, if so, asks you to allow Screen Recording and Accessibility again. Whether that keeps older copies out on a real Mac is shown on the signed build; until then it is pending. A copy that is already running keeps them until it quits; log out or restart your Mac once to be sure. A program on your Mac that interferes at the exact moment Exponential checks can, with luck, hide an older grant; when it fails you are asked again. If macOS asks again for Exponential and you didn't just update, say no.
+New releases are signed so that permissions granted from this version on are tied to it; the app checks at start whether an older copy would still be accepted and, if so, asks you to allow Screen Recording and Accessibility again. Once you allow them again, copies of Exponential made before this update are refused both (run 49963777395 on the signed master build of run 49939311012). A copy that is already running keeps them until it quits; log out or restart your Mac once to be sure. An older copy can still make macOS ask for Exponential again: if macOS asks and you didn't just update, say no. A program on your Mac that interferes at the exact moment Exponential checks can, with luck, hide an older grant; when it fails you are asked again.
 
 - **Running copies:** in run 49725160094 a running old copy kept both readings after its grant was rewritten, through every daemon restart tried; freshly started copies were refused at once.
 - **Moment of the check (review R1):** the canary is started suspended and checked before it runs. A program that resumes it in that instant could swap what runs. That needs exact timing, and a miss resets and asks again.
@@ -74,4 +74,4 @@ New releases are signed so that permissions granted from this version on are tie
 ## Release-candidate checks
 
 - The reset with SIP **on** (hosted runners run with SIP off).
-- The reset from an app whose runs disclaim responsibility (#300; not on this base).
+- The reset from an app whose runs disclaim responsibility (#300): shown on the signed build (run 49963777395, (a)).
