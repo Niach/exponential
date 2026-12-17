@@ -227,6 +227,40 @@ fn the_compositors_consent_is_a_sealed_prompt_it_starts() {
     assert!(common::prompt::lines(&denied).contains(&"took consent".to_string()));
 }
 
+/// #EDE-322: the display changed under the compositor's own consent: the app
+/// is refused without the person having said no, so the same build is asked
+/// again once the seat's few seconds are over (a no keeps it out for
+/// [`ede_compositor::consent::BACKOFF`]).
+#[test]
+fn a_consent_the_display_ended_is_not_the_persons_no() {
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let asks = gated(&h, dir.path().join("no-policy.toml"));
+    h.with(|ede| ede.ipc.consent.stand_in = None);
+    let held = dir.path().join("hold.out");
+    let hold = common::prompt::script(dir.path(), "hold", &held);
+    h.with(move |ede| ede.prompts.binary = Some(hold));
+    let app = copy_as(&dir.path().join("a"), "exponential", b"");
+    // The display changes as the person's config changes it (the socket's
+    // `set_output` is refused under a press prompt).
+    let first = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while !common::prompt::lines(&held).iter().any(|l| l == "drawn") && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            h.with(|ede| ede.set_output("HEADLESS-1", &ede_compositor::outputs::OutputChange { scale: Some(1.5), ..Default::default() })).unwrap();
+        });
+        run(&h, &asks, &app, "", &[], None)
+    });
+    assert!(said(&first, "hello").contains("Unavailable"), "not told apart from a no: {:?}", first.lines);
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+    let allow = common::prompt::script(dir.path(), "allow", &dir.path().join("allow.out"));
+    h.with(move |ede| ede.prompts.binary = Some(allow));
+    let again = run(&h, &asks, &app, "", &[], None);
+    assert!(said(&again, "hello").starts_with("ok"), "kept out as if the person had said no: {:?}", again.lines);
+}
+
 /// The role that only runs: until its stdin ends (its parent, or the test).
 #[test]
 #[ignore = "#EDE-220: a role of the consent tests"]
