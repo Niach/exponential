@@ -428,6 +428,12 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
       notice: null,
     })
     expect(await takeJobSecrets({ jobId: build.id, token: claimed!.token, repositoryId: f.repositoryId })).toBeNull()
+    // #EXP-2861: one event per fetch (a replay writes none), names and ids only.
+    const taken = await db.select().from(events).where(and(eq(events.teamId, f.teamId), eq(events.name, `ci.secrets_taken`)))
+    expect(taken.map((e) => e.payload)).toEqual([
+      { repositoryId: f.repositoryId, runId, jobId: build.id, deviceId: f.deviceRowId, trigger: `push`, names: [`TOKEN`] },
+    ])
+    expect(JSON.stringify(taken)).not.toContain(`s3cret`)
     await db.update(repositories).set({ ...before!, ciConfig: { enabled: true } }).where(eq(repositories.id, f.repositoryId))
 
     expect(await runs.beatJob({ jobId: build.id, token: claimed!.token })).toEqual({ cancel: false })
@@ -757,11 +763,31 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     // Every secret change and the opt-in are in the team's stream, names only.
     await caller(f.userId).deleteSecret({ repositoryId: f.repositoryId, name: `TOKEN` })
     const audit = await db.select().from(events).where(eq(events.teamId, f.teamId)).orderBy(asc(events.createdAt))
-    expect(audit.map((e) => [e.name, e.userId])).toEqual([
+    const fetches = (e: { name: string }) => e.name === `ci.secrets_taken` || e.name === `ci.secrets_withheld`
+    expect(audit.filter((e) => !fetches(e)).map((e) => [e.name, e.userId])).toEqual([
       [`ci.secret_set`, f.userId],
       [`ci.pull_request_secrets`, f.userId],
       [`ci.secret_deleted`, f.userId],
     ])
+    // #EXP-2861: every fetch is an event (names and ids, by the server), taken or withheld.
+    const fetched = audit.filter(fetches)
+    expect(fetched.map((e) => [e.payload.trigger, e.name === `ci.secrets_taken`])).toEqual([
+      [`pull_request`, false],
+      [`push`, false],
+      [`manual`, false],
+      [`manual`, false],
+      [`tag`, false],
+      [`push`, false],
+      [`push`, false],
+      [`push`, true],
+      [`manual`, false],
+      [`merge_train`, true],
+      [`merge_train`, false],
+      [`merge_train`, false],
+      [`pull_request`, false],
+      [`pull_request`, true],
+    ])
+    expect(fetched.every((e) => e.userId === null && Array.isArray(e.payload.names) && typeof e.payload.jobId === `string`)).toBe(true)
     expect(JSON.stringify(audit.map((e) => e.payload))).not.toContain(`s3cret`)
   })
 

@@ -62,9 +62,9 @@
       },
       "pullRequestSecrets": {
         "label": "Secrets for pull requests",
-        "description": "When on, pull request runs can read this repository's secrets, including runs of any branch a member pushes. When off, only merge-train runs and the protected default branch get them.",
+        "description": "When on, pull request runs can read this repository's secrets, including runs of any branch a member or an agent session pushes. When off, only merge-train runs and the protected default branch get them.",
         "confirmTitle": "Let pull request runs read secrets?",
-        "confirmDescription": "Any member who pushes a branch can then run code that reads this repository's secrets.",
+        "confirmDescription": "Any member or agent session that pushes a branch can then run code that reads this repository's secrets.",
         "confirm": "Turn on"
       }
     }

@@ -27,7 +27,8 @@ describe(`secretsReachRun (#EXP-2861)`, () => {
     expect(secretsReachRun({ trigger: `push`, ref: `main` }, { ...repo, ciConfig: { enabled: true } })).toBe(false)
     expect(secretsReachRun({ trigger: `push`, ref: `main` }, { ...repo, ciConfig: null })).toBe(false)
     expect(secretsReachRun({ trigger: `push`, ref: `main` }, { ...repo, provider: `github` })).toBe(false)
-    // The train still does.
+    // The train still does, on a hosted repository only.
+    expect(secretsReachRun({ trigger: `merge_train`, ref: `exp-train/${train}`, mergeTrainId: train }, { ...repo, provider: `github` })).toBe(false)
     expect(secretsReachRun({ trigger: `merge_train`, ref: `exp-train/${train}`, mergeTrainId: train }, { ...repo, ciConfig: null })).toBe(true)
   })
 
