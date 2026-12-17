@@ -421,6 +421,37 @@ fn a_question_the_display_ended_is_nobodys_no() {
     assert!(app(&h).confirm_screen_run(s("run-d"), r("r1"), "x").unwrap().allowed, "the next question is asked");
 }
 
+/// #EXP-2818 (the screen-run clock): the display's ends are kept on the
+/// clock that counts sleep, like every other time of a question. Two ends
+/// with a suspend longer than `DISPLAY_WINDOW` between them are not "in a
+/// row": the second one backs nobody off.
+#[test]
+fn a_display_end_before_a_suspend_is_not_in_a_row_with_one_after_it() {
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("prompt");
+    let hold = common::prompt::script(dir.path(), "hold", &out);
+    h.with(move |ede| ede.prompts.binary = Some(hold));
+    let scale = |h: &Harness, scale: f64| h.with(move |ede| ede.set_output("HEADLESS-1", &ede_compositor::outputs::OutputChange { scale: Some(scale), ..Default::default() })).unwrap();
+    let mut cu = app(&h);
+    let asked = std::thread::spawn(move || cu.confirm_screen_run(s("run-n"), r("r1"), "x").unwrap());
+    wait("the prompt never drew", || common::prompt::lines(&out).iter().any(|l| l == "drawn"));
+    scale(&h, 1.5);
+    assert_eq!(asked.join().unwrap(), Answer::no("display_changed"));
+    wait("the prompt is gone", || prompts(&h) == 0);
+    assert_eq!(h.with(|ede| ede.screen_run.display_ends.len()), 1);
+    // The machine sleeps past the window.
+    h.with(|ede| ede.screen_run.slept += ede_compositor::prompts::DISPLAY_WINDOW + Duration::from_secs(1));
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+    let mut cu = app(&h);
+    let asked = std::thread::spawn(move || cu.confirm_screen_run(s("run-n"), r("r1"), "x").unwrap());
+    wait("the prompt never drew again", || common::prompt::lines(&out).iter().filter(|l| *l == "drawn").count() == 2);
+    scale(&h, 1.0);
+    assert_eq!(asked.join().unwrap(), Answer::no("display_changed"));
+    assert_eq!(backoff(&h), None, "an end from before the sleep made this one the second in a row");
+    assert_eq!(h.with(|ede| ede.screen_run.display_ends.len()), 1, "the old end was forgotten");
+}
+
 #[test]
 fn without_a_prompt_installed_it_is_unavailable() {
     let h = harness();
