@@ -1261,7 +1261,8 @@ impl RepoPage {
                 match field.as_str() {
                     "githubStatuses" => input.github_statuses = Some(checked),
                     "actionsRunners" => input.actions_runners = Some(checked),
-                    "pullRequestSecrets" => input.pull_request_secrets = Some(checked),
+                    // #EXP-2861: only an owner turns it on, in the web app; here it only goes off.
+                    "pullRequestSecrets" if !checked => input.pull_request_secrets = Some(false),
                     _ => return,
                 }
                 set(self, cx, &|state| state[field.as_str()] = json!(checked));
@@ -1623,7 +1624,7 @@ impl RepoPage {
             Some(Ok(ci)) => {
                 let suggestions = ci_rows.suggestions.clone().unwrap_or_default();
                 let secrets: Vec<Value> = ci.secrets.iter().map(|secret| json!({"name": secret.name, "updated": secret.updated_at})).collect();
-                json!({"suggestions": suggestions, "secrets": secrets})
+                json!({"suggestions": suggestions, "secrets": secrets, "pullRequestSecrets": ci.config.pull_request_secrets.unwrap_or(false)})
             }
         };
         let head = json!({
@@ -1880,7 +1881,7 @@ fn ci_sections(data: &Value) -> Vec<Value> {
                 "on": {"change": {"event": {"name": "required"}}}}]}));
         for switch in data["switches"].as_array().into_iter().flatten().filter_map(Value::as_str) {
             children.push(json!({"id": format!("ci_{switch}"), "component": "SettingsRow", "props": {"label": copy(&format!("ci.{switch}.label")), "description": copy(&format!("ci.{switch}.description"))},
-                "children": [{"id": format!("ci_{switch}_switch"), "component": "Switch", "props": {"label": "", "name": switch, "checked": {"@path": format!("/pane/{switch}")}, "disabled": !manager},
+                "children": [{"id": format!("ci_{switch}_switch"), "component": "Switch", "props": {"label": "", "name": switch, "checked": {"@path": format!("/pane/{switch}")}, "disabled": !manager || (switch == "pullRequestSecrets" && ci["pullRequestSecrets"].as_bool() != Some(true))},
                     "on": {"change": {"event": {"name": "ci_switch", "context": {"key": switch}}}}}]}));
         }
     }
@@ -2083,6 +2084,25 @@ mod tests {
             "pipelines": [{"name": "ci", "state": "pending"}, {"name": "nightly", "state": "failure"}],
             "ci": {"suggestions": [{"label": "lint", "value": "lint"}], "secrets": [{"name": "NPM_TOKEN", "updated": "2026-11-12T09:00:00.000Z"}]},
             "removePrompt": {"title": "Remove acme/web from this team?", "body": "Its pull requests and runs go with it.", "confirm": "Remove"}})
+    }
+
+    /// #EXP-2861: pull request secrets go on only in the web app (an
+    /// owner's); here the switch is disabled while off and can go off.
+    #[test]
+    fn pull_request_secrets_only_go_off_here() {
+        fn switch(sections: &[Value]) -> Value {
+            let ci = &sections[0]["children"];
+            let row = ci.as_array().unwrap().iter().find(|c| c["id"] == "ci_pullRequestSecrets").unwrap().clone();
+            row["children"][0]["props"]["disabled"].clone()
+        }
+        assert_eq!(switch(&ci_sections(&ready())), json!(true));
+        let mut on = ready();
+        on["ci"]["pullRequestSecrets"] = json!(true);
+        assert_eq!(switch(&ci_sections(&on)), json!(false));
+        // The other switches stay a manager's.
+        let ci = &ci_sections(&ready())[0]["children"];
+        let statuses = ci.as_array().unwrap().iter().find(|c| c["id"] == "ci_githubStatuses").unwrap();
+        assert_eq!(statuses["children"][0]["props"]["disabled"], json!(false));
     }
 
     /// #EXP-2532: Secrets is its own `Section` after CI: a `Row` per secret

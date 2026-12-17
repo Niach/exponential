@@ -74,7 +74,7 @@ struct RepoCiSectionView: View {
             case RepoCiView.Events.actionsRunners:
                 if let on = checked(), manager, on != config.actionsRunners { onSetSwitch(.actionsRunners, on) }
             case RepoCiView.Events.pullRequestSecrets:
-                if let on = checked(), manager, on != config.pullRequestSecrets { onSetSwitch(.pullRequestSecrets, on) }
+                if let on = checked(), manager, !on, on != config.pullRequestSecrets { onSetSwitch(.pullRequestSecrets, on) }
             case RepoCiView.Events.deleteSecret:
                 if manager, case let .string(secret)? = context?["name"] { deleting = DeleteTarget(name: secret) }
             case RepoCiView.Events.addSecret:

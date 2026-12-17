@@ -64,7 +64,7 @@ object RepoCi {
             ),
             Switch.PullRequestSecrets to SwitchCopy(
                 "Secrets for pull requests",
-                "Pull request runs get this repository's secrets too. Off: only default-branch, tag and merge-train runs.",
+                "When on, pull request runs can read this repository's secrets, including runs of any branch a member pushes. When off, only merge-train runs and the protected default branch get them.",
             ),
         )
     }

@@ -129,7 +129,9 @@ public enum RepoCiView {
                 props: ["label": .string(copy.label), "description": .string(copy.description)],
                 children: [
                     node(key.testId, "Switch", props: [
-                        "label": .string(""), "name": .string(key.testId), "checked": .bool(checked), "disabled": disabled,
+                        "label": .string(""), "name": .string(key.testId), "checked": .bool(checked),
+                        // #EXP-2861: only an owner turns pull request secrets on, in the web app.
+                        "disabled": key == .pullRequestSecrets && !checked ? .bool(true) : disabled,
                     ], extra: on("change", Events.of(key))),
                 ]
             ))

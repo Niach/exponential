@@ -304,7 +304,7 @@ function pullRequestSecretsConfirm(): NestedNode {
     component: `AlertDialog`,
     props: {
       title: C.pullRequestSecrets.confirmTitle,
-      description: C.pullRequestSecrets.description,
+      description: C.pullRequestSecrets.confirmDescription,
       confirmLabel: C.pullRequestSecrets.confirm,
       cancelLabel: C.secrets.cancel,
       destructive: true,

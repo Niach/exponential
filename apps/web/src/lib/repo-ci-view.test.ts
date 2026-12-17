@@ -117,7 +117,7 @@ describe(`repoCiSectionTree (repo-ci.json SETTINGS TAB)`, () => {
     expect(find(owner, confirm)?.component).toBe(`AlertDialog`)
     expect(find(owner, confirm)?.props).toMatchObject({
       title: copy.ci.pullRequestSecrets.confirmTitle,
-      description: copy.ci.pullRequestSecrets.description,
+      description: copy.ci.pullRequestSecrets.confirmDescription,
       confirmLabel: copy.ci.pullRequestSecrets.confirm,
     })
     const sharer = (on: boolean) => find(repoCiSectionTree(base({ owner: false, config: { pullRequestSecrets: on } })), ids.pullRequestSecrets)
