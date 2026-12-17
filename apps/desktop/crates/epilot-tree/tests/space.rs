@@ -16,7 +16,10 @@ use std::{
 };
 
 use ede_protocol::{Capability, Client, InputEvent, SessionId, Token};
-use epilot_tree::{atspi::AtspiBackend, place, Action, Guard, Node, Role, Scope, TreeBackend, TreeError, WindowPlace};
+use epilot_tree::{
+    atspi::{AtspiBackend, Reading},
+    place, Action, Fields, Guard, Node, Role, Scope, TreeBackend, TreeError, WindowPlace,
+};
 
 const PROTECTED_ID: &str = "at.exponential.TreeProtected";
 /// A program name on the test compositor's protected list (at most 15
@@ -79,7 +82,7 @@ fn compositor() -> Option<(Compositor, PathBuf, Token)> {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
     // Short: the space's bus sockets live below it (`…/<space>/bus`,
     // `…/<space>/at-spi/bus`) and a socket path has at most 107 bytes.
-    let own = PathBuf::from(format!("/tmp/et-{}-{}", std::process::id(), nanos % 1_000_000));
+    let own = PathBuf::from(format!("{}{}", rigs(), nanos % 1_000_000));
     std::fs::create_dir_all(own.join("cache")).unwrap();
     std::fs::set_permissions(&own, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     std::fs::write(own.join("compositor.toml"), format!("background = \"#102030\"\n[protected]\napp_ids = [\"{PROTECTED_ID}\", \"{PROTECTED_PROGRAM}\"]\n")).unwrap();
@@ -169,6 +172,7 @@ fn one_toolkit(toolkit: &str) {
     let started = Instant::now();
     let snapshot = tree.snapshot(&Scope::App(app.node.clone()), 30).unwrap();
     eprintln!("{toolkit}: {} nodes in {:?}", snapshot.nodes, started.elapsed());
+    same_by_every_reading(toolkit, &tree, &access, &app.node);
     let window = snapshot.root.walk().into_iter().find(|n| n.role.is_window() && n.name == title).cloned().unwrap_or_else(|| panic!("no window {title}: {}", epilot_tree::render::render(&snapshot, &Default::default(), &|_| None).text));
     let button = find(&window, Role::Button, "Press me").unwrap_or_else(|| panic!("no button: {}", epilot_tree::render::render(&snapshot, &Default::default(), &|_| None).text)).clone();
     let entry = find(&window, Role::TextInput, "Query").unwrap_or_else(|| panic!("no entry: {}", epilot_tree::render::render(&snapshot, &Default::default(), &|_| None).text)).clone();
@@ -251,6 +255,52 @@ fn one_toolkit(toolkit: &str) {
     let tree = AtspiBackend::connect(&access.bus, guard_of(&access)).unwrap();
     let app = until("the relaunched app never showed its tree", Duration::from_secs(30), || tree.apps().ok()?.into_iter().find(|app| app.pid == Some(pid) && !app.windows.is_empty()));
     assert!(!app.protected);
+}
+
+/// #EXP-2840: the leaner reads change nothing a reader sees. The app's
+/// whole tree read property by property (as before) and by GetAll where
+/// its toolkit answers it are the same; read for content only, it is the
+/// same tree without descriptions, extents and action names. The calls
+/// each cost are printed.
+fn same_by_every_reading(toolkit: &str, tree: &AtspiBackend, access: &ede_protocol::SpaceAccessibility, app: &epilot_tree::NodeRef) {
+    let per_call = AtspiBackend::connect(&access.bus, guard_of(access)).unwrap().with_reading(Reading::PerCall);
+    // Both met the app once (its protection is asked once per backend).
+    per_call.snapshot(&Scope::Node(app.clone()), 0).unwrap();
+    tree.snapshot(&Scope::Node(app.clone()), 0).unwrap();
+    let measure = |backend: &AtspiBackend, fields: Fields| {
+        let calls = backend.calls();
+        let started = Instant::now();
+        let snapshot = backend.snapshot_fields(&Scope::App(app.clone()), 30, fields).unwrap();
+        (snapshot, backend.calls() - calls, started.elapsed())
+    };
+    fn strip(n: &mut Node) {
+        n.description.clear();
+        n.bounds = None;
+        n.actions.clear();
+        n.children.iter_mut().for_each(strip);
+    }
+    // A live app may change between two reads (a caret, a clock): a round
+    // counts only when the per-property reads around the leaner ones agree,
+    // and then they must say the same. Three rounds at most.
+    let mut rounds = Vec::new();
+    let (before_calls, bulk_calls, content_calls) = loop {
+        let (before, before_calls, before_took) = measure(&per_call, Fields::ALL);
+        let (bulk, bulk_calls, bulk_took) = measure(tree, Fields::ALL);
+        let (content, content_calls, content_took) = measure(tree, Fields::CONTENT);
+        let (after, _, _) = measure(&per_call, Fields::ALL);
+        eprintln!("{toolkit}: {} nodes; per property {before_calls} calls {before_took:?}; GetAll {bulk_calls} calls {bulk_took:?}; content {content_calls} calls {content_took:?}", before.nodes);
+        if before.to_json() != after.to_json() {
+            rounds.push(format!("changed between two per-property reads: {} then {} nodes", before.nodes, after.nodes));
+            assert!(rounds.len() < 3, "{toolkit}: the app never held still for a round: {rounds:#?}");
+            continue;
+        }
+        assert_eq!(bulk.to_json(), before.to_json(), "{toolkit}: GetAll read another tree");
+        let mut stripped = before.clone();
+        strip(&mut stripped.root);
+        assert_eq!(content.to_json(), stripped.to_json(), "{toolkit}: a content read is another tree");
+        break (before_calls, bulk_calls, content_calls);
+    };
+    assert!(bulk_calls <= before_calls && content_calls <= bulk_calls, "{toolkit}: {before_calls} {bulk_calls} {content_calls}");
 }
 
 /// `pid` ended (or is a zombie its parent has not reaped).
@@ -478,6 +528,55 @@ fn qt_in_a_space() {
     one_toolkit("qt");
 }
 
+/// Where this test process's compositors live: each one's directory is
+/// this prefix and a number ([`compositor`]). The space tests run side by
+/// side, so the other rigs of this prefix are siblings: their launchers
+/// start and end by design while one test watches.
+fn rigs() -> String {
+    format!("/tmp/et-{}-", std::process::id())
+}
+
+/// An `at-spi-bus-launcher` as recorded: what tells it apart from a later
+/// process that takes its pid is the start time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Launcher {
+    pid: u32,
+    /// `/proc/<pid>/stat` field 22 (clock ticks after boot).
+    start: Option<u64>,
+    cmdline: String,
+    runtime: Option<String>,
+}
+
+/// `pid`'s state letter and start time (`/proc/<pid>/stat` fields 3 and 22).
+fn stat_of(pid: u32) -> Option<(char, u64)> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let rest = &stat[stat.rfind(')')? + 1..];
+    let fields: Vec<&str> = rest.split_whitespace().collect();
+    Some((fields.first()?.chars().next()?, fields.get(19)?.parse().ok()?))
+}
+
+impl Launcher {
+    fn of(pid: u32, runtime: Option<String>) -> Self {
+        let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).map(|c| String::from_utf8_lossy(&c).replace('\0', " ").trim().to_string()).unwrap_or_default();
+        Launcher { pid, start: stat_of(pid).map(|(_, start)| start), cmdline, runtime }
+    }
+
+    /// The same process still runs: its pid AND its start time, not a zombie.
+    fn alive(&self) -> bool {
+        stat_of(self.pid).is_some_and(|(state, start)| Some(start) == self.start && state != 'Z' && state != 'X')
+    }
+
+    /// Some process has its pid now (perhaps another one that took it).
+    fn pid_taken(&self) -> bool {
+        stat_of(self.pid).is_some_and(|(state, _)| state != 'Z' && state != 'X')
+    }
+}
+
+/// Every `at-spi-bus-launcher` of this user now.
+fn launchers_now() -> Vec<Launcher> {
+    processes_named("at-spi-bus-launcher").into_iter().map(|(pid, runtime)| Launcher::of(pid, runtime)).collect()
+}
+
 /// The processes of this user whose executable is named `name`, with
 /// their `XDG_RUNTIME_DIR`.
 fn processes_named(name: &str) -> Vec<(u32, Option<String>)> {
@@ -539,11 +638,26 @@ fn closing_a_gate_never_kills_a_bus_outside_its_space() {
     let address = a11y_address(&access.bus);
     assert!(!address.is_empty());
     let in_space = |runtime: &Option<String>| runtime.as_deref().is_some_and(|r| r.starts_with(&own.display().to_string()));
-    let launchers = processes_named("at-spi-bus-launcher");
-    let space_launchers: Vec<u32> = launchers.iter().filter(|(_, r)| in_space(r)).map(|(pid, _)| *pid).collect();
-    assert!(!space_launchers.is_empty(), "the space's launcher: {launchers:?}");
-    // What runs outside the space now: this machine's own sessions' launchers.
-    let outside: Vec<u32> = launchers.iter().filter(|(_, r)| !in_space(r)).map(|(pid, _)| *pid).collect();
+    // Another space test of this process (they run side by side): its
+    // launchers come and go by design. Nothing else is left out.
+    let sibling = |runtime: &Option<String>| !in_space(runtime) && runtime.as_deref().is_some_and(|r| r.starts_with(&rigs()));
+    // A sibling's launcher that ends while this test watches, made
+    // deterministic: a launcher-named decoy in a sibling's runtime dir,
+    // stopped by the test itself inside the window.
+    let mut sibling_decoy = Command::new(bin.join("at-spi-bus-launcher")).args(decoy).env(DECOY, "1").env("XDG_RUNTIME_DIR", format!("{}sibling", rigs())).stdout(std::process::Stdio::null()).spawn().unwrap();
+    // And a sibling's launcher that stays: left out of `outside`, so this
+    // one says whether the gate killed a sibling's launcher.
+    let mut sibling_stays = Command::new(bin.join("at-spi-bus-launcher")).args(decoy).env(DECOY, "1").env("XDG_RUNTIME_DIR", format!("{}sibling2", rigs())).stdout(std::process::Stdio::null()).spawn().unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let launchers = launchers_now();
+    assert!(launchers.iter().any(|l| l.pid == sibling_decoy.id()), "the sibling's decoy is not a launcher: {launchers:#?}");
+    let stays = launchers.iter().find(|l| l.pid == sibling_stays.id()).cloned().unwrap_or_else(|| panic!("the staying sibling's decoy is not a launcher: {launchers:#?}"));
+    assert!(sibling(&stays.runtime), "{stays:?}");
+    let space_launchers: Vec<Launcher> = launchers.iter().filter(|l| in_space(&l.runtime)).cloned().collect();
+    assert!(!space_launchers.is_empty(), "the space's launcher: {launchers:#?}");
+    // What runs outside the space now: every other launcher of this user
+    // (the person's session, other users' and other rigs'), siblings aside.
+    let outside: Vec<Launcher> = launchers.iter().filter(|l| !in_space(&l.runtime) && !sibling(&l.runtime)).cloned().collect();
 
     // Decoys outside any space: children of this test, its environment.
     // `; :` keeps the shell (and its command line) from becoming `sleep`.
@@ -566,18 +680,30 @@ fn closing_a_gate_never_kills_a_bus_outside_its_space() {
     let protected = std::iter::once(bin.join(PROTECTED_PROGRAM).display().to_string()).chain(decoy.iter().map(|a| a.to_string())).collect();
     agent.launch(protected, [(DECOY.to_string(), "1".to_string())].into(), None).unwrap();
     assert!(refused(&mut agent), "the gate closed at the protected launch");
-    std::thread::sleep(Duration::from_millis(2500));
+    std::thread::sleep(Duration::from_millis(1000));
+    // The sibling's launcher ends inside the window: never counted.
+    let _ = sibling_decoy.kill();
+    let _ = sibling_decoy.wait();
+    std::thread::sleep(Duration::from_millis(1500));
 
     assert!(!ended(by_config.id()), "a decoy outside the space with the accessibility bus's configuration was killed");
     assert!(!ended(by_name.id()), "a decoy outside the space named like the launcher was killed");
-    for pid in &outside {
-        assert!(!ended(*pid), "a launcher outside the space ({pid}) was killed");
+    let gone: Vec<&Launcher> = outside.iter().filter(|l| !l.alive()).collect();
+    if !gone.is_empty() {
+        let said: Vec<String> = gone.iter().map(|l| format!("{} (its pid {} now: {})", l.pid, l.pid, if l.pid_taken() { "another process" } else { "no process" })).collect();
+        panic!(
+            "a launcher outside the space was killed: {}\nthis space: {}; sibling rigs: {}*\nrecorded outside the space (pid, start time, cmdline, runtime dir):\n{outside:#?}\nthe space's own: {space_launchers:#?}",
+            said.join(", "),
+            own.display(),
+            rigs()
+        );
     }
-    for pid in &space_launchers {
-        assert!(ended(*pid), "the space's launcher {pid} lives on");
+    assert!(stays.alive(), "a sibling rig's launcher was killed: {stays:?} (its pid now: {})", if stays.pid_taken() { "another process" } else { "no process" });
+    for l in &space_launchers {
+        assert!(!l.alive(), "the space's launcher {l:?} lives on");
     }
     assert!(ended(inside), "the space's process with the accessibility bus's configuration lives on");
-    for child in [&mut by_config, &mut by_name] {
+    for child in [&mut by_config, &mut by_name, &mut sibling_stays] {
         let _ = child.kill();
         let _ = child.wait();
     }

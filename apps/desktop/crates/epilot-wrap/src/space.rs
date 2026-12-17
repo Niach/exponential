@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use eengine_provider::body::UiApp;
 use epilot_tree::recorded::RecordedBackend;
-use epilot_tree::{ActOutcome, Action, AppInfo, EventStream, Located, NodeRef, Scope, Snapshot, Table, TreeBackend, TreeError};
+use epilot_tree::{ActOutcome, Action, AppInfo, EventStream, Fields, Located, NodeRef, Scope, Snapshot, Table, TreeBackend, TreeError};
 
 /// A launched app: the tree of its space (only that app runs there) and
 /// its process when the host knows it.
@@ -155,6 +155,9 @@ impl TreeBackend for RecordedSpace {
     }
     fn snapshot(&self, scope: &Scope, max_depth: u32) -> Result<Snapshot, TreeError> {
         self.now().snapshot(scope, max_depth)
+    }
+    fn snapshot_fields(&self, scope: &Scope, max_depth: u32, fields: Fields) -> Result<Snapshot, TreeError> {
+        self.now().snapshot_fields(scope, max_depth, fields)
     }
     fn act(&self, node: &NodeRef, action: &Action) -> Result<ActOutcome, TreeError> {
         self.now().act(node, action)

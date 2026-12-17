@@ -468,6 +468,11 @@ pub struct UiCall {
     pub timeout_ms: Option<u64>,
     /// `ui_expect`'s text.
     pub text: Option<String>,
+    /// The op call this ui call belongs to: a number no other op call of
+    /// any instance has (#EXP-2840). The port may reuse one read of the
+    /// app's window for the ui calls of one op call, never across them;
+    /// `None` = reuse nothing.
+    pub op: Option<u64>,
 }
 
 /// Why a ui call did not answer a value.
@@ -491,6 +496,14 @@ impl From<crate::error::UiFailure> for UiError {
 /// that does not is cut there and counted as hung).
 pub trait Ui: Send + Sync {
     fn call(&self, call: &UiCall, deadline: std::time::Instant) -> Result<serde_json::Value, UiError>;
+    /// The op call `op` ([`UiCall::op`]) has ended: what the port kept
+    /// for it goes. Never blocks on the app.
+    fn end_op(&self, _op: u64) {}
+    /// The op call `op` did something outside the ui port (a file read, a
+    /// request, an opened URL) that may have changed the app or taken
+    /// time: what the port kept for it goes, the op call goes on. Never
+    /// blocks on the app.
+    fn outside(&self, _op: u64) {}
 }
 
 /// No ui port bound.
