@@ -615,6 +615,33 @@ impl std::fmt::Display for TreeError {
 
 impl std::error::Error for TreeError {}
 
+/// What a snapshot reads of each node beyond its role, name, id, states,
+/// text, value, attributes, capabilities and children (#EXP-2840): a
+/// reader that never shows a description, points at a node or names its
+/// actions (the wrapper runtime's locators) asks for less and pays less.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fields {
+    pub description: bool,
+    /// [`Node::bounds`].
+    pub bounds: bool,
+    /// [`Node::actions`].
+    pub actions: bool,
+}
+
+impl Fields {
+    /// Everything a node has: what [`TreeBackend::snapshot`] reads.
+    pub const ALL: Fields = Fields { description: true, bounds: true, actions: true };
+    /// What locating and reading content needs: no description, bounds
+    /// or actions.
+    pub const CONTENT: Fields = Fields { description: false, bounds: false, actions: false };
+}
+
+impl Default for Fields {
+    fn default() -> Self {
+        Fields::ALL
+    }
+}
+
 /// Reads and drives the accessibility tree of one desktop (an agent
 /// space's). Every call resolves its node again; nothing is cached
 /// across calls but the backend's connection.
@@ -624,6 +651,14 @@ pub trait TreeBackend: Send + Sync {
     /// `scope` and what is under it, `max_depth` levels down (0 = the
     /// scope's node alone), within the backend's node limit.
     fn snapshot(&self, scope: &Scope, max_depth: u32) -> Result<Snapshot, TreeError>;
+    /// [`TreeBackend::snapshot`] that need read no more of each node than
+    /// `fields` (it may read more: a backend that cannot leave a field out
+    /// reads it). The tree, its children, `unread_children`, `truncated`
+    /// and `skipped` are exactly what `snapshot` would say.
+    fn snapshot_fields(&self, scope: &Scope, max_depth: u32, fields: Fields) -> Result<Snapshot, TreeError> {
+        let _ = fields;
+        self.snapshot(scope, max_depth)
+    }
     /// Does `action` to `node` through the toolkit, and says whether the
     /// toolkit took it.
     fn act(&self, node: &NodeRef, action: &Action) -> Result<ActOutcome, TreeError>;

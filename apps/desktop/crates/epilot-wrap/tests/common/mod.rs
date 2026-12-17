@@ -158,7 +158,28 @@ pub fn port(snapshot: Snapshot) -> (Arc<UiPort>, RecordedSpace) {
 }
 
 pub fn call(function: UiFunction, locator: &str) -> UiCall {
-    UiCall { function, locator: locator.into(), params: BTreeMap::new(), timeout_ms: None, text: None }
+    UiCall { function, locator: locator.into(), params: BTreeMap::new(), timeout_ms: None, text: None, op: test_op() }
+}
+
+/// Whether this test binary is a `*_with_op` one (`tests/*_with_op.rs`: a
+/// suite again, #EXP-2840): there every ui call [`call`] makes belongs to
+/// ONE op call per test thread, so the port may answer it from a read an
+/// earlier call of the test kept. Elsewhere `None`: nothing is reused.
+pub fn with_op() -> bool {
+    env!("CARGO_CRATE_NAME").ends_with("_with_op")
+}
+
+/// The op call of this test thread ([`with_op`]), else `None`.
+pub fn test_op() -> Option<u64> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1 << 40);
+    thread_local!(static OP: u64 = NEXT.fetch_add(1, Ordering::Relaxed));
+    with_op().then(|| OP.with(|op| *op))
+}
+
+/// [`call`] as a ui call of the op call `op` (#EXP-2840).
+pub fn op_call(function: UiFunction, locator: &str, op: u64) -> UiCall {
+    UiCall { op: Some(op), ..call(function, locator) }
 }
 
 /// One ui call with a deadline `ms` away.
