@@ -156,6 +156,8 @@ impl ScreenRuns {
 
     fn answered(&mut self, asker: AskerKey) {
         self.backoff.retain(|(a, _, _)| *a != asker);
+        // #EDE-322 (read): the person's answer ends a run of display ends.
+        self.display_ends.retain(|(a, _)| *a != asker);
     }
 }
 
@@ -266,6 +268,10 @@ impl Ede {
             // after its own silence: moving outputs never re-asks at once.
             (Some(DISPLAY_CHANGED), _) => {
                 self.screen_run.display_ends.retain(|(_, at)| now.saturating_duration_since(*at) < crate::prompts::DISPLAY_WINDOW);
+                // Ends within DISPLAY_SAME of the last are the same one.
+                if self.screen_run.display_ends.iter().any(|(a, at)| *a == pending.asker && now.saturating_duration_since(*at) < crate::prompts::DISPLAY_SAME) {
+                    return self.ipc_reply_later(pending.conn, pending.call, Ok(serde_json::to_value(screen_run::Answer::no(DISPLAY_CHANGED)).unwrap()));
+                }
                 let again = self.screen_run.display_ends.iter().any(|(a, _)| *a == pending.asker);
                 self.screen_run.display_ends.retain(|(a, _)| *a != pending.asker);
                 self.screen_run.display_ends.push((pending.asker, now));
