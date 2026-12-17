@@ -15,6 +15,39 @@
 //! 3. the locator resolved afresh ([`crate::locate`]);
 //! 4. the read, every string sanitised ([`crate::locate::app_text`]).
 //!
+//! **One read per op call** (#EXP-2840): a read of the app's main windows
+//! costs ~3,500 D-Bus calls on Element, and an op asks several locators.
+//! The whole reads one ui call made ([`crate::locate::Reads`]) serve the
+//! next ui calls of the SAME op call ([`UiCall::op`]), and only while
+//! nothing says they may be stale:
+//! - steps 1 and 2 still run on every ui call and every attempt; the reads
+//!   are used only when the guard sees exactly the top-levels (the app's
+//!   in its tree, their names, roles and states, and the space's windows)
+//!   it saw when they were taken; any other set drops them;
+//! - every wait drops them: `ui_wait_for` neither uses nor keeps one, and
+//!   every auto-wait retry (a "not yet", a partial read, a passing dialog)
+//!   reads again;
+//! - a "no" (`not_found`, `ambiguous`, a mismatch, `ui_exists` = false, an
+//!   empty list) is never answered from a reused read: that attempt is
+//!   made again on a fresh read first;
+//! - a look that fails before the guard (the app not running, not on its
+//!   bus, not recognised) drops them too;
+//! - any host function of the op call that is not a ui call (a file, a
+//!   request, an opened URL) drops them ([`Ui::outside`]);
+//! - they go at the call's deadline, [`REUSE_FOR`] after they were taken,
+//!   when the op call ends ([`Ui::end_op`]; a ui call of an ended op call
+//!   still running keeps nothing) and when the instance stops;
+//! - they are this port's (one instance) and keyed by the op call's
+//!   number, unique in the process: never another op call's or instance's;
+//! - what this allows, on purpose: within ONE op call, a positive answer
+//!   (found, read, listed) may come from a read up to [`REUSE_FOR`] old,
+//!   taken earlier in that op call with exactly the same top-levels. A
+//!   script that needs to see the app change (after typing, a click
+//!   elsewhere, time passing) uses `ui_wait_for`, which always reads
+//!   afresh;
+//! - `ui_table`'s own read of the table for its password fields is always
+//!   fresh (its cells are read live).
+//!
 //! **Auto-wait**: steps 1 to 3 repeat every [`POLL`] while the answer is
 //! `not_found`, `ambiguous`, a `ui_expect` mismatch or an app not there
 //! yet, for [`AUTO_WAIT`] (`ui_wait_for`: its timeout), and always end
@@ -39,7 +72,7 @@ use eengine_provider::{HostError, Provider, UiCode, UiFailure};
 use epilot_tree::{text, AppInfo, Node, NodeRef, Role, TreeBackend, WindowNode};
 use serde_json::{Map, Value};
 
-use crate::locate::{app_text, part_text, resolve, resolve_with_parts, role_name, seen_node, tree_failure, walk, AppView, Part, SEEN_TEXT};
+use crate::locate::{app_text, part_text, resolve, resolve_with_parts, role_name, seen_node, tree_failure, walk, AppView, Part, Reads, SEEN_TEXT};
 use crate::{dialogs, launch_env, Health, Launched, SpaceHost, SpaceWindows};
 
 /// How long a read waits for its element to appear (or to become one).
@@ -60,6 +93,13 @@ pub const MAX_TABLE_TEXT: usize = 1_000_000;
 /// [`LAUNCH_BACKOFF_MAX`]).
 pub const LAUNCH_BACKOFF: Duration = Duration::from_secs(1);
 pub const LAUNCH_BACKOFF_MAX: Duration = Duration::from_secs(60);
+/// The longest an op call's read of the window serves its next ui calls,
+/// from when it was taken (#EXP-2840): a script that asks again and again
+/// without waiting still sees what changed within this time.
+pub const REUSE_FOR: Duration = Duration::from_millis(1000);
+/// The most op calls' reads one port keeps at once (op calls of one
+/// instance may run side by side).
+const MAX_KEPT: usize = 4;
 
 /// How the app is told apart on its space's bus.
 #[derive(Clone, Copy)]
@@ -94,6 +134,31 @@ struct State {
     health: Health,
     /// Failures in a row per locator (`not_found`, `ambiguous`).
     streaks: BTreeMap<String, u32>,
+    /// The reads kept for op calls that run ([`Kept`]).
+    kept: Vec<Kept>,
+    /// The last [`ENDED`] op calls that ended: a ui call of one of them
+    /// still running (cut off by its deadline, a late thread) keeps
+    /// nothing.
+    ended: std::collections::VecDeque<u64>,
+}
+
+/// How many ended op calls a port remembers ([`State::ended`]).
+const ENDED: usize = 256;
+
+/// What the dialog guard saw: the app's bus name and every top-level it
+/// judged (the tree's and the space's).
+type Tops = (String, Vec<WindowNode>);
+
+/// One op call's reads of the main windows (#EXP-2840, the module's rule).
+struct Kept {
+    op: u64,
+    /// The top-levels when they were taken: used only under the same.
+    tops: Tops,
+    reads: Reads,
+    /// When the first of them began.
+    taken: Instant,
+    /// The deadline of the call that took them (its end).
+    until: Instant,
 }
 
 /// The ui port of one instance: one app in one space.
@@ -111,7 +176,7 @@ impl UiPort {
     /// The port of a provider that declares one (`spec.ui`).
     pub fn new(provider: &Provider, host: Arc<dyn SpaceHost>) -> Result<Arc<Self>, String> {
         let ui = provider.spec.ui.clone().ok_or_else(|| format!("{} declares no ui port", provider.id))?;
-        Ok(Arc::new(Self { ui, host, state: Mutex::new(State { running: None, launching: false, failed: None, health: Health::Starting, streaks: BTreeMap::new() }) }))
+        Ok(Arc::new(Self { ui, host, state: Mutex::new(State { running: None, launching: false, failed: None, health: Health::Starting, streaks: BTreeMap::new(), kept: Vec::new(), ended: Default::default() }) }))
     }
 
     /// `base` with this port bound as `ui`.
@@ -134,7 +199,7 @@ impl UiPort {
         let (backend, how, space) = self.app(until)?;
         loop {
             let seen = backend.apps().map_err(|e| tree_failure(None, &e)).and_then(|apps| self.recognise(&apps, how).cloned());
-            match seen.and_then(|app| self.guard(&app, space.as_ref())) {
+            match seen.and_then(|app| self.guard(&app, space.as_ref()).map(|_| ())) {
                 Ok(()) => {
                     self.state().health = Health::Ready;
                     return Ok(Health::Ready);
@@ -159,6 +224,7 @@ impl UiPort {
         let running = {
             let mut s = self.state();
             s.health = Health::Stopped;
+            s.kept.clear();
             s.running.take()
         };
         let Some(running) = running else { return Stopped::NotRunning };
@@ -263,21 +329,102 @@ impl UiPort {
     }
 
     /// The dialog guard over the app's top-levels and the space's windows
-    /// ([`top_levels`]).
-    fn guard(&self, app: &AppInfo, space: Option<&SpaceWindows>) -> Result<(), UiFailure> {
+    /// ([`top_levels`]): what it judged, when the call may go on.
+    fn guard(&self, app: &AppInfo, space: Option<&SpaceWindows>) -> Result<Vec<WindowNode>, UiFailure> {
         let (windows, waiting) = top_levels(&self.ui, &app.windows, space)?;
         dialogs::check(&self.ui, &windows)?;
         if waiting {
             return Err(fail(UiCode::Unavailable, None, "the app's window is not in its tree yet"));
         }
-        Ok(())
+        Ok(windows)
     }
 
-    /// One look: the app, the guard, the locator, the read.
-    fn attempt(&self, backend: &dyn TreeBackend, how: Recognise, space: Option<&SpaceWindows>, call: &UiCall, until: Instant) -> Result<Value, UiError> {
-        let apps = backend.apps().map_err(|e| tree_failure(None, &e))?;
-        let app = self.recognise(&apps, how)?;
-        self.guard(app, space)?;
+    /// The reads kept for the op call `op`, taken out, when they were taken
+    /// under exactly `tops`, within [`REUSE_FOR`] and before their deadline;
+    /// else none (and what was kept for it goes). Old ones go too.
+    fn take_reads(&self, op: u64, tops: &Tops) -> (Reads, Option<Instant>) {
+        let now = Instant::now();
+        let mut s = self.state();
+        s.kept.retain(|k| now < k.until && now < k.taken + REUSE_FOR);
+        match s.kept.iter().position(|k| k.op == op) {
+            Some(at) => {
+                let k = s.kept.swap_remove(at);
+                if k.tops == *tops {
+                    (k.reads.unused(), Some(k.taken))
+                } else {
+                    (Reads::default(), None)
+                }
+            }
+            None => (Reads::default(), None),
+        }
+    }
+
+    /// Keeps `reads` for the op call `op` until `until` (a call's end).
+    fn keep_reads(&self, op: u64, tops: Tops, reads: Reads, taken: Instant, until: Instant) {
+        let now = Instant::now();
+        let mut s = self.state();
+        if reads.is_empty() || now >= until || s.health == Health::Stopped || s.ended.contains(&op) {
+            return;
+        }
+        s.kept.retain(|k| k.op != op);
+        if s.kept.len() >= MAX_KEPT {
+            s.kept.remove(0);
+        }
+        s.kept.push(Kept { op, tops, reads, taken, until });
+    }
+
+    /// The reads kept for the op call `op` go (a wait, a fresh look).
+    fn drop_reads(&self, op: Option<u64>) {
+        if let Some(op) = op {
+            self.state().kept.retain(|k| k.op != op);
+        }
+    }
+
+    /// One look: the app, the guard, the locator, the read. With `keep`
+    /// (an op call's number), the reads that op call kept are used when
+    /// the guard sees the same top-levels, and what this look read is kept
+    /// for it. Says whether it used a kept read.
+    fn attempt(&self, backend: &dyn TreeBackend, how: Recognise, space: Option<&SpaceWindows>, call: &UiCall, keep: Option<u64>, until: Instant) -> (Result<Value, UiError>, bool) {
+        // The app's process not found or not readable: what this op call
+        // kept goes (as for every look that does not get to the guard).
+        let apps = match backend.apps() {
+            Ok(apps) => apps,
+            Err(e) => {
+                self.drop_reads(keep);
+                return (Err(tree_failure(None, &e).into()), false);
+            }
+        };
+        let app = match self.recognise(&apps, how) {
+            Ok(app) => app,
+            Err(f) => {
+                self.drop_reads(keep);
+                return (Err(f.into()), false);
+            }
+        };
+        let tops = match self.guard(app, space) {
+            Ok(tops) => (app.node.app.clone(), tops),
+            Err(f) => {
+                // Not this op call's window any more: what it kept goes.
+                self.drop_reads(keep);
+                return (Err(f.into()), false);
+            }
+        };
+        let started = Instant::now();
+        let (mut reads, taken) = match keep {
+            Some(op) => self.take_reads(op, &tops),
+            None => (Reads::default(), None),
+        };
+        let out = self.look(backend, app, call, until, &mut reads);
+        let reused = reads.reused();
+        if let Some(op) = keep {
+            self.keep_reads(op, tops, reads, taken.unwrap_or(started), until);
+        }
+        (out, reused)
+    }
+
+    /// The locator resolved over `reads` (reading what is not in it), and
+    /// the call's answer.
+    fn look(&self, backend: &dyn TreeBackend, app: &AppInfo, call: &UiCall, until: Instant, reads: &mut Reads) -> Result<Value, UiError> {
         let windows = app.windows.iter().filter(|w| dialogs::is_main(&self.ui, w)).map(|w| w.node.clone()).collect::<Vec<_>>();
         if windows.is_empty() {
             return Err(fail(UiCode::Unavailable, None, "the app shows no main window").into());
@@ -286,7 +433,7 @@ impl UiPort {
         let locator = call.locator.as_str();
         // `ui_find` hands each node over with its parts (the same walk).
         if call.function == UiFunction::Find {
-            let nodes = resolve_with_parts(backend, &self.ui, &view, locator, &call.params, until)?;
+            let nodes = resolve_with_parts(backend, &self.ui, &view, locator, &call.params, until, reads)?;
             let mut total = MAX_FOUND_TEXT;
             let mut out = Vec::with_capacity(nodes.len());
             for (n, parts) in &nodes {
@@ -298,7 +445,7 @@ impl UiPort {
                 out.into_iter().next().ok_or_else(|| UiError::Failure(fail(UiCode::NotFound, Some(locator), "no element")))
             };
         }
-        let found = resolve(backend, &self.ui, &view, locator, &call.params, until);
+        let found = resolve(backend, &self.ui, &view, locator, &call.params, until, reads);
         let one = |nodes: Vec<Node>| -> Result<Node, UiError> { nodes.into_iter().next().ok_or_else(|| UiError::Failure(fail(UiCode::NotFound, Some(locator), "no element"))) };
         match call.function {
             UiFunction::Exists => match found {
@@ -432,7 +579,10 @@ impl Ui for UiPort {
         }
         let (backend, how, space) = match self.app(end) {
             Ok(app) => app,
-            Err(f) => return Err(f.into()),
+            Err(f) => {
+                self.drop_reads(call.op);
+                return Err(f.into());
+            }
         };
         let wait_until = match call.function {
             UiFunction::Exists => start,
@@ -441,10 +591,30 @@ impl Ui for UiPort {
         }
         .min(end);
         let transient_until = wait_until.max(start + AUTO_WAIT).min(end);
+        // ui_wait_for exists to see change: it neither uses nor keeps a
+        // read, and what its op call kept goes.
+        let keep = if call.function == UiFunction::WaitFor {
+            self.drop_reads(call.op);
+            None
+        } else {
+            call.op
+        };
         let out = loop {
-            match self.attempt(&*backend, how, space.as_ref(), call, end) {
-                Err(UiError::Failure(f)) if not_yet(f.code) && Instant::now() + POLL < wait_until => std::thread::sleep(POLL),
-                Err(UiError::Failure(f)) if transient(&f) && Instant::now() + POLL < transient_until => std::thread::sleep(POLL),
+            let (out, reused) = self.attempt(&*backend, how, space.as_ref(), call, keep, end);
+            // A "no" from a reused read is looked at again on a fresh one.
+            if reused && negative(call.function, &out) {
+                self.drop_reads(keep);
+                continue;
+            }
+            match out {
+                Err(UiError::Failure(f)) if not_yet(f.code) && Instant::now() + POLL < wait_until => {
+                    self.drop_reads(keep);
+                    std::thread::sleep(POLL)
+                }
+                Err(UiError::Failure(f)) if transient(&f) && Instant::now() + POLL < transient_until => {
+                    self.drop_reads(keep);
+                    std::thread::sleep(POLL)
+                }
                 other => break other,
             }
         };
@@ -459,6 +629,29 @@ impl Ui for UiPort {
         };
         self.record(call, &out);
         out
+    }
+
+    fn end_op(&self, op: u64) {
+        let mut s = self.state();
+        s.kept.retain(|k| k.op != op);
+        if s.ended.len() >= ENDED {
+            s.ended.pop_front();
+        }
+        s.ended.push_back(op);
+    }
+
+    fn outside(&self, op: u64) {
+        self.drop_reads(Some(op));
+    }
+}
+
+/// An answer that says "no" or "not yet": never given from a reused read.
+fn negative(function: UiFunction, out: &Result<Value, UiError>) -> bool {
+    match out {
+        Err(UiError::Failure(f)) => not_yet(f.code) || transient(f),
+        Ok(Value::Bool(false)) => function == UiFunction::Exists,
+        Ok(Value::Array(a)) => a.is_empty(),
+        _ => false,
     }
 }
 

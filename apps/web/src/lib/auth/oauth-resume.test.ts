@@ -19,6 +19,15 @@ describe(`oauthResumeUrlFor`, () => {
     })
   })
 
+  it(`drops the login page's own ?password (#EXP-1153), in either spelling`, () => {
+    for (const extra of [`&password`, `&password=`, `&password=1`]) {
+      const url = oauthResumeUrlFor(`?response_type=code&client_id=c&state=s&sig=zz${extra}`)!
+      expect(Object.fromEntries(new URL(url, `https://exp.test`).searchParams)).toEqual({ response_type: `code`, client_id: `c`, state: `s` })
+    }
+    const first = oauthResumeUrlFor(`?password&response_type=code&client_id=c`)!
+    expect(Object.fromEntries(new URL(first, `https://exp.test`).searchParams)).toEqual({ response_type: `code`, client_id: `c` })
+  })
+
   it(`is not an OAuth resume without client_id and response_type`, () => {
     expect(oauthResumeUrlFor(`?redirect=%2Ft%2Facme`)).toBeNull()
     expect(oauthResumeUrlFor(`?client_id=c`)).toBeNull()

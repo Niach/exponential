@@ -168,6 +168,8 @@ jobs:
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_PASSWORD }}
         run: |
           echo "sdk.dir=$ANDROID_HOME" > apps/desktop/crates/etalk-ffi/android/local.properties
+          # Off a release ref the key is empty: Gradle reads an empty property as a key, so drop it (an unsigned bundle).
+          [ -n "$ORG_GRADLE_PROJECT_signingInMemoryKey" ] || unset ORG_GRADLE_PROJECT_signingInMemoryKey ORG_GRADLE_PROJECT_signingInMemoryKeyPassword
           bash apps/desktop/crates/etalk-ffi/release/central-bundle.sh
       - name: Upload to Maven Central (or keep the bundle)
         env:

@@ -773,6 +773,7 @@ fn settings_of(f: &FfiSettings) -> Result<SurfaceSettings, UiError> {
             Some(v) => Some(eui_core::conditions::FormFactor::parse(v).ok_or_else(|| invalid(format!("formFactor must be phone|wide, got {v:?}")))?),
         },
         hosted_popups: f.hosted_popups,
+        hosted_tooltips: false,
     })
 }
 
