@@ -285,7 +285,7 @@ impl Tray {
             Event::Press(press) => self.press(&press),
             Event::Pairing { run, progress } if run == self.run => {
                 self.setup = Some(match progress {
-                    Progress::Waiting(waiting) => Setup::Scan { link: waiting.link, ticket: waiting.ticket },
+                    Progress::Waiting(waiting) => Setup::Scan { link: waiting.link, ticket: waiting.ticket, replaces: self.entry().is_some() },
                     Progress::Scanned { phone } => Setup::Connecting { title: format!("Connecting {phone}…") },
                     Progress::Compare { code, same } => {
                         self.same = Some(same);

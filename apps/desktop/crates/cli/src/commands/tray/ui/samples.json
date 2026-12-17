@@ -1,5 +1,6 @@
 {
-  "scan": {"template": "scan", "data": {"link": "https://agentremotecontrols.com/c#1oKGio6SlpqeoqaqrrK2ur07TL2O_NfDu78sl8oouH73Ic64oNWcbDJRg9fEuRVaoAAEEwAACBxFR", "ticket": "enet1sample", "copyLabel": "Can’t scan? Copy the code"}, "width": 400, "height": 600},
+  "scan": {"template": "scan", "data": {"title": "Scan this with your phone", "replaces": false, "link": "https://agentremotecontrols.com/c#1oKGio6SlpqeoqaqrrK2ur07TL2O_NfDu78sl8oouH73Ic64oNWcbDJRg9fEuRVaoAAEEwAACBxFR", "ticket": "enet1sample", "copyLabel": "Can’t scan? Copy the code"}, "width": 400, "height": 600},
+  "scan-new": {"template": "scan", "data": {"title": "Scan this with your new phone", "replaces": true, "link": "https://agentremotecontrols.com/c#1oKGio6SlpqeoqaqrrK2ur07TL2O_NfDu78sl8oouH73Ic64oNWcbDJRg9fEuRVaoAAEEwAACBxFR", "ticket": "enet1sample", "copyLabel": "Can’t scan? Copy the code"}, "width": 400, "height": 600},
   "compare": {"template": "compare", "data": {"code": "KE815 5SWN0"}, "width": 400, "height": 600},
   "connecting": {"template": "connecting", "data": {"title": "Connecting Anna’s iPhone…"}, "width": 400, "height": 600},
   "exponential": {"template": "exponential", "data": {"line": "Your browser opens. Come back here when you’re done.", "button": "Sign in"}, "width": 400, "height": 600},
