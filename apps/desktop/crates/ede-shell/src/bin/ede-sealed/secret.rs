@@ -199,11 +199,14 @@ struct Gate {
     last: Option<Look>,
     /// Since when all of the body has been shown.
     shown: Option<Instant>,
+    /// The prompt is laid out but its body is not wholly inside the window
+    /// (an output too small for the card, #403's read).
+    unseen: bool,
 }
 
 impl Gate {
     fn new(prompt: &ShownPrompt) -> Self {
-        Self { waits: whole_body_first(prompt), last: None, shown: None }
+        Self { waits: whole_body_first(prompt), last: None, shown: None, unseen: false }
     }
 
     /// The body is now as `look` says (`None` = not laid out, or not all
@@ -227,9 +230,10 @@ impl Gate {
         }
     }
 
-    /// The body was last laid out with no room for one line.
+    /// The body was last laid out with no room for one line, or not
+    /// wholly inside the window.
     fn too_small(&self) -> bool {
-        self.last.is_some_and(|look| look.too_small())
+        self.unseen || self.last.is_some_and(|look| look.too_small())
     }
 
     /// An allowing press is held back: every prompt while its body has no
@@ -242,10 +246,12 @@ impl Gate {
     /// On a body without room for one line there is nothing to scroll:
     /// the cue says so instead (#403's read), in the policy's words.
     fn cue(&self) -> &'static str {
-        match self.last {
-            Some(_) if self.too_small() => sealed::act_words::TOO_SMALL,
-            Some(_) if self.held() => sealed::act_words::UNARMED,
-            _ => "",
+        if self.too_small() {
+            sealed::act_words::TOO_SMALL
+        } else if self.last.is_some() && self.held() {
+            sealed::act_words::UNARMED
+        } else {
+            ""
         }
     }
 
@@ -295,7 +301,10 @@ fn look_again(open: &Open, gate: &mut Gate, cx: &mut App) {
         rearm();
     }
     let (held, cue) = (gate.held(), gate.cue());
-    gate.look(body_look(open, window, cx), PUSHED.with(|p| p.replace(false)), Instant::now());
+    let look = body_look(open, window, cx);
+    let v = open.view.read(cx);
+    gate.unseen = look.is_none() && v.index_of("body").and_then(|i| v.frame(i)).is_some();
+    gate.look(look, PUSHED.with(|p| p.replace(false)), Instant::now());
     if gate.held() != held {
         super::set(open, "/held", json!(gate.held()), cx);
     }
@@ -1603,6 +1612,44 @@ mod tests {
         let mut plain = rig(&prompt(session(), Destination::Pipe), LAPTOP, cx);
         assert!(!plain.gate.held(), "a plain use with room holds");
         assert_eq!(plain.click("once"), Some(AnswerChoice::Once));
+    }
+
+    /// The lead's fail-closed check: at 1280x300 header, gaps and footer no
+    /// longer fit. Every prompt is held, a plain use too: no allowing press
+    /// counts, whatever is drawn or cut; an allowing button drawn (partly)
+    /// outside the card is disabled; Escape answers Deny, and so does the
+    /// Deny button if it is drawn.
+    #[gpui::test]
+    fn too_small_for_the_card_fails_closed(cx: &mut TestAppContext) {
+        let tiny = (1280.0, 300.0);
+        for (name, p) in [("plain", prompt(session(), Destination::Pipe)), ("reask", reask())] {
+            let mut r = rig(&p, tiny, cx);
+            let card = r.frame("card");
+            eprintln!("{name} at 300: held={} unseen={} last={:?} card={card:?} header={:?} footer={:?}", r.gate.held(), r.gate.unseen, r.gate.last, r.frame("header"), r.frame("footer"));
+            for id in ["deny", "once", "session"] {
+                eprintln!("{name} at 300: {id} disabled={} frame={:?}", r.disabled(id), r.frame(id));
+            }
+            assert!(r.gate.held(), "{name} at 300 is not held");
+            CLICKED.with(|c| c.set(Some(Instant::now())));
+            for choice in [AnswerChoice::Once, AnswerChoice::Session, AnswerChoice::Standing, AnswerChoice::Accept] {
+                assert!(!counts(choice, &r.gate), "{name}: {choice:?} counts at 300");
+            }
+            for id in ["once", "session"] {
+                assert!(r.disabled(id), "{name}: {id} is live at 300");
+            }
+            let (x, y, w, h) = r.frame("once");
+            if y + h / 2.0 < tiny.1 && x + w / 2.0 < tiny.0 {
+                assert_eq!(r.click("once"), None, "{name}: Allow once answered at 300");
+            }
+            r.cx.simulate_keystrokes("escape");
+            assert_eq!(r.answer(), Some(AnswerChoice::Deny), "{name}: Escape at 300");
+            let (_, y, _, h) = r.frame("deny");
+            if y + h / 2.0 < tiny.1 {
+                assert_eq!(r.click("deny"), Some(AnswerChoice::Deny), "{name}: the Deny button at 300");
+            } else {
+                eprintln!("{name} at 300: deny is not drawn");
+            }
+        }
     }
 
     /// A change of the policy, as the policy shows it.
