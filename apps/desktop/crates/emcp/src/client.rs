@@ -42,6 +42,34 @@ impl std::fmt::Debug for Upstream {
     }
 }
 
+/// #EXP-2843: the person's screen addresses and remote-control sockets a
+/// stdio MCP server must NOT inherit from the device's environment — the
+/// server is a run's code (the run drives its tools), so it gets no more of
+/// the person's screen than the run's own shell does. A server that truly
+/// needs a display configures it: its own [`StdioUpstream::env`] is applied
+/// AFTER these are removed and so survives. Kept in step with
+/// `coding::session_env::SCREEN_VARS` by a checklist line on #EXP-2843 (the
+/// two lists live in crates that cannot share a constant: `coding` depends
+/// on `emcp`, not the reverse).
+pub const SCREEN_VARS: &[&str] = &[
+    "DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "XAUTHORITY", "EDE_TOKEN",
+    "SWAYSOCK", "I3SOCK", "NIRI_SOCKET", "HYPRLAND_INSTANCE_SIGNATURE", "WAYFIRE_SOCKET",
+    "TMUX", "TMUX_PANE", "STY", "ZELLIJ", "ZELLIJ_SESSION_NAME", "KITTY_LISTEN_ON", "WEZTERM_UNIX_SOCKET",
+    "XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID",
+];
+
+/// #EXP-2843: remove the person's screen from `command`'s inherited
+/// environment, then apply the server's own `env` on top (a display it sets
+/// itself survives). Shared by the spawn and its test.
+fn scrub_screen_then_set(command: &mut std::process::Command, env: &[(String, String)]) {
+    for key in SCREEN_VARS {
+        command.env_remove(key);
+    }
+    for (name, value) in env {
+        command.env(name, value);
+    }
+}
+
 /// VAPP-239: one stdio MCP server, a command the device spawns with its env
 /// RESOLVED (the member's secret among it). Env VALUES are secrets: `Debug`
 /// prints names only.
@@ -459,9 +487,12 @@ impl Client {
         let spec = upstream.clone();
         let spawned = block_on(async move {
             let mut command = tokio::process::Command::new(&spec.command);
+            command.args(&spec.args);
+            // #EXP-2843: the person's screen out of the inherited environment,
+            // before the server's own env (which may re-add a display on
+            // purpose) is applied.
+            scrub_screen_then_set(command.as_std_mut(), &spec.env);
             command
-                .args(&spec.args)
-                .envs(spec.env.iter().map(|(name, value)| (name.as_str(), value.as_str())))
                 .stdin(std::process::Stdio::piped())
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::null())
@@ -898,6 +929,28 @@ mod tests {
     use rmcp::model::{CustomResult, GetMeta, RequestId, ServerConfig, ToolListChangedNotification};
     use rmcp::service::RequestContext;
     use rmcp::{ErrorData, RoleServer, ServerHandler};
+
+    #[test]
+    fn a_stdio_server_spawn_drops_the_persons_screen_but_keeps_a_configured_one() {
+        use std::ffi::OsStr;
+        let env = |command: &std::process::Command, key: &str| {
+            command.get_envs().find(|(k, _)| *k == OsStr::new(key)).map(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()))
+        };
+        // No server env: every screen variable is marked removed; a plain
+        // variable is left to inherit (absent from the overrides).
+        let mut plain = std::process::Command::new("srv");
+        scrub_screen_then_set(&mut plain, &[]);
+        for key in SCREEN_VARS {
+            assert_eq!(env(&plain, key), Some(None), "{key} not removed");
+        }
+        assert_eq!(env(&plain, "PATH"), None, "an unrelated variable is left to inherit");
+        // A server that configures its own DISPLAY keeps it (applied after).
+        let mut configured = std::process::Command::new("srv");
+        scrub_screen_then_set(&mut configured, &[("DISPLAY".into(), ":99".into()), ("MCP_KEY".into(), "k".into())]);
+        assert_eq!(env(&configured, "DISPLAY"), Some(Some(":99".into())), "a configured display survives");
+        assert_eq!(env(&configured, "WAYLAND_DISPLAY"), Some(None), "an unconfigured one stays removed");
+        assert_eq!(env(&configured, "MCP_KEY"), Some(Some("k".into())));
+    }
 
     struct FakeEvents;
 
