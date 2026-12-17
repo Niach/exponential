@@ -22,6 +22,37 @@ import { emitEventInTx } from "@/lib/events"
 export const LANDING_CHECK_EVENT = `repository.landing_check`
 /** #EXP-2866: a merge train's composed chain, checked. */
 export const COMPOSE_CHECK_EVENT = `repository.compose_check`
+
+const CHECK_ENV = { landing: `ECODE_LANDING_CHECK`, compose: `ECODE_COMPOSE_CHECK` } as const
+const warned = new Set<string>()
+
+/** A check's mode from its env (`off` | `log` | `enforce`; unset = `log`;
+ *  anything else = `log`, with one warning). */
+export function checkModeFromEnv(check: keyof typeof CHECK_ENV): `off` | `log` | `enforce` {
+  const name = CHECK_ENV[check]
+  const value = process.env[name]?.trim()
+  if (value === `off` || value === `log` || value === `enforce`) return value
+  if (value && !warned.has(name)) {
+    warned.add(name)
+    console.warn(`[ecode] ${name}=${JSON.stringify(value)} is not off, log or enforce: the ${check} check only logs`)
+  }
+  return `log`
+}
+
+const failure = (check: { reason: string; paths?: string[]; wrong?: unknown[]; timeout?: true }) => ({
+  reason: check.reason,
+  paths: check.paths ?? [],
+  ...(check.wrong ? { wrong: check.wrong } : {}),
+  ...(check.timeout ? { timeout: true } : {}),
+})
+
+/** One event per check, passed or not: ids, oids, paths and reasons; never contents. */
+async function emitCheck(repo: ForgeRepo, name: string, fields: Record<string, unknown>, note: { base: string; device: string | null; ms: number; check: { ok: boolean } }): Promise<void> {
+  const [row] = await db.select({ teamId: repositories.teamId }).from(repositories).where(eq(repositories.id, repo.id)).limit(1)
+  if (!row) return
+  const payload = { repositoryId: repo.id, ok: note.check.ok, base: note.base, device: note.device, ms: note.ms, ...fields }
+  await db.transaction((tx) => emitEventInTx(tx, { teamId: row.teamId, name, payload, emittedBy: { server: true } }))
+}
 import { appBaseUrl } from "@/lib/notification-email-policy"
 
 interface RepoFacts {
@@ -227,11 +258,10 @@ export const pgEcodeHost: EcodeHost = {
   },
 
   // #EXP-2866: checked and logged everywhere; refused only where an owner
-  // protects the default branch and the server is set to enforce.
-  async landingCheck(repo) {
-    const mode = process.env.ECODE_LANDING_CHECK
-    if (mode === `off`) return `off`
-    if (mode !== `enforce`) return `log`
+  // protects the default branch and the server enforces that check.
+  async landingCheck(repo, check) {
+    const mode = checkModeFromEnv(check)
+    if (mode !== `enforce`) return mode
     const [row] = await db.select({ ciConfig: repositories.ciConfig }).from(repositories).where(eq(repositories.id, repo.id)).limit(1)
     return defaultBranchProtected({ ciConfig: row?.ciConfig ?? null }) ? `enforce` : `log`
   },
@@ -241,31 +271,24 @@ export const pgEcodeHost: EcodeHost = {
   },
 
   async noteLanding(repo, note) {
-    const [row] = await db.select({ teamId: repositories.teamId }).from(repositories).where(eq(repositories.id, repo.id)).limit(1)
-    const payload = {
-      repositoryId: repo.id,
+    const { check } = note
+    if (!check.ok) console.error(`[ecode] ${repo.fullName} #${note.number}: landing check failed: ${check.reason}`)
+    await emitCheck(repo, LANDING_CHECK_EVENT, {
       number: note.number,
       method: note.method,
       sha: note.sha,
-      ok: note.check.ok,
-      ...(note.check.ok ? { both: note.check.both.slice(0, 50) } : { reason: note.check.reason, paths: note.check.paths ?? [] }),
-    }
-    if (!note.check.ok) console.error(`[ecode] ${repo.fullName} #${note.number}: landing check failed: ${note.check.reason}`)
-    if (row) await db.transaction((tx) => emitEventInTx(tx, { teamId: row.teamId, name: LANDING_CHECK_EVENT, payload, emittedBy: { server: true } }))
+      ...(check.ok ? { upToDate: check.upToDate, both: check.both.slice(0, 50) } : failure(check)),
+    }, note)
   },
 
   async noteCompose(repo, note) {
-    const [row] = await db.select({ teamId: repositories.teamId }).from(repositories).where(eq(repositories.id, repo.id)).limit(1)
     const { check } = note
-    const payload = {
-      repositoryId: repo.id,
+    if (!check.ok) console.error(`[ecode] ${repo.fullName} train ${note.trainId}: compose check failed: ${check.reason}`)
+    await emitCheck(repo, COMPOSE_CHECK_EVENT, {
       trainId: note.trainId,
       head: note.head,
-      ok: check.ok,
-      ...(check.ok ? { both: check.both.slice(0, 50), generated: check.generated.slice(0, 50) } : { reason: check.reason, paths: check.paths ?? [] }),
-    }
-    if (!check.ok) console.error(`[ecode] ${repo.fullName} train ${note.trainId}: compose check failed: ${check.reason}`)
-    if (row) await db.transaction((tx) => emitEventInTx(tx, { teamId: row.teamId, name: COMPOSE_CHECK_EVENT, payload, emittedBy: { server: true } }))
+      ...(check.ok ? { commits: check.commits, both: check.both.slice(0, 50), generated: check.generated.slice(0, 50) } : failure(check)),
+    }, note)
   },
 
   landed(repo) {

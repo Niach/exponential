@@ -32,6 +32,7 @@ import type { ForgePipelineResult, ForgeRepo } from "@/lib/ecode/forge"
 import type { EcodeHost } from "@/lib/ecode/forge-ecode"
 import { TRAIN_REF_PREFIX } from "@/lib/merge-train/commit-checks"
 import { checkCompose, type ComposeCheck, type ComposePolicy } from "@/lib/ecode/compose-check"
+import { checkBudgetMs, withinBudget } from "@/lib/ecode/landing-check"
 import { entryAtCommit } from "@/lib/ecode/code/object-reader"
 import type { ObjectReader } from "@/lib/ecode/code/object-reader"
 
@@ -121,7 +122,7 @@ export async function compose(host: EcodeHost, repo: ForgeRepo, inputs: TrainPip
     if (outcome.error) outcome = { ...outcome, error: redactUrlQueries(outcome.error) }
     if (outcome.error || !outcome.head || !outcome.units.some((unit) => unit.outcome === `composed`)) return outcome
     // #EXP-2866: the chain must be the dispatched queue on the base.
-    const refused = await checkChain(host, repo, inputs, units, outcome)
+    const refused = await checkChain(host, repo, inputs, units, outcome, job.device ?? null)
     if (refused) return { ...outcome, error: refused }
     const branch = `${TRAIN_REF_PREFIX}${inputs.train_id}`
     if (!(await host.moveBranches(repo, [{ branch, expected: null, sha: outcome.head }]))) {
@@ -150,13 +151,22 @@ export async function compose(host: EcodeHost, repo: ForgeRepo, inputs: TrainPip
 }
 
 /** #EXP-2866 (`compose-check.ts`): the composed chain checked against the
- *  dispatch, the base's own policy and the objects; logged, and in `enforce`
- *  a failure is the run's error (it never tests or lands). → the error. */
-async function checkChain(host: EcodeHost, repo: ForgeRepo, inputs: TrainPipelineInputs, units: TrainPipelineUnit[], outcome: TrainPipelineOutcome): Promise<string | null> {
-  const mode = (await host.landingCheck?.(repo)) ?? `off`
+ *  dispatch, the base's own policy and the objects, within a time budget;
+ *  every check is logged, and in `enforce` a failure is the run's error (it
+ *  never tests or lands). → the error. */
+async function checkChain(
+  host: EcodeHost,
+  repo: ForgeRepo,
+  inputs: TrainPipelineInputs,
+  units: TrainPipelineUnit[],
+  outcome: TrainPipelineOutcome,
+  device: string | null
+): Promise<string | null> {
+  const mode = (await host.landingCheck?.(repo, `compose`)) ?? `off`
   if (mode === `off` || !host.objects || !outcome.head) return null
   const head = outcome.head
-  const check: ComposeCheck = await (async () => {
+  const started = Date.now()
+  const check: ComposeCheck = await withinBudget<ComposeCheck>(async () => {
     const reader = await host.objects!(repo)
     const config = await blobAtCommit(reader, inputs.base_sha, TRAIN_CONFIG_FILE)
     let policy: ComposePolicy | null = null
@@ -168,10 +178,8 @@ async function checkChain(host: EcodeHost, repo: ForgeRepo, inputs: TrainPipelin
       }
     }
     return checkCompose(reader, { baseSha: inputs.base_sha, head, units, outcome: outcome.units, policy })
-  })().catch((err: unknown) => ({ ok: false as const, reason: `the check failed: ${err instanceof Error ? err.message : String(err)}` }))
-  if (!check.ok || check.both.length > 0 || check.generated.length > 0) {
-    await host.noteCompose?.(repo, { trainId: inputs.train_id, head, check }).catch(() => {})
-  }
+  }, checkBudgetMs(mode))
+  await host.noteCompose?.(repo, { trainId: inputs.train_id, head, base: inputs.base_sha, device, ms: Date.now() - started, check }).catch(() => {})
   return !check.ok && mode === `enforce` ? `the composed train is not the queue on ${inputs.base}: ${check.reason}` : null
 }
 

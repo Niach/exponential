@@ -107,7 +107,11 @@ describe(`checkCompose (#EXP-2866)`, () => {
     const renamed = w.squash(w.root, one, `Something else (#1)`)
     const r = await w.reader()
     const input = { baseSha: w.root, units: [unit(1, one)], outcome: composed(1), policy: POLICY }
-    expect(await checkCompose(r, { ...input, head: sneaky })).toMatchObject({ ok: false, paths: [`src/b.ts`] })
+    expect(await checkCompose(r, { ...input, head: sneaky })).toMatchObject({
+      ok: false,
+      paths: [`src/b.ts`],
+      wrong: [{ pr: 1, step: 1, path: `src/b.ts`, expected: { mode: `100644`, oid: expect.any(String) }, found: { mode: `100644`, oid: expect.any(String) } }],
+    })
     expect((await checkCompose(r, { ...input, head: renamed })).ok).toBe(false)
   })
 
@@ -173,12 +177,16 @@ describe(`checkCompose (#EXP-2866)`, () => {
     const good = compose(renumber)
     const otherSql = compose({ ...renumber, "db/0003_mine.sql": `DROP TABLE landed;\n` })
     const rewritten = compose({ ...renumber, "db/meta/_journal.json": journalOf([`0001_init`, `0003_mine`]) })
+    const garbled = compose({ ...renumber, "db/meta/_journal.json": `not a journal\n` })
+    const twice = compose({ ...renumber, "db/meta/_journal.json": journalOf([`0001_init`, `0002_landed`, `0003_mine`, `0003_mine`]) })
     const r = await w.reader()
     const input = { baseSha: base, units: [unit(5, pr)], outcome: composed(5), policy: POLICY }
     const ok = await checkCompose(r, { ...input, head: good })
     expect(ok).toMatchObject({ ok: true, commits: 1 })
     expect(await checkCompose(r, { ...input, head: otherSql })).toMatchObject({ ok: false, reason: expect.stringContaining(`migrations rule added`) })
     expect(await checkCompose(r, { ...input, head: rewritten })).toMatchObject({ ok: false, reason: expect.stringContaining(`journal`) })
+    expect(await checkCompose(r, { ...input, head: garbled })).toMatchObject({ ok: false, reason: expect.stringContaining(`no longer a journal`) })
+    expect(await checkCompose(r, { ...input, head: twice })).toMatchObject({ ok: false, reason: expect.stringContaining(`journal`) })
   })
 
   it(`a PR already in the tip has no commit; one that is not cannot skip`, async () => {

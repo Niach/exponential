@@ -37,7 +37,7 @@ import {
 } from "@/lib/ecode/forge"
 import { ecodeCodeReads } from "@/lib/ecode/forge-ecode-code"
 import type { ObjectReader } from "@/lib/ecode/code/object-reader"
-import { checkLanding, type LandingCheck } from "@/lib/ecode/landing-check"
+import { checkBudgetMs, checkLanding, withinBudget, type LandingCheck } from "@/lib/ecode/landing-check"
 
 /** A PR as eCode's forge holds it (a `pull_requests` row of an ecode repo). */
 export interface EcodePr {
@@ -107,7 +107,10 @@ export interface EcodeJobAnswers {
 }
 
 /** A device's answer: the result, or the spec's refusal. */
-export type EcodeJobOutcome<K extends EcodeJob[`op`]> = { ok: true; result: EcodeJobAnswers[K] } | { ok: false; reason: ForgeReason; message: string }
+export type EcodeJobOutcome<K extends EcodeJob[`op`]> = ({ ok: true; result: EcodeJobAnswers[K] } | { ok: false; reason: ForgeReason; message: string }) & {
+  /** #EXP-2866: the device that answered (for the checks' log). */
+  device?: string
+}
 
 /** One ref move: `expected` null = the branch must not exist; `sha` null = delete. */
 export interface BranchMove {
@@ -143,13 +146,23 @@ export interface EcodeHost {
   checksAt(repo: ForgeRepo, sha: string): Promise<TrainCheck[] | null>
   credentials(repo: ForgeRepo): Promise<ForgeCredentials | null>
   /** #EXP-2866: how the server checks a landing's commit (absent = off). */
-  landingCheck?(repo: ForgeRepo): Promise<LandingCheckMode>
+  landingCheck?(repo: ForgeRepo, check: `landing` | `compose`): Promise<LandingCheckMode>
   /** The repository's objects, for the landing check. */
   objects?(repo: ForgeRepo): Promise<ObjectReader>
-  /** A landing check that failed, or passed with paths both sides changed (the log). */
-  noteLanding?(repo: ForgeRepo, note: { number: number; method: TrainMergeMethod; sha: string; check: LandingCheck }): Promise<void>
-  /** A compose check that failed, or passed with paths it could not pin (the log). */
-  noteCompose?(repo: ForgeRepo, note: { trainId: string; head: string; check: ComposeCheck }): Promise<void>
+  /** Every landing check, passed or not (the log). */
+  noteLanding?(repo: ForgeRepo, note: CheckNote & { number: number; method: TrainMergeMethod; sha: string; check: LandingCheck }): Promise<void>
+  /** Every compose check, passed or not (the log). */
+  noteCompose?(repo: ForgeRepo, note: CheckNote & { trainId: string; head: string; check: ComposeCheck }): Promise<void>
+}
+
+/** What every check's log line carries. */
+export interface CheckNote {
+  /** The base tip the check ran against. */
+  base: string
+  /** The device that ran the job (null = unknown). */
+  device: string | null
+  /** How long the check took. */
+  ms: number
 }
 
 /** `log` = checked and recorded, never refused; `enforce` = a failure refuses the landing. */
@@ -243,16 +256,14 @@ export function createEcodeForge(host: EcodeHost): Forge {
     const merge = unwrap(await host.job(repo, { op: `mergeability`, base, head }))
     if (merge.mergeability === `dirty`) refuse(`dirty`, `#${number} conflicts with ${pr.base}: ${merge.conflicts.join(`, `)}`)
     const message = `${title ?? pr.title} (#${number})`
-    const { sha } = unwrap(await host.job(repo, { op: method, base, head, message }))
+    const job = await host.job(repo, { op: method, base, head, message })
+    const { sha } = unwrap(job)
     // #EXP-2866: the commit must be the PR on the base the server read.
-    const mode = (await host.landingCheck?.(repo)) ?? `off`
+    const mode = (await host.landingCheck?.(repo, `landing`)) ?? `off`
     if (mode !== `off` && host.objects) {
-      const reader = await host.objects(repo)
-      const check: LandingCheck = await checkLanding(reader, { method, base, head, sha, message }).catch((err: unknown) => ({
-        ok: false as const,
-        reason: `the check failed: ${err instanceof Error ? err.message : String(err)}`,
-      }))
-      if (!check.ok || check.both.length > 0) await host.noteLanding?.(repo, { number, method, sha, check }).catch(() => {})
+      const started = Date.now()
+      const check = await withinBudget<LandingCheck>(async () => checkLanding(await host.objects!(repo), { method, base, head, sha, message }), checkBudgetMs(mode))
+      await host.noteLanding?.(repo, { number, method, base, sha, device: job.device ?? null, ms: Date.now() - started, check }).catch(() => {})
       if (!check.ok && mode === `enforce`) refuse(`commit`, `The commit made for #${number} is not the pull request on ${pr.base}: ${check.reason}`)
     }
     const defaultBranch = (await host.defaultBranch(repo)) ?? `main`

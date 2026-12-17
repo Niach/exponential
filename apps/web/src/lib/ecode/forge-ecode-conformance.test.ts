@@ -353,6 +353,50 @@ describe(`ecodeForge conforms to forge.json (#EXP-1616)`, () => {
     expect(host.state.branches).toEqual({ main: `m1` })
   })
 
+  it(`#EXP-2866: in log mode a landing check never fails or holds up a landing; every check is noted`, async () => {
+    const land = async (objects: () => Promise<never>, mode: `log` | `enforce` = `log`) => {
+      const host = new MemoryHost(
+        hydrate({
+          commits: { c1: { changes: { "a.txt": `1` } }, c2: { parent: `c1`, changes: { "b.txt": `x` } } },
+          branches: { main: `c1`, topic: `c2` },
+        })
+      )
+      const notes: Array<{ check: { ok: boolean; reason?: string }; ms: number; base: string }> = []
+      Object.assign(host, {
+        landingCheck: async () => mode,
+        objects,
+        noteLanding: async (_repo: unknown, note: (typeof notes)[number]) => void notes.push(note),
+      })
+      const forge = createEcodeForge(host)
+      await forge.openPullRequest(REPO, { head: `topic`, base: `main`, title: `T` })
+      const started = Date.now()
+      const merged = await forge.mergeDirect(REPO, { number: 1, title: `T`, expectedHead: `c2` })
+      return { merged, notes, host, ms: Date.now() - started }
+    }
+    // A store that throws: noted as a failure, the landing goes on.
+    const broken = await land(async () => {
+      throw new Error(`bucket unreachable`)
+    })
+    expect(broken.merged).toEqual({ ok: true, sha: `m1` })
+    expect(broken.notes).toEqual([expect.objectContaining({ base: `c1`, check: expect.objectContaining({ ok: false, reason: expect.stringContaining(`bucket unreachable`) }) })])
+    // A check that hangs: past the budget it is a timeout, the landing goes on.
+    process.env.ECODE_CHECK_BUDGET_MS = `50`
+    try {
+      const hung = await land(() => new Promise<never>(() => {}))
+      expect(hung.merged).toEqual({ ok: true, sha: `m1` })
+      expect(hung.ms).toBeLessThan(2_000)
+      expect(hung.notes).toEqual([expect.objectContaining({ check: expect.objectContaining({ ok: false, reason: `timeout` }) })])
+      // Enforced, the same failures refuse the landing and move nothing.
+      const refused = await land(async () => {
+        throw new Error(`bucket unreachable`)
+      }, `enforce`)
+      expect(refused.merged).toMatchObject({ ok: false })
+      expect(refused.host.state.branches).toEqual({ main: `c1`, topic: `c2` })
+    } finally {
+      delete process.env.ECODE_CHECK_BUDGET_MS
+    }
+  })
+
   it(`#FEED-318: a base that takes merge commits asks the device for one, never a squash`, async () => {
     const host = new MemoryHost(
       hydrate({

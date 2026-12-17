@@ -155,7 +155,7 @@ export async function runJob<K extends EcodeJob[`op`]>(
       .where(and(eq(deviceCommands.id, id), eq(deviceCommands.status, `pending`)))
     throw new ForgeError(503, `The team device did not answer the ${job.op} job in time`, `runner`)
   }
-  return parseJobAnswer<K>(outcome.status, outcome.result)
+  return { ...parseJobAnswer<K>(outcome.status, outcome.result), device: device.deviceId }
 }
 
 /** #EXP-2534: a job carrying another remote's token (`push_train`) keeps

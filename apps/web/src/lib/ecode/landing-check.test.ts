@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from "vitest"
 import { packReader } from "@/lib/ecode/code/object-reader"
 import { buildIndex, bufferSource } from "@/lib/ecode/code/pack"
 import { emptyRepo, packOf, type TestRepo } from "@/lib/ecode/code/test-repo"
-import { checkLanding, mergeBase } from "@/lib/ecode/landing-check"
+import { checkLanding, mergeBase, mergeBases, withinBudget } from "@/lib/ecode/landing-check"
 
 // #EXP-2866: the server's check of the commit a device reports for a landing,
 // on real git histories (the device's own `merge-tree` + `commit-tree`).
@@ -97,5 +97,59 @@ describe(`checkLanding (#EXP-2866)`, () => {
     w.keep(merged)
     const r = await w.reader()
     expect(await checkLanding(r, { method: `squash`, base, head: w.head, sha: merged, message: `Feature (#3)` })).toEqual({ ok: true, upToDate: false, both: [`src/c.ts`] })
+  })
+
+  it(`the merge-base walks both sides at once: a history longer than the cap still finds it`, async () => {
+    const w = world()
+    let tip = w.root
+    for (let i = 0; i < 40; i++) {
+      w.repo.write(`log.txt`, `${i}\n`)
+      tip = w.repo.commit(`c${i}`, 1_700_001_000 + i * 10)
+    }
+    w.repo.git(`checkout`, `-q`, `-b`, `short`, tip)
+    w.repo.write(`src/b.ts`, `export const b = 3\n`)
+    const pr = w.repo.commit(`short`, 1_700_002_000)
+    w.repo.git(`checkout`, `-q`, `main`)
+    w.repo.write(`log.txt`, `base moved\n`)
+    const base = w.repo.commit(`moved`, 1_700_002_100)
+    const r = await w.reader()
+    // 42 commits of history, a cap of 10: the walk stops at the fork.
+    expect(await mergeBase(r, base, pr, 10)).toBe(tip)
+    expect(await mergeBase(r, pr, base, 10)).toBe(tip)
+    // An ancestor is its own merge-base; past the cap is `cap`, never a pass.
+    expect(await mergeBase(r, tip, base, 10)).toBe(tip)
+    expect(await mergeBase(r, base, w.head, 10)).toBe(`cap`)
+    expect(await mergeBase(r, base, w.head)).toBe(w.root)
+  })
+
+  it(`a criss-cross history names both bases; the check counts it as a failure`, async () => {
+    const w = world()
+    w.repo.git(`checkout`, `-q`, `-b`, `left`, w.root)
+    w.repo.write(`l.txt`, `1\n`)
+    const l1 = w.repo.commit(`l1`, 1_700_000_200)
+    w.repo.git(`checkout`, `-q`, `-b`, `right`, w.root)
+    w.repo.write(`r.txt`, `1\n`)
+    const r1 = w.repo.commit(`r1`, 1_700_000_210)
+    const m1 = w.commitTree(w.mergeTree(l1, r1), [l1, r1], `merge right into left`)
+    const m2 = w.commitTree(w.mergeTree(r1, l1), [r1, l1], `merge left into right`)
+    w.keep(m1)
+    w.keep(m2)
+    w.repo.git(`checkout`, `-q`, `-f`, `main`)
+    const r = await w.reader()
+    const bases = await mergeBases(r, m1, m2)
+    expect(Array.isArray(bases) ? [...bases].sort() : bases).toEqual([l1, r1].sort())
+    expect(await mergeBase(r, m1, m2)).toBe(`many`)
+    const sha = w.commitTree(w.mergeTree(m1, m2), [m1], `Feature (#3)`)
+    w.keep(sha)
+    const check = await checkLanding(await w.reader(), { method: `squash`, base: m1, head: m2, sha, message: `Feature (#3)` })
+    expect(check).toMatchObject({ ok: false, reason: expect.stringContaining(`criss-cross`) })
+  })
+
+  it(`withinBudget: a throw or a hang is a failed check, never a throw or a wait`, async () => {
+    expect(await withinBudget(async () => ({ ok: true }), 50)).toEqual({ ok: true })
+    expect(await withinBudget(async () => Promise.reject(new Error(`boom`)), 50)).toEqual({ ok: false, reason: `the check failed: boom` })
+    const started = Date.now()
+    expect(await withinBudget(() => new Promise<{ ok: boolean }>(() => {}), 50)).toEqual({ ok: false, reason: `timeout`, timeout: true })
+    expect(Date.now() - started).toBeLessThan(1_000)
   })
 })

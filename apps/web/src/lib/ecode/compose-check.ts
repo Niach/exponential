@@ -18,15 +18,16 @@
 // - a renumber rule regenerates exactly the files the PR added under its
 //   `verify` globs (contents, names aside), and a claimed JSON journal
 //   (`entries`) keeps the previous tip's entries as its prefix and appends
-//   one entry per added file, named by it. Its other outputs (snapshots)
-//   rest on the device and are reported.
-// A walk past its cap and a merge-base it cannot find are failures.
+//   one entry per added file, named by it, each once; a journal that no
+//   longer parses is a failure. Its other outputs (snapshots) rest on the
+//   device and are reported.
+// A merge-base it cannot name (past the cap, a criss-cross) is a failure.
 import type { ResolveRule, TrainPipelineUnit, TrainUnitOutcome } from "@exp/domain-contract/merge-train"
 import { globMatch } from "@exp/domain-contract/merge-train"
 import { COMMIT_PATHS_MAX, diffTrees } from "@/lib/ecode/code/commit-walk"
 import { entryAt, readCommit, type ObjectReader } from "@/lib/ecode/code/object-reader"
 import type { Commit, TreeItem } from "@/lib/ecode/code/objects"
-import { mergeBase, LANDING_WALK_MAX } from "@/lib/ecode/landing-check"
+import { entryId, isAncestor, mergeBase, noMergeBase, WRONG_MAX, type WrongPath } from "@/lib/ecode/landing-check"
 
 /** What the check reads of the base's `.exponential/merge-train.json`. */
 export interface ComposePolicy {
@@ -49,9 +50,14 @@ export interface ComposeCheckInput {
 
 export type ComposeCheck =
   | { ok: true; commits: number; both: string[]; generated: string[] }
-  | { ok: false; reason: string; paths?: string[] }
+  | { ok: false; reason: string; paths?: string[]; wrong?: WrongPath[] }
 
-const fail = (reason: string, paths?: string[]): ComposeCheck => ({ ok: false, reason, ...(paths ? { paths: paths.slice(0, 20) } : {}) })
+const fail = (reason: string, paths?: string[], wrong?: WrongPath[]): ComposeCheck => ({
+  ok: false,
+  reason,
+  ...(paths ? { paths: paths.slice(0, WRONG_MAX) } : {}),
+  ...(wrong ? { wrong: wrong.slice(0, WRONG_MAX) } : {}),
+})
 
 const same = (x: TreeItem | null, y: TreeItem | null) => (x === null ? y === null : y !== null && x.mode === y.mode && x.sha === y.sha)
 
@@ -88,7 +94,7 @@ async function sides(reader: ObjectReader, prevSha: string, headSha: string): Pr
   const [prev, head] = await Promise.all([readCommit(reader, prevSha), readCommit(reader, headSha)])
   if (!prev || !head) return `${prev ? headSha : prevSha} is not in the repository`
   const mb = await mergeBase(reader, prevSha, headSha)
-  if (!mb) return `no merge-base of ${prevSha} and ${headSha} within ${LANDING_WALK_MAX} commits`
+  if (mb === `cap` || mb === `missing` || mb === `none` || mb === `many`) return noMergeBase(mb)
   const base = await readCommit(reader, mb)
   if (!base) return `the merge-base ${mb} is not in the repository`
   const [theirs, ours] = await Promise.all([changed(reader, base.tree, head.tree), changed(reader, base.tree, prev.tree)])
@@ -154,7 +160,7 @@ export async function checkCompose(reader: ObjectReader, input: ComposeCheckInpu
     }
     const result = await changed(reader, s.prev.tree, step.commit.tree)
     if (!result) return fail(`#${pr.number}: more than ${COMMIT_PATHS_MAX} paths changed`)
-    const wrong: string[] = []
+    const wrong: WrongPath[] = []
     for (const path of new Set([...s.theirs, ...result])) {
       const entry = await entryAt(reader, step.commit.tree, path)
       const two = s.theirs.has(path) && s.ours.has(path)
@@ -162,19 +168,17 @@ export async function checkCompose(reader: ObjectReader, input: ComposeCheckInpu
       if (claimed(path)) {
         if (two || !same(entry, expected)) generated.add(path)
       } else if (two) both.add(path)
-      else if (!same(entry, expected)) wrong.push(path)
+      else if (!same(entry, expected)) wrong.push({ pr: pr.number, step: next, path, expected: entryId(expected), found: entryId(entry) })
     }
-    if (wrong.length > 0) return fail(`#${pr.number}: ${wrong.length} path(s) are neither the pull request's nor the train's`, wrong)
+    if (wrong.length > 0) {
+      return fail(`#${pr.number}: ${wrong.length} path(s) are neither the pull request's nor the train's`, wrong.map((w) => w.path), wrong)
+    }
     const renumbered = await checkRenumber(reader, rules, s, step.commit, result)
     if (renumbered) return fail(`#${pr.number}: ${renumbered.reason}`, renumbered.paths)
     prev = step.sha
   }
   if (next !== chain.length) return fail(`the train holds ${chain.length - next} commit(s) no kept pull request accounts for`)
   return { ok: true, commits: chain.length, both: [...both], generated: [...generated] }
-}
-
-async function isAncestor(reader: ObjectReader, ancestor: string, of: string): Promise<boolean> {
-  return (await mergeBase(reader, ancestor, of)) === ancestor
 }
 
 /** A squash with nothing to commit: every path only the PR changed is already the head's in the tip. */
@@ -226,13 +230,15 @@ async function checkRenumber(
     for (const path of result) {
       if (!inRule(path) || !path.endsWith(`.json`)) continue
       const before = await journal(reader, s.prev.tree, path)
+      if (!before) continue
       const after = await journal(reader, commit.tree, path)
-      if (!before || !after) continue
+      if (!after) return { reason: `the ${rule.name} journal is no longer a journal`, paths: [path] }
       const prefix = after.slice(0, before.length)
       if (JSON.stringify(prefix) !== JSON.stringify(before)) return { reason: `the ${rule.name} journal rewrote entries the train already had`, paths: [path] }
       const appended = after.slice(before.length)
       const tags = appended.map((entry) => (entry && typeof entry === `object` && `tag` in entry ? String((entry as { tag: unknown }).tag) : null))
-      if (appended.length !== addedNames.length || tags.some((tag) => tag === null || !addedNames.includes(tag))) {
+      const unique = new Set(tags).size === tags.length
+      if (!unique || appended.length !== addedNames.length || tags.some((tag) => tag === null || !addedNames.includes(tag))) {
         return { reason: `the ${rule.name} journal does not append exactly the added files`, paths: [path] }
       }
     }
