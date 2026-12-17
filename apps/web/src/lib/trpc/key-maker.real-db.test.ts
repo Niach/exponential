@@ -79,8 +79,7 @@ const approve = (by: Install, subject: Install) =>
   api(by.userId).approve({ installId: by.installId, subjectInstallId: subject.installId, kind: `approve`, signature: signApproval(by.identity, `approve`, subjectOf(subject)) })
 
 /** A private chat of `starter` (keyless). */
-async function chat(teamId: string, starter: string, shared = false): Promise<string> {
-  const rootId = crypto.randomUUID()
+async function chat(teamId: string, starter: string, shared = false, rootId: string = crypto.randomUUID()): Promise<string> {
   const machine = `dev-${id8()}`
   await db.insert(devices).values({ userId: starter, deviceId: machine, label: machine, kind: `desktop` })
   await db.insert(sessions).values({ id: rootId, rootId, teamId, userId: starter, deviceId: machine, shared } as never)
@@ -246,5 +245,25 @@ describe.skipIf(!ready.ok)(`#EXP-2123 the repair: stranded chats are found, flag
     await db.update(sessions).set({ sealRotateEpoch: 1 }).where(eq(sessions.id, secret))
     expect(await keys(mate).due({ installId: M.installId })).toEqual([])
     expect(await keys(me).due({ installId: A.installId })).toEqual([{ rootId: secret, epoch: 1, stranded: true }])
+  })
+
+  it(`#FEED-384: a waiting install's pairs never crowd out an approved reader's: they come after them`, async () => {
+    const { me, teamId, A, N } = await account()
+    const B = await install(me, `mint`)
+    await approve(A, B)
+    // FIRST by root id: a chat B already holds, only N is missing (a pair every holder refuses).
+    const suffix = randomBytes(6).toString(`hex`)
+    const first = await chat(teamId, me, false, `00000000-0000-4000-8000-${suffix}`)
+    await write(A, first, 1, [A, B]).call
+    // LAST by root id: a chat B was never wrapped into (a child just started on B's machine).
+    const last = await chat(teamId, me, false, `ffffffff-ffff-4fff-bfff-${suffix}`)
+    await write(A, last, 1, [A]).call
+    const pending = (limit: number) => keys(me).pending({ installId: A.installId, rootIds: [first, last], limit })
+    // One page: B's pair, not the refused one that sorts first.
+    expect((await pending(1)).map((pair) => [pair.rootId, pair.targetInstallId])).toEqual([[last, B.installId]])
+    // The waiting install's pairs still come, after it.
+    const all = (await pending(200)).map((pair) => [pair.rootId, pair.targetInstallId])
+    expect(all[0]).toEqual([last, B.installId])
+    expect(all.slice(1).sort()).toEqual([[first, N.installId], [last, N.installId]].sort())
   })
 })

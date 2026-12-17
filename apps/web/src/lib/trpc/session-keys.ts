@@ -53,6 +53,13 @@ const BATCH_MAX = 500
  *  hundred held trees, the steady state, in one pass; still bounded so one
  *  pass's `IN` lists stay far below Postgres' parameter limit). */
 const PENDING_CHUNK = 500
+/** #FEED-384: `pending` walks at most this many chunks per call; the next
+ *  call goes on from where it stopped (`pendingCursor`). */
+export const PENDING_CHUNKS_PER_PASS = 2
+/** Where each holder install's next `pending` pass starts, in chunks (only
+ *  past PENDING_CHUNKS_PER_PASS chunks; per process, a hint, never a check). */
+const pendingCursor = new Map<string, number>()
+const PENDING_CURSORS_KEPT = 10_000
 
 
 const uuid = z.string().uuid()
@@ -172,6 +179,13 @@ function pairsFor(
     }
   }
   return out
+}
+
+/** #FEED-384: the install ids among `ids` the server lists as waiting for approval. */
+async function waitingTargets(database: Reader, ids: readonly string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set()
+  const rows = (await database.select().from(installs).where(inArray(installs.id, ids))).filter((row) => ids.includes(row.id) && !row.revokedAt)
+  return waitingInstallIds(database, rows)
 }
 
 /** #EXP-2123 (install-trust.json `keyMaker`, a STRANDED root): the flagged
@@ -486,17 +500,48 @@ export const sessionKeysRouter = router({
             !!root.sealPublicKey
         )
         .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-      const out: PendingPair[] = []
-      for (let at = 0; at < roots.length && out.length < input.limit; at += PENDING_CHUNK) {
+      // #FEED-384: pairs for an install that WAITS for approval go last.
+      // Every holder refuses those (install-trust.json R4), so they stay
+      // pending; ranked by root id alone, a few hundred trees' pairs for one
+      // new install filled every page, and no other reader got a wrap until
+      // it was approved (mint's desktop missed a MacBook tree's key for hours).
+      // Only the order changes: the same pairs, the same checks. One pass
+      // walks at most PENDING_CHUNKS_PER_PASS chunks; a pass that ran out of
+      // them before its page filled hands the next pass the chunks after
+      // them (`pendingCursor`), so a backlog of waiting pairs is never walked
+      // whole on one call, and every tree is still reached in turn.
+      const ready: PendingPair[] = []
+      const later: PendingPair[] = []
+      const chunks = Math.ceil(roots.length / PENDING_CHUNK)
+      const rotating = chunks > PENDING_CHUNKS_PER_PASS
+      const start = rotating ? (pendingCursor.get(input.installId) ?? 0) % chunks : 0
+      // Per pass: a target classified once is never queried again.
+      const waitingOf = new Map<string, boolean>()
+      let walked = 0
+      while (walked < Math.min(chunks, PENDING_CHUNKS_PER_PASS) && ready.length < input.limit) {
+        const at = ((start + walked) % chunks) * PENDING_CHUNK
+        walked += 1
         const chunk = roots.slice(at, at + PENDING_CHUNK)
         const readersOf = await treeReadersMany(ctx.db, chunk)
         const wrapsOf = await epochWrapsMany(ctx.db, chunk.map((root) => root.id))
+        const pairs: PendingPair[] = []
         for (const root of chunk) {
-          out.push(...pairsFor(root, input.installId, readersOf.get(root.id)!, wrapsOf.get(root.id)!, input.olderEpochs))
-          if (out.length >= input.limit) break
+          pairs.push(...pairsFor(root, input.installId, readersOf.get(root.id)!, wrapsOf.get(root.id)!, input.olderEpochs))
+        }
+        const unknown = [...new Set(pairs.map((pair) => pair.targetInstallId))].filter((target) => !waitingOf.has(target))
+        const waiting = await waitingTargets(ctx.db, unknown)
+        for (const target of unknown) waitingOf.set(target, waiting.has(target))
+        for (const pair of pairs) {
+          if (waitingOf.get(pair.targetInstallId)) {
+            if (later.length < input.limit) later.push(pair)
+          } else if (ready.length < input.limit) ready.push(pair)
         }
       }
-      return out.slice(0, input.limit)
+      if (rotating && ready.length < input.limit) {
+        if (pendingCursor.size >= PENDING_CURSORS_KEPT) pendingCursor.clear()
+        pendingCursor.set(input.installId, (start + walked) % chunks)
+      }
+      return [...ready, ...later].slice(0, input.limit)
     }),
 
   /** #EXP-1951 (sealed-content.json `rotation`): the roots this install

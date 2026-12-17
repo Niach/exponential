@@ -5,7 +5,7 @@
 use std::fs;
 
 use eui_micro::assets::Assets;
-use eui_micro::display::{DisplayList, Rect};
+use eui_micro::display::{DisplayList, Op, Rect};
 use eui_micro::{fixtures, wire, ScreenSpec};
 use serde_json::Value;
 
@@ -35,8 +35,9 @@ fn the_embedded_pack_is_the_one_the_manifest_and_the_vectors_name() {
     let manifest: Value = serde_json::from_str(&fs::read_to_string(root.join("packages/exponential-ui/micro/assets.json")).expect("assets.json")).expect("json");
     let id = format!("0x{:08x}", assets.id);
     assert_eq!(manifest["assetId"], id);
+    let named = format!("0x{:08x}", eui_micro::assets::WIRE_ID);
     for (_, doc) in all_vectors() {
-        assert_eq!(doc["assetId"], id, "fixtures/micro-display*.json was laid out against another pack: run `eui-micro vectors`");
+        assert_eq!(doc["assetId"], named, "fixtures/micro-display*.json was laid out against another pack: run `eui-micro vectors`");
     }
     assert_eq!(assets.fonts.len(), eui_micro::assets::FONTS.len());
     assert_eq!(assets.icon_sizes, eui_micro::assets::ICON_SIZES);
@@ -47,6 +48,48 @@ fn the_embedded_pack_is_the_one_the_manifest_and_the_vectors_name() {
     }
     for name in ["mic", "ui-check", "circle-check", "coding-running"] {
         assert!(assets.icon_id(name).is_some(), "no icon for {name}");
+    }
+}
+
+/// #ARC-3 amendments 22: ARCs in the field know an icon by its number and
+/// take frames made with another pack, so nothing that shipped may change.
+/// After baking new icons add a line; never edit one.
+#[test]
+fn what_shipped_in_a_pack_never_changes() {
+    use eui_micro::assets::{FIRST_ICONS, NEUTRAL, STAND_INS};
+    let assets = Assets::embedded();
+    for (icons, last, fingerprint) in [(FIRST_ICONS, "zap", 0x9d03_a145)] {
+        assert_eq!(assets.glyphs[icons as usize - 1], last);
+        assert_eq!(assets.fingerprint(icons), fingerprint, "the first {icons} icons or the fonts changed: 0x{:08x}", assets.fingerprint(icons));
+    }
+    let first = &assets.glyphs[..FIRST_ICONS as usize];
+    assert_eq!(assets.glyphs.len(), assets.icons.len());
+    for (new, old) in STAND_INS.iter().copied().chain([(NEUTRAL, NEUTRAL)]) {
+        assert!(assets.glyphs.iter().any(|g| g == new), "no icon {new}");
+        assert!(first.iter().any(|g| g == old), "the stand-in {old} is not in the first pack");
+    }
+}
+
+#[test]
+fn a_screen_without_a_newer_icon_gets_its_stand_in() {
+    use eui_micro::assets::{FIRST_ICONS, WIRE_ID};
+    let assets = Assets::embedded();
+    let node = serde_json::json!({"id": "i", "component": "Icon", "props": {"name": "cloud-rain"}});
+    let icon = |icons: Option<u16>| {
+        let mut s = fixtures::screen(assets, &node);
+        if let Some(n) = icons {
+            s.set_icons(n);
+        }
+        for m in s.frame(0.0) {
+            assert_eq!(wire::decode(&m).unwrap().assets, WIRE_ID);
+        }
+        s.display_list(0.0).items.iter().find_map(|i| if let Op::Icon { icon, .. } = &i.op { Some(*icon) } else { None }).expect("an icon")
+    };
+    assert_eq!(Some(icon(None)), assets.icon_id("droplet"));
+    assert_eq!(Some(icon(Some(assets.icons.len() as u16))), assets.icon_id("cloud-rain"));
+    // Every name an agent may write draws something on the first ARCs.
+    for name in assets.names.keys() {
+        assert!(assets.icon_for(name, FIRST_ICONS).is_some_and(|i| i < FIRST_ICONS), "{name}");
     }
 }
 
@@ -165,7 +208,7 @@ fn the_keyframes_fixture_is_each_specimens_keyframe() {
     let specimens = fixtures::specimens(&fixtures::repo_root());
     for (screen, suffix) in fixtures::screens() {
         let doc = fixture(&format!("micro-keyframes{suffix}"));
-        assert_eq!(doc["assetId"], format!("0x{:08x}", Assets::embedded().id));
+        assert_eq!(doc["assetId"], format!("0x{:08x}", eui_micro::assets::WIRE_ID));
         assert_eq!(doc["keyframes"].as_object().map(|k| k.len()), Some(specimens.len()));
         for spec in &specimens {
             let id = spec["id"].as_str().unwrap();

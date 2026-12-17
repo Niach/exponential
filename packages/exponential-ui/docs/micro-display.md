@@ -86,7 +86,7 @@ patch = [x, y, w, h, background, op, op, …]
 | `flags` | bit 0 `KEY`: a keyframe, whose patches tile the whole screen from (0, 0) (see The sender's size); bit 1 `INPUT`: the last element is the input table, not a patch (see Input) |
 | `frame` | u16 frame counter (wraps); every part of one frame shares it |
 | `part`, `parts` | this message's index within the frame, and the frame's message count |
-| `assets` | the `asset_id` of the pack the phone measured with (see Asset pack) |
+| `assets` | always `0x78fb9321`, the first pack (see Asset pack) |
 
 A **patch** is a rectangle that the painter repaints from scratch:
 
@@ -129,7 +129,7 @@ Unknown op codes are an error; drop the message.
 - **Lost or mismatched messages:** the ARC must ask the phone for a keyframe
   when any of these happens:
   - a part is missing (the frame or part sequence jumps),
-  - `assets` ≠ its own pack's id,
+  - `assets` is neither the first pack's id nor its own pack's,
   - a message doesn't decode.
 
   The request is a LOCAL message (proposed: `{"t": "display.refresh"}`). The
@@ -253,6 +253,11 @@ bitmaps        A4 RLE: each byte = (run − 1) << 4 | alpha4, run 1..16;
   ISC), baked at 32, 40, 48 and 56 px (Icon sm, default, lg, xl).
   `assets.json` `names` maps every eUI icon name to its icon id. The phone
   resolves names; the wire carries ids.
+- **Newer packs** (#ARC-3 amendments 22): the fonts and every icon number stay
+  as they shipped; new icons are only added at the end. Every frame names the
+  first pack, `0x78fb9321`, and a device with a newer one accepts it. A device
+  reports how many icons it has (329 if it says nothing). An icon past that is
+  sent as its stand-in (`eui_micro::assets::STAND_INS`), or as a neutral dot.
 - **Palette:** `assets.json` `palette` (and the `EUI_<MODE>_<TOKEN>` macros in
   `eui_micro.h`) holds the exponential theme's colour tokens as wire colours,
   for screens the firmware draws itself.
@@ -295,8 +300,9 @@ where each op comes from.
 - `cargo test -p eui-micro --features raster` replays them all.
 - To regenerate (from apps/desktop): `cargo run -p eui-micro --features gen --`
   `goldens`, then the same with `vectors`. `assets` (and `all`) also bakes the
-  asset pack again: an icon added since then changes `asset_id`, and every
-  device needs the new pack.
+  asset pack again: icons added since then follow at the end. Give each a
+  stand-in in `STAND_INS` and add a line to the test
+  `what_shipped_in_a_pack_never_changes`.
 
 ## The core-micro catalog
 

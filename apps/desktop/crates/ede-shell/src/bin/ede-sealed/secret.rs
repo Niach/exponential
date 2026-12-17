@@ -199,7 +199,12 @@ fn clicked_by_person() -> bool {
 /// ([`clicked_by_person`]) or their Enter on a focus they moved with their
 /// own Tab, both once armed ([`guard_keys`]).
 pub fn answered_by_person() -> bool {
-    KEYED.with(Cell::get).is_some_and(|at| at.elapsed() < CLICK_COUNTS) || clicked_by_person()
+    keyed_by_person() || clicked_by_person()
+}
+
+/// The person's own Enter on an allowing button, a moment ago.
+fn keyed_by_person() -> bool {
+    KEYED.with(Cell::get).is_some_and(|at| at.elapsed() < CLICK_COUNTS)
 }
 
 /// The card was laid out again at a new size: its buttons moved. Every
@@ -240,6 +245,12 @@ impl Look {
         self.content <= self.viewport + 0.5
     }
 
+    /// No room for one line of a body that does not fit: the person
+    /// cannot see what is asked (#403's read).
+    fn too_small(&self) -> bool {
+        self.viewport < ONE_LINE && !self.fits()
+    }
+
     fn at_end(&self) -> bool {
         self.viewport >= ONE_LINE && self.offset + self.viewport >= self.content - 1.0
     }
@@ -262,11 +273,14 @@ struct Gate {
     last: Option<Look>,
     /// Since when all of the body has been shown.
     shown: Option<Instant>,
+    /// The prompt is laid out but its body is not wholly inside the window
+    /// (an output too small for the card, #403's read).
+    unseen: bool,
 }
 
 impl Gate {
     fn new(prompt: &ShownPrompt) -> Self {
-        Self { waits: whole_body_first(prompt), last: None, shown: None }
+        Self { waits: whole_body_first(prompt), last: None, shown: None, unseen: false }
     }
 
     /// The body is now as `look` says (`None` = not laid out, or not all
@@ -290,33 +304,54 @@ impl Gate {
         }
     }
 
-    /// An allowing press is held back.
-    fn held(&self) -> bool {
-        self.waits && self.shown.is_none()
+    /// The body was last laid out with no room for one line, or not
+    /// wholly inside the window.
+    fn too_small(&self) -> bool {
+        self.unseen || self.last.is_some_and(|look| look.too_small())
     }
 
-    /// The cue beside the actions, once the body is known not to fit.
+    /// An allowing press is held back: every prompt while its body has no
+    /// room for one line, a waiting one until its whole body was shown.
+    fn held(&self) -> bool {
+        self.too_small() || (self.waits && self.shown.is_none())
+    }
+
+    /// The cue above the actions, once the body is known not to fit.
+    /// On a body without room for one line there is nothing to scroll:
+    /// the cue says so instead (#403's read), in the policy's words.
     fn cue(&self) -> &'static str {
-        if self.held() && self.last.is_some() { sealed::act_words::UNARMED } else { "" }
+        if self.too_small() {
+            sealed::act_words::TOO_SMALL
+        } else if self.last.is_some() && self.held() {
+            sealed::act_words::UNARMED
+        } else {
+            ""
+        }
     }
 
     /// The person's last click came after the whole body was shown.
     fn passes(&self, clicked: Option<Instant>) -> bool {
-        !self.waits || self.shown.is_some_and(|shown| clicked.is_some_and(|at| at >= shown))
+        !self.too_small() && (!self.waits || self.shown.is_some_and(|shown| clicked.is_some_and(|at| at >= shown)))
     }
 }
 
 /// Whether `prompt` allows nothing before its whole body was shown.
+/// A per-call action; and a secret use asked again after outside text
+/// (#403's review: why it is asked again must have been seen).
 fn whole_body_first(prompt: &ShownPrompt) -> bool {
-    matches!(&prompt.subject, ShownSubject::Act { act, .. } if act.per_call)
+    matches!(&prompt.subject, ShownSubject::Act { act, .. } if act.per_call) || matches!(&prompt.subject, ShownSubject::Use { facts, .. } if !facts.is_empty())
 }
 
 /// Whether `choice` counts now, however it was made (the one check every
 /// answer goes through): declining always, allowing only [`armed`] and
 /// past the [`Gate`].
 fn counts(choice: AnswerChoice, gate: &Gate) -> bool {
-    // #EDE-322: the person's click or their own keys, after the body.
-    choice.declines() || (answered_by_person() && gate.passes(CLICKED.with(Cell::get).max(KEYED.with(Cell::get))))
+    // #EDE-322: the person's click or their own keys, after the body,
+    // each hand on its own time: a refused Enter never stands in for a
+    // click the pointer did not move for (the reader on 673cfe2c8aea).
+    choice.declines()
+        || (keyed_by_person() && gate.passes(KEYED.with(Cell::get)))
+        || (clicked_by_person() && gate.passes(CLICKED.with(Cell::get)))
 }
 
 /// The body in the open prompt's window (`None`: not laid out yet, or a
@@ -345,7 +380,10 @@ fn look_again(open: &Open, gate: &mut Gate, cx: &mut App) {
         rearm();
     }
     let (held, cue) = (gate.held(), gate.cue());
-    gate.look(body_look(open, window, cx), PUSHED.with(|p| p.replace(false)), Instant::now());
+    let look = body_look(open, window, cx);
+    let v = open.view.read(cx);
+    gate.unseen = look.is_none() && v.index_of("body").and_then(|i| v.frame(i)).is_some();
+    gate.look(look, PUSHED.with(|p| p.replace(false)), Instant::now());
     if gate.held() != held {
         super::set(open, "/held", json!(gate.held()), cx);
     }
@@ -792,8 +830,16 @@ pub fn approve_data(prompt: &ShownPrompt, position: Option<Position>, target: Op
         lines.push(json!({"id": id, "label": label, "value": value, "mark": mark}));
     };
     let (who, detail, ask, item, goes_text, readable) = match &prompt.subject {
-        ShownSubject::Use { consumer, item, operation, destination, readable, payload_sha256 } => {
+        ShownSubject::Use { consumer, item, operation, destination, readable, payload_sha256, facts } => {
             let actor = actor(consumer);
+            // #EXP-2791: the agent's tree has read outside text (the policy
+            // asks again): the fact line first, each source on its own line.
+            for (i, source) in facts.sources.iter().enumerate() {
+                line(if i == 0 { sealed::act_words::FACT } else { "" }, source);
+            }
+            if facts.more > 0 {
+                line(sealed::act_words::MORE_READ, &facts.more.to_string());
+            }
             let (who, detail) = match consumer {
                 ShownConsumer::Session { id } => ("Agent session", iso(id)),
                 ShownConsumer::Package { id, hash } => {
@@ -828,6 +874,7 @@ pub fn approve_data(prompt: &ShownPrompt, position: Option<Position>, target: Op
             if let Some(hash) = payload_sha256 {
                 line(if *operation == Operation::Sign { "Data to sign (SHA-256)" } else { "Request (SHA-256)" }, hash);
             }
+
             (who, detail, wants(*operation).to_string(), Some(item), goes(destination, actor).to_string(), readable_line(*readable, actor))
         }
         ShownSubject::Act { .. } => {
@@ -939,6 +986,7 @@ mod tests {
             destination,
             readable: Readable::Value,
             payload_sha256: None,
+            facts: Default::default(),
         };
         let mut p = Prompt { ticket: TicketId([1; 32]), subject, nonce: Nonce([2; 32]), expires: UnixTime(1), digest: Digest([0; 32]) };
         p.digest = p.compute_digest();
@@ -1024,6 +1072,26 @@ mod tests {
         assert!(lines.contains(&("".into(), "".into(), "".into())), "a blank line of the message stays blank");
         assert_eq!(lines.last().unwrap(), &(sealed::act_words::SCOPE_LABEL.into(), iso(sealed::act_words::PER_CALL), "".into()));
         assert_eq!((data["offer"]["once"].as_bool(), data["offer"]["session"].as_bool(), data["offer"]["standing"].as_bool()), (Some(true), Some(false), Some(false)));
+    }
+
+    /// #EXP-2791: a secret use asked again after the agent's tree read
+    /// outside text names where, under the fact line, each on its own line.
+    #[test]
+    fn a_use_after_outside_text_names_what_it_read() {
+        let mut p = prompt(session(), Destination::Pipe);
+        if let ShownSubject::Use { facts, .. } = &mut p.subject {
+            *facts = ede_secrets::policy::Facts { sources: vec!["chat-wrapper".into(), "mail-wrapper".into()], more: 2, marked: false };
+        }
+        let lines = lines(&approve_data(&p, None, None));
+        assert!(lines.contains(&(sealed::act_words::FACT.into(), iso("chat-wrapper"), "".into())));
+        assert!(lines.contains(&("".into(), iso("mail-wrapper"), "".into())));
+        assert!(lines.contains(&(sealed::act_words::MORE_READ.into(), iso("2"), "".into())));
+        let clean = lines_of_clean();
+        assert!(!clean.iter().any(|l| l.0 == sealed::act_words::FACT), "nothing read, no fact line");
+    }
+
+    fn lines_of_clean() -> Vec<(String, String, String)> {
+        lines(&approve_data(&prompt(session(), Destination::Pipe), None, None))
     }
 
     /// Review W1: an app's id never becomes the heading: "You", "Keys" and
@@ -1192,6 +1260,9 @@ mod tests {
 
     const TALL: (f32, f32) = (1280.0, 1400.0);
     const LAPTOP: (f32, f32) = (1280.0, 800.0);
+    /// An output whose body has no room for one line (with the card at
+    /// 500: from 346 px, where header and footer still fit, to 357).
+    const TOO_SMALL_AT: (f32, f32) = (1280.0, 350.0);
 
     /// More lines than a List shows without windowing.
     fn long_text() -> String {
@@ -1270,6 +1341,17 @@ mod tests {
         fn has(&mut self, id: &str) -> bool {
             let view = self.open.view.clone();
             self.cx.update(|_, cx| view.read(cx).surface().index_of(id).is_some())
+        }
+
+        /// Whether `id` is laid out disabled: its `disabled` prop as
+        /// resolved from the data (this path puts no "disabled" state).
+        fn disabled(&mut self, id: &str) -> bool {
+            let view = self.open.view.clone();
+            self.cx.update(|_, cx| {
+                let v = view.read(cx);
+                let n = v.placed_nodes().iter().find(|n| n.id == id && !n.removed).unwrap_or_else(|| panic!("{id} shows"));
+                n.props.get("disabled").and_then(Value::as_bool) == Some(true) || n.states.iter().any(|s| s == "disabled")
+            })
         }
 
         fn extent(&mut self) -> (f32, f32, f32) {
@@ -1361,6 +1443,43 @@ mod tests {
         assert!(!gate.passes(None));
         assert!(!gate.passes(Some(t + Duration::from_millis(49))));
         assert!(gate.passes(Some(t + Duration::from_millis(50))));
+    }
+
+    /// The reader on 673cfe2c8aea: an Enter refused while the body was
+    /// unread, then the end scrolled into view, then a click within
+    /// [`CLICK_COUNTS`] with no pointer move: the Enter's person-check does
+    /// not stand in for the move, nor its time for the click's.
+    #[test]
+    fn a_refused_enter_never_lets_an_unmoved_click_through() {
+        rearm();
+        // #EDE-322 (PR C): the person's Ctrl+Alt+Delete armed it.
+        super::super::arm::arm_in_test(true);
+        let mut gate = Gate::new(&act_prompt("x", true));
+        let look = |offset| Some(Look { window: LAPTOP, width: 392.0, viewport: 400.0, content: 1000.0, offset });
+        ASKED.with(|a| a.set(true));
+        SHOWN.with(|s| s.set(Some(Instant::now() - ARMED_AFTER * 2)));
+        gate.look(look(0.0), false, Instant::now());
+        // The person's Enter on Allow once, the end unread: refused.
+        KEYED.with(|k| k.set(Some(Instant::now())));
+        assert!(!counts(AnswerChoice::Once, &gate), "an Enter before the end counted");
+        std::thread::sleep(Duration::from_millis(5));
+        gate.look(look(600.0), false, Instant::now());
+        assert!(!gate.held());
+        std::thread::sleep(Duration::from_millis(5));
+        // A click where the pointer already rested: no move.
+        note_click();
+        assert!(!MOVED.with(Cell::get));
+        for choice in [AnswerChoice::Once, AnswerChoice::Session, AnswerChoice::Standing, AnswerChoice::Accept] {
+            assert!(!counts(choice, &gate), "{choice:?}: an unmoved click counted on a refused Enter");
+        }
+        // Each hand still answers on its own: a moved click, a fresh Enter.
+        MOVED.with(|m| m.set(true));
+        note_click();
+        assert!(counts(AnswerChoice::Once, &gate), "the person's click after the end");
+        MOVED.with(|m| m.set(false));
+        CLICKED.with(|c| c.set(None));
+        KEYED.with(|k| k.set(Some(Instant::now())));
+        assert!(counts(AnswerChoice::Once, &gate), "the person's Enter after the end");
     }
 
     /// 2: the gate is on the answer, not on the button: every allowing
@@ -1569,5 +1688,267 @@ mod tests {
             // A real move inside the card and a new click.
             assert_eq!(r.click("once"), Some(AnswerChoice::Once));
         }
+    }
+
+    /// #403's review: a secret use asked again after outside text holds
+    /// Allow once until the whole body (with why) was shown, as a per-call
+    /// action does; one without facts does not wait.
+    #[gpui::test]
+    fn a_use_with_facts_waits_for_the_whole_body(cx: &mut TestAppContext) {
+        let mut p = prompt(session(), Destination::Pipe);
+        if let ShownSubject::Use { facts, .. } = &mut p.subject {
+            *facts = ede_secrets::policy::Facts { sources: (0..8).map(|i| format!("p{i}-wrapper")).collect(), more: 3, marked: false };
+        }
+        // At 1280x350 the body gets no room for one line: nothing to
+        // scroll, so it stays held (fails closed).
+        let mut none = rig(&p, TOO_SMALL_AT, cx);
+        assert!(none.extent().1 < ONE_LINE, "the body has room for a line at 350");
+        none.wheel(100_000.0);
+        assert!(none.gate.held());
+        assert_eq!(none.click("once"), None, "allowed with no body shown");
+        // Why, in the policy's words: nothing to scroll here.
+        assert_eq!(none.gate.cue(), sealed::act_words::TOO_SMALL);
+        let small = (1280.0, 600.0);
+        let mut r = rig(&p, small, cx);
+        let (_, viewport, content) = r.extent();
+        assert!(content > viewport, "the body is taller than the card: {viewport} of {content}");
+        assert!(r.gate.held());
+        // #403: while held, every allowing button looks held, Deny does not.
+        assert!(r.disabled("once") && r.disabled("session"), "an allowing button looks live while held");
+        assert!(!r.disabled("deny"), "deny waits");
+        assert_eq!(r.click("once"), None, "allowed with why unseen");
+        assert_eq!(r.gate.cue(), sealed::act_words::UNARMED, "room to scroll: the scroll cue");
+        r.wheel(100_000.0);
+        assert!(!r.gate.held());
+        assert!(!r.disabled("once") && !r.disabled("session"), "an allowing button stays greyed after the end");
+        assert!(!r.disabled("deny"));
+        // A session's use offers no Allow always: its binding is the check.
+        let document: Value = serde_json::from_str(SECRET).unwrap();
+        let mut bound = Vec::new();
+        fn walk(n: &Value, bound: &mut Vec<(String, Value)>) {
+            if let (Some(id), Some(_)) = (n["id"].as_str(), n.get("component")) {
+                bound.push((id.to_string(), n["props"]["disabled"].clone()));
+            }
+            let kids: Vec<&Value> = match n {
+                Value::Object(o) => o.values().collect(),
+                Value::Array(a) => a.iter().collect(),
+                _ => Vec::new(),
+            };
+            for c in kids {
+                walk(c, bound);
+            }
+        }
+        walk(&document["root"], &mut bound);
+        let of = |id: &str| bound.iter().find(|(i, _)| i == id).unwrap_or_else(|| panic!("{id} in SECRET")).1.clone();
+        for id in ["once", "session", "standing", "accept"] {
+            assert_eq!(of(id), json!({ "@path": "/held" }), "{id} is not held with the others");
+        }
+        assert_eq!(of("deny"), Value::Null, "deny is bound to wait");
+        assert_eq!(r.click("once"), Some(AnswerChoice::Once));
+        let mut plain = rig(&prompt(session(), Destination::Pipe), small, cx);
+        assert!(!plain.gate.held(), "nothing read, nothing to wait for");
+        assert_eq!(plain.click("once"), Some(AnswerChoice::Once));
+    }
+
+    /// The ask-again use of [`a_use_with_facts_waits_for_the_whole_body`].
+    fn reask() -> ShownPrompt {
+        let mut p = prompt(session(), Destination::Pipe);
+        if let ShownSubject::Use { facts, .. } = &mut p.subject {
+            *facts = ede_secrets::policy::Facts { sources: (0..8).map(|i| format!("p{i}-wrapper")).collect(), more: 3, marked: false };
+        }
+        p
+    }
+
+    /// #403's read: at 1280x350 the two-sentence too-small cue never pushes
+    /// Deny off the card or the output, and Deny still answers.
+    #[gpui::test]
+    fn too_small_keeps_deny_on_the_card_and_the_output(cx: &mut TestAppContext) {
+        let mut none = rig(&reask(), TOO_SMALL_AT, cx);
+        assert_eq!(none.gate.cue(), sealed::act_words::TOO_SMALL);
+        let (cx0, cy0, cw, ch) = none.frame("card");
+        for id in ["deny", "once", "session"] {
+            eprintln!("at 350: {id} disabled={} frame={:?} card={:?}", none.disabled(id), none.frame(id), (cx0, cy0, cw, ch));
+        }
+        let (x, y, w, h) = none.frame("deny");
+        assert!(x >= cx0 && y >= cy0 && x + w <= cx0 + cw && y + h <= cy0 + ch, "deny {:?} leaves the card {:?}", (x, y, w, h), (cx0, cy0, cw, ch));
+        assert!(x >= 0.0 && y >= 0.0 && x + w <= TOO_SMALL_AT.0 && y + h <= TOO_SMALL_AT.1, "deny {:?} leaves the 1280x350 output", (x, y, w, h));
+        assert_eq!(none.click("deny"), Some(AnswerChoice::Deny), "deny at 350");
+    }
+
+    /// #403: at 1280x350 a waiting prompt's body (under its cue) has no
+    /// room for one line: it says the screen is too small; every allowing
+    /// button looks held and Deny does not. A plain use has no cue there and
+    /// its body more than one line, so it is not held: a plain use with no
+    /// room is held at 300 ([`too_small_for_the_card_fails_closed`]).
+    #[gpui::test]
+    fn too_small_holds_every_prompt_and_greys_every_allowing_button(cx: &mut TestAppContext) {
+        let mut plain = rig(&prompt(session(), Destination::Pipe), TOO_SMALL_AT, cx);
+        assert!(plain.extent().1 >= ONE_LINE && !plain.gate.held(), "a plain use at 350: {:?}", plain.extent());
+        for (name, p) in [("reask", reask())] {
+            let mut none = rig(&p, TOO_SMALL_AT, cx);
+            for id in ["deny", "once", "session"] {
+                eprintln!("{name} at 350: {id} disabled={} frame={:?}", none.disabled(id), none.frame(id));
+            }
+            eprintln!("{name} at 350: body {:?} card {:?}", none.extent(), none.frame("card"));
+            assert!(none.gate.held(), "{name} at 350 is not held");
+            assert_eq!(none.gate.cue(), sealed::act_words::TOO_SMALL, "{name}");
+            assert!(none.disabled("once"), "{name}: Allow once looks live at 350");
+            assert!(none.disabled("session"), "{name}: Allow for this session looks live at 350");
+            assert!(!none.disabled("deny"), "{name}: deny looks held at 350");
+            assert_eq!(none.click("once"), None, "{name}: allowed with nothing shown");
+            assert_eq!(none.click("deny"), Some(AnswerChoice::Deny), "{name}: deny at 350");
+        }
+        let mut plain = rig(&prompt(session(), Destination::Pipe), LAPTOP, cx);
+        assert!(!plain.gate.held(), "a plain use with room holds");
+        assert_eq!(plain.click("once"), Some(AnswerChoice::Once));
+    }
+
+    /// The lead's fail-closed check: at 1280x300 header, gaps and footer no
+    /// longer fit. Every prompt is held, a plain use too: no allowing press
+    /// counts, whatever is drawn or cut; an allowing button drawn (partly)
+    /// outside the card is disabled; Escape answers Deny, and so does the
+    /// Deny button if it is drawn.
+    #[gpui::test]
+    fn too_small_for_the_card_fails_closed(cx: &mut TestAppContext) {
+        let tiny = (1280.0, 300.0);
+        for (name, p) in [("plain", prompt(session(), Destination::Pipe)), ("reask", reask())] {
+            let mut r = rig(&p, tiny, cx);
+            let card = r.frame("card");
+            let (header, footer) = (r.frame("header"), r.frame("footer"));
+            eprintln!("{name} at 300: held={} unseen={} last={:?} card={card:?} header={header:?} footer={footer:?}", r.gate.held(), r.gate.unseen, r.gate.last);
+            for id in ["deny", "once", "session"] {
+                eprintln!("{name} at 300: {id} disabled={} frame={:?}", r.disabled(id), r.frame(id));
+            }
+            assert!(r.gate.held(), "{name} at 300 is not held");
+            CLICKED.with(|c| c.set(Some(Instant::now())));
+            for choice in [AnswerChoice::Once, AnswerChoice::Session, AnswerChoice::Standing, AnswerChoice::Accept] {
+                assert!(!counts(choice, &r.gate), "{name}: {choice:?} counts at 300");
+            }
+            for id in ["once", "session"] {
+                assert!(r.disabled(id), "{name}: {id} is live at 300");
+            }
+            let (x, y, w, h) = r.frame("once");
+            if y + h / 2.0 < tiny.1 && x + w / 2.0 < tiny.0 {
+                assert_eq!(r.click("once"), None, "{name}: Allow once answered at 300");
+            }
+            r.cx.simulate_keystrokes("escape");
+            assert_eq!(r.answer(), Some(AnswerChoice::Deny), "{name}: Escape at 300");
+            let (_, y, _, h) = r.frame("deny");
+            if y + h / 2.0 < tiny.1 {
+                assert_eq!(r.click("deny"), Some(AnswerChoice::Deny), "{name}: the Deny button at 300");
+            } else {
+                eprintln!("{name} at 300: deny is not drawn");
+            }
+        }
+    }
+
+    /// A change of the policy, as the policy shows it.
+    fn change_prompt() -> ShownPrompt {
+        let subject = PromptSubject::Change { change: Change::SetSetting { scope: Scope::Folder { backend: ede_secrets::adapter::BackendId("vault".into()), path: vec!["Work".into(), "Servers".into()] }, setting: Some(Setting::Ask) }, item: None, readable: None };
+        let mut p = Prompt { ticket: TicketId([1; 32]), subject, nonce: Nonce([2; 32]), expires: UnixTime(1), digest: Digest([0; 32]) };
+        p.digest = p.compute_digest();
+        ShownPrompt::from_frame(&sealed::approve_frame(&p, Some(Position { index: 1, of: 3 }))).unwrap().0
+    }
+
+    fn id_of(choice: AnswerChoice) -> String {
+        serde_json::to_value(choice).unwrap().as_str().unwrap().to_string()
+    }
+
+    /// #403's read: the six-button set cannot occur. No consumer, operation
+    /// or action is ever offered both Allow for this session and Allow
+    /// always (and a use never Refuse or Accept).
+    #[test]
+    fn no_prompt_offers_both_session_and_standing() {
+        use ede_secrets::policy::{act_choice_offered, choice_offered, Choice, TargetKind};
+        let ops = [Operation::UseLogin, Operation::UseTotp, Operation::UsePasskey, Operation::Sign, Operation::Reveal, Operation::GrantCreate, Operation::GrantRevoke];
+        for (session, package) in [(true, false), (false, true), (false, false)] {
+            for op in ops {
+                assert!(!(choice_offered(Choice::Session, op, session, package) && choice_offered(Choice::Standing, op, session, package)), "{op:?} session={session} package={package}");
+            }
+            for per_call in [false, true] {
+                for kind in [TargetKind::Room, TargetKind::Person, TargetKind::Repository, TargetKind::Account, TargetKind::Url, TargetKind::None] {
+                    assert!(!act_choice_offered(Choice::Standing, session, per_call, kind), "an action offers Allow always");
+                }
+            }
+        }
+        for p in offered_prompts().into_iter().map(|(_, p)| p) {
+            let offered = p.offered();
+            assert!(!(offered.contains(&AnswerChoice::Session) && offered.contains(&AnswerChoice::Standing)), "{offered:?}");
+        }
+    }
+
+    /// Every set of buttons the policy offers: a use by a session, a
+    /// package and the person; an action per call and not; a change.
+    fn offered_prompts() -> Vec<(&'static str, ShownPrompt)> {
+        let package = Consumer::from_channel("package", Some("hetzner-wrapper"), Some("aaaa1111")).unwrap();
+        let person = Consumer::from_channel("person", None, None).unwrap();
+        vec![
+            ("use by a session", prompt(session(), Destination::Pipe)),
+            ("use by a package", prompt(package, Destination::Fill { space: 2, field: "password".into() })),
+            ("use by the person", prompt(person, Destination::Clipboard)),
+            ("action per call", act_prompt("Table for two at 8?", true)),
+            ("action", act_prompt("Table for two at 8?", false)),
+            ("change", change_prompt()),
+        ]
+    }
+
+    /// #403's read: for each set of buttons the policy offers, held and
+    /// not, at 350, 360, 600 and 800, every offered button lies inside the card
+    /// and the output, the actions wrapping inside the pinned footer; Deny
+    /// or Refuse comes first and is never disabled.
+    #[gpui::test]
+    fn every_button_lies_inside_the_card_and_the_output(cx: &mut TestAppContext) {
+        let all = ["deny", "refuse", "once", "session", "standing", "accept"];
+        let mut faults = Vec::new();
+        let mut sets = Vec::new();
+        for (name, p) in offered_prompts() {
+            let offered: Vec<String> = p.offered().into_iter().map(id_of).collect();
+            sets.push(offered.clone());
+            for (w, h) in [TOO_SMALL_AT, (1280.0, 360.0), (1280.0, 600.0), LAPTOP] {
+                for held in [false, true] {
+                    let mut r = rig(&p, (w, h), cx);
+                    if held && !r.gate.held() {
+                        // Held as a waiting prompt is, with the longest cue.
+                        let open = &r.open;
+                        r.app.update(|cx| {
+                            super::super::set(open, "/held", json!(true), cx);
+                            super::super::set(open, "/unread", json!(sealed::act_words::TOO_SMALL), cx);
+                        });
+                        r.settle();
+                    }
+                    let case = format!("{name} ({}) at {w}x{h}", if held { "held" } else { "as it comes" });
+                    let card = r.frame("card");
+                    eprintln!("{case}: gate held={} card={card:?} header={:?} body={:?} footer={:?} actions={:?}", r.gate.held(), r.frame("header"), r.extent(), r.frame("footer"), r.frame("actions"));
+                    let (cx0, cy0, cw, ch) = card;
+                    let shown: Vec<&str> = all.into_iter().filter(|id| r.has(id)).collect();
+                    if shown != offered.iter().map(String::as_str).collect::<Vec<_>>() {
+                        faults.push(format!("{case}: shows {shown:?}, offered {offered:?}"));
+                    }
+                    for id in &shown {
+                        let (x, y, bw, bh) = r.frame(id);
+                        eprintln!("{case}: {id} disabled={} frame={:?}", r.disabled(id), (x, y, bw, bh));
+                        if !(x >= cx0 - 0.5 && y >= cy0 - 0.5 && x + bw <= cx0 + cw + 0.5 && y + bh <= cy0 + ch + 0.5) {
+                            faults.push(format!("{case}: {id} {:?} leaves the card {card:?}", (x, y, bw, bh)));
+                        }
+                        if !(x >= -0.5 && y >= -0.5 && x + bw <= w + 0.5 && y + bh <= h + 0.5) {
+                            faults.push(format!("{case}: {id} {:?} leaves the output", (x, y, bw, bh)));
+                        }
+                    }
+                    match shown.first() {
+                        Some(&first) if first == "deny" || first == "refuse" => {
+                            if r.disabled(first) {
+                                faults.push(format!("{case}: {first} is disabled"));
+                            }
+                        }
+                        other => faults.push(format!("{case}: {other:?} comes first")),
+                    }
+                    if held && shown.iter().any(|id| !matches!(*id, "deny" | "refuse") && !r.disabled(id)) {
+                        faults.push(format!("{case}: an allowing button looks live while held"));
+                    }
+                }
+            }
+        }
+        eprintln!("offered sets: {sets:?}");
+        assert!(faults.is_empty(), "{}", faults.join("\n"));
     }
 }

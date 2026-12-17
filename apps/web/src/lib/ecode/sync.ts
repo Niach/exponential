@@ -7,7 +7,7 @@
 //   and tag, forced and pruned, `exp-train/*` and `exp/leftover-*` excluded;
 //   #EXP-2534: `prune` false keeps the other side's own branches).
 //   A burst coalesces into the one pending job; a change landing while it
-//   runs queues the next one when it answers; the watchdog (every minute)
+//   runs queues the next one when it answers, done or failed; the watchdog (every minute)
 //   re-queues what no device took, so a mirror is at most a minute behind.
 // - IMPORT: a one-time copy of another remote into an EMPTY repository (op
 //   `import`: fetched by the device, pushed into the bucket in batches under
@@ -294,20 +294,35 @@ export async function recordSyncOutcome(command: SyncCommand, now = new Date()):
     const [current] = await tx.select(syncColumns).from(repositories).where(eq(repositories.id, repositoryId)).for(`update`).limit(1)
     // The settings changed since the job was queued: its outcome is stale.
     if (!current || current.sync.mode !== op) return null
-    const queuedAt = command.createdAt.toISOString()
-    const next: RepositorySync = ok
-      ? { ...current.sync, lastSyncedAt: at, lastError: null, failedAt: null }
-      : { ...current.sync, lastError: error, failedAt: at }
-    // A mirror carried every change made before it was queued.
-    if (ok && op === `mirror` && (next.changedAt ?? ``) <= queuedAt) next.changedAt = null
+    const { next, requeue } = syncAfterOutcome(current.sync, { op, ok, error, queuedAt: command.createdAt.toISOString(), at })
     await tx
       .update(repositories)
       .set({ sync: next, ...(head ? { defaultBranch: head, defaultBranchOverride: null } : {}) })
       .where(eq(repositories.id, repositoryId))
     if (!ok && current.sync.lastError !== error) await emitSyncFailed(tx, current, error)
-    return { ...current, sync: next }
+    return requeue ? { ...current, sync: next } : null
   })
-  if (row && ok && op === `mirror` && row.sync.changedAt) await queueSync(row, `mirror`)
+  if (row) await queueSync(row, `mirror`)
+}
+
+/** A sync job's outcome on `sync`, and whether the next mirror is queued
+ *  now. A mirror carried every change made before it was queued; one made
+ *  while it ran goes in the next job at once, also after a FAILED run
+ *  (#FEED-402: a push landing during a run that one rejected tag failed waited
+ *  out the retry pause; that run never tried it). A failure that missed no
+ *  change waits for the watchdog's `SYNC_RETRY_MS`. */
+export function syncAfterOutcome(
+  sync: RepositorySync,
+  outcome: { op: SyncOp; ok: boolean; error: string | null; queuedAt: string; at: string }
+): { next: RepositorySync; requeue: boolean } {
+  const { op, ok, error, queuedAt, at } = outcome
+  const next: RepositorySync = ok
+    ? { ...sync, lastSyncedAt: at, lastError: null, failedAt: null }
+    : { ...sync, lastError: error, failedAt: at }
+  if (op !== `mirror`) return { next, requeue: false }
+  const missed = (next.changedAt ?? ``) > queuedAt
+  if (ok && !missed) next.changedAt = null
+  return { next, requeue: missed }
 }
 
 /** The imported remote's default branch (the job's `head`), when the

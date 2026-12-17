@@ -55,6 +55,9 @@ workflows = ["dep:yaml-rust2"]
 # The merge train's engine (#EXP-1617): compose.ts on git argv (squash, the
 # generated-file resolver rules, the checks mode); the `compose` device job.
 compose = []
+# A sync's other side may also be an absolute local path: for the
+# integration tests (git-remote-exp's dev-dependency), never a shipped build.
+local-sync = []
 
 [dev-dependencies]
 toml = "0.8"
