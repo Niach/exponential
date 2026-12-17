@@ -198,7 +198,12 @@ fn clicked_by_person() -> bool {
 /// ([`clicked_by_person`]) or their Enter on a focus they moved with their
 /// own Tab, both once armed ([`guard_keys`]).
 pub fn answered_by_person() -> bool {
-    KEYED.with(Cell::get).is_some_and(|at| at.elapsed() < CLICK_COUNTS) || clicked_by_person()
+    keyed_by_person() || clicked_by_person()
+}
+
+/// The person's own Enter on an allowing button, a moment ago.
+fn keyed_by_person() -> bool {
+    KEYED.with(Cell::get).is_some_and(|at| at.elapsed() < CLICK_COUNTS)
 }
 
 /// The card was laid out again at a new size: its buttons moved. Every
@@ -340,8 +345,12 @@ fn whole_body_first(prompt: &ShownPrompt) -> bool {
 /// answer goes through): declining always, allowing only [`armed`] and
 /// past the [`Gate`].
 fn counts(choice: AnswerChoice, gate: &Gate) -> bool {
-    // #EDE-322: the person's click or their own keys, after the body.
-    choice.declines() || (answered_by_person() && gate.passes(CLICKED.with(Cell::get).max(KEYED.with(Cell::get))))
+    // #EDE-322: the person's click or their own keys, after the body,
+    // each hand on its own time: a refused Enter never stands in for a
+    // click the pointer did not move for (the reader on 673cfe2c8aea).
+    choice.declines()
+        || (keyed_by_person() && gate.passes(KEYED.with(Cell::get)))
+        || (clicked_by_person() && gate.passes(CLICKED.with(Cell::get)))
 }
 
 /// The body in the open prompt's window (`None`: not laid out yet, or a
@@ -1426,6 +1435,41 @@ mod tests {
         assert!(!gate.passes(None));
         assert!(!gate.passes(Some(t + Duration::from_millis(49))));
         assert!(gate.passes(Some(t + Duration::from_millis(50))));
+    }
+
+    /// The reader on 673cfe2c8aea: an Enter refused while the body was
+    /// unread, then the end scrolled into view, then a click within
+    /// [`CLICK_COUNTS`] with no pointer move: the Enter's person-check does
+    /// not stand in for the move, nor its time for the click's.
+    #[test]
+    fn a_refused_enter_never_lets_an_unmoved_click_through() {
+        rearm();
+        let mut gate = Gate::new(&act_prompt("x", true));
+        let look = |offset| Some(Look { window: LAPTOP, width: 392.0, viewport: 400.0, content: 1000.0, offset });
+        ASKED.with(|a| a.set(true));
+        SHOWN.with(|s| s.set(Some(Instant::now() - ARMED_AFTER * 2)));
+        gate.look(look(0.0), false, Instant::now());
+        // The person's Enter on Allow once, the end unread: refused.
+        KEYED.with(|k| k.set(Some(Instant::now())));
+        assert!(!counts(AnswerChoice::Once, &gate), "an Enter before the end counted");
+        std::thread::sleep(Duration::from_millis(5));
+        gate.look(look(600.0), false, Instant::now());
+        assert!(!gate.held());
+        std::thread::sleep(Duration::from_millis(5));
+        // A click where the pointer already rested: no move.
+        note_click();
+        assert!(!MOVED.with(Cell::get));
+        for choice in [AnswerChoice::Once, AnswerChoice::Session, AnswerChoice::Standing, AnswerChoice::Accept] {
+            assert!(!counts(choice, &gate), "{choice:?}: an unmoved click counted on a refused Enter");
+        }
+        // Each hand still answers on its own: a moved click, a fresh Enter.
+        MOVED.with(|m| m.set(true));
+        note_click();
+        assert!(counts(AnswerChoice::Once, &gate), "the person's click after the end");
+        MOVED.with(|m| m.set(false));
+        CLICKED.with(|c| c.set(None));
+        KEYED.with(|k| k.set(Some(Instant::now())));
+        assert!(counts(AnswerChoice::Once, &gate), "the person's Enter after the end");
     }
 
     /// 2: the gate is on the answer, not on the button: every allowing
