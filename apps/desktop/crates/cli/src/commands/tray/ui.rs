@@ -96,6 +96,13 @@ mod tests {
         assert_eq!(shown, templates);
     }
 
+    /// What the app does with it first: one wrong value and nothing shows.
+    #[test]
+    fn the_package_installs() {
+        let issues = eui_core::host::package::validate_package(&package(), &eui_core::host::package::supported_catalog_ids::<&str>(&[]));
+        assert!(issues.is_empty(), "{issues:?}");
+    }
+
     #[test]
     fn every_picture_is_there() {
         for name in TEXT.split("asset:").skip(1).map(|rest| rest.split('"').next().unwrap()) {
