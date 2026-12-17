@@ -1,0 +1,262 @@
+//! One app running for one screen: its rows read through [`Io`] (the
+//! computer's Exponential sign-in), its face worked out, its save action run
+//! by the engine and committed once.
+//!
+//! The caller owns the thread: [`Running::tap`] and friends only change the
+//! screen and say what to do; [`Running::perform`] does it (it blocks on
+//! Exponential). Send [`Running::messages`] after each, so "Wird
+//! gespeichert…" shows before the save goes out.
+
+use serde_json::Value;
+
+use crate::face::{Face, Inputs};
+use crate::run::{self, Refused};
+use crate::screen::{Do, HoursScreen};
+
+/// One of the user's apps, as Exponential lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppRef {
+    /// The apps row.
+    pub id: String,
+    /// The package id (`express.id`), what a face names.
+    pub package: String,
+    pub slug: String,
+    pub team_id: String,
+    /// The team's name, as the phone shows it.
+    pub team: String,
+    pub name: String,
+    /// The published version members run; `None` = never published.
+    pub version: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IoError {
+    /// Exponential can't be reached; nothing was done.
+    Unreachable(String),
+    /// Exponential said no; nothing was done.
+    Refused(String),
+    /// It may have been done (the answer was lost).
+    Unclear(String),
+}
+
+/// Exponential as the host needs it, with the computer's sign-in.
+pub trait Io: Send {
+    /// The user's apps that are published.
+    fn apps(&self) -> Result<Vec<AppRef>, IoError>;
+    /// The published format 7 package (`{format, version, id, body, …}`).
+    fn envelope(&self, app: &AppRef) -> Result<Value, IoError>;
+    /// Every row of these kinds the user can read: `{id, kind, data,
+    /// createdAt?, authorId?}`.
+    fn rows(&self, app: &AppRef, kinds: &[String]) -> Result<Vec<Value>, IoError>;
+    /// One action's writes as one transaction; `write_id` lands it once.
+    fn commit(&self, app: &AppRef, writes: &[Value], write_id: &str) -> Result<(), IoError>;
+}
+
+/// The computer's local date and time.
+pub trait Clock: Send {
+    fn now_ms(&self) -> i64;
+    /// `YYYY-MM-DD`.
+    fn today(&self) -> String;
+}
+
+pub struct LocalClock;
+
+impl Clock for LocalClock {
+    fn now_ms(&self) -> i64 {
+        chrono::Utc::now().timestamp_millis()
+    }
+    fn today(&self) -> String {
+        chrono::Local::now().format("%Y-%m-%d").to_string()
+    }
+}
+
+/// One app on one screen.
+pub struct Running {
+    pub app: AppRef,
+    face: Face,
+    me: String,
+    envelope: Option<Value>,
+    rows: Vec<Value>,
+    screen: HoursScreen,
+    device: String,
+}
+
+impl Running {
+    /// The screen starts as "loading": [`Self::perform`] its [`Do::Load`].
+    pub fn new(app: AppRef, face: Face, me: &str, surface: &str, device: &str) -> (Running, Do) {
+        let screen = HoursScreen::new(surface, &face.title);
+        let running = Running {
+            app,
+            face,
+            me: me.into(),
+            envelope: None,
+            rows: Vec::new(),
+            screen,
+            device: device.into(),
+        };
+        (running, Do::Load)
+    }
+
+    pub fn screen(&self) -> &HoursScreen {
+        &self.screen
+    }
+
+    /// What to send to bring the screen up to date.
+    pub fn messages(&mut self) -> Vec<Value> {
+        self.screen.messages()
+    }
+
+    /// The screen comes back (reconnect, shown again): whole next time.
+    pub fn reset(&mut self) {
+        self.screen.reset();
+    }
+
+    /// A tap's event.
+    pub fn tap(&mut self, clock: &dyn Clock, name: &str) -> Option<Do> {
+        let todo = self.screen.tap(name);
+        if matches!(name, "minus" | "plus") {
+            self.figure(clock);
+        }
+        todo
+    }
+
+    pub fn key_save(&mut self) -> Option<Do> {
+        self.screen.key_save()
+    }
+
+    pub fn back(&mut self) -> Option<Do> {
+        self.screen.back()
+    }
+
+    fn inputs<'a>(&'a self, clock: &dyn Clock, today: &'a str) -> Inputs<'a> {
+        Inputs {
+            rows: &self.rows,
+            me: &self.me,
+            today,
+            now_ms: clock.now_ms() as f64,
+        }
+    }
+
+    /// What is left at the hours shown.
+    fn figure(&mut self, clock: &dyn Clock) {
+        let today = clock.today();
+        let hours = Some(self.screen.hours());
+        if let Ok(f) = self.face.figures(&self.inputs(clock, &today), hours) {
+            self.screen.remaining(f.remaining);
+        }
+    }
+
+    /// Does `todo` (blocks on Exponential). Returns what follows: a load
+    /// after a save, or nothing.
+    pub fn perform(&mut self, io: &dyn Io, clock: &dyn Clock, todo: Do) -> Option<Do> {
+        match todo {
+            Do::Load => {
+                self.load(io, clock);
+                None
+            }
+            Do::Save { hours, write_id } => self.save(io, clock, hours, &write_id),
+            Do::Close => None,
+        }
+    }
+
+    fn load(&mut self, io: &dyn Io, clock: &dyn Clock) {
+        let read = || -> Result<(Value, Vec<Value>), IoError> {
+            let envelope = match &self.envelope {
+                Some(e) => e.clone(),
+                None => io.envelope(&self.app)?,
+            };
+            Ok((envelope, io.rows(&self.app, &self.face.kinds())?))
+        };
+        match read() {
+            Ok((envelope, rows)) => {
+                self.envelope = Some(envelope);
+                self.rows = rows;
+                let today = clock.today();
+                let i = self.inputs(clock, &today);
+                let stored = self.face.recorded(&i);
+                match stored {
+                    Ok(stored) => {
+                        self.screen.loaded(stored, 0.0);
+                        // What is left at the hours shown (an edit may stay).
+                        self.figure(clock);
+                    }
+                    Err(e) => {
+                        log::warn!("apps: {}: {e}", self.app.package);
+                        self.screen.offline();
+                    }
+                }
+            }
+            Err(e) => {
+                log::info!("apps: {}: reading failed: {}", self.app.package, kind(&e));
+                self.screen.offline();
+            }
+        }
+    }
+
+    fn save(&mut self, io: &dyn Io, clock: &dyn Clock, hours: f64, write_id: &str) -> Option<Do> {
+        // Fresh rows: the action works on what is stored now.
+        match io.rows(&self.app, &self.face.kinds()) {
+            Ok(rows) => self.rows = rows,
+            Err(e) => {
+                log::info!("apps: {}: reading before a save failed: {}", self.app.package, kind(&e));
+                self.screen.refused();
+                return None;
+            }
+        }
+        let Some(envelope) = self.envelope.clone() else {
+            self.screen.refused();
+            return None;
+        };
+        let today = clock.today();
+        let args = match self.face.save_args(&self.inputs(clock, &today), hours) {
+            Ok(a) => a,
+            Err(e) => {
+                log::warn!("apps: {}: {e}", self.app.package);
+                self.screen.refused();
+                return None;
+            }
+        };
+        // The engine takes 32 random bytes.
+        let rand = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
+        let writes = match run::plan(&self.app.id, &envelope, &self.rows, &self.face.save.action, &args, clock.now_ms(), &rand, &self.device) {
+            Ok(w) => w,
+            Err(Refused::App(_)) => {
+                // The app's own message can carry its data: not logged.
+                log::info!("apps: {}: the app refused the save", self.app.package);
+                self.screen.refused();
+                return None;
+            }
+            Err(Refused::Host(e)) => {
+                log::warn!("apps: {}: {e}", self.app.package);
+                self.screen.refused();
+                return None;
+            }
+        };
+        if writes.is_empty() {
+            return Some(self.screen.saved());
+        }
+        match io.commit(&self.app, &writes, write_id) {
+            Ok(()) => {
+                log::info!("apps: {}: saved ({} writes)", self.app.package, writes.len());
+                Some(self.screen.saved())
+            }
+            Err(IoError::Unclear(_)) => {
+                log::info!("apps: {}: a save's answer was lost; reading again", self.app.package);
+                Some(self.screen.lost())
+            }
+            Err(e) => {
+                log::info!("apps: {}: the save didn't land: {}", self.app.package, kind(&e));
+                self.screen.refused();
+                None
+            }
+        }
+    }
+}
+
+fn kind(e: &IoError) -> &'static str {
+    match e {
+        IoError::Unreachable(_) => "unreachable",
+        IoError::Refused(_) => "refused",
+        IoError::Unclear(_) => "no answer",
+    }
+}

@@ -1,0 +1,21 @@
+{
+  "app": "exponential-time-tracker",
+  "title": "Time tracker",
+  "about": "Log your hours per day.",
+  "rows": { "entries": "Entry", "settings": "Settings" },
+  "let": [
+    ["todays", "entries.filter(r, r.date == today)"],
+    ["target", "size(settings) > 0 ? orElse(settings[size(settings) - 1].hours_per_month, 160) : 160"],
+    ["monthSum", "sumOf(entries.filter(r, r.date >= month + '-01' && r.date <= month + '-31').map(r, r.hours))"]
+  ],
+  "recorded": "sumOf(todays.map(r, r.hours))",
+  "remaining": "target - (monthSum - recorded + hours)",
+  "save": {
+    "action": "log",
+    "args": {
+      "date": "today",
+      "hours": "size(todays) > 0 ? hours - (recorded - todays[0].hours) : hours",
+      "entry": "size(todays) > 0 ? todays[0].id : null"
+    }
+  }
+}
