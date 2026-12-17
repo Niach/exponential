@@ -208,13 +208,26 @@ pub fn answered_by_person() -> bool {
 /// asks for it again; until then no allowing press counts), a fresh move
 /// of the person's hand inside the card (the first pointer event after
 /// this is only the new starting point) and a click after both.
-fn rearm() {
+/// #EDE-322 (read 3): the keyboard path too: its gate starts over (a quiet
+/// keyboard after the new first frame, then the person's own Tabs) and
+/// the focus goes, so an Enter on the button Tab had reached before the
+/// resize answers nothing.
+fn rearm(open: &Open, cx: &mut App) {
+    rearm_state();
+    if let Some(view) = VIEW.with(|v| v.borrow().clone()) {
+        let _ = open.handle.update(cx, |_, window, cx| view.update(cx, |v, cx| v.clear_focus(window, cx)));
+    }
+}
+
+/// [`rearm`]'s state: the pointer's and the keyboard's arming.
+fn rearm_state() {
     SHOWN.with(|s| s.set(None));
     ASKED.with(|a| a.set(false));
     MOVED.with(|m| m.set(false));
     FIRST_AT.with(|f| f.set(None));
     CLICKED.with(|c| c.set(None));
     KEYED.with(|k| k.set(None));
+    GATE.with(|g| *g.borrow_mut() = keys::Gate::default());
 }
 
 /// The person's wheel went down over a body that had nowhere left to go.
@@ -342,7 +355,7 @@ fn look_again(open: &Open, gate: &mut Gate, cx: &mut App) {
     let laid_out = v.index_of("secret").and_then(|i| v.frame(i));
     if laid_out.is_some_and(|f| (f.w - window.0).abs() > 0.5 || (f.h - window.1).abs() > 0.5) && window.0 >= 1.0 && window.1 >= 1.0 {
         super::resize(open, SECRET, window, cx);
-        rearm();
+        rearm(open, cx);
     }
     let (held, cue) = (gate.held(), gate.cue());
     gate.look(body_look(open, window, cx), PUSHED.with(|p| p.replace(false)), Instant::now());
@@ -509,7 +522,8 @@ fn watch_gone(mut stream: UnixStream, gone: Arc<AtomicBool>) {
 fn request(stream: &mut UnixStream) -> Vec<u8> {
     match sealed::read_frame(stream) {
         Ok(Some(bytes)) => bytes,
-        Ok(None) => leave(0),
+        // #EDE-322 (read 3): the asker hung up first: nobody answered.
+        Ok(None) => leave(1),
         Err(_) => {
             eprintln!("exponential-sealed secret: a request it cannot read; nothing is shown");
             leave(4);
@@ -610,7 +624,8 @@ fn password(mut stream: UnixStream, app: gpui::Application) {
         let Some(open) = open(SECRET_PASSWORD, password_data(&request), acts_tx, None, cx) else { leave(1) };
         cx.spawn(async move |cx| loop {
             if gone.load(Ordering::SeqCst) {
-                leave(0);
+                // The asker stopped waiting: nobody answered.
+                leave(1);
             }
             while let Ok(act) = acts.try_recv() {
                 match act {
@@ -961,6 +976,47 @@ mod tests {
 
     fn lines(data: &Value) -> Vec<(String, String, String)> {
         data["lines"].as_array().unwrap().iter().map(|l| (l["label"].as_str().unwrap().into(), l["value"].as_str().unwrap().into(), l["mark"].as_str().unwrap().into())).collect()
+    }
+
+    /// #EDE-322 (read 3): a resize starts the keyboard path over: the
+    /// person's Tab had reached Allow once, the card was laid out again,
+    /// and their next Enter answers nothing.
+    #[test]
+    fn a_resize_rearms_the_keyboard_path() {
+        let plain = keys::Mods::default();
+        let t0 = Instant::now() - Duration::from_secs(10);
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        GATE.with(|g| {
+            let mut g = g.borrow_mut();
+            *g = keys::Gate::default();
+            g.shown(t0);
+            assert!(!matches!(g.down("tab", plain, keys::Focus::Nothing, at(1200)), keys::Verdict::Allow));
+            g.up("tab", at(1250));
+            assert!(!matches!(g.down("tab", plain, keys::Focus::Declining, at(1800)), keys::Verdict::Allow));
+            g.up("tab", at(1850));
+        });
+        KEYED.with(|k| k.set(Some(Instant::now())));
+        assert!(answered_by_person(), "the stand-in Enter before the resize");
+        rearm_state();
+        assert!(!answered_by_person(), "the Enter before the resize still counts");
+        let enter = GATE.with(|g| {
+            let mut g = g.borrow_mut();
+            g.shown(at(2400));
+            g.down("enter", plain, keys::Focus::Allowing, at(2400))
+        });
+        assert!(!matches!(enter, keys::Verdict::Allow), "Enter on the old focus allowed after a resize: {enter:?}");
+        // The same Enter without the resize answers (the control).
+        let control = GATE.with(|g| {
+            let mut g = g.borrow_mut();
+            *g = keys::Gate::default();
+            g.shown(t0);
+            g.down("tab", plain, keys::Focus::Nothing, at(1200));
+            g.up("tab", at(1250));
+            g.down("tab", plain, keys::Focus::Declining, at(1800));
+            g.up("tab", at(1850));
+            g.down("enter", plain, keys::Focus::Allowing, at(2400))
+        });
+        assert!(matches!(control, keys::Verdict::Allow), "the control did not allow: {control:?}");
     }
 
     #[test]

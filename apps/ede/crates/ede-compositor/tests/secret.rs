@@ -142,6 +142,9 @@ fn asker() {
                 }
             }
         }
+        // #EDE-322 (read 3): an approval opened and hung up on before
+        // its request.
+        "hangup" => drop(open(&mut channel, PromptKind::Approve)),
         "password" => {
             for request in plan.requests {
                 let mut socket = UnixStream::from(open(&mut channel, PromptKind::Password));
@@ -181,6 +184,29 @@ fn lines(out: &Path) -> Vec<String> {
 fn wait_lines(out: &Path, n: usize) -> Vec<String> {
     wait(&format!("the asker never wrote {n} lines: {:?}", lines(out)), || lines(out).len() >= n);
     lines(out)
+}
+
+/// #EDE-322 (read 3): an approval whose asker hangs up before its request
+/// is nobody's answer: the prompt ends without a status that means the
+/// person (Secrets' run of display ends stays), and the seat waits
+/// [`ede_compositor::prompts::BUSY_AFTER_NO`] as after any no answer.
+#[test]
+#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+fn an_approval_hung_up_on_first_is_nobodys_answer() {
+    use ede_compositor::prompts::Asker;
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let r = rig();
+    let out = r.dir.path().join("answers");
+    r.h.with(|ede| ede.prompts.display_ends.push((Asker::Secrets, Instant::now())));
+    start_asker(&r.h, &Plan { mode: "hangup".into(), requests: vec![], out: out.clone() });
+    assert_eq!(wait_lines(&out, 1), ["done"]);
+    wait("the hung-up prompt stayed", || r.h.with(|ede| ede.secret.open.is_none() && ede.prompts.busy_until.is_some()));
+    r.h.with(|ede| {
+        assert!(ede.prompts.display_ends.iter().any(|(a, _)| *a == Asker::Secrets), "a hung-up approval ended Secrets' run");
+        assert!(ede.prompts.busy.iter().all(|(a, _)| *a != Asker::Secrets), "a hung-up approval counted as a yes");
+        let left = ede.prompts.busy_until.unwrap().saturating_duration_since(Instant::now());
+        assert!(left > ede_compositor::prompts::BUSY_AFTER_NO / 2, "not the seat's no-answer wait: {left:?}");
+    });
 }
 
 /// Only the channel the compositor started the secrets helper with raises

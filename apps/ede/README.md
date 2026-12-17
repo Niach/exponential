@@ -855,8 +855,10 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
   prompt is up ends nothing but disarms every prompt (the pointer may be
   somewhere else now). While a press prompt is open, `set_output` and
   `reload_config` over the socket answer `conflict`; a refused reload runs
-  by itself once no press prompt is open, and a hotplug still changes the
-  outputs. A typed prompt
+  by itself once no press prompt is open, even under a typed prompt
+  (polkit, the secret password), which it may move and disarm like any
+  output change (the setting is the person's own), and a hotplug still
+  changes the outputs. A typed prompt
   waiting for an output stays protected: no driven key, no input method's
   grab, no hold reaches it, and an unlock gives it the keyboard back. The secret approval also disarms itself when its own surface
   changes size: keep both, an output change ends it before that matters, and
