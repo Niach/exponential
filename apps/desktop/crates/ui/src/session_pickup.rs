@@ -134,6 +134,26 @@ fn dry() -> bool {
     false
 }
 
+/// The launch inbox: each prepared launch a pickup step hands over starts
+/// its engine (the agent process) and answers the step.
+fn serve_launches(inbox: flume::Receiver<LaunchRequest>, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        while let Ok((prepared, reply)) = inbox.recv_async().await {
+            let hosted = in_three_hops(
+                cx,
+                |cx| coding_flow::begin_host(prepared, cx),
+                |start| async move { start.run() },
+                coding_flow::finish_host,
+            )
+            .await;
+            let _ = reply.send(
+                hosted.map(|session| -> Arc<dyn LiveEngine> { Arc::new(session) }),
+            );
+        }
+    })
+    .detach();
+}
+
 /// Stand the host up (once, from [`crate::steer_wiring::install`], after the
 /// `Store` exists): the launch inbox plus the collection watches that
 /// schedule a pass.
@@ -160,42 +180,42 @@ pub(crate) fn install(cx: &mut App) {
         replan: false,
         hosted: HostedCache::default(),
     });
-    cx.spawn(async move |cx| {
-        while let Ok((prepared, reply)) = inbox.recv_async().await {
-            let hosted = in_three_hops(
-                cx,
-                |cx| coding_flow::begin_host(prepared, cx),
-                |start| async move { start.run() },
-                coding_flow::finish_host,
-            )
-            .await;
-            let _ = reply.send(
-                hosted.map(|session| -> Arc<dyn LiveEngine> { Arc::new(session) }),
-            );
-        }
-    })
-    .detach();
-    let Some(collections) = Store::try_global(cx).map(|store| store.collections().clone()) else {
+    serve_launches(inbox, cx);
+    let Some(store) = Store::try_global(cx).cloned() else {
         return;
     };
-    cx.observe(&collections.sessions, |_, cx| schedule(cx)).detach();
+    // #EXP-2782: the login's rows sit in the store's collections, or beside
+    // them while those show a Local desktop.
+    let (shown, beside) = (store.collections(), store.beside_rows());
+    for sessions in [&shown.sessions, &beside.sessions] {
+        cx.observe(sessions, |sessions, cx| {
+            if plans_from(&sessions, |rows| rows.sessions.entity_id(), cx) {
+                schedule(cx);
+            }
+        })
+        .detach();
+    }
     // #LOGS-11: a message only this host's sessions read plans again (a busy
     // team's every other message re-cloned every hosted chat).
-    cx.observe(&collections.messages, |_, cx| {
-        if hosted_messages_moved(cx) {
-            schedule(cx);
-        }
-    })
-    .detach();
+    for messages in [&shown.messages, &beside.messages] {
+        cx.observe(messages, |messages, cx| {
+            if plans_from(&messages, |rows| rows.messages.entity_id(), cx) && hosted_messages_moved(cx) {
+                schedule(cx);
+            }
+        })
+        .detach();
+    }
     // EXP-1542: a move's record (and its hand-off) re-plans.
     // #LOGS-11: only a move's own events (the stream's every other line
     // planned a whole pass).
-    cx.observe(&collections.events, |_, cx| {
-        if move_events_moved(cx) {
-            schedule(cx);
-        }
-    })
-    .detach();
+    for events in [&shown.events, &beside.events] {
+        cx.observe(events, |events, cx| {
+            if plans_from(&events, |rows| rows.events.entity_id(), cx) && move_events_moved(cx) {
+                schedule(cx);
+            }
+        })
+        .detach();
+    }
     let local = LocalSessions::global(cx);
     cx.observe(&local, |_, cx| schedule(cx)).detach();
     schedule(cx);
@@ -221,7 +241,7 @@ pub(crate) fn install(cx: &mut App) {
     {
         let data_dir = coding_flow::coding_data_dir(cx);
         let device = queries::own_device_id(cx);
-        let switch_on = coding_flow::CodingHub::global(cx).read(cx).settings.computer_use;
+        let switch_on = coding::computer_switch::effective(coding_flow::CodingHub::global(cx).read(cx).settings.computer_use);
         let slot = Arc::clone(&adoption);
         let spawned = std::thread::Builder::new().name("exp-space-adoption".to_string()).spawn(move || {
             let held = coding::session_teardown::start_spaces(&data_dir, &device, switch_on);
@@ -294,8 +314,9 @@ pub(crate) fn install(cx: &mut App) {
             };
             last_sweep = Some(std::time::Instant::now());
             let ask = ask_ended.clone();
-            let (account, device) = cx.update(|cx| (queries::active_account(cx).map(|account| account.id), queries::own_device_id(cx)));
-            let trpc = cx.update(|cx| queries::trpc_client(cx));
+            // #EXP-2782: the login's spaces, whatever the app shows.
+            let (account, device) = cx.update(|cx| (queries::login_account(cx).map(|account| account.id), queries::own_device_id(cx)));
+            let trpc = cx.update(|cx| queries::login_client(cx));
             // Blocking for minutes at worst (docker): a thread of its own.
             let done = Arc::clone(&sweeping);
             let spawned = std::thread::Builder::new().name("exp-ended-sweep".to_string()).spawn(move || {
@@ -342,52 +363,67 @@ const ENDED_SWEEP_BEAT: Duration = Duration::from_secs(5 * 60);
 /// session; no answer = it stays.
 const ENDED_ASK_WAIT: Duration = Duration::from_secs(10);
 
+/// The synced events the pickup reads: the server's move records
+/// ([`pickup::move_records`]).
+pub(crate) const MOVE_EVENTS: &[&str] = &[backend_exponential::rows::SESSION_MOVED_EVENT, backend_exponential::rows::SESSION_HANDED_OFF_EVENT];
+
+fn is_move_event(event: &domain::rows::EventRow) -> bool {
+    event.name.as_deref().is_some_and(|name| MOVE_EVENTS.contains(&name))
+}
+
+/// #EXP-2782: the rows a pass plans from: the LOGIN's, whatever the app
+/// shows (`queries::login_rows`). A Local desktop's own sessions are
+/// `elocal::runs`'s to claim (#EXP-1727), never this host's.
+fn pass_rows(cx: &App) -> Option<sync::WorkRows> {
+    #[cfg(test)]
+    if PASS_ON_LOCAL.with(std::cell::Cell::get) {
+        let account = queries::active_account(cx).filter(|account| account.is_local())?;
+        return Store::try_global(cx)?.work_rows(&account.id, cx);
+    }
+    queries::login_rows(cx)
+}
+
+/// Is `entity` the login's rows right now (not a Local desktop's)?
+fn plans_from<T: 'static>(entity: &gpui::Entity<T>, pick: fn(&sync::WorkRows) -> gpui::EntityId, cx: &App) -> bool {
+    pass_rows(cx).is_some_and(|rows| pick(&rows) == entity.entity_id())
+}
+
 /// #EXP-1909: what `coding::session_teardown::sweep_ended` reads: the data
 /// dir, every synced session row and the sessions with a running engine
 /// here. `None` = no account, or rows that are not in sync
 /// ([`sessions_in_sync`]): no sweep this beat.
 fn sweep_snapshot(cx: &mut App) -> Option<(std::path::PathBuf, Vec<SessionRow>, HashSet<String>)> {
-    queries::active_account(cx)?;
+    let synced = queries::login_rows(cx)?;
     if !sessions_in_sync(cx) {
         return None;
     }
-    let collections = Store::try_global(cx)?.collections().clone();
     let live = Arc::clone(&cx.try_global::<PickupHost>()?.live);
     let live_ids = live.session_ids().into_iter().filter(|id| live.contains_live(id)).collect();
-    let rows = collections.sessions.read(cx).iter().cloned().collect();
+    let rows = synced.sessions.read(cx).iter().cloned().collect();
     Some((coding_flow::coding_data_dir(cx), rows, live_ids))
 }
 
-/// #EXP-1909: are the session rows the server's, right now? Hydrated, caught
-/// up to the server's head in this app run (never the cache's rows alone),
-/// with the pipeline neither offline nor catching up after a restart. The
-/// sweep stops processes on these rows' word: stale ones sweep nothing.
+/// #EXP-1909: are the login's session rows the server's, right now
+/// ([`sync::Store::sessions_in_sync`])? The sweep stops processes on these
+/// rows' word: stale ones sweep nothing.
 fn sessions_in_sync(cx: &App) -> bool {
-    let Some(store) = Store::try_global(cx) else {
-        return false;
-    };
-    let status = store.sync_status(cx);
-    let collections = store.collections();
-    collections.is_hydrated("sessions")
-        && collections.sessions.read(cx).is_caught_up()
-        && matches!(status.health, sync::SyncHealth::Ok)
-        && !status.catching_up
+    Store::try_global(cx).zip(queries::login_account(cx)).is_some_and(|(store, login)| store.sessions_in_sync(&login.id, cx))
 }
 
 /// #EXP-1909: is the session's synced row still ended, with no engine of it
 /// running here, RIGHT NOW? (A person's message revives a row in place.)
 fn still_ended(session_id: &str, cx: &mut App) -> bool {
-    let Some(store) = Store::try_global(cx).filter(|_| sessions_in_sync(cx)) else {
+    let Some(rows) = queries::login_rows(cx).filter(|_| sessions_in_sync(cx)) else {
         return false;
     };
-    let ended = store.collections().sessions.read(cx).iter().any(|row| row.id == session_id && row.is_ended());
+    let ended = rows.sessions.read(cx).iter().any(|row| row.id == session_id && row.is_ended());
     ended && cx.try_global::<PickupHost>().is_some_and(|host| !host.live.contains_live(session_id))
 }
 
 /// EXP-1316: a card answered in the session view (relay → this engine)
 /// closes its synced `messages` card on every client: the publisher's tap
 /// maps the question onto the card at once (before the engine resolves it),
-/// the foreground writes `sessions.resolveCard` with the active account.
+/// the foreground writes `sessions.resolveCard` with the login.
 fn install_answer_tap(live: &Arc<pickup::LiveRegistry>, cx: &mut App) {
     let (resolved, inbox) = flume::unbounded::<api::sessions::AnswerInput>();
     let registry = Arc::clone(live);
@@ -408,7 +444,7 @@ fn install_answer_tap(live: &Arc<pickup::LiveRegistry>, cx: &mut App) {
     }));
     cx.spawn(async move |cx| {
         while let Ok(input) = inbox.recv_async().await {
-            cx.update(|cx| match queries::trpc_client(cx) {
+            cx.update(|cx| match queries::login_client(cx) {
                 Some(trpc) => pickup::write_back_card(Arc::new(trpc), input),
                 None => log::warn!("pickup: no account to resolve card {}", input.message_id),
             });
@@ -425,14 +461,12 @@ fn hosted_messages_moved(cx: &mut App) -> bool {
         return true;
     };
     let device_id = queries::own_device_id(cx);
-    let Some(store) = Store::try_global(cx) else {
+    let Some(rows) = pass_rows(cx) else {
         return true;
     };
     let at = {
-        let collections = store.collections();
-        let messages = collections.messages.read(cx);
-        collections
-            .sessions
+        let messages = rows.messages.read(cx);
+        rows.sessions
             .read(cx)
             .iter()
             .filter(|row| row.device_id.as_deref() == Some(device_id.as_str()) || live.contains(&row.id))
@@ -452,14 +486,14 @@ fn hosted_messages_moved(cx: &mut App) -> bool {
 /// ([`pickup::move_records`]' input) changed since the last events delta.
 fn move_events_moved(cx: &mut App) -> bool {
     use std::hash::{Hash as _, Hasher as _};
-    let (Some(store), true) = (Store::try_global(cx), cx.has_global::<PickupHost>()) else {
+    let (Some(rows), true) = (pass_rows(cx), cx.has_global::<PickupHost>()) else {
         return true;
     };
     let at = {
-        let events = store.collections().events.read(cx);
+        let events = rows.events.read(cx);
         let mut ids: Vec<&str> = events
             .iter()
-            .filter(|event| matches!(event.name.as_deref(), Some(backend_exponential::rows::SESSION_MOVED_EVENT | backend_exponential::rows::SESSION_HANDED_OFF_EVENT)))
+            .filter(|event| is_move_event(event))
             .map(|event| event.id.as_str())
             .collect();
         ids.sort_unstable();
@@ -602,19 +636,15 @@ fn is_blocking(action: &PickupAction, live: &pickup::LiveRegistry) -> bool {
 
 /// The main thread's share of a pass: the snapshot. `None` = no pass now.
 fn snapshot_pass(cx: &mut App) -> Option<PassSnapshot> {
-    // #EXP-1727: a Local desktop's sessions are `elocal::runs`'s to claim.
-    #[cfg(test)]
-    let local_runs = !PASS_ON_LOCAL.with(std::cell::Cell::get);
-    #[cfg(not(test))]
-    let local_runs = true;
-    if queries::active_account(cx).is_none_or(|a| a.is_local() && local_runs) {
-        return None;
-    }
+    // #EXP-2782: `None` while the rows kept beside a Local desktop are
+    // still being read: their install runs the pass.
+    let rows = pass_rows(cx)?;
     let collections = Store::try_global(cx)?.collections().clone();
+    let shown = rows.sessions == collections.sessions;
     // #PERF-9: the heavy shapes hydrate off the main thread at boot: a pass
     // over sessions without their messages (or move records) would plan
     // from half a store. One pass runs once every one of them landed.
-    if !["sessions", "messages", "events"].iter().all(|shape| collections.is_hydrated(shape)) {
+    if shown && !["sessions", "messages", "events"].iter().all(|shape| collections.is_hydrated(shape)) {
         if !cx.global::<PickupHost>().awaiting_hydrate {
             cx.global_mut::<PickupHost>().awaiting_hydrate = true;
             cx.spawn(async move |cx| {
@@ -636,38 +666,38 @@ fn snapshot_pass(cx: &mut App) -> Option<PassSnapshot> {
     let live_ids: HashSet<String> = live.session_ids().into_iter().collect();
     let sessions = {
         let _span = tracing::trace_span!("pickup.sessions").entered();
-        hosted_sessions(&device_id, &live_ids, cx)
+        hosted_sessions(&rows, &device_id, &live_ids, cx)
     };
     // EXP-1458: who an engine reply's `@email` names (`mentionUserIds`).
     let users: Vec<(String, String)> =
-        collections.users.read(cx).iter().filter_map(|user| Some((user.id.clone(), user.email.clone()?))).collect();
+        rows.users.read(cx).iter().filter_map(|user| Some((user.id.clone(), user.email.clone()?))).collect();
     let held = live.held_message_ids();
     let direct: HashSet<String> = coding::direct_inbox::pending().into_iter().map(|row| row.id).collect();
     let (messages, extra_messages) = {
         let _span = tracing::trace_span!("pickup.messages").entered();
-        hosted_messages(&sessions, &held, &direct, cx)
+        hosted_messages(&rows, &sessions, &held, &direct, cx)
     };
     let rest_span = tracing::trace_span!("pickup.moves").entered();
     // EXP-1542: the server's move records (a moved session's hand-off).
     // #LOGS-11: only the move lines are cloned (was every synced event).
-    let move_events = collections
+    let move_events = rows
         .events
         .read(cx)
         .iter()
-        .filter(|event| matches!(event.name.as_deref(), Some(backend_exponential::rows::SESSION_MOVED_EVENT | backend_exponential::rows::SESSION_HANDED_OFF_EVENT)))
+        .filter(|event| is_move_event(event))
         .cloned()
         .collect();
     // #EXP-1990: a team agent's group chat words each person's message
     // with its author (the synced `agents` + `users` rows; folded off the
     // main thread).
-    let agents = collections.agents.read(cx).iter().cloned().collect();
-    let member_users = collections.users.read(cx).iter().cloned().collect();
+    let agents = rows.agents.read(cx).iter().cloned().collect();
+    let member_users = rows.users.read(cx).iter().cloned().collect();
     // #EXP-1412: once per app run, as the daemon's reconcile does: a start
     // that died before its spawn left no registry entry to name it.
     drop(rest_span);
-    let boot_sweep = !cx.global::<PickupHost>().boot_swept && collections.sessions.read(cx).is_ready();
+    let boot_sweep = !cx.global::<PickupHost>().boot_swept && rows.sessions.read(cx).is_ready();
     // #FEED-359: mid-refetch the collection holds only the pages that came.
-    let sessions_complete = collections.sessions.read(cx).phase() == sync::ShapeSyncPhase::Live;
+    let sessions_complete = rows.sessions.read(cx).phase() == sync::ShapeSyncPhase::Live;
     let host = cx.global_mut::<PickupHost>();
     host.boot_swept |= boot_sweep;
     let (in_flight, stalled) = (host.in_flight.clone(), host.stalled.clone());
@@ -693,9 +723,8 @@ fn snapshot_pass(cx: &mut App) -> Option<PassSnapshot> {
 /// sessions write ([`HostedCache`]; was a clone of every hosted row per
 /// pass, thousands on a busy machine), plus the rows of engines live here
 /// that name another device.
-fn hosted_sessions(device_id: &str, live_ids: &HashSet<String>, cx: &mut App) -> Vec<Arc<SessionRow>> {
-    let Some(store) = Store::try_global(cx) else { return Vec::new() };
-    let entity = store.collections().sessions.clone();
+fn hosted_sessions(rows: &sync::WorkRows, device_id: &str, live_ids: &HashSet<String>, cx: &mut App) -> Vec<Arc<SessionRow>> {
+    let entity = rows.sessions.clone();
     let mut cache = std::mem::take(&mut cx.global_mut::<PickupHost>().hosted);
     let sessions = entity.read(cx);
     // #EXP-2746: a `local` row is a phone's (its on-device model): this
@@ -753,13 +782,13 @@ fn hostable(row: &SessionRow) -> bool {
 /// ([`HostedCache`]), shared with the background half (which flattens
 /// them); the held and direct rows ride beside it.
 fn hosted_messages(
+    rows: &sync::WorkRows,
     sessions: &[Arc<SessionRow>],
     held: &HashSet<String>,
     direct: &HashSet<String>,
     cx: &mut App,
 ) -> (Vec<Arc<Vec<MessageRow>>>, Vec<MessageRow>) {
-    let Some(store) = Store::try_global(cx) else { return (Vec::new(), Vec::new()) };
-    let entity = store.collections().messages.clone();
+    let entity = rows.messages.clone();
     let mut cache = std::mem::take(&mut cx.global_mut::<PickupHost>().hosted);
     let messages = entity.read(cx);
     if cache.messages_store != Some(entity.entity_id()) {
@@ -925,7 +954,7 @@ fn dispatch_pass(planned: PlannedPass, cx: &mut App) -> Option<(Vec<PickupAction
         return None;
     }
     if !memory_told.is_empty() {
-        if let Some(trpc) = queries::trpc_client(cx) {
+        if let Some(trpc) = queries::login_client(cx) {
             pickup::tell_memory_held(Arc::new(trpc), memory_told);
         }
     }
@@ -1165,7 +1194,7 @@ fn finish_reclaim(
     if mid_turn.is_empty() && idle.is_empty() && unstarted.is_empty() {
         return;
     }
-    let Some(trpc) = queries::trpc_client(cx).map(Arc::new) else {
+    let Some(trpc) = queries::login_client(cx).map(Arc::new) else {
         return;
     };
     runner::pickup_steps::report_reclaimed(Arc::clone(&trpc) as Arc<dyn runner_core::WorkSink>, device_id.to_string(), unstarted, idle);
@@ -1339,6 +1368,28 @@ enum StepOutcome {
 /// How long a FAILED step waits before the same step is planned again.
 const STEP_RETRY: Duration = Duration::from_secs(30);
 
+/// A test that starts a real engine runs its steps on threads of their
+/// own: a launch step blocks until the foreground answers
+/// ([`launch_fn`]), and the test executor runs background work on the
+/// foreground's thread.
+#[cfg(test)]
+thread_local! {
+    static STEPS_ON_THREADS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// One blocking step off the foreground.
+async fn run_blocking_step(cx: &gpui::AsyncApp, step: impl FnOnce() -> StepOutcome + Send + 'static) -> StepOutcome {
+    #[cfg(test)]
+    if STEPS_ON_THREADS.get() {
+        let (done, outcome) = flume::bounded(1);
+        std::thread::spawn(move || {
+            let _ = done.send(step());
+        });
+        return outcome.recv_async().await.unwrap_or(StepOutcome::Failed);
+    }
+    cx.background_executor().spawn(async move { step() }).await
+}
+
 /// Run one blocking pickup step on the background executor with
 /// `session_id` marked in flight, then plan again. A step that changed
 /// nothing parks the session at `at` (its [`fingerprint`] when planned).
@@ -1352,7 +1403,7 @@ fn spawn_step(
     host.in_flight.insert(session_id.clone());
     host.begun.insert(session_id.clone(), Instant::now());
     cx.spawn(async move |cx| {
-        let outcome = cx.background_executor().spawn(async move { step() }).await;
+        let outcome = run_blocking_step(cx, step).await;
         let failed = matches!(outcome, StepOutcome::Failed);
         let _ = cx.update(|cx| {
             let host = cx.global_mut::<PickupHost>();
@@ -1381,7 +1432,8 @@ fn spawn_step(
 /// root → identifiers map is captured whole: the pickup asks it on the
 /// background executor, where the collections are unreachable.
 fn pickup_deps(device_id: &str, sessions: &[WorkItem], cx: &mut App) -> Option<PickupDeps> {
-    let coding = coding_flow::build_coding_deps(cx)?;
+    // #EXP-2782: the login's, whatever the app shows.
+    let coding = coding_flow::coding_deps_of(queries::login_account(cx)?, cx)?;
     let settings = coding.settings.clone();
     // The host defaults under every row's pickers; the row decides plan
     // mode (S-3: the defaults never carry one).
@@ -1390,7 +1442,7 @@ fn pickup_deps(device_id: &str, sessions: &[WorkItem], cx: &mut App) -> Option<P
     for row in sessions {
         let root_id = row.root_id_or_self().to_string();
         if !identifiers.contains_key(&root_id) {
-            let idents = crate::session_data::root_issue_identifiers(&root_id, cx);
+            let idents = crate::session_data::login_issues_of_root(&root_id, cx).into_iter().map(|(_, identifier)| identifier).collect();
             identifiers.insert(root_id, idents);
         }
     }
@@ -1427,6 +1479,340 @@ fn launch_fn(cx: &App) -> pickup::LaunchFn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EXP-2782: the pickup, the ended sweep and eNet's teams run on the
+    /// LOGIN while the app shows a Local desktop: off its rows kept beside
+    /// the desktop's, followed as they sync, and back on the store's own
+    /// once the desktop is left.
+    #[gpui::test]
+    fn the_login_is_planned_while_a_local_desktop_is_open(cx: &mut gpui::TestAppContext) {
+        use sync::protocol::{RowKey, ShapeMessage};
+        cx.executor().allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().to_path_buf();
+        let auth = api::AuthStore::load(data_dir.clone());
+        let user: api::AuthUser = serde_json::from_value(serde_json::json!({"id": "u1", "email": "u1@example.com"})).unwrap();
+        // Nothing answers there: the rows come from the store alone.
+        let login = auth.sign_in("http://127.0.0.1:9", "token", &user).unwrap();
+        let db = api::account_db_path(&data_dir, &login.id);
+        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+        let device = steer::persistent_device_id(&data_dir);
+        let sqlite = sync::store::ShapeStore::open(&db).unwrap();
+        let put = |shape: &str, rows: Vec<serde_json::Value>| -> Vec<RowKey> {
+            let keys: Vec<RowKey> = rows.iter().map(|row| RowKey::Single(row["id"].as_str().unwrap().to_string())).collect();
+            let inserts: Vec<ShapeMessage> =
+                rows.iter().zip(&keys).map(|(row, key)| ShapeMessage::Insert { key: key.clone(), value: row.as_object().unwrap().clone() }).collect();
+            sqlite.apply_batch(sync::shapes::shape_by_name(shape).unwrap(), &inserts, None).unwrap();
+            keys
+        };
+        let session = |id: &str, device: &str, status: &str| serde_json::json!({"id": id, "root_id": id, "device_id": device, "status": status, "digest": {"messages": []}});
+        let message = |id: &str, session: &str| serde_json::json!({"id": id, "session_id": session, "root_id": session, "author_kind": "user", "body": id});
+        put("teams", vec![serde_json::json!({"id": "t1", "name": "Team", "slug": "team"})]);
+        put("sessions", vec![session("idle", &device, "idle"), session("over", &device, "ended"), session("far", "elsewhere", "idle")]);
+        put("messages", vec![message("m-idle", "idle"), message("m-over", "over"), message("m-far", "far")]);
+        sqlite.mark_live(&["teams", "sessions", "messages", "events", "users", "agents"]).unwrap();
+
+        cx.update(|cx| {
+            cx.set_global(crate::AuthContext { auth: auth.clone(), client: Arc::new(api::AuthClient::new()), data_dir: data_dir.clone() });
+            let store = Store::open(cx, None, None);
+            cx.set_global(store.clone());
+            let config = sync::AccountSyncConfig {
+                account_id: login.id.clone(),
+                base_url: login.instance_url.clone(),
+                db_path: db.clone(),
+                token: Arc::new(|| None),
+                shapes: None,
+            };
+            store.connect(config, cx).unwrap();
+            let (launches, _) = flume::unbounded();
+            cx.set_global(PickupHost {
+                launches,
+                live: Arc::new(pickup::LiveRegistry::default()),
+                in_flight: HashSet::new(),
+                begun: HashMap::new(),
+                stalled: HashMap::new(),
+                scheduled: false,
+                boot_swept: true,
+                reclaim_retry: false,
+                hosted_messages_at: 0,
+                move_events_at: 0,
+                awaiting_hydrate: false,
+                planning: false,
+                hosted: HostedCache::default(),
+                replan: false,
+            });
+            crate::local_desktops::install(data_dir.join("desktops"), cx);
+            assert!(crate::local_desktops::enter_current(cx));
+            assert!(queries::active_account(cx).is_some_and(|account| account.is_local()));
+        });
+        fn until(cx: &mut gpui::TestAppContext, what: &str, mut ready: impl FnMut(&mut App) -> bool) {
+            for _ in 0..500 {
+                cx.run_until_parked();
+                if cx.update(&mut ready) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("never: {what}");
+        }
+        let resumed = |cx: &mut App| -> Vec<(String, Vec<String>)> {
+            let Some(snapshot) = snapshot_pass(cx) else { return Vec::new() };
+            let planned = plan_pass(snapshot);
+            let mut resumed: Vec<(String, Vec<String>)> = planned
+                .blocking
+                .iter()
+                .filter_map(|action| match action {
+                    PickupAction::Resume { session, messages } => Some((session.id.clone(), messages.iter().map(|m| m.id.clone()).collect())),
+                    _ => None,
+                })
+                .collect();
+            resumed.sort();
+            resumed
+        };
+        until(cx, "the login's rows beside the desktop's", |cx| queries::login_rows(cx).is_some());
+        cx.update(|cx| {
+            let rows = queries::login_rows(cx).unwrap();
+            assert_eq!(rows.teams.read(cx).iter().map(|team| team.id.as_str()).collect::<Vec<_>>(), ["t1"], "the login's teams, not the desktop's");
+            assert_eq!(rows.sessions.read(cx).len(), 3);
+            assert!(rows.sessions.read(cx).iter().all(|row| row.digest.is_none()));
+            assert_eq!(rows.messages.read(cx).iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["m-idle"], "only what this device hosts");
+            assert_eq!(resumed(cx), [("idle".to_string(), vec!["m-idle".to_string()])]);
+            assert!(queries::login_client(cx).is_some_and(|client| client.base_url().contains("127.0.0.1")));
+            // Not swept on the cache's word alone.
+            assert!(sweep_snapshot(cx).is_none());
+        });
+
+        let sent = |cx: &mut gpui::TestAppContext, shape: &'static str, keys: Vec<RowKey>| {
+            let delta = sync::ShapeDelta::Applied { account_id: login.id.clone(), shape, keys, full_replace: false, up_to_date: true };
+            cx.update(|cx| Store::global(cx).manager().send_for_test(delta));
+        };
+        // A new message of a hosted session, one of a session elsewhere.
+        let keys = put("messages", vec![message("m-next", "idle"), message("m-far2", "far")]);
+        sent(cx, "messages", keys);
+        until(cx, "the synced message", |cx| resumed(cx) == [("idle".to_string(), vec!["m-idle".to_string(), "m-next".to_string()])]);
+        // The ended session is revived: it brings the message it waits with.
+        let keys = put("sessions", vec![session("over", &device, "idle")]);
+        sent(cx, "sessions", keys);
+        until(cx, "the revived session", |cx| resumed(cx).iter().any(|(id, messages)| id == "over" && messages == &["m-over"]));
+        cx.update(|cx| {
+            assert_eq!(queries::login_rows(cx).unwrap().messages.read(cx).len(), 3);
+            assert_eq!(sweep_snapshot(cx).expect("the server answered").1.len(), 3);
+        });
+
+        // Signed out meanwhile: nothing of the login stays.
+        cx.update(|cx| {
+            crate::session::signed_out_elsewhere(&login.id, cx);
+            assert!(queries::login_rows(cx).is_none());
+            assert!(Store::global(cx).beside_rows().sessions.read(cx).is_empty());
+            assert!(crate::local_desktops::open_id(cx).is_some(), "the desktop stays open");
+        });
+        std::mem::forget(dir);
+        let _ = cx.add_window_view(|_, _| gpui::Empty);
+    }
+
+    /// The login's server for [`the_logins_agent_starts_while_a_local_desktop_is_open`]:
+    /// every tRPC call answered (a launch's own by name, the rest with a
+    /// bare txid) and recorded as `<procedure> <body>`; anything else (the
+    /// shape sync) is closed unanswered, like a server not there.
+    fn login_server() -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = Arc::clone(&calls);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let seen = Arc::clone(&seen);
+                std::thread::spawn(move || {
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                    let (mut buf, mut chunk) = (Vec::new(), [0u8; 8192]);
+                    let mut wanted = None::<usize>;
+                    while let Ok(n) = stream.read(&mut chunk) {
+                        if n == 0 {
+                            break;
+                        }
+                        buf.extend_from_slice(&chunk[..n]);
+                        if wanted.is_none() {
+                            if let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                                let head = String::from_utf8_lossy(&buf[..end]).to_ascii_lowercase();
+                                let length = head
+                                    .lines()
+                                    .find_map(|line| line.strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok()))
+                                    .unwrap_or(0);
+                                wanted = Some(end + 4 + length);
+                            }
+                        }
+                        if wanted.is_some_and(|wanted| buf.len() >= wanted) {
+                            break;
+                        }
+                    }
+                    let request = String::from_utf8_lossy(&buf).to_string();
+                    let path = request.split_whitespace().nth(1).unwrap_or_default().to_string();
+                    let Some(procedure) = path.strip_prefix("/api/trpc/").map(|p| p.split('?').next().unwrap_or_default().to_string()) else {
+                        return;
+                    };
+                    let body = request.split_once("\r\n\r\n").map(|(_, body)| body.to_string()).unwrap_or_default();
+                    seen.lock().unwrap().push(format!("{procedure} {body}"));
+                    let data = match procedure.as_str() {
+                        "sessions.brief" => r#"{"brief":"Say hello.","teamPrompt":null,"agentInstructions":null,"parentBranch":null}"#,
+                        "mcpServers.resolveForLaunch" => r#"{"servers":[],"skipped":[],"warnings":[],"members":[]}"#,
+                        "skills.resolveForLaunch" => r#"{"skills":[],"skipped":[]}"#,
+                        "users.mintPersonalApiKey" => r#"{"key":"expu_stand_in","id":"k1"}"#,
+                        _ => r#"{"txid":"1"}"#,
+                    };
+                    let json = format!(r#"{{"result":{{"data":{data}}}}}"#);
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{json}",
+                        json.len()
+                    );
+                });
+            }
+        });
+        (base, calls)
+    }
+
+    /// #EXP-2782: while the app shows a Local desktop, a queued session of
+    /// the LOGIN starts its agent: the pass claims it on the login's server
+    /// and the engine spawns the agent CLI in that session's own directory.
+    /// The agent is a stand-in (the engine tests' `fake-claude.sh` behind a
+    /// wrapper answering the doctor's `--version` and `auth status`): no
+    /// real agent, no real credentials.
+    #[gpui::test]
+    fn the_logins_agent_starts_while_a_local_desktop_is_open(cx: &mut gpui::TestAppContext) {
+        use std::os::unix::fs::PermissionsExt;
+        use sync::protocol::{RowKey, ShapeMessage};
+        cx.executor().allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().to_path_buf();
+        let (base, calls) = login_server();
+        let auth = api::AuthStore::load(data_dir.clone());
+        let user: api::AuthUser = serde_json::from_value(serde_json::json!({"id": "u1", "email": "u1@example.com"})).unwrap();
+        let login = auth.sign_in(&base, "token", &user).unwrap();
+
+        // The stand-in agent.
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/tests/fixtures/claude");
+        let started = data_dir.join("agent-started");
+        let wrapper = data_dir.join("bin").join("claude");
+        std::fs::create_dir_all(wrapper.parent().unwrap()).unwrap();
+        std::fs::write(
+            &wrapper,
+            format!(
+                "#!/bin/sh\ncase \"$1\" in\n--version) echo '9.9.9 (Claude Code)'; exit 0;;\n\
+auth) echo '{{\"loggedIn\": true, \"authMethod\": \"claude.ai\"}}'; exit 0;;\nesac\n\
+pwd > '{started}.tmp' && mv '{started}.tmp' '{started}'\n\
+EXP_FAKE_CLAUDE_DIR='{scenario}' exec sh '{fake}' \"$@\"\n",
+                started = started.display(),
+                scenario = fixtures.join("basic").display(),
+                fake = fixtures.join("fake-claude.sh").display(),
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        coding::Settings {
+            claude_path: wrapper.to_string_lossy().into_owned(),
+            repos_root: data_dir.join("repos").to_string_lossy().into_owned(),
+            ..coding::Settings::default()
+        }
+        .save(&coding::Settings::default_path(&data_dir))
+        .unwrap();
+        // One claude profile: the doctor reads sign-in per profile (the
+        // stand-in answers `auth status` signed in), and none = disabled.
+        coding::agent_profiles::create(&data_dir, coding::CodingAgent::Claude).unwrap();
+
+        // The login's rows: one session queued on this device. A clear
+        // tree: no key holder runs here, and a sealed tree would wait for
+        // one on every write (`sealing::sealer`, 20 s each).
+        let db = api::account_db_path(&data_dir, &login.id);
+        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+        let device = steer::persistent_device_id(&data_dir);
+        let sqlite = sync::store::ShapeStore::open(&db).unwrap();
+        let put = |shape: &str, rows: Vec<serde_json::Value>| {
+            let inserts: Vec<ShapeMessage> = rows
+                .iter()
+                .map(|row| ShapeMessage::Insert { key: RowKey::Single(row["id"].as_str().unwrap().to_string()), value: row.as_object().unwrap().clone() })
+                .collect();
+            sqlite.apply_batch(sync::shapes::shape_by_name(shape).unwrap(), &inserts, None).unwrap();
+        };
+        put("teams", vec![serde_json::json!({"id": "t1", "name": "Team", "slug": "team"})]);
+        put(
+            "sessions",
+            vec![serde_json::json!({
+                "id": "q1", "root_id": "q1", "team_id": "t1", "user_id": "u1", "device_id": device,
+                "status": "queued", "cli": "claude", "title": "Stand-in", "clear_tree": true, "digest": {"messages": []}
+            })],
+        );
+        sqlite.mark_live(&["teams", "sessions", "messages", "events", "users", "agents"]).unwrap();
+
+        cx.update(|cx| {
+            cx.set_global(crate::AuthContext { auth: auth.clone(), client: Arc::new(api::AuthClient::new()), data_dir: data_dir.clone() });
+            let store = Store::open(cx, None, None);
+            cx.set_global(store.clone());
+            store
+                .connect(
+                    sync::AccountSyncConfig {
+                        account_id: login.id.clone(),
+                        base_url: login.instance_url.clone(),
+                        db_path: db.clone(),
+                        token: Arc::new(|| None),
+                        shapes: None,
+                    },
+                    cx,
+                )
+                .unwrap();
+            crate::steer_wiring::install_runtime_for_test(cx);
+            let (launches, inbox) = flume::unbounded();
+            cx.set_global(PickupHost {
+                launches,
+                live: Arc::new(pickup::LiveRegistry::default()),
+                in_flight: HashSet::new(),
+                begun: HashMap::new(),
+                stalled: HashMap::new(),
+                scheduled: false,
+                boot_swept: true,
+                reclaim_retry: false,
+                hosted_messages_at: 0,
+                move_events_at: 0,
+                awaiting_hydrate: false,
+                planning: false,
+                hosted: HostedCache::default(),
+                replan: false,
+            });
+            serve_launches(inbox, cx);
+            STEPS_ON_THREADS.set(true);
+            crate::local_desktops::install(data_dir.join("desktops"), cx);
+            assert!(crate::local_desktops::enter_current(cx));
+            assert!(queries::active_account(cx).is_some_and(|account| account.is_local()), "the app shows the Local desktop");
+        });
+
+        // Passes run until the agent process is up (the rows beside the
+        // desktop land first).
+        let mut cwd = None;
+        let deadline = std::time::Instant::now() + Duration::from_secs(120);
+        while std::time::Instant::now() < deadline {
+            cx.update(schedule);
+            cx.run_until_parked();
+            if let Ok(dir) = std::fs::read_to_string(&started) {
+                cwd = Some(dir.trim().to_string());
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let cwd = cwd.unwrap_or_else(|| panic!("the agent never started; the login's server saw {:?}", calls.lock().unwrap()));
+        // In the login's session q1: its scratch directory, its claim on
+        // the login's server naming this device.
+        assert!(cwd.ends_with("/scratch/q1/q1"), "{cwd}");
+        assert!(std::fs::canonicalize(&cwd).unwrap().starts_with(std::fs::canonicalize(&data_dir).unwrap()), "{cwd}");
+        let calls = calls.lock().unwrap().clone();
+        let claim = calls.iter().find(|call| call.starts_with("sessions.claim ")).expect("claimed on the login's server");
+        assert!(claim.contains(r#""sessionId":"q1""#) && claim.contains(&format!(r#""deviceId":"{device}""#)), "{claim}");
+        cx.update(|cx| {
+            assert!(queries::active_account(cx).is_some_and(|account| account.is_local()), "still showing the Local desktop");
+            assert!(cx.global::<PickupHost>().live.contains_live("q1"), "the engine is live");
+        });
+        std::mem::forget(dir);
+    }
 
     /// #EXP-2659: while a hosted launch starts its engine (`run`), the
     /// foreground runs other work: here a foreground task must run before

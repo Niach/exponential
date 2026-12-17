@@ -104,6 +104,30 @@ abstract class IssueDao(private val db: RoomDatabase) {
     private val sharedAll by lazy { db.wholeTableRows<IssueEntity>("issues", { it.id }, { allIds() }) { pageByIds(it) } }
     fun observeAll(): Flow<List<IssueEntity>> = sharedAll
 
+    // #EXP-2793 (ANDROID-45): [pageByIds] with each description cut to its
+    // first DESCRIPTION_BRIEF_CHARS characters (SQLite substr counts characters).
+    @Query(
+        "SELECT id, board_id, number, identifier, title, substr(description, 1, $DESCRIPTION_BRIEF_CHARS) AS description, " +
+            "status, status_id, priority, assignee_id, creator_id, source, due_date, sort_order, completed_at, duplicate_of_id, " +
+            "estimate, draft_id, assignee_agent_id, creator_agent_id, via_app_id, created_at, updated_at " +
+            "FROM issues WHERE id IN (:ids)",
+    )
+    abstract suspend fun briefPageByIds(ids: List<String>): List<IssueEntity>
+
+    private val sharedBrief by lazy { db.wholeTableRows<IssueEntity>("issues", { it.id }, { allIds() }) { briefPageByIds(it) } }
+
+    /**
+     * #EXP-2793 (ANDROID-45): every issue, each description cut to its first
+     * [DESCRIPTION_BRIEF_CHARS] characters, for the app-wide readers that
+     * never show a description (titles, badges, the system search index) or
+     * only rank on it (the `#` menu, issue-search.json; a hit deeper in a
+     * body comes from the server's `issues.search` pass). The whole table
+     * with its descriptions (23 MB on the ANDROID-45 rig) stayed reachable
+     * from the Chats list and every chat for that ranking alone. Read only:
+     * never write one of these rows back.
+     */
+    fun observeAllBrief(): Flow<List<IssueEntity>> = sharedBrief
+
     // A chat's linked issues (a session card's title), by id.
     @Query("SELECT * FROM issues WHERE id IN (:ids)")
     abstract fun observeByIds(ids: List<String>): Flow<List<IssueEntity>>
@@ -1678,3 +1702,6 @@ interface CloudDeviceDao {
     @Query("DELETE FROM cloud_devices")
     suspend fun clear()
 }
+
+/** #EXP-2793: the most of a description [IssueDao.observeAllBrief] keeps. */
+const val DESCRIPTION_BRIEF_CHARS = 256

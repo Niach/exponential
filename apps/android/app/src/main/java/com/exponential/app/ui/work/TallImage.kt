@@ -76,7 +76,7 @@ internal suspend fun loadTallImageBytes(context: Context, attachmentId: String):
         val onDisk = runCatching { if (file.isFile && file.length() > 0) file.readBytes() else null }.getOrNull()
         val bytes = onDisk ?: run {
             val points = tallImageEntryPoint(context)
-            val accountId = points.authRepository().activeAccountId.value
+            val accountId = points.authRepository().defaultAccountId.value
                 ?: throw TrpcException("Sign in to view this file.")
             points.attachmentsApi()
                 .download(accountId, "/api/attachments/$attachmentId")

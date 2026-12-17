@@ -1,0 +1,5 @@
+- Needs you is a column of decision cards you answer in place
+- Code blocks in chat scroll sideways and have a copy button
+- Design systems in the sidebar and the New list
+- Uses much less memory on large accounts
+- Owners can rename teams, boards and issue prefixes; old links keep working

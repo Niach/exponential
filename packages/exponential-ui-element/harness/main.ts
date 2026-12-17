@@ -93,7 +93,7 @@ type InputEvent = Parameters<NonNullable<HostPlugin[`onInput`]>>[0]
 type Waitable<T> = T & { waitUntil: (promise: Promise<unknown>) => void }
 
 /** The element's settable surface (properties, camelCase). */
-type SurfaceProps = Partial<Pick<ExponentialSurfaceElement, `surface` | `root` | `templates` | `data` | `theme` | `mode` | `direction` | `width` | `height` | `locale` | `surfaceId` | `plugin` | `measure` | `viewportHeight` | `states` | `forcedStates` | `readOnly` | `formFactor`>>
+type SurfaceProps = Partial<Pick<ExponentialSurfaceElement, `surface` | `root` | `templates` | `data` | `theme` | `mode` | `contrast` | `direction` | `width` | `height` | `locale` | `surfaceId` | `plugin` | `measure` | `viewportHeight` | `states` | `forcedStates` | `readOnly` | `formFactor`>>
 
 /** A new `<exponential-surface>` with `props` set as properties (before it
  *  is attached: the element paints on connect). Undefined values stay unset. */
@@ -386,6 +386,9 @@ interface MountOptions {
   readOnly?: boolean
   /** #EXP-2685: the host's forced states (browser/row-reveal.test.ts). */
   forced?: Record<string, string[]>
+  /** #EDE-301 (focus-ring): the mode and contrast (default light, normal). */
+  mode?: `light` | `dark`
+  contrast?: `normal` | `high`
 }
 const frames = (n = 2) =>
   new Promise<void>((resolve) => {
@@ -411,7 +414,7 @@ function Mount(): Node {
     const base = options.theme ?? `neutral`
     const theme = options.hairline === undefined ? base : ({ $schema: THEME_SCHEMA_ID, id: `hairline`, name: `Hairline`, extends: base, tokens: { control: { hairline: options.hairline } } } as never)
     const box = remount()
-    const el = surfaceEl({ surfaceId: `m`, root, templates, data: options.data, theme, mode: `light`, width: options.width ?? `100%`, direction: options.dir, readOnly: options.readOnly, forcedStates: options.forced, plugin: { icons: harnessIcons } })
+    const el = surfaceEl({ surfaceId: `m`, root, templates, data: options.data, theme, mode: options.mode ?? `light`, contrast: options.contrast ?? `normal`, width: options.width ?? `100%`, direction: options.dir, readOnly: options.readOnly, forcedStates: options.forced, plugin: { icons: harnessIcons } })
     onAction(el, (e) => void window.__xuiLog.push({ action: e.name, context: e.context }))
     window.__xuiHandle = () => el.handle
     box.appendChild(el)

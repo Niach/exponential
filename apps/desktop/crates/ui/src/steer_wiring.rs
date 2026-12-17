@@ -60,6 +60,14 @@ pub(crate) fn runtime(cx: &App) -> Option<Arc<SteerRuntime>> {
     cx.try_global::<SteerRuntimeGlobal>().map(|g| g.0.clone())
 }
 
+/// The steer runtime alone, for a test that starts an engine.
+#[cfg(test)]
+pub(crate) fn install_runtime_for_test(cx: &mut App) {
+    if !cx.has_global::<SteerRuntimeGlobal>() {
+        cx.set_global(SteerRuntimeGlobal(SteerRuntime::new().expect("the steer runtime")));
+    }
+}
+
 /// Stand up the steer subsystem. Called ONCE from the app bootstrap, after the
 /// `Store` + `AuthContext` globals are set and before the session bootstrap
 /// connects an account (so the control-channel infra is ready).
@@ -232,9 +240,10 @@ pub fn start_control_channel(account: &api::Account, cx: &mut App) {
             &cx.background_executor(),
         );
         let _ = cx.update(|cx| {
-            // The probe raced a sign-out/switch: starting a socket for a
-            // no-longer-active account would leak it past its stop call.
-            if queries::active_account(cx).map(|account| account.id)
+            // The probe raced a sign-out: starting a socket for an account
+            // no longer signed in would leak it past its stop call.
+            // #EXP-2782: the login's socket, whatever the app shows.
+            if queries::login_account(cx).map(|account| account.id)
                 != Some(account_id.clone())
             {
                 return;
@@ -345,7 +354,8 @@ pub fn stop_control_channel(account_id: &str, cx: &mut App) {
 /// `nothing_installed()` flips (EXP-367: the last agent CLI vanishing takes
 /// the device offline for remote start; installing the first brings it back).
 pub fn refresh_device_advertisement(cx: &mut App) {
-    let Some(account) = queries::active_account(cx).filter(|a| !a.is_local()) else {
+    // #EXP-2782: the login's advertisement, whatever the app shows.
+    let Some(account) = queries::login_account(cx) else {
         return;
     };
     let Some(hub) = coding_flow::CodingHub::global_ref(cx) else {
@@ -507,7 +517,7 @@ fn register_device(
     // EXP-481: the local defaults ride as a first-ever SEED (server-side no-op
     // once the column is set); the device-sync beat reconciles the response
     // copy within one interval, so it is deliberately dropped here.
-    let launch_defaults = serde_json::to_value(coding::defaults_wire(settings))
+    let launch_defaults = serde_json::to_value(coding::seed_defaults_wire(settings))
         .expect("defaults serialize cannot fail");
     // EXP-1196: the readiness block, always on register (once the doctor
     // probe has landed). NEW-78: its microphone row probes the OS, so it is
@@ -573,7 +583,7 @@ fn register_device(
 pub(crate) fn personal_key(cx: &App) -> Option<String> {
     cx.try_global::<AuthContext>()
         .map(|auth| auth.data_dir.clone())
-        .zip(queries::active_account(cx))
+        .zip(queries::login_account(cx))
         .and_then(|(data_dir, account)| {
             api::token_store::TokenStore::new(data_dir).get(
                 &account.id,
@@ -587,7 +597,7 @@ pub(crate) fn personal_key(cx: &App) -> Option<String> {
 /// it. `None` (a local or own start) is never foreign.
 pub(crate) fn foreign_host(started_by_id: Option<&str>, cx: &App) -> bool {
     started_by_id.is_some_and(|requester| {
-        queries::active_account(cx)
+        queries::login_account(cx)
             .map(|account| account.user_id)
             .as_deref()
             != Some(requester)

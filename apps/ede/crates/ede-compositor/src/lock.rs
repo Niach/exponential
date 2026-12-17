@@ -234,8 +234,9 @@ impl SessionLockHandler for Ede {
         let Some(output) = Output::from_resource(&wl_output) else { return };
         let LockState::Locked(l) = &mut self.lock else { return };
         if surface.ext_session_lock() == &l.lock {
-            if let Some(mode) = output.current_mode() {
-                let size = mode.size.to_f64().to_logical(output.current_scale().fractional_scale()).to_i32_round::<i32>();
+            // #EDE-317: the logical size, turned as the output is.
+            if let Some(size) = crate::backend::upright_size(&output) {
+                let size = smithay::utils::Size::<i32, smithay::utils::Physical>::from(size).to_f64().to_logical(output.current_scale().fractional_scale()).to_i32_round::<i32>();
                 surface.with_pending_state(|s| s.size = Some((size.w as u32, size.h as u32).into()));
             }
             surface.send_configure();

@@ -307,3 +307,140 @@ fn a_panel_takes_its_own_outputs_scale() {
     // 120 = 1.0 in wp_fractional_scale's units.
     assert_eq!(c.preferred_scale(&layer.surface), Some(240));
 }
+
+fn turn(h: &Harness, name: &str, transform: &str) -> Result<(), ede_protocol::Error> {
+    h.ipc().set_output_with(name, &ede_protocol::OutputSet { transform: Some(transform.into()), ..Default::default() })
+}
+
+fn make_primary(h: &Harness, name: &str) {
+    h.ipc().set_output_with(name, &ede_protocol::OutputSet { primary: Some(true), ..Default::default() }).unwrap();
+}
+
+/// The outputs whose layer maps hold a layer surface of `namespace`.
+fn layer_outputs(h: &Harness, namespace: &'static str) -> Vec<String> {
+    h.with(move |ede| ede.desk.space.outputs().filter(|o| smithay::desktop::layer_map_for_output(o).layers().any(|l| l.namespace() == namespace)).map(|o| o.name()).collect())
+}
+
+/// #EDE-317: a quarter-turned output lies on its side (as wide as its mode
+/// is high), its neighbour closes ranks beside it, `list_outputs` says so,
+/// and turning it back puts both where they were.
+#[test]
+fn a_quarter_turned_output_is_laid_out_on_its_side() {
+    let h = harness(&[(1920, 1080), (1280, 800)]);
+    turn(&h, "HEADLESS-1", "90").unwrap();
+    assert_eq!(outputs(&h), [rect(0, 0, 1080, 1920), rect(1080, 0, 1280, 800)]);
+    let info = h.ipc().outputs().unwrap();
+    assert_eq!((info[0].width, info[0].height, info[0].transform.as_deref()), (1080, 1920, Some("90")));
+    assert_eq!(info[1].transform, None, "upright says nothing");
+    turn(&h, "HEADLESS-1", "180").unwrap();
+    assert_eq!(outputs(&h), [rect(0, 0, 1920, 1080), rect(1920, 0, 1280, 800)]);
+    turn(&h, "HEADLESS-1", "normal").unwrap();
+    assert_eq!(h.ipc().outputs().unwrap()[0].transform, None);
+    let wrong = turn(&h, "HEADLESS-1", "45").unwrap_err();
+    assert!(matches!(&wrong, ede_protocol::Error::Failed(f) if f.code == ede_protocol::ErrorCode::Invalid), "{wrong:?}");
+}
+
+/// #EDE-317: a rotated output's capture comes out upright, at the turned
+/// size: a window in its top-left corner is in the capture's top-left.
+#[test]
+fn a_rotated_outputs_capture_is_upright() {
+    let h = harness(&[(800, 600)]);
+    let mut c = Session::connect(h.connect());
+    open(&h, &mut c, "w", RED);
+    turn(&h, "HEADLESS-1", "90").unwrap();
+    h.with(|ede| {
+        let w = window(ede, "w");
+        ede.relocate_window(&w, (0, 0).into());
+    });
+    let g = geometry(&h, "w");
+    assert!(g.loc.x < 100 && g.loc.y < 100, "{g:?}");
+    let frame = h.capture(0);
+    assert_eq!((frame.width, frame.height), (600, 800));
+    assert_eq!(frame.at(g.loc.x + 20, g.loc.y + 20), RED);
+    assert_ne!(frame.at(590, 790), RED, "the bottom right is the desktop");
+    assert_ne!(frame.at(590, 20), RED, "the window is not turned onto the top right");
+}
+
+/// #EDE-318: the primary output takes the layer surfaces that named no
+/// output (the taskbar goes along), new ones open there, and handing it
+/// back returns them to the first output.
+#[test]
+fn the_taskbar_follows_the_primary_output() {
+    use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::Anchor;
+    let h = harness(&[(1280, 800), (1920, 1080)]);
+    let mut c = Session::connect(h.connect());
+    c.roundtrip();
+    let panel = c.layer("panel", Anchor::Bottom | Anchor::Left | Anchor::Right, (0, 48), 48);
+    c.draw_layer(&panel, BLUE);
+    assert_eq!(layer_outputs(&h, "panel"), ["HEADLESS-1"]);
+    let info = h.ipc().outputs().unwrap();
+    assert_eq!(info.iter().map(|o| o.primary).collect::<Vec<_>>(), [true, false], "the first output until one is made primary");
+
+    make_primary(&h, "HEADLESS-2");
+    assert_eq!(layer_outputs(&h, "panel"), ["HEADLESS-2"]);
+    wait_for(&mut c, |c| c.state.layers[panel.index].size == (1920, 48));
+    assert_eq!(h.ipc().outputs().unwrap().iter().map(|o| o.primary).collect::<Vec<_>>(), [false, true]);
+    let osd = c.layer("osd", Anchor::Top, (200, 40), 0);
+    c.draw_layer(&osd, RED);
+    assert_eq!(layer_outputs(&h, "osd"), ["HEADLESS-2"]);
+    assert_eq!(h.with(|ede| ede.primary_output().map(|o| o.name())), Some("HEADLESS-2".into()));
+
+    h.ipc().set_output_with("HEADLESS-2", &ede_protocol::OutputSet { primary: Some(false), ..Default::default() }).unwrap();
+    assert_eq!(layer_outputs(&h, "panel"), ["HEADLESS-1"]);
+    assert_eq!(layer_outputs(&h, "osd"), ["HEADLESS-1"]);
+    wait_for(&mut c, |c| c.state.layers[panel.index].size == (1280, 48));
+}
+
+/// #EDE-318: the windows of an unplugged output reopen on the primary one.
+#[test]
+fn a_lost_window_reopens_on_the_primary_output() {
+    let h = harness(&[(1280, 800), (1280, 800), (1280, 800)]);
+    let mut c = Session::connect(h.connect());
+    make_primary(&h, "HEADLESS-3");
+    open(&h, &mut c, "lost", RED);
+    assert!(rect(0, 0, 1280, 800).contains(geometry(&h, "lost").loc), "opened where the pointer is");
+    h.with_backend(|ede, headless| headless.remove_output(ede, 0));
+    let third = h.with(|ede| {
+        let o = ede.output_named("HEADLESS-3").unwrap();
+        ede.desk.space.output_geometry(&o).unwrap()
+    });
+    let g = geometry(&h, "lost");
+    assert!(third.contains(g.loc + smithay::utils::Point::<i32, Logical>::from((g.size.w / 2, g.size.h / 2))), "{g:?} on {third:?}");
+}
+
+/// #EDE-317/318: `[[outputs]] transform` and `primary` apply as an output
+/// comes, and again on a reload.
+#[test]
+fn configured_rotation_and_primary_apply_at_hotplug_and_reload() {
+    let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
+    let mut config = Config::default();
+    config.windows.panel_margin = 0;
+    config.outputs = vec![ede_compositor::config::OutputSettings { name: "HEADLESS-2".into(), transform: Some("270".into()), primary: true, ..Default::default() }];
+    let h = Harness::start(config, &[(1280, 800), (1920, 1080)]);
+    assert_eq!(outputs(&h), [rect(0, 0, 1280, 800), rect(1280, 0, 1080, 1920)]);
+    let info = h.ipc().outputs().unwrap();
+    assert_eq!((info[1].transform.as_deref(), info[1].primary, info[0].primary), (Some("270"), true, false));
+    // Turned and handed back by hand, a reload puts the file's back.
+    turn(&h, "HEADLESS-2", "normal").unwrap();
+    make_primary(&h, "HEADLESS-1");
+    h.with(|ede| ede.apply_output_settings());
+    let info = h.ipc().outputs().unwrap();
+    assert_eq!((info[1].transform.as_deref(), info[1].primary, info[0].primary), (Some("270"), true, false));
+}
+
+/// #EDE-317: turning an output narrower slides a window whose middle stays
+/// on it back inside, by as little as it takes (the Settings window that
+/// asked "Keep these display settings?" stays whole).
+#[test]
+fn a_window_cut_off_by_a_rotation_slides_back_inside() {
+    let h = harness(&[(1920, 1080)]);
+    let mut c = Session::connect(h.connect());
+    open(&h, &mut c, "settings", BLUE);
+    h.with(|ede| {
+        let w = window(ede, "settings");
+        ede.move_window(&w, (700, 100).into(), false);
+    });
+    turn(&h, "HEADLESS-1", "90").unwrap();
+    assert_eq!(outputs(&h), [rect(0, 0, 1080, 1920)]);
+    assert_eq!(geometry(&h, "settings"), rect(680, 100, 400, 300));
+}

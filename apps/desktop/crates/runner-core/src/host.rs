@@ -30,7 +30,7 @@ pub fn live_pid(path: &Path) -> Option<u32> {
 
 /// Whether `pid` is a live process of this binary.
 pub fn is_live(pid: u32) -> bool {
-    pid_alive(pid) && pid_is_exponential(pid)
+    pid_alive(pid) && pid_is_runner(pid)
 }
 
 #[cfg(unix)]
@@ -65,17 +65,25 @@ fn pid_alive(pid: u32) -> bool {
         .any(|line| line.split_whitespace().any(|field| field == wanted))
 }
 
-/// Best-effort process-identity probe: does `pid` run an executable named
-/// `exponential`? Fails OPEN (true) when the identity cannot be read — a
+/// The names the runner's binary is started under: `arcd` is a link to
+/// `exponential` (#EXP-2807), and Linux names a process after the link.
+const RUNNER_NAMES: [&str; 2] = ["exponential", "arcd"];
+
+fn is_runner_name(name: &str) -> bool {
+    RUNNER_NAMES.contains(&name)
+}
+
+/// Best-effort process-identity probe: does `pid` run the runner's binary
+/// ([`RUNNER_NAMES`])? Fails OPEN (true) when the identity cannot be read — a
 /// pid racing its own exit or a /proc-less mount must keep the conservative
 /// "a daemon is already running" behavior, never yield two daemons.
-fn pid_is_exponential(pid: u32) -> bool {
+fn pid_is_runner(pid: u32) -> bool {
     #[cfg(target_os = "linux")]
     {
-        // /proc/<pid>/comm is the executable name truncated to 15 bytes —
-        // "exponential" (11) fits whole.
+        // /proc/<pid>/comm is the executable name truncated to 15 bytes:
+        // both names fit whole.
         match std::fs::read_to_string(format!("/proc/{pid}/comm")) {
-            Ok(comm) => comm.trim() == "exponential",
+            Ok(comm) => is_runner_name(comm.trim()),
             Err(_) => true,
         }
     }
@@ -95,7 +103,7 @@ fn pid_is_exponential(pid: u32) -> bool {
         let path = String::from_utf8_lossy(&buf[..len as usize]).into_owned();
         Path::new(&path)
             .file_name()
-            .is_none_or(|name| name == "exponential")
+            .is_none_or(|name| name.to_str().is_some_and(is_runner_name))
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
@@ -131,5 +139,18 @@ pub fn heal_deleted_suffix(path: std::path::PathBuf) -> std::path::PathBuf {
         healed
     } else {
         path
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_runner_answers_to_both_its_names() {
+        assert!(is_runner_name("exponential"));
+        assert!(is_runner_name("arcd"));
+        assert!(!is_runner_name("exponential-app"));
+        assert!(!is_runner_name("bash"));
     }
 }

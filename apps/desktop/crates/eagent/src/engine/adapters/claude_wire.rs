@@ -75,6 +75,9 @@ pub struct ClaudeArgs<'a> {
     /// a user `defaultMode: auto` never walls a plan run behind the
     /// classifier).
     pub settings: Option<&'a Path>,
+    /// `--setting-sources`: which settings files the CLI reads; `None` = its
+    /// own choice (user, project and local).
+    pub setting_sources: Option<&'a str>,
     pub add_dirs: &'a [std::path::PathBuf],
     /// #EXP-1658: the session's team skills folder, emitted as one more
     /// `--add-dir` right after [`Self::add_dirs`] (before
@@ -107,6 +110,7 @@ impl Default for ClaudeArgs<'_> {
             mcp_config: None,
             strict_mcp_config: false,
             settings: None,
+            setting_sources: None,
             add_dirs: &[],
             skills_dir: None,
             disallowed_tools: &[],
@@ -197,6 +201,10 @@ pub fn claude_argv(args: &ClaudeArgs<'_>) -> Vec<String> {
     if let Some(settings) = args.settings {
         push("--settings");
         push(&settings.display().to_string());
+    }
+    if let Some(sources) = args.setting_sources {
+        push("--setting-sources");
+        push(sources);
     }
     for dir in args.add_dirs {
         push("--add-dir");

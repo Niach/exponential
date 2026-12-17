@@ -963,9 +963,14 @@ pub(crate) fn runner_inline_notice(nid: &str, notice: model::RunnerNotice) -> Va
 pub(crate) fn runner_tree(runner: &RunnerModel) -> Value {
     let id = model::runner_test_id;
     let copy = model::runner_copy;
-    let disabled = !runner.owner;
     let (kind, platform) = (runner.kind.as_deref(), runner.platform.as_deref());
-    let switch_disabled = disabled || (model::runner_unsupported(kind, platform) && !runner.settings.enabled);
+    // #EXP-2816: a device that can't run CI (its runner off) gets one muted
+    // line instead of the section.
+    if model::runner_unsupported(kind, platform) && !runner.settings.enabled {
+        return json!({"id": id("section"), "component": "Text", "props": {"text": copy("unavailable"), "variant": "muted"}});
+    }
+    let disabled = !runner.owner;
+    let switch_disabled = disabled;
     let mut children = Vec::new();
     if let Some(notice) = model::runner_notice(&runner.client, &runner.caps, kind, platform) {
         children.push(runner_inline_notice("runner-notice", notice));
@@ -1288,6 +1293,23 @@ pub(crate) fn runner_specimen_input() -> RunnerInput {
     }
 }
 
+/// #EXP-2816: runner-settings.json `specimen.unsupported` (its runner off).
+pub(crate) fn runner_unsupported_specimen_input() -> RunnerInput {
+    let specimen = &model::RUNNER_SETTINGS["specimen"];
+    let device = &specimen["unsupported"];
+    let row: DeviceRow = serde_json::from_value(json!({
+        "id": "d2",
+        "device_id": "d2",
+        "label": "",
+        "kind": device["kind"],
+        "platform": device["platform"],
+        "caps": device["caps"],
+        "runner": null,
+    }))
+    .expect("the unsupported specimen device hydrates");
+    RunnerInput { device: row, owner: specimen["owner"].as_bool().unwrap_or(true), specimen: true }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1441,5 +1463,24 @@ mod tests {
         let input = runner_specimen_input();
         assert!(input.owner);
         assert_eq!(model::runner_settings(input.device.runner.as_ref()).slots, 2);
+    }
+
+    /// #EXP-2816: the desktop app on Windows, its runner off = one muted line.
+    #[test]
+    fn an_unsupported_device_is_one_muted_line() {
+        let input = runner_unsupported_specimen_input();
+        let runner = RunnerModel {
+            client: "desktop".into(),
+            caps: input.device.cap_ids(),
+            kind: input.device.kind.clone(),
+            platform: input.device.platform.clone(),
+            settings: model::runner_settings(None),
+            owner: input.owner,
+            refused: false,
+        };
+        assert_eq!(
+            runner_tree(&runner),
+            json!({"id": "runner-settings", "component": "Text", "props": {"text": "CI is only available on Linux.", "variant": "muted"}})
+        );
     }
 }

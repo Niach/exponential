@@ -232,6 +232,7 @@ struct TabletSidebar: View {
     @Environment(\.accountId) private var accountId
     @Environment(\.pushRoute) private var pushRoute
     @Environment(\.toaster) private var toaster
+    @Environment(\.accountScopes) private var scopes
     @State private var now = Date()
     @State private var addDevice = false
     /// #EXP-2172 (nav-badges.json `ci`): the CI row's badge.
@@ -264,6 +265,12 @@ struct TabletSidebar: View {
                                     }
                                 }
                             ))])
+                        }
+                        // #EXP-2782: every other signed-in server's teams,
+                        // each row opening in that server's account.
+                        ForEach(scopes?.others.filter { !$0.teamState.teams.isEmpty } ?? [], id: \.accountId) { models in
+                            ServerTeamsSection(teams: models.teamState.orderedTeams, compact: true)
+                                .accountScope(models.accountId)
                         }
                         if !activeRows.isEmpty {
                             section(SessionTree.ListCopy.rail, rows: activeSessionRows)
@@ -312,11 +319,24 @@ struct TabletSidebar: View {
 
     // MARK: - Entries
 
+    /// #EXP-2782: every signed-in server's Needs you rows (the page lists them all).
     private var needsYouCount: Int {
-        lists.needsYouCounts(
-            me: deps.auth.userId, now: now,
-            installs: deps.installTrust.snapshot(deps.auth.activeAccountId ?? "").waitingRows
-        ).total
+        NavBadges.appIconBadge([
+            lists.needsYouCounts(
+                me: deps.auth.userId(forAccountId: accountId), now: now,
+                installs: deps.installTrust.snapshot(accountId).waitingRows
+            ).total,
+        ] + (scopes?.others ?? []).map { models in
+            models.sessionLists.needsYouCounts(
+                me: deps.auth.userId(forAccountId: models.accountId), now: now,
+                installs: deps.installTrust.snapshot(models.accountId).waitingRows
+            ).total
+        })
+    }
+
+    /// #EXP-2782: the Chats entry counts every signed-in server's chats.
+    private var chatsBadge: NavBadges.Value {
+        NavBadges.sumBadges([lists.chatsBadge] + (scopes?.others ?? []).map(\.sessionLists.chatsBadge))
     }
 
     @ViewBuilder
@@ -327,7 +347,7 @@ struct TabletSidebar: View {
                 glyph(AppIcons.navNeedsYou, color: DesignTokens.Semantic.yellow)
             }
         }
-        row(.chats, title: Chats.Copy.Headers.chats, badge: lists.chatsBadge) {
+        row(.chats, title: Chats.Copy.Headers.chats, badge: chatsBadge) {
             glyph(AppIcons.navChats)
         }
         row(.devices, title: Chats.Copy.Headers.devices) { glyph(AppIcons.navDevices) }

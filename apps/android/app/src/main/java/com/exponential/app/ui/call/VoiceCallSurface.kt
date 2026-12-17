@@ -516,7 +516,15 @@ class AgentCallViewModel @Inject constructor(
     holder: DatabaseHolder,
     private val voiceApi: VoiceApi,
     private val controller: VoiceCallController,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+
 
     data class Target(val target: VoiceCall.Target, val language: String?) {
         val availability: VoiceCall.Availability get() = target.availability
@@ -526,7 +534,7 @@ class AgentCallViewModel @Inject constructor(
 
     private val agentId = MutableStateFlow<String?>(null)
 
-    private val db = accountDatabaseFlow(auth, holder)
+    private val db = accountDatabaseFlow(screenAccountId, holder)
 
     private val devices = db.scopedQuery(emptyList()) { it.deviceDao().observeAll() }.map { it.listed() }
 
@@ -535,7 +543,7 @@ class AgentCallViewModel @Inject constructor(
         if (id == null) flowOf(null) else db.scopedQuery(null) { it.agentDefinitionDao().observeById(id) }
     }
 
-    val target: StateFlow<Target> = combine(settings, agent, devices, auth.userId, DeviceLiveness.ticker()) { s, a, rows, me, now ->
+    val target: StateFlow<Target> = combine(settings, agent, devices, screenUserId, DeviceLiveness.ticker()) { s, a, rows, me, now ->
         val agentDevice = a?.let { it.runnerDefaults.deviceId ?: it.deviceId }?.ifEmpty { null }
         Target(
             target = VoiceCall.callTarget(phoneCallInput(s, agentDevice, rows, me, now)),
@@ -549,7 +557,7 @@ class AgentCallViewModel @Inject constructor(
     }
 
     fun refresh() {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         viewModelScope.launch {
             runCatching { voiceApi.get(accountId) }.onSuccess { settings.value = it }
         }
@@ -559,12 +567,12 @@ class AgentCallViewModel @Inject constructor(
 
     fun start(agentId: String, agentName: String, agentIcon: String?, agentColor: String?) {
         val t = target.value
-        controller.start(agentId, agentName, t.target.name.orEmpty(), t.language, agentIcon, agentColor, t.target.fallback)
+        controller.start(agentId, agentName, t.target.name.orEmpty(), t.language, agentIcon, agentColor, t.target.fallback, screenAccountId.value)
     }
 
     fun permissionDenied() {
         val t = target.value
-        controller.permissionDenied(t.target.name.orEmpty(), t.language)
+        controller.permissionDenied(t.target.name.orEmpty(), t.language, screenAccountId.value)
     }
 
     companion object {

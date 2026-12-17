@@ -564,7 +564,7 @@ pub fn hostname() -> String {
     // conhost on Windows (inlined — `api` doesn't depend on the terminal
     // crate's shared `background_command`).
     #[allow(unused_mut)]
-    let mut command = std::process::Command::new("hostname");
+    let mut command = eagent::process::background_command(eagent::process::system_tool("hostname"));
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

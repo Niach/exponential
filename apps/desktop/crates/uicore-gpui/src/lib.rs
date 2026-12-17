@@ -167,12 +167,37 @@ pub struct Region {
 pub struct Pushed {
     roots: std::collections::BTreeSet<String>,
     last: HashMap<String, Value>,
+    /// #EDE-316: the feed's roots this view may not have
+    /// ([`Surfaces::withhold`]): never pushed, whatever the document binds.
+    hidden: std::collections::BTreeSet<String>,
 }
 
 impl Pushed {
     /// For a document of `source` (its JSON as written).
     pub fn for_source(source: &Value) -> Self {
-        Self { roots: bound_roots(source), last: HashMap::new() }
+        Self { roots: bound_roots(source), last: HashMap::new(), hidden: Default::default() }
+    }
+
+    /// The same, never given the roots in `hidden` (#EDE-316).
+    pub fn hiding(mut self, hidden: std::collections::BTreeSet<String>) -> Self {
+        self.hidden = hidden;
+        self
+    }
+
+    /// The roots this view may not have.
+    pub fn hidden(&self) -> Vec<String> {
+        self.hidden.iter().cloned().collect()
+    }
+
+    /// `feed` without the roots this view may not have.
+    pub fn visible(&self, feed: &Feed) -> Feed {
+        let mut out = feed.clone();
+        for (path, _) in feed.entries() {
+            if self.hidden.contains(root_of(path)) {
+                out.remove(path);
+            }
+        }
+        out
     }
 
     /// The paths of `feed` this view binds whose value moved since the last
@@ -180,7 +205,7 @@ impl Pushed {
     pub fn changes(&mut self, feed: &Feed) -> Vec<(String, Value)> {
         let mut out = Vec::new();
         for (path, value) in feed.entries() {
-            if !self.roots.contains(root_of(path)) || self.last.get(path) == Some(value) {
+            if !self.roots.contains(root_of(path)) || self.hidden.contains(root_of(path)) || self.last.get(path) == Some(value) {
                 continue;
             }
             self.last.insert(path.to_string(), value.clone());
@@ -534,13 +559,32 @@ pub struct Surfaces {
     /// #EDE-273: the window documents the person closed from their frame
     /// since the last [`Surfaces::reap_closed`].
     closed: Rc<RefCell<Vec<String>>>,
+    /// #EDE-316: feed roots only the documents a rule allows see
+    /// ([`Surfaces::withhold`]).
+    withheld: Vec<(String, Sees)>,
     /// [`Surfaces::set_hosted_room`].
     hosted_room: Option<f32>,
 }
 
+/// Whether a document may see a withheld feed root.
+pub type Sees = Rc<dyn Fn(&Document) -> bool>;
+
 impl Surfaces {
     pub fn new(host: Box<dyn ShellHost>, theme: std::sync::Arc<ResolvedTheme>, plugin_for: PluginFor, on_frame: OnFrame, app_id: &str) -> Self {
-        Self { host, theme, plugin_for, on_frame, app_id: app_id.into(), open: HashMap::new(), hosted: HashMap::new(), hosted_sizes: HashMap::new(), hosted_anchors: HashMap::new(), closed: Rc::default(), hosted_room: None }
+        Self { host, theme, plugin_for, on_frame, app_id: app_id.into(), open: HashMap::new(), hosted: HashMap::new(), hosted_sizes: HashMap::new(), hosted_anchors: HashMap::new(), closed: Rc::default(), withheld: Vec::new(), hosted_room: None }
+    }
+
+    /// #EDE-316: the feed's `root` (`/personOnly`) reaches only the
+    /// documents `sees` allows, checked again at every (re)load of a
+    /// document: every other view never gets it, bound or not.
+    pub fn withhold(&mut self, root: &str, sees: Sees) {
+        self.withheld.push((root.trim_start_matches('/').to_string(), sees));
+    }
+
+    /// What `doc` may see of the feed's roots: a fresh [`Pushed`].
+    fn pushed_for(&self, doc: &Document) -> Pushed {
+        let hidden = self.withheld.iter().filter(|(_, sees)| !sees(doc)).map(|(root, _)| root.clone()).collect();
+        Pushed::for_source(&doc.source).hiding(hidden)
     }
 
     pub fn is_open(&self, name: &str) -> bool {
@@ -625,8 +669,9 @@ impl Surfaces {
         let on_frame = self.on_frame.clone();
         let doc_name = doc.name.clone();
         let doc = doc.clone();
-        let feed = feed.clone();
-        let (source, feed_now) = (doc.source.clone(), feed.clone());
+        let mut pushed = self.pushed_for(&doc);
+        let feed = pushed.visible(feed);
+        let feed_now = feed.clone();
         let view_out: Rc<RefCell<Option<Entity<SurfaceView>>>> = Rc::new(RefCell::new(None));
         let out = view_out.clone();
         let input: Option<InputRegion> = clips_input(&doc).then(Default::default);
@@ -691,7 +736,6 @@ impl Surfaces {
         );
         match opened {
             Ok(handle) => view_out.borrow().clone().map(|view| {
-                let mut pushed = Pushed::for_source(&source);
                 pushed.given_all(&feed_now);
                 Region { name: doc_name, handle, view, pushed: Rc::new(RefCell::new(pushed)), input, panel }
             }),
@@ -894,12 +938,14 @@ impl Surfaces {
         let digest = doc.digest.clone();
         let n = doc.name.clone();
         let on_frame = self.on_frame.clone();
-        let feed = feed.clone();
+        let pushed = self.pushed_for(doc);
+        let feed = pushed.visible(feed);
+        let hidden = pushed.hidden();
         let doc = doc.clone();
-        *region.pushed.borrow_mut() = Pushed::for_source(&doc.source);
+        *region.pushed.borrow_mut() = pushed;
         region.pushed.borrow_mut().given_all(&feed);
         let _ = region.handle.update(cx, |_, window, cx| {
-            region.view.update(cx, |v, cx| load(v, &doc, &feed, cx));
+            region.view.update(cx, |v, cx| load_hiding(v, &doc, &feed, &hidden, cx));
             window.on_next_frame(move |_, _| on_frame(&n, &digest));
         });
         true
@@ -913,17 +959,19 @@ impl Surfaces {
         let SurfaceHeader::Layer { exclusive_zone, .. } = &doc.surface else { return false };
         let zone = *exclusive_zone;
         let bounds = layer_bounds(&doc.surface);
-        let feed = feed.clone();
+        let pushed = self.pushed_for(doc);
+        let feed = pushed.visible(feed);
+        let hidden = pushed.hidden();
         let doc = doc.clone();
         // The reload gives the view the whole feed: what it was given starts over.
-        *region.pushed.borrow_mut() = Pushed::for_source(&doc.source);
+        *region.pushed.borrow_mut() = pushed;
         region.pushed.borrow_mut().given_all(&feed);
         let _ = region.handle.update(cx, |_, window, cx| {
             window.resize(bounds.size);
             if zone != 0 {
                 window.set_exclusive_zone(px(zone as f32));
             }
-            region.view.update(cx, |v, cx| load(v, &doc, &feed, cx));
+            region.view.update(cx, |v, cx| load_hiding(v, &doc, &feed, &hidden, cx));
         });
         true
     }
@@ -1020,6 +1068,17 @@ pub fn follow_chat(view: &mut SurfaceView, cx: &mut gpui::Context<SurfaceView>) 
     view.keep_list_place(CHAT_SCROLL, true, 0, cx);
 }
 
+/// [`load`] into a view that may hold what an earlier document was given
+/// (a redraw reuses the view, #EDE-316): each root in `hidden` is emptied
+/// first, so an edited document never finds what its trusted predecessor
+/// was fed.
+pub fn load_hiding(view: &mut SurfaceView, doc: &Document, feed: &Feed, hidden: &[String], cx: &mut gpui::Context<SurfaceView>) {
+    for root in hidden {
+        let _ = view.set_data(&format!("/{root}"), None, cx);
+    }
+    load(view, doc, feed, cx);
+}
+
 /// The document's tree and data into a view, then the feed on top.
 pub fn load(view: &mut SurfaceView, doc: &Document, feed: &Feed, cx: &mut gpui::Context<SurfaceView>) {
     if let Some(obj) = doc.data.as_ref().and_then(Value::as_object) {
@@ -1081,6 +1140,24 @@ mod tests {
         let moved: Vec<String> = pushed.changes(&feed).into_iter().map(|(p, _)| p).collect();
         assert_eq!(moved, vec!["/time".to_string()]);
         assert!(pushed.changes(&feed).is_empty(), "given once");
+    }
+
+    /// #EDE-316: a withheld root never reaches a view, on load or after,
+    /// even one whose document binds it.
+    #[test]
+    fn a_hidden_root_is_never_given() {
+        let source = serde_json::json!({"a": {"@path": "/personOnly/secrets/files"}, "b": {"@path": "/time"}});
+        let mut pushed = Pushed::for_source(&source).hiding(["personOnly".to_string()].into());
+        let mut feed = Feed::new();
+        feed.set("/personOnly", serde_json::json!({"secrets": {"files": []}}));
+        feed.set("/time", serde_json::json!("12:00"));
+        let visible = pushed.visible(&feed);
+        assert!(visible.get("/personOnly").is_none() && visible.get("/time").is_some());
+        pushed.given_all(&visible);
+        feed.set("/personOnly", serde_json::json!({"secrets": {"files": ["a"]}}));
+        assert!(pushed.changes(&feed).is_empty(), "the hidden root moved, nothing given");
+        let mut open = Pushed::for_source(&source);
+        assert_eq!(open.changes(&feed).len(), 2, "without the rule both are given");
     }
 
     #[test]

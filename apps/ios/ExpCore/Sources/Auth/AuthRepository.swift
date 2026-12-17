@@ -85,6 +85,48 @@ public final class AuthRepository: @unchecked Sendable {
         return urlString.flatMap { URL(string: $0) }
     }
 
+    /// #EXP-2782 (no active account): every signed-in server shows together and
+    /// a screen works in the account its route names, so identity is read per
+    /// account. An empty or unknown id falls back to the home account (the one
+    /// the sign-in flow last used) — the only account a caller without a route
+    /// can mean.
+    public func account(forId accountId: String) -> ServerAccount? {
+        accounts.first { $0.id == accountId } ?? accounts.first { $0.id == activeAccountId }
+    }
+
+    /// The signed-in user's id on `accountId`'s server (see `account(forId:)`).
+    public func userId(forAccountId accountId: String) -> String? {
+        account(forId: accountId)?.userId
+    }
+
+    /// The signed-in user's email on `accountId`'s server.
+    public func userEmail(forAccountId accountId: String) -> String? {
+        account(forId: accountId)?.userEmail
+    }
+
+    /// The signed-in user's name on `accountId`'s server.
+    public func userName(forAccountId accountId: String) -> String? {
+        account(forId: accountId)?.userName
+    }
+
+    /// Whether the signed-in user is an instance admin on `accountId`'s server.
+    public func isAdmin(forAccountId accountId: String) -> Bool {
+        account(forId: accountId)?.isAdmin ?? false
+    }
+
+    /// The signed-in accounts (a token held), in the stored order: the
+    /// servers every list shows together.
+    public var signedInAccounts: [ServerAccount] {
+        accounts.filter { $0.token != nil }
+    }
+
+    /// The signed-in accounts, the home account first: the order a list over
+    /// every server reads them in (a tie goes to the home account).
+    public var signedInHomeFirst: [ServerAccount] {
+        let signedIn = signedInAccounts
+        return signedIn.filter { $0.id == activeAccountId } + signedIn.filter { $0.id != activeAccountId }
+    }
+
     // MARK: - Token
 
     public func setToken(
@@ -158,7 +200,10 @@ public final class AuthRepository: @unchecked Sendable {
 
     // MARK: - Multi-account
 
-    public func switchAccount(id: String) {
+    /// #EXP-2782: there is no account switch. The home account (the one the
+    /// sign-in flow works on) is restored only when an Add server is
+    /// cancelled before its sign-in finished; no screen ever moves it.
+    public func restoreHomeAccount(id: String) {
         accountStore.setActive(id: id)
         republish()
     }

@@ -1,0 +1,11 @@
+	Added: '/Root'/'Y' [{00000000-0000-0000-0000-000000000015}]
+	Modified: '/Root'/'E1' [{00000000-0000-0000-0000-00000000000a}] (Username, Password, History (Add new modifications to existing entry))
+	Added: '/Root'/'D' [{00000000-0000-0000-0000-00000000000c}]
+	Modified: '/Root'/'We'ird / "ti
+tle"' [{00000000-0000-0000-0000-00000000000f}] (Username, History (Add local modifications to new entry))
+	Moved: '/Root/G/'q'
+z'/'M' [{00000000-0000-0000-0000-00000000000d}] (Previous location: Root)
+	Added: '/Root/G/'q'
+z'/'New 'one'/x' [{00000000-0000-0000-0000-000000000016}]
+	Moved: '/Root/Recycle Bin'/'E2' [{00000000-0000-0000-0000-00000000000b}] (Previous location: Root)
+Database was not modified by merge operation.

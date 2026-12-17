@@ -33,11 +33,23 @@ export interface RemovableAccountRow {
 // credential's state. So a signed-out login offers "Sign in" AND "Remove
 // account".
 
-/** EXP-1137: whether the chip menu offers "Sign out" for this login: it is
- * signed in. A revoked credential (`needs_relogin`) still signs out — that is
- * how the dead credential leaves the machine. */
+/** #EXP-2815: a login with no working credential here — signed out, or one
+ * the device judged `signed_out` / `needs_relogin` (an older device reports
+ * `signedIn: true` beside `health: signed_out` for an expired login). Its one
+ * action is a sign-in. */
+export function accountNeedsSignIn(row: RemovableAccountRow): boolean {
+  return (
+    !row.signedIn ||
+    row.health === `signed_out` ||
+    row.health === `needs_relogin`
+  )
+}
+
+/** EXP-1137: whether the chip menu offers "Sign out" for this login: a
+ * working login only. #EXP-2815: a signed-out or expired one offers "Sign in"
+ * instead — there is nothing left to sign out of. */
 export function canSignOutAccountOn(row: RemovableAccountRow): boolean {
-  return row.signedIn
+  return !accountNeedsSignIn(row)
 }
 
 /** The confirm the destructive entry asks, pinned ×4: it names the login and

@@ -22,6 +22,8 @@
 #   EXP_NO_DAEMON=1     skip the daemon service
 #   EXP_NO_AUTOUPDATE=1 leave auto-update off
 #   EXP_INSTALL_DIR     where the binary goes (default ~/.local/bin)
+#   EXP_ARC=1           only answer your ARC from this machine (#EXP-2807): no
+#                       Exponential account; pairs with the ARC app instead
 
 set -eu
 
@@ -125,6 +127,31 @@ fi
 if ! "$bin" update --auto "$autoupdate" >/dev/null 2>&1; then
   warn "could not turn auto-update $autoupdate — later: $bin update --auto $autoupdate"
   autoupdate="not set"
+fi
+
+# --- ARC only (#EXP-2807) --------------------------------------------------
+# The same binary and daemon, under its second name `arcd`.
+if [ "${EXP_ARC:-}" = "1" ]; then
+  arcd="$INSTALL_DIR/arcd"
+  if [ -L "$arcd" ] || [ ! -e "$arcd" ]; then
+    ln -sfn "$bin" "$arcd"
+  fi
+  if "$bin" arc migrate --dry-run >/dev/null 2>&1; then
+    # Moving a paired arcd stops it: the person's call, not the installer's.
+    say "An older arcd on this machine is paired already. Bring its pairing over with:"
+    say "  $bin arc migrate --dry-run   (what it does)"
+    say "  $bin arc migrate"
+    exit 0
+  fi
+  if ! "$bin" backends list 2>/dev/null | grep -q '[[:space:]]arc[[:space:]]'; then
+    "$bin" arc pair </dev/null || fail "pairing failed — rerun: $bin arc pair"
+  fi
+  if [ "${EXP_NO_DAEMON:-}" != "1" ]; then
+    "$bin" arc install </dev/null || warn "daemon install failed"
+  fi
+  say ""
+  "$bin" arc doctor </dev/null || true
+  exit 0
 fi
 
 # --- Sign in ---------------------------------------------------------------

@@ -32,6 +32,9 @@ emcp = { git = "https://github.com/Niach/exponential", tag = "emcp-v0.2.0" }
 # The screenshot the agent sees: fitted to the model's frame and PNG-encoded.
 # Pure Rust, already in the tree.
 image = { workspace = true, features = ["png"] }
+# #EDE-27: the accessibility trees of a space's apps (`ax_snapshot`,
+# `ax_act`): a gpui-free path dependency inside this repository.
+epilot-tree = { path = "../epilot-tree" }
 
 # X11 through the pure-Rust x11rb (already in the tree via gpui): no libX11
 # at load time, so the Linux daemon links it too and answers "no display"

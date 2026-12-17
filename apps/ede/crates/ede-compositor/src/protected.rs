@@ -77,24 +77,32 @@ impl Driven {
     }
 }
 
+/// The process a window's client is (an X11 window's `_NET_WM_PID`).
+pub fn window_pid(ede: &Ede, window: &Window) -> Option<u32> {
+    #[cfg(feature = "xwayland")]
+    if let Some(x11) = window.x11_surface() {
+        return x11.pid();
+    }
+    let toplevel = window.toplevel()?;
+    ede.display_handle.get_client(toplevel.wl_surface().id()).ok().map(|c| crate::state::client_pid(&ede.display_handle, &c)).filter(|pid| *pid != 0)
+}
+
 /// The identities a window answers to: app id or WM_CLASS, and the process's
 /// executable name.
 pub fn window_ids(ede: &Ede, window: &Window) -> Vec<String> {
     let mut ids = Vec::new();
-    let mut pid = None;
     if let Some(toplevel) = window.toplevel() {
         let app_id = smithay::wayland::compositor::with_states(toplevel.wl_surface(), |s| {
             s.data_map.get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>().and_then(|d| d.lock().unwrap().app_id.clone())
         });
         ids.extend(app_id);
-        pid = ede.display_handle.get_client(toplevel.wl_surface().id()).ok().map(|c| crate::state::client_pid(&ede.display_handle, &c)).filter(|pid| *pid != 0);
     }
     #[cfg(feature = "xwayland")]
     if let Some(x11) = window.x11_surface() {
         ids.push(x11.class());
         ids.push(x11.instance());
-        pid = x11.pid();
     }
+    let pid = window_pid(ede, window);
     if let Some(exe) = pid.and_then(|pid| std::fs::read_link(format!("/proc/{pid}/exe")).ok()) {
         ids.extend(exe.file_name().map(|n| n.to_string_lossy().into_owned()));
     }

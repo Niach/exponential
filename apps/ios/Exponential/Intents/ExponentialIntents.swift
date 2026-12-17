@@ -4,7 +4,8 @@ import Foundation
 import GRDB
 
 // #EXP-1640 (app-intents.json): Siri, Shortcuts, the Action button, Spotlight
-// and Apple Intelligence. Two intents on the ACTIVE account, run in the app
+// and Apple Intelligence. #EXP-2782: over EVERY signed-in account (the boards
+// and agents of each server; a pick works in its own account), run in the app
 // process through the app's own paths: `CreateIssueIntent` files a title
 // through THE issues.create the New issue page uses (status = the board
 // default) and answers without opening the app; `AskAgentIntent` sends the
@@ -20,7 +21,7 @@ import GRDB
 enum AppIntentsHost {
     static var deps: AppDependencies?
 
-    /// The active account when it holds a session.
+    /// One signed-in account.
     struct Context: Sendable {
         let accountId: String
         let userId: String?
@@ -32,15 +33,11 @@ enum AppIntentsHost {
         ExponentialShortcuts.updateAppShortcutParameters()
     }
 
-    static func context() -> Context? {
-        guard let deps, let accountId = deps.auth.activeAccountId,
-              let account = deps.auth.accounts.first(where: { $0.id == accountId && $0.token != nil })
-        else { return nil }
-        return Context(
-            accountId: accountId,
-            userId: account.userId,
-            deps: deps
-        )
+    /// #EXP-2782: every signed-in account, the home account first (empty =
+    /// signed out).
+    static func contexts() -> [Context] {
+        guard let deps else { return [] }
+        return deps.auth.signedInHomeFirst.map { Context(accountId: $0.id, userId: $0.userId, deps: deps) }
     }
 }
 
@@ -67,6 +64,8 @@ struct IntentBoard: AppIntents.AppEntity {
     let id: String
     let name: String
     let teamName: String
+    /// The account the board lives in.
+    let accountId: String
 
     /// scope-picker.json `copy.pair`: "Team › Board".
     var displayRepresentation: DisplayRepresentation {
@@ -76,10 +75,22 @@ struct IntentBoard: AppIntents.AppEntity {
         return DisplayRepresentation(title: "\(pair)")
     }
 
-    /// The active account's boards in sidebar order, and THE ScopePicker
-    /// default of the `issue` surface (#EXP-2279: nil = ask, never the first
-    /// board).
-    static func load(_ context: AppIntentsHost.Context) async -> (boards: [IntentBoard], defaultBoardId: String?) {
+    /// Every signed-in account's boards (each in sidebar order, the home
+    /// account's first), and THE ScopePicker default of the `issue` surface:
+    /// the home account's, else the next account's (#EXP-2279: nil = ask,
+    /// never the first board).
+    static func load(_ contexts: [AppIntentsHost.Context]) async -> (boards: [IntentBoard], defaultBoardId: String?) {
+        var boards: [IntentBoard] = []
+        var defaultBoardId: String?
+        for context in contexts {
+            let loaded = await load(context)
+            boards += loaded.boards
+            if defaultBoardId == nil { defaultBoardId = loaded.defaultBoardId }
+        }
+        return (boards, defaultBoardId)
+    }
+
+    private static func load(_ context: AppIntentsHost.Context) async -> (boards: [IntentBoard], defaultBoardId: String?) {
         guard let pool = try? context.deps.db.pool(forAccountId: context.accountId) else { return ([], nil) }
         let userId = context.userId
         let loaded = try? await pool.read { db -> (teams: [TeamEntity], boards: [BoardEntity], activity: [String: String]) in
@@ -89,27 +100,27 @@ struct IntentBoard: AppIntents.AppEntity {
         let world = ScopeWorld.world(teams: loaded.teams, boards: loaded.boards, activity: loaded.activity)
         let teamNames = Dictionary(world.teams.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         let boards = world.boards.compactMap { board in
-            teamNames[board.teamId].map { IntentBoard(id: board.id, name: board.name, teamName: $0) }
+            teamNames[board.teamId].map {
+                IntentBoard(id: board.id, name: board.name, teamName: $0, accountId: context.accountId)
+            }
         }
         let recents = ScopeRecents.read(accountId: context.accountId, surface: .issue)
         let resolved = ScopePicker.resolveDefault(world: world, mode: .teamBoard, recents: recents)
         return (boards, resolved.boardId)
     }
 
-    static func all(_ context: AppIntentsHost.Context) async -> [IntentBoard] {
-        await load(context).boards
+    static func all(_ contexts: [AppIntentsHost.Context]) async -> [IntentBoard] {
+        await load(contexts).boards
     }
 }
 
 struct IntentBoardQuery: EntityQuery {
     func entities(for identifiers: [String]) async throws -> [IntentBoard] {
-        guard let context = await AppIntentsHost.context() else { return [] }
-        return await IntentBoard.all(context).filter { identifiers.contains($0.id) }
+        await IntentBoard.all(await AppIntentsHost.contexts()).filter { identifiers.contains($0.id) }
     }
 
     func suggestedEntities() async throws -> [IntentBoard] {
-        guard let context = await AppIntentsHost.context() else { return [] }
-        return await IntentBoard.all(context)
+        await IntentBoard.all(await AppIntentsHost.contexts())
     }
 }
 
@@ -126,35 +137,59 @@ struct IntentAgent: AppIntents.AppEntity {
         DisplayRepresentation(title: "\(name)")
     }
 
-    /// agent-settings.json `orderedAgents` of the active account, every
-    /// team's: the member's Assistant first.
-    static func ordered(_ context: AppIntentsHost.Context) async -> [AgentDefinitionEntity] {
-        guard let pool = try? context.deps.db.pool(forAccountId: context.accountId) else { return [] }
-        let rows = (try? await pool.read { db in try AgentDefinitionEntity.fetchAll(db) }) ?? []
-        return AgentOrdering.orderedAgents(rows, me: context.userId)
+    /// One account's agents in agent-settings.json `orderedAgents` order.
+    struct Account: Sendable {
+        let context: AppIntentsHost.Context
+        let agents: [AgentDefinitionEntity]
+    }
+
+    /// agent-settings.json `orderedAgents` of every signed-in account (the
+    /// home account's first), every team's: the member's Assistant first.
+    static func ordered(_ contexts: [AppIntentsHost.Context]) async -> [Account] {
+        var out: [Account] = []
+        for context in contexts {
+            guard let pool = try? context.deps.db.pool(forAccountId: context.accountId) else { continue }
+            let rows = (try? await pool.read { db in try AgentDefinitionEntity.fetchAll(db) }) ?? []
+            out.append(Account(context: context, agents: AgentOrdering.orderedAgents(rows, me: context.userId)))
+        }
+        return out
+    }
+
+    /// The agent `pickedId` names, else the spoken match (`matchIntentAgent`:
+    /// exact, then prefix; empty = the member's Assistant), the home
+    /// account's first; with the account it lives in.
+    static func pick(
+        _ accounts: [Account], pickedId: String?, spoken: String
+    ) -> (agent: AgentDefinitionEntity, context: AppIntentsHost.Context)? {
+        for account in accounts {
+            let id: String? = if let pickedId {
+                account.agents.contains { $0.id == pickedId } ? pickedId : nil
+            } else {
+                AppIntentsModel.matchAgent(agents: account.agents, me: account.context.userId, spoken: spoken)
+            }
+            if let id, let agent = account.agents.first(where: { $0.id == id }) { return (agent, account.context) }
+        }
+        return nil
     }
 }
 
 struct IntentAgentQuery: EntityStringQuery {
     func entities(for identifiers: [String]) async throws -> [IntentAgent] {
-        guard let context = await AppIntentsHost.context() else { return [] }
-        return await IntentAgent.ordered(context)
+        await IntentAgent.ordered(await AppIntentsHost.contexts())
+            .flatMap(\.agents)
             .filter { identifiers.contains($0.id) }
             .map { IntentAgent(id: $0.id, name: $0.name) }
     }
 
     /// A spoken name: `matchIntentAgent` (exact, then prefix).
     func entities(matching string: String) async throws -> [IntentAgent] {
-        guard let context = await AppIntentsHost.context() else { return [] }
-        let agents = await IntentAgent.ordered(context)
-        guard let id = AppIntentsModel.matchAgent(agents: agents, me: context.userId, spoken: string),
-              let agent = agents.first(where: { $0.id == id }) else { return [] }
-        return [IntentAgent(id: agent.id, name: agent.name)]
+        let accounts = await IntentAgent.ordered(await AppIntentsHost.contexts())
+        guard let picked = IntentAgent.pick(accounts, pickedId: nil, spoken: string) else { return [] }
+        return [IntentAgent(id: picked.agent.id, name: picked.agent.name)]
     }
 
     func suggestedEntities() async throws -> [IntentAgent] {
-        guard let context = await AppIntentsHost.context() else { return [] }
-        return await IntentAgent.ordered(context).map { IntentAgent(id: $0.id, name: $0.name) }
+        await IntentAgent.ordered(await AppIntentsHost.contexts()).flatMap(\.agents).map { IntentAgent(id: $0.id, name: $0.name) }
     }
 }
 
@@ -171,13 +206,14 @@ struct CreateIssueIntent: AppIntent {
     var board: IntentBoard?
 
     func perform() async throws -> some IntentResult & ProvidesDialog & OpensIntent {
-        guard let context = await AppIntentsHost.context() else {
+        let contexts = await AppIntentsHost.contexts()
+        guard !contexts.isEmpty else {
             throw IntentMessage(AppIntentsModel.Copy.signedOut)
         }
         guard let title = AppIntentsModel.issueTitle(issueTitle) else {
             throw $issueTitle.needsValueError(dialog(AppIntentsModel.Copy.askTitle))
         }
-        let (boards, defaultBoardId) = await IntentBoard.load(context)
+        let (boards, defaultBoardId) = await IntentBoard.load(contexts)
         // #EXP-2279: no picked board and no ScopePicker default = ask
         // "Which board?" over the account's boards, never the first one.
         let pick = AppIntentsModel.board(boardIds: boards.map(\.id), defaultBoardId: defaultBoardId, pickedId: board?.id)
@@ -191,6 +227,10 @@ struct CreateIssueIntent: AppIntent {
         } else {
             throw IntentMessage(AppIntentsModel.Copy.noBoard)
         }
+        // #EXP-2782: filed in the account the board lives in.
+        guard let accountId = boards.first(where: { $0.id == boardId })?.accountId,
+              let context = contexts.first(where: { $0.accountId == accountId })
+        else { throw IntentMessage(AppIntentsModel.Copy.noBoard) }
         let created = try await context.deps.issuesApi.create(
             accountId: context.accountId, CreateIssueInput(boardId: boardId, title: title)
         )
@@ -227,11 +267,7 @@ struct OpenIssueIntent: AppIntent {
         guard let deps = AppIntentsHost.deps,
               deps.auth.accounts.contains(where: { $0.id == accountId && $0.token != nil }) else { return .result() }
         // #EXP-1830 OPENING: the back stack rule, under the account that holds it.
-        if accountId == deps.auth.activeAccountId {
-            deps.deepLinkBus.navigateToLaunch(.issue(issueId))
-        } else {
-            deps.deepLinkBus.navigateToIssue(issueId, accountId: accountId)
-        }
+        deps.deepLinkBus.navigateToIssue(issueId, accountId: accountId)
         return .result()
     }
 }
@@ -249,20 +285,19 @@ struct AskAgentIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let context = AppIntentsHost.context() else {
+        let contexts = AppIntentsHost.contexts()
+        guard !contexts.isEmpty else {
             return .result(dialog: dialog(AppIntentsModel.Copy.signedOut))
         }
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty else { throw $text.needsValueError() }
-        let agents = await IntentAgent.ordered(context)
-        let agentId: String? = if let agent {
-            agents.contains { $0.id == agent.id } ? agent.id : nil
-        } else {
-            AppIntentsModel.matchAgent(agents: agents, me: context.userId, spoken: "")
-        }
-        guard let agentId, let picked = agents.first(where: { $0.id == agentId }) else {
+        // #EXP-2782: the agent's own account sends.
+        let accounts = await IntentAgent.ordered(contexts)
+        guard let hit = IntentAgent.pick(accounts, pickedId: agent?.id, spoken: "") else {
             return .result(dialog: dialog(AppIntentsModel.Copy.noAgent(name: agent?.name ?? "")))
         }
+        let (picked, context) = hit
+        let agentId = picked.id
         _ = try await context.deps.sessionsApi.send(
             accountId: context.accountId, .agent(agentId: agentId, text: message)
         )
@@ -285,19 +320,17 @@ struct OpenAgentChatIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        guard let context = AppIntentsHost.context() else {
+        let contexts = AppIntentsHost.contexts()
+        guard !contexts.isEmpty else {
             throw IntentMessage(AppIntentsModel.Copy.signedOut)
         }
-        let agents = await IntentAgent.ordered(context)
-        let agentId: String? = if let agent {
-            agents.contains { $0.id == agent.id } ? agent.id : nil
-        } else {
-            AppIntentsModel.matchAgent(agents: agents, me: context.userId, spoken: "")
-        }
-        guard let agentId else {
+        let accounts = await IntentAgent.ordered(contexts)
+        guard let hit = IntentAgent.pick(accounts, pickedId: agent?.id, spoken: "") else {
             throw IntentMessage(AppIntentsModel.Copy.noAgent(name: agent?.name ?? ""))
         }
-        context.deps.deepLinkBus.navigateToLaunch(.shortcut(.agent(agentId)))
+        let (picked, context) = hit
+        // The launch opens it in the account that holds it.
+        context.deps.deepLinkBus.navigateToLaunch(.shortcut(.agent(picked.id)))
         return .result()
     }
 }

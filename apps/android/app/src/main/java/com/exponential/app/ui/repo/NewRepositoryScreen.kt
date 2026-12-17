@@ -99,8 +99,12 @@ class NewRepositoryViewModel @Inject constructor(
     private val api: RepositoriesApi,
     private val ciApi: CiApi,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+
     val teamId: String = savedStateHandle.get<String>("teamId").orEmpty()
-    val accountId: String? get() = auth.activeAccountId.value
+    val accountId: String? get() = screenAccountId.value
 
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy
@@ -113,7 +117,7 @@ class NewRepositoryViewModel @Inject constructor(
     }
 
     fun create(form: NewRepositoryForm, onCreated: (repositoryId: String) -> Unit) {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         if (_busy.value || !form.valid) return
         _busy.value = true
         viewModelScope.launch {
@@ -147,7 +151,7 @@ class NewRepositoryViewModel @Inject constructor(
 
     /** Link from GitHub: THE connect/picker flow's add (`repositories.add`). */
     suspend fun link(fullName: String, defaultBranch: String, isPrivate: Boolean) {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         api.add(accountId, teamId, fullName, defaultBranch, isPrivate)
     }
 }

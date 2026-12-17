@@ -47,7 +47,20 @@ const TERM_GRACE: Duration = Duration::from_secs(2);
 /// caller's `env`.
 const DROPPED: [&str; 6] = ["DISPLAY", "WAYLAND_SOCKET", "XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID", "DBUS_SESSION_BUS_ADDRESS", "EDE_TOKEN"];
 /// The compositor's to set: with [`DROPPED`], refused in a caller's `env`.
-const SET: [&str; 6] = ["WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "TMUX_TMPDIR", "SCREENDIR", "GNUPGHOME", "XAUTHORITY"];
+/// #EDE-27: also accessibility's switches, on and off ([`super::a11y::GUARDED`]).
+const SET: [&str; 12] = [
+    "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "TMUX_TMPDIR", "SCREENDIR", "GNUPGHOME", "XAUTHORITY", ACCESSIBILITY[0].0, ACCESSIBILITY[1].0,
+    super::a11y::GUARDED[0].0, super::a11y::GUARDED[1].0, super::a11y::GUARDED[2].0, super::a11y::GUARDED[3].0,
+];
+/// #EDE-27: accessibility is on in a space before anything starts there
+/// (measured on Mint: Qt 6.4, Chromium and Electron build no tree unless
+/// it is on at their launch; GTK always does). With
+/// `org.a11y.Status.IsEnabled` on the space's bus, set by every launch's
+/// first stage ([`accessibility_on`]).
+pub const ACCESSIBILITY: [(&str, &str); 2] = [("QT_LINUX_ACCESSIBILITY_ALWAYS_ON", "1"), ("ACCESSIBILITY_ENABLED", "1")];
+/// How long a launch's first stage waits for its space's bus to listen
+/// (where there is no user manager, [`super::session::plain_dbus_config`]).
+pub const ACCESSIBILITY_WAIT_TICKS: u32 = 250;
 /// Refused in a caller's `env`, never the compositor's either ([`KEPT`]):
 /// what would take a space's program into the person's profile or
 /// installation. Firefox (and its forks) read their restart variables
@@ -177,6 +190,32 @@ pub(crate) fn own_group_dying_with_us(cmd: &mut Command) {
     }
 }
 
+/// `name` on the compositor's `PATH`.
+pub(crate) fn on_path(name: &str) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    std::env::split_paths(&std::env::var_os("PATH")?).map(|dir| dir.join(name)).find(|path| path.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
+}
+
+/// #EDE-27: `busctl`'s arguments that switch accessibility on at the bus
+/// `address` (activating `org.a11y.Bus`, at-spi-bus-launcher, from the
+/// standard service directories). It answers at once with an error where
+/// AT-SPI is not installed.
+pub fn accessibility_on(address: &str) -> Vec<String> {
+    ["--address", address, "--timeout=5", "set-property", "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status", "IsEnabled", "b", "true"].iter().map(|arg| arg.to_string()).collect()
+}
+
+/// #EDE-27: where there is no user manager, a launch's first stage: wait
+/// for the space's bus socket (`$1`, its `dbus-daemon` was just started),
+/// switch accessibility on there with `busctl` (`$2`), then become the
+/// program (the rest). The program's arguments are arguments, never shell.
+pub fn accessibility_stage(bus: &Path, busctl: &Path, argv: &[String]) -> Vec<String> {
+    let set = accessibility_on("unix:path=$1").into_iter().map(|arg| if arg.contains('$') { format!("\"{arg}\"") } else { arg }).collect::<Vec<_>>().join(" ");
+    let script = format!("i=0; while [ ! -S \"$1\" ] && [ $i -lt {ACCESSIBILITY_WAIT_TICKS} ]; do i=$((i+1)); sleep 0.02; done; \"$2\" {set} >/dev/null 2>&1; shift 2; exec \"$@\"");
+    let mut stage = vec!["/bin/sh".to_string(), "-c".to_string(), script, "exponential-accessibility".to_string(), bus.display().to_string(), busctl.display().to_string()];
+    stage.extend(argv.iter().cloned());
+    stage
+}
+
 /// `program` as the launch will find it: a path as it is, a name on `PATH`.
 fn found(program: &str) -> bool {
     use std::os::unix::fs::PermissionsExt;
@@ -248,8 +287,12 @@ impl Ede {
             set("DISPLAY", &format!(":{}", x11.display));
             set("XAUTHORITY", &x11.xauthority);
         }
-        if self.spaces.units.is_some() {
+        // #EDE-27: also the bus of a space without a user manager, once it runs.
+        if self.spaces.units.is_some() || space.session.started() {
             set("DBUS_SESSION_BUS_ADDRESS", &space.session.address(&space.dir));
+        }
+        for (name, value) in ACCESSIBILITY {
+            set(name, &value);
         }
         // #EDE-162: lavapipe alone in software; on the GPU its own driver and lavapipe.
         for (name, value) in self.space_vulkan_environment(space.software_rendering) {
@@ -302,17 +345,31 @@ impl Ede {
         Ok(cwd)
     }
 
-    pub fn space_command(&self, desk: DeskId, argv: &[String], env: &BTreeMap<String, String>, cwd: Option<&str>, profile: Profile) -> Result<Command, Failure> {
+    /// #EDE-27: a `protected` launch has no accessibility: not switched on,
+    /// switched off ([`super::a11y::GUARDED`]).
+    pub fn space_command(&self, desk: DeskId, argv: &[String], env: &BTreeMap<String, String>, cwd: Option<&str>, profile: Profile, protected: bool) -> Result<Command, Failure> {
         let fail = |code, message: &str| Failure::new(code, message);
         let cwd = self.space_launch_valid(desk, argv, env, cwd)?;
         let space = self.spaces.get(desk).ok_or_else(|| fail(ErrorCode::NotFound, "no such space"))?;
-        // A space with its own session has its bus; else one per launch
-        // when `dbus-run-session` is there (no user manager, as before).
-        let mut inner: Vec<String> = Vec::with_capacity(argv.len() + 2);
-        if self.spaces.units.is_none() && found("dbus-run-session") {
-            inner.extend(["dbus-run-session".to_string(), "--".to_string()]);
+        // A space with its own session has its bus (`space-run` switches
+        // accessibility on there before the scope, #EDE-27). Without a user
+        // manager, the space's `dbus-daemon` ([`Ede::space_plain_bus`],
+        // started before this launch) where `busctl` is there to switch
+        // accessibility on; else a bus per launch when `dbus-run-session`
+        // is there, as before.
+        let mut inner: Vec<String> = Vec::with_capacity(argv.len() + 6);
+        let busctl = on_path("busctl");
+        match (&self.spaces.units, busctl) {
+            (Some(_), _) => inner.extend(argv.iter().cloned()),
+            (None, Some(busctl)) if space.session.started() && !protected => inner = accessibility_stage(&space.dir.join("bus"), &busctl, argv),
+            (None, _) if space.session.started() && protected => inner.extend(argv.iter().cloned()),
+            (None, _) => {
+                if found("dbus-run-session") {
+                    inner.extend(["dbus-run-session".to_string(), "--".to_string()]);
+                }
+                inner.extend(argv.iter().cloned());
+            }
         }
-        inner.extend(argv.iter().cloned());
         // #EDE-146..148: with the space guard installed nothing starts in a
         // space that the guard cannot guard: not without a user manager (no
         // slice to guard), not while its socket is gone (it is stopped or
@@ -344,7 +401,12 @@ impl Ede {
                 (cmd, None)
             }
         };
-        cmd.env_clear().envs(self.space_environment(desk, profile)?);
+        let mut environment = self.space_environment(desk, profile)?;
+        if protected {
+            environment.retain(|(name, _)| !ACCESSIBILITY.iter().any(|(on, _)| name == on));
+            environment.extend(super::a11y::GUARDED.iter().map(|(name, value)| (name.into(), value.into())));
+        }
+        cmd.env_clear().envs(environment);
         match callers {
             Some(callers) => cmd.stdin(callers),
             None => cmd.envs(env).stdin(Stdio::null()),
@@ -360,10 +422,17 @@ impl Ede {
         let dir = self.space_launch_valid(desk, &argv, &env, cwd.as_deref())?;
         // A known browser: its switches, and the space's profile or its own.
         let argv = self.space_browser(desk, argv, &dir)?;
+        // #EDE-27: a protected app closes the space's accessibility bus
+        // before it starts, and starts without accessibility.
+        let protected = self.space_a11y_launch(desk, &argv);
+        let argv = if protected { super::a11y::guarded_argv(argv) } else { argv };
         // The space's Xwayland, at its first launch: the launch gets its display.
         #[cfg(feature = "xwayland")]
         self.space_x11(desk);
-        let mut cmd = self.space_command(desk, &argv, &env, cwd.as_deref(), self.launch_profile(desk))?;
+        // #EDE-27: without a user manager, the space's one bus (with one,
+        // its manager brings it below).
+        self.space_plain_bus(desk);
+        let mut cmd = self.space_command(desk, &argv, &env, cwd.as_deref(), self.launch_profile(desk), protected)?;
         self.space_launches_tick();
         match &self.spaces.units {
             None if self.spaces.launches.len() >= MAX_LAUNCHED => return Err(Failure::new(ErrorCode::Limit, &format!("{MAX_LAUNCHED} launched processes at most"))),
@@ -377,6 +446,9 @@ impl Ede {
         self.space_session(desk)?;
         let child = cmd.spawn().map_err(|e| Failure::new(if e.kind() == std::io::ErrorKind::NotFound { ErrorCode::NotFound } else { ErrorCode::Unavailable }, &format!("{}: {e}", argv[0])))?;
         let pid = child.id();
+        if protected {
+            self.space_a11y_close(desk, Some(pid), "a protected app was launched");
+        }
         let scoped = self.spaces.units.is_some();
         if let Some(space) = self.spaces.get_mut(desk).filter(|_| scoped) {
             space.sliced = true;

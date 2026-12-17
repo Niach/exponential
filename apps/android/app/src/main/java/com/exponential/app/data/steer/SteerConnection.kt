@@ -218,6 +218,8 @@ class SteerConnection internal constructor(
      *  identically in every other respect. */
     private val issueImagesApi: IssueImagesApi? = null,
     private val auth: AuthRepository? = null,
+    /** #EXP-2782: the server this session lives on (null = the default). */
+    private val accountId: String? = null,
     dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     /** Monotonic clock (SystemClock.elapsedRealtime in production), injected
      *  because the framework class returns a constant 0 in JVM tests. */
@@ -1576,7 +1578,7 @@ class SteerConnection internal constructor(
                 _steerImageError.value = "Attachments can't be sent right now"
                 return@launch
             }
-            val accountId = auth?.activeAccountId?.value
+            val accountId = this@SteerConnection.accountId ?: auth?.defaultAccountId?.value
             if (accountId == null) {
                 _steerImageError.value = "You are signed out"
                 return@launch

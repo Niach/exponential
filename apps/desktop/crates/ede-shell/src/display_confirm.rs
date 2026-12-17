@@ -11,12 +11,14 @@ use serde_json::{json, Value};
 pub const REVERT_AFTER: u32 = 15;
 
 /// One output's settings: `mode` as `WxH@R`, `scale`, `position` (logical
-/// px, #EDE-313).
+/// px, #EDE-313), `transform` (`"normal"`, `"90"`…, #EDE-317: a rotation
+/// asks Keep as a scale does).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct OutputSetting {
     pub mode: Option<String>,
     pub scale: Option<f64>,
     pub position: Option<(i32, i32)>,
+    pub transform: Option<String>,
 }
 
 /// A change waiting for Keep: one output's, or a whole arrangement's
@@ -61,6 +63,9 @@ fn merge(after: &mut OutputSetting, wanted: OutputSetting) {
     }
     if wanted.position.is_some() {
         after.position = wanted.position;
+    }
+    if wanted.transform.is_some() {
+        after.transform = wanted.transform;
     }
 }
 
@@ -143,10 +148,10 @@ mod tests {
     use super::*;
 
     fn at(scale: f64) -> OutputSetting {
-        OutputSetting { mode: Some("2560x1440@144".into()), scale: Some(scale), position: None }
+        OutputSetting { mode: Some("2560x1440@144".into()), scale: Some(scale), ..Default::default() }
     }
     fn scale(s: f64) -> OutputSetting {
-        OutputSetting { mode: None, scale: Some(s), position: None }
+        OutputSetting { scale: Some(s), ..Default::default() }
     }
 
     #[test]
@@ -190,7 +195,7 @@ mod tests {
     fn changing_another_output_keeps_the_first() {
         let mut c = Confirm::default();
         c.change("DP-2", at(1.0), scale(1.5));
-        let other = OutputSetting { mode: Some("3840x2160@60".into()), scale: Some(1.0), position: None };
+        let other = OutputSetting { mode: Some("3840x2160@60".into()), scale: Some(1.0), ..Default::default() };
         let Step::Apply { persist, .. } = c.change("HDMI-A-3", other, scale(1.5));
         assert_eq!(persist, vec![("DP-2".into(), at(1.5))]);
         assert_eq!(c.revert().into_iter().map(|r| r.0).collect::<Vec<_>>(), vec!["HDMI-A-3".to_string()]);
@@ -206,5 +211,21 @@ mod tests {
         let back = c.revert();
         assert_eq!(back, vec![("DP-1".into(), moved(2560)), ("HDMI-A-1".into(), moved(0))]);
         assert_eq!(c.json()["open"], false, "the question goes with Revert");
+    }
+
+    /// #EDE-317: a rotation applies at once and turns back unless kept.
+    #[test]
+    fn an_unkept_rotation_goes_back() {
+        let mut c = Confirm::default();
+        let upright = OutputSetting { transform: Some("normal".into()), ..at(1.0) };
+        let turned = OutputSetting { transform: Some("90".into()), ..Default::default() };
+        let Step::Apply { apply, .. } = c.change("DP-2", upright.clone(), turned);
+        assert_eq!(apply, vec![("DP-2".to_string(), OutputSetting { transform: Some("90".into()), ..at(1.0) })]);
+        let g = c.generation();
+        let mut back = None;
+        for _ in 0..REVERT_AFTER {
+            back = c.tick(g);
+        }
+        assert_eq!(back, Some(vec![("DP-2".into(), upright)]));
     }
 }

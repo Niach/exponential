@@ -35,6 +35,7 @@
 import { formatExpress7Report, runExpress7Migration } from "@/lib/apps/express-migrate"
 import timeTracker7 from "../../../samples/apps/v7/time-tracker/package.json" with { type: "json" }
 import { ASSISTANT_COPY, assistantScheduleTriggers } from "@exp/domain-contract/agent-settings"
+import { cardState } from "@exp/domain-contract/waiting-cards"
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { seedBuiltinSkills } from "@/lib/skills/builtin"
@@ -1401,6 +1402,9 @@ async function seedSessionTree(ctx: {
     card: spec.card ?? null,
     // A person's message the device already delivered (none sits queued).
     consumedAt: spec.author === `user` ? new Date(spec.at.getTime() + 2_000) : null,
+    // #EXP-2776: a decided card is answered, as THE answer path stamps it
+    // (else Needs you lists an approved plan as waiting).
+    answeredAt: [`answered`, `dismissed`, `superseded`].includes(cardState(spec.card, null) ?? ``) ? new Date(spec.at.getTime() + 60_000) : null,
     createdAt: spec.at,
     updatedAt: spec.at,
   })

@@ -1,0 +1,3 @@
+- A signed-out or expired agent login offers Sign in instead of Sign out
+- Back from the Assistant's chat returns to Needs you
+- Devices that can't run CI say so in one line

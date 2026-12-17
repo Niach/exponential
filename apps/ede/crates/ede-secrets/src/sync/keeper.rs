@@ -12,12 +12,14 @@
 //! main file in one rename (KeePassXC's own way of saving: a temporary
 //! `<name>.XXXXXX` beside it, the shape Syncthing's recommended
 //! `*.kdbx.??????` ignore pattern covers). The conflict copies are then
-//! renamed into the backup's `moved/`. A failure after the replacement
-//! renames the moved copies back and puts the backed-up main file back
+//! moved into the backup's `moved/`. A failure after the replacement
+//! moves the moved copies back and puts the backed-up main file back
 //! (only if the main file still holds the merge result: a newer write by
-//! KeePassXC or Syncthing is never clobbered; the run then says so). The
-//! keeper deletes no file; the moves are renames on one filesystem (a
-//! backup folder on another one fails the move step, which rolls back).
+//! KeePassXC or Syncthing is never clobbered; the run then says so). A
+//! move is a rename; when the backup folder is on another filesystem it is
+//! a verified copy (temporary name, fsync, SHA-256 against the backup's
+//! record, rename), then the original is checked once more and removed.
+//! The keeper deletes no other file.
 //!
 //! The transitions are [`Phase::next`], locked by
 //! `packages/ede/fixtures/secrets-sync.json`.
@@ -65,8 +67,10 @@ pub enum Side {
     Source,
 }
 
-/// An entry changed on both sides: the newer version won as a whole; the
-/// other side's change is only in the entry's History. The UI lists every
+/// An entry changed on both sides (its content, or a move to another
+/// group, the recycle bin included): the side with the newer modification
+/// won as a whole, the other side's change is only in the entry's History
+/// (a move follows the later move, measured on 2.8.0). The UI lists every
 /// one ("Open in KeePassXC").
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BothChanged {
@@ -75,24 +79,39 @@ pub struct BothChanged {
 }
 
 /// An entry one side had deleted permanently that the merge brought back
-/// from the other side. Shown, never hidden.
+/// from the other side (`deleted_on` = target) or kept (`deleted_on` =
+/// source: that device gets it back with the merged file). Shown, never
+/// hidden.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Returned {
     pub entry: EntryRef,
     pub deleted_on: Side,
 }
 
-/// What one merge did (or a dry run would do).
+/// What one merge did (or a dry run would do). The UI shows every list;
+/// none is ever hidden or folded into another.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Report {
     pub added: Vec<EntryRef>,
     pub changed_both: Vec<BothChanged>,
     pub returned: Vec<Returned>,
+    /// What the tool printed that the report could not place (a line, a
+    /// record naming no entry of either file, a count that does not add
+    /// up). Not empty = the lists above may be incomplete; the UI says so.
+    #[serde(default)]
+    pub unparsed: Vec<String>,
 }
 
 impl Report {
     pub fn is_empty(&self) -> bool {
-        self.added.is_empty() && self.changed_both.is_empty() && self.returned.is_empty()
+        self.added.is_empty() && self.changed_both.is_empty() && self.returned.is_empty() && self.unparsed.is_empty()
+    }
+
+    /// Every line the tool printed was understood.
+    pub fn is_parsed(&self) -> bool {
+        self.unparsed.is_empty()
     }
 }
 
@@ -292,8 +311,9 @@ pub struct Keeper<'a> {
 struct Effects {
     /// The main file holds the merge result (its SHA-256).
     installed: Option<String>,
-    /// (original path, where it went) of every moved conflict copy.
-    moved: Vec<(PathBuf, PathBuf)>,
+    /// (original path, where it went, its SHA-256) of every moved
+    /// conflict copy.
+    moved: Vec<(PathBuf, PathBuf, String)>,
 }
 
 fn io_at(path: &Path) -> impl FnOnce(io::Error) -> KeeperError + '_ {
@@ -470,8 +490,11 @@ impl Keeper<'_> {
             if dest.exists() {
                 return Err((Event::Failed(Step::Move), KeeperError::Io(dest, io::Error::from(io::ErrorKind::AlreadyExists))));
             }
-            fs::rename(source, &dest).map_err(io_at(source)).map_err(failed(Step::Move))?;
-            effects.moved.push((source.clone(), dest));
+            move_file(source, &dest, &record.sha256).map_err(|e| match e {
+                MoveError::Changed => (Event::ConflictsChanged, KeeperError::ConflictsChanged),
+                MoveError::Io(path, e) => (Event::Failed(Step::Move), KeeperError::Io(path, e)),
+            })?;
+            effects.moved.push((source.clone(), dest, record.sha256.clone()));
         }
         sync_dir(&moved_dir).and_then(|_| sync_dir(known.parent().unwrap_or(Path::new(".")))).map_err(io_at(&moved_dir)).map_err(failed(Step::Move))?;
         // A copy that arrived while the others moved is not merged: undo, so
@@ -492,6 +515,73 @@ impl Keeper<'_> {
 struct NoProbe;
 impl backup::Probe for NoProbe {}
 
+enum MoveError {
+    /// `from` no longer has the expected SHA-256.
+    Changed,
+    Io(PathBuf, io::Error),
+}
+
+/// `rename(2)`'s "different filesystems".
+const EXDEV: i32 = 18;
+
+/// Moves `from` (expected to hold `sha`) to `to`, which must not exist.
+/// One rename on one filesystem; across filesystems a copy under a
+/// temporary name beside `to` (`<name>.XXXXXX`), fsynced, checked against
+/// `sha`, renamed into place, then `from` checked once more and removed.
+/// A failure before the removal leaves `from` as it was and no copy.
+fn move_io(path: &Path) -> impl FnOnce(io::Error) -> MoveError + '_ {
+    move |e| MoveError::Io(path.to_path_buf(), e)
+}
+
+fn move_file(from: &Path, to: &Path, sha: &str) -> Result<(), MoveError> {
+    if to.exists() {
+        return Err(MoveError::Io(to.to_path_buf(), io::Error::from(io::ErrorKind::AlreadyExists)));
+    }
+    match fs::rename(from, to) {
+        Ok(()) => return Ok(()),
+        Err(e) if e.raw_os_error() == Some(EXDEV) => {}
+        Err(e) => return Err(MoveError::Io(from.to_path_buf(), e)),
+    }
+    if sha256_file(from).map_err(move_io(from))?.1 != sha {
+        return Err(MoveError::Changed);
+    }
+    let dir = to.parent().unwrap_or(Path::new("."));
+    let name = to.file_name().and_then(|n| n.to_str()).ok_or_else(|| MoveError::Io(to.to_path_buf(), io::Error::other("no file name")))?;
+    let temp = dir.join(format!("{name}.{}", suffix()));
+    let mode = fs::metadata(from).map_err(move_io(from))?.permissions().mode() & 0o777;
+    let copied = (|| {
+        let mut out = OpenOptions::new().write(true).create_new(true).mode(mode).open(&temp).map_err(move_io(&temp))?;
+        let mut input = File::open(from).map_err(move_io(from))?;
+        io::copy(&mut input, &mut out).map_err(move_io(&temp))?;
+        out.sync_all().map_err(move_io(&temp))?;
+        drop(out);
+        if sha256_file(&temp).map_err(move_io(&temp))?.1 != sha {
+            return Err(MoveError::Changed);
+        }
+        if to.exists() {
+            return Err(MoveError::Io(to.to_path_buf(), io::Error::from(io::ErrorKind::AlreadyExists)));
+        }
+        fs::rename(&temp, to).map_err(move_io(to))?;
+        sync_dir(dir).map_err(move_io(dir))
+    })();
+    if let Err(e) = copied {
+        let _ = fs::remove_file(&temp);
+        return Err(e);
+    }
+    // The copy is in place and verified; the original goes only if it is
+    // still the bytes that were copied.
+    let removed = match sha256_file(from) {
+        Ok((_, now)) if now == sha => fs::remove_file(from).map_err(move_io(from)),
+        Ok(_) => Err(MoveError::Changed),
+        Err(e) => Err(MoveError::Io(from.to_path_buf(), e)),
+    };
+    if let Err(e) = removed {
+        let _ = fs::remove_file(to);
+        return Err(e);
+    }
+    sync_dir(from.parent().unwrap_or(Path::new("."))).map_err(move_io(from))
+}
+
 fn advance(trail: &mut Vec<Phase>, event: Event) {
     let from = trail.last().copied().unwrap_or(Phase::Detected);
     trail.push(from.next(event).unwrap_or(Phase::Failed));
@@ -501,11 +591,15 @@ fn advance(trail: &mut Vec<Phase>, event: Event) {
 /// main file (only while it still holds the merge result).
 fn rollback(effects: &Effects, known: &Path, backup: Option<&Backup>) -> Result<(), String> {
     let mut problems = Vec::new();
-    for (original, moved) in effects.moved.iter().rev() {
+    for (original, moved, sha) in effects.moved.iter().rev() {
         if original.exists() {
             problems.push(format!("{} exists again; its copy stays in {}", original.display(), moved.display()));
-        } else if let Err(e) = fs::rename(moved, original) {
-            problems.push(format!("{}: {e}", original.display()));
+        } else if let Err(e) = move_file(moved, original, sha) {
+            let why = match e {
+                MoveError::Changed => "the copy changed".to_string(),
+                MoveError::Io(_, e) => e.to_string(),
+            };
+            problems.push(format!("{}: {why}; its copy stays in {}", original.display(), moved.display()));
         }
     }
     if let (Some(merged), Some(backup)) = (&effects.installed, backup) {

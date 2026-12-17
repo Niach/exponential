@@ -25,6 +25,7 @@
 import type { Locator, Page } from "@playwright/test"
 import { emptyStateCopy } from "@/lib/empty-states"
 import {
+  DEMO_DEVICE_ID,
   DEMO_DEVICE_LABEL,
   DEMO_EMAIL,
   DEMO_FEED_QUESTION,
@@ -1007,6 +1008,18 @@ async function recipePreviewDeviceLimits(page: Page): Promise<void> {
  * only exists for a REGISTERED device of the caller's own (my-machines.tsx),
  * so with no relay stub running there is no card and nothing to click.
  */
+/**
+ * #EXP-2815: the device page with its signed-out work login's panel open —
+ * the seed reports it the way an older device does (signed in beside
+ * `signed_out`), so the panel shows Sign in, no Sign out, and the limits.
+ */
+async function recipeOpenSignedOutLogin(page: Page): Promise<void> {
+  const row = page.getByTestId(`device-account-${DEMO_DEVICE_ID}:claude:work`)
+  await row.waitFor({ timeout: 30_000 })
+  await row.click()
+  await page.getByRole(`button`, { name: `Sign in` }).first().waitFor({ timeout: 15_000 })
+}
+
 async function recipeOpenMachineSettings(page: Page): Promise<void> {
   // EXP-1560: the card's ⋯ overflow carries "Device settings".
   const more = page.locator(`[data-testid^="device-menu-"]`)
@@ -1258,6 +1271,7 @@ export const RECIPES: Record<string, Recipe> = {
   openSidebarTeamMenu: recipeOpenSidebarTeamMenu,
   openNewTabMenu: recipeOpenNewTabMenu,
   openSidebarDeviceMenu: recipeOpenSidebarDeviceMenu,
+  openSignedOutLogin: recipeOpenSignedOutLogin,
   openSidebarBoardMenu: recipeOpenSidebarBoardMenu,
   openSidebarDesignSystemMenu: recipeOpenSidebarDesignSystemMenu,
   openWidgetEditor: recipeOpenWidgetEditor,

@@ -88,7 +88,7 @@ Never a foreground wait, a `sleep` or an `until` loop around a lane.
   free: 30 on Linux and macOS, 0 = never elsewhere. A cold debug target is
   15-20 GB.
 - **A private target goes with its session (#EXP-2150):** a `CARGO_TARGET_DIR`
-  (or `--own-target`) that does not exist yet, under `~/.cache/exp-*/`, a temp
+  (or `--own-target`'s, which is also swept: "Own target" below) that does not exist yet, under `~/.cache/exp-*/`, a temp
   dir or a checkout's `apps/*/target`, is listed in the session manifest. Name
   it `~/.cache/exp-<first 8 of the session id>/target`.
 
@@ -131,18 +131,44 @@ benches, captures or perf runs:
   worktree linked last.
 
 So a bench binary may not be your code. A Board detail bench once reported an
-impossible 0 px this way. Run those commands with `--own-target`: it sets
-`CARGO_TARGET_DIR` to this checkout's `apps/desktop/target` (gitignored) for
-the command alone.
+impossible 0 px this way. Run those commands (and only those: `cargo check`
+and plain tests stay on the shared target) with `--own-target`: it sets
+`CARGO_TARGET_DIR` to a target of this checkout's own for the command alone.
 
 ```sh
 scripts/lanes/lane.sh heavy my-session --own-target -- cargo test -p ui settings_bench
+scripts/lanes/own-target.sh dir     # where this checkout's own target lives
 ```
 
-The first own-target build is a full one. Delete the directory when the work is
-done (`rm -rf apps/desktop/target`) to give the disk back. The desktop capture
-(`packages/shots`) already refuses a binary that another checkout linked
-(EXP-1558).
+**Where it lives:** outside the checkout, under one sweepable root,
+`${XDG_CACHE_HOME:-~/.cache}/exp-targets/<first 16 hex of sha256(worktree path)>/`
+(`EXP_OWN_TARGET_ROOT` overrides). Until 2026-12-15 it was the checkout's
+`apps/desktop/target`: 6-30 GB per worktree that nobody removed, until mint
+fell under the 30 GB floor and the floor refused the sessions that would have
+cleaned up. Its marker `exp-target` holds `worktree`, `owner`, `session`
+(the env's, else an owner that names one; `session_from` says which),
+`last_use` and `lane_pid` (the lane.sh using it, `-` after its run).
+
+**It is swept** (`own-target.sh sweep [--dry-run]`): mint's disk keeper runs
+it every 15 minutes (step 0b, whatever the free space), and lane.sh runs it
+before it waits for a slot and again before its floor check whenever the disk
+is under `LANE_MIN_FREE_GB`. A target goes once its session has ENDED (its
+worktree is gone, or an env session has neither a manifest nor a running
+process) OR it sat idle for `EXP_OWN_TARGET_IDLE_HOURS` (4). The session rows
+live on the server, so offline "ended" is only that evidence; idle time plus
+the lock rule carry the rest. It never goes while its lane.sh runs, while a
+live lane lock holder works in that worktree, or while any process has its cwd
+or a file open in it; nothing outside the root is ever removed. A new target is
+also listed in the session's manifest, so the daemon removes it at the
+session's end.
+
+**Below the floor:** the sweep is cleanup only: it takes no lane slot, asks no
+queue and starts no session, so the 30 GB floor (lane.sh, the device queue, the
+daemon's session pickup) never refuses it (`own-target.test.sh` pins it).
+
+The first own-target build is a full one. The desktop capture
+(`packages/shots`) reads `CARGO_TARGET_DIR` and already refuses a binary that
+another checkout linked (EXP-1558).
 
 ## Session manifest: what a session leaves outside its cgroup
 

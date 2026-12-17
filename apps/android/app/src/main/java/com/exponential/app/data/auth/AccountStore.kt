@@ -20,18 +20,18 @@ class AccountStore @Inject constructor(
     private val _accounts = MutableStateFlow<List<ServerAccount>>(emptyList())
     val accounts: StateFlow<List<ServerAccount>> = _accounts.asStateFlow()
 
-    private val _activeAccountId = MutableStateFlow<String?>(null)
-    val activeAccountId: StateFlow<String?> = _activeAccountId.asStateFlow()
+    private val _defaultAccountId = MutableStateFlow<String?>(null)
+    val defaultAccountId: StateFlow<String?> = _defaultAccountId.asStateFlow()
 
     init {
         synchronized(lock) {
             _accounts.value = loadAccounts()
-            _activeAccountId.value = store.get(KEY_ACTIVE_ACCOUNT_ID)
+            _defaultAccountId.value = store.get(KEY_ACTIVE_ACCOUNT_ID)
         }
     }
 
-    val activeAccount: ServerAccount?
-        get() = _activeAccountId.value?.let { id -> _accounts.value.firstOrNull { it.id == id } }
+    val defaultAccount: ServerAccount?
+        get() = _defaultAccountId.value?.let { id -> _accounts.value.firstOrNull { it.id == id } }
 
     fun upsertAndActivate(instanceUrl: String): ServerAccount {
         synchronized(lock) {
@@ -44,7 +44,7 @@ class AccountStore @Inject constructor(
                 _accounts.value + ServerAccount(id = id, instanceUrl = instanceUrl, lastUsedAt = now)
             }
             _accounts.value = updated
-            _activeAccountId.value = id
+            _defaultAccountId.value = id
             persistLocked()
             return updated.first { it.id == id }
         }
@@ -65,7 +65,7 @@ class AccountStore @Inject constructor(
         onboardingKnown: Boolean,
     ) {
         synchronized(lock) {
-            val active = _activeAccountId.value?.let { id -> _accounts.value.firstOrNull { it.id == id } }
+            val active = _defaultAccountId.value?.let { id -> _accounts.value.firstOrNull { it.id == id } }
             val instanceUrl = active?.instanceUrl ?: return
             val result = resolveAccounts(
                 accounts = _accounts.value,
@@ -80,7 +80,7 @@ class AccountStore @Inject constructor(
                 now = System.currentTimeMillis(),
             )
             _accounts.value = result.accounts
-            _activeAccountId.value = result.activeId
+            _defaultAccountId.value = result.activeId
             persistLocked()
         }
     }
@@ -109,7 +109,7 @@ class AccountStore @Inject constructor(
 
     fun clearActiveToken() {
         synchronized(lock) {
-            clearToken(_activeAccountId.value ?: return)
+            clearToken(_defaultAccountId.value ?: return)
         }
     }
 
@@ -131,23 +131,11 @@ class AccountStore @Inject constructor(
         }
     }
 
-    fun setActive(id: String) {
-        synchronized(lock) {
-            if (_accounts.value.none { it.id == id }) return
-            val now = System.currentTimeMillis()
-            _accounts.value = _accounts.value.map {
-                if (it.id == id) it.copy(lastUsedAt = now) else it
-            }
-            _activeAccountId.value = id
-            persistLocked()
-        }
-    }
-
     fun remove(id: String) {
         synchronized(lock) {
             _accounts.value = _accounts.value.filterNot { it.id == id }
-            if (_activeAccountId.value == id) {
-                _activeAccountId.value = _accounts.value.maxByOrNull { it.lastUsedAt }?.id
+            if (_defaultAccountId.value == id) {
+                _defaultAccountId.value = _accounts.value.maxByOrNull { it.lastUsedAt }?.id
             }
             persistLocked()
         }
@@ -160,7 +148,7 @@ class AccountStore @Inject constructor(
         store.setAll(
             mapOf(
                 KEY_ACCOUNTS to json.encodeToString(_accounts.value),
-                KEY_ACTIVE_ACCOUNT_ID to _activeAccountId.value,
+                KEY_ACTIVE_ACCOUNT_ID to _defaultAccountId.value,
             ),
         )
     }

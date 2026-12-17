@@ -45,6 +45,14 @@ object SessionTitle {
     private fun clip(text: String, max: Int): String =
         if (text.length > max) "${text.substring(0, maxOf(0, max - 1)).trimEnd()}…" else text
 
+    /**
+     * #EXP-2793: all a title ever reads of a prompt [body]: its first usable
+     * line, already cut to [TITLE_MAX] ("" = none). Titling the result gives
+     * the title the whole body gives (a cut line is titled as itself), so a
+     * list that only titles a session keeps this, never the whole prompt.
+     */
+    fun titleBody(body: String): String = firstLine(body)?.let { clip(it, TITLE_MAX) } ?: ""
+
     /** #ERR-19: a body that can title a session ([firstPrompt] stops at it). */
     fun isUsablePrompt(body: String): Boolean = firstLine(body) != null
 

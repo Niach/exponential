@@ -395,9 +395,6 @@ pub(crate) struct ChatScreenView {
     /// Computer use pick of a message to the picked agent (untouched = the
     /// conversation's seed); a Cell so the render can settle it.
     agent_computer_use: std::cell::Cell<launch_options::AgentComputerUse>,
-    /// #EXP-1715 (composer-menu.json `teamsPick`): the Assistant's Teams
-    /// pick while it is the row's pick (`None` = every team).
-    teams_picked: crate::teams_pick::TeamsPick,
     /// #EXP-2027 (sidebar-tree.json): the composer's PRIMARY team when it is
     /// not the screen's: a team menu's New › Session, or a plain chat's
     /// Teams pick that left the screen's team out.
@@ -688,7 +685,6 @@ impl ChatScreenView {
             subject: Subject::None,
             agent_pick: None,
             agent_computer_use: Default::default(),
-            teams_picked: None,
             team_override: None,
             scope: None,
             scope_key: None,
@@ -1048,7 +1044,6 @@ impl ChatScreenView {
         }
         if let Some(team) = seed.team_id.clone() {
             self.team_override = Some(team);
-            self.teams_picked = None;
             self.sync_team(window, cx);
             // A session, not a message to the Assistant: the agent row's
             // Temporary session.
@@ -1449,11 +1444,11 @@ impl ChatScreenView {
     /// #EXP-2079 (agent-settings.json `assistant.chatTeams`): the chat teams
     /// key the composer's lists read right now: the screen's team for a new
     /// chat or a team agent, the Assistant's chat teams (its own personal
-    /// team is never synced: the Teams pick ∩ the synced teams, else all of
-    /// them) while the row picks the viewer's Assistant.
+    /// team is never synced: every synced team, #EXP-2782 no Teams pick)
+    /// while the row picks the viewer's Assistant.
     fn lists_team(&self, cx: &App) -> Option<String> {
         match self.selected_agent(cx).filter(|agent| crate::teams_pick::is_my_assistant(agent, cx)) {
-            Some(assistant) => crate::chat_teams::key(assistant.team_id.as_deref(), self.teams_picked.as_deref(), cx)
+            Some(assistant) => crate::chat_teams::key(assistant.team_id.as_deref(), None, cx)
                 .or_else(|| self.team_id.clone()),
             None => self.team_id.clone(),
         }
@@ -1565,30 +1560,17 @@ impl ChatScreenView {
     }
 
     /// #EXP-2249 (composer-menu.json `scopePill`): the pill right of the +.
-    /// The Assistant's checkboxes, a plain chat's one team; a team agent's
-    /// chat has none, nor has a viewer with one team.
+    /// A plain chat's one team; an agent's chat (the Assistant's included,
+    /// #EXP-2782: it has no team scope) has none, nor has a viewer with one
+    /// team.
     fn scope_pill(&self, cx: &mut gpui::Context<Self>) -> Option<AnyElement> {
         let view = cx.entity().downgrade();
-        if self.to_assistant(cx) {
-            let on_change: crate::teams_pick::OnTeamsPick = Rc::new(move |next, _window, cx| {
-                if let Some(view) = view.upgrade() {
-                    view.update(cx, |this, cx| {
-                        this.teams_picked = next;
-                        cx.notify();
-                    });
-                }
-            });
-            let pill = crate::teams_pick::multi_pill("chat", self.teams_picked.clone(), None, None, self.sending, on_change, cx)?;
-            let pill = crate::scope_pill::ScopePill { host: Some(self.focus_handle.clone()), subtle: true, ..pill };
-            return Some(pill.render(cx));
-        }
         if self.to_agent(cx) || !crate::teams_pick::several_teams(cx) {
             return None;
         }
         let pill = crate::scope_pill::ScopePill {
             id: "chat".into(),
             surface: crate::scope_pill::Surface::Chat,
-            multi: false,
             value: domain::scope_picker::ScopeValue {
                 team_id: self.team_id.clone().filter(|_| !self.scope_open()),
                 ..Default::default()
@@ -1599,7 +1581,6 @@ impl ChatScreenView {
             flash: self.scope_flash,
             host: Some(self.focus_handle.clone()),
             subtle: true,
-            multi_pick: None,
             on_pick: Rc::new(move |team, window, cx| {
                 if let Some(view) = view.upgrade() {
                     view.update(cx, |this, cx| this.pick_scope(team, window, cx));
@@ -2242,11 +2223,8 @@ impl ChatScreenView {
         // issues are forwarded as its `issueIds` (web `buildSendInput`).
         if let Some(agent) = self.selected_agent(cx) {
             let mut input = agent_forward_input(&team_id, &agent.id, &self.subject, text, attachment_ids);
-            // #EXP-1715: the Assistant's turn carries its Teams pick (null =
-            // every team); never another agent's.
-            if crate::teams_pick::is_my_assistant(&agent, cx) {
-                input.scope_team_ids = Some(self.teams_picked.clone());
-            }
+            // #EXP-2782: no `scopeTeamIds`: the Assistant has no team scope
+            // (every team), and no other agent ever had one.
             // #FEED-316 (`computerUse.sendCases`): the turn's Computer use
             // pick rides only where it differs from the conversation's.
             input.computer_use = self.agent_computer_use(cx).and_then(|(on, seed)| {

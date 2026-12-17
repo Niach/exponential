@@ -9,7 +9,7 @@ use eengine_core::ir::{parse_port_kinds, OpParam, PortKind};
 use eengine_core::value::Ty;
 use serde_json::{json, Map, Value};
 
-use crate::engine::script_functions;
+use crate::engine::{script_functions, script_locators};
 
 /// A refusal: `code` and an optional `detail` (`{refused, detail?}`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,6 +91,137 @@ pub enum PortScope {
     /// `paths`: URL path prefixes (empty = any path of the origins).
     Secret { slot: String, origins: Vec<String>, positions: Vec<String>, paths: Vec<String> },
     Open { templates: Vec<Template> },
+    /// A GUI wrapper's reads of the app of [`Spec::ui`] (its scope is that
+    /// block; the declared scope is empty).
+    Ui,
+}
+
+/// A name in the `ui` blocks: exact, a prefix (`Name*`) or, in a locator,
+/// one whole `{param}` the script fills.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NamePattern {
+    Exact(String),
+    Prefix(String),
+    Param(String),
+}
+
+impl NamePattern {
+    pub fn parse(text: &str) -> Self {
+        if let Some(p) = text.strip_prefix('{').and_then(|t| t.strip_suffix('}')) {
+            return NamePattern::Param(p.to_string());
+        }
+        match text.strip_suffix('*') {
+            Some(prefix) => NamePattern::Prefix(prefix.to_string()),
+            None => NamePattern::Exact(text.to_string()),
+        }
+    }
+
+    /// Whether `name` (already sanitised by the caller) is this pattern;
+    /// a `{param}` is its value in `params`, compared exactly.
+    pub fn matches(&self, name: &str, params: &BTreeMap<String, String>) -> bool {
+        match self {
+            NamePattern::Exact(t) => name == t,
+            NamePattern::Prefix(p) => name.starts_with(p.as_str()),
+            NamePattern::Param(k) => params.get(k).is_some_and(|v| v == name),
+        }
+    }
+
+    pub fn param(&self) -> Option<&str> {
+        match self {
+            NamePattern::Param(p) => Some(p),
+            _ => None,
+        }
+    }
+}
+
+/// The wrapped app (`app`): how it is launched and recognised, its pins.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiApp {
+    pub name: String,
+    pub argv: Vec<String>,
+    /// Its main window's name.
+    pub window: NamePattern,
+    /// `ll` or `ll_CC`.
+    pub language: String,
+    /// `light` or `dark`.
+    pub theme: String,
+    pub width: u32,
+    pub height: u32,
+    pub versions: Vec<String>,
+    /// How long the app gets to end after it is asked to (SIGTERM) before
+    /// it is ended by force: `stop_grace` seconds, 1 to 60.
+    pub stop_grace: std::time::Duration,
+}
+
+/// The `stop_grace` of an `app` block without one.
+pub const DEFAULT_STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// A named element (`locators`): a role, a name, an id, a scope. Never an
+/// index path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocatorDef {
+    pub locator: String,
+    /// epilot-tree's neutral role name (`ui.roles`).
+    pub role: String,
+    pub name: Option<NamePattern>,
+    pub id: Option<String>,
+    /// One word of the node's `class` attribute, exact (a web toolkit's
+    /// DOM classes; at least 3 characters, one word).
+    pub class: Option<String>,
+    /// Searched only in this locator's subtree.
+    pub within: Option<String>,
+    pub many: bool,
+}
+
+/// What a declared dialog means.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DialogMeaning {
+    NeedsLogin,
+    UpdateAvailable,
+    Ignore,
+}
+
+/// A dialog the wrapper expects (`dialogs`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DialogDef {
+    pub dialog: String,
+    /// By its window's name, or
+    pub window: Option<NamePattern>,
+    /// by its role: only a popup role (`ui.popupRoles`: an unnamed tooltip
+    /// or menu), so a role can never silence a real dialog.
+    pub role: Option<String>,
+    pub means: DialogMeaning,
+}
+
+/// A GUI wrapper's blocks, checked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiSpec {
+    /// The ui port's name.
+    pub port: String,
+    pub app: UiApp,
+    pub locators: BTreeMap<String, LocatorDef>,
+    pub dialogs: BTreeMap<String, DialogDef>,
+}
+
+impl UiSpec {
+    /// The `{param}`s `locator` takes: its own and its `within` chain's,
+    /// sorted.
+    pub fn params(&self, locator: &str) -> Vec<String> {
+        let mut out = std::collections::BTreeSet::new();
+        let mut at = self.locators.get(locator);
+        let mut steps = 0;
+        while let Some(def) = at {
+            if let Some(p) = def.name.as_ref().and_then(NamePattern::param) {
+                out.insert(p.to_string());
+            }
+            steps += 1;
+            if steps > self.locators.len() {
+                break;
+            }
+            at = def.within.as_ref().and_then(|w| self.locators.get(w));
+        }
+        out.into_iter().collect()
+    }
 }
 
 /// A piece of an `open` URL template.
@@ -214,6 +345,7 @@ impl PortScope {
             PortScope::Net { .. } => "net",
             PortScope::Secret { .. } => "secret",
             PortScope::Open { .. } => "open",
+            PortScope::Ui => "ui",
         }
     }
 }
@@ -249,6 +381,8 @@ pub struct Spec {
     pub ports: BTreeMap<String, Port>,
     pub entry: String,
     pub tests: Vec<String>,
+    /// A GUI wrapper's blocks (with its ui port), else None.
+    pub ui: Option<UiSpec>,
 }
 
 /// Whether a permission group is dangerous (express-provider.json `groups`).
@@ -270,7 +404,18 @@ impl Spec {
             v
         };
         let normal = self.ports.values().filter(|p| !dangerous(&p.group)).map(line);
-        let danger = self.ports.values().filter(|p| dangerous(&p.group)).map(line);
+        // A ui port starts the app too: its first line is the `launch`
+        // group's, with the app and its complete argv (the control over
+        // what runs), then the `window` line (what it reads).
+        let launch = |p: &Port| -> Option<Value> {
+            let ui = self.ui.as_ref().filter(|_| p.scope == PortScope::Ui)?;
+            let mut v = json!({ "port": p.name, "kind": p.scope.kind(), "group": "launch", "why": p.why, "scope": { "app": ui.app.name, "launches": ui.app.argv } });
+            if dangerous("launch") {
+                v["dangerous"] = Value::Bool(true);
+            }
+            Some(v)
+        };
+        let danger = self.ports.values().filter(|p| dangerous(&p.group)).flat_map(|p| launch(p).into_iter().chain(std::iter::once(line(p))));
         normal.chain(danger).collect()
     }
 
@@ -301,21 +446,23 @@ fn type_problem(ty: &Ty, types: &BTreeMap<String, Vec<(String, Ty)>>) -> bool {
     }
 }
 
+/// A character a consent sheet would not show as it is: control, bidi,
+/// zero-width, line or paragraph separator, tag.
+fn hidden_char(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{061C}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}' | '\u{E0000}'..='\u{E007F}')
+}
+
 /// Check a provider body. `id` = the package id, `assets` = the envelope's
 /// asset paths, `text` = an asset's text (the entry script).
 pub fn check(id: &str, body: &Value, assets: &BTreeSet<String>, text: &dyn Fn(&str) -> Option<String>) -> Result<Spec, Refusal> {
     let fx = fixture();
     let ports_json = body.get("ports").and_then(Value::as_object);
-    // guiReserved
-    for key in strings(&fx["reserved"]["bodyKeys"]) {
-        if body.get(&key).is_some() {
-            return Err(Refusal::new("guiReserved", format!("/body/{key}")));
-        }
-    }
-    let reserved_kinds = strings(&fx["reserved"]["portKinds"]);
-    for (name, p) in sorted(ports_json) {
-        if p.get("kind").and_then(Value::as_str).is_some_and(|k| reserved_kinds.iter().any(|r| r == k)) {
-            return Err(Refusal::new("guiReserved", format!("/body/ports/{name}")));
+    // uiBlockWithoutPort: app, locators, dialogs belong to a ui port.
+    let ui_kind = fx["ui"]["portKind"].as_str().unwrap_or("ui");
+    let has_ui = sorted(ports_json).iter().any(|(_, p)| p.get("kind").and_then(Value::as_str) == Some(ui_kind));
+    for key in strings(&fx["ui"]["bodyKeys"]) {
+        if body.get(&key).is_some() && !has_ui {
+            return Err(Refusal::new("uiBlockWithoutPort", format!("/body/{key}")));
         }
     }
     // unknownPort
@@ -361,17 +508,68 @@ pub fn check(id: &str, body: &Value, assets: &BTreeSet<String>, text: &dyn Fn(&s
             "files" => PortScope::Files { slot: s["slot"].as_str().unwrap_or_default().into() },
             "net" => PortScope::Net { origins: strings(&s["origins"]), local: s["local"] == true },
             "secret" => PortScope::Secret { slot: s["slot"].as_str().unwrap_or_default().into(), origins: strings(&s["origins"]), positions: strings(&s["in"]), paths: strings(&s["paths"]) },
+            "ui" => PortScope::Ui,
             // Unparsable templates are refused below (portScope).
             _ => PortScope::Open { templates: strings(&s["templates"]).iter().map(|t| Template::parse(t).unwrap_or(Template { source: t.clone(), pieces: Vec::new() })).collect() },
         };
         let (why, group) = (p["why"].as_str().unwrap_or_default().into(), p["group"].as_str().unwrap_or_default().into());
-        ports.insert(name.clone(), Port { name: name.clone(), why, group, scope, declared: s.clone() });
+        // A ui port's `window` line names its app and what it reads (its
+        // `launch` line: `Spec::consent`).
+        let declared = if scope == PortScope::Ui { json!({ "app": body["app"]["name"], "reads": "window content" }) } else { s.clone() };
+        ports.insert(name.clone(), Port { name: name.clone(), why, group, scope, declared });
     }
     // permissionGroup
     for p in ports.values() {
         let allowed = &fx["hostPorts"][p.scope.kind()]["allowedGroups"];
         if allowed.is_array() && !strings(allowed).contains(&p.group) {
             return Err(Refusal::new("permissionGroup", p.name.clone()));
+        }
+    }
+    // uiWithoutApp
+    if let Some(p) = ports.values().find(|p| p.scope == PortScope::Ui) {
+        if body.get("app").is_none() {
+            return Err(Refusal::new("uiWithoutApp", p.name.clone()));
+        }
+    }
+    if body.get("app").is_some() {
+        // appArgv: no shell or launcher, no inline code: the consent line
+        // shows `argv` and must say what runs.
+        //
+        // THE CONTROL IS THE CONSENT SHEET, not this list: a ui port shows a
+        // dangerous `launch` line with the complete argv. The denylist below
+        // is hygiene only (it cannot know every interpreter or flag).
+        let argv = strings(&body["app"]["argv"]);
+        let programs = strings(&fx["ui"]["refusedPrograms"]);
+        let arguments = strings(&fx["ui"]["refusedArguments"]);
+        let program = argv.first().map(|a| a.rsplit('/').next().unwrap_or(a).to_string()).unwrap_or_default();
+        if programs.contains(&program) {
+            return Err(Refusal::new("appArgv", "/body/app/argv/0"));
+        }
+        for (i, a) in argv.iter().enumerate() {
+            // What the sheet shows is what runs: no control, bidi or
+            // zero-width character; and never a package asset (the package
+            // ships no code for the app to run).
+            let asset = assets.contains(a.trim_start_matches("./"));
+            if a.chars().any(hidden_char) || asset || (i > 0 && arguments.contains(a)) {
+                return Err(Refusal::new("appArgv", format!("/body/app/argv/{i}")));
+            }
+        }
+        // patternWide: a `prefix*` keeps minPrefix characters; `*` alone
+        // would match every window and turn the dialog guard off.
+        let min = fx["ui"]["minPrefix"].as_u64().unwrap_or(3) as usize;
+        let wide = |v: &Value| v.as_str().and_then(|t| t.strip_suffix('*')).is_some_and(|prefix| !prefix.starts_with('{') && prefix.trim().chars().count() < min);
+        if wide(&body["app"]["window"]) {
+            return Err(Refusal::new("patternWide", "/body/app/window"));
+        }
+        for (name, d) in sorted(body["dialogs"].as_object()) {
+            if wide(&d["window"]) {
+                return Err(Refusal::new("patternWide", format!("/body/dialogs/{name}/window")));
+            }
+        }
+        for (name, l) in sorted(body["locators"].as_object()) {
+            if wide(&l["name"]) {
+                return Err(Refusal::new("patternWide", format!("/body/locators/{name}/name")));
+            }
         }
     }
     // The ops; effectResultUsed, sourceLabel
@@ -403,6 +601,13 @@ pub fn check(id: &str, body: &Value, assets: &BTreeSet<String>, text: &dyn Fn(&s
             return Err(Refusal::new("sourceLabel", op.name.clone()));
         }
     }
+    // uiEffectNotYet: read ops only beside a ui port in this round.
+    let ui_port = ports.values().find(|p| p.scope == PortScope::Ui).map(|p| p.name.clone());
+    if ui_port.is_some() {
+        if let Some(op) = ops.values().find(|o| o.class == OpClass::Effect) {
+            return Err(Refusal::new("uiEffectNotYet", op.name.clone()));
+        }
+    }
     // feedOp
     let mut feeds = BTreeMap::new();
     for (name, f) in sorted(body.get("feeds").and_then(Value::as_object)) {
@@ -412,6 +617,29 @@ pub fn check(id: &str, body: &Value, assets: &BTreeSet<String>, text: &dyn Fn(&s
             _ => return Err(Refusal::new("feedOp", name.clone())),
         }
         feeds.insert(name.clone(), Feed { name: name.clone(), op: op.into(), poll_seconds: f["change"]["poll"].as_u64().unwrap_or(60) });
+    }
+    // locatorUnknown, locatorCycle
+    let ui = ui_port.map(|port| ui_spec(port, body));
+    if let Some(ui) = &ui {
+        for def in ui.locators.values() {
+            if def.within.as_ref().is_some_and(|w| !ui.locators.contains_key(w)) {
+                return Err(Refusal::new("locatorUnknown", def.locator.clone()));
+            }
+        }
+        for def in ui.locators.values() {
+            let mut at = def.within.clone();
+            let mut steps = 0;
+            while let Some(w) = at {
+                if w == def.locator {
+                    return Err(Refusal::new("locatorCycle", def.locator.clone()));
+                }
+                steps += 1;
+                if steps > ui.locators.len() {
+                    break;
+                }
+                at = ui.locators[&w].within.clone();
+            }
+        }
     }
     // portScope
     let net_origins: BTreeSet<&String> = ports.values().filter_map(|p| if let PortScope::Net { origins, .. } = &p.scope { Some(origins) } else { None }).flatten().collect();
@@ -424,6 +652,8 @@ pub fn check(id: &str, body: &Value, assets: &BTreeSet<String>, text: &dyn Fn(&s
             PortScope::Net { origins, local } => *local == origins.iter().any(|o| local_origin(o)),
             PortScope::Secret { slot, origins, .. } => secret_slots.insert(slot.clone()) && origins.iter().all(|o| net_origins.contains(o)),
             PortScope::Open { templates } => templates.iter().all(|t| !t.pieces.is_empty()),
+            // One app, one ui port: the first by name is the port.
+            PortScope::Ui => ui.as_ref().is_some_and(|u| u.port == p.name),
         };
         if !ok {
             return Err(Refusal::new("portScope", p.name.clone()));
@@ -456,7 +686,64 @@ pub fn check(id: &str, body: &Value, assets: &BTreeSet<String>, text: &dyn Fn(&s
     if let Some(name) = extra.first() {
         return Err(Refusal::new("undeclaredFunction", (*name).clone()));
     }
-    Ok(Spec { kind, port_kind, ops, feeds, ports, entry, tests })
+    // locatorNotLiteral, locatorUndeclared, locatorUnused
+    if let Some(ui) = &ui {
+        let used = script_locators(&script).map_err(|_| Refusal::new("scriptCompile", entry.clone()))?;
+        if let Some(line) = used.not_literal {
+            return Err(Refusal::new("locatorNotLiteral", format!("{entry}:{line}")));
+        }
+        if let Some(name) = used.names.iter().find(|n| !ui.locators.contains_key(*n)) {
+            return Err(Refusal::new("locatorUndeclared", name.clone()));
+        }
+        let within: BTreeSet<&String> = ui.locators.values().filter_map(|d| d.within.as_ref()).collect();
+        if let Some(def) = ui.locators.values().find(|d| !used.names.contains(&d.locator) && !within.contains(&d.locator)) {
+            return Err(Refusal::new("locatorUnused", def.locator.clone()));
+        }
+    }
+    Ok(Spec { kind, port_kind, ops, feeds, ports, entry, tests, ui })
+}
+
+/// The `ui` blocks as data (the schema made them well-formed).
+fn ui_spec(port: String, body: &Value) -> UiSpec {
+    let a = &body["app"];
+    let app = UiApp {
+        name: a["name"].as_str().unwrap_or_default().into(),
+        argv: strings(&a["argv"]),
+        window: NamePattern::parse(a["window"].as_str().unwrap_or_default()),
+        language: a["language"].as_str().unwrap_or_default().into(),
+        theme: a["theme"].as_str().unwrap_or_default().into(),
+        width: a["size"]["width"].as_u64().unwrap_or_default() as u32,
+        height: a["size"]["height"].as_u64().unwrap_or_default() as u32,
+        versions: strings(&a["versions"]),
+        stop_grace: a["stop_grace"].as_u64().map_or(DEFAULT_STOP_GRACE, std::time::Duration::from_secs),
+    };
+    let locators = sorted(body.get("locators").and_then(Value::as_object))
+        .into_iter()
+        .map(|(name, l)| {
+            let def = LocatorDef {
+                locator: name.clone(),
+                role: l["role"].as_str().unwrap_or_default().into(),
+                name: l["name"].as_str().map(NamePattern::parse),
+                id: l["id"].as_str().map(String::from),
+                class: l["class"].as_str().map(String::from),
+                within: l["within"].as_str().map(String::from),
+                many: l["many"] == true,
+            };
+            (name.clone(), def)
+        })
+        .collect();
+    let dialogs = sorted(body.get("dialogs").and_then(Value::as_object))
+        .into_iter()
+        .map(|(name, d)| {
+            let means = match d["means"].as_str() {
+                Some("needs_login") => DialogMeaning::NeedsLogin,
+                Some("update_available") => DialogMeaning::UpdateAvailable,
+                _ => DialogMeaning::Ignore,
+            };
+            (name.clone(), DialogDef { dialog: name.clone(), window: d["window"].as_str().map(NamePattern::parse), role: d["role"].as_str().map(String::from), means })
+        })
+        .collect();
+    UiSpec { port, app, locators, dialogs }
 }
 
 #[cfg(test)]

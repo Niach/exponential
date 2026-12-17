@@ -102,8 +102,16 @@ class AssistantSpacesViewModel @Inject constructor(
     private val auth: AuthRepository,
     holder: DatabaseHolder,
     private val api: MemberSpacesApi,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
     private val bound = MutableStateFlow<String?>(null)
 
     /** The Assistant's device id (null / empty = none). */
@@ -115,7 +123,7 @@ class AssistantSpacesViewModel @Inject constructor(
         dbFlow.scopedQuery(emptyList<DeviceEntity>()) { it.deviceDao().observeAll() },
         dbFlow.scopedQuery(emptyList<TeamEntity>()) { it.teamDao().observeAll() },
         dbFlow.scopedQuery(emptyList<UserEntity>()) { it.userDao().observeAll() },
-        combine(bound, auth.userId) { id, me -> id to me },
+        combine(bound, screenUserId) { id, me -> id to me },
         DeviceLiveness.ticker(),
     ) { devices, teams, users, (boundId, me), now ->
         val viewer = me.orEmpty()
@@ -142,7 +150,7 @@ class AssistantSpacesViewModel @Inject constructor(
             if (spaceId == null) return@transformLatest
             while (true) {
                 val status = runCatching {
-                    val accountId = auth.activeAccountId.value ?: return@runCatching null
+                    val accountId = screenAccountId.value ?: return@runCatching null
                     api.mine(accountId).space?.takeIf { it.spaceId == spaceId }?.status
                 }.onFailure { if (it is CancellationException) throw it }.getOrNull()
                 emit(status == MySpace.WAITING)
@@ -164,7 +172,7 @@ class AssistantSpacesViewModel @Inject constructor(
     /** `memberSpaces.request`; [onDone] gets the space's device id. */
     fun request(pick: MemberSpace.Pick, onDone: (String) -> Unit) {
         if (_busy.value) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         _busy.value = true
         viewModelScope.launch {
             try {

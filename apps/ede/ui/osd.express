@@ -5,7 +5,7 @@ surface("osd", extensions={ede: {layer: "overlay", anchor: ["bottom"], size: {wi
 $/osd/icon = "media-volume-up"
 $/osd/label = "0%"
 $/osd/level = 0
-root = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.md", paddingLeft: "$spacing.md", paddingRight: "$spacing.md", height: 56, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg"}, children=[osd_icon, osd_level, osd_label])
+root = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.md", paddingLeft: "$spacing.md", paddingRight: "$spacing.md", height: 56, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[osd_icon, osd_level, osd_label])
 osd_icon = Icon(name=$/osd/icon, size="default")
 osd_level = Progress(value=$/osd/level, max=100, tone="primary", style={flexGrow: 1})
 osd_label = Text(text=$/osd/label, variant="caption", style={width: 40})

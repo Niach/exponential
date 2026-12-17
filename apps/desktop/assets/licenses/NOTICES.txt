@@ -34,7 +34,7 @@ CONTENTS
 1. Open-source components
 ==============================================================================
 
-1261 third-party components are distributed as part of this build. They are
+1289 third-party components are distributed as part of this build. They are
 grouped below by the licence text that applies to them; each group reproduces
 that text once, in full, and lists every component it covers together with
 that component's own copyright notice.
@@ -295,7 +295,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 MIT
 ------------------------------------------------------------------------------
 
-Applies to the following 118 components:
+Applies to the following 119 components:
 
   adler2 2.0.1
     MIT elected from `0BSD OR MIT OR Apache-2.0`
@@ -380,6 +380,8 @@ Applies to the following 118 components:
     MIT elected from `Apache-2.0 OR MIT`
   glow 0.17.0  [x86_64-unknown-linux-gnu]
     MIT elected from `MIT OR Apache-2.0 OR Zlib`
+  group 0.14.0
+    MIT elected from `MIT/Apache-2.0`
   inventory 0.3.24
     MIT elected from `MIT OR Apache-2.0`
   itoa 1.0.18
@@ -1508,7 +1510,7 @@ Applies to the following 19 components:
     Copyright 2022 - 2025 Zed Industries, Inc.
   gpui-pre-http-client 0.3.11
     Copyright 2022 - 2025 Zed Industries, Inc.
-  gpui-pre-linux 0.3.11  [x86_64-unknown-linux-gnu]
+  gpui-pre-linux 0.3.11
     Copyright 2022 - 2025 Zed Industries, Inc.
   gpui-pre-macos 0.3.11  [aarch64-apple-darwin]
     Copyright 2022 - 2025 Zed Industries, Inc.
@@ -2034,84 +2036,16 @@ DEALINGS IN THE SOFTWARE.
 
 
 ------------------------------------------------------------------------------
-MIT
-------------------------------------------------------------------------------
-
-Applies to the following 11 components:
-
-  cocoa 0.26.0  [aarch64-apple-darwin]
-    Copyright (c) 2012-2013 Mozilla Foundation
-    MIT elected from `MIT OR Apache-2.0`
-  cocoa-foundation 0.2.0  [aarch64-apple-darwin]
-    Copyright (c) 2012-2013 Mozilla Foundation
-    MIT elected from `MIT OR Apache-2.0`
-  core-foundation 0.10.0  [aarch64-apple-darwin]
-    Copyright (c) 2012-2013 Mozilla Foundation
-    MIT elected from `MIT OR Apache-2.0`
-  core-foundation 0.9.4  [aarch64-apple-darwin]
-    Copyright (c) 2012-2013 Mozilla Foundation
-    MIT elected from `MIT OR Apache-2.0`
-  core-foundation-sys 0.8.7  [aarch64-apple-darwin]
-    Copyright (c) 2012-2013 Mozilla Foundation
-    MIT elected from `MIT OR Apache-2.0`
-  core-graphics 0.24.0  [aarch64-apple-darwin]
-    Copyright (c) 2012-2013 Mozilla Foundation
-    MIT elected from `MIT OR Apache-2.0`
-  core-graphics-types 0.2.0  [aarch64-apple-darwin]
-    Copyright (c) 2012-2013 Mozilla Foundation
-    MIT elected from `MIT OR Apache-2.0`
-  core-text 21.0.0  [aarch64-apple-darwin]
-    Copyright (c) 2012-2013 Mozilla Foundation
-    MIT elected from `MIT OR Apache-2.0`
-  euclid 0.22.14
-    Copyright (c) 2012-2013 Mozilla Foundation
-    MIT elected from `MIT OR Apache-2.0`
-  string_cache 0.8.9
-    Copyright (c) 2012-2013 Mozilla Foundation
-    MIT elected from `MIT OR Apache-2.0`
-  string_cache_codegen 0.5.4  [build-time only, not linked]
-    Copyright (c) 2012-2013 Mozilla Foundation
-    MIT elected from `MIT OR Apache-2.0`
-
-..............................................................................
-
-Copyright (c) 2012-2013 Mozilla Foundation
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-
-------------------------------------------------------------------------------
 Apache-2.0
 ------------------------------------------------------------------------------
 
-Applies to the following 10 components:
+Applies to the following 11 components:
 
   agent-client-protocol 5.0.0
   agent-client-protocol-derive 5.0.0
   agent-client-protocol-schema 1.15.1
   ede-observability 0.2.32
+  ede-secrets 0.2.32
   ede-services 0.2.32
   ede-theme 0.2.32
   ede-ui 0.2.32
@@ -2194,6 +2128,75 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
+
+
+------------------------------------------------------------------------------
+MIT
+------------------------------------------------------------------------------
+
+Applies to the following 11 components:
+
+  cocoa 0.26.0  [aarch64-apple-darwin]
+    Copyright (c) 2012-2013 Mozilla Foundation
+    MIT elected from `MIT OR Apache-2.0`
+  cocoa-foundation 0.2.0  [aarch64-apple-darwin]
+    Copyright (c) 2012-2013 Mozilla Foundation
+    MIT elected from `MIT OR Apache-2.0`
+  core-foundation 0.10.0  [aarch64-apple-darwin]
+    Copyright (c) 2012-2013 Mozilla Foundation
+    MIT elected from `MIT OR Apache-2.0`
+  core-foundation 0.9.4  [aarch64-apple-darwin]
+    Copyright (c) 2012-2013 Mozilla Foundation
+    MIT elected from `MIT OR Apache-2.0`
+  core-foundation-sys 0.8.7  [aarch64-apple-darwin]
+    Copyright (c) 2012-2013 Mozilla Foundation
+    MIT elected from `MIT OR Apache-2.0`
+  core-graphics 0.24.0  [aarch64-apple-darwin]
+    Copyright (c) 2012-2013 Mozilla Foundation
+    MIT elected from `MIT OR Apache-2.0`
+  core-graphics-types 0.2.0  [aarch64-apple-darwin]
+    Copyright (c) 2012-2013 Mozilla Foundation
+    MIT elected from `MIT OR Apache-2.0`
+  core-text 21.0.0  [aarch64-apple-darwin]
+    Copyright (c) 2012-2013 Mozilla Foundation
+    MIT elected from `MIT OR Apache-2.0`
+  euclid 0.22.14
+    Copyright (c) 2012-2013 Mozilla Foundation
+    MIT elected from `MIT OR Apache-2.0`
+  string_cache 0.8.9
+    Copyright (c) 2012-2013 Mozilla Foundation
+    MIT elected from `MIT OR Apache-2.0`
+  string_cache_codegen 0.5.4  [build-time only, not linked]
+    Copyright (c) 2012-2013 Mozilla Foundation
+    MIT elected from `MIT OR Apache-2.0`
+
+..............................................................................
+
+Copyright (c) 2012-2013 Mozilla Foundation
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 
 ------------------------------------------------------------------------------
@@ -3858,6 +3861,54 @@ MIT
 
 Applies to the following 4 components:
 
+  ecdsa 0.17.1
+    Copyright (c) 2018-2026 RustCrypto Developers
+    MIT elected from `Apache-2.0 OR MIT`
+  ed25519 3.0.0
+    Copyright (c) 2018-2026 RustCrypto Developers
+    MIT elected from `Apache-2.0 OR MIT`
+  rfc6979 0.6.0
+    Copyright (c) 2018-2026 RustCrypto Developers
+    MIT elected from `Apache-2.0 OR MIT`
+  signature 3.0.0
+    Copyright (c) 2018-2026 RustCrypto Developers
+    MIT elected from `Apache-2.0 OR MIT`
+
+..............................................................................
+
+Copyright (c) 2018-2026 RustCrypto Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+------------------------------------------------------------------------------
+MIT
+------------------------------------------------------------------------------
+
+Applies to the following 4 components:
+
   encoding_rs 0.8.35
     MIT elected from `(Apache-2.0 OR MIT) AND BSD-3-Clause`
   utf16_iter 1.0.5
@@ -4874,6 +4925,51 @@ MIT
 
 Applies to the following 3 components:
 
+  chacha20 0.10.2
+    Copyright (c) 2019-2026 The RustCrypto Project Developers
+    MIT elected from `MIT OR Apache-2.0`
+  chacha20poly1305 0.11.0
+    Copyright (c) 2019-2026 The RustCrypto Project Developers
+    MIT elected from `Apache-2.0 OR MIT`
+  zeroize_derive 1.5.0
+    Copyright (c) 2019-2026 The RustCrypto Project Developers
+    MIT elected from `Apache-2.0 OR MIT`
+
+..............................................................................
+
+Copyright (c) 2019-2026 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+------------------------------------------------------------------------------
+MIT
+------------------------------------------------------------------------------
+
+Applies to the following 3 components:
+
   convert_case 0.10.0
     Copyright (c) 2025 rutrum
   convert_case 0.11.0
@@ -4904,6 +5000,51 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+------------------------------------------------------------------------------
+MIT
+------------------------------------------------------------------------------
+
+Applies to the following 3 components:
+
+  crypto-bigint 0.7.12
+    Copyright (c) 2021-2026 The RustCrypto Project Developers
+    MIT elected from `Apache-2.0 OR MIT`
+  sec1 0.8.1
+    Copyright (c) 2021-2026 The RustCrypto Project Developers
+    MIT elected from `Apache-2.0 OR MIT`
+  spki 0.8.1
+    Copyright (c) 2021-2026 The RustCrypto Project Developers
+    MIT elected from `Apache-2.0 OR MIT`
+
+..............................................................................
+
+Copyright (c) 2021-2026 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 
 ------------------------------------------------------------------------------
@@ -4984,6 +5125,51 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+------------------------------------------------------------------------------
+MIT
+------------------------------------------------------------------------------
+
+Applies to the following 3 components:
+
+  digest 0.10.7
+    Copyright (c) 2017 Artyom Pavlov
+    MIT elected from `MIT OR Apache-2.0`
+  hmac 0.12.1
+    Copyright (c) 2017 Artyom Pavlov
+    MIT elected from `MIT OR Apache-2.0`
+  hmac 0.13.0
+    Copyright (c) 2017 Artyom Pavlov
+    MIT elected from `MIT OR Apache-2.0`
+
+..............................................................................
+
+Copyright (c) 2017 Artyom Pavlov
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 
 ------------------------------------------------------------------------------
@@ -6725,16 +6911,16 @@ MIT
 
 Applies to the following 2 components:
 
-  chacha20 0.10.2
-    Copyright (c) 2019-2026 The RustCrypto Project Developers
-    MIT elected from `MIT OR Apache-2.0`
-  zeroize_derive 1.5.0
-    Copyright (c) 2019-2026 The RustCrypto Project Developers
+  chacha20 0.9.1
+    Copyright (c) 2019-2023 The RustCrypto Project Developers
+    MIT elected from `Apache-2.0 OR MIT`
+  crypto_secretbox 0.1.1
+    Copyright (c) 2019-2023 The RustCrypto Project Developers
     MIT elected from `Apache-2.0 OR MIT`
 
 ..............................................................................
 
-Copyright (c) 2019-2026 The RustCrypto Project Developers
+Copyright (c) 2019-2023 The RustCrypto Project Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -6927,48 +7113,6 @@ MIT
 
 Applies to the following 2 components:
 
-  digest 0.10.7
-    Copyright (c) 2017 Artyom Pavlov
-    MIT elected from `MIT OR Apache-2.0`
-  hmac 0.12.1
-    Copyright (c) 2017 Artyom Pavlov
-    MIT elected from `MIT OR Apache-2.0`
-
-..............................................................................
-
-Copyright (c) 2017 Artyom Pavlov
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-
-------------------------------------------------------------------------------
-MIT
-------------------------------------------------------------------------------
-
-Applies to the following 2 components:
-
   downcast-rs 1.2.1
     Copyright (c) 2020 Ashish Myles and contributors
     MIT elected from `MIT/Apache-2.0`
@@ -7011,16 +7155,16 @@ MIT
 
 Applies to the following 2 components:
 
-  ed25519 3.0.0
-    Copyright (c) 2018-2026 RustCrypto Developers
+  elliptic-curve 0.14.3
+    Copyright (c) 2020-2026 RustCrypto Developers
     MIT elected from `Apache-2.0 OR MIT`
-  signature 3.0.0
-    Copyright (c) 2018-2026 RustCrypto Developers
+  p256 0.14.0
+    Copyright (c) 2020-2026 RustCrypto Developers
     MIT elected from `Apache-2.0 OR MIT`
 
 ..............................................................................
 
-Copyright (c) 2018-2026 RustCrypto Developers
+Copyright (c) 2020-2026 RustCrypto Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -7309,6 +7453,51 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+------------------------------------------------------------------------------
+MIT
+------------------------------------------------------------------------------
+
+Applies to the following 2 components:
+
+  hkdf 0.12.4
+    Copyright (c) 2015-2018 Vlad Filippov
+    Copyright (c) 2018-2021 RustCrypto Developers
+    MIT elected from `MIT OR Apache-2.0`
+  hkdf 0.13.0
+    Copyright (c) 2015-2018 Vlad Filippov
+    Copyright (c) 2018-2021 RustCrypto Developers
+    MIT elected from `MIT OR Apache-2.0`
+
+..............................................................................
+
+Copyright (c) 2015-2018 Vlad Filippov
+Copyright (c) 2018-2021 RustCrypto Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 
 ------------------------------------------------------------------------------
@@ -7978,7 +8167,7 @@ MIT
 
 Applies to the following 2 components:
 
-  quick-xml 0.41.0  [x86_64-unknown-linux-gnu]
+  quick-xml 0.41.0
     Copyright (c) 2016 Johann Tuffe
   quick-xml 0.42.0  [aarch64-apple-darwin]
     Copyright (c) 2016 Johann Tuffe
@@ -12334,7 +12523,8 @@ BSD-3-Clause
 
 Applies to the following component:
 
-  curve25519-dalek 5.0.0
+  curve25519-dalek 4.1.3
+    Copyright (c) 2012 The Go Authors. All rights reserved.
     Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
     Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
 
@@ -12342,6 +12532,87 @@ Applies to the following component:
 
 Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
 Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+========================================================================
+
+Portions of curve25519-dalek were originally derived from Adam Langley's
+Go ed25519 implementation, found at <https://github.com/agl/ed25519/>,
+under the following licence:
+
+========================================================================
+
+Copyright (c) 2012 The Go Authors. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER
+OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+------------------------------------------------------------------------------
+BSD-3-Clause
+------------------------------------------------------------------------------
+
+Applies to the following component:
+
+  curve25519-dalek 5.1.0
+    Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+    Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
+    Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
+
+..............................................................................
+
+Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
+Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are
@@ -13167,6 +13438,47 @@ Applies to the following component:
 ..............................................................................
 
 Copyright (c) 2019 The RustCrypto Project Developers
+Copyright (c) 2019 MobileCoin, LLC
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+------------------------------------------------------------------------------
+MIT
+------------------------------------------------------------------------------
+
+Applies to the following component:
+
+  aead 0.6.1
+    Copyright (c) 2019 MobileCoin, LLC
+    Copyright (c) 2019-2026 The RustCrypto Project Developers
+    MIT elected from `MIT OR Apache-2.0`
+
+..............................................................................
+
+Copyright (c) 2019-2026 The RustCrypto Project Developers
 Copyright (c) 2019 MobileCoin, LLC
 
 Permission is hereby granted, free of charge, to any
@@ -14043,6 +14355,49 @@ MIT
 
 Applies to the following component:
 
+  blake2 0.11.0
+    Copyright (c) 2015-2016 The blake2-rfc Developers, Cesar Barros
+    Copyright (c) 2017 Artyom Pavlov
+    Copyright (c) 2017-2026 The RustCrypto Project Developers
+    MIT elected from `MIT OR Apache-2.0`
+
+..............................................................................
+
+Copyright (c) 2017-2026 The RustCrypto Project Developers
+Copyright (c) 2017 Artyom Pavlov
+Copyright (c) 2015-2016 The blake2-rfc Developers, Cesar Barros
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+------------------------------------------------------------------------------
+MIT
+------------------------------------------------------------------------------
+
+Applies to the following component:
+
   block-buffer 0.12.1
     Copyright (c) 2018-2025 The RustCrypto Project Developers
     MIT elected from `MIT OR Apache-2.0`
@@ -14507,45 +14862,6 @@ MIT
 
 Applies to the following component:
 
-  chacha20 0.9.1
-    Copyright (c) 2019-2023 The RustCrypto Project Developers
-    MIT elected from `Apache-2.0 OR MIT`
-
-..............................................................................
-
-Copyright (c) 2019-2023 The RustCrypto Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-
-------------------------------------------------------------------------------
-MIT
-------------------------------------------------------------------------------
-
-Applies to the following component:
-
   chrono 0.4.45
     Copyright (c) 2014, Kang Seonghoon.
     MIT elected from `MIT OR Apache-2.0`
@@ -14843,6 +15159,45 @@ Applies to the following component:
 ..............................................................................
 
 Copyright (c) 2016-2020 RustCrypto Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+------------------------------------------------------------------------------
+MIT
+------------------------------------------------------------------------------
+
+Applies to the following component:
+
+  cipher 0.5.2
+    Copyright (c) 2016-2025 RustCrypto Developers
+    MIT elected from `MIT OR Apache-2.0`
+
+..............................................................................
+
+Copyright (c) 2016-2025 RustCrypto Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -15217,6 +15572,45 @@ MIT
 
 Applies to the following component:
 
+  cpubits 0.1.1
+    Copyright (c) 2023-2026 The RustCrypto Project Developers
+    MIT elected from `MIT OR Apache-2.0`
+
+..............................................................................
+
+Copyright (c) 2023-2026 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+------------------------------------------------------------------------------
+MIT
+------------------------------------------------------------------------------
+
+Applies to the following component:
+
   cpufeatures 0.2.17
     Copyright (c) 2020-2025 The RustCrypto Project Developers
     MIT elected from `MIT OR Apache-2.0`
@@ -15403,7 +15797,46 @@ MIT
 
 Applies to the following component:
 
-  ctutils 0.4.7
+  crypto_box 0.9.1
+    Copyright (c) 2020-2023 The RustCrypto Project Developers
+    MIT elected from `Apache-2.0 OR MIT`
+
+..............................................................................
+
+Copyright (c) 2020-2023 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+------------------------------------------------------------------------------
+MIT
+------------------------------------------------------------------------------
+
+Applies to the following component:
+
+  ctutils 0.4.9
     Copyright (c) 2025-2026 The RustCrypto Project Developers
     MIT elected from `Apache-2.0 OR MIT`
 
@@ -16288,6 +16721,41 @@ MIT
 
 Applies to the following component:
 
+  ff 0.14.0
+    Copyright (c) 2017 Sean Bowe
+    MIT elected from `MIT/Apache-2.0`
+
+..............................................................................
+
+The MIT License (MIT)
+
+Copyright (c) 2017 Sean Bowe
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+
+------------------------------------------------------------------------------
+MIT
+------------------------------------------------------------------------------
+
+Applies to the following component:
+
   fixedbitset 0.5.7
     Copyright (c) 2015-2017
     MIT elected from `MIT OR Apache-2.0`
@@ -17141,47 +17609,6 @@ MIT
 
 Applies to the following component:
 
-  hkdf 0.12.4
-    Copyright (c) 2015-2018 Vlad Filippov
-    Copyright (c) 2018-2021 RustCrypto Developers
-    MIT elected from `MIT OR Apache-2.0`
-
-..............................................................................
-
-Copyright (c) 2015-2018 Vlad Filippov
-Copyright (c) 2018-2021 RustCrypto Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-
-------------------------------------------------------------------------------
-MIT
-------------------------------------------------------------------------------
-
-Applies to the following component:
-
   hostname 0.4.2
     Copyright (c) 2016 fengcen
     Copyright (c) 2019 svartalf
@@ -17583,6 +18010,47 @@ Applies to the following component:
 ..............................................................................
 
 Copyright (c) 2022 The RustCrypto Project Developers
+Copyright (c) 2022 Artyom Pavlov
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+------------------------------------------------------------------------------
+MIT
+------------------------------------------------------------------------------
+
+Applies to the following component:
+
+  inout 0.2.6
+    Copyright (c) 2022 Artyom Pavlov
+    Copyright (c) 2022-2025 The RustCrypto Project Developers
+    MIT elected from `MIT OR Apache-2.0`
+
+..............................................................................
+
+Copyright (c) 2022-2025 The RustCrypto Project Developers
 Copyright (c) 2022 Artyom Pavlov
 
 Permission is hereby granted, free of charge, to any
@@ -19616,6 +20084,45 @@ MIT
 
 Applies to the following component:
 
+  poly1305 0.9.1
+    Copyright (c) 2015-2026 The RustCrypto Project Developers
+    MIT elected from `Apache-2.0 OR MIT`
+
+..............................................................................
+
+Copyright (c) 2015-2026 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+------------------------------------------------------------------------------
+MIT
+------------------------------------------------------------------------------
+
+Applies to the following component:
+
   polyval 0.6.2
     Copyright (c) 2019-2023 RustCrypto Developers
     MIT elected from `Apache-2.0 OR MIT`
@@ -19836,6 +20343,84 @@ Applies to the following component:
 ..............................................................................
 
 Copyright (c) 2014 Huon Wilson
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+------------------------------------------------------------------------------
+MIT
+------------------------------------------------------------------------------
+
+Applies to the following component:
+
+  primefield 0.14.0
+    Copyright (c) 2024-2026 RustCrypto Developers
+    MIT elected from `Apache-2.0 OR MIT`
+
+..............................................................................
+
+Copyright (c) 2024-2026 RustCrypto Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+------------------------------------------------------------------------------
+MIT
+------------------------------------------------------------------------------
+
+Applies to the following component:
+
+  primeorder 0.14.0
+    Copyright (c) 2020-2023 RustCrypto Developers
+    MIT elected from `Apache-2.0 OR MIT`
+
+..............................................................................
+
+Copyright (c) 2020-2023 RustCrypto Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -20109,6 +20694,38 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+
+------------------------------------------------------------------------------
+MIT
+------------------------------------------------------------------------------
+
+Applies to the following component:
+
+  qrcode 0.14.1
+    Copyright (c) 2016 kennytm
+    MIT elected from `MIT OR Apache-2.0`
+
+..............................................................................
+
+Copyright (c) 2016 kennytm
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
 ------------------------------------------------------------------------------
@@ -20751,6 +21368,45 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+------------------------------------------------------------------------------
+MIT
+------------------------------------------------------------------------------
+
+Applies to the following component:
+
+  salsa20 0.10.2
+    Copyright (c) 2019 Eric McCorkle
+    MIT elected from `MIT OR Apache-2.0`
+
+..............................................................................
+
+Copyright (c) 2019 Eric McCorkle
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 
 ------------------------------------------------------------------------------
@@ -21424,37 +22080,33 @@ MIT
 
 Applies to the following component:
 
-  spki 0.8.1
-    Copyright (c) 2021-2026 The RustCrypto Project Developers
+  snow 0.10.3
+    Copyright (c) 2021 Jake McGinty
     MIT elected from `Apache-2.0 OR MIT`
 
 ..............................................................................
 
-Copyright (c) 2021-2026 The RustCrypto Project Developers
+MIT License
 
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
+Copyright (c) 2021 Jake McGinty
 
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 
 ------------------------------------------------------------------------------
@@ -23123,6 +23775,45 @@ MIT
 
 Applies to the following component:
 
+  universal-hash 0.6.1
+    Copyright (c) 2019-2025 RustCrypto Developers
+    MIT elected from `MIT OR Apache-2.0`
+
+..............................................................................
+
+Copyright (c) 2019-2025 RustCrypto Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+------------------------------------------------------------------------------
+MIT
+------------------------------------------------------------------------------
+
+Applies to the following component:
+
   ureq 3.4.2
     Copyright (c) 2019 Martin Algesten
     MIT elected from `MIT OR Apache-2.0`
@@ -23583,6 +24274,47 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+------------------------------------------------------------------------------
+MIT
+------------------------------------------------------------------------------
+
+Applies to the following component:
+
+  wnaf 0.14.1
+    Copyright (c) 2018-2025 `group` crate developers
+    Copyright (c) 2026 RustCrypto Developers
+    MIT elected from `Apache-2.0 OR MIT`
+
+..............................................................................
+
+Copyright (c) 2026 RustCrypto Developers
+Copyright (c) 2018-2025 `group` crate developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 
 ------------------------------------------------------------------------------
@@ -25274,6 +26006,8 @@ Elections made in this build
     MIT elected from `0BSD OR MIT OR Apache-2.0`
   aead 0.5.2
     MIT elected from `MIT OR Apache-2.0`
+  aead 0.6.1
+    MIT elected from `MIT OR Apache-2.0`
   aes 0.8.4
     MIT elected from `MIT OR Apache-2.0`
   aes-gcm 0.10.3
@@ -25390,6 +26124,8 @@ Elections made in this build
     MIT elected from `MIT OR Apache-2.0`
   bitstream-io 4.10.0
     MIT elected from `MIT/Apache-2.0`
+  blake2 0.11.0
+    MIT elected from `MIT OR Apache-2.0`
   blake3 1.8.7
     Apache-2.0 elected from `CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH
     LLVM-exception`
@@ -25455,11 +26191,15 @@ Elections made in this build
     MIT elected from `Apache-2.0 OR MIT`
   chacha20poly1305 0.10.1
     MIT elected from `Apache-2.0 OR MIT`
+  chacha20poly1305 0.11.0
+    MIT elected from `Apache-2.0 OR MIT`
   chrono 0.4.45
     MIT elected from `MIT OR Apache-2.0`
   chunked_transfer 1.5.0
     MIT elected from `MIT OR Apache-2.0`
   cipher 0.4.4
+    MIT elected from `MIT OR Apache-2.0`
+  cipher 0.5.2
     MIT elected from `MIT OR Apache-2.0`
   clap 4.6.7
     MIT elected from `MIT OR Apache-2.0`
@@ -25511,6 +26251,8 @@ Elections made in this build
     MIT elected from `MIT/Apache-2.0`
   cosmic-text 0.19.0
     MIT elected from `MIT OR Apache-2.0`
+  cpubits 0.1.1
+    MIT elected from `MIT OR Apache-2.0`
   cpufeatures 0.2.17
     MIT elected from `MIT OR Apache-2.0`
   cpufeatures 0.3.1
@@ -25533,15 +26275,21 @@ Elections made in this build
     MIT elected from `MIT OR Apache-2.0`
   crossbeam-utils 0.8.21
     MIT elected from `MIT OR Apache-2.0`
+  crypto-bigint 0.7.12
+    MIT elected from `Apache-2.0 OR MIT`
   crypto-common 0.1.7
     MIT elected from `MIT OR Apache-2.0`
   crypto-common 0.2.2
     MIT elected from `MIT OR Apache-2.0`
+  crypto_box 0.9.1
+    MIT elected from `Apache-2.0 OR MIT`
+  crypto_secretbox 0.1.1
+    MIT elected from `Apache-2.0 OR MIT`
   ctor 1.0.13
     MIT elected from `Apache-2.0 OR MIT`
   ctr 0.9.2
     MIT elected from `MIT OR Apache-2.0`
-  ctutils 0.4.7
+  ctutils 0.4.9
     MIT elected from `Apache-2.0 OR MIT`
   cursor-icon 1.2.0
     MIT elected from `MIT OR Apache-2.0 OR Zlib`
@@ -25599,10 +26347,14 @@ Elections made in this build
     MIT elected from `MIT OR Apache-2.0`
   dynify-macros 0.1.2
     MIT elected from `MIT OR Apache-2.0`
+  ecdsa 0.17.1
+    MIT elected from `Apache-2.0 OR MIT`
   ed25519 3.0.0
     MIT elected from `Apache-2.0 OR MIT`
   either 1.16.0
     MIT elected from `MIT OR Apache-2.0`
+  elliptic-curve 0.14.3
+    MIT elected from `Apache-2.0 OR MIT`
   embedded-io 0.4.0
     MIT elected from `MIT OR Apache-2.0`
   embedded-io 0.6.1
@@ -25645,6 +26397,8 @@ Elections made in this build
     MIT elected from `Apache-2.0 OR MIT`
   fdeflate 0.3.7
     MIT elected from `MIT OR Apache-2.0`
+  ff 0.14.0
+    MIT elected from `MIT/Apache-2.0`
   filetime 0.2.29
     MIT elected from `MIT/Apache-2.0`
   find-msvc-tools 0.1.9
@@ -25829,6 +26583,8 @@ Elections made in this build
     MIT elected from `MIT OR Apache-2.0`
   granit-parser 0.0.7
     MIT elected from `MIT OR Apache-2.0`
+  group 0.14.0
+    MIT elected from `MIT/Apache-2.0`
   half 2.7.1
     MIT elected from `MIT OR Apache-2.0`
   hash32 0.2.1
@@ -25861,7 +26617,11 @@ Elections made in this build
     MIT elected from `MIT OR Apache-2.0`
   hkdf 0.12.4
     MIT elected from `MIT OR Apache-2.0`
+  hkdf 0.13.0
+    MIT elected from `MIT OR Apache-2.0`
   hmac 0.12.1
+    MIT elected from `MIT OR Apache-2.0`
+  hmac 0.13.0
     MIT elected from `MIT OR Apache-2.0`
   html5ever 0.27.0
     MIT elected from `MIT OR Apache-2.0`
@@ -25898,6 +26658,8 @@ Elections made in this build
   indexmap 2.14.0
     MIT elected from `Apache-2.0 OR MIT`
   inout 0.1.4
+    MIT elected from `MIT OR Apache-2.0`
+  inout 0.2.6
     MIT elected from `MIT OR Apache-2.0`
   inplace-vec-builder 0.1.1
     MIT elected from `MIT OR Apache-2.0`
@@ -26169,6 +26931,8 @@ Elections made in this build
     MIT elected from `MIT OR Apache-2.0`
   ordered-stream 0.2.0
     MIT elected from `MIT OR Apache-2.0`
+  p256 0.14.0
+    MIT elected from `Apache-2.0 OR MIT`
   page_size 0.6.0
     MIT elected from `MIT/Apache-2.0`
   parking 2.2.1
@@ -26225,6 +26989,8 @@ Elections made in this build
     MIT elected from `Apache-2.0/MIT`
   poly1305 0.8.0
     MIT elected from `Apache-2.0 OR MIT`
+  poly1305 0.9.1
+    MIT elected from `Apache-2.0 OR MIT`
   polycool 0.4.0
     MIT elected from `MIT OR Apache-2.0`
   polyval 0.6.2
@@ -26247,6 +27013,10 @@ Elections made in this build
     MIT elected from `MIT OR Apache-2.0`
   primal-check 0.3.4
     MIT elected from `MIT OR Apache-2.0`
+  primefield 0.14.0
+    MIT elected from `Apache-2.0 OR MIT`
+  primeorder 0.14.0
+    MIT elected from `Apache-2.0 OR MIT`
   proc-macro-crate 3.5.0
     MIT elected from `MIT OR Apache-2.0`
   proc-macro-error 0.4.12
@@ -26273,6 +27043,8 @@ Elections made in this build
     BSD-3-Clause elected from `BSD-3-Clause OR Apache-2.0`
   qoi 0.4.1
     MIT elected from `MIT/Apache-2.0`
+  qrcode 0.14.1
+    MIT elected from `MIT OR Apache-2.0`
   quick-error 1.2.3
     MIT elected from `MIT/Apache-2.0`
   quick-error 2.0.1
@@ -26347,6 +27119,8 @@ Elections made in this build
     MIT elected from `Apache-2.0 OR MIT`
   resvg 0.46.0
     MIT elected from `Apache-2.0 OR MIT`
+  rfc6979 0.6.0
+    MIT elected from `Apache-2.0 OR MIT`
   rhai 1.27.0
     MIT elected from `MIT OR Apache-2.0`
   rhai_codegen 3.3.0
@@ -26387,12 +27161,16 @@ Elections made in this build
     Apache-2.0 elected from `Apache-2.0 OR BSL-1.0`
   ryu-js 1.0.3
     Apache-2.0 elected from `Apache-2.0 OR BSL-1.0`
+  salsa20 0.10.2
+    MIT elected from `MIT OR Apache-2.0`
   same-file 1.0.6
     MIT elected from `Unlicense/MIT`
   scoped-tls 1.0.1
     MIT elected from `MIT/Apache-2.0`
   scopeguard 1.2.0
     MIT elected from `MIT OR Apache-2.0`
+  sec1 0.8.1
+    MIT elected from `Apache-2.0 OR MIT`
   security-framework 3.7.0
     MIT elected from `MIT OR Apache-2.0`
   security-framework-sys 2.17.0
@@ -26477,6 +27255,8 @@ Elections made in this build
     MIT elected from `Apache-2.0 OR MIT`
   smol_str 0.3.6
     MIT elected from `MIT OR Apache-2.0`
+  snow 0.10.3
+    MIT elected from `Apache-2.0 OR MIT`
   socket2 0.6.4
     MIT elected from `MIT OR Apache-2.0`
   sorted-index-buffer 0.2.1
@@ -26657,6 +27437,8 @@ Elections made in this build
     MIT elected from `MIT OR Apache-2.0`
   universal-hash 0.5.1
     MIT elected from `MIT OR Apache-2.0`
+  universal-hash 0.6.1
+    MIT elected from `MIT OR Apache-2.0`
   ureq 3.4.2
     MIT elected from `MIT OR Apache-2.0`
   ureq-proto 0.6.5
@@ -26803,6 +27585,8 @@ Elections made in this build
     MIT elected from `MIT OR Apache-2.0`
   wmi 0.18.4
     MIT elected from `MIT OR Apache-2.0`
+  wnaf 0.14.1
+    MIT elected from `Apache-2.0 OR MIT`
   write16 1.0.0
     MIT elected from `Apache-2.0 OR MIT`
   x11rb 0.13.2

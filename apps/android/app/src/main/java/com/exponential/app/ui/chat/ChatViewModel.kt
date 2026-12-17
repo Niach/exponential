@@ -139,6 +139,13 @@ class ChatViewModel @Inject constructor(
     // #EXP-2744: the tree's ended children load when the chat opens.
     private val sessionRows: com.exponential.app.data.electric.SessionRows,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+
 
     /** The ROOT session id (`chat/{sessionId}`). */
     val rootId: String = savedStateHandle["sessionId"] ?: ""
@@ -153,7 +160,7 @@ class ChatViewModel @Inject constructor(
     /** needs-you.json: the waiting card a way in centres in the Conversation. */
     val initialCard: String? = savedStateHandle["card"]
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     /** The synced root row; null while loading or once it is gone. */
     val root: StateFlow<SessionEntity?> =
@@ -167,7 +174,8 @@ class ChatViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            sessionRows.tree(rootId)
+            // #EXP-2782: the chat's own server, never the default's.
+            screenAccountId.value?.let { sessionRows.tree(it, rootId) }
             _treeLoading.value = false
         }
     }
@@ -180,7 +188,7 @@ class ChatViewModel @Inject constructor(
     /** The chat's linked issues, in the chat's order (the header chips). */
     val issues: StateFlow<List<IssueEntity>> = combine(
         dbFlow.scopedQuery(emptyList()) { it.sessionIssueDao().observeByRoot(rootId) },
-        dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAll() },
+        dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAllBrief() },
     ) { links, all ->
         val byId = all.associateBy { it.id }
         links.mapNotNull { byId[it.issueId] }
@@ -381,7 +389,7 @@ class ChatViewModel @Inject constructor(
                 flowOf(emptyList())
             } else {
                 // #EXP-2744: a card's or an author's session outside the tree loads by id.
-                viewModelScope.launch { sessionRows.rows(ids) }
+                viewModelScope.launch { screenAccountId.value?.let { sessionRows.rows(it, ids) } }
                 dbFlow.scopedQuery(emptyList<SessionEntity>()) { it.sessionDao().observeByIds(ids) }
             }
         },
@@ -495,7 +503,8 @@ class ChatViewModel @Inject constructor(
         )
     }
 
-    private val allIssues = dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAll() }
+    // #EXP-2793: descriptions cut (titles, chips, the `#` ranking only).
+    private val allIssues = dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAllBrief() }
 
     /** EXP-1334: the `parent` relations a linked sub-issue folds by. */
     private val issueParents = dbFlow.scopedQuery(emptyList()) { it.issueRelationDao().observeAll() }
@@ -574,7 +583,7 @@ class ChatViewModel @Inject constructor(
     fun send(text: String, attachmentIds: List<String> = emptyList(), onSent: () -> Unit = {}) {
         if (text.isBlank() && attachmentIds.isEmpty()) return
         run("send", "the message", { _sending.value = it }) {
-            sender.send(SessionsSendInput.message(rootId, text, attachmentIds))
+            sender.send(SessionsSendInput.message(rootId, text, attachmentIds), screenAccountId.value)
             onSent()
         }
     }
@@ -582,7 +591,7 @@ class ChatViewModel @Inject constructor(
     /** #EXP-2067 (chat-express.json ACTIONS): a surface press into [sessionId]
      *  (the session whose transcript or result draws it): body + action card. */
     fun sendAction(sessionId: String, post: com.exponential.app.domain.ChatExpress.ActionResult.Post) =
-        run("send", "the message") { sender.send(SessionsSendInput.action(sessionId, post.body, post.card.toJson())) }
+        run("send", "the message") { sender.send(SessionsSendInput.action(sessionId, post.body, post.card.toJson()), screenAccountId.value) }
 
     /** #EXP-2293: answer a waiting question card of the tree (THE decision
      *  card's Send answer) through THE answer path. */
@@ -617,7 +626,7 @@ class ChatViewModel @Inject constructor(
      *  failure stays silent (feedback-states: background never toasts). */
     fun markRead() {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             try {
                 sessionsApi.markRead(accountId, rootId)
             } catch (t: Throwable) {
@@ -670,7 +679,7 @@ class ChatViewModel @Inject constructor(
     /** Start on…: the team's ONLINE machines (the synced devices shape).
      *  #EXP-2079: the Assistant's chat = its member's OWN machines. */
     val startDevices: StateFlow<List<SteerDevice>> =
-        steerDeviceFlow(dbFlow, com.exponential.app.ui.steer.sessionDeviceTeamFlow(dbFlow, root, auth.userId), auth.userId)
+        steerDeviceFlow(dbFlow, com.exponential.app.ui.steer.sessionDeviceTeamFlow(dbFlow, root, screenUserId), screenUserId)
             // #EXP-2473: plus a cloud device a send wakes (`pickable`).
             // #EXP-2746: never a phone (it runs only the launch composer's `local`).
             .map { devices -> devices.orEmpty().filter { it.pickable && !it.isPhone } }
@@ -708,7 +717,7 @@ class ChatViewModel @Inject constructor(
                     held
                 } else {
                     releaseTail()
-                    steerStore.acquire(id).also { tailConnection = it }
+                    steerStore.acquire(id, screenAccountId.value).also { tailConnection = it }
                 }
                 connection.kick("chat-tail")
                 connection.activity
@@ -797,7 +806,7 @@ class ChatViewModel @Inject constructor(
         val wanted = Dock.chatQueueProbe(rootOpen, probes)
         releaseChildren(setOfNotNull(wanted))
         if (wanted != null && wanted !in childConnections) {
-            childConnections[wanted] = steerStore.acquire(wanted).also { it.kick("chat-child-probe") }
+            childConnections[wanted] = steerStore.acquire(wanted, screenAccountId.value).also { it.kick("chat-child-probe") }
             childAttachedAt[wanted] = now
             rearmProbe(Dock.PROBE_DEADLINE_MS)
         } else if (wanted == null && children.isNotEmpty() && !rootOpen) {
@@ -900,7 +909,7 @@ class ChatViewModel @Inject constructor(
     }
 
     /** The viewer owns the chat's team (the agent menu's Agent settings). */
-    val isOwner: StateFlow<Boolean> = combine(root.map { it?.teamId }.distinctUntilChanged(), auth.userId) { team, user -> team to user }
+    val isOwner: StateFlow<Boolean> = combine(root.map { it?.teamId }.distinctUntilChanged(), screenUserId) { team, user -> team to user }
         .flatMapLatest { (team, user) ->
             if (team.isNullOrEmpty() || user == null) {
                 flowOf(false)
@@ -937,7 +946,7 @@ class ChatViewModel @Inject constructor(
     // ── the people + the "+" (link / file an issue) ─────────────────────────
 
     /** The signed-in user (my queued messages can be revoked). */
-    val currentUserId: StateFlow<String?> = auth.userId
+    val currentUserId: StateFlow<String?> = screenUserId
 
     private val teamId: Flow<String?> = root.map { it?.teamId?.takeIf { id -> id.isNotEmpty() } }.distinctUntilChanged()
 
@@ -957,7 +966,7 @@ class ChatViewModel @Inject constructor(
      *  synced teams (the Assistant's chat in the member's personal team, which
      *  has no team_members rows) and whose starter is the viewer is the
      *  member's own: a member's rights, never a non-member's view. */
-    val isMember: StateFlow<Boolean> = combine(teamId, auth.userId, root.map { it?.userId }.distinctUntilChanged()) { team, user, starter ->
+    val isMember: StateFlow<Boolean> = combine(teamId, screenUserId, root.map { it?.userId }.distinctUntilChanged()) { team, user, starter ->
         Triple(team, user, starter)
     }
         .flatMapLatest { (team, user, starter) ->
@@ -1016,16 +1025,16 @@ class ChatViewModel @Inject constructor(
     suspend fun newIssueBoardId(): String? {
         issues.value.firstOrNull()?.boardId?.let { return it }
         val db = dbFlow.first() ?: return null
-        val account = auth.activeAccountId.value ?: return null
+        val account = screenAccountId.value ?: return null
         val context = ScopePicker.Context(teamId = chatTeamIds.value.singleOrNull())
         return scopes.resolve(
-            db, account, auth.userId.value, ScopePicker.Mode.TEAM_BOARD, ScopeSurface.Issue, context = context,
+            db, account, screenUserId.value, ScopePicker.Mode.TEAM_BOARD, ScopeSurface.Issue, context = context,
         ).boardId
     }
 
     /** EXP-892: `issues.search` over the chat teams behind the local rows. */
     suspend fun searchIssues(query: String): List<IssueRefTarget> {
-        val accountId = auth.activeAccountId.value ?: return emptyList()
+        val accountId = screenAccountId.value ?: return emptyList()
         val teams = chatTeamIds.value.ifEmpty { return emptyList() }
         return try {
             com.exponential.app.ui.markdown.searchChatTeamIssueRefs(issuesApi, accountId, teams, query)
@@ -1046,7 +1055,7 @@ class ChatViewModel @Inject constructor(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.exponential.app.ui.markdown.IssueRefMenuPool.EMPTY)
 
     suspend fun searchIssueRefMenu(query: String): List<IssueRefTarget> =
-        com.exponential.app.ui.markdown.searchIssueRefMenu(issuesApi, auth.activeAccountId.value, issueRefMenu.value, query)
+        com.exponential.app.ui.markdown.searchIssueRefMenu(issuesApi, screenAccountId.value, issueRefMenu.value, query)
 
     private fun run(
         verb: String,
@@ -1056,7 +1065,7 @@ class ChatViewModel @Inject constructor(
         call: suspend (accountId: String) -> Unit,
     ) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value
+            val accountId = screenAccountId.value
             if (accountId == null) {
                 settled?.invoke(false)
                 return@launch

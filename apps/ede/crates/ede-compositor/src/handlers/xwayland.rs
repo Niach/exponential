@@ -507,6 +507,7 @@ impl XwmHandler for Ede {
         match self.desk_of_xwm(xwm) {
             XwmDesk::Person => {}
             XwmDesk::Space(desk) => {
+                self.space_a11y_x11(desk, &surface);
                 self.space_x11_map(desk, surface);
                 return;
             }

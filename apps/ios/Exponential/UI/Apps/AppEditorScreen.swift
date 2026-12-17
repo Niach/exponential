@@ -144,7 +144,7 @@ struct AppEditorScreen: View {
                 screenRequest = screen
                 tab = .preview
             }
-            model.bind(accountId: accountId, appId: appId, userId: deps.auth.userId, db: deps.db)
+            model.bind(accountId: accountId, appId: appId, userId: deps.auth.userId(forAccountId: accountId), db: deps.db)
             model.loadAccess(accountId: accountId, appId: appId, trpc: deps.trpc)
         }
         .onDisappear {
@@ -249,7 +249,7 @@ struct AppEditorScreen: View {
                 title: app.name,
                 publish: canPublishHead(app),
                 export: app.headVersion > 0,
-                delete: model.canManage(userId: deps.auth.userId),
+                delete: model.canManage(userId: deps.auth.userId(forAccountId: accountId)),
                 onPick: { entry in
                     pendingMenu = entry
                     runPendingMenu()
@@ -271,7 +271,7 @@ struct AppEditorScreen: View {
             SessionScreen.menu(
                 kind: .app, phone: true, member: false, linkIssue: false, settings: true,
                 publish: canPublishHead(app), export: app.headVersion > 0,
-                delete: model.canManage(userId: deps.auth.userId)
+                delete: model.canManage(userId: deps.auth.userId(forAccountId: accountId))
             ),
             kind: .app
         )
@@ -346,7 +346,7 @@ struct AppEditorScreen: View {
             // #EXP-1850: the app agent's triggers, Webhooks, Recent runs.
             AnyView(AppEventsTab(
                 app: app,
-                canManage: model.canManage(userId: deps.auth.userId),
+                canManage: model.canManage(userId: deps.auth.userId(forAccountId: accountId)),
                 onOpenChat: { self.tab = .chat }
             ))
         case .versions:
@@ -377,7 +377,7 @@ struct AppEditorScreen: View {
             UIApplication.endEditing()
             settingsOpen = true
         case .export: exportOpen = model.app.map { $0.headVersion > 0 } ?? false
-        case .delete: deleteOpen = model.canManage(userId: deps.auth.userId)
+        case .delete: deleteOpen = model.canManage(userId: deps.auth.userId(forAccountId: accountId))
         case .linkIssue, .compact, .newConversation, .details, .separator: break
         }
     }
@@ -776,7 +776,7 @@ struct AppSettingsPage: View {
     /// The web settings tab's defaults for an app with no icon / colour.
     static let defaultColor = DEFAULT_LABEL_COLOR
 
-    private var canManage: Bool { model.canManage(userId: deps.auth.userId) }
+    private var canManage: Bool { model.canManage(userId: deps.auth.userId(forAccountId: accountId)) }
 
     var body: some View {
         SessionScreenItemPage(title: SessionScreen.Copy.settings) {

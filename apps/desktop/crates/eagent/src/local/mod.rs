@@ -32,6 +32,12 @@
 //!   [`LocalAgent::login`] (the CLI's own sign-in in a PTY,
 //!   [`crate::login::LocalLogin`]). Always the CLI's DEFAULT home: no
 //!   config-dir variable is set, no credential is read, copied or refreshed.
+//! - **Accounts** (#EXP-2806). With [`LocalAgent::with_store`], a run spends
+//!   one of Exponential's logins on this machine ([`crate::accounts`]):
+//!   [`LocalAgent::pick_account`] settles which, as Exponential's own
+//!   sessions do (a signed-out or walled login falls back to the next healthy
+//!   one), and [`RunRequest::account`] runs on it: the profile's config dir
+//!   (and its long-lived token) in the spawn env, nothing copied.
 //! - **Run.** [`LocalAgent::start`] spawns the user's own `claude` / `codex`
 //!   over ACP in a cwd ([`RunRequest`]: seed prompt, native resume id, extra
 //!   MCP servers, a system prompt append) behind [`NoBackend`]. The
@@ -43,8 +49,9 @@
 //!   [`RunRequest::resume`].
 //!
 //! The `AccountEnv` seam of the README, locally: the spawn env is PATH (the
-//! login shell's, [`crate::spawn::login_path`]) plus the caller's
-//! [`RunRequest::env`], and nothing that moves the CLI's home.
+//! login shell's, [`crate::spawn::login_path`]), the picked login's
+//! ([`crate::accounts::profiles::launch_env`]) and the caller's
+//! [`RunRequest::env`]. No account = the CLI's own home.
 
 pub mod history;
 
@@ -54,6 +61,7 @@ use std::time::Duration;
 
 pub use history::PastSession;
 
+use crate::accounts::{AccountPick, AccountStore};
 use crate::agent::CodingAgent;
 use crate::detect::{Tool, ToolCheck};
 use crate::engine::adapters::{AdapterKind, LaunchSpec};
@@ -72,6 +80,7 @@ pub struct LocalAgent {
     agent: CodingAgent,
     program: String,
     path_env: String,
+    store: Option<AccountStore>,
 }
 
 impl LocalAgent {
@@ -82,7 +91,36 @@ impl LocalAgent {
 
     /// An explicit binary (a name on PATH or an absolute path).
     pub fn with_program(agent: CodingAgent, program: impl Into<String>) -> LocalAgent {
-        LocalAgent { agent, program: program.into(), path_env: crate::spawn::login_path() }
+        LocalAgent { agent, program: program.into(), path_env: crate::spawn::login_path(), store: None }
+    }
+
+    /// Runs spend logins of Exponential's account `store` on this machine
+    /// ([`RunRequest::account`]).
+    pub fn with_store(mut self, store: AccountStore) -> LocalAgent {
+        self.store = Some(store);
+        self
+    }
+
+    pub fn store(&self) -> Option<&AccountStore> {
+        self.store.as_ref()
+    }
+
+    /// The login a run on `model` spends when the host asks for `account`
+    /// (`None` = the machine's last used one): [`AccountStore::pick`], with
+    /// the CLI itself asked whether the pick is signed in. No store = no
+    /// login.
+    pub fn pick_account(&self, account: Option<&str>, model: Option<&str>) -> AccountPick {
+        let Some(store) = &self.store else {
+            return AccountPick { account: None, moved: None };
+        };
+        store.pick(self.agent, account, model, |id| self.account_signed_in(id) == Some(false))
+    }
+
+    /// Whether the login `id` of the store is signed in, as the CLI says
+    /// against its config dir; `None` = unknown (no such login, no answer).
+    pub fn account_signed_in(&self, id: &str) -> Option<bool> {
+        let dir = crate::accounts::profiles::profile_dir(self.store.as_ref()?.dir(), self.agent, id)?;
+        crate::accounts::profiles::probe_signed_in(self.agent, &self.program, &self.path_env, &dir)
     }
 
     pub fn agent(&self) -> CodingAgent {
@@ -135,8 +173,22 @@ impl LocalAgent {
     /// Start (or, with [`RunRequest::resume`], reopen) ONE run. Non-blocking:
     /// a handshake failure ends the run ([`LocalRun::wait`]'s `error`).
     pub fn start(&self, request: RunRequest) -> Result<LocalRun, EngineError> {
-        let RunRequest { cwd, prompt, resume, servers, env, system_append, options, sink, runtime } =
+        let RunRequest { cwd, prompt, resume, servers, env, system_append, mut options, account, sink, runtime } =
             request;
+        // #EXP-2806: the login's env first, so the caller's own pairs win.
+        let account_env = match account.as_deref().map(str::trim).filter(|id| !id.is_empty()) {
+            None => Vec::new(),
+            Some(id) => {
+                let store = self.store.as_ref().ok_or_else(|| {
+                    EngineError::Spawn(std::io::Error::other("an account needs the agent's account store"))
+                })?;
+                let pairs = store.launch_env(self.agent, id).ok_or_else(|| {
+                    EngineError::Spawn(std::io::Error::other(format!("no {} login {id} on this machine", self.agent.label())))
+                })?;
+                options.account_profile = id.to_string();
+                pairs
+            }
+        };
         // #PERF-12: no runtime of the caller's = the process's shared one,
         // never one per run.
         let runtime = match runtime {
@@ -156,7 +208,11 @@ impl LocalAgent {
         let mut spawn = crate::spawn::SpawnSpec::new(self.program.clone())
             .cwd(cwd.clone())
             .env("PATH", self.path_env.clone());
-        for (key, value) in env {
+        if self.agent == CodingAgent::Claude {
+            // Fable is always 5.2, as at every claude spawn of Exponential's.
+            spawn = spawn.env(crate::agent::CLAUDE_FABLE_MODEL_ENV, crate::agent::CLAUDE_FABLE_MODEL);
+        }
+        for (key, value) in account_env.into_iter().chain(env) {
             spawn = spawn.env(key, value);
         }
         let launch = LaunchSpec {
@@ -206,6 +262,9 @@ pub struct RunRequest {
     pub system_append: String,
     /// Model / effort picks; blank = the CLI's own default.
     pub options: RunOptions,
+    /// #EXP-2806: the login of the agent's account store the run spends
+    /// ([`LocalAgent::pick_account`]); `None` = the CLI's own home.
+    pub account: Option<String>,
     /// Where events go instead of [`LocalRun::events`].
     pub sink: Option<Arc<dyn EventSink>>,
     /// The tokio runtime to drive the connection on; `None` = the process's
@@ -223,6 +282,7 @@ impl RunRequest {
             env: Vec::new(),
             system_append: String::new(),
             options: RunOptions::default(),
+            account: None,
             sink: None,
             runtime: None,
         }
@@ -250,6 +310,25 @@ impl RunRequest {
 
     pub fn system_append(mut self, text: impl Into<String>) -> Self {
         self.system_append = text.into();
+        self
+    }
+
+    /// Run on the login `id` of the agent's account store.
+    pub fn account(mut self, id: impl Into<String>) -> Self {
+        self.account = Some(id.into());
+        self
+    }
+
+    /// The model, as Exponential's pickers name it (`opus`, `fable`,
+    /// `gpt-5.5`); blank = the CLI's own default.
+    pub fn model(mut self, model: impl Into<String>) -> Self {
+        self.options.model = model.into().trim().to_string();
+        self
+    }
+
+    /// The effort / reasoning level; blank = omit.
+    pub fn effort(mut self, effort: impl Into<String>) -> Self {
+        self.options.effort = effort.into().trim().to_string();
         self
     }
 
@@ -372,6 +451,25 @@ mod tests {
         let table = crate::engine::adapters::codex_wire::mcp_servers_table(&entries);
         assert_eq!(table.as_object().unwrap().keys().collect::<Vec<_>>(), ["notes"]);
         assert_eq!(table["notes"]["bearer_token_env_var"], "NOTES_TOKEN");
+    }
+
+    /// #EXP-2806: a run on a login is refused before anything spawns when
+    /// the agent has no store or the store no such login.
+    #[test]
+    fn an_account_needs_the_store_and_a_login_in_it() {
+        let dir = std::env::temp_dir().join(format!("eagent-local-account-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let agent = LocalAgent::with_program(CodingAgent::Claude, "/nonexistent/claude");
+        let request = || RunRequest::new(&dir).account("0000000a").model(" opus ");
+        assert_eq!(request().options.model, "opus");
+        let no_store = agent.start(request()).err().unwrap().to_string();
+        assert!(no_store.contains("account store"), "{no_store}");
+        let agent = agent.with_store(AccountStore::new(&dir));
+        let unknown = agent.start(request()).err().unwrap().to_string();
+        assert!(unknown.contains("login 0000000a on this machine"), "{unknown}");
+        assert_eq!(agent.pick_account(None, None), AccountPick { account: None, moved: None });
+        assert_eq!(agent.account_signed_in("0000000a"), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

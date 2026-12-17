@@ -174,8 +174,8 @@ class SyncHealthTracker @Inject constructor() {
      * clock, not of an event, so nothing else would ever emit them.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun activeHealth(activeAccountId: Flow<String?>): Flow<SyncHealth> =
-        combine(activeAccountId, _state) { accountId, all ->
+    fun activeHealth(defaultAccountId: Flow<String?>): Flow<SyncHealth> =
+        combine(defaultAccountId, _state) { accountId, all ->
             accountId?.let { all[it] } ?: AccountHealth()
         }
             .distinctUntilChanged()

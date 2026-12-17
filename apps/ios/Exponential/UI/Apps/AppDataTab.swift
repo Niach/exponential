@@ -70,12 +70,12 @@ struct AppDataTab: View {
         .accessibilityIdentifier(Apps.TestIds.data)
         .onAppear {
             model.manifest = manifest
-            model.bind(accountId: accountId, appId: app.id, userId: deps.auth.userId, db: deps.db)
+            model.bind(accountId: accountId, appId: app.id, userId: deps.auth.userId(forAccountId: accountId), db: deps.db)
             model.loadAccess(accountId: accountId, appId: app.id, trpc: deps.trpc)
         }
         .onChange(of: app.id) { _, next in
             picked = nil
-            model.bind(accountId: accountId, appId: next, userId: deps.auth.userId, db: deps.db)
+            model.bind(accountId: accountId, appId: next, userId: deps.auth.userId(forAccountId: accountId), db: deps.db)
             model.loadAccess(accountId: accountId, appId: next, trpc: deps.trpc)
         }
         .onChange(of: app.headExpress) { _, _ in model.manifest = manifest }

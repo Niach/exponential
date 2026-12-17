@@ -615,12 +615,6 @@ pub(crate) struct SteerSessionView {
     draft_seen: String,
     /// The synced row, re-snapshotted whenever `sessions` notifies.
     row: Option<domain::rows::SessionRow>,
-    /// #EXP-1715 (composer-menu.json `teamsPick`): the Assistant
-    /// conversation's Teams pick (`None` = every team), seeded from the
-    /// root's synced `scope_team_ids`; `teams_seed` = the stored pick it was
-    /// last seeded from (a pick made elsewhere re-seeds it).
-    teams_picked: crate::teams_pick::TeamsPick,
-    teams_seed: crate::teams_pick::TeamsPick,
     /// #FEED-204 (apps.json EDITOR DEVICE): an app editor's Device row and
     /// where its next send goes; `None` on every other composer.
     editor_device: Option<crate::device_move::EditorDevice>,

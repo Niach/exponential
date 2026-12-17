@@ -55,7 +55,8 @@ enum class NewComposerSpecimenKind(val testId: String) {
     Device("new-composer-specimen-device"),
     Teams("new-composer-specimen-teams"),
     Context("new-composer-specimen-context"),
-    /** #EXP-2763: the + sheet at its root, the Team row first. */
+    /** #EXP-2763: the + sheet at its root, the Team row first; #EXP-2782: on
+     *  a device tab (an agent tab has no team filter). */
     Plus("new-composer-specimen-plus"),
     /** #EXP-2772: a device tab's + sheet, Design · Acme › after Issue. */
     Design("new-composer-specimen-design"),
@@ -142,7 +143,9 @@ fun NewComposerSpecimenScreen(kind: NewComposerSpecimenKind) {
     val picked = when (kind) {
         NewComposerSpecimenKind.Issue -> NewComposer.ISSUE_TAB
         NewComposerSpecimenKind.Agent -> "agent:a3"
-        NewComposerSpecimenKind.Device, NewComposerSpecimenKind.Design, NewComposerSpecimenKind.Account -> "device:d1"
+        // #EXP-2782: the team filter lives on device (and issue) tabs only.
+        NewComposerSpecimenKind.Device, NewComposerSpecimenKind.Design, NewComposerSpecimenKind.Account,
+        NewComposerSpecimenKind.Plus, NewComposerSpecimenKind.Teams -> "device:d1"
         else -> null
     }
     val tabs = NewComposer.tabs(specimenAgents, ME, specimenDevices, picked, NewComposer.FormFactor.Phone)
@@ -150,7 +153,8 @@ fun NewComposerSpecimenScreen(kind: NewComposerSpecimenKind) {
     val text = when (kind) {
         NewComposerSpecimenKind.Issue -> "The dot stays on New after Discard draft. Seen on #APP-3 too."
         NewComposerSpecimenKind.Agent -> "Cut the 0.14 release notes from what merged this week."
-        NewComposerSpecimenKind.Device, NewComposerSpecimenKind.Design, NewComposerSpecimenKind.Account -> "Profile the cold start and trim the splash work."
+        NewComposerSpecimenKind.Device, NewComposerSpecimenKind.Design, NewComposerSpecimenKind.Account,
+        NewComposerSpecimenKind.Plus, NewComposerSpecimenKind.Teams -> "Profile the cold start and trim the splash work."
         NewComposerSpecimenKind.Context -> "Compare #APP-3 and #APP-6 before the release "
         else -> "What blocks the mobile release?"
     }
@@ -243,8 +247,8 @@ fun NewComposerSpecimenScreen(kind: NewComposerSpecimenKind) {
                     node = "teams",
                 )
                 NewComposerSpecimenKind.Plus -> NewComposerPlusMenu(
-                    surface = ComposerMenuSurface.Agent,
-                    conditions = ComposerMenuConditions(),
+                    surface = ComposerMenuSurface.Launch,
+                    conditions = ComposerMenuConditions(temporary = true),
                     codex = false,
                     effortValue = null,
                     mcpValue = null,

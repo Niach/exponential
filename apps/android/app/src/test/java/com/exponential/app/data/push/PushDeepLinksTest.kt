@@ -195,7 +195,7 @@ class PushDeepLinksTest {
     @Test
     fun `no recipient hint stays on the active account`() {
         assertEquals(
-            PushDeepLinks.Account.Active,
+            PushDeepLinks.Account.Default,
             PushDeepLinks.resolveAccount(listOf(active, other), "acc-active", null),
         )
     }
@@ -203,7 +203,7 @@ class PushDeepLinksTest {
     @Test
     fun `a push for the active account needs no switch`() {
         assertEquals(
-            PushDeepLinks.Account.Active,
+            PushDeepLinks.Account.Default,
             PushDeepLinks.resolveAccount(listOf(active, other), "acc-active", "user-active"),
         )
     }
@@ -211,7 +211,7 @@ class PushDeepLinksTest {
     @Test
     fun `a push for another signed-in account switches to it`() {
         assertEquals(
-            PushDeepLinks.Account.Switch("acc-other"),
+            PushDeepLinks.Account.Other("acc-other"),
             PushDeepLinks.resolveAccount(listOf(active, other), "acc-active", "user-other"),
         )
     }
@@ -234,7 +234,7 @@ class PushDeepLinksTest {
         val older = account("acc-a", userId = "user-x", url = "https://a.example", lastUsedAt = 1L)
         val newer = account("acc-b", userId = "user-x", url = "https://b.example", lastUsedAt = 2L)
         assertEquals(
-            PushDeepLinks.Account.Switch("acc-b"),
+            PushDeepLinks.Account.Other("acc-b"),
             PushDeepLinks.resolveAccount(listOf(older, newer), "acc-active", "user-x"),
         )
     }

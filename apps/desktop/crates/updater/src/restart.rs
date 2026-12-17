@@ -101,6 +101,15 @@ pub fn decide(seen: &Observed, rested: Duration, waited: Duration) -> RestartGat
     }
 }
 
+/// #EXP-2377 / #EXP-2796: whether a host's CI runner stops taking new jobs
+/// for the update: only once the sessions would let the restart go (now or
+/// draining). Before that the update waits on turns anyway, and CI keeps
+/// running. What [`Watch::ci_drains`] reads, for a host that keeps its own
+/// clocks (the CLI daemon). Pure.
+pub fn ci_drains(seen: &Observed, rested: Duration, waited: Duration) -> bool {
+    decide_sessions(seen, rested, waited) != RestartGate::Wait
+}
+
 fn decide_sessions(seen: &Observed, rested: Duration, waited: Duration) -> RestartGate {
     if seen.required {
         return RestartGate::Now;
@@ -165,7 +174,7 @@ impl Watch {
         let since = *self.ready_since.get_or_insert(now);
         let rested = self.last_working.map_or(Duration::MAX, |at| now.saturating_duration_since(at));
         let waited = now.saturating_duration_since(since) * self.speed.max(1);
-        self.ci_drains = decide_sessions(seen, rested, waited) != RestartGate::Wait;
+        self.ci_drains = ci_drains(seen, rested, waited);
         decide(seen, rested, waited)
     }
 
@@ -212,6 +221,20 @@ mod tests {
             at += 5 * SEC;
         }
         panic!("never restarted");
+    }
+
+    #[test]
+    fn the_daemons_runner_drains_only_with_its_sessions() {
+        // #EXP-2796: the CLI daemon drained CI the moment an update was armed;
+        // with sessions that never rested together, mint's only runner took
+        // no job until a person paused them all. Same rule as the app now.
+        assert!(!ci_drains(&WORKING, Duration::ZERO, Duration::ZERO));
+        assert!(!ci_drains(&WORKING, Duration::ZERO, DRAIN_AFTER - SEC));
+        assert!(!ci_drains(&RESTING, TURN_GAP - SEC, MIN), "a turn's follow-up may still start");
+        assert!(ci_drains(&WORKING, Duration::ZERO, DRAIN_AFTER));
+        assert!(ci_drains(&RESTING, TURN_GAP, MIN), "the sessions would restart now");
+        assert!(ci_drains(&Observed { ci_left: Some(MIN), ..EMPTY }, Duration::MAX, Duration::ZERO));
+        assert!(ci_drains(&Observed { required: true, ..WORKING }, Duration::ZERO, Duration::ZERO));
     }
 
     #[test]

@@ -27,7 +27,7 @@ final class AssistantSpaceModel {
     private static let waitingInterval: Duration = .seconds(15)
 
     func observe(deps: AppDependencies, accountId: String) async {
-        me = deps.auth.userId
+        me = deps.auth.userId(forAccountId: accountId)
         guard let pool = try? deps.db.pool(forAccountId: accountId) else { return }
         let observation = ValueObservation.tracking { db in
             (try DeviceEntity.fetchAll(db), try UserEntity.fetchAll(db))

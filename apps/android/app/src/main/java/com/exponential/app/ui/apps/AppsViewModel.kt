@@ -146,8 +146,12 @@ class AppsViewModel @Inject constructor(
     holder: DatabaseHolder,
     private val api: AppsApi,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     /** #EXP-2109: the team of the app on screen ([screenTeamFlow]). */
     private val screenTeam: StateFlow<String?> =
@@ -169,7 +173,7 @@ class AppsViewModel @Inject constructor(
      *  itself failed (the step keeps Import disabled). */
     suspend fun validateImport(text: String): AppImportCheck? {
         val team = screenTeam.value ?: return null
-        val accountId = auth.activeAccountId.value ?: return null
+        val accountId = screenAccountId.value ?: return null
         return try {
             val check = api.validateImport(accountId, team, text)
             AppImportCheck(check.issues.map { AppExport.Issue(it.path, it.message) }, check.upstreams, check.servers)
@@ -197,7 +201,7 @@ class AppsViewModel @Inject constructor(
 
     private fun write(verb: String, retry: () -> Unit, call: suspend (accountId: String) -> Unit) {
         if (_busy.value) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         _busy.value = true
         viewModelScope.launch {
             try {
@@ -229,6 +233,16 @@ class AppEditorViewModel @Inject constructor(
     // #FEED-219: the first composer's synced draft.
     composerDrafts: com.exponential.app.data.composer.ComposerDrafts,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+    /** #EXP-2782: the viewer's instanceUrl on this screen's server. */
+    private val screenInstanceUrl: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenInstanceUrl(auth, screenAccountId)
+
 
     val appId: String = savedStateHandle["appId"] ?: ""
 
@@ -239,7 +253,7 @@ class AppEditorViewModel @Inject constructor(
     /** eApps R3: my app access (`appAccess.mine`; null = write until known):
      *  the Data tab disables what the server would refuse. */
     val myAccess: StateFlow<String?> = kotlinx.coroutines.flow.flow<String?> {
-        val accountId = auth.activeAccountId.value ?: return@flow
+        val accountId = screenAccountId.value ?: return@flow
         emit(runCatching { accessApi.appAccessMine(accountId, appId).level }.getOrNull())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -272,9 +286,9 @@ class AppEditorViewModel @Inject constructor(
     }
 
     /** VAPP-122: the viewer (`records:<kind>?mine=1`; null = signed out). */
-    val me: StateFlow<String?> = auth.userId
+    val me: StateFlow<String?> = screenUserId
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     /** The app; null while syncing or once gone. */
     val app: StateFlow<AppListEntry?> =
@@ -284,12 +298,12 @@ class AppEditorViewModel @Inject constructor(
 
     /** VAPP-120: a team OWNER (the only one who grants tools; with the
      *  creator, who may rename, describe and delete). */
-    val isOwner: StateFlow<Boolean> = dbFlow.isOwnerOf(app.map { it?.teamId }.distinctUntilChanged(), auth.userId)
+    val isOwner: StateFlow<Boolean> = dbFlow.isOwnerOf(app.map { it?.teamId }.distinctUntilChanged(), screenUserId)
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** VAPP-187: my role in the app's team (null = not a member): the Data
      *  tab disables the `…` of a record I may not change. */
-    val myRole: StateFlow<String?> = dbFlow.roleOf(app.map { it?.teamId }.distinctUntilChanged(), auth.userId)
+    val myRole: StateFlow<String?> = dbFlow.roleOf(app.map { it?.teamId }.distinctUntilChanged(), screenUserId)
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** VAPP-120: the app's synced `granted_tools` (the Settings sheet's switches). */
@@ -311,7 +325,7 @@ class AppEditorViewModel @Inject constructor(
     private val appTools: StateFlow<AppToolsDto?> =
         combine(app.map { it?.publishedVersion }.distinctUntilChanged(), toolsRefresh) { published, _ -> published }.flatMapLatest { published ->
             kotlinx.coroutines.flow.flow {
-                val accountId = auth.activeAccountId.value
+                val accountId = screenAccountId.value
                 if (published == null || accountId == null) {
                     emit(null)
                     return@flow
@@ -330,7 +344,7 @@ class AppEditorViewModel @Inject constructor(
 
     /** Re-read the Events tab's Recent runs. */
     suspend fun loadEventRuns() {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         try {
             _eventRuns.value = api.events(accountId, appId).map { Apps.AppEventRun(it.triggerId, it.status, it.error, it.tool, it.at) }
         } catch (t: Throwable) {
@@ -372,7 +386,7 @@ class AppEditorViewModel @Inject constructor(
      *  re-read the rows; a failure = the failed-action toast and the old value. */
     fun setUpstreamMapping(upstream: String, value: String) {
         if (_upstreamBusy.value != null) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         _upstreamBusy.value = upstream
         viewModelScope.launch {
             try {
@@ -403,7 +417,7 @@ class AppEditorViewModel @Inject constructor(
      *  with the failed-action toast. */
     fun setToolEnabled(tool: String, enabled: Boolean) {
         if (_mcpToolBusy.value != null) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         _mcpToolBusy.value = tool
         toolOverrides.value = toolOverrides.value + (tool to enabled)
         viewModelScope.launch {
@@ -428,7 +442,7 @@ class AppEditorViewModel @Inject constructor(
     /** #VAPP-243: my OWN account = Settings › MCP's connect on the web page
      *  in the browser (`?connect=<serverId>`), as Settings › MCP › Servers. */
     fun connectUrl(serverId: String): String? {
-        val origin = auth.instanceUrl.value?.trimEnd('/') ?: return null
+        val origin = screenInstanceUrl.value?.trimEnd('/') ?: return null
         val slug = teamSlug.value ?: return null
         return "$origin/t/$slug/settings/mcp?connect=$serverId"
     }
@@ -442,7 +456,7 @@ class AppEditorViewModel @Inject constructor(
      *  memory only); a failure = the failed-action toast. */
     fun rotateHook(name: String, onSecret: (String) -> Unit) {
         if (_hookBusy.value != null) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         _hookBusy.value = name
         viewModelScope.launch {
             try {
@@ -464,7 +478,7 @@ class AppEditorViewModel @Inject constructor(
      *  then re-read the rows; a failure = the failed-action toast. */
     fun setShareLink(name: String, action: String, days: Int? = null) {
         if (_shareBusy.value != null) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         _shareBusy.value = name
         viewModelScope.launch {
             try {
@@ -504,7 +518,7 @@ class AppEditorViewModel @Inject constructor(
     /** The caller's editor session ROOT for the app (null = none yet). */
     val root: StateFlow<SessionEntity?> = combine(
         dbFlow.scopedQuery(emptyList<SessionEntity>()) { it.sessionDao().observeAll() },
-        auth.userId,
+        screenUserId,
     ) { rows, me ->
         if (me == null) null else rows.firstOrNull { it.appId == appId && it.userId == me && it.parentId == null }
     }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -521,7 +535,7 @@ class AppEditorViewModel @Inject constructor(
     /** The team's devices (the Device › rows, the header's name, the
      *  Account/Model seeding); null while resolving. */
     private val devices: StateFlow<List<com.exponential.app.data.api.SteerDevice>?> =
-        steerDeviceFlow(dbFlow, app.map { it?.teamId }.distinctUntilChanged(), auth.userId)
+        steerDeviceFlow(dbFlow, app.map { it?.teamId }.distinctUntilChanged(), screenUserId)
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** #EXP-1849 (apps.json `agentSlot`): the app agent's synced row (its
@@ -542,7 +556,7 @@ class AppEditorViewModel @Inject constructor(
         devices,
         root,
         rememberedDevice,
-        auth.userId,
+        screenUserId,
         slotAgent.map { it?.deviceId?.takeIf(String::isNotEmpty) }.distinctUntilChanged(),
     ) { devices, session, remembered, me, slot ->
         val all = devices.orEmpty()
@@ -720,7 +734,7 @@ class AppEditorViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            combine(auth.activeAccountId, app.map { it?.teamId }.distinctUntilChanged()) { account, team ->
+            combine(screenAccountId, app.map { it?.teamId }.distinctUntilChanged()) { account, team ->
                 account to team
             }.collect { (account, team) ->
                 draftBinding.bind(
@@ -744,7 +758,7 @@ class AppEditorViewModel @Inject constructor(
         val sentDraft = draftBinding.bound
         viewModelScope.launch {
             try {
-                sender.send(runnerSend(SessionsSendInput.toApp(appId, text, deviceId.value)))
+                sender.send(runnerSend(SessionsSendInput.toApp(appId, text, deviceId.value)), screenAccountId.value)
                 // composer-send.json, then the draft it leaves is written.
                 _composerText.value = com.exponential.app.domain.ComposerSend.textAfterSend(text, _composerText.value)
                 draftBinding.settleSent(sentDraft, text)
@@ -772,7 +786,7 @@ class AppEditorViewModel @Inject constructor(
         }
         _viewing.value = AppViewing(number, null)
         if (number == entry.headVersion || number == entry.publishedVersion) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         viewModelScope.launch {
             try {
                 val pkg = api.versionPackage(accountId, appId, number)
@@ -797,7 +811,7 @@ class AppEditorViewModel @Inject constructor(
      *  preview back on its default; a failure = the failed-action toast. */
     fun publish(number: Int) {
         if (_publishing.value != null) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         _publishing.value = number
         viewModelScope.launch {
             try {
@@ -822,7 +836,7 @@ class AppEditorViewModel @Inject constructor(
      *  viewing banner's) as a NEW head; the preview goes back to the head. */
     fun restoreVersion(number: Int) {
         if (_restoring.value) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         _restoring.value = true
         viewModelScope.launch {
             try {
@@ -844,7 +858,7 @@ class AppEditorViewModel @Inject constructor(
     /** VAPP-177 Settings: a patch of name / icon / colour / description
      *  (the creator or an owner; a failure = the failed-action toast). */
     fun update(name: String? = null, icon: String? = null, color: String? = null, description: String? = null) {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         viewModelScope.launch {
             try {
                 api.update(accountId, AppUpdateInput(id = appId, name = name, icon = icon, color = color, description = description))
@@ -866,7 +880,7 @@ class AppEditorViewModel @Inject constructor(
     fun setGrant(name: String, on: Boolean) {
         val entry = app.value ?: return
         if (!isOwner.value || !AppActions.actionGrantable(name) || _grantBusy.value != null) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         val kept = grantedTools.value.filter { it != name && AppActions.actionGrantable(it) }
         val next = if (on) kept + name else kept
         _grantBusy.value = name
@@ -885,7 +899,7 @@ class AppEditorViewModel @Inject constructor(
     /** Delete app (the creator or an owner) → [onDone] leaves for the list. */
     fun delete(onDone: () -> Unit) {
         if (_deleting.value) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         _deleting.value = true
         viewModelScope.launch {
             try {
@@ -919,7 +933,7 @@ class AppEditorViewModel @Inject constructor(
      *  on-behalf pick (`AppRecords.formAuthor.send`; null = omitted). */
     fun saveRecord(kind: String, data: Map<String, JsonValue>, recordId: String?, author: String? = null, onDone: () -> Unit) {
         if (_recordSaving.value) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         _recordSaving.value = true
         _recordError.value = null
         viewModelScope.launch {
@@ -960,7 +974,7 @@ class AppEditorViewModel @Inject constructor(
      *  `{n} records imported` toast with Undo. */
     fun importRecords(kind: String, records: List<AppRecords.CsvRecord>, onDone: () -> Unit) {
         if (_csvImporting.value || records.isEmpty()) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         _csvImporting.value = true
         _csvError.value = null
         viewModelScope.launch {
@@ -999,7 +1013,7 @@ class AppEditorViewModel @Inject constructor(
     /** VAPP-178: a confirmed Delete = `apps.records.delete {id, recordId}`. */
     fun deleteRecord(recordId: String, onDone: () -> Unit) {
         if (_recordDeleting.value) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         _recordDeleting.value = true
         viewModelScope.launch {
             try {
@@ -1023,7 +1037,7 @@ class AppEditorViewModel @Inject constructor(
     /** VAPP-215: the toast's Undo = `apps.records.undo {id, eventIds, via}`;
      *  a refusal = the failed-action toast `Couldn't undo the change`. */
     fun undoRecords(eventIds: List<String>, via: String) {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         viewModelScope.launch {
             try {
                 api.recordsUndo(accountId, appId, eventIds, via)
@@ -1036,7 +1050,7 @@ class AppEditorViewModel @Inject constructor(
 
     /** VAPP-215: record [recordId]'s History (newest first); a failed read = none. */
     suspend fun recordHistory(recordId: String): List<AppRecords.RecordEvent> {
-        val accountId = auth.activeAccountId.value ?: return emptyList()
+        val accountId = screenAccountId.value ?: return emptyList()
         return try {
             api.recordsHistory(accountId, appId, recordId).events.map { e ->
                 AppRecords.RecordEvent(
@@ -1063,7 +1077,7 @@ class AppEditorViewModel @Inject constructor(
      *  eventId, via}`; [onDone] closes the form, then the Undo toast. */
     fun restoreRecord(recordId: String, eventId: String, onDone: () -> Unit) {
         if (_recordRestoring.value != null) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         _recordRestoring.value = eventId
         viewModelScope.launch {
             try {
@@ -1085,7 +1099,7 @@ class AppEditorViewModel @Inject constructor(
      *  ever sent) discards it (`apps.discardDraft`, a server-checked no-op
      *  otherwise). Outlives the screen (a detached scope). */
     fun leave() {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         if (root.value != null) return
         val entry = app.value
         if (entry != null && Apps.isDraft(entry.headVersion) && !_sending.value) {

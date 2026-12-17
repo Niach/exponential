@@ -24,6 +24,9 @@
 //! }
 //! ```
 //!
+//! The default screen is round, 466 × 466 device px;
+//! [`MicroSurface::set_screen`] takes any other.
+//!
 //! With [`MicroSurface::set_input`] the messages also say what a tap can
 //! hit, and [`MicroSurface::tap`] runs one.
 
@@ -51,7 +54,8 @@ use eui_core::surface::{Surface, SurfaceOptions};
 use eui_core::theme::{Mode, ResolvedTheme};
 
 use crate::assets::Assets;
-use crate::display::{DisplayList, Rect, LOGICAL, SCALE};
+pub use crate::display::ScreenSpec;
+use crate::display::{DisplayList, SCALE};
 use crate::input::Target;
 pub use crate::input::Tap;
 
@@ -61,6 +65,7 @@ pub use eui_core::catalog::CORE_MICRO_CATALOG_ID;
 /// One screen's surface and its wire state (the last frame sent).
 pub struct MicroSurface {
     surface: Surface,
+    screen: ScreenSpec,
     assets: &'static Assets,
     sent: Option<DisplayList>,
     /// Frames sent so far; the wire carries its low 16 bits.
@@ -82,6 +87,14 @@ struct Shown {
     since: u64,
 }
 
+/// Lay `surface` out for `screen`.
+fn fit(surface: &mut Surface, screen: ScreenSpec) {
+    let (w, h) = screen.logical();
+    surface.set_viewport(w, h, None);
+    // #EXP-2764: content inset into the safe area, centred.
+    surface.set_root_safe_inset(Some(screen.safe_inset()));
+}
+
 impl MicroSurface {
     /// A dark `exponential` surface on the core-micro catalog.
     pub fn new(assets: &'static Assets) -> MicroSurface {
@@ -92,11 +105,10 @@ impl MicroSurface {
         let mut surface = Surface::new("micro", SurfaceOptions { catalog_id: CORE_MICRO_CATALOG_ID.to_string(), theme, mode, ..SurfaceOptions::default() });
         surface.set_form_factor(Some(FormFactor::Phone));
         surface.set_pixel_snap(Some(SCALE));
-        surface.set_viewport(LOGICAL, LOGICAL, None);
         surface.set_pointer(false, false);
-        // #EXP-2764: content inset into the circle, centred.
-        surface.set_root_safe_inset(Some(display::SAFE_INSET));
-        MicroSurface { surface, assets, sent: None, frames: 0, t_ms: 0.0, animates: false, limit: wire::MAX_MESSAGE, input: None, shown: None }
+        let screen = ScreenSpec::DEFAULT;
+        fit(&mut surface, screen);
+        MicroSurface { surface, screen, assets, sent: None, frames: 0, t_ms: 0.0, animates: false, limit: wire::MAX_MESSAGE, input: None, shown: None }
     }
 
     /// The eui-core surface: apply A2UI messages, write data, send events.
@@ -120,7 +132,7 @@ impl MicroSurface {
 
     fn paint(&mut self, t_ms: f64) -> (DisplayList, Vec<Target>) {
         let out = self.surface.layout(&mut measure::measurer(self.assets));
-        let (list, animates, mut targets) = render::display_list(&mut self.surface, &out, self.assets, t_ms, self.input.is_some());
+        let (list, animates, mut targets) = render::display_list(&mut self.surface, &out, self.assets, self.screen, t_ms, self.input.is_some());
         self.animates = animates;
         self.t_ms = t_ms;
         if let Some(id) = self.input {
@@ -145,7 +157,7 @@ impl MicroSurface {
     pub fn frame(&mut self, t_ms: f64) -> Vec<Vec<u8>> {
         let (list, targets) = self.paint(t_ms);
         let (rects, key) = match &self.sent {
-            None => (vec![Rect::SCREEN], true),
+            None => (vec![self.screen.rect()], true),
             Some(prev) => (wire::dirty(prev, &list), false),
         };
         let shown = self.shown.as_ref().map(|s| s.targets.as_slice());
@@ -164,6 +176,24 @@ impl MicroSurface {
         let out = wire::messages(&list, &rects, key, self.frames as u16, self.assets.id, self.limit, table).iter().map(wire::encode).collect();
         self.sent = Some(list);
         out
+    }
+
+    /// #ARC-43: lay out for this screen from now on; the default is
+    /// [`ScreenSpec::DEFAULT`]. Another screen keeps the surface's data and
+    /// state and the frame counter, makes the next frame a keyframe, and
+    /// every tap on a frame from before it is [`Tap::Stale`]. The same one
+    /// again changes nothing.
+    pub fn set_screen(&mut self, screen: ScreenSpec) {
+        if screen != self.screen {
+            self.screen = screen;
+            fit(&mut self.surface, screen);
+            self.shown = None;
+            self.reset();
+        }
+    }
+
+    pub fn screen(&self) -> ScreenSpec {
+        self.screen
     }
 
     /// Send input tables, as this surface id; `None` (what

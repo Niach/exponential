@@ -127,7 +127,7 @@ arch)
 pkgname=exponential-app
 pkgver=$version
 pkgrel=1
-pkgdesc='$summary'
+pkgdesc="$summary"
 arch=(x86_64)
 url=https://exponential.at/desktop/
 license=(Apache-2.0)

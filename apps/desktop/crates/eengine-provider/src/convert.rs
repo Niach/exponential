@@ -1,18 +1,21 @@
-//! Rhai values <-> JSON: maps, arrays, strings, INT, bools, `()`. The two
-//! capabilities cross as `{"$slot": name}` and `{"$secret": slot}`; a map a
+//! Rhai values <-> JSON: maps, arrays, strings, INT, bools, `()`. The
+//! capabilities cross as `{"$slot": name}`, `{"$secret": slot}` and
+//! `{"$locator": {name, params}}`; a map a
 //! script builds with a `$` key is refused, so only the typed values make
 //! them.
 
 use rhai::{Array, Dynamic, Map};
 use serde_json::{Map as JsonMap, Value};
 
-use crate::engine::{PathSlot, SecretHandle};
+use crate::engine::{Locator, PathSlot, SecretHandle};
 use crate::error::HostError;
 
 /// The JSON key of a path slot.
 pub const SLOT: &str = "$slot";
 /// The JSON key of a secret handle.
 pub const SECRET: &str = "$secret";
+/// The JSON key of a locator (`{"$locator": {name, params}}`).
+pub const LOCATOR: &str = "$locator";
 
 /// How deep data may nest when it crosses.
 pub const MAX_DEPTH: usize = 64;
@@ -47,6 +50,9 @@ fn to_json_at(d: &Dynamic, depth: usize) -> Result<Value, HostError> {
     if let Some(s) = d.read_lock::<SecretHandle>() {
         return Ok(marker(SECRET, &s.0));
     }
+    if let Some(l) = d.read_lock::<Locator>() {
+        return Ok(locator_json(&l));
+    }
     if d.is_array() {
         let a = d.read_lock::<Array>().map(|a| a.clone()).unwrap_or_default();
         return a.iter().map(|x| to_json_at(x, depth + 1)).collect::<Result<_, _>>().map(Value::Array);
@@ -68,10 +74,21 @@ fn to_json_at(d: &Dynamic, depth: usize) -> Result<Value, HostError> {
 /// Whether a JSON value holds a capability anywhere.
 pub fn holds_capability(v: &Value) -> bool {
     match v {
-        Value::Object(o) => o.contains_key(SLOT) || o.contains_key(SECRET) || o.values().any(holds_capability),
+        Value::Object(o) => o.contains_key(SLOT) || o.contains_key(SECRET) || o.contains_key(LOCATOR) || o.values().any(holds_capability),
         Value::Array(a) => a.iter().any(holds_capability),
         _ => false,
     }
+}
+
+/// A locator's wire form.
+pub fn locator_json(l: &Locator) -> Value {
+    let params: JsonMap<String, Value> = l.params.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect();
+    let mut inner = JsonMap::new();
+    inner.insert("name".into(), Value::String(l.name.clone()));
+    inner.insert("params".into(), Value::Object(params));
+    let mut m = JsonMap::new();
+    m.insert(LOCATOR.into(), Value::Object(inner));
+    Value::Object(m)
 }
 
 fn marker(key: &str, name: &str) -> Value {

@@ -74,7 +74,8 @@ import {
   desktopWaitsForFeed,
   mintSessionToken,
   resolveBinary,
-  screenRecordingAllowed,
+  desktopCaptureAllowed,
+  desktopScreenKind,
 } from "./capture-desktop.ts"
 import { encodeShot } from "./encode.ts"
 import {
@@ -144,10 +145,19 @@ const STEER_DEPENDENT_VIEWS = new Set([
   `issue-detail`,
   `board`,
   `machine-settings`,
+  // #EXP-2815: a device's page opens the stand-in's row (`$device`, web's
+  // `/devices/screenshot-demo-desktop`) and photographs the logins it reports;
+  // without the stub `$device` is another seeded machine, offline, "Checking…".
+  `device`,
   // #EXP-2782: the New composer's device tab exists only while the demo
   // desktop is online (`?device=screenshot-demo-desktop`).
   `new-composer-design`,
   `new-composer-account`,
+  `new-composer-plus`,
+  // #EXP-2782: the team filter shows only on a device (or the issue) tab.
+  `new-composer-teams`,
+  `composer-teams-menu`,
+  `new-composer-device`,
 ])
 /**
  * Views that photograph the demo user's DEVICE FLEET: the Devices page, a
@@ -160,6 +170,7 @@ const STEER_DEPENDENT_VIEWS = new Set([
  */
 const FLEET_VIEWS = new Set([
   `agents`,
+  `device`,
   `machine-settings`,
   `add-server`,
   `onboarding-devices`,
@@ -173,6 +184,10 @@ const FLEET_VIEWS = new Set([
   // #EXP-2782: a device tab's composer names the machine.
   `new-composer-design`,
   `new-composer-account`,
+  `new-composer-plus`,
+  `new-composer-teams`,
+  `composer-teams-menu`,
+  `new-composer-device`,
   `steering`,
   `work-card`,
   `script-card`,
@@ -648,9 +663,9 @@ async function preflight(options: Options, scope: Scope): Promise<Check[]> {
   }
 
   if (laneViews(scope, `desktop`).length > 0) {
-    const allowed = await screenRecordingAllowed()
+    const allowed = await desktopCaptureAllowed()
     checks.push({
-      label: `macOS screen recording`,
+      label: desktopScreenKind() === `xvfb` ? `hidden Xvfb display` : `macOS screen recording`,
       ok: allowed.ok,
       detail: allowed.ok ? undefined : allowed.message,
     })
@@ -2575,7 +2590,7 @@ async function captureEval(options: Options, ids: string[]): Promise<number> {
         afterShot: (viewId) => store(`ios`, viewId, evalRawPath(`ios`, corpusOf(viewId))),
       })
     } else {
-      const allowed = await screenRecordingAllowed()
+      const allowed = await desktopCaptureAllowed()
       if (!allowed.ok) {
         outcomes.push({ platform: `desktop`, ok: false, detail: allowed.message, failedViews: views })
         continue

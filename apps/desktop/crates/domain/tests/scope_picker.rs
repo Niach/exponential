@@ -118,17 +118,6 @@ fn multi_toggle_cases() {
 }
 
 #[test]
-fn multi_shortcut_cases() {
-    let f = fixture();
-    let teams = world_teams(&f);
-    for case in cases(&f["multiPick"], "shortcutCases") {
-        let input = &case["input"];
-        let got = scope_multi_shortcuts(&teams, team_ids(input).as_deref(), input["current"].as_str());
-        assert_eq!(json!(got), case["expected"], "{}", case["name"]);
-    }
-}
-
-#[test]
 fn multi_key_cases() {
     let f = fixture();
     for case in cases(&f["multiPick"], "keyCases") {

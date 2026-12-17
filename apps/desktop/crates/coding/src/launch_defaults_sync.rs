@@ -91,8 +91,14 @@ pub fn reconcile(
 /// costs at worst one spurious (CAS-guarded, value-identical) push.
 pub fn defaults_fingerprint(settings: &Settings) -> String {
     use std::hash::{Hash, Hasher};
-    let canonical = serde_json::to_string(&defaults_wire(settings))
+    let mut canonical = serde_json::to_string(&defaults_wire(settings))
         .expect("defaults serialize cannot fail");
+    // #EXP-2805 (c): where the switch is held, its effective value too, so a
+    // confirmation is a local change the next
+    // reconcile pushes, and a reverted ask is one as well.
+    if crate::computer_switch::ENFORCED {
+        canonical.push_str(&format!("|computerUse={:?}", crate::computer_switch::local_push_value(settings.computer_use)));
+    }
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     canonical.hash(&mut hasher);
     format!("{:016x}", hasher.finish())

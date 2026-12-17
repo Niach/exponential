@@ -33,6 +33,12 @@ pub fn run(args: &[String]) -> CommandResult {
     for line in render_doctor(&doctor, Some(&api::users::hostname()), space_cause.as_deref()) {
         println!("{line}");
     }
+    // #EXP-2818: said while a plain screen memory file of an older version
+    // is still on disk (the doctor tries to delete it once more first).
+    if let Some(line) = coding::old_screen_memory::doctor_line(&data_dir) {
+        println!();
+        println!("{line}");
+    }
     let blocked = nothing_can_run(&doctor);
     if blocked {
         println!();
@@ -64,7 +70,7 @@ pub fn local_doctor(settings: &coding::Settings, data_dir: &Path, deep: bool) ->
     }
     // #EXP-1514: this process asks once: the agent space row reads the
     // desktop's first answer, not an empty cache (a host reads its cache).
-    if settings.computer_use {
+    if coding::computer_switch::effective(settings.computer_use) {
         let _ = coding::computer::space_offer_settled(std::time::Duration::from_secs(3));
     }
     let mut doctor = device_doctor::current(settings, data_dir, &report);

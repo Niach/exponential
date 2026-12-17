@@ -89,13 +89,24 @@ struct PushedSpecimen<Content: View>: View {
 /// owner viewing (a phone client: the phone notice shows).
 struct RunnerSettingsSpecimens: View {
     var body: some View {
-        RunnerSettingsView(
-            caps: RunnerSettings.specimenCaps,
-            kind: RunnerSettings.specimenKind,
-            platform: RunnerSettings.specimenPlatform,
-            settings: RunnerSettings.specimenSettings,
-            owner: true
-        )
+        VStack(alignment: .leading, spacing: 24) {
+            RunnerSettingsView(
+                caps: RunnerSettings.specimenCaps,
+                kind: RunnerSettings.specimenKind,
+                platform: RunnerSettings.specimenPlatform,
+                settings: RunnerSettings.specimenSettings,
+                owner: true
+            )
+            // #EXP-2816 (`specimen.unsupported`): the desktop app on Windows,
+            // its runner off = the one muted line.
+            RunnerSettingsView(
+                caps: RunnerSettings.specimenCaps,
+                kind: RunnerSettings.specimenUnsupportedKind,
+                platform: RunnerSettings.specimenUnsupportedPlatform,
+                settings: .defaults,
+                owner: true
+            )
+        }
         .accessibilityIdentifier("runner-settings-specimen")
     }
 }

@@ -18,7 +18,6 @@ import com.exponential.app.data.db.TeamEntity
 import com.exponential.app.data.db.UserEntity
 import com.exponential.app.data.db.accountDatabaseFlow
 import com.exponential.app.data.db.scopedQuery
-import com.exponential.app.data.electric.SyncStats
 import com.exponential.app.domain.AgentAccountsRows
 import com.exponential.app.domain.AgentProfileUsageRow
 import com.exponential.app.domain.SessionDeviceMove
@@ -41,6 +40,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 
@@ -70,28 +70,42 @@ data class AgentsState(
 @HiltViewModel
 class AgentsViewModel @Inject constructor(
     private val auth: AuthRepository,
-    holder: DatabaseHolder,
+    private val holder: DatabaseHolder,
     private val steerApi: SteerApi,
     private val devicesApi: DevicesApi,
-    stats: SyncStats,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /**
+     * #EXP-2782 (no active account): the servers this page lists: its
+     * route's one (a screen opened from a row of that server), else EVERY
+     * signed-in server, the default first. Each row's actions run on the
+     * server it came from ([accountOf]).
+     */
+    private val listAccounts: StateFlow<List<String>> = listedAccounts(auth, screenHandle)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, listedAccountsNow(auth, screenHandle))
 
-    // Reactive account scoping (no constructor-time DB snapshot).
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    /** [accountId]'s database (each server syncs into its own). */
+    private fun dbOf(accountId: String) = accountDatabaseFlow(flowOf(accountId), holder)
 
-    /** EXP-656: when our own `devices` shape last completed a poll — a cursor
-     *  we haven't refreshed can only produce a FALSE offline, so a session on
-     *  one must render unknown presence rather than "Paused". */
-    private val devicesPolledAt = auth.activeAccountId.flatMapLatest { stats.devicesPolledAt(it) }
+    /** Steer availability per server (null = still asking). */
+    private val _steerEnabled = MutableStateFlow<Map<String, Boolean?>>(emptyMap())
 
-    // The machine rows every session row joins to (EXP-549/550: current labels
-    // and last_seen_at freshness), paired with that freshness stamp.
-    private val deviceRowsAndFreshness = combine(
-        dbFlow.scopedQuery(emptyList<DeviceEntity>()) { it.deviceDao().observeAll() },
-        devicesPolledAt,
-    ) { devices, polledAt -> devices to polledAt }
+    /** Every listed server's devices together, with the server of each row. */
+    private val merged: StateFlow<AccountDevices> =
+        perAccount(listAccounts) { id ->
+            steerDeviceFlow(dbOf(id), flowOf(null), accountUserId(auth, id), allTeams = true)
+        }
+            .map(::mergeAccountDevices)
+            .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountDevices(null))
 
-    private val _steerEnabled = MutableStateFlow<Boolean?>(null)
+    /** #EXP-2782: the server a device (by device id or synced row id) lives
+     *  on; an unknown one = the first listed server. */
+    fun accountOf(deviceId: String): String? = merged.value.accounts[deviceId] ?: listAccounts.value.firstOrNull()
+
+    /** The viewer's instance URL on [accountId]'s server. */
+    private fun instanceUrlOf(accountId: String?): String? =
+        auth.accounts.value.firstOrNull { it.id == accountId }?.instanceUrl
+            ?: auth.instanceUrl.value.takeIf { accountId == auth.defaultAccountId.value }
 
     // The caller's registered machines, online AND offline, from the synced
     // devices shape — plus the selected team's shared servers. null until the
@@ -99,9 +113,9 @@ class AgentsViewModel @Inject constructor(
     // shows nothing rather than a flash of "No machines yet".
     // EXP-1186: CROSS-TEAM like the Inbox — own machines plus every server
     // shared with ANY member team (the synced rows are exactly those).
-    val devices: StateFlow<List<SteerDevice>?> =
-        steerDeviceFlow(dbFlow, flowOf(null), auth.userId, allTeams = true)
-            .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    // #EXP-2782: every listed server's ([mergeAccountDevices]).
+    val devices: StateFlow<List<SteerDevice>?> = merged.map { it.devices }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /**
      * FEED-149: the teams a team owner's Remove may drop a teammate's share
@@ -109,13 +123,17 @@ class AgentsViewModel @Inject constructor(
      * when its `sharedTeamIds` holds one of them (web `my-machines.tsx`).
      */
     val ownedTeamIds: StateFlow<Set<String>> =
-        com.exponential.app.data.ownedTeamIdsFlow(dbFlow, auth.userId)
+        perAccount(listAccounts) { id -> com.exponential.app.data.ownedTeamIdsFlow(dbOf(id), accountUserId(auth, id)) }
+            .map { parts -> parts.flatMapTo(HashSet()) { it.second } }
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     // Informational CLIENT_LATEST_VERSION_* values behind the "update
     // available" hint on a machine row; both null until the first list lands.
-    private val _latestVersions = MutableStateFlow(DeviceLatestVersions())
-    val latestVersions: StateFlow<DeviceLatestVersions> = _latestVersions
+    // #EXP-2782: fetched per server; the first listed server's answer wins.
+    private val _latestVersions = MutableStateFlow<Map<String, DeviceLatestVersions>>(emptyMap())
+    val latestVersions: StateFlow<DeviceLatestVersions> = combine(listAccounts, _latestVersions) { ids, byAccount ->
+        ids.firstNotNullOfOrNull { id -> byAccount[id]?.takeIf { it.desktop != null || it.cli != null } } ?: DeviceLatestVersions()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DeviceLatestVersions())
 
     // Machine ids with a rename/remove/update mutation in flight — the row's
     // menu stays put but its actions disable until the refetch lands.
@@ -169,7 +187,7 @@ class AgentsViewModel @Inject constructor(
      */
     private fun refreshAccount(row: AgentProfileUsageRow) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = accountOf(row.deviceId) ?: return@launch
             _refreshingAccounts.value = _refreshingAccounts.value +
                 (row.key to RefreshMark(row.usage?.fetchedAt, System.currentTimeMillis()))
             runCatching {
@@ -233,7 +251,7 @@ class AgentsViewModel @Inject constructor(
         if (!device.isMine || !device.online) return
         val key = accountCommandKey(device.deviceId, agent, profileId)
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = accountOf(device.deviceId) ?: return@launch
             runDeviceCommand(
                 devicesApi,
                 accountId,
@@ -258,7 +276,7 @@ class AgentsViewModel @Inject constructor(
         if (!device.isMine || !device.online) return
         val key = accountCommandKey(device.deviceId, agent, profileId)
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = accountOf(device.deviceId) ?: return@launch
             runDeviceCommand(
                 devicesApi,
                 accountId,
@@ -271,8 +289,9 @@ class AgentsViewModel @Inject constructor(
         }
     }
 
-    val state: StateFlow<AgentsState> = _steerEnabled
-        .map { AgentsState(steerEnabled = it) }
+    val state: StateFlow<AgentsState> = combine(listAccounts, _steerEnabled) { ids, enabled ->
+        AgentsState(steerEnabled = mergeSteerEnabled(ids, enabled))
+    }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AgentsState())
 
     /**
@@ -280,45 +299,46 @@ class AgentsViewModel @Inject constructor(
      * and recent runs per team once there is more than one.
      */
     val teams: StateFlow<List<TeamEntity>> =
-        dbFlow.scopedQuery(emptyList<TeamEntity>()) { it.teamDao().observeAll() }
+        perAccount(listAccounts) { id -> dbOf(id).scopedQuery(emptyList<TeamEntity>()) { it.teamDao().observeAll() } }
+            .map { parts -> parts.flatMap { it.second } }
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    // The account steer.config was last resolved for. steer.config is
-    // env-derived and static per INSTANCE, so a team switch must not re-run it
-    // — that would blank `steerEnabled` and flicker the whole tab (EXP-432).
-    private var configuredAccountId: String? = null
+    // The servers steer.config was resolved for. steer.config is env-derived
+    // and static per INSTANCE, so a list change must not re-run it: that
+    // would blank `steerEnabled` and flicker the whole tab (EXP-432).
+    private val configured = HashSet<String>()
 
     init {
-        // Steer availability + the machine registry, re-fetched on account
-        // switch (mirrors the issue detail's check) and, since EXP-432, on
-        // team switch — the shared machines the list carries belong to the
-        // SELECTED team.
+        // #EXP-2782: steer availability and the informational version floor,
+        // once per listed server (a server joining the list asks; one leaving
+        // drops its answers).
         viewModelScope.launch {
-            auth.activeAccountId.collectLatest { accountId ->
-                _latestVersions.value = DeviceLatestVersions()
-                if (accountId == null) {
-                    configuredAccountId = null
-                    _steerEnabled.value = false
-                    return@collectLatest
-                }
-                if (configuredAccountId != accountId) {
-                    _steerEnabled.value = null
-                    steerApi.enabled(accountId).collect { _steerEnabled.value = it }
-                    configuredAccountId = accountId
-                }
-                // The rows come from sync — the only thing left to fetch is the
-                // informational version floor (one query per account; a failure
-                // just hides the update hint).
-                if (_steerEnabled.value == true) {
-                    runCatching { devicesApi.latestVersions(accountId) }
-                        .onSuccess { _latestVersions.value = it }
+            listAccounts.collectLatest { ids ->
+                configured.retainAll(ids.toSet())
+                _steerEnabled.value = _steerEnabled.value.filterKeys { it in ids }
+                _latestVersions.value = _latestVersions.value.filterKeys { it in ids }
+                coroutineScope {
+                    ids.filter { it !in configured }.forEach { id ->
+                        launch {
+                            _steerEnabled.value = _steerEnabled.value + (id to null)
+                            steerApi.enabled(id).collect { on -> _steerEnabled.value = _steerEnabled.value + (id to on) }
+                            configured += id
+                            // The rows come from sync; the only thing left to
+                            // fetch is the version floor (a failure just hides
+                            // the update hint).
+                            if (_steerEnabled.value[id] == true) {
+                                runCatching { devicesApi.latestVersions(id) }
+                                    .onSuccess { v -> _latestVersions.value = _latestVersions.value + (id to v) }
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 
     /** A machine's web page (sidebar-menus.json `copy-link`). */
-    fun deviceLink(deviceId: String): String? = auth.instanceUrl.value?.let { WebLinks.deviceUrl(it, deviceId) }
+    fun deviceLink(deviceId: String): String? = instanceUrlOf(accountOf(deviceId))?.let { WebLinks.deviceUrl(it, deviceId) }
 
     /** Rename a machine (its registry label wins over the relay's). */
     fun renameDevice(deviceId: String, label: String): Unit =
@@ -334,7 +354,7 @@ class AgentsViewModel @Inject constructor(
      */
     fun setDeviceIcon(deviceId: String, icon: String?, onFailure: () -> Unit = {}) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = accountOf(deviceId) ?: return@launch
             _deviceBusy.value = _deviceBusy.value + deviceId
             runCatching { devicesApi.setIcon(accountId, deviceId, icon) }
                 .onFailure { t ->
@@ -391,7 +411,7 @@ class AgentsViewModel @Inject constructor(
         block: suspend (String) -> Unit,
     ) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = accountOf(deviceId) ?: return@launch
             _deviceBusy.value = _deviceBusy.value + deviceId
             runCatching { block(accountId) }
                 .onFailure { t ->

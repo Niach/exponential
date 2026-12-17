@@ -65,7 +65,7 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::ListWorkspaces,
         Request::SwitchWorkspace { index: 1 },
         Request::MoveToWorkspace { window: w(), index: 1 },
-        Request::SetOutput { name: "HEADLESS-1".into(), mode: None, scale: Some(2.0), position: None },
+        Request::SetOutput { name: "HEADLESS-1".into(), mode: None, scale: Some(2.0), position: None, transform: None, primary: None },
         Request::Subscribe,
         Request::MintGrant { session_id: SessionId::new("other").unwrap(), run_id: None, capabilities: vec![Capability::Space], expires_at: None },
         Request::RevokeGrant { token: Token::new("0".repeat(64)).unwrap() },
@@ -87,6 +87,7 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::SpaceOfProcess { pid: std::process::id() },
         Request::SpaceReadiness,
         Request::SpaceBusy,
+        Request::SpaceAccessibility,
         Request::PickRegion { mode: ede_protocol::PickMode::Area },
         Request::OpenChannel { session_id: None, capabilities: vec![Capability::Space], expires_at: None },
         Request::OpenWayland,
@@ -112,7 +113,7 @@ fn every(request: &Request) -> std::mem::Discriminant<Request> {
         Request::ReleaseInput | Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::ListWorkspaces | Request::SwitchWorkspace { .. } => {}
         Request::MoveToWorkspace { .. } | Request::SetOutput { .. } | Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::BindShortcuts { .. } => {}
         Request::UnbindShortcuts { .. } | Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText => {}
-        Request::LaunchToken | Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ScreenPermission { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::SpaceBusy => {}
+        Request::LaunchToken | Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ScreenPermission { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::SpaceBusy | Request::SpaceAccessibility => {}
         Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello | Request::PickRegion { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => {}
         Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => {}

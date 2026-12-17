@@ -87,7 +87,7 @@ class SteerConnectionStore @Inject constructor(
     /// EXP-1529: connection analytics, posted under the active account
     /// (the events name no account, user, team or session).
     private val connStats = SteerConnStatsClient(post = { events ->
-        val accountId = auth.activeAccountId.value
+        val accountId = auth.defaultAccountId.value
         if (accountId != null) steerApi.recordConnStats(accountId, events)
     })
 
@@ -109,9 +109,8 @@ class SteerConnectionStore @Inject constructor(
         // (a notification cold start) dials the moment it is, instead of
         // waiting out its Starting backoff.
         scope.launch {
-            combine(auth.activeAccountId, enetNodes.ready) { id, ready -> id != null && id in ready }
-                .distinctUntilChanged()
-                .filter { it }
+            enetNodes.ready
+                .filter { it.isNotEmpty() }
                 .collect {
                     val live = synchronized(lock) { revivableLocked() }
                     if (live.isEmpty()) return@collect
@@ -123,26 +122,30 @@ class SteerConnectionStore @Inject constructor(
 
     /// Get (or open) the connection for a coding session and count the caller
     /// as attached. Every [acquire] must be paired with a [release].
-    fun acquire(codingSessionId: String): SteerConnection {
+    /// #EXP-2782: [account] = the server the session lives on (its screen's
+    /// account; null = the default). No account is "active": every open
+    /// session keeps its own server's sockets.
+    fun acquire(codingSessionId: String, account: String? = null): SteerConnection {
         synchronized(lock) {
             val connection = connections.getOrPut(codingSessionId) {
-                val accountId = auth.activeAccountId.value
+                val accountId = account ?: auth.defaultAccountId.value
                 SteerConnection(
                     codingSessionId = codingSessionId,
                     // EXP-1529: eNet first, the sealed relay tunnel as its fallback.
                     // #FEED-327: the capture seam ([SteerTestHooks.transport], null in real runs).
                     transport = SteerTestHooks.transport?.invoke(codingSessionId) ?: FallbackSteerTransport(
-                        enet = EnetSteerTransport(enetDialer()),
-                        relay = tunnelDialer(),
+                        enet = EnetSteerTransport(enetDialer(accountId)),
+                        relay = tunnelDialer(accountId),
                         nowMs = { SystemClock.elapsedRealtime() },
                     ),
-                    sessionFlow = accountDatabaseFlow(auth, holder)
+                    sessionFlow = accountDatabaseFlow(kotlinx.coroutines.flow.flowOf(accountId), holder)
                         .scopedQuery<SessionEntity?>(null) {
                             it.sessionDao().observeById(codingSessionId)
                         },
                     json = json,
                     issueImagesApi = issueImagesApi,
                     auth = auth,
+                    accountId = accountId,
                     // EXP-1522: a long replay folds off the main thread.
                     foldDispatcher = Dispatchers.Default,
                     stats = connStats,
@@ -181,12 +184,12 @@ class SteerConnectionStore @Inject constructor(
         }
     }
 
-    /// VAPP-33: steer over the active account's eNet node, the PRIMARY
+    /// VAPP-33: steer over the session's account's eNet node, the PRIMARY
     /// carrier; the relay carries only the sealed fallback (EXP-1529).
-    private fun enetDialer() = EnetSteerDialer(
-        node = { auth.activeAccountId.value?.let(enetNodes::peer) },
+    private fun enetDialer(account: String?) = EnetSteerDialer(
+        node = { account?.let(enetNodes::peer) },
         discover = { sessionId ->
-            val accountId = auth.activeAccountId.value ?: error("No active account")
+            val accountId = account ?: error("No signed-in account")
             installsApi.forSession(accountId, sessionId).map { it.endpointId }
         },
     )
@@ -194,10 +197,10 @@ class SteerConnectionStore @Inject constructor(
     /// EXP-1529: the sealed relay leg (fixtures/steer-enet.json `fallback`
     /// AVAILABILITY): the root's seal key + the tree secret of its current
     /// epoch this install holds, then a `steer.tunnelTicket`.
-    private fun tunnelDialer() = RelayTunnelDialer(
-        sealer = ::sealerFor,
+    private fun tunnelDialer(account: String?) = RelayTunnelDialer(
+        sealer = { sessionId -> sealerFor(account, sessionId) },
         ticket = { sessionId ->
-            val accountId = auth.activeAccountId.value ?: error("No active account")
+            val accountId = account ?: error("No signed-in account")
             val result = steerApi.tunnelTicket(accountId, sessionId)
             val ticket = result.ticket
             val url = result.url
@@ -210,8 +213,8 @@ class SteerConnectionStore @Inject constructor(
         wire = KtorTunnelWire(steerClient),
     )
 
-    private suspend fun sealerFor(sessionId: String): SteerSealer? {
-        val accountId = auth.activeAccountId.value ?: return null
+    private suspend fun sealerFor(account: String?, sessionId: String): SteerSealer? {
+        val accountId = account ?: return null
         val sessions = holder.database(accountId).sessionDao()
         val row = sessions.getById(sessionId) ?: return null
         val rootId = row.rootId.ifEmpty { row.id }

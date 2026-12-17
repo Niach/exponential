@@ -133,12 +133,9 @@ final class AgentComposerModel {
     private var agentRows: [AgentDefinitionEntity] = []
     /// #EXP-1714: the synced teams' ids (`agentsInTeam`).
     private var syncedTeamIds: [String] = []
-    /// #EXP-1715: the viewer's synced teams (the Teams pick's rows) and the
-    /// pick itself (nil = every team).
+    /// #EXP-1715: the viewer's synced teams (the Teams pick's rows).
+    /// #EXP-2782: the Assistant has no team pick (always every team).
     private var teamRows: [TeamEntity] = []
-    var teamsPicked: [String]? {
-        didSet { if teamsPicked != oldValue { followChatTeams() } }
-    }
     /// The `@` vocabulary's two tables (#EXP-2094: filtered by the chat teams).
     @ObservationIgnored private var mentionUserRows: [UserEntity] = []
     @ObservationIgnored private var mentionMemberRows: [TeamMemberEntity] = []
@@ -250,7 +247,7 @@ final class AgentComposerModel {
         guard let agentId else { agentComputerUse = nil; return }
         agentComputerUse = AgentChatComputerUsePick(agentId: agentId, seed: false)
         guard let pool = try? deps.db.pool(forAccountId: accountId) else { return }
-        let me = deps.auth.userId
+        let me = self.me
         let observation = ValueObservation.tracking { db in
             me.flatMap { try? SessionQueries.conversation(db: db, agentId: agentId, userId: $0)?.computerUse } ?? false
         }.removeDuplicates()
@@ -525,19 +522,27 @@ final class AgentComposerModel {
 
     /// #EXP-2094 (agent-settings.json `assistant.chatTeams`, THE HOME LAUNCH
     /// COMPOSER): the teams the `#` issues, `@` members, `/` prompts and the
-    /// "+" issue search read: addressed to my Assistant, the chat teams with
-    /// no own team (the Teams pick ∩ the synced teams, else all of them);
-    /// else this composer's team.
+    /// "+" issue search read: addressed to my Assistant, every synced team
+    /// (#EXP-2782: the Assistant has no team scope); else this composer's
+    /// team.
     var chatTeamIds: [String] {
-        let toMyAssistant = agentId.flatMap { id in agentRows.first { $0.id == id } }
-            .map { AgentSettings.isMyAssistant($0, me: deps.auth.userId) } ?? false
-        return AgentSettings.homeComposerTeams(
+        AgentSettings.homeComposerTeams(
             toMyAssistant: toMyAssistant,
             teamId: teamId,
             syncedTeamIds: TeamGroups.ordered(teamRows).map(\.id),
-            pickedTeamIds: teamsPicked
+            pickedTeamIds: nil
         )
     }
+
+    /// The agent row picks the viewer's OWN Assistant.
+    var toMyAssistant: Bool {
+        agentId.flatMap { id in agentRows.first { $0.id == id } }
+            .map { AgentSettings.isMyAssistant($0, me: me) } ?? false
+    }
+
+    /// The signed-in user on this composer's account (#EXP-2782: no active
+    /// account; a composer works in the account it was opened for).
+    private var me: String? { deps.auth.userId(forAccountId: accountId) }
 
     /// Re-point the `#` resolvers and the `@` list when the chat teams move
     /// (the agent row's pick, the Teams pick, the synced teams).
@@ -580,7 +585,7 @@ final class AgentComposerModel {
         if crossTeam {
             // Every team's agents and the viewer's ONE Assistant (the global
             // one first: its personal team never syncs).
-            let me = deps.auth.userId
+            let me = self.me
             let mine = agentRows.filter { AgentSettings.isMyAssistant($0, me: me) }
             let assistant = mine.first { !syncedTeamIds.contains($0.teamId) } ?? mine.first
             return (assistant.map { [$0] } ?? []) + agentRows
@@ -590,33 +595,22 @@ final class AgentComposerModel {
         guard let teamId else { return [] }
         return AgentSettings.agentsInTeam(
             agentRows.sorted { ($0.sortOrder, $0.name) < ($1.sortOrder, $1.name) },
-            teamId: teamId, teamIds: syncedTeamIds, me: deps.auth.userId
+            teamId: teamId, teamIds: syncedTeamIds, me: me
         )
     }
 
-    /// #EXP-1715 (composer-menu.json `teamsPick`): the Teams pick while the
-    /// agent row picks the viewer's OWN Assistant; #EXP-2109 a plain chat's
-    /// (its own team leads, at least one); nil for a team agent's.
+    /// #EXP-2109 (composer-menu.json `teamsPick`): Home's plain chat pick
+    /// (its own team leads, at least one); nil while the agent row picks an
+    /// agent (#EXP-2782: the Assistant has NO teams pick and its sends never
+    /// carry `scopeTeamIds`; a team agent's has none either).
     var teamsPick: ComposerTeamsBinding? {
-        if crossTeam, agentId == nil {
-            return ComposerTeamsBinding(
-                owner: .home,
-                teams: ComposerTeamsBinding.teams(teamRows),
-                picked: plainPicked,
-                // #EXP-2263: Home's pick is ONE primary team (the scope pill).
-                onChange: { [weak self] next in self?.onPlainPick(next ?? []) }
-            )
-        }
-        guard let agentId, let agent = agentRows.first(where: { $0.id == agentId }),
-              AgentSettings.isMyAssistant(agent, me: deps.auth.userId)
-        else { return nil }
+        guard crossTeam, agentId == nil else { return nil }
         return ComposerTeamsBinding(
-            owner: .assistant,
+            owner: .home,
             teams: ComposerTeamsBinding.teams(teamRows),
-            picked: teamsPicked,
-            // #EXP-2321: `Only this team` = the screen's team.
-            current: teamId,
-            onChange: { [weak self] next in self?.teamsPicked = next }
+            picked: plainPicked,
+            // #EXP-2263: Home's pick is ONE primary team (the scope pill).
+            onChange: { [weak self] next in self?.onPlainPick(next ?? []) }
         )
     }
 
@@ -1054,8 +1048,8 @@ final class AgentComposerModel {
                     attachmentIds: attachmentIds,
                     issueIds: issueIds,
                     identifiers: identifiers,
-                    // #EXP-1715: the Assistant's Teams pick, every send.
-                    scope: teamsPick?.scope,
+                    // #EXP-2782: an agent's turn never carries `scopeTeamIds`
+                    // (the Assistant works in every team).
                     // #FEED-316: the turn's Computer use, where it differs.
                     computerUse: agentComputerUse?.outgoing(offered: agentComputerUseOffered),
                     // #EXP-2696: the model / effort picked for this turn on.

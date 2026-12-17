@@ -20,7 +20,8 @@ import com.exponential.app.data.db.IssueStatusEntity
 import com.exponential.app.data.db.MappedRows
 import com.exponential.app.data.db.SessionEntity
 import com.exponential.app.data.db.TeamEntity
-import com.exponential.app.data.db.accountDatabaseFlow
+import com.exponential.app.data.db.ExponentialDatabase
+import com.exponential.app.data.db.signedInAccountIds
 import com.exponential.app.data.db.scopedQuery
 import com.exponential.app.domain.Chats
 import com.exponential.app.domain.HomeWidgets
@@ -63,30 +64,16 @@ import kotlinx.coroutines.withTimeoutOrNull
  * HomeWidgetViews': the card container, a header (glyph, title, muted count),
  * one-line rows `look.rowHeight` high, or one muted centred line.
  */
+private typealias Data = WidgetData
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
 class HomeWidgetsRefresher @Inject constructor(
     @ApplicationContext private val context: Context,
     private val auth: AuthRepository,
-    holder: DatabaseHolder,
+    private val holder: DatabaseHolder,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val dbFlow = accountDatabaseFlow(auth, holder)
-
-    /** One status as a widget row draws it. */
-    private data class StatusLook(val status: HomeWidgets.Status, val icon: String)
-
-    /** Everything the three widgets read; null `me` = signed out. */
-    private data class Data(
-        val me: String?,
-        val teams: List<TeamEntity>,
-        val boards: List<BoardEntity>,
-        val statuses: Map<String, StatusLook>,
-        val issues: List<HomeWidgets.Issue>,
-        val needsYou: List<HomeWidgets.NeedsYouInput>,
-        /** #EXP-2760: the roots whose row this install could not open (no tree key). */
-        val lockedRoots: Set<String>,
-    )
 
     private val data = MutableStateFlow<Data?>(null)
 
@@ -133,7 +120,22 @@ class HomeWidgetsRefresher @Inject constructor(
         }
     }
 
-    private fun widgetData(): Flow<Data> {
+    /**
+     * #EXP-2782 (no active account): every signed-in server's rows, each read
+     * with that server's own viewer id, merged ([mergeWidgetData]). None
+     * signed in = the signed-out widget.
+     */
+    private fun widgetData(): Flow<Data> = signedInAccountIds(auth).flatMapLatest { ids ->
+        if (ids.isEmpty()) {
+            flowOf(Data.SIGNED_OUT)
+        } else {
+            combine(ids.map(::accountData)) { parts -> mergeWidgetData(parts.toList()) }
+        }
+    }.distinctUntilChanged()
+
+    /** One server's widget data, with its own viewer id (null = signed out there). */
+    private fun accountData(accountId: String): Flow<Data> {
+        val dbFlow: Flow<ExponentialDatabase?> = flowOf(holder.database(forAccountId = accountId))
         // #ERR-35: only a CHANGED session row is mapped and its digest parsed
         // again (the Chats list's #ERR-28 caches). Every pass (each synced
         // write and once a minute) re-parsed every digest: ~23 MB of garbage
@@ -144,7 +146,7 @@ class HomeWidgetsRefresher @Inject constructor(
         val digestCache = Chats.DigestMessagesCache(Chats.AgentTimes.None)
         val sessions = dbFlow.scopedQuery(emptyList<SessionEntity>()) { it.sessionDao().observeAll() }
         val issueInputs = combine(
-            dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAll() },
+            dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAllBrief() },
             dbFlow.scopedQuery(emptyList<BoardEntity>()) { it.boardDao().observeAll() },
             dbFlow.scopedQuery(emptyList<IssueStatusEntity>()) { it.issueStatusDao().observeAll() },
             dbFlow.scopedQuery(emptyList<TeamEntity>()) { it.teamDao().observeAll() },
@@ -156,7 +158,7 @@ class HomeWidgetsRefresher @Inject constructor(
         return combine(
             issueInputs,
             chatInputs,
-            combine(auth.userId, auth.token.map { it != null }.distinctUntilChanged()) { me, signedIn -> me.takeIf { signedIn } },
+            auth.accounts.map { accounts -> accounts.firstOrNull { it.id == accountId && it.token != null }?.userId }.distinctUntilChanged(),
             minuteClock,
         ) { issues, chats, me, now -> build(issues, chats, me, now, sessionCache, digestCache) }
             .distinctUntilChanged()
@@ -182,7 +184,7 @@ class HomeWidgetsRefresher @Inject constructor(
         sessionCache: MappedRows<SessionEntity, SessionTree.Session>,
         digestCache: Chats.DigestMessagesCache,
     ): Data {
-        if (me == null) return Data(null, emptyList(), emptyList(), emptyMap(), emptyList(), emptyList(), emptySet())
+        if (me == null) return Data.SIGNED_OUT
         val boards = issueInputs.boards.filter { it.deletedAt == null }
         val boardById = boards.associateBy { it.id }
         // Each team's statuses resolved like every issue row (glyph + colour).
@@ -190,9 +192,9 @@ class HomeWidgetsRefresher @Inject constructor(
             team.id to IssueStatusResolver.teamStatuses(issueInputs.statuses.filter { it.teamId == team.id })
                 .ifEmpty { IssueStatusResolver.builtinDefaults }
         }
-        val statuses = HashMap<String, StatusLook>()
+        val statuses = HashMap<String, WidgetStatusLook>()
         resolvedByTeam.values.flatten().forEach { status ->
-            statuses[status.id] = StatusLook(
+            statuses[status.id] = WidgetStatusLook(
                 HomeWidgets.Status(status.id, status.category.wire, hex(resolvedStatusColor(status)), 0.0),
                 status.iconName,
             )
@@ -225,7 +227,8 @@ class HomeWidgetsRefresher @Inject constructor(
         // THE Needs you rows (the Chats page's read; a widget row names no
         // chat, so no issue links).
         val sessionRows = sessionCache.read(chats.sessions)
-        val byId = digestCache.read(chats.sessions.map { it.id to it.digest })
+        // #EXP-2793: waiting cards and title lines only (no agent or app row here).
+        val byId = digestCache.read(chats.sessions.map { it.id to it.digest }, whole = emptySet())
         val messages = chats.sessions.flatMap { row -> byId[row.id].orEmpty() }
         val rows = needsYouRead(
             sessions = sessionRows,
@@ -246,7 +249,7 @@ class HomeWidgetsRefresher @Inject constructor(
         // could not open (its digest slot `locked`) reads `copy.sealedRow`.
         val locked = messages.filter { it.locked != null }.mapTo(HashSet()) { it.id }
         val lockedRoots = rows.filter { it.messageId in locked }.mapTo(HashSet()) { it.rootId }
-        return Data(me, issueInputs.teams, boards, statuses, issues, needsYou, lockedRoots)
+        return Data(me, issueInputs.teams, boards, statuses, issues, needsYou, lockedRoots, needsYouAt = rows.map { it.createdAt })
     }
 
     /** Redraw every placed widget of every kind. */

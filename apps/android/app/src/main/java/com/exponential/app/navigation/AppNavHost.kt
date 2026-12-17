@@ -63,9 +63,9 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
+import com.exponential.app.navigation.accountComposable as composable
 import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.dialog
+import com.exponential.app.navigation.accountDialog as dialog
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.exponential.app.AppConstants
@@ -129,7 +129,9 @@ import com.exponential.app.ui.plan.LocalOpenPlanPage
 import com.exponential.app.ui.plan.OpenPlanPage
 import com.exponential.app.ui.chats.NeedsYouPage
 import com.exponential.app.ui.chats.ChatsScreen
-import com.exponential.app.ui.chats.ChatsViewModel
+import com.exponential.app.ui.chats.ChatsModel
+import com.exponential.app.ui.chats.rememberAllChats
+import com.exponential.app.ui.chats.serverLabels
 import com.exponential.app.ui.session.AgentSessionScreen
 import com.exponential.app.ui.issue.IssueScreen
 import com.exponential.app.ui.settings.AgentSettingsScreen
@@ -182,6 +184,8 @@ fun AppNavHost() {
     val deepLinkBus = applicationDeepLinkBus()
     val shell = applicationShellState()
     val webLinkResolver = applicationWebLinkResolver()
+    // #EXP-2782: the server a widget / shortcut row's id opens on.
+    val rowAccounts = com.exponential.app.data.db.applicationRowAccounts()
     val state by viewModel.state.collectAsStateWithLifecycle()
     // No session yet (see below). #EXP-1694: each graph has its own controller:
     // handing the signed-in back stack to the signed-out graph crashed Sign out
@@ -192,6 +196,12 @@ fun AppNavHost() {
     // #LOGS-2: navigation breadcrumbs + transactions (inert while Sentry is off).
     DisposableEffect(navController) {
         val listener = SentryNavigationListener()
+        navController.addOnDestinationChangedListener(listener)
+        onDispose { navController.removeOnDestinationChangedListener(listener) }
+    }
+    // #EXP-2782: each screen shows its own row's server (no active account).
+    DisposableEffect(navController) {
+        val listener = ScreenAccounts.listener()
         navController.addOnDestinationChangedListener(listener)
         onDispose { navController.removeOnDestinationChangedListener(listener) }
     }
@@ -239,22 +249,26 @@ fun AppNavHost() {
     // chat root = the chat, else the session view. Same snapshot hazard
     // as the issue route — the screens read their id from SavedStateHandle
     // once. #EXP-1638: a recent-chat app shortcut rides the same open.
-    suspend fun openSession(id: String, card: PushDeepLinks.Card? = null, onRoot: Boolean = false) {
+    // #EXP-2782: [account] = the server the session lives on (a push's): its
+    // screen opens there, no switch (null = the default).
+    suspend fun openSession(id: String, card: PushDeepLinks.Card? = null, onRoot: Boolean = false, account: String? = null) {
         // #EXP-1662: a session with a waiting plan of its own = its
         // chat's plan tab, on that plan. waiting-cards.json DEEP LINKS: a
         // push's card (its `messageId`), else the session's waiting
         // question, lands its chat on that card.
-        val target = webLinkResolver.sessionTarget(id)
-        val root = webLinkResolver.planChat(id) ?: card?.rootId
+        val target = webLinkResolver.sessionTarget(id, account)
+        val root = webLinkResolver.planChat(id, account) ?: card?.rootId
         val landing = when {
             card != null -> InboxRoute.landing(target, root, card.messageId, card.plan)
-            else -> webLinkResolver.planPageTarget(id)?.let { InboxRoute.landing(target, root, it, plan = true) }
-                ?: InboxRoute.landing(target, root, webLinkResolver.waitingCard(id), plan = false)
+            else -> webLinkResolver.planPageTarget(id, account)?.let { InboxRoute.landing(target, root, it, plan = true) }
+                ?: InboxRoute.landing(target, root, webLinkResolver.waitingCard(id, account), plan = false)
         }
         val route = landingRoute(landing) ?: sessionTargetRoute(id, target)
         guarded {
-            // #EXP-1830: a shortcut or widget lands by THE back stack rule.
-            if (onRoot) navController.launchOnRoot(route, tabSwitch) else navController.navigateDeepLink(route, tabSwitch)
+            ScreenAccounts.open(account) {
+                // #EXP-1830: a shortcut or widget lands by THE back stack rule.
+                if (onRoot) navController.launchOnRoot(route, tabSwitch) else navController.navigateDeepLink(route, tabSwitch)
+            }
         }
     }
 
@@ -283,10 +297,12 @@ fun AppNavHost() {
             // already on screen stays a no-op.
             is DeepLinkBus.Target.Issue -> {
                 guarded {
-                    if (target.rooted) {
-                        navController.launchIssueOnRoot(target.id, tabSwitch, target.comment)
-                    } else {
-                        navController.navigateIssueDeepLink(target.id, target.comment)
+                    ScreenAccounts.open(target.account) {
+                        if (target.rooted) {
+                            navController.launchIssueOnRoot(target.id, tabSwitch, target.comment)
+                        } else {
+                            navController.navigateIssueDeepLink(target.id, target.comment)
+                        }
                     }
                 }
             }
@@ -308,23 +324,27 @@ fun AppNavHost() {
             // #ERR-27: a notification tap lands by THE back stack rule, so
             // chat after chat opened from the shade never stacks (each kept
             // its ChatViewModel, its tree and its transcript alive).
-            is DeepLinkBus.Target.Session -> openSession(target.id, target.card, onRoot = target.rooted)
+            is DeepLinkBus.Target.Session -> openSession(target.id, target.card, onRoot = target.rooted, account = target.account)
             // #EXP-1638 (app-shortcuts.json): the app icon's long-press menu,
             // onto the pages the app already has.
             // #EXP-1830 THE BACK STACK RULE: every entry lands on the Chats
             // root, its target pushed over it.
             is DeepLinkBus.Target.AppShortcut -> when (val shortcut = target.target) {
-                // A chat that is gone (or another account's): the start screen.
-                is AppShortcuts.Target.Chat ->
-                    if (webLinkResolver.sessionTarget(shortcut.id) != null) {
-                        openSession(shortcut.id, onRoot = true)
+                // A chat that is gone: the start screen. #EXP-2782: the
+                // shortcuts list every server's chats; each opens on its own.
+                is AppShortcuts.Target.Chat -> {
+                    val account = rowAccounts.session(shortcut.id)
+                    if (webLinkResolver.sessionTarget(shortcut.id, account) != null) {
+                        openSession(shortcut.id, onRoot = true, account = account)
                     } else {
                         guarded { navController.selectTab(MainTabs.CHATS, tabSwitch, restore = false) }
                     }
+                }
                 // #EXP-1830: THE agent's conversation (the caller's DM;
                 // none yet = the empty DM, whose composer creates it).
-                is AppShortcuts.Target.Agent -> guarded {
-                    navController.launchOnRoot(Routes.agentDm(shortcut.id), tabSwitch)
+                is AppShortcuts.Target.Agent -> {
+                    val account = rowAccounts.agent(shortcut.id)
+                    guarded { ScreenAccounts.open(account) { navController.launchOnRoot(Routes.agentDm(shortcut.id), tabSwitch) } }
                 }
                 // THE New issue page, on the last-used board (its picker
                 // switches); a cold start waits a beat for the board to load.
@@ -352,44 +372,52 @@ fun AppNavHost() {
             is DeepLinkBus.Target.Widget -> when (val widget = target.target) {
                 WidgetLinks.Target.Home -> Unit
                 // My issues stands on a board's chips: the last-used board's.
+                // #EXP-2782: the widgets read every server; each id opens on
+                // the server holding it (none = the default).
                 WidgetLinks.Target.MyIssues -> {
                     val boardId = viewModel.newIssueBoardId.value
                         ?: withTimeoutOrNull(BOARD_WAIT_MS) { viewModel.newIssueBoardId.filterNotNull().first() }
                     if (boardId != null) {
+                        val account = rowAccounts.board(boardId)
                         guarded {
                             deepLinkBus.requestMyIssues()
-                            navController.launchOnRoot(Routes.board(boardId), tabSwitch)
+                            ScreenAccounts.open(account) { navController.launchOnRoot(Routes.board(boardId), tabSwitch) }
                         }
                     }
                 }
+                // The Chats tab's Needs you holds every server's cards.
                 is WidgetLinks.Target.NeedsYou -> guarded {
                     navController.launchOnRoot(Routes.chatsNeedsYou(widget.card), tabSwitch)
                 }
-                is WidgetLinks.Target.Board -> guarded {
-                    navController.launchOnRoot(Routes.board(widget.id), tabSwitch)
+                is WidgetLinks.Target.Board -> {
+                    val account = rowAccounts.board(widget.id)
+                    guarded { ScreenAccounts.open(account) { navController.launchOnRoot(Routes.board(widget.id), tabSwitch) } }
                 }
-                is WidgetLinks.Target.Issue -> guarded {
-                    navController.launchIssueOnRoot(widget.id, tabSwitch)
+                is WidgetLinks.Target.Issue -> {
+                    val account = rowAccounts.issue(widget.id)
+                    guarded { ScreenAccounts.open(account) { navController.launchIssueOnRoot(widget.id, tabSwitch) } }
                 }
             }
             // #EXP-1534: an agent_signed_out push tap or inbox row = the
             // Devices page with that device's settings open
             // (fixtures/inbox-route.json `device`).
             is DeepLinkBus.Target.Device -> guarded {
-                if (target.rooted) {
-                    navController.launchOnRoot(Routes.deviceSettings(target.deviceId), tabSwitch)
-                } else {
-                    navController.navigateDeepLink(Routes.deviceSettings(target.deviceId))
+                ScreenAccounts.open(target.account) {
+                    if (target.rooted) {
+                        navController.launchOnRoot(Routes.deviceSettings(target.deviceId), tabSwitch)
+                    } else {
+                        navController.navigateDeepLink(Routes.deviceSettings(target.deviceId))
+                    }
                 }
             }
             // #EXP-1674: ONE LINK SYSTEM: a tapped link and a verified App Link
             // alike, by the one open rule (app-link.json `openCases`).
             is DeepLinkBus.Target.Link -> {
                 val resolved = webLinkResolver.resolveLink(target.link, target.host)
-                // #EXP-2109: every member team is in scope; only another
-                // server's account is switched to.
+                // #EXP-2782: no active team or account: a readable link
+                // opens wherever it lives, on its own server (no switch).
                 val screen = resolved.destination
-                when (linkOpenOutcome(resolved.member, resolved.accountId == state.activeAccountId, resolved.found, resolved.webOnly)) {
+                when (linkOpenOutcome(resolved.member, resolved.found, resolved.webOnly)) {
                     LinkOpenOutcome.NoAccess -> {
                         toaster.error(LINK_NO_ACCESS)
                         guarded { navController.selectTab(MainTabs.CHATS, tabSwitch, restore = false) }
@@ -399,16 +427,12 @@ fun AppNavHost() {
                     // A screen with its own not-found state, else the toast.
                     LinkOpenOutcome.NotFound ->
                         if (screen != null) {
-                            guarded { navController.openLinkDestination(screen, target.uri, tabSwitch) }
+                            guarded { ScreenAccounts.open(resolved.accountId) { navController.openLinkDestination(screen, target.uri, tabSwitch) } }
                         } else {
                             toaster.error(LINK_NO_ACCESS)
                         }
-                    LinkOpenOutcome.SwitchTeam -> guarded {
-                        resolved.accountId?.let(viewModel::switchAccount)
-                        screen?.let { navController.openLinkDestination(it, target.uri, tabSwitch) }
-                    }
                     LinkOpenOutcome.Open -> guarded {
-                        screen?.let { navController.openLinkDestination(it, target.uri, tabSwitch) }
+                        screen?.let { ScreenAccounts.open(resolved.accountId) { navController.openLinkDestination(it, target.uri, tabSwitch) } }
                     }
                 }
             }
@@ -422,13 +446,14 @@ fun AppNavHost() {
                 val direct = target.directShareId?.let { viewModel.resolveDirectShare(it) }
                 guarded {
                     when {
+                        // #EXP-2782: on the server holding the shortcut's chat or agent.
                         direct?.sessionId != null -> {
                             shell.setPendingChatShare(ChatShare(target, sessionId = direct.sessionId))
-                            navController.navigateDeepLink(Routes.chat(direct.sessionId), tabSwitch)
+                            ScreenAccounts.open(direct.accountId) { navController.navigateDeepLink(Routes.chat(direct.sessionId), tabSwitch) }
                         }
                         direct?.pick != null -> {
                             shell.setPendingChatShare(ChatShare(target, pick = direct.pick, teamId = direct.teamId))
-                            navController.navigateDeepLink(AGENT_ROUTE)
+                            ScreenAccounts.open(direct.accountId) { navController.navigateDeepLink(AGENT_ROUTE) }
                         }
                         else -> {
                             // The pending share lives in the ShellState singleton.
@@ -456,8 +481,8 @@ fun AppNavHost() {
     // re-routes to the wizard if an account switch lands on a not-yet-onboarded
     // account. Accounts persisted before the flag existed never re-enter the
     // wizard (ServerAccount.needsOnboarding requires onboardingKnown).
-    val activeAccount = state.accounts.firstOrNull { it.id == state.activeAccountId }
-    val needsOnboarding = activeAccount?.needsOnboarding == true
+    val defaultAccount = state.accounts.firstOrNull { it.id == state.defaultAccountId }
+    val needsOnboarding = defaultAccount?.needsOnboarding == true
 
     val cloudDevices = applicationCloudDeviceSource()
     LaunchedEffect(cloudDevices) { cloudDevices.run() }
@@ -486,7 +511,7 @@ fun AppNavHost() {
             // account's 426 gets the banner below instead of this screen.
             UpdateRequiredScreen(
                 info = updateRequired,
-                serverLabel = activeAccount?.displayName,
+                serverLabel = defaultAccount?.displayName,
                 onSignOutOfServer = { viewModel.signOutOfGatedServer() },
             )
         } else if (needsAuth) {
@@ -513,10 +538,9 @@ fun AppNavHost() {
                 cloudAlreadyAdded = cloudAlreadyAdded,
             )
         } else {
-            // Feature ViewModels scope to the active account reactively
-            // (accountDatabaseFlow + flatMapLatest), so an account switch
-            // re-scopes every live screen in place — no key(activeAccountId)
-            // rebuild, no pending-handoff flags.
+            // #EXP-2782: no active account. Each screen reads its own
+            // route's account (ScreenAccounts), nothing is ever switched or
+            // rebuilt; the lists show every signed-in server together.
             val unreadCount by viewModel.unreadCount.collectAsStateWithLifecycle()
             val newIssueBoardId by viewModel.newIssueBoardId.collectAsStateWithLifecycle()
             val newIssueScope by viewModel.newIssueScope.collectAsStateWithLifecycle()
@@ -530,7 +554,11 @@ fun AppNavHost() {
                 guarded = guarded,
                 tabSwitch = tabSwitch,
                 cloudAlreadyAdded = cloudAlreadyAdded,
-                activeAccountId = state.activeAccountId,
+                defaultAccountId = state.defaultAccountId,
+                // The lists' servers: the default first, then every other signed-in one.
+                accountIds = state.accounts.filter { it.token != null }.map { it.id }
+                    .sortedBy { if (it == state.defaultAccountId) 0 else 1 },
+                serverNames = serverLabels(state.accounts.filter { it.token != null }),
                 gatedOtherServers = gatedOtherServers,
                 syncHealth = syncHealth,
                 needsOnboarding = needsOnboarding,
@@ -593,7 +621,10 @@ private fun AuthenticatedNav(
     guarded: (() -> Unit) -> Unit,
     tabSwitch: TabSwitchMarker,
     cloudAlreadyAdded: Boolean,
-    activeAccountId: String?,
+    defaultAccountId: String?,
+    accountIds: List<String>,
+    /** #EXP-2782: each signed-in server's name ([serverLabels]). */
+    serverNames: Map<String, String>,
     gatedOtherServers: List<String>,
     syncHealth: SyncHealth,
     needsOnboarding: Boolean,
@@ -669,7 +700,8 @@ private fun AuthenticatedNav(
     }
 
     // #FEED-232: the Chats tab's count badge (`chatsBadge`), over every team.
-    val chatsVm: ChatsViewModel = hiltViewModel()
+    // #EXP-2782: over every signed-in server (no active account).
+    val chatsVm = rememberAllChats(accountIds, serverNames)
     val teamsVm: TeamsViewModel = hiltViewModel()
     val chatsBadge by chatsVm.chatsBadge.collectAsStateWithLifecycle()
     // #EXP-2665 nav-badges.json `ci`: the More menu's CI row = the running jobs.
@@ -687,7 +719,7 @@ private fun AuthenticatedNav(
     // and Devices, PUSHED over the issue, so Back returns to Start coding.
     // #EXP-2549: a page of the settings list (a personal / team page, an own device's).
     val openSettingsPage: (String, String?) -> Unit = { page, teamId ->
-        Routes.settingsPage(page, teamId, activeAccountId)?.let { navController.navigate(it) }
+        Routes.settingsPage(page, teamId, defaultAccountId)?.let { navController.navigate(it) }
     }
     val openReadinessTeamSettings: (String, String) -> Unit = { teamId, section ->
         navController.navigate(Routes.teamSettings(teamId, section)) { launchSingleTop = true }
@@ -755,11 +787,11 @@ private fun AuthenticatedNav(
     // transcript) while another tab shows. This shell owns them: they end
     // when it leaves (sign-out, the activity) or the account changes.
     val assistantChat = remember { com.exponential.app.ui.apps.RetainedArgsStore() }
-    DisposableEffect(assistantChat, activeAccountId) { onDispose { assistantChat.clear() } }
+    DisposableEffect(assistantChat, defaultAccountId) { onDispose { assistantChat.clear() } }
     // The NavHost builder below must capture nothing that changes: a new
     // builder lambda rebuilds the whole route graph, and this shell
     // recomposes on every navigation (Back included) and sync tick.
-    val activeAccountIdLatest = rememberUpdatedState(activeAccountId)
+    val defaultAccountIdLatest = rememberUpdatedState(defaultAccountId)
     val cloudAlreadyAddedLatest = rememberUpdatedState(cloudAlreadyAdded)
     val unreadCountLatest = rememberUpdatedState(unreadCount)
     val onSetInstanceUrlLatest = rememberUpdatedState(onSetInstanceUrl)
@@ -783,7 +815,7 @@ private fun AuthenticatedNav(
         // Chats is the stack ROOT (where the app lands); every other tab is
         // one entry above it, so Back from a tab returns to Chats.
         // #EXP-2346: held per account, so the wizard's flag flip never rebuilds the graph.
-        startDestination = authenticatedStart.route(activeAccountId, needsOnboarding),
+        startDestination = authenticatedStart.route(defaultAccountId, needsOnboarding),
         // iOS-style horizontal push/pop transitions — except a tab switch
         // (EXP-1210): tab roots are siblings, so moving between them (and
         // Back from a tab root to the Chats root) swaps with no transition.
@@ -810,13 +842,16 @@ private fun AuthenticatedNav(
             )
         }
         composable(MainTabs.ASSISTANT) {
+            // #EXP-2782: the Assistant lives on one of the signed-in servers;
+            // what its chat opens shows on that server.
+            val on: (() -> Unit) -> Unit = { go -> ScreenAccounts.open(assistant.value?.accountId, go) }
             AssistantTabScreen(
                 ref = assistant,
-                onOpenSession = { id -> navController.navigate(Routes.session(id)) },
-                onOpenIssue = { id -> navController.navigate("issue/$id") },
-                onOpenChat = { id -> navController.open(Routes.chat(id), tabSwitch) },
-                onNewIssue = { boardId, rootId -> navController.openIssueDraft(boardId, chatId = rootId) },
-                onOpenApp = { id -> navController.navigate(Routes.app(id)) },
+                onOpenSession = { id -> on { navController.navigate(Routes.session(id)) } },
+                onOpenIssue = { id -> on { navController.navigate("issue/$id") } },
+                onOpenChat = { id -> on { navController.open(Routes.chat(id), tabSwitch) } },
+                onNewIssue = { boardId, rootId -> on { navController.openIssueDraft(boardId, chatId = rootId) } },
+                onOpenApp = { id -> on { navController.navigate(Routes.app(id)) } },
                 retained = assistantChat,
             )
         }
@@ -946,62 +981,96 @@ private fun AuthenticatedNav(
                 composerWindow?.setWindowAnimations(0)
                 composerWindow?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             }
-            // #EXP-2696: THE New composer (new-composer.json): a docked sheet
-            // for a chat tab, full screen for the Issue tab.
-            com.exponential.app.ui.agent.NewComposerScreen(
-                onBack = { navController.popBackStack() },
-                onReopen = { navController.navigateDeepLink(AGENT_ROUTE) },
-                // The New chat shortcut: the composer focused.
-                pendingComposerFocus = composerFocusBus.pendingComposerFocus.collectAsStateWithLifecycle().value,
-                onComposerFocused = composerFocusBus::consumeComposerFocus,
-                onOpenIssue = { id -> navController.navigate("issue/$id") },
-                // The composer gives way to the chat it started (the Assistant's = its tab).
-                onLandInChat = { id ->
-                    if (AssistantTab.landingOf(Routes.chat(id), assistant.value) != null) {
-                        navController.popBackStack()
-                        navController.open(Routes.chat(id), tabSwitch)
-                    } else {
-                        navController.landOnChat(id, replaceCurrent = true)
-                    }
-                },
-                onCreatedIssue = { issueId -> navController.openCreatedIssue(issueId) },
-            )
+            // #EXP-2782 (no active account): the composer's server, resolved
+            // from its opener and moved by its own picks (ComposerAccounts).
+            val composerAccounts: com.exponential.app.ui.agent.ComposerAccountViewModel = hiltViewModel()
+            val composerAccount = composerAccounts.account.collectAsStateWithLifecycle().value
+            val elsewhere by composerAccounts.elsewhere.collectAsStateWithLifecycle()
+            val carried by composerAccounts.carry.collectAsStateWithLifecycle()
+            val composerOrigin by composerAccounts.origin.collectAsStateWithLifecycle()
+            if (composerAccount != null) key(composerAccount) {
+                // A composer MOVED to another server starts from the carry
+                // alone: its view models never see the opener's seed args.
+                val moved = com.exponential.app.ui.agent.ComposerAccounts.moved(composerOrigin, composerAccount)
+                val movedArgs = remember(moved) {
+                    if (!moved) null else android.os.Bundle().apply { putString(com.exponential.app.ui.issue.COMPOSER_ARG, "1") }
+                }
+                AccountScope(composerAccount, args = movedArgs) {
+                    // #EXP-2696: THE New composer (new-composer.json): a docked sheet
+                    // for a chat tab, full screen for the Issue tab.
+                    com.exponential.app.ui.agent.NewComposerScreen(
+                        onBack = { navController.popBackStack() },
+                        onReopen = { navController.navigateDeepLink(AGENT_ROUTE) },
+                        // The New chat shortcut: the composer focused.
+                        pendingComposerFocus = composerFocusBus.pendingComposerFocus.collectAsStateWithLifecycle().value,
+                        onComposerFocused = composerFocusBus::consumeComposerFocus,
+                        onOpenIssue = { id -> ScreenAccounts.open(composerAccount) { navController.navigate("issue/$id") } },
+                        // The composer gives way to the chat it started (the Assistant's = its tab).
+                        onLandInChat = { id ->
+                            composerAccounts.used(composerAccount)
+                            if (AssistantTab.landingOf(Routes.chat(id), assistant.value) != null) {
+                                navController.popBackStack()
+                                navController.open(Routes.chat(id), tabSwitch)
+                            } else {
+                                ScreenAccounts.open(composerAccount) { navController.landOnChat(id, replaceCurrent = true) }
+                            }
+                        },
+                        onCreatedIssue = { issueId ->
+                            composerAccounts.used(composerAccount)
+                            ScreenAccounts.open(composerAccount) { navController.openCreatedIssue(issueId) }
+                        },
+                        // Keyed by the server: each server's composer keeps its own saved state.
+                        viewModel = hiltViewModel(key = "composer:$composerAccount"),
+                        dataViewModel = hiltViewModel(key = "composer-data:$composerAccount"),
+                        issueViewModel = hiltViewModel(key = "composer-issue:$composerAccount"),
+                        elsewhere = elsewhere,
+                        onMove = composerAccounts::move,
+                        carried = carried?.takeIf { it.account == composerAccount },
+                        onCarried = composerAccounts::carried,
+                    )
+                }
+            }
         }
         composable(MainTabs.INBOX) {
             // Session 58cb32df: the INBOX page — pushed from the Chats
             // header's inbox circle (no segments: My issues and Drafts moved
             // to the board's chips).
             val inboxDeepLinks = applicationDeepLinkBus()
+            // #EXP-2782: the inbox holds every server's rows; each opens on its own.
+            val inbox: com.exponential.app.ui.inbox.InboxViewModel = hiltViewModel()
             PersonalScreen(
-                onOpenIssue = { id -> navController.navigate("issue/$id") },
+                onOpenIssue = { id -> ScreenAccounts.open(inbox.accountOf(id)) { navController.navigate("issue/$id") } },
                 onBack = { navController.popBackStack() },
                 // EXP-980 / #EXP-1456: a row naming a session (a wall, an
                 // agent's decision, an @mention) opens it by the push's rule.
-                onOpenSession = { sessionId -> inboxDeepLinks.openSession(sessionId) },
+                onOpenSession = { sessionId -> inboxDeepLinks.openSession(sessionId, account = inbox.accountOf(sessionId)) },
                 // #EXP-1534: an agent_signed_out row opens its device's settings.
-                onOpenDevice = { deviceId -> inboxDeepLinks.openDevice(deviceId) },
+                onOpenDevice = { deviceId -> inboxDeepLinks.openDevice(deviceId, account = inbox.accountOf(deviceId)) },
                 // EXP-1291: an agent message's issue row opens the issue.
-                onOpenIssueGuide = { id -> navController.navigate("issue/$id") },
+                onOpenIssueGuide = { id -> ScreenAccounts.open(inbox.accountOf(id)) { navController.navigate("issue/$id") } },
+                inboxViewModel = inbox,
             )
         }
         composable(Routes.CHATS) {
             // The Chats tab: a row opens its chat, an agent row its channel
             // (the same screen), the Assistant's row its tab.
+            // #EXP-2782: a row opens on the server it came from.
+            val on: (String, () -> Unit) -> Unit = { id, go -> ScreenAccounts.open(chatsVm.accountOf(id), go) }
             ChatsScreen(
-                onOpenChat = { id -> navController.open(Routes.chat(id), tabSwitch) },
+                onOpenChat = { id -> on(id) { navController.open(Routes.chat(id), tabSwitch) } },
                 // NEW-7: an agent with no conversation of mine yet opens its
                 // empty DM (the first send creates it).
-                onOpenAgent = { id -> navController.open(Routes.agentDm(id), tabSwitch) },
+                onOpenAgent = { id -> on(id) { navController.open(Routes.agentDm(id), tabSwitch) } },
                 // #EXP-1733: an app row opens the app's chat (its editor).
-                onOpenApp = { id -> navController.navigate(Routes.app(id)) },
-                onOpenSession = { id -> navController.navigate(Routes.session(id)) },
+                onOpenApp = { id -> on(id) { navController.navigate(Routes.app(id)) } },
+                onOpenSession = { id -> on(id) { navController.navigate(Routes.session(id)) } },
                 // Session 58cb32df: the header's inbox circle pushes the inbox.
                 onOpenInbox = { navController.navigate(MainTabs.INBOX) { launchSingleTop = true } },
                 // #FEED-239: an agent row's `…` › Agent settings opens that
                 // agent's chat with its settings item open.
-                onOpenAgentSettings = { id, rootId -> navController.open(Routes.agentChatSettings(id, rootId), tabSwitch) },
+                onOpenAgentSettings = { id, rootId -> on(id) { navController.open(Routes.agentChatSettings(id, rootId), tabSwitch) } },
                 // #EXP-2295: … › Session details opens it with the details page.
-                onOpenAgentDetails = { id, rootId -> navController.open(Routes.agentChatDetails(id, rootId), tabSwitch) },
+                onOpenAgentDetails = { id, rootId -> on(id) { navController.open(Routes.agentChatDetails(id, rootId), tabSwitch) } },
                 inboxUnread = unreadCountLatest.value,
                 // #EXP-1388: the Archived entry pushes the Archived page.
                 onOpenArchived = { navController.navigate(Routes.CHATS_ARCHIVED) { launchSingleTop = true } },
@@ -1021,8 +1090,9 @@ private fun AuthenticatedNav(
             NeedsYouPage(
                 target = entry.arguments?.getString(NeedsYou.DEEP_LINK),
                 onBack = { navController.popBackStack() },
-                onOpen = { row -> navController.open(Routes.needsYou(row), tabSwitch) },
+                onOpen = { row -> ScreenAccounts.open(chatsVm.accountOf(row.messageId)) { navController.openFromNeedsYou(row) } },
                 onOpenIssue = { id -> navController.navigate("issue/$id") },
+                viewModel = chatsVm,
             )
         }
         composable(Routes.CHATS_ARCHIVED) {
@@ -1030,13 +1100,15 @@ private fun AuthenticatedNav(
             // back; the selection bar unarchives). Its OWN model: the
             // list's view (`setView`) is per model, and the Chats root
             // under it must keep showing the list while this page slides.
+            val archived = rememberAllChats(accountIds, serverNames)
             ChatsScreen(
-                onOpenChat = { id -> navController.open(Routes.chat(id), tabSwitch) },
-                onOpenAgent = { id -> navController.navigate(Routes.agentDm(id)) },
+                onOpenChat = { id -> ScreenAccounts.open(archived.accountOf(id)) { navController.open(Routes.chat(id), tabSwitch) } },
+                onOpenAgent = { id -> ScreenAccounts.open(archived.accountOf(id)) { navController.navigate(Routes.agentDm(id)) } },
                 onOpenInbox = { navController.navigate(MainTabs.INBOX) { launchSingleTop = true } },
                 inboxUnread = unreadCountLatest.value,
                 view = com.exponential.app.domain.Chats.ChatListView.Archived,
                 onBack = { navController.popBackStack() },
+                viewModel = archived,
             )
         }
         composable(MainTabs.SETTINGS) {
@@ -1229,7 +1301,8 @@ private fun AuthenticatedNav(
                             shell.setPendingChatShare(ChatShare(it, pick = pick))
                         }
                         navController.popBackStack(Routes.SHARE_TO, inclusive = true)
-                        navController.navigateDeepLink(AGENT_ROUTE)
+                        // #EXP-2782: Share to lists every server's agents; the pick's.
+                        ScreenAccounts.open(shareVm.accountOf(pick)) { navController.navigateDeepLink(AGENT_ROUTE) }
                     },
                 )
             }
@@ -1261,8 +1334,9 @@ private fun AuthenticatedNav(
         composable(Routes.BOARD_PATTERN) { entry ->
             val boardId = entry.arguments?.getString("boardId").orEmpty()
             // The last opened board (the My issues widget, app intents).
+            val screenAccount = ScreenAccounts.of(entry)
             LaunchedEffect(boardId) {
-                val accountId = activeAccountIdLatest.value
+                val accountId = screenAccount ?: defaultAccountIdLatest.value
                 if (boardId.isNotBlank() && accountId != null) {
                     shell.rememberLastBoard(accountId, boardId)
                 }
@@ -1522,9 +1596,18 @@ private fun AuthenticatedNav(
         // GitHub), a runner its device page.
         composable(Routes.CI) {
             val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+            // #EXP-2782: the page lists every server's CI; a row opens on its own.
+            val ciVm: com.exponential.app.ui.ci.CiPageViewModel = hiltViewModel()
+            val ciScope = rememberCoroutineScope()
             com.exponential.app.ui.ci.CiPageScreen(
                 onBack = { navController.popBackStack() },
-                onOpen = { target -> navController.openCiTarget(target, uriHandler) },
+                onOpen = { target ->
+                    ciScope.launch {
+                        val account = ciVm.accountOf(target)
+                        ScreenAccounts.open(account) { navController.openCiTarget(target, uriHandler) }
+                    }
+                },
+                viewModel = ciVm,
             )
         }
         // #EXP-1616 (repo-page.json): the repo page; the ViewModel reads
@@ -1680,7 +1763,7 @@ private fun AuthenticatedNav(
         PhoneMoreMenu(
             onPick = { item ->
                 moreOpen = false
-                guarded { navController.openMoreItem(item, tabSwitch, activeAccountId) }
+                guarded { navController.openMoreItem(item, tabSwitch, defaultAccountId) }
             },
             onDismiss = { moreOpen = false },
             badges = mapOf("ci" to ciBadge),
@@ -1748,7 +1831,7 @@ private fun AuthenticatedNav(
  *  badge is always muted ([ChatsViewModel.chatsBadge]). */
 @Composable
 private fun dockBadges(
-    chats: ChatsViewModel,
+    chats: ChatsModel,
     assistant: kotlinx.coroutines.flow.StateFlow<AssistantRef?>,
     chatsBadge: NavBadges.Badge,
     ciBadge: NavBadges.Badge,

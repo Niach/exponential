@@ -5,36 +5,6 @@ import SwiftUI
 // #EXP-2109 (sidebar-tree.json `phone`): THE TEAMS TAB, the sidebar's nested
 // tree on one page (`TeamTreeList`).
 
-/// Another server's team: the mark, the name over its server, the chevron.
-private struct ServerTeamRow: View {
-    let team: TeamEntity
-    let hostname: String
-
-    var body: some View {
-        HStack(spacing: 12) {
-            TeamAvatar(iconUrl: team.iconUrl, size: 18)
-                .foregroundStyle(.white)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(team.name)
-                    .font(.expBody)
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                Text(hostname)
-                    .font(.expCaption)
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 8)
-            AppIcon(AppIcons.uiChevronRight, size: AppIcon.Size.small)
-                .foregroundStyle(.white.opacity(TextOpacity.quaternary))
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .frame(minHeight: 48)
-        .contentShape(Rectangle())
-    }
-}
-
 /// #EXP-2277: which team setup flow the Teams page opens.
 private struct TeamSetupStart: Identifiable {
     let entry: TeamSetup.Entry
@@ -42,19 +12,17 @@ private struct TeamSetupStart: Identifiable {
 }
 
 /// TEAMS: every member team's tree in one group; the header's + opens
-/// `teamsMenu`. With several servers signed in their teams follow, each
-/// naming its server; one of another server's activates it first.
+/// `teamsMenu`. #EXP-2782: with several servers signed in, every other
+/// server's teams follow as the same tree under its server's name, and a row
+/// opens in that server's account (no switch).
 struct TeamsView: View {
-    /// Another server's team: `(accountId, teamId)`.
-    var onSwitchAccount: (String, String) -> Void = { _, _ in }
-
     @Environment(AppDependencies.self) private var deps
     @Environment(TeamState.self) private var teamState
     @Environment(SessionListsModel.self) private var lists
     @Environment(SidebarTreeModel.self) private var tree
     @Environment(\.accountId) private var accountId
     @Environment(\.pushRoute) private var pushRoute
-    @State private var loader: MultiAccountTeamLoader?
+    @Environment(\.accountScopes) private var scopes
     @State private var menuOpen = false
     /// #EXP-2277: the team setup flow the menu or the empty state picked.
     @State private var setupPending: TeamSetup.Entry?
@@ -62,8 +30,9 @@ struct TeamsView: View {
     @State private var showCreateBoard = false
     @State private var gettingStarted = GettingStartedProgress()
 
-    private var otherServers: [ServerTeamGroup] {
-        (loader?.groups ?? []).filter { $0.accountId != accountId }
+    /// The other signed-in servers that hold a team.
+    private var otherServers: [AccountModels] {
+        (scopes?.others ?? []).filter { $0.accountId != accountId && !$0.teamState.teams.isEmpty }
     }
 
     /// `phone.empty`: the only team holds nothing yet.
@@ -145,10 +114,6 @@ struct TeamsView: View {
             if let emptyTeamId { gettingStarted.bind(accountId: accountId, teamId: emptyTeamId, deps: deps) }
         }
         .onDisappear { gettingStarted.stop() }
-        .onAppear {
-            if loader == nil { loader = MultiAccountTeamLoader(auth: deps.auth, db: deps.db) }
-        }
-        .onChange(of: deps.auth.accounts) { _, _ in loader?.refresh() }
         .accessibilityIdentifier("teams-page")
     }
 
@@ -160,18 +125,9 @@ struct TeamsView: View {
                         // #EXP-2230: flat edge-to-edge rows like the Chats list, no group fill.
                         TeamTreeList(teams: teamState.orderedTeams, onOpen: open)
                     }
-                    ForEach(otherServers) { group in
-                        VStack(spacing: 0) {
-                            ForEach(group.teams, id: \.id) { team in
-                                Button { onSwitchAccount(group.accountId, team.id) } label: {
-                                    ServerTeamRow(team: team, hostname: group.hostname)
-                                        // Another server's image loads with that account.
-                                        .environment(\.accountId, group.accountId)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier("team-row-\(team.id)")
-                            }
-                        }
+                    ForEach(otherServers, id: \.accountId) { models in
+                        ServerTeamsSection(teams: models.teamState.orderedTeams)
+                            .accountScope(models.accountId)
                     }
                     if let emptyTeamId { empty(emptyTeamId).padding(.horizontal, 16) }
                 }
@@ -189,15 +145,20 @@ struct TeamsView: View {
     }
 
     private func open(_ row: SidebarTree.PhoneRow) {
+        if let route = Self.route(row, accountId: accountId, tree: tree) { pushRoute(route) }
+    }
+
+    /// A leaf's page, in the account the tree shows.
+    @MainActor static func route(_ row: SidebarTree.PhoneRow, accountId: String, tree: SidebarTreeModel) -> AppRoute? {
         switch row.kind {
-        case .team, .folder: break
-        case .item(.board): pushRoute(.board(accountId: accountId, id: row.id))
-        case .item(.agent): pushRoute(.agentChannel(accountId: accountId, agentId: row.id))
-        case .item(.app): pushRoute(.appRun(accountId: accountId, appId: row.id))
+        case .team, .folder: nil
+        case .item(.board): .board(accountId: accountId, id: row.id)
+        case .item(.agent): .agentChannel(accountId: accountId, agentId: row.id)
+        case .item(.app): .appRun(accountId: accountId, appId: row.id)
         case .item(.repository):
-            pushRoute(.repo(accountId: accountId, teamId: row.teamId, repositoryId: row.id, isOwner: tree.isOwner(row.teamId)))
-        case .item(.designSystem): pushRoute(.designSystem(accountId: accountId, teamId: row.teamId, id: row.id))
-        case .item(.session): pushRoute(.chat(accountId: accountId, chatId: row.id))
+            .repo(accountId: accountId, teamId: row.teamId, repositoryId: row.id, isOwner: tree.isOwner(row.teamId))
+        case .item(.designSystem): .designSystem(accountId: accountId, teamId: row.teamId, id: row.id)
+        case .item(.session): .chat(accountId: accountId, chatId: row.id)
         }
     }
 
@@ -218,5 +179,27 @@ struct TeamsView: View {
             )
         }
         .padding(.bottom, 24)
+    }
+}
+
+/// #EXP-2782: another signed-in server's teams on the Teams page: its name,
+/// then the same tree, every row opening in that server's account (the view
+/// sits in `accountScope`).
+struct ServerTeamsSection: View {
+    let teams: [TeamEntity]
+    /// The iPad sidebar's density.
+    var compact = false
+    @Environment(SidebarTreeModel.self) private var tree
+    @Environment(\.accountId) private var accountId
+    @Environment(\.pushRoute) private var pushRoute
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ServerSectionHeader(accountId: accountId)
+                .padding(.horizontal, compact ? 8 : 16)
+            TeamTreeList(teams: teams, compact: compact) { row in
+                if let route = TeamsView.route(row, accountId: accountId, tree: tree) { pushRoute(route) }
+            }
+        }
     }
 }

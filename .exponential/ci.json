@@ -320,6 +320,93 @@
           "run": "set -euo pipefail\nd=\"$(mktemp -d)\"\ncurl -fsSL --retry 2 -o \"$d/a.tgz\" \"https://github.com/rhysd/actionlint/releases/download/v${VERSION}/actionlint_${VERSION}_linux_amd64.tar.gz\"\necho \"${SHA256}  $d/a.tgz\" | sha256sum -c -\ntar xzf \"$d/a.tgz\" -C \"$d\" actionlint\n\"$d/actionlint\" -color -shellcheck= -pyflakes="
         }
       ]
+    },
+    "desktop-touched": {
+      "name": "ecode desktop-touched",
+      "runsOn": [
+        "linux"
+      ],
+      "timeoutMin": 90,
+      "paths": [
+        "apps/desktop/**",
+        "packages/**",
+        "samples/**",
+        "scripts/ci/**",
+        ".github/workflows/test.yml",
+        ".exponential/ci.json"
+      ],
+      "steps": [
+        {
+          "name": "Scope script tests",
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test scripts/ci/desktop-touched.test.ts"
+        },
+        {
+          "name": "test.yml desktop nextest step, touched crates only",
+          "run": "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:$HOME/.bun/bin:$PATH\"\n# One target for this check across runs (a cold one per job rebuilt gpui every time), one job at a time,\n# wiped above 40 GB so it never grows unbounded on the shared runner.\nexport CARGO_TARGET_DIR=\"${EXP_CI_DESKTOP_TARGET:-$HOME/.cache/exp-ci/desktop-touched-target}\" CARGO_INCREMENTAL=0\nmkdir -p \"$CARGO_TARGET_DIR\"\nexec 9>\"$CARGO_TARGET_DIR.lock\"\nflock 9\nif [ \"$(du -s --block-size=1G \"$CARGO_TARGET_DIR\" | cut -f1)\" -gt 40 ]; then echo \"target over 40 GB: starting cold\"; rm -rf \"$CARGO_TARGET_DIR\"; mkdir -p \"$CARGO_TARGET_DIR\"; fi\nbash scripts/ci/changed-files.sh | bun scripts/ci/desktop-touched.ts"
+        }
+      ]
+    },
+    "skills-drift": {
+      "name": "ecode skills-drift",
+      "runsOn": [
+        "linux"
+      ],
+      "timeoutMin": 20,
+      "paths": [
+        "docs/**",
+        "samples/**",
+        "packages/exponential-ui/**",
+        "packages/eengine/fixtures/**",
+        "packages/mcp-apps/**",
+        "integrations/claude/**",
+        "scripts/sync-claude-plugin.ts",
+        "LICENSE",
+        "apps/web/src/lib/claude-*",
+        ".exponential/ci.json"
+      ],
+      "steps": [
+        {
+          "name": "Install",
+          "run": "bash scripts/ci/bun-install.sh"
+        },
+        {
+          "name": "Generated skills and the Claude plugin's copies are current",
+          "run": "set -euo pipefail\nexport PATH=\"$HOME/.bun/bin:$PATH\"\nbun run --filter @exponential_app/eui generate:skills\nbun run claude-plugin:sync\ndrift=\"$(git status --porcelain -- packages/exponential-ui/skills integrations/claude/skills)\"\nif [ -n \"$drift\" ]; then\n  echo \"$drift\"\n  git --no-pager diff --stat -- packages/exponential-ui/skills integrations/claude/skills\n  echo \"##[error]stale generated skills: run bun run --filter @exponential_app/eui generate:skills && bun run claude-plugin:sync, then commit\"\n  exit 1\nfi"
+        },
+        {
+          "name": "Skill and plugin tests",
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nDATABASE_URL=postgresql://ci:ci@127.0.0.1:59999/ci bunx vitest run --config vitest.config.ts src/lib/claude-skills.test.ts src/lib/claude-plugin.test.ts",
+          "workingDirectory": "apps/web"
+        }
+      ]
+    },
+    "mcp-surface": {
+      "name": "ecode mcp-surface",
+      "runsOn": [
+        "linux"
+      ],
+      "timeoutMin": 20,
+      "paths": [
+        "apps/web/src/**",
+        "packages/emcp/**",
+        "packages/domain-contract/**",
+        "packages/db-schema/**",
+        "packages/mcp-apps/**",
+        "apps/web/package.json",
+        "bun.lock",
+        ".exponential/ci.json"
+      ],
+      "steps": [
+        {
+          "name": "Install",
+          "run": "bash scripts/ci/bun-install.sh"
+        },
+        {
+          "name": "MCP tool surface pin, budgets and tool tests",
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nDATABASE_URL=postgresql://ci:ci@127.0.0.1:59999/ci bunx vitest run --config vitest.config.ts src/lib/emcp --exclude '**/*.real-db.test.ts' --exclude 'tests/e2e/**'",
+          "workingDirectory": "apps/web"
+        }
+      ]
     }
   }
 }
