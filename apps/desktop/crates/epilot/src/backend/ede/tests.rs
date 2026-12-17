@@ -2273,7 +2273,7 @@ fn headless_ede_never_takes_an_unshown_prompt_for_a_yes() {
 fn a_display_change_is_not_the_persons_no() {
     use ede_protocol::prompt::screen_run::Answer as Said;
     let socket = std::path::Path::new("/run/test");
-    let said = |reason: &str| answer_of(Ok(Said { allowed: false, reason: Some(reason.to_string()) }), socket);
+    let said = |reason: &str| answer_of(Ok(Said { allowed: false, reason: Some(reason.to_string()), memory: false, voice: false }), socket);
     assert_eq!(said("display_changed"), Answer::DisplayChanged);
     assert_eq!(said("declined"), Answer::Declined);
     assert_eq!(said("timeout"), Answer::Timeout);
