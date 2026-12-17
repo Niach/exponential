@@ -17,6 +17,9 @@ import { installX25519Of, KEY_MAKER_REFUSAL, signApproval, signRegistration } fr
 import { generateTreeKey, sealBody, wrapTreeKey } from "@exp/domain-contract/sealed-content"
 import { endpointIdOf } from "@exp/domain-contract/wrap-signature"
 
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+
 process.env.BETTER_AUTH_SECRET ||= `key-maker-test-secret-0123456789abcdef`
 
 vi.mock(`@/lib/steer`, async (importOriginal) => ({

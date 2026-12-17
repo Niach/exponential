@@ -280,7 +280,7 @@ fn rss_kib(pid: u32) -> Option<u64> {
     if cfg!(windows) {
         return None;
     }
-    let out = Command::new("ps").args(["-o", "rss=", "-p", &pid.to_string()]).stderr(Stdio::null()).output().ok()?;
+    let out = Command::new("/bin/ps").args(["-o", "rss=", "-p", &pid.to_string()]).stderr(Stdio::null()).output().ok()?;
     String::from_utf8_lossy(&out.stdout).trim().parse().ok()
 }
 
@@ -308,7 +308,10 @@ pub fn run_process(mut cmd: Command, job: &Job, host: &mut HostSide<'_>) -> Outc
             cmd.env("SystemRoot", root);
         }
     }
-    let mut child = cmd.current_dir(std::env::temp_dir()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| crashed(format!("cannot start the worker: {e}")))?;
+    let no_start = |e: std::io::Error| crashed(format!("cannot start the worker: {e}"));
+    cmd.current_dir(std::env::temp_dir()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    crate::spawn_policy::apply(&mut cmd, true).map_err(no_start)?;
+    let mut child = cmd.spawn().map_err(no_start)?;
     let pid = child.id();
     let mut stdin = child.stdin.take().expect("piped");
     let stdout = child.stdout.take().expect("piped");

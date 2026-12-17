@@ -20,6 +20,8 @@
 //! talk.cancel        → drop it all, state idle
 //! ```
 
+pub mod listen;
+
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -88,6 +90,11 @@ pub enum Input {
     /// A module changed (`tasks` | `ci`): send its glance.
     Glance {
         g: &'static str,
+    },
+    /// `agent.info` for these phones ([`crate::answers::watch`]).
+    AgentInfo {
+        to: Vec<String>,
+        event: Event,
     },
     /// The voices here changed (a copy arrived, one was deleted or renamed
     /// elsewhere): the ARCs get the new list.
@@ -258,6 +265,8 @@ pub struct Hub {
     /// Phone apps that asked for the voice list: they get every change.
     voice_phones: std::collections::BTreeSet<String>,
     sample: Option<SampleRun>,
+    /// A turn heard for a phone (amendments 18).
+    listen: listen::Listen,
     /// Tap events waiting for the agent. It gets one thing at a time, so a
     /// tap's answer is never taken for a spoken turn's.
     taps: VecDeque<TapEvent>,
@@ -268,6 +277,8 @@ pub struct Hub {
     /// The agent runs on another login than the chosen one: said with the
     /// next spoken answer (#EXP-2806).
     moved: Option<Moved>,
+    /// Who answers the phones' `agent.*` (amendments 21).
+    answers: Option<flume::Sender<crate::answers::Ask>>,
 }
 
 impl Hub {
@@ -295,10 +306,25 @@ impl Hub {
             wizard: None,
             voice_phones: Default::default(),
             sample: None,
+            listen: Default::default(),
             taps: VecDeque::new(),
             tap_running: None,
             voice_waiting: None,
             moved: None,
+            answers: None,
+        }
+    }
+
+    /// The phones' `agent.*` (#ARC-63) go to `answers`; what it finds comes
+    /// back as [`Input::AgentInfo`]. Without it they get no answer.
+    pub fn with_answers(mut self, answers: flume::Sender<crate::answers::Ask>) -> Self {
+        self.answers = Some(answers);
+        self
+    }
+
+    fn ask_answers(&self, ask: crate::answers::Ask) {
+        if let Some(answers) = &self.answers {
+            let _ = answers.send(ask);
         }
     }
 
@@ -393,6 +419,8 @@ impl Hub {
             Input::PeerGone { from } => {
                 self.publisher.drop_peer(&from);
                 self.voice_phones.remove(&from);
+                self.listen_peer_gone(&from);
+                self.ask_answers(crate::answers::Ask::Gone { phone: from.clone() });
                 let me = Asker::Phone(from.clone());
                 if self.wizard.take_if(|w| w.owner == me).is_some() {
                     log::info!("arc: the phone running the voice wizard left; its takes are gone");
@@ -422,6 +450,11 @@ impl Hub {
             Input::Glance { g } => {
                 for arc in self.sealed_arcs() {
                     self.send_glance(arc, g);
+                }
+            }
+            Input::AgentInfo { to, event } => {
+                for phone in to {
+                    self.voice_event(&Asker::Phone(phone), event.clone());
                 }
             }
             Input::VoicesChanged => self.voices_changed(),
@@ -505,7 +538,7 @@ impl Hub {
             return;
         }
         if arc_proto::voice_wire::is_voice(bytes) {
-            return self.on_phone_voice(from, bytes);
+            return self.on_phone_voice(from, bytes, now);
         }
         let env = match Envelope::decode(bytes) {
             Ok(env) => env,
@@ -668,7 +701,7 @@ impl Hub {
 
     // ---- a phone app's voices (amendments 14) ----
 
-    fn on_phone_voice(&mut self, from: String, bytes: &[u8]) {
+    fn on_phone_voice(&mut self, from: String, bytes: &[u8], now: Instant) {
         let msg = match arc_proto::voice_wire::decode(bytes) {
             Ok(m) => m,
             Err(e) => return log::debug!("arc: voice message from {from}: {e}"),
@@ -683,6 +716,10 @@ impl Hub {
                 } else {
                     self.voice_error(&me, "list", arc_voice::store::BUILTIN_ID, "unavailable");
                 }
+            }
+            Sealed::Command(Command::AgentGet) => self.ask_answers(crate::answers::Ask::Get { phone: from }),
+            Sealed::Command(Command::AgentUse { who }) => {
+                self.ask_answers(crate::answers::Ask::Use { phone: from, who })
             }
             Sealed::Command(Command::VoiceRename { voice, name }) => {
                 self.voice_phones.insert(from);
@@ -739,6 +776,7 @@ impl Hub {
                 seq,
                 opus,
             } => self.wizard_audio(&me, seq, &opus),
+            Sealed::Command(cmd) => self.on_listen(from, cmd, now),
             _ => {}
         }
     }
@@ -757,18 +795,17 @@ impl Hub {
     /// `voice.preview` from a phone app: the line in that voice, as one WAV.
     fn start_sample(&mut self, phone: String, voice: String) {
         let me = Asker::Phone(phone.clone());
-        let Some(setup) = self.voice.as_ref() else {
+        if self.voice.is_none() {
             return self.voice_error(&me, "preview", &voice, "unavailable");
-        };
-        if self.turn.is_some() || self.sample.is_some() {
+        }
+        if self.turn.is_some() || self.sample.is_some() || self.listen.is_busy() {
             return self.voice_error(&me, "preview", &voice, "busy");
         }
-        let lang = setup
-            .store
-            .get(&voice)
-            .ok()
-            .map(|v| v.meta.lang)
-            .or(setup.default_lang.fixed())
+        self.stop_warming();
+        let lang = self
+            .voice
+            .as_ref()
+            .and_then(|s| s.store.get(&voice).ok().map(|v| v.meta.lang).or(s.default_lang.fixed()))
             .unwrap_or(arc_voice::lang::FALLBACK);
         self.speech.begin(SAMPLE_TURN, lang);
         self.sample = Some(SampleRun {
@@ -940,9 +977,10 @@ impl Hub {
 
     /// `voice.preview` from an ARC: the line on its TTS streams.
     fn on_preview(&mut self, arc: [u8; 32], voice: String) {
-        if self.turn.is_some() || self.sample.is_some() {
+        if self.turn.is_some() || self.sample.is_some() || self.listen.is_busy() {
             return;
         }
+        self.stop_warming();
         let lang = self.hint(&arc);
         let text = crate::voice_cli::preview_line(lang).to_string();
         self.speech.begin(PREVIEW_TURN, lang);
@@ -996,6 +1034,9 @@ impl Hub {
                     // Barge-in: the ARC already stopped playing.
                     self.drop_turn(true);
                 }
+                // This computer's own ARC goes first.
+                self.listen_fail("busy");
+                self.stop_warming();
                 let mic = match MicIn::new() {
                     Ok(mic) => mic,
                     Err(e) => return log::warn!("arc: opus decoder: {e}"),
@@ -1189,7 +1230,7 @@ impl Hub {
             let listening = t.listening;
             self.drop_turn(false);
             if listening {
-                log::debug!("arc: turn {turn}: nothing heard, back to idle");
+                log::info!("arc: turn {turn}: nothing heard, back to idle");
             } else {
                 log::warn!("arc: turn {turn}: speech is not listening yet (its models are still downloading or loading); the ARC was told to try again");
                 // As the phone's "No agent yet": notify, then idle, which
@@ -1235,7 +1276,7 @@ impl Hub {
     }
 
     fn on_speech(&mut self, e: SpeechEvent, now: Instant) {
-        if self.on_sample_speech(&e) {
+        if self.on_sample_speech(&e) || self.on_listen_speech(&e, now) {
             return;
         }
         match e {
@@ -1279,6 +1320,7 @@ impl Hub {
                         Ok(tts) => t.tts = Some(tts),
                         Err(e) => return log::warn!("arc: opus encoder: {e}"),
                     }
+                    log::info!("arc: turn {turn}: the voice starts");
                 }
                 t.tts.as_mut().expect("set").push(&pcm, rate);
                 t.voiced = Some(now);
@@ -1334,7 +1376,7 @@ impl Hub {
                     };
                 }
             }
-            SpeechEvent::Unavailable { reason } => {
+            SpeechEvent::Unavailable { reason, .. } => {
                 log::warn!("arc: speech unavailable: {reason}");
                 self.publish("speech", json!({ "unavailable": reason }));
                 self.speech_gone(now);
@@ -1400,6 +1442,11 @@ impl Hub {
                 }
                 if let Ok(v) = serde_json::to_value(&a) {
                     self.publish("activity", json!({ "event": v }));
+                }
+            }
+            AgentEvent::Working => {
+                if let Some(w) = self.turn.as_mut().and_then(|t| t.work.as_mut()) {
+                    (w.sign, w.seen) = (now, true);
                 }
             }
             AgentEvent::Moved(moved) => {
@@ -1590,6 +1637,7 @@ impl Hub {
             log::warn!("arc: the voice sample for the app never finished; given up");
             self.voice_error(&Asker::Phone(s.phone), "preview", &s.voice, "unavailable");
         }
+        self.listen_tick(now);
         if let Some(Phase::Finishing { deadline, .. }) = self.turn.as_ref().map(|t| t.phase) {
             if now >= deadline {
                 self.finalize(now);

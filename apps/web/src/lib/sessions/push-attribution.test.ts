@@ -89,8 +89,7 @@ describe(`attributePush ordering`, () => {
   }
   beforeAll(async () => {
     const { db } = (await import(`@/db/connection`)) as unknown as { db: Record<string, unknown> }
-    let selects = 0
-    db.select = () => chain(selects++ % 2 === 0 ? [{ id: `repo` }] : candidates)
+    db.select = () => chain(candidates)
     db.insert = () => ({
       values: (values: { branch: string; pushedAt: Date; sessionId: string | null }[]) => ({
         onConflictDoUpdate: () => ({
@@ -108,7 +107,7 @@ describe(`attributePush ordering`, () => {
 
   it(`a newer uncredited push, then an older credited one delivered late: nobody is credited`, async () => {
     const { attributePush } = await import(`@/lib/sessions/push-attribution`)
-    const push = (at: Date) => attributePush({ fullName: `org/repo`, branch: `exp/x`, at, now })
+    const push = (at: Date) => attributePush({ repositoryIds: [`repo`], branch: `exp/x`, at, now })
     candidates.push(
       { id: `a`, repositoryId: `repo`, status: `running`, busy: false, background: false, endedAt: null },
       { id: `b`, repositoryId: `repo`, status: `running`, busy: false, background: false, endedAt: null }

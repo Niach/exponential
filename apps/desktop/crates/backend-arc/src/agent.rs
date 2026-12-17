@@ -37,6 +37,8 @@ pub trait Agent: Send {
 pub enum AgentEvent {
     /// Live activity (the publisher's feed).
     Activity(ActivityEvent),
+    /// It is at work (a sign of life, without any words).
+    Working,
     /// A needs-you question: `options` by label.
     Ask {
         ask: String,

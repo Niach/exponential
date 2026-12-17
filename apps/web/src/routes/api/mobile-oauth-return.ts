@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { auth } from "@/lib/auth"
+import { isApiKeyToken, presentedApiKey } from "@/lib/auth/api-key-kind"
 import {
   normalizeOauthErrorReason,
   oauthErrorMessage,
@@ -238,7 +239,7 @@ export const Route = createFileRoute(`/api/mobile-oauth-return`)({
         }
 
         const session = await auth.api.getSession({ headers: request.headers })
-        if (!session?.session) {
+        if (!session?.session || presentedApiKey(request.headers) || isApiKeyToken(session.session.token)) {
           console.warn(`[mobile-oauth-return] no session — deep-linking the failure back`)
           return failureResponse(request, `no_session`)
         }

@@ -134,11 +134,19 @@ pub const MESSAGES_SESSION_INDEX: &str =
     r#"CREATE INDEX IF NOT EXISTS "messages_session" ON "messages" ("session_id")"#;
 
 /// The per-account SQLite store. One writer connection behind a `Mutex` (WAL
-/// single-writer) plus a separate read-only WAL connection for hydration
-/// queries that never block on the writer (§5.4).
+/// single-writer) plus read-only WAL connections for hydration queries that
+/// never block on the writer (§5.4): one the background threads share, and
+/// one only the UI thread reads through.
 pub struct ShapeStore {
     writer: Mutex<Connection>,
     reader: Mutex<Connection>,
+    /// #EXP-2555: the UI thread's own read connection. Sharing the
+    /// background's, the UI thread queued behind the off-main hydrate's page
+    /// reads; on a cold start (the page cache empty after a reboot) it
+    /// waited 3-35 s at a time for 1:45 min (`[hang] the main thread waited
+    /// 34651 ms on sync.reader`). Only the thread `main_wait` marks locks
+    /// it, so no other thread ever holds it.
+    main_reader: Mutex<Connection>,
 }
 
 impl ShapeStore {
@@ -175,14 +183,18 @@ impl ShapeStore {
         // EXISTS), gets the chat page's index.
         writer.execute_batch(MESSAGES_ROOT_INDEX)?;
         writer.execute_batch(MESSAGES_SESSION_INDEX)?;
-        let reader = Connection::open_with_flags(
-            path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        reader.execute_batch("PRAGMA busy_timeout=5000;")?;
+        let open_reader = || -> Result<Connection> {
+            let reader = Connection::open_with_flags(
+                path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )?;
+            reader.execute_batch("PRAGMA busy_timeout=5000;")?;
+            Ok(reader)
+        };
         Ok(ShapeStore {
             writer: Mutex::new(writer),
-            reader: Mutex::new(reader),
+            reader: Mutex::new(open_reader()?),
+            main_reader: Mutex::new(open_reader()?),
         })
     }
 
@@ -193,8 +205,14 @@ impl ShapeStore {
         self.writer.lock().expect("writer poisoned")
     }
 
-    /// #EXP-2653: the read connection (shared with the off-main page reads).
+    /// #EXP-2653: a read connection: the UI thread's own
+    /// ([`Self::main_reader`], #EXP-2555), else the one the background
+    /// threads share (the off-main page reads).
     fn lock_reader(&self) -> std::sync::MutexGuard<'_, Connection> {
+        if main_wait::is_main_thread() {
+            let _wait = main_wait::wait("sync.main_reader");
+            return self.main_reader.lock().expect("main reader poisoned");
+        }
         let _wait = main_wait::wait("sync.reader");
         self.reader.lock().expect("reader poisoned")
     }
@@ -209,7 +227,7 @@ impl ShapeStore {
             conn.execute_batch("PRAGMA busy_timeout=5000;")?;
             Ok(conn)
         };
-        Ok(ShapeStore { writer: Mutex::new(open()?), reader: Mutex::new(open()?) })
+        Ok(ShapeStore { writer: Mutex::new(open()?), reader: Mutex::new(open()?), main_reader: Mutex::new(open()?) })
     }
 
     // -- cursor state --------------------------------------------------------
@@ -965,6 +983,43 @@ mod tests {
         }
         let t: T = serde_json::from_value(json!({"b": "t", "n": "3", "f": 1.5})).unwrap();
         assert_eq!((t.b, t.n, t.f), (true, 3, Some(1.5)));
+    }
+
+    /// #EXP-2555: a background read holding the shared reader (a cold page
+    /// read of a big table: seconds) never stalls the UI thread's reads.
+    #[test]
+    fn a_held_background_reader_never_stalls_the_main_thread() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = std::sync::Arc::new(ShapeStore::open(&dir.path().join("sync-v2.sqlite")).unwrap());
+        let spec = crate::shapes::shape_by_name("teams").unwrap();
+        let insert = ShapeMessage::Insert { key: RowKey::Single("t1".into()), value: json!({"id": "t1", "name": "Acme"}).as_object().unwrap().clone() };
+        store.apply_batch(spec, &[insert], None).unwrap();
+        // The background's reader, held as a long page read holds it.
+        let held = store.reader.lock().unwrap();
+        let (sent, got) = std::sync::mpsc::channel();
+        let main = {
+            let store = std::sync::Arc::clone(&store);
+            std::thread::spawn(move || {
+                main_wait::mark_main_thread();
+                let state = store.shape_state("teams").is_ok();
+                let row = store.read_by_key(spec, &RowKey::Single("t1".into())).ok().flatten().is_some();
+                let all = store.read_all(spec).map(|rows| rows.len()).unwrap_or(0);
+                sent.send((state, row, all)).unwrap();
+            })
+        };
+        let read = got.recv_timeout(std::time::Duration::from_secs(5));
+        assert_eq!(read, Ok((true, true, 1)), "the main thread waited on the background's reader");
+        main.join().unwrap();
+        // Another background thread still queues behind the held reader.
+        let (sent, got) = std::sync::mpsc::channel();
+        let background = {
+            let store = std::sync::Arc::clone(&store);
+            std::thread::spawn(move || sent.send(store.read_all(spec).map(|rows| rows.len()).unwrap_or(0)).unwrap())
+        };
+        assert!(got.recv_timeout(std::time::Duration::from_millis(200)).is_err(), "the background thread got the main thread's connection");
+        drop(held);
+        assert_eq!(got.recv_timeout(std::time::Duration::from_secs(5)), Ok(1));
+        background.join().unwrap();
     }
 
     /// #EDE-238: a reader of another process's store sees its rows and

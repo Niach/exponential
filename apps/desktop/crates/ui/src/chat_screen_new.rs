@@ -161,7 +161,8 @@ impl ChatScreenView {
     /// whose definition pins a model (else the first team agent), `device`
     /// = the first online coding device other than this IDE.
     pub(super) fn dev_tab(&mut self, cx: &App) {
-        if !matches!(self.presentation, Presentation::Page) {
+        // #EXP-2841: `EXP_DEV_DIALOG=new` hands the hook to the dialog.
+        if self.in_dialog() != crate::screens::dev_new_composer_dialog() {
             return;
         }
         let tabs = self.new_tabs(cx);

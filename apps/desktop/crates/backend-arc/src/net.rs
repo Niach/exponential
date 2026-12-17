@@ -17,8 +17,10 @@ use tokio::sync::Mutex;
 use crate::hub::{Input, Output};
 use crate::session::Trust;
 
-/// Audio frames kept while a call rings (≈ 2 s of 20 ms frames).
-const MAX_PENDING_FRAMES: usize = 100;
+/// Audio frames kept while a call rings: 5 s of 20 ms frames. Speech goes out
+/// 3 s ahead (`arc_audio::TTS_LEAD`), 150 of them at once, and the start of
+/// the sentence must not be lost (#ARC-59).
+const MAX_PENDING_FRAMES: usize = 250;
 
 /// The registry as the Noise trust callback: the ARC's handshake cert must
 /// be a current, unrevoked device of this user with cap `remote`.

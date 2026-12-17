@@ -15,6 +15,7 @@ use anyhow::{anyhow, bail, Context as _};
 use backend_arc::store::Store;
 use runner_core::backends::{self, Entry, Registry};
 use serde::{Deserialize, Serialize};
+use terminal::process::{background_command, system_tool};
 
 use super::{arc::ARCD, daemon, reject_unknown_flags, take_flag, CommandResult};
 use crate::{context, registry};
@@ -273,9 +274,9 @@ fn migrate(data: &Path, found: &Found, record: &mut Record) -> anyhow::Result<()
 fn stop_old(legacy: &Path, service: Option<&Path>) -> anyhow::Result<()> {
     if service.is_some() {
         if cfg!(target_os = "macos") {
-            quiet(Command::new("launchctl").args(["bootout", &format!("{}/{LABEL}", gui())]));
+            quiet(background_command(system_tool("launchctl")).args(["bootout", &format!("{}/{LABEL}", gui())]));
         } else {
-            quiet(Command::new("systemctl").args(["--user", "disable", "--now", UNIT]));
+            quiet(background_command("systemctl").args(["--user", "disable", "--now", UNIT]));
         }
     }
     let pidfiles: Vec<PathBuf> = std::iter::once(runner_core::host::pidfile(legacy))
@@ -302,10 +303,10 @@ fn stop_old(legacy: &Path, service: Option<&Path>) -> anyhow::Result<()> {
 fn start_old() -> anyhow::Result<()> {
     let file = service_file().context("resolve the service file")?;
     let started = if cfg!(target_os = "macos") {
-        quiet(Command::new("launchctl").args(["bootstrap", &gui()]).arg(&file))
+        quiet(background_command(system_tool("launchctl")).args(["bootstrap", &gui()]).arg(&file))
     } else {
         reload();
-        quiet(Command::new("systemctl").args(["--user", "enable", "--now", UNIT]))
+        quiet(background_command("systemctl").args(["--user", "enable", "--now", UNIT]))
     };
     if !started {
         bail!("{} is back, but did not start", file.display());
@@ -315,7 +316,7 @@ fn start_old() -> anyhow::Result<()> {
 
 fn reload() {
     if !cfg!(target_os = "macos") {
-        quiet(Command::new("systemctl").args(["--user", "daemon-reload"]));
+        quiet(background_command("systemctl").args(["--user", "daemon-reload"]));
     }
 }
 
