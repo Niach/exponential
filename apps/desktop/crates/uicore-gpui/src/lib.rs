@@ -63,6 +63,9 @@ pub struct SurfaceRoot {
     /// #EDE-273: a window document: laid out at the window's height, so a
     /// full-height root fills it whatever its content (and its size).
     pub fill: bool,
+    /// #EDE-305: a dialog window: Escape closes it as its frame's × does
+    /// (its name joins the closed list [`Surfaces::reap_closed`] reads).
+    pub escape: Option<(String, Rc<RefCell<Vec<String>>>)>,
 }
 
 /// The input region a window was last given.
@@ -110,6 +113,17 @@ impl Render for SurfaceRoot {
                     });
                 }
                 let root = div().size_full().child(self.view.clone());
+                // #EDE-305: Escape that nothing inside took (an open Select, a menu) closes a dialog.
+                let root = match self.escape.clone() {
+                    Some((name, closed)) => root.on_key_down(move |ev: &gpui::KeyDownEvent, window, cx| {
+                        if ev.keystroke.key == "escape" && !ev.keystroke.modifiers.modified() {
+                            closed.borrow_mut().push(name.clone());
+                            window.remove_window();
+                            cx.stop_propagation();
+                        }
+                    }),
+                    None => root,
+                };
                 let Some(input) = self.input.clone() else { return root };
                 // After the view's pass: the region follows this frame's cards.
                 let view = self.view.clone();
@@ -559,6 +573,8 @@ pub struct Surfaces {
     /// #EDE-273: the window documents the person closed from their frame
     /// since the last [`Surfaces::reap_closed`].
     closed: Rc<RefCell<Vec<String>>>,
+    /// #EDE-305: the window documents that are dialogs ([`Surfaces::set_dialogs`]).
+    dialogs: std::collections::HashSet<String>,
     /// #EDE-316: feed roots only the documents a rule allows see
     /// ([`Surfaces::withhold`]).
     withheld: Vec<(String, Sees)>,
@@ -570,8 +586,15 @@ pub struct Surfaces {
 pub type Sees = Rc<dyn Fn(&Document) -> bool>;
 
 impl Surfaces {
+    /// #EDE-305: these window documents are dialogs: a fixed-size window
+    /// that hugs its content ([`Surfaces::fit_popup`] sizes it), not
+    /// resizable, closed by Escape as by its frame's ×.
+    pub fn set_dialogs(&mut self, names: &[&str]) {
+        self.dialogs = names.iter().map(|n| n.to_string()).collect();
+    }
+
     pub fn new(host: Box<dyn ShellHost>, theme: std::sync::Arc<ResolvedTheme>, plugin_for: PluginFor, on_frame: OnFrame, app_id: &str) -> Self {
-        Self { host, theme, plugin_for, on_frame, app_id: app_id.into(), open: HashMap::new(), hosted: HashMap::new(), hosted_sizes: HashMap::new(), hosted_anchors: HashMap::new(), closed: Rc::default(), withheld: Vec::new(), hosted_room: None }
+        Self { host, theme, plugin_for, on_frame, app_id: app_id.into(), open: HashMap::new(), hosted: HashMap::new(), hosted_sizes: HashMap::new(), hosted_anchors: HashMap::new(), closed: Rc::default(), dialogs: Default::default(), withheld: Vec::new(), hosted_room: None }
     }
 
     /// #EDE-316: the feed's `root` (`/personOnly`) reaches only the
@@ -676,6 +699,9 @@ impl Surfaces {
         let out = view_out.clone();
         let input: Option<InputRegion> = clips_input(&doc).then(Default::default);
         let panel = panel_of(&doc.surface);
+        let hosted_tooltips = hosted_popups && panel.is_some();
+        let is_window = matches!(doc.surface, SurfaceHeader::Window { .. });
+        let dialog = is_window && self.dialogs.contains(&doc.name);
         let window_input = input.clone();
         let options = match &doc.surface {
             // #EDE-273: a normal toplevel: the compositor's frame, its own
@@ -686,8 +712,8 @@ impl Surfaces {
                 titlebar: Some(TitlebarOptions { title: Some(window.title.clone().into()), ..Default::default() }),
                 app_id: Some(window.app_id.clone()),
                 focus: true,
-                is_resizable: true,
-                window_min_size: Some(size(px(640.0), px(420.0))),
+                is_resizable: !dialog,
+                window_min_size: (!dialog).then(|| size(px(640.0), px(420.0))),
                 window_decorations: Some(WindowDecorations::Server),
                 window_background: WindowBackgroundAppearance::Opaque,
                 ..Default::default()
@@ -703,8 +729,9 @@ impl Surfaces {
                 ..Default::default()
             },
         };
-        let fill = matches!(doc.surface, SurfaceHeader::Window { .. });
-        let closed = fill.then(|| self.closed.clone());
+        let fill = is_window && !dialog;
+        let closed = is_window.then(|| self.closed.clone());
+        let escape = dialog.then(|| (doc.name.clone(), self.closed.clone()));
         let opened = cx.open_window(
             options,
             move |window, cx| {
@@ -716,7 +743,8 @@ impl Surfaces {
                     });
                 }
                 let view = cx.new(|cx| {
-                    let settings = SurfaceSettings { locale: "en-US".into(), mode: ModeSetting::Dark, hosted_popups, ..SurfaceSettings::default() };
+                    // #EDE-297: a panel's tooltips open off its edge (a 48 px taskbar has no room for them inside).
+                    let settings = SurfaceSettings { locale: "en-US".into(), mode: ModeSetting::Dark, hosted_popups, hosted_tooltips, ..SurfaceSettings::default() };
                     let mut v = SurfaceView::new(SurfaceViewOptions { surface_id: name.clone(), theme: Some(theme), mode: Mode::Dark, host: plugin, settings: Some(settings), ..Default::default() }, window, cx);
                     v.record_bounds(true);
                     v.set_hosted_max_height(hosted_room, cx);
@@ -731,7 +759,7 @@ impl Surfaces {
                     // one starts; the eDE goldens wait for this line, not for time.
                     window.on_next_frame(move |_, _| tracing::info!(document = %n, "drawn"));
                 });
-                cx.new(|_| SurfaceRoot { view, hosted: None, input: window_input, keys: None, fill })
+                cx.new(|_| SurfaceRoot { view, hosted: None, input: window_input, keys: None, fill, escape })
             },
         );
         match opened {
@@ -774,7 +802,12 @@ impl Surfaces {
             tracing::warn!(document = %doc.name, parent = %popup.parent, "popup: parent surface not open");
             return false;
         };
-        let anchor_rect = parent.view.read(cx).painted_bounds(&popup.anchor).unwrap_or(Bounds { origin: point(px(0.0), px(0.0)), size: size(px(120.0), px(DEFAULT_SIZE.1)) });
+        // #EDE-305: an anchor that is not drawn (the computer-use or Needs
+        // you button while hidden) opens nothing: no popup at the corner.
+        let Some(anchor_rect) = parent.view.read(cx).painted_bounds(&popup.anchor) else {
+            tracing::warn!(document = %doc.name, anchor = %popup.anchor, "popup: its anchor is not drawn");
+            return false;
+        };
         let placed = self.host.popup(&doc.name, &parent, anchor_rect, popup.placement, (popup.size.width, popup.size.height), cx);
         match self.open_window(doc, placed, feed, cx) {
             Some(region) => {
@@ -876,7 +909,7 @@ impl Surfaces {
                         window.focus(&focus, cx);
                         focus
                     });
-                    cx.new(|_| SurfaceRoot { view, hosted: Some(owner), input: None, keys, fill: false })
+                    cx.new(|_| SurfaceRoot { view, hosted: Some(owner), input: None, keys, fill: false, escape: None })
                 },
             );
             match opened {

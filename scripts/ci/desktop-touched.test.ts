@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { commands, cratesOf, NEXTEST_FILTER, readStep, select, SHARED_RUNNER_SKIPS, testEnv, testThreads, type Crate } from "./desktop-touched"
+import { commands, cratesOf, NEXTEST_FILTER, readStep, select, SERIAL_UI_FILTER, SHARED_RUNNER_SKIPS, testEnv, testThreads, type Crate } from "./desktop-touched"
 
 const crate = (name: string, pathDeps: string[] = [], extra: Partial<Crate> = {}): Crate => ({
   name,
@@ -83,6 +83,16 @@ describe(`#EXP-2787 desktop-touched: the step's crates a change touches`, () => 
     const step = (features: string[]) => ({ packages: [`exponential-net-ffi`], features, filter: NEXTEST_FILTER })
     expect(commands([`exponential-net-ffi`], step([]), crates)[0]!.join(` `)).not.toContain(`--bin`)
     expect(commands([`exponential-net-ffi`], step([`exponential-net-ffi/cli`]), crates)[0]!.join(` `)).toContain(`--bin uniffi-bindgen`)
+  })
+
+  it(`#EXP-2801, #EXP-2849: ui's lag gates leave the parallel run for one of their own, one thread`, () => {
+    const step = { packages: STEP, features: [], filter: NEXTEST_FILTER }
+    expect(SERIAL_UI_FILTER).toBe(`lag_bench::`)
+    expect(commands([`coding`, `ui`], step, CRATES, 16).map((c) => c.join(` `))).toEqual([
+      `cargo test --locked --no-fail-fast -p coding -p ui --lib -- --skip the_sweep_skips_a_download_in_progress_elsewhere --skip idle_steps_run_at_sched_idle --skip spawn_lines_runs_the_child_at_background_priority --skip lag_bench:: --test-threads=16`,
+      `cargo test --locked --no-fail-fast -p ui --lib lag_bench:: -- --test-threads=1`,
+    ])
+    expect(commands([`coding`], step, CRATES, 16).map((c) => c.join(` `)).join(`\n`)).not.toContain(`lag_bench`)
   })
 
   it(`#EXP-2787: on the shared runner the tests see neither its desktop session nor its runtime dir, and half its cores`, () => {
