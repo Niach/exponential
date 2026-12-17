@@ -296,6 +296,8 @@ impl Tray {
             Event::Paired { run, result } if run == self.run => match result {
                 Ok(offered) => {
                     self.first = true;
+                    // What was known is about the pairing before.
+                    self.info = None;
                     self.setup = Some(Setup::Steps { offered, browser: None });
                     self.start_service();
                     self.ask_now();
