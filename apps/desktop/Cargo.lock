@@ -2954,6 +2954,7 @@ name = "device-registry"
 version = "0.14.210"
 dependencies = [
  "arc-proto",
+ "blake2",
  "device-registry",
  "ed25519-dalek",
  "enet-core",
