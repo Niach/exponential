@@ -227,8 +227,14 @@ impl Gate {
     }
 
     /// The cue beside the actions, once the body is known not to fit.
+    /// On a body without room for one line there is nothing to scroll:
+    /// the cue says so instead (#403's read), in the policy's words.
     fn cue(&self) -> &'static str {
-        if self.held() && self.last.is_some() { sealed::act_words::UNARMED } else { "" }
+        match self.last {
+            Some(look) if self.held() && look.viewport < ONE_LINE => sealed::act_words::TOO_SMALL,
+            Some(_) if self.held() => sealed::act_words::UNARMED,
+            _ => "",
+        }
     }
 
     /// The person's last click came after the whole body was shown.
@@ -1480,12 +1486,15 @@ mod tests {
         none.wheel(100_000.0);
         assert!(none.gate.held());
         assert_eq!(none.click("once"), None, "allowed with no body shown");
+        // Why, in the policy's words: nothing to scroll here.
+        assert_eq!(none.gate.cue(), sealed::act_words::TOO_SMALL);
         let small = (1280.0, 600.0);
         let mut r = rig(&p, small, cx);
         let (_, viewport, content) = r.extent();
         assert!(content > viewport, "the body is taller than the card: {viewport} of {content}");
         assert!(r.gate.held());
         assert_eq!(r.click("once"), None, "allowed with why unseen");
+        assert_eq!(r.gate.cue(), sealed::act_words::UNARMED, "room to scroll: the scroll cue");
         r.wheel(100_000.0);
         assert!(!r.gate.held());
         assert_eq!(r.click("once"), Some(AnswerChoice::Once));

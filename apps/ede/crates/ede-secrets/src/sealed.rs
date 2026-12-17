@@ -538,6 +538,8 @@ pub mod act_words {
     /// Shown by the sealed prompt while Allow once is not armed because the
     /// body has not been shown to its end (a per-call prompt).
     pub const UNARMED: &str = "Scroll to read all of it";
+    /// Instead of [`UNARMED`] when the body has no room for one line.
+    pub const TOO_SMALL: &str = "This screen is too small to show the whole request. You can only deny it here.";
     pub const SHOWN_AS_CODES: &str = "Shown as codes";
     pub const SHORTENED: &str = "Shortened";
     pub const NO_NAME: &str = "No name";
