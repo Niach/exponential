@@ -11,10 +11,10 @@
 use std::path::PathBuf;
 
 use device_registry::cert::{CERT_CONTEXT, REVOKE_CONTEXT};
-use device_registry::pair::PAIR_CONTEXT;
+use device_registry::pair::{COMPARE_CONTEXT, PAIR_CONTEXT};
 use device_registry::{
-    pairing_code, space_id, Approver, Caps, CertRequest, DeviceCert, DeviceKind, Error, PairMessage, PairRequest,
-    Registry, Revocation, Seed, WordsError,
+    compare_code, pairing_code, space_id, Approver, Caps, CertRequest, DeviceCert, DeviceKind, Error, PairMessage,
+    PairRequest, Registry, Revocation, Seed, WordsError,
 };
 use ed25519_dalek::SigningKey;
 use serde_json::{json, Value};
@@ -41,7 +41,7 @@ fn err_name(e: &Error) -> &'static str {
         Error::Version(_) => "version",
         Error::BadSignature => "bad_signature",
         Error::OtherUser => "other_user",
-        Error::Refused(_) | Error::Net(_) => "other",
+        Error::NotAsked | Error::Refused(_) | Error::Net(_) => "other",
     }
 }
 
@@ -226,15 +226,70 @@ fn pairing() -> Value {
     assert_eq!(PairRequest::decode(&bytes).unwrap(), req);
     let user = user_seed().user_key().id();
     json!({
-        "description": "Pairing (docs/registry.md#pairing). request sig = Ed25519(device key, context ‖ bytes before sig). code = enet-core install_code(hex device_pk). space = SHA-256(\"device-registry/space/v1\" ‖ user_pk).",
+        "description": "Pairing (docs/registry.md#pairing). request sig = Ed25519(device key, context ‖ bytes before sig). code = enet-core install_code(hex device_pk). compare_code = install_code(hex SHA-256(compare_context ‖ device_pk ‖ user_pk)): what both screens show after a pasted ticket. space = SHA-256(\"device-registry/space/v1\" ‖ user_pk).",
         "context": std::str::from_utf8(PAIR_CONTEXT).unwrap(),
         "device_seed": h(DEVICE_SEED),
         "device_pk": h(device_pk()),
         "request": h(&bytes),
         "code": pairing_code(&device_pk()),
+        "compare_context": std::str::from_utf8(COMPARE_CONTEXT).unwrap(),
+        "compare_code": compare_code(&device_pk(), &user),
         "offer_message": h(PairMessage::Offer { user }.encode()),
         "user_pk": h(user.0),
         "space_id": h(space_id(&user)),
+    })
+}
+
+/// The computer's QR code and the offer of the phone that scanned it.
+fn scan() -> Value {
+    use device_registry::scan::{LINK_PREFIX, SCAN_CONTEXT, SCAN_TTL_SECS};
+    use device_registry::{Answer, ScanLink, ScanRefusal, ScannedOffer};
+    use enet_core::{EndpointId, Ticket};
+    const PHONE_SEED: [u8; 32] = [0x60; 32];
+
+    let secret: [u8; 16] = std::array::from_fn(|i| 0xa0 + i as u8);
+    let phone_pk = SigningKey::from_bytes(&PHONE_SEED).verifying_key().to_bytes();
+    let mut ticket = Ticket::new(EndpointId::from_bytes(&device_pk()).unwrap());
+    ticket.addrs.push("192.0.2.7:4433".parse().unwrap());
+    let link = ScanLink { ticket: ticket.clone(), secret };
+    assert_eq!(ScanLink::parse(&link.encode()).unwrap(), link);
+    let user = user_seed().user_key().id();
+    let offers: Vec<Value> = [Answer::Unset, Answer::Exponential, Answer::Computer]
+        .into_iter()
+        .map(|answer| {
+            let offer = ScannedOffer::new(&secret, &device_pk(), &phone_pk, user, answer, "iPhone");
+            json!({"answer": answer.byte(), "message": h(PairMessage::Scanned(offer).encode())})
+        })
+        .collect();
+    let text = link.encode();
+    let invalid: Vec<Value> = [
+        ("the ARC's own link", text.replace("/c#", "/a#")),
+        ("another host", text.replace("agentremotecontrols.com", "agentremotecontrols.com.evil.io")),
+        ("a newer version", text.replace("#1", "#2")),
+        ("cut short", text[..LINK_PREFIX.len() + 20].to_string()),
+        ("not https", text.replace("https:", "http:")),
+        ("a pasted ticket", ticket.to_string()),
+    ]
+    .into_iter()
+    .map(|(name, link)| json!({"name": name, "link": link, "error": err_name(&ScanLink::parse(&link).unwrap_err())}))
+    .collect();
+    json!({
+        "description": "Scan to connect a computer (docs/registry.md#scanning). link = prefix ‖ \"1\" ‖ base64url(secret[16] ‖ ticket bytes). message = 5 ‖ ver=1 ‖ user_pk ‖ answer ‖ name_len ‖ name ‖ proof; proof = keyed BLAKE2b-256(key = secret, context ‖ device_pk ‖ approver_pk ‖ the message's bytes between its tag and the proof). answer: 0 not chosen, 1 Exponential, 2 Claude or Codex on the computer.",
+        "context": std::str::from_utf8(SCAN_CONTEXT).unwrap(),
+        "ttl_secs": SCAN_TTL_SECS,
+        "link": text,
+        "secret": h(secret),
+        "ticket": ticket.to_string(),
+        "device_pk": h(device_pk()),
+        "approver_pk": h(phone_pk),
+        "user_pk": h(user.0),
+        "name": "iPhone",
+        "offers": offers,
+        "refused": {
+            "spent": h(PairMessage::ScanRefused(ScanRefusal::Spent).encode()),
+            "proof": h(PairMessage::ScanRefused(ScanRefusal::Proof).encode()),
+        },
+        "invalid_links": invalid,
     })
 }
 
@@ -352,6 +407,7 @@ fn fixtures() {
         ("cert.json", cert()),
         ("revocation.json", revocation()),
         ("pairing.json", pairing()),
+        ("scan.json", scan()),
         ("chain.json", chain()),
     ];
     let bless = std::env::var_os("REGISTRY_BLESS").is_some();

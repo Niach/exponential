@@ -48,6 +48,9 @@ vi.mock(`@/lib/auth/membership`, async (importOriginal) => ({
 import { usersRouter } from "@/lib/trpc/users"
 import { createFakeDb, type FakeDb } from "@/lib/emcp/upstream/test-db"
 
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+
 let db: FakeDb
 
 function callerFor(keyId?: string) {

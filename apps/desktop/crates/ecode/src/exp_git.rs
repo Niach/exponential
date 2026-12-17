@@ -5,8 +5,12 @@
 //! server.
 //!
 //! - fetch = download every live pack newer than this repo's cursor and
-//!   `git index-pack` it (a repack or a restore makes one newer pack holding
-//!   everything, so the cursor stays valid);
+//!   `git index-pack` it (a repack makes one newer pack holding what it
+//!   replaced, so the cursor stays valid). #EXP-2836: the cursor lives in the
+//!   COMMON git dir (every linked worktree shares it and the object store),
+//!   each pack's `.keep` only lasts until the fetched refs are written
+//!   ([`Kept`]), and the downloaded pack has no name on disk while git reads
+//!   it, so a killed fetch leaves nothing behind;
 //! - push = `git pack-objects` of what the remote lacks (never thin), one
 //!   presigned PUT, then ONE request moving every ref by CAS. A non-forced
 //!   update must be a fast-forward of the remote ref (checked here, the
@@ -16,7 +20,7 @@
 //! (`repositories.credentials`, or a device job's token).
 
 use std::collections::BTreeMap;
-use std::io::Read;
+use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
@@ -110,6 +114,71 @@ impl Drop for Scratch {
     }
 }
 
+/// The common git dir of `git_dir` (a linked worktree's names it in
+/// `commondir`).
+pub fn common_dir(git_dir: &Path) -> PathBuf {
+    match std::fs::read_to_string(git_dir.join("commondir")) {
+        Ok(common) => {
+            let common = Path::new(common.trim_end_matches(['\n', '\r']));
+            if common.is_absolute() {
+                common.to_path_buf()
+            } else {
+                git_dir.join(common)
+            }
+        }
+        Err(_) => git_dir.to_path_buf(),
+    }
+}
+
+/// #EXP-2836: the `.keep`s of the packs a fetch indexed. A keep guards a
+/// pack whose objects no ref reaches yet against a concurrent repack; once
+/// the caller wrote the fetched refs (or gave up) it is only dead weight: a
+/// kept pack is never consolidated by `git gc`, and every fetch used to leave
+/// one forever (26 GB of them on one machine). Dropping this removes them.
+#[must_use = "the packs stay kept until this drops: hold it until the refs are written"]
+#[derive(Debug, Default)]
+pub struct Kept(Vec<PathBuf>);
+
+impl Kept {
+    /// Takes over `other`'s keeps.
+    pub fn absorb(&mut self, mut other: Kept) {
+        self.0.append(&mut other.0);
+    }
+
+    /// The keep files held.
+    pub fn paths(&self) -> &[PathBuf] {
+        &self.0
+    }
+}
+
+impl Drop for Kept {
+    fn drop(&mut self) {
+        for keep in self.0.drain(..) {
+            let _ = std::fs::remove_file(keep);
+        }
+    }
+}
+
+/// A scratch file open for reading and writing whose name is already gone
+/// (unix: the open handle keeps the bytes until it closes, so neither an
+/// error nor a kill leaves the file behind). Elsewhere the name goes when
+/// the returned guard drops.
+fn anonymous_file(name: &str) -> Result<(std::fs::File, Option<Scratch>)> {
+    let path = scratch(name);
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|e| Error::git("write pack", e))?;
+    let guard = Scratch(path);
+    if cfg!(unix) {
+        drop(guard);
+        return Ok((file, None));
+    }
+    Ok((file, Some(guard)))
+}
+
 impl ExpGit {
     /// `server` = the instance (`https://app.exponential.at`), `token` = a
     /// repo token (`expg_…`).
@@ -164,15 +233,51 @@ impl ExpGit {
 
     /// Downloads a presigned URL into `path`.
     pub fn download(&self, url: &str, path: &Path) -> Result<()> {
+        let mut file = std::fs::File::create(path).map_err(|e| Error::git("write pack", e))?;
+        self.download_into(url, &mut file)
+    }
+
+    /// Downloads a presigned URL into `file` (from its start; a retry
+    /// starts over), leaving it positioned at its start.
+    fn download_into(&self, url: &str, file: &mut std::fs::File) -> Result<()> {
+        let local = |e: std::io::Error| Error::git("write pack", e);
         with_transfer_retry(|| {
             let mut response = self.transfer.get(url).send().map_err(net_error)?;
             if !response.status().is_success() {
                 return Err(Error::Http { status: response.status().as_u16(), detail: "download from the bucket failed".into() });
             }
-            let mut file = std::fs::File::create(path).map_err(|e| Error::git("write pack", e))?;
-            response.copy_to(&mut file).map_err(net_error)?;
+            file.set_len(0).map_err(local)?;
+            file.rewind().map_err(local)?;
+            response.copy_to(file).map_err(net_error)?;
             Ok(())
-        })
+        })?;
+        file.rewind().map_err(local)
+    }
+
+    /// Downloads one remote pack and indexes it into `git_dir`'s objects
+    /// with a `.keep` (`pack_dir` = where it lands), added to `kept`. A keep
+    /// that was there before this fetch (the same pack indexed earlier) is
+    /// left alone.
+    fn index_pack(&self, git_dir: &Path, pack_dir: &Path, pack: &RemotePack, kept: &mut Kept) -> Result<()> {
+        let started = std::time::SystemTime::now() - std::time::Duration::from_secs(2);
+        let (mut file, _name) = anonymous_file("fetch.pack")?;
+        self.download_into(&pack.url, &mut file)?;
+        let out = git_at(git_dir).args(["index-pack", "--stdin", "--keep=ecode"]).run_stdin(file)?;
+        if let Some(hash) = out.lines().find_map(|line| line.strip_prefix("keep\t")) {
+            let keep = pack_dir.join(format!("pack-{}.keep", hash.trim()));
+            let ours = std::fs::metadata(&keep).and_then(|m| m.modified()).is_ok_and(|at| at >= started);
+            if ours {
+                kept.0.push(keep);
+            }
+        }
+        Ok(())
+    }
+
+    /// Where `git_dir`'s packs live (its common objects dir, or
+    /// `GIT_OBJECT_DIRECTORY`).
+    fn pack_dir(git_dir: &Path) -> Result<PathBuf> {
+        let path = git_at(git_dir).args(["rev-parse", "--git-path", "objects/pack"]).run()?;
+        Ok(PathBuf::from(path.trim()))
     }
 
     /// Uploads `path` as a new `kind` (`pack` | `bundle`) object; its key.
@@ -205,14 +310,23 @@ impl ExpGit {
     /// REPOSITORY, never the token itself: every job (and every credentials
     /// call) mints a new token, so a token-keyed cursor started at 0 each
     /// time and re-downloaded and re-indexed every pack of the repo.
+    /// #EXP-2836: in the COMMON git dir: the objects are shared by every
+    /// linked worktree, and a cursor per worktree made each new worktree's
+    /// first fetch download the whole repository again.
     fn cursor_path(&self, git_dir: &Path) -> PathBuf {
-        let repo = token_repository(&self.token).unwrap_or_default();
-        let tag = crate::content_id(format!("{}|{repo}", self.base).as_bytes());
-        git_dir.join("ecode").join(format!("exp-{}.cursor", &tag[..16]))
+        self.cursor_in(&common_dir(git_dir))
     }
 
+    fn cursor_in(&self, dir: &Path) -> PathBuf {
+        let repo = token_repository(&self.token).unwrap_or_default();
+        let tag = crate::content_id(format!("{}|{repo}", self.base).as_bytes());
+        dir.join("ecode").join(format!("exp-{}.cursor", &tag[..16]))
+    }
+
+    /// The cursor; a worktree's own one from before #EXP-2836 counts too.
     fn read_cursor(&self, git_dir: &Path) -> u64 {
-        std::fs::read_to_string(self.cursor_path(git_dir)).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
+        let read = |path: PathBuf| std::fs::read_to_string(path).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+        read(self.cursor_path(git_dir)).max(read(self.cursor_in(git_dir)))
     }
 
     fn write_cursor(&self, git_dir: &Path, seq: u64) -> Result<()> {
@@ -223,18 +337,20 @@ impl ExpGit {
         std::fs::write(path, seq.to_string()).map_err(|e| Error::git("write cursor", e))
     }
 
-    /// Brings every remote object into the repository at `git_dir`; the
-    /// number of packs indexed. `from_start` ignores the cursor.
-    pub fn fetch(&self, git_dir: &Path, from_start: bool) -> Result<usize> {
-        let after = if from_start { 0 } else { self.read_cursor(git_dir) };
-        let packs = self.packs(after)?;
+    /// Brings every remote object newer than the cursor into the repository
+    /// at `git_dir`; the packs indexed stay kept until the answer drops.
+    pub fn fetch(&self, git_dir: &Path) -> Result<Kept> {
+        let mut kept = Kept::default();
+        let packs = self.packs(self.read_cursor(git_dir))?;
+        if packs.is_empty() {
+            return Ok(kept);
+        }
+        let pack_dir = Self::pack_dir(git_dir)?;
         for pack in &packs {
-            let file = Scratch(scratch("fetch.pack"));
-            self.download(&pack.url, &file.0)?;
-            git_at(git_dir).args(["index-pack", "--stdin", "--keep=ecode"]).run_files(Some(&file.0), None)?;
+            self.index_pack(git_dir, &pack_dir, pack, &mut kept)?;
             self.write_cursor(git_dir, pack.seq)?;
         }
-        Ok(packs.len())
+        Ok(kept)
     }
 
     /// #EXP-2176: moves the cursor past every live pack without downloading
@@ -247,18 +363,27 @@ impl ExpGit {
         }
     }
 
-    /// Fetches until every sha in `wanted` is here (a pruned or lost local
-    /// copy re-reads from the first pack).
-    pub fn fetch_wanted(&self, git_dir: &Path, wanted: &[&str]) -> Result<()> {
-        self.fetch(git_dir, false)?;
-        if missing_objects(git_dir, wanted)?.is_empty() {
-            return Ok(());
+    /// Fetches until every sha in `wanted` is here; hold the answer until
+    /// the refs naming them are written ([`Kept`]). A pruned or lost local
+    /// copy re-reads the live packs before the cursor, newest first, only
+    /// until nothing is missing (#EXP-2836: not every pack, the repo's
+    /// whole base pack included).
+    pub fn fetch_wanted(&self, git_dir: &Path, wanted: &[&str]) -> Result<Kept> {
+        let mut kept = self.fetch(git_dir)?;
+        let mut missing = missing_objects(git_dir, wanted)?;
+        if missing.is_empty() {
+            return Ok(kept);
         }
-        self.fetch(git_dir, true)?;
-        match missing_objects(git_dir, wanted)?.first() {
-            Some(sha) => Err(Error::git("fetch", format!("the remote does not hold {sha}"))),
-            None => Ok(()),
+        let pack_dir = Self::pack_dir(git_dir)?;
+        for pack in self.packs(0)?.iter().rev() {
+            self.index_pack(git_dir, &pack_dir, pack, &mut kept)?;
+            let still: Vec<&str> = missing.iter().map(String::as_str).collect();
+            missing = missing_objects(git_dir, &still)?;
+            if missing.is_empty() {
+                return Ok(kept);
+            }
         }
+        Err(Error::git("fetch", format!("the remote does not hold {}", missing[0])))
     }
 
     /// Builds a pack of `tips` minus everything the remote's `refs` reach
@@ -517,6 +642,28 @@ mod cache_sync_tests {
         assert_eq!(token_repository(&a.token).as_deref(), Some("repo-1"));
         assert_eq!(a.cursor_path(&dir), b.cursor_path(&dir));
         assert_ne!(a.cursor_path(&dir), other.cursor_path(&dir));
+    }
+
+    /// #EXP-2836: the downloaded pack has no name while it is read, so a
+    /// killed fetch cannot leave an `ecode-<pid>-<n>-fetch.pack` behind.
+    #[cfg(unix)]
+    #[test]
+    fn a_fetched_pack_has_no_name_on_disk() {
+        use std::io::Write;
+        let (mut file, guard) = anonymous_file("fetch.pack").unwrap();
+        assert!(guard.is_none());
+        file.write_all(b"PACK").unwrap();
+        file.rewind().unwrap();
+        let prefix = format!("ecode-{}-", std::process::id());
+        let named: Vec<_> = std::fs::read_dir(std::env::temp_dir())
+            .unwrap()
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .filter(|n| n.starts_with(&prefix) && n.ends_with("-fetch.pack"))
+            .collect();
+        assert!(named.is_empty(), "{named:?}");
+        let mut back = String::new();
+        file.read_to_string(&mut back).unwrap();
+        assert_eq!(back, "PACK");
     }
 
     #[test]

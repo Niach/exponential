@@ -65,6 +65,8 @@ pub use eagent::codex_trust;
 pub mod computer_place;
 /// #EXP-2805 (c): the Computer use switch, effectively (held on macOS).
 pub mod computer_switch;
+/// #EXP-2827: the permission epoch and its canary (macOS).
+pub mod tcc_epoch;
 pub mod context_layout;
 pub mod continue_attempts;
 pub mod memory_wait;
@@ -108,6 +110,8 @@ pub mod prompt;
 /// #FEED-311: the person's own MCP clients on this device, sealed here.
 pub mod client_mcp;
 pub mod pickup;
+/// #EXP-2791: the one path from an agent to a provider package's ops.
+pub mod provider_mount;
 pub mod prune;
 pub mod remote_admin;
 pub mod reaper;
@@ -145,6 +149,7 @@ pub mod usage_cache;
 pub mod usage_worker;
 pub mod worktree_agents;
 // EXP-1375: build-output prune, worktree prune + stale locks, the kept list, free disk.
+pub mod worktree_guard;
 pub mod worktree_lifecycle;
 
 /// EXP-1196: the device's computer-use server, re-exported so the hosts
@@ -262,6 +267,12 @@ pub fn disclaim_agent_spawns() {
     emcp::spawn_policy::install(eagent::disclaim::prepare_inherited);
     ecode::spawn_policy::install(ecode_spawn);
     genui_local::spawn_policy::install(eagent::disclaim::prepare_inherited);
+    // #EXP-2791: the provider runtime's worker.
+    eengine_provider::spawn_policy::install(|command, cleared| eagent::disclaim::prepare(command, base_env(cleared)));
+}
+
+fn base_env(cleared: bool) -> eagent::disclaim::BaseEnv {
+    if cleared { eagent::disclaim::BaseEnv::Cleared } else { eagent::disclaim::BaseEnv::Inherited }
 }
 
 /// eCode's hook: disclaimed, and a git without its own `PATH` gets the one
@@ -273,6 +284,5 @@ fn ecode_spawn(command: &mut std::process::Command, cleared: bool) -> std::io::R
             command.env("PATH", path);
         }
     }
-    let base = if cleared { eagent::disclaim::BaseEnv::Cleared } else { eagent::disclaim::BaseEnv::Inherited };
-    eagent::disclaim::prepare(command, base)
+    eagent::disclaim::prepare(command, base_env(cleared))
 }

@@ -2,6 +2,7 @@ import { z } from "zod"
 import { BOARD_FLOW } from "@exp/domain-contract/board-flow"
 import { clampFlowWeeks, loadBoardFlows } from "@/lib/board-flow"
 import { REPO_FULL_NAME_RE } from "@/lib/repo-full-name"
+import { gitBranchName } from "@/lib/ecode/repo-names"
 import { TRPCError } from "@trpc/server"
 import { router, authedProcedure, generateTxId } from "@/lib/trpc"
 import { boards, repositories } from "@/db/schema"
@@ -35,8 +36,9 @@ const fullNameSchema = z
   .regex(REPO_FULL_NAME_RE, `Expected "owner/name"`)
 
 // EXP-712: a board's own branch (worktree base + PR target). Trimmed,
-// never empty — clients send null to follow the repo again.
-const boardBranchSchema = z.string().trim().min(1).max(255)
+// never empty — clients send null to follow the repo again. A name git
+// itself accepts (`gitBranchName`: GitHub's branches may hold more than ours).
+const boardBranchSchema = z.string().trim().pipe(gitBranchName)
 
 const repositoryInputSchema = z.union([
   z.object({ repositoryId: z.string().uuid() }),

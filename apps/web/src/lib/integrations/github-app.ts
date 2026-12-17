@@ -516,7 +516,7 @@ export async function fetchBranchDiff(opts: {
 
   const headers = githubApiHeaders(token || process.env.GITHUB_TOKEN)
 
-  const url = `https://api.github.com/repos/${repo}/compare/${base}...${branch}?per_page=100`
+  const url = `https://api.github.com/repos/${repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(branch)}?per_page=100`
   const res = await doFetch(url, { headers })
   if (res.status === 404) {
     // Branch not pushed (or gone) — never cache the miss so a manual Refresh

@@ -210,6 +210,9 @@ import {
   users,
 } from "@/db/schema"
 
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+
 const WS = `11111111-1111-4111-8111-111111111111`
 const INVITE_ID = `33333333-3333-4333-8333-333333333333`
 

@@ -140,6 +140,14 @@ pub fn attach_screen(resolved: &mut ResolvedMcp, grant: &epilot_screen::Grant) {
     attach_device_server(resolved, epilot_screen::SERVER_NAME, &grant.url, &grant.token, epilot_screen::TOKEN_ENV, false);
 }
 
+/// #EXP-2791: the device's provider mount as one more wired entry, the twin
+/// of [`attach_computer`]. Not an upstream of code mode: a script must not
+/// call a provider's ops in a loop.
+pub fn attach_providers(resolved: &mut ResolvedMcp, grant: &crate::provider_mount::Grant) {
+    use crate::provider_mount::{SERVER_NAME, TOKEN_ENV};
+    attach_device_server(resolved, SERVER_NAME, &grant.url, &grant.token, TOKEN_ENV, false);
+}
+
 /// One device server as a wired entry. A `unix:` URL (#EXP-2805, a local
 /// grant) becomes what [`emcp::local::run_endpoint`] says: on Linux the
 /// server's loopback URL with NO header (the run's process holding the

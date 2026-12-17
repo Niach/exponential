@@ -12,6 +12,7 @@
 //! | `modules.json` | tasks and CI |
 //! | `agent-session` | the agent conversation to resume |
 //! | `agent.json` | the agent's CLI, login and model (`arcd agent use`) |
+//! | `answers.json` | who answers: Exponential, Claude or Codex (#ARC-63) |
 //! | `voices/` | the user's voices (#ARC-19, `arc_voice::Store`) |
 
 use std::path::{Path, PathBuf};
@@ -114,6 +115,15 @@ impl Store {
     /// The agent, login and model picked for this backend (#EXP-2806).
     pub fn save_choice(&self, choice: &crate::accounts::Choice) -> std::io::Result<()> {
         self.write(crate::accounts::FILE, &serde_json::to_vec_pretty(choice)?, false)
+    }
+
+    /// Who answers on this computer (#ARC-63); `None` = nobody is chosen.
+    pub fn save_answers(&self, who: Option<crate::answers::Who>) -> std::io::Result<()> {
+        self.write(
+            crate::answers::FILE,
+            &serde_json::to_vec_pretty(&serde_json::json!({ "who": who }))?,
+            false,
+        )
     }
 
     /// The paired identity; `Err` says what is missing or broken.
