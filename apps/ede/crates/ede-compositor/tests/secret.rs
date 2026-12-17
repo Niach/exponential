@@ -132,6 +132,8 @@ fn asker() {
                 let mut socket = UnixStream::from(open(&mut channel, PromptKind::Approve));
                 sealed::write_frame(&mut socket, &serde_json::to_vec(&request).unwrap()).unwrap();
                 match sealed::read_frame(&mut socket) {
+                    // #EDE-322: the compositor ended it (no answer).
+                    Ok(Some(bytes)) if ede_protocol::prompt::ended_why(&bytes).is_some() => say(ede_protocol::prompt::ended_why(&bytes).unwrap()),
                     Ok(Some(bytes)) => {
                         let answer: PromptAnswer = serde_json::from_slice(&bytes).unwrap();
                         let valid = answer.ticket.to_string() == request["prompt"]["ticket"].as_str().unwrap() && answer.digest.to_string() == request["prompt"]["digest"].as_str().unwrap();
@@ -926,7 +928,10 @@ fn a_per_call_action_counts_only_once_its_whole_body_was_shown() {
     }
 
     // The same call on a tall output fits; the output shrinks to the
-    // laptop's: the prompt follows, and Allow once waits for the end.
+    // laptop's: #EDE-322, a press prompt whose output changes ends,
+    // unanswered (its asker reads why), so nothing it showed counts on the
+    // new size; the gate's own hold on a resize covers a size change that
+    // is no output change.
     let r = rig_at((1280, 1400));
     let out = r.dir.path().join("answers");
     start_asker(&r.h, &Plan { mode: "approve".into(), requests: vec![frame(agent_message(), 1, 1)], out: out.clone() });
@@ -936,20 +941,9 @@ fn a_per_call_action_counts_only_once_its_whole_body_was_shown() {
         output.change_current_state(Some(smithay::output::Mode { size: (1280, 800).into(), refresh: 60_000 }), None, None, None);
         ede.output_resized(&output);
     });
-    let mut last = None;
-    wait("the prompt never followed the smaller output", || {
-        std::thread::sleep(Duration::from_millis(400));
-        let now = r.h.capture(0);
-        let there = now.height == 800 && strip(&now, bounds, allow) == actions;
-        let still = last.as_ref() == Some(&now.pixels);
-        last = Some(now.pixels);
-        there && still
-    });
-    refused(&r, &out, bounds, allow, "allowed after the output shrank");
-    wheel(&r.h, body, 4000.0);
-    settled(&r);
-    click(&r.h, inside(bounds), allow);
-    assert_eq!(wait_lines(&out, 2), [ONCE, "done"]);
+    assert_eq!(wait_lines(&out, 2), [ede_protocol::prompt::DISPLAY_CHANGED, "done"]);
+    wait("the ended prompt stayed", || layers(&r.h) == 0);
+    let _ = (strip, actions, body);
 }
 
 /// The call of `packages/ede/fixtures/secrets-act.json`'s `prompt`, as the

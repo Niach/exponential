@@ -1219,6 +1219,8 @@ mod tests {
         }
         // The tests say when it showed, not the first frame.
         ASKED.with(|a| a.set(true));
+        // #EDE-322 (PR C): the person's Ctrl+Alt+Delete armed it.
+        super::super::arm::arm_in_test(true);
         cx.update(gpui_component::init);
         let (tx, acts) = mpsc::channel();
         let open = cx.update(|cx| {
