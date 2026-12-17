@@ -194,7 +194,9 @@ fn show_notice_once(cx: &mut App) {
     if !notice_holds() || NOTICE_SHOWN.load(Ordering::SeqCst) {
         return;
     }
-    let Some(handle) = cx.windows().into_iter().next() else { return };
+    // Never the banner (it draws no dialog): the notice would count as shown
+    // unseen.
+    let Some(handle) = cx.windows().into_iter().find(|window| window.downcast::<Banner>().is_none()) else { return };
     let (title, body, ok) = notice_copy(coding::computer_switch::ENFORCED);
     let shown = handle.update(cx, |_, window, cx| {
         let spec = crate::native_dialog::AlertSpec::new(title, body, ok)
@@ -458,6 +460,11 @@ pub(crate) fn init(cx: &mut App) {
             let _ = tx.send(label);
         }
     });
+    spawn_loop(cx);
+}
+
+/// The foreground loop: the switch's tick, the notice, the banner.
+fn spawn_loop(cx: &mut App) {
     cx.spawn(async move |cx| {
         let mut switch_on = false;
         let mut prepare_pending = false;
@@ -601,18 +608,35 @@ mod notice_tests {
         assert!(ticks[2].shutdown);
     }
 
-    /// A run using the screen while the notice is open is shown: the loop's
-    /// notice branch never skips the switch's tick or the banner (no
-    /// `continue` between the notice and the presence drain).
-    #[test]
-    fn the_notice_never_skips_the_off_or_the_banner() {
-        let source = include_str!("computer_indicator.rs");
-        let start = source.find("let notice = notice_holds();").expect("the loop reads the notice");
-        let end = start + source[start..].find("PRESENCE.get()").expect("the loop drains the presence after it");
-        let between = &source[start..end];
-        assert!(!between.contains("continue"), "the notice must not skip the off or the banner");
-        assert!(between.contains("computer::shutdown()"), "the off is handled before the banner");
-        assert!(between.contains("computer_switch::settle(asked)"), "an off drops the held confirmation under the notice");
+    /// A run using the screen while the notice is open is shown: with the
+    /// notice due, a presence opens the banner window (the loop itself).
+    /// The notice never lands in the banner (it draws no dialog) and so is
+    /// never counted as shown there.
+    #[gpui::test]
+    async fn the_banner_opens_while_the_notice_is_open(cx: &mut gpui::TestAppContext) {
+        use std::sync::atomic::Ordering;
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        let (tx, rx) = std::sync::mpsc::channel::<Option<String>>();
+        assert!(super::PRESENCE.set(std::sync::Mutex::new(rx)).is_ok(), "the only test that drives the loop");
+        super::note_permissions_epoch_reset();
+        cx.update(super::spawn_loop);
+        tx.send(Some("EXP-2827".into())).unwrap();
+        cx.executor().advance_clock(super::TICK * 2);
+        cx.run_until_parked();
+        let banners = cx.update(|cx| cx.windows().into_iter().filter(|window| window.downcast::<super::Banner>().is_some()).count());
+        assert_eq!(banners, 1, "the banner opens while the notice is open");
+        assert!(super::notice_holds(), "the notice is still due");
+        assert!(!super::NOTICE_SHOWN.load(Ordering::SeqCst), "never shown into the banner");
+        // Released: the banner goes, the notice still waits for a window.
+        tx.send(None).unwrap();
+        cx.executor().advance_clock(super::TICK * 2);
+        cx.run_until_parked();
+        let banners = cx.update(|cx| cx.windows().into_iter().filter(|window| window.downcast::<super::Banner>().is_some()).count());
+        assert_eq!(banners, 0);
+        super::NOTICE_DUE.store(false, Ordering::SeqCst);
     }
 
     /// The notice holds back only what asks: the held switch's prompt and the
