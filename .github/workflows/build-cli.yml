@@ -41,6 +41,10 @@ jobs:
           # needed its Xcode 26 SDK; EXP-1273 no longer does, the image stays).
           - target: aarch64-apple-darwin
             os: macos-26
+          # #EXP-2808: the daemon and its launcher (install.ps1 takes both).
+          # Not required below: a red Windows leg never holds the others.
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
     runs-on: ${{ matrix.os }}
     environment: ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/master') && 'release' || '' }}
     steps:
@@ -82,6 +86,10 @@ jobs:
           if [ "$RUNNER_OS" = "macOS" ]; then export CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed; fi
           cargo build --release --locked --manifest-path apps/desktop/Cargo.toml \
             -p exp-cli --target ${{ matrix.target }}
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cargo build --release --locked --manifest-path apps/desktop/Cargo.toml \
+              -p runner-service --target ${{ matrix.target }}
+          fi
       # #FEED-244: the app-screen renderer (`exponential-shot`), its own
       # binary and its OWN cargo invocation: it links gpui with
       # `test-support` (the headless renderer), which must never unify into
@@ -94,6 +102,7 @@ jobs:
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev \
             libfontconfig1-dev libx11-dev libxi-dev libxtst-dev clang
       - name: Build the app-screen renderer
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           cargo build --release --locked --manifest-path apps/desktop/Cargo.toml \
@@ -103,18 +112,28 @@ jobs:
         shell: bash
         run: |
           dir="apps/desktop/target/${{ matrix.target }}/release"
-          if [ "$RUNNER_OS" = "macOS" ]; then echo "paths=$dir/exponential.dSYM" >> "$GITHUB_OUTPUT"; else echo "paths=$dir/exponential" >> "$GITHUB_OUTPUT"; fi
+          if [ "$RUNNER_OS" = "macOS" ]; then echo "paths=$dir/exponential.dSYM" >> "$GITHUB_OUTPUT"; elif [ "$RUNNER_OS" = "Windows" ]; then echo "paths=$dir/exponential.pdb" >> "$GITHUB_OUTPUT"; else echo "paths=$dir/exponential" >> "$GITHUB_OUTPUT"; fi
       # The CLI shares the desktop project. No token = skipped; a failed
       # upload only warns.
       - name: Upload debug files to GlitchTip
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') && runner.os != 'Windows'
         uses: ./.github/actions/glitchtip-debug-files
         with:
           paths: ${{ steps.dif.outputs.paths }}
           auth-token: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
           cf-access-client-id: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           cf-access-client-secret: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+      - name: Stage assets (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="apps/desktop/target/${{ matrix.target }}/release"
+          mkdir -p dist
+          cp "$out/exponential.exe" "dist/exponential-${{ matrix.target }}.exe"
+          cp "$out/exponential-service.exe" "dist/exponential-service-${{ matrix.target }}.exe"
       - name: Stage asset
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
@@ -136,9 +155,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: exp-cli-${{ matrix.target }}
-          path: |
-            dist/exponential-${{ matrix.target }}
-            dist/exponential-shot-${{ matrix.target }}
+          path: dist/*
           if-no-files-found: error
 
   release:
@@ -162,6 +179,7 @@ jobs:
             [ -f "dist/exponential-$target" ] || { echo "missing exponential-$target" >&2; exit 1; }
             [ -f "dist/exponential-shot-$target" ] || { echo "missing exponential-shot-$target" >&2; exit 1; }
           done
+          [ -f dist/exponential-x86_64-pc-windows-msvc.exe ] || echo "::warning::this release has no Windows build"
       # Apache-2.0 section 4: a bare binary has no bundle to carry the
       # licence text — put LICENSE + NOTICE on the release page (and in the
       # checksums), mirroring the desktop release (EXP-376).

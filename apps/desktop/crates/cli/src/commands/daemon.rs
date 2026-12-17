@@ -2,7 +2,8 @@
 //! device and run the sessions queued for it. The loop itself is
 //! [`runner::daemon`] (#EXP-2749: one library, shared with the desktop
 //! app); this command parses its flags and manages the systemd user unit
-//! (Linux) / launchd agent (macOS): `daemon install|uninstall|status`.
+//! (Linux) / launchd agent (macOS) / sign-in launcher (Windows,
+//! `runner_service`): `daemon install|uninstall|status`.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -35,6 +36,8 @@ fn run_daemon(args: &[String]) -> CommandResult {
     let backend = take_value(&mut args, "--backend");
     // Always runs in the foreground — systemd/launchd own daemonization.
     let _ = take_flag(&mut args, "--foreground");
+    // Read off the command line by `runner::self_update::exec_self`.
+    let _ = take_flag(&mut args, runner_service::SUPERVISED_FLAG);
     reject_unknown_flags(&args)?;
     let kinds = super::backends::kinds();
     match backend {
@@ -106,6 +109,15 @@ fn install(args: &[String]) -> CommandResult {
     let service_log = service_log_path(&context::data_dir());
     if let Some(parent) = service_log.parent() {
         std::fs::create_dir_all(parent)?;
+    }
+    if cfg!(windows) {
+        windows::install(&exe, &service_log, label.as_deref(), keep_running)?;
+        if keep_running {
+            println!("{}", keep_running_notice(previous.unwrap_or_default(), live));
+        } else {
+            println!("The daemon starts when you sign in from now on.");
+        }
+        return report_started(&data_dir, if keep_running { None } else { previous });
     }
     let label_args_plist = label
         .as_deref()
@@ -213,16 +225,20 @@ fn install(args: &[String]) -> CommandResult {
             println!("Enable it with: systemctl --user daemon-reload && systemctl --user enable --now exponential-daemon");
         }
     }
-    // EXP-1111: say whether it actually came up — the installer's summary
-    // and a person at a terminal both need "running", not "unit written".
-    match wait_for_daemon(&data_dir, if keep_running { None } else { previous }) {
+    report_started(&data_dir, if keep_running { None } else { previous })
+}
+
+/// EXP-1111: say whether it actually came up — the installer's summary
+/// and a person at a terminal both need "running", not "unit written".
+fn report_started(data_dir: &Path, replaced: Option<u32>) -> CommandResult {
+    match wait_for_daemon(data_dir, replaced) {
         Some(pid) if context::load().is_ok() => {
             println!("Daemon running (pid {pid}) — this machine is registered as a device.")
         }
         Some(pid) => println!("Daemon running (pid {pid})."),
         None => println!(
             "The daemon is not running yet — check `exponential daemon status` and {}",
-            service_log_path(&data_dir).display()
+            service_log_path(data_dir).display()
         ),
     }
     Ok(ExitCode::SUCCESS)
@@ -324,7 +340,13 @@ fn service_file() -> Option<PathBuf> {
 /// Whether the per-user service serves this process's data dir: installed,
 /// and no `EXP_DATA_DIR` override ([`service_guard`]).
 pub fn service_installed() -> bool {
-    api::data_dir_override().is_none() && service_file().is_some_and(|file| file.exists())
+    if api::data_dir_override().is_some() {
+        return false;
+    }
+    if cfg!(windows) {
+        return windows::installed().is_some();
+    }
+    service_file().is_some_and(|file| file.exists())
 }
 
 /// EXP-641: restart the installed service so a daemon it supervises picks up
@@ -337,6 +359,9 @@ pub fn restart_service() -> anyhow::Result<bool> {
     if api::data_dir_override().is_some() {
         return Ok(false);
     }
+    if cfg!(windows) {
+        return windows::restart();
+    }
     if cfg!(target_os = "macos") {
         let plist = dirs::home_dir()
             .context("resolve home")?
@@ -345,7 +370,7 @@ pub fn restart_service() -> anyhow::Result<bool> {
             return Ok(false);
         }
         // `kickstart -k` restarts a loaded launchd service in place.
-        let target = format!("gui/{}/at.exponential.cli", unsafe { libc::getuid() });
+        let target = format!("{}/at.exponential.cli", launchd_domain());
         let status = std::process::Command::new(terminal::process::system_tool("launchctl"))
             .args(["kickstart", "-k", &target])
             .status()
@@ -372,10 +397,20 @@ pub fn restart_service() -> anyhow::Result<bool> {
     }
 }
 
+/// The launchd domain of the signed-in user.
+pub fn launchd_domain() -> String {
+    #[cfg(unix)]
+    return format!("gui/{}", unsafe { libc::getuid() });
+    #[cfg(not(unix))]
+    String::new()
+}
+
 /// The manual restart command for this platform's service (printed when
 /// [`restart_service`] cannot do it).
 pub fn restart_hint() -> &'static str {
-    if cfg!(target_os = "macos") {
+    if cfg!(windows) {
+        "exponential daemon install"
+    } else if cfg!(target_os = "macos") {
         "launchctl kickstart -k gui/$(id -u)/at.exponential.cli"
     } else {
         "systemctl --user restart exponential-daemon"
@@ -386,6 +421,9 @@ pub fn restart_hint() -> &'static str {
 /// top-level `uninstall`, which removes the service before the binary.
 pub fn remove_service() -> anyhow::Result<()> {
     service_guard(api::data_dir_override().as_deref(), "daemon uninstall")?;
+    if cfg!(windows) {
+        return windows::remove();
+    }
     if cfg!(target_os = "macos") {
         let plist = dirs::home_dir()
             .context("resolve home")?
@@ -415,6 +453,155 @@ pub fn remove_service() -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(windows)]
+pub use windows::remove_beside;
+
+/// #EXP-2808: the per-user service on Windows: a value under the user's Run
+/// key starts `exponential-service.exe` at sign-in, and that keeps the
+/// daemon running ([`runner_service`]). No administrator is needed.
+#[cfg(windows)]
+mod windows {
+    use std::path::Path;
+    use std::time::{Duration, Instant};
+
+    use anyhow::{bail, Context as _};
+    use runner_service::win;
+
+    use crate::context;
+
+    const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    const RUN_VALUE: &str = "ExponentialService";
+    /// The daemon's own quit sweep takes up to 80 s.
+    const STOP_WAIT: Duration = Duration::from_secs(100);
+
+    fn reg(args: &[&str]) -> anyhow::Result<std::process::Output> {
+        std::process::Command::new(terminal::process::system_tool("reg")).args(args).output().context("run reg")
+    }
+
+    /// The Run value: every part quoted (a path never holds a quote).
+    pub fn command_line(launcher: &Path, log: &Path, args: &[String]) -> String {
+        let quoted = |part: &str| format!("\"{}\"", part.replace('"', ""));
+        [quoted(&launcher.to_string_lossy()), quoted(&log.to_string_lossy())]
+            .into_iter()
+            .chain(args.iter().map(|arg| quoted(arg)))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// The Run value as installed.
+    pub fn installed() -> Option<String> {
+        let output = reg(&["query", RUN_KEY, "/v", RUN_VALUE]).ok().filter(|output| output.status.success())?;
+        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        text.lines().find_map(|line| Some(line.split_once("REG_SZ")?.1.trim().to_string()))
+    }
+
+    pub fn install(exe: &Path, log: &Path, label: Option<&str>, keep_running: bool) -> anyhow::Result<()> {
+        let launcher = exe.with_file_name(runner_service::EXE);
+        if !launcher.exists() {
+            bail!("{} is missing: run the installer again", launcher.display());
+        }
+        let args: Vec<String> = label.into_iter().flat_map(|label| ["--label".to_string(), label.to_string()]).collect();
+        let line = command_line(&launcher, log, &args);
+        let added = reg(&["add", RUN_KEY, "/v", RUN_VALUE, "/t", "REG_SZ", "/d", &line, "/f"])?;
+        if !added.status.success() {
+            bail!("start at sign-in: {}", String::from_utf8_lossy(&added.stderr).trim());
+        }
+        if keep_running {
+            return Ok(());
+        }
+        stop()?;
+        win::start_service(&launcher, log, &args).with_context(|| format!("start {}", launcher.display()))
+    }
+
+    /// Ends the launcher and the daemon, whoever started it, and waits.
+    fn stop() -> anyhow::Result<()> {
+        let data_dir = context::data_dir();
+        let service = win::stop_service();
+        let until = Instant::now() + STOP_WAIT;
+        while let Some(pid) = super::daemon_pid(&data_dir) {
+            if !service {
+                win::request_stop(pid);
+            }
+            if Instant::now() >= until {
+                bail!("the running daemon (pid {pid}) does not stop");
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        Ok(())
+    }
+
+    pub fn restart() -> anyhow::Result<bool> {
+        let Some(line) = installed() else { return Ok(false) };
+        let mut parts = line.split('"').skip(1).step_by(2).map(str::to_string);
+        let (Some(launcher), Some(log)) = (parts.next(), parts.next()) else {
+            bail!("the start entry is damaged: run `exponential daemon install`");
+        };
+        stop()?;
+        win::start_service(Path::new(&launcher), Path::new(&log), &parts.collect::<Vec<_>>())
+            .with_context(|| format!("start {launcher}"))?;
+        Ok(true)
+    }
+
+    pub fn remove() -> anyhow::Result<()> {
+        if installed().is_some() {
+            let removed = reg(&["delete", RUN_KEY, "/v", RUN_VALUE, "/f"])?;
+            if !removed.status.success() {
+                bail!("remove the start entry: {}", String::from_utf8_lossy(&removed.stderr).trim());
+            }
+            stop()?;
+            println!("The daemon no longer starts when you sign in.");
+        } else {
+            println!("No service installed.");
+        }
+        Ok(())
+    }
+
+    /// The installer's other files beside `exe` (`exponential uninstall`).
+    pub fn remove_beside(exe: &Path) {
+        for name in [runner_service::EXE, "arcd.cmd"] {
+            let path = exe.with_file_name(name);
+            if path.exists() {
+                if let Err(err) = std::fs::remove_file(&path) {
+                    println!("Delete {} yourself: {err}", path.display());
+                }
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn the_start_entry_reads_back_as_written() {
+            let line = super::command_line(
+                r"C:\Users\A B\exponential-service.exe".as_ref(),
+                r"C:\logs\d.log".as_ref(),
+                &["--label".into(), "Anna's PC".into()],
+            );
+            let parts: Vec<&str> = line.split('"').skip(1).step_by(2).collect();
+            assert_eq!(parts, [r"C:\Users\A B\exponential-service.exe", r"C:\logs\d.log", "--label", "Anna's PC"]);
+        }
+    }
+}
+
+/// Never called: every use is behind `cfg!(windows)`.
+#[cfg(not(windows))]
+mod windows {
+    use std::path::Path;
+
+    pub fn installed() -> Option<String> {
+        None
+    }
+    pub fn install(_: &Path, _: &Path, _: Option<&str>, _: bool) -> anyhow::Result<()> {
+        Ok(())
+    }
+    pub fn restart() -> anyhow::Result<bool> {
+        Ok(false)
+    }
+    pub fn remove() -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 
 fn status(args: &[String]) -> CommandResult {

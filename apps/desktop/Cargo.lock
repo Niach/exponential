@@ -2906,6 +2906,7 @@ name = "device-registry"
 version = "0.14.210"
 dependencies = [
  "arc-proto",
+ "blake2",
  "device-registry",
  "ed25519-dalek",
  "enet-core",
@@ -4257,6 +4258,7 @@ dependencies = [
  "open",
  "runner",
  "runner-core",
+ "runner-service",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -11866,6 +11868,7 @@ dependencies = [
  "observability",
  "open",
  "runner-core",
+ "runner-service",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -11884,8 +11887,16 @@ dependencies = [
  "eagent",
  "libc",
  "log",
+ "runner-service",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "runner-service"
+version = "0.14.210"
+dependencies = [
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

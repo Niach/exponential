@@ -25,6 +25,8 @@ held-computer-switch = ["coding/held-computer-switch"]
 runner = { path = "../runner" }
 # #EXP-2751: the backend registry `exponential backends` edits.
 runner-core = { path = "../runner-core" }
+# #EXP-2808: the daemon's launcher on Windows (`daemon install`).
+runner-service = { path = "../runner-service" }
 # #EXP-2750: the Exponential backend (its install registry for a foreground
 # session's eNet node).
 backend-exponential = { path = "../backend-exponential" }
