@@ -1512,7 +1512,7 @@ mod tests {
     /// not stand in for the move, nor its time for the click's.
     #[test]
     fn a_refused_enter_never_lets_an_unmoved_click_through() {
-        rearm();
+        rearm_state();
         // #EDE-322 (PR C): the person's Ctrl+Alt+Delete armed it.
         super::super::arm::arm_in_test(true);
         let mut gate = Gate::new(&act_prompt("x", true));
