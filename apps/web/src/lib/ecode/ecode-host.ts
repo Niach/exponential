@@ -119,7 +119,11 @@ export const pgEcodeHost: EcodeHost = {
     // The `pr_opened` event: what GitHub's `opened` webhook records (the
     // issues its branch, title and body name). The in-app opener's own
     // record then gives the row its chat (pr-sync's "webhook first" path).
-    const links = await findPrLinkIssueIds([teamId], { head: pr.head, title: pr.title, body: pr.body })
+    // #FEED-396: an in-app opener already decided its links (an empty
+    // `issueIds` links none, not even the branch's ident).
+    const links = pr.issueIds
+      ? { teamId, issueIds: pr.issueIds }
+      : await findPrLinkIssueIds([teamId], { head: pr.head, title: pr.title, body: pr.body })
     await recordPullRequestOpened({
       teamId,
       rootSessionId: null,
