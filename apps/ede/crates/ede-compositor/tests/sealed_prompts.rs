@@ -428,7 +428,7 @@ fn a_typed_prompt_moves_off_an_unplugged_output() {
     assert!(held(&h), "the waiting prompt lost the keyboard");
     // Read: still protected: a driver of the person's desk types nothing.
     assert!(h.with(|ede| ede.keyboard_focus_protected(ede_compositor::desk::DeskId::PERSON)), "the waiting prompt is not protected");
-    let driven = h.with(|ede| ede.drive_key(ede_compositor::desk::DeskId::PERSON, (30 + 8).into(), KeyState::Pressed, 0, false));
+    let driven = h.with(|ede| ede.drive_key(ede_compositor::desk::DeskId::PERSON, (30u32 + 8).into(), KeyState::Pressed, 0, false));
     assert!(matches!(driven, Err(ede_compositor::protected::Refused::Protected)), "a driven key reached the waiting prompt: {driven:?}");
     // A window that opens meanwhile does not take it.
     let mut late = Session::connect(h.connect());
