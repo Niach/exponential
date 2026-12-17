@@ -1965,7 +1965,8 @@ Build deps: `libxkbcommon-dev libpixman-1-dev libwayland-dev pkg-config`
 (`xwayland` + `libegl1` at runtime and for the Xwayland test; Ubuntu's xwayland
 package does not pull in libEGL, and Xwayland aborts without it);
 the `udev` feature adds `libudev-dev libinput-dev libgbm-dev libseat-dev
-libdrm-dev`.
+libdrm-dev` (without them, on mint: `scripts/lanes/ede-udev.sh <cargo …>`,
+`scripts/lanes/README.md`).
 
 ## Latency + frame pacing bench (#EXP-2560, epic #EXP-2555)
 
