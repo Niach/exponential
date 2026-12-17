@@ -143,6 +143,8 @@ impl Ede {
             let found = [Layer::Overlay, Layer::Top].into_iter().find_map(|on| map.layers_on(on).rev().find(|l| Some(crate::sealed::layer_origin(l).pid) != lock_pid && shows_exclusive(l)).cloned());
             found
         });
+        // #EDE-322 (read): or one that waits for an output.
+        let prompt = prompt.or_else(|| self.prompts.homeless.iter().find(|l| l.alive() && Some(crate::sealed::layer_origin(l).pid) != lock_pid && shows_exclusive(l)).cloned());
         if let Some(layer) = prompt {
             layer_focus(&layer).taken.store(true, std::sync::atomic::Ordering::Relaxed);
             self.focus_layer(layer.wl_surface().clone(), SERIAL_COUNTER.next_serial());
