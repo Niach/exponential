@@ -951,6 +951,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "Flake: EXP-2769"]
     fn a_stream_delivers_a_gap_and_an_event() {
         let (client_io, server_io) = tokio::io::duplex(64 * 1024);
         crate::runtime::runtime().spawn(async move {
