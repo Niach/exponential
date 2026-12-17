@@ -66,6 +66,7 @@ import {
   emailChangeNotice,
   signInMethodsGuardPlugin,
 } from "./sign-in-methods"
+import { passwordAllowlistPlugin, passwordSignIn } from "./password-allowlist"
 import {
   fetchGithubUserInfo,
   refreshGithubAccessToken,
@@ -205,12 +206,15 @@ export const auth = betterAuth({
     )
   ),
   emailAndPassword: {
-    enabled: process.env.AUTH_PASSWORD_ENABLED !== `false`,
+    // #EXP-1153: on also for AUTH_PASSWORD_ALLOWLIST, whose plugin below
+    // turns every unlisted address away (lib/auth/password-allowlist.ts).
+    enabled: passwordSignIn() !== `off`,
     // Public password sign-up: historically OFF in production (invite/OAuth
     // only). AUTH_SIGNUP_ENABLED overrides in either direction so the cloud
     // instance can open registration for launch (shared helper — also feeds
-    // buildAuthConfig's signupEnabled).
-    disableSignUp: isPasswordSignupDisabled(),
+    // buildAuthConfig's signupEnabled). Never with an allowlist: a listed
+    // address without an account must not create one with a password.
+    disableSignUp: isPasswordSignupDisabled() || passwordSignIn() === `allowlist`,
     // Constant on purpose (REV-5): this used to be NODE_ENV-derived, but the
     // shipped image never set NODE_ENV, so production accepted 1-char
     // passwords while reset-password.tsx and error-messages.ts promised 8.
@@ -679,6 +683,8 @@ export const auth = betterAuth({
     // EXP-1126: "at least one way in remains" in front of /unlink-account and
     // /passkey/delete-passkey for direct API callers (clients use tRPC).
     signInMethodsGuardPlugin(),
+    // #EXP-1153: password sign-in only for AUTH_PASSWORD_ALLOWLIST's addresses.
+    passwordAllowlistPlugin(),
     // #EXP-2143 follow-up: "Confirm it's you" — a SESSION_NOT_FRESH refusal
     // (the passkey registration pair above) is answered in place: the person
     // proves it is them (passkey, mailed code or password) and THIS session

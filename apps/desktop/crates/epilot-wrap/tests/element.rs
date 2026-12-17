@@ -636,6 +636,26 @@ fn element_answers_every_read_op() {
     // window, measured 16 nodes, while every op then sees the room).
     let (settled, settled_took, settled_calls) = whole_tree(&backend, pid).unwrap();
     let (settled_nodes, settled_depth) = shape(&settled.root);
+    // #EXP-2840: the same tree read property by property (as before the
+    // leaner reads) and for content only (as the port reads it).
+    let app = backend.apps().unwrap().into_iter().find(|a| a.pid == Some(pid)).unwrap();
+    let bus = _agent.lock().unwrap().space_accessibility().unwrap();
+    let guard = Guard { identities: Vec::new(), pids: Vec::new(), processes: Some(bus.processes.iter().map(|p| (p.pid, p.protected)).collect()) };
+    let per_call = AtspiBackend::connect(&bus.bus, guard).unwrap().with_reading(epilot_tree::atspi::Reading::PerCall);
+    per_call.snapshot(&Scope::Node(app.node.clone()), 0).unwrap();
+    let read = |b: &AtspiBackend, fields: epilot_tree::Fields| {
+        let calls = b.calls();
+        let started = Instant::now();
+        let s = b.snapshot_fields(&Scope::App(app.node.clone()), 200, fields).unwrap();
+        (s, started.elapsed(), b.calls() - calls)
+    };
+    let (each, each_took, each_calls) = read(&per_call, epilot_tree::Fields::ALL);
+    let (bulk, bulk_took, bulk_calls) = read(&backend, epilot_tree::Fields::ALL);
+    let (content, content_took, content_calls) = read(&backend, epilot_tree::Fields::CONTENT);
+    let differ = |a: &Node, b: &Node| a.walk().iter().zip(b.walk().iter()).filter(|(x, y)| x.node != y.node || x.name != y.name || x.role != y.role || x.text != y.text || x.attributes != y.attributes || x.states != y.states || x.child_count() != y.child_count()).count() + a.walk().len().abs_diff(b.walk().len());
+    let per_property = json!({ "nodes": each.nodes, "ms": each_took.as_millis() as u64, "dbus_calls": each_calls, "nodes_differing_from_getall": differ(&each.root, &bulk.root) });
+    let getall = json!({ "nodes": bulk.nodes, "ms": bulk_took.as_millis() as u64, "dbus_calls": bulk_calls });
+    let content_read = json!({ "nodes": content.nodes, "ms": content_took.as_millis() as u64, "dbus_calls": content_calls, "nodes_differing_from_getall": differ(&content.root, &bulk.root) });
     let peers = remote_peers(pid);
     assert!(peers.is_empty(), "Element talked to another machine: {peers:?}");
     let (listeners, bad) = server_sockets(rig.server_pid());
@@ -665,6 +685,9 @@ fn element_answers_every_read_op() {
         "element": p.spec.ui.as_ref().unwrap().app.versions,
         "ready_ms": ready_in.as_millis() as u64,
         "first_read": { "nodes": nodes, "depth": depth, "ms": whole_took.as_millis() as u64, "dbus_calls": whole_calls, "truncated": whole.truncated },
+        "tree_per_property": per_property,
+        "tree_getall": getall,
+        "tree_content": content_read,
         "tree": { "nodes": settled_nodes, "depth": settled_depth, "ms": settled_took.as_millis() as u64, "dbus_calls": settled_calls, "truncated": settled.truncated },
         "ops": ops,
         "pss_kb": { "idle": idle_kb, "after_reading": after_kb, "processes": process_tree(pid).len() },

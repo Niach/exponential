@@ -28,6 +28,7 @@ import {
 import { insertMessage, inSession } from "@/lib/sessions/messages"
 import type { Tx } from "@/lib/sessions/tx"
 import { generateTxId } from "@/lib/trpc"
+import { gatingRows, mirrorWarning } from "@/lib/ci/mirror-names"
 import { TtlPromiseCache } from "@/lib/ttl-promise-cache"
 import { LIVE_PR_STATES } from "@/lib/pr-merge-guard"
 import { fireWatches } from "@/lib/sessions/watches"
@@ -208,7 +209,7 @@ export async function writePullRequestChecks(args: {
     // #FEED-392: a required name without a row yet (a partial write of a new
     // head's run) is not reported: never `success`, so the next read repairs.
     const requiredNames = args.required ?? rows.filter((row) => row.required).map((row) => row.name)
-    const after = headChecksState(rows, requiredNames)
+    const after = headChecksState(gatingRows(rows, requiredNames), requiredNames)
     if (after !== before) {
       await generateTxId(tx)
       await tx.update(pullRequests).set({ checksState: after, updatedAt: now }).where(eq(pullRequests.id, pr.id))
@@ -216,7 +217,8 @@ export async function writePullRequestChecks(args: {
     // #FEED-199 (fixture `wake`): a wake means the REQUIRED checks reported
     // a real outcome at this head; a cancelled run reports nothing.
     const required = args.required ?? new Set(rows.filter((row) => row.required).map((row) => row.name))
-    const wake = checksWakeState(rows, required)?.state ?? null
+    // #EXP-2857: a `github …` check neither fails nor delays the wake.
+    const wake = checksWakeState(gatingRows(rows, required), required)?.state ?? null
     return { before, after, headSha: args.headSha, applied: true, wake }
   })
   // Once per PR, head and state (postChecksWake dedupes), so every write that
@@ -384,11 +386,12 @@ export async function postChecksWake(args: {
       // Head-only: a line for a commit the rows no longer hold is stale.
       if (rows.length > 0 && rows.every((row) => row.headSha !== args.headSha)) return false
       const required = args.required ?? new Set(rows.filter((row) => row.required).map((row) => row.name))
-      const gated = checksWakeState(rows, required)?.gated ?? rows
+      const gating = gatingRows(rows, required)
+      const gated = checksWakeState(gating, required)?.gated ?? gating
       const failing = gated
         .filter((row) => isFailingCheck(row) && row.conclusion !== `cancelled`)
         .map((row) => ({ name: row.name, detailsUrl: row.detailsUrl }))
-      const body = checksWakeText(pr.number, args.state, failing)
+      const body = `${checksWakeText(pr.number, args.state, failing)}${mirrorWarning(rows, required)}`
       // #NEW-49: every session watching this PR's CI hears it too (once).
       // #EXP-2384: they stay for the next head; once per head and state.
       const watchers = await fireWatches(tx, {
@@ -778,7 +781,12 @@ async function repairOwnChecks(
   const headSha = knownHead || (await forge.readBranch(repo, row.head)) || row.headSha
   if (!headSha) return
   const { ownPullRequestChecks } = await import(`@/lib/ci/own-checks`)
-  const own = await ownPullRequestChecks(row.id, headSha)
+  const { repairMirrorChecks } = await import(`@/lib/ci/mirror-checks`)
+  const own = [
+    ...(await ownPullRequestChecks(row.id, headSha)),
+    // #EXP-2857: what GitHub's runners reported for the mirrored branch.
+    ...(await repairMirrorChecks(row.repositoryId, headSha, row.ciConfig)),
+  ]
   if (own.length === 0) {
     // No run of ours at the head: nothing known (an older head's rows go).
     await db.delete(pullRequestChecks).where(eq(pullRequestChecks.pullRequestId, row.id))
@@ -913,7 +921,7 @@ export async function pullRequestChecksBrief(
   const unsettled =
     pr?.checksState === `none` ||
     pr?.checksState === `pending` ||
-    (pr?.checksState === `success` && headChecksState(rows, requiredOf(rows)) === `pending`)
+    (pr?.checksState === `success` && headChecksState(gatingRows(rows, requiredOf(rows)), requiredOf(rows)) === `pending`)
   if (opts.repair !== false && pr && (LIVE_PR_STATES as readonly string[]).includes(pr.state) && unsettled) {
     await repairPullRequestChecks(pullRequestId)
     ;({ pr, rows } = await load())

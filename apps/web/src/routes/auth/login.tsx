@@ -76,7 +76,7 @@ export const Route = createFileRoute(`/auth/login`)({
   // (client_id, redirect_uri, ...) must survive router normalization.
   validateSearch: (
     search: Record<string, unknown>
-  ): { redirect?: string; error?: string } & Record<string, unknown> => ({
+  ): { redirect?: string; error?: string; password?: unknown } & Record<string, unknown> => ({
     ...search,
     redirect: sanitizeRedirectPath(search.redirect),
     // The native OAuth hop bounces failures here as `?error=<reason>`
@@ -99,7 +99,7 @@ type EmailMode = `otp` | `password`
 // in place into the one-time-code flow (or the password form on an instance
 // without mail, with its create-account toggle).
 function LoginPage() {
-  const { redirect: redirectTo, error: errorParam } = Route.useSearch()
+  const { redirect: redirectTo, error: errorParam, password: passwordParam } = Route.useSearch()
   const {
     passwordEnabled,
     signupEnabled,
@@ -117,10 +117,16 @@ function LoginPage() {
   // needs the same-origin-path clamp (re-applied here as sink-side defense).
   const destination = oauthResumeUrl || sanitizeRedirectPath(redirectTo)
   const nativeHandoff = destination === NATIVE_RETURN_PATH
-  const emailAvailable = emailOtpEnabled || passwordEnabled
-  const [step, setStep] = useState<Step>(`methods`)
+  // #EXP-1153: `?password` opens the password form even where password
+  // sign-in is off for everyone else: the server takes it only for the
+  // addresses of AUTH_PASSWORD_ALLOWLIST (lib/auth/password-allowlist.ts).
+  // Sign-up and "Forgot password?" keep following the instance's own switches.
+  const passwordLink = passwordParam !== undefined
+  const passwordShown = passwordEnabled || passwordLink
+  const emailAvailable = emailOtpEnabled || passwordShown
+  const [step, setStep] = useState<Step>(passwordLink ? `email` : `methods`)
   const [emailMode, setEmailMode] = useState<EmailMode>(
-    emailOtpEnabled ? `otp` : `password`
+    emailOtpEnabled && !passwordLink ? `otp` : `password`
   )
   const [mode, setMode] = useState<`signin` | `signup`>(`signin`)
   const isSignup =
@@ -564,7 +570,7 @@ function LoginPage() {
               >
                 All options
               </Button>
-              {emailOtpEnabled && passwordEnabled && (
+              {emailOtpEnabled && passwordShown && (
                 <Button
                   type="button"
                   variant="link"
