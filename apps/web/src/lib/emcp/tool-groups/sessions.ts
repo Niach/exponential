@@ -118,7 +118,7 @@ export function registerSessionTools(scope: ToolScope) {
   server.registerTool(
     `exponential_sessions_send`,
     {
-      description: `sessionId = message it (an idle/ended root resumes; an ended child: a note unless resume: true; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt). agentId = a team agent; appId = an app's editor. parentId = a child; neither = a new root (needs deviceId; text, issueIds, promptId, repositoryId, designSystemId; no wakeOn); it and wakeOn (sessions, pr:N CI[:closed], issue:X[:status], at:<ISO>, lane:<class> = lane.sh job granted) wake you. attachmentIds = upload/file ids; forwardAttachments = your message's. Never resend or wait.`,
+      description: `sessionId = message it (an idle/ended root resumes; an ended child: a note unless resume: true; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt). agentId = a team agent; appId = an app's editor. parentId = a child; neither = a new root (needs deviceId; no wakeOn); it and wakeOn (sessions, pr:N CI[:closed], issue:X[:status], at:<ISO>, lane:<class> = lane.sh job granted) wake you. attachmentIds = upload/file ids; forwardAttachments = your message's. computerUse: true = on, else off (never inherited). Never resend or wait.`,
       _meta: ALWAYS_LOAD_META,
       inputSchema: strictInput({
         teamId: uuidString.optional(),
