@@ -1171,6 +1171,17 @@ mod tests {
             self.cx.update(|_, cx| view.read(cx).surface().index_of(id).is_some())
         }
 
+        /// Whether the core laid `id` out disabled (its `disabled` prop
+        /// resolved from the data).
+        fn disabled(&mut self, id: &str) -> bool {
+            let view = self.open.view.clone();
+            self.cx.update(|_, cx| {
+                let v = view.read(cx);
+                let n = v.placed_nodes().iter().find(|n| n.id == id && !n.removed).unwrap_or_else(|| panic!("{id} shows"));
+                n.states.iter().any(|s| s == "disabled")
+            })
+        }
+
         fn extent(&mut self) -> (f32, f32, f32) {
             let view = self.open.view.clone();
             self.cx.update(|_, cx| view.read(cx).scroll_extent("body").expect("the body laid out"))
@@ -1488,15 +1499,54 @@ mod tests {
         assert_eq!(none.click("once"), None, "allowed with no body shown");
         // Why, in the policy's words: nothing to scroll here.
         assert_eq!(none.gate.cue(), sealed::act_words::TOO_SMALL);
+        // #403's read: the two-sentence cue never pushes the pinned actions
+        // off the card or the output; Deny still answers.
+        let (cx0, cy0, cw, ch) = none.frame("card");
+        for id in ["deny", "once", "session"] {
+            eprintln!("at 360: {id} disabled={} frame={:?} card={:?}", none.disabled(id), none.frame(id), (cx0, cy0, cw, ch));
+        }
+        assert!(none.disabled("once") && none.disabled("session"), "an allowing button looks live at 360");
+        assert!(!none.disabled("deny"), "deny looks held at 360");
+        let (x, y, w, h) = none.frame("deny");
+        assert!(x >= cx0 && y >= cy0 && x + w <= cx0 + cw && y + h <= cy0 + ch, "deny {:?} leaves the card {:?}", (x, y, w, h), (cx0, cy0, cw, ch));
+        assert!(x >= 0.0 && y >= 0.0 && x + w <= 1280.0 && y + h <= 360.0, "deny {:?} leaves the 1280x360 output", (x, y, w, h));
+        assert_eq!(none.click("deny"), Some(AnswerChoice::Deny), "deny at 360");
         let small = (1280.0, 600.0);
         let mut r = rig(&p, small, cx);
         let (_, viewport, content) = r.extent();
         assert!(content > viewport, "the body is taller than the card: {viewport} of {content}");
         assert!(r.gate.held());
+        // #403: while held, every allowing button looks held, Deny does not.
+        assert!(r.disabled("once") && r.disabled("session"), "an allowing button looks live while held");
+        assert!(!r.disabled("deny"), "deny waits");
         assert_eq!(r.click("once"), None, "allowed with why unseen");
         assert_eq!(r.gate.cue(), sealed::act_words::UNARMED, "room to scroll: the scroll cue");
         r.wheel(100_000.0);
         assert!(!r.gate.held());
+        assert!(!r.disabled("once") && !r.disabled("session"), "an allowing button stays greyed after the end");
+        assert!(!r.disabled("deny"));
+        // A session's use offers no Allow always: its binding is the check.
+        let document: Value = serde_json::from_str(SECRET).unwrap();
+        let mut bound = Vec::new();
+        fn walk(n: &Value, bound: &mut Vec<(String, Value)>) {
+            if let (Some(id), Some(_)) = (n["id"].as_str(), n.get("component")) {
+                bound.push((id.to_string(), n["props"]["disabled"].clone()));
+            }
+            let kids: Vec<&Value> = match n {
+                Value::Object(o) => o.values().collect(),
+                Value::Array(a) => a.iter().collect(),
+                _ => Vec::new(),
+            };
+            for c in kids {
+                walk(c, bound);
+            }
+        }
+        walk(&document["root"], &mut bound);
+        let of = |id: &str| bound.iter().find(|(i, _)| i == id).unwrap_or_else(|| panic!("{id} in SECRET")).1.clone();
+        for id in ["once", "session", "standing", "accept"] {
+            assert_eq!(of(id), json!({ "@path": "/held" }), "{id} is not held with the others");
+        }
+        assert_eq!(of("deny"), Value::Null, "deny is bound to wait");
         assert_eq!(r.click("once"), Some(AnswerChoice::Once));
         let mut plain = rig(&prompt(session(), Destination::Pipe), small, cx);
         assert!(!plain.gate.held(), "nothing read, nothing to wait for");
