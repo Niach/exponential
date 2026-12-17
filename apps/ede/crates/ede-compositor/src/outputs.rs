@@ -86,6 +86,11 @@ impl Ede {
         if fixed && transform.is_some() {
             return Err(format!("{name} cannot rotate (a nested window)"));
         }
+        // Before anything changes: a refused request changes nothing.
+        if change.scale.is_some_and(|s| !(0.5..=4.0).contains(&s)) {
+            return Err("scale must be between 0.5 and 4".into());
+        }
+        let sealed = self.sealed_places();
         let before = self.laid_out();
         if let Some(wanted) = change.mode {
             let mode = Self::find_mode(&output, wanted).ok_or_else(|| format!("{name} has no mode {}x{}@{}", wanted.0, wanted.1, wanted.2 as f64 / 1000.0))?;
@@ -97,9 +102,6 @@ impl Ede {
             }
         }
         if let Some(scale) = change.scale {
-            if !(0.5..=4.0).contains(&scale) {
-                return Err("scale must be between 0.5 and 4".into());
-            }
             output.change_current_state(None, None, Some(Scale::Fractional(scale)), None);
         }
         if let Some(t) = transform.filter(|t| *t != output.current_transform()) {
@@ -121,6 +123,7 @@ impl Ede {
         if let Some(primary) = change.primary {
             self.set_primary(&output, primary);
         }
+        self.sealed_prompts_moved(&sealed);
         self.output_changed(name.to_string());
         Ok(())
     }
@@ -189,8 +192,10 @@ impl Ede {
     /// The backend changed `output`'s mode under it (hotplug: a VM window
     /// resized, a monitor's new EDID): [`Self::relayout`].
     pub fn output_resized(&mut self, output: &Output) {
+        let sealed = self.sealed_places();
         let before = self.laid_out();
         self.relayout(&before);
+        self.sealed_prompts_moved(&sealed);
         self.output_changed(output.name());
     }
 

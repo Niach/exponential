@@ -98,6 +98,9 @@ pub(crate) enum ConsentEvent {
     Hashed { key: crate::consent::HashKey, hash: Result<[u8; 32], String> },
     /// The person's answer to the question `key`.
     Answered { key: Key, allowed: bool },
+    /// The compositor ended the prompt for `key`, the person said nothing
+    /// ([`ede_protocol::prompt::ended`]): refused, nothing remembered.
+    Ended { key: Key, why: String },
     /// Process `(pid, start)` checked against its signed binaries list
     /// ([`crate::signed::check`]) off the loop: the hellos waiting for it go
     /// on with its executable's `hash`.
@@ -1018,6 +1021,11 @@ impl Ede {
                 json(serde_json::Value::Null)
             }
             Request::ReloadConfig => {
+                // #EDE-322 (read): nor through the config file (the output
+                // settings it holds); the next reload or a hotplug applies them.
+                if self.sealed_prompt_kind() == Some(crate::virtual_input::Prompt::Press) {
+                    return Err(fail(ErrorCode::Conflict, "a sealed prompt is open: the config is reloaded once it is answered"));
+                }
                 self.reload_config().map_err(|e| fail(ErrorCode::Invalid, &e))?;
                 json(serde_json::Value::Null)
             }
@@ -1046,6 +1054,11 @@ impl Ede {
                     Some(t) => Some(crate::config::parse_transform(&t).ok_or_else(|| fail(ErrorCode::Invalid, &format!("transform is one of {}", crate::config::TRANSFORM_NAMES.join(", "))))?),
                     None => None,
                 };
+                // #EDE-322 (read): no program moves the outputs under a press
+                // prompt (the person's config and a hotplug still do).
+                if self.sealed_prompt_kind() == Some(crate::virtual_input::Prompt::Press) {
+                    return Err(fail(ErrorCode::Conflict, "a sealed prompt is open: the outputs change once it is answered"));
+                }
                 self.set_output(&name, &crate::outputs::OutputChange { mode, scale, position, transform, primary }).map_err(|e| fail(ErrorCode::Invalid, &e))?;
                 json(serde_json::Value::Null)
             }
@@ -1573,6 +1586,12 @@ impl Ede {
                 }
             }
             ConsentEvent::Answered { key, allowed } => self.consent_answered(key, allowed),
+            ConsentEvent::Ended { key, why } => {
+                if self.ipc.consent.open.as_ref().is_some_and(|open| *open == key) {
+                    self.ipc.consent.open = None;
+                }
+                self.consent_failed(&key, &why);
+            }
             ConsentEvent::Checked { pid, start, hash, passed } => {
                 match &passed {
                     Ok(()) => tracing::info!(pid, "a signed Exponential binary: computer use without asking"),
@@ -1643,11 +1662,18 @@ impl Ede {
             }
         };
         tracing::info!("the consent prompt asks the person: {}", asking.body);
-        self.ipc.consent.open = Some(key);
+        self.ipc.consent.open = Some(key.clone());
+        let events = self.consent_events();
         let question = ede_protocol::prompt::Consent::new(asking.title.clone(), asking.body.clone());
         let spawned = std::thread::Builder::new().name("ede-consent-prompt".into()).spawn(move || {
-            let allowed = ede_protocol::prompt::ask_consent(fd, &question).unwrap_or(false);
-            let _ = tx.send(allowed);
+            match ede_protocol::prompt::ask_consent(fd, &question) {
+                Err(e) if e.kind() == std::io::ErrorKind::ConnectionAborted => {
+                    let _ = events.send(ConsentEvent::Ended { key, why: e.to_string() });
+                }
+                answer => {
+                    let _ = tx.send(answer.unwrap_or(false));
+                }
+            }
         });
         if spawned.is_err() {
             tracing::error!("the consent prompt's watcher did not start");

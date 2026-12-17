@@ -400,6 +400,9 @@ impl Ede {
             let hit = map.layers().any(|l| l.wl_surface() == surface && (layer_origin(l).sealed || matches!(&self.lock, LockState::Sealed(s) if s.pid == layer_origin(l).pid)));
             hit
         })
+        // #EDE-322 (read): a sealed prompt waiting for an output is still one
+        // (no driver types into it, no input method grab holds its keys).
+        || self.prompts.homeless.iter().any(|l| l.alive() && l.wl_surface() == surface)
     }
 
     /// The lock's output went away: its surfaces move to an output that is

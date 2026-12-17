@@ -8,7 +8,8 @@
 //! words (`ede_protocol::prompt::screen_run`; only the run's label and the
 //! session's short id are the app's), is its asker and reads the answer
 //! itself. The reply waits: `{allowed}` or `{allowed: false, reason}`
-//! (`declined`, `busy`, `locked`, `unavailable`, `timeout`).
+//! (`declined`, `busy`, `locked`, `unavailable`, `timeout`,
+//! `display_changed`: the prompt's output changed under it, #EDE-322).
 //!
 //! - One open at a time, seat-wide (`conflict` while one is), none while
 //!   locked; armed like every press prompt (Ctrl+Alt+Delete,
@@ -66,6 +67,9 @@ pub const IDLE: Duration = Duration::from_secs(600);
 /// wait this long.
 pub const TAKEN_BACK_SESSION: Duration = Duration::from_secs(30);
 
+/// #EDE-322: the reason when the prompt's output changed under it.
+pub const DISPLAY_CHANGED: &str = "display_changed";
+
 /// An asker's waits after questions that ended unanswered, one step per
 /// such question, the last repeating.
 pub const BACKOFF: [Duration; 5] = [Duration::from_secs(3), Duration::from_secs(10), Duration::from_secs(30), Duration::from_secs(120), Duration::from_secs(600)];
@@ -122,6 +126,8 @@ pub struct ScreenRuns {
     pub taken_back: Vec<(SessionId, Option<RunId>, Instant)>,
     /// Askers backing off: the step reached and until when.
     pub backoff: Vec<(AskerKey, usize, Instant)>,
+    /// #EDE-322 (read): when the display last ended each asker's question.
+    pub display_ends: Vec<(AskerKey, Instant)>,
     /// A test's prompt answer instead of the prompt (`Some(yes)`); only
     /// code inside this process sets it.
     pub answer_with: Option<bool>,
@@ -155,6 +161,8 @@ impl ScreenRuns {
 
     fn answered(&mut self, asker: AskerKey) {
         self.backoff.retain(|(a, _, _)| *a != asker);
+        // #EDE-322 (read): the person's answer ends a run of display ends.
+        self.display_ends.retain(|(a, _)| *a != asker);
     }
 }
 
@@ -273,6 +281,23 @@ impl Ede {
                 self.screen_run.answered(pending.asker);
                 self.prompts.ended(prompt_asker, false, now);
                 screen_run::Answer::no("declined")
+            }
+            // A display change closed it: nobody's no. From the second in a
+            // row (each within a minute of the last) the asker backs off as
+            // after its own silence: moving outputs never re-asks at once.
+            (Some(DISPLAY_CHANGED), _) => {
+                self.screen_run.display_ends.retain(|(_, at)| now.saturating_duration_since(*at) < crate::prompts::DISPLAY_WINDOW);
+                // Ends within DISPLAY_SAME of the last are the same one.
+                if self.screen_run.display_ends.iter().any(|(a, at)| *a == pending.asker && now.saturating_duration_since(*at) < crate::prompts::DISPLAY_SAME) {
+                    return self.ipc_reply_later(pending.conn, pending.call, Ok(serde_json::to_value(screen_run::Answer::no(DISPLAY_CHANGED)).unwrap()));
+                }
+                let again = self.screen_run.display_ends.iter().any(|(a, _)| *a == pending.asker);
+                self.screen_run.display_ends.retain(|(a, _)| *a != pending.asker);
+                self.screen_run.display_ends.push((pending.asker, now));
+                if again {
+                    self.screen_run.unanswered(pending.asker, now);
+                }
+                screen_run::Answer::no(DISPLAY_CHANGED)
             }
             // The lock or logout closed it: not the asker's doing.
             (Some(why @ ("locked" | "logout")), _) => screen_run::Answer::no(if why == "logout" { "unavailable" } else { why }),
