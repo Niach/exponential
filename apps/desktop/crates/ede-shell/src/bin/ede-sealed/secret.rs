@@ -1473,7 +1473,14 @@ mod tests {
         if let ShownSubject::Use { facts, .. } = &mut p.subject {
             *facts = ede_secrets::policy::Facts { sources: (0..8).map(|i| format!("p{i}-wrapper")).collect(), more: 3, marked: false };
         }
-        let small = (1280.0, 360.0);
+        // At 1280x360 the body gets no room at all (0 of 372 px): nothing
+        // to scroll, so it stays held (fails closed).
+        let mut none = rig(&p, (1280.0, 360.0), cx);
+        assert_eq!(none.extent().1, 0.0, "the body has room at 360");
+        none.wheel(100_000.0);
+        assert!(none.gate.held());
+        assert_eq!(none.click("once"), None, "allowed with no body shown");
+        let small = (1280.0, 600.0);
         let mut r = rig(&p, small, cx);
         let (_, viewport, content) = r.extent();
         assert!(content > viewport, "the body is taller than the card: {viewport} of {content}");
