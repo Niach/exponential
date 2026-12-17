@@ -9,6 +9,9 @@ import {
 import { authDbFailureCount } from "@/lib/auth/db-failure-signal"
 import {
   apiKeySessionMetadata,
+  isApiKeySession,
+  isApiKeyToken,
+  presentedApiKey,
   type ApiKeyKind,
   type ApiKeyScope,
 } from "@/lib/auth/api-key-kind"
@@ -68,6 +71,26 @@ const sessionCache = new TtlPromiseCache<ResolvedCredential>({
 
 export function invalidateSessionCache(): void {
   sessionCache.clear()
+  cookieSessionIsKey.clear()
+}
+
+// #EXP-2864: a cookie session is a sign-in. One PK probe per session and TTL;
+// only "a sign-in" is kept.
+const cookieSessionIsKey = new TtlPromiseCache<boolean>({
+  ttlMs: SESSION_CACHE_TTL_MS,
+  maxEntries: 2_000,
+  retain: (isKey) => !isKey,
+})
+
+async function cookieBelongsToApiKey(session: NonNullable<Session>): Promise<boolean> {
+  if (isApiKeyToken(session.session?.token)) return true
+  const id = session.session?.id
+  if (!id) return false
+  try {
+    return await cookieSessionIsKey.get(`${session.user.id}\0${id}`, () => isApiKeySession(db, session))
+  } catch (err) {
+    throw new SessionResolveError(`Session lookup failed (api key probe)`, { cause: err })
+  }
 }
 
 // The auth chokepoint for the general API surface (tRPC, shape proxies,
@@ -129,29 +152,24 @@ function touchClientPlatform(request: Request, session: Session): void {
   if (client) touchUserClientPlatform(db, { userId, ...client })
 }
 
-// Matches the apiKey plugin's `customAPIKeyGetter` (lib/auth/index.ts): the
-// only two header forms that can resolve to an `expu_` key row. A mobile
-// session bearer never pays the scope probe.
-function carriesApiKey(authorization: string | null, apiKey: string | null) {
-  return Boolean(apiKey) || /^Bearer\s+expu_/i.test(authorization ?? ``)
-}
-
 async function resolveCredentialCore(
   request: Request
 ): Promise<ResolvedCredential> {
   const authorization = request.headers.get(`authorization`)
   const apiKey = request.headers.get(`x-api-key`)
   if (!authorization && !apiKey) {
-    // Cookie-only: never an api key (the plugin reads only the two token
-    // headers), so no scope probe and no caching — cookieCache covers it.
-    return { session: await getSessionBearerOnly(request), keyScope: null, keyKind: null }
+    // Cookie-only: the web app, a sign-in (an API key authenticates by
+    // header). No session caching — cookieCache covers it.
+    const session = await getSessionBearerOnly(request)
+    const signIn = session?.user && !(await cookieBelongsToApiKey(session)) ? session : null
+    return { session: signIn, keyScope: null, keyKind: null }
   }
   const cacheKey = createHash(`sha256`)
     .update(`${authorization ?? ``}\0${apiKey ?? ``}`)
     .digest(`base64url`)
   return sessionCache.get(cacheKey, async () => {
     const session = await getSessionBearerOnly(request)
-    if (!session?.user || !carriesApiKey(authorization, apiKey)) {
+    if (!session?.user || !presentedApiKey(request.headers)) {
       return { session, keyScope: null, keyKind: null }
     }
     let metadata

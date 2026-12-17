@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { auth } from "@/lib/auth"
+import { presentedApiKey } from "@/lib/auth/api-key-kind"
 import { withProxyAttestedClientIp } from "@/lib/auth/client-ip"
 import { guardMcpAuthorize } from "@/lib/auth/mcp-authorize-guard"
 import { withCurrentAuthPath } from "@/lib/auth/legacy-auth-paths"
@@ -31,12 +32,21 @@ function isBlockedCreemEndpoint(pathname: string): boolean {
 // endpoint; a member space's keys (its own and the agent keys minted through
 // it) reach none of them.
 async function refuseSpaceKey(request: Request): Promise<Response | null> {
-  const key = request.headers.get(`x-api-key`) ?? request.headers.get(`authorization`)?.match(/^Bearer\s+(expu_[^\s]+)$/i)?.[1]
-  if (!key) return null
+  if (!presentedApiKey(request.headers)) return null
   const { resolveMcpCredential } = await import(`@/lib/auth/resolve-bearer`)
   const resolved = await resolveMcpCredential(request).catch(() => undefined)
   if (resolved === undefined) return new Response(`Service Unavailable`, { status: 503, headers: { "retry-after": `5` } })
   return resolved.keyKind === `space` || resolved.keySpaceId ? new Response(`Forbidden`, { status: 403 }) : null
+}
+
+// Answers to an API key carry no cookie.
+async function withoutSessionForKeys(request: Request, answer: Promise<Response>): Promise<Response> {
+  const response = await answer
+  if (!presentedApiKey(request.headers)) return response
+  const headers = new Headers(response.headers)
+  headers.delete(`set-cookie`)
+  headers.delete(`set-auth-token`)
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 }
 
 async function handleGet(incoming: Request) {
@@ -70,8 +80,8 @@ async function handlePost(incoming: Request) {
 export const Route = createFileRoute(`/api/auth/$`)({
   server: {
     handlers: {
-      GET: ({ request }) => handleGet(request),
-      POST: ({ request }) => handlePost(request),
+      GET: ({ request }) => withoutSessionForKeys(request, handleGet(request)),
+      POST: ({ request }) => withoutSessionForKeys(request, handlePost(request)),
     },
   },
 })

@@ -9,6 +9,7 @@ import {
   teamMembers,
   teams,
 } from "@/db/schema"
+import { assertSignedIn } from "@/lib/auth/api-key-kind"
 import { auth } from "@/lib/auth"
 import { boardVisible } from "@/lib/board-visibility"
 import {
@@ -200,6 +201,7 @@ export const mcpGrantsRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
+      await assertSignedIn(ctx.db, ctx.session, `mcpGrants.consent`)
       assertConsentClient(input)
       const completeConsentOnce = () =>
         completeConsent(ctx, input.accept, input.oauthQuery, input.clientId)
@@ -280,6 +282,7 @@ export const mcpGrantsRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
+      await assertSignedIn(ctx.db, ctx.session, `mcpGrants.consent`)
       assertConsentClient(input)
       if (!input.accept) return completeConsent(ctx, false, input.oauthQuery, input.clientId)
       await assertKnownClient(input.clientId)
