@@ -41,6 +41,10 @@ pub(crate) enum Answer {
     /// Not asked: the desktop ended the yes itself (the screen locked, it
     /// sat idle, another turn of the session asked): ended, never retried.
     Withdrawn,
+    /// #EDE-322: the prompt's display changed under it and the desktop
+    /// ended it unanswered: nobody's no, it may be asked again (once: a
+    /// second in a row counts as [`Answer::Timeout`]).
+    DisplayChanged,
 }
 
 /// Who asks the person ([`Desktop`]; a stand-in in tests).
@@ -256,6 +260,7 @@ pub(crate) fn refusal(answer: &Answer) -> String {
         Answer::Unavailable(why) => format!("The person could not be asked for their screen: {why}. Nothing was done."),
         Answer::Closed => ENDED_THIS_TURN.to_string(),
         Answer::Withdrawn => WITHDRAWN.to_string(),
+        Answer::DisplayChanged => "The person's screen could not be asked just now: their display changed while the prompt was open, so nobody answered. Nothing was done; you may ask once more.".to_string(),
         Answer::Later(seconds) => format!("The person was asked for their screen too recently. Nothing was done; ask them in the chat, or try again in {seconds} s."),
     }
 }
@@ -403,7 +408,7 @@ pub(crate) mod tests {
 
     #[test]
     fn every_refusal_says_nothing_was_done() {
-        for answer in [Answer::Declined, Answer::Busy, Answer::Locked, Answer::Timeout, Answer::Unavailable("update eDE".into()), Answer::Later(9)] {
+        for answer in [Answer::Declined, Answer::Busy, Answer::Locked, Answer::Timeout, Answer::Unavailable("update eDE".into()), Answer::Later(9), Answer::DisplayChanged] {
             assert!(refusal(&answer).contains("Nothing was done"), "{answer:?}");
         }
         assert!(SPACE_ONLY.contains("nothing was asked"));
