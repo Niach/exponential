@@ -55,7 +55,17 @@ pub fn role() {
     let fd: i32 = std::env::var("WAYLAND_SOCKET").expect("WAYLAND_SOCKET").parse().unwrap();
     // SAFETY: the compositor handed this descriptor to this process.
     let mut wayland = super::Session::connect(unsafe { UnixStream::from_raw_fd(fd) });
-    let layer = wayland.layer("exponential-sealed", Anchor::Top | Anchor::Left | Anchor::Right, (0, 60), 0);
+    // `<role>+keyboard`: an Exclusive overlay that takes the keyboard (the
+    // person's Ctrl+Alt+Delete arms it), as the real prompt does.
+    let (role, keyboard) = match role.strip_suffix("+keyboard") {
+        Some(r) => (r.to_string(), true),
+        None => (role, false),
+    };
+    let layer = if keyboard {
+        wayland.keyboard_layer("exponential-sealed", wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer::Overlay, (300, 120), wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::KeyboardInteractivity::Exclusive)
+    } else {
+        wayland.layer("exponential-sealed", Anchor::Top | Anchor::Left | Anchor::Right, (0, 60), 0)
+    };
     wayland.draw_layer(&layer, RED);
     wayland.roundtrip();
     let (kind, fd, controllable) = channel.take_sealed_request().expect("the compositor started it for a prompt");

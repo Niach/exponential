@@ -73,6 +73,9 @@ pub fn init(event_loop: &mut EventLoop<'static, Ede>, state: &mut Ede) -> Result
             output.change_current_state(Some(mode), None, None, None);
             output.set_preferred(mode);
             smithay::desktop::layer_map_for_output(&output).arrange();
+            // #EDE-322: as a hotplug's resize: a sealed prompt on it ends or
+            // is disarmed before the next input event is dispatched.
+            state.output_resized(&output);
         }
         WinitEvent::Input(event) => state.process_input_event(event),
         WinitEvent::Redraw => {
