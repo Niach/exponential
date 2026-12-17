@@ -124,7 +124,7 @@ export interface EcodeHost {
   pullUrl(repo: ForgeRepo, number: number): string
   prs(repo: ForgeRepo): Promise<EcodePr[]>
   /** Records a new PR (with the `pr_opened` event: the row exists after this). */
-  recordOpened(repo: ForgeRepo, pr: { number: number; url: string; head: string; base: string; title: string; body: string | null; draft: boolean }): Promise<void>
+  recordOpened(repo: ForgeRepo, pr: { number: number; url: string; head: string; base: string; title: string; body: string | null; draft: boolean; issueIds?: string[] }): Promise<void>
   /** The forge's own fields of a PR (head/merged sha, title, body). */
   annotate(repo: ForgeRepo, number: number, patch: Partial<Pick<EcodePr, `headSha` | `mergedSha` | `title` | `body`>>): Promise<void>
   setDraft(repo: ForgeRepo, number: number, draft: boolean): Promise<void>
@@ -296,6 +296,7 @@ export function createEcodeForge(host: EcodeHost): Forge {
         title: args.title,
         body: args.body ?? null,
         draft: args.draft === true,
+        ...(args.issueIds ? { issueIds: args.issueIds } : {}),
       })
       return { number, url }
     },

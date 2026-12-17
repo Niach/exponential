@@ -521,13 +521,16 @@ fn register_device(
         .expect("defaults serialize cannot fail");
     // EXP-1196: the readiness block, always on register (once the doctor
     // probe has landed). NEW-78: its microphone row probes the OS, so it is
-    // added on the background executor.
-    let doctor = report.map(|report| coding::device_doctor::current(settings, data_dir, report));
+    // added on the background executor. #EXP-2868: so is the rest of it
+    // (`refresh_device_advertisement` registers from the UI thread, and the
+    // doctor reads the job queue under its lock).
+    let doctor_input = report.map(|report| (settings.clone(), report.clone()));
     let models_dir = data_dir.to_path_buf();
     executor
         .spawn(async move {
             // #EXP-2248: the Models report, always on register.
             let models = serde_json::to_value(etalk_engine::device_models::report(&models_dir)).ok();
+            let doctor = doctor_input.map(|(settings, report)| coding::device_doctor::current(&settings, &models_dir, &report));
             let doctor = doctor.and_then(|mut doctor| {
                 crate::device_readiness::add_voice_rows(&mut doctor, voice);
                 serde_json::to_value(doctor).ok()

@@ -154,6 +154,7 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
     Some(match name {
         "a-large-small" => ExpIcon::ALargeSmall,
         "activity" => ExpIcon::Activity,
+        "alarm-clock" => ExpIcon::AlarmClock,
         "anchor" => ExpIcon::Anchor,
         "archive" => ExpIcon::Archive,
         "archive-restore" => ExpIcon::ArchiveRestore,
@@ -171,9 +172,12 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "award" => ExpIcon::Award,
         "ban" => ExpIcon::Ban,
         "battery-charging" => ExpIcon::BatteryCharging,
+        "battery-full" => ExpIcon::BatteryFull,
+        "battery-low" => ExpIcon::BatteryLow,
         "battery-medium" => ExpIcon::BatteryMedium,
         "bell" => ExpIcon::Bell,
         "bell-off" => ExpIcon::BellOff,
+        "bike" => ExpIcon::Bike,
         "bluetooth" => ExpIcon::Bluetooth,
         "bold" => ExpIcon::Bold,
         "book-open" => ExpIcon::BookOpen,
@@ -190,6 +194,7 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "bug" => ExpIcon::Bug,
         "building" => ExpIcon::Building,
         "building-2" => ExpIcon::Building2,
+        "bus" => ExpIcon::Bus,
         "calculator" => ExpIcon::Calculator,
         "calendar" => ExpIcon::Calendar,
         "calendar-days" => ExpIcon::CalendarDays,
@@ -218,12 +223,18 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "clipboard-list" => ExpIcon::ClipboardList,
         "clock" => ExpIcon::Clock,
         "cloud" => ExpIcon::Cloud,
+        "cloud-fog" => ExpIcon::CloudFog,
+        "cloud-lightning" => ExpIcon::CloudLightning,
+        "cloud-rain" => ExpIcon::CloudRain,
+        "cloud-sun" => ExpIcon::CloudSun,
         "code" => ExpIcon::Code,
         "coffee" => ExpIcon::Coffee,
         "compass" => ExpIcon::Compass,
         "computer" => ExpIcon::Computer,
         "copy" => ExpIcon::Copy,
         "corner-down-right" => ExpIcon::CornerDownRight,
+        "corner-up-left" => ExpIcon::CornerUpLeft,
+        "corner-up-right" => ExpIcon::CornerUpRight,
         "cpu" => ExpIcon::Cpu,
         "credit-card" => ExpIcon::CreditCard,
         "crown" => ExpIcon::Crown,
@@ -356,6 +367,7 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "phone" => ExpIcon::Phone,
         "phone-incoming" => ExpIcon::PhoneIncoming,
         "phone-off" => ExpIcon::PhoneOff,
+        "pill" => ExpIcon::Pill,
         "pin" => ExpIcon::Pin,
         "pin-off" => ExpIcon::PinOff,
         "plane" => ExpIcon::Plane,
@@ -404,6 +416,7 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "sliders-horizontal" => ExpIcon::SlidersHorizontal,
         "smartphone" => ExpIcon::Smartphone,
         "smile" => ExpIcon::Smile,
+        "snowflake" => ExpIcon::Snowflake,
         "sparkles" => ExpIcon::Sparkles,
         "square" => ExpIcon::Square,
         "square-check" => ExpIcon::SquareCheck,
@@ -422,6 +435,11 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "tag" => ExpIcon::Tag,
         "target" => ExpIcon::Target,
         "terminal" => ExpIcon::Terminal,
+        "thermometer" => ExpIcon::Thermometer,
+        "thumbs-down" => ExpIcon::ThumbsDown,
+        "thumbs-up" => ExpIcon::ThumbsUp,
+        "timer" => ExpIcon::Timer,
+        "train-front" => ExpIcon::TrainFront,
         "trash-2" => ExpIcon::Trash2,
         "tree-pine" => ExpIcon::TreePine,
         "trending-up" => ExpIcon::TrendingUp,
@@ -429,6 +447,7 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "trophy" => ExpIcon::Trophy,
         "truck" => ExpIcon::Truck,
         "type" => ExpIcon::Type,
+        "umbrella" => ExpIcon::Umbrella,
         "undo-2" => ExpIcon::Undo2,
         "unlink" => ExpIcon::Unlink,
         "upload" => ExpIcon::Upload,
@@ -437,6 +456,7 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "user-plus" => ExpIcon::UserPlus,
         "user-x" => ExpIcon::UserX,
         "users" => ExpIcon::Users,
+        "utensils" => ExpIcon::Utensils,
         "video" => ExpIcon::Video,
         "volume-1" => ExpIcon::Volume1,
         "volume-2" => ExpIcon::Volume2,
@@ -445,6 +465,7 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "wallet" => ExpIcon::Wallet,
         "wifi" => ExpIcon::Wifi,
         "wifi-off" => ExpIcon::WifiOff,
+        "wind" => ExpIcon::Wind,
         "workflow" => ExpIcon::Workflow,
         "wrench" => ExpIcon::Wrench,
         "x" => ExpIcon::X,
@@ -645,6 +666,50 @@ pub const EVENT_RELATION_REMOVED: ExpIcon = ExpIcon::Unlink;
 pub const EVENT_STATUS_CHANGED: ExpIcon = ExpIcon::CircleDot;
 /// Registry concept `event-title-changed` -> Lucide `pencil`.
 pub const EVENT_TITLE_CHANGED: ExpIcon = ExpIcon::Pencil;
+/// Registry concept `everyday-alarm` -> Lucide `alarm-clock`.
+pub const EVERYDAY_ALARM: ExpIcon = ExpIcon::AlarmClock;
+/// Registry concept `everyday-battery` -> Lucide `battery-full`.
+pub const EVERYDAY_BATTERY: ExpIcon = ExpIcon::BatteryFull;
+/// Registry concept `everyday-battery-low` -> Lucide `battery-low`.
+pub const EVERYDAY_BATTERY_LOW: ExpIcon = ExpIcon::BatteryLow;
+/// Registry concept `everyday-bike` -> Lucide `bike`.
+pub const EVERYDAY_BIKE: ExpIcon = ExpIcon::Bike;
+/// Registry concept `everyday-bus` -> Lucide `bus`.
+pub const EVERYDAY_BUS: ExpIcon = ExpIcon::Bus;
+/// Registry concept `everyday-fog` -> Lucide `cloud-fog`.
+pub const EVERYDAY_FOG: ExpIcon = ExpIcon::CloudFog;
+/// Registry concept `everyday-food` -> Lucide `utensils`.
+pub const EVERYDAY_FOOD: ExpIcon = ExpIcon::Utensils;
+/// Registry concept `everyday-partly-sunny` -> Lucide `cloud-sun`.
+pub const EVERYDAY_PARTLY_SUNNY: ExpIcon = ExpIcon::CloudSun;
+/// Registry concept `everyday-pill` -> Lucide `pill`.
+pub const EVERYDAY_PILL: ExpIcon = ExpIcon::Pill;
+/// Registry concept `everyday-rain` -> Lucide `cloud-rain`.
+pub const EVERYDAY_RAIN: ExpIcon = ExpIcon::CloudRain;
+/// Registry concept `everyday-snow` -> Lucide `snowflake`.
+pub const EVERYDAY_SNOW: ExpIcon = ExpIcon::Snowflake;
+/// Registry concept `everyday-storm` -> Lucide `cloud-lightning`.
+pub const EVERYDAY_STORM: ExpIcon = ExpIcon::CloudLightning;
+/// Registry concept `everyday-temperature` -> Lucide `thermometer`.
+pub const EVERYDAY_TEMPERATURE: ExpIcon = ExpIcon::Thermometer;
+/// Registry concept `everyday-thumbs-down` -> Lucide `thumbs-down`.
+pub const EVERYDAY_THUMBS_DOWN: ExpIcon = ExpIcon::ThumbsDown;
+/// Registry concept `everyday-thumbs-up` -> Lucide `thumbs-up`.
+pub const EVERYDAY_THUMBS_UP: ExpIcon = ExpIcon::ThumbsUp;
+/// Registry concept `everyday-timer` -> Lucide `timer`.
+pub const EVERYDAY_TIMER: ExpIcon = ExpIcon::Timer;
+/// Registry concept `everyday-train` -> Lucide `train-front`.
+pub const EVERYDAY_TRAIN: ExpIcon = ExpIcon::TrainFront;
+/// Registry concept `everyday-turn-left` -> Lucide `corner-up-left`.
+pub const EVERYDAY_TURN_LEFT: ExpIcon = ExpIcon::CornerUpLeft;
+/// Registry concept `everyday-turn-right` -> Lucide `corner-up-right`.
+pub const EVERYDAY_TURN_RIGHT: ExpIcon = ExpIcon::CornerUpRight;
+/// Registry concept `everyday-u-turn` -> Lucide `undo-2`.
+pub const EVERYDAY_U_TURN: ExpIcon = ExpIcon::Undo2;
+/// Registry concept `everyday-umbrella` -> Lucide `umbrella`.
+pub const EVERYDAY_UMBRELLA: ExpIcon = ExpIcon::Umbrella;
+/// Registry concept `everyday-wind` -> Lucide `wind`.
+pub const EVERYDAY_WIND: ExpIcon = ExpIcon::Wind;
 /// Registry concept `guide-changes` -> Lucide `code`.
 pub const GUIDE_CHANGES: ExpIcon = ExpIcon::Code;
 /// Registry concept `media-fast-forward` -> Lucide `fast-forward`.
@@ -1279,6 +1344,28 @@ pub fn concept_by_name(name: &str) -> Option<ExpIcon> {
         "event-relation-removed" => EVENT_RELATION_REMOVED,
         "event-status-changed" => EVENT_STATUS_CHANGED,
         "event-title-changed" => EVENT_TITLE_CHANGED,
+        "everyday-alarm" => EVERYDAY_ALARM,
+        "everyday-battery" => EVERYDAY_BATTERY,
+        "everyday-battery-low" => EVERYDAY_BATTERY_LOW,
+        "everyday-bike" => EVERYDAY_BIKE,
+        "everyday-bus" => EVERYDAY_BUS,
+        "everyday-fog" => EVERYDAY_FOG,
+        "everyday-food" => EVERYDAY_FOOD,
+        "everyday-partly-sunny" => EVERYDAY_PARTLY_SUNNY,
+        "everyday-pill" => EVERYDAY_PILL,
+        "everyday-rain" => EVERYDAY_RAIN,
+        "everyday-snow" => EVERYDAY_SNOW,
+        "everyday-storm" => EVERYDAY_STORM,
+        "everyday-temperature" => EVERYDAY_TEMPERATURE,
+        "everyday-thumbs-down" => EVERYDAY_THUMBS_DOWN,
+        "everyday-thumbs-up" => EVERYDAY_THUMBS_UP,
+        "everyday-timer" => EVERYDAY_TIMER,
+        "everyday-train" => EVERYDAY_TRAIN,
+        "everyday-turn-left" => EVERYDAY_TURN_LEFT,
+        "everyday-turn-right" => EVERYDAY_TURN_RIGHT,
+        "everyday-u-turn" => EVERYDAY_U_TURN,
+        "everyday-umbrella" => EVERYDAY_UMBRELLA,
+        "everyday-wind" => EVERYDAY_WIND,
         "guide-changes" => GUIDE_CHANGES,
         "media-fast-forward" => MEDIA_FAST_FORWARD,
         "media-rewind" => MEDIA_REWIND,

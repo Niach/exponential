@@ -606,7 +606,7 @@ fn frame(subject: PromptSubject, n: u32, of: u32) -> serde_json::Value {
 }
 
 fn use_(consumer: Consumer, item: ShownItem, operation: Operation, destination: Destination, payload: Option<&str>) -> PromptSubject {
-    PromptSubject::Use { consumer, item, operation, destination, readable: operation.readable(), payload_sha256: payload.map(String::from) }
+    PromptSubject::Use { consumer, item, operation, destination, readable: operation.readable(), payload_sha256: payload.map(String::from), facts: Default::default() }
 }
 
 fn agent_fill() -> PromptSubject {
@@ -970,6 +970,101 @@ fn a_per_call_action_counts_only_once_its_whole_body_was_shown() {
     assert_eq!(wait_lines(&out, 2), [ede_protocol::prompt::DISPLAY_CHANGED, "done"]);
     wait("the ended prompt stayed", || layers(&r.h) == 0);
     let _ = (strip, actions, body);
+}
+
+/// #EXP-2791 (#403): a login an agent session was allowed for the session
+/// is asked again once its tree has read outside text; the real card names
+/// what it read first. Built through the policy: granted under no labels,
+/// then decided under eleven (eight shown, "and 3 more"). On a small output
+/// (1280x600) the body is taller than the card: `secret-use-reask-top` is
+/// what shows before scrolling, `secret-use-reask-end` the end; nothing but
+/// the person reaches it.
+#[test]
+#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+fn a_use_after_outside_text_is_asked_again_and_says_what_it_read() {
+    use ede_secrets::{
+        adapter::{ItemId, ItemKind},
+        audit::{Audit, FileHead, FileSink},
+        grants::{MemoryGrants, MemorySettings},
+        policy::{Answer, Approval, Catalog, Choice, Decision, ItemInfo, ItemRef, Label, Now, Policy, Request},
+    };
+    struct One(ItemInfo);
+    impl Catalog for One {
+        fn item(&self, item: &ItemRef) -> Option<ItemInfo> {
+            (*item == self.0.item).then(|| self.0.clone())
+        }
+        fn backend_name(&self, _: &BackendId) -> Option<String> {
+            Some("Passwords.kdbx".into())
+        }
+    }
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let state = tempfile::tempdir().unwrap();
+    let log = state.path().join("log");
+    let audit = Audit::open_files(FileSink::open(&log).unwrap(), FileHead::open(state.path().join("head"), &log).unwrap(), UnixTime(1_800_000_000)).unwrap();
+    let item = ItemRef { backend: BackendId("vault".into()), id: ItemId("e1".into()) };
+    let catalog = One(ItemInfo { item: item.clone(), name: "Hetzner".into(), kind: ItemKind::Login, folder: vec!["Work".into(), "Servers".into()] });
+    let (mut policy, seat) = Policy::new(Box::new(catalog), Box::new(MemorySettings::default()), Box::new(MemoryGrants::default()), audit).unwrap();
+    let now = Now::new(UnixTime(1_800_000_000), 100_000_000_000);
+    let agent = Consumer::from_channel("session", Some(OWNER), None).unwrap();
+    let login = || Request { item: item.clone(), operation: Operation::UseLogin, destination: Destination::Pipe, payload: Vec::new() };
+    let ask = |policy: &mut Policy, labels: &std::collections::BTreeSet<Label>| match policy.decide(&agent, &Default::default(), labels, login(), now) {
+        Decision::Ask { ticket } => ticket,
+        other => panic!("an ask: {other:?}"),
+    };
+    let first = ask(&mut policy, &Default::default());
+    let proof = seat.answered(&first, Answer::Use(Choice::Session));
+    assert!(matches!(policy.approve(first.ticket, first.digest, Choice::Session, proof, now), Ok(Approval::Granted { .. })));
+    assert!(matches!(policy.decide(&agent, &Default::default(), &Default::default(), login(), now), Decision::Allow { .. }), "the grant holds while nothing was read");
+    let read = ["calendar", "chat", "docs", "forum", "issues", "mail", "notes", "sheets", "tickets", "web", "wiki"].into_iter().map(|p| Label::untrusted(&format!("{p}-wrapper"))).collect();
+    let again = ask(&mut policy, &read);
+    let PromptSubject::Use { facts, .. } = &again.subject else { panic!("a use") };
+    assert_eq!((facts.sources.len(), facts.more), (8, 3));
+
+    let mut r = rig_at((1280, 600));
+    let out = r.dir.path().join("answers");
+    let request = serde_json::from_slice(&sealed::approve_frame(&again, Some(Position { index: 1, of: 1 }))).unwrap();
+    start_asker(&r.h, &Plan { mode: "approve".into(), requests: vec![request], out: out.clone() });
+    let top = settled(&r);
+    picture(&r.h, "secret-use-reask-top");
+    let bounds = card(&r.before, &top);
+    assert!(bounds.1 > 8 && bounds.3 < 600 - 8, "the card runs off the screen: {bounds:?}");
+    nothing_else_reaches(&mut r, bounds, &out, 0);
+    let body = ((bounds.0 + bounds.2) / 2, (bounds.1 + bounds.3) / 2);
+    wheel(&r.h, body, 4000.0);
+    let end = settled(&r);
+    assert!((bounds.1..bounds.3).any(|y| end.at(body.0 - 100, y) != top.at(body.0 - 100, y)), "the body fits: nothing to scroll");
+    picture(&r.h, "secret-use-reask-end");
+    tap(&r.h, KEY_ESC);
+    assert_eq!(wait_lines(&out, 2), [r#"{"choice":"deny","n":1,"valid":true,"window":""}"#, "done"]);
+    drop(r);
+    // #403's read: at 1280x360 the body still shows one line to scroll
+    // (`secret-use-reask-360`); at 1280x350 it has no room for one and the
+    // card says the screen is too small (`secret-use-reask-too-small`).
+    // Both keep the card, with every button, on the screen.
+    for (height, name) in [(360, "secret-use-reask-360"), (350, "secret-use-reask-too-small")] {
+        let mut r = rig_at((1280, height));
+        let out = r.dir.path().join("answers");
+        let request = serde_json::from_slice(&sealed::approve_frame(&again, Some(Position { index: 1, of: 1 }))).unwrap();
+        start_asker(&r.h, &Plan { mode: "approve".into(), requests: vec![request], out: out.clone() });
+        let small = settled(&r);
+        picture(&r.h, name);
+        let bounds = card(&r.before, &small);
+        assert!(bounds.1 >= 0 && bounds.3 <= height, "the card runs off the screen at {height}: {bounds:?}");
+        nothing_else_reaches(&mut r, bounds, &out, 0);
+        tap(&r.h, KEY_ESC);
+        assert_eq!(wait_lines(&out, 2), [r#"{"choice":"deny","n":1,"valid":true,"window":""}"#, "done"]);
+    }
+    // The lead's fail-closed case: at 1280x300 header, gaps and footer no
+    // longer fit (`secret-use-reask-300`): held, the too-small line, the
+    // buttons below the card; Escape still answers Deny.
+    let r = rig_at((1280, 300));
+    let out = r.dir.path().join("answers");
+    let request = serde_json::from_slice(&sealed::approve_frame(&again, Some(Position { index: 1, of: 1 }))).unwrap();
+    start_asker(&r.h, &Plan { mode: "approve".into(), requests: vec![request], out: out.clone() });
+    settled(&r);
+    picture(&r.h, "secret-use-reask-300");
+    tap(&r.h, KEY_ESC);
+    assert_eq!(wait_lines(&out, 2), [r#"{"choice":"deny","n":1,"valid":true,"window":""}"#, "done"]);
 }
 
 /// The call of `packages/ede/fixtures/secrets-act.json`'s `prompt`, as the

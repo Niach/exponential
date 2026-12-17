@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-2588 / #EXP-2579 (2026-12-08): WHAT `exponential_sessions {op: \"get\"}` ANSWERS. On busy trees the old answer (every column of the root and of every child, every PR row with its body, the whole Guide, 20 messages with their cards) passed the agent's tool-result limit on half of the MacBook's calls (median 158k chars, max 2.09M; `{messages: 0}` on one tree still 432,377). ARGUMENTS: `id` (any session of the tree; omitted = your own root), `view` (`digest` = the DEFAULT for a call from a session (the X-Exp-Session-Id header: an agent reading into its context), `full` = the old shape and the default for every other caller (an app's action, the CLI, a connector), so no shipped client reads a new shape), `fields` (`full` only: the top-level keys to keep, each one of `fullKeys`; omitted = all), `messages` (how many of the tree's newest messages, default `defaultMessages` in the digest and `fullDefaultMessages` in `full`, at most `maxMessages`; 0 = none), `before` (a message id: the page of messages OLDER than it; the answer's `messagesBefore` names the next page's `before` when the page was full). THE DIGEST (`digestKeys`, in this order): `root` and each of `children` keep only `sessionKeys` (`children` also `childKeys`), `issues` keep `issueKeys`, `pullRequests` keep `pullRequestKeys` (never the body), `results` = the number of the Guide's entries (the Guide itself is `view: full, fields: [\"guide\"]`), `messages` keep `messageKeys` with `card` reduced to `{kind}` (null without one) unless its kind is one of `wholeCardKinds` (an answerable card: the desktop gateway, the phones' app hosts and an `answer` read the open question or plan out of this very answer, sealed parts included), and a body clipped to `bodyMax` characters plus `…` — except a SEALED body (`sealedPrefix`), which is kept whole: the device opens it for the agent and a clipped one could not be opened. A key absent from a row stays absent (never null-filled). THE SIZE CAP (both views of a call from a session; another caller's answer is never cut): an answer whose JSON passes `maxChars` drops its OLDEST messages one by one, then (still over) the children past the first `minChildren` from the END of the list (the newest), until it fits; `omitted` = `{messages, children}` counts of what went (absent when nothing did) and `note` = `copy.trimmed`. `url` (the tree's page) rides on the answer as before. The digest keeps every child's `id`, `parentId`, `rootId`: the desktop gateway learns a tree's session -> root map from it (mcp_gateway.rs `learn`). `cases` lock `sessionTreeView` (the pure shaping, packages/emcp/src/sessions-get.ts): input tree + options -> answer.",
+  "$comment": "#EXP-2588 / #EXP-2579 (2026-12-08): WHAT `exponential_sessions {op: \"get\"}` ANSWERS. On busy trees the old answer (every column of the root and of every child, every PR row with its body, the whole Guide, 20 messages with their cards) passed the agent's tool-result limit on half of the MacBook's calls (median 158k chars, max 2.09M; `{messages: 0}` on one tree still 432,377). ARGUMENTS: `id` (any session of the tree; omitted = your own root), `view` (`digest` = the DEFAULT for a call from a session (the X-Exp-Session-Id header: an agent reading into its context), `full` = the old shape and the default for every other caller (an app's action, the CLI, a connector), so no shipped client reads a new shape), `fields` (`full` only: the top-level keys to keep, each one of `fullKeys`; omitted = all), `messages` (how many of the tree's newest messages, default `defaultMessages` in the digest and `fullDefaultMessages` in `full`, at most `maxMessages`; 0 = none), `before` (a message id: the page of messages OLDER than it; the answer's `messagesBefore` names the next page's `before` when the page was full). THE DIGEST (`digestKeys`, in this order): `root` and each of `children` keep only `sessionKeys` (`children` also `childKeys`), `issues` keep `issueKeys`, `pullRequests` keep `pullRequestKeys` (never the body), `results` = the number of the Guide's entries plus the tree's `resultCards` (#FEED-406: the server's count of the session-authored cards the Results tab shows, results-tab.json `isResultCard`; a shown picture is a result, so an agent that uploaded its pictures never reads 0; the Guide itself is `view: full, fields: [\"guide\"]`), `messages` keep `messageKeys` with `card` reduced to `{kind}` (null without one) unless its kind is one of `wholeCardKinds` (an answerable card: the desktop gateway, the phones' app hosts and an `answer` read the open question or plan out of this very answer, sealed parts included), and a body clipped to `bodyMax` characters plus `…` — except a SEALED body (`sealedPrefix`), which is kept whole: the device opens it for the agent and a clipped one could not be opened. A key absent from a row stays absent (never null-filled). THE SIZE CAP (both views of a call from a session; another caller's answer is never cut): an answer whose JSON passes `maxChars` drops its OLDEST messages one by one, then (still over) the children past the first `minChildren` from the END of the list (the newest), until it fits; `omitted` = `{messages, children}` counts of what went (absent when nothing did) and `note` = `copy.trimmed`. `url` (the tree's page) rides on the answer as before. The digest keeps every child's `id`, `parentId`, `rootId`: the desktop gateway learns a tree's session -> root map from it (mcp_gateway.rs `learn`). `cases` lock `sessionTreeView` (the pure shaping, packages/emcp/src/sessions-get.ts): input tree + options -> answer.",
   "defaultMessages": 10,
   "fullDefaultMessages": 20,
   "maxMessages": 100,
@@ -300,6 +300,37 @@
             "answeredAt": null
           }
         ]
+      }
+    },
+    {
+      "name": "results counts the tree's result cards next to the Guide",
+      "options": {
+        "view": "digest"
+      },
+      "tree": {
+        "root": {
+          "id": "r"
+        },
+        "issues": [],
+        "pullRequests": [],
+        "guide": [
+          {
+            "label": "g"
+          }
+        ],
+        "resultCards": 3,
+        "children": [],
+        "messages": []
+      },
+      "expected": {
+        "root": {
+          "id": "r"
+        },
+        "issues": [],
+        "pullRequests": [],
+        "results": 4,
+        "children": [],
+        "messages": []
       }
     },
     {
