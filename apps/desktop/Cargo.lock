@@ -4340,6 +4340,7 @@ dependencies = [
  "engine",
  "etalk",
  "etalk-engine",
+ "eui-core",
  "eui-motion",
  "flume 0.11.1",
  "genui-local",

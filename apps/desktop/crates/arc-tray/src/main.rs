@@ -232,6 +232,7 @@ impl Tray {
         self.paint_popup(cx);
         let height = self.height("tray");
         let (kind, bounds) = place(at, size(px(POPUP_WIDTH), px(height)), cx);
+        log::info!("TEMP popup at {at:?} -> {bounds:?}");
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: None,
