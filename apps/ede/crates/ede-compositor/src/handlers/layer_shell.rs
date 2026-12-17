@@ -90,6 +90,9 @@ impl Ede {
             let layer = map.layer_for_surface(&root, WindowSurfaceType::TOPLEVEL).cloned();
             layer
         })
+        // #EDE-322 (read): a sealed prompt whose output went away keeps the
+        // keyboard and stays a prompt while it waits for another.
+        .or_else(|| self.prompts.homeless.iter().find(|l| l.alive() && *l.wl_surface() == root).cloned())
     }
 
     /// The Exclusive prompt that holds the keyboard, if one does (#EDE-82:
@@ -102,7 +105,7 @@ impl Ede {
 
     /// #EDE-322 (PR C): the sealed prompt that holds the keyboard (taken at
     /// once, or on the person's click), if one does.
-    pub(crate) fn sealed_prompt_with_keyboard(&self) -> Option<LayerSurface> {
+    pub fn sealed_prompt_with_keyboard(&self) -> Option<LayerSurface> {
         let focus = self.desk.seat.get_keyboard()?.current_focus().filter(|f| f.alive())?;
         let root = self.popups.find_popup(&focus).and_then(|p| smithay::desktop::find_popup_root_surface(&p).ok()).unwrap_or(focus);
         self.layer_for(&root).filter(is_sealed_prompt)
@@ -140,6 +143,8 @@ impl Ede {
             let found = [Layer::Overlay, Layer::Top].into_iter().find_map(|on| map.layers_on(on).rev().find(|l| Some(crate::sealed::layer_origin(l).pid) != lock_pid && shows_exclusive(l)).cloned());
             found
         });
+        // #EDE-322 (read): or one that waits for an output.
+        let prompt = prompt.or_else(|| self.prompts.homeless.iter().find(|l| l.alive() && Some(crate::sealed::layer_origin(l).pid) != lock_pid && shows_exclusive(l)).cloned());
         if let Some(layer) = prompt {
             layer_focus(&layer).taken.store(true, std::sync::atomic::Ordering::Relaxed);
             self.focus_layer(layer.wl_surface().clone(), SERIAL_COUNTER.next_serial());
@@ -233,6 +238,10 @@ impl WlrLayerShellHandler for Ede {
             self.restore_focus_after_layer(&layer);
             // #EDE-266: a space driven through this layer lets the person's hand go.
             self.space_view_layer_gone();
+        } else if let Some(i) = self.prompts.homeless.iter().position(|l| l.layer_surface() == &surface) {
+            // #EDE-322: a prompt that waited for an output closed.
+            let layer = self.prompts.homeless.remove(i);
+            self.restore_focus_after_layer(&layer);
         }
     }
 }

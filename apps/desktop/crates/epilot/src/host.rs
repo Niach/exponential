@@ -654,6 +654,10 @@ pub(crate) struct Hosts {
     backoff: Mutex<HashMap<String, (Instant, Duration)>>,
     /// #EXP-2804: the last question on this host, any session's.
     last_ask: Mutex<Option<Instant>>,
+    /// #EDE-322: the sessions whose last question the desktop ended
+    /// because its display changed; a second such end in a row counts as
+    /// an unanswered prompt.
+    display_changed: Mutex<HashSet<String>>,
     /// #EXP-2804: per session, the id of the last turn whose yes the
     /// desktop keeps parked for the chat's next turn
     /// ([`screen_run::carries_over`]).
@@ -1082,6 +1086,23 @@ impl Hosts {
         if !(continues.is_some() && answer == Answer::Allowed) {
             *self.last_ask.lock().unwrap() = Some(Instant::now());
         }
+        // A display change ends a question unanswered: ask again once; a
+        // second in a row is a prompt nobody answered (its wait, closed
+        // for the turn), never a loop.
+        let answer = {
+            let mut changed = self.display_changed.lock().unwrap();
+            match answer {
+                Answer::DisplayChanged if !changed.insert(session_id.to_string()) => {
+                    changed.remove(session_id);
+                    Answer::Timeout
+                }
+                Answer::DisplayChanged => Answer::DisplayChanged,
+                other => {
+                    changed.remove(session_id);
+                    other
+                }
+            }
+        };
         let refused = matches!(answer, Answer::Declined | Answer::Timeout);
         let kept = {
             let mut screens = self.screens.lock().unwrap();
@@ -2320,6 +2341,28 @@ mod tests {
         rested(&hosts);
         assert!(hosts.person_gate("app", "EXP-2").is_none());
         assert_eq!(fake.continued.lock().unwrap().last().cloned().unwrap(), None, "it asks anew");
+    }
+
+    /// #EDE-322: a question the desktop ended because its display changed
+    /// is nobody's no: the run may ask once more; a second such end in a
+    /// row counts as a prompt nobody answered (closed for the turn, a wait).
+    #[test]
+    fn a_display_change_is_asked_again_once_never_in_a_loop() {
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::DisplayChanged, Answer::DisplayChanged, Answer::DisplayChanged, Answer::Allowed]));
+        hosts.admit("moved", Target::Person);
+        crate::set_run_origin("moved", "from your account", true);
+        hosts.turn_prompt("moved", screen_run::Opener::Own);
+        let first = hosts.person_gate("moved", "EXP-1").expect("not allowed");
+        assert_eq!(text(&first), screen_run::refusal(&Answer::DisplayChanged), "nobody's no");
+        rested(&hosts);
+        let second = hosts.person_gate("moved", "EXP-1").expect("not allowed");
+        assert_eq!(text(&second), screen_run::refusal(&Answer::Timeout), "a second in a row: unanswered");
+        assert_eq!(asked(&fake), 2);
+        rested(&hosts);
+        let third = hosts.person_gate("moved", "EXP-1").expect("closed for the turn");
+        assert_eq!(asked(&fake), 2, "not asked again in the turn");
+        assert!(!text(&third).is_empty());
+        assert!(hosts.backoff.lock().unwrap().contains_key("moved"), "it waits like an unanswered prompt");
     }
 
     /// The person's own chat with a yes parked by its last turn.
