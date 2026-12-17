@@ -1183,14 +1183,14 @@ mod tests {
             self.cx.update(|_, cx| view.read(cx).surface().index_of(id).is_some())
         }
 
-        /// Whether the core laid `id` out disabled (its `disabled` prop
-        /// resolved from the data).
+        /// Whether `id` is laid out disabled: its `disabled` prop as
+        /// resolved from the data (this path puts no "disabled" state).
         fn disabled(&mut self, id: &str) -> bool {
             let view = self.open.view.clone();
             self.cx.update(|_, cx| {
                 let v = view.read(cx);
                 let n = v.placed_nodes().iter().find(|n| n.id == id && !n.removed).unwrap_or_else(|| panic!("{id} shows"));
-                n.states.iter().any(|s| s == "disabled")
+                n.props.get("disabled").and_then(Value::as_bool) == Some(true) || n.states.iter().any(|s| s == "disabled")
             })
         }
 
@@ -1502,10 +1502,10 @@ mod tests {
         if let ShownSubject::Use { facts, .. } = &mut p.subject {
             *facts = ede_secrets::policy::Facts { sources: (0..8).map(|i| format!("p{i}-wrapper")).collect(), more: 3, marked: false };
         }
-        // At 1280x360 the body gets no room at all (0 of 372 px): nothing
-        // to scroll, so it stays held (fails closed).
+        // At 1280x360 the body gets no room for one line: nothing to
+        // scroll, so it stays held (fails closed).
         let mut none = rig(&p, (1280.0, 360.0), cx);
-        assert_eq!(none.extent().1, 0.0, "the body has room at 360");
+        assert!(none.extent().1 < ONE_LINE, "the body has room for a line at 360");
         none.wheel(100_000.0);
         assert!(none.gate.held());
         assert_eq!(none.click("once"), None, "allowed with no body shown");
@@ -1602,36 +1602,91 @@ mod tests {
         assert_eq!(plain.click("once"), Some(AnswerChoice::Once));
     }
 
-    /// #403's read: every offered button lies inside the card and the
-    /// output, the actions wrapping inside the pinned footer, for a held
-    /// and an unheld prompt and for the longest set of buttons (every
-    /// offer on); Deny is never disabled and stays first.
+    /// A change of the policy, as the policy shows it.
+    fn change_prompt() -> ShownPrompt {
+        let subject = PromptSubject::Change { change: Change::SetSetting { scope: Scope::Folder { backend: ede_secrets::adapter::BackendId("vault".into()), path: vec!["Work".into(), "Servers".into()] }, setting: Some(Setting::Ask) }, item: None, readable: None };
+        let mut p = Prompt { ticket: TicketId([1; 32]), subject, nonce: Nonce([2; 32]), expires: UnixTime(1), digest: Digest([0; 32]) };
+        p.digest = p.compute_digest();
+        ShownPrompt::from_frame(&sealed::approve_frame(&p, Some(Position { index: 1, of: 3 }))).unwrap().0
+    }
+
+    fn id_of(choice: AnswerChoice) -> String {
+        serde_json::to_value(choice).unwrap().as_str().unwrap().to_string()
+    }
+
+    /// #403's read: the six-button set cannot occur. No consumer, operation
+    /// or action is ever offered both Allow for this session and Allow
+    /// always (and a use never Refuse or Accept).
+    #[test]
+    fn no_prompt_offers_both_session_and_standing() {
+        use ede_secrets::policy::{act_choice_offered, choice_offered, Choice, TargetKind};
+        let ops = [Operation::UseLogin, Operation::UseTotp, Operation::UsePasskey, Operation::Sign, Operation::Reveal, Operation::GrantCreate, Operation::GrantRevoke];
+        for (session, package) in [(true, false), (false, true), (false, false)] {
+            for op in ops {
+                assert!(!(choice_offered(Choice::Session, op, session, package) && choice_offered(Choice::Standing, op, session, package)), "{op:?} session={session} package={package}");
+            }
+            for per_call in [false, true] {
+                for kind in [TargetKind::Room, TargetKind::Person, TargetKind::Repository, TargetKind::Account, TargetKind::Url, TargetKind::None] {
+                    assert!(!act_choice_offered(Choice::Standing, session, per_call, kind), "an action offers Allow always");
+                }
+            }
+        }
+        for p in offered_prompts().into_iter().map(|(_, p)| p) {
+            let offered = p.offered();
+            assert!(!(offered.contains(&AnswerChoice::Session) && offered.contains(&AnswerChoice::Standing)), "{offered:?}");
+        }
+    }
+
+    /// Every set of buttons the policy offers: a use by a session, a
+    /// package and the person; an action per call and not; a change.
+    fn offered_prompts() -> Vec<(&'static str, ShownPrompt)> {
+        let package = Consumer::from_channel("package", Some("hetzner-wrapper"), Some("aaaa1111")).unwrap();
+        let person = Consumer::from_channel("person", None, None).unwrap();
+        vec![
+            ("use by a session", prompt(session(), Destination::Pipe)),
+            ("use by a package", prompt(package, Destination::Pipe)),
+            ("use by the person", prompt(person, Destination::Pipe)),
+            ("action per call", act_prompt("Table for two at 8?", true)),
+            ("action", act_prompt("Table for two at 8?", false)),
+            ("change", change_prompt()),
+        ]
+    }
+
+    /// #403's read: for each set of buttons the policy offers, held and
+    /// not, at 360, 600 and 800, every offered button lies inside the card
+    /// and the output, the actions wrapping inside the pinned footer; Deny
+    /// or Refuse comes first and is never disabled.
     #[gpui::test]
     fn every_button_lies_inside_the_card_and_the_output(cx: &mut TestAppContext) {
-        let ids = ["deny", "refuse", "once", "session", "standing", "accept"];
+        let all = ["deny", "refuse", "once", "session", "standing", "accept"];
         let mut faults = Vec::new();
-        for (w, h) in [(1280.0, 360.0), (1280.0, 600.0), LAPTOP] {
-            for (name, p) in [("held", reask()), ("unheld", prompt(session(), Destination::Pipe))] {
-                for longest in [false, true] {
+        let mut sets = Vec::new();
+        for (name, p) in offered_prompts() {
+            let offered: Vec<String> = p.offered().into_iter().map(id_of).collect();
+            sets.push(offered.clone());
+            for (w, h) in [(1280.0, 360.0), (1280.0, 600.0), LAPTOP] {
+                for held in [false, true] {
                     let mut r = rig(&p, (w, h), cx);
-                    if longest {
+                    if held && !r.gate.held() {
+                        // Held as a waiting prompt is, with the longest cue.
                         let open = &r.open;
-                        r.app.update(|cx| super::super::set(open, "/offer", json!({ "deny": true, "refuse": true, "once": true, "session": true, "standing": true, "accept": true }), cx));
+                        r.app.update(|cx| {
+                            super::super::set(open, "/held", json!(true), cx);
+                            super::super::set(open, "/unread", json!(sealed::act_words::TOO_SMALL), cx);
+                        });
                         r.settle();
                     }
-                    let case = format!("{name}{} at {w}x{h}", if longest { " (every button)" } else { "" });
+                    let case = format!("{name} ({}) at {w}x{h}", if held { "held" } else { "as it comes" });
                     let card = r.frame("card");
-                    let (header, footer, actions) = (r.frame("header"), r.frame("footer"), r.frame("actions"));
-                    eprintln!("{case}: held={} card={card:?} header={header:?} body={:?} footer={footer:?} actions={actions:?}", r.gate.held(), r.extent());
+                    eprintln!("{case}: gate held={} card={card:?} header={:?} body={:?} footer={:?} actions={:?}", r.gate.held(), r.frame("header"), r.extent(), r.frame("footer"), r.frame("actions"));
                     let (cx0, cy0, cw, ch) = card;
-                    let mut first = None;
-                    for id in ids {
-                        if !r.has(id) {
-                            continue;
-                        }
+                    let shown: Vec<&str> = all.into_iter().filter(|id| r.has(id)).collect();
+                    if shown != offered.iter().map(String::as_str).collect::<Vec<_>>() {
+                        faults.push(format!("{case}: shows {shown:?}, offered {offered:?}"));
+                    }
+                    for id in &shown {
                         let (x, y, bw, bh) = r.frame(id);
                         eprintln!("{case}: {id} disabled={} frame={:?}", r.disabled(id), (x, y, bw, bh));
-                        first.get_or_insert(id);
                         if !(x >= cx0 - 0.5 && y >= cy0 - 0.5 && x + bw <= cx0 + cw + 0.5 && y + bh <= cy0 + ch + 0.5) {
                             faults.push(format!("{case}: {id} {:?} leaves the card {card:?}", (x, y, bw, bh)));
                         }
@@ -1639,15 +1694,21 @@ mod tests {
                             faults.push(format!("{case}: {id} {:?} leaves the output", (x, y, bw, bh)));
                         }
                     }
-                    if r.disabled("deny") {
-                        faults.push(format!("{case}: deny is disabled"));
+                    match shown.first() {
+                        Some(&first) if first == "deny" || first == "refuse" => {
+                            if r.disabled(first) {
+                                faults.push(format!("{case}: {first} is disabled"));
+                            }
+                        }
+                        other => faults.push(format!("{case}: {other:?} comes first")),
                     }
-                    if first != Some("deny") {
-                        faults.push(format!("{case}: {first:?} comes before deny"));
+                    if held && shown.iter().any(|id| !matches!(*id, "deny" | "refuse") && !r.disabled(id)) {
+                        faults.push(format!("{case}: an allowing button looks live while held"));
                     }
                 }
             }
         }
+        eprintln!("offered sets: {sets:?}");
         assert!(faults.is_empty(), "{}", faults.join("\n"));
     }
 }
