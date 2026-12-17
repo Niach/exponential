@@ -1058,7 +1058,9 @@ export const repositoriesRouter = router({
     .mutation(async ({ ctx, input }) => {
       const { createEcodeRepository } = await import(`@/lib/ecode/repos`)
       const { sync, ...create } = input
-      const row = await createEcodeRepository(ctx.session.user.id, sync ? { ...create, mirrorUrl: null } : create)
+      // A mirror of its own deploy token needs no connection.
+      const mirrorNext = sync?.mode === `mirror` && !sync.token ? sync.url?.trim() : null
+      const row = await createEcodeRepository(ctx.session.user.id, sync ? { ...create, mirrorUrl: null, mirrorNext } : create)
       if (sync) {
         const { setRepositorySync } = await import(`@/lib/ecode/sync`)
         await setRepositorySync(ctx.session.user.id, { repositoryId: row.id, ...sync })

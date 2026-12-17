@@ -622,6 +622,7 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
       .update(repositories)
       .set({ provider: `ecode`, sync: { mode: `mirror`, url: `https://github.com/${target}.git` } })
       .where(eq(repositories.id, w.repoId))
+    await db.insert(repositories).values({ teamId: w.teamId, fullName: target, providerConfig: { installationId: 1 } })
     const github = new Map<string, TrainCheck[]>()
     const githubTokens: Array<string | null | undefined> = []
     const mirror = partialForgeForTests({
@@ -670,6 +671,7 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
       .update(repositories)
       .set({ provider: `ecode`, sync: { mode: `mirror`, url: `https://github.com/${target}` } })
       .where(eq(repositories.id, w.repoId))
+    await db.insert(repositories).values({ teamId: w.teamId, fullName: target, providerConfig: { installationId: 1 } })
     const github = new Map<string, TrainCheck[]>()
     setForgeForTests((repo) =>
       repo.fullName === target
@@ -886,6 +888,7 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
       .update(repositories)
       .set({ provider: `ecode`, sync: { mode: `mirror`, url: `https://github.com/${target}` } })
       .where(eq(repositories.id, w.repoId))
+    await db.insert(repositories).values({ teamId: w.teamId, fullName: target, providerConfig: { installationId: 1 } })
     const github = new Map<string, TrainCheck[]>()
     const mirrorRetries: string[] = []
     setForgeForTests((repo) =>

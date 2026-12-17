@@ -17,7 +17,7 @@ vi.mock(`@/lib/steer`, async (importOriginal) => ({
 }))
 vi.mock(`@/lib/integrations/github-app`, async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/integrations/github-app")>()),
-  resolveRepoInstallationTokenInfo: async (fullName: string) => (fullName === `acme/covered` ? { token: `ghs_installation` } : null),
+  resolveRepoInstallationTokenInfo: async (fullName: string) => (fullName === `acme/covered` ? { token: `ghs_installation`, installationId: 7 } : null),
 }))
 
 const ready = await probeRealDb(`
@@ -68,6 +68,10 @@ async function world() {
     .returning({ id: repositories.id })
   return { owner, teamId: team!.id, repoId: repo!.id, deviceRowId: device!.id }
 }
+
+/** The team connected a GitHub repository (`connectRepositoryInTx`'s row). */
+const connect = (teamId: string) =>
+  db.insert(repositories).values({ teamId, provider: `github`, fullName: `acme/covered`, defaultBranch: `main`, private: true, providerConfig: { installationId: 7 } })
 
 const pendingJobs = (repoId: string, op: string) =>
   db
@@ -146,6 +150,7 @@ describe.skipIf(!ready.ok)(`#EXP-2176: GitHub sync`, () => {
     const w = await world()
     await compareAndSwapRefs(w.repoId, [{ ref: `refs/heads/main`, old: null, new: SHA_A }])
     const url = `https://github.com/acme/covered.git`
+    await connect(w.teamId)
     let view = await sync.setRepositorySync(w.owner, { repositoryId: w.repoId, mode: `mirror`, url, prune: false })
     expect(view.prune).toBe(false)
     expect((await syncOf(w.repoId)).prune).toBe(false)
@@ -167,6 +172,7 @@ describe.skipIf(!ready.ok)(`#EXP-2176: GitHub sync`, () => {
   it(`a change while the job runs queues the next; the train's refs never; the watchdog re-queues`, async () => {
     const w = await world()
     await compareAndSwapRefs(w.repoId, [{ ref: `refs/heads/main`, old: null, new: SHA_A }])
+    await connect(w.teamId)
     await sync.setRepositorySync(w.owner, { repositoryId: w.repoId, mode: `mirror`, url: `https://github.com/acme/covered` })
     let [job] = await pendingJobs(w.repoId, `mirror`)
     // github.com covered by the App: the installation token, never a sealed one.

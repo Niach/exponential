@@ -11,7 +11,7 @@ import { pullRequests, repositories, teams } from "@/db/schema"
 import { resolveTeamAccess } from "@/lib/auth/access"
 import { HEADS, collectRepoStorageKeys, listBundles, listRefs, repositoryByRemote } from "@/lib/ecode/git-store"
 import { queueMaintenance } from "@/lib/ecode/jobs"
-import { setRepositorySync, syncView, validSyncUrl } from "@/lib/ecode/sync"
+import { SYNC_NOT_CONNECTED_MESSAGE, setRepositorySync, syncNotConnected, syncView, validSyncUrl } from "@/lib/ecode/sync"
 import { mintRepoToken } from "@/lib/ecode/repo-token"
 import { formerNamesOf, nextFormerNames, repositorySlugFor } from "@/lib/ecode/repo-names"
 import { emitEventInTx } from "@/lib/events"
@@ -58,12 +58,16 @@ async function loadEcodeRepo(repositoryId: string) {
 /** Owner: a new, empty repo on eCode's own git. */
 export async function createEcodeRepository(
   userId: string,
-  input: { teamId: string; name: string; defaultBranch?: string; mirrorUrl?: string | null; description?: string | null }
+  input: { teamId: string; name: string; defaultBranch?: string; mirrorUrl?: string | null; description?: string | null; /** The mirror `setRepositorySync` is about to set. */ mirrorNext?: string | null }
 ) {
   await assertOwner(userId, input.teamId)
   if (input.mirrorUrl && !validSyncUrl(input.mirrorUrl)) fail(`BAD_REQUEST`, `The mirror must be an https git URL`)
   const [team] = await db.select({ slug: teams.slug }).from(teams).where(eq(teams.id, input.teamId)).limit(1)
   if (!team) fail(`NOT_FOUND`, `Team not found`)
+  const mirror = input.mirrorUrl ?? input.mirrorNext
+  if (mirror && (await syncNotConnected({ teamId: input.teamId, syncTokenCiphertext: null }, mirror))) {
+    fail(`PRECONDITION_FAILED`, SYNC_NOT_CONNECTED_MESSAGE)
+  }
   const fullName = `${team.slug}/${input.name}`
   const [row] = await db
     .insert(repositories)
