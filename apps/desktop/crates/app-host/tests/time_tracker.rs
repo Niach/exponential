@@ -213,15 +213,15 @@ fn todays_hours_are_read_stepped_and_saved_once() {
     perform(&mut r, &io, Some(todo));
     assert_eq!(r.screen().phase(), Phase::Ready);
     // 5 h today; November 7,5 + 1 + 8 + 5 = 21,5 of 160.
-    assert_eq!(data(&r)["hours"], "5,00");
+    assert_eq!(data(&r)["hours"], "5,00 h");
     assert_eq!(data(&r)["remaining"], "138,50");
     assert_eq!(data(&r)["noSave"], true);
     pics.take(&mut r, "2-today");
 
     assert_eq!(r.tap(&Fixed, "plus"), None);
     assert_eq!(r.tap(&Fixed, "plus"), None);
-    assert_eq!(data(&r)["hours"], "5,50");
-    assert_eq!(data(&r)["remaining"], "138,00");
+    assert_eq!(data(&r)["hours"], "5,50 h");
+    assert_eq!(data(&r)["remaining"], "138,50");
     assert_eq!(data(&r)["unsaved"], true);
     pics.take(&mut r, "3-unsaved");
 
@@ -233,6 +233,7 @@ fn todays_hours_are_read_stepped_and_saved_once() {
     assert_eq!(r.screen().phase(), Phase::Saved);
     assert_eq!(fake.today_hours(), vec![5.5], "the entry is updated, not a second one");
     assert_eq!(fake.commits.lock().unwrap().len(), 1);
+    assert_eq!(data(&r)["remaining"], "138,00", "what is left changes once the save is confirmed");
     pics.take(&mut r, "5-saved");
 }
 
@@ -257,7 +258,7 @@ fn a_lost_answer_is_read_again_and_never_saved_twice() {
     let save = r.tap(&Fixed, "save");
     perform(&mut r, &io, save);
     assert_eq!(r.screen().phase(), Phase::Failed);
-    assert_eq!(data(&r)["hours"], "5,50");
+    assert_eq!(data(&r)["hours"], "5,50 h");
     let save = r.tap(&Fixed, "save");
     perform(&mut r, &io, save);
     assert_eq!(r.screen().phase(), Phase::Saved);
@@ -273,7 +274,7 @@ fn a_new_day_gets_an_entry_and_the_app_refuses_nothing_less_than_a_quarter() {
     let io = &fake;
     let (mut r, todo) = Running::new(app(), face(), "me", "hours", "test");
     perform(&mut r, &io, Some(todo));
-    assert_eq!(data(&r)["hours"], "0,00");
+    assert_eq!(data(&r)["hours"], "0,00 h");
     assert_eq!(r.tap(&Fixed, "save"), None, "0 hours");
     r.tap(&Fixed, "plus");
     let save = r.tap(&Fixed, "save");
@@ -296,7 +297,7 @@ fn the_other_screens() {
     fake.rows.lock().unwrap().push(json!({"id": "big", "kind": "Entry", "data": {"date": "2026-11-05", "hours": "140"}}));
     perform(&mut r, &io, Some(Do::Load));
     assert_eq!(data(&r)["negative"], true);
-    assert_eq!(data(&r)["remaining"], "-3,50");
+    assert_eq!(data(&r)["remaining"], "-1,50");
     pics.take(&mut r, "6-over-target");
     // Back with unsaved hours.
     assert_eq!(r.back(), None);

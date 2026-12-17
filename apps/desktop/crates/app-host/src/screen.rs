@@ -226,7 +226,7 @@ impl HoursScreen {
             "main": main,
             "confirm": p == Phase::Confirm,
             "offline": p == Phase::Offline,
-            "hours": hours_text(self.hours()),
+            "hours": format!("{} h", hours_text(self.hours())),
             "remaining": hours_text(self.remaining),
             "negative": self.remaining < 0.0,
             "positive": self.remaining >= 0.0,
@@ -235,6 +235,7 @@ impl HoursScreen {
             "saved": p == Phase::Saved,
             "failed": p == Phase::Failed,
             "noSave": !self.can_save(),
+            "canSave": self.can_save(),
             "noMinus": !editing || self.shown == 0,
             "noPlus": !editing || self.shown == MAX_QUARTERS,
         });
@@ -281,6 +282,10 @@ fn quarters(hours: f64) -> i32 {
 }
 
 /// `7,50`, `-1,25`: German, two decimals.
+/// The theme's amber, like the orange key, and dark ink on it.
+const KEY_AMBER: &str = "$color.warning";
+const INK: &str = "$color.background";
+
 pub fn hours_text(hours: f64) -> String {
     let cents = (hours * 100.0).round() as i64;
     let sign = if cents < 0 { "-" } else { "" };
@@ -306,9 +311,9 @@ fn components() -> Vec<Value> {
         json!({"id": "loading", "component": "Text", "text": "Wird geladen…", "variant": "caption", "visible": bound("/loading")}),
         // Today's hours.
         json!({"id": "main", "component": "Stack", "direction": "vertical", "gap": "xs", "align": "center", "visible": bound("/main"),
-               "children": ["today", "hours", "steps", "left", "unsaved", "saving", "saved", "failed", "save"]}),
+               "children": ["today", "hours", "steps", "left", "unsaved", "saving", "saved", "failed", "save", "saveOff"]}),
         json!({"id": "today", "component": "Text", "text": "Stunden heute", "variant": "caption"}),
-        json!({"id": "hours", "component": "Heading", "text": bound("/hours"), "level": "h1"}),
+        json!({"id": "hours", "component": "Heading", "text": bound("/hours"), "level": "h2"}),
         json!({"id": "steps", "component": "Stack", "direction": "horizontal", "gap": "sm", "align": "center", "children": ["minus", "plus"]}),
         json!({"id": "minus", "component": "Button", "label": "−0,25 h", "variant": "secondary", "size": "sm", "disabled": bound("/noMinus"), "on": press("minus")}),
         json!({"id": "plus", "component": "Button", "label": "+0,25 h", "variant": "secondary", "size": "sm", "disabled": bound("/noPlus"), "on": press("plus")}),
@@ -320,7 +325,10 @@ fn components() -> Vec<Value> {
         json!({"id": "saving", "component": "Text", "text": "Wird gespeichert…", "variant": "caption", "visible": bound("/saving")}),
         json!({"id": "saved", "component": "Text", "text": "Gespeichert", "variant": "caption", "tone": "success", "visible": bound("/saved")}),
         json!({"id": "failed", "component": "Text", "text": "Speichern fehlgeschlagen", "variant": "caption", "tone": "danger", "visible": bound("/failed")}),
-        json!({"id": "save", "component": "Button", "label": "Heute eintragen", "variant": "default", "size": "sm", "disabled": bound("/noSave"), "on": press("save")}),
+        // Amber like the orange key, which does the same; grey while off.
+        json!({"id": "save", "component": "Button", "label": "Heute eintragen", "variant": "default", "size": "sm", "visible": bound("/canSave"), "on": press("save"),
+               "style": {"backgroundColor": KEY_AMBER, "color": INK}}),
+        json!({"id": "saveOff", "component": "Button", "label": "Heute eintragen", "variant": "secondary", "size": "sm", "disabled": true, "visible": bound("/noSave")}),
         // Back with unsaved hours.
         json!({"id": "confirm", "component": "Stack", "direction": "vertical", "gap": "sm", "align": "center", "visible": bound("/confirm"),
                "children": ["confirmText", "keep", "discard"]}),

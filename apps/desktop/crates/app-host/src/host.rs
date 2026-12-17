@@ -111,13 +111,10 @@ impl Running {
         self.screen.reset();
     }
 
-    /// A tap's event.
-    pub fn tap(&mut self, clock: &dyn Clock, name: &str) -> Option<Do> {
-        let todo = self.screen.tap(name);
-        if matches!(name, "minus" | "plus") {
-            self.figure(clock);
-        }
-        todo
+    /// A tap's event. What is left stays as stored while the hours are
+    /// edited: it changes only once a save is confirmed.
+    pub fn tap(&mut self, _clock: &dyn Clock, name: &str) -> Option<Do> {
+        self.screen.tap(name)
     }
 
     pub fn key_save(&mut self) -> Option<Do> {
@@ -137,10 +134,10 @@ impl Running {
         }
     }
 
-    /// What is left at the hours shown.
+    /// What is left at the hours stored.
     fn figure(&mut self, clock: &dyn Clock) {
         let today = clock.today();
-        let hours = Some(self.screen.hours());
+        let hours = None;
         if let Ok(f) = self.face.figures(&self.inputs(clock, &today), hours) {
             self.screen.remaining(f.remaining);
         }
