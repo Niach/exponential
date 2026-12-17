@@ -32,7 +32,7 @@ import {
   PROVIDER_LOGIN_DISABLED_CODE,
   signInMethodsGuardPlugin,
 } from "./sign-in-methods"
-import { API_KEY_IDENTITY_CODE } from "./api-key-kind"
+import { API_KEY_IDENTITY_CODE, API_KEY_NOT_ACCEPTED_CODE } from "./api-key-kind"
 import { isAllowedDeviceClient } from "./device-clients"
 
 const BASE = `http://localhost:3000`
@@ -235,7 +235,14 @@ describe(`signInMethodsGuardPlugin — api-key sessions cannot change identity`,
     expect(cookieResult.status).not.toBe(401)
   })
 
-  it(`the key still works for a non-identity endpoint`, async () => {
+  it(`sign-out takes the sign-in, not a key`, async () => {
+    const { cookie, key } = await signedUp(harness)
+    const refused = await post(harness, `/sign-out`, {}, { "x-api-key": key })
+    expect([refused.status, refused.json.code]).toEqual([403, API_KEY_NOT_ACCEPTED_CODE])
+    expect((await post(harness, `/sign-out`, {}, { cookie })).status).toBe(200)
+  })
+
+  it(`the key still reads its own identity`, async () => {
     const { key } = await signedUp(harness)
     const response = await harness.auth.handler(
       new Request(`${BASE}/api/auth/get-session`, { headers: { "x-api-key": key } })

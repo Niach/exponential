@@ -1,5 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { auth } from "@/lib/auth"
+import { presentedApiKey } from "@/lib/auth/api-key-kind"
+import { authRequest } from "@/lib/auth/db-failure-signal"
 import { withProxyAttestedClientIp } from "@/lib/auth/client-ip"
 import { guardMcpAuthorize } from "@/lib/auth/mcp-authorize-guard"
 import { withCurrentAuthPath } from "@/lib/auth/legacy-auth-paths"
@@ -31,12 +33,21 @@ function isBlockedCreemEndpoint(pathname: string): boolean {
 // endpoint; a member space's keys (its own and the agent keys minted through
 // it) reach none of them.
 async function refuseSpaceKey(request: Request): Promise<Response | null> {
-  const key = request.headers.get(`x-api-key`) ?? request.headers.get(`authorization`)?.match(/^Bearer\s+(expu_[^\s]+)$/i)?.[1]
-  if (!key) return null
+  if (!presentedApiKey(request.headers)) return null
   const { resolveMcpCredential } = await import(`@/lib/auth/resolve-bearer`)
   const resolved = await resolveMcpCredential(request).catch(() => undefined)
   if (resolved === undefined) return new Response(`Service Unavailable`, { status: 503, headers: { "retry-after": `5` } })
   return resolved.keyKind === `space` || resolved.keySpaceId ? new Response(`Forbidden`, { status: 403 }) : null
+}
+
+// Answers to an API key carry no cookie.
+async function withoutSessionForKeys(request: Request, answer: Promise<Response>): Promise<Response> {
+  const response = await answer
+  if (!presentedApiKey(request.headers)) return response
+  const headers = new Headers(response.headers)
+  headers.delete(`set-cookie`)
+  headers.delete(`set-auth-token`)
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 }
 
 async function handleGet(incoming: Request) {
@@ -67,11 +78,28 @@ async function handlePost(incoming: Request) {
   return auth.handler(withProxyAttestedClientIp(request))
 }
 
+// The sign-in is read from its row on every request here. When the database
+// cannot say, the answer is "try again": no 401, and the cookie stays.
+async function onStandingSignIn(request: Request, handle: () => Promise<Response>): Promise<Response> {
+  const scope = { dbFailed: false }
+  const response = await authRequest.run(scope, handle)
+  return scope.dbFailed && readsAsSignedOut(request, response)
+    ? new Response(`Service Unavailable`, { status: 503, headers: { "retry-after": `5`, "cache-control": `no-store` } })
+    : response
+}
+
+function readsAsSignedOut(request: Request, { status, headers }: Response): boolean {
+  if (status === 401 || status >= 500) return true
+  const { pathname } = new URL(request.url)
+  if (pathname.endsWith(`/get-session`) || (status >= 300 && pathname.endsWith(`/authorize`))) return true
+  return headers.getSetCookie().some((line) => /session_(token|data)=;/.test(line))
+}
+
 export const Route = createFileRoute(`/api/auth/$`)({
   server: {
     handlers: {
-      GET: ({ request }) => handleGet(request),
-      POST: ({ request }) => handlePost(request),
+      GET: ({ request }) => onStandingSignIn(request, () => withoutSessionForKeys(request, handleGet(request))),
+      POST: ({ request }) => onStandingSignIn(request, () => withoutSessionForKeys(request, handlePost(request))),
     },
   },
 })

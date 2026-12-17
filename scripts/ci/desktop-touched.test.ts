@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { commands, NEXTEST_FILTER, readStep, select, SHARED_RUNNER_SKIPS, testEnv, testThreads, type Crate } from "./desktop-touched"
+import { commands, cratesOf, NEXTEST_FILTER, readStep, select, SHARED_RUNNER_SKIPS, testEnv, testThreads, type Crate } from "./desktop-touched"
 
 const crate = (name: string, pathDeps: string[] = [], extra: Partial<Crate> = {}): Crate => ({
   name,
@@ -19,7 +19,7 @@ const CRATES = [
   crate(`ui`, [`coding`, `mid`]),
   crate(`mid`, [`apps/desktop/vendor/gpui`]),
   crate(`epilot`),
-  crate(`exponential-net-ffi`, [], { tests: [`facade`, `seal`], bins: [`uniffi-bindgen`] }),
+  crate(`exponential-net-ffi`, [], { tests: [`facade`, `seal`], bins: [`uniffi-bindgen`, `plain`], binFeatures: { "uniffi-bindgen": [`cli`] } }),
   crate(`eagent`, [], { tests: [`dependency_gate`, `slow`] }),
 ]
 const STEP = [`api`, `coding`, `ui`, `epilot`, `exponential-net-ffi`, `eagent`]
@@ -56,9 +56,33 @@ describe(`#EXP-2787 desktop-touched: the step's crates a change touches`, () => 
       `cargo test --locked --no-fail-fast -p api --lib --bins --tests -- --skip the_sweep_skips_a_download_in_progress_elsewhere --skip idle_steps_run_at_sched_idle --skip spawn_lines_runs_the_child_at_background_priority --test-threads=4`,
       `cargo test --locked --no-fail-fast -p coding --lib -- --skip the_sweep_skips_a_download_in_progress_elsewhere --skip idle_steps_run_at_sched_idle --skip spawn_lines_runs_the_child_at_background_priority --test-threads=4`,
       `cargo test --locked --no-fail-fast -p eagent --features eagent/local-model --lib --test dependency_gate -- --skip the_sweep_skips_a_download_in_progress_elsewhere --skip idle_steps_run_at_sched_idle --skip spawn_lines_runs_the_child_at_background_priority --test-threads=4`,
-      `cargo test --locked --no-fail-fast -p exponential-net-ffi --lib --bin uniffi-bindgen --test seal -- --skip the_sweep_skips_a_download_in_progress_elsewhere --skip idle_steps_run_at_sched_idle --skip spawn_lines_runs_the_child_at_background_priority --test-threads=4`,
+      `cargo test --locked --no-fail-fast -p exponential-net-ffi --lib --bin plain --test seal -- --skip the_sweep_skips_a_download_in_progress_elsewhere --skip idle_steps_run_at_sched_idle --skip spawn_lines_runs_the_child_at_background_priority --test-threads=4`,
     ])
     expect(() => commands([`api`], { ...step, filter: `kind(lib)` }, CRATES)).toThrow(/filter changed/)
+  })
+
+  it(`#EXP-2377: a bin whose required features the step leaves off is never named (cargo: "requires the features: cli")`, () => {
+    const crates = cratesOf(
+      {
+        packages: [
+          {
+            name: `exponential-net-ffi`,
+            manifest_path: `/r/apps/desktop/crates/exponential-net-ffi/Cargo.toml`,
+            dependencies: [],
+            targets: [
+              { name: `exponential_net_ffi`, kind: [`lib`] },
+              { name: `uniffi-bindgen`, kind: [`bin`], "required-features": [`cli`] },
+              { name: `facade`, kind: [`test`] },
+            ],
+          },
+        ],
+      },
+      `/r`
+    )
+    expect(crates[0]!.binFeatures).toEqual({ "uniffi-bindgen": [`cli`] })
+    const step = (features: string[]) => ({ packages: [`exponential-net-ffi`], features, filter: NEXTEST_FILTER })
+    expect(commands([`exponential-net-ffi`], step([]), crates)[0]!.join(` `)).not.toContain(`--bin`)
+    expect(commands([`exponential-net-ffi`], step([`exponential-net-ffi/cli`]), crates)[0]!.join(` `)).toContain(`--bin uniffi-bindgen`)
   })
 
   it(`#EXP-2787: on the shared runner the tests see neither its desktop session nor its runtime dir, and half its cores`, () => {

@@ -21,6 +21,9 @@ backtrace = "0.3"
 crash-monitor = { path = "../crash-monitor" }
 # #EXP-2091: the thread stacks of a process that stopped, without the logger.
 stall-watch = { path = "../stall-watch" }
+# #EXP-2555: marking the main thread also marks it for the sync store, whose
+# UI reads take their own connection (the wait spans the lag layer names, too).
+main-wait = { path = "../main-wait" }
 
 # #PERF-34: the hang probe's Windows reads (the main thread's CPU time, free
 # memory); already in the lock.
@@ -33,8 +36,6 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_
 framehop = { version = "0.16", default-features = false, features = ["std"] }
 
 [dev-dependencies]
-# #EXP-2653: the wait spans the lag layer names.
-main-wait = { path = "../main-wait" }
 # The tunnel test builds its own reqwest client.
 exp-http = { path = "../exp-http" }
 

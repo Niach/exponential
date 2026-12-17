@@ -48,6 +48,9 @@ import {
 import { createFakeDb, type FakeDb } from "@/lib/emcp/upstream/test-db"
 import registerFixture from "@exp/domain-contract/fixtures/install-register.json"
 
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+
 const TEAM_A = `00000000-0000-4000-8000-00000000000a`
 const TEAM_B = `00000000-0000-4000-8000-00000000000b`
 const PERSONAL = `00000000-0000-4000-8000-00000000000c`

@@ -179,7 +179,8 @@ pub struct CodexMcpEntry {
     pub env_vars: Vec<String>,
     /// #EXP-2596: codex's per-server `tool_timeout_sec` (its default is
     /// 60 s); set only on the code-mode entry, whose `exec` runs for up to
-    /// [`CODEMODE_TOOL_TIMEOUT_SECS`].
+    /// [`CODEMODE_TOOL_TIMEOUT_SECS`], and on the provider mount's
+    /// ([`PROVIDERS_TOOL_TIMEOUT_SECS`]).
     pub tool_timeout_sec: Option<u64>,
 }
 
@@ -189,6 +190,11 @@ pub struct CodexMcpEntry {
 /// engine; the code-mode server caps an exec under whatever the client
 /// really allows (`codemode::set_client_timeout`).
 pub const CODEMODE_TOOL_TIMEOUT_SECS: u64 = 1860;
+
+/// #EXP-2791: the same for the device's provider mount: an effect op waits
+/// for the person, longer than codex's 60 s (claude's calls have the
+/// launcher's 120 s already).
+pub const PROVIDERS_TOOL_TIMEOUT_SECS: u64 = 120;
 
 /// The WHOLE codex `mcp_servers` table for a launch: `exponential` FIRST
 /// (its dedicated posture: url + `bearer_token_env_var = EXP_MCP_TOKEN` +
@@ -257,6 +263,12 @@ pub fn codex_server_entries(servers: &[McpServerWire]) -> Vec<(String, CodexMcpE
         }
         if server.name == crate::engine::host_tools::CODEMODE_SERVER_NAME {
             entry.tool_timeout_sec = Some(CODEMODE_TOOL_TIMEOUT_SECS);
+        }
+        // The device's own entry only (its id is its name): a team server
+        // somebody called `providers` keeps codex's default.
+        let providers = crate::engine::host_tools::PROVIDERS_SERVER_NAME;
+        if server.name == providers && server.id == providers {
+            entry.tool_timeout_sec = Some(PROVIDERS_TOOL_TIMEOUT_SECS);
         }
         entries.push((server.name.clone(), entry));
     }

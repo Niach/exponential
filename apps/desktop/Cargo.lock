@@ -925,6 +925,7 @@ dependencies = [
 name = "backend-arc"
 version = "0.14.210"
 dependencies = [
+ "api",
  "arc-audio",
  "arc-core",
  "arc-display",
@@ -932,6 +933,7 @@ dependencies = [
  "arc-voice",
  "backend-arc",
  "chrono",
+ "coding",
  "device-registry",
  "domain",
  "eagent",
@@ -2036,10 +2038,12 @@ dependencies = [
  "api",
  "chrono",
  "codemode",
+ "core-foundation 0.10.0",
  "dirs 6.0.0",
  "domain",
  "eagent",
  "ecode",
+ "eengine-provider",
  "emcp",
  "enet-core",
  "epilot",
@@ -2056,6 +2060,7 @@ dependencies = [
  "member-space",
  "reqwest",
  "runner-core",
+ "security-framework",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -2950,6 +2955,7 @@ name = "device-registry"
 version = "0.14.210"
 dependencies = [
  "arc-proto",
+ "blake2",
  "device-registry",
  "ed25519-dalek",
  "enet-core",
@@ -4200,6 +4206,7 @@ dependencies = [
  "image",
  "indexmap 2.14.0",
  "libc",
+ "naga",
  "reqwest",
  "rustls",
  "serde",

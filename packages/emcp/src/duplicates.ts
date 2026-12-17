@@ -43,12 +43,13 @@ export function duplicateRefusal(neighbours: readonly (DuplicateNeighbour & { ti
   const lines = neighbours
     .map((n) =>
       fixture.refusalLine
-        .replace(`{identifier}`, n.identifier)
-        .replace(`{title}`, n.title)
-        .replace(`{distance}`, n.distance.toFixed(2))
+        .replace(`{identifier}`, () => n.identifier)
+        .replace(`{title}`, () => n.title)
+        .replace(`{distance}`, () => n.distance.toFixed(2))
     )
     .join(`\n`)
-  return fixture.refusal.replace(`{lines}`, lines)
+  // Replacer functions: a title is text, never a `$&` pattern.
+  return fixture.refusal.replace(`{lines}`, () => lines)
 }
 
 /** The comment a `duplicateOf` call leaves on that issue. */

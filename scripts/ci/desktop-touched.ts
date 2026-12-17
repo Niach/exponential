@@ -92,10 +92,13 @@ export interface Crate {
   tests: string[]
   /** Its bin targets. */
   bins: string[]
+  /** A bin's `required-features` (cargo metadata): a bin named with `--bin`
+   *  whose features are off fails the whole command (`--bins` skips it). */
+  binFeatures?: Record<string, string[]>
 }
 
 /** `cargo metadata --no-deps` → the workspace's crates, repo-relative. */
-export function cratesOf(metadata: { packages: Array<{ name: string; manifest_path: string; dependencies: Array<{ path?: string }>; targets: Array<{ name: string; kind: string[] }> }> }, repoRoot: string): Crate[] {
+export function cratesOf(metadata: { packages: Array<{ name: string; manifest_path: string; dependencies: Array<{ path?: string }>; targets: Array<{ name: string; kind: string[]; "required-features"?: string[] }> }> }, repoRoot: string): Crate[] {
   const rel = (path: string) => relative(repoRoot, path).split(`\\`).join(`/`)
   return metadata.packages.map((p) => ({
     name: p.name,
@@ -103,6 +106,9 @@ export function cratesOf(metadata: { packages: Array<{ name: string; manifest_pa
     pathDeps: p.dependencies.flatMap((d) => (d.path ? [rel(d.path)] : [])),
     tests: p.targets.filter((t) => t.kind.includes(`test`)).map((t) => t.name),
     bins: p.targets.filter((t) => t.kind.includes(`bin`)).map((t) => t.name),
+    binFeatures: Object.fromEntries(
+      p.targets.filter((t) => t.kind.includes(`bin`) && (t[`required-features`]?.length ?? 0) > 0).map((t) => [t.name, t[`required-features`]!])
+    ),
   }))
 }
 
@@ -232,7 +238,11 @@ export function commands(selected: string[], step: StepSpec, crates: Crate[], th
     const c = crate(n)
     const skip = new Set(SKIP_BINARIES[n])
     const tests = (c?.tests ?? []).filter((t) => !skip.has(t))
-    const bins = (c?.bins ?? []).filter((b) => !skip.has(b))
+    // #EXP-2377: only bins whose required features the step turns on
+    // (exponential-net-ffi's `uniffi-bindgen` needs `cli`: "target requires
+    // the features" failed every run that touched the crate).
+    const on = new Set(featuresFor([n]).map((f) => f.slice(f.indexOf(`/`) + 1)))
+    const bins = (c?.bins ?? []).filter((b) => !skip.has(b) && (c?.binFeatures?.[b] ?? []).every((f) => on.has(f)))
     invocation([n], [`--lib`, ...bins.flatMap((b) => [`--bin`, b]), ...tests.flatMap((t) => [`--test`, t])])
   }
   return out

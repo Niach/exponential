@@ -16,6 +16,19 @@ export const branchName = z
   .max(200)
   .refine((name) => /^[A-Za-z0-9._/-]+$/.test(name) && !name.includes(`..`) && !name.startsWith(`/`) && !name.endsWith(`/`), `Not a valid branch name`)
 
+/** A branch name git accepts (`git check-ref-format --branch`): a
+ *  connected GitHub repository's branches may use more than `branchName`. */
+export const gitBranchName = z
+  .string()
+  .min(1)
+  .max(255)
+  .refine(
+    (name) =>
+      // eslint-disable-next-line no-control-regex
+      !/[\x00-\x20\x7f~^:?*[\\]|\.\.|@\{|\/\/|\/\.|\.lock(\/|$)/.test(name) && !/^[-./]|[./]$/.test(name) && name !== `@`,
+    `Not a valid branch name`
+  )
+
 /** #EXP-2745: a name a hosted repository was renamed away from, and the
  *  slug it had (`provider_config.formerNames`, SERVER-ONLY, oldest first):
  *  `exp://<team>/<name>` remotes and `/repos/<slug>/…` links keep
