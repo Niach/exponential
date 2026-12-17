@@ -171,6 +171,12 @@ impl Look {
         self.content <= self.viewport + 0.5
     }
 
+    /// No room for one line of a body that does not fit: the person
+    /// cannot see what is asked (#403's read).
+    fn too_small(&self) -> bool {
+        self.viewport < ONE_LINE && !self.fits()
+    }
+
     fn at_end(&self) -> bool {
         self.viewport >= ONE_LINE && self.offset + self.viewport >= self.content - 1.0
     }
@@ -221,17 +227,23 @@ impl Gate {
         }
     }
 
-    /// An allowing press is held back.
-    fn held(&self) -> bool {
-        self.waits && self.shown.is_none()
+    /// The body was last laid out with no room for one line.
+    fn too_small(&self) -> bool {
+        self.last.is_some_and(|look| look.too_small())
     }
 
-    /// The cue beside the actions, once the body is known not to fit.
+    /// An allowing press is held back: every prompt while its body has no
+    /// room for one line, a waiting one until its whole body was shown.
+    fn held(&self) -> bool {
+        self.too_small() || (self.waits && self.shown.is_none())
+    }
+
+    /// The cue above the actions, once the body is known not to fit.
     /// On a body without room for one line there is nothing to scroll:
     /// the cue says so instead (#403's read), in the policy's words.
     fn cue(&self) -> &'static str {
         match self.last {
-            Some(look) if self.held() && look.viewport < ONE_LINE => sealed::act_words::TOO_SMALL,
+            Some(_) if self.too_small() => sealed::act_words::TOO_SMALL,
             Some(_) if self.held() => sealed::act_words::UNARMED,
             _ => "",
         }
@@ -239,7 +251,7 @@ impl Gate {
 
     /// The person's last click came after the whole body was shown.
     fn passes(&self, clicked: Option<Instant>) -> bool {
-        !self.waits || self.shown.is_some_and(|shown| clicked.is_some_and(|at| at >= shown))
+        !self.too_small() && (!self.waits || self.shown.is_some_and(|shown| clicked.is_some_and(|at| at >= shown)))
     }
 }
 
@@ -1499,18 +1511,6 @@ mod tests {
         assert_eq!(none.click("once"), None, "allowed with no body shown");
         // Why, in the policy's words: nothing to scroll here.
         assert_eq!(none.gate.cue(), sealed::act_words::TOO_SMALL);
-        // #403's read: the two-sentence cue never pushes the pinned actions
-        // off the card or the output; Deny still answers.
-        let (cx0, cy0, cw, ch) = none.frame("card");
-        for id in ["deny", "once", "session"] {
-            eprintln!("at 360: {id} disabled={} frame={:?} card={:?}", none.disabled(id), none.frame(id), (cx0, cy0, cw, ch));
-        }
-        assert!(none.disabled("once") && none.disabled("session"), "an allowing button looks live at 360");
-        assert!(!none.disabled("deny"), "deny looks held at 360");
-        let (x, y, w, h) = none.frame("deny");
-        assert!(x >= cx0 && y >= cy0 && x + w <= cx0 + cw && y + h <= cy0 + ch, "deny {:?} leaves the card {:?}", (x, y, w, h), (cx0, cy0, cw, ch));
-        assert!(x >= 0.0 && y >= 0.0 && x + w <= 1280.0 && y + h <= 360.0, "deny {:?} leaves the 1280x360 output", (x, y, w, h));
-        assert_eq!(none.click("deny"), Some(AnswerChoice::Deny), "deny at 360");
         let small = (1280.0, 600.0);
         let mut r = rig(&p, small, cx);
         let (_, viewport, content) = r.extent();
@@ -1551,5 +1551,103 @@ mod tests {
         let mut plain = rig(&prompt(session(), Destination::Pipe), small, cx);
         assert!(!plain.gate.held(), "nothing read, nothing to wait for");
         assert_eq!(plain.click("once"), Some(AnswerChoice::Once));
+    }
+
+    /// The ask-again use of [`a_use_with_facts_waits_for_the_whole_body`].
+    fn reask() -> ShownPrompt {
+        let mut p = prompt(session(), Destination::Pipe);
+        if let ShownSubject::Use { facts, .. } = &mut p.subject {
+            *facts = ede_secrets::policy::Facts { sources: (0..8).map(|i| format!("p{i}-wrapper")).collect(), more: 3, marked: false };
+        }
+        p
+    }
+
+    /// #403's read: at 1280x360 the two-sentence too-small cue never pushes
+    /// Deny off the card or the output, and Deny still answers.
+    #[gpui::test]
+    fn too_small_keeps_deny_on_the_card_and_the_output(cx: &mut TestAppContext) {
+        let mut none = rig(&reask(), (1280.0, 360.0), cx);
+        assert_eq!(none.gate.cue(), sealed::act_words::TOO_SMALL);
+        let (cx0, cy0, cw, ch) = none.frame("card");
+        for id in ["deny", "once", "session"] {
+            eprintln!("at 360: {id} disabled={} frame={:?} card={:?}", none.disabled(id), none.frame(id), (cx0, cy0, cw, ch));
+        }
+        let (x, y, w, h) = none.frame("deny");
+        assert!(x >= cx0 && y >= cy0 && x + w <= cx0 + cw && y + h <= cy0 + ch, "deny {:?} leaves the card {:?}", (x, y, w, h), (cx0, cy0, cw, ch));
+        assert!(x >= 0.0 && y >= 0.0 && x + w <= 1280.0 && y + h <= 360.0, "deny {:?} leaves the 1280x360 output", (x, y, w, h));
+        assert_eq!(none.click("deny"), Some(AnswerChoice::Deny), "deny at 360");
+    }
+
+    /// #403: at 1280x360 the body has no room for one line, so EVERY prompt
+    /// holds (a use that would not wait too) and says the screen is too
+    /// small; every allowing button looks held and Deny does not.
+    #[gpui::test]
+    fn too_small_holds_every_prompt_and_greys_every_allowing_button(cx: &mut TestAppContext) {
+        for (name, p) in [("reask", reask()), ("plain", prompt(session(), Destination::Pipe))] {
+            let mut none = rig(&p, (1280.0, 360.0), cx);
+            for id in ["deny", "once", "session"] {
+                eprintln!("{name} at 360: {id} disabled={} frame={:?}", none.disabled(id), none.frame(id));
+            }
+            eprintln!("{name} at 360: body {:?} card {:?}", none.extent(), none.frame("card"));
+            assert!(none.gate.held(), "{name} at 360 is not held");
+            assert_eq!(none.gate.cue(), sealed::act_words::TOO_SMALL, "{name}");
+            assert!(none.disabled("once"), "{name}: Allow once looks live at 360");
+            assert!(none.disabled("session"), "{name}: Allow for this session looks live at 360");
+            assert!(!none.disabled("deny"), "{name}: deny looks held at 360");
+            assert_eq!(none.click("once"), None, "{name}: allowed with nothing shown");
+            assert_eq!(none.click("deny"), Some(AnswerChoice::Deny), "{name}: deny at 360");
+        }
+        let mut plain = rig(&prompt(session(), Destination::Pipe), LAPTOP, cx);
+        assert!(!plain.gate.held(), "a plain use with room holds");
+        assert_eq!(plain.click("once"), Some(AnswerChoice::Once));
+    }
+
+    /// #403's read: every offered button lies inside the card and the
+    /// output, the actions wrapping inside the pinned footer, for a held
+    /// and an unheld prompt and for the longest set of buttons (every
+    /// offer on); Deny is never disabled and stays first.
+    #[gpui::test]
+    fn every_button_lies_inside_the_card_and_the_output(cx: &mut TestAppContext) {
+        let ids = ["deny", "refuse", "once", "session", "standing", "accept"];
+        let mut faults = Vec::new();
+        for (w, h) in [(1280.0, 360.0), (1280.0, 600.0), LAPTOP] {
+            for (name, p) in [("held", reask()), ("unheld", prompt(session(), Destination::Pipe))] {
+                for longest in [false, true] {
+                    let mut r = rig(&p, (w, h), cx);
+                    if longest {
+                        let open = &r.open;
+                        r.app.update(|cx| super::super::set(open, "/offer", json!({ "deny": true, "refuse": true, "once": true, "session": true, "standing": true, "accept": true }), cx));
+                        r.settle();
+                    }
+                    let case = format!("{name}{} at {w}x{h}", if longest { " (every button)" } else { "" });
+                    let card = r.frame("card");
+                    let (header, footer, actions) = (r.frame("header"), r.frame("footer"), r.frame("actions"));
+                    eprintln!("{case}: held={} card={card:?} header={header:?} body={:?} footer={footer:?} actions={actions:?}", r.gate.held(), r.extent());
+                    let (cx0, cy0, cw, ch) = card;
+                    let mut first = None;
+                    for id in ids {
+                        if !r.has(id) {
+                            continue;
+                        }
+                        let (x, y, bw, bh) = r.frame(id);
+                        eprintln!("{case}: {id} disabled={} frame={:?}", r.disabled(id), (x, y, bw, bh));
+                        first.get_or_insert(id);
+                        if !(x >= cx0 - 0.5 && y >= cy0 - 0.5 && x + bw <= cx0 + cw + 0.5 && y + bh <= cy0 + ch + 0.5) {
+                            faults.push(format!("{case}: {id} {:?} leaves the card {card:?}", (x, y, bw, bh)));
+                        }
+                        if !(x >= -0.5 && y >= -0.5 && x + bw <= w + 0.5 && y + bh <= h + 0.5) {
+                            faults.push(format!("{case}: {id} {:?} leaves the output", (x, y, bw, bh)));
+                        }
+                    }
+                    if r.disabled("deny") {
+                        faults.push(format!("{case}: deny is disabled"));
+                    }
+                    if first != Some("deny") {
+                        faults.push(format!("{case}: {first:?} comes before deny"));
+                    }
+                }
+            }
+        }
+        assert!(faults.is_empty(), "{}", faults.join("\n"));
     }
 }
