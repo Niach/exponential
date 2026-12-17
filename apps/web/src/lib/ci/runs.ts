@@ -62,6 +62,7 @@ import { writeCommitCheck } from "@/lib/merge-train/commit-checks"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 import { conclusionOf, jobDiff, rollupOf, runState, runnerLabels } from "@/lib/ci/state"
 import { withRepoRequired } from "@/lib/ci/required"
+import { mirrorChecksAt } from "@/lib/ci/mirror-checks"
 import { prefixWorkflowChecks } from "@/lib/ci/check-names"
 import { capStoredSteps } from "@/lib/ci/sync-cap"
 import { changedFilesEnv, changedPaths, readWithin } from "@/lib/ci/changed-files"
@@ -672,10 +673,12 @@ export async function reportRun(runId: string, which: { all: true } | { jobIds: 
       const forge = await forgeFor(forgeRepo(repo)).catch(() => null)
       const forgeRequired = forge ? await forge.requiredChecks(forgeRepo(repo), pr.base).catch(() => null) : null
       const required = forgeRequired ? new Set(withRepoRequired(repo.ciConfig, forgeRequired)) : undefined
+      // #EXP-2857: the mirror's checks may have finished before the PR was opened.
+      const mirrored = `all` in which && repo.provider === `ecode` ? await mirrorChecksAt(repo.id, run.sha) : []
       await writePullRequestChecks({
         pullRequestId: pr.id,
         headSha: run.sha,
-        checks: inputs,
+        checks: [...inputs, ...mirrored],
         ...(required ? { required } : {}),
       }).catch((err) => console.error(`[ci] PR check write failed`, err))
     }

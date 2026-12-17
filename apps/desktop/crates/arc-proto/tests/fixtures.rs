@@ -868,6 +868,17 @@ fn cbor() -> Value {
                 sound: Some(60),
                 haptics: Some(true),
                 avatar: Some("pinna".into()),
+                avatars: None,
+            }),
+        ),
+        // #ARC-64: the looks the ARC can draw.
+        local(
+            "settings_avatars",
+            json!({"t": "settings", "avatar": "orb", "avatars": ["orb", "clawd", "orb-striped", "moss"]}),
+            Local::Settings(Settings {
+                avatar: Some("orb".into()),
+                avatars: Some(vec!["orb".into(), "clawd".into(), "orb-striped".into(), "moss".into()]),
+                ..Default::default()
             }),
         ),
         local(

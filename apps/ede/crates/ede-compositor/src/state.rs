@@ -145,6 +145,8 @@ pub struct Ede {
     pub recovery: crate::recovery::Recovery,
     /// #EDE-322 (PR C): Ctrl+Alt+Delete.
     pub arm: crate::arm::Arm,
+    /// #EDE-297: the frame buttons' tooltip.
+    pub frame_tip: crate::frames::FrameTip<(Window, crate::frames::Hit)>,
     /// Why the backend stopped the loop (#EDE-40: the outputs never drew);
     /// the run ends with this error.
     pub fatal: Option<String>,
@@ -380,6 +382,7 @@ impl Ede {
             xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh),
             recovery: crate::recovery::Recovery::default(),
             arm: crate::arm::Arm::default(),
+            frame_tip: Default::default(),
             fatal: None,
             debug_captures: false,
             portal_process: crate::focus::portal_process,

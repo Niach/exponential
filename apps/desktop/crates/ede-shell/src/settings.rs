@@ -415,11 +415,17 @@ pub fn demo_services() -> Value {
         "updates": {"available": true, "count": 2, "security": 1, "packages": [{"name": "firefox", "suite": "noble-security", "version": "130.0", "from": "129.0"}, {"name": "vim", "suite": "noble", "version": "2:9.1", "from": "2:9.0"}]},
         "printers": {"available": true, "printers": [{"name": "HP_LaserJet", "state": "idle", "default": true}], "jobs": [{"id": "HP_LaserJet-42", "printer": "HP_LaserJet", "owner": "ada"}]},
         "disks": {"available": true, "drives": [], "volumes": [], "removable": [{"volume": "/org/freedesktop/UDisks2/block_devices/sda1", "name": "STICK", "mountPoint": "/media/ada/STICK", "uri": "file:///media/ada/STICK"}]},
-        "about": {"available": true, "hostname": "ubuntu-wayland", "os": "Ubuntu 26.04 LTS", "kernel": "7.0.0-38-generic", "cpu": "13th Gen Intel Core i9-13900K", "cpus": 6, "memoryMb": 7423, "ede": "0.2.0", "checking": false, "checks": [{"name": "render", "level": "ok", "status": "OK", "detail": "renderD128 (virtio_gpu)"}, {"name": "seat", "level": "ok", "status": "OK", "detail": "logind session 2 on seat0"}, {"name": "Xwayland", "level": "ok", "status": "OK", "detail": "/usr/bin/Xwayland 24.1.10, explicit sync"}]},
+        "about": {"available": true, "hostname": "ubuntu-wayland", "os": "Ubuntu 26.04 LTS", "kernel": "7.0.0-38-generic", "cpu": "13th Gen Intel Core i9-13900K", "cpus": 6, "memoryMb": 7423, "ede": ede_ui::VERSION, "checking": false, "checks": [{"name": "render", "level": "ok", "status": "OK", "detail": "renderD128 (virtio_gpu)"}, {"name": "seat", "level": "ok", "status": "OK", "detail": "logind session 2 on seat0"}, {"name": "Xwayland", "level": "ok", "status": "OK", "detail": "/usr/bin/Xwayland 24.1.10, explicit sync"}]},
     });
     for d in ["sound", "media", "power", "updates", "about"] {
         let s = v[d].clone();
         v[d] = decorate(d, s);
+    }
+    // #EDE-305: the goldens of a machine without a sound server (the sound
+    // applet's disabled state).
+    if std::env::var("EDE_SHELL_DEMO_NO_SOUND").is_ok_and(|v| v == "1") {
+        v["sound"] = json!({"available": false, "reason": "no sound server"});
+        v["media"] = json!({"available": false, "reason": "no sound server"});
     }
     v
 }
@@ -569,5 +575,7 @@ mod tests {
         assert!(!s["network"]["vpn"].as_array().unwrap().is_empty() && !s["network"]["wired"].as_array().unwrap().is_empty());
         assert_eq!(s["bluetooth"]["discovering"], false);
         assert_eq!(s["power"]["batteryText"], "73% · 2:10 left");
+        // #EDE-305: System Info names the eDE release that runs, never a made-up one.
+        assert_eq!(s["about"]["ede"], ede_ui::VERSION);
     }
 }

@@ -7,7 +7,7 @@
 //! transport's own error text never passes.
 
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -88,6 +88,18 @@ pub struct HostSide<'a> {
     pub(crate) effects: Effects,
     /// Every form of every secret value this call put on the wire.
     revealed: Vec<String>,
+    /// This op call's number ([`UiCall::op`]), unique in the process.
+    op: u64,
+}
+
+/// The next op call's number ([`HostSide::op`]).
+static NEXT_OP: AtomicU64 = AtomicU64::new(1);
+
+impl Drop for HostSide<'_> {
+    /// The op call ends: the ui port lets go of what it kept for it.
+    fn drop(&mut self) {
+        self.ports.ui.end_op(self.op);
+    }
 }
 
 /// The forms of a secret's value the host can have produced: as is, form-
@@ -157,7 +169,7 @@ pub const MAX_LOCATOR_PARAM: usize = 256;
 impl<'a> HostSide<'a> {
     pub(crate) fn new(provider: &'a str, spec: &'a Spec, class: OpClass, ports: &'a Ports, granted: &'a BTreeSet<String>, limits: Limits, in_flight: Arc<AtomicUsize>) -> Self {
         let deadline = Instant::now() + Duration::from_millis(limits.timeout_ms);
-        let mut host = Self { provider, spec, class, ports, granted, limits, deadline, in_flight, trace: Vec::new(), dropped: 0, calls: 0, effects: Effects::default(), revealed: Vec::new() };
+        let mut host = Self { provider, spec, class, ports, granted, limits, deadline, in_flight, trace: Vec::new(), dropped: 0, calls: 0, effects: Effects::default(), revealed: Vec::new(), op: NEXT_OP.fetch_add(1, Ordering::Relaxed) };
         // Every granted, bound secret is redacted from the start: a server
         // may show in this call what it stored in an earlier one.
         let slots: Vec<String> = host.granted_ports("secret").filter_map(|s| if let PortScope::Secret { slot, .. } = s { Some(slot.clone()) } else { None }).collect();
@@ -188,7 +200,7 @@ impl<'a> HostSide<'a> {
             let n = self.trace.len() as u32 + 1;
             self.trace.push(Step { n, call: "trace".into(), target: format!("{} more steps dropped", self.dropped), error: None, ms: 0 });
         }
-        (self.trace, self.effects)
+        (std::mem::take(&mut self.trace), self.effects)
     }
 
     /// `text` with every form of every secret value of this call replaced.
@@ -231,6 +243,11 @@ impl<'a> HostSide<'a> {
             m if UiFunction::from_name(m).is_some() => self.ui(m, params),
             other => (other.to_string(), Err(Cut::Error(HostError::new(ErrorKind::Host, format!("no host function {other}"))))),
         };
+        // Anything but a ui call may change the app or take time (an opened
+        // URL, a slow request): the ui port reads afresh after it.
+        if UiFunction::from_name(method).is_none() {
+            self.ports.ui.outside(self.op);
+        }
         match r {
             Ok(v) => {
                 self.step(method, target, None, start);
@@ -467,7 +484,7 @@ impl<'a> HostSide<'a> {
                 UiFunction::Expect => Some(params["text"].as_str().ok_or_else(|| HostError::invalid("ui_expect takes a text"))?.to_string()),
                 _ => None,
             };
-            let call = UiCall { function, locator: name.clone(), params: values, timeout_ms, text };
+            let call = UiCall { function, locator: name.clone(), params: values, timeout_ms, text, op: Some(self.op) };
             let (port, deadline) = (self.ports.ui.clone(), self.deadline);
             match bounded(self.deadline, &self.in_flight, move || port.call(&call, deadline)) {
                 Err(Missed::Late) => Err(Cut::Timeout),

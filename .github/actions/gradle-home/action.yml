@@ -13,7 +13,13 @@ description: >-
   NetworkingIssueVerifier), but in 3 attempts 1 s and 2 s apart, which a
   rate-limiting Maven Central outlasts; here 5 attempts, 4, 8, 16 and 32 s
   apart. A restored job never
-  reaches the network, so the belt costs it nothing.
+  reaches the network, so the belt costs it nothing. And the cold fill skips
+  Central's rate limit: central-mirror.gradle (in ~/.gradle/init.d) resolves
+  Maven Central through Google's mirror of it, Central itself last. The
+  2026-12-17 sightings (trains 9520, 9522) were the seed evicted again (the
+  master Rust caches hold ~9.5 of the repo's 10 GB, so a Gradle entry no job
+  read for a few hours goes first) AND the 2026-12-16 reseed failing on
+  Central's 429, so no seed and no way to fill cold.
 inputs:
   restore:
     description: "'false' = only the cold-fill belt (a release build never reads a shared cache, #EXP-2151)."
@@ -40,7 +46,8 @@ runs:
         if [ "$RESTORE" = true ] && [ -z "$MATCHED" ]; then
           echo "::warning title=Gradle seed::no gradle-android- entry on master (evicted, or a reseed in flight): this job resolves cold from the network"
         fi
-        mkdir -p ~/.gradle
+        mkdir -p ~/.gradle/init.d
+        cp "$GITHUB_ACTION_PATH/central-mirror.gradle" ~/.gradle/init.d/central-mirror.gradle
         grep -q 'org.gradle.internal.network.retry.max.attempts' ~/.gradle/gradle.properties 2>/dev/null || cat >> ~/.gradle/gradle.properties <<'EOF'
         systemProp.org.gradle.internal.network.retry.max.attempts=5
         systemProp.org.gradle.internal.network.retry.initial.backOff=4000

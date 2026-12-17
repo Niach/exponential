@@ -106,7 +106,10 @@ impl Builder<'_, '_> {
             self.nodes[a as usize].pressable |= !open_on_hover;
             self.nodes[a as usize].trigger_for = Some(owner.id.clone());
         }
-        let open = self.is_open(&owner.id, &owner.props, false);
+        // #EDE-297: a Tooltip with nothing to say stays closed (eDE's taskbar:
+        // a running app's hover previews name its windows instead).
+        let silent = kind == "Tooltip" && owner.props.get("content").is_none_or(|c| c.as_str().is_some_and(|t| t.trim().is_empty()) || c.is_null());
+        let open = self.is_open(&owner.id, &owner.props, false) && !silent;
         if let Some(a) = anchor.filter(|_| open) {
             self.add_state(a, "open");
         }

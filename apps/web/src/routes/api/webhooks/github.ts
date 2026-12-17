@@ -11,6 +11,7 @@ import { touchSessionActivity } from "@/lib/sessions/watchdog"
 import { attributePush, pushTime } from "@/lib/sessions/push-attribution"
 import { checkFromGithubStatus } from "@/lib/ecode/github-status"
 import { isTrainBranch, linkedTrainId, writeCommitCheck, type CommitCheckInput } from "@/lib/merge-train/commit-checks"
+import { hostedPullRequestsForMirror, isMirrorCheck, writeMirrorCheck } from "@/lib/ci/mirror-checks"
 import { mergeTrainEdge, onPullRequestPush } from "@/lib/merge-train/worker"
 import {
   adoptOutOfBandPullRequest,
@@ -348,6 +349,13 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
         if (check.status === `completed`) await readBridgedTrain(delivery, run.check_suite?.head_branch)
         return jsonResponse(200, { ok: true })
       }
+      // #EXP-2857: a hosted PR's checks on the mirror's runners.
+      if (run?.head_sha && delivery && check && isMirrorCheck(check.name)) {
+        const written = await writeMirrorCheck({ delivery, sha: run.head_sha, branch: run.check_suite?.head_branch ?? null, check })
+        if (written > 0 && check.status === `completed`) {
+          for (const repositoryId of await deliveredMirrors(delivery)) mergeTrainEdge({ repositoryId })
+        }
+      }
       if (run?.head_sha && fullName && delivery && check) {
         const prs = await pullRequestsForCheck({
           repositoryIds: (await deliveredRepositories(delivery)).map((repo) => repo.id),
@@ -453,6 +461,8 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
         // Read at the suite's own commit when it is the PR's head (the
         // repair falls back to the head branch for a superseded one).
         for (const pr of prs) await repairPullRequestChecks(pr.id, Date.now(), { headSha: suite.head_sha ?? null })
+        // #EXP-2857: the same for the hosted PR behind a mirrored branch.
+        for (const pr of await hostedPullRequestsForMirror({ fullName, installationId: payload.installation?.id ?? null }, suite.head_branch ?? null)) await repairPullRequestChecks(pr.id)
       }
       return jsonResponse(200, { ok: true })
     }
