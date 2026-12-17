@@ -846,6 +846,17 @@ fn a_use_after_outside_text_is_asked_again_and_says_what_it_read() {
         tap(&r.h, KEY_ESC);
         assert_eq!(wait_lines(&out, 2), [r#"{"choice":"deny","n":1,"valid":true,"window":""}"#, "done"]);
     }
+    // The lead's fail-closed case: at 1280x300 header, gaps and footer no
+    // longer fit (`secret-use-reask-300`): held, the too-small line, the
+    // buttons below the card; Escape still answers Deny.
+    let r = rig_at((1280, 300));
+    let out = r.dir.path().join("answers");
+    let request = serde_json::from_slice(&sealed::approve_frame(&again, Some(Position { index: 1, of: 1 }))).unwrap();
+    start_asker(&r.h, &Plan { mode: "approve".into(), requests: vec![request], out: out.clone() });
+    settled(&r);
+    picture(&r.h, "secret-use-reask-300");
+    tap(&r.h, KEY_ESC);
+    assert_eq!(wait_lines(&out, 2), [r#"{"choice":"deny","n":1,"valid":true,"window":""}"#, "done"]);
 }
 
 /// The call of `packages/ede/fixtures/secrets-act.json`'s `prompt`, as the
