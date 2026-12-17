@@ -418,9 +418,14 @@ fn approve(mut stream: UnixStream, app: gpui::Application, warning: String) {
                 }
                 let answer = PromptAnswer { ticket: prompt.ticket, digest: prompt.compute_digest(), choice, window: window.clone() };
                 let written = serde_json::to_vec(&answer).map_err(std::io::Error::other).and_then(|bytes| sealed::write_frame(&mut writer, &bytes));
-                // #EDE-322 (K2 rule 4): a decline ends 1, so the compositor
-                // holds the asker's next approval back a moment.
-                leave(if written.is_ok() && !choice.declines() { 0 } else { 1 });
+                // #EDE-322 (K2 rule 4): a decline ends non-zero, so the
+                // compositor holds the asker's next approval back a moment;
+                // its own code says it was the person's (read 3).
+                leave(match (written.is_ok(), choice.declines()) {
+                    (true, false) => 0,
+                    (true, true) => ede_protocol::prompt::EXIT_DECLINED,
+                    (false, _) => 1,
+                });
             }
             cx.background_executor().timer(Duration::from_millis(50)).await;
         })

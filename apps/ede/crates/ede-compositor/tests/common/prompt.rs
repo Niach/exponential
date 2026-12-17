@@ -85,6 +85,11 @@ pub fn role() {
     let answered = match role.as_str() {
         "allow" | "deny" => prompt::answer(&mut socket, role.as_bytes()),
         "picks" => prompt::answer(&mut socket, b"output:HEADLESS-1"),
+        // As a prompt that refuses to start: no answer, exit 3.
+        "fail" => {
+            say("done".into());
+            std::process::exit(3)
+        }
         // Until the asker goes.
         _ => {
             let _ = prompt::request(&mut socket);
@@ -96,8 +101,10 @@ pub fn role() {
     }
     say("done".into());
     // As the real one: anything but a yes ends with a non-zero status
-    // (review K2 rule 4 keeps that asker's next press prompt away).
+    // (review K2 rule 4 keeps that asker's next press prompt away); the
+    // person's no has its own. `fail` ends as a prompt that refused to
+    // start (no answer of the person's).
     if role == "deny" {
-        std::process::exit(1);
+        std::process::exit(prompt::EXIT_DECLINED);
     }
 }
