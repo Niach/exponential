@@ -285,7 +285,7 @@ impl Tray {
             Event::Press(press) => self.press(&press),
             Event::Pairing { run, progress } if run == self.run => {
                 self.setup = Some(match progress {
-                    Progress::Waiting(waiting) => Setup::Scan { link: waiting.link, ticket: waiting.ticket },
+                    Progress::Waiting(waiting) => Setup::Scan { link: waiting.link, ticket: waiting.ticket, replaces: self.entry().is_some() },
                     Progress::Scanned { phone } => Setup::Connecting { title: format!("Connecting {phone}…") },
                     Progress::Compare { code, same } => {
                         self.same = Some(same);
@@ -296,6 +296,8 @@ impl Tray {
             Event::Paired { run, result } if run == self.run => match result {
                 Ok(offered) => {
                     self.first = true;
+                    // What was known is about the pairing before.
+                    self.info = None;
                     self.setup = Some(Setup::Steps { offered, browser: None });
                     self.start_service();
                     self.ask_now();
@@ -549,15 +551,7 @@ fn pair(data_dir: &Path, stopped: oneshot::Receiver<()>, on_progress: impl FnMut
     }
     // A new phone (the old one is lost) takes the old one's place. Until it
     // scanned the code, nothing changed.
-    let before = arc_entry(data_dir);
-    let kind = super::arc::kind();
-    backends::register(data_dir, &kind, config.clone(), None, AgentPolicy::default()).map_err(|err| {
-        if let Some(device) = config["device"].as_str() {
-            let _ = backend_arc::store::Store::of(data_dir, device).remove();
-        }
-        format!("{err:#}")
-    })?;
-    if let Some(before) = before {
+    if let Some(before) = arc_entry(data_dir) {
         let dir = data_dir.to_path_buf();
         // Gone from the list at once; its worker takes a moment to end.
         let id = before.id.clone();
@@ -571,6 +565,13 @@ fn pair(data_dir: &Path, stopped: oneshot::Receiver<()>, on_progress: impl FnMut
             std::thread::sleep(Duration::from_millis(50));
         }
     }
+    let kind = super::arc::kind();
+    backends::register(data_dir, &kind, config.clone(), None, AgentPolicy::default()).map_err(|err| {
+        if let Some(device) = config["device"].as_str() {
+            let _ = backend_arc::store::Store::of(data_dir, device).remove();
+        }
+        format!("{err:#}")
+    })?;
     Ok(if answer == device_registry::Answer::Computer { Offered::Clis } else { Offered::All })
 }
 

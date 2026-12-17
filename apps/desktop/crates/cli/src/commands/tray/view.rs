@@ -8,7 +8,8 @@ use serde_json::{json, Value};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Setup {
     /// The code on the screen: its web link and the ticket to copy.
-    Scan { link: String, ticket: String },
+    /// `replaces`: a phone is connected already and loses this computer.
+    Scan { link: String, ticket: String, replaces: bool },
     Compare { code: String },
     Connecting { title: String },
     /// Whatever the one who answers still needs; `offered` = only Claude and
@@ -85,7 +86,10 @@ fn connecting(title: &str) -> Value {
 /// The setup window; `None` from [`Info`] = not known yet.
 pub fn setup(setup: &Setup, info: Option<&Info>) -> Value {
     match setup {
-        Setup::Scan { link, ticket } => screen("scan", json!({"link": link, "ticket": ticket})),
+        Setup::Scan { link, ticket, replaces } => screen(
+            "scan",
+            json!({"link": link, "ticket": ticket, "title": if *replaces { "Scan this with your new phone" } else { "Scan this with your phone" }, "replaces": replaces}),
+        ),
         Setup::Compare { code } => screen("compare", json!({"code": code})),
         Setup::Connecting { title } => connecting(title),
         Setup::Steps { offered, browser } => match info {
@@ -297,6 +301,12 @@ mod tests {
         assert_eq!(shown(&exponential(Ready), Offered::All), "voice");
         assert_eq!(shown(&info(Some(Who::Codex), [SignIn, Ready, SignIn]), Offered::All), "agent");
         assert_eq!(shown(&info(Some(Who::Claude), [SignIn, Ready, SignIn]), Offered::All), "voice");
+    }
+
+    #[test]
+    fn a_new_phone_is_told_what_it_replaces() {
+        let scan = |replaces| setup(&Setup::Scan { link: "l".into(), ticket: "t".into(), replaces }, None)["data"]["replaces"].clone();
+        assert_eq!((scan(true), scan(false)), (json!(true), json!(false)));
     }
 
     #[test]
