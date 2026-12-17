@@ -16,7 +16,7 @@ Either permission granted, or no clear answer, means the stored grant accepts ol
 
 Order of the first start in the combined release:
 1. the reset;
-2. ONE notice that says why (`computer-use-banner.json` `updateNotice`). It is shown only if the app held either permission before the reset or Computer use is on, and kept until dismissed, across a quit. Nothing asks (screen memory's capture included) until it is dismissed;
+2. ONE notice that says why (`computer-use-banner.json` `updateNotice`; it names the password only in a build with `held-computer-switch`). It is shown only if the app held either permission before the reset or Computer use is on, and kept until dismissed, across a quit. Nothing asks (screen memory's capture included) until it is dismissed;
 3. the permission flow;
 4. the Computer use password question (#EXP-2805: the switch reads off until confirmed).
 

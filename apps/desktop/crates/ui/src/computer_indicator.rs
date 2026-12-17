@@ -177,11 +177,14 @@ fn notice_holds() -> bool {
     NOTICE_DUE.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// The notice's words (`updateNotice`).
-fn notice_copy() -> (String, String, String) {
+/// The notice's words (`updateNotice`); the body names the password only in
+/// a build that holds the switch (`held_switch`: switching on asks for it).
+fn notice_copy(held_switch: bool) -> (String, String, String) {
     let fixture: serde_json::Value = serde_json::from_str(FIXTURE).expect("computer-use-banner.json parses");
-    let word = |key: &str| fixture["updateNotice"][key].as_str().expect("notice copy").to_string();
-    (word("title"), word("body"), word("ok"))
+    let notice = &fixture["updateNotice"];
+    let word = |value: &serde_json::Value| value.as_str().expect("notice copy").to_string();
+    let body = &notice["body"][if held_switch { "heldSwitch" } else { "plainSwitch" }];
+    (word(&notice["title"]), word(body), word(&notice["ok"]))
 }
 
 /// Show the notice once, over the first window there is (none yet = the next
@@ -192,7 +195,7 @@ fn show_notice_once(cx: &mut App) {
         return;
     }
     let Some(handle) = cx.windows().into_iter().next() else { return };
-    let (title, body, ok) = notice_copy();
+    let (title, body, ok) = notice_copy(coding::computer_switch::ENFORCED);
     let shown = handle.update(cx, |_, window, cx| {
         let spec = crate::native_dialog::AlertSpec::new(title, body, ok)
             .without_cancel()
@@ -536,14 +539,41 @@ pub(crate) fn init(cx: &mut App) {
 
 #[cfg(test)]
 mod notice_tests {
-    /// #EXP-2827: the notice's words come from the fixture, one sentence, no
-    /// subtitle.
+    /// #EXP-2827: the notice's words come from the fixture, no subtitle.
     #[test]
     fn the_update_notice_reads_its_fixture() {
-        let (title, body, ok) = super::notice_copy();
-        assert_eq!(title, "Computer use");
-        assert!(body.starts_with("This update protects Computer use better.") && body.contains("Screen Recording and Accessibility"));
-        assert_eq!(ok, "Continue");
+        for held_switch in [false, true] {
+            let (title, body, ok) = super::notice_copy(held_switch);
+            assert_eq!(title, "Computer use");
+            assert!(body.starts_with("This update protects Computer use better.") && body.contains("Screen Recording and Accessibility"));
+            assert_eq!(ok, "Continue");
+        }
+    }
+
+    /// A build without `held-computer-switch` asks for no password, so its
+    /// notice announces none.
+    #[test]
+    fn a_build_with_a_plain_switch_announces_no_password() {
+        let (_, body, _) = super::notice_copy(false);
+        assert_eq!(body, "This update protects Computer use better. macOS will ask you once more for Screen Recording and Accessibility.");
+    }
+
+    /// A build that holds the switch asks for the password when Computer use
+    /// is on, and says so.
+    #[test]
+    fn a_build_that_holds_the_switch_announces_the_password() {
+        let (_, body, _) = super::notice_copy(true);
+        assert_eq!(
+            body,
+            "This update protects Computer use better. macOS will ask you once more for Screen Recording and Accessibility, and for your password if Computer use is on."
+        );
+    }
+
+    /// The notice shown follows this build's switch.
+    #[test]
+    fn the_shown_notice_follows_this_build() {
+        let (_, body, _) = super::notice_copy(coding::computer_switch::ENFORCED);
+        assert_eq!(body.contains("password"), coding::computer_switch::ENFORCED);
     }
 }
 

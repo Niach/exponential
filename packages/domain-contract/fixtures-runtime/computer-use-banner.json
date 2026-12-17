@@ -17,7 +17,10 @@
   ],
   "updateNotice": {
     "title": "Computer use",
-    "body": "This update protects Computer use better. macOS will ask you once more for Screen Recording and Accessibility, and for your password if Computer use is on.",
+    "body": {
+      "heldSwitch": "This update protects Computer use better. macOS will ask you once more for Screen Recording and Accessibility, and for your password if Computer use is on.",
+      "plainSwitch": "This update protects Computer use better. macOS will ask you once more for Screen Recording and Accessibility."
+    },
     "ok": "Continue"
   }
 }
