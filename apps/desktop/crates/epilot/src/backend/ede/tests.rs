@@ -2266,7 +2266,7 @@ fn a_display_change_is_not_the_persons_no() {
     use ede_protocol::prompt::screen_run::Answer as Said;
     let socket = std::path::Path::new("/run/test");
     let said = |reason: &str| answer_of(Ok(Said { allowed: false, reason: Some(reason.to_string()) }), socket);
-    assert_eq!(said("display_changed"), Answer::Unavailable(DISPLAY_CHANGED.to_string()));
+    assert_eq!(said("display_changed"), Answer::DisplayChanged);
     assert_eq!(said("declined"), Answer::Declined);
     assert_eq!(said("timeout"), Answer::Timeout);
     assert_eq!(said("something new"), Answer::Declined, "fail closed");

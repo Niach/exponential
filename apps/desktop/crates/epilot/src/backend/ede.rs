@@ -507,10 +507,6 @@ pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str, s
     }
 }
 
-/// #EDE-322: why a screen question ended without an answer when its
-/// display changed (not the person's no).
-const DISPLAY_CHANGED: &str = "their display changed while the prompt was open, so nobody answered; ask again";
-
 /// The compositor's reply to `confirm_screen_run`, as ePilot reads it.
 fn answer_of(said: Result<ede_protocol::prompt::screen_run::Answer, ede_protocol::Error>, socket: &Path) -> Answer {
     match said {
@@ -521,8 +517,8 @@ fn answer_of(said: Result<ede_protocol::prompt::screen_run::Answer, ede_protocol
             Some("timeout") => Answer::Timeout,
             Some("unavailable") => Answer::Unavailable("Exponential Desktop could not show its prompt".to_string()),
             // #EDE-322: the prompt's display changed under it and the
-            // compositor ended it unanswered: nobody's no, ask again.
-            Some("display_changed") => Answer::Unavailable(DISPLAY_CHANGED.to_string()),
+            // compositor ended it unanswered: nobody's no.
+            Some("display_changed") => Answer::DisplayChanged,
             // `declined`, and a reason this build does not know: a no.
             _ => Answer::Declined,
         },
