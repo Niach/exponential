@@ -135,4 +135,17 @@ fn the_space_view_and_the_trays_tile_show_one_state_at_a_time() {
         let shown = |id: &str| t.index_of(id).and_then(|i| t.layout_node(i)).is_some();
         assert_eq!((shown("tile_starting"), shown("tile")), (starting, !starting), "{state}");
     }
+    // #EDE-340: screen rows with no space (`selected` null, as the shell
+    // feeds it, or never fed): no tile, no space line, no space buttons.
+    for selected in [Some(serde_json::Value::Null), None] {
+        let mut t = document.surface(theme());
+        t.set_data("/cuTray/screens", Some(serde_json::json!([{"session": "s1", "title": "Your Assistant", "subtitle": "Screen allowed", "stop": {"label": "Stop", "icon": "ui-stop", "value": "takeBack"}}]))).unwrap();
+        if selected.is_some() {
+            t.set_data("/cuTray/selected", selected.clone()).unwrap();
+        }
+        t.layout(&mut m);
+        let shown = |id: &str| t.index_of(id).and_then(|i| t.layout_node(i)).is_some();
+        assert_eq!(["tile_box", "body", "foot"].map(|id| shown(id)), [false; 3], "{selected:?}: nothing of a space");
+        assert!(shown("screens_list") && shown("spaces_scroll"), "{selected:?}: the screen rows");
+    }
 }
