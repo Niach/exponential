@@ -1,5 +1,4 @@
-//! Embedded assets: the pictures in `ui/`, the app's fonts and its Lucide
-//! icons (`packages/icons`, named by concept).
+//! Embedded assets: the app's fonts and its Lucide icons (`packages/icons`, named by concept).
 
 use std::{borrow::Cow, collections::HashMap, sync::OnceLock};
 
@@ -10,11 +9,6 @@ use gpui::{AssetSource, Result, SharedString};
 #[include = "fonts/**/*.ttf"]
 #[include = "icons/**/*.svg"]
 struct Shared;
-
-#[derive(rust_embed::RustEmbed)]
-#[folder = "ui"]
-#[include = "*.svg"]
-struct Pictures;
 
 pub struct Assets;
 
@@ -32,19 +26,6 @@ pub fn fonts() -> Vec<Cow<'static, [u8]>> {
     Shared::iter().filter(|p| p.ends_with(".ttf")).filter_map(|p| Shared::get(&p).map(|file| file.data)).collect()
 }
 
-/// `ui/<name>.svg` as a data URL.
-pub fn picture(name: &str) -> Option<String> {
-    let svg = Pictures::get(&format!("{name}.svg"))?;
-    let mut url = String::from("data:image/svg+xml,");
-    for &byte in svg.data.iter() {
-        match byte {
-            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => url.push(byte as char),
-            _ => url.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    Some(url)
-}
-
 /// The asset path of an icon named by concept or by Lucide name.
 pub fn icon_path(name: &str) -> Option<SharedString> {
     static CONCEPTS: OnceLock<HashMap<String, String>> = OnceLock::new();
@@ -60,11 +41,11 @@ pub fn icon_path(name: &str) -> Option<SharedString> {
 /// The tray glyph as straight RGBA, `size` px square. Windows' taskbar may be
 /// light: there the white face gets a dark plate.
 pub fn tray_icon(size: u32) -> Option<Vec<u8>> {
-    let svg = String::from_utf8(Pictures::get("tray.svg")?.data.into_owned()).ok()?;
+    let svg = include_str!("../ui/tray.svg");
     let svg = if cfg!(target_os = "windows") {
         svg.replacen("<g ", "<rect width=\"20\" height=\"20\" rx=\"5\" fill=\"#121418\"/><g ", 1)
     } else {
-        svg
+        svg.to_string()
     };
     let tree = resvg::usvg::Tree::from_str(&svg, &resvg::usvg::Options::default()).ok()?;
     let mut pixmap = resvg::tiny_skia::Pixmap::new(size, size)?;

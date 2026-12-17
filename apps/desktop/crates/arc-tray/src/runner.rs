@@ -1,23 +1,72 @@
 //! The runner's side of the app: `exponential __tray`, a child process that
 //! prints what to show as JSON lines and reads what was pressed.
 //!
-//! Out, each line the whole state: `{"setup": {"screen", "data"} | null,
-//! "tray": {…}, "settings": {…}, "front": true?}` (`front`: the app was
-//! started a second time). In: `{"do": "<event>", …its context}`.
+//! Out: first `{"package"}`, the genUI package with every screen, then the
+//! whole state on each line: `{"setup": {"screen", "data"} | null, "tray":
+//! {…}, "settings": {…}, "height": {…}, "front": true?}` (`front`: the app
+//! was started a second time). In: `{"do": "<event>", …its context}`.
 
 use std::io::{BufRead as _, BufReader, Write as _};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
 use serde_json::Value;
 
-/// The runner beside this app, else the one on the PATH.
+const NAME: &str = if cfg!(windows) { "exponential.exe" } else { "exponential" };
+
+/// The runner this app starts: the installed one, which updates itself and
+/// which the service runs. The one that came with the app is copied there
+/// when it is missing or older (an app bundle and `/usr` can't update
+/// themselves).
 fn exe() -> PathBuf {
-    let name = if cfg!(windows) { "exponential.exe" } else { "exponential" };
-    std::env::var_os("ARC_TRAY_RUNNER")
-        .map(PathBuf::from)
-        .or_else(|| Some(std::env::current_exe().ok()?.parent()?.join(name)).filter(|path| path.is_file()))
-        .unwrap_or_else(|| name.into())
+    if let Some(exe) = std::env::var_os("ARC_TRAY_RUNNER") {
+        return exe.into();
+    }
+    let own = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join(NAME))).filter(|exe| exe.is_file());
+    let installed = install_dir().map(|dir| dir.join(NAME));
+    match (own, installed) {
+        (Some(own), Some(installed)) if own != installed => {
+            let newer = !installed.is_file() || version(&own) > version(&installed);
+            match newer.then(|| copy(&own, &installed)).transpose() {
+                Ok(_) => installed,
+                Err(err) => {
+                    log::error!("install the runner: {err}");
+                    own
+                }
+            }
+        }
+        (Some(own), _) => own,
+        (None, Some(installed)) if installed.is_file() => installed,
+        _ => NAME.into(),
+    }
+}
+
+/// Where `install.sh` puts it. Windows' installer puts both programs in one
+/// place.
+fn install_dir() -> Option<PathBuf> {
+    if cfg!(windows) {
+        return None;
+    }
+    Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/bin"))
+}
+
+/// `exponential 0.14.212` → its numbers; a build that can't say is oldest.
+fn version(exe: &Path) -> Vec<u32> {
+    let said = Command::new(exe).arg("version").stdin(Stdio::null()).output().map(|out| String::from_utf8_lossy(&out.stdout).into_owned());
+    numbers(&said.unwrap_or_default())
+}
+
+fn numbers(version: &str) -> Vec<u32> {
+    let last = version.split_whitespace().last().unwrap_or_default();
+    last.split('.').map_while(|part| part.parse().ok()).collect()
+}
+
+/// In one step: a running runner keeps its old file.
+fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to.parent().unwrap_or(to))?;
+    let next = to.with_extension("new");
+    std::fs::copy(from, &next)?;
+    std::fs::rename(&next, to)
 }
 
 pub struct Runner {
@@ -71,5 +120,29 @@ impl Drop for Runner {
         let (closed, _) = flume::unbounded();
         self.presses = closed;
         let _ = self.child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_compare_by_number() {
+        assert!(numbers("exponential 0.14.212") > numbers("exponential 0.14.99"));
+        assert!(numbers("exponential 0.14.1") > numbers(""));
+    }
+
+    #[test]
+    fn a_copy_replaces_what_was_there() {
+        let dir = std::env::temp_dir().join(format!("arc-tray-copy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a"), "new").unwrap();
+        std::fs::write(dir.join("b"), "old").unwrap();
+        copy(&dir.join("a"), &dir.join("b")).unwrap();
+        copy(&dir.join("a"), &dir.join("sub/c")).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("b")).unwrap(), "new");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

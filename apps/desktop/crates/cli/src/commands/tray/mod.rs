@@ -4,9 +4,11 @@
 //! the ARC, signs in, starts the service. Other lines on stdout (the
 //! commands it uses print for a terminal) the app skips.
 //!
-//! It ends when its stdin closes.
+//! It ends when its stdin closes, or when an update replaced this binary:
+//! the app then starts the new one.
 
-pub mod view;
+mod ui;
+mod view;
 
 use std::io::{BufRead as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -91,6 +93,8 @@ pub fn run() -> CommandResult {
     if tray.entry().is_none() {
         tray.pair();
     }
+    print_line(&json!({"package": ui::package()}));
+    let binary = runner::self_update::BinaryStamp::now();
     let mut printed = Value::Null;
     loop {
         let mut state = tray.state();
@@ -104,6 +108,8 @@ pub fn run() -> CommandResult {
             Ok(Event::Closed) | Err(flume::RecvTimeoutError::Disconnected) => break,
             Ok(Event::Press(press)) if press["do"] == "quit" => break,
             Ok(event) => tray.on(event),
+            // Never in the middle of a setup.
+            Err(flume::RecvTimeoutError::Timeout) if tray.setup.is_none() && binary.replaced() => break,
             Err(flume::RecvTimeoutError::Timeout) => {}
         }
         tray.look();
@@ -180,12 +186,17 @@ impl Tray {
     fn state(&mut self) -> Value {
         let computer = self.computer();
         let front = std::fs::remove_file(self.data_dir.join(FRONT)).is_ok();
-        json!({
+        let popup = view::tray(&computer, self.info.as_ref());
+        let settings = view::settings(&computer, self.info.as_ref());
+        let mut state = json!({
             "setup": self.setup.as_ref().map(|setup| view::setup(setup, self.info.as_ref())),
-            "tray": view::tray(&computer, self.info.as_ref()),
-            "settings": view::settings(&computer, self.info.as_ref()),
+            "height": {"tray": ui::popup_height(&popup), "settings": ui::settings_height(&settings)},
+            "tray": popup,
+            "settings": settings,
             "front": front.then_some(true),
-        })
+        });
+        ui::fill(&mut state);
+        state
     }
 
     fn computer(&mut self) -> Computer {

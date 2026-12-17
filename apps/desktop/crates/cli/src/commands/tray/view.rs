@@ -1,5 +1,5 @@
 //! What the tray app shows for the state this computer is in: which of its
-//! screens (`crates/arc-tray/ui/package.json`) and the words in it. Pure.
+//! screens (`ui/package.json`) and the words in it. Pure.
 
 use backend_arc::answers::{Info, State, Voice, Who};
 use serde_json::{json, Value};

@@ -1,7 +1,7 @@
 //! ARC in the menu bar or tray: the popup behind the icon, and the setup
 //! window that connects this computer to the user's ARC. It paints the genUI
-//! templates of `ui/package.json`; what is in them and what a button does is
-//! the runner's (`exponential __tray`, [`arc_tray::runner`]).
+//! templates the runner sends (`exponential __tray`, [`arc_tray::runner`]);
+//! what is in them and what a button does is the runner's too.
 
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 
@@ -11,7 +11,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use arc_tray::{assets, fill, package, popup_height, runner, theme, POPUP_WIDTH, SETTINGS_HEIGHT, SETUP};
+use arc_tray::{assets, runner, POPUP_WIDTH, SETUP};
 use eui_gpui::host::HostPlugin;
 use eui_gpui::runtime::{resolve_surface_theme, ExponentialHost, HostOptions};
 use eui_gpui::view::SurfaceView;
@@ -39,6 +39,9 @@ const REOPEN: Duration = Duration::from_millis(300);
 /// The runner ended by itself: start it again after this long.
 const RESTART: Duration = Duration::from_secs(2);
 
+/// The ARC and its phone app are dark.
+const MODE: eui_core::theme::Mode = eui_core::theme::Mode::Dark;
+
 struct Icons;
 
 impl HostPlugin for Icons {
@@ -57,7 +60,9 @@ struct Pane {
 
 struct Tray {
     host: Entity<ExponentialHost>,
-    background: Hsla,
+    background: Cell<Hsla>,
+    /// The screens.
+    package: RefCell<Value>,
     runner: RefCell<Option<runner::Runner>>,
     tx: flume::Sender<Inbound>,
     state: RefCell<Value>,
@@ -91,11 +96,33 @@ impl Tray {
         }
     }
 
+    /// The runner's screens: from a new one too, after an update.
+    fn install(&self, package: &Value, cx: &mut App) {
+        let theme = match resolve_surface_theme(&package["theme"]) {
+            Ok(theme) => theme,
+            Err(issues) => return log::error!("the screens' theme: {issues:?}"),
+        };
+        self.background.set(eui_gpui::paint::parts::theme_color(Some(&theme), MODE, "background").unwrap_or_else(gpui::black));
+        let issues = self.host.update(cx, |host, cx| {
+            host.set_theme(Some(theme), cx);
+            host.install_package(package)
+        });
+        if !issues.is_empty() {
+            log::error!("the screens: {issues:?}");
+        }
+        *self.package.borrow_mut() = package.clone();
+        // The next state opens them anew.
+        for pane in [&self.setup, &self.popup] {
+            if let Some((id, _)) = pane.shown.take() {
+                let close = json!({"version": eui_core::catalog::A2UI_VERSION, "deleteSurface": {"surfaceId": id}});
+                self.host.update(cx, |host, cx| host.receive_trusted(&close, cx));
+            }
+        }
+    }
+
     /// Paints `template` with `data` in `pane`: the same screen only takes
     /// the new data, so nothing on it jumps.
     fn paint(&self, pane: &Pane, template: &str, data: &Value, cx: &mut App) {
-        let mut data = data.clone();
-        fill(&mut data);
         let same = pane.shown.borrow().as_ref().filter(|(_, shown)| shown == template).map(|(id, _)| id.clone());
         self.host.update(cx, |host, cx| {
             let mut messages = Vec::new();
@@ -103,7 +130,7 @@ impl Tray {
                 Some(id) => messages.push(json!({"version": eui_core::catalog::A2UI_VERSION, "updateDataModel": {"surfaceId": id, "path": "/", "value": data}})),
                 None => {
                     let id = host.mint_surface_id(template);
-                    messages.extend(eui_core::host::package::template_messages(&package(), template, &id, Some(&data)).unwrap_or_default());
+                    messages.extend(eui_core::host::package::template_messages(&self.package.borrow(), template, &id, Some(data)).unwrap_or_default());
                     let before = pane.shown.borrow_mut().replace((id, template.to_string()));
                     messages.extend(before.map(|(id, _)| json!({"version": eui_core::catalog::A2UI_VERSION, "deleteSurface": {"surfaceId": id}})));
                 }
@@ -198,7 +225,7 @@ impl Tray {
         }
         self.settings.set(false);
         self.paint_popup(cx);
-        let height = popup_height(&self.state.borrow()["tray"]);
+        let height = self.height("tray");
         let (kind, bounds) = place(at, size(px(POPUP_WIDTH), px(height)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -218,6 +245,10 @@ impl Tray {
         cx.activate(true);
     }
 
+    fn height(&self, page: &str) -> f32 {
+        self.state.borrow()["height"][page].as_f64().unwrap_or(480.0) as f32
+    }
+
     fn resize_popup(&self, height: f32, cx: &mut App) {
         if let Some(window) = self.popup.window.get() {
             let _ = window.update(cx, |_, window, _| window.resize(size(px(POPUP_WIDTH), px(height))));
@@ -230,7 +261,7 @@ impl Tray {
             "settings" | "back" => {
                 self.settings.set(name == "settings");
                 self.paint_popup(cx);
-                let height = if name == "settings" { SETTINGS_HEIGHT } else { popup_height(&self.state.borrow()["tray"]) };
+                let height = self.height(if name == "settings" { "settings" } else { "tray" });
                 self.resize_popup(height, cx);
             }
             "copy_code" => {
@@ -263,6 +294,9 @@ impl Tray {
                 // A second start: the first app came to the front instead.
                 if state["already"] == true {
                     return cx.quit();
+                }
+                if state["package"].is_object() {
+                    return self.install(&state["package"], cx);
                 }
                 *self.state.borrow_mut() = state;
                 self.show(cx);
@@ -368,7 +402,7 @@ impl Render for View {
             let height = f32::from(window.viewport_size().height);
             surface.update(cx, |view, cx| view.set_viewport_height(height, cx));
         }
-        div().id("page").size_full().overflow_y_scroll().bg(self.tray.background).children(surface)
+        div().id("page").size_full().overflow_y_scroll().bg(self.tray.background.get()).children(surface)
     }
 }
 
@@ -386,13 +420,9 @@ fn main() {
     application.run(move |cx: &mut App| {
         gpui_component::init(cx);
         let _ = cx.text_system().add_fonts(assets::fonts());
-        let theme = resolve_surface_theme(&theme()).expect("ui/theme.json");
-        let mode = eui_core::theme::Mode::Dark;
-        let background = eui_gpui::paint::parts::theme_color(Some(&theme), mode, "background").unwrap_or_else(gpui::black);
         let actions = tx.clone();
         let options = HostOptions {
-            theme: Some(theme),
-            mode,
+            mode: MODE,
             plugin: Rc::new(Icons),
             on_send: Some(Rc::new(move |message: &Value| {
                 if let Some(action) = message.get("action") {
@@ -403,9 +433,6 @@ fn main() {
             ..Default::default()
         };
         let host = cx.new(|cx| ExponentialHost::new(options, cx));
-        let issues = host.update(cx, |host, _| host.install_package(&package()));
-        debug_assert!(issues.is_empty(), "{issues:?}");
-
         let clicks = tx.clone();
         let icon = tray::start(move |event| {
             let _ = clicks.send(match event {
@@ -416,7 +443,8 @@ fn main() {
         });
         let tray = Rc::new(Tray {
             host,
-            background,
+            background: Cell::new(gpui::black()),
+            package: RefCell::new(Value::Null),
             runner: RefCell::new(None),
             tx,
             state: RefCell::new(json!({})),
