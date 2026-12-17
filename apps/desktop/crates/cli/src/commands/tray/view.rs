@@ -145,7 +145,7 @@ fn agents(browser: Option<Browser>) -> Value {
     };
     screen(
         "agent",
-        json!({"title": "Sign in to Claude or ChatGPT", "line": "Either one is enough.", "claude": word(Who::Claude), "codex": word(Who::Codex)}),
+        json!({"title": "Sign in to Claude or ChatGPT", "claude": word(Who::Claude), "codex": word(Who::Codex)}),
     )
 }
 

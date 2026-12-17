@@ -4,7 +4,7 @@
   "connecting": {"template": "connecting", "data": {"title": "Connecting Anna’s iPhone…"}, "width": 400, "height": 600},
   "exponential": {"template": "exponential", "data": {"line": "Your browser opens. Come back here when you’re done.", "button": "Sign in"}, "width": 400, "height": 600},
   "approve": {"template": "approve", "data": {"code": "X67NZ WXKCG"}, "width": 400, "height": 600},
-  "agent": {"template": "agent", "data": {"title": "Sign in to Claude or ChatGPT", "line": "Either one is enough.", "claude": "Sign in", "codex": "Sign in"}, "width": 400, "height": 600},
+  "agent": {"template": "agent", "data": {"title": "Sign in to Claude or ChatGPT", "claude": "Sign in", "codex": "Sign in"}, "width": 400, "height": 600},
   "choose": {"template": "choose", "data": {"options": [{"who": "claude", "title": "Claude", "detail": "anna@example.com", "value": "", "icon": "brand-claude"}, {"who": "codex", "title": "Codex", "detail": "anna@example.com", "value": "", "icon": "brand-codex"}]}, "width": 400, "height": 600},
   "voice": {"template": "voice", "data": {"percent": 42, "text": "Getting voice ready… 42%"}, "width": 400, "height": 600},
   "hello": {"template": "hello", "data": {}, "width": 400, "height": 600},

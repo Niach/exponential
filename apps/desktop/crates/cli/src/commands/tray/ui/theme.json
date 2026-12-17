@@ -43,5 +43,31 @@
    "xl": 24
   }
  },
- "extends": "exponential"
+ "extends": "exponential",
+ "recipes": {
+  "Button": {
+   "root": [
+    {
+     "when": {
+      "variant": "link"
+     },
+     "style": {
+      "color": "$color.link"
+     }
+    }
+   ]
+  },
+  "Progress": {
+   "fill": [
+    {
+     "when": {
+      "tone": "primary"
+     },
+     "style": {
+      "backgroundColor": "$color.accent"
+     }
+    }
+   ]
+  }
+ }
 }

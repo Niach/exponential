@@ -66,7 +66,7 @@ pub fn popup_height(data: &Value) -> f64 {
         height += if on("/need/hasLine") { 152.0 } else { 126.0 };
     }
     if on("/noArc") {
-        height += 132.0;
+        height += 50.0;
     }
     for (shown, list) in [("/hasArcs", "arcs"), ("/hasPhones", "phones"), ("/hasOptions", "options"), ("/hasAccounts", "accounts")] {
         if on(shown) {
@@ -78,7 +78,7 @@ pub fn popup_height(data: &Value) -> f64 {
 
 /// The settings page's height.
 pub fn settings_height(data: &Value) -> f64 {
-    if data["paired"] == true { 404.0 } else { 358.0 }
+    if data["paired"] == true { 450.0 } else { 358.0 }
 }
 
 #[cfg(test)]
