@@ -101,19 +101,23 @@ describe.skipIf(!ready.ok)(`computer use: a person's start`, () => {
 })
 
 describe.skipIf(!ready.ok)(`computer use: a session over MCP cannot raise it`, () => {
-  it(`a root or child it starts without the key takes the starter's value`, async () => {
+  // #EXP-2805: nothing started over MCP inherits computer use silently.
+  it(`a root or child it starts without the key is off, whatever the starter or parent has`, async () => {
     const w = await world({ on: true })
     const off = await w.start({ computerUse: false })
     const on = await w.start()
     expect(await stored(await w.start({}, { caller: off }))).toBe(false)
-    expect(await stored(await w.start({}, { caller: on }))).toBe(true)
-    const child = await sendSession({
-      userId: w.owner,
-      input: { parentId: off, text: `part` },
-      viaMcp: true,
-      callerSessionId: off,
-    })
-    expect(await stored(child.sessionId)).toBe(false)
+    expect(await stored(await w.start({}, { caller: on }))).toBe(false)
+    expect(await stored(await w.start({ computerUse: true }, { caller: on }))).toBe(true)
+    for (const parent of [off, on]) {
+      const child = await sendSession({
+        userId: w.owner,
+        input: { parentId: parent, text: `part` },
+        viaMcp: true,
+        callerSessionId: parent,
+      })
+      expect(await stored(child.sessionId)).toBe(false)
+    }
   })
 
   it(`a start with no session to inherit from is off`, async () => {
