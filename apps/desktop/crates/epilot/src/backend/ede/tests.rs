@@ -2257,3 +2257,17 @@ fn headless_ede_never_takes_an_unshown_prompt_for_a_yes() {
     end_screen_run(&session, "epilot-test-screen-run", "q1", false);
     assert!(lock(&YES_CONNECTIONS).is_empty(), "no yes, no kept connection");
 }
+
+/// #EXP-2804 / #EDE-322: the compositor's reasons as ePilot reads them; a
+/// prompt its display change ended is nobody's no (asked again, nothing
+/// closed for the turn), an unknown reason still a no.
+#[test]
+fn a_display_change_is_not_the_persons_no() {
+    use ede_protocol::prompt::screen_run::Answer as Said;
+    let socket = std::path::Path::new("/run/test");
+    let said = |reason: &str| answer_of(Ok(Said { allowed: false, reason: Some(reason.to_string()) }), socket);
+    assert_eq!(said("display_changed"), Answer::Unavailable(DISPLAY_CHANGED.to_string()));
+    assert_eq!(said("declined"), Answer::Declined);
+    assert_eq!(said("timeout"), Answer::Timeout);
+    assert_eq!(said("something new"), Answer::Declined, "fail closed");
+}
