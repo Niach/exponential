@@ -282,7 +282,7 @@ mod tests {
         let mut blocked = case(0);
         device_doctor::add_sandbox(&mut blocked, &Err("AppArmor blocks it · see Sandbox setup".into()));
         if cfg!(target_os = "linux") {
-            assert_eq!(render_block(&blocked, None).last().unwrap(), "  – Sandbox support       AppArmor blocks it · see Sandbox setup  (https://exponential.at/docs/using/sessions/#sandbox-setup)");
+            assert_eq!(render_block(&blocked, None).last().unwrap(), "  – Sandbox support     AppArmor blocks it · see Sandbox setup  (https://exponential.at/docs/using/sessions/#sandbox-setup)");
         }
         assert_eq!(tail(19, None), ["Computer use (optional)", "  – Agent space · Update Exponential Desktop"]);
         let mut blocked = case(19);
