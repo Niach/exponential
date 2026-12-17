@@ -24,6 +24,9 @@ use crate::host::{ActionEvent, FilePickRequest, FunctionCallEvent, InputEvent, I
 pub const TOOLTIP_DELAY: Duration = Duration::from_millis(300);
 /// How long the pointer may travel from a hover trigger to its card.
 pub const HOVER_GRACE: Duration = Duration::from_millis(120);
+/// #EDE-297: after a Tooltip's trigger is left, how long the next Tooltip
+/// trigger opens its tooltip at once (the web's Radix `skipDelayDuration`).
+pub const TOOLTIP_SKIP: Duration = Duration::from_millis(300);
 /// How long a CodeBlock shows `copied`.
 pub const COPIED_RESET: Duration = Duration::from_millis(2000);
 
@@ -525,7 +528,17 @@ impl SurfaceView {
     pub(crate) fn trigger_hover(&mut self, id: &str, target: &str, hovered: bool, cx: &mut Context<Self>) {
         self.hover_timers.remove(id);
         let open = self.layers.iter().any(|l| l.owner == target);
-        let (pending, hold) = (hovered && !open, !hovered && open);
+        let tooltip = self.cache.index_of(target).and_then(|i| self.cache.node(i)).is_some_and(|t| t.component == "Tooltip");
+        // #EDE-297: from one tooltipped neighbour onto the next: no second wait.
+        let skip = tooltip && hovered && !open && (self.tooltip_warm.is_some() || self.layers.iter().any(|l| l.kind == "Tooltip"));
+        if tooltip && !hovered && open {
+            let warm_for = HOVER_GRACE + TOOLTIP_SKIP;
+            self.tooltip_warm = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(warm_for).await;
+                let _ = this.update(cx, |this, _| this.tooltip_warm = None);
+            }));
+        }
+        let (pending, hold) = (hovered && !open && !skip, !hovered && open);
         if self.set_interaction(id, |s| {
             s.hover = hovered;
             s.hover_pending = pending;

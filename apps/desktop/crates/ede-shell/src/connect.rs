@@ -20,6 +20,11 @@ use api::AuthStore;
 use serde_json::{json, Value};
 
 const HANDLER_DESKTOP: &str = "at.exponential.ede-connect.desktop";
+
+/// #EDE-305: Connect Exponential's document, a dialog window of the shell.
+pub const DOCUMENT: &str = "connect";
+/// #EDE-305: its window's app id (connect.express `surface.window.appId`).
+pub const APP_ID: &str = "at.exponential.connect";
 const SOCKET_NAME: &str = api::holder::URL_SOCKET;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
