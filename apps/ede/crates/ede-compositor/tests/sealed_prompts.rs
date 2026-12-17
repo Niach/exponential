@@ -36,6 +36,7 @@ use ede_compositor::virtual_input::Prompt as VirtualPrompt;
 use ede_compositor::{
     backend::headless::{Frame, Harness},
     helpers::Kind,
+    outputs::OutputChange,
     Config,
 };
 use ede_protocol::{
@@ -204,77 +205,158 @@ fn only_the_shell_raises_consent_and_only_the_portal_the_chooser() {
     h.with(move |ede| ede.sealed_unlock(&token, None, None)).unwrap();
 }
 
+/// #EDE-322 (read): the outputs change as the person's config or a hotplug
+/// changes them (the socket's `set_output` is refused under a press prompt).
+fn change(h: &Harness, name: &'static str, change: OutputChange) -> Result<(), String> {
+    h.with(move |ede| ede.set_output(name, &change))
+}
+
+fn turned(t: smithay::utils::Transform) -> OutputChange {
+    OutputChange { transform: Some(t), ..Default::default() }
+}
+
+/// A stand-in consent that takes the keyboard, raised by root: drawn, armed
+/// by the person's Ctrl+Alt+Delete. The asker's end.
+fn raise_armed(h: &Harness, root: &mut ede_protocol::Client, out: &std::path::Path) -> UnixStream {
+    let _ = std::fs::remove_file(out);
+    let mut asker = UnixStream::from(root.open_sealed_prompt(SealedPrompt::Consent).unwrap());
+    prompt::write_json(&mut asker, &Consent::new("Change your desktop?", "The Assistant wants to write “panel”.")).unwrap();
+    wait("the prompt never drew", || fake::lines(out).iter().any(|l| l == "drawn") && sealed_layers(h) == 1);
+    wait("the prompt never took the keyboard", || h.with(|ede| ede.sealed_prompt_with_keyboard().is_some()));
+    ctrl_alt_delete(h);
+    assert!(consent_armed(h), "the chord did not arm it");
+    asker
+}
+
+/// The prompt ended in the change's turn and its asker read the display's
+/// reason, never an answer; then the seat's 3 s, and the run forgotten.
+fn ends(h: &Harness, what: &str, asker: UnixStream) {
+    assert!(h.with(|ede| ede.prompts.open.is_empty()), "{what}: the prompt outlived the change");
+    asker.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let told = prompt::request(&mut &asker).unwrap().unwrap_or_default();
+    assert_eq!(prompt::ended_why(&told).as_deref(), Some(prompt::DISPLAY_CHANGED), "{what}: the asker read {told:?}");
+    wait("the ended prompt's layer stayed", || layers(h) == 0);
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+    h.with(|ede| ede.prompts.display_ends.clear());
+}
+
 /// #EDE-322: a press prompt ends, unanswered, when its output moves, changes
-/// size or scale, turns or goes away, whoever asked; a change that leaves
-/// its output as it was, and a refused one, leave it up.
+/// mode, scale or rotation, stops being the primary one, starts to be
+/// overlapped or goes away. Read: any other change of the outputs leaves it
+/// up but disarmed; one that changes nothing, or a refused one, leaves it
+/// armed; the socket's `set_output` is refused while it is open.
 #[test]
 fn a_press_prompt_ends_when_its_output_changes_under_it() {
+    use smithay::utils::Transform;
     let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
     let h = Harness::start(Config::default(), &[(800, 600), (1024, 768)]);
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("prompt");
-    let hold = fake::script(dir.path(), "hold", &out);
+    let hold = fake::script(dir.path(), "hold+keyboard", &out);
     h.with(move |ede| ede.prompts.binary = Some(hold));
     let mut root = h.ipc();
-    let raise = |root: &mut ede_protocol::Client| -> UnixStream {
-        let _ = std::fs::remove_file(&out);
-        let mut asker = UnixStream::from(root.open_sealed_prompt(SealedPrompt::Consent).unwrap());
-        prompt::write_json(&mut asker, &Consent::new("Change your desktop?", "The Assistant wants to write “panel”.")).unwrap();
-        wait("the prompt never drew", || fake::lines(&out).iter().any(|l| l == "drawn") && sealed_layers(&h) == 1);
-        asker
-    };
-    let ends = |what: &str, asker: UnixStream| {
-        assert!(h.with(|ede| ede.prompts.open.is_empty()), "{what}: the prompt outlived the change");
-        asker.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-        let told = prompt::request(&mut &asker).unwrap().unwrap_or_default();
-        assert_eq!(prompt::ended_why(&told).as_deref(), Some(prompt::DISPLAY_CHANGED), "{what}: the asker read {told:?}");
+    assert_eq!(h.with(|ede| ede.primary_output().unwrap().name()), "HEADLESS-1");
+
+    let asker = raise_armed(&h, &mut root, &out);
+    assert_eq!(code(root.set_output("HEADLESS-2", None, Some(2.0), None).unwrap_err()), ErrorCode::Conflict, "a program moves no output under a press prompt");
+    // Nothing changes: its own values again, a request refused half-way.
+    change(&h, "HEADLESS-1", OutputChange { scale: Some(1.0), position: Some((0, 0)), ..Default::default() }).unwrap();
+    assert!(change(&h, "HEADLESS-1", OutputChange { mode: Some((640, 480, 60_000)), scale: Some(9.0), ..Default::default() }).is_err());
+    assert_eq!(h.with(|ede| (ede.prompts.open.len(), ede.desk.space.output_geometry(&ede.output_named("HEADLESS-1").unwrap()).unwrap().size.w)), (1, 800), "an empty or refused change");
+    assert!(consent_armed(&h), "a change that changed nothing disarmed it");
+    // Another output changes: it stays, disarmed (the pointer may be on it now).
+    change(&h, "HEADLESS-2", OutputChange { scale: Some(2.0), ..Default::default() }).unwrap();
+    assert_eq!(h.with(|ede| ede.prompts.open.len()), 1, "another output's change ended it");
+    assert!(!consent_armed(&h), "still armed after another output changed");
+    ctrl_alt_delete(&h);
+    h.with_backend(|ede, backend| backend.add_output(ede, "HEADLESS-3", (640, 480)));
+    assert!(h.with(|ede| ede.prompts.open.len() == 1) && !consent_armed(&h), "a monitor plugged in: up, disarmed");
+    h.with_backend(|ede, backend| backend.remove_output(ede, 2));
+    drop(asker);
+    ended(&h);
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+
+    let asker = raise_armed(&h, &mut root, &out);
+    change(&h, "HEADLESS-2", OutputChange { position: Some((400, 0)), ..Default::default() }).unwrap();
+    ends(&h, "another output over it", asker);
+    change(&h, "HEADLESS-2", OutputChange { position: Some((800, 0)), ..Default::default() }).unwrap();
+    for (what, name, how) in [
+        ("a new position", "HEADLESS-1", OutputChange { position: Some((0, 100)), ..Default::default() }),
+        ("a new scale", "HEADLESS-1", OutputChange { scale: Some(1.5), ..Default::default() }),
+        ("a quarter turn", "HEADLESS-1", turned(Transform::_90)),
+        ("a half turn", "HEADLESS-1", turned(Transform::_180)),
+        ("another mode", "HEADLESS-1", OutputChange { mode: Some((1600, 900, 60_000)), ..Default::default() }),
+        ("the primary moved away", "HEADLESS-2", OutputChange { primary: Some(true), ..Default::default() }),
+    ] {
+        let asker = raise_armed(&h, &mut root, &out);
+        change(&h, name, how).unwrap();
+        ends(&h, what, asker);
+    }
+    let on = h.with(|ede| ede.primary_output().unwrap().name());
+    let asker = raise_armed(&h, &mut root, &out);
+    let index = if on == "HEADLESS-1" { 0 } else { 1 };
+    h.with_backend(move |ede, backend| backend.remove_output(ede, index));
+    ends(&h, "its monitor unplugged", asker);
+
+    // And the next one comes up on the output that is left.
+    let asker = raise_armed(&h, &mut root, &out);
+    drop(asker);
+    ended(&h);
+}
+
+/// #EDE-322 (read): an asker whose prompts the display ends again and again
+/// waits longer each time (no re-ask at once), never the person's no.
+#[test]
+fn prompts_the_display_ends_in_a_row_back_their_asker_off() {
+    let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
+    let h = Harness::start(Config::default(), &[(800, 600)]);
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("prompt");
+    let hold = fake::script(dir.path(), "hold+keyboard", &out);
+    h.with(move |ede| ede.prompts.binary = Some(hold));
+    let mut root = h.ipc();
+    let end = |scale: f64| {
+        change(&h, "HEADLESS-1", OutputChange { scale: Some(scale), ..Default::default() }).unwrap();
         wait("the ended prompt's layer stayed", || layers(&h) == 0);
         std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
     };
-    let on = h.with(|ede| ede.primary_output().unwrap().name());
-    assert_eq!(on, "HEADLESS-1");
-
-    // Nothing of its output changes: the other one's scale, its own values
-    // again, a request that is refused half-way.
-    let asker = raise(&mut root);
-    root.set_output("HEADLESS-2", None, Some(2.0), None).unwrap();
-    root.set_output("HEADLESS-1", None, Some(1.0), Some((0, 0))).unwrap();
-    assert_eq!(code(root.set_output("HEADLESS-1", Some("640x480"), Some(9.0), None).unwrap_err()), ErrorCode::Invalid);
-    assert_eq!(h.with(|ede| (ede.prompts.open.len(), ede.desk.space.output_geometry(&ede.output_named("HEADLESS-1").unwrap()).unwrap().size.w)), (1, 800), "an unrelated or refused change");
-
-    root.set_output("HEADLESS-1", None, None, Some((300, 0))).unwrap();
-    ends("a new position", asker);
-    let asker = raise(&mut root);
-    root.set_output("HEADLESS-1", None, Some(1.5), None).unwrap();
-    ends("a new scale", asker);
-    let asker = raise(&mut root);
-    root.set_output_with("HEADLESS-1", &ede_protocol::OutputSet { transform: Some("180".into()), ..Default::default() }).unwrap();
-    ends("a half turn", asker);
-    let asker = raise(&mut root);
-    root.set_output_with("HEADLESS-1", &ede_protocol::OutputSet { transform: Some("90".into()), ..Default::default() }).unwrap();
-    ends("a quarter turn", asker);
-    let asker = raise(&mut root);
-    root.set_output("HEADLESS-1", Some("1600x900"), None, None).unwrap();
-    ends("another mode", asker);
-    let asker = raise(&mut root);
-    root.set_output_with("HEADLESS-2", &ede_protocol::OutputSet { primary: Some(true), ..Default::default() }).unwrap();
-    ends("another primary output", asker);
-    let asker = raise(&mut root);
-    h.with_backend(|ede, backend| backend.remove_output(ede, 1));
-    ends("its monitor unplugged", asker);
-
-    // And the next one comes up on the output that is left.
-    let asker = raise(&mut root);
+    let _first = raise_armed(&h, &mut root, &out);
+    end(1.5);
+    let _second = raise_armed(&h, &mut root, &out);
+    end(1.0);
+    // The second in a row: 3 s (as long as the seat's, gone by now).
+    let _third = raise_armed(&h, &mut root, &out);
+    end(1.5);
+    // The third: 10 s.
+    assert_eq!(code(root.open_sealed_prompt(SealedPrompt::Consent).unwrap_err()), ErrorCode::Conflict, "re-asked at once after the third");
+    assert!(h.with(|ede| ede.prompts.busy_until.is_some_and(|u| u <= std::time::Instant::now())), "the seat's pause is only its 3 s");
+    // A minute later the run is over.
+    h.with(|ede| {
+        for (_, at) in ede.prompts.display_ends.iter_mut() {
+            *at -= ede_compositor::prompts::DISPLAY_WINDOW + ede_compositor::prompts::DISPLAY_BACKOFF[1];
+        }
+    });
+    let asker = raise_armed(&h, &mut root, &out);
     drop(asker);
     ended(&h);
 }
 
 /// #EDE-322: a typed prompt (polkit) outlives its monitor: it shows on the
-/// one that is left, or on the next one plugged in, with the keyboard.
+/// one that is left, or on the next one plugged in, with the keyboard. Read:
+/// while it waits and after, no window gets a key or the keyboard, not the
+/// one that had it, not a new one.
 #[test]
 fn a_typed_prompt_moves_off_an_unplugged_output() {
     let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
     let h = Harness::start(Config::default(), &[(800, 600), (1024, 768)]);
+    let mut app = Session::connect(h.connect());
+    app.keyboard();
+    let window = app.toplevel("an app");
+    app.draw(&window, 300, 200, fake::RED);
+    wait("the app never took the keyboard", || {
+        app.roundtrip();
+        app.state.keyboard_focus.is_some()
+    });
     let mut sealed = Session::connect(h.connect());
     sealed.keyboard();
     let pid = std::process::id();
@@ -287,17 +369,41 @@ fn a_typed_prompt_moves_off_an_unplugged_output() {
         sealed.roundtrip();
         sealed.state.keyboard_focus.as_ref() == Some(&layer.surface)
     });
+    let typing = |h: &Harness| {
+        for key in [30, 31, 32] {
+            tap(h, key);
+        }
+    };
+    let held = |h: &Harness| h.with(|ede| ede.desk.seat.get_keyboard().and_then(|k| k.current_focus()).is_some_and(|f| ede.sealed_prompt_with_keyboard().is_some_and(|l| *l.wl_surface() == f)));
+    typing(&h);
     assert_eq!(on(), ["HEADLESS-1"]);
     h.with_backend(|ede, backend| backend.remove_output(ede, 0));
+    typing(&h);
     assert_eq!(on(), ["HEADLESS-2"], "not on the output that is left");
+    assert!(held(&h), "the prompt lost the keyboard to the move");
     h.with_backend(|ede, backend| backend.remove_output(ede, 0));
     assert!(h.with(|ede| ede.sealed_prompt_up()), "a prompt that waits for an output is up: the bindings path stays refused");
+    typing(&h);
+    assert!(held(&h), "the waiting prompt lost the keyboard");
+    // A window that opens meanwhile does not take it.
+    let mut late = Session::connect(h.connect());
+    late.keyboard();
+    let other = late.toplevel("a late app");
+    late.draw(&other, 300, 200, fake::RED);
+    late.roundtrip();
+    typing(&h);
+    assert!(held(&h), "a new window took the keyboard from the waiting prompt");
     h.with_backend(|ede, backend| {
         backend.add_output(ede, "HEADLESS-3", (1600, 900));
     });
     assert_eq!(on(), ["HEADLESS-3"], "not on the next output");
+    typing(&h);
     sealed.roundtrip();
     assert_eq!(sealed.state.keyboard_focus.as_ref(), Some(&layer.surface), "it lost the keyboard");
+    app.roundtrip();
+    late.roundtrip();
+    assert!(app.state.keys.is_empty() && late.state.keys.is_empty(), "a window got the person's keys: {:?} {:?}", app.state.keys, late.state.keys);
+    assert!(late.state.keyboard_focus.is_none(), "the late window holds the keyboard");
 }
 
 /// The dynamic loader this test binary runs under, when root owns it: a
