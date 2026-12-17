@@ -747,8 +747,9 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
 - **A prompt that moves on the screen** takes no answer meant for where it
   was: when its output changes place, size, scale or rotation, or goes away
   (`set_output`, a config reload, a monitor plugged or unplugged), consent,
-  the share chooser and the secret approval end, unanswered, in the same turn
-  as the change; the log and the asker read `ended: the display changed`, and
+  the share chooser, the secret approval and the screen-use question end,
+  unanswered, in the same turn as the change (the screen-use reply says
+  `display_changed`); the log and the asker read `ended: the display changed`, and
   it counts as nobody's no (only the seat's 3 s before the next prompt). polkit and the secret password prompt stay, on an output
   that is left, and wait for the next Ctrl+Alt+Delete. The change itself is
   never refused or postponed, and one that leaves the prompt's output as it

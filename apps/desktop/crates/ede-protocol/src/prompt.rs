@@ -266,7 +266,8 @@ pub mod screen_run {
         /// back from this run, or from this session within 30 s), `busy`
         /// (the seat's pause after a no, or this asker's backoff after
         /// questions that ended unanswered), `locked`, `unavailable`,
-        /// `timeout`.
+        /// `timeout`, `display_changed` (its output changed under it:
+        /// nobody answered; ask again).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub reason: Option<String>,
     }

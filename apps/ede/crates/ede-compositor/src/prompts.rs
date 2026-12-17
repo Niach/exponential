@@ -432,6 +432,11 @@ impl Ede {
         }
         self.arm.disarm();
         self.render_hint = true;
+        // #EXP-2804: the screen-use question ends as the display's, not the
+        // person's no nor the asker's silence (no backoff).
+        if let Some(p) = self.screen_run.open.as_mut().filter(|p| p.ended.is_none()) {
+            p.ended = Some(crate::screen_run::DISPLAY_CHANGED);
+        }
         let closed = self.close_prompts(false, true);
         tracing::warn!(closed, "ended: the display changed: the press prompts that were open ended unanswered, the typed ones are no longer armed");
     }
