@@ -8,7 +8,7 @@
 // client's `sentry-trace`/`baggage` (bunServerIntegration), outbound fetches
 // (the Electric shape proxy's upstream call among them) are child spans,
 // uncaught exceptions / unhandled rejections are captured, console
-// warn/error become Sentry logs and every console call a breadcrumb. tRPC
+// errors become Sentry logs (#EXP-2867: not warn) and every console call a breadcrumb. tRPC
 // procedures (lib/trpc.ts) and server functions (start.tsx) add their own
 // spans + error capture through @sentry/core, which shares this client.
 
@@ -46,7 +46,9 @@ export function initServerObservability(env = process.env): boolean {
     // The server never propagates our trace into third parties (GitHub,
     // Creem, push relay, …); only the client → server hop carries it.
     tracePropagationTargets: [],
-    integrations: [Sentry.consoleLoggingIntegration({ levels: [`warn`, `error`] })],
+    // #EXP-2867: errors only. Warnings reach central logs (VictoriaLogs) from
+    // stdout; as GlitchTip logs they were up to 600k rows (0.8 GB) a day.
+    integrations: [Sentry.consoleLoggingIntegration({ levels: [`error`] })],
     // A client that hung up mid-request (Bun's connection-closed AbortError)
     // is expected traffic: never an error issue.
     beforeSend: (event) => (isClientAbortEvent(event) ? null : scrubEvent(event)),

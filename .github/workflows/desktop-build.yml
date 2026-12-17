@@ -145,7 +145,8 @@ jobs:
         if: runner.os == 'Linux'
         env:
           BINARIES_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-          BINARIES_PUBLIC_KEY: ${{ vars.UPDATE_SIGNING_PUBKEY }}
+          # Pinned only where the key is (the `release` environment): elsewhere the script warns and ships no list.
+          BINARIES_PUBLIC_KEY: ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/master') && vars.UPDATE_SIGNING_PUBKEY || '' }}
         run: apps/desktop/scripts/build-appimage.sh ${{ matrix.channel }}
       # The AppImage must start on Ubuntu 22.04 and pass the AppImage
       # catalog's test: no ELF inside it may need a glibc above 2.35 (the

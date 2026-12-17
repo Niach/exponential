@@ -1,8 +1,10 @@
 //! LOCATOR RESOLUTION (security-relevant; app-wrappers.md 4.2).
 //!
-//! - **Afresh, every use.** Nothing here keeps a node between calls: a
-//!   [`NodeRef`] lives only inside one resolution (Qt reorders siblings at
-//!   run time and has no stable ids, measured).
+//! - **Afresh, every op call.** Nothing here keeps a node between op
+//!   calls: a [`NodeRef`] lives only inside one resolution (Qt reorders
+//!   siblings at run time and has no stable ids, measured). The reads of
+//!   the main windows ([`Reads`]) may serve the ui calls of ONE op call
+//!   (#EXP-2840): the port decides when they go (`crate::port`).
 //! - **Strict.** A locator without `many` matches exactly one node, else
 //!   `not_found` or `ambiguous`, naming the locator and listing up to
 //!   [`MAX_SEEN`] nodes of its role that the search did see, sanitised:
@@ -36,11 +38,12 @@
 //!   [`app_text`] (`epilot_tree::text::clean`).
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
 use std::time::Instant;
 
 use eengine_provider::body::{LocatorDef, UiSpec};
 use eengine_provider::{SeenNode, UiCode, UiFailure};
-use epilot_tree::{text, Node, NodeRef, Role, Scope, TreeBackend, TreeError};
+use epilot_tree::{text, Fields, Node, NodeRef, Role, Scope, TreeBackend, TreeError};
 
 /// How deep one snapshot reads; a walk continues below it ([`walk`]).
 pub const MAX_DEPTH: u32 = 32;
@@ -125,6 +128,48 @@ pub struct Walked {
     pub parent: Option<usize>,
 }
 
+/// The whole reads of the app's main windows one resolution made
+/// ([`walk`], by window), for the port to hand to the next ui call of the
+/// same op call (#EXP-2840). Only whole reads are in it (a read that
+/// failed is never kept), each exactly as [`walk`] returned it: the same
+/// filter by owner, the same checks. When it may be used and when it goes
+/// is the port's rule, not this module's.
+#[derive(Debug, Default)]
+pub struct Reads {
+    walks: BTreeMap<NodeRef, Arc<Vec<Walked>>>,
+    reused: bool,
+}
+
+impl Reads {
+    /// No read in it.
+    pub fn is_empty(&self) -> bool {
+        self.walks.is_empty()
+    }
+
+    /// A resolution took a window's read from it rather than reading.
+    pub fn reused(&self) -> bool {
+        self.reused
+    }
+
+    /// The same reads, not yet used by the next resolution.
+    pub fn unused(mut self) -> Self {
+        self.reused = false;
+        self
+    }
+
+    /// The window `scope` read whole: from these reads, else read now
+    /// ([`walk`]) and kept.
+    fn window(&mut self, backend: &dyn TreeBackend, scope: &NodeRef, bus: &str, until: Instant, asked: &str) -> Result<Arc<Vec<Walked>>, UiFailure> {
+        if let Some(w) = self.walks.get(scope) {
+            self.reused = true;
+            return Ok(w.clone());
+        }
+        let w = Arc::new(walk(backend, scope, bus, until, asked)?);
+        self.walks.insert(scope.clone(), w.clone());
+        Ok(w)
+    }
+}
+
 /// The prefix of a `truncated` failure's detail when the read was
 /// partial for a reason that may pass (a child that went, an app that did
 /// not answer in time): the port retries those inside its auto-wait.
@@ -148,7 +193,9 @@ pub fn walk(backend: &dyn TreeBackend, root: &NodeRef, bus: &str, until: Instant
         if !expanded.insert(at.clone()) {
             return Err(truncated(locator, "a node came back to be read twice".into()));
         }
-        let snapshot = backend.snapshot(&Scope::Node(at.clone()), MAX_DEPTH).map_err(|e| match e {
+        // Content only: no description, extents or action names are read
+        // (none is used here), the tree and its unread marks the same.
+        let snapshot = backend.snapshot_fields(&Scope::Node(at.clone()), MAX_DEPTH, Fields::CONTENT).map_err(|e| match e {
             // A node that went between two reads: the next poll looks again.
             TreeError::Gone if known.is_some() => truncated(locator, format!("{PARTIAL}a node went while its scope was read")),
             e => tree_failure(Some(locator), &e),
@@ -244,8 +291,8 @@ pub struct Part {
 /// The nodes `locator` names now: exactly one, or any number for `many`,
 /// from scopes read whole ([`walk`]) before `until`. The returned nodes
 /// carry no children.
-pub fn resolve(backend: &dyn TreeBackend, ui: &UiSpec, app: &AppView, locator: &str, params: &BTreeMap<String, String>, until: Instant) -> Result<Vec<Node>, UiFailure> {
-    let found = search(backend, ui, app, locator, locator, params, until, 0)?;
+pub fn resolve(backend: &dyn TreeBackend, ui: &UiSpec, app: &AppView, locator: &str, params: &BTreeMap<String, String>, until: Instant, reads: &mut Reads) -> Result<Vec<Node>, UiFailure> {
+    let found = search(backend, ui, app, locator, locator, params, until, 0, reads)?;
     Ok(found.hits.iter().map(|&(w, i)| found.walks[w][i].node.clone()).collect())
 }
 
@@ -258,8 +305,8 @@ pub fn resolve(backend: &dyn TreeBackend, ui: &UiSpec, app: &AppView, locator: &
 /// parts stop at another found node (that one is its own result), and
 /// nothing below a password field is a part (the field itself is, without
 /// its text).
-pub fn resolve_with_parts(backend: &dyn TreeBackend, ui: &UiSpec, app: &AppView, locator: &str, params: &BTreeMap<String, String>, until: Instant) -> Result<Vec<(Node, Vec<Part>)>, UiFailure> {
-    let found = search(backend, ui, app, locator, locator, params, until, 0)?;
+pub fn resolve_with_parts(backend: &dyn TreeBackend, ui: &UiSpec, app: &AppView, locator: &str, params: &BTreeMap<String, String>, until: Instant, reads: &mut Reads) -> Result<Vec<(Node, Vec<Part>)>, UiFailure> {
+    let found = search(backend, ui, app, locator, locator, params, until, 0, reads)?;
     // One child index per walk that holds a hit, built once.
     let mut children: BTreeMap<usize, Vec<Vec<usize>>> = BTreeMap::new();
     for &(w, _) in &found.hits {
@@ -330,7 +377,7 @@ pub fn part_text(n: &Node, max: usize) -> Option<String> {
 /// What one search found: the walks it read (one per scope it read whole)
 /// and its hits and same-role nodes as (walk, index) in them.
 struct Found {
-    walks: Vec<Vec<Walked>>,
+    walks: Vec<Arc<Vec<Walked>>>,
     hits: Vec<(usize, usize)>,
     same_role: Vec<(usize, usize)>,
 }
@@ -357,10 +404,11 @@ fn subtree(nodes: &[Walked], at: usize) -> Vec<usize> {
 /// parent's one match INSIDE the read that found the parent: that read
 /// already holds the parent's subtree whole, so a chain of locators costs
 /// one read of its window, not one per level (on Chromium a read of
-/// Element's window is ~3,500 D-Bus calls, measured). A read that cannot be
-/// whole fails truncated under `asked`, the locator the caller named.
+/// Element's window is ~3,500 D-Bus calls, measured). A window already in
+/// `reads` is not read again; one read here is put there. A read that
+/// cannot be whole fails truncated under `asked`, the locator the caller named.
 #[allow(clippy::too_many_arguments)]
-fn search(backend: &dyn TreeBackend, ui: &UiSpec, app: &AppView, asked: &str, locator: &str, params: &BTreeMap<String, String>, until: Instant, depth: usize) -> Result<Found, UiFailure> {
+fn search(backend: &dyn TreeBackend, ui: &UiSpec, app: &AppView, asked: &str, locator: &str, params: &BTreeMap<String, String>, until: Instant, depth: usize, reads: &mut Reads) -> Result<Found, UiFailure> {
     let Some(def) = ui.locators.get(locator) else {
         return Err(UiFailure { code: UiCode::Unavailable, locator: Some(locator.into()), seen: Vec::new(), dialog: None, detail: Some("the package declares no such locator".into()) });
     };
@@ -375,7 +423,7 @@ fn search(backend: &dyn TreeBackend, ui: &UiSpec, app: &AppView, asked: &str, lo
             for scope in &app.windows {
                 // A window that is another app's node or protected reads as
                 // nothing: there is nothing of this app to search in it.
-                let w = walk(backend, scope, &app.bus, until, asked)?;
+                let w = reads.window(backend, scope, &app.bus, until, asked)?;
                 if !w.is_empty() {
                     walks.push(w);
                 }
@@ -384,7 +432,7 @@ fn search(backend: &dyn TreeBackend, ui: &UiSpec, app: &AppView, asked: &str, lo
             (walks, roots, true)
         }
         Some(parent) => {
-            let f = search(backend, ui, app, asked, parent, params, until, depth + 1)?;
+            let f = search(backend, ui, app, asked, parent, params, until, depth + 1, reads)?;
             match f.hits.as_slice() {
                 [one] => {
                     let one = *one;

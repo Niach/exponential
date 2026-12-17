@@ -433,7 +433,7 @@ jobs:
         run: >-
           cargo nextest run --locked --no-fail-fast
           -p ecore -p ecode-core -p ecode -p eengine -p eengine-core -p eengine-express -p eengine-gates -p eengine-ffi -p eengine-desktop -p eengine-runner -p eengine-bundle -p erechner-sample -p eengine-provider
-          -p eagent -p history-index -p coding -p ui -p engine -p elocal -p api -p exp-http -p exp-cli -p runner -p runner-core -p backend-exponential -p backend-arc -p arc-core -p arc-proto -p arc-audio -p arc-voice -p arc-display -p device-registry -p git-remote-exp -p eui-shot -p updater
+          -p eagent -p eagent-hub-core -p history-index -p coding -p ui -p engine -p elocal -p api -p exp-http -p exp-cli -p runner -p runner-core -p backend-exponential -p backend-arc -p arc-core -p arc-proto -p arc-audio -p arc-voice -p arc-display -p device-registry -p git-remote-exp -p eui-shot -p updater
           -p epilot -p epilot-tree -p epilot-wrap -p epilot-screen -p emcp -p enet-core -p exponential-net-ffi -p steer -p etalk -p ci-runner -p cloud-host
           --features eengine/sqlite,eengine/hub,eengine-ffi/hub,eagent/local-model,ecode/github,ecode/exponential,ecode/workflows,emcp/codemode
           -E 'kind(lib) | (package(eagent) & binary(dependency_gate)) | not (package(eagent) | package(coding) | package(ui) | package(enet-core) | package(steer) | (package(exponential-net-ffi) & binary(facade)) | test(the_sweep_skips_a_download_in_progress_elsewhere))'

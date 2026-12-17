@@ -35,7 +35,7 @@ on:
 
 jobs:
   desktop-linux:
-    if: inputs.product == 'desktop-linux'
+    if: inputs.product == 'desktop-linux' && (github.ref_type == 'tag' || github.ref == 'refs/heads/master')
     # The release's runner (desktop-build.yml): ubuntu-22.04 since the
     # AppImage's glibc floor moved to 2.35. A release built on 24.04 (up to
     # desktop-v0.14.186) no longer matches here.
@@ -100,7 +100,7 @@ jobs:
         run: '"$RUNNER_TEMP/glitchtip-debug-files.sh" desktop apps/desktop/target/release/exp-desktop'
 
   ede:
-    if: inputs.product == 'ede'
+    if: inputs.product == 'ede' && (github.ref_type == 'tag' || github.ref == 'refs/heads/master')
     runs-on: ubuntu-24.04
     environment: ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/master') && 'release' || '' }}
     steps:
@@ -185,7 +185,7 @@ jobs:
           exit 1
 
   android:
-    if: inputs.product == 'android'
+    if: inputs.product == 'android' && (github.ref_type == 'tag' || github.ref == 'refs/heads/master')
     runs-on: ubuntu-24.04
     environment: ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/master') && 'release' || '' }}
     permissions:

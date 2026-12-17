@@ -143,6 +143,8 @@ pub struct Ede {
     pub xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState,
     /// The recovery screen's state ([`crate::recovery`]).
     pub recovery: crate::recovery::Recovery,
+    /// #EDE-297: the frame buttons' tooltip.
+    pub frame_tip: crate::frames::FrameTip<(Window, crate::frames::Hit)>,
     /// Why the backend stopped the loop (#EDE-40: the outputs never drew);
     /// the run ends with this error.
     pub fatal: Option<String>,
@@ -370,6 +372,7 @@ impl Ede {
             xdg_decoration_state: smithay::wayland::shell::xdg::decoration::XdgDecorationState::new_with_filter::<Self, _>(&dh, on_person),
             xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh),
             recovery: crate::recovery::Recovery::default(),
+            frame_tip: Default::default(),
             fatal: None,
             debug_captures: false,
             portal_process: crate::focus::portal_process,

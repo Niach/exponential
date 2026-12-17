@@ -86,6 +86,10 @@ where
     let mut elements = Vec::new();
     // The recovery screen (#EDE-16) sits above everything but the cursor.
     elements.extend(state.recovery_elements(renderer, output).into_iter().map(OutputElements::Texture));
+    // #EDE-297: a frame button's tooltip, above the windows.
+    if !redact {
+        elements.extend(state.frame_tip_elements(renderer, output).into_iter().map(OutputElements::Texture));
+    }
     let focused = state.focused_window(DeskId::PERSON);
     let state = &*state;
     let window = |renderer: &mut R, elements: &mut Vec<_>, w: &smithay::desktop::Window| {

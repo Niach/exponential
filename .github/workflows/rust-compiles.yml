@@ -1,0 +1,113 @@
+name: rust-compiles
+
+# #EXP-2857: the desktop and eDE workspaces compile WITH their test code, on
+# Linux, for every hosted PR. #336 and #339 read green while a Linux-only test
+# module (epilot's vm_run.rs) did not compile; only the merge train would have
+# seen it, and lost the whole train. Compile only (`cargo check`); the tests
+# run in test.yml.
+#
+# A hosted PR (exp://exponential/exponential) is no GitHub pull request: its
+# branch reaches this public mirror as a push, so pushes are what this runs
+# on, and the server puts checks named `github …` on the hosted PR
+# (apps/web/src/lib/ci/mirror-checks.ts). The workflow comes from the pushed
+# commit, so a branch decides its own result: these names are an early
+# warning and never gate (a hosted repository cannot require them). The
+# train refs run too, as a warning only. GitHub's runners only: no mint slot,
+# no secrets.
+on:
+  push:
+    branches: ['exp/**', 'exp-train/**']
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-compiles-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # What either workspace compiles or includes (test.yml's `desktop` and `ede`
+  # filters). No path filter on the trigger: a required check must report.
+  INPUTS: '^(apps/(desktop|ede)/|samples/|packages/(domain-contract|eagent|ecode|ecore|ede|eengine|emcp|etalk|exponential-ui|icons|design-tokens|emoji|electric-protocol|uicore)/|packages/ui/exponential-ui/|\.github/actions/|\.github/workflows/rust-compiles\.yml$)'
+
+jobs:
+  desktop:
+    name: github rust-compiles desktop
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - &scope
+        name: Does the branch touch the Rust workspaces?
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The branch against master; the API lists at most 300 files, so a
+          # full list (or an unreadable one) counts as touched.
+          run=true
+          if files="$(gh api "repos/$GITHUB_REPOSITORY/compare/master...$GITHUB_SHA" -q '.files[].filename')"; then
+            n="$(grep -c . <<<"$files" || true)"
+            if [ "$n" -lt 300 ] && ! grep -qE "$INPUTS" <<<"$files"; then run=false; fi
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.scope.outputs.run == 'true'
+      - uses: ./.github/actions/apt-mirror
+        if: steps.scope.outputs.run == 'true'
+      - name: Linux system deps (wgpu/gpui)
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev \
+            libssl-dev libfontconfig1-dev pkg-config \
+            libx11-dev libxi-dev libxtst-dev libpipewire-0.3-dev clang
+      - uses: ./.github/actions/rust-toolchain
+        if: steps.scope.outputs.run == 'true'
+      - uses: Swatinem/rust-cache@v2
+        if: steps.scope.outputs.run == 'true'
+        with:
+          save-if: 'false'
+          shared-key: desktop
+          workspaces: apps/desktop
+      - uses: ./.github/actions/cargo-fetch
+        if: steps.scope.outputs.run == 'true'
+      - name: Check every crate and its tests
+        if: steps.scope.outputs.run == 'true'
+        working-directory: apps/desktop
+        run: cargo check --workspace --tests --locked
+  ede:
+    name: github rust-compiles ede
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - *scope
+      - uses: actions/checkout@v4
+        if: steps.scope.outputs.run == 'true'
+      - uses: ./.github/actions/apt-mirror
+        if: steps.scope.outputs.run == 'true'
+      - name: Linux system deps (smithay)
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y \
+            libxkbcommon-dev libpixman-1-dev libwayland-dev pkg-config \
+            libudev-dev libinput-dev libgbm-dev libseat-dev libdrm-dev \
+            libpipewire-0.3-dev libclang-dev
+      - uses: ./.github/actions/rust-toolchain
+        if: steps.scope.outputs.run == 'true'
+      - uses: Swatinem/rust-cache@v2
+        if: steps.scope.outputs.run == 'true'
+        with:
+          save-if: 'false'
+          shared-key: ede
+          workspaces: |
+            apps/ede
+            apps/desktop
+      - uses: ./.github/actions/cargo-fetch
+        if: steps.scope.outputs.run == 'true'
+        with:
+          dir: apps/ede
+      - name: Check every crate and its tests
+        if: steps.scope.outputs.run == 'true'
+        working-directory: apps/ede
+        run: cargo check --workspace --all-targets --locked --features ede-compositor/udev

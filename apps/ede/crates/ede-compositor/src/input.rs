@@ -153,6 +153,7 @@ impl Ede {
         let under = self.surface_under(pos);
         pointer.motion(self, under, &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time: smithay::backend::input::InputTime::from_millis(time) });
         pointer.frame(self);
+        self.frame_tip_track(pos);
     }
 
     /// #EDE-103: a raise, a map or a close changes what lies under a still

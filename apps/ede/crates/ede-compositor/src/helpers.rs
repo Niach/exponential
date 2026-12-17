@@ -408,6 +408,18 @@ impl Drop for Helpers {
     }
 }
 
+/// #ERR-57: `status` is a stop someone asked for: a clean exit, or the end
+/// by SIGTERM, SIGINT or SIGHUP (what `systemctl stop`, `kill` and a
+/// logout send). A crash signal, SIGKILL (the OOM killer's) and a failing
+/// exit code are not.
+fn stopped(status: &std::process::ExitStatus) -> bool {
+    use std::os::unix::process::ExitStatusExt;
+    match status.signal() {
+        Some(signal) => matches!(signal, libc::SIGTERM | libc::SIGINT | libc::SIGHUP),
+        None => status.success(),
+    }
+}
+
 /// A stream of the journal's for `identifier`'s output (what systemd gives
 /// a unit's stdout); `None` = no journal here.
 fn journal_stream(identifier: &str) -> Option<OwnedFd> {
@@ -461,6 +473,22 @@ fn connect_now(socket: &Path) -> std::io::Result<UnixStream> {
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, Instant};
+
+    /// #ERR-57: EDE-16 was the app ended by SIGTERM, reported as an error.
+    #[test]
+    fn a_stop_someone_asked_for_is_no_error() {
+        use std::os::unix::process::ExitStatusExt;
+        let status = std::process::ExitStatus::from_raw;
+        // wait(2) encodings: a signal in the low 7 bits, an exit code above.
+        assert!(super::stopped(&status(libc::SIGTERM)));
+        assert!(super::stopped(&status(libc::SIGINT)));
+        assert!(super::stopped(&status(libc::SIGHUP)));
+        assert!(super::stopped(&status(0)));
+        assert!(!super::stopped(&status(libc::SIGKILL)));
+        assert!(!super::stopped(&status(libc::SIGSEGV)));
+        assert!(!super::stopped(&status(libc::SIGABRT)));
+        assert!(!super::stopped(&status(1 << 8)));
+    }
 
     /// #PERF-24: a journal whose backlog is full (it does not accept) costs
     /// a helper's start no wait: no stream, at once. One that accepts gets
@@ -727,12 +755,20 @@ impl Ede {
         for i in 0..self.helpers.running.len() {
             let r = &mut self.helpers.running[i];
             if let Some(child) = r.child.as_mut() {
-                let status = match child.try_wait() {
+                let (status, stopped) = match child.try_wait() {
                     Ok(None) => continue,
-                    Ok(Some(status)) => status.to_string(),
-                    Err(e) => e.to_string(),
+                    Ok(Some(status)) => (status.to_string(), stopped(&status)),
+                    Err(e) => (e.to_string(), false),
                 };
-                tracing::error!(helper = r.spec.name, %status, "a helper of the session ended; starting it again");
+                // #ERR-57: a helper someone stopped (its scope stopped, a
+                // `kill`, an update) is no fault of its own: a breadcrumb,
+                // not an event. A crash, an OOM kill or a failed exit stays
+                // an error. Either way it starts again: it is the session's.
+                if stopped {
+                    tracing::warn!(helper = r.spec.name, %status, "a helper of the session was stopped; starting it again");
+                } else {
+                    tracing::error!(helper = r.spec.name, %status, "a helper of the session ended; starting it again");
+                }
                 r.child = None;
                 if r.started.elapsed() >= HEALTHY {
                     r.respawns = 0;
