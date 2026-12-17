@@ -422,6 +422,10 @@ pub struct SurfaceSettings {
     /// even past the surface's bounds; [`Layer::hosted`] marks it. Off
     /// (default) = the in-surface overlay.
     pub hosted_popups: bool,
+    /// #EDE-297: with [`Self::hosted_popups`], a Tooltip is hosted too (a
+    /// panel's tooltips open off the panel's edge, beyond its thin surface).
+    /// Off (default): tooltips stay in the surface.
+    pub hosted_tooltips: bool,
 }
 
 impl Default for SurfaceSettings {
@@ -443,6 +447,7 @@ impl Default for SurfaceSettings {
             read_only: false,
             form_factor: None,
             hosted_popups: false,
+            hosted_tooltips: false,
         }
     }
 }

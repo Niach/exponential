@@ -8,6 +8,7 @@ $/services/disks/removable = []
 root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xs", padding: "$spacing.sm", backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[drives_title, drives, drive, no_drives])
 drives_title = Text(text="Removable drives", variant="label")
 drives = List(gap="none", divided=true, children=_template($/services/disks/removable, drive, key="volume"))
-drive = Row(title=$name, subtitle=$mountPoint, icon="hard-drive", density="compact", pressable=true, slots={trailing: "drive_eject"}, on={press: ede_launch(command=concat(values=["xdg-open ", $uri]))})
+drive = Row(title=$name, subtitle=$mountPoint, icon="hard-drive", density="compact", pressable=true, slots={trailing: "drive_eject_tip"}, on={press: ede_launch(command=concat(values=["xdg-open ", $uri]))})
+drive_eject_tip = Tooltip(content="Eject", children=[drive_eject])
 drive_eject = Button(label="Eject", icon="upload", variant="ghost", size="icon", on={press: ede_service(action="eject", args={volume: $volume}, domain="disks")})
 no_drives = Text(text="No removable drive", variant="muted", visible=eq(a=len(value=$/services/disks/removable), b=0))

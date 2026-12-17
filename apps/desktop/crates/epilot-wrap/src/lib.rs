@@ -22,7 +22,8 @@
 //!   (eengine-provider `body.rs`, `engine.rs` `script_locators`) and again
 //!   by the worker and the host at run time (`host.rs` `ui`).
 //! - **Resolution** ([`locate`]): every call resolves afresh (no stored
-//!   node), strictly (exactly one, or any number for `many`), only inside
+//!   node; one whole read of the window may serve the ui calls of ONE op
+//!   call, under the rules of [`port`], #EXP-2840), strictly (exactly one, or any number for `many`), only inside
 //!   the wrapped app (another app's nodes, protected nodes and what is
 //!   below them are never matched or descended into), scoped to the
 //!   `within` parent's subtree, read whole or failing `truncated` ([`locate::walk`], [`locate::MAX_WALK_NODES`]).

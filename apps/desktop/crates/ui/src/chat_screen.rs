@@ -535,20 +535,25 @@ pub(crate) struct ChatScreenView {
 
 /// EXP-1155: the composer dialog sizes its WINDOW to the launcher instead of
 /// opening at a fixed height and scrolling the rest away (the
-/// `search_sheet::fit_to_content` precedent). Both heights are measured at
-/// prepaint; the window is refit only when the content height moves, so a
-/// manual drag holds until something in the dialog changes.
+/// `search_sheet::fit_to_content` precedent). The content's height is measured
+/// at prepaint and IS the dialog's content box ([`dialog_fit_height`]).
 struct DialogFit {
     /// The content-height cap (the opener viewport share the dialog opened
     /// against); past it the dialog's own scroll is the fallback.
     max_height: gpui::Pixels,
     /// The launcher's natural height, last frame.
     content_h: Rc<std::cell::Cell<gpui::Pixels>>,
-    /// The scroll body's box, last frame: the window viewport minus it is the
-    /// chrome around the body (titlebar strip + shell padding).
-    body_h: Rc<std::cell::Cell<gpui::Pixels>>,
-    /// The content height the window was last fitted to.
-    fitted: Option<gpui::Pixels>,
+}
+
+/// The dialog's content-box height for a launcher `content` tall: `None` =
+/// not measured yet, or already that tall (within a pixel). #EXP-2855: the
+/// panel is chromeless and padless, so nothing is added. The fit used to add
+/// "chrome" = the dialog's new height less the body's height of the frame
+/// BEFORE; two content changes in a row (the draft's text, then the notes
+/// row) left the first one's growth as an empty strip at the bottom.
+fn dialog_fit_height(content: gpui::Pixels, max: gpui::Pixels, current: gpui::Pixels) -> Option<gpui::Pixels> {
+    let target = content.min(max);
+    (content > px(0.) && (target - current).abs() > px(1.)).then_some(target)
 }
 
 impl ChatScreenView {
@@ -763,8 +768,6 @@ impl ChatScreenView {
         this.dialog_fit = Some(DialogFit {
             max_height,
             content_h: Rc::new(std::cell::Cell::new(px(0.))),
-            body_h: Rc::new(std::cell::Cell::new(px(0.))),
-            fitted: None,
         });
         // The dialog is opened to be typed into (or sent straight away): the
         // field takes focus the moment the window is up.
@@ -3413,13 +3416,10 @@ impl ChatScreenView {
                 .into_any_element();
         }
         self.fit_dialog(window, cx);
-        // EXP-1155: both boxes report at prepaint; a change repaints once so
-        // the fit above reads this frame's heights (steady state: no notify).
+        // EXP-1155: the content reports at prepaint; a change repaints once so
+        // the fit above reads this frame's height (steady state: no notify).
         let view_id = cx.entity_id();
-        let (content_slot, body_slot) = match &self.dialog_fit {
-            Some(fit) => (fit.content_h.clone(), fit.body_h.clone()),
-            None => Default::default(),
-        };
+        let content_slot = self.dialog_fit.as_ref().map(|fit| fit.content_h.clone()).unwrap_or_default();
         v_flex()
             .size_full()
             .min_h_0()
@@ -3442,53 +3442,30 @@ impl ChatScreenView {
                             }
                         })
                         .child(body),
-                )
-                .on_prepaint(move |bounds, _, cx| {
-                    if body_slot.get() != bounds.size.height {
-                        body_slot.set(bounds.size.height);
-                        cx.notify(view_id);
-                    }
-                }),
+                ),
             )
             .into_any_element()
     }
 
-    /// EXP-1155: size the dialog WINDOW to the launcher — its measured
-    /// content plus the chrome around the body (window viewport minus the
-    /// body box), capped at [`DialogFit::max_height`] plus that chrome.
-    /// Refits only when the content height moved, so a manual drag holds;
-    /// never touches a maximized or fullscreen window. The resize is deferred
-    /// and top-anchored, so the dialog grows downward.
+    /// EXP-1155: size the dialog to the launcher: its measured content, capped
+    /// at [`DialogFit::max_height`] ([`dialog_fit_height`]). The resize is
+    /// top-anchored, so the dialog grows downward.
     fn fit_dialog(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
         // #EXP-2696: an expanded composer holds its size.
         if self.expanded {
             return;
         }
-        let Some(fit) = self.dialog_fit.as_mut() else {
+        let Some(fit) = self.dialog_fit.as_ref() else {
             return;
         };
-        let content = fit.content_h.get();
-        let body = fit.body_h.get();
-        if content <= px(0.) || body <= px(0.) || fit.fitted == Some(content) {
-            return;
-        }
-        fit.fitted = Some(content);
         // EXP-1557: the in-window dialog's content box, not the window.
         let Some(current) = crate::native_dialog::dialog_size(window, cx) else {
             return;
         };
-        let chrome = (current.height - body).max(px(0.));
-        let target = content.min(fit.max_height) + chrome;
-        if (target - current.height).abs() <= px(1.) {
-            return;
+        if let Some(height) = dialog_fit_height(fit.content_h.get(), fit.max_height, current.height) {
+            crate::native_dialog::resize_dialog_keeping_top(window, cx, gpui::size(current.width, height));
         }
-        crate::native_dialog::resize_dialog_keeping_top(
-            window,
-            cx,
-            gpui::size(current.width, target),
-        );
     }
-
 }
 
 /// FEED-100 — the DAWN: the faint brand mark's TOP HALF above the card, the
@@ -4458,6 +4435,23 @@ impl LateStart {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EXP-2855: the collapsed composer dialog is exactly as tall as its
+    /// content, however many changes came in a row; capped, then scrolled.
+    #[test]
+    fn the_dialog_is_as_tall_as_its_content() {
+        let max = px(765.);
+        let mut height = px(338.);
+        for content in [px(0.), px(246.), px(390.), px(430.), px(430.5), px(900.), px(286.)] {
+            if let Some(next) = dialog_fit_height(content, max, height) {
+                height = next;
+            }
+            if content > px(0.) {
+                assert!((height - content.min(max)).abs() <= px(1.), "{content:?} -> {height:?}");
+            }
+        }
+        assert_eq!(dialog_fit_height(px(286.), max, px(286.)), None);
+    }
 
     /// EXP-1249 / S-3 — `fixtures/composer-menu.json` is the "+" menu's ×4
     /// spec: the words and concept icons row by row, `surfaces` and `when`,

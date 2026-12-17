@@ -29,7 +29,7 @@ vi.mock(`@/lib/billing`, () => ({ assertWithinStorageLimit: vi.fn() }))
 vi.mock(`@/db/connection`, () => ({ db: {} }))
 
 const logs = await import(`@/lib/ci/logs`)
-const { appendLog, readLog, flushLogTail, flushJobLog, flushStaleLogTails, chunkKey, setLogStoreForTests, CI_LOG_READ_MAX, CI_LOG_TAIL_STALE_MS } = logs
+const { appendLog, readLog, readLogTail, flushLogTail, flushJobLog, flushStaleLogTails, chunkKey, setLogStoreForTests, CI_LOG_READ_MAX, CI_LOG_TAIL_STALE_MS } = logs
 
 // A fresh key per test: a flush left hanging on a never-answering PUT
 // holds its key's slot for the rest of the file.
@@ -90,6 +90,20 @@ beforeEach(() => {
   setLogStoreForTests(db.store)
 })
 afterEach(() => setLogStoreForTests(null))
+
+describe(`readLogTail (#FEED-407)`, () => {
+  it(`reads only the end, from a whole line`, async () => {
+    expect(await appendLog(jobRow(), 0, `alpha\nbeta\n`)).toEqual({ ok: true, next: 1 })
+    expect(await appendLog(jobRow(), 1, `gamma\ndelta\n`)).toEqual({ ok: true, next: 2 })
+    db.job.status = `completed`
+    // 8 bytes from the end start inside "gamma": the cut line goes.
+    expect(await readLogTail(jobRow(), 8)).toBe(`delta\n`)
+    // A cut right after a newline keeps the whole first line.
+    expect(await readLogTail(jobRow(), 12)).toBe(`gamma\ndelta\n`)
+    // More than the log: all of it.
+    expect(await readLogTail(jobRow(), 1024)).toBe(`alpha\nbeta\ngamma\ndelta\n`)
+  })
+})
 
 describe(`appendLog + readLog (tail)`, () => {
   it(`reads the chunks in append order from the tail, the bucket, and both mixed`, async () => {

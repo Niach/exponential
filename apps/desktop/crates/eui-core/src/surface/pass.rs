@@ -582,7 +582,7 @@ impl Surface {
         let body_shrinks = spec.scroll_body.is_some();
         // VAPP-281: an anchored Popover / Menu (and its submenus) the host
         // hosts outside the surface.
-        let hosted = self.settings.hosted_popups && matches!(spec.kind.as_str(), "Popover" | "Menu") && matches!(spec.placement, LayerPlacement::Anchored { .. } | LayerPlacement::AtPoint { .. });
+        let hosted = self.settings.hosted_popups && (matches!(spec.kind.as_str(), "Popover" | "Menu") || (self.settings.hosted_tooltips && spec.kind == "Tooltip")) && matches!(spec.placement, LayerPlacement::Anchored { .. } | LayerPlacement::AtPoint { .. });
         // A hosted Menu taller than its host's room (`set_hosted_max_height`)
         // stops there; its root is its scroll body, so its rows scroll.
         let hosted_cap = self.hosted_max_height.filter(|_| hosted && spec.kind == "Menu" && spec.scroll_body == Some(root));

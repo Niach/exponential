@@ -145,6 +145,21 @@ describe.skipIf(!ready.ok)(`#NEW-49 event watches`, () => {
     expect(await w.fired(other)).toHaveLength(1)
   })
 
+  it(`#EXP-2857: a new CI watch on a settled head ignores a running mirror check and warns of a red one`, async () => {
+    const w = await world()
+    const prId = await w.pr(1191)
+    await db.update(pullRequests).set({ headSha: `h1`, checksState: `success` }).where(eq(pullRequests.id, prId))
+    await db.insert(pullRequestChecks).values([
+      { teamId: w.teamId, pullRequestId: prId, name: `gate`, headSha: `h1`, status: `completed`, conclusion: `success` },
+      { teamId: w.teamId, pullRequestId: prId, name: `github rust-compiles / ede`, headSha: `h1`, status: `in_progress` },
+      { teamId: w.teamId, pullRequestId: prId, name: `github rust-compiles / desktop`, headSha: `h1`, status: `completed`, conclusion: `failure` },
+    ])
+    await w.watchFrom(w.coordinator, [`pr:1191`])
+    expect((await w.fired(w.coordinator)).map((line) => line.body)).toEqual([
+      "CI on #1191: success. Warning only, not a gate: checks named `github rust-compiles / desktop` failed on GitHub's mirror (names from the branch's workflow).",
+    ])
+  })
+
   it(`a merge fires the CI and close watches on it as ONE line; a PR already closed fires at the watch`, async () => {
     const w = await world()
     const prId = await w.pr(1131)

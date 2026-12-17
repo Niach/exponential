@@ -36,6 +36,11 @@ const SKIP_TESTS = [`the_sweep_skips_a_download_in_progress_elsewhere`]
  *  already runs a job at nice 5 / SCHED_IDLE, so lowering a child's
  *  priority changes nothing there (test.yml still runs them on GitHub's). */
 export const SHARED_RUNNER_SKIPS = [`idle_steps_run_at_sched_idle`, `spawn_lines_runs_the_child_at_background_priority`]
+/** #EXP-2801, #EXP-2849: `ui`'s lag gates count frames and renders, and
+ *  beside 16 other test threads on the busy runner a different one failed
+ *  each run. They leave the parallel run and get one of their own, one
+ *  thread at a time. */
+export const SERIAL_UI_FILTER = `lag_bench::`
 
 /** The test processes' environment on the shared runner: its own
  *  XDG_RUNTIME_DIR, and not the desktop session the runner lives in (an
@@ -223,11 +228,12 @@ export function commands(selected: string[], step: StepSpec, crates: Crate[], th
   const crate = (name: string) => crates.find((c) => c.name === name)
   const featuresFor = (names: string[]) => step.features.filter((f) => names.includes(f.split(`/`)[0]!))
   const base = [`cargo`, `test`, `--locked`, `--no-fail-fast`]
-  const tail = [`--`, ...[...SKIP_TESTS, ...SHARED_RUNNER_SKIPS].flatMap((t) => [`--skip`, t]), ...(threads ? [`--test-threads=${threads}`] : [])]
   const out: string[][] = []
   const invocation = (names: string[], targets: string[]) => {
     if (names.length === 0) return
     const features = featuresFor(names)
+    const skips = [...SKIP_TESTS, ...SHARED_RUNNER_SKIPS, ...(names.includes(`ui`) ? [SERIAL_UI_FILTER] : [])]
+    const tail = [`--`, ...skips.flatMap((t) => [`--skip`, t]), ...(threads ? [`--test-threads=${threads}`] : [])]
     out.push([...base, ...names.flatMap((n) => [`-p`, n]), ...(features.length > 0 ? [`--features`, features.join(`,`)] : []), ...targets, ...tail])
   }
   const plain = selected.filter((n) => !LIB_ONLY.has(n) && !EXTRA_TESTS[n] && !SKIP_BINARIES[n])
@@ -245,6 +251,7 @@ export function commands(selected: string[], step: StepSpec, crates: Crate[], th
     const bins = (c?.bins ?? []).filter((b) => !skip.has(b) && (c?.binFeatures?.[b] ?? []).every((f) => on.has(f)))
     invocation([n], [`--lib`, ...bins.flatMap((b) => [`--bin`, b]), ...tests.flatMap((t) => [`--test`, t])])
   }
+  if (selected.includes(`ui`)) out.push([...base, `-p`, `ui`, `--lib`, SERIAL_UI_FILTER, `--`, `--test-threads=1`])
   return out
 }
 

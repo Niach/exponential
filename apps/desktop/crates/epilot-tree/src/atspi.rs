@@ -27,6 +27,22 @@
 //! **Untrusted text** ([`crate::text`]): every string is cleaned and capped
 //! on read, error texts included.
 //!
+//! **Leaner reads** (#EXP-2840; about 12 calls per node before, measured
+//! on Element): a node's Accessible properties (name, description, id,
+//! child count, parent) come in ONE `Properties.GetAll` where its app's
+//! toolkit is one measured to answer it ([`BULK_TOOLKITS`]); a node whose
+//! `ChildCount` is 0 is not asked for its children, a text whose
+//! `CharacterCount` is 0 is not read, the parent is asked only of plain
+//! containers that GetAll did not already place, and a caller asking for
+//! less ([`Fields::CONTENT`]) gets no description, extents or action names
+//! read. Elsewhere (Qt: a GetAll dropped a Qt 6.4 app off the bus,
+//! measured, so it is never sent there), one `Get` per property as before. A GetAll that fails or leaves a property
+//! out falls back to that property's `Get`; one that fails in any way (an
+//! error, no answer in time: never counted as a hung app) turns GetAll
+//! off for the app in that backend. [`READING_ENV`] turns it off for
+//! every app. `Cache.GetItems` is not used:
+//! see [`BULK_TOOLKITS`].
+//!
 //! **Time**: an app that does not answer within [`Limits::call_timeout`]
 //! is left out of the rest of a snapshot ([`Snapshot::skipped`]); a
 //! snapshot stops descending at [`Limits::deadline`].
@@ -46,7 +62,7 @@ use zbus::{zvariant::OwnedObjectPath, zvariant::OwnedValue, Connection};
 
 use crate::{
     text::{clean, MAX_STRING},
-    ActOutcome, Action, AppInfo, Capability, Cell, EventKind, EventStream, Guard, Located, Node, NodeRef, Role, Scope, Snapshot, State, Table, TreeBackend, TreeError, TreeEvent, Value, WindowNode,
+    ActOutcome, Action, AppInfo, Capability, Cell, EventKind, EventStream, Fields, Guard, Located, Node, NodeRef, Role, Scope, Snapshot, State, Table, TreeBackend, TreeError, TreeEvent, Value, WindowNode,
 };
 
 const REGISTRY: &str = "org.a11y.atspi.Registry";
@@ -62,6 +78,63 @@ const ROLE_PASSWORD: u32 = 40;
 const ROLE_APPLICATION: u32 = 75;
 /// The `AtspiStateType` bits read here.
 const STATE_DEFUNCT: u32 = 6;
+
+/// The toolkits (`Application.ToolkitName`, compared without case) whose
+/// apps answer `Properties.GetAll` on a node with the same values its
+/// `Get`s give (measured on Mint, #EXP-2840): at-spi2-atk's bridge (`gtk`
+/// for GTK3, `Chromium` for Chromium and Electron: Element 1.12.37, every
+/// one of its 282 nodes the same; it hands the attributes too) and GTK4's
+/// own (`GTK`). Never Qt: a GetAll sent to Qt 6.4's adaptor dropped the
+/// app off the accessibility bus (measured: its connection went, the
+/// process stayed). An app that claims one of these and then does not
+/// answer GetAll falls back per property (and per app), so a false claim
+/// costs calls, never correctness.
+///
+/// `Cache.GetItems` is not used: at-spi2-atk 2.52 (GTK3, Chromium) and
+/// Qt 6.4 do not have it (measured: `UnknownMethod`, no cache); only GTK4
+/// answers it (21 of 21 nodes), and nothing in its answer says it is whole
+/// or current, so a check against the live tree would cost the calls it
+/// saves.
+pub const BULK_TOOLKITS: [&str; 2] = ["gtk", "Chromium"];
+
+/// How a node's properties are read ([`AtspiBackend::with_reading`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Reading {
+    /// `Properties.GetAll` where the app's toolkit is one of
+    /// [`BULK_TOOLKITS`], one `Get` per property elsewhere.
+    #[default]
+    Bulk,
+    /// One `Get` per property everywhere.
+    PerCall,
+}
+
+/// The switch that turns GetAll off for every backend of the process,
+/// whatever [`AtspiBackend::with_reading`] says: `EPILOT_TREE_READING=per-property`
+/// (read when a backend connects). For a toolkit or version that turns
+/// out to mind GetAll before a release can say so in [`BULK_TOOLKITS`].
+pub const READING_ENV: &str = "EPILOT_TREE_READING";
+
+impl Reading {
+    /// Whether [`READING_ENV`]'s value `value` forces one `Get` per
+    /// property (`per-property`, any case; anything else does not).
+    pub fn forced(value: Option<&str>) -> bool {
+        value.is_some_and(|v| v.trim().eq_ignore_ascii_case("per-property"))
+    }
+}
+
+/// A node's Accessible properties as one read has them.
+#[derive(Default)]
+struct Props {
+    name: String,
+    description: String,
+    id: Option<String>,
+    /// `None` = not asked or not answered.
+    child_count: Option<i32>,
+    /// `Some` = GetAll placed it (`Some(None)`: no parent); `None` = not known.
+    parent: Option<Option<(String, String)>>,
+    /// The attributes, where GetAll hands them (at-spi2-atk does).
+    attributes: Option<HashMap<String, String>>,
+}
 
 /// What one read may cost at most.
 #[derive(Clone, Debug)]
@@ -99,6 +172,14 @@ pub struct AtspiBackend {
     hung: Mutex<HashSet<String>>,
     /// D-Bus calls sent so far ([`AtspiBackend::calls`]).
     calls: AtomicU64,
+    reading: Reading,
+    /// [`READING_ENV`] said `per-property`: no GetAll at all.
+    forced: bool,
+    /// App (unique name) → its toolkit's name, as read when it was first met.
+    toolkits: Mutex<HashMap<String, String>>,
+    /// Apps whose GetAll failed (an error, no answer in time, the method
+    /// not there): asked per property from then on, by this backend.
+    no_bulk: Mutex<HashSet<String>>,
 }
 
 fn unavailable(e: impl std::fmt::Display) -> TreeError {
@@ -320,12 +401,83 @@ impl AtspiBackend {
 
     async fn open(address: &str, guard: Guard) -> Result<Self, TreeError> {
         let conn = first_of(address).await.map_err(|e| unavailable(format!("the accessibility bus: {e}")))?;
-        Ok(Self { conn, guard, limits: Limits::default(), protected: Mutex::new(HashMap::new()), hung: Mutex::new(HashSet::new()), calls: AtomicU64::new(0) })
+        Ok(Self {
+            conn,
+            guard,
+            limits: Limits::default(),
+            protected: Mutex::new(HashMap::new()),
+            hung: Mutex::new(HashSet::new()),
+            calls: AtomicU64::new(0),
+            reading: Reading::default(),
+            forced: Reading::forced(std::env::var(READING_ENV).ok().as_deref()),
+            toolkits: Mutex::new(HashMap::new()),
+            no_bulk: Mutex::new(HashSet::new()),
+        })
     }
 
     pub fn with_limits(mut self, limits: Limits) -> Self {
         self.limits = limits;
         self
+    }
+
+    /// How node properties are read ([`Reading`]; `Bulk` by default).
+    pub fn with_reading(mut self, reading: Reading) -> Self {
+        self.reading = reading;
+        self
+    }
+
+    /// Whether the app `app`'s node properties come by GetAll.
+    fn bulk(&self, app: &str) -> bool {
+        self.reading == Reading::Bulk
+            && !self.forced
+            && !self.no_bulk.lock().unwrap().contains(app)
+            && self.toolkits.lock().unwrap().get(app).is_some_and(|t| BULK_TOOLKITS.iter().any(|b| b.eq_ignore_ascii_case(t)))
+    }
+
+    /// `iface`'s properties of `node` in one `GetAll`; `None` when it did
+    /// not answer. Any failure (an error, no answer in time, a reply of
+    /// the wrong shape) turns GetAll off for the app in this backend: it
+    /// is asked per property from then on. A GetAll that does not answer
+    /// in time does NOT count the app as hung: its `Get`s may well answer.
+    async fn all(&self, node: &NodeRef, iface: &str) -> Option<HashMap<String, OwnedValue>> {
+        match self.send::<_, HashMap<String, OwnedValue>>(node, PROPERTIES, "GetAll", &(iface,), false).await {
+            Ok(all) => Some(all),
+            Err(_) => {
+                self.no_bulk.lock().unwrap().insert(node.app.clone());
+                None
+            }
+        }
+    }
+
+    /// `node`'s Accessible properties: by GetAll (`bulk`), a missing or
+    /// malformed one by its own `Get`; else one `Get` each. The child count
+    /// is asked only when `count` (the node's children are not read).
+    async fn accessible(&self, node: &NodeRef, bulk: bool, fields: Fields, count: bool) -> Props {
+        if bulk {
+            if let Some(mut all) = self.all(node, ACCESSIBLE).await {
+                let take_string = |all: &mut HashMap<String, OwnedValue>, key: &str| all.remove(key).and_then(|v| String::try_from(v).ok()).map(|t| clean(&t, MAX_STRING));
+                let name = take_string(&mut all, "Name");
+                let description = if fields.description { take_string(&mut all, "Description") } else { Some(String::new()) };
+                let id = take_string(&mut all, "AccessibleId");
+                let child_count = all.remove("ChildCount").and_then(|v| i32::try_from(v).ok());
+                let parent = all.remove("Parent").and_then(|v| OwnedValue::try_into(v).ok()).map(|(app, path): (String, OwnedObjectPath)| Some((app, path.as_str().to_string())));
+                let attributes: Option<HashMap<String, String>> = all.remove("Attributes").and_then(|v| OwnedValue::try_into(v).ok());
+                let (name, description, id, child_count) = futures_util::join!(
+                    async { match name { Some(n) => n, None => self.string(node, ACCESSIBLE, "Name").await.unwrap_or_default() } },
+                    async { match description { Some(d) => d, None => self.string(node, ACCESSIBLE, "Description").await.unwrap_or_default() } },
+                    async { match id { Some(i) => Some(i), None => self.string(node, ACCESSIBLE, "AccessibleId").await.ok() } },
+                    async { match child_count { Some(c) => Some(c), None if count => self.int(node, ACCESSIBLE, "ChildCount").await.ok(), None => None } },
+                );
+                return Props { name, description, id, child_count, parent, attributes };
+            }
+        }
+        let (name, description, id, child_count) = futures_util::join!(
+            self.string(node, ACCESSIBLE, "Name"),
+            async { if fields.description { self.string(node, ACCESSIBLE, "Description").await.unwrap_or_default() } else { String::new() } },
+            self.string(node, ACCESSIBLE, "AccessibleId"),
+            async { if count { self.int(node, ACCESSIBLE, "ChildCount").await.ok() } else { None } },
+        );
+        Props { name: name.unwrap_or_default(), description, id: id.ok(), child_count, parent: None, attributes: None }
     }
 
     /// How many D-Bus calls this backend has sent (a cost measure: the
@@ -339,6 +491,15 @@ impl AtspiBackend {
         B: serde::Serialize + zbus::zvariant::DynamicType,
         R: for<'d> zbus::zvariant::DynamicDeserialize<'d>,
     {
+        self.send(node, iface, method, body, true).await
+    }
+
+    /// One call; `hangs` = no answer in time counts the app as hung.
+    async fn send<B, R>(&self, node: &NodeRef, iface: &str, method: &str, body: &B, hangs: bool) -> Result<R, TreeError>
+    where
+        B: serde::Serialize + zbus::zvariant::DynamicType,
+        R: for<'d> zbus::zvariant::DynamicDeserialize<'d>,
+    {
         if self.hung.lock().unwrap().contains(&node.app) {
             return Err(TreeError::Timeout);
         }
@@ -348,7 +509,7 @@ impl AtspiBackend {
             reply.body().deserialize::<R>().map_err(|e| TreeError::Toolkit(clean(&format!("{iface}.{method}: {e}"), 200)))
         })
         .await;
-        if matches!(answer, Err(TreeError::Timeout)) {
+        if hangs && matches!(answer, Err(TreeError::Timeout)) {
             self.hung.lock().unwrap().insert(node.app.clone());
         }
         answer
@@ -397,12 +558,28 @@ impl AtspiBackend {
         let count = self.int(node, "org.a11y.atspi.Text", "CharacterCount").await?;
         // GTK4 answers '' to (0, -1): the count is passed (measured).
         let end = count.clamp(0, self.limits.max_text as i32);
+        // No characters: nothing to read (#EXP-2840).
+        if end == 0 {
+            return Ok(String::new());
+        }
         let text: String = self.call(node, "org.a11y.atspi.Text", "GetText", &(0i32, end)).await?;
         Ok(clean(&text, self.limits.max_text))
     }
 
-    async fn value(&self, node: &NodeRef) -> Result<Value, TreeError> {
+    async fn value(&self, node: &NodeRef, bulk: bool) -> Result<Value, TreeError> {
         const VALUE: &str = "org.a11y.atspi.Value";
+        // Asked again: a GetAll that failed earlier in this read (the
+        // node's own Accessible one) has turned it off for the app.
+        if bulk && self.bulk(&node.app) {
+            if let Some(mut all) = self.all(node, VALUE).await {
+                let mut number = |key: &str| all.remove(key).and_then(|v| f64::try_from(v).ok());
+                if let Some(current) = number("CurrentValue") {
+                    let (min, max) = (number("MinimumValue"), number("MaximumValue"));
+                    let text = all.remove("Text").and_then(|v| String::try_from(v).ok()).map(|t| clean(&t, MAX_STRING)).filter(|t| !t.is_empty());
+                    return Ok(Value { current, min, max, text });
+                }
+            }
+        }
         let (current, min, max, text) = futures_util::join!(self.float(node, VALUE, "CurrentValue"), self.float(node, VALUE, "MinimumValue"), self.float(node, VALUE, "MaximumValue"), self.string(node, VALUE, "Text"));
         Ok(Value { current: current?, min: min.ok(), max: max.ok(), text: text.ok().filter(|t| !t.is_empty()) })
     }
@@ -430,7 +607,7 @@ impl AtspiBackend {
         let name = name.unwrap_or_default();
         let exe = pid.and_then(|pid| std::fs::read_link(format!("/proc/{pid}/exe")).ok()).and_then(|exe| exe.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
         let comm = pid.and_then(|pid| std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()).map(|c| c.trim().to_string()).unwrap_or_default();
-        let _ = toolkit;
+        self.toolkits.lock().unwrap().insert(app.to_string(), toolkit.unwrap_or_default());
         let protected = self.guard.protects(pid, &[name.as_str(), exe.as_str(), comm.as_str()]).then(|| clean(if name.is_empty() { if exe.is_empty() { app } else { &exe } } else { &name }, 80));
         self.protected.lock().unwrap().insert(app.to_string(), protected.clone());
         protected
@@ -445,28 +622,29 @@ impl AtspiBackend {
     }
 
     /// One node, everything but its children; `children` = read their
-    /// references too (else they are counted).
-    async fn read(&self, node: &NodeRef, children: bool) -> Result<Read, TreeError> {
-        let (name, description, role, bits, interfaces, attributes, id, kids, count) = futures_util::join!(
-            self.string(node, ACCESSIBLE, "Name"),
-            self.string(node, ACCESSIBLE, "Description"),
+    /// references too (else they are counted). `fields` = what besides the
+    /// content is read ([`Fields`]).
+    async fn read(&self, node: &NodeRef, children: bool, fields: Fields) -> Result<Read, TreeError> {
+        let bulk = self.bulk(&node.app);
+        let (mut props, role, bits, interfaces, asked, listed) = futures_util::join!(
+            self.accessible(node, bulk, fields, !children),
             self.role_number(node),
             self.state_bits(node),
             self.interfaces(node),
-            self.call::<_, HashMap<String, String>>(node, ACCESSIBLE, "GetAttributes", &()),
-            self.string(node, ACCESSIBLE, "AccessibleId"),
             async {
-                if children {
-                    self.children(node).await
+                // By GetAll they may come with the properties (at-spi2-atk).
+                if bulk {
+                    None
                 } else {
-                    Ok(Vec::new())
+                    Some(self.call::<_, HashMap<String, String>>(node, ACCESSIBLE, "GetAttributes", &()).await)
                 }
             },
             async {
-                if children {
-                    Ok(0)
+                // By GetAll the count comes first: a node with none is not asked.
+                if children && !bulk {
+                    Some(self.children(node).await)
                 } else {
-                    self.int(node, ACCESSIBLE, "ChildCount").await
+                    None
                 }
             },
         );
@@ -480,9 +658,26 @@ impl AtspiBackend {
         let has = |iface: &str| interfaces.iter().any(|i| i == iface);
         let password = role_number == ROLE_PASSWORD;
         let role = role_of(role_number, &states);
-        let (extents, text, value, actions, top) = futures_util::join!(
+        let given = props.attributes.take();
+        let (attributes, kids, extents, text, value, actions, top) = futures_util::join!(
             async {
-                if has("org.a11y.atspi.Component") && role_number != ROLE_APPLICATION {
+                match (asked, given) {
+                    (Some(asked), _) => asked,
+                    (None, Some(given)) => Ok(given),
+                    (None, None) => self.call::<_, HashMap<String, String>>(node, ACCESSIBLE, "GetAttributes", &()).await,
+                }
+            },
+            async {
+                match listed {
+                    Some(listed) => listed,
+                    None if !children => Ok(Vec::new()),
+                    // The app says it has no children: there are none to list.
+                    None if props.child_count == Some(0) => Ok(Vec::new()),
+                    None => self.children(node).await,
+                }
+            },
+            async {
+                if fields.bounds && has("org.a11y.atspi.Component") && role_number != ROLE_APPLICATION {
                     self.call::<_, (i32, i32, i32, i32)>(node, "org.a11y.atspi.Component", "GetExtents", &(COORD_WINDOW,)).await.ok()
                 } else {
                     None
@@ -498,13 +693,13 @@ impl AtspiBackend {
             },
             async {
                 if has("org.a11y.atspi.Value") && !password {
-                    self.value(node).await.ok()
+                    self.value(node, bulk).await.ok()
                 } else {
                     None
                 }
             },
             async {
-                if has("org.a11y.atspi.Action") {
+                if fields.actions && has("org.a11y.atspi.Action") {
                     self.action_names(node).await.unwrap_or_default()
                 } else {
                     Vec::new()
@@ -512,17 +707,23 @@ impl AtspiBackend {
             },
             async {
                 // A container right below its app is a window (Qt's are
-                // fillers or panels): only those few are asked.
+                // fillers or panels): only those few are asked, unless
+                // GetAll already said where they are.
                 if role.is_plain_container() {
-                    let parent: Option<(String, OwnedObjectPath)> = self.property(node, ACCESSIBLE, "Parent").await.ok().and_then(|p| OwnedValue::try_into(p).ok());
-                    parent.is_some_and(|(_, path)| path.as_str() == ROOT)
+                    match &props.parent {
+                        Some(parent) => parent.as_ref().is_some_and(|(_, path)| path == ROOT),
+                        None => {
+                            let parent: Option<(String, OwnedObjectPath)> = self.property(node, ACCESSIBLE, "Parent").await.ok().and_then(|p| OwnedValue::try_into(p).ok());
+                            parent.is_some_and(|(_, path)| path.as_str() == ROOT)
+                        }
+                    }
                 } else {
                     false
                 }
             },
         );
         let attributes: BTreeMap<String, String> = attributes.unwrap_or_default().into_iter().take(32).map(|(k, v)| (clean(&k, 60), clean(&v, 200))).collect();
-        let id = attributes.get("id").cloned().filter(|id| !id.is_empty()).or_else(|| id.ok().filter(|id| !id.is_empty())).map(|id| clean(&id, 120));
+        let id = attributes.get("id").cloned().filter(|id| !id.is_empty()).or_else(|| props.id.clone().filter(|id| !id.is_empty())).map(|id| clean(&id, 120));
         let mut supports = Vec::new();
         for (iface, capability) in [("org.a11y.atspi.EditableText", Capability::Text), ("org.a11y.atspi.Selection", Capability::Selection), ("org.a11y.atspi.Table", Capability::Table), ("org.a11y.atspi.Value", Capability::Value), ("org.a11y.atspi.Component", Capability::Component)] {
             if has(iface) {
@@ -530,7 +731,10 @@ impl AtspiBackend {
             }
         }
         let mut kids = kids?;
-        let mut unread = if children { 0 } else { count.unwrap_or(0).max(0) as usize };
+        // Not read here: counted. A count that did not come is one child
+        // at least, so a reader reads the node again rather than taking it
+        // for a leaf.
+        let mut unread = if children { 0 } else { props.child_count.map_or(1, |c| c.max(0) as usize) };
         let capped = kids.len() > self.limits.max_children;
         if capped {
             unread += kids.len() - self.limits.max_children;
@@ -539,8 +743,8 @@ impl AtspiBackend {
         let node = Node {
             node: node.clone(),
             role: if top { top_level(role) } else { role },
-            name: name.unwrap_or_default(),
-            description: description.unwrap_or_default(),
+            name: props.name,
+            description: props.description,
             id,
             states,
             // An entry's empty text says something; a label's is its name.
@@ -564,7 +768,7 @@ impl AtspiBackend {
     /// its own: a protected one is listed by name, never read. An app that
     /// does not answer is left out; past [`Limits::deadline`] the walk
     /// stops descending.
-    async fn walk(&self, root: &NodeRef, max_depth: u32) -> Result<Snapshot, TreeError> {
+    async fn walk(&self, root: &NodeRef, max_depth: u32, fields: Fields) -> Result<Snapshot, TreeError> {
         let started = Instant::now();
         // The arena: each node, its parent's slot.
         let mut nodes: Vec<(Node, Option<usize>)> = Vec::new();
@@ -595,7 +799,7 @@ impl AtspiBackend {
                             return (Ok(Read { node: protected, children: Vec::new(), capped: false }), *parent);
                         }
                     }
-                    (self.read(node, deeper).await, *parent)
+                    (self.read(node, deeper, fields).await, *parent)
                 }))
                 .await;
                 for ((node_ref, _), (read, parent)) in batch.iter().zip(reads) {
@@ -902,17 +1106,21 @@ impl TreeBackend for AtspiBackend {
     }
 
     fn snapshot(&self, scope: &Scope, max_depth: u32) -> Result<Snapshot, TreeError> {
+        self.snapshot_fields(scope, max_depth, Fields::ALL)
+    }
+
+    fn snapshot_fields(&self, scope: &Scope, max_depth: u32, fields: Fields) -> Result<Snapshot, TreeError> {
         async_io::block_on(async {
             match scope {
                 Scope::Desktop => {
-                    let mut snapshot = self.walk(&NodeRef::new(REGISTRY, ROOT), max_depth).await?;
+                    let mut snapshot = self.walk(&NodeRef::new(REGISTRY, ROOT), max_depth, fields).await?;
                     snapshot.root.role = Role::GenericContainer;
                     snapshot.root.name = "desktop".into();
                     Ok(snapshot)
                 }
                 Scope::App(node) | Scope::Node(node) => {
                     self.allowed(node).await?;
-                    self.walk(node, max_depth).await
+                    self.walk(node, max_depth, fields).await
                 }
             }
         })
@@ -986,6 +1194,15 @@ impl TreeBackend for AtspiBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_switch_forces_one_get_per_property() {
+        assert!(Reading::forced(Some("per-property")));
+        assert!(Reading::forced(Some(" Per-Property\n")));
+        for other in [None, Some(""), Some("bulk"), Some("1"), Some("per property")] {
+            assert!(!Reading::forced(other), "{other:?}");
+        }
+    }
 
     #[test]
     fn atspi_roles_map_onto_accesskits() {

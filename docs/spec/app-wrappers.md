@@ -174,6 +174,21 @@ Small and the same on every system: `find`, `names`, `read`, `table`, `press`, `
 
 A wrapped call costs UI time, not script time: the KeePassXC task (list groups, select, read a table, search, assert) took 2.5 s median and 5.2 s at worst over 20 green runs, dominated by tree reads. Reads must be scoped: a full Qt dump takes seconds and about 27,000 D-Bus calls, an 86-node subtree 71 ms.
 
+Two savings (#EXP-2840), measured in a headless eDE space on Mint, D-Bus calls (wall time):
+
+| | before | after |
+|---|---|---|
+| Element 1.12.37, whole read of the window (282 nodes), every field | 3,484 (0.45 s) | 2,370 (0.39 to 0.51 s) |
+| the same, content only (what the `ui` port reads) | 3,484 | 1,807 (0.27 to 0.44 s) |
+| Element `status` (3 locators) | 10,452 (1.5 to 2.0 s) | 1,833 (0.28 to 0.41 s) |
+| Element `messages` | 10,452 (1.4 s) | 3,644 (0.57 to 1.2 s) |
+| Element `rooms` | 3,484 (0.47 s) | 1,811 (0.27 to 0.47 s) |
+| GTK3 fixture (24 nodes), whole read / an op of 3 locators | 248 / 753 | 153 / 145 |
+| Qt 6 fixture (17 nodes, PyQt6), whole read / an op of 3 locators | 165 / 495 | 164 / 139 |
+
+- **One read per op call** (`epilot-wrap` `port`): the ui calls of one op call reuse the whole read of the main windows, only while the dialog guard sees exactly the same top-levels; any wait drops it (`ui_wait_for` never uses one, every auto-wait retry reads again), a "no" (`not_found`, `ambiguous`, a mismatch, `ui_exists` = false, an empty list) is never answered from it, and it goes at the deadline, one second after it was taken, after any other host function of the op call (a file, a request, an opened URL), when a look does not find the app, at the end of the op call and when the instance stops. Never shared between op calls or instances; a ui call of an op call that already ended keeps nothing. Intended: within one op call a positive answer (found, read, listed) may come from a read up to one second old taken under the same top-levels; a script that must see the app change uses `ui_wait_for`, which always reads afresh. `ui_table` reads its table's password fields fresh. `messages` still reads twice: it asks whether search results are shown, and that "no" is read again.
+- **Leaner reads** (`epilot-tree` `atspi`): a node's Accessible properties (and its attributes, on at-spi2-atk) come in one `Properties.GetAll` where the toolkit answers it the same as each `Get` (at-spi2-atk: GTK3, Chromium, Electron; GTK4), no `GetChildren` when `ChildCount` is 0, no `GetText` when `CharacterCount` is 0, no parent asked that GetAll placed; the port asks for content only (no description, extents or action names). Qt is read property by property: a GetAll sent to a Qt 6.4 app dropped it off the bus (measured). A GetAll that fails in any way (an error, no answer in time) turns it off for that app in that backend and never counts the app as hung; `EPILOT_TREE_READING=per-property` turns it off everywhere. `Cache.GetItems` is not used: at-spi2-atk 2.52 and Qt 6.4 have none, GTK4's answer (complete in the test) cannot be told complete or current without the calls it saves. Every field-complete read gives the same tree as the per-property one (Element: 0 of 282 nodes differ; GTK3, GTK4, Qt fixtures: equal, tested).
+
 ## 5. Running it
 
 **One call at a time versus parallel.** One GUI has one focus, one selection and one clipboard, so calls to one instance are serialized. What makes this bearable:

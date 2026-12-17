@@ -608,9 +608,6 @@ impl ChatScreenView {
     pub(super) fn toggle_expanded(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
         self.expanded = !self.expanded;
         crate::composer_dialog::set_expanded(self.expanded, window, cx);
-        if let Some(fit) = self.dialog_fit.as_mut() {
-            fit.fitted = None;
-        }
         self.save_state(cx);
         cx.notify();
     }

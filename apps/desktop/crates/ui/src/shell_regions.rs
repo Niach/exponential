@@ -2804,7 +2804,8 @@ mod tests {
             assert_eq!(found["props"]["items"], Value::Array(want), "{node}");
         }
         let trailing = find_node(&doc["root"], "ide_team_trailing").expect("the team row's trailing slot");
-        let order: Vec<&str> = trailing["children"].as_array().unwrap().iter().filter_map(|c| c["id"].as_str()).collect();
+        // #EDE-297: an icon-only button sits in its Tooltip: the order reads through it.
+        let order: Vec<&str> = trailing["children"].as_array().unwrap().iter().map(|c| if c["component"] == "Tooltip" { &c["children"][0] } else { c }).filter_map(|c| c["id"].as_str()).collect();
         assert_eq!(order, ["ide_team_dot", "ide_team_add", "ide_team_add_member", "ide_team_more", "ide_team_fold"]);
         let more = find_node(&doc["root"], "ide_team_more").expect("the team row's `…`");
         let ids: Vec<&str> = more["props"]["items"].as_array().unwrap().iter().map(|i| i["value"].as_str().unwrap_or("separator")).collect();
