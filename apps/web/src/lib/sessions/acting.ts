@@ -116,7 +116,7 @@ export async function confineMcpAccessToActingSession(
   if (!acting) return access
   const reach = await treeReach(acting.rootId)
   const clamped = await resolveMcpAccessClampedToTeams(access, reach?.teams ?? [], reach?.kind === `agent` ? `agent` : `session`)
-  return markOwnChatAccess(clamped, access, acting.rootAgentId, ownCredential)
+  return markOwnChatAccess(clamped, access, reach?.kind ?? null, ownCredential)
 }
 
 /** #EXP-2079: THE KEY A MOVED ASSISTANT CONVERSATION STILL RUNS ON. Before
