@@ -60,7 +60,7 @@ It installs by `hdiutil attach -readonly` and `rsync -a --delete` of the `.app` 
 - the requirement on our Developer ID;
 - staging's;
 - Gatekeeper;
-- TCC with the real app: (a) reset once, (b) old releases refused;
+- TCC with the real app: (a) reset once, (b) the candidate granted under the new rows, read from tccd's answers to the app (since #300 its login shell runs disclaimed and answers for itself): Accessibility with both rows, Screen Recording in a start with its row alone (the app's start check asks Screen Recording only when Accessibility says no), an explicit 2 for each; old releases refused; every answer, grant row and compared requirement is printed;
 - (c) the updater from 0.14.209.
 
 ## Limits
