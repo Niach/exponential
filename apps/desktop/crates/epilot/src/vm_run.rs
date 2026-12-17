@@ -722,7 +722,7 @@ fn vm_take_back_sentences() {
     let fast = Duration::from_secs(2);
     run.want("deny", false);
     let at = Instant::now();
-    let answer = crate::backend::confirm_screen_run("e2804-vm-desk", &screen_run::run_id(), "VM check · a run on your screen · from your account", None, &|| false);
+    let answer = crate::backend::confirm_screen_run("e2804-vm-desk", &screen_run::run_id(), "VM check · a run on your screen · from your account", None, false, None, &|| false);
     run.result("T1 a run without an agent space: asked (picture: no Stop, no space line)", answer == Answer::Declined && at.elapsed() > fast, &format!("{answer:?} after {:?}", at.elapsed()));
     rest();
     let hosts = Hosts::default();
