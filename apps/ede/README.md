@@ -746,16 +746,23 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
   into the lock and polkit but answer no press prompt (the person clicks or
   types with a wired or USB-receiver device, or uses the pointer).
 - **A prompt that moves on the screen** takes no answer meant for where it
-  was: when its output changes place, size, scale or rotation, or goes away
-  (`set_output`, a config reload, a monitor plugged or unplugged), consent,
-  the share chooser and the secret approval end, unanswered, in the same turn
-  as the change; the log and the asker read `ended: the display changed`, and
-  it counts as nobody's no (only the seat's 3 s before the next prompt). polkit and the secret password prompt stay, on an output
-  that is left, and wait for the next Ctrl+Alt+Delete. The change itself is
-  never refused or postponed, and one that leaves the prompt's output as it
-  was touches no prompt. The secret approval also disarms itself when its own
-  surface changes size: keep both, an output change ends it before that
-  matters, and a size change that is no output change is caught only there.
+  was: when its output changes place, size, scale or rotation, stops being
+  the primary one, starts to be overlapped by another, or goes away
+  (`set_output`, a config reload, a monitor plugged, unplugged or resized),
+  consent, the share chooser and the secret approval end, unanswered, in the
+  same turn as the change; the log and the asker read `ended: the display
+  changed`. It is nobody's no: the seat's 3 s follow, and an asker whose
+  prompts the display ends twice or more in a row (each within 60 s of the
+  last) waits 3 s, 10 s, 30 s, 2 min, then 10 min before its next. polkit and
+  the secret password prompt stay, on an output that is left (or, with none
+  left, keeping the keyboard until the next one comes: no window takes it),
+  and wait for the next Ctrl+Alt+Delete. Any other output change while a
+  prompt is up ends nothing but disarms every prompt (the pointer may be
+  somewhere else now). While a press prompt is open, `set_output` over the
+  socket answers `conflict`; the person's config and a hotplug still change
+  the outputs. The secret approval also disarms itself when its own surface
+  changes size: keep both, an output change ends it before that matters, and
+  a size change that is no output change is caught only there.
 - **Devices other programs can control** (review K4): a keyboard or mouse
   whose device file the person's user can open for writing (a udev rule's
   `uaccess` tag, e.g. OpenRGB's `60-openrgb.rules` for RGB keyboards and
