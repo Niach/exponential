@@ -40,8 +40,8 @@ const RECORD_WAIT_MS = 30_000
 type Dispatch = { ok: true; runRef: string | null } | { ok: false; missing: boolean; message: string }
 
 /** A composed train as its row keeps it: the outcome + the GitHub mirror
- *  its workflows also run on (#EXP-2534), when bridged. */
-export type EcodeTrainRecord = TrainPipelineOutcome & { bridge?: string }
+ *  its workflows also run on (#EXP-2534) and their run ids, when bridged. */
+export type EcodeTrainRecord = TrainPipelineOutcome & { bridge?: string; bridgeRuns?: string[] }
 
 function pipelineFires(text: string | null): boolean {
   if (text === null) return false
@@ -117,7 +117,8 @@ export async function compose(host: EcodeHost, repo: ForgeRepo, inputs: TrainPip
     const { startBridge } = await import(`@/lib/ci/train-bridge`)
     const head = outcome.head
     const bridge = await startBridge(host, repo, { trainId: inputs.train_id, head, baseSha: inputs.base_sha, dispatch })
-    if (bridge) outcome = { ...outcome, bridge }
+    if (bridge && bridge.runIds.length === 0) console.warn(`[ci] train ${inputs.train_id}: ${bridge.target} did not name the runs it started`)
+    if (bridge) outcome = { ...outcome, bridge: bridge.target, ...(bridge.runIds.length > 0 ? { bridgeRuns: bridge.runIds } : {}) }
     const { startRun } = await import(`@/lib/ci/runs`)
     const run = await startRun({ repositoryId: repo.id, sha: head, trigger: `merge_train`, ref: branch })
     // #FEED-340: a dispatched tree lands only once its run is green. No
@@ -167,8 +168,8 @@ export async function releaseEcodeTrains(host: EcodeHost, repo: ForgeRepo, live:
 export function readEcodeTrain(runRef: string | null): ForgePipelineResult {
   if (!runRef || runRef === PENDING || !runRef.startsWith(PREFIX)) return { outcome: null, finished: false }
   try {
-    const { bridge, ...outcome } = JSON.parse(runRef.slice(PREFIX.length)) as EcodeTrainRecord
-    return { outcome, finished: true, ...(bridge ? { bridge } : {}) }
+    const { bridge, bridgeRuns, ...outcome } = JSON.parse(runRef.slice(PREFIX.length)) as EcodeTrainRecord
+    return { outcome, finished: true, ...(bridge ? { bridge } : {}), ...(bridgeRuns ? { bridgeRuns } : {}) }
   } catch {
     return { outcome: null, finished: true }
   }

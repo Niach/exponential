@@ -119,11 +119,14 @@ export async function resolveMcpAccessForGrant(
 // the token's hash (better-auth 1.7 oauth-provider, opaque tokens).
 export async function resolveMcpTokenAccess(
   bearerToken: string
-): Promise<{ userId: string; clientId: string; access: McpAccess } | null> {
+): Promise<{ userId: string; clientId: string; access: McpAccess; resources: string[] | null } | null> {
   const [token] = await db
     .select({
       userId: oauthAccessTokens.userId,
       clientId: oauthAccessTokens.clientId,
+      // #EXP-1153: the RFC 8707 resources it was minted for (the gate holds
+      // a plugin-only token to the plugin's endpoint).
+      resources: oauthAccessTokens.resources,
     })
     .from(oauthAccessTokens)
     .where(
@@ -157,6 +160,7 @@ export async function resolveMcpTokenAccess(
     userId: token.userId,
     clientId: token.clientId,
     access: await resolveMcpAccessForGrant(grant),
+    resources: token.resources ?? null,
   }
 }
 

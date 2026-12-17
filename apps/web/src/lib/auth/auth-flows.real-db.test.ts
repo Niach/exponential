@@ -425,6 +425,56 @@ describe.skipIf(!ready.ok)(`MCP OAuth (oauth-provider, the 1.6 paths aliased)`, 
     expect(consentUrl.searchParams.get(`resource`)).toBe(`${BASE}/api/mcp/apps`)
   })
 
+  it(`#EXP-1153: holds a token minted for the plugin's resource to the plugin's endpoint`, async () => {
+    const { jar } = await signedUp()
+    const clientId = await register()
+    const { verifier, challenge } = pkce()
+    const consentUrl = await toConsent(jar, clientId, challenge, `${BASE}/api/mcp/plugin`)
+    const callback = await consentAs(jar, consentUrl, clientId)
+    const exchanged = await token({ grant_type: `authorization_code`, code: callback.searchParams.get(`code`)!, redirect_uri: REDIRECT, client_id: clientId, code_verifier: verifier })
+    expect(exchanged.status).toBe(200)
+    const first = (await exchanged.json()) as { access_token: string; refresh_token: string }
+    const { authenticateMcpRequest, pluginOnlyToken, PLUGIN_ONLY_TOKEN_MESSAGE } = await import(`@/lib/emcp/gate`)
+    expect(pluginOnlyToken((await resolveMcpTokenAccess(first.access_token))!.resources)).toBe(true)
+    const at = (path: string, bearer: string) => authenticateMcpRequest(new Request(`${BASE}${path}`, { method: `POST`, headers: { authorization: `Bearer ${bearer}` } }))
+    expect(`caller` in (await at(`/api/mcp/plugin`, first.access_token))).toBe(true)
+    for (const path of [`/api/mcp`, `/api/mcp/apps`]) {
+      const refused = await at(path, first.access_token)
+      expect(`response` in refused && refused.response.status).toBe(403)
+      expect(`response` in refused && (await refused.response.json())).toEqual({ error: PLUGIN_ONLY_TOKEN_MESSAGE })
+    }
+    // A refresh keeps it the plugin's.
+    const refreshed = await token({ grant_type: `refresh_token`, refresh_token: first.refresh_token, client_id: clientId })
+    expect(refreshed.status).toBe(200)
+    const second = (await refreshed.json()) as { access_token: string }
+    expect(pluginOnlyToken((await resolveMcpTokenAccess(second.access_token))!.resources)).toBe(true)
+  })
+
+  it(`#EXP-1153: a sign-in started at the plugin's authorize hop is the plugin's, named resource or not`, async () => {
+    const { jar } = await signedUp()
+    const clientId = await register()
+    const { verifier, challenge } = pkce()
+    const { pluginAuthorizeUrl } = await import(`@/lib/emcp/plugin/authorize`)
+    const { pluginOnlyToken } = await import(`@/lib/emcp/gate`)
+    // The client asks for no resource at all (and once for the full endpoint): the hop pins it.
+    for (const named of [null, `${BASE}/api/mcp`]) {
+      const query = new URLSearchParams({ response_type: `code`, client_id: clientId, redirect_uri: REDIRECT, state: `st-1`, code_challenge: challenge, code_challenge_method: `S256`, scope: `openid profile email offline_access` })
+      if (named) query.set(`resource`, named)
+      const forwarded = new URL(pluginAuthorizeUrl(new Request(`${BASE}/api/mcp/plugin/authorize?${query}`), { BETTER_AUTH_URL: BASE } as NodeJS.ProcessEnv))
+      const bounce = await call(`GET`, `${forwarded.pathname}${forwarded.search}`)
+      expect(bounce.status).toBe(302)
+      const login = new URL(bounce.headers.get(`location`)!, BASE)
+      const consent = await call(`GET`, oauthResumeUrlFor(login.search)!, { jar })
+      const consentUrl = new URL(consent.headers.get(`location`)!, BASE)
+      expect(consentUrl.searchParams.get(`resource`)).toBe(`${BASE}/api/mcp/plugin`)
+      const callback = await consentAs(jar, consentUrl, clientId)
+      const exchanged = await token({ grant_type: `authorization_code`, code: callback.searchParams.get(`code`)!, redirect_uri: REDIRECT, client_id: clientId, code_verifier: verifier })
+      expect(exchanged.status).toBe(200)
+      const { access_token } = (await exchanged.json()) as { access_token: string }
+      expect(pluginOnlyToken((await resolveMcpTokenAccess(access_token))!.resources)).toBe(true)
+    }
+  })
+
   it(`refuses an unknown client before the provider sees it`, async () => {
     const res = await call(`GET`, `/api/auth/oauth2/authorize?client_id=nope&response_type=code&redirect_uri=${encodeURIComponent(REDIRECT)}`)
     expect(res.status).toBe(400)

@@ -273,7 +273,7 @@ export async function listTransfers(db: Db, userId: string, limit: number): Prom
     .select()
     .from(deviceTransfers)
     .where(eq(deviceTransfers.userId, userId))
-    .orderBy(desc(deviceTransfers.createdAt))
+    .orderBy(desc(deviceTransfers.createdAt), desc(deviceTransfers.seq))
     .limit(limit)
 }
 

@@ -1,0 +1,62 @@
+{
+  "approver_pk": "4a72e4035bb435d0aa42d43b8873d9f07cb9bf476fe2ade0aba49983eebd425e",
+  "context": "device-registry/scan/v1",
+  "description": "Scan to connect a computer (docs/registry.md#scanning). link = prefix ‖ \"1\" ‖ base64url(secret[16] ‖ ticket bytes). message = 5 ‖ ver=1 ‖ user_pk ‖ answer ‖ name_len ‖ name ‖ proof; proof = keyed BLAKE2b-256(key = secret, context ‖ device_pk ‖ approver_pk ‖ the message's bytes between its tag and the proof). answer: 0 not chosen, 1 Exponential, 2 Claude or Codex on the computer.",
+  "device_pk": "4ed32f63bf35f0eeefcb25f28a2e1fbdc873ae2835671b0c9460f5f12e4556a8",
+  "invalid_links": [
+    {
+      "error": "malformed",
+      "link": "https://agentremotecontrols.com/a#1oKGio6SlpqeoqaqrrK2ur07TL2O_NfDu78sl8oouH73Ic64oNWcbDJRg9fEuRVaoAAEEwAACBxFR",
+      "name": "the ARC's own link"
+    },
+    {
+      "error": "malformed",
+      "link": "https://agentremotecontrols.com.evil.io/c#1oKGio6SlpqeoqaqrrK2ur07TL2O_NfDu78sl8oouH73Ic64oNWcbDJRg9fEuRVaoAAEEwAACBxFR",
+      "name": "another host"
+    },
+    {
+      "error": "version",
+      "link": "https://agentremotecontrols.com/c#2oKGio6SlpqeoqaqrrK2ur07TL2O_NfDu78sl8oouH73Ic64oNWcbDJRg9fEuRVaoAAEEwAACBxFR",
+      "name": "a newer version"
+    },
+    {
+      "error": "malformed",
+      "link": "https://agentremotecontrols.com/c#1oKGio6SlpqeoqaqrrK2",
+      "name": "cut short"
+    },
+    {
+      "error": "malformed",
+      "link": "http://agentremotecontrols.com/c#1oKGio6SlpqeoqaqrrK2ur07TL2O_NfDu78sl8oouH73Ic64oNWcbDJRg9fEuRVaoAAEEwAACBxFR",
+      "name": "not https"
+    },
+    {
+      "error": "malformed",
+      "link": "enet1j3js6y57gxyo536lexziulq7xxehhlrigvtrwdeumd27clsfk2uaaaieyaaaebyrke",
+      "name": "a pasted ticket"
+    }
+  ],
+  "link": "https://agentremotecontrols.com/c#1oKGio6SlpqeoqaqrrK2ur07TL2O_NfDu78sl8oouH73Ic64oNWcbDJRg9fEuRVaoAAEEwAACBxFR",
+  "name": "iPhone",
+  "offers": [
+    {
+      "answer": 0,
+      "message": "0501241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad674700066950686f6e659601172b80b283e51b768ed26debcd70b1d09eba41e3fae1782b0f4df7599607"
+    },
+    {
+      "answer": 1,
+      "message": "0501241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad674701066950686f6e652a44b6c0503669a7fdaaf0954760829a428a039f9f11df92a2a285324821a1bd"
+    },
+    {
+      "answer": 2,
+      "message": "0501241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad674702066950686f6e65f535fbbe5773da94a8fc54c373b31d71a4e3b03e965b4aa5014d4402167b3142"
+    }
+  ],
+  "refused": {
+    "proof": "0602",
+    "spent": "0601"
+  },
+  "secret": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+  "ticket": "enet1j3js6y57gxyo536lexziulq7xxehhlrigvtrwdeumd27clsfk2uaaaieyaaaebyrke",
+  "ttl_secs": 180,
+  "user_pk": "241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad6747"
+}

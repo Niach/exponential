@@ -93,7 +93,7 @@ describe.skipIf(!ready.ok)(`board and team renames (#EXP-2767)`, () => {
       .insert(repositories)
       .values({ teamId: w.team.id, fullName: `${w.team.slug}/code`, provider: `ecode`, defaultBranch: `main` })
       .returning()
-    await expect(findIssueIdByIdentifier(repo!.fullName, `CHRM-${first.number}`)).resolves.toBe(first.id)
+    await expect(findIssueIdByIdentifier([repo!.teamId], `CHRM-${first.number}`)).resolves.toBe(first.id)
 
     // Old board links 301 to the current slug and identifier.
     forgetRenamedBoards()

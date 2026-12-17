@@ -11,7 +11,7 @@ It needs no Exponential account.
 
 ```sh
 curl -fsSL https://exponential.at/install.sh | EXP_ARC=1 sh   # ARC only
-arcd pair                 # shows a QR code and a code; scan it in the ARC app
+arcd pair                 # shows a QR code; scan it in the ARC app
 arcd install              # run at login (systemd user unit / launchd agent)
 arcd doctor               # pairing, devices, agent login, speech
 ```
@@ -74,9 +74,10 @@ computer. Without Exponential's logins the agent uses the CLI's own login.
 
 arcd is a `Runner` device of your device registry (`docs/registry.md`).
 `arcd pair` starts an eNet node, opens it for the pairing window and prints a
-ticket plus an install code. The phone (`ArcRelay::pair_runner_start` /
-`pair_runner_finish`) dials the ticket, offers your user, gets arcd's
-request, shows the code, and on approval its `Approver` mints a cert with
+QR code plus the ticket to paste. The phone (`ArcRelay::pair_runner_start` /
+`pair_runner_finish`) dials the ticket, offers your user and gets arcd's
+request. After a scan nothing is compared; after a paste both screens show a
+code and both people confirm (`docs/registry.md`). Then its `Approver` mints a cert with
 the `runner` cap. arcd then joins the registry (`RegistryNode::join`) and
 follows its records: a revoked ARC or phone stops being trusted live.
 

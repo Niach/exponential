@@ -320,6 +320,23 @@ describe(`NewComposer (new-composer.json)`, () => {
     expect(box.className).not.toContain(`flex-1`)
   })
 
+  it.each([`issue`, `agent:a1`])(`#EXP-2841: expanded (%s), the box fills the dialog and the text has no cap of its own`, (tab) => {
+    renderComposer(fakeModel(tab), `expanded`)
+    const root = screen.getByTestId(fixture.testIds.root)
+    expect(root.className).toContain(`flex-1`)
+    const field = screen.getByTestId(fixture.testIds.field)
+    const box = field.closest(`[data-slot="composer"]`) as HTMLElement
+    expect(box.className).toContain(`flex-1`)
+    expect(field.className).not.toContain(`max-h-`)
+    // The row under the box stays outside it, below.
+    expect(box.contains(screen.getByTestId(fixture.testIds.bottomRow))).toBe(false)
+  })
+
+  it(`collapsed (floating), the text keeps its cap`, () => {
+    renderComposer(fakeModel(`issue`), `floating`)
+    expect(screen.getByTestId(fixture.testIds.field).className).toContain(`max-h-[50vh]`)
+  })
+
   it(`#EXP-2782: the Assistant's tab has no team filter (it works in every team)`, () => {
     renderComposer(fakeModel(null), `floating`)
     expect(screen.queryByTestId(fixture.testIds.teamFilter)).toBeNull()

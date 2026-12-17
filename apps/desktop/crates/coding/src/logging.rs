@@ -312,6 +312,8 @@ const WORKSPACE_TARGETS: &[&str] = &[
     "etalk_codec",
     // #ERR-33: the IDE's Voice UI (push to talk, calls, meetings, the tray).
     "etalk_gpui",
+    // #ARC-63: an ARC's turns (ids and times, never words).
+    "backend_arc",
 ];
 
 fn is_workspace_target(target: &str) -> bool {

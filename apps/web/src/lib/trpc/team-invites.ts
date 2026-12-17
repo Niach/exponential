@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { router, procedure, authedProcedure, generateTxId } from "@/lib/trpc"
+import { router, procedure, authedProcedure, generateTxId, standingProcedure } from "@/lib/trpc"
 import {
   emailDeliveries,
   teamInvites,
@@ -120,7 +120,7 @@ export function placeholderClaimable(): boolean {
 }
 
 export const teamInvitesRouter = router({
-  create: authedProcedure
+  create: standingProcedure
     .input(
       z.object({
         teamId: z.string().uuid(),

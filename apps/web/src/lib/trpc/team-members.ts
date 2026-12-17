@@ -1,7 +1,7 @@
 import { endLeaverSpacesInTx, finishEndedSpaces, type EndedSpace } from "@/lib/spaces/end"
 import { revokeMemberMcpInTx } from "@/lib/emcp/revoke"
 import { z } from "zod"
-import { router, authedProcedure, generateTxId } from "@/lib/trpc"
+import { router, authedProcedure, generateTxId, standingProcedure } from "@/lib/trpc"
 import {
   devices,
   issues,
@@ -208,7 +208,7 @@ export const teamMembersRouter = router({
       return result
     }),
 
-  updateRole: authedProcedure
+  updateRole: standingProcedure
     .input(
       z.object({
         memberId: z.string().uuid(),
