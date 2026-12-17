@@ -1021,6 +1021,7 @@ fn one_frame_per_session_write() {
     for _ in 0..40 {
         display_tick(window, &mut cx);
     }
+    settle_wall_clock(window, &mut cx, &spans);
     // Roots of the widget's team (t0), outside its conversation: an agent
     // turn moves the title, the digest and `updated_at`; the rest stays
     // as seeded (the owner, the device: no move between rail groups).
@@ -1043,6 +1044,11 @@ fn one_frame_per_session_write() {
     for _ in 0..20 {
         display_tick(window, &mut cx);
     }
+    // #EXP-2801: a write's row transition can run on the WALL clock; its
+    // last frames landed in the NEXT write's dispatch on a slow run
+    // ([(1,1,0), (1,1,0), (2,2,0), …], frames after: [0, 8, …]). Every
+    // write is measured from a window that is really still.
+    settle_wall_clock(window, &mut cx, &spans);
     // Per write: (frames its dispatch drew, the rail's renders in them,
     // new chat views), then the frames over the display ticks after it
     // (a row's own transition is a real animation, not the write's).
@@ -1063,6 +1069,7 @@ fn one_frame_per_session_write() {
         for _ in 0..20 {
             display_tick(window, &mut cx);
         }
+        settle_wall_clock(window, &mut cx, &spans);
         after.push(frames(&spans) - dispatched);
         if std::env::var_os("EXP_LAG_DEBUG").is_some() {
             println!("[lag] write {k}: {}", spans.watched(WATCH));
