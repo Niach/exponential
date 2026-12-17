@@ -195,13 +195,16 @@ struct Message {
     body: String,
     card: Option<Value>,
     answered: bool,
-    consumed: bool,
+    /// When the Assistant took it.
+    consumed: Option<String>,
 }
 
 /// The chat as it is now.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Chat {
     busy: bool,
+    /// When its last turn ended.
+    rested: Option<String>,
     messages: Vec<Message>,
 }
 
@@ -211,6 +214,7 @@ impl Chat {
         let messages = v["messages"].as_array().map(Vec::as_slice).unwrap_or_default();
         Chat {
             busy: v["root"]["busy"] == true,
+            rested: v["root"]["lastTurnAt"].as_str().map(str::to_string),
             messages: messages
                 .iter()
                 // Another session's report in this chat is no answer.
@@ -224,7 +228,7 @@ impl Chat {
                     body: text(&m["body"]),
                     card: Some(m["card"].clone()).filter(Value::is_object),
                     answered: !m["answeredAt"].is_null(),
-                    consumed: !m["consumedAt"].is_null(),
+                    consumed: m["consumedAt"].as_str().map(str::to_string),
                 })
                 .collect(),
         }
@@ -254,6 +258,13 @@ struct Waiting {
     began: Instant,
     sent: Instant,
     taken: Option<Instant>,
+    /// The Assistant was seen at work since it took the message.
+    worked: bool,
+    /// When its last turn before this one ended.
+    rested: Option<String>,
+    /// What it wrote before it took the message: about something else, as a
+    /// rule.
+    aside: HashMap<String, (String, bool)>,
     first: Option<Instant>,
     /// Since when the Assistant is done and said nothing.
     done: Option<Instant>,
@@ -461,6 +472,9 @@ impl Runner {
             began,
             sent: now,
             taken: None,
+            worked: false,
+            rested: chat.rested.clone(),
+            aside: HashMap::new(),
             first: None,
             done: None,
             asked: None,
@@ -573,8 +587,12 @@ impl Runner {
 
     /// Whether the turn is over.
     fn on_chat(&mut self, w: &mut Waiting, chat: &Chat, now: Instant) -> Result<bool, Failure> {
-        let taken = chat.messages.iter().any(|m| Some(&m.id) == w.message.as_ref() && m.consumed);
-        if taken && w.taken.is_none() {
+        let consumed = chat
+            .messages
+            .iter()
+            .find(|m| Some(&m.id) == w.message.as_ref())
+            .and_then(|m| m.consumed.as_ref());
+        if consumed.is_some() && w.taken.is_none() {
             w.taken = Some(now);
             self.emit(AgentEvent::Working);
         }
@@ -609,8 +627,15 @@ impl Runner {
             return Ok(false);
         }
         w.asked = None;
+        if consumed.is_none() {
+            w.aside = chat.mark();
+        }
+        let is_aside = |m: &&&Message| w.aside.get(&m.id) == Some(&(m.body.clone(), m.card.is_some()));
+        // Its answer can land just before the mark that it took the message.
+        let only_asides = new.iter().all(|m| is_aside(&m));
         let text = new
             .iter()
+            .filter(|m| only_asides || !is_aside(m))
             .map(|m| match (&m.card, m.body.trim()) {
                 (Some(card), "") => card["title"].as_str().unwrap_or_default().trim(),
                 (_, body) => body,
@@ -624,13 +649,22 @@ impl Runner {
             self.emit(AgentEvent::Working);
         }
         // The text can still change until the turn is finished.
-        if w.taken.is_none() || chat.busy {
+        w.worked |= w.taken.is_some() && chat.busy;
+        // At rest is not finished: for a moment after a start the message is
+        // taken and the Assistant not at work yet. Both times are the server's.
+        let ended =
+            w.worked || consumed.is_some_and(|at| chat.rested.as_ref() >= Some(at) && chat.rested > w.rested);
+        if w.taken.is_none() || chat.busy || !ended {
             w.done = None;
             return Ok(false);
         }
         let done = *w.done.get_or_insert(now);
-        if text.is_empty() && now - done < WORDLESS {
-            return Ok(false);
+        if text.is_empty() {
+            return if now - done < WORDLESS {
+                Ok(false)
+            } else {
+                Err((Trouble::NoWords, "the turn ended without an answer".into()))
+            };
         }
         let ms = |t: Option<Instant>| t.map_or(0, |t| (t - w.began).as_millis());
         log::info!(
@@ -657,7 +691,7 @@ impl Runner {
                 .and_then(|m| options(m.card.as_ref()?).into_iter().nth(option as usize))
                 // Answered in Exponential meanwhile: its answer comes.
                 .filter(|_| w.asked.as_deref() == Some(ask));
-            let before = chat.mark();
+            let (before, rested) = (chat.mark(), chat.rested.clone());
             if let Some(label) = label {
                 let args = json!({
                     "sessionId": w.session,
@@ -671,8 +705,8 @@ impl Runner {
                 }
             }
             let now = Instant::now();
-            (w.before, w.asked, w.last) = (before, None, String::new());
-            (w.taken, w.done, w.next) = (Some(now), None, now + POLL);
+            (w.before, w.rested, w.asked, w.last) = (before, rested, None, String::new());
+            (w.taken, w.worked, w.done, w.next) = (Some(now), false, None, now + POLL);
             Ok(w)
         })();
         match result {
@@ -721,6 +755,9 @@ mod tests {
     struct World {
         messages: Vec<Value>,
         busy: bool,
+        /// The server's clock: one step per change.
+        clock: u32,
+        rested: Option<String>,
         chat: bool,
         sends: Vec<Value>,
         made: u32,
@@ -761,10 +798,22 @@ mod tests {
                 .push(json!({ "id": id, "authorKind": "agent", "body": text, "card": card }));
         }
 
+        fn now(&mut self) -> String {
+            self.clock += 1;
+            format!("{:04}", self.clock)
+        }
+
         fn take(&mut self) {
-            for m in self.messages.iter_mut().filter(|m| m["authorKind"] == "user") {
-                m["consumedAt"] = json!("now");
+            let now = self.now();
+            let open = |m: &&mut Value| m["authorKind"] == "user" && m["consumedAt"].is_null();
+            for m in self.messages.iter_mut().filter(open) {
+                m["consumedAt"] = json!(now);
             }
+        }
+
+        fn rest(&mut self) {
+            self.busy = false;
+            self.rested = Some(self.now());
         }
     }
 
@@ -783,7 +832,7 @@ mod tests {
                         Some((n, text)) => w.lands_in = Some((n - 1, text)),
                         None => {}
                     }
-                    Ok(json!({ "root": { "busy": w.busy }, "messages": w.messages }))
+                    Ok(json!({ "root": { "busy": w.busy, "lastTurnAt": w.rested }, "messages": w.messages }))
                 }
                 _ => {
                     w.sends.push(args.clone());
@@ -857,15 +906,22 @@ mod tests {
         wait("sent", || sends(&fake) == 1);
         {
             let mut w = fake.0.lock().unwrap();
-            w.take();
+            w.agent("This device is busy.", Value::Null);
+        }
+        std::thread::sleep(POLL * 2);
+        // Taken, and not at work yet.
+        fake.0.lock().unwrap().take();
+        assert!(rx.recv_timeout(WORDLESS + POLL * 3).is_err(), "at rest is not finished");
+        {
+            let mut w = fake.0.lock().unwrap();
             w.busy = true;
             w.agent("Let me", Value::Null);
         }
         assert!(rx.recv_timeout(POLL * 3).is_err(), "half an answer is none");
         {
             let mut w = fake.0.lock().unwrap();
-            w.busy = false;
-            w.messages[1]["body"] = json!("Two things: **call** Ana, see [the plan](~/issues/A-1) at 10:30.");
+            w.rest();
+            w.messages[2]["body"] = json!("Two things: **call** Ana, see [the plan](~/issues/A-1) at 10:30.");
         }
         let text = "Two things: call Ana, see the plan at 10:30.".to_string();
         assert_eq!(next(&rx), AgentEvent::Reply { turn: 1, text });
@@ -876,7 +932,8 @@ mod tests {
         {
             let mut w = fake.0.lock().unwrap();
             w.take();
-            w.messages[1]["body"] = json!("Then lunch.");
+            w.messages[2]["body"] = json!("Then lunch.");
+            w.rest();
         }
         let text = "Then lunch.".to_string();
         assert_eq!(next(&rx), AgentEvent::Reply { turn: 2, text });
@@ -904,6 +961,7 @@ mod tests {
                 let mut w = fake.0.lock().unwrap();
                 w.take();
                 w.agent("Good.", Value::Null);
+                w.rest();
                 drop(w);
                 let text = "Good.".to_string();
                 assert_eq!(next(&rx), AgentEvent::Reply { turn: 1, text });
@@ -956,6 +1014,7 @@ mod tests {
             assert_eq!(w.sends[1]["answer"], json!({ "messageId": ask, "answers": ["Friday"] }));
             w.messages[1]["answeredAt"] = json!("now");
             w.agent("Booked for Friday.", Value::Null);
+            w.rest();
         }
         let text = "Booked for Friday.".to_string();
         assert_eq!(next(&rx), AgentEvent::Reply { turn: 1, text });
@@ -970,6 +1029,22 @@ mod tests {
             panic!()
         };
         assert_eq!(trouble, Trouble::AssistantAsks);
+    }
+
+    #[test]
+    fn a_turn_without_words_is_said_so() {
+        let (fake, mut agent, rx) = start(Send_::Works);
+        agent.prompt(1, "Hi");
+        wait("sent", || sends(&fake) == 1);
+        {
+            let mut w = fake.0.lock().unwrap();
+            w.take();
+            w.rest();
+        }
+        let AgentEvent::Failed { trouble, .. } = next(&rx) else {
+            panic!()
+        };
+        assert_eq!(trouble, Trouble::NoWords);
     }
 
     #[test]

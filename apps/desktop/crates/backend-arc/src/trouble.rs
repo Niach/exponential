@@ -30,6 +30,8 @@ pub enum Trouble {
     AssistantAway,
     /// It works on it, longer than the ARC waits.
     StillWorking,
+    /// It finished and said nothing.
+    NoWords,
     /// It asks for something the ARC can't show.
     AssistantAsks,
     /// Anything else: no connection, no sign of life, the CLI ended.
@@ -85,6 +87,10 @@ impl Trouble {
             Trouble::StillWorking => both(
                 "Your Assistant is still working on it. You'll find the answer in Exponential.",
                 "Dein Assistant arbeitet noch daran. Die Antwort findest du in Exponential.",
+            ),
+            Trouble::NoWords => both(
+                "Your Assistant finished without an answer. Have a look in Exponential.",
+                "Dein Assistant ist fertig, hat aber nichts geantwortet. Sieh in Exponential nach.",
             ),
             Trouble::AssistantAsks => both(
                 "Your Assistant needs your decision. Answer it in Exponential.",
