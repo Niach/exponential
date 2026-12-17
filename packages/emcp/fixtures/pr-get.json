@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-2579 (2026-12-08: 1,258 `gh` calls in the 2026-12 flow analysis read a PR's CI from a shell): `exponential_pr {op: \"get\"}` reads ONE PR (named like every pr op: pullRequestId, issueId or repositoryId + prNumber, repositoryId inferred; default = your session's newest open PR) and answers its row (`prKeys`), its `checks` (domain-contract pr-checks.json `brief`, repaired when unsettled like every pr op) and `logs`: for each FAILING check (at most `maxJobs`, required ones first) whose details URL is a GitHub Actions job (`jobUrlPattern`, group 1 = the job id), `{name, url, excerpt}` = `logExcerpt` of that job's log (the GitHub App's Actions read, the same as the CI page's log; timestamps stripped). A check whose URL names no Actions job (a hosted repository's own CI, another provider) or a log that cannot be read (no Actions permission, gone, still running) is `{name, url, excerpt: null, note}`, never an error: the PR and its checks still answer. EXCERPT (`logExcerpt`, pure): the lines that carry an error marker (`errorMarkers`, case-sensitive substrings), each with up to `contextBefore` lines before it; overlapping windows merge in order; none = the last `tailLines` lines. Then cut to `maxChars` keeping the END (the last failure matters most), prefixed `…` when cut. Windows that are not adjacent are joined by a line `…`. `cases` lock `jobIdFromUrl` and `logExcerpt`. #EXP-2742 (domain-contract inline-refs.json): `link` = the PR's in-app link `~/repos/<slug>/pulls/<n>` (null when its repository has no slug), what an agent writes in chat, next to `url`; `pr open` answers it too and `repositories runs` gives each run `link` `~/ci/<runId>` and each job `~/ci/<runId>?job=<jobId>`. #FEED-400: a live PR (open or draft) also answers `mergeWait` (what the train still waits for: checks, session, pictures, approval, stack…; null = nothing) and `mergeQueue` (the merge train's report, the same as `pr merge`: `wait`, `waitingOn` = the sessions a `session` wait waits on with sessionId/title/branch/status, `missingPictures` = the platforms a `pictures` wait lacks), so a green PR that does not land always says why.",
+  "$comment": "#EXP-2579 (2026-12-08: 1,258 `gh` calls in the 2026-12 flow analysis read a PR's CI from a shell): `exponential_pr {op: \"get\"}` reads ONE PR (named like every pr op: pullRequestId, issueId or repositoryId + prNumber, repositoryId inferred; default = your session's newest open PR) and answers its row (`prKeys`), its `checks` (domain-contract pr-checks.json `brief`, repaired when unsettled like every pr op) and `logs`: for each FAILING check (at most `maxJobs`, required ones first) whose details URL is a GitHub Actions job (`jobUrlPattern`, group 1 = the job id), `{name, url, excerpt}` = `logExcerpt` of that job's log (the GitHub App's Actions read, the same as the CI page's log; timestamps stripped). #FEED-407: a check our OWN CI wrote (provider `exponential`, its details URL the run page `…/t/<team>/ci/<run>?job=<job>`, `ownJobUrlPattern`, group 1 = the ci_jobs id) has `excerpt` = `logExcerpt` of that job's log, the same text `repositories run_log` reads, but only its last `ownLogTailBytes` (whole chunks; a cut first line dropped); the URL must be on this server (`appBaseUrl`) and the job one of THIS PR's own-CI jobs at its head sha (its repository, pull request and sha; a URL naming any other job, another PR's, a push run's, another repository's, reads nothing), so the read stays inside what the caller may already see. An unreadable log's note is fixed text (a storage error can name internal paths). A check whose URL names neither (another provider) or a log that cannot be read (no Actions permission, gone, still running) is `{name, url, excerpt: null, note}`, never an error: the PR and its checks still answer. EXCERPT (`logExcerpt`, pure): an excerpt is UNTRUSTED CI output (the branch's author writes what a job prints), so it is cleaned first (`cleanLogText`): ANSI escapes go, and so does every character of domain-contract `checkNameAsData`'s class (controls, format chars incl. bidi, zero-width and tag characters, line/paragraph separators, private-use, unassigned, variation selectors) except a newline and a tab; this covers GitHub's logs too. Then the lines matching `noiseLinePattern` go (a Rust backtrace's frame and `at file:line` lines, which otherwise fill `maxChars` and push the panic message out); then the lines that carry an error marker (`errorMarkers`, case-sensitive substrings), each with up to `contextBefore` lines before it and `contextAfter` after it (a `panicked at` line's message is the next line); overlapping or adjacent windows merge in order; none = the last `tailLines` lines. Then cut to `maxChars` keeping the END (the last failure matters most), prefixed `…` when cut. Windows that are not adjacent are joined by a line `…`. `cases` lock `jobIdFromUrl`, `ownJobIdFromUrl` and `logExcerpt`. #EXP-2742 (domain-contract inline-refs.json): `link` = the PR's in-app link `~/repos/<slug>/pulls/<n>` (null when its repository has no slug), what an agent writes in chat, next to `url`; `pr open` answers it too and `repositories runs` gives each run `link` `~/ci/<runId>` and each job `~/ci/<runId>?job=<jobId>`. #FEED-400: a live PR (open or draft) also answers `mergeWait` (what the train still waits for: checks, session, pictures, approval, stack…; null = nothing) and `mergeQueue` (the merge train's report, the same as `pr merge`: `wait`, `waitingOn` = the sessions a `session` wait waits on with sessionId/title/branch/status, `missingPictures` = the platforms a `pictures` wait lacks), so a green PR that does not land always says why.",
   "prKeys": [
     "pullRequestId",
     "number",
@@ -22,6 +22,7 @@
   "maxChars": 4000,
   "tailLines": 40,
   "contextBefore": 8,
+  "contextAfter": 2,
   "errorMarkers": [
     "##[error]",
     "error:",
@@ -33,6 +34,7 @@
     "✗",
     "×"
   ],
+  "noiseLinePattern": "^\\s+(?:\\d+:\\s+0x[0-9a-f]+ - |at \\S.*:\\d+(?::\\d+)?$)",
   "jobUrlPattern": "^https://github\\.com/[^/]+/[^/]+/actions/runs/\\d+/job(?:s)?/(\\d+)",
   "jobUrlCases": [
     {
@@ -52,6 +54,30 @@
       "expected": null
     }
   ],
+  "ownJobUrlPattern": "/t/[^/?#]+/ci/[0-9a-f-]{36}\\?(?:[^#]*&)?job=([0-9a-f-]{36})",
+  "ownLogTailBytes": 262144,
+  "ownJobUrlCases": [
+    {
+      "url": "https://app.exponential.at/t/exponential/ci/7056b38f-051e-44c0-a331-d4a5e62bdf22?job=5a16287a-4a75-4e84-9015-101cc436ca95",
+      "expected": "5a16287a-4a75-4e84-9015-101cc436ca95"
+    },
+    {
+      "url": "http://localhost:3000/t/acme/ci/7056b38f-051e-44c0-a331-d4a5e62bdf22?tab=log&job=5a16287a-4a75-4e84-9015-101cc436ca95",
+      "expected": "5a16287a-4a75-4e84-9015-101cc436ca95"
+    },
+    {
+      "url": "https://app.exponential.at/t/exponential/ci/7056b38f-051e-44c0-a331-d4a5e62bdf22",
+      "expected": null
+    },
+    {
+      "url": "https://github.com/Niach/exponential/actions/runs/123/job/456",
+      "expected": null
+    },
+    {
+      "url": null,
+      "expected": null
+    }
+  ],
   "excerptCases": [
     {
       "name": "no marker: the tail",
@@ -64,7 +90,8 @@
     {
       "name": "markers with context, separate windows joined by …",
       "options": {
-        "contextBefore": 1
+        "contextBefore": 1,
+        "contextAfter": 0
       },
       "log": "one\ntwo\n##[error]boom\nfour\nfive\nsix\nerror: again",
       "expected": "two\n##[error]boom\n…\nsix\nerror: again"
@@ -85,6 +112,32 @@
       },
       "log": "first line\nsecond line\nlast",
       "expected": "…d line\nlast"
+    },
+    {
+      "name": "a marker keeps contextAfter lines (a panic's message)",
+      "options": {
+        "contextBefore": 0,
+        "contextAfter": 1
+      },
+      "log": "test a ... ok\nthread 'x' panicked at src/lib.rs:3:9:\nassertion `left == right`\nnote: run with RUST_BACKTRACE=1\ntest b ... ok",
+      "expected": "thread 'x' panicked at src/lib.rs:3:9:\nassertion `left == right`"
+    },
+    {
+      "name": "backtrace frames are dropped before the windows",
+      "options": {
+        "contextBefore": 1,
+        "contextAfter": 0
+      },
+      "log": "thread 'x' panicked at src/lib.rs:3:9:\nboom\nstack backtrace:\n   0:     0x5dc5319b9a0b - __rust_try\n                               at /rustc/abc/library/std/src/panicking.rs:576:43\n  53:                0x0 - <unknown>\nerror: test failed, to rerun pass `-p ui --lib`",
+      "expected": "thread 'x' panicked at src/lib.rs:3:9:\n…\nstack backtrace:\nerror: test failed, to rerun pass `-p ui --lib`"
+    },
+    {
+      "name": "cleaned: ANSI escapes and invisible characters go, newline and tab stay",
+      "options": {
+        "tailLines": 10
+      },
+      "log": "\u001b[31mred\u001b[0m\tdone\r\nab‮cd​⁦e󠁁️\u0007f",
+      "expected": "red\tdone\nabcdef"
     }
   ]
 }

@@ -38,6 +38,7 @@ vi.mock(`@/db/connection`, () => ({
 vi.mock(`@/lib/trpc`, () => ({ generateTxId: vi.fn() }))
 vi.mock(`@/lib/sessions/messages`, () => ({ insertMessage: vi.fn(), inSession: vi.fn() }))
 const own = vi.hoisted(() => ({ checks: [] as unknown[], calls: [] as string[] }))
+vi.mock(`@/lib/ci/mirror-checks`, () => ({ repairMirrorChecks: async () => [] }))
 vi.mock(`@/lib/ci/own-checks`, () => ({
   ownPullRequestChecks: async (_id: string, sha: string) => {
     own.calls.push(sha)

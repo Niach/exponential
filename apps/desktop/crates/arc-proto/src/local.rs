@@ -306,6 +306,9 @@ pub struct Settings {
     pub sound: Option<u8>,
     pub haptics: Option<bool>,
     pub avatar: Option<String>,
+    /// The looks this ARC can draw (#ARC-64), snapshot only: the ARC's own
+    /// list, never set by the phone. Missing on older ARCs.
+    pub avatars: Option<Vec<String>>,
 }
 
 /// The `lang` values.
@@ -321,7 +324,7 @@ impl Settings {
         macro_rules! take {
             ($($f:ident),*) => { $(if other.$f.is_some() { self.$f = other.$f.clone(); })* };
         }
-        take!(lang, voice, brightness, sound, haptics, avatar);
+        take!(lang, voice, brightness, sound, haptics, avatar, avatars);
     }
 
     fn encode_into(&self, m: &mut Vec<(Value, Value)>) -> Result<()> {
@@ -346,6 +349,12 @@ impl Settings {
             cbor::check_text(a)?;
             m.push(entry("avatar", text(a)));
         }
+        if let Some(list) = &self.avatars {
+            for a in list {
+                cbor::check_text(a)?;
+            }
+            m.push(entry("avatars", Value::Array(list.iter().map(|a| text(a)).collect())));
+        }
         Ok(())
     }
 
@@ -368,6 +377,18 @@ impl Settings {
                 _ => None,
             },
             avatar: txt("avatar"),
+            // Only the texts of a list; anything else drops the key.
+            avatars: match cbor::get(m, "avatars") {
+                Some(Value::Array(list)) => Some(
+                    list.iter()
+                        .filter_map(|v| match v {
+                            Value::Text(s) if s.len() <= cbor::MAX_TEXT => Some(s.clone()),
+                            _ => None,
+                        })
+                        .collect(),
+                ),
+                _ => None,
+            },
         }
     }
 }
@@ -477,6 +498,7 @@ mod tests {
             sound: Some(60),
             haptics: Some(true),
             avatar: Some("kite".into()),
+            avatars: Some(vec!["orb".into(), "clawd".into(), "moss".into()]),
         };
         let b = Local::Settings(s.clone()).encode().unwrap();
         assert_eq!(Local::decode(&b).unwrap(), Local::Settings(s.clone()));

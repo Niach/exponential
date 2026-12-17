@@ -40,6 +40,9 @@ concurrency:
 env:
   PUBLISH: ${{ startsWith(github.ref, 'refs/tags/ede-v') || startsWith(github.ref, 'refs/tags/desktop-v') || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
   APP_ONLY: ${{ startsWith(github.ref, 'refs/tags/desktop-v') }}
+  # The refs the `release` environment admits. Any other ref (a pull request,
+  # a branch dispatch) signs with a key its own run makes, and never publishes.
+  RELEASE_REF: ${{ github.ref_type == 'tag' || github.ref == 'refs/heads/master' }}
 
 jobs:
   build:
@@ -272,10 +275,27 @@ jobs:
           merge-multiple: true
       - uses: ./.github/actions/apt-mirror
       - run: bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y apt-utils createrepo-c rpm gnupg rsync
+      - name: Only a tag or master publishes
+        if: env.PUBLISH == 'true' && env.RELEASE_REF != 'true'
+        run: echo "::error::publish runs from a tag or master only"; exit 1
       - name: The signing key
+        if: env.RELEASE_REF == 'true'
         env:
           PKG_SIGNING_KEY: ${{ secrets.PKG_SIGNING_KEY }}
         run: printf '%s\n' "$PKG_SIGNING_KEY" | gpg --batch --import
+      # Made here, trusted by nobody, gone with the runner: the repositories
+      # are built and installed from as ever, the package host never sees them.
+      - name: A throwaway signing key (no release ref)
+        if: env.RELEASE_REF != 'true'
+        run: |
+          set -euo pipefail
+          uid='Exponential CI throwaway <ci@invalid>'
+          gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key "$uid" rsa3072 sign 2d
+          gpg --batch --armor --export "$uid" > "$RUNNER_TEMP/throwaway.asc"
+          fpr="$(gpg --batch --with-colons --list-keys "$uid" | awk -F: '$1 == "fpr" { print $10; exit }')"
+          [ -n "$fpr" ]
+          echo "PKG_TEST_KEY_FPR=$fpr" >> "$GITHUB_ENV"
+          echo "PKG_TEST_KEY_ASC=$RUNNER_TEMP/throwaway.asc" >> "$GITHUB_ENV"
       - name: The host's current tree
         if: env.PUBLISH == 'true'
         env:
@@ -344,11 +364,12 @@ jobs:
           (cd www && python3 -m http.server 8080 --bind 127.0.0.1 >/dev/null 2>&1 &)
           sleep 1
           docker run --rm --network host -e EXPONENTIAL_PKG_URL=http://127.0.0.1:8080 \
+            -e PKG_TEST_KEY="$([ "$RELEASE_REF" = true ] || echo 1)" \
             -v "$PWD/apps/ede/packaging:/p:ro" "${{ matrix.image }}" sh /p/smoke.sh
 
   publish:
     needs: [repo, smoke]
-    if: startsWith(github.ref, 'refs/tags/ede-v') || (github.event_name == 'workflow_dispatch' && inputs.publish)
+    if: startsWith(github.ref, 'refs/tags/ede-v') || (github.event_name == 'workflow_dispatch' && inputs.publish && (github.ref_type == 'tag' || github.ref == 'refs/heads/master'))
     runs-on: ubuntu-latest
     environment: ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/master') && 'release' || '' }}
     concurrency:
