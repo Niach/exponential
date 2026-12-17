@@ -51,9 +51,10 @@ pub mod mcp;
 pub mod package;
 pub mod ports;
 pub mod rpc;
+pub mod spawn_policy;
 pub mod worker;
 
-pub use body::{Op, OpClass, Port, PortScope, Refusal, Spec};
+pub use body::{ActClass, DestinationKind, Op, OpClass, OpDestination, Port, PortScope, Refusal, Spec};
 pub use error::{ErrorKind, Failure, FailureKind, HostError, SeenNode, UiCode, UiFailure};
 pub use instance::{CallResult, Grants, Instance, Step};
 pub use limits::Limits;

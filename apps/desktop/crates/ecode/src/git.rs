@@ -102,6 +102,21 @@ impl GitCommand {
         }
     }
 
+    /// Runs it with `stdin` from an open file (#EXP-2836: a pack that has no
+    /// name left on disk) and answers its (scrubbed) stdout. `Err` on a
+    /// non-zero exit, with the scrubbed stderr.
+    pub(crate) fn run_stdin(&self, stdin: std::fs::File) -> Result<String> {
+        let op = self.describe();
+        let mut command = self.command()?;
+        command.stdin(stdin);
+        let out = command.output().map_err(|e| Error::git(&op, format!("spawn git: {e}")))?;
+        if out.status.success() {
+            Ok(ecode_core::redact(&String::from_utf8_lossy(&out.stdout), &self.scrub))
+        } else {
+            Err(Error::git(op, ecode_core::redact(String::from_utf8_lossy(&out.stderr).trim(), &self.scrub)))
+        }
+    }
+
     /// Runs it and captures the (scrubbed) output.
     pub(crate) fn output(&self) -> Result<GitOutput> {
         let op = self.describe();

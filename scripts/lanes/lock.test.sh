@@ -27,6 +27,8 @@ export LANE_SWEEP_CLI="$root/no-sweep"
 export LANE_MIN_FREE_GB=0
 # #EXP-2354: nor its own free memory (the memory checks below set their own).
 export LANE_MEMORY_WAIT=0 LANE_MEMORY_MAX=0 LANE_LIGHT_MEMORY_MAX=0
+# Two device lanes, as on mint; the Mac's shared slot has its own checks below.
+export EXP_LANE_DEVICES_SHARED=0
 # #EXP-2582: these are the lock rules alone; queue.test.sh checks the queue.
 export LANE_QUEUE=0
 # --own-target writes its target and marker under a private root, and the
@@ -474,5 +476,29 @@ wait "$mem_pid" && [ -e "$root/mem.ran" ] && ok "light: runs from 4 GB on (where
 # Gradle daemons don't outlive their session (#EXP-1844): an idle timeout
 # well under the 3 h default.
 grep -q '^org.gradle.daemon.idletimeout=1800000$' "$here/../../apps/android/gradle.properties" && ok "gradle daemons stop after 30 idle minutes" || no "gradle daemons stop after 30 idle minutes"
+
+# A Mac runs the emulator and the simulator in ONE slot (2026-12-16: both at
+# once took swap from 4 to 16 GB); mint keeps two.
+export EXP_LANE_LOCK_ROOT="$root/devices"
+mkdir -p "$EXP_LANE_LOCK_ROOT"
+dv="$EXP_LANE_LOCK_ROOT"
+[ "$(EXP_LANE_DEVICES_SHARED=1 lane_lock_dir android)" = "$(lane_lock_dir ios)" ] \
+  && ok "shared: android takes the ios slot" || no "shared: android takes the ios slot"
+[ "$(lane_lock_dir android)" = "$dv/exp-android-emu-1" ] && ok "unshared: android keeps its own slot" || no "unshared: android keeps its own slot"
+if [ "$(uname -s)" = Darwin ]; then
+  (unset EXP_LANE_DEVICES_SHARED; lane_devices_shared) && ok "a Mac shares the device slot by default" || no "a Mac shares the device slot by default"
+else
+  (unset EXP_LANE_DEVICES_SHARED; lane_devices_shared) && no "Linux keeps two device lanes by default" || ok "Linux keeps two device lanes by default"
+fi
+mkdir "$dv/exp-ios-sim-1" && echo "sim $(date +%s) $$ $(lane_lock_host) sess0003" > "$dv/exp-ios-sim-1/owner"
+EXP_LANE_DEVICES_SHARED=1 LANE_LOCK_POLL_SECONDS=1 "$here/lane.sh" android emu -- sh -c 'echo ran > "$1"' _ "$root/emu.ran" 2>"$root/emu.err" &
+emu=$!
+i=0; while ! grep -q waiting "$root/emu.err" 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+grep -q "ios lane busy\|android lane busy" "$root/emu.err" && [ ! -f "$root/emu.ran" ] \
+  && ok "shared: an android job waits while an ios job holds the slot" || no "shared: an android job waits while an ios job holds the slot ($(cat "$root/emu.err"))"
+rm -rf "$dv/exp-ios-sim-1"
+wait "$emu"
+[ -f "$root/emu.ran" ] && [ ! -d "$dv/exp-ios-sim-1" ] && ok "shared: android runs once the slot is free and frees it" || no "shared: android runs once the slot is free and frees it"
+EXP_LANE_DEVICES_SHARED=1 "$here/lane.sh" status 2>/dev/null | grep -q "^android: shares the ios slot" && ok "status says android shares the ios slot" || no "status says android shares the ios slot"
 
 [ "$fails" -eq 0 ] && echo "all lane lock checks passed" || { echo "$fails lane lock check(s) failed"; exit 1; }

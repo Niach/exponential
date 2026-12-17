@@ -1,4 +1,4 @@
-# Vendored gpui-pre-wgpu (Exponential patches, #EDE-65, #VAPP-166, #EDE-155, #EDE-237, #EXP-2211, #PERF-17, #EXP-2629)
+# Vendored gpui-pre-wgpu (Exponential patches, #EDE-65, #VAPP-166, #EDE-155, #EDE-237, #EXP-2211, #PERF-17, #EXP-2629, #EXP-2555)
 
 Source: the `gpui-pre-wgpu` crate 0.3.11 as published on crates.io, a
 snapshot of the `gpui_wgpu` crate (`crates/gpui_wgpu`) of
@@ -184,6 +184,39 @@ full redraw: `apps/desktop/crates/ui/src/lag_bench.rs`
 `animation_frames_redraw_only_the_animation` compares the kept frame with a
 full redraw pixel for pixel, and asserts that a hover's frames redraw ≤ 3 %
 of the window.
+
+## #EXP-2555: the GPU skips what nobody sees
+
+Marked `Exponential patch (#EXP-2555)`. On mint's iGPU a board switch's
+frame took ~7 ms of GPU (the iGPU wakes from RC6 for it and runs at
+700 MHz at most), most of it on pixels that never show.
+
+- **Path canvases (`src/wgpu_renderer.rs`, `src/damage.rs`,
+  `src/shaders*.wgsl`):** upstream rasterized every path batch (eUI's
+  icons are paths) into a frame-sized intermediate, through a frame-sized
+  4x MSAA texture, cleared and resolved whole for every batch on every
+  frame, a hover's included (two batches: ~1.4 ms). A batch now
+  rasterizes into a canvas covering its paths' bounds inside the redrawn
+  rectangles (`path_canvas_rect`; a batch outside them is skipped), from a
+  pool of up to three canvases (`PathCanvas`, sizes in 256 px steps).
+  `PathRasterizationVertex` and `PathSprite` carry the canvas's place
+  (`canvas`); the composite returns nothing outside it.
+- **Shadow clip (`src/shaders.wgsl` `vs_shadow`):** a drop shadow's quad
+  is cut to its content mask (plus a pixel). Fragments outside it returned
+  nothing after the gaussian's four samples. The IDE's window shadow
+  (`crates/ui/src/window_frame.rs`) now paints in four rim strips, each
+  clipped, instead of under the whole window (~0.9 ms per board switch).
+
+Together a board switch's frame takes ~5.2 ms of GPU instead of ~7.2
+(fence-timed on the rig). The pixels are the same on Intel; on
+NVIDIA a smaller canvas shades a handful of antialiased edge pixels of
+the Assistant's disc (12-16 per frame) one level of 255 apart:
+`apps/desktop/crates/ui/src/lag_bench.rs`
+`path_canvases_draw_what_a_frame_sized_canvas_drew` and
+`window_frame.rs` `the_rim_draws_what_the_whole_shadow_drew` compare them
+on the test machine's adapter; `crates/eui-gpui/tests/path_canvas.rs` and
+`wgpu_shaders.rs` check the canvas rectangles and validate the WGSL
+without a GPU.
 
 ## DESKTOP-2 (#EXP-2731): a frame without an image is skipped, not waited for
 

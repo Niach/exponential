@@ -111,6 +111,10 @@ pub fn backend(entry: &Entry, data_dir: &Path, speech_built: bool, now: u64) -> 
             ));
         }
     }
+    if let Ok(info) = crate::answers::info(entry, data_dir) {
+        let (ok, detail) = crate::answers::describe(&info);
+        out.push(Check::new("answers", ok, detail));
+    }
     out.push(agent_check(&Choice::load(&s.store.file(accounts::FILE), s.agent)));
     out.push(match (s.speech, speech_built) {
         (false, _) => Check::new("speech", Some(true), "off (replies are text on the ARC)"),
@@ -132,17 +136,49 @@ pub fn backend(entry: &Entry, data_dir: &Path, speech_built: bool, now: u64) -> 
     out
 }
 
+/// Whether speech works here: its models are on disk, or still come.
+pub fn voice(dir: &Path, store: &Path, now: u64) -> crate::answers::Voice {
+    use crate::answers::Voice;
+    if let Some((got, total)) = download(store, now) {
+        return Voice::Loading((total > 0).then(|| (got.saturating_mul(100) / total).min(100) as u8));
+    }
+    let files = models(dir);
+    let is = |end: &str| files.iter().any(|(name, _)| name.ends_with(end));
+    if is(".gguf") && !is(".part") {
+        Voice::Ready
+    } else {
+        Voice::Loading(None)
+    }
+}
+
+/// The running download, as the daemon reports it in `store`: bytes so far
+/// and in all (0 = unknown).
+fn download(store: &Path, now: u64) -> Option<(u64, u64)> {
+    std::fs::read_to_string(store.join(crate::speech::DOWNLOAD_FILE))
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .filter(|v| now.saturating_sub(v["at"].as_u64().unwrap_or(0)) < 30)
+        .map(|v| (v["received"].as_u64().unwrap_or(0), v["total"].as_u64().unwrap_or(0)))
+}
+
+/// The speech models' files in the machine's `dir`, with their size.
+fn models(dir: &Path) -> Vec<(String, u64)> {
+    std::fs::read_dir(dir.join("talk").join("models"))
+        .map(|rd| {
+            rd.flatten()
+                .filter_map(|e| Some((e.file_name().into_string().ok()?, e.metadata().ok()?.len())))
+                .filter(|(n, _)| !n.starts_with('.'))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Where the speech models in the machine's `dir` stand: downloading (with
 /// the progress the daemon reports in `store`), incomplete, on disk, or not
 /// fetched yet.
 pub fn speech_models(dir: &Path, store: &Path, now: u64) -> String {
     const MB: u64 = 1_000_000;
-    let live = std::fs::read_to_string(store.join(crate::speech::DOWNLOAD_FILE))
-        .ok()
-        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-        .filter(|v| now.saturating_sub(v["at"].as_u64().unwrap_or(0)) < 30);
-    if let Some(v) = live {
-        let (got, total) = (v["received"].as_u64().unwrap_or(0), v["total"].as_u64().unwrap_or(0));
+    if let Some((got, total)) = download(store, now) {
         return if total > 0 {
             format!(
                 "downloading models: {}% ({} of {} MB); voice turns work once it is done",
@@ -157,14 +193,7 @@ pub fn speech_models(dir: &Path, store: &Path, now: u64) -> String {
             )
         };
     }
-    let files: Vec<(String, u64)> = std::fs::read_dir(dir.join("talk").join("models"))
-        .map(|rd| {
-            rd.flatten()
-                .filter_map(|e| Some((e.file_name().into_string().ok()?, e.metadata().ok()?.len())))
-                .filter(|(n, _)| !n.starts_with('.'))
-                .collect()
-        })
-        .unwrap_or_default();
+    let files = models(dir);
     let partial: Vec<&(String, u64)> = files.iter().filter(|(n, _)| n.ends_with(".part")).collect();
     if let Some((name, len)) = partial.first() {
         return format!(
@@ -211,6 +240,8 @@ mod tests {
         let models = dir.join("talk").join("models");
         std::fs::create_dir_all(&models).unwrap();
         assert_eq!(speech_models(&dir, &dir, 100), "models download on first use");
+        use crate::answers::Voice;
+        assert_eq!(voice(&dir, &dir, 100), Voice::Loading(None));
         std::fs::write(models.join("stt.gguf.part"), vec![0u8; 3_000_000]).unwrap();
         assert_eq!(
             speech_models(&dir, &dir, 100),
@@ -225,11 +256,13 @@ mod tests {
             speech_models(&dir, &dir, 110),
             "downloading models: 50% (337 of 674 MB); voice turns work once it is done"
         );
+        assert_eq!(voice(&dir, &dir, 110), Voice::Loading(Some(50)));
         // A stale report (the daemon stopped) is not a download.
         assert!(speech_models(&dir, &dir, 200).starts_with("models incomplete"));
         std::fs::remove_file(models.join("stt.gguf.part")).unwrap();
         std::fs::write(models.join("stt.gguf"), vec![0u8; 2_000_000]).unwrap();
         assert_eq!(speech_models(&dir, &dir, 200), "models on disk (2 MB)");
+        assert_eq!(voice(&dir, &dir, 200), Voice::Ready);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -3,7 +3,7 @@
   "version": 7,
   "kind": "provider",
   "id": "steam",
-  "packageVersion": "0.1.0",
+  "packageVersion": "0.2.0",
   "engine": 1,
   "name": "Steam",
   "description": "Steam through its own routes: installed games from the client's files, owned games, friends and recent play from the Web API, install and launch through steam:// links. Read-only except those two; no client automation.",
@@ -98,7 +98,8 @@
             }
           ],
           "result": "List<OwnedGame>",
-          "maxItems": 20000
+          "maxItems": 20000,
+          "argumentsLeaveDevice": true
         },
         "friends": {
           "class": "read",
@@ -123,7 +124,8 @@
             }
           ],
           "result": "List<RecentGame>",
-          "maxItems": 100
+          "maxItems": 100,
+          "argumentsLeaveDevice": true
         },
         "install": {
           "class": "effect",
@@ -134,7 +136,11 @@
               "type": "Int"
             }
           ],
-          "result": null
+          "result": null,
+          "actClass": "other",
+          "destination": {
+            "kind": "none"
+          }
         },
         "launch": {
           "class": "effect",
@@ -145,7 +151,11 @@
               "type": "Int"
             }
           ],
-          "result": null
+          "result": null,
+          "actClass": "other",
+          "destination": {
+            "kind": "none"
+          }
         }
       },
       "types": {
@@ -305,5 +315,5 @@
       "tests/launch-bad-id.json"
     ]
   },
-  "hash": "blake3:c069d74c836c96fa42703d534170045f8fc4d605e6faf839971e9b64be3a4c15"
+  "hash": "blake3:08214e5bcb07f277a06da5d79df51e57f27047468ecb329d4f0e361bde1dcd55"
 }

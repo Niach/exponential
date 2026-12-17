@@ -62,6 +62,15 @@ describe(`decideRun replays merge-train.json bisect`, () => {
     })
   }
 
+  it(`#EXP-2377: a unit red in a drift split never joins the units queued one by one`, () => {
+    const unitOf = (numbers: number[]) => numbers
+    const red = (units: number[][]) => ({ state: `red` as const, composed: units, conflicts: [] })
+    const first = decideRun({ units: [[1], [2], [3]], attempt: 0, bisect: false, pending: [] }, red([[1], [2], [3]]), unitOf, true)!
+    const second = decideRun(first.next!, red([[1]]), unitOf)!
+    expect(second.failing).toEqual([[1]])
+    expect(second.next).toMatchObject({ units: [[2]], pending: [[[3]]] })
+  })
+
   it(`bounces conflicts whatever the state; an error requeues the run and its pending halves`, () => {
     const run: PlanRun<string> = { units: [[`a`], [`b`]], attempt: 0, bisect: false, pending: [[[`c`]]] }
     const unitOf = (numbers: number[]) => (numbers[0] === 1 ? [`a`] : numbers[0] === 2 ? [`b`] : null)

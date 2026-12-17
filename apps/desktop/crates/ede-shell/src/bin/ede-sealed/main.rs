@@ -89,6 +89,7 @@ impl Render for Surface {
         // the share chooser too, `secret::answered_by_person`).
         secret::note_drawn(window);
         let view = self.view.clone();
+        let scrolled = self.view.clone();
         div()
             .size_full()
             .capture_any_mouse_down(|_, _, _| secret::note_click())
@@ -98,6 +99,17 @@ impl Render for Surface {
             .on_modifiers_changed(|event, _, _| {
                 let m = &event.modifiers;
                 secret::note_modifiers(m.shift || m.control || m.alt || m.platform || m.function);
+            })
+            // Only a wheel that moved nothing gets here (the view keeps the
+            // others): #EXP-2791, the person's scroll of a body already at
+            // its end.
+            .on_scroll(move |event, _, cx| {
+                let (x, y) = (f32::from(event.position.x), f32::from(event.position.y));
+                let v = scrolled.read(cx);
+                let over = v.surface().index_of("body").and_then(|i| v.frame(i)).is_some_and(|f| x >= f.x && x < f.x + f.w && y >= f.y && y < f.y + f.h);
+                if over && f32::from(event.delta.pixel_delta(px(20.0)).y) < 0.0 {
+                    secret::note_scroll_down();
+                }
             })
             .on_mouse_move(move |event, _, cx| {
                 let (x, y) = (f32::from(event.position.x), f32::from(event.position.y));

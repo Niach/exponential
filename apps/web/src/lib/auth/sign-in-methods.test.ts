@@ -4,12 +4,13 @@ vi.mock(`@/db/connection`, () => ({ db: {} }))
 
 import {
   API_KEY_MANAGEMENT_PATHS,
-  apiKeyCredentialFromHeaders,
   buildSignInMethods,
   configuredProviders,
   countWaysIn,
   emailChangeNotice,
+  API_KEY_ALLOWED_PATHS,
   isApiKeyRefusedPath,
+  isIdentityOrKeyPath,
   isIdentityPath,
   removalLeavesNoWayIn,
 } from "@/lib/auth/sign-in-methods"
@@ -264,8 +265,35 @@ describe(`isIdentityPath`, () => {
   })
 })
 
-describe(`isApiKeyRefusedPath (FEED-76)`, () => {
-  it(`the key-management + device-approval list is exact: a new plugin route is a decision`, () => {
+describe(`isApiKeyRefusedPath`, () => {
+  it(`the paths a key may call are exact: opening one is a decision`, () => {
+    expect([...API_KEY_ALLOWED_PATHS]).toEqual([
+      `/get-session`,
+      `/.well-known/oauth-authorization-server`,
+      `/.well-known/openid-configuration`,
+    ])
+    for (const path of API_KEY_ALLOWED_PATHS) expect([path, isApiKeyRefusedPath(path)]).toEqual([path, false])
+  })
+
+  it(`refuses every other path, a new plugin's included`, () => {
+    for (const path of [
+      ...API_KEY_MANAGEMENT_PATHS,
+      `/unlink-account`,
+      `/passkey/delete-passkey`,
+      `/sign-in/email`,
+      `/sign-out`,
+      `/device/code`,
+      `/device/token`,
+      `/oauth2/authorize`,
+      `/oauth2/consent`,
+      `/some-new-plugin/route`,
+      undefined,
+    ]) {
+      expect([path, isApiKeyRefusedPath(path)]).toEqual([path, true])
+    }
+  })
+
+  it(`the key-management + device-approval list is exact, and none of it an identity path`, () => {
     expect([...API_KEY_MANAGEMENT_PATHS]).toEqual([
       `/api-key/create`,
       `/api-key/get`,
@@ -275,45 +303,11 @@ describe(`isApiKeyRefusedPath (FEED-76)`, () => {
       `/device/approve`,
       `/device/deny`,
     ])
-  })
-
-  it(`refuses every identity path AND every management path, nothing else`, () => {
-    for (const path of [
-      ...API_KEY_MANAGEMENT_PATHS,
-      `/unlink-account`,
-      `/passkey/delete-passkey`,
-    ]) {
-      expect([path, isApiKeyRefusedPath(path)]).toEqual([path, true])
-    }
-    // The management paths are NOT identity paths: the last-way-in and
-    // placeholder rules never run on them.
+    // The last-way-in and placeholder rules never run on them.
     for (const path of API_KEY_MANAGEMENT_PATHS) {
-      expect([path, isIdentityPath(path)]).toEqual([path, false])
+      expect([path, isIdentityPath(path), isIdentityOrKeyPath(path)]).toEqual([path, false, true])
     }
-    for (const path of [
-      `/get-session`,
-      `/sign-in/email`,
-      `/device/code`,
-      `/device/token`,
-      `/device`,
-      `/api-key/verify`,
-      `/update-user`,
-      undefined,
-    ]) {
-      expect([path, isApiKeyRefusedPath(path)]).toEqual([path, false])
-    }
-  })
-})
-
-describe(`apiKeyCredentialFromHeaders`, () => {
-  it(`reads x-api-key or a Bearer expu_ token, nothing else`, () => {
-    expect(apiKeyCredentialFromHeaders(new Headers({ "x-api-key": `expu_abc` }))).toBe(`expu_abc`)
-    expect(apiKeyCredentialFromHeaders(new Headers({ authorization: `Bearer expu_abc` }))).toBe(`expu_abc`)
-    expect(apiKeyCredentialFromHeaders(new Headers({ authorization: `bearer EXPU_abc` }))).toBe(`EXPU_abc`)
-    // A session bearer token is not a key.
-    expect(apiKeyCredentialFromHeaders(new Headers({ authorization: `Bearer sess_abc` }))).toBeNull()
-    expect(apiKeyCredentialFromHeaders(new Headers())).toBeNull()
-    expect(apiKeyCredentialFromHeaders(undefined)).toBeNull()
+    expect(isIdentityOrKeyPath(`/sign-out`)).toBe(false)
   })
 })
 

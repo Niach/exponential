@@ -22,7 +22,8 @@
 //! memory counts against that slice's cap, so it is no escape. Such a group
 //! ([`adopted`]) is never told; once its session has had no run on this
 //! host for `session_teardown::LEFTOVER_GRACE`, the sweep stops its unit,
-//! as it stops a run's own leftover scope.
+//! as it stops a run's own leftover scope. Only a session that ran from this
+//! data folder (#EXP-2869): a second daemon knows none of the others'.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -267,19 +268,22 @@ fn told_dir(data_dir: &Path) -> std::path::PathBuf {
     data_dir.join("scope-escapes")
 }
 
-/// (pure) The adopted units to stop: each of a session no run on this host
-/// drives (`live` false), seen so for [`crate::session_teardown::LEFTOVER_GRACE`]
+/// (pure) The adopted units to stop: each of a session of this data folder
+/// (`ours`, #EXP-2869: two test daemons stopped six running lane jobs of
+/// sessions they had never seen) that no run on this host drives (`live`
+/// false), seen so for [`crate::session_teardown::LEFTOVER_GRACE`]
 /// (`run_less_since`, updated here), and only a `.scope` or `.service`
 /// unit that is no run scope.
 pub fn adopted_to_stop(
     adopted: &[Escape],
+    ours: &dyn Fn(&str) -> bool,
     live: &dyn Fn(&str) -> bool,
     now: std::time::Instant,
     run_less_since: &mut HashMap<String, std::time::Instant>,
 ) -> Vec<String> {
     let run_less: Vec<&Escape> = adopted
         .iter()
-        .filter(|group| !live(&group.session))
+        .filter(|group| ours(&group.session) && !live(&group.session))
         .filter(|group| group.unit.ends_with(".scope") || group.unit.ends_with(".service"))
         .filter(|group| eagent::run_scope::scope_session(&group.unit).is_none())
         .collect();
@@ -299,9 +303,11 @@ fn stop_run_less_adopted(data_dir: &Path, adopted: &[Escape]) {
     static RUN_LESS: Mutex<Option<HashMap<String, std::time::Instant>>> = Mutex::new(None);
     let live_runs = crate::run_registry::live_host_runs(data_dir);
     let live = |session: &str| live_runs.iter().any(|(run, _)| run == session);
+    let here = crate::run_registry::sessions_here(data_dir);
+    let ours = |session: &str| here.contains(session);
     let stop = {
         let mut seen = RUN_LESS.lock().unwrap_or_else(|p| p.into_inner());
-        adopted_to_stop(adopted, &live, std::time::Instant::now(), seen.get_or_insert_with(HashMap::new))
+        adopted_to_stop(adopted, &ours, &live, std::time::Instant::now(), seen.get_or_insert_with(HashMap::new))
     };
     for unit in stop {
         log::info!("scope escapes: {unit} (a session's own capped scope) has had no run of its session here for a while: stopping it");
@@ -456,18 +462,25 @@ mod tests {
             group("run-u90000.scope", "working"),
             group("run-exp-gone-10x2.scope", "gone"),
             group("odd", "gone"),
+            // #EXP-2869: another daemon's session, unknown to this folder.
+            group("run-u95000.scope", "never-seen-here"),
         ];
+        let ours = |session: &str| session != "never-seen-here";
         let live = |session: &str| session == "working";
         let mut seen = HashMap::new();
         let t0 = std::time::Instant::now();
         let grace = crate::session_teardown::LEFTOVER_GRACE;
-        assert!(adopted_to_stop(&groups, &live, t0, &mut seen).is_empty(), "first sighting");
-        assert_eq!(adopted_to_stop(&groups, &live, t0 + grace, &mut seen), vec!["run-u81174.scope".to_string()]);
+        assert!(adopted_to_stop(&groups, &ours, &live, t0, &mut seen).is_empty(), "first sighting");
+        assert_eq!(adopted_to_stop(&groups, &ours, &live, t0 + grace, &mut seen), vec!["run-u81174.scope".to_string()]);
+        assert!(
+            adopted_to_stop(&groups, &|_| false, &live, t0 + grace * 4, &mut seen).is_empty(),
+            "a daemon that ran none of them (or cannot read its registry) stops nothing"
+        );
         // Its session runs again before the grace: the clock starts over.
         let mut seen = HashMap::new();
-        assert!(adopted_to_stop(&groups, &live, t0, &mut seen).is_empty());
-        assert!(adopted_to_stop(&groups, &|_| true, t0 + grace / 2, &mut seen).is_empty());
-        assert!(adopted_to_stop(&groups, &live, t0 + grace, &mut seen).is_empty());
+        assert!(adopted_to_stop(&groups, &ours, &live, t0, &mut seen).is_empty());
+        assert!(adopted_to_stop(&groups, &ours, &|_| true, t0 + grace / 2, &mut seen).is_empty());
+        assert!(adopted_to_stop(&groups, &ours, &live, t0 + grace, &mut seen).is_empty());
     }
 
     #[test]

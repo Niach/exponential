@@ -32,3 +32,19 @@ pub fn waited<T>(what: &'static str, f: impl FnOnce() -> T) -> T {
     let _wait = wait(what);
     f()
 }
+
+thread_local! {
+    static MAIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// #EXP-2555: marks the calling thread as the UI thread
+/// (`observability::lag::mark_main_thread` calls it once, before the event
+/// loop runs), so a lock can hand it a resource no other thread holds.
+pub fn mark_main_thread() {
+    MAIN.with(|main| main.set(true));
+}
+
+/// Whether the calling thread is the one [`mark_main_thread`] marked.
+pub fn is_main_thread() -> bool {
+    MAIN.with(std::cell::Cell::get)
+}

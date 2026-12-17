@@ -16,6 +16,7 @@ use eagent::agent::{claude_model_alias, CodingAgent};
 use eagent::local::LocalAgent;
 use serde::{Deserialize, Serialize};
 
+use crate::answers::{choose, chosen, Who};
 use crate::kind::Settings;
 use crate::store::Store;
 use crate::trouble::until;
@@ -127,7 +128,8 @@ pub fn pick(local: &LocalAgent, choice: &Choice) -> Option<Login> {
     let pick = local.pick_account(choice.account.as_deref(), model);
     let account = pick.account?;
     let moved = pick.moved.map(|m| {
-        log::info!("arc: {}", m.message);
+        log::info!("arc: the agent's login is used up; another one takes over");
+        log::debug!("arc: {}", m.message);
         let now = Utc::now().timestamp_millis();
         let from = store
             .usage(choice.agent)
@@ -184,6 +186,7 @@ fn subdirs(dir: &Path) -> impl Iterator<Item = PathBuf> {
 // --- `arcd agent` ------------------------------------------------------------
 
 pub const USAGE: &str = "  arcd agent [list]                 the logins your ARC's agent can run on, with their usage
+  arcd agent use exponential        your Assistant in Exponential answers
   arcd agent use <claude|codex> <account> <model>
                                     pick one (account: id or email); the next turn runs on it
                                     (both take --backend <id> when several ARCs are paired)";
@@ -203,11 +206,15 @@ pub fn cli(data_dir: &Path, args: &[String]) -> Result<String, String> {
 fn run(store: &Store, agent: CodingAgent, accounts: &AccountStore, args: &[String]) -> Result<String, String> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words.as_slice() {
-        [] | ["list"] => Ok(list(
-            accounts,
-            &Choice::load(&store.file(FILE), agent),
-            Utc::now().timestamp_millis(),
-        )),
+        [] | ["list"] => {
+            let choice = Choice::load(&store.file(FILE), agent);
+            let assistant = chosen(store, agent) == Some(Who::Exponential);
+            Ok(list(accounts, &choice, assistant, Utc::now().timestamp_millis()))
+        }
+        ["use", "exponential"] => {
+            choose(store, Some(Who::Exponential)).map_err(|e| format!("save who answers: {e}"))?;
+            Ok("Your Assistant in Exponential answers your ARC, from its next turn.".into())
+        }
         ["use", agent, account, model] => {
             let agent = crate::kind::parse_agent(agent)?;
             let logins = accounts.usage(agent);
@@ -226,6 +233,11 @@ fn run(store: &Store, agent: CodingAgent, accounts: &AccountStore, args: &[Strin
             store
                 .save_choice(&choice)
                 .map_err(|e| format!("save the agent's account: {e}"))?;
+            let who = match agent {
+                CodingAgent::Codex => Who::Codex,
+                _ => Who::Claude,
+            };
+            choose(store, Some(who)).map_err(|e| format!("save who answers: {e}"))?;
             Ok(format!(
                 "Your ARC talks to {agent} as {} on {model}, from its next turn.",
                 login.name
@@ -260,13 +272,14 @@ fn find<'a>(logins: &'a [ProfileUsage], agent: CodingAgent, account: &str) -> Re
     }
 }
 
-fn list(accounts: &AccountStore, choice: &Choice, now_ms: i64) -> String {
+/// `assistant`: the person's Assistant answers, on none of these logins.
+fn list(accounts: &AccountStore, choice: &Choice, assistant: bool, now_ms: i64) -> String {
     let logins: Vec<_> = CodingAgent::ALL.into_iter().flat_map(|a| accounts.usage(a)).collect();
     let width = logins.iter().map(|l| l.name.chars().count()).max().unwrap_or(0);
     let mut out: Vec<String> = logins
         .iter()
         .map(|l| {
-            let picked = choice.agent == l.agent && choice.account.as_ref() == Some(&l.profile_id);
+            let picked = !assistant && choice.agent == l.agent && choice.account.as_ref() == Some(&l.profile_id);
             let model = match &choice.model {
                 Some(model) if picked => format!("  [{model}]"),
                 _ => String::new(),
@@ -282,6 +295,10 @@ fn list(accounts: &AccountStore, choice: &Choice, now_ms: i64) -> String {
             )
         })
         .collect();
+    if assistant {
+        out.push("Your Assistant in Exponential answers your ARC (`arcd agent use` changes it).".into());
+        return out.join("\n");
+    }
     if out.is_empty() {
         return format!(
             "No Exponential logins on this computer: your ARC talks to {} as its own login.",
@@ -404,6 +421,11 @@ pub(crate) mod tests {
             .contains("no codex login"));
         assert!(arcd("use claude").is_err());
         assert_eq!(Choice::load(&store.file(FILE), CodingAgent::Claude), picked, "kept");
+
+        arcd("use exponential").unwrap();
+        let out = arcd("list").unwrap();
+        assert!(!out.contains('*') && !out.contains("None picked"), "{out}");
+        assert!(out.lines().last().unwrap().starts_with("Your Assistant in Exponential answers"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

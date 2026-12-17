@@ -163,6 +163,7 @@ pub(crate) fn activate(print: bool) {
 pub fn mark_main_thread() {
     IS_MAIN.with(|main| main.set(true));
     crate::probe::mark_main_thread();
+    main_wait::mark_main_thread();
 }
 
 fn is_main() -> bool {

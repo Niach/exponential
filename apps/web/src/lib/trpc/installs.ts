@@ -15,7 +15,7 @@ import { endSpacesInTx, finishEndedSpaces } from "@/lib/spaces/end"
 import { approvedSpaceInstallIds, isSpaceDeviceId, SPACE_INSTALL_KIND } from "@/lib/spaces/grant"
 import { TRPCError } from "@trpc/server"
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm"
-import { router, authedProcedure } from "@/lib/trpc"
+import { router, authedProcedure, standingProcedure } from "@/lib/trpc"
 import { devices, installs, sessionKeys, sessions, teamMembers, teams } from "@/db/schema"
 import { resolveTeamAccess } from "@/lib/auth/access"
 import { isUniqueViolation } from "@/lib/trpc/db-errors"
@@ -158,7 +158,7 @@ async function nudgeKeyHolders(database: typeof import("@/db/connection").db, us
 }
 
 export const installsRouter = router({
-  register: authedProcedure
+  register: standingProcedure
     .input(
       z.object({
         kind: z.enum(INSTALL_KINDS),
@@ -428,7 +428,7 @@ export const installsRouter = router({
 
   /** The install starts its account's chain (`root`, signed by itself); an
    *  existing install approves the installs that existed with it in the same claim. */
-  claimRoot: authedProcedure
+  claimRoot: standingProcedure
     .input(
       z.object({
         installId: z.string().uuid(),
@@ -442,7 +442,7 @@ export const installsRouter = router({
     .mutation(({ ctx, input }) => (assertOutsideSpace(), claimRoot(ctx.db, ctx.session.user.id, input))),
 
   /** `approve` an own install, confirm (`reset`) or turn down (`decline`) a team-mate's new root. */
-  approve: authedProcedure
+  approve: standingProcedure
     .input(
       z.object({
         installId: z.string().uuid(),
