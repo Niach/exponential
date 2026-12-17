@@ -58,6 +58,12 @@ fn main() {
     ecode::spawn_policy::apply(&mut step, true).expect("the host's hook is installed");
     check("ecode step (cleared env)", String::from_utf8_lossy(&step.output().unwrap().stdout).trim().to_string());
 
+    // #EXP-2791: the provider runtime's worker (env cleared).
+    let mut worker = Command::new(&exe);
+    worker.arg(REPORT).env_clear().stdout(Stdio::piped());
+    eengine_provider::spawn_policy::apply(&mut worker, true).expect("the host's hook is installed");
+    check("provider worker (cleared env)", String::from_utf8_lossy(&worker.output().unwrap().stdout).trim().to_string());
+
     // G1: a repo command or git (ecode's `GitCommand`, `run_shell`):
     // inherited env.
     let mut repo = Command::new(&exe);

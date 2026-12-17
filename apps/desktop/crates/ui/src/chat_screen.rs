@@ -57,6 +57,7 @@ use gpui::{
     SharedString, Styled, Subscription,
     Window,
 };
+use gpui::prelude::FluentBuilder as _;
 use gpui_component::input::{self as input, InputEvent, TextareaState};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{
@@ -932,6 +933,12 @@ impl ChatScreenView {
 
     fn in_dialog(&self) -> bool {
         matches!(self.presentation, Presentation::Dialog)
+    }
+
+    /// #EXP-2841: the expanded floating composer gives its height to the
+    /// text (new-composer.json `presentation`).
+    fn fills_dialog(&self) -> bool {
+        self.expanded && self.in_dialog()
     }
 
     // ── team scope ────────────────────────────────────────────────────────
@@ -3047,7 +3054,12 @@ impl Render for ChatScreenView {
             // the capture's text once its mention source (the team) is set.
             // #EXP-2696: once the drafts caught up (a restored draft first,
             // then the capture's text).
-            if matches!(self.presentation, Presentation::Page) && crate::composer_drafts::ready(cx) {
+            // #EXP-2841: `EXP_DEV_DIALOG=new` hands these hooks to the
+            // floating composer.
+            if self.in_dialog() == crate::screens::dev_new_composer_dialog() && crate::composer_drafts::ready(cx) {
+                if self.in_dialog() && !self.expanded && crate::screens::take_dev_composer_expanded() {
+                    self.toggle_expanded(window, cx);
+                }
                 // EXP-1649 (DEV-ONLY, `EXP_DEV_COMPOSER_ISSUES`): web's
                 // `/agent?issues=` — the issues chipped on the page itself.
                 if let Some(issue_ids) = crate::screens::take_dev_composer_issues() {
@@ -3188,6 +3200,11 @@ impl ChatScreenView {
         let values = self.render_bottom_values(cx);
         let tab_value = self.selected_tab(cx).map(|tab| tab.value).unwrap_or_default();
         let bottom = crate::new_composer::bottom_row("chat", &tab_value, values);
+        // #EXP-2841: expanded, the text takes the dialog's room: the box
+        // fills the height between the top row and the row under it, the
+        // field fills the box and scrolls inside itself.
+        let fill = self.fills_dialog();
+        self.mention.update(cx, |mention, cx| mention.set_fill(fill, cx));
         let composer = crate::composer::GlassComposer::new(
             v_flex()
                 .id(SharedString::from(domain::new_composer::NEW_COMPOSER.test_ids.field.clone()))
@@ -3195,11 +3212,13 @@ impl ChatScreenView {
                 .min_w_0()
                 .gap_1()
                 .px_1()
+                .when(fill, |this| this.flex_1().min_h_0())
                 .children(title)
                 .child(
                     div()
                         .w_full()
                         .min_w_0()
+                        .when(fill, |this| this.flex_1().min_h_0())
                         // The captures run before the field's own handlers: with the
                         // `/` menu open the keys drive it, never the send.
                         .capture_action(cx.listener(Self::on_slash_up))
@@ -3297,13 +3316,20 @@ impl ChatScreenView {
             .w_full()
             .min_w_0()
             .gap_2()
+            .when(fill, |this| this.size_full().min_h_0())
             .child(top)
             .child(
-                div().relative().w_full().min_w_0().child(
-                    crate::composer::glass_composer(composer)
-                        .capture_action(cx.listener(Self::on_paste)),
-                )
-                .children(slash),
+                v_flex()
+                    .relative()
+                    .w_full()
+                    .min_w_0()
+                    .when(fill, |this| this.flex_1().min_h_0())
+                    .child(
+                        crate::composer::glass_composer(composer)
+                            .when(fill, |this| this.flex_1().min_h_0())
+                            .capture_action(cx.listener(Self::on_paste)),
+                    )
+                    .children(slash),
             )
             .child(bottom)
             .children(options)
@@ -3374,6 +3400,18 @@ impl ChatScreenView {
     /// subject, and the one thing left to decide is whether to send it.
     fn render_dialog(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> AnyElement {
         let body = self.render_launcher(window, cx);
+        // #EXP-2841: expanded = no scroll around the launcher: it fills the
+        // panel (the web DialogContent's `p-3`), the text box takes the room
+        // and scrolls inside itself, the row under it stays at the bottom.
+        if self.fills_dialog() {
+            return v_flex()
+                .size_full()
+                .min_h_0()
+                .p_3()
+                .track_focus(&self.focus_handle)
+                .child(body)
+                .into_any_element();
+        }
         self.fit_dialog(window, cx);
         // EXP-1155: both boxes report at prepaint; a change repaints once so
         // the fit above reads this frame's heights (steady state: no notify).
@@ -3394,6 +3432,9 @@ impl ChatScreenView {
                         .w_full()
                         .min_w_0()
                         .flex_shrink_0()
+                        // #EXP-2841: the web DialogContent's `p-3` around
+                        // the tabs and the box.
+                        .p_3()
                         .on_prepaint(move |bounds, _, cx| {
                             if content_slot.get() != bounds.size.height {
                                 content_slot.set(bounds.size.height);

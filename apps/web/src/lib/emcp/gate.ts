@@ -22,7 +22,7 @@ import { db } from "@/db/connection"
 import { users } from "@/db/auth-schema"
 import { sessions } from "@/db/schema"
 import { getPersonalTeamId, getUserTeamIds } from "@/lib/auth/membership"
-import { resolveMcpCredential } from "@/lib/auth/resolve-bearer"
+import { resolveMcpCredential, SessionResolveError } from "@/lib/auth/resolve-bearer"
 import { jsonResponse } from "@/lib/emcp/helpers"
 import { serveEventsStream } from "@/lib/emcp/events-mcp"
 import { serveSubscriptionsListen, type ListenSource } from "@/lib/emcp/subscriptions-listen"
@@ -135,6 +135,8 @@ async function resolveCredential(
   space?: SpaceGrant
   /** A scoped `expu_` key's row id, kind and stored scope (#EXP-2079). */
   key?: { id: string | null; kind: ApiKeyKind | null; scope: ApiKeyScope }
+  /** #EXP-1153: the RFC 8707 resources an OAuth token was minted for. */
+  resources?: string[] | null
 } | null> {
   const { session, keyScope, keyKind, keySessionId, keySpaceId } = await resolveMcpCredential(request)
   if (session?.user) {
@@ -177,7 +179,31 @@ async function resolveCredential(
 
   const token = await resolveMcpTokenAccess(bearer)
   if (!token) return null
-  return { userId: token.userId, clientId: token.clientId, access: token.access }
+  return { userId: token.userId, clientId: token.clientId, access: token.access, resources: token.resources }
+}
+
+/** #EXP-1153: the ChatGPT/Codex plugin's endpoint (plugin/server.ts). */
+export const PLUGIN_PATH = `/api/mcp/plugin`
+export const PLUGIN_RESOURCE_METADATA_PATH = `/.well-known/oauth-protected-resource/api/mcp/plugin`
+export const PLUGIN_ONLY_TOKEN_MESSAGE = `This sign-in was made for the Exponential plugin and works only at ${PLUGIN_PATH}.`
+
+const pathOf = (request: Request) => new URL(request.url).pathname.replace(/\/+$/, ``)
+
+/** A token minted for the plugin's resource alone: the plugin's curated
+ *  tools are a server-side limit of that connection, so no other endpoint
+ *  takes it (a token naming no resource, or another one too, is not one). */
+export function pluginOnlyToken(resources: readonly string[] | null | undefined): boolean {
+  const paths = (resources ?? []).map((resource) => {
+    try {
+      return new URL(resource).pathname.replace(/\/+$/, ``)
+    } catch {
+      return ``
+    }
+  })
+  // The provider always admits its own userinfo endpoint as an audience; it
+  // grants no MCP endpoint, so it never makes a plugin token a full one.
+  const mcp = paths.filter((path) => !path.endsWith(`/oauth2/userinfo`))
+  return mcp.length > 0 && mcp.every((path) => path === PLUGIN_PATH)
 }
 
 /** #VAPP-182: the apps endpoint has protected-resource metadata of its own
@@ -187,8 +213,13 @@ export const APPS_RESOURCE_METADATA_PATH = `/.well-known/oauth-protected-resourc
 
 function unauthorized(request: Request): Response {
   const baseURL = process.env.BETTER_AUTH_URL?.replace(/\/$/, ``) ?? ``
-  const apps = new URL(request.url).pathname.replace(/\/+$/, ``) === `/api/mcp/apps`
-  const metadata = apps ? APPS_RESOURCE_METADATA_PATH : `/api/auth/.well-known/oauth-protected-resource`
+  const path = pathOf(request)
+  const metadata =
+    path === `/api/mcp/apps`
+      ? APPS_RESOURCE_METADATA_PATH
+      : path === PLUGIN_PATH
+        ? PLUGIN_RESOURCE_METADATA_PATH
+        : `/api/auth/.well-known/oauth-protected-resource`
   const wwwAuthenticate = baseURL ? `Bearer resource_metadata="${baseURL}${metadata}"` : `Bearer`
   return new Response(
     JSON.stringify({
@@ -236,8 +267,18 @@ async function withSessionHeader(request: Request, sessionId: string): Promise<R
 export async function authenticateMcpRequest(
   incoming: Request
 ): Promise<{ caller: EmcpCaller; request: Request; space?: SpaceGrant } | { response: Response }> {
-  const resolved = await resolveCredential(incoming)
+  let resolved: Awaited<ReturnType<typeof resolveCredential>>
+  try {
+    resolved = await resolveCredential(incoming)
+  } catch (err) {
+    if (!(err instanceof SessionResolveError)) throw err
+    console.error(`[mcp] session resolution failed:`, err)
+    return { response: new Response(`Service Unavailable`, { status: 503, headers: { "retry-after": `5`, "cache-control": `no-store` } }) }
+  }
   if (!resolved) return { response: unauthorized(incoming) }
+  if (pluginOnlyToken(resolved.resources) && pathOf(incoming) !== PLUGIN_PATH) {
+    return { response: jsonResponse(403, { error: PLUGIN_ONLY_TOKEN_MESSAGE }) }
+  }
 
   const [user] = await db.select().from(users).where(eq(users.id, resolved.userId)).limit(1)
   if (!user) return { response: jsonResponse(401, { error: `User not found for token` }) }

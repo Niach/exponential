@@ -82,7 +82,7 @@ vi.mock(`@/lib/integrations/pr-sync`, () => ({
   applyPullRequestDraft: vi.fn(async (): Promise<{ rootSessionId: string | null } | null> => null),
   applyPullRequestMerged: vi.fn(async () => ({ applied: true, txid: 1 })),
   applyPullRequestReopened: vi.fn(async () => {}),
-  loadPullRequestByUrl: vi.fn(async (): Promise<{ id: string } | null> => null),
+  loadPullRequestByUrl: vi.fn(async (): Promise<{ id: string; repositoryId: string } | null> => null),
 }))
 vi.mock(`@/lib/merge-train/worker`, () => ({
   mergeTrainEdge: vi.fn(),
@@ -90,7 +90,7 @@ vi.mock(`@/lib/merge-train/worker`, () => ({
 }))
 vi.mock(`@/lib/merge-train/commit-checks`, async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/merge-train/commit-checks")>()
-  return { isTrainBranch: real.isTrainBranch, writeCommitCheck: vi.fn(async () => 1) }
+  return { isTrainBranch: real.isTrainBranch, linkedTrainId: vi.fn(async () => `t-1`), writeCommitCheck: vi.fn(async () => 1) }
 })
 // EXP-1610: the check writers own their tests (pr-checks.test.ts); here only
 // the routing of the CI events.
@@ -113,7 +113,11 @@ vi.mock(`@/lib/integrations/github-app`, async (importOriginal) => ({
 vi.mock(`@/lib/sessions/push-attribution`, async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/sessions/push-attribution")>()),
   attributePush: vi.fn(async () => null),
-  pushedRepositoryIds: vi.fn(() => []),
+}))
+vi.mock(`@/lib/integrations/github-deliveries`, async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/integrations/github-deliveries")>()),
+  deliveredRepositories: vi.fn(async (): Promise<Array<{ id: string; teamId: string }>> => [{ id: `r1`, teamId: `t1` }]),
+  deliveredMirrors: vi.fn(async () => [`hosted1`]),
 }))
 vi.mock(`@/lib/sessions/watchdog`, () => ({ touchSessionActivity: vi.fn(async () => {}) }))
 // EXP-617: the resolver itself is covered in github-identity.test.ts — here
@@ -127,7 +131,8 @@ import * as prSync from "@/lib/integrations/pr-sync"
 import { resolveAppUserForGithubActor } from "@/lib/integrations/github-identity"
 import { repositories } from "@/db/schema"
 import { mergeTrainEdge } from "@/lib/merge-train/worker"
-import { attributePush, pushedRepositoryIds } from "@/lib/sessions/push-attribution"
+import { deliveredRepositories } from "@/lib/integrations/github-deliveries"
+import { attributePush } from "@/lib/sessions/push-attribution"
 // Deliberately the REAL module (in-memory, no I/O): these tests exercise the
 // claim → webhook handoff end to end.
 import {
@@ -208,7 +213,7 @@ function pullRequestPayload(overrides: {
   }
 }
 
-const known = () => prSyncMock.loadPullRequestByUrl.mockResolvedValue({ id: PR_ID } as never)
+const known = () => prSyncMock.loadPullRequestByUrl.mockResolvedValue({ id: PR_ID, repositoryId: `r1` } as never)
 
 beforeEach(() => {
   process.env.GITHUB_WEBHOOK_SECRET = SECRET
@@ -243,7 +248,7 @@ describe(`github webhook — pull_request routing (EXP-1291)`, () => {
   it(`closed+merged on an unknown PR adopts it first (a lost 'opened', REV-26)`, async () => {
     prSyncMock.loadPullRequestByUrl
       .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ id: PR_ID } as never)
+      .mockResolvedValueOnce({ id: PR_ID, repositoryId: `r1` } as never)
     await postHandler({
       request: webhookRequest(
         `pull_request`,
@@ -295,6 +300,7 @@ describe(`github webhook — pull_request routing (EXP-1291)`, () => {
       request: webhookRequest(`pull_request`, pullRequestPayload({ action: `opened`, base: `master` })),
     })
     expect(prSyncMock.adoptOutOfBandPullRequest).toHaveBeenCalledWith({
+      repositories: [{ id: `r1`, teamId: `t1` }],
       repoFullName: `org/repo`,
       url: HTML_URL,
       number: 7,
@@ -715,7 +721,7 @@ describe(`github webhook — CI events (EXP-1610)`, () => {
       }),
     })
     expect(res.status).toBe(200)
-    expect(checks.pullRequestsForCheck).toHaveBeenCalledWith({ repoFullName: `org/repo`, numbers: [7], headBranch: `exp/EXP-9` })
+    expect(checks.pullRequestsForCheck).toHaveBeenCalledWith({ repositoryIds: [`r1`], numbers: [7], headBranch: `exp/EXP-9` })
     expect(checks.writePullRequestChecks).toHaveBeenCalledWith(
       expect.objectContaining({
         pullRequestId: PR_ID,
@@ -771,14 +777,14 @@ describe(`github webhook — CI events (EXP-1610)`, () => {
         }),
       })
     await run(`workflow_dispatch`)
-    expect(checks.pullRequestsForCheck).toHaveBeenLastCalledWith({ repoFullName: `org/repo`, numbers: [], headBranch: null })
+    expect(checks.pullRequestsForCheck).toHaveBeenLastCalledWith({ repositoryIds: [`r1`], numbers: [], headBranch: null })
     await run(`pull_request`)
-    expect(checks.pullRequestsForCheck).toHaveBeenLastCalledWith({ repoFullName: `org/repo`, numbers: [], headBranch: `exp/EXP-9` })
+    expect(checks.pullRequestsForCheck).toHaveBeenLastCalledWith({ repositoryIds: [`r1`], numbers: [], headBranch: `exp/EXP-9` })
   })
 })
 
 describe(`github webhook — merge train commit checks (EXP-1709)`, () => {
-  it(`a check_run on a train ref is kept per commit, never as a PR check`, async () => {
+  it(`a check_run on a train ref is kept per commit, never as a PR check; a hosted repository's train reads its own`, async () => {
     const checks = await import(`@/lib/integrations/pr-checks`)
     const commit = await import(`@/lib/merge-train/commit-checks`)
     vi.mocked(checks.writePullRequestChecks).mockClear()
@@ -799,19 +805,20 @@ describe(`github webhook — merge train commit checks (EXP-1709)`, () => {
     })
     expect(res.status).toBe(200)
     expect(commit.writeCommitCheck).toHaveBeenCalledWith({
-      repoFullName: `org/repo`,
+      repositoryIds: [`r1`],
       sha: `train1`,
       check: expect.objectContaining({ name: `gate`, status: `completed`, conclusion: `success` }),
     })
     expect(checks.pullRequestsForCheck).not.toHaveBeenCalled()
     expect(checks.writePullRequestChecks).not.toHaveBeenCalled()
     const worker = await import(`@/lib/merge-train/worker`)
-    expect(worker.mergeTrainEdge).toHaveBeenCalledWith({ repoFullName: `org/repo` })
+    expect(worker.mergeTrainEdge).toHaveBeenCalledWith({ repositoryId: `r1` })
+    expect(worker.mergeTrainEdge).toHaveBeenCalledWith({ repositoryId: `hosted1` })
   })
 
   it(`a push to a PR is the merge train's push`, async () => {
     const worker = await import(`@/lib/merge-train/worker`)
-    prSyncMock.loadPullRequestByUrl.mockResolvedValueOnce({ id: PR_ID } as never)
+    prSyncMock.loadPullRequestByUrl.mockResolvedValueOnce({ id: PR_ID, repositoryId: `r1` } as never)
     await postHandler({
       request: webhookRequest(`pull_request`, {
         action: `synchronize`,
@@ -822,7 +829,7 @@ describe(`github webhook — merge train commit checks (EXP-1709)`, () => {
     expect(worker.onPullRequestPush).toHaveBeenCalledWith(PR_ID)
     // #FEED-315: the PR's head is recorded before its checks are read.
     const checks = await import(`@/lib/integrations/pr-checks`)
-    expect(checks.recordGithubPullRequestHead).toHaveBeenCalledWith({ repoFullName: `org/repo`, number: 7, headSha: `h2` })
+    expect(checks.recordGithubPullRequestHead).toHaveBeenCalledWith({ repositoryIds: [`r1`], number: 7, headSha: `h2` })
   })
 
   it(`a commit status on a train ref is kept; on any other branch it is acked only`, async () => {
@@ -839,7 +846,7 @@ describe(`github webhook — merge train commit checks (EXP-1709)`, () => {
       }),
     })
     expect(commit.writeCommitCheck).toHaveBeenCalledWith({
-      repoFullName: `org/repo`,
+      repositoryIds: [`r1`],
       sha: `train2`,
       check: { name: `ci/legacy`, status: `completed`, conclusion: `failure`, detailsUrl: `https://ci.example/1` },
     })
@@ -863,7 +870,6 @@ describe(`push`, () => {
   beforeEach(() => {
     process.env.GITHUB_WEBHOOK_SECRET = SECRET
     vi.mocked(attributePush).mockClear()
-    vi.mocked(pushedRepositoryIds).mockClear()
   })
   const push = (payload: Record<string, unknown>) =>
     postHandler({
@@ -876,9 +882,8 @@ describe(`push`, () => {
   it(`credits a branch push to its session`, async () => {
     expect((await push({ ref: `refs/heads/exp/session-1` })).status).toBe(200)
     expect(vi.mocked(attributePush)).toHaveBeenCalledWith({
-      fullName: `org/repo`,
+      repositoryIds: [`r1`],
       branch: `exp/session-1`,
-      installationId: null,
       at: undefined,
     })
   })
@@ -890,13 +895,11 @@ describe(`push`, () => {
       head_commit: { timestamp: `2026-10-01T10:00:00+02:00` },
     })
     expect(vi.mocked(attributePush)).toHaveBeenCalledWith({
-      fullName: `org/repo`,
+      repositoryIds: [`r1`],
       branch: `exp/session-1`,
-      installationId: 42,
       at: new Date(`2026-10-01T08:00:00Z`),
     })
-    // The sign-of-life touch is scoped the same way.
-    expect(vi.mocked(pushedRepositoryIds)).toHaveBeenCalledWith({ fullName: `org/repo`, installationId: 42 })
+    expect(vi.mocked(deliveredRepositories)).toHaveBeenCalledWith({ fullName: `org/repo`, installationId: 42 })
   })
 
   it(`ignores deletions, the default branch and tags`, async () => {

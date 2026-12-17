@@ -667,7 +667,7 @@ pub(crate) fn run_local_action(key: &str, action: DoctorAction, _window: &mut Wi
             if let Some(url) = privacy_pane_url(key) {
                 open_external(url, cx);
             }
-            coding::computer::prepare_in_background();
+            crate::computer_indicator::prepare_after_epoch_check();
         }
     }
 }

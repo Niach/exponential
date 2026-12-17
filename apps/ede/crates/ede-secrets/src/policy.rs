@@ -78,8 +78,15 @@
 //! and other symbols outside the Basic Multilingual Plane are refused or
 //! shown escaped: acceptable for names on a security prompt.
 //!
+//! **Provider actions** ([`act`], #EXP-2791) go through this policy too:
+//! [`Policy::decide_act`], [`Policy::approve_act`], [`Policy::confirm_act`],
+//! with their own subject, memory-only grants and the same prompt and log.
+//!
 //! The only I/O is the stores and the log sink behind their traits, and the
 //! OS random source for ids, nonces and the seat's key.
+
+mod act;
+pub use act::*;
 
 use std::{collections::BTreeSet, fmt};
 
@@ -666,6 +673,19 @@ pub enum DenyReason {
     ClockJump,
     /// A cleared use made by another policy.
     OtherPolicy,
+    /// An action asked for by an app: apps do not act through the policy.
+    NotForApps,
+    /// `standing` for an agent's action: action grants for agents last a
+    /// call or a session, held in memory (#EXP-2791).
+    StandingForAgent,
+    /// An action's arguments over the prompt's limits.
+    ArgumentsTooLarge,
+    /// The arguments about to be sent are not those the person allowed.
+    ArgumentsChanged,
+    /// The caller's word when no policy or sealed prompt can be reached to
+    /// ask (another platform, no eDE): never returned by the policy, and
+    /// not [`DenyReason::PersonDenied`].
+    NoConfirmationPossible,
 }
 
 impl DenyReason {
@@ -706,6 +726,58 @@ impl DenyReason {
             Self::Time => "time",
             Self::ClockJump => "clock_jump",
             Self::OtherPolicy => "other_policy",
+            Self::NotForApps => "not_for_apps",
+            Self::StandingForAgent => "standing_for_agent",
+            Self::ArgumentsTooLarge => "arguments_too_large",
+            Self::ArgumentsChanged => "arguments_changed",
+            Self::NoConfirmationPossible => "no_confirmation_possible",
+        }
+    }
+
+    /// The reason in plain words, for whoever was refused (an agent sees
+    /// this, never the prompt's text).
+    pub fn plain(self) -> &'static str {
+        match self {
+            Self::UnknownConsumer => "The request came from an unknown kind of caller.",
+            Self::Malformed => "The request is not well formed.",
+            Self::UnknownOperation => "The request names an unknown operation.",
+            Self::UnknownItem => "The item is not known.",
+            Self::NotAUse => "Managing the policy is not a use.",
+            Self::OperationNotForKind => "This item has no such operation.",
+            Self::BadDestination => "The value cannot go there.",
+            Self::PersonOnly => "Only the person can send a value there.",
+            Self::FillOnly => "An app only gets logins and codes typed into its window.",
+            Self::NotOwnSpace => "That space is not the caller's.",
+            Self::RevealPersonOnly => "Only the person can see a value.",
+            Self::SettingNever => "The person set this item to never.",
+            Self::StoreUnavailable => "The policy's store cannot be read.",
+            Self::LogFailed => "The log line could not be written.",
+            Self::EntropyUnavailable => "No random numbers are available.",
+            Self::TooManyPending => "Too many requests are waiting for the person.",
+            Self::Revoked => "The permission was removed.",
+            Self::GrantExpired => "The permission ran out.",
+            Self::ItemChanged => "The item changed since it was allowed.",
+            Self::PersonDenied => "The person declined.",
+            Self::Cancelled => "The request was withdrawn.",
+            Self::UnknownTicket => "No such request is waiting.",
+            Self::TicketExpired => "The person did not answer in time.",
+            Self::WrongTicketKind => "The answer is for another kind of request.",
+            Self::DigestMismatch => "The answer is for something other than what was shown.",
+            Self::ProofMismatch => "The answer did not come from the sealed prompt.",
+            Self::ChoiceNotAllowed => "The prompt does not offer that answer.",
+            Self::NotPerson => "Only the person can change this.",
+            Self::NotYours => "The request is someone else's.",
+            Self::Unanswered => "The person did not answer.",
+            Self::SessionEnded => "The session has ended.",
+            Self::ScreenLocked => "The screen was locked.",
+            Self::Time => "The permission's time ran out.",
+            Self::ClockJump => "The clock jumped; permissions given for a while ended.",
+            Self::OtherPolicy => "The permission was given by another policy.",
+            Self::NotForApps => "Apps cannot run another app's actions.",
+            Self::StandingForAgent => "An agent can be allowed an action once or for its session, never always.",
+            Self::ArgumentsTooLarge => "The call's content is too large to show the person.",
+            Self::ArgumentsChanged => "The call's content changed after the person allowed it.",
+            Self::NoConfirmationPossible => "The person cannot be asked on this device.",
         }
     }
 }
@@ -812,6 +884,8 @@ pub enum PromptSubject {
         /// For a standing rule: what its holders will be able to read.
         readable: Option<Readable>,
     },
+    /// A provider action ([`act`]).
+    Act { consumer: Consumer, act: ShownAct },
 }
 
 /// Exactly what the sealed prompt shows, and what its digest covers: the
@@ -1007,6 +1081,12 @@ pub mod testing {
         store.remove(&StoreKey(()), id)
     }
 
+    /// The per-call setting's other answer ([`CONFIRM_IRREVERSIBLE_PER_CALL`]),
+    /// for the fixture's replay of both.
+    pub fn confirm_irreversible(policy: &mut Policy, on: bool) {
+        policy.confirm_irreversible = on;
+    }
+
     /// A setting written past the policy (the fixture's setup).
     pub fn set_setting(store: &mut dyn SettingsStore, scope: &Scope, setting: Option<Setting>) -> std::io::Result<()> {
         store.set(&StoreKey(()), scope, setting)
@@ -1180,12 +1260,21 @@ struct Ticket {
 enum TicketKind {
     Use { consumer: Consumer, request: Request, item: ItemInfo },
     Change { change: Change },
+    Act { consumer: Consumer, request: ActRequest, labels: BTreeSet<Label>, per_call: bool },
+}
+
+/// The kind of answer a ticket is taken for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Want {
+    Use,
+    Change,
+    Act,
 }
 
 impl Ticket {
     fn consumer(&self) -> Consumer {
         match &self.kind {
-            TicketKind::Use { consumer, .. } => consumer.clone(),
+            TicketKind::Use { consumer, .. } | TicketKind::Act { consumer, .. } => consumer.clone(),
             TicketKind::Change { .. } => Consumer::person(),
         }
     }
@@ -1212,6 +1301,12 @@ pub struct Policy {
     grants: Vec<Grant>,
     /// `once` approvals waiting for their one use: never lookup candidates.
     once: Vec<Grant>,
+    /// Action grants (`session`): memory only, like `grants`.
+    act_grants: Vec<ActGrant>,
+    /// Action `once` approvals, each for one call's arguments.
+    act_once: Vec<ActGrant>,
+    /// [`CONFIRM_IRREVERSIBLE_PER_CALL`] (a test seam replays the other answer).
+    confirm_irreversible: bool,
     tickets: Vec<Ticket>,
     /// Session trees reported ended: denied from then on.
     ended: BTreeSet<SessionId>,
@@ -1235,7 +1330,7 @@ impl Policy {
         standing.claim(&store_key).map_err(|_| DenyReason::StoreUnavailable)?;
         let key = random()?;
         let id = random()?;
-        let policy = Self { catalog, settings, standing, audit, key, id, grants: Vec::new(), once: Vec::new(), tickets: Vec::new(), ended: BTreeSet::new(), high: 0, started: false, epoch: 0, epoch_reason: DenyReason::ClockJump, store_key };
+        let policy = Self { catalog, settings, standing, audit, key, id, grants: Vec::new(), once: Vec::new(), act_grants: Vec::new(), act_once: Vec::new(), confirm_irreversible: CONFIRM_IRREVERSIBLE_PER_CALL, tickets: Vec::new(), ended: BTreeSet::new(), high: 0, started: false, epoch: 0, epoch_reason: DenyReason::ClockJump, store_key };
         Ok((policy, SealedSeat { key }))
     }
 
@@ -1250,6 +1345,8 @@ impl Policy {
             let from = self.high;
             self.grants.clear();
             self.once.clear();
+            self.act_grants.clear();
+            self.act_once.clear();
             self.tickets.clear();
             self.epoch += 1;
             self.epoch_reason = DenyReason::ClockJump;
@@ -1315,7 +1412,7 @@ impl Policy {
     pub fn approve(&mut self, ticket: TicketId, digest: Digest, choice: Choice, proof: Proof, now: Now) -> Result<Approval, DenyReason> {
         let now = self.clock(now);
         self.sweep(now)?;
-        let t = self.take_ticket(ticket, digest, Answer::Use(choice), proof, now)?;
+        let t = self.take_ticket(ticket, digest, Want::Use, Answer::Use(choice), proof, now)?;
         let TicketKind::Use { consumer, request, item } = t.kind else {
             unreachable!("take_ticket checked the kind")
         };
@@ -1548,7 +1645,7 @@ impl Policy {
     pub fn confirm_change(&mut self, ticket: TicketId, digest: Digest, accept: bool, proof: Proof, now: Now) -> Result<(), DenyReason> {
         let now = self.clock(now);
         self.sweep(now)?;
-        let t = self.take_ticket(ticket, digest, Answer::Change(accept), proof, now)?;
+        let t = self.take_ticket(ticket, digest, Want::Change, Answer::Change(accept), proof, now)?;
         let TicketKind::Change { change } = t.kind else {
             unreachable!("take_ticket checked the kind")
         };
@@ -1596,6 +1693,16 @@ impl Policy {
     /// package only one held by itself (narrowing only).
     pub fn revoke(&mut self, by: &Consumer, grant: GrantId, now: Now) -> Result<(), DenyReason> {
         let now = self.clock(now);
+        if let Some(g) = self.act_grants.iter().chain(&self.act_once).find(|g| g.id == grant).cloned() {
+            let entry = |outcome| act_grant_entry(Some(by), &g, outcome);
+            if !by.is_person() && !g.holder.matches(by) {
+                let _ = self.audit.record(entry(Outcome::Denied).reason(DenyReason::NotPerson), now);
+                return Err(DenyReason::NotPerson);
+            }
+            self.act_grants.retain(|x| x.id != grant);
+            self.act_once.retain(|x| x.id != grant);
+            return self.audit.record(entry(Outcome::Revoked), now).map_err(|_| DenyReason::LogFailed);
+        }
         let found = match self.grants.iter().chain(&self.once).find(|g| g.id == grant) {
             Some(g) => Some((g.clone(), false)),
             None => self.standing.list().map_err(|_| DenyReason::StoreUnavailable)?.into_iter().find(|g| g.id == grant).map(|g| (g, true)),
@@ -1625,6 +1732,18 @@ impl Policy {
     /// keep them). An ended session stays denied.
     pub fn on_event(&mut self, event: Event, now: Now) -> Result<(), DenyReason> {
         let now = self.clock(now);
+        // Action grants are never standing: a lock ends them all, a
+        // session's end its own.
+        let ends_act = |g: &ActGrant| match &event {
+            Event::SessionEnded(id) => g.holder == Holder::Session { id: id.clone() },
+            Event::ScreenLocked => true,
+        };
+        let mut acts_ended = Vec::new();
+        for list in [&mut self.act_grants, &mut self.act_once] {
+            let (gone, kept): (Vec<ActGrant>, Vec<ActGrant>) = std::mem::take(list).into_iter().partition(|g| ends_act(g));
+            *list = kept;
+            acts_ended.extend(gone);
+        }
         let (ends_grant, ends_ticket, reason): (Box<dyn Fn(&Grant) -> bool>, Box<dyn Fn(&Ticket) -> bool>, DenyReason) = match &event {
             Event::SessionEnded(id) => {
                 self.ended.insert(id.clone());
@@ -1653,6 +1772,11 @@ impl Policy {
                 result = Err(DenyReason::LogFailed);
             }
         }
+        for g in &acts_ended {
+            if self.audit.record(act_grant_entry(None, g, Outcome::Expired).reason(reason), now).is_err() {
+                result = Err(DenyReason::LogFailed);
+            }
+        }
         for t in &closed {
             if self.log_ticket_end(t, Outcome::Expired, reason, now).is_err() {
                 result = Err(DenyReason::LogFailed);
@@ -1672,11 +1796,22 @@ impl Policy {
             *list = kept;
             ended.extend(gone);
         }
+        let mut acts_ended = Vec::new();
+        for list in [&mut self.act_grants, &mut self.act_once] {
+            let (gone, kept): (Vec<ActGrant>, Vec<ActGrant>) = std::mem::take(list).into_iter().partition(|g| !g.live(now.tick));
+            *list = kept;
+            acts_ended.extend(gone);
+        }
         let (closed, open): (Vec<Ticket>, Vec<Ticket>) = std::mem::take(&mut self.tickets).into_iter().partition(|t| !ticket_live(t, now.tick));
         self.tickets = open;
         let mut result = Ok(());
         for g in &ended {
             if self.audit.record(grant_entry(g.holder.as_consumer().as_ref(), g, Operation::GrantRevoke, Outcome::Expired).reason(DenyReason::Time), now).is_err() {
+                result = Err(DenyReason::LogFailed);
+            }
+        }
+        for g in &acts_ended {
+            if self.audit.record(act_grant_entry(None, g, Outcome::Expired).reason(DenyReason::Time), now).is_err() {
                 result = Err(DenyReason::LogFailed);
             }
         }
@@ -1812,7 +1947,7 @@ impl Policy {
     /// the answer's kind, the digest the caller and the proof name equal to
     /// the ticket's, the ticket unchanged, the proof made by this policy's
     /// seat for this ticket and this answer.
-    fn take_ticket(&mut self, id: TicketId, digest: Digest, answer: Answer, proof: Proof, now: Now) -> Result<Ticket, DenyReason> {
+    fn take_ticket(&mut self, id: TicketId, digest: Digest, want: Want, answer: Answer, proof: Proof, now: Now) -> Result<Ticket, DenyReason> {
         let Some(i) = self.tickets.iter().position(|t| t.prompt.ticket == id) else {
             let _ = self.audit.record(Entry::new(Outcome::Denied).ticket(id).reason(DenyReason::UnknownTicket), now);
             return Err(DenyReason::UnknownTicket);
@@ -1822,7 +1957,7 @@ impl Policy {
             if !ticket_live(&t, now.tick) {
                 return Err(DenyReason::TicketExpired);
             }
-            let kind_ok = matches!((&t.kind, answer), (TicketKind::Use { .. }, Answer::Use(_)) | (TicketKind::Change { .. }, Answer::Change(_)));
+            let kind_ok = matches!((&t.kind, want, answer), (TicketKind::Use { .. }, Want::Use, Answer::Use(_)) | (TicketKind::Act { .. }, Want::Act, Answer::Use(_)) | (TicketKind::Change { .. }, Want::Change, Answer::Change(_)));
             if !kind_ok {
                 return Err(DenyReason::WrongTicketKind);
             }
@@ -1846,6 +1981,7 @@ impl Policy {
         let entry = match &t.kind {
             TicketKind::Use { consumer, request, item } => use_entry(consumer, request, Some(item), outcome),
             TicketKind::Change { change } => change_entry(&Consumer::person(), change, None, outcome),
+            TicketKind::Act { consumer, request, labels, per_call } => act_entry(consumer, request, labels, *per_call, outcome),
         };
         self.audit.record(entry.reason(reason).ticket(t.prompt.ticket), now).map_err(|_| DenyReason::LogFailed)
     }
@@ -1990,6 +2126,15 @@ fn grant_entry(by: Option<&Consumer>, g: &Grant, operation: Operation, outcome: 
     entry.holder = Some(g.holder.clone());
     entry.destination_kind = Some(g.destination);
     entry.field = g.field.clone();
+    entry
+}
+
+/// An action grant's line (revoked, expired): its scope, never a name.
+fn act_grant_entry(by: Option<&Consumer>, g: &ActGrant, outcome: Outcome) -> Entry {
+    let mut entry = Entry::new(outcome).lifetime(g.lifetime).grant(g.id);
+    entry.consumer = by.cloned();
+    entry.holder = Some(g.holder.clone());
+    entry.act = Some(crate::audit::ActLine { provider: g.scope.provider.clone(), op: g.scope.op.clone(), destination: crate::audit::TargetLine { kind: g.scope.kind, id: g.scope.target.clone() }, class: None, per_call: None });
     entry
 }
 

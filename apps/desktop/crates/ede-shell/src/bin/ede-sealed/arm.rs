@@ -30,7 +30,29 @@ static ASKER: Once = Once::new();
 
 /// Did the person's Ctrl+Alt+Delete arm the prompt that shows?
 pub fn armed() -> bool {
-    WATCHING.load(Ordering::SeqCst) && ARMED.load(Ordering::SeqCst)
+    (WATCHING.load(Ordering::SeqCst) && ARMED.load(Ordering::SeqCst)) || armed_in_test()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A unit test's stand-in for the person's chord (its thread only).
+    static TEST_ARMED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn armed_in_test() -> bool {
+    TEST_ARMED.with(|a| a.get())
+}
+
+#[cfg(not(test))]
+fn armed_in_test() -> bool {
+    false
+}
+
+/// A unit test's prompt was armed by the person's Ctrl+Alt+Delete.
+#[cfg(test)]
+pub fn arm_in_test(armed: bool) {
+    TEST_ARMED.with(|a| a.set(armed));
 }
 
 /// A prompt shows: not armed until the compositor says so.

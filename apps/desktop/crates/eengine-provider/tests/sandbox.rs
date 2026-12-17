@@ -62,12 +62,16 @@ fn slow() {{ net_get(#{{ url: "https://api.example.com/v1/slow", query: #{{ key:
 }
 
 fn op(class: &str, params: &[&str], result: Option<&str>) -> Value {
-    json!({ "class": class, "params": params.iter().map(|p| json!({ "name": p, "type": "Text" })).collect::<Vec<_>>(), "result": result })
+    let mut op = json!({ "class": class, "params": params.iter().map(|p| json!({ "name": p, "type": "Text" })).collect::<Vec<_>>(), "result": result });
+    if class == "effect" {
+        op["destination"] = json!({ "kind": "none" });
+    }
+    op
 }
 
 fn package() -> (Value, BTreeMap<String, String>) {
     let read = |params: &[&str]| op("read", params, Some("Text"));
-    let effect = || json!({ "class": "effect", "params": [{ "name": "id", "type": "Int" }], "result": null });
+    let effect = || json!({ "class": "effect", "params": [{ "name": "id", "type": "Int" }], "result": null, "destination": { "kind": "none" } });
     let ops = json!({
         "readFile": read(&["path"]), "otherSlot": read(&[]), "stringForSlot": read(&[]),
         "fetch": read(&["url"]), "status": read(&["url"]), "upperKey": read(&[]), "wrongPosition": read(&[]),
@@ -426,6 +430,26 @@ fn memory_is_capped() {
 fn deep_data_is_refused() {
     let (i, ..) = instance(fast());
     assert_eq!(script_error(&i.call("deep", &json!({})).outcome), Some(ErrorKind::InvalidArgument));
+}
+
+/// #EXP-2791: the gate sees exactly the completed args, after the args are
+/// checked and before the script runs; a refusal sends nothing.
+#[test]
+fn a_gate_sees_what_is_sent_and_can_stop_it() {
+    let opener = Arc::new(RecordingOpener::default());
+    let p = provider();
+    let i = Instance::new(p.clone(), Grants::all(&p), Ports { open: opener.clone(), ..Ports::default() }, worker()).unwrap();
+    let refused = i.call_gated("effect", &json!({ "id": 7 }), |args| {
+        assert_eq!(Value::Object(args.clone()), json!({ "id": 7 }));
+        Err("no")
+    });
+    assert_eq!(refused.unwrap_err(), "no");
+    assert!(opener.opened().is_empty());
+    // Invalid args never reach the gate.
+    let r = i.call_gated("effect", &json!({ "id": "x" }), |_| -> Result<(), ()> { panic!("asked about invalid args") }).unwrap();
+    assert!(r.outcome.is_err());
+    assert_eq!(i.call_gated("effect", &json!({ "id": 7 }), |_| Ok::<(), ()>(())).unwrap().outcome, Ok(json!({ "done": true })));
+    assert_eq!(opener.opened().len(), 1);
 }
 
 #[test]

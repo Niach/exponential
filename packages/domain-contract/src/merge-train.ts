@@ -425,7 +425,10 @@ export interface TrainRunResult {
  *  same composition again (#EXP-2787): when `suspects` (the units touching
  *  the failing checks' paths) are some but not all of them, the rest run
  *  first, then the suspects; else bisect by units (left = the first
- *  ceil(n/2) units). Each follow-up run is tested on the base as it is
+ *  ceil(n/2) units). #EXP-2377: a lone unit red (not on drift) in a split
+ *  is the first culprit: every unit still to test joins ONE next run (once
+ *  per batch, never after a drift split). Each
+ *  follow-up run is tested on the base as it is
  *  then (a landed run moves it); a green run lands its units together; a
  *  red one decides the same way. #EXP-2580: a red on drift alone is never
  *  retried: its units run one per run in queue order, a lone one is
@@ -468,32 +471,34 @@ export function trainRun(input: {
     const split = followUp || units.length > 1
     return verdict === `red` && !(input.failFast && split) ? attempt(prs) : verdict
   }
-  // Drift: one unit per run, in queue order; red alone = failing.
-  const singly = (units: number[][]): void => {
-    for (const unit of units) (run([unit], true) === `green` ? landed : failing).push(...unit)
-  }
-  const resolve = (units: number[][], followUp: boolean): void => {
+  let next: number[][] | undefined = input.batch.length > 0 ? input.batch : undefined
+  let pending: number[][][] = []
+  let joins = true
+  for (let followUp = false; next; followUp = true) {
+    const units: number[][] = next
     const verdict = run(units, followUp)
-    if (verdict === `green`) {
-      landed.push(...units.flat())
-      return
+    if (verdict === `green`) landed.push(...units.flat())
+    else if (units.length === 1) {
+      failing.push(...units[0]!)
+      // The first culprit is known: the units still waiting go on as ONE group.
+      if (joins && verdict === `red` && pending.length > 1) {
+        pending = [pending.flat()]
+        joins = false
+      }
+    } else if (verdict === `drift`) {
+      // One unit per run, in queue order; red alone = failing.
+      joins = false
+      pending = [...units.map((unit) => [unit]), ...pending]
+    } else {
+      const suspect = units.filter((unit) => unit.some((n) => suspects.has(n)))
+      const half = Math.ceil(units.length / 2)
+      pending =
+        suspect.length > 0 && suspect.length < units.length
+          ? [units.filter((unit) => !suspect.includes(unit)), suspect, ...pending]
+          : [units.slice(0, half), units.slice(half), ...pending]
     }
-    if (units.length === 1) {
-      failing.push(...units[0])
-      return
-    }
-    if (verdict === `drift`) return singly(units)
-    const suspect = units.filter((unit) => unit.some((n) => suspects.has(n)))
-    if (suspect.length > 0 && suspect.length < units.length) {
-      resolve(units.filter((unit) => !suspect.includes(unit)), true)
-      resolve(suspect, true)
-      return
-    }
-    const half = Math.ceil(units.length / 2)
-    resolve(units.slice(0, half), true)
-    resolve(units.slice(half), true)
+    next = pending.shift()
   }
-  if (input.batch.length > 0) resolve(input.batch, false)
   return { runs, landed, failing }
 }
 

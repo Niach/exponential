@@ -102,6 +102,8 @@ struct GammaParams {
 #[repr(C)]
 struct PathSprite {
     bounds: Bounds<ScaledPixels>,
+    /// Exponential patch (#EXP-2555): the canvas the batch rasterized into.
+    canvas: Bounds<ScaledPixels>,
 }
 
 #[derive(Clone, Debug)]
@@ -111,7 +113,28 @@ struct PathRasterizationVertex {
     st_position: Point<f32>,
     color: Background,
     bounds: Bounds<ScaledPixels>,
+    /// Exponential patch (#EXP-2555): the canvas the batch rasterizes into.
+    canvas: Bounds<ScaledPixels>,
 }
+
+/// Exponential patch (#EXP-2555): an intermediate texture (and its MSAA
+/// twin) a path batch rasterizes into, sized to what the batch shows
+/// (`damage::path_canvas_rect`), not to the frame: upstream cleared and
+/// resolved a frame-sized 4x MSAA texture per batch, ~0.7 ms of GPU per
+/// batch on the Intel rig, on every frame however small its damage.
+struct PathCanvas {
+    width: u32,
+    height: u32,
+    view: wgpu::TextureView,
+    msaa_view: Option<wgpu::TextureView>,
+    used: u64,
+}
+
+/// Canvases kept between frames: a frame's batches reuse the smallest that
+/// fits, so a hover's icon and a full frame each keep their own.
+const PATH_CANVASES_KEPT: usize = 3;
+/// Canvas sizes round up to this many device pixels, so they get reused.
+const PATH_CANVAS_GRAIN: u32 = 256;
 
 /// Exponential patch (DESKTOP-2): how long every surface's
 /// `get_current_texture` waits for an image before it returns `Timeout`
@@ -257,10 +280,8 @@ struct WgpuResources {
     globals_bind_group: wgpu::BindGroup,
     path_globals_bind_group: wgpu::BindGroup,
     instance_data: InstanceData,
-    path_intermediate_texture: Option<wgpu::Texture>,
-    path_intermediate_view: Option<wgpu::TextureView>,
-    path_msaa_texture: Option<wgpu::Texture>,
-    path_msaa_view: Option<wgpu::TextureView>,
+    path_canvases: Vec<PathCanvas>,
+    path_canvas_clock: u64,
 }
 
 struct CachedTextureBindGroup {
@@ -270,10 +291,7 @@ struct CachedTextureBindGroup {
 
 impl WgpuResources {
     fn invalidate_intermediate_textures(&mut self) {
-        self.path_intermediate_texture = None;
-        self.path_intermediate_view = None;
-        self.path_msaa_texture = None;
-        self.path_msaa_view = None;
+        self.path_canvases.clear();
     }
 }
 
@@ -1153,14 +1171,6 @@ impl WgpuRenderer {
             warn!("Failed to poll device during resize: {e:?}");
         }
 
-        // Destroy old textures before allocating new ones to avoid GPU memory spikes
-        if let Some(ref texture) = resources.path_intermediate_texture {
-            texture.destroy();
-        }
-        if let Some(ref texture) = resources.path_msaa_texture {
-            texture.destroy();
-        }
-
         // Invalidate intermediate textures - they will be lazily recreated
         // in draw() after we confirm the surface is healthy. This avoids
         // panics when the device/surface is in an invalid state during resize.
@@ -1567,10 +1577,8 @@ impl WgpuRendererCore {
                 globals_bind_group,
                 path_globals_bind_group,
                 instance_data,
-                path_intermediate_texture: None,
-                path_intermediate_view: None,
-                path_msaa_texture: None,
-                path_msaa_view: None,
+                path_canvases: Vec::new(),
+                path_canvas_clock: 0,
             },
             atlas,
             path_globals_offset,
@@ -1596,40 +1604,49 @@ impl WgpuRendererCore {
         &mut self.resources
     }
 
-    /// Path rendering goes through an intermediate texture that must match the frame
-    /// target's dimensions, so the textures are keyed by size and rebuilt on mismatch.
-    fn ensure_intermediate_textures(&mut self, size: Size<DevicePixels>) {
-        let width = size.width.0 as u32;
-        let height = size.height.0 as u32;
-        if self
-            .resources
-            .path_intermediate_texture
-            .as_ref()
-            .is_some_and(|texture| texture.width() == width && texture.height() == height)
-        {
-            return;
-        }
-
+    /// Exponential patch (#EXP-2555): the canvas (index into
+    /// `path_canvases`) a batch covering `rect` rasterizes into: the
+    /// smallest kept one that fits, else a new one (the least recently used
+    /// beyond `PATH_CANVASES_KEPT` dropped; a pass already recorded keeps
+    /// its texture alive).
+    fn path_canvas(&mut self, rect: crate::damage::DamageRect) -> usize {
         let format = self.target_format;
-        let path_sample_count = self.rendering_params.path_sample_count;
+        let sample_count = self.rendering_params.path_sample_count;
+        let max = self.max_texture_size;
         let resources = &mut self.resources;
-
-        let (texture, view) =
-            Self::create_path_intermediate(&resources.device, format, width, height);
-        resources.path_intermediate_texture = Some(texture);
-        resources.path_intermediate_view = Some(view);
-
-        let (path_msaa_texture, path_msaa_view) = Self::create_msaa_if_needed(
-            &resources.device,
-            format,
-            width,
-            height,
-            path_sample_count,
-        )
-        .map(|(texture, view)| (Some(texture), Some(view)))
-        .unwrap_or((None, None));
-        resources.path_msaa_texture = path_msaa_texture;
-        resources.path_msaa_view = path_msaa_view;
+        resources.path_canvas_clock += 1;
+        let clock = resources.path_canvas_clock;
+        let fits = resources
+            .path_canvases
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.width >= rect.width && c.height >= rect.height)
+            .min_by_key(|(_, c)| c.width as u64 * c.height as u64)
+            .map(|(i, _)| i);
+        let index = match fits {
+            Some(i) => i,
+            None => {
+                let grain = |v: u32| (v.div_ceil(PATH_CANVAS_GRAIN) * PATH_CANVAS_GRAIN).min(max).max(v);
+                let (width, height) = (grain(rect.width), grain(rect.height));
+                let (_, view) = Self::create_path_intermediate(&resources.device, format, width, height);
+                let msaa_view = Self::create_msaa_if_needed(&resources.device, format, width, height, sample_count)
+                    .map(|(_, view)| view);
+                if resources.path_canvases.len() >= PATH_CANVASES_KEPT {
+                    let oldest = resources
+                        .path_canvases
+                        .iter()
+                        .enumerate()
+                        .min_by_key(|(_, c)| c.used)
+                        .map(|(i, _)| i)
+                        .expect("kept canvases");
+                    resources.path_canvases.swap_remove(oldest);
+                }
+                resources.path_canvases.push(PathCanvas { width, height, view, msaa_view, used: 0 });
+                resources.path_canvases.len() - 1
+            }
+        };
+        resources.path_canvases[index].used = clock;
+        index
     }
 
     fn render_frame(
@@ -1667,7 +1684,6 @@ impl WgpuRendererCore {
         );
 
         self.atlas.before_frame();
-        self.ensure_intermediate_textures(size);
 
         let gamma_params = GammaParams {
             gamma_ratios: self.rendering_params.gamma_ratios,
@@ -1701,7 +1717,7 @@ impl WgpuRendererCore {
             bytemuck::bytes_of(&gamma_params),
         );
 
-        self.record_frame(scene, target_view, clear_color, damage)
+        self.record_frame(scene, target_view, size, clear_color, damage)
             .inspect_err(|_| {
                 // Queue writes are staged before encoding; flush them even if the frame fails.
                 self.resources.queue.submit(std::iter::empty());
@@ -1712,11 +1728,13 @@ impl WgpuRendererCore {
         &mut self,
         scene: &Scene,
         frame_view: &wgpu::TextureView,
+        size: Size<DevicePixels>,
         clear_color: wgpu::Color,
         damage: Option<(&Damage, &wgpu::RenderPipeline)>,
     ) -> Result<wgpu::SubmissionIndex> {
         let rects = damage.map(|(damage, _)| damage.rects.as_slice());
         let mut instance_offset = 0;
+        let mut canvas_pixels: Option<u64> = None;
         let instance_bindings = self
             .write_instances(scene, &mut instance_offset)
             .with_context(|| {
@@ -1795,12 +1813,29 @@ impl WgpuRendererCore {
                         if paths.is_empty() {
                             continue;
                         }
+                        // Exponential patch (#EXP-2555): a batch nothing of
+                        // which shows in the damage is skipped; the rest
+                        // rasterize into a canvas the size of what shows.
+                        let Some(rect) = crate::damage::path_canvas_rect(
+                            paths.iter().map(|p| p.clipped_bounds()),
+                            rects,
+                            size,
+                        ) else {
+                            continue;
+                        };
+                        let rect = if crate::damage::path_canvas_whole() {
+                            crate::damage::DamageRect { x: 0, y: 0, width: size.width.0 as u32, height: size.height.0 as u32 }
+                        } else {
+                            rect
+                        };
+                        *canvas_pixels.get_or_insert(0) += rect.area();
 
                         drop(pass);
                         let rasterized = self.draw_paths_to_intermediate(
                             &mut encoder,
                             paths,
                             &mut instance_offset,
+                            rect,
                         )?;
 
                         pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1818,12 +1853,14 @@ impl WgpuRendererCore {
                             ..Default::default()
                         });
 
-                        if rasterized {
+                        if let Some((view, canvas)) = rasterized {
                             self.draw_paths_from_intermediate(
                                 paths,
                                 &mut instance_offset,
                                 &mut pass,
                                 rects,
+                                &view,
+                                canvas,
                             )?;
                         }
                     }
@@ -1881,6 +1918,7 @@ impl WgpuRendererCore {
             }
         }
 
+        crate::damage::note_path_canvases(canvas_pixels, size);
         let submission = self
             .resources()
             .queue
@@ -2060,6 +2098,8 @@ impl WgpuRendererCore {
         instance_offset: &mut u64,
         pass: &mut wgpu::RenderPass<'_>,
         rects: Option<&[crate::damage::DamageRect]>,
+        path_intermediate_view: &wgpu::TextureView,
+        canvas: Bounds<ScaledPixels>,
     ) -> Result<()> {
         let first_path = &paths[0];
         let sprites: Vec<PathSprite> = if paths.last().map(|p| &p.order) == Some(&first_path.order)
@@ -2068,6 +2108,7 @@ impl WgpuRendererCore {
                 .iter()
                 .map(|p| PathSprite {
                     bounds: p.clipped_bounds(),
+                    canvas,
                 })
                 .collect()
         } else {
@@ -2075,17 +2116,14 @@ impl WgpuRendererCore {
             for path in paths.iter().skip(1) {
                 bounds = bounds.union(&path.clipped_bounds());
             }
-            vec![PathSprite { bounds }]
+            vec![PathSprite { bounds, canvas }]
         };
 
-        let Some(path_intermediate_view) = self.resources().path_intermediate_view.clone() else {
-            return Ok(());
-        };
         let instances =
             self.write_instance_binding("path_sprites_bind_group", instance_offset, &sprites)?;
         let texture = self.create_texture_bind_group(
             "path_intermediate_texture_bind_group",
-            &path_intermediate_view,
+            path_intermediate_view,
         );
         let resources = self.resources();
         scissored(pass, rects, |pass| {
@@ -2106,7 +2144,20 @@ impl WgpuRendererCore {
         encoder: &mut wgpu::CommandEncoder,
         paths: &[Path<ScaledPixels>],
         instance_offset: &mut u64,
-    ) -> Result<bool> {
+        rect: crate::damage::DamageRect,
+    ) -> Result<Option<(wgpu::TextureView, Bounds<ScaledPixels>)>> {
+        if paths.iter().all(|path| path.vertices.is_empty()) {
+            return Ok(None);
+        }
+        let index = self.path_canvas(rect);
+        let (canvas_width, canvas_height) = {
+            let c = &self.resources().path_canvases[index];
+            (c.width, c.height)
+        };
+        let canvas = Bounds {
+            origin: Point { x: ScaledPixels(rect.x as f32), y: ScaledPixels(rect.y as f32) },
+            size: Size { width: ScaledPixels(canvas_width as f32), height: ScaledPixels(canvas_height as f32) },
+        };
         let mut vertices = Vec::new();
         for path in paths {
             let bounds = path.clipped_bounds();
@@ -2115,11 +2166,8 @@ impl WgpuRendererCore {
                 st_position: v.st_position,
                 color: path.color,
                 bounds,
+                canvas,
             }));
-        }
-
-        if vertices.is_empty() {
-            return Ok(false);
         }
 
         let vertex_binding = self.write_instance_binding(
@@ -2129,11 +2177,9 @@ impl WgpuRendererCore {
         )?;
 
         let resources = self.resources();
-        let Some(path_intermediate_view) = resources.path_intermediate_view.as_ref() else {
-            return Ok(false);
-        };
-
-        let (target_view, resolve_target) = if let Some(ref msaa_view) = resources.path_msaa_view {
+        let path_canvas = &resources.path_canvases[index];
+        let path_intermediate_view = &path_canvas.view;
+        let (target_view, resolve_target) = if let Some(ref msaa_view) = path_canvas.msaa_view {
             (msaa_view, Some(path_intermediate_view))
         } else {
             (path_intermediate_view, None)
@@ -2168,7 +2214,7 @@ impl WgpuRendererCore {
             );
         }
 
-        Ok(true)
+        Ok(Some((path_intermediate_view.clone(), canvas)))
     }
 
     fn write_instance_binding<T>(
@@ -3128,8 +3174,8 @@ mod tests {
     fn webgl_record_sizes_match_shader_word_strides() {
         assert_eq!(std::mem::size_of::<Quad>(), 40 * 4);
         assert_eq!(std::mem::size_of::<Shadow>(), 28 * 4);
-        assert_eq!(std::mem::size_of::<PathRasterizationVertex>(), 26 * 4);
-        assert_eq!(std::mem::size_of::<PathSprite>(), 4 * 4);
+        assert_eq!(std::mem::size_of::<PathRasterizationVertex>(), 30 * 4);
+        assert_eq!(std::mem::size_of::<PathSprite>(), 8 * 4);
         assert_eq!(std::mem::size_of::<Underline>(), 16 * 4);
         assert_eq!(std::mem::size_of::<MonochromeSprite>(), 28 * 4);
         assert_eq!(std::mem::size_of::<SubpixelSprite>(), 28 * 4);

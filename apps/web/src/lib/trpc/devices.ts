@@ -32,7 +32,8 @@ import {
   validHost,
   type SandboxCaller,
 } from "@exp/domain-contract/device-sandbox"
-import { assertNotAgentApiKeySession } from "@/lib/auth/api-key-kind"
+import { assertNotAgentApiKeySession, assertSignedIn } from "@/lib/auth/api-key-kind"
+import { logSignInEvent } from "@/lib/auth/sign-in-log"
 import { assertOutsideSpace, spaceOf } from "@/lib/spaces/context"
 import { endInvalidSpacesInTx, endSpacesInTx, finishEndedSpaces, spaceIdsOf, spacesOnHosts, type EndedSpace } from "@/lib/spaces/end"
 import { isSpaceDeviceId } from "@/lib/spaces/grant"
@@ -57,6 +58,7 @@ import {
   authedProcedure,
   generateTxId,
   type Context,
+  standingProcedure,
 } from "@/lib/trpc"
 import {
   deviceAgentAccountsSchema,
@@ -2872,8 +2874,9 @@ export const devicesRouter = router({
   // anonymous POST /api/cli/install-token/redeem for a session token of the
   // caller — no device-code round trip. 15-minute TTL; only the sha256 is
   // stored (lib/auth/cli-install-token.ts).
-  createInstallToken: authedProcedure.mutation(async ({ ctx }) => {
+  createInstallToken: standingProcedure.mutation(async ({ ctx }) => {
     assertOutsideSpace()
+    await assertSignedIn(ctx.db, ctx.session, `devices.createInstallToken`)
     const userId = ctx.session.user.id
     const limit = installTokenMintLimiter.tryTake(userId)
     if (!limit.ok) {
@@ -2883,6 +2886,7 @@ export const devicesRouter = router({
       })
     }
     const { token, expiresAt } = await createInstallToken(ctx.db, userId)
+    logSignInEvent({ kind: `install-token-created`, userId, bySessionId: ctx.session.session?.id ?? null })
     return { token, expiresAt: expiresAt.toISOString() }
   }),
 })

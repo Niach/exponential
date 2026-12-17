@@ -4,7 +4,7 @@
 // - MIRROR: Exponential is the source. EVERY ref change (a push, a branch
 //   created or deleted, a landing, a restore) marks `changedAt` and queues
 //   one `mirror` job (`ecode_job` op `mirror` on a team device: every branch
-//   and tag, forced and pruned, the internal `exp-train/*` refs excluded;
+//   and tag, forced and pruned, `exp-train/*` and `exp/leftover-*` excluded;
 //   #EXP-2534: `prune` false keeps the other side's own branches).
 //   A burst coalesces into the one pending job; a change landing while it
 //   runs queues the next one when it answers; the watchdog (every minute)
@@ -13,9 +13,10 @@
 //   `import`: fetched by the device, pushed into the bucket in batches under
 //   the 2 GB upload cap).
 //
-// Credentials: a github.com remote the team's GitHub App covers gets a fresh
-// installation token per job; any other remote (or a GitHub one the App does
-// not cover) the repository's sealed deploy token (`sync_token_ciphertext`,
+// Credentials (#EXP-2863): a github.com remote this team CONNECTED gets a
+// fresh installation token per job, checked each time one is issued
+// (`syncCredentials`); any other remote the repository's sealed deploy token
+// (`sync_token_ciphertext`,
 // the eMCP vault), never the device's own git credentials. A job's token is
 // stripped from its `device_commands` row once it answers.
 //
@@ -23,13 +24,14 @@
 // a change of the settings and a NEW failure are events in the team stream
 // (`repository.sync_changed`, `repository.sync_failed`).
 import { TRPCError } from "@trpc/server"
-import { and, eq, sql } from "drizzle-orm"
+import { and, eq, isNull, sql } from "drizzle-orm"
 import { parseRemote } from "@exp/ecode"
 import { db } from "@/db/connection"
 import { deviceCommands, devices, repositories, type RepositorySync } from "@/db/schema"
 import { resolveTeamAccess } from "@/lib/auth/access"
 import { emitEventInTx } from "@/lib/events"
 import { HEADS, listRefs } from "@/lib/ecode/git-store"
+import { repoInstallationId } from "@/lib/ecode/provider-config"
 import { ECODE_JOB_KIND, pendingMaintenance, queueMaintenance, type EcodeMaintenanceJob } from "@/lib/ecode/jobs"
 import { redactUrlQueries } from "@/lib/ecode/redact-urls"
 import { openSecret, sealSecret, syncTokenSlot } from "@/lib/emcp/vault"
@@ -39,6 +41,7 @@ export const SYNC_CHANGED_EVENT = `repository.sync_changed`
 export const SYNC_FAILED_EVENT = `repository.sync_failed`
 export type SyncMode = RepositorySync[`mode`]
 type SyncOp = `mirror` | `import`
+type Tx = Parameters<Parameters<typeof db[`transaction`]>[0]>[0]
 
 /** A failed mirror is tried again after this pause (not every minute). */
 export const SYNC_RETRY_MS = 10 * 60_000
@@ -58,11 +61,18 @@ export function validSyncUrl(url: string): boolean {
   return parseRemote(url)?.scheme === `https`
 }
 
-/** A ref the mirror carries: branches and tags, never the merge train's
- *  `exp-train/*` (nor anything outside heads and tags, e.g. `refs/exp-wip/*`). */
+/** Where a device parks a session's unpushed work (`exp/leftover-<id8>`,
+ *  run_cleanup.rs `LEFTOVER_BRANCH_PREFIX`). */
+const LEFTOVER_PREFIX = `exp/leftover-`
+
+/** A ref the mirror carries (ecode `MIRROR_EXCLUDED`): branches and tags, never
+ *  the merge train's `exp-train/*` nor (#EXP-2833) a device's `exp/leftover-*`,
+ *  nor anything outside heads and tags, e.g. `refs/exp-wip/*`. */
 export function isMirroredRef(ref: string): boolean {
   if (ref.startsWith(`refs/tags/`)) return true
-  return ref.startsWith(HEADS) && !ref.slice(HEADS.length).startsWith(TRAIN_REF_PREFIX)
+  if (!ref.startsWith(HEADS)) return false
+  const branch = ref.slice(HEADS.length)
+  return !branch.startsWith(TRAIN_REF_PREFIX) && !branch.startsWith(LEFTOVER_PREFIX)
 }
 
 /** `user:token` or a bare token (username `x-access-token`, which GitHub,
@@ -73,27 +83,80 @@ export function splitSyncToken(plain: string): { username: string; token: string
   return { username: `x-access-token`, token: plain }
 }
 
+/** The sync of a GitHub repository the team has not connected. */
+export const SYNC_NOT_CONNECTED_MESSAGE = `Connect this GitHub repository to your team first (team settings → Repositories).`
+
+/** Connected, but GitHub gave the App no token for it. */
+export const SYNC_NO_ACCESS_MESSAGE = `GitHub gave no access to this repository. Reconnect it in team settings → Repositories if this stays.`
+
+/** `owner/name` of a github.com URL, null = another host. */
+function githubPath(url: string): string | null {
+  const remote = parseRemote(url)
+  return remote?.scheme === `https` && remote.host === `github.com` ? remote.path : null
+}
+
+/** #EXP-2863: the installations of the team's connections of a GitHub
+ *  repository (live rows naming one; GitHub names are case-insensitive, so
+ *  there may be several), none = not connected. */
+export async function connectedInstallations(teamId: string, fullName: string): Promise<number[]> {
+  const rows = await db
+    .select({ installationId: repoInstallationId() })
+    .from(repositories)
+    .where(
+      and(
+        eq(repositories.teamId, teamId),
+        eq(repositories.provider, `github`),
+        sql`lower(${repositories.fullName}) = ${fullName.toLowerCase()}`,
+        isNull(repositories.archivedAt),
+        isNull(repositories.inaccessibleAt),
+        sql`${repoInstallationId()} is not null`
+      )
+    )
+  return rows.map((row) => Number(row.installationId))
+}
+
+/** #EXP-2863: the App's token for a sync's GitHub repository, through the
+ *  installation the team connected it with. */
+async function connectedToken(teamId: string, fullName: string): Promise<string | null> {
+  const installations = await connectedInstallations(teamId, fullName)
+  if (installations.length === 0) return null
+  const { resolveRepoInstallationTokenInfo } = await import(`@/lib/integrations/github-app`)
+  const resolved = await resolveRepoInstallationTokenInfo(fullName).catch(() => null)
+  return resolved && installations.includes(Number(resolved.installationId)) ? resolved.token : null
+}
+
 /** The other side's URL with the credentials a job (or the server, #EXP-2534)
- *  reaches it with: a GitHub remote the App covers = a fresh installation
- *  token, else the sealed deploy token, else none. */
+ *  reaches it with, checked each time they are issued: a GitHub repository
+ *  the sync's own team connected = a fresh installation token, else the
+ *  sealed deploy token, else none. */
 export async function syncCredentials(
-  repo: { id: string; syncTokenCiphertext: string | null },
+  repo: { id: string; teamId: string; syncTokenCiphertext: string | null },
   url: string
 ): Promise<{ url: string; username?: string; token?: string }> {
-  const remote = parseRemote(url)
-  if (remote?.scheme === `https` && remote.host === `github.com`) {
-    const { resolveRepoInstallationTokenInfo } = await import(`@/lib/integrations/github-app`)
-    const resolved = await resolveRepoInstallationTokenInfo(remote.path).catch(() => null)
-    if (resolved) return { url: `https://github.com/${remote.path}.git`, username: `x-access-token`, token: resolved.token }
-  }
+  const github = githubPath(url)
+  const token = github ? await connectedToken(repo.teamId, github) : null
+  if (token) return { url: `https://github.com/${github}.git`, username: `x-access-token`, token }
   const plain = repo.syncTokenCiphertext ? openSecret(repo.syncTokenCiphertext, syncTokenSlot(repo.id)) : null
   return plain ? { url, ...splitSyncToken(plain) } : { url }
+}
+
+/** Why a push to `url` cannot run (GitHub takes none without a credential):
+ *  the team has to connect the repository, or leave a deploy token. */
+export async function syncNotConnected(repo: { teamId: string; syncTokenCiphertext: string | null }, url: string): Promise<boolean> {
+  const github = githubPath(url)
+  return github !== null && !repo.syncTokenCiphertext && (await connectedInstallations(repo.teamId, github)).length === 0
+}
+
+/** What a push to GitHub without a credential reports: nothing connected, or
+ *  connected and GitHub gave no token. */
+export async function syncRefusal(repo: { teamId: string; syncTokenCiphertext: string | null }, url: string): Promise<string> {
+  return (await syncNotConnected(repo, url)) ? SYNC_NOT_CONNECTED_MESSAGE : SYNC_NO_ACCESS_MESSAGE
 }
 
 /** The job of `op` against `url` with its credentials (module header). */
 export async function syncJob(
   op: SyncOp,
-  repo: { id: string; syncTokenCiphertext: string | null; sync?: RepositorySync },
+  repo: { id: string; teamId: string; syncTokenCiphertext: string | null; sync?: RepositorySync },
   url: string
 ): Promise<EcodeMaintenanceJob> {
   const credentials = await syncCredentials(repo, url)
@@ -122,7 +185,37 @@ async function queueSync(row: SyncRow, op: SyncOp): Promise<string | null> {
   if (!url || row.sync.mode !== op) return null
   const pending = await pendingMaintenance(row.id, op)
   if (pending) return pending
-  return queueMaintenance(row, await syncJob(op, row, url))
+  const job = await syncJob(op, row, url)
+  // GitHub takes no push without a credential (an import of a public
+  // repository needs none).
+  if (job.op === `mirror` && !job.token && githubPath(url)) {
+    await failSync(row, await syncRefusal(row, url))
+    return null
+  }
+  return queueMaintenance(row, job)
+}
+
+/** A sync that cannot start: its failure into the status (a new one is an
+ *  event); the watchdog tries again. Settings changed meanwhile win. */
+async function failSync(row: SyncRow, error: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [current] = await tx.select(syncColumns).from(repositories).where(eq(repositories.id, row.id)).for(`update`).limit(1)
+    if (!current || current.sync.mode !== row.sync.mode || current.sync.url !== row.sync.url) return
+    await tx
+      .update(repositories)
+      .set({ sync: { ...current.sync, lastError: error, failedAt: new Date().toISOString() } })
+      .where(eq(repositories.id, row.id))
+    if (current.sync.lastError !== error) await emitSyncFailed(tx, current, error)
+  })
+}
+
+async function emitSyncFailed(tx: Tx, row: SyncRow, error: string | null): Promise<void> {
+  await emitEventInTx(tx, {
+    teamId: row.teamId,
+    name: SYNC_FAILED_EVENT,
+    payload: { repositoryId: row.id, mode: row.sync.mode, url: row.sync.url ?? null, error },
+    emittedBy: { server: true },
+  })
 }
 
 /** Every ref change of a hosted repo comes here (pushes, CAS moves, a
@@ -211,14 +304,7 @@ export async function recordSyncOutcome(command: SyncCommand, now = new Date()):
       .update(repositories)
       .set({ sync: next, ...(head ? { defaultBranch: head, defaultBranchOverride: null } : {}) })
       .where(eq(repositories.id, repositoryId))
-    if (!ok && current.sync.lastError !== error) {
-      await emitEventInTx(tx, {
-        teamId: current.teamId,
-        name: SYNC_FAILED_EVENT,
-        payload: { repositoryId, mode: op, url: current.sync.url ?? null, error },
-        emittedBy: { server: true },
-      })
-    }
+    if (!ok && current.sync.lastError !== error) await emitSyncFailed(tx, current, error)
     return { ...current, sync: next }
   })
   if (row && ok && op === `mirror` && row.sync.changedAt) await queueSync(row, `mirror`)
@@ -298,6 +384,9 @@ export async function setRepositorySync(userId: string, input: SetSyncInput) {
   if (input.token && input.token.length > SYNC_TOKEN_MAX) fail(`BAD_REQUEST`, `The token is too long`)
   if (input.mode === `import` && Object.keys(await listRefs(repo.id)).length > 0) {
     fail(`PRECONDITION_FAILED`, `Only an empty repository can import`)
+  }
+  if (input.mode === `mirror` && (await syncNotConnected({ teamId: repo.teamId, syncTokenCiphertext: input.token ?? (input.token === undefined ? repo.syncTokenCiphertext : null) }, url!))) {
+    fail(`PRECONDITION_FAILED`, SYNC_NOT_CONNECTED_MESSAGE)
   }
   const now = new Date().toISOString()
   const same = repo.sync.mode === input.mode && (repo.sync.url ?? null) === url

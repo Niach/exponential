@@ -54,4 +54,8 @@ pub mod spawn_policy;
 pub use ecore;
 pub use ecore::{DeliveryVerdict, ErrorCode, Failure, SessionId, Token};
 pub use client::{CallOutcome, Client, ClientError, EventStream, StdioUpstream, StreamOutcome, Upstream};
+/// #EXP-2843: the screen/remote-control variables a stdio MCP server is
+/// spawned without; kept equal to `coding::session_env::SCREEN_VARS` (a drift
+/// test in `coding` guards it until the two become one constant).
+pub use client::SCREEN_VARS as STDIO_SCREEN_VARS;
 pub use server::{Caller, RawRequest, RawResponse, RawRoute, Refusal, Server, ServerInfo, ToolProvider};

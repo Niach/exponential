@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use common::{envelope, load_mem, merge_patch};
 use eengine_provider::conformance::run_tests;
 use eengine_provider::host::Ports;
-use eengine_provider::{Grants, Instance, Runner, PROVIDER_FIXTURE};
+use eengine_provider::{ActClass, DestinationKind, Grants, Instance, Op, Runner, PROVIDER_FIXTURE};
 use serde_json::{json, Value};
 
 fn fixture() -> Value {
@@ -36,6 +36,32 @@ fn case_package(fx: &Value, case: &Value) -> (Value, BTreeMap<String, String>) {
     (env, assets)
 }
 
+/// An op as the cases' `acts` write it.
+fn act_json(op: &Op) -> Value {
+    match &op.destination {
+        Some(d) => {
+            let mut to = json!({ "kind": d.kind.name() });
+            if let Some(p) = &d.param {
+                to["param"] = json!(p);
+            }
+            json!({ "actClass": op.act.map(ActClass::name), "destination": to })
+        }
+        None => json!({ "argumentsLeaveDevice": op.arguments_leave_device }),
+    }
+}
+
+/// #EXP-2791: the crate's closed lists are the fixture's, and the schema's.
+#[test]
+fn the_act_lists_are_the_fixtures() {
+    let fx = fixture();
+    let classes: Vec<&str> = ActClass::ALL.iter().map(|c| c.name()).collect();
+    assert_eq!(json!(classes), fx["acts"]["classes"]);
+    let kinds: Vec<&str> = DestinationKind::ALL.iter().map(|k| k.name()).collect();
+    assert_eq!(json!(kinds), fx["acts"]["destinationKinds"]);
+    let op = &fx["schema"]["properties"]["interface"]["properties"]["ops"]["additionalProperties"]["properties"];
+    assert_eq!(op["actClass"]["enum"], fx["acts"]["classes"]);
+}
+
 #[test]
 fn every_case() {
     let fx = fixture();
@@ -59,6 +85,12 @@ fn every_case() {
                     let got: serde_json::Map<String, Value> = p.spec.ops.values().map(|o| (o.name.clone(), json!({ "class": o.class.name(), "source": o.source }))).collect();
                     if Value::Object(got.clone()) != *ops {
                         failures.push(format!("{id}: ops {}", Value::Object(got)));
+                    }
+                }
+                if let Some(acts) = want.get("acts") {
+                    let got: serde_json::Map<String, Value> = p.spec.ops.values().map(|o| (o.name.clone(), act_json(o))).collect();
+                    if Value::Object(got.clone()) != *acts {
+                        failures.push(format!("{id}: acts {}", Value::Object(got)));
                     }
                 }
                 if let Some(consent) = want.get("consent") {

@@ -26,6 +26,9 @@ etalk = { path = "../etalk", default-features = false }
 etalk-codec = { path = "../etalk-codec" }
 genui-local = { path = "../genui-local" }
 domain = { path = "../domain" }
+# #ARC-63: Exponential on this computer (its key holder, its account).
+api = { path = "../api" }
+coding = { path = "../coding" }
 eui-core = { path = "../eui-core", default-features = false, features = ["express", "descriptions"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

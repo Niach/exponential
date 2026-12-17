@@ -83,6 +83,32 @@ fn real_data_bench() {
     // #PERF-9: the connect itself is the main thread's share; the heavy
     // shapes land from the background executor after it.
     println!("[real] connect held the main thread {:.0} ms", started.elapsed().as_secs_f64() * 1e3);
+    // #EXP-2555: a UI-thread read while the heavy shapes hydrate (an apply's
+    // shape state), every 5 ms until the store is whole: the cold start's
+    // waits on the shared reader (34 s on mint) behind the background pages.
+    // The probe is the one thread marked as the UI's: this thread's reads
+    // (the light shapes' hydrate) share the background connection with the
+    // heavy pages, so the probe's wait is the UI's alone.
+    let sqlite = cx.update(|cx| sync::Store::global(cx).manager().store(&account)).expect("the account's store");
+    let probing = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let probe = std::thread::spawn({
+        let probing = probing.clone();
+        move || {
+            main_wait::mark_main_thread();
+            // A read's wait for its connection, apart from the read itself.
+            let (clock, _clock) = crate::span_clock::SpanClock::install();
+            let waited = || clock.inclusive_ms("wait(sync.reader)") + clock.inclusive_ms("wait(sync.main_reader)");
+            let (mut reads, mut waits) = (Vec::new(), Vec::new());
+            while probing.load(std::sync::atomic::Ordering::Relaxed) {
+                let (read, before) = (Instant::now(), waited());
+                sqlite.shape_state("issues").expect("a shape state");
+                reads.push(read.elapsed().as_secs_f64() * 1e3);
+                waits.push(waited() - before);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            (reads, waits)
+        }
+    });
 
     let screen = std::env::var("LOGS_REAL_SCREEN").ok();
     let handle = cx
@@ -119,6 +145,12 @@ fn real_data_bench() {
     let sessions = cx.update(|cx| sync::Store::global(cx).collections().sessions.read(cx).len());
     let messages = cx.update(|cx| sync::Store::global(cx).collections().messages.read(cx).len());
     println!("[real] hydrated {sessions} sessions, {messages} messages in {:.0} ms; boot slices: {}", started.elapsed().as_secs_f64() * 1e3, Stats(slices));
+    probing.store(false, std::sync::atomic::Ordering::Relaxed);
+    let (reads, waits) = probe.join().expect("the probe");
+    let long = |ms: &Vec<f64>| (ms.iter().filter(|ms| **ms >= 50.0).count(), ms.iter().filter(|ms| **ms >= 50.0).sum::<f64>());
+    let ((long_reads, read_ms), (long_waits, wait_ms)) = (long(&reads), long(&waits));
+    println!("[real] a UI-thread read during the boot: {} · ≥ 50 ms: {long_reads} reads, {read_ms:.0} ms", Stats(reads));
+    println!("[real] its wait for a connection: {} · ≥ 50 ms: {long_waits} waits, {wait_ms:.0} ms", Stats(waits));
     // #PERF-9: what each heavy shape's install wakes on the main thread
     // (observers, derived views) and the frame after it; the read itself is
     // the background executor's in the app.
