@@ -1590,12 +1590,16 @@ mod tests {
         assert_eq!(none.click("deny"), Some(AnswerChoice::Deny), "deny at 350");
     }
 
-    /// #403: at 1280x350 the body has no room for one line, so EVERY prompt
-    /// holds (a use that would not wait too) and says the screen is too
-    /// small; every allowing button looks held and Deny does not.
+    /// #403: at 1280x350 a waiting prompt's body (under its cue) has no
+    /// room for one line: it says the screen is too small; every allowing
+    /// button looks held and Deny does not. A plain use has no cue there and
+    /// its body more than one line, so it is not held: a plain use with no
+    /// room is held at 300 ([`too_small_for_the_card_fails_closed`]).
     #[gpui::test]
     fn too_small_holds_every_prompt_and_greys_every_allowing_button(cx: &mut TestAppContext) {
-        for (name, p) in [("reask", reask()), ("plain", prompt(session(), Destination::Pipe))] {
+        let mut plain = rig(&prompt(session(), Destination::Pipe), TOO_SMALL_AT, cx);
+        assert!(plain.extent().1 >= ONE_LINE && !plain.gate.held(), "a plain use at 350: {:?}", plain.extent());
+        for (name, p) in [("reask", reask())] {
             let mut none = rig(&p, TOO_SMALL_AT, cx);
             for id in ["deny", "once", "session"] {
                 eprintln!("{name} at 350: {id} disabled={} frame={:?}", none.disabled(id), none.frame(id));
