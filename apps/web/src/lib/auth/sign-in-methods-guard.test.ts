@@ -235,6 +235,18 @@ describe(`signInMethodsGuardPlugin — api-key sessions cannot change identity`,
     expect(cookieResult.status).not.toBe(401)
   })
 
+  it(`an account endpoint takes the sign-in, not a key, in any header form, and no answer to a key sets a cookie`, async () => {
+    const { cookie, key } = await signedUp(harness)
+    for (const headers of [{ "x-api-key": key }, { authorization: `Bearer ${key}` }, { authorization: `Bearer ${key.replace(`_`, `%5F`)}` }, { cookie, "x-api-key": key }] as Array<Record<string, string>>) {
+      const refused = await post(harness, `/update-user`, { name: `New` }, headers)
+      expect([refused.status, refused.json.code]).toEqual([403, API_KEY_NOT_ACCEPTED_CODE])
+      expect(refused.response.headers.getSetCookie()).toEqual([])
+      expect((await get(harness, `/list-sessions`, headers)).json.code).toBe(API_KEY_NOT_ACCEPTED_CODE)
+    }
+    expect((await post(harness, `/update-user`, { name: `New` }, { cookie })).status).toBe(200)
+    expect((await get(harness, `/list-sessions`, { cookie })).status).toBe(200)
+  })
+
   it(`sign-out takes the sign-in, not a key`, async () => {
     const { cookie, key } = await signedUp(harness)
     const refused = await post(harness, `/sign-out`, {}, { "x-api-key": key })

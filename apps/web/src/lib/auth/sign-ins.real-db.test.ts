@@ -18,9 +18,11 @@ const { db } = await import(`@/db/connection`)
 const { sql } = await import(`drizzle-orm`)
 const { auth } = await import(`@/lib/auth`)
 const { Route: AuthRoute } = await import(`@/routes/api/auth/$`)
-const { invalidateSessionCache, resolveSession } = await import(`./resolve-bearer`)
+const { invalidateSessionCache, resolveMcpCredential, resolveSession } = await import(`./resolve-bearer`)
 const { devicesRouter } = await import(`@/lib/trpc/devices`)
+const { mcpGrantsRouter } = await import(`@/lib/trpc/mcp-grants`)
 const { redeemInstallTokenRequest } = await import(`./cli-install-token-redeem`)
+const { API_KEY_ALLOWED_PATHS } = await import(`./sign-in-methods`)
 
 type Headers_ = Record<string, string>
 type Handler = (ctx: { request: Request }) => Promise<Response>
@@ -52,12 +54,106 @@ async function mint(userId: string, metadata: Record<string, unknown>) {
   return { key, id }
 }
 
+/** The cookies a browser holds for `session`. */
+async function cookieFor(session: { id: string; token: string; userId: string }, email: string): Promise<string> {
+  const ctx = await auth.$context
+  const now = new Date()
+  const later = new Date(Date.now() + 3_600_000)
+  const mac = (text: string) => createHmac(`sha256`, ctx.secret).update(text)
+  const data = {
+    session: { ...session, createdAt: now, updatedAt: now, expiresAt: later, ipAddress: null, userAgent: null },
+    user: { id: session.userId, email, name: `Key Tester`, emailVerified: false, createdAt: now, updatedAt: now },
+    updatedAt: Date.now(),
+    version: `1`,
+  }
+  const expiresAt = Date.now() + 300_000
+  const signature = mac(JSON.stringify({ ...data, expiresAt })).digest(`base64url`)
+  const cache = Buffer.from(JSON.stringify({ session: data, expiresAt, signature })).toString(`base64url`)
+  const { sessionToken, sessionData } = ctx.authCookies
+  return `${sessionToken.name}=${encodeURIComponent(`${session.token}.${mac(session.token).digest(`base64`)}`)}; ${sessionData.name}=${cache}`
+}
+
 afterAll(async () => {
   if (!ready.ok) return
   for (const email of emails) await db.execute(sql`DELETE FROM users WHERE email = ${email}`)
 })
 
 describe.skipIf(!ready.ok)(`an API key on the sign-in routes`, () => {
+  const endpoints = Object.values(auth.api as unknown as Record<string, { path?: string; options?: { method?: string | string[] } }>).flatMap((endpoint) =>
+    [endpoint.options?.method ?? `GET`].flat().map((method) => ({ method, path: endpoint.path }))
+  )
+
+  it.each(Object.keys(KINDS))(`%s: reads its identity, and every other mounted route refuses it without a cookie or token`, async (kind) => {
+    const { userId, token } = await signedUp()
+    const { key } = await mint(userId, KINDS[kind]!)
+    for (const headers of [{ "x-api-key": key }, { authorization: `Bearer ${key}` }] as Headers_[]) {
+      const own = await get(`/get-session`, headers)
+      expect(((await own.json()) as { user: { id: string } }).user.id).toBe(userId)
+      expect(own.headers.getSetCookie()).toEqual([])
+    }
+    let refused = 0
+    for (const { method, path } of endpoints) {
+      if (!path || (method !== `GET` && method !== `POST`) || API_KEY_ALLOWED_PATHS.includes(path as never)) continue
+      const url = path.replace(/:\w+/g, `x`)
+      const res = method === `GET` ? await get(url, { "x-api-key": key }) : await post(url, {}, { "x-api-key": key })
+      // 404 = not served over HTTP, 415 = a form-only endpoint before its hooks.
+      expect([method, path, [401, 403, 404, 415].includes(res.status)]).toEqual([method, path, true])
+      expect(res.headers.getSetCookie()).toEqual([])
+      expect(res.headers.get(`set-auth-token`)).toBeNull()
+      expect((await res.text()).includes(token)).toBe(false)
+      if (res.status === 401 || res.status === 403) refused++
+    }
+    expect(refused).toBeGreaterThan(40)
+  })
+
+  it.each([`/oauth2/authorize`, `/oauth2/token`, `/oauth2/consent`, `/oauth2/revoke`, `/oauth2/introspect`])(`%s refuses a key's form post`, async (path) => {
+    const { userId } = await signedUp()
+    const { key } = await mint(userId, KINDS.unscoped!)
+    const request = new Request(`${BASE}/api/auth${path}`, {
+      method: `POST`,
+      headers: { origin: BASE, "x-api-key": key, "content-type": `application/x-www-form-urlencoded` },
+      body: `client_id=x`,
+    })
+    const res = await POST({ request })
+    expect([401, 403, 415]).toContain(res.status)
+    expect(res.headers.getSetCookie()).toEqual([])
+  })
+
+  it.each(Object.keys(KINDS))(`%s: a sign-in needs its own row, while the key lives and after it is deleted`, async (kind) => {
+    const { userId, email, token } = await signedUp()
+    const { key, id } = await mint(userId, KINDS[kind]!)
+    // The same cookie shape is good for a sign-in.
+    expect(await who({ cookie: await cookieFor({ id: crypto.randomUUID(), token, userId }, email) })).toBe(userId)
+    const cookie = await cookieFor({ id, token: key, userId }, email)
+    for (const state of [`live`, `deleted`]) {
+      if (state === `deleted`) await db.execute(sql`DELETE FROM apikeys WHERE id = ${id}`)
+      invalidateSessionCache()
+      expect([state, await who({ cookie })]).toEqual([state, null])
+      expect((await resolveMcpCredential(new Request(`${BASE}/api/mcp`, { headers: { cookie } }))).session).toBeNull()
+      expect(await (await get(`/get-session`, { cookie })).json()).toBeNull()
+      const renewed = await post(`/update-user`, { name: `X` }, { cookie })
+      expect(renewed.status).toBe(401)
+      expect(cookiesOf(renewed)).not.toContain(`session_data=ey`)
+      expect((await get(`/list-sessions`, { cookie })).status).toBe(401)
+      // As a bearer beside its own cache cookie, encoded or not.
+      const signed = cookie.match(/session_token=([^;]+)/)![1]!
+      for (const bearer of [signed, decodeURIComponent(signed), signed.replace(`_`, `%5F`)]) {
+        expect((await post(`/update-user`, { name: `X` }, { cookie, authorization: `Bearer ${bearer}` })).status).toBe(403)
+      }
+    }
+  })
+
+  it.each(Object.keys(KINDS))(`%s: mints no install token and answers no consent`, async (kind) => {
+    const { userId } = await signedUp()
+    const { key } = await mint(userId, KINDS[kind]!)
+    const headers = new Headers({ "x-api-key": key })
+    const ctx = { session: await auth.api.getSession({ headers }), db, request: new Request(BASE, { headers }) } as never
+    await expect(devicesRouter.createCaller(ctx).createInstallToken()).rejects.toMatchObject({ code: `FORBIDDEN` })
+    const grants = mcpGrantsRouter.createCaller(ctx)
+    await expect(grants.grantAndConsent({ clientId: `x`, oauthQuery: `client_id=x`, accept: true, allTeams: true })).rejects.toMatchObject({ code: `FORBIDDEN` })
+    await expect(grants.grantAppsAndConsent({ clientId: `x`, oauthQuery: `client_id=x`, accept: false })).rejects.toMatchObject({ code: `FORBIDDEN` })
+  })
+
   it.each(Object.keys(KINDS))(`%s: reads its own identity`, async (kind) => {
     const { userId } = await signedUp()
     const { key } = await mint(userId, KINDS[kind]!)
