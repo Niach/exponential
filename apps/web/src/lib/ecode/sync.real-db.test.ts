@@ -235,6 +235,21 @@ describe(`#EXP-2176: sync helpers`, () => {
     expect(sync.splitSyncToken(`bob:glpat-x`)).toEqual({ username: `bob`, token: `glpat-x` })
     expect(sync.splitSyncToken(`ghp_abc`)).toEqual({ username: `x-access-token`, token: `ghp_abc` })
   })
+  it(`#FEED-402: a change made while a mirror ran goes next at once, also after a failed run`, () => {
+    const queuedAt = `2026-12-16T01:44:30.000Z`
+    const at = `2026-12-16T01:45:30.000Z`
+    const during = { mode: `mirror` as const, changedAt: `2026-12-16T01:45:00.000Z` }
+    const before = { mode: `mirror` as const, changedAt: `2026-12-16T01:44:00.000Z` }
+    const failed = { op: `mirror` as const, ok: false, error: `GH013: Cannot create ref`, queuedAt, at }
+    const done = { op: `mirror` as const, ok: true, error: null, queuedAt, at }
+    // A push during a run that one rejected tag failed: not 10 minutes behind.
+    expect(sync.syncAfterOutcome(during, failed)).toEqual({ next: { ...during, lastError: failed.error, failedAt: at }, requeue: true })
+    // A failure that missed nothing waits for the watchdog's pause.
+    expect(sync.syncAfterOutcome(before, failed).requeue).toBe(false)
+    expect(sync.syncAfterOutcome(during, done)).toEqual({ next: { ...during, lastSyncedAt: at, lastError: null, failedAt: null }, requeue: true })
+    expect(sync.syncAfterOutcome(before, done)).toEqual({ next: { ...before, changedAt: null, lastSyncedAt: at, lastError: null, failedAt: null }, requeue: false })
+    expect(sync.syncAfterOutcome({ mode: `import` }, { ...failed, op: `import` }).requeue).toBe(false)
+  })
   it(`a failed answer's message, capped`, () => {
     expect(sync.syncErrorMessage(JSON.stringify({ ok: false, message: `denied` }))).toBe(`denied`)
     expect(sync.syncErrorMessage(`timed out`)).toBe(`timed out`)
