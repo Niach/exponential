@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne, or } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm"
+import { isResultCard } from "@exp/domain-contract/results-tab"
 import { alias } from "drizzle-orm/pg-core"
 import { db } from "@/db/connection"
 import {
@@ -87,6 +88,12 @@ export async function resolveSessionAccounts(
   return out
 }
 
+/** #FEED-406: how many of a tree's cards the Results tab shows
+ *  (`isResultCard`; a sealed card through its clear part). */
+export function countResultCards(cards: readonly unknown[]): number {
+  return cards.filter((card) => isResultCard(card)).length
+}
+
 const DEFAULT_TREE_MESSAGES = 20
 const MAX_TREE_MESSAGES = 200
 
@@ -101,7 +108,7 @@ export async function getSessionTree(
     named.rootId === named.id ? named : await loadSessionForUser(userId, named.rootId)
 
   const limit = Math.min(Math.max(opts.messages ?? DEFAULT_TREE_MESSAGES, 0), MAX_TREE_MESSAGES)
-  const [issueRows, prRows, childRows, messageRows] = await Promise.all([
+  const [issueRows, prRows, childRows, messageRows, cardRows] = await Promise.all([
     // The union over the tree: each row names the session holding it.
     db
       .select({
@@ -166,6 +173,18 @@ export async function getSessionTree(
           )
           .orderBy(desc(messages.createdAt))
           .limit(limit),
+    // #FEED-406: the Results tab's cards (a session's own surface cards),
+    // so `results` counts a shown picture, not only the Guide.
+    db
+      .select({ card: messages.card })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.rootId, root.id),
+          sql`${messages.authorSessionId} = ${messageSessionId()}`,
+          sql`${messages.card}->>'kind' = 'surface'`
+        )
+      ),
   ])
 
   const titles = await deriveSessionTitles([root, ...childRows])
@@ -175,6 +194,7 @@ export async function getSessionTree(
     issues: issueRows,
     pullRequests: prRows,
     guide: root.guide ?? [],
+    resultCards: countResultCards(cardRows.map((row) => row.card)),
     children: childRows.map((child) => ({
       ...publicSession(child),
       displayTitle: titles.get(child.id)!,

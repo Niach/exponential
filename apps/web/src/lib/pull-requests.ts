@@ -57,6 +57,7 @@ import {
 } from "@/lib/pr-merge-guard"
 import { prLinks } from "@exp/domain-contract/issue-lifecycle"
 import { patchPullDescription } from "@/lib/trpc/pr-update"
+import { trainEdgeFor } from "@/lib/merge-train/edge"
 import {
   effectiveDefaultBranch,
   loadRepository,
@@ -238,6 +239,9 @@ export async function createOrAdoptOnForge(
     title: string
     body: string
     draft?: boolean
+    /** #FEED-396: the issues the opener decided to link (a forge that
+     *  records the PR itself links exactly these). */
+    issueIds?: string[]
   }
 ): Promise<{ url: string; number: number; base: string; adopted: boolean }> {
   const lookup = async (base?: string) => {
@@ -354,7 +358,7 @@ export async function openPullRequest(args: {
   }
   const named = await loadNamedIssuesForPr(
     repo.teamId,
-    prLinks({ issueIds: [], branch: head!, title: args.title, body: args.body ?? ``, share: [], parents: [] }).link
+    prLinks({ issueIds: explicitIds ? [] : null, branch: head!, title: args.title, body: args.body ?? ``, share: [], parents: [] }).link
   )
   // The chat's DEFAULT share (no explicit ids) still narrows to issues whose
   // board names no default or this repository: a chat holding issues of two
@@ -487,6 +491,7 @@ export async function openPullRequest(args: {
       title: args.title,
       body: body.slice(0, PR_BODY_MAX),
       ...(args.draft ? { draft: true } : {}),
+      issueIds: linked.map((issue) => issue.id),
     })
   } catch (e) {
     releasePrOpenClaim(repo.fullName, head!)
@@ -727,7 +732,10 @@ export async function updatePullRequest(args: {
         .where(eq(pullRequests.id, pr.id))
     }
   }
-  if (args.draft !== undefined && args.draft !== (pr.state === `draft`)) {
+  // #FEED-401: our row may be behind the forge (a lost delivery), so the
+  // flip always goes to the forge (it reads first: a no-op when it agrees),
+  // and readied, the merge train re-reads the PR at once.
+  if (args.draft !== undefined) {
     try {
       const { forge, at } = await forgeOf(repo, token)
       await forge.setDraft(at, { number: pr.number, draft: args.draft })
@@ -735,6 +743,7 @@ export async function updatePullRequest(args: {
       fail(`BAD_GATEWAY`, `GitHub refused the draft change: ${err instanceof Error ? err.message : String(err)}`)
     }
     await applyPullRequestDraft({ pullRequestId: pr.id, draft: args.draft })
+    if (!args.draft) trainEdgeFor({ pullRequestId: pr.id })
   }
 }
 

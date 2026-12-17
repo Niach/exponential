@@ -12,6 +12,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 pub use eagent::lanes;
 use eagent::lanes::{AskResult, LaneClass, LaneConfig, LaneDevice, LaneEffect, LaneEvent, LaneJob, LaneState};
@@ -98,16 +99,40 @@ fn pid_alive(pid: u32) -> bool {
     pid > 0 && Path::new(&format!("/proc/{pid}")).exists()
 }
 
+/// #EXP-2868: how long a host's beat waits for `queue.lock`. The `lane`
+/// commands take it from inside sessions, whose slice can crawl at its
+/// memory limit; the beat never waits on them past this (it sends the last
+/// lanes instead, [`beat_lanes`]).
+pub const BEAT_WAIT: Duration = Duration::from_secs(2);
+
 /// Run `f` on the queue file under its lock and write the result back.
+/// Waits for the lock as long as it takes (the `lane` commands).
 fn with_queue<T>(dir: &Path, f: impl FnOnce(&mut QueueFile) -> T) -> std::io::Result<T> {
+    with_queue_within(dir, None, f)
+}
+
+/// [`with_queue`], giving up after `wait` (`Some`) with `TimedOut`.
+fn with_queue_within<T>(dir: &Path, wait: Option<Duration>, f: impl FnOnce(&mut QueueFile) -> T) -> std::io::Result<T> {
     std::fs::create_dir_all(dir)?;
     let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("queue.lock"))?;
     // flock on unix, LockFileEx on Windows; released when `lock` drops.
+    let deadline = wait.map(|wait| Instant::now() + wait);
     loop {
-        match lock.lock() {
+        let Some(deadline) = deadline else {
+            match lock.lock() {
+                Ok(()) => break,
+                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(err) => return Err(err),
+            }
+        };
+        match lock.try_lock() {
             Ok(()) => break,
-            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(err) => return Err(err),
+            Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "queue.lock is held"));
+            }
+            Err(std::fs::TryLockError::Error(err)) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(std::fs::TryLockError::Error(err)) => return Err(err),
         }
     }
     let path = dir.join("queue.json");
@@ -190,13 +215,42 @@ pub fn release(dir: &Path, build_dir: &Path, job_id: &str) -> std::io::Result<()
 
 /// Settle the queue with the machine's reading; returns the state after.
 pub fn tick(dir: &Path, build_dir: &Path) -> std::io::Result<LaneState> {
+    tick_within(dir, build_dir, None)
+}
+
+/// [`tick`], giving up after `wait` (`Some`) with `TimedOut`.
+pub fn tick_within(dir: &Path, build_dir: &Path, wait: Option<Duration>) -> std::io::Result<LaneState> {
     let config = config();
-    with_queue(dir, |file| {
+    with_queue_within(dir, wait, |file| {
         let device = reading(build_dir, &file.state);
         let step = lanes::reduce(&file.state, &LaneEvent::Tick { at: now_ms(), device }, &config);
         apply(file, step, &end_overdue);
         file.state.clone()
     })
+}
+
+/// The last `doctor.lanes` a beat read ([`beat_lanes`]).
+static LAST_LANES: std::sync::Mutex<Option<Vec<crate::device_doctor::DoctorLane>>> = std::sync::Mutex::new(None);
+
+/// #EXP-2868: the hosts' beat: [`tick`] waiting at most [`BEAT_WAIT`] for
+/// the lock; while a `lane` command holds it longer the doctor carries the
+/// last lanes read (none before the first), and the wait is logged.
+pub fn beat_lanes(dir: &Path, build_dir: &Path) -> Option<Vec<crate::device_doctor::DoctorLane>> {
+    let ticked = tick_within(dir, build_dir, Some(BEAT_WAIT));
+    let mut last = LAST_LANES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    match ticked {
+        Ok(state) => {
+            *last = Some(doctor_lanes(&state));
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::TimedOut => {
+            log::warn!("lane queue: {} held over {}s: the doctor sends the last lanes", dir.join("queue.lock").display(), BEAT_WAIT.as_secs());
+        }
+        Err(err) => {
+            log::warn!("lane queue: tick failed: {err}");
+            *last = None;
+        }
+    }
+    last.clone()
 }
 
 /// Where a job stands: `Some(Ok(slot))` holding, `Some(Err(place))`
@@ -214,16 +268,20 @@ pub fn position(state: &LaneState, job_id: &str) -> Option<Result<u32, usize>> {
 /// The wakes no host has reported yet, taken out of the file (a host that
 /// fails to report them puts them back with [`requeue_wakes`]).
 pub fn take_wakes(dir: &Path) -> std::io::Result<Vec<Wake>> {
-    with_queue(dir, |file| std::mem::take(&mut file.wakes))
+    with_queue_within(dir, Some(BEAT_WAIT), |file| std::mem::take(&mut file.wakes))
 }
 
 pub fn requeue_wakes(dir: &Path, wakes: Vec<Wake>) -> std::io::Result<()> {
-    with_queue(dir, |file| {
+    with_queue_within(dir, Some(BEAT_WAIT), |file| {
         let mut back = wakes;
         back.append(&mut file.wakes);
         file.wakes = back;
     })
 }
+
+/// #EXP-2868: wakes a failed report could not put back into the file (its
+/// lock held past [`BEAT_WAIT`]): the next beat reports them first.
+static UNREPORTED: std::sync::Mutex<Vec<Wake>> = std::sync::Mutex::new(Vec::new());
 
 /// #EXP-2582: the hosts' beat: the grants made to waiting sessions since the
 /// last beat go to the server (`devices.laneGrants`), which fires their
@@ -231,7 +289,14 @@ pub fn requeue_wakes(dir: &Path, wakes: Vec<Wake>) -> std::io::Result<()> {
 /// grants for sessions without a uuid id (a person's shell) never leave.
 pub fn report_wakes(trpc: &api::TrpcClient) {
     let dir = queue_dir();
-    let Ok(wakes) = take_wakes(&dir) else { return };
+    let mut wakes = std::mem::take(&mut *UNREPORTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+    match take_wakes(&dir) {
+        Ok(mut taken) => wakes.append(&mut taken),
+        Err(err) if err.kind() == std::io::ErrorKind::TimedOut => {
+            log::warn!("lane queue: {} held over {}s: its grants wait for the next beat", dir.join("queue.lock").display(), BEAT_WAIT.as_secs());
+        }
+        Err(_) => {}
+    }
     let grants: Vec<api::devices::LaneGrant> = wakes
         .iter()
         .filter(|wake| uuid::Uuid::parse_str(&wake.session_id).is_ok())
@@ -244,7 +309,10 @@ pub fn report_wakes(trpc: &api::TrpcClient) {
         Ok(woken) => log::info!("lane queue: {} grant(s) reported, {} session(s) woken", grants.len(), woken.len()),
         Err(err) => {
             log::warn!("lane queue: reporting {} grant(s) failed, retrying next beat: {err}", grants.len());
-            let _ = requeue_wakes(&dir, wakes);
+            if let Err(err) = requeue_wakes(&dir, wakes.clone()) {
+                log::warn!("lane queue: the grants stay in memory for the next beat: {err}");
+                UNREPORTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).extend(wakes);
+            }
         }
     }
 }
@@ -328,7 +396,7 @@ pub fn doctor_lanes(state: &LaneState) -> Vec<crate::device_doctor::DoctorLane> 
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn temp(tag: &str) -> PathBuf {
@@ -410,6 +478,35 @@ mod tests {
         assert!(take_wakes(&dir).unwrap().is_empty(), "taken once");
         requeue_wakes(&dir, wakes.clone()).unwrap();
         assert_eq!(take_wakes(&dir).unwrap(), wakes);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Holds `dir`'s `queue.lock` the way a `lane` command does.
+    pub(crate) fn hold_lock(dir: &Path) -> std::fs::File {
+        std::fs::create_dir_all(dir).unwrap();
+        let held = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("queue.lock")).unwrap();
+        held.lock().unwrap();
+        held
+    }
+
+    /// #EXP-2868: a `lane` command holding the lock never holds the beat:
+    /// it gives up after [`BEAT_WAIT`] and the doctor keeps the last lanes.
+    #[test]
+    fn the_beat_never_waits_on_a_held_lock_past_its_limit() {
+        let dir = temp("held");
+        let build = std::env::temp_dir();
+        let before = beat_lanes(&dir, &build).expect("lanes while free");
+        let held = hold_lock(&dir);
+        let started = Instant::now();
+        let err = tick_within(&dir, &build, Some(Duration::from_millis(200))).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+        assert!(started.elapsed() < Duration::from_secs(2), "gave up on time: {:?}", started.elapsed());
+        assert!(take_wakes(&dir).is_err_and(|err| err.kind() == std::io::ErrorKind::TimedOut));
+        let started = Instant::now();
+        assert_eq!(beat_lanes(&dir, &build), Some(before), "the last lanes ride");
+        assert!(started.elapsed() < BEAT_WAIT + Duration::from_secs(2), "beat waited {:?}", started.elapsed());
+        drop(held);
+        assert!(tick_within(&dir, &build, Some(BEAT_WAIT)).is_ok(), "free again");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

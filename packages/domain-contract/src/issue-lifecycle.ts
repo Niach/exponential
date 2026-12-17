@@ -111,7 +111,8 @@ export function prLinks(input: PrLinksInput): { link: string[]; close: string[] 
     ...new Set(
       [
         ...(input.issueIds ?? []),
-        ...(branch ? [branch] : []),
+        // #FEED-396: the branch ident is a default like the share.
+        ...(branch && !input.issueIds ? [branch] : []),
         ...splitTitlePrefix(input.title).idents,
         ...closingIdentifiers(input.body),
         ...(input.issueIds ? [] : input.share),

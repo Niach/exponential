@@ -793,6 +793,35 @@ fn create_worktree_keeps_a_parked_dirty_worktree_for_a_resume() {
     assert_eq!(carried_branch(&dir.0.join("nowhere"), branch), None);
 }
 
+/// #FEED-404: a stray `refs/remotes/<branch>` makes `rev-parse --abbrev-ref`
+/// answer `heads/<branch>`; the head is still the plain branch, a row that
+/// recorded the `heads/` form follows back to it on the next resume.
+#[test]
+fn worktree_head_ignores_an_ambiguous_remote_ref() {
+    let dir = temp_dir("ambiguous-head");
+    let origin = seed_origin(&dir.0);
+    let repos_root = dir.0.join("repos");
+    let clone = clone_path(&repos_root, "acme/web");
+    fs::create_dir_all(clone.parent().unwrap()).unwrap();
+    git(&dir.0, &["clone", "--quiet", origin.to_str().unwrap(), clone.to_str().unwrap()]);
+    let url = TokenUrl::new("acme/web", "ghs_dead");
+    let branch = "exp/EXP-2782";
+    let worktree = create_worktree(&clone, branch, "origin/main", &url).unwrap();
+    git(&worktree, &["update-ref", "refs/remotes/exp/EXP-2782", "HEAD"]);
+    let abbrev = Command::new("git")
+        .args(["rev-parse", "--abbrev-ref", "HEAD"])
+        .current_dir(&worktree)
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&abbrev.stdout).trim(), "heads/exp/EXP-2782");
+
+    assert_eq!(worktree_head(&worktree).as_deref(), Some(branch));
+    assert_eq!(carried_branch(&worktree, branch), None);
+    assert_eq!(carried_branch(&worktree, "heads/exp/EXP-2782").as_deref(), Some(branch));
+    git(&worktree, &["checkout", "--quiet", "--detach"]);
+    assert_eq!(worktree_head(&worktree), None);
+}
+
 /// A clone of a fresh origin plus the url, for the leftover tests.
 fn leftover_clone(tag: &str) -> (TempDir, PathBuf, TokenUrl) {
     let dir = temp_dir(tag);
