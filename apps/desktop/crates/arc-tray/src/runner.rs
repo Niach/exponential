@@ -74,10 +74,11 @@ pub struct Runner {
     presses: flume::Sender<Value>,
 }
 
-/// Starts it; `on` hears every state, then `None` once it ended.
-pub fn start(on: impl Fn(Option<Value>) + Send + 'static) -> std::io::Result<Runner> {
+/// Starts it; `on` hears every state, then `None` once it ended. `hidden`:
+/// nobody opened the app just now, so no setup by itself.
+pub fn start(hidden: bool, on: impl Fn(Option<Value>) + Send + 'static) -> std::io::Result<Runner> {
     let mut command = Command::new(exe());
-    command.arg("__tray").stdin(Stdio::piped()).stdout(Stdio::piped());
+    command.arg("__tray").args(hidden.then_some("--hidden")).stdin(Stdio::piped()).stdout(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;

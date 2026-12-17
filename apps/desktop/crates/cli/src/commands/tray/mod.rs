@@ -66,12 +66,16 @@ enum Event {
     Failed(Setup),
 }
 
-pub fn run() -> CommandResult {
+/// `--hidden`: the system started the app, not the person.
+pub fn run(args: &[String]) -> CommandResult {
+    let hidden = args.iter().any(|arg| arg == "--hidden");
     let data_dir = context::data_dir();
     std::fs::create_dir_all(&data_dir).with_context(|| format!("create {}", data_dir.display()))?;
     let lock = std::fs::File::create(data_dir.join(LOCK)).context("open the tray's lock")?;
     if lock.try_lock().is_err() {
-        std::fs::write(data_dir.join(FRONT), "").context("ask the running app to the front")?;
+        if !hidden {
+            std::fs::write(data_dir.join(FRONT), "").context("ask the running app to the front")?;
+        }
         print_line(&json!({"already": true}));
         return Ok(ExitCode::SUCCESS);
     }
@@ -90,7 +94,7 @@ pub fn run() -> CommandResult {
     }
     let mut tray = Tray::new(data_dir, tx);
     // Nothing connected yet: the app's first start is the setup.
-    if tray.entry().is_none() {
+    if !hidden && tray.entry().is_none() {
         tray.pair();
     }
     print_line(&json!({"package": ui::package()}));

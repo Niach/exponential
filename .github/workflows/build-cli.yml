@@ -84,6 +84,8 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then export CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed; fi
+          # A clean Windows has no Visual C++ runtime: it is linked in.
+          if [ "$RUNNER_OS" = "Windows" ]; then export RUSTFLAGS="-C target-feature=+crt-static"; fi
           cargo build --release --locked --manifest-path apps/desktop/Cargo.toml \
             -p exp-cli --target ${{ matrix.target }}
           if [ "$RUNNER_OS" = "Windows" ]; then
@@ -107,6 +109,14 @@ jobs:
         run: |
           cargo build --release --locked --manifest-path apps/desktop/Cargo.toml \
             -p eui-shot --bin exponential-shot --target ${{ matrix.target }}
+      # #EXP-2808: the ARC tray app, gpui too, so also on its own.
+      - name: Build the ARC tray app
+        if: runner.os != 'macOS'
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then export RUSTFLAGS="-C target-feature=+crt-static"; fi
+          cargo build --release --locked --manifest-path apps/desktop/Cargo.toml \
+            -p arc-tray --target ${{ matrix.target }}
       - name: Collect debug files
         id: dif
         shell: bash
@@ -132,6 +142,14 @@ jobs:
           mkdir -p dist
           cp "$out/exponential.exe" "dist/exponential-${{ matrix.target }}.exe"
           cp "$out/exponential-service.exe" "dist/exponential-service-${{ matrix.target }}.exe"
+          # ARC-Setup.exe: the tray app with both.
+          [ -x "C:/Program Files (x86)/NSIS/makensis.exe" ] || choco install nsis -y --no-progress
+          mkdir -p arc
+          cp "$out/arc-tray.exe" arc/ARC.exe
+          cp "$out/exponential.exe" "$out/exponential-service.exe" arc/
+          "C:/Program Files (x86)/NSIS/makensis.exe" -V2 -DVERSION=${{ steps.ver.outputs.version }} \
+            "-DBIN=$(cygpath -w "$PWD/arc")" "-DOUT=$(cygpath -w "$PWD/dist/ARC-Setup.exe")" \
+            apps/desktop/crates/arc-tray/packaging/arc.nsi
       - name: Stage asset
         if: runner.os != 'Windows'
         shell: bash
@@ -152,6 +170,16 @@ jobs:
             codesign -s - -f "$shot"
           fi
           cp "$shot" "dist/exponential-shot-${{ matrix.target }}"
+      - name: Package ARC for Linux (.deb, .rpm)
+        if: runner.os == 'Linux'
+        env:
+          REQUIRE_RPM: 1
+        run: |
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y rpm
+          out="apps/desktop/target/${{ matrix.target }}/release"
+          strip "$out/arc-tray"
+          target="${{ matrix.target }}"
+          apps/desktop/crates/arc-tray/packaging/pack-linux.sh "$out" dist "${{ steps.ver.outputs.version }}" "${target%%-*}"
       - uses: actions/upload-artifact@v4
         with:
           name: exp-cli-${{ matrix.target }}
@@ -178,6 +206,9 @@ jobs:
           for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin; do
             [ -f "dist/exponential-$target" ] || { echo "missing exponential-$target" >&2; exit 1; }
             [ -f "dist/exponential-shot-$target" ] || { echo "missing exponential-shot-$target" >&2; exit 1; }
+          done
+          for file in ARC-x86_64.deb ARC-x86_64.rpm ARC-aarch64.deb ARC-aarch64.rpm; do
+            [ -f "dist/$file" ] || { echo "missing $file" >&2; exit 1; }
           done
           [ -f dist/exponential-x86_64-pc-windows-msvc.exe ] || echo "::warning::this release has no Windows build"
       # Apache-2.0 section 4: a bare binary has no bundle to carry the
