@@ -130,6 +130,8 @@ fn print_line(line: &Value) {
 
 struct Tray {
     data_dir: PathBuf,
+    /// This computer's.
+    name: String,
     tx: flume::Sender<Event>,
     setup: Option<Setup>,
     info: Option<Info>,
@@ -168,6 +170,7 @@ impl Tray {
         let _ = ask.send(true);
         Tray {
             data_dir,
+            name: computer_name(),
             tx,
             setup: None,
             info: None,
@@ -210,7 +213,7 @@ impl Tray {
             self.starting = None;
         }
         let mut computer = Computer {
-            name: api::users::hostname(),
+            name: self.name.clone(),
             version: crate::cli_version().to_string(),
             paired: entry.is_some(),
             running: up || self.starting.is_some_and(|since| since.elapsed() < START_GRACE),
@@ -516,13 +519,26 @@ fn trouble(title: &str, connect: bool) -> Setup {
     Setup::Trouble { title: title.into(), connect }
 }
 
+/// The name the person gave this computer, else its network name.
+fn computer_name() -> String {
+    #[cfg(target_os = "macos")]
+    if let Ok(said) = std::process::Command::new("/usr/sbin/scutil").args(["--get", "ComputerName"]).output() {
+        let name = String::from_utf8_lossy(&said.stdout).trim().to_string();
+        if said.status.success() && !name.is_empty() {
+            return name;
+        }
+    }
+    let host = api::users::hostname();
+    host.strip_suffix(".local").map_or(host.clone(), str::to_string)
+}
+
 fn arc_entry(data_dir: &Path) -> Option<Entry> {
     let registry = Registry::load(data_dir).map_err(|err| log::warn!("tray: {err}")).ok()??;
     registry.backends.into_iter().find(|entry| entry.kind == "arc")
 }
 
 fn pair(data_dir: &Path, stopped: oneshot::Receiver<()>, on_progress: impl FnMut(Progress)) -> Result<Offered, String> {
-    let args = AddArgs { name: api::users::hostname(), timeout: Duration::from_secs(u64::from(u32::MAX)), ..AddArgs::parse(&[])? };
+    let args = AddArgs { name: computer_name(), timeout: Duration::from_secs(u64::from(u32::MAX)), ..AddArgs::parse(&[])? };
     let stop = async {
         let _ = stopped.await;
     };

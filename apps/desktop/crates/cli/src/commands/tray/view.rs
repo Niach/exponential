@@ -233,6 +233,12 @@ pub fn tray(computer: &Computer, info: Option<&Info>) -> Value {
     let exponential = email(Who::Exponential.id());
     let accounts = !computer.paired && !exponential.is_empty();
     let mood = if !computer.paired || (computer.paired && !computer.running) { "asleep" } else { "idle" };
+    // Not signed in = no row, rather than an empty one nobody sees.
+    let accounts: Vec<Value> = if accounts {
+        vec![json!({"id": "exponential", "title": "Exponential", "detail": exponential, "value": if computer.running { "Running" } else { "" }, "icon": "logo"})]
+    } else {
+        Vec::new()
+    };
     json!({
         "pip": format!("asset:pip-{mood}"),
         "name": computer.name,
@@ -252,8 +258,8 @@ pub fn tray(computer: &Computer, info: Option<&Info>) -> Value {
         "phones": phones,
         "hasOptions": !options.is_empty(),
         "options": options,
-        "hasAccounts": accounts,
-        "accounts": [{"id": "exponential", "title": "Exponential", "detail": exponential, "value": if computer.running { "Running" } else { "" }, "icon": "logo"}],
+        "hasAccounts": !accounts.is_empty(),
+        "accounts": accounts,
     })
 }
 
