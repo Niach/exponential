@@ -955,6 +955,45 @@ fn the_password_prompt_hands_the_password_to_its_requester_alone() {
     environment_and_journal(&r, &["fake-1"]);
 }
 
+/// #EDE-322: the display changes under the armed password prompt: it stays,
+/// waits for the next Ctrl+Alt+Delete and takes no key until then.
+#[test]
+#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+fn the_password_prompt_waits_for_the_chord_again_after_a_display_change() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let r = rig();
+    let out = r.dir.path().join("password");
+    start_asker(&r.h, &Plan { mode: "password".into(), requests: vec![password_frame(1)], out: out.clone() });
+    unarmed(&r);
+    for (what, change) in [
+        ("scale", ede_protocol::OutputSet { scale: Some(1.5), ..Default::default() }),
+        ("rotation", ede_protocol::OutputSet { transform: Some("180".into()), ..Default::default() }),
+    ] {
+        chord(&r.h);
+        assert!(secret_armed(&r.h), "{what}: the chord did not arm it");
+        r.h.ipc().set_output_with("HEADLESS-1", &change).unwrap();
+        assert!(!secret_armed(&r.h), "{what}: still armed where it is now");
+        assert!(r.h.with(|ede| ede.secret_prompt_up()), "{what}: the typed prompt went");
+        unarmed(&r);
+        for key in [KEY_F, KEY_A] {
+            tap(&r.h, key);
+        }
+        assert!(lines(&out).is_empty(), "{what}: a key reached it unarmed: {:?}", lines(&out));
+    }
+    // Upright at scale 1 again (one more change: unarmed again), then the
+    // person's chord, their keys and their click on Merge.
+    r.h.ipc().set_output_with("HEADLESS-1", &ede_protocol::OutputSet { scale: Some(1.0), transform: Some("normal".into()), ..Default::default() }).unwrap();
+    assert!(!secret_armed(&r.h));
+    let empty = settled(&r);
+    let bounds = card(&r.before, &empty);
+    for key in [KEY_K, KEY_E] {
+        tap(&r.h, key);
+    }
+    let typed = unarmed(&r);
+    click(&r.h, inside(bounds), last_button(&typed, bounds));
+    assert_eq!(wait_lines(&out, 1)[0], "merge:ke", "exactly what was typed after the last chord");
+}
+
 /// A request whose digest is not its content's, and one with a name that
 /// writes its own lines (a digest over it, but the display rule refuses
 /// it), show nothing: each prompt ends and the asker reads no answer.
