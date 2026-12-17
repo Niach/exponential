@@ -674,6 +674,9 @@ pub enum DenyReason {
     ArgumentsTooLarge,
     /// The arguments about to be sent are not those the person allowed.
     ArgumentsChanged,
+    /// The agent's tree has read outside content since its grant was made:
+    /// the grant is not ridden; the person is asked again.
+    ReadSinceGranted,
     /// The caller's word when no policy or sealed prompt can be reached to
     /// ask (another platform, no eDE): never returned by the policy, and
     /// not [`DenyReason::PersonDenied`].
@@ -723,6 +726,7 @@ impl DenyReason {
             Self::ArgumentsTooLarge => "arguments_too_large",
             Self::ArgumentsChanged => "arguments_changed",
             Self::NoConfirmationPossible => "no_confirmation_possible",
+            Self::ReadSinceGranted => "read_since_granted",
         }
     }
 
@@ -770,6 +774,7 @@ impl DenyReason {
             Self::ArgumentsTooLarge => "The call's content is too large to show the person.",
             Self::ArgumentsChanged => "The call's content changed after the person allowed it.",
             Self::NoConfirmationPossible => "The person cannot be asked on this device.",
+            Self::ReadSinceGranted => "The agent has read outside content since this was allowed; the person is asked again.",
         }
     }
 }
@@ -869,6 +874,10 @@ pub enum PromptSubject {
         readable: Readable,
         /// SHA-256 of the payload (the data to sign, the passkey request).
         payload_sha256: Option<String>,
+        /// What the agent's tree has read ([`Facts`]); absent when nothing:
+        /// a prompt without them hashes as before.
+        #[serde(skip_serializing_if = "Facts::is_empty")]
+        facts: Facts,
     },
     Change {
         change: Change,
@@ -1250,7 +1259,7 @@ struct Ticket {
 }
 
 enum TicketKind {
-    Use { consumer: Consumer, request: Request, item: ItemInfo },
+    Use { consumer: Consumer, request: Request, item: ItemInfo, labels: BTreeSet<Label> },
     Change { change: Change },
     Act { consumer: Consumer, request: ActRequest, labels: BTreeSet<Label>, per_call: bool },
 }
@@ -1293,6 +1302,9 @@ pub struct Policy {
     grants: Vec<Grant>,
     /// `once` approvals waiting for their one use: never lookup candidates.
     once: Vec<Grant>,
+    /// The labels a session's or a once grant was made under (absent =
+    /// none: a standing grant, made in Keys, never has any).
+    made_under: std::collections::BTreeMap<GrantId, BTreeSet<String>>,
     /// Action grants (`session`): memory only, like `grants`.
     act_grants: Vec<ActGrant>,
     /// Action `once` approvals, each for one call's arguments.
@@ -1322,7 +1334,7 @@ impl Policy {
         standing.claim(&store_key).map_err(|_| DenyReason::StoreUnavailable)?;
         let key = random()?;
         let id = random()?;
-        let policy = Self { catalog, settings, standing, audit, key, id, grants: Vec::new(), once: Vec::new(), act_grants: Vec::new(), act_once: Vec::new(), confirm_irreversible: CONFIRM_IRREVERSIBLE_PER_CALL, tickets: Vec::new(), ended: BTreeSet::new(), high: 0, started: false, epoch: 0, epoch_reason: DenyReason::ClockJump, store_key };
+        let policy = Self { catalog, settings, standing, audit, key, id, grants: Vec::new(), once: Vec::new(), made_under: Default::default(), act_grants: Vec::new(), act_once: Vec::new(), confirm_irreversible: CONFIRM_IRREVERSIBLE_PER_CALL, tickets: Vec::new(), ended: BTreeSet::new(), high: 0, started: false, epoch: 0, epoch_reason: DenyReason::ClockJump, store_key };
         Ok((policy, SealedSeat { key }))
     }
 
@@ -1368,19 +1380,26 @@ impl Policy {
     /// Decides one request of `consumer`. Both come from the channel, never
     /// from the request: `consumer` and `spaces`, the spaces that belong to
     /// it now (a `fill` into any other is denied).
-    pub fn decide(&mut self, consumer: &Consumer, spaces: &BTreeSet<SpaceId>, request: Request, now: Now) -> Decision {
+    ///
+    /// `labels` = what the consumer's tree has read (an agent session's;
+    /// from the channel, never the request). They only ever make the policy
+    /// ask MORE (#EXP-2791, the Assistant's decision of 2026-12-16): a
+    /// session holding a label a grant was not made under does not ride
+    /// that grant for any use (a login, a code, a fill, a signature, a
+    /// passkey); the prompt says what it has read. No label proves nothing.
+    pub fn decide(&mut self, consumer: &Consumer, spaces: &BTreeSet<SpaceId>, labels: &BTreeSet<Label>, request: Request, now: Now) -> Decision {
         let now = self.clock(now);
         if let Err(reason) = self.sweep(now) {
             return Decision::Deny { reason };
         }
-        match self.judge(consumer, spaces, &request, now) {
+        match self.judge(consumer, spaces, labels, &request, now) {
             Ok(Judged::Grant(grant, item)) => Decision::Allow { grant: Allowance { grant: grant.id, lifetime: grant.lifetime, consumer: consumer.clone(), request, item, ticket: None } },
-            Ok(Judged::Ask(item)) => match self.open_use_ticket(consumer, request, item, now) {
+            Ok(Judged::Ask(item)) => match self.open_use_ticket(consumer, labels, request, item, now) {
                 Ok(ticket) => Decision::Ask { ticket },
                 Err(reason) => Decision::Deny { reason },
             },
             Err((reason, item)) => {
-                let entry = use_entry(consumer, &request, item.as_ref(), Outcome::Denied).reason(reason);
+                let entry = held(use_entry(consumer, &request, item.as_ref(), Outcome::Denied).reason(reason), consumer, labels);
                 let _ = self.audit.record(entry, now);
                 Decision::Deny { reason }
             }
@@ -1405,10 +1424,10 @@ impl Policy {
         let now = self.clock(now);
         self.sweep(now)?;
         let t = self.take_ticket(ticket, digest, Want::Use, Answer::Use(choice), proof, now)?;
-        let TicketKind::Use { consumer, request, item } = t.kind else {
+        let TicketKind::Use { consumer, request, item, labels } = t.kind else {
             unreachable!("take_ticket checked the kind")
         };
-        let entry = |outcome| use_entry(&consumer, &request, Some(&item), outcome).ticket(ticket);
+        let entry = |outcome| held(use_entry(&consumer, &request, Some(&item), outcome).ticket(ticket), &consumer, &labels);
         let allowed = match choice {
             Choice::Deny => {
                 self.audit.record(entry(Outcome::Denied).reason(DenyReason::PersonDenied), now).map_err(|_| DenyReason::LogFailed)?;
@@ -1464,6 +1483,10 @@ impl Policy {
             Lifetime::Session => self.grants.push(grant.clone()),
             Lifetime::Once => self.once.push(grant.clone()),
         }
+        // The grant is made under what the tree had read when it asked.
+        if consumer.session().is_some() && !labels.is_empty() {
+            self.made_under.insert(id, labels.iter().map(|l| l.source().to_owned()).collect());
+        }
         let allowance = Allowance { grant: id, lifetime, consumer, request, item, ticket: Some(ticket) };
         Ok(Approval::Granted { grant, allowance })
     }
@@ -1473,7 +1496,9 @@ impl Policy {
     /// channel), the item, the setting and the grant are looked up again;
     /// then the log line is written and synced (`allowed`, or `spent` for a
     /// `once`, which is gone after this). Only then is there a [`Cleared`].
-    pub fn confirm_use(&mut self, allowance: Allowance, spaces: &BTreeSet<SpaceId>, now: Now) -> Result<Cleared, DenyReason> {
+    /// `labels` = what the tree has read NOW: one read since the grant was
+    /// made stops it ([`DenyReason::ReadSinceGranted`]).
+    pub fn confirm_use(&mut self, allowance: Allowance, spaces: &BTreeSet<SpaceId>, labels: &BTreeSet<Label>, now: Now) -> Result<Cleared, DenyReason> {
         let now = self.clock(now);
         let Allowance { grant: grant_id, lifetime, consumer, request, item, ticket } = allowance;
         let checked = self.sweep(now).and_then(|_| {
@@ -1505,10 +1530,13 @@ impl Policy {
             if request.operation == Operation::Reveal && !consumer.is_person() {
                 return Err(DenyReason::RevealPersonOnly);
             }
+            if !self.rides(&consumer, labels, &grant.id) {
+                return Err(DenyReason::ReadSinceGranted);
+            }
             Ok(())
         });
         let base = |outcome| {
-            let e = use_entry(&consumer, &request, Some(&item), outcome).lifetime(lifetime).grant(grant_id);
+            let e = held(use_entry(&consumer, &request, Some(&item), outcome).lifetime(lifetime).grant(grant_id), &consumer, labels);
             match ticket {
                 Some(t) => e.ticket(t),
                 None => e,
@@ -1830,7 +1858,18 @@ impl Policy {
         Ok(Setting::Ask)
     }
 
-    fn judge(&self, consumer: &Consumer, spaces: &BTreeSet<SpaceId>, request: &Request, now: Now) -> Result<Judged, (DenyReason, Option<ItemInfo>)> {
+    /// Whether `consumer`, holding `labels`, rides grant `id`: a session
+    /// only when every label it holds was held when the grant was made.
+    /// Packages and the person hold no labels.
+    fn rides(&self, consumer: &Consumer, labels: &BTreeSet<Label>, id: &GrantId) -> bool {
+        if consumer.session().is_none() || labels.is_empty() {
+            return true;
+        }
+        let under = self.made_under.get(id);
+        labels.iter().all(|l| under.is_some_and(|u| u.contains(l.source())))
+    }
+
+    fn judge(&self, consumer: &Consumer, spaces: &BTreeSet<SpaceId>, labels: &BTreeSet<Label>, request: &Request, now: Now) -> Result<Judged, (DenyReason, Option<ItemInfo>)> {
         if request.operation.is_managing() {
             return Err((DenyReason::NotAUse, None));
         }
@@ -1885,16 +1924,16 @@ impl Policy {
         };
         // Standing first, then session. A `once` approval is never a
         // candidate: it is its own allowance, for its own request.
-        let candidates: Vec<&Grant> = standing.iter().filter(|g| g.lifetime == Lifetime::Standing).chain(self.grants.iter().filter(|g| g.lifetime == Lifetime::Session)).filter(|g| g.live(now.tick) && g.covers(consumer, &request.item, op, &request.destination)).collect();
+        let candidates: Vec<&Grant> = standing.iter().filter(|g| g.lifetime == Lifetime::Standing).chain(self.grants.iter().filter(|g| g.lifetime == Lifetime::Session)).filter(|g| g.live(now.tick) && g.covers(consumer, &request.item, op, &request.destination) && self.rides(consumer, labels, &g.id)).collect();
         match candidates.first() {
             Some(g) => Ok(Judged::Grant((*g).clone(), item)),
             None => Ok(Judged::Ask(item)),
         }
     }
 
-    fn open_use_ticket(&mut self, consumer: &Consumer, request: Request, item: ItemInfo, now: Now) -> Result<Prompt, DenyReason> {
+    fn open_use_ticket(&mut self, consumer: &Consumer, labels: &BTreeSet<Label>, request: Request, item: ItemInfo, now: Now) -> Result<Prompt, DenyReason> {
         let deny = |this: &mut Self, reason: DenyReason, request: &Request, item: &ItemInfo| {
-            let _ = this.audit.record(use_entry(consumer, request, Some(item), Outcome::Denied).reason(reason), now);
+            let _ = this.audit.record(held(use_entry(consumer, request, Some(item), Outcome::Denied).reason(reason), consumer, labels), now);
             Err(reason)
         };
         if self.tickets.iter().filter(|t| t.consumer() == *consumer).count() >= MAX_PENDING {
@@ -1907,14 +1946,15 @@ impl Policy {
             destination: request.destination.clone(),
             readable: request.operation.readable(),
             payload_sha256: (!request.payload.is_empty()).then(|| to_hex(&Sha256::digest(&request.payload))),
+            facts: Facts::of(consumer, labels),
         };
         let prompt = match self.new_prompt(subject, now) {
             Ok(p) => p,
             Err(reason) => return deny(self, reason, &request, &item),
         };
         // Logged before the prompt exists: no line, no prompt.
-        self.audit.record(use_entry(consumer, &request, Some(&item), Outcome::Asked).ticket(prompt.ticket), now).map_err(|_| DenyReason::LogFailed)?;
-        self.tickets.push(Ticket { prompt: prompt.clone(), created: now.tick, expires: now.tick.saturating_add(ticks(TICKET_TTL)), kind: TicketKind::Use { consumer: consumer.clone(), request, item } });
+        self.audit.record(held(use_entry(consumer, &request, Some(&item), Outcome::Asked).ticket(prompt.ticket), consumer, labels), now).map_err(|_| DenyReason::LogFailed)?;
+        self.tickets.push(Ticket { prompt: prompt.clone(), created: now.tick, expires: now.tick.saturating_add(ticks(TICKET_TTL)), kind: TicketKind::Use { consumer: consumer.clone(), request, item, labels: labels.clone() } });
         Ok(prompt)
     }
 
@@ -1971,7 +2011,7 @@ impl Policy {
 
     fn log_ticket_end(&mut self, t: &Ticket, outcome: Outcome, reason: DenyReason, now: Now) -> Result<(), DenyReason> {
         let entry = match &t.kind {
-            TicketKind::Use { consumer, request, item } => use_entry(consumer, request, Some(item), outcome),
+            TicketKind::Use { consumer, request, item, labels } => held(use_entry(consumer, request, Some(item), outcome), consumer, labels),
             TicketKind::Change { change } => change_entry(&Consumer::person(), change, None, outcome),
             TicketKind::Act { consumer, request, labels, per_call } => act_entry(consumer, request, labels, *per_call, outcome),
         };
@@ -2062,6 +2102,56 @@ fn log_item(item: &ItemInfo) -> LogItem {
 /// when it is not display-safe (a refused 1 MB field is not a 1 MB line).
 fn logged(s: &str) -> String {
     shown_text(s).0
+}
+
+/// `entry` with the labels a session holds (none written for anyone else
+/// or when it holds none).
+fn held(mut entry: Entry, consumer: &Consumer, labels: &BTreeSet<Label>) -> Entry {
+    if consumer.session().is_some() && !labels.is_empty() {
+        entry.labels = Some(labels.iter().map(Label::as_line).collect());
+    }
+    entry
+}
+
+/// What an agent's tree has read, as a prompt shows it: the sources,
+/// escaped, sorted, at most [`MAX_FACTS`], and a count of the rest. The
+/// prompt says "Messages it has read in these apps can steer it".
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Facts {
+    pub sources: Vec<String>,
+    #[serde(default)]
+    pub more: u32,
+    /// A source had to be escaped or cut.
+    #[serde(default)]
+    pub marked: bool,
+}
+
+impl Facts {
+    /// A session's labels (nobody else's).
+    pub fn of(consumer: &Consumer, labels: &BTreeSet<Label>) -> Self {
+        if consumer.session().is_none() {
+            return Self::default();
+        }
+        let mut marked = false;
+        let mut sources: Vec<String> = labels
+            .iter()
+            .map(|l| {
+                let (t, m) = shown_text(l.source());
+                marked |= m;
+                t
+            })
+            .collect();
+        sources.sort();
+        sources.dedup();
+        let more = sources.len().saturating_sub(MAX_FACTS) as u32;
+        sources.truncate(MAX_FACTS);
+        Self { sources, more, marked }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.sources.is_empty() && self.more == 0
+    }
 }
 
 fn use_entry(consumer: &Consumer, request: &Request, item: Option<&ItemInfo>, outcome: Outcome) -> Entry {

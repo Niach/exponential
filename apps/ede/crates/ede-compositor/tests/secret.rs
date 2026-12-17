@@ -522,7 +522,7 @@ fn frame(subject: PromptSubject, n: u32, of: u32) -> serde_json::Value {
 }
 
 fn use_(consumer: Consumer, item: ShownItem, operation: Operation, destination: Destination, payload: Option<&str>) -> PromptSubject {
-    PromptSubject::Use { consumer, item, operation, destination, readable: operation.readable(), payload_sha256: payload.map(String::from) }
+    PromptSubject::Use { consumer, item, operation, destination, readable: operation.readable(), payload_sha256: payload.map(String::from), facts: Default::default() }
 }
 
 fn agent_fill() -> PromptSubject {

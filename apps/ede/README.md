@@ -599,11 +599,18 @@ anything from this change.
   `other` op may be shown shortened: that rests on the package's
   declaration, which the prompt states. A refusal's own audit line is best effort: the
   call is refused even when its line could not be written.
-- **Open, not in this change:** a session tree holding an untrusted label
-  that rides grants made before the label for secret uses (`use:login`,
-  `use:totp`, fills, and also `sign` and passkeys per the Assistant's
-  provisional decision). This is a second, separate change; the secret-use
-  paths are untouched here.
+- **Secret uses ask again after outside text** (`packages/ede/fixtures/secrets-reask.json`):
+  `decide` and `confirm_use` take the labels the agent's tree holds (from
+  the channel). A session holding a label rides a grant only when every
+  label it holds was held when the grant was made. Otherwise the person is
+  asked again, for logins, one-time codes, fills, signatures and passkeys
+  alike, and the prompt says which apps it has read. "Always allow" (made
+  in Keys, under no label) covers only trees that read nothing. Labels only
+  ever make the policy ask more; a read between the decision and the use
+  refuses it (`read_since_granted`). **What this does not do:** it does
+  not take back a value handed over before the read, and labels are only
+  as complete as the mount records them (Bash and web reads are never
+  labelled, so no label proves nothing).
 
 ## Tier B: `exponential-sealed` (#EDE-17)
 

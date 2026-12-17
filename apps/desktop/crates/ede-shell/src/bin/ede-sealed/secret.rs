@@ -657,7 +657,7 @@ pub fn approve_data(prompt: &ShownPrompt, position: Option<Position>, target: Op
         lines.push(json!({"id": id, "label": label, "value": value, "mark": mark}));
     };
     let (who, detail, ask, item, goes_text, readable) = match &prompt.subject {
-        ShownSubject::Use { consumer, item, operation, destination, readable, payload_sha256 } => {
+        ShownSubject::Use { consumer, item, operation, destination, readable, payload_sha256, facts } => {
             let actor = actor(consumer);
             let (who, detail) = match consumer {
                 ShownConsumer::Session { id } => ("Agent session", iso(id)),
@@ -692,6 +692,15 @@ pub fn approve_data(prompt: &ShownPrompt, position: Option<Position>, target: Op
             }
             if let Some(hash) = payload_sha256 {
                 line(if *operation == Operation::Sign { "Data to sign (SHA-256)" } else { "Request (SHA-256)" }, hash);
+            }
+            // #EXP-2791: the agent's tree has read outside text since (the
+            // policy asks again); the fact line names where, each source on
+            // its own line.
+            for (i, source) in facts.sources.iter().enumerate() {
+                line(if i == 0 { sealed::act_words::FACT } else { "" }, source);
+            }
+            if facts.more > 0 {
+                line(sealed::act_words::MORE_READ, &facts.more.to_string());
             }
             (who, detail, wants(*operation).to_string(), Some(item), goes(destination, actor).to_string(), readable_line(*readable, actor))
         }
@@ -804,6 +813,7 @@ mod tests {
             destination,
             readable: Readable::Value,
             payload_sha256: None,
+            facts: Default::default(),
         };
         let mut p = Prompt { ticket: TicketId([1; 32]), subject, nonce: Nonce([2; 32]), expires: UnixTime(1), digest: Digest([0; 32]) };
         p.digest = p.compute_digest();
@@ -889,6 +899,26 @@ mod tests {
         assert!(lines.contains(&("".into(), "".into(), "".into())), "a blank line of the message stays blank");
         assert_eq!(lines.last().unwrap(), &(sealed::act_words::SCOPE_LABEL.into(), iso(sealed::act_words::PER_CALL), "".into()));
         assert_eq!((data["offer"]["once"].as_bool(), data["offer"]["session"].as_bool(), data["offer"]["standing"].as_bool()), (Some(true), Some(false), Some(false)));
+    }
+
+    /// #EXP-2791: a secret use asked again after the agent's tree read
+    /// outside text names where, under the fact line, each on its own line.
+    #[test]
+    fn a_use_after_outside_text_names_what_it_read() {
+        let mut p = prompt(session(), Destination::Pipe);
+        if let ShownSubject::Use { facts, .. } = &mut p.subject {
+            *facts = ede_secrets::policy::Facts { sources: vec!["chat-wrapper".into(), "mail-wrapper".into()], more: 2, marked: false };
+        }
+        let lines = lines(&approve_data(&p, None, None));
+        assert!(lines.contains(&(sealed::act_words::FACT.into(), iso("chat-wrapper"), "".into())));
+        assert!(lines.contains(&("".into(), iso("mail-wrapper"), "".into())));
+        assert!(lines.contains(&(sealed::act_words::MORE_READ.into(), iso("2"), "".into())));
+        let clean = lines_of_clean();
+        assert!(!clean.iter().any(|l| l.0 == sealed::act_words::FACT), "nothing read, no fact line");
+    }
+
+    fn lines_of_clean() -> Vec<(String, String, String)> {
+        lines(&approve_data(&prompt(session(), Destination::Pipe), None, None))
     }
 
     /// Review W1: an app's id never becomes the heading: "You", "Keys" and
