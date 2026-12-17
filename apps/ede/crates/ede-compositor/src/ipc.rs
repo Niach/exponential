@@ -1021,6 +1021,11 @@ impl Ede {
                 json(serde_json::Value::Null)
             }
             Request::ReloadConfig => {
+                // #EDE-322 (read): nor through the config file (the output
+                // settings it holds); the next reload or a hotplug applies them.
+                if self.sealed_prompt_kind() == Some(crate::virtual_input::Prompt::Press) {
+                    return Err(fail(ErrorCode::Conflict, "a sealed prompt is open: the config is reloaded once it is answered"));
+                }
                 self.reload_config().map_err(|e| fail(ErrorCode::Invalid, &e))?;
                 json(serde_json::Value::Null)
             }

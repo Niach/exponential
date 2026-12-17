@@ -259,6 +259,7 @@ fn a_press_prompt_ends_when_its_output_changes_under_it() {
 
     let asker = raise_armed(&h, &mut root, &out);
     assert_eq!(code(root.set_output("HEADLESS-2", None, Some(2.0), None).unwrap_err()), ErrorCode::Conflict, "a program moves no output under a press prompt");
+    assert_eq!(code(root.call(ede_protocol::Request::ReloadConfig).unwrap_err()), ErrorCode::Conflict, "nor through the config file");
     // Nothing changes: its own values again, a request refused half-way.
     change(&h, "HEADLESS-1", OutputChange { scale: Some(1.0), position: Some((0, 0)), ..Default::default() }).unwrap();
     assert!(change(&h, "HEADLESS-1", OutputChange { mode: Some((640, 480, 60_000)), scale: Some(9.0), ..Default::default() }).is_err());
@@ -341,6 +342,46 @@ fn prompts_the_display_ends_in_a_row_back_their_asker_off() {
     ended(&h);
 }
 
+/// #EDE-322 (read): one change that ends several of an asker's prompts, and
+/// a second change right after, are one end of its run; the person's answer
+/// to one of its prompts ends the run.
+#[test]
+fn one_change_is_one_end_and_the_persons_answer_ends_the_run() {
+    let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
+    let h = Harness::start(Config::default(), &[(800, 600)]);
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("prompt");
+    let hold = fake::script(dir.path(), "hold", &out);
+    h.with(move |ede| ede.prompts.binary = Some(hold));
+    let mut root = h.ipc();
+    let ends = |h: &Harness| h.with(|ede| ede.prompts.display_ends.len());
+    let open = |root: &mut ede_protocol::Client| {
+        let mut asker = UnixStream::from(root.open_sealed_prompt(SealedPrompt::Consent).unwrap());
+        prompt::write_json(&mut asker, &Consent::new("Change your desktop?", "The Assistant wants to write “panel”.")).unwrap();
+        asker
+    };
+    let (_a, _b) = (open(&mut root), open(&mut root));
+    wait("the prompts never drew", || sealed_layers(&h) == 2);
+    change(&h, "HEADLESS-1", OutputChange { scale: Some(1.5), ..Default::default() }).unwrap();
+    change(&h, "HEADLESS-1", OutputChange { scale: Some(1.0), ..Default::default() }).unwrap();
+    assert_eq!(ends(&h), 1, "two prompts and two quick changes are one end");
+    wait("the ended prompts' layers stayed", || layers(&h) == 0);
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+    let _c = open(&mut root);
+    wait("the prompt never drew", || sealed_layers(&h) == 1);
+    change(&h, "HEADLESS-1", OutputChange { scale: Some(1.5), ..Default::default() }).unwrap();
+    assert_eq!(ends(&h), 2);
+    wait("the ended prompt's layer stayed", || layers(&h) == 0);
+    std::thread::sleep(ede_compositor::prompts::DISPLAY_BACKOFF[0]);
+    // The person answers the next one: the run is over.
+    let allow = fake::script(dir.path(), "allow", &dir.path().join("allow"));
+    h.with(move |ede| ede.prompts.binary = Some(allow));
+    let fd = root.open_sealed_prompt(SealedPrompt::Consent).unwrap();
+    assert_eq!(prompt::ask(fd, br#"{"title": "t", "body": "b"}"#).unwrap().as_deref(), Some(&b"allow"[..]));
+    ended(&h);
+    assert_eq!(ends(&h), 0, "the person's answer did not end the run");
+}
+
 /// #EDE-322: a typed prompt (polkit) outlives its monitor: it shows on the
 /// one that is left, or on the next one plugged in, with the keyboard. Read:
 /// while it waits and after, no window gets a key or the keyboard, not the
@@ -385,6 +426,10 @@ fn a_typed_prompt_moves_off_an_unplugged_output() {
     assert!(h.with(|ede| ede.sealed_prompt_up()), "a prompt that waits for an output is up: the bindings path stays refused");
     typing(&h);
     assert!(held(&h), "the waiting prompt lost the keyboard");
+    // Read: still protected: a driver of the person's desk types nothing.
+    assert!(h.with(|ede| ede.keyboard_focus_protected(ede_compositor::desk::DeskId::PERSON)), "the waiting prompt is not protected");
+    let driven = h.with(|ede| ede.drive_key(ede_compositor::desk::DeskId::PERSON, (30u32 + 8).into(), KeyState::Pressed, 0, false));
+    assert!(matches!(driven, Err(ede_compositor::protected::Refused::Protected)), "a driven key reached the waiting prompt: {driven:?}");
     // A window that opens meanwhile does not take it.
     let mut late = Session::connect(h.connect());
     late.keyboard();
