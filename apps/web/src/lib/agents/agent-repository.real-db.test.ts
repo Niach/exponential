@@ -10,6 +10,9 @@ import { agents, apps, devices, repositories, sessions, teamMembers, teams } fro
 import { probeRealDb } from "@/test/real-db"
 import { agentRunner, withAgentRunner } from "@/lib/agents/runner"
 
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+
 process.env.BETTER_AUTH_SECRET ||= `agent-repository-test-secret-0123456789`
 
 const notices: Array<{ ownerId: string; title: string; body: string }> = []

@@ -917,7 +917,6 @@ export function registerNounTools(
             args: data,
             userId: user.id,
             verifiedSessionId: gates.inSession ? sessionId : null,
-            authorization: request.headers.get(`authorization`),
             access,
           })
           if (refused) return err(new Error(refused))

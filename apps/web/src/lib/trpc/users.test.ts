@@ -243,12 +243,11 @@ describe(`users — API key management on the agent's key`, () => {
     ).toContain(`key-person`)
   })
 
-  it(`a person's key and a real session still manage keys`, async () => {
-    for (const keyId of [`key-person`, undefined]) {
-      const result = await callerFor(keyId).mintPersonalApiKey({ name: `CLI` })
-      expect(result.key).toBe(`expu_raw`)
-      expect((await callerFor(keyId).listPersonalApiKeys()).keys.length).toBeGreaterThan(0)
-    }
+  it(`a person's key mints agent keys and lists keys; a real session mints personal ones`, async () => {
+    expect((await callerFor(`key-person`).mintPersonalApiKey({ name: `Agent`, purpose: `agent` })).key).toBe(`expu_raw`)
+    expect((await rejectionOf(callerFor(`key-person`).mintPersonalApiKey({ name: `CLI` }))).code).toBe(`FORBIDDEN`)
+    expect((await callerFor(undefined).mintPersonalApiKey({ name: `CLI` })).key).toBe(`expu_raw`)
+    for (const keyId of [`key-person`, undefined]) expect((await callerFor(keyId).listPersonalApiKeys()).keys.length).toBeGreaterThan(0)
     expect(h.createApiKey).toHaveBeenCalledTimes(2)
   })
 })

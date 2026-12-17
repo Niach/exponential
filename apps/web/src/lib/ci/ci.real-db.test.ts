@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { and, asc, eq, inArray, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import {
@@ -20,6 +20,9 @@ import {
 } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
 import { partialForgeForTests, setForgeForTests } from "@/lib/ecode/forge"
+
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
 
 // #EXP-1617: eCode's own CI against the real migrated Postgres: planning a
 // run from the pipeline file, dispatch as a `ci_job` command, the runner's

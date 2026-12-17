@@ -12,7 +12,7 @@ import { z } from "zod"
 import { LABEL_MAX, checkConclusionValues } from "@exp/ecode"
 import { RUNNER_DEFAULTS, RUNNER_LIMITS, RUNNER_SETTINGS_COPY, runnerUnsupported } from "@exp/domain-contract/ci-run"
 import { ciJobs, devices, repositories, type DeviceRunnerSettings, type RepositoryCiConfig } from "@/db/schema"
-import { authedProcedure, router } from "@/lib/trpc"
+import { authedProcedure, router, standingProcedure } from "@/lib/trpc"
 import { assertTeamMember } from "@/lib/team-membership"
 import { assertRepoManager } from "@/lib/trpc/repositories"
 import { forgeFor } from "@/lib/ecode/forge"
@@ -93,7 +93,7 @@ export const ciRouter = router({
       return appendLog(job, input.seq, input.text)
     }),
 
-  jobSecrets: authedProcedure.input(jobToken).mutation(async ({ input }) => {
+  jobSecrets: standingProcedure.input(jobToken).mutation(async ({ input }) => {
     const job = await runningJob(input.jobId, input.token)
     const run = await loadRunForMember(job.runId)
     const secrets = await takeJobSecrets({ jobId: job.id, token: input.token, repositoryId: run.repositoryId })
@@ -260,7 +260,7 @@ export const ciRouter = router({
       return { config: next }
     }),
 
-  setSecret: authedProcedure
+  setSecret: standingProcedure
     .input(
       z.object({
         repositoryId: z.string().uuid(),
@@ -289,14 +289,14 @@ export const ciRouter = router({
     .query(async ({ ctx, input }) => ({ targets: await actionsRunnerTargets(ctx.session.user.id, input.deviceId) })),
 
   /** #EXP-1617: a runner registration (or removal) token for one target. */
-  actionsRunnerToken: authedProcedure
+  actionsRunnerToken: standingProcedure
     .input(z.object({ deviceId: z.string().min(1).max(128), repositoryId: z.string().uuid(), kind: z.enum([`registration`, `remove`]) }))
     .mutation(async ({ ctx, input }) =>
       actionsRunnerToken({ userId: ctx.session.user.id, deviceId: input.deviceId, repositoryId: input.repositoryId, kind: input.kind })
     ),
 
   /** The device owner's runner settings (`devices.runner`). */
-  setRunner: authedProcedure
+  setRunner: standingProcedure
     .input(
       z.object({
         deviceId: z.string().min(1).max(128),

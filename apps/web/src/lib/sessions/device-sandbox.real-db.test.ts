@@ -6,6 +6,9 @@ import { apikeys, deviceKeys, devices, sessions, teamMembers, teams } from "@/db
 import { probeRealDb } from "@/test/real-db"
 import { DEVICE_SANDBOX_COPY, SANDBOX_DOCTOR_KEY } from "@exp/domain-contract/device-sandbox"
 
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+
 // #EXP-2231 (device-sandbox.json): the sandbox for shared team devices,
 // against the REAL migrated Postgres: the first share's default, who may
 // change it, the owner's hosts, and what every start stores (`sandboxed`,

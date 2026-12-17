@@ -4,7 +4,6 @@
 // that refuses the excess and posts `mcp.delete_burst_blocked` to the team
 // stream. The noun router (nouns.ts) asks before the op's handler runs, so
 // no op's own code (or a sibling change to it) can skip the guard.
-import { createHash } from "node:crypto"
 import { eq } from "drizzle-orm"
 import {
   burstAdmit,
@@ -28,14 +27,10 @@ import type { McpAccess } from "@/lib/emcp/scope"
 const windows = new Map<string, BurstState>()
 const SWEEP_AT = 1_000
 
-/** The caller key (deletes.json `burstKey`): the caller's own verified
- *  session, else the credential (a hash of its Authorization header). */
-export function deleteBurstKey(userId: string, verifiedSessionId: string | null, authorization: string | null): string {
-  if (verifiedSessionId) return `session:${verifiedSessionId}`
-  const token = authorization
-    ? createHash(`sha256`).update(authorization, `utf8`).digest(`hex`).slice(0, 16)
-    : `cookie`
-  return `user:${userId}|token:${token}`
+/** The caller's windows (deletes.json `burstKey`): the person's, and the
+ *  caller's own verified session's when the call runs inside one. */
+export function deleteBurstKeys(userId: string, verifiedSessionId: string | null): string[] {
+  return verifiedSessionId ? [`session:${verifiedSessionId}`, `user:${userId}`] : [`user:${userId}`]
 }
 
 function sweep(nowMs: number, limits: BurstLimits): void {
@@ -59,7 +54,6 @@ export interface DestructiveCallContext {
   userId: string
   /** The X-Exp-Session-Id, when it is the caller's own (`gates.inSession`). */
   verifiedSessionId: string | null
-  authorization: string | null
   access: McpAccess
   now?: number
   env?: Record<string, string | undefined>
@@ -77,11 +71,19 @@ export function guardDestructiveCall(ctx: DestructiveCallContext): string | null
   const limits = burstLimits(ctx.env ?? process.env)
   const nowMs = ctx.now ?? Date.now()
   sweep(nowMs, limits)
-  const callerKey = deleteBurstKey(ctx.userId, ctx.verifiedSessionId, ctx.authorization)
-  let state = windows.get(callerKey)
-  if (!state) windows.set(callerKey, (state = newBurstState()))
-  const verdict = burstAdmit(state, nowMs, limits)
-  if (verdict === `ok`) return null
+  const states = deleteBurstKeys(ctx.userId, ctx.verifiedSessionId).map((key) => {
+    let state = windows.get(key)
+    if (!state) windows.set(key, (state = newBurstState()))
+    return state
+  })
+  // Admitted only when every window admits; a refusal counts in none.
+  const cutoff = nowMs - limits.windowSeconds * 1000
+  const full = states.find((state) => (state.admitted = state.admitted.filter((at) => at > cutoff)).length >= limits.max)
+  if (!full) {
+    for (const state of states) burstAdmit(state, nowMs, limits)
+    return null
+  }
+  const verdict = burstAdmit(full, nowMs, limits)
   if (verdict === `blocked`) {
     void postBurstBlocked(ctx, limits).catch((e) =>
       console.error(`[emcp-deletes] could not post ${DELETE_BURST_EVENT}:`, e)

@@ -30,6 +30,7 @@ import {
   SESSION_KEY_NOT_YOURS_MESSAGE,
   MINTABLE_KEY_KINDS,
   assertNotAgentApiKeySession,
+  assertSignedIn,
   assertNotApiKeySession,
   parseApiKeyMetadata,
   type ApiKeyScope,
@@ -180,6 +181,7 @@ export const usersRouter = router({
       const space = ctx.space ?? null
       if (!space) assertOutsideSpace()
       const kind = input?.purpose ?? `personal`
+      if (kind !== `agent`) await assertSignedIn(ctx.db, ctx.session, `users.mintPersonalApiKey`)
       if (space && (kind !== `agent` || input?.scope)) {
         throw new TRPCError({ code: `FORBIDDEN`, message: SPACE_KEY_MESSAGE })
       }

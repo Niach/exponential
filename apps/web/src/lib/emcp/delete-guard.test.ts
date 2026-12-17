@@ -58,7 +58,7 @@ vi.mock(`@/lib/auth/membership`, () => ({ getPersonalTeamId: async () => `person
 import fixture from "@exp/emcp/fixtures/deletes.json" with { type: "json" }
 import auditFixture from "@exp/emcp/fixtures/audit.json" with { type: "json" }
 import { DELETE_DESCRIPTION_LINE, DELETE_INSTRUCTIONS_LINE } from "@exp/emcp/deletes"
-import { deleteBurstKey, guardDestructiveCall, resetDeleteBurstWindows } from "./delete-guard"
+import { deleteBurstKeys, guardDestructiveCall, resetDeleteBurstWindows } from "./delete-guard"
 import { NOUN_TOOLS, registerNounTools } from "./nouns"
 import { auditRows, classifyToolResponse } from "./audit"
 import { ALL_MCP_TOOL_GATES } from "./gates"
@@ -100,7 +100,6 @@ describe(`deletes.json replay`, () => {
         args: { id: entry.value },
         userId: `u`,
         verifiedSessionId: `s-${JSON.stringify(entry.value)}`,
-        authorization: null,
         access: FULL_ACCESS,
       })
       expect(refused === null ? null : refused.includes(`ONE explicit`) ? `notOne` : `missing`, JSON.stringify(entry.value)).toBe(
@@ -123,8 +122,7 @@ describe(`deletes.json replay`, () => {
           args: { id: `L` },
           userId: `u`,
           verifiedSessionId: `s`,
-          authorization: null,
-          access: FULL_ACCESS,
+            access: FULL_ACCESS,
           now: s * 1000,
           env,
         })
@@ -144,17 +142,24 @@ describe(`deletes.json replay`, () => {
           args: { id: `EXP-1,EXP-2` },
           userId: `u`,
           verifiedSessionId: `s`,
-          authorization: null,
-          access: FULL_ACCESS,
+            access: FULL_ACCESS,
         })
       ).toBeNull()
     }
   })
 
-  it(`keys a session by its id, else the credential`, () => {
-    expect(deleteBurstKey(`u`, `s-1`, `Bearer a`)).toBe(`session:s-1`)
-    expect(deleteBurstKey(`u`, null, `Bearer a`)).not.toBe(deleteBurstKey(`u`, null, `Bearer b`))
-    expect(deleteBurstKey(`u`, null, null)).toBe(`user:u|token:cookie`)
+  it(`counts in the person's window, and the session's inside one`, () => {
+    expect(deleteBurstKeys(`u`, `s-1`)).toEqual([`session:s-1`, `user:u`])
+    expect(deleteBurstKeys(`u`, null)).toEqual([`user:u`])
+  })
+
+  it(`a person's sessions share the person's budget; another person has their own`, () => {
+    const call = (userId: string, session: string | null) =>
+      guardDestructiveCall({ noun: `labels`, op: `delete`, args: { id: `L` }, userId, verifiedSessionId: session, access: FULL_ACCESS, now: 1_000 })
+    for (let i = 0; i < 5; i++) expect(call(`u`, `s-${i}`)).toBeNull()
+    expect(call(`u`, `s-9`)).not.toBeNull()
+    expect(call(`u`, null)).not.toBeNull()
+    expect(call(`v`, `s-9`)).toBeNull()
   })
 })
 
@@ -189,13 +194,13 @@ describe(`the noun router`, () => {
     })
   })
 
-  it(`counts deletes across nouns, per credential outside a session`, async () => {
+  it(`counts deletes across nouns, per person outside a session`, async () => {
     const a = surface(null, `Bearer a`)
     for (let i = 0; i < 5; i++) expect((await a.get(`exponential_issues_write`)!.handler({ op: `delete`, id: `X-${i}` })).isError).toBeUndefined()
     expect((await a.get(`exponential_apps`)!.handler({ op: `delete`, slug: `standup` })).isError).toBe(true)
-    // Another token has its own window.
+    // Another credential or header of the same person shares the window.
     const b = surface(null, `Bearer b`)
-    expect((await b.get(`exponential_apps`)!.handler({ op: `delete`, slug: `standup` })).isError).toBeUndefined()
+    expect((await b.get(`exponential_apps`)!.handler({ op: `delete`, slug: `standup` })).isError).toBe(true)
     await flush()
     expect(hoisted.emitted.map((e) => e.teamId)).toEqual([`personal-team`])
   })

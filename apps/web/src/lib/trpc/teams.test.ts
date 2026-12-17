@@ -150,6 +150,9 @@ vi.mock(`@/lib/storage/issue-attachment-cleanup`, () => ({
 import { teamsRouter } from "@/lib/trpc/teams"
 import { conversionEvents, skills, teams, teamMembers } from "@/db/schema"
 
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+
 const WS = `11111111-1111-4111-8111-111111111111`
 
 function caller() {
