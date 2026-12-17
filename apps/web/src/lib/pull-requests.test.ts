@@ -393,6 +393,34 @@ describe(`openPullRequest`, () => {
     }
   })
 
+  // #FEED-396: eCode records the PR itself while it opens; it links exactly
+  // what the opener decided, so an empty `issueIds` links nothing there.
+  it(`#FEED-396: a hosted repo's PR links only the opener's issues`, async () => {
+    chatOf([])
+    vi.mocked(loadRepository).mockResolvedValueOnce({ ...REPO, provider: `ecode`, fullName: `acme/dog`, installationId: null } as never)
+    const asked: unknown[] = []
+    setForgeForTests((repo) =>
+      repo.provider === `ecode`
+        ? partialForgeForTests({
+            kind: `ecode`,
+            inferBase: async () => ({ base: `main` }),
+            findOpenByHead: async () => null,
+            openPullRequest: async (_at: unknown, opts: { issueIds?: string[] }) => {
+              asked.push(opts.issueIds)
+              return { url: `https://exp.example/t/acme/repos/dog/pulls/2`, number: 2, base: `main` } as never
+            },
+          } as never)
+        : null
+    )
+    try {
+      await openPullRequest({ userId: `u-1`, callerSessionId: `sess-1`, title: `Quarantine`, issueIds: [] })
+      expect(asked).toEqual([[]])
+      expect(sync.recordPullRequestOpened).toHaveBeenCalledWith(expect.objectContaining({ issueIds: [] }))
+    } finally {
+      setForgeForTests(null)
+    }
+  })
+
   // EXP-1468: a sealed show card (device gateway) feeds the gate through
   // its clear part: uploaded pictures count, result:false and pending don't.
   const sealedChat = async (cards: Record<string, unknown>[]) => {

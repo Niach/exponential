@@ -238,6 +238,9 @@ export async function createOrAdoptOnForge(
     title: string
     body: string
     draft?: boolean
+    /** #FEED-396: the issues the opener decided to link (a forge that
+     *  records the PR itself links exactly these). */
+    issueIds?: string[]
   }
 ): Promise<{ url: string; number: number; base: string; adopted: boolean }> {
   const lookup = async (base?: string) => {
@@ -354,7 +357,7 @@ export async function openPullRequest(args: {
   }
   const named = await loadNamedIssuesForPr(
     repo.teamId,
-    prLinks({ issueIds: [], branch: head!, title: args.title, body: args.body ?? ``, share: [], parents: [] }).link
+    prLinks({ issueIds: explicitIds ? [] : null, branch: head!, title: args.title, body: args.body ?? ``, share: [], parents: [] }).link
   )
   // The chat's DEFAULT share (no explicit ids) still narrows to issues whose
   // board names no default or this repository: a chat holding issues of two
@@ -487,6 +490,7 @@ export async function openPullRequest(args: {
       title: args.title,
       body: body.slice(0, PR_BODY_MAX),
       ...(args.draft ? { draft: true } : {}),
+      issueIds: linked.map((issue) => issue.id),
     })
   } catch (e) {
     releasePrOpenClaim(repo.fullName, head!)
