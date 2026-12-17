@@ -270,29 +270,45 @@ jobs:
           lipo -archs "$app/Contents/MacOS/exponential" | grep -q arm64
           codesign --verify --strict --deep "$app"
           "$app/Contents/MacOS/exponential" version
-      # This runner is a clean Mac, thrown away afterwards: install the dmg
-      # as a person does, open it, run the real service, remove it all.
-      - name: Install, open and remove ARC (smoke)
+      # No signing keys: an unsigned ARC-unsigned.dmg for the smoke test and
+      # an artifact the release never takes (its pattern is exp-cli-*). A
+      # tag without them fails here: a release ships a signed ARC.dmg or
+      # none.
+      - name: The dmg to test
+        id: dmg
         shell: bash
         env:
           SIGNED: ${{ steps.arc.outputs.signed }}
           ARTIFACT: ${{ steps.arc.outputs.artifact }}
         run: |
           set -euo pipefail
-          dmg="$RUNNER_TEMP/smoke/ARC.dmg"
-          mkdir -p "$RUNNER_TEMP/smoke"
           if [ "$SIGNED" = true ]; then
-            cp "$ARTIFACT" "$dmg"
+            echo "path=$ARTIFACT" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "::error::no Developer ID signing keys: this release ships no ARC.dmg (never an unsigned one)"
+            exit 1
           else
-            .github/actions/macos-app/dmg.sh --app dist/ARC.app --dmg "$dmg"
+            echo "::warning::no Developer ID signing keys: ARC-unsigned.dmg, ad-hoc signed, for this run only (not notarized, never released)"
+            .github/actions/macos-app/dmg.sh --app dist/ARC.app --dmg dist/ARC-unsigned.dmg
+            echo "path=dist/ARC-unsigned.dmg" >> "$GITHUB_OUTPUT"
           fi
-          apps/desktop/crates/arc-tray/packaging/smoke-macos.sh "$dmg" "$SIGNED"
+      # This runner is a clean Mac, thrown away afterwards: install the dmg
+      # as a person does, open it, run the real service, remove it all.
+      - name: Install, open and remove ARC (smoke)
+        run: apps/desktop/crates/arc-tray/packaging/smoke-macos.sh "${{ steps.dmg.outputs.path }}" "${{ steps.arc.outputs.signed }}"
+      # Only a signed ARC.dmg that passed the smoke test (Gatekeeper and the
+      # stapled ticket included) reaches the release.
       - uses: actions/upload-artifact@v4
+        if: steps.arc.outputs.signed == 'true'
         with:
           name: exp-cli-arc-macos
-          path: |
-            dist/ARC.dmg
-            dist/ARC.zip
+          path: dist/ARC.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: steps.arc.outputs.signed != 'true'
+        with:
+          name: arc-macos-unsigned
+          path: dist/ARC-unsigned.dmg
           if-no-files-found: error
 
   release:
@@ -321,7 +337,8 @@ jobs:
           done
           [ -f dist/exponential-x86_64-pc-windows-msvc.exe ] || echo "::warning::this release has no Windows build"
           [ -f dist/exponential-x86_64-apple-darwin ] || echo "::warning::this release has no Intel Mac build"
-          [ -f dist/ARC.dmg ] || echo "::warning::this release has no ARC.dmg"
+          [ -f dist/ARC.dmg ] || echo "::warning::this release has no ARC.dmg (no signed, smoke-tested one was built)"
+          if ls dist | grep -i -E '^ARC.*\.(zip|app)$|unsigned'; then echo "::error::an unsigned ARC build is in the release files" >&2; exit 1; fi
       # Apache-2.0 section 4: a bare binary has no bundle to carry the
       # licence text — put LICENSE + NOTICE on the release page (and in the
       # checksums), mirroring the desktop release (EXP-376).
