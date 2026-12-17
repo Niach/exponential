@@ -523,6 +523,88 @@ window will bind. **Off by default, and no agent reaches it.**
   included, ends them too), `revoke`, `set_never`, `request_change` (answers the ticket),
   `confirm_change` (the sealed prompt again).
 
+### Provider actions in the policy (#EXP-2791, the secrets half)
+
+`ede_secrets::policy` (`src/policy/act.rs`, fixture
+`packages/ede/fixtures/secrets-act.json`) decides whether an agent (or the
+person) may run one EFFECT op of a provider package: `decide_act`,
+`approve_act` (the sealed prompt's proof), `confirm_act` (the second check,
+right before the call). This is a library API only. Nothing calls it yet:
+the mount that will call it is #EXP-2791's other half. No agent gets
+anything from this change.
+
+- **Scope.** A grant covers one provider (package id AND content hash),
+  one op and one destination (kind + exact id). "Send, to anyone" cannot
+  be one grant. An op with no destination is only ever allowed once.
+- **Lifetimes.** Agents get `once` or `session`, held in the broker's
+  memory only. A `session` grant is held by the session tree's root, so the
+  sessions it starts use it too. It ends with the tree, at a screen lock,
+  or after at most 8 hours (`SESSION_TTL`). No standing action grant exists, so none can be planted
+  in a file an agent's shell can write (#EDE-145). Choosing standing for an
+  agent is refused `standing_for_agent`. The person is always asked and
+  only ever allowed once. Apps are refused (`not_for_apps`).
+- **Per call.** Sending to other people, paying and deleting (the one list,
+  `ActClass::CONFIRM_PER_CALL` = the fixture's `classes.confirmPerCall`),
+  any call to a room or a person whatever its class
+  (`TargetKind::CONFIRM_PER_CALL`, `classes.confirmPerCallDestinations`),
+  and any op that declares no class, are confirmed per call when an agent
+  calls them, also under a session grant. An allowance the mount will not
+  use goes back through `release_act` (a `once` ends at once). The prompt shows the call's real
+  content as the mount will send it, and `confirm_act` refuses other bytes
+  (`arguments_changed`). Nothing is allowed unseen. A text that would be
+  shortened, a list over 32 items, and a list or object shown only as its
+  kind and size are refused (`arguments_too_large`). Lists are shown item
+  by item, each marked "Item i of n" so a list never looks like lines of a
+  text, and objects field by field (one level; one key twice is refused). **What is not shown:**
+  attachments (bytes) appear only as their size, marked "An attachment
+  you cannot see here". Outside these classes the prompt may shorten
+  content, since a session grant covers later calls anyway. An `other` op
+  shows the claim the person relies on: "The app says this neither sends
+  to people, pays nor deletes". One setting, `CONFIRM_IRREVERSIBLE_PER_CALL`
+  (default `true`, approved by the coordinator and provisionally by
+  Danny's Assistant, confirmed by Danny at the UI review), is the one line
+  to change for the other answer.
+- **Labels are facts.** The `untrusted:<provider>` labels a tree holds go
+  onto the prompt as one fixed fact line ("Messages it has read in these
+  apps can steer it") and into every log line. They never change allow,
+  ask or deny. A tree can never be shown clean: every agent has Bash and
+  the web outside our choke points.
+- **The prompt** (`sealed::act_view`) composes its sentences from fixed
+  words (`sealed::act_words`). Every name a package or an agent gave (the
+  app, the action, the destination's label, the session's title, the apps
+  it has read) is on a labelled line of its own, escaped and marked when
+  it fails the display rule. The digest covers all of it plus the
+  arguments' SHA-256, so an answer cannot be replayed for another
+  destination or other arguments. `exponential-sealed secret` draws it
+  through the same card as a secret use.
+- **What this protects:** it keeps a provider's own effect ops from being
+  the easy path for text an agent has read. It also shows the person the
+  consequential calls with their real content.
+- **What it does not protect:** an agent that wants to send out what it
+  read can still do so through Bash, the web or a commit (#EXP-2821,
+  reader sessions). For GUI wrappers, an agent that goes for the wrapped
+  app's profile files reaches the login around the mount (#EDE-145).
+- **What the mount must guarantee** (the policy cannot check either):
+  1. the rendering and `arguments.sha256` describe the very bytes the
+     call sends, and the sha it passes to `confirm_act` is over the bytes
+     it is about to send;
+  2. the destination id is where the call really goes, and for a
+     `sends_to_people` op it names everyone the call reaches (recipients
+     in another parameter must be in the shown content, or the op has no
+     single destination and is declared `none`).
+- **Known limits:** look-alike letters in destination ids (another
+  script's "a") are shown as they are, and only characters the display
+  rule refuses are refused. Numbers and booleans are shown as their text
+  (`true` and `"true"` look alike; the hash binds the real bytes). An
+  `other` op may be shown shortened: that rests on the package's
+  declaration, which the prompt states. A refusal's own audit line is best effort: the
+  call is refused even when its line could not be written.
+- **Open, not in this change:** a session tree holding an untrusted label
+  that rides grants made before the label for secret uses (`use:login`,
+  `use:totp`, fills, and also `sign` and passkeys per the Assistant's
+  provisional decision). This is a second, separate change; the secret-use
+  paths are untouched here.
+
 ## Tier B: `exponential-sealed` (#EDE-17)
 
 The surfaces a document on disk must never be: compiled into
@@ -597,6 +679,15 @@ driven, no input method), and trusts the lock client by the pid it spawned:
     actions) stay; the body scrolls inside a card no taller and no wider
     than the output. The password prompt says who asks and what for
     (Keys, the file, the conflict copies it merges).
+  - **What the person allows, they have seen** (#EXP-2791): a provider
+    action confirmed per call allows nothing until its whole body was
+    shown: it fits the card, or the person scrolled it to its end. Until
+    then Allow once is disabled and "Scroll to read all of it" stands
+    beside it; Deny and Escape always work. The prompt follows its output's
+    size, and one too small for the body holds Allow once again. A new
+    size moves the buttons, so every approval prompt arms again after it:
+    700 ms from the first frame drawn with the new layout, a fresh move of
+    the person's hand inside the card, and a click after both.
   - **Who makes one appear**: only the compositor, on `open_secret_prompt`
     from the channel it started the helper `exponential-secrets` with (by
     the connection, never a grant's name or an executable; a channel opened
