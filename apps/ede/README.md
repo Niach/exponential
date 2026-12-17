@@ -599,11 +599,22 @@ anything from this change.
   `other` op may be shown shortened: that rests on the package's
   declaration, which the prompt states. A refusal's own audit line is best effort: the
   call is refused even when its line could not be written.
-- **Open, not in this change:** a session tree holding an untrusted label
-  that rides grants made before the label for secret uses (`use:login`,
-  `use:totp`, fills, and also `sign` and passkeys per the Assistant's
-  provisional decision). This is a second, separate change; the secret-use
-  paths are untouched here.
+- **Secret uses ask again after outside text** (`packages/ede/fixtures/secrets-reask.json`):
+  `decide` and `confirm_use` take the labels the agent's tree holds (from
+  the channel). A session holding a label rides a grant only when every
+  label it holds was held when the grant was made. Otherwise the person is
+  asked again, for logins, one-time codes, fills, signatures and passkeys
+  alike, and the prompt says which apps it has read. "Always allow" (made
+  in Keys, under no label) covers only trees that hold no label. Labels only
+  ever make the policy ask more; a read between the decision and the use
+  refuses it (`read_since_granted`). **What a label is:** only the
+  provider mount's record that the tree was handed a provider's result. Text
+  read by Bash, curl, WebFetch, an MCP answer, any other tool result, a
+  repository file or a subagent's web read records no label, and until
+  #EDE-145 the label store is writable by the agent's own shell. No label
+  never means a clean tree: the rule asks more when it knows, and today it
+  knows little. **What this does not do:** it does not take back a value
+  handed over before the read.
 
 ## Tier B: `exponential-sealed` (#EDE-17)
 
@@ -688,6 +699,14 @@ driven, no input method), and trusts the lock client by the pid it spawned:
     size moves the buttons, so every approval prompt arms again after it:
     700 ms from the first frame drawn with the new layout, a fresh move of
     the person's hand inside the card, and a click after both.
+    A secret use asked again after outside text waits the same way. A body
+    with no room for one line holds every prompt, with the line "This
+    screen is too small to show the whole request. You can only deny it
+    here." While a prompt is held, every allowing button is disabled; Deny
+    and Escape always answer. The card is 500 px wide (at most the
+    output's width), so every set of buttons the policy offers fits in one
+    row. Known limit: below about 325 px of height a secret prompt can only
+    be denied (its buttons may be drawn below the card's edge there).
   - **Who makes one appear**: only the compositor, on `open_secret_prompt`
     from the channel it started the helper `exponential-secrets` with (by
     the connection, never a grant's name or an executable; a channel opened
