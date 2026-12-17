@@ -11,7 +11,8 @@ use wayland_client::{Connection, protocol::wl_data_offer::WlDataOffer};
 use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1;
 
 use crate::linux::clipboard_formats::{has_text, image_offers};
-use crate::linux::platform::{PIPE_READ_TIMEOUT, read_fd_with_timeout};
+// Exponential patch (#EDE-316): the clipboard's own timeout.
+use crate::linux::platform::{clipboard_read_timeout, read_fd_with_timeout};
 use gpui::{ClipboardEntry, ClipboardItem, Image, ImageFormat, hash};
 
 /// Text mime types that we'll offer to other programs.
@@ -132,7 +133,7 @@ impl<T: ReceiveData> DataOffer<T> {
 
         connection.flush().unwrap();
 
-        match read_fd_with_timeout(fd, PIPE_READ_TIMEOUT) {
+        match read_fd_with_timeout(fd, clipboard_read_timeout()) {
             Ok(bytes) => Some(bytes),
             Err(err) => {
                 log::error!("error reading clipboard pipe: {err:?}");

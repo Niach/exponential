@@ -145,14 +145,22 @@ impl Drop for Sealed {
     }
 }
 
-/// Where `exponential-sealed` is: next to this binary, else on `PATH`.
-pub fn sealed_binary() -> String {
-    std::env::current_exe()
-        .ok()
-        .and_then(|p| Some(p.parent()?.join("exponential-sealed")))
-        .filter(|p| p.exists())
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "exponential-sealed".into())
+/// The installed `exponential-sealed`, when no copy sits next to this binary.
+pub const SEALED_USR_BIN: &str = "/usr/bin/exponential-sealed";
+
+/// Where `exponential-sealed` is, as an absolute path: next to this
+/// binary, else [`SEALED_USR_BIN`]; `None` = neither is a file, and no
+/// sealed prompt starts. Never `PATH` (#EDE-316 review S7: outside a
+/// packaged install the compositor exec'd whatever `exponential-sealed`
+/// came first on it, and that program got the prompt's channel).
+pub fn sealed_binary() -> Option<String> {
+    let here = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("exponential-sealed")));
+    sealed_binary_in(here.as_deref(), std::path::Path::new(SEALED_USR_BIN))
+}
+
+/// [`sealed_binary`] over the two places it looks.
+pub fn sealed_binary_in(here: Option<&std::path::Path>, usr_bin: &std::path::Path) -> Option<String> {
+    here.into_iter().chain([usr_bin]).find(|p| p.is_absolute() && p.is_file()).map(|p| p.to_string_lossy().into_owned())
 }
 
 /// A process's executable name as `/proc/<pid>/exe` links it: a binary
@@ -206,7 +214,10 @@ pub fn layer_origin(layer: &LayerSurface) -> LayerOrigin {
 impl Ede {
     /// Starts the sealed lock: a grant for the child, the child, the locked state.
     pub fn begin_sealed_lock(&mut self) {
-        self.begin_sealed_lock_with(vec![sealed_binary(), "lock".to_string()]);
+        // No sealed binary in either place: the lock starts nothing it
+        // could trust and fails its start as a missing binary does.
+        let binary = sealed_binary().unwrap_or_else(|| SEALED_USR_BIN.to_string());
+        self.begin_sealed_lock_with(vec![binary, "lock".to_string()]);
     }
 
     /// [`Self::begin_sealed_lock`] with `argv` as the lock client.

@@ -77,8 +77,8 @@ extension SurfaceModel {
                 host.onInput(SurfaceInputEvent(surfaceId: id, componentId: component, name: v["name"]?.string ?? "", path: v["path"]?.string, value: v["value"] ?? .null, revision: revision, kind: (v["commit"]?.bool ?? false) ? .commit : .change))
             case "focus":
                 // A Form's first invalid field, a `focus` command: keyboard
-                // focus (the ring shows), like gpui.
-                if let target = v["id"]?.string { requestFocus(target, keyboard: true) }
+                // focus, like gpui; #EDE-301: a programmatic focus never rings.
+                if let target = v["id"]?.string { requestFocus(target, keyboard: true, visible: false) }
             case "announce":
                 announce(v["text"]?.string ?? "", live: v["live"]?.string ?? "polite")
             case "copy":
@@ -420,7 +420,9 @@ extension SurfaceModel {
         for owner in Array(layerReturn.keys) where !open.contains(owner) {
             layerReturn[owner] = nil
         }
-        if let target { requestFocus(target, keyboard: keyboardFocus) }
+        // #EDE-301: an autofocused text field keeps its strokeActive edge
+        // and no outline (Tab into it rings).
+        if let target { requestFocus(target, keyboard: keyboardFocus, visible: node(id: target)?.isTextField == true ? false : nil) }
     }
 
     /// The layers did not change: a calendar day paged into view by the

@@ -50,7 +50,7 @@
         },
         "visuals": {
           "inp.field": {
-            "borderColor": "#a1a1a1",
+            "borderColor": "#71717a",
             "backgroundColor": "#ffffff"
           }
         },
@@ -249,7 +249,7 @@
         "visuals": {
           "btn": {
             "backgroundColor": "#f5f5f5",
-            "borderColor": "#a1a1a1"
+            "borderColor": "#71717a"
           }
         },
         "layers": 0,

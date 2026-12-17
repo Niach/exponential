@@ -66,13 +66,22 @@ impl Ede {
         }
     }
 
+    /// A sealed prompt (`exponential-sealed`: polkit, consent, share, a
+    /// secret prompt) has a surface mapped on some output.
+    pub fn sealed_prompt_mapped(&self) -> bool {
+        self.desk.space.outputs().any(|o| smithay::desktop::layer_map_for_output(o).layers().any(|l| crate::sealed::layer_origin(l).sealed))
+    }
+
     /// The message centred on `output`, when it shows.
     pub fn recovery_elements<R>(&mut self, renderer: &mut R, output: &Output) -> Vec<TextureRenderElement<R::TextureId>>
     where
         R: Renderer + ImportMem,
         R::TextureId: Clone + 'static,
     {
-        if !self.recovery_visible() {
+        // #EDE-316 review W3: a sealed prompt is above everything but the
+        // cursor; the card would cover what it asks about while its
+        // buttons still work.
+        if !self.recovery_visible() || self.sealed_prompt_mapped() {
             return vec![];
         }
         let Some(geo) = self.desk.space.output_geometry(output) else { return vec![] };

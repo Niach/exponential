@@ -600,3 +600,77 @@ pub fn read_only_cases() -> Vec<Case> {
         })
         .collect()
 }
+
+/// #EDE-301 `focus-ring`: per built-in theme × mode × contrast × probe, the
+/// painter's focus outline and active marker (`paint` = the renderer's own
+/// recipe: the core's `eui_core::focus`, gpui's `focus_paint`), as the
+/// fixture's JSON (`null` = none), numbers within 1e-3.
+pub fn focus_ring_cases(paint: &dyn Fn(&eui_core::focus::FocusInput, &eui_core::theme::ResolvedTheme, eui_core::theme::Mode) -> Value) -> Vec<Case> {
+    use eui_core::focus::{FocusFrame, FocusInput, FocusOrigin, FocusTarget};
+    use eui_core::theme::{apply_contrast, Mode};
+    let f = fixture("focus-ring.json");
+    let probes = f["probes"].as_array().expect("probes");
+    let mut out = Vec::new();
+    for (theme_id, by_mode) in f["themes"].as_object().expect("themes") {
+        let base = builtin_theme(theme_id).unwrap_or_else(|| panic!("theme {theme_id}"));
+        for (mode_key, entry) in by_mode.as_object().unwrap() {
+            let high_contrast = mode_key.ends_with("-contrast");
+            let mode = if mode_key.starts_with("dark") { Mode::Dark } else { Mode::Light };
+            let theme = if high_contrast { apply_contrast(&base) } else { (*base).clone() };
+            for p in probes {
+                let name = p["name"].as_str().unwrap();
+                let i = &p["input"];
+                let num = |v: &Value| v.as_f64().unwrap() as f32;
+                let target = match i["target"].as_str().unwrap() {
+                    "box" => FocusTarget::Box,
+                    "button" => FocusTarget::Button,
+                    "buttonDestructive" => FocusTarget::ButtonDestructive,
+                    "field" => FocusTarget::Field,
+                    "row" => FocusTarget::Row,
+                    other => panic!("target {other}"),
+                };
+                let origin = i.get("origin").and_then(Value::as_str).map(|o| match o {
+                    "keyboard" => FocusOrigin::Keyboard,
+                    "pointer" => FocusOrigin::Pointer,
+                    "autofocus" => FocusOrigin::Autofocus,
+                    _ => FocusOrigin::Program,
+                });
+                let input = FocusInput {
+                    target,
+                    origin,
+                    selected: i["selected"].as_bool().unwrap_or(false),
+                    high_contrast,
+                    rtl: i["direction"].as_str() == Some("rtl"),
+                    frame: FocusFrame { x: num(&i["frame"]["x"]), y: num(&i["frame"]["y"]), width: num(&i["frame"]["width"]), height: num(&i["frame"]["height"]) },
+                    radius: num(&i["radius"]),
+                };
+                let expected = &entry["cases"][name];
+                let got = paint(&input, &theme, mode);
+                out.push((format!("{theme_id} {mode_key} {name}"), focus_same(&got, expected)));
+            }
+        }
+    }
+    out
+}
+
+fn focus_same(got: &Value, expected: &Value) -> Result<(), String> {
+    match (got, expected) {
+        (Value::Number(a), Value::Number(b)) if (a.as_f64().unwrap() - b.as_f64().unwrap()).abs() <= 1e-3 => Ok(()),
+        (Value::Object(a), Value::Object(b)) => {
+            for (k, v) in b {
+                focus_same(a.get(k).unwrap_or(&Value::Null), v).map_err(|e| format!("{k}: {e}"))?;
+            }
+            Ok(())
+        }
+        (a, b) if a == b => Ok(()),
+        (a, b) => Err(format!("{a} ≠ {b}")),
+    }
+}
+
+/// The core's own answer for [`focus_ring_cases`].
+pub fn core_focus_paint(input: &eui_core::focus::FocusInput, theme: &eui_core::theme::ResolvedTheme, mode: eui_core::theme::Mode) -> Value {
+    use eui_core::focus::{active_marker, focus_outline, opaque_theme_color};
+    let outline = focus_outline(input).map(|o| json!({"x": o.frame.x, "y": o.frame.y, "width": o.frame.width, "height": o.frame.height, "radius": o.radius, "strokeWidth": o.stroke_width, "token": o.token, "color": opaque_theme_color(theme, mode, o.token)}));
+    let marker = active_marker(input).map(|m| json!({"x": m.frame.x, "y": m.frame.y, "width": m.frame.width, "height": m.frame.height, "token": m.token, "color": opaque_theme_color(theme, mode, m.token)}));
+    json!({"outline": outline, "marker": marker})
+}

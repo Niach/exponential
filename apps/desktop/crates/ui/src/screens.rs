@@ -1174,6 +1174,20 @@ pub(crate) fn take_dev_skills_picker() -> bool {
     std::env::var("EXP_DEV_COMPOSER_MENU").ok().as_deref() == Some("skills") && !TAKEN.swap(true, Ordering::SeqCst)
 }
 
+/// #EXP-2841 — `EXP_DEV_DIALOG=new`: the floating New composer, not Home's,
+/// takes the `EXP_DEV_NEW_COMPOSER_TAB` / `EXP_DEV_COMPOSER_TEXT` hooks.
+pub(crate) fn dev_new_composer_dialog() -> bool {
+    std::env::var("EXP_DEV_DIALOG").ok().as_deref() == Some("new")
+}
+
+/// #EXP-2841 — `EXP_DEV_COMPOSER_EXPANDED=1`: the floating New composer
+/// expands once (the `new-composer-expanded*` captures).
+pub(crate) fn take_dev_composer_expanded() -> bool {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static TAKEN: AtomicBool = AtomicBool::new(false);
+    std::env::var("EXP_DEV_COMPOSER_EXPANDED").ok().as_deref() == Some("1") && !TAKEN.swap(true, Ordering::SeqCst)
+}
+
 /// EXP-1557 — `EXP_DEV_COMPOSER_TEXT=<text>` types `<text>` into Home's
 /// composer once (the first page composer with a team and synced shapes):
 /// `Explain #APP` opens the `#` search list at the caret, prefilled with
@@ -2728,7 +2742,10 @@ impl Focusable for ScreensPanel {
 /// records switched on) | `app-import` (New app on its import step holding
 /// the fixture's `capture.importText`, so the server's issue row shows) |
 /// `app-consent` (EXP-1558: THE consent window for the natives'
-/// `sg_app-consent` call, over whatever screen is open)
+/// `sg_app-consent` call, over whatever screen is open) | `new` (#EXP-2841:
+/// THE New composer floating, unseeded; `EXP_DEV_NEW_COMPOSER_TAB`,
+/// `EXP_DEV_COMPOSER_TEXT` and `EXP_DEV_COMPOSER_EXPANDED` then drive it
+/// instead of Home's)
 /// (anything else = no dialog, logged once).
 /// Each opens EXACTLY ONCE, 1500ms after the state it needs has resolved, so
 /// a capture run lands on the overlay without synthetic input. Never document
@@ -2754,13 +2771,15 @@ enum DevDialog {
     AppImport,
     /// EXP-1558: the consent window for the `sg_app-consent` call.
     AppConsent,
+    /// #EXP-2841: THE New composer, floating and unseeded.
+    New,
 }
 
 /// The accepted [`DevDialog`] spellings, for the parse-failure log — a typo
 /// in a capture recipe must name its alternatives, not fail silently.
 const DEV_DIALOG_SPECS: &str = "search | create-board | create-team | join-team[:<invite-token>] | add-server | \
     device-settings:<uuid> | duplicate-picker:<issue-uuid> | \
-    run:<issue-uuid>[,<issue-uuid>…] | getting-started | app-export:<slug> | app-import | app-consent";
+    run:<issue-uuid>[,<issue-uuid>…] | getting-started | app-export:<slug> | app-import | app-consent | new";
 
 fn parse_dev_dialog(spec: &str) -> Option<DevDialog> {
     match spec {
@@ -2772,6 +2791,7 @@ fn parse_dev_dialog(spec: &str) -> Option<DevDialog> {
         "getting-started" => Some(DevDialog::GettingStarted),
         "app-import" => Some(DevDialog::AppImport),
         "app-consent" => Some(DevDialog::AppConsent),
+        "new" => Some(DevDialog::New),
         _ => {
             if let Some(slug) = spec.strip_prefix("app-export:") {
                 let slug = slug.trim();
@@ -2942,6 +2962,13 @@ impl ScreensPanel {
                     return None;
                 }
                 DevDialogTarget::AppConsent
+            }
+            DevDialog::New => {
+                if !signed_in {
+                    return None;
+                }
+                screen_team_id(&self.nav, cx)?;
+                DevDialogTarget::Composer { seed: crate::navigation::ChatSeed::default() }
             }
             DevDialog::AppImport => {
                 if !signed_in {
@@ -3319,6 +3346,8 @@ mod tests {
             parse_dev_dialog("run:i1, i2"),
             Some(DevDialog::Run(vec!["i1".into(), "i2".into()]))
         );
+        assert_eq!(parse_dev_dialog("new"), Some(DevDialog::New));
+        assert!(DEV_DIALOG_SPECS.contains("| new"));
         assert!(!DEV_DIALOG_SPECS.contains("create-agent"));
         assert!(!DEV_DIALOG_SPECS.contains("tidy-up"));
     }

@@ -1,7 +1,7 @@
 # ARC wire v1
 
 The protocol between the ARC, the phone and an agent endpoint. It is frozen
-in #ARC-3 ("ARC wire v1: frozen" + amendments 1–15). Changing it needs a v2
+in #ARC-3 ("ARC wire v1: frozen" + amendments 1–18, 21). Changing it needs a v2
 or the lead's OK. The reference implementation is `crates/arc-proto`; the
 test vectors are in `fixtures/proto/*.json` (all byte strings are lowercase
 hex). Every implementation (firmware, phones, `arcd`, bridge) replays those
@@ -438,3 +438,81 @@ endpoint directly, on eNet `chat`:
   `voice.failed unavailable`.
 
 `voice_wire`. Vectors: `voice_wire.json`.
+
+### A computer that only listens (amendments 18, #ARC-61)
+
+With the phone as the ARC's endpoint ("This phone", or an assistant behind
+the bridge) one of the user's computers can turn speech into text for it.
+The answer still comes from the phone's agent; only the words travel on.
+The same `AV1` messages on eNet `chat`, ordered and whole:
+
+- Phone → endpoint, COMMAND:
+  - `listen.check {}` → `listen.info`;
+  - `listen.start {listen: u32, lang}`: one turn; `listen` is picked by the
+    phone and names it in every message that follows, `lang` is the ARC's
+    setting (`auto` | `de` | `en`, a hint) → `listen.ready` or
+    `listen.error`;
+  - `listen.audio {listen, seq: u16, opus: [bytes]}`: the next packets
+    (Opus 16 kHz / 20 ms, ≤ 400 B each, ≤ 50 of them), `seq` = the number of
+    the first, from 0; only after `listen.ready`. Every chat message waits
+    for its ack, so the phone puts all it has into the next one: a slow
+    path makes bigger messages, never a growing queue;
+  - `listen.end {listen}`: the audio is complete → the final `listen.text`;
+  - `listen.cancel {listen}`: dropped, no answer.
+- Endpoint → phone, EVENT:
+  - `listen.info {state}`: `ready` | `loading` (the models still download or
+    load; another `listen.info` follows once that ends) | `unavailable` (no
+    speech recognition there). The first one comes at once;
+  - `listen.ready {listen}`;
+  - `listen.text {listen, text, final: bool}`: the words so far, ≤ 1000 B;
+    `final: true` ends it, with an empty text when nothing was heard;
+  - `listen.error {listen, reason}`: `busy` | `loading` | `unavailable` |
+    `unknown` | `timeout` | `error`; the turn is over.
+- `listen.audio` and `listen.end` with a `listen` the endpoint doesn't know
+  are answered with `listen.error unknown`, never with silence. A
+  `listen.cancel` of one has nothing left to drop and stays unanswered. After
+  its own `listen.cancel` the phone ignores what still comes for that id.
+- A turn that gets no `listen.audio` for 10 s before its `listen.end` is
+  dropped with `listen.error timeout`.
+- An endpoint hears one thing at a time: an ARC's own turn, a voice sample
+  and a listened turn exclude each other. A `listen.start` meanwhile is
+  `busy`; a `talk.start` of its own ARC ends a listened turn with `busy`. A
+  new `listen.start` of the same phone replaces its old one.
+- An endpoint before amendments 18 ignores `listen.*`. So the phone sends
+  `voices.get` right behind `listen.check`: an answer to that one alone
+  means "Update needed". No answer at all is offline.
+- Who may: as for the voices, only the user's current devices (the access
+  list). The phone in turn sends speech only to a current device of the user
+  with the `runner` cap, and only after the person agreed to that computer.
+- Nothing is kept: the endpoint holds the audio in memory until the turn
+  ends, at most 2 minutes of it, and neither audio nor words go to a file,
+  a log, the live feed or the agent there. A phone that goes away
+  loses its turn.
+
+### Who answers on a computer (amendments 21, #ARC-63)
+
+The phone asks one of the user's computers who answers there and what is
+still missing, and can choose. The same `AV1` messages on eNet `chat`, the
+same device rule:
+
+- Phone → endpoint, COMMAND: `agent.get {}`; `agent.use {who}`, `who` =
+  `exponential` | `claude` | `codex`.
+- Endpoint → phone, EVENT: `agent.info {who, voice, progress?, options:
+  [{who, state, code?}]}`, at once for both, and again when something
+  changes while that phone is connected (≤ 8 options):
+  - `who`: who answers now, empty when nobody is chosen;
+  - `voice`: `ready` | `loading` | `unavailable`; `progress`: the percent of
+    its download, only while `loading`, and not always then;
+  - `state`: `ready` | `starting` (signed in, its service isn't up yet) |
+    `sign_in` | `approve` (Exponential must approve this computer on a
+    device the person already uses) | `agent_sign_in` (Exponential is
+    ready, Claude's or Codex's sign-in is missing);
+  - `code`: only with `approve`, what the person compares on both devices.
+    The phone shows it only next to "Check that your computer shows the
+    same code".
+- The choice is kept per computer and may come before the sign-ins; the last
+  one wins, from the phone or on the computer. An unknown `who` changes
+  nothing and gets the current `agent.info`.
+- No message carries an account's name, its address or a token.
+- An endpoint before amendments 21 ignores `agent.*`; the phone tells by a
+  `voices.get` right behind `agent.get`, as for `listen.check`.

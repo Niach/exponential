@@ -18,6 +18,11 @@
 //! - endpoint → phone: EVENT `voices`, `voice.lines`, `voice.take`,
 //!   `voice.making`, `voice.done`, `voice.failed`, `voice.sample`,
 //!   `voice.error`.
+//!
+//! Amendments 18 (#ARC-61), a computer that only listens, the same way:
+//! `listen.check` … `listen.cancel`, the sound in `listen.audio`; back
+//! `listen.info` … `listen.error`. Amendments 21 (#ARC-63), who answers on
+//! the computer: `agent.get`, `agent.use`, and back `agent.info`.
 
 use crate::sealed::Sealed;
 use crate::{Error, Result};
