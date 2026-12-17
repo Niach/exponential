@@ -43,7 +43,10 @@ use ede_protocol::{
     Capability, Error, ErrorCode, InputEvent, SessionId,
 };
 use smithay::backend::input::{ButtonState, KeyState};
-use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::Anchor;
+use wayland_protocols_wlr::layer_shell::v1::client::{
+    zwlr_layer_shell_v1::Layer,
+    zwlr_layer_surface_v1::{Anchor, KeyboardInteractivity},
+};
 
 /// Tests that point `XDG_RUNTIME_DIR` (or the bus) at their own run one at a time.
 static ENV: Mutex<()> = Mutex::new(());
@@ -199,6 +202,102 @@ fn only_the_shell_raises_consent_and_only_the_portal_the_chooser() {
     let token = h.with(|ede| ede.begin_sealed_lock_as(std::process::id()));
     assert_eq!(code(root.open_sealed_prompt(SealedPrompt::Consent).unwrap_err()), ErrorCode::Unavailable, "while locked");
     h.with(move |ede| ede.sealed_unlock(&token, None, None)).unwrap();
+}
+
+/// #EDE-322: a press prompt ends, unanswered, when its output moves, changes
+/// size or scale, turns or goes away, whoever asked; a change that leaves
+/// its output as it was, and a refused one, leave it up.
+#[test]
+fn a_press_prompt_ends_when_its_output_changes_under_it() {
+    let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
+    let h = Harness::start(Config::default(), &[(800, 600), (1024, 768)]);
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("prompt");
+    let hold = fake::script(dir.path(), "hold", &out);
+    h.with(move |ede| ede.prompts.binary = Some(hold));
+    let mut root = h.ipc();
+    let raise = |root: &mut ede_protocol::Client| -> UnixStream {
+        let _ = std::fs::remove_file(&out);
+        let mut asker = UnixStream::from(root.open_sealed_prompt(SealedPrompt::Consent).unwrap());
+        prompt::write_json(&mut asker, &Consent::new("Change your desktop?", "The Assistant wants to write “panel”.")).unwrap();
+        wait("the prompt never drew", || fake::lines(&out).iter().any(|l| l == "drawn") && sealed_layers(&h) == 1);
+        asker
+    };
+    let ends = |what: &str, asker: UnixStream| {
+        assert!(h.with(|ede| ede.prompts.open.is_empty()), "{what}: the prompt outlived the change");
+        asker.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let told = prompt::request(&mut &asker).unwrap().unwrap_or_default();
+        assert_eq!(prompt::ended_why(&told).as_deref(), Some(prompt::DISPLAY_CHANGED), "{what}: the asker read {told:?}");
+        wait("the ended prompt's layer stayed", || layers(&h) == 0);
+        std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+    };
+    let on = h.with(|ede| ede.primary_output().unwrap().name());
+    assert_eq!(on, "HEADLESS-1");
+
+    // Nothing of its output changes: the other one's scale, its own values
+    // again, a request that is refused half-way.
+    let asker = raise(&mut root);
+    root.set_output("HEADLESS-2", None, Some(2.0), None).unwrap();
+    root.set_output("HEADLESS-1", None, Some(1.0), Some((0, 0))).unwrap();
+    assert_eq!(code(root.set_output("HEADLESS-1", Some("640x480"), Some(9.0), None).unwrap_err()), ErrorCode::Invalid);
+    assert_eq!(h.with(|ede| (ede.prompts.open.len(), ede.desk.space.output_geometry(&ede.output_named("HEADLESS-1").unwrap()).unwrap().size.w)), (1, 800), "an unrelated or refused change");
+
+    root.set_output("HEADLESS-1", None, None, Some((300, 0))).unwrap();
+    ends("a new position", asker);
+    let asker = raise(&mut root);
+    root.set_output("HEADLESS-1", None, Some(1.5), None).unwrap();
+    ends("a new scale", asker);
+    let asker = raise(&mut root);
+    root.set_output_with("HEADLESS-1", &ede_protocol::OutputSet { transform: Some("180".into()), ..Default::default() }).unwrap();
+    ends("a half turn", asker);
+    let asker = raise(&mut root);
+    root.set_output_with("HEADLESS-1", &ede_protocol::OutputSet { transform: Some("90".into()), ..Default::default() }).unwrap();
+    ends("a quarter turn", asker);
+    let asker = raise(&mut root);
+    root.set_output("HEADLESS-1", Some("1600x900"), None, None).unwrap();
+    ends("another mode", asker);
+    let asker = raise(&mut root);
+    root.set_output_with("HEADLESS-2", &ede_protocol::OutputSet { primary: Some(true), ..Default::default() }).unwrap();
+    ends("another primary output", asker);
+    let asker = raise(&mut root);
+    h.with_backend(|ede, backend| backend.remove_output(ede, 1));
+    ends("its monitor unplugged", asker);
+
+    // And the next one comes up on the output that is left.
+    let asker = raise(&mut root);
+    drop(asker);
+    ended(&h);
+}
+
+/// #EDE-322: a typed prompt (polkit) outlives its monitor: it shows on the
+/// one that is left, or on the next one plugged in, with the keyboard.
+#[test]
+fn a_typed_prompt_moves_off_an_unplugged_output() {
+    let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
+    let h = Harness::start(Config::default(), &[(800, 600), (1024, 768)]);
+    let mut sealed = Session::connect(h.connect());
+    sealed.keyboard();
+    let pid = std::process::id();
+    h.with(move |ede| ede.sealed_stand_in = Some(pid));
+    let layer = sealed.keyboard_layer("polkit", Layer::Overlay, (200, 100), KeyboardInteractivity::Exclusive);
+    h.with(|ede| ede.sealed_stand_in = None);
+    sealed.draw_layer(&layer, fake::RED);
+    let on = || h.with(|ede| ede.desk.space.outputs().filter(|o| smithay::desktop::layer_map_for_output(o).layers().count() > 0).map(|o| o.name()).collect::<Vec<_>>());
+    wait("the prompt never took the keyboard", || {
+        sealed.roundtrip();
+        sealed.state.keyboard_focus.as_ref() == Some(&layer.surface)
+    });
+    assert_eq!(on(), ["HEADLESS-1"]);
+    h.with_backend(|ede, backend| backend.remove_output(ede, 0));
+    assert_eq!(on(), ["HEADLESS-2"], "not on the output that is left");
+    h.with_backend(|ede, backend| backend.remove_output(ede, 0));
+    assert!(h.with(|ede| ede.sealed_prompt_up()), "a prompt that waits for an output is up: the bindings path stays refused");
+    h.with_backend(|ede, backend| {
+        backend.add_output(ede, "HEADLESS-3", (1600, 900));
+    });
+    assert_eq!(on(), ["HEADLESS-3"], "not on the next output");
+    sealed.roundtrip();
+    assert_eq!(sealed.state.keyboard_focus.as_ref(), Some(&layer.surface), "it lost the keyboard");
 }
 
 /// The dynamic loader this test binary runs under, when root owns it: a
@@ -961,7 +1060,9 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     tap(&r.h, KEY_ENTER);
     assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("the person's Tab and Enter never answered"), true);
     wait("the prompt stayed after its answer", || layers(&r.h) == 0);
-    r.h.with(|ede| ede.sealed_prompts_tick());
+    // Until its process ended (its surface goes first): the wait after it
+    // counts from then.
+    ended(&r.h);
     // Re-check K2 c: the same asker's next waits a second after a yes.
     std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_YES);
 
@@ -979,7 +1080,9 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     click(&r.h, inside(bounds), last_button(&now, bounds));
     assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("the person's click never answered"), true);
     wait("the prompt stayed after its answer", || layers(&r.h) == 0);
-    r.h.with(|ede| ede.sealed_prompts_tick());
+    // Until its process ended (its surface goes first): the wait after it
+    // counts from then.
+    ended(&r.h);
     std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_YES);
 
     // Review K2's measured sequences: a typist's Tab, Tab, Enter (8 keys/s)
@@ -1028,6 +1131,7 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     tap(&r.h, KEY_ENTER);
     assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("Enter on Don't allow never answered"), false);
     wait("the prompt stayed after its answer", || layers(&r.h) == 0);
+    ended(&r.h);
     // Rule 4: that asker's next press prompt is refused for three seconds.
     let mut root = r.h.ipc();
     assert!(matches!(root.open_sealed_prompt(SealedPrompt::Consent), Err(Error::Failed(ref f)) if f.code == ErrorCode::Conflict), "busy after a no");

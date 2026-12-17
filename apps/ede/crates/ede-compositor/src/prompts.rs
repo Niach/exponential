@@ -42,7 +42,12 @@ use ede_protocol::{
     prompt::{SealedPrompt, PROMPT_SESSION},
     ErrorCode, Failure, Token,
 };
-use smithay::reexports::wayland_server::Client;
+use smithay::{
+    desktop::{layer_map_for_output, LayerSurface},
+    output::Output,
+    reexports::wayland_server::{protocol::wl_surface::WlSurface, Client, Resource},
+    utils::{IsAlive, Transform},
+};
 
 use crate::{
     consent::Principal,
@@ -147,7 +152,22 @@ pub struct OpenPrompt {
     grant: Option<Token>,
     /// The prompt's end of the socket pair, until it takes it.
     request: Option<OwnedFd>,
+    /// The same end again: the compositor tells the asker on it why it
+    /// ended the prompt ([`ede_protocol::prompt::ended`]).
+    tell: Option<UnixStream>,
     pub(crate) client: Option<Client>,
+}
+
+/// Tells the asker on `tell` (the prompt's end, its process gone) that the
+/// display change ended the prompt, not the person. An answer the prompt
+/// wrote before stands: the asker reads one frame.
+fn tell_ended(tell: Option<UnixStream>) {
+    let Some(mut tell) = tell else { return };
+    // Never waits: the process that shared this end is gone.
+    let _ = tell.set_nonblocking(true);
+    if let Err(e) = ede_protocol::prompt::ended(&mut tell, ede_protocol::prompt::DISPLAY_CHANGED) {
+        tracing::debug!("the asker was not told why its prompt ended: {e}");
+    }
 }
 
 impl Drop for OpenPrompt {
@@ -174,7 +194,15 @@ pub struct Prompts {
     pub busy: Vec<(Asker, Instant)>,
     /// Re-check K1: a test's unit ([`UnitStandIn`]).
     pub unit_stand_in: Option<UnitStandIn>,
+    /// Sealed prompts whose output went away while no other was left: they
+    /// wait for the next one ([`Ede::sealed_prompts_rehome`]).
+    pub(crate) homeless: Vec<LayerSurface>,
 }
+
+/// Where a sealed prompt is on the person's screens: its surface, its
+/// output, where that lies, its scale and rotation (a sealed prompt fills
+/// its output, whatever the panels reserve).
+pub(crate) type SealedPlace = (WlSurface, Output, Option<crate::layout::Rect>, f64, Transform);
 
 impl Prompts {
     /// `asker`'s next press prompt is refused now (rule 4).
@@ -292,13 +320,14 @@ impl Ede {
             return Err(fail(ErrorCode::Conflict, "too many sealed prompts are open"));
         }
         let (ours, theirs) = UnixStream::pair().map_err(|e| fail(ErrorCode::Internal, &e.to_string()))?;
+        let tell = theirs.try_clone().ok();
         // Review S7: an absolute path only, never `PATH`.
         let Some(binary) = self.prompts.binary.clone().or_else(crate::sealed::sealed_binary) else {
             return Err(fail(ErrorCode::Unavailable, "no sealed prompt is installed next to the compositor or in /usr/bin"));
         };
         let started = self.spawn_sealed_prompt(PROMPT_SESSION, &[binary, prompt.mode().into()])?;
         tracing::info!(pid = started.child.id(), ?prompt, "a sealed prompt asks the person");
-        self.prompts.open.push(OpenPrompt { prompt, asker, child: Some(started.child), conn: started.conn, grant: started.grant, request: Some(theirs.into()), client: Some(started.client) });
+        self.prompts.open.push(OpenPrompt { prompt, asker, child: Some(started.child), conn: started.conn, grant: started.grant, request: Some(theirs.into()), tell, client: Some(started.client) });
         Ok(ours.into())
     }
 
@@ -343,7 +372,7 @@ impl Ede {
     /// The lock begins: every consent and share chooser and the secret
     /// prompt end, declined (the asker's end reads no answer).
     pub(crate) fn close_prompts_for_lock(&mut self) {
-        let closed = self.close_prompts(true);
+        let closed = self.close_prompts(true, false);
         if closed > 0 {
             tracing::info!(closed, "the lock began: the sealed prompts that were open are declined");
         }
@@ -353,21 +382,101 @@ impl Ede {
     /// while press prompts are up: they end, declined (their warning was
     /// decided without it); the asker's next one says so.
     pub fn close_press_prompts_for_device(&mut self) {
-        let closed = self.close_prompts(false);
+        let closed = self.close_prompts(false, false);
         if closed > 0 {
             tracing::warn!(closed, "an input device other programs can control appeared: the press prompts that were open are declined");
         }
     }
 
+    /// #EDE-322: where every sealed prompt is (not the lock's surfaces),
+    /// from where its output was last laid out: before an output change,
+    /// for [`Ede::sealed_prompts_moved`].
+    pub(crate) fn sealed_places(&self) -> Vec<SealedPlace> {
+        let laid = self.laid_out();
+        self.places_with(|o| laid.iter().find(|(l, _)| l == o).map(|(_, r)| *r))
+    }
+
+    fn places_with(&self, rect: impl Fn(&Output) -> Option<crate::layout::Rect>) -> Vec<SealedPlace> {
+        let mut places = Vec::new();
+        for o in self.desk.space.outputs() {
+            for l in layer_map_for_output(o).layers().filter(|l| self.is_prompt_layer(l)) {
+                places.push((l.wl_surface().clone(), o.clone(), rect(o), o.current_scale().fractional_scale(), o.current_transform()));
+            }
+        }
+        places
+    }
+
+    /// `layer` is a sealed prompt's, not the lock screen's.
+    fn is_prompt_layer(&self, layer: &LayerSurface) -> bool {
+        let origin = crate::sealed::layer_origin(layer);
+        origin.sealed && !matches!(&self.lock, crate::lock::LockState::Sealed(s) if s.pid == origin.pid)
+    }
+
+    /// #EDE-322: the outputs changed (`before` = [`Ede::sealed_places`]
+    /// until then: a `set_output`, a config reload, a monitor plugged,
+    /// unplugged or resized). A sealed prompt that is not where it was may
+    /// have put Allow under the pointer: the press prompts end, no yes
+    /// (the asker's next one is a new prompt), and the typed ones (polkit,
+    /// the secret password) wait for the person's next Ctrl+Alt+Delete.
+    /// Called in the same turn of the loop as the change: no press comes
+    /// between. A prompt that did not move stays as it is. The askers are
+    /// told it was the display ([`ede_protocol::prompt::DISPLAY_CHANGED`]):
+    /// never the person's no, so nothing but [`BUSY_AFTER_NO`] follows.
+    pub(crate) fn sealed_prompts_moved(&mut self, before: &[SealedPlace]) {
+        if before.is_empty() {
+            return;
+        }
+        let now = self.places_with(|o| self.desk.space.output_geometry(o));
+        if before.iter().filter(|p| p.0.is_alive()).all(|p| now.contains(p)) {
+            return;
+        }
+        self.arm.disarm();
+        self.render_hint = true;
+        // #EXP-2804: the screen-use question ends as the display's, not the
+        // person's no nor the asker's silence (no backoff).
+        if let Some(p) = self.screen_run.open.as_mut().filter(|p| p.ended.is_none()) {
+            p.ended = Some(crate::screen_run::DISPLAY_CHANGED);
+        }
+        let closed = self.close_prompts(false, true);
+        tracing::warn!(closed, "ended: the display changed: the press prompts that were open ended unanswered, the typed ones are no longer armed");
+    }
+
+    /// `output` went away: the sealed prompts on it go to one that is left
+    /// (or wait for the next), never stay where nobody sees them.
+    pub(crate) fn sealed_prompts_off(&mut self, output: &Output) {
+        let mut map = layer_map_for_output(output);
+        let layers: Vec<LayerSurface> = map.layers().filter(|l| self.is_prompt_layer(l)).cloned().collect();
+        for layer in &layers {
+            map.unmap_layer(layer);
+        }
+        drop(map);
+        self.prompts.homeless.extend(layers);
+        self.sealed_prompts_rehome();
+    }
+
+    pub(crate) fn sealed_prompts_rehome(&mut self) {
+        let Some(output) = self.primary_output() else { return };
+        for layer in std::mem::take(&mut self.prompts.homeless).iter().filter(|l| l.alive()) {
+            crate::outputs::set_surface_scale(layer.wl_surface(), output.current_scale().fractional_scale());
+            if let Err(e) = layer_map_for_output(&output).map_layer(layer) {
+                tracing::warn!("a sealed prompt did not move to {}: {e}", output.name());
+            }
+        }
+    }
+
     /// Ends the consent and share prompts and the secret approval (with
-    /// `password`, the secret password prompt too): how many.
-    fn close_prompts(&mut self, password: bool) -> usize {
+    /// `password`, the secret password prompt too): how many. `display` =
+    /// the display changed under them: their askers are told.
+    fn close_prompts(&mut self, password: bool, display: bool) -> usize {
         let mut closed = 0;
         for open in &mut self.prompts.open {
             if let Some(child) = open.child.as_mut() {
                 let _ = child.kill();
                 let _ = child.wait();
                 closed += 1;
+                if display {
+                    tell_ended(open.tell.take());
+                }
             }
         }
         if let Some(open) = self.secret.open.as_mut().filter(|o| password || o.kind == ede_protocol::secret::PromptKind::Approve) {
@@ -375,6 +484,9 @@ impl Ede {
                 let _ = child.kill();
                 let _ = child.wait();
                 closed += 1;
+                if display {
+                    tell_ended(open.tell.take());
+                }
             }
         }
         self.sealed_prompts_tick();
@@ -402,6 +514,7 @@ impl Ede {
         matches!(self.lock, crate::lock::LockState::Sealed(_))
             || self.secret_prompt_up()
             || !self.prompts.open.is_empty()
+            || self.prompts.homeless.iter().any(|l| l.alive())
             || self.desk.space.outputs().any(|o| {
                 let map = smithay::desktop::layer_map_for_output(o);
                 let sealed = map.layers().any(|l| crate::sealed::layer_origin(l).sealed);

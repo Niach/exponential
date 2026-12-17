@@ -517,6 +517,7 @@ impl Ede {
     /// `[[outputs]]` in the config names a position; a configured scale
     /// applies too ([`crate::outputs`]).
     pub fn add_output(&mut self, output: &Output) {
+        let sealed = self.sealed_places();
         let settings = self.config.output(&output.name()).cloned();
         // Its configured scale, else 200 % on a HiDPI panel (#EDE-250).
         if let Some(scale) = self.initial_scale(output) {
@@ -540,6 +541,8 @@ impl Ede {
             self.set_primary(output, true);
         }
         self.sealed_rehome();
+        self.sealed_prompts_rehome();
+        self.sealed_prompts_moved(&sealed);
         self.update_x11_scale();
         self.output_changed(output.name());
     }
@@ -548,10 +551,13 @@ impl Ede {
     /// were on it (or end up on no output) reopen on the first one
     /// ([`Self::relayout`]).
     pub fn remove_output(&mut self, output: &Output) {
+        let sealed = self.sealed_places();
         let before = self.laid_out();
         self.desk.space.unmap_output(output);
         self.lock_output_removed(output);
+        self.sealed_prompts_off(output);
         self.relayout(&before);
+        self.sealed_prompts_moved(&sealed);
         self.update_x11_scale();
     }
 

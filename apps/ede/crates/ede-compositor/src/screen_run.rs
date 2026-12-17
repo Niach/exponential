@@ -8,7 +8,8 @@
 //! words (`ede_protocol::prompt::screen_run`; only the run's label and the
 //! session's short id are the app's), is its asker and reads the answer
 //! itself. The reply waits: `{allowed}` or `{allowed: false, reason}`
-//! (`declined`, `busy`, `locked`, `unavailable`, `timeout`).
+//! (`declined`, `busy`, `locked`, `unavailable`, `timeout`,
+//! `display_changed`: the prompt's output changed under it, #EDE-322).
 //!
 //! - One open at a time, seat-wide (`conflict` while one is), none while
 //!   locked; armed like every press prompt (Ctrl+Alt+Delete,
@@ -65,6 +66,9 @@ pub const IDLE: Duration = Duration::from_secs(600);
 /// After the person took the screen back from a session, its other runs
 /// wait this long.
 pub const TAKEN_BACK_SESSION: Duration = Duration::from_secs(30);
+
+/// #EDE-322: the reason when the prompt's output changed under it.
+pub const DISPLAY_CHANGED: &str = "display_changed";
 
 /// An asker's waits after questions that ended unanswered, one step per
 /// such question, the last repeating.
@@ -255,8 +259,9 @@ impl Ede {
                 self.prompts.ended(prompt_asker, false, now);
                 screen_run::Answer::no("declined")
             }
-            // The lock or logout closed it: not the asker's doing.
-            (Some(why @ ("locked" | "logout")), _) => screen_run::Answer::no(if why == "logout" { "unavailable" } else { why }),
+            // The lock, logout or a display change closed it: not the
+            // asker's doing, nor the person's no.
+            (Some(why @ ("locked" | "logout" | DISPLAY_CHANGED)), _) => screen_run::Answer::no(if why == "logout" { "unavailable" } else { why }),
             // Unanswered: the asker backs off; the seat does not pause.
             (ended, _) => {
                 self.screen_run.unanswered(pending.asker, now);
