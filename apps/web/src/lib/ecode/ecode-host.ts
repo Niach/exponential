@@ -20,6 +20,8 @@ import { emitEventInTx } from "@/lib/events"
 
 /** #EXP-2866: a landing the server checked and logged (names and ids only). */
 export const LANDING_CHECK_EVENT = `repository.landing_check`
+/** #EXP-2866: a merge train's composed chain, checked. */
+export const COMPOSE_CHECK_EVENT = `repository.compose_check`
 import { appBaseUrl } from "@/lib/notification-email-policy"
 
 interface RepoFacts {
@@ -250,6 +252,20 @@ export const pgEcodeHost: EcodeHost = {
     }
     if (!note.check.ok) console.error(`[ecode] ${repo.fullName} #${note.number}: landing check failed: ${note.check.reason}`)
     if (row) await db.transaction((tx) => emitEventInTx(tx, { teamId: row.teamId, name: LANDING_CHECK_EVENT, payload, emittedBy: { server: true } }))
+  },
+
+  async noteCompose(repo, note) {
+    const [row] = await db.select({ teamId: repositories.teamId }).from(repositories).where(eq(repositories.id, repo.id)).limit(1)
+    const { check } = note
+    const payload = {
+      repositoryId: repo.id,
+      trainId: note.trainId,
+      head: note.head,
+      ok: check.ok,
+      ...(check.ok ? { both: check.both.slice(0, 50), generated: check.generated.slice(0, 50) } : { reason: check.reason, paths: check.paths ?? [] }),
+    }
+    if (!check.ok) console.error(`[ecode] ${repo.fullName} train ${note.trainId}: compose check failed: ${check.reason}`)
+    if (row) await db.transaction((tx) => emitEventInTx(tx, { teamId: row.teamId, name: COMPOSE_CHECK_EVENT, payload, emittedBy: { server: true } }))
   },
 
   landed(repo) {

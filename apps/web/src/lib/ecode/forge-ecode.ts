@@ -20,6 +20,7 @@
 // forge.json against an in-memory host whose device is eCode's reference
 // model.
 import type { TrainCheck, TrainMergeMethod, TrainPipelineOutcome, TrainPipelineUnit } from "@exp/domain-contract/merge-train"
+import type { ComposeCheck } from "@/lib/ecode/compose-check"
 import { capabilityValues, supports, type ForgeReason, type Mergeability, type PrState } from "@exp/ecode"
 import {
   ForgeError,
@@ -147,6 +148,8 @@ export interface EcodeHost {
   objects?(repo: ForgeRepo): Promise<ObjectReader>
   /** A landing check that failed, or passed with paths both sides changed (the log). */
   noteLanding?(repo: ForgeRepo, note: { number: number; method: TrainMergeMethod; sha: string; check: LandingCheck }): Promise<void>
+  /** A compose check that failed, or passed with paths it could not pin (the log). */
+  noteCompose?(repo: ForgeRepo, note: { trainId: string; head: string; check: ComposeCheck }): Promise<void>
 }
 
 /** `log` = checked and recorded, never refused; `enforce` = a failure refuses the landing. */

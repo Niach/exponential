@@ -31,6 +31,19 @@ import { mergeTrains } from "@/db/schema"
 import type { ForgePipelineResult, ForgeRepo } from "@/lib/ecode/forge"
 import type { EcodeHost } from "@/lib/ecode/forge-ecode"
 import { TRAIN_REF_PREFIX } from "@/lib/merge-train/commit-checks"
+import { checkCompose, type ComposeCheck, type ComposePolicy } from "@/lib/ecode/compose-check"
+import { entryAtCommit } from "@/lib/ecode/code/object-reader"
+import type { ObjectReader } from "@/lib/ecode/code/object-reader"
+
+/** The base's train policy (generated files, lockfiles). */
+const TRAIN_CONFIG_FILE = `.exponential/merge-train.json`
+
+async function blobAtCommit(reader: ObjectReader, commit: string, path: string): Promise<string | null> {
+  const entry = await entryAtCommit(reader, commit, path)
+  if (!entry) return null
+  const object = await reader.read(entry.sha)
+  return object && object.type === `blob` ? new TextDecoder().decode(object.data) : null
+}
 
 const PENDING = `ecode:composing`
 const PREFIX = `ecode:`
@@ -107,6 +120,9 @@ export async function compose(host: EcodeHost, repo: ForgeRepo, inputs: TrainPip
     const dispatch = job.result.dispatch ?? []
     if (outcome.error) outcome = { ...outcome, error: redactUrlQueries(outcome.error) }
     if (outcome.error || !outcome.head || !outcome.units.some((unit) => unit.outcome === `composed`)) return outcome
+    // #EXP-2866: the chain must be the dispatched queue on the base.
+    const refused = await checkChain(host, repo, inputs, units, outcome)
+    if (refused) return { ...outcome, error: refused }
     const branch = `${TRAIN_REF_PREFIX}${inputs.train_id}`
     if (!(await host.moveBranches(repo, [{ branch, expected: null, sha: outcome.head }]))) {
       throw new Error(`the train ref ${branch} already exists`)
@@ -131,6 +147,32 @@ export async function compose(host: EcodeHost, repo: ForgeRepo, inputs: TrainPip
   } catch (err) {
     return { ...outcome, error: redactUrlQueries(err instanceof Error ? err.message : String(err)) }
   }
+}
+
+/** #EXP-2866 (`compose-check.ts`): the composed chain checked against the
+ *  dispatch, the base's own policy and the objects; logged, and in `enforce`
+ *  a failure is the run's error (it never tests or lands). → the error. */
+async function checkChain(host: EcodeHost, repo: ForgeRepo, inputs: TrainPipelineInputs, units: TrainPipelineUnit[], outcome: TrainPipelineOutcome): Promise<string | null> {
+  const mode = (await host.landingCheck?.(repo)) ?? `off`
+  if (mode === `off` || !host.objects || !outcome.head) return null
+  const head = outcome.head
+  const check: ComposeCheck = await (async () => {
+    const reader = await host.objects!(repo)
+    const config = await blobAtCommit(reader, inputs.base_sha, TRAIN_CONFIG_FILE)
+    let policy: ComposePolicy | null = null
+    if (config !== null) {
+      try {
+        policy = JSON.parse(config) as ComposePolicy
+      } catch {
+        policy = null
+      }
+    }
+    return checkCompose(reader, { baseSha: inputs.base_sha, head, units, outcome: outcome.units, policy })
+  })().catch((err: unknown) => ({ ok: false as const, reason: `the check failed: ${err instanceof Error ? err.message : String(err)}` }))
+  if (!check.ok || check.both.length > 0 || check.generated.length > 0) {
+    await host.noteCompose?.(repo, { trainId: inputs.train_id, head, check }).catch(() => {})
+  }
+  return !check.ok && mode === `enforce` ? `the composed train is not the queue on ${inputs.base}: ${check.reason}` : null
 }
 
 async function record(trainId: string, outcome: EcodeTrainRecord): Promise<void> {

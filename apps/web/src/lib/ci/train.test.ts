@@ -18,6 +18,10 @@ const startBridge = vi.fn(async (_host: unknown, _repo: unknown, _run: unknown):
 const mirrorTargetOf = vi.fn(async (_id: string): Promise<string | null> => null)
 vi.mock(`@/lib/ci/train-bridge`, () => ({ startBridge, mirrorTargetOf }))
 
+// #EXP-2866: the server's chain check (compose-check.ts, tested on real git there), faked here.
+const checkCompose = vi.fn(async (_reader: unknown, _input: unknown): Promise<unknown> => ({ ok: true, commits: 1, both: [], generated: [] }))
+vi.mock(`@/lib/ecode/compose-check`, () => ({ checkCompose }))
+
 const { compose, dispatchEcodeTrain, readEcodeTrain, releaseEcodeTrains } = await import(`@/lib/ci/train`)
 
 const BASE = `b`.repeat(40)
@@ -201,5 +205,38 @@ describe(`the ecode merge train`, () => {
     expect(await dispatchEcodeTrain(host({ pipeline: null, answer: engine(`none`, []) }).fake, repo, inputs([]))).toEqual({ ok: true, runRef: `ecode:composing` })
     await new Promise((resolve) => setTimeout(resolve, 0))
     quiet.mockRestore()
+  })
+
+  it(`#EXP-2866: the composed chain is checked; logged, and in enforce a failure is the run's error`, async () => {
+    const notes: unknown[] = []
+    const checked = (mode: `off` | `log` | `enforce`) => {
+      const h = host({ answer: engine(`skipped`, COMPOSED) })
+      Object.assign(h.fake, {
+        landingCheck: async () => mode,
+        objects: async () => ({ read: async () => null, stat: async () => null, expand: async () => [] }),
+        noteCompose: async (_repo: unknown, note: unknown) => void notes.push(note),
+      })
+      return h
+    }
+    const units = [{ prs: [pr(1), pr(2)] }, { prs: [pr(3)] }]
+    checkCompose.mockClear()
+    checkCompose.mockResolvedValue({ ok: false, reason: `#2: 1 path(s) are neither the pull request's nor the train's`, paths: [`x`] })
+    const off = checked(`off`)
+    expect((await compose(off.fake, repo, inputs(units))).error).toBeNull()
+    expect(checkCompose).not.toHaveBeenCalled()
+    const log = checked(`log`)
+    expect((await compose(log.fake, repo, inputs(units))).error).toBeNull()
+    expect(log.moves).toHaveLength(1)
+    // The base's policy is read at the dispatched base (none here: null).
+    expect(checkCompose).toHaveBeenLastCalledWith(expect.anything(), { baseSha: BASE, head: HEAD, units, outcome: COMPOSED, policy: null })
+    expect(notes).toEqual([{ trainId: `t1`, head: HEAD, check: expect.objectContaining({ ok: false }) }])
+    const enforce = checked(`enforce`)
+    const refused = await compose(enforce.fake, repo, inputs(units))
+    expect(refused.error).toContain(`the composed train is not the queue on main`)
+    expect(enforce.moves).toEqual([])
+    checkCompose.mockResolvedValue({ ok: true, commits: 2, both: [], generated: [] })
+    notes.length = 0
+    expect((await compose(checked(`enforce`).fake, repo, inputs(units))).error).toBeNull()
+    expect(notes).toEqual([])
   })
 })
