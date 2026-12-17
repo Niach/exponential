@@ -102,7 +102,7 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::PickRegion { mode: ede_protocol::PickMode::Area },
     ];
     let ops: std::collections::HashSet<std::mem::Discriminant<Request>> = all.iter().map(every).collect();
-    assert_eq!(ops.len(), 57, "one request per op at least");
+    assert_eq!(ops.len(), 58, "one request per op at least");
     all
 }
 
