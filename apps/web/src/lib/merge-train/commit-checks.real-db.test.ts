@@ -4,6 +4,7 @@ import { eq, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { commitChecks, repositories, teams } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
+import type { TrainCheck } from "@exp/domain-contract/merge-train"
 import type { Forge } from "@/lib/ecode/forge"
 
 // EXP-1709: commit_checks against the real migrated Postgres: one row per
@@ -12,7 +13,7 @@ import type { Forge } from "@/lib/ecode/forge"
 const ready = await probeRealDb(`SELECT to_regclass('public.commit_checks') IS NOT NULL AS ok`)
 if (!ready.ok) console.info(`[commit-checks.real-db] skipped: ${ready.reason}`)
 
-const { writeCommitCheck, readCommitChecks } = await import(`@/lib/merge-train/commit-checks`)
+const { writeCommitCheck, readBridgedChecks, readCommitChecks } = await import(`@/lib/merge-train/commit-checks`)
 
 const made: string[] = []
 afterAll(async () => {
@@ -80,20 +81,28 @@ describe.skipIf(!ready.ok)(`commit_checks`, () => {
     ])
   })
 
-  it(`a wanted name with no row re-reads the forge though the rest settled (#EXP-2534)`, async () => {
-    const fullName = `org/cc-${crypto.randomUUID().slice(0, 6)}`
-    const id = await repo(fullName)
-    await writeCommitCheck({ repositoryIds: [id], sha: `s5`, check: { name: `ecode typecheck`, status: `completed`, conclusion: `success` } })
-    let reads = 0
+  it(`a bridged run reads the mirror every time; our rows add our own CI's names only (#EXP-2866)`, async () => {
+    const id = await repo(`org/cc-${crypto.randomUUID().slice(0, 6)}`)
+    const check = (name: string, status: `completed` | `in_progress`, conclusion: string | null) => ({ name, status, conclusion })
+    const ours = check(`ecode typecheck`, `completed`, `success`)
+    for (const row of [ours, check(`gate`, `completed`, `failure`)]) await writeCommitCheck({ repositoryIds: [id], sha: `s5`, check: row })
+    const only = { branch: `exp-train/t`, runIds: [`7`] }
+    const asked: unknown[] = []
+    let there: TrainCheck[] | null = []
     const forge = {
-      checksAt: async () => {
-        reads++
-        return [{ name: `gate`, status: `completed` as const, conclusion: `success` }]
+      checksAt: async (_repo: unknown, sha: string, runs: unknown) => {
+        asked.push([sha, runs])
+        return there
       },
     } as unknown as Forge
-    expect(await readCommitChecks(forge, { id, fullName }, `s5`)).toHaveLength(1)
-    expect(reads).toBe(0)
-    expect((await readCommitChecks(forge, { id, fullName }, `s5`, { want: [`gate`] }))!.map((c) => c.name).sort()).toEqual([`ecode typecheck`, `gate`])
-    expect(reads).toBe(1)
+    const read = () => readBridgedChecks(forge, { id, fullName: `x/y` }, `s5`, { want: [`gate`], only })
+    expect(await read()).toEqual([ours])
+    there = [check(`gate`, `in_progress`, null), check(`ecode typecheck`, `completed`, `failure`)]
+    expect(await read()).toEqual([there[0], ours])
+    there = [check(`gate`, `completed`, `success`)]
+    expect(await read()).toEqual([there[0], ours])
+    there = null
+    expect(await read()).toBeNull()
+    expect(asked).toEqual(Array(4).fill([`s5`, only]))
   })
 })

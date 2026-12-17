@@ -10,7 +10,7 @@ import { providerConfigWithInstallation, repoInstallationId } from "@/lib/ecode/
 import { touchSessionActivity } from "@/lib/sessions/watchdog"
 import { attributePush, pushTime } from "@/lib/sessions/push-attribution"
 import { checkFromGithubStatus } from "@/lib/ecode/github-status"
-import { isTrainBranch, writeCommitCheck, type CommitCheckInput } from "@/lib/merge-train/commit-checks"
+import { isTrainBranch, linkedTrainId, writeCommitCheck, type CommitCheckInput } from "@/lib/merge-train/commit-checks"
 import { mergeTrainEdge, onPullRequestPush } from "@/lib/merge-train/worker"
 import {
   adoptOutOfBandPullRequest,
@@ -60,15 +60,23 @@ function verifySignature(rawBody: string, signature: string, secret: string) {
   return timingSafeEqual(a, b)
 }
 
-// EXP-1709: a check on a merge train's ref, kept per commit on every row the
-// delivery is about: the connected ones and the hosted ones mirroring there.
+// EXP-1709: a check on a merge train's ref, kept per commit on the connected
+// rows the delivery is about.
 async function writeTrainCheck(delivery: GithubDelivery, sha: string, check: CommitCheckInput): Promise<void> {
-  const own = (await deliveredRepositories(delivery)).map((repo) => repo.id)
-  const repositoryIds = [...own, ...(await deliveredMirrors(delivery))]
+  const repositoryIds = (await deliveredRepositories(delivery)).map((repo) => repo.id)
   if (repositoryIds.length === 0) return
   await writeCommitCheck({ repositoryIds, sha, check })
   if (check.status !== `completed`) return
   for (const repositoryId of repositoryIds) mergeTrainEdge({ repositoryId })
+}
+
+// #EXP-2866: a hosted repository's train counts the checks of the runs it
+// started on its mirror, and only the worker's read knows those
+// (`DispatchedRuns`): a finished check there asks for that read.
+async function readBridgedTrain(delivery: GithubDelivery, branch: string | null | undefined): Promise<void> {
+  for (const repositoryId of await deliveredMirrors(delivery)) {
+    if (await linkedTrainId(repositoryId, branch)) mergeTrainEdge({ repositoryId })
+  }
 }
 
 // GitHub webhook receiver — the CLOUD PR-linking + merge-detection trigger
@@ -337,6 +345,7 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
       // EXP-1709: a check on a merge train ref is kept per COMMIT.
       if (run?.head_sha && delivery && check && isTrainBranch(run.check_suite?.head_branch)) {
         await writeTrainCheck(delivery, run.head_sha, check)
+        if (check.status === `completed`) await readBridgedTrain(delivery, run.check_suite?.head_branch)
         return jsonResponse(200, { ok: true })
       }
       if (run?.head_sha && fullName && delivery && check) {

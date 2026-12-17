@@ -40,8 +40,8 @@ export async function deliveredRepositories(delivery: GithubDelivery): Promise<A
 }
 
 /** #EXP-2534: the hosted repositories whose sync mirrors to the delivery's
- *  repository (merge-train.json `pipeline.mirrorBridge`): a bridged train's
- *  GitHub checks land on the hosted row. Only where the hosted row's own
+ *  repository (merge-train.json `pipeline.mirrorBridge`): a finished
+ *  check there asks the hosted row's train to read its own. Only where the hosted row's own
  *  team connected that repository through the delivering installation
  *  (`connectedInstallations`, the rule its credentials follow). */
 export async function deliveredMirrors(delivery: GithubDelivery): Promise<string[]> {

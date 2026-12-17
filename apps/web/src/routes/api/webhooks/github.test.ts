@@ -90,7 +90,7 @@ vi.mock(`@/lib/merge-train/worker`, () => ({
 }))
 vi.mock(`@/lib/merge-train/commit-checks`, async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/merge-train/commit-checks")>()
-  return { isTrainBranch: real.isTrainBranch, writeCommitCheck: vi.fn(async () => 1) }
+  return { isTrainBranch: real.isTrainBranch, linkedTrainId: vi.fn(async () => `t-1`), writeCommitCheck: vi.fn(async () => 1) }
 })
 // EXP-1610: the check writers own their tests (pr-checks.test.ts); here only
 // the routing of the CI events.
@@ -784,7 +784,7 @@ describe(`github webhook — CI events (EXP-1610)`, () => {
 })
 
 describe(`github webhook — merge train commit checks (EXP-1709)`, () => {
-  it(`a check_run on a train ref is kept per commit, never as a PR check`, async () => {
+  it(`a check_run on a train ref is kept per commit, never as a PR check; a hosted repository's train reads its own`, async () => {
     const checks = await import(`@/lib/integrations/pr-checks`)
     const commit = await import(`@/lib/merge-train/commit-checks`)
     vi.mocked(checks.writePullRequestChecks).mockClear()
@@ -805,7 +805,7 @@ describe(`github webhook — merge train commit checks (EXP-1709)`, () => {
     })
     expect(res.status).toBe(200)
     expect(commit.writeCommitCheck).toHaveBeenCalledWith({
-      repositoryIds: [`r1`, `hosted1`],
+      repositoryIds: [`r1`],
       sha: `train1`,
       check: expect.objectContaining({ name: `gate`, status: `completed`, conclusion: `success` }),
     })
@@ -846,7 +846,7 @@ describe(`github webhook — merge train commit checks (EXP-1709)`, () => {
       }),
     })
     expect(commit.writeCommitCheck).toHaveBeenCalledWith({
-      repositoryIds: [`r1`, `hosted1`],
+      repositoryIds: [`r1`],
       sha: `train2`,
       check: { name: `ci/legacy`, status: `completed`, conclusion: `failure`, detailsUrl: `https://ci.example/1` },
     })

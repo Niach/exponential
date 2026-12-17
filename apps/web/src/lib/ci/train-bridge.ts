@@ -45,14 +45,15 @@ export async function bridgeTarget(repositoryId: string, target: string, facts?:
 }
 
 /** After compose published the train ref: push it to the GitHub mirror and
- *  start the base's GitHub workflows there. → the target (`owner/name`),
- *  null = no bridge. Throws when the push or a dispatch fails (the run
+ *  start the base's GitHub workflows there. → the target (`owner/name`) and
+ *  the started runs' ids (empty when GitHub did not name every one), null =
+ *  no bridge. Throws when the push or a dispatch fails (the run
  *  errors; it never lands without the target's checks). */
 export async function startBridge(
   host: EcodeHost,
   repo: ForgeRepo,
   run: { trainId: string; head: string; baseSha: string; dispatch: readonly string[] }
-): Promise<string | null> {
+): Promise<{ target: string; runIds: string[] } | null> {
   const facts = await syncFacts(repo.id)
   if (!facts) return null
   const bridge = mirrorBridge({ sync: facts.sync, dispatch: run.dispatch, pipelineFile: PIPELINE_FILE })
@@ -66,10 +67,12 @@ export async function startBridge(
   if (!pushed.ok) throw new Error(`pushing ${branch} to ${bridge.target} failed: ${pushed.message}`)
   const target: ForgeRepo = { id: repo.id, fullName: bridge.target, provider: `github`, token: credentials.token }
   const forge = await forgeFor(target)
+  const started: Array<string | null> = []
   for (const workflow of bridge.workflows) {
-    await forge.dispatchWorkflow!(target, { workflow, ref: branch, inputs: { base_sha: run.baseSha } })
+    started.push((await forge.dispatchWorkflow!(target, { workflow, ref: branch, inputs: { base_sha: run.baseSha } })).runId)
   }
-  return bridge.target
+  const runIds = started.filter((id): id is string => id !== null)
+  return { target: bridge.target, runIds: runIds.length === started.length ? runIds : [] }
 }
 
 /** The run is over: the target's `exp-train/<id>` goes (gone = fine). Best

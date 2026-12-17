@@ -7,7 +7,8 @@ import { and, eq, lt } from "drizzle-orm"
 import type { TrainCheck } from "@exp/domain-contract/merge-train"
 import { db } from "@/db/connection"
 import { commitChecks, mergeTrains } from "@/db/schema"
-import type { Forge, ForgeRepo } from "@/lib/ecode/forge"
+import { WORKFLOW_CHECK_PREFIX } from "@/lib/ci/check-names"
+import type { DispatchedRuns, Forge, ForgeRepo } from "@/lib/ecode/forge"
 
 export interface CommitCheckInput {
   name: string
@@ -57,6 +58,9 @@ export async function writeCommitCheck(args: {
   repositoryIds: readonly string[]
   sha: string
   check: CommitCheckInput
+  /** The check as it is now, not a delivery that may be late: it replaces a
+   *  completed row too (a re-run's). */
+  current?: boolean
 }): Promise<number> {
   const now = new Date()
   const values = {
@@ -80,7 +84,7 @@ export async function writeCommitCheck(args: {
       await db.insert(commitChecks).values({ repositoryId, ...values }).onConflictDoNothing()
       continue
     }
-    if (existing.status === `completed` && values.status !== `completed`) continue
+    if (!args.current && existing.status === `completed` && values.status !== `completed`) continue
     // Drizzle leaves an undefined column alone.
     const { detailsUrl, startedAt, completedAt } = args.check
     await db.update(commitChecks).set({ ...values, detailsUrl, startedAt, completedAt, updatedAt: now }).where(eq(commitChecks.id, existing.id))
@@ -90,21 +94,18 @@ export async function writeCommitCheck(args: {
 
 /** The checks at `sha`: the webhook-written rows, else (none yet) the
  *  forge's own read, written back so the next read is local. Null =
- *  unreadable. `want` (#EXP-2534) = names whose missing row is also a
- *  reason to re-read the forge (a bridged run's GitHub-required checks). */
+ *  unreadable. A bridged run reads `readBridgedChecks`. */
 export async function readCommitChecks(
   forge: Forge,
   repo: ForgeRepo,
-  sha: string,
-  opts: { want?: readonly string[] } = {}
+  sha: string
 ): Promise<TrainCheck[] | null> {
   const rows = await db
     .select({ name: commitChecks.name, status: commitChecks.status, conclusion: commitChecks.conclusion })
     .from(commitChecks)
     .where(and(eq(commitChecks.repositoryId, repo.id), eq(commitChecks.sha, sha)))
   const local: TrainCheck[] = rows.map((r) => ({ name: r.name, status: r.status, conclusion: r.conclusion }))
-  const pending =
-    local.length === 0 || local.some((c) => c.status !== `completed`) || (opts.want ?? []).some((name) => !local.some((c) => c.name === name))
+  const pending = local.length === 0 || local.some((c) => c.status !== `completed`)
   if (!pending) return local
   // A lost delivery never strands a run: re-read while anything is open.
   const remote = await forge.checksAt(repo, sha)
@@ -115,6 +116,34 @@ export async function readCommitChecks(
   // #EXP-2377: our own CI's rows (`ecode …`) are not the forge's: keep them.
   const names = new Set(remote.map((c) => c.name))
   return [...remote, ...local.filter((c) => !names.has(c.name))]
+}
+
+/** #EXP-2866 (merge-train.json `pipeline.mirrorBridge`): a bridged run's
+ *  checks at `sha`. The mirror's are read every time, from the runs the train
+ *  started (`only`), and kept on the hosted row for its views. The rows add
+ *  our own CI's, except under a name the mirror requires (`want`) or reports;
+ *  a name starting with `ecode ` is our own CI's alone. Null = unreadable: no
+ *  verdict. */
+export async function readBridgedChecks(
+  forge: Forge,
+  repo: ForgeRepo,
+  sha: string,
+  opts: { want: readonly string[]; only: DispatchedRuns }
+): Promise<TrainCheck[] | null> {
+  // A lost connection or a rate limit is unreadable too: the pass goes on.
+  const read = await forge.checksAt(repo, sha, opts.only).catch((err: unknown) => {
+    console.warn(`[merge-train] the checks of ${repo.fullName}@${sha} were unreadable`, err)
+    return null
+  })
+  if (!read) return null
+  const remote = read.filter((c) => !c.name.startsWith(WORKFLOW_CHECK_PREFIX))
+  const theirs = new Set([...opts.want, ...remote.map((c) => c.name)].filter((name) => !name.startsWith(WORKFLOW_CHECK_PREFIX)))
+  const rows = await db
+    .select({ name: commitChecks.name, status: commitChecks.status, conclusion: commitChecks.conclusion })
+    .from(commitChecks)
+    .where(and(eq(commitChecks.repositoryId, repo.id), eq(commitChecks.sha, sha)))
+  for (const check of remote) await writeCommitCheck({ repositoryIds: [repo.id], sha, check, current: true })
+  return [...remote, ...rows.filter((row) => !theirs.has(row.name))]
 }
 
 /** The watchdog's prune: a train commit's checks matter for days, not weeks. */
