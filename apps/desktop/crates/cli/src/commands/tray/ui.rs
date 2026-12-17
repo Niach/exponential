@@ -66,7 +66,7 @@ pub fn popup_height(data: &Value) -> f64 {
         height += if on("/need/hasLine") { 152.0 } else { 126.0 };
     }
     if on("/noArc") {
-        height += 132.0;
+        height += 50.0;
     }
     for (shown, list) in [("/hasArcs", "arcs"), ("/hasPhones", "phones"), ("/hasOptions", "options"), ("/hasAccounts", "accounts")] {
         if on(shown) {
