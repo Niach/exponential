@@ -227,6 +227,38 @@ fn the_compositors_consent_is_a_sealed_prompt_it_starts() {
     assert!(common::prompt::lines(&denied).contains(&"took consent".to_string()));
 }
 
+/// #EDE-322: the display changed under the compositor's own consent: the app
+/// is refused without the person having said no, so the same build is asked
+/// again once the seat's few seconds are over (a no keeps it out for
+/// [`ede_compositor::consent::BACKOFF`]).
+#[test]
+fn a_consent_the_display_ended_is_not_the_persons_no() {
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let mut root = h.ipc();
+    let asks = gated(&h, dir.path().join("no-policy.toml"));
+    h.with(|ede| ede.ipc.consent.stand_in = None);
+    let held = dir.path().join("hold.out");
+    let hold = common::prompt::script(dir.path(), "hold", &held);
+    h.with(move |ede| ede.prompts.binary = Some(hold));
+    let app = copy_as(&dir.path().join("a"), "exponential", b"");
+    let first = run_with(&h, &asks, &app, "", &[], None, move |_| {
+        std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while !common::prompt::lines(&held).iter().any(|l| l == "drawn") && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            root.set_output("HEADLESS-1", None, Some(1.5), None).unwrap();
+        });
+    });
+    assert!(said(&first, "hello").contains("Unavailable"), "not told apart from a no: {:?}", first.lines);
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+    let allow = common::prompt::script(dir.path(), "allow", &dir.path().join("allow.out"));
+    h.with(move |ede| ede.prompts.binary = Some(allow));
+    let again = run(&h, &asks, &app, "", &[], None);
+    assert!(said(&again, "hello").starts_with("ok"), "kept out as if the person had said no: {:?}", again.lines);
+}
+
 /// The role that only runs: until its stdin ends (its parent, or the test).
 #[test]
 #[ignore = "#EDE-220: a role of the consent tests"]

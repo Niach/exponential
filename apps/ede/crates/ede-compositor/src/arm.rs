@@ -169,6 +169,16 @@ impl Arm {
         None
     }
 
+    /// No prompt is armed any more (they moved on the screen): each asks
+    /// again (`sealed_armed`) and takes nothing until the next chord. A
+    /// line that still names an armed one goes.
+    pub fn disarm(&mut self) {
+        self.armed.clear();
+        if self.notice.as_ref().is_some_and(|n| n.armed.is_some()) {
+            self.notice = None;
+        }
+    }
+
     /// Is the prompt on channel `conn` armed?
     pub fn armed(&self, conn: u64) -> bool {
         self.armed.iter().any(|(c, s)| *c == conn && s.is_alive())
