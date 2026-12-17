@@ -59,7 +59,7 @@ pub fn install_xcrun(dir: &Path) -> std::io::Result<PathBuf> {
 fn write_script(path: &Path, script: &str) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt as _;
     // `printf` is sh's own: no PATH needed.
-    let output = std::process::Command::new("/bin/sh")
+    let output = eagent::process::background_command("/bin/sh")
         .args(["-c", r#"printf '%s' "$1" > "$2""#, "sh", script])
         .arg(path)
         .stdin(std::process::Stdio::null())

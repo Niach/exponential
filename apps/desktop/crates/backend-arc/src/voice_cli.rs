@@ -328,7 +328,7 @@ pub fn preview_with_worker(exe: PathBuf, p: &Preview) -> Result<String, String> 
             let tmp = std::env::temp_dir().join(format!("arcd-preview-{}.wav", std::process::id()));
             std::fs::write(&tmp, wav).map_err(|e| e.to_string())?;
             let played = ["pw-play", "paplay", "afplay", "aplay"].iter().any(|p| {
-                std::process::Command::new(p)
+                eagent::process::background_command(p)
                     .arg(&tmp)
                     .status()
                     .is_ok_and(|s| s.success())
