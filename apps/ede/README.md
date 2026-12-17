@@ -1297,7 +1297,8 @@ wants to see and control your screen", the body "For one run only:
 otherwise works in its own agent space. Stop in the computer-use tray,
 locking your screen, switching Computer use off or Esc while it types or
 clicks takes your screen back." for a session with an agent space (a tray row with Stop); without
-one (the Assistant, a run placed on a display) neither the space line nor
+one (the Assistant, a run placed on a display, a space run that has not
+opened its space yet) neither the space line nor
 Stop: "Locking your screen, switching Computer use off or Esc while it
 types or clicks takes your screen back." (`Question.space`, the
 compositor's own fact; Esc acts only during the run's input hold), the buttons "Don't allow" and "Allow for this
