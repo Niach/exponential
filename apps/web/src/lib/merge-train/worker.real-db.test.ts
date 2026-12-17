@@ -1936,9 +1936,13 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect((await force()).refused).toBe(notGreen)
     expect((await prRow(a)).mergeNow).toBe(false)
     await db.update(pullRequestChecks).set({ headSha: head }).where(eq(pullRequestChecks.name, `build`))
-    expect((await force()).refused).toBeNull()
+    // Next and alone, but tested.
+    const queued = fake.dispatches.length
+    expect(await force()).toMatchObject({ refused: null, tested: true })
     await worker.drainMergeTrainEdges()
-    expect(fake.dispatches.at(-1)!.inputs.mode).toBe(`untested`)
+    expect(fake.dispatches).toHaveLength(queued + 1)
+    expect(fake.dispatches.at(-1)!.inputs.mode).toBe(`test`)
+    expect(JSON.parse(fake.dispatches.at(-1)!.inputs.units)).toHaveLength(1)
 
     // A push between the force and the train: it rides like any other PR.
     const w2 = await world()
@@ -1954,7 +1958,7 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect(await prRow(b)).toMatchObject({ mergeNow: false, state: `open` })
 
     // An API key's is a session's.
-    expect(await worker.mergeNowPullRequest(b, { viaKey: true, by: w2.owner })).toMatchObject({ refused: expect.any(String) })
+    expect(await worker.mergeNowPullRequest(b, { viaKey: true, by: w2.owner })).toMatchObject({ tested: true, refused: expect.any(String) })
 
     // A person's Merge now in the app goes past it.
     const w3 = await world()
@@ -2012,7 +2016,7 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
       await w.idle()
       fake.hold = true
       const before = fake.dispatches.length
-      expect(await worker.mergeNowPullRequest(a, { by: w.owner, stack: true })).toMatchObject({ refused: null })
+      expect(await worker.mergeNowPullRequest(a, { by: w.owner, stack: true })).toMatchObject({ refused: null, tested: false })
       fake.prs.get(number)!.headSha = `pushed-${number}`
       await worker.drainMergeTrainEdges()
       await pass(w.repoId)
@@ -2035,7 +2039,7 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect((await prRow(b)).mergeState).toBe(`testing`)
     expect((await prRow(a)).mergeState).toBe(`failing`)
     const forced = await worker.mergeNowPullRequest(a, { keepPersonHolds: true, by: w.owner })
-    expect(forced).toEqual({ refused: null, red: [`gate`] })
+    expect(forced).toEqual({ refused: null, red: [`gate`], tested: false })
     await worker.drainMergeTrainEdges()
     // Its red gate is no wait: it waits only for the live run.
     expect(await worker.queueReport(a)).toMatchObject({ state: `queued`, wait: null, behind: [972, 973] })

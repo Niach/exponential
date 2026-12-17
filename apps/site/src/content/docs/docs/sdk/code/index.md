@@ -34,7 +34,7 @@ The first command adds the remote `exponential` (`exp://<team>/<name>`) and link
 
 An owner can protect a repository's default branch: in the web app, on the repository's Settings tab, switch on **Default branch only changes through pull requests**. `git push` then creates that branch once, and after that a push to it is refused. An owner who has to push directly switches the setting off, pushes, and switches it on again.
 
-While the setting is on, an owner makes these changes in the web app only: the repository's default branch, name, sync and required checks, restoring a backup, deleting it, and the team's merge mode, new owners and deletion. A session's or an API key's Merge now needs every required check green. An owner's own Merge now lands untested, and only the commit they saw.
+While the setting is on, an owner makes these changes in the web app only: the repository's default branch, name, sync and required checks, restoring a backup, deleting it, and the team's merge mode, new owners and deletion. A session's or an API key's Merge now puts a pull request next in line; it is tested like any other and lands when the test is green. An owner's own Merge now lands untested, and only the commit they saw.
 
 Name the repository's required checks too: without any, a pull request can land with nothing proven.
 

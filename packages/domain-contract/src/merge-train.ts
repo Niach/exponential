@@ -1022,11 +1022,12 @@ export function mergedNowText(number: number, base: string, by: string, red: rea
   return `Merged #${number} into ${base} by Merge now (${by})${past}.`
 }
 
-/** #FEED-293: what `pr merge {force}` says it does (the reply's `note`). */
-export function mergeNowQueuedText(number: number, red: readonly string[], behind: readonly number[]): string {
+/** #FEED-293: what `pr merge {force}` says it does (the reply's `note`);
+ *  `tested` (#EXP-2860) = a session's in a protected repository. */
+export function mergeNowQueuedText(number: number, red: readonly string[], behind: readonly number[], tested = false): string {
   const past = red.length > 0 ? `, past red checks: ${list(red)}` : ``
   const after = behind.length > 0 ? `, once the live run of ${prs(behind)} finishes` : ``
-  return `Merge now: #${number} lands next, untested${past}${after}.`
+  return `Merge now: #${number} ${tested ? `is tested next and alone and lands when green` : `lands next, untested`}${past}${after}.`
 }
 
 /** #FEED-293 (merge-train.json `mergeNowRules.refusals`): a force the train
