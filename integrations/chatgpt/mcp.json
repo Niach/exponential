@@ -1,0 +1,20 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "exponential": {
+      "type": "streamable-http",
+      "url": "https://app.exponential.at/api/mcp/plugin",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://app.exponential.at/api/mcp/plugin/authorize",
+            "tokenUrl": "https://app.exponential.at/api/auth/oauth2/token",
+            "baseScopes": ["openid", "profile", "email", "offline_access"],
+            "client": { "mode": "cimd" }
+          }
+        }
+      }
+    }
+  }
+}

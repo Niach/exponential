@@ -21,6 +21,7 @@ import { redactUrlQueries } from "@/lib/ecode/redact-urls"
 import { repoInstallationId } from "@/lib/ecode/provider-config"
 import { and, asc, desc, eq, gte, inArray, isNotNull, ne, notInArray, sql } from "drizzle-orm"
 import { gatedChecks, isFailingCheck, requiredChecksState, trainChecksState } from "@exp/domain-contract/pr-checks"
+import { gatingRows } from "@/lib/ci/mirror-names"
 import type { RepositoryCiConfig } from "@exp/db-schema"
 import { withRepoRequired } from "@/lib/ci/required"
 import { defaultBranchProtected } from "@/lib/ecode/protected-branch"
@@ -493,7 +494,9 @@ function waitOf(
   return mergeWait({
     draft: pr.state === `draft`,
     checksState:
-      rows.length > 0 || names.length > 0 ? trainChecksState(rows, names, informational.get(pr.id) ?? []) : pr.checksState,
+      rows.length > 0 || names.length > 0
+        ? trainChecksState(gatingRows(rows, names), names, informational.get(pr.id) ?? [])
+        : pr.checksState,
     subtreeIdle: subtreeIdle(
       pr.sessionId,
       pr.head,
@@ -1990,7 +1993,7 @@ export async function mergeNowPullRequest(
     .select({ pullRequestId: pullRequestChecks.pullRequestId, name: pullRequestChecks.name, status: pullRequestChecks.status, conclusion: pullRequestChecks.conclusion, required: pullRequestChecks.required })
     .from(pullRequestChecks)
     .where(inArray(pullRequestChecks.pullRequestId, ids))
-  const redOf = (id: string) => [...new Set(gatedChecks(checks.filter((c) => c.pullRequestId === id)).filter(isFailingCheck).map((c) => c.name))]
+  const redOf = (id: string) => [...new Set(gatedChecks(gatingRows(checks.filter((c) => c.pullRequestId === id))).filter(isFailingCheck).map((c) => c.name))]
   const tested = repo !== null
   if (refused) return { refused, red: redOf(pullRequestId), tested }
   const now = new Date()

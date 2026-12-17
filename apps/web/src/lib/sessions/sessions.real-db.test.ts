@@ -30,6 +30,9 @@ import { probeRealDb } from "@/test/real-db"
 import { inSession, messageWithSession } from "@/lib/sessions/messages"
 import { createTreeKeyInTx } from "@/lib/sessions/tree-keys"
 
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
+
 // EXP-1291/NEW-1: the session tree's core against the REAL migrated
 // Postgres — sessions.send's three forms (a root that WORKS on its own
 // picks), visibility, the derived host, the tree caps, lifecycle, moves,

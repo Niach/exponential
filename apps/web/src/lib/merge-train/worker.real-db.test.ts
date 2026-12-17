@@ -1226,6 +1226,21 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect((await prRow(a)).mergeState).toBe(`checks`)
   })
 
+  it(`#EXP-2857: a red or running \`github …\` check never holds a PR on a repository without required names, nor reads red for Merge now`, async () => {
+    const w = await world()
+    fake.required = []
+    const a = await w.pr(591, { checks: false })
+    await db.insert(pullRequestChecks).values([
+      { teamId: w.teamId, pullRequestId: a, headSha: `head-591`, name: `web / unit`, status: `completed`, conclusion: `success` },
+      { teamId: w.teamId, pullRequestId: a, headSha: `head-591`, name: `github rust-compiles / desktop`, status: `completed`, conclusion: `failure` },
+      { teamId: w.teamId, pullRequestId: a, headSha: `head-591`, name: `github rust-compiles / ede`, status: `in_progress` },
+    ])
+    await w.idle()
+    await pass(w.repoId)
+    expect((await prRow(a)).mergeState).toBe(`testing`)
+    expect((await worker.mergeNowPullRequest(a, { by: w.owner })).red).toEqual([])
+  })
+
   it(`#FEED-252: a PR opened on a branch AFTER that branch's PR landed keeps its base and lands there`, async () => {
     // #2832 (head exp/session-bc03b473) landed at 05:16; the session kept
     // working on its branch and its children opened #2855/#2859 on it hours

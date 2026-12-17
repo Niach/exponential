@@ -157,6 +157,20 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect(row!.payload).toMatchObject({ repositoryId: f.repositoryId, op: `repack`, memoryMaxMb: 4096, pauseWhenBusy: true })
   })
 
+  it(`two triggers for the same PR commit at once start one run`, async () => {
+    const f = await fixture()
+    const [pr] = await db
+      .insert(pullRequests)
+      .values({ teamId: f.teamId, repositoryId: f.repositoryId, number: 8, url: `https://github.com/org/${f.slug}/pull/8`, title: `t`, head: `feat`, base: `main` })
+      .returning({ id: pullRequests.id })
+    const start = () =>
+      runs.startRun({ repositoryId: f.repositoryId, sha: `f`.repeat(40), trigger: `pull_request`, ref: `feat`, base: `main`, pullRequestId: pr!.id, fork: false, file: PIPELINE })
+    const results = await Promise.all([start(), start(), start()])
+    expect(results.filter((r) => r.started)).toHaveLength(1)
+    expect(results.filter((r) => !r.started && r.reason === `exists`)).toHaveLength(2)
+    expect(await db.select({ id: ciRuns.id }).from(ciRuns).where(eq(ciRuns.pullRequestId, pr!.id))).toHaveLength(1)
+  })
+
   it(`a push to a PR cancels the older head's unfinished run`, async () => {
     const f = await fixture()
     const [pr] = await db
@@ -746,6 +760,18 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
       [`ci.secret_deleted`, f.userId],
     ])
     expect(JSON.stringify(audit.map((e) => e.payload))).not.toContain(`s3cret`)
+  })
+
+  it(`#EXP-2857: a hosted repository cannot require a \`github …\` check; a GitHub one can`, async () => {
+    const { ciRouter } = await import(`@/lib/trpc/ci`)
+    const f = await fixture()
+    const caller = ciRouter.createCaller({ session: { user: { id: f.userId } }, db, request: new Request(`http://x.test`) } as never)
+    await caller.setRepoConfig({ repositoryId: f.repositoryId, requiredChecks: [`github rust-compiles / desktop`] })
+    await db.update(repositories).set({ provider: `ecode`, ciConfig: {} }).where(eq(repositories.id, f.repositoryId))
+    await expect(
+      caller.setRepoConfig({ repositoryId: f.repositoryId, requiredChecks: [`ecode typecheck`, `github rust-compiles / desktop`] })
+    ).rejects.toThrow(/github rust-compiles \/ desktop: checks from the GitHub mirror are warnings only/)
+    expect((await caller.setRepoConfig({ repositoryId: f.repositoryId, requiredChecks: [`ecode typecheck`] })).config.requiredChecks).toEqual([`ecode typecheck`])
   })
 
   it(`runner settings: memory and pause are stored, a Mac desktop app cannot turn its runner on (#EXP-2193)`, async () => {

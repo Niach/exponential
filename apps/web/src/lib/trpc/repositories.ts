@@ -10,7 +10,7 @@ import {
 } from "@/lib/ecode/provider-config"
 import { githubRemote } from "@/lib/ecode/forge-github"
 import type { db } from "@/db/connection"
-import { router, authedProcedure } from "@/lib/trpc"
+import { router, authedProcedure, standingProcedure } from "@/lib/trpc"
 import { boardVisible } from "@/lib/board-visibility"
 import {
   issues,
@@ -851,7 +851,7 @@ export const repositoriesRouter = router({
   // connecting shares it with the team; the actor becomes its sharer). The
   // installation id is resolved server-side from GitHub — clients never
   // supply it.
-  add: authedProcedure
+  add: standingProcedure
     .input(
       z.object({
         teamId: z.string().uuid(),
@@ -1045,7 +1045,7 @@ export const repositoriesRouter = router({
 
   // #EXP-1616 (eCode's own git): an owner creates an EMPTY repo on the
   // team bucket; its first `git push exp://<team>/<name>` fills it.
-  create: authedProcedure
+  create: standingProcedure
     .input(
       z.object({
         teamId: z.string().uuid(),
@@ -1154,7 +1154,7 @@ export const repositoriesRouter = router({
   // repository, `none` stops. `token` = a deploy token for a non-GitHub
   // remote (sealed; undefined keeps it, null clears it). Answers the
   // Settings tab's `sync` (never the token).
-  setSync: authedProcedure
+  setSync: standingProcedure
     .input(syncInput.extend({ repositoryId: z.string().uuid(), mode: z.enum([`none`, `mirror`, `import`]) }))
     .mutation(async ({ ctx, input }) => {
       await assertWebForProtected(ctx, input.repositoryId)
@@ -1163,7 +1163,7 @@ export const repositoriesRouter = router({
     }),
 
   // #EXP-2176: owner: Import once (`setSync` with mode `import`).
-  import: authedProcedure
+  import: standingProcedure
     .input(z.object({ repositoryId: z.string().uuid(), url: z.string().min(1).max(400), token: z.string().max(4096).nullish() }))
     .mutation(async ({ ctx, input }) => {
       await assertWebForProtected(ctx, input.repositoryId)
@@ -1173,7 +1173,7 @@ export const repositoriesRouter = router({
 
   // #EXP-1616: owner: the optional mirror. #EXP-2176: the released
   // clients' call, now `setSync` (mirror | none).
-  setMirror: authedProcedure
+  setMirror: standingProcedure
     .input(z.object({ repositoryId: z.string().uuid(), mirrorUrl: z.string().max(400).nullable(), enabled: z.boolean() }))
     .mutation(async ({ ctx, input }) => {
       await assertWebForProtected(ctx, input.repositoryId)

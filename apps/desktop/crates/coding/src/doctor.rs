@@ -215,6 +215,16 @@ impl ToolMessages for Tool {
     }
 }
 
+/// #ARC-63: whether a chat's agent message is one of [`ToolMessages`]: the
+/// start was refused for want of a sign-in, it is no answer.
+pub fn is_signed_out_message(text: &str) -> bool {
+    let text = text.trim();
+    [CodingAgent::Claude, CodingAgent::Codex]
+        .into_iter()
+        .any(|agent| text == <Tool as ToolMessages>::no_profile_message(agent))
+        || [Tool::Claude, Tool::Codex].into_iter().any(|tool| text == tool.signed_out_message())
+        || (text.contains("is signed out on this machine. Sign in from Settings"))
+}
 
 /// One doctor row (§7.7): green check + version, or a red actionable error.
 #[derive(Clone, Debug, PartialEq, Eq)]

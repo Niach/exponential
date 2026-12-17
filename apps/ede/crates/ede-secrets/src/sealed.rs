@@ -18,6 +18,14 @@
 //!   computed over what it showed. `position` ("1 of 3") is outside the
 //!   digest. Before anything shows the prompt also checks the request is
 //!   one the policy makes ([`ShownPrompt::well_formed`], review W4).
+//! - An action (#EXP-2791) rides the approve frame as a third subject,
+//!   `act` ([`ShownSubject::Act`], [`crate::policy::ShownAct`]): its words
+//!   are composed by [`act_view`] from fixed text, every name the
+//!   package or the agent gave on a labelled line of its own; its digest
+//!   covers the provider, op, destination, class, whether it is confirmed
+//!   per call, the fact line's sources and the call's arguments with their
+//!   SHA-256, so an answer cannot be replayed for another destination or
+//!   other arguments.
 //! - Password, asker → prompt: [`PasswordFrame`] `{ticket, file, copies}`;
 //!   prompt → asker: one frame holding the password's bytes, nothing on
 //!   cancel.
@@ -27,6 +35,7 @@ use std::{fmt, io};
 use serde::{Deserialize, Serialize};
 
 use crate::policy::{
+    act_choice_offered, arguments_ok, hex64, op_id, per_call, target_ok, ActClass, ArgValue, DataKind, ShownAct, TargetKind, CONFIRM_IRREVERSIBLE_PER_CALL, MAX_FACTS,
     choice_offered, display_safe, escaped_text, prompt_digest, shown_text, Change, Choice, Destination, Digest, Nonce, Operation, Prompt, Readable, Scope, ShownItem, TicketId, UnixTime, MAX_TEXT, NO_NAME,
 };
 use crate::grants::Holder;
@@ -98,6 +107,7 @@ pub enum ShownConsumer {
 pub enum ShownSubject {
     Use { consumer: ShownConsumer, item: ShownItem, operation: Operation, destination: Destination, readable: Readable, payload_sha256: Option<String> },
     Change { change: Change, item: Option<ShownItem>, readable: Option<Readable> },
+    Act { consumer: ShownConsumer, act: ShownAct },
 }
 
 /// [`Prompt`] as the sealed prompt reads it.
@@ -191,7 +201,7 @@ pub fn unnamed(text: &str) -> bool {
 }
 
 /// The name `shown_text` escaped: `\\` and `\u{hex}` back to characters.
-fn unescape(s: &str) -> Option<String> {
+pub(crate) fn unescape(s: &str) -> Option<String> {
     let mut out = String::new();
     let mut chars = s.chars();
     while let Some(c) = chars.next() {
@@ -254,6 +264,48 @@ fn same_item(item: &Option<ShownItem>, backend: &str, id: &str) -> Result<(), Re
     }
 }
 
+/// An action's texts: ids as the policy takes them, names as it shows
+/// them, the mark true exactly when a name was escaped or cut, the
+/// arguments within the renderer's form and limits.
+fn act_ok(consumer: &ShownConsumer, act: &ShownAct) -> Result<(), Refusal> {
+    match consumer {
+        ShownConsumer::Session { id } => safe(id, "the session")?,
+        ShownConsumer::Package { id, hash } => {
+            safe(id, "the package")?;
+            safe(hash, "the package's hash")?;
+        }
+        ShownConsumer::Person => {}
+    }
+    safe(&act.provider.id, "the app's package")?;
+    if !hex64(&act.provider.hash) {
+        return Err(Refusal::Text("the app's hash"));
+    }
+    if !op_id(&act.op.id) {
+        return Err(Refusal::Text("the action's id"));
+    }
+    if !target_ok(&act.destination) {
+        return Err(Refusal::Text("the destination"));
+    }
+    let mut marked = false;
+    let mut names: Vec<(&str, &'static str)> = vec![(&act.provider.name, "the app's name"), (&act.op.name, "the action's name")];
+    if let Some(asker) = &act.asker {
+        names.push((asker, "the session's title"));
+    }
+    if act.destination.kind != TargetKind::None {
+        names.push((&act.destination.label, "the destination's name"));
+    }
+    for fact in &act.facts {
+        names.push((fact, "an app it has read"));
+    }
+    for (text, what) in names {
+        marked |= shown_valid(text).ok_or(Refusal::Text(what))?;
+    }
+    if marked != act.marked {
+        return Err(Refusal::Text("the action's mark"));
+    }
+    arguments_ok(&act.arguments, act.per_call).map_err(|_| Refusal::Text("the call's content"))
+}
+
 fn policys(ok: bool, why: &'static str) -> Result<(), Refusal> {
     if ok {
         Ok(())
@@ -289,6 +341,7 @@ impl ShownPrompt {
                     safe(field, "the field")?;
                 }
             }
+            ShownSubject::Act { consumer, act } => act_ok(consumer, act)?,
             ShownSubject::Change { change, item, .. } => {
                 if let Some(item) = item {
                     item_ok(item)?;
@@ -361,6 +414,13 @@ impl ShownPrompt {
                     policys(hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)), "a payload hash that is not 64 lowercase hex digits")?;
                 }
             }
+            ShownSubject::Act { consumer, act } => {
+                policys(!matches!(consumer, ShownConsumer::Package { .. }), "an action for an app")?;
+                policys(act.asker.is_some() == matches!(consumer, ShownConsumer::Session { .. }), "a session's title for the person, or none for a session")?;
+                policys(act.per_call || !per_call(act.class, act.destination.kind, CONFIRM_IRREVERSIBLE_PER_CALL), "a call confirmed per call shown as one a grant covers")?;
+                policys(act.facts.len() <= MAX_FACTS && act.facts.windows(2).all(|w| w[0] < w[1]), "the apps it has read not sorted, repeated or too many")?;
+                policys(act.more_facts == 0 || act.facts.len() == MAX_FACTS, "more apps it has read than it names, with room to name them")?;
+            }
             ShownSubject::Change { change, item, readable } => match change {
                 Change::SetSetting { scope: Scope::Item { backend, id }, .. } => {
                     same_item(item, &backend.0, &id.0)?;
@@ -403,9 +463,213 @@ impl ShownPrompt {
                 let package = matches!(consumer, ShownConsumer::Package { .. });
                 [Choice::Deny, Choice::Once, Choice::Session, Choice::Standing].into_iter().filter(|&c| choice_offered(c, *operation, session, package)).map(AnswerChoice::from).collect()
             }
+            ShownSubject::Act { consumer, act } => {
+                let session = matches!(consumer, ShownConsumer::Session { .. });
+                [Choice::Deny, Choice::Once, Choice::Session, Choice::Standing].into_iter().filter(|&c| act_choice_offered(c, session, act.per_call, act.destination.kind)).map(AnswerChoice::from).collect()
+            }
             ShownSubject::Change { .. } => vec![AnswerChoice::Refuse, AnswerChoice::Accept],
         }
     }
+}
+
+/// The fixed words of an action prompt (the fixture's `prompt.words`).
+pub mod act_words {
+    pub const WHO_SESSION: &str = "Agent session";
+    pub const WHO_PERSON: &str = "You";
+    pub const ASK_SESSION: &str = "wants to do this in an app";
+    pub const ASK_PERSON: &str = "are about to do this in an app";
+    pub const SESSION_TITLE: &str = "Session title (set by the agent)";
+    pub const APP: &str = "App (name given by the app)";
+    pub const PACKAGE: &str = "Package";
+    pub const HASH: &str = "Content hash";
+    pub const ACTION: &str = "Action (name given by the app)";
+    pub const ACTION_ID: &str = "Action id";
+    pub const WHERE: &str = "Where";
+    pub const NOWHERE: &str = "Names no destination";
+    pub const NAME_SUFFIX: &str = " (name given by the app)";
+    pub const ID_SUFFIX: &str = " id";
+    pub const READ_FROM: &str = "Has read content from";
+    pub const MORE_READ: &str = "And more apps";
+    pub const CONTENT: &str = "Content (as it will be sent): ";
+    pub const SECRET: &str = " (a secret from Keys, never shown)";
+    pub const LIST: &str = ", a list";
+    /// The mark on each item of a list: "Item 1 of 3".
+    pub const ITEM: &str = "Item {i} of {n}";
+    pub const FIELD: &str = ", field";
+    pub const FIELD_VALUE: &str = ", its value";
+    pub const ATTACHMENT: &str = "An attachment you cannot see here";
+    pub const FACT: &str = "Messages it has read in these apps can steer it";
+    pub const SENDS_TO_PEOPLE: &str = "This sends a message to other people";
+    pub const PAYS: &str = "This pays money";
+    pub const DELETES: &str = "This deletes something";
+    pub const OTHER: &str = "The app says this neither sends to people, pays nor deletes";
+    pub const UNDECLARED: &str = "The app did not say what this does";
+    pub const PER_CALL: &str = "Allow once allows this call with this content only; the next call asks again";
+    pub const FOR_SESSION: &str = "Allow for this session covers this action, to this destination only, for this session and the sessions it starts, until it ends, at most 8 hours";
+    pub const NO_DESTINATION: &str = "This action names no destination: each call is asked";
+    pub const SCOPE_LABEL: &str = "Allows";
+    /// Shown by the sealed prompt while Allow once is not armed because the
+    /// body has not been shown to its end (a per-call prompt).
+    pub const UNARMED: &str = "Scroll to read all of it";
+    pub const SHOWN_AS_CODES: &str = "Shown as codes";
+    pub const SHORTENED: &str = "Shortened";
+    pub const NO_NAME: &str = "No name";
+}
+
+/// One labelled line of an action prompt: `label` ours, `value` shown as
+/// is (in a paragraph of its own), `mark` ours.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewLine {
+    pub label: String,
+    pub value: String,
+    pub mark: String,
+}
+
+/// What an action prompt says, composed from [`act_words`] and the
+/// prompt's fields: the renderer draws it and composes nothing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActView {
+    pub who: String,
+    pub who_detail: String,
+    pub ask: String,
+    pub lines: Vec<ViewLine>,
+    /// What the class says the call does (empty for `other`).
+    pub class_line: String,
+    /// The fact line, when the tree has read an app's content.
+    pub fact: String,
+    /// What the offered answers cover.
+    pub scope: String,
+}
+
+fn kind_word(kind: TargetKind) -> &'static str {
+    match kind {
+        TargetKind::Room => "Room",
+        TargetKind::Person => "Person",
+        TargetKind::Repository => "Repository",
+        TargetKind::Account => "Account",
+        TargetKind::Url => "Address",
+        TargetKind::None => "",
+    }
+}
+
+/// The class line, from the one list of classes.
+pub fn class_line(class: Option<ActClass>) -> &'static str {
+    match class {
+        Some(ActClass::SendsToPeople) => act_words::SENDS_TO_PEOPLE,
+        Some(ActClass::Pays) => act_words::PAYS,
+        Some(ActClass::Deletes) => act_words::DELETES,
+        Some(ActClass::Other) => act_words::OTHER,
+        None => act_words::UNDECLARED,
+    }
+}
+
+/// What a name's line says of it: escaped, cut, unnamed.
+fn name_mark(text: &str) -> String {
+    let mut parts = Vec::new();
+    if escaped(text) {
+        parts.push(act_words::SHOWN_AS_CODES);
+    }
+    if was_cut(text) {
+        parts.push(act_words::SHORTENED);
+    }
+    if unnamed(text) {
+        parts.push(act_words::NO_NAME);
+    }
+    parts.join(", ")
+}
+
+/// The words of an action prompt (`None` for any other prompt).
+pub fn act_view(prompt: &ShownPrompt) -> Option<ActView> {
+    use act_words as w;
+    let ShownSubject::Act { consumer, act } = &prompt.subject else { return None };
+    let mut lines = Vec::new();
+    let mut line = |label: &str, value: &str, mark: String| lines.push(ViewLine { label: label.into(), value: value.into(), mark });
+    let (who, who_detail, ask) = match consumer {
+        ShownConsumer::Session { id } => (w::WHO_SESSION, id.clone(), w::ASK_SESSION),
+        _ => (w::WHO_PERSON, String::new(), w::ASK_PERSON),
+    };
+    if let Some(asker) = &act.asker {
+        line(w::SESSION_TITLE, asker, name_mark(asker));
+    }
+    // Content first (#359 review): what the person allows is never
+    // below the names and ids that identify the app.
+    match act.destination.kind {
+        TargetKind::None => line(w::WHERE, w::NOWHERE, String::new()),
+        kind => {
+            let word = kind_word(kind);
+            line(w::WHERE, word, String::new());
+            line(&format!("{word}{}", w::NAME_SUFFIX), &act.destination.label, name_mark(&act.destination.label));
+            line(&format!("{word}{}", w::ID_SUFFIX), &act.destination.id, String::new());
+        }
+    }
+    for arg in &act.arguments.values {
+        let label = format!("{}{}", w::CONTENT, arg.name);
+        match &arg.value {
+            ArgValue::Text { lines: text, cut } => {
+                for (i, t) in text.iter().enumerate() {
+                    let mut mark = if escaped(t) { w::SHOWN_AS_CODES.to_string() } else { String::new() };
+                    if *cut && i + 1 == text.len() {
+                        mark = if mark.is_empty() { w::SHORTENED.into() } else { format!("{mark}, {}", w::SHORTENED) };
+                    }
+                    line(if i == 0 { &label } else { "" }, t, mark);
+                }
+            }
+            ArgValue::Data { of, size } => {
+                let unit = match of {
+                    DataKind::Bytes => "bytes",
+                    DataKind::List => "items",
+                    DataKind::Object => "fields",
+                };
+                let mark = if *of == DataKind::Bytes { w::ATTACHMENT.to_string() } else { String::new() };
+                line(&label, &format!("{size} {unit}"), mark);
+            }
+            ArgValue::List { items } => {
+                if items.is_empty() {
+                    line(&format!("{label}{}", w::LIST), "", String::new());
+                }
+                // Each item marked: a list never looks like lines of a text.
+                let list = format!("{label}{}", w::LIST);
+                for (i, t) in items.iter().enumerate() {
+                    let item = w::ITEM.replace("{i}", &(i + 1).to_string()).replace("{n}", &items.len().to_string());
+                    let mark = if escaped(t) { format!("{item}, {}", w::SHOWN_AS_CODES) } else { item };
+                    line(if i == 0 { &list } else { "" }, t, mark);
+                }
+            }
+            ArgValue::Fields { fields } => {
+                if fields.is_empty() {
+                    line(&label, "", String::new());
+                }
+                for f in fields {
+                    line(&format!("{label}{}", w::FIELD), &f.key, if escaped(&f.key) { w::SHOWN_AS_CODES.into() } else { String::new() });
+                    line(&format!("{label}{}", w::FIELD_VALUE), &f.value, if escaped(&f.value) { w::SHOWN_AS_CODES.into() } else { String::new() });
+                }
+            }
+            ArgValue::Secret { slot } => line(&format!("{label}{}", w::SECRET), slot, name_mark(slot)),
+        }
+    }
+    line(w::APP, &act.provider.name, name_mark(&act.provider.name));
+    line(w::ACTION, &act.op.name, name_mark(&act.op.name));
+    for fact in &act.facts {
+        line(w::READ_FROM, fact, name_mark(fact));
+    }
+    if act.more_facts > 0 {
+        line(w::MORE_READ, &act.more_facts.to_string(), String::new());
+    }
+    line(w::PACKAGE, &act.provider.id, String::new());
+    line(w::HASH, &act.provider.hash, String::new());
+    line(w::ACTION_ID, &act.op.id, String::new());
+    let session = matches!(consumer, ShownConsumer::Session { .. });
+    let scope = if act.destination.kind == TargetKind::None {
+        w::NO_DESTINATION
+    } else if act.per_call || !session {
+        w::PER_CALL
+    } else {
+        w::FOR_SESSION
+    };
+    let fact = if act.facts.is_empty() { "" } else { w::FACT };
+    Some(ActView { who: who.into(), who_detail, ask: ask.into(), lines, class_line: class_line(act.class).into(), fact: fact.into(), scope: scope.into() })
 }
 
 /// The person's answer as the prompt writes it.

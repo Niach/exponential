@@ -484,6 +484,17 @@ pub fn scope_seen(unit: &str, session: &str, dir: &Path) -> ScopeSeen {
     ScopeSeen { unit: unit.to_string(), session: session.to_string(), bytes, over_high }
 }
 
+/// #EXP-2869 (pure): the scopes this host may sweep: of a session that ran
+/// from its data folder (`here`, [`crate::run_registry::sessions_here`]), or
+/// that this process started (a start that failed has no record). A second
+/// daemon's leftovers are that daemon's, whoever is alive.
+pub fn ours_to_sweep(scopes: Vec<ScopeSeen>, here: &HashSet<String>, self_pid: u32) -> Vec<ScopeSeen> {
+    scopes
+        .into_iter()
+        .filter(|scope| here.contains(&scope.session) || scope_owner_pid(&scope.unit) == Some(self_pid))
+        .collect()
+}
+
 /// Every session scope on this host whose session `keep` accepts, read
 /// once (the real-cgroup test reads only its own).
 pub fn scopes_on_host(keep: &dyn Fn(&str) -> bool) -> Vec<ScopeSeen> {
@@ -507,7 +518,8 @@ pub fn reap_scope_under_pressure(data_dir: &Path, live: &HashSet<String>) -> Opt
     if !cfg!(target_os = "linux") {
         return None;
     }
-    let scopes = scopes_on_host(&|_| true);
+    let here = crate::run_registry::sessions_here(data_dir);
+    let scopes = ours_to_sweep(scopes_on_host(&|_| true), &here, std::process::id());
     let alive = |pid: u32| Path::new(&format!("/proc/{pid}")).exists();
     let elsewhere = |session: &str| live_on_host(data_dir, session);
     let pick = reap_pick(&scopes, live, &elsewhere, std::process::id(), &alive)?;
@@ -529,7 +541,8 @@ pub fn sweep_leftover_scopes(data_dir: &Path, live: &HashSet<String>) -> Vec<Str
     }
     static RUN_LESS: std::sync::Mutex<Option<std::collections::HashMap<String, std::time::Instant>>> =
         std::sync::Mutex::new(None);
-    let scopes = scopes_on_host(&|_| true);
+    let here = crate::run_registry::sessions_here(data_dir);
+    let scopes = ours_to_sweep(scopes_on_host(&|_| true), &here, std::process::id());
     let alive = |pid: u32| Path::new(&format!("/proc/{pid}")).exists();
     let elsewhere = |session: &str| live_on_host(data_dir, session);
     let picks = {
@@ -1104,6 +1117,28 @@ sibling\t/repos/acme.worktrees/exp-session-c026c74a2\t/repos/acme.worktrees/exp-
             vec!["run-exp-quit-3068217x9.scope".to_string()],
             "stalled was driven meanwhile"
         );
+    }
+
+    /// #EXP-2869: a scope of a session this data folder has never run stays,
+    /// dead owner or not; this process's own start without a record does not.
+    #[test]
+    fn another_data_folders_scopes_are_not_ours_to_sweep() {
+        let scope = |unit: &str, session: &str| ScopeSeen {
+            unit: unit.to_string(),
+            session: session.to_string(),
+            bytes: 1,
+            over_high: true,
+        };
+        let here: HashSet<String> = HashSet::from(["ours".to_string()]);
+        let scopes = vec![
+            scope("run-exp-ours-77x1.scope", "ours"),
+            scope("run-exp-theirs-77x2.scope", "theirs"),
+            scope("run-exp-theirs-2649x3.scope", "theirs"),
+            scope("run-exp-failed-10x4.scope", "failed"),
+        ];
+        let left = ours_to_sweep(scopes, &here, 10);
+        let units: Vec<&str> = left.iter().map(|scope| scope.unit.as_str()).collect();
+        assert_eq!(units, vec!["run-exp-ours-77x1.scope", "run-exp-failed-10x4.scope"]);
     }
 
     /// #EXP-2335: the sweep on REAL cgroups, in a private slice whose

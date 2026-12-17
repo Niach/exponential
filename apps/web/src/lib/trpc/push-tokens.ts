@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { and, eq } from "drizzle-orm"
-import { router, authedProcedure } from "@/lib/trpc"
+import { router, authedProcedure, standingProcedure } from "@/lib/trpc"
 import { fcmTokens, liveActivityFollows, sessions } from "@/db/schema"
 import { kickLiveActivities } from "@/lib/integrations/live-activities"
 
@@ -20,7 +20,7 @@ export function pushRelayPublicUrl(): string | null {
 export const pushTokensRouter = router({
   relay: authedProcedure.query(() => ({ url: pushRelayPublicUrl() })),
 
-  register: authedProcedure
+  register: standingProcedure
     .input(
       z.object({
         token: z.string().min(1),

@@ -22,9 +22,11 @@
 
 pub mod accounts;
 pub mod agent;
+pub mod answers;
 pub mod audio;
 pub mod backend;
 pub mod doctor;
+pub mod exponential;
 pub mod genui;
 pub mod hub;
 pub mod kind;

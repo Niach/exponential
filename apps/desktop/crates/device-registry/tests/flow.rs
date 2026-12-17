@@ -10,8 +10,8 @@ use arc_proto::noise::{Initiator, Responder};
 use device_registry::net::now_secs;
 use device_registry::noise;
 use device_registry::{
-    pairing_code, Approver, Candidate, CandidateStep, Caps, CertRequest, Change, DeviceKind, PairMessage, Refusal,
-    Registry, RegistryNode, Seed, Status,
+    Approver, Candidate, CandidateStep, Caps, CertRequest, Change, DeviceKind, PairMessage, Refusal,
+    Registry, RegistryNode, ScanWindow, Seed, Status,
 };
 use enet_core::{Event, Identity, NetConfig, Node};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -96,16 +96,19 @@ async fn pair_approve_handshake_revoke() {
         .send_chat(runner.endpoint_id(), PairMessage::Offer { user }.encode())
         .await
         .unwrap();
-    let CandidateStep::Reply(req) = cand.on_message(&next_chat(&mut runner_ev).await).unwrap() else {
+    let mut window = ScanWindow::new([7; 16], 0);
+    let from_phone = next_chat(&mut runner_ev).await;
+    let CandidateStep::Compare { reply: req, code } = cand.on_message(&phone_key, &from_phone, &mut window, 1).unwrap()
+    else {
         panic!()
     };
     runner.send_chat(phone.endpoint_id(), req).await.unwrap();
     let PairMessage::Request(req) = PairMessage::decode(&next_chat(&mut phone_ev).await).unwrap() else {
         panic!()
     };
-    assert_eq!(req.code(), cand.code(), "both screens show the same code");
-    assert_eq!(req.code(), pairing_code(&req.req.device));
-    say(&format!("pair     code on both screens: {}", req.code()));
+    assert_eq!(req.compare_code(&user), code, "both screens show the same code");
+    assert!(cand.confirm().is_none());
+    say(&format!("pair     code on both screens: {code}"));
 
     // ── approve ──
     let cert = approver.approve(&req, Caps::RUNNER, now_secs(), None).unwrap();
@@ -118,7 +121,7 @@ async fn pair_approve_handshake_revoke() {
     let CandidateStep::Paired {
         cert: runner_cert,
         registry,
-    } = cand.on_message(&next_chat(&mut runner_ev).await).unwrap()
+    } = cand.on_message(&phone_key, &next_chat(&mut runner_ev).await, &mut window, 2).unwrap()
     else {
         panic!("not paired")
     };

@@ -91,6 +91,11 @@ pub enum Input {
     Glance {
         g: &'static str,
     },
+    /// `agent.info` for these phones ([`crate::answers::watch`]).
+    AgentInfo {
+        to: Vec<String>,
+        event: Event,
+    },
     /// The voices here changed (a copy arrived, one was deleted or renamed
     /// elsewhere): the ARCs get the new list.
     VoicesChanged,
@@ -272,6 +277,8 @@ pub struct Hub {
     /// The agent runs on another login than the chosen one: said with the
     /// next spoken answer (#EXP-2806).
     moved: Option<Moved>,
+    /// Who answers the phones' `agent.*` (amendments 21).
+    answers: Option<flume::Sender<crate::answers::Ask>>,
 }
 
 impl Hub {
@@ -304,6 +311,20 @@ impl Hub {
             tap_running: None,
             voice_waiting: None,
             moved: None,
+            answers: None,
+        }
+    }
+
+    /// The phones' `agent.*` (#ARC-63) go to `answers`; what it finds comes
+    /// back as [`Input::AgentInfo`]. Without it they get no answer.
+    pub fn with_answers(mut self, answers: flume::Sender<crate::answers::Ask>) -> Self {
+        self.answers = Some(answers);
+        self
+    }
+
+    fn ask_answers(&self, ask: crate::answers::Ask) {
+        if let Some(answers) = &self.answers {
+            let _ = answers.send(ask);
         }
     }
 
@@ -399,6 +420,7 @@ impl Hub {
                 self.publisher.drop_peer(&from);
                 self.voice_phones.remove(&from);
                 self.listen_peer_gone(&from);
+                self.ask_answers(crate::answers::Ask::Gone { phone: from.clone() });
                 let me = Asker::Phone(from.clone());
                 if self.wizard.take_if(|w| w.owner == me).is_some() {
                     log::info!("arc: the phone running the voice wizard left; its takes are gone");
@@ -428,6 +450,11 @@ impl Hub {
             Input::Glance { g } => {
                 for arc in self.sealed_arcs() {
                     self.send_glance(arc, g);
+                }
+            }
+            Input::AgentInfo { to, event } => {
+                for phone in to {
+                    self.voice_event(&Asker::Phone(phone), event.clone());
                 }
             }
             Input::VoicesChanged => self.voices_changed(),
@@ -689,6 +716,10 @@ impl Hub {
                 } else {
                     self.voice_error(&me, "list", arc_voice::store::BUILTIN_ID, "unavailable");
                 }
+            }
+            Sealed::Command(Command::AgentGet) => self.ask_answers(crate::answers::Ask::Get { phone: from }),
+            Sealed::Command(Command::AgentUse { who }) => {
+                self.ask_answers(crate::answers::Ask::Use { phone: from, who })
             }
             Sealed::Command(Command::VoiceRename { voice, name }) => {
                 self.voice_phones.insert(from);
@@ -1199,7 +1230,7 @@ impl Hub {
             let listening = t.listening;
             self.drop_turn(false);
             if listening {
-                log::debug!("arc: turn {turn}: nothing heard, back to idle");
+                log::info!("arc: turn {turn}: nothing heard, back to idle");
             } else {
                 log::warn!("arc: turn {turn}: speech is not listening yet (its models are still downloading or loading); the ARC was told to try again");
                 // As the phone's "No agent yet": notify, then idle, which
@@ -1289,6 +1320,7 @@ impl Hub {
                         Ok(tts) => t.tts = Some(tts),
                         Err(e) => return log::warn!("arc: opus encoder: {e}"),
                     }
+                    log::info!("arc: turn {turn}: the voice starts");
                 }
                 t.tts.as_mut().expect("set").push(&pcm, rate);
                 t.voiced = Some(now);
@@ -1410,6 +1442,11 @@ impl Hub {
                 }
                 if let Ok(v) = serde_json::to_value(&a) {
                     self.publish("activity", json!({ "event": v }));
+                }
+            }
+            AgentEvent::Working => {
+                if let Some(w) = self.turn.as_mut().and_then(|t| t.work.as_mut()) {
+                    (w.sign, w.seen) = (now, true);
                 }
             }
             AgentEvent::Moved(moved) => {

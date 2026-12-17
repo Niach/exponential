@@ -8,6 +8,8 @@ import fixture from "../../../../../packages/domain-contract/fixtures/install-re
 // replays the shared vector fixtures/install-register.json.
 
 vi.mock(`@/db/connection`, () => ({ db: {} }))
+// The callers here have no sign-in row.
+vi.mock(`@/lib/auth/sign-in-row`, async (original) => ({ ...(await original<object>()), assertCredentialStands: async () => {} }))
 vi.mock(`@/lib/auth/access`, () => ({ resolveTeamAccess: vi.fn(async () => ({ kind: `member` })) }))
 
 import { installMessage as serverInstallMessage, installsRouter } from "@/lib/trpc/installs"
