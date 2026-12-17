@@ -200,7 +200,10 @@ jobs:
   rpm:
     needs: [build]
     runs-on: ubuntu-latest
-    container: fedora:44
+    # The base images come from Google's public mirror of Docker Hub, pinned:
+    # a release must not depend on Docker Hub answering GitHub's runners.
+    # Renew the digests now and then (Arch's first: its keyring ages).
+    container: mirror.gcr.io/library/fedora:44@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e
     steps:
       - run: dnf install -y -q rpm-build tar
       - uses: actions/checkout@v4
@@ -225,7 +228,7 @@ jobs:
   arch:
     needs: [build]
     runs-on: ubuntu-latest
-    container: archlinux:latest
+    container: mirror.gcr.io/library/archlinux:latest@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c
     steps:
       - run: pacman -Syu --noconfirm --needed base-devel git
       - uses: actions/checkout@v4
@@ -307,19 +310,27 @@ jobs:
   # #EDE-35: every distro of the matrix installs from the repositories the
   # repo job built, through the setup script they serve.
   smoke:
+    name: smoke (${{ matrix.os }})
     needs: [repo]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        image:
-          - ubuntu:24.04
-          - linuxmintd/mint22-amd64
-          - ubuntu:26.04
-          - debian:trixie
-          - fedora:44
-          - fedora:45
-          - archlinux:latest
+        include:
+          - os: ubuntu:24.04
+            image: mirror.gcr.io/library/ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
+          - os: linuxmintd/mint22-amd64
+            image: mirror.gcr.io/linuxmintd/mint22-amd64:latest@sha256:34ff53d1dca48a73486c3051425306421278225ae02b6d5066a3c940183cae1f
+          - os: ubuntu:26.04
+            image: mirror.gcr.io/library/ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+          - os: debian:trixie
+            image: mirror.gcr.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+          - os: fedora:44
+            image: mirror.gcr.io/library/fedora:44@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e
+          - os: fedora:45
+            image: mirror.gcr.io/library/fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+          - os: archlinux:latest
+            image: mirror.gcr.io/library/archlinux:latest@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c
     steps:
       - uses: actions/checkout@v4
         with:
