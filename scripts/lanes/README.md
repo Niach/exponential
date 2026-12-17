@@ -170,6 +170,23 @@ The first own-target build is a full one. The desktop capture
 (`packages/shots`) reads `CARGO_TARGET_DIR` and already refuses a binary that
 another checkout linked (EXP-1558).
 
+## eDE's udev backend without the -dev packages: `ede-udev.sh` (#EDE-327)
+
+Mint has no `libseat-dev`, `libinput-dev`, `libgbm-dev` or `libdrm-dev`, so
+`--features ede-compositor/udev`, which CI's `ede` job checks, failed there.
+Put the script before the cargo command:
+
+```sh
+scripts/lanes/lane.sh heavy my-session -- scripts/lanes/ede-udev.sh \
+  cargo check --manifest-path apps/ede/Cargo.toml --workspace --all-targets --locked --features ede-compositor/udev
+```
+
+It points pkg-config at the installed runtime libraries, under their own
+versions (`~/.cache/exponential-ede-udev/<versions>`, one for all sessions;
+never delete it while a build runs). Builds link too. It brings no headers: a
+crate that compiles C against one of the four needs the real package. Where
+the packages are installed it adds nothing.
+
 ## Session manifest: what a session leaves outside its cgroup
 
 When a session ends, the daemon stops its cgroup scope, which takes every

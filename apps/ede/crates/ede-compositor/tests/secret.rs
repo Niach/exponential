@@ -38,7 +38,7 @@ use ede_protocol::{
 };
 use ede_secrets::{
     adapter::BackendId,
-    policy::{shown_text, Change, Consumer, Destination, Digest, Nonce, Operation, Prompt, PromptSubject, Readable, Scope, Setting, ShownItem, TicketId, UnixTime},
+    policy::{shown_text, Change, Consumer, Destination, Digest, Nonce, Operation, Prompt, PromptSubject, Scope, Setting, ShownAct, ShownItem, TicketId, UnixTime},
     sealed::{self, Position, PromptAnswer},
 };
 use smithay::backend::input::{ButtonState, KeyState};
@@ -437,6 +437,20 @@ fn click(h: &Harness, from: (i32, i32), (x, y): (i32, i32)) {
     });
 }
 
+/// The person's wheel at `(x, y)`, `dy` px down.
+fn wheel(h: &Harness, (x, y): (i32, i32), dy: f64) {
+    h.with(move |ede| {
+        use smithay::{
+            backend::input::{Axis, AxisSource, InputTime},
+            input::pointer::AxisFrame,
+        };
+        ede.person_pointer_motion_to((f64::from(x), f64::from(y)).into(), 0);
+        let pointer = ede.desk.seat.get_pointer().unwrap();
+        pointer.axis(ede, AxisFrame::new(InputTime::from_millis(1)).source(AxisSource::Continuous).value(Axis::Vertical, dy));
+        pointer.frame(ede);
+    });
+}
+
 /// Inside the card, clear of every button: its top middle.
 fn inside((left, top, right, _): (i32, i32, i32, i32)) -> (i32, i32) {
     ((left + right) / 2, top + 12)
@@ -497,7 +511,7 @@ fn last_button(now: &Frame, (_, _, right, bottom): (i32, i32, i32, i32)) -> (i32
 
 /// Everything the person did not do is refused, and nothing is answered:
 /// captures are black where the card is, an agent's driven keys and
-/// clicks are refused, a virtual keyboard types nothing, the bindings path
+/// clicks and its wheel are refused, a virtual keyboard types nothing, the bindings path
 /// is refused, the person's Enter, Space and Tab answer nothing, and the
 /// window under the prompt gets none of it.
 fn nothing_else_reaches(r: &mut Rig, bounds: (i32, i32, i32, i32), out: &Path, answered: usize) {
@@ -519,6 +533,11 @@ fn nothing_else_reaches(r: &mut Rig, bounds: (i32, i32, i32, i32), out: &Path, a
     assert_eq!(code(agent.person_input(InputEvent::Key { key: KEY_ENTER, pressed: true }).unwrap_err()), ErrorCode::Forbidden, "the remote person's key (the portal)");
     assert_eq!(code(root.input_as_person(InputEvent::Key { key: KEY_ENTER, pressed: true }).unwrap_err()), ErrorCode::Forbidden, "the bindings path");
     assert_eq!(code(root.input_as_person(InputEvent::PointerButton { button: BTN_LEFT, pressed: true }).unwrap_err()), ErrorCode::Forbidden, "the bindings path's click");
+    for scroll in [InputEvent::PointerAxis { dx: 0.0, dy: 4000.0 }, InputEvent::PointerAxisDiscrete { dx: 0, dy: 40 }] {
+        assert_eq!(code(agent.input(scroll.clone()).unwrap_err()), ErrorCode::Forbidden, "an agent's wheel");
+        assert_eq!(code(agent.person_input(scroll.clone()).unwrap_err()), ErrorCode::Forbidden, "the remote person's wheel (the portal)");
+        assert_eq!(code(root.input_as_person(scroll).unwrap_err()), ErrorCode::Forbidden, "the bindings path's wheel");
+    }
     assert_eq!(code(root.secret_fill_target(1).unwrap_err()), ErrorCode::Forbidden, "root asks the prompt's fill target");
     let window = r.h.ipc().windows().unwrap().into_iter().find(|w| w.space.is_none()).unwrap().id;
     assert!(agent.capture(ede_protocol::CaptureTarget::Window { window }).is_ok(), "the window under it still captures");
@@ -825,16 +844,7 @@ fn the_approval_prompt_fits_a_small_output() {
     // The person's wheel over the body scrolls it: the lines under the
     // footer come up, the footer stays.
     let (x, y) = (bounds.0 + 60, bounds.1 + 300);
-    r.h.with(move |ede| {
-        use smithay::{
-            backend::input::{Axis, AxisSource, InputTime},
-            input::pointer::AxisFrame,
-        };
-        ede.person_pointer_motion_to((f64::from(x), f64::from(y)).into(), 0);
-        let pointer = ede.desk.seat.get_pointer().unwrap();
-        pointer.axis(ede, AxisFrame::new(InputTime::from_millis(1)).source(AxisSource::Continuous).value(Axis::Vertical, 400.0));
-        pointer.frame(ede);
-    });
+    wheel(&r.h, (x, y), 400.0);
     let footer_y = bounds.3 - 40;
     wait("the body never scrolled", || {
         let after = r.h.capture(0);
@@ -846,6 +856,123 @@ fn the_approval_prompt_fits_a_small_output() {
     // A fill's answer names the window, a Deny's too.
     let space_window = r.h.with(|ede| ede.spaces.iter().flat_map(|s| s.desk.space.elements().map(|w| ede_compositor::ipc::window_id(w).to_string()).collect::<Vec<_>>()).next().expect("the space's window"));
     assert_eq!(wait_lines(&out, 2), [format!(r#"{{"choice":"deny","n":1,"valid":true,"window":"{space_window}"}}"#), "done".to_string()]);
+}
+
+/// #EXP-2791: an agent's action in an app that sends to people, confirmed
+/// per call: the real card shows the policy's words (`secret-act-call`,
+/// whole on a tall output: nothing to scroll); nothing but the person
+/// reaches it; its last button is Allow once, and the answer names the
+/// digest the policy made.
+#[test]
+#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+fn an_action_prompt_takes_only_the_persons_allow_once() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let mut r = rig_at((1280, 1400));
+    let out = r.dir.path().join("answers");
+    start_asker(&r.h, &Plan { mode: "approve".into(), requests: vec![frame(agent_message(), 1, 1)], out: out.clone() });
+    let now = settled(&r);
+    picture(&r.h, "secret-act-call");
+    let bounds = card(&r.before, &now);
+    assert!(bounds.1 > 8 && bounds.3 < 1400 - 8, "the card runs off the screen: {bounds:?}");
+    nothing_else_reaches(&mut r, bounds, &out, 0);
+    click(&r.h, inside(bounds), last_button(&now, bounds));
+    assert_eq!(wait_lines(&out, 2), [ONCE, "done"]);
+}
+
+const ONCE: &str = r#"{"choice":"once","n":1,"valid":true,"window":""}"#;
+
+/// #EXP-2791 (#359's review): at 1280x800 the same call's body is taller
+/// than the card. Allow once counts only after the person's wheel brought
+/// its end into view (`secret-act-call-laptop-unarmed` shows the cue,
+/// `secret-act-call-laptop-armed` the end); nobody else's input scrolls
+/// it, and an output that shrinks under a prompt that fitted holds it
+/// again.
+#[test]
+#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+fn a_per_call_action_counts_only_once_its_whole_body_was_shown() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let refused = |r: &Rig, out: &Path, bounds, allow, why: &str| {
+        click(&r.h, inside(bounds), allow);
+        std::thread::sleep(Duration::from_millis(1000));
+        assert!(lines(out).is_empty(), "{why}: {:?}", lines(out));
+        assert_eq!(layers(&r.h), 1, "{why}: the prompt went");
+    };
+    // The card's actions: a strip through Allow once, down to its edge.
+    let strip = |f: &Frame, bounds: (i32, i32, i32, i32), allow: (i32, i32)| -> Vec<u32> { (allow.1 - 30..bounds.3).map(|y| f.at(allow.0, y)).collect() };
+    let (bounds, allow, body, actions);
+    {
+        let mut r = rig_at((1280, 800));
+        let out = r.dir.path().join("answers");
+        start_asker(&r.h, &Plan { mode: "approve".into(), requests: vec![frame(agent_message(), 1, 1)], out: out.clone() });
+        let now = settled(&r);
+        picture(&r.h, "secret-act-call-laptop-unarmed");
+        bounds = card(&r.before, &now);
+        assert!(bounds.1 > 8 && bounds.3 < 800 - 8, "the card runs off the screen: {bounds:?}");
+        allow = last_button(&now, bounds);
+        actions = strip(&now, bounds, allow);
+        body = ((bounds.0 + bounds.2) / 2, (bounds.1 + bounds.3) / 2);
+        nothing_else_reaches(&mut r, bounds, &out, 0);
+        let after = settled(&r);
+        assert!((bounds.1..bounds.3).all(|y| after.at(body.0 - 100, y) == now.at(body.0 - 100, y)), "something but the person scrolled the body");
+        refused(&r, &out, bounds, allow, "allowed with the end unseen");
+        wheel(&r.h, body, 60.0);
+        settled(&r);
+        refused(&r, &out, bounds, allow, "allowed part of the way down");
+        wheel(&r.h, body, 4000.0);
+        settled(&r);
+        picture(&r.h, "secret-act-call-laptop-armed");
+        click(&r.h, inside(bounds), allow);
+        assert_eq!(wait_lines(&out, 2), [ONCE, "done"]);
+    }
+
+    // The same call on a tall output fits; the output shrinks to the
+    // laptop's: the prompt follows, and Allow once waits for the end.
+    let r = rig_at((1280, 1400));
+    let out = r.dir.path().join("answers");
+    start_asker(&r.h, &Plan { mode: "approve".into(), requests: vec![frame(agent_message(), 1, 1)], out: out.clone() });
+    settled(&r);
+    r.h.with(|ede| {
+        let output = ede.output_named("HEADLESS-1").unwrap();
+        output.change_current_state(Some(smithay::output::Mode { size: (1280, 800).into(), refresh: 60_000 }), None, None, None);
+        ede.output_resized(&output);
+    });
+    let mut last = None;
+    wait("the prompt never followed the smaller output", || {
+        std::thread::sleep(Duration::from_millis(400));
+        let now = r.h.capture(0);
+        let there = now.height == 800 && strip(&now, bounds, allow) == actions;
+        let still = last.as_ref() == Some(&now.pixels);
+        last = Some(now.pixels);
+        there && still
+    });
+    refused(&r, &out, bounds, allow, "allowed after the output shrank");
+    wheel(&r.h, body, 4000.0);
+    settled(&r);
+    click(&r.h, inside(bounds), allow);
+    assert_eq!(wait_lines(&out, 2), [ONCE, "done"]);
+}
+
+/// The call of `packages/ede/fixtures/secrets-act.json`'s `prompt`, as the
+/// policy shows it: a message to a room, with a list of people, an
+/// attachment and a secret's slot, from a session that has read another
+/// app's content.
+fn agent_message() -> PromptSubject {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!("../../../../../packages/ede/fixtures/secrets-act.json")).unwrap();
+    let (call, prompt) = (&fixture["request"], &fixture["prompt"]);
+    let act: ShownAct = serde_json::from_value(serde_json::json!({
+        "asker": call["asker"],
+        "provider": call["provider"],
+        "op": call["op"],
+        "destination": call["destination"],
+        "class": prompt["request"]["class"],
+        "per_call": true,
+        "facts": prompt["labels"],
+        "more_facts": 0,
+        "arguments": prompt["request"]["arguments"],
+        "marked": false,
+    }))
+    .unwrap();
+    PromptSubject::Act { consumer: Consumer::from_channel("session", Some(OWNER), None).unwrap(), act }
 }
 
 /// Review S1, S8: the prompt got only the allowed variables, and wrote

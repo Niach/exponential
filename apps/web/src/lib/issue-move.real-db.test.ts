@@ -181,8 +181,8 @@ describe.skipIf(!ready.ok)(`issues.move across teams (#EXP-2255)`, () => {
     // someone only in the old one; pr-sync matches it on the OLD team's repo.
     expect(await resolveIssueReference(w.mate, subject.identifier)).toBe(subject.id)
     await expect(resolveIssueReference(w.outsider, subject.identifier)).rejects.toThrow(/not found/i)
-    expect(await findIssueIdByIdentifier(fullName, subject.identifier)).toBe(subject.id)
-    expect(await findIssueIdByIdentifier(fullName, `OLD-1`)).toBe(subject.id)
+    expect(await findIssueIdByIdentifier([w.a.teamId], subject.identifier)).toBe(subject.id)
+    expect(await findIssueIdByIdentifier([w.a.teamId], `OLD-1`)).toBe(subject.id)
   })
 
   it(`old links open the moved issue, its people keep their names`, async () => {

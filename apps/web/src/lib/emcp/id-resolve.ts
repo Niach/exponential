@@ -66,7 +66,15 @@ export interface IdResolver {
 export function idResolver(userId: string, access: McpAccess): IdResolver {
   let teams: Promise<string[]> | null = null
   // Lazy: the noun router imports this file, and its tests run without a DB.
-  const teamIds = () => (teams ??= import(`@/lib/team-membership`).then((m) => m.getUserTeamIds(userId)))
+  // #EXP-1153: a credential's grant (an OAuth client's consent, a scoped key)
+  // bounds the lookup, so a friendly id never tells such a connection what the
+  // member's other teams hold. A session's clamp does not: it still reaches
+  // the member's own Assistant conversation outside its teams (#EXP-2107).
+  const granted = !access.full && [`oauth`, `apiKey`].includes(access.origin ?? `oauth`)
+  const teamIds = () =>
+    (teams ??= import(`@/lib/team-membership`)
+      .then((m) => m.getUserTeamIds(userId))
+      .then((ids) => (granted ? ids.filter((id) => access.visibleTeamIds.has(id)) : ids)))
   return {
     async one(kind, arg, value) {
       const form = idForm(kind, value)

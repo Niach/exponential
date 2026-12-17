@@ -123,6 +123,15 @@ export interface ForgePullRequest {
   url?: string | null
 }
 
+/** #EXP-2866: the runs a bridged train started on its mirror, by what stays
+ *  the same over a re-run: started by dispatch, on the mirror itself, on
+ *  this branch, at the commit read. `runIds` = the ids the dispatch
+ *  answered; empty = none known, the other facts decide. */
+export interface DispatchedRuns {
+  branch: string
+  runIds: readonly string[]
+}
+
 /** One pipeline run's result as the forge holds it. */
 export interface ForgePipelineResult {
   /** The pipeline's report (merge-train.json `pipeline.check`), null = none yet. */
@@ -133,6 +142,8 @@ export interface ForgePipelineResult {
    *  mirror (`owner/name`) whose workflows run on the train too; its
    *  required checks gate the run. Absent = none. */
   bridge?: string | null
+  /** The ids of the workflow runs started there, when known. */
+  bridgeRuns?: string[]
 }
 
 export type FastForwardResult =
@@ -249,25 +260,29 @@ export interface Forge {
   releasePipeline?(repo: ForgeRepo, trainId: string): Promise<void>
   /** #EXP-2534: start ONE workflow on `ref` with `inputs` (GitHub:
    *  workflow_dispatch); throws when refused. Absent = no such thing. */
-  dispatchWorkflow?(repo: ForgeRepo, args: { workflow: string; ref: string; inputs: Record<string, string> }): Promise<void>
-  /** Every check at `sha`, null = unreadable (no permission, rate limited). */
-  checksAt(repo: ForgeRepo, sha: string): Promise<TrainCheck[] | null>
+  dispatchWorkflow?(
+    repo: ForgeRepo,
+    args: { workflow: string; ref: string; inputs: Record<string, string> }
+  ): Promise<{ runId: string | null }>
+  /** Every check at `sha`, null = unreadable (no permission, rate limited).
+   *  With `only`: the jobs of those dispatched runs. */
+  checksAt(repo: ForgeRepo, sha: string, only?: DispatchedRuns): Promise<TrainCheck[] | null>
   /** #EXP-2787 (merge-train.json `pipeline.failFast`): cancel the forge's
    *  CI runs at `sha` that still run (GitHub: its workflow runs). → how many
    *  it asked to stop. Absent = the forge's CI is our own (`ci_runs`). */
-  cancelRunsAt?(repo: ForgeRepo, sha: string): Promise<number>
+  cancelRunsAt?(repo: ForgeRepo, sha: string, only?: DispatchedRuns): Promise<number>
   /** #EXP-2787 (`pipeline.retry`): re-run the failed jobs of the forge's
    *  finished, red CI runs at `sha` (GitHub: rerun-failed-jobs), e.g. a
    *  bridged train's runs on the mirror, which have no `ci_runs` row here.
    *  → how many re-ran. Absent = our own CI only. */
-  retryFailedRunsAt?(repo: ForgeRepo, sha: string): Promise<number>
+  retryFailedRunsAt?(repo: ForgeRepo, sha: string, only?: DispatchedRuns): Promise<number>
   /** #FEED-340: whether every check SUITE at `sha` that started a check
    *  finished (GitHub: a workflow's job waiting on `needs` has no check run
    *  yet, so the runs alone can read green early). Gates a train whose base
    *  names no required check. Absent = the checks are complete when listed
    *  (eCode CI writes every job's row when the run is planned); null =
-   *  unreadable. */
-  checksSettled?(repo: ForgeRepo, sha: string): Promise<boolean | null>
+   *  unreadable. With `only`: whether those dispatched runs finished, none red. */
+  checksSettled?(repo: ForgeRepo, sha: string, only?: DispatchedRuns): Promise<boolean | null>
   /** #FEED-212: `branch` points at or contains `sha` (read now, after a
    *  push); null = unreadable. A landing is confirmed only through this. */
   branchContains(repo: ForgeRepo, branch: string, sha: string): Promise<boolean | null>

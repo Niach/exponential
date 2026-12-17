@@ -5,6 +5,7 @@ import { db } from "@/db/connection"
 import { sql } from "drizzle-orm"
 import { assertAdmin } from "@/lib/admin"
 import { SCOPED_API_KEY_MESSAGE } from "@/lib/auth/api-key-kind"
+import { assertCredentialStands } from "@/lib/auth/sign-in-row"
 
 import { runInSpace, type SpaceGrant } from "@/lib/spaces/context"
 import { appOrigin, runWithEventOrigin } from "@/lib/event-origin-scope"
@@ -20,6 +21,8 @@ export type Context = {
   // attribution gates its host→requester swap on this; HTTP contexts leave
   // it undefined.
   viaMcp?: true
+  /** Set only by `buildServerActorContext`: the server acting for a person. */
+  serverActor?: true
   // #VAPP-186: the app whose MCP tool drives this call (the apps broker's
   // in-process run, lib/emcp/via-app.ts); writes attribute "via <app>".
   viaAppId?: string
@@ -100,6 +103,17 @@ export const isAuthed = middleware(async ({ ctx, next }) => {
 })
 
 export const authedProcedure = procedure.use(isAuthed)
+
+// For every mutation that gives lasting access (a key, a link, a grant, a
+// connection, a role): the caller's sign-in is read from its row, never from
+// a cache. An MCP tool's credential was resolved by its request (at most
+// 30 s old); a server actor has none.
+export const credentialStands = middleware(async ({ ctx, next }) => {
+  if (!ctx.viaMcp && !ctx.serverActor) await assertCredentialStands(ctx.session ?? {})
+  return next()
+})
+
+export const standingProcedure = authedProcedure.use(credentialStands)
 
 // Public procedure — no auth required. `ctx.session` may be null. Use sparingly,
 // for endpoints that must serve both anonymous and authed callers (e.g., the

@@ -1013,6 +1013,21 @@ pub fn live_host_runs(data_dir: &Path) -> Vec<(String, PathBuf)> {
     runs
 }
 
+/// #EXP-2869: every session that ran from this data folder (its records,
+/// unknown ones and the pruned markers). The sweeps read what is on the whole
+/// MACHINE (`/proc`, the user manager's units); another daemon's sessions (its
+/// own `EXP_DATA_DIR`, account or space) are not in here, and not ours to stop.
+pub fn sessions_here(data_dir: &Path) -> std::collections::HashSet<String> {
+    let _guard = locked(data_dir);
+    let registry = load_registry(data_dir);
+    registry
+        .records
+        .iter()
+        .map(|record| record.session_id.clone())
+        .chain(registry.unknown.iter().filter_map(entry_session_id).map(str::to_string))
+        .collect()
+}
+
 /// #EXP-2351: the live host processes (the desktop app, the daemon) that
 /// record runs here, each once.
 pub fn live_host_pids(data_dir: &Path) -> Vec<u32> {
@@ -1171,6 +1186,27 @@ mod tests {
         assert!(space_sessions(&dir, "dev-1").is_empty());
         assert!(get(&dir, "s-1").unwrap().had_space(), "had stays");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #EXP-2869: ours = ran from this folder, also once its record is
+    /// pruned; another folder's session is not.
+    #[test]
+    fn sessions_here_are_this_data_folders_only() {
+        let (dir, other) = (temp_dir("here"), temp_dir("here-other"));
+        record(&dir, sample_record("s-1"));
+        record(&other, sample_record("s-2"));
+        std::fs::write(
+            registry_path(&other),
+            serde_json::json!([{ "sessionId": "s-old", "recordedAt": 1, PRUNED_RUN_KEY: true }]).to_string(),
+        )
+        .unwrap();
+        assert_eq!(sessions_here(&dir), std::collections::HashSet::from(["s-1".to_string()]));
+        assert_eq!(sessions_here(&other), std::collections::HashSet::from(["s-old".to_string()]));
+        let none = temp_dir("here-none");
+        assert!(sessions_here(&none).is_empty());
+        for dir in [dir, other, none] {
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 
     fn sample(session_id: &str) -> RunRecord {

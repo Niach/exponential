@@ -9,7 +9,14 @@ import { buildAuthConfig, type AuthConfig } from "@/lib/auth/config"
 import {
   API_KEY_IDENTITY_CODE,
   API_KEY_IDENTITY_MESSAGE,
+  API_KEY_NOT_ACCEPTED_CODE,
+  API_KEY_NOT_ACCEPTED_MESSAGE,
+  isApiKeyToken,
+  presentedApiKey,
+  presentsTwoApiKeys,
+  TWO_API_KEYS_MESSAGE,
 } from "@/lib/auth/api-key-kind"
+import { logRefusedKey } from "@/lib/auth/sign-in-log"
 
 // EXP-1126: the account's sign-in methods as ONE payload for every client
 // (tRPC `users.signInMethods`), plus the invariant every removal respects:
@@ -402,28 +409,26 @@ export function isIdentityPath(path: string | undefined): boolean {
   return IDENTITY_PATHS.has(path) || path.startsWith(`/passkey/`) || path.startsWith(`/step-up/`)
 }
 
-/** Pure: is `path` one an `expu_` key is refused on — an identity endpoint
- * or a key-management/device-approval one (FEED-76)? */
-export function isApiKeyRefusedPath(path: string | undefined): boolean {
+/** Pure: an identity endpoint, or a key-management/device-approval one
+ * (FEED-76): refused to a key with the identity code. */
+export function isIdentityOrKeyPath(path: string | undefined): boolean {
   if (!path) return false
   return isIdentityPath(path) || API_KEY_MANAGEMENT_PATH_SET.has(path)
 }
 
-/** Pure: the `expu_` credential a request carries, in either header form
- * the api-key plugin's `customAPIKeyGetter` accepts, else `null`. Sniffed
- * from the headers because this guard runs BEFORE the api-key plugin's own
- * hook mocks the session (plugin order), so the resolved session alone
- * cannot tell a key request apart in time. */
-export function apiKeyCredentialFromHeaders(
-  headers: Headers | undefined | null
-): string | null {
-  if (!headers) return null
-  const direct = headers.get(`x-api-key`)
-  if (direct) return direct
-  const authz = headers.get(`authorization`)
-  if (!authz) return null
-  const match = authz.match(/^Bearer\s+(expu_[^\s]+)$/i)
-  return match ? match[1]! : null
+// #EXP-2864: the Better Auth endpoints that take an API key: its identity
+// (`exponential login` with EXP_TOKEN) and the public OAuth metadata. The rest
+// is for a signed-in browser or app. The list is EXACT, asserted by tests.
+export const API_KEY_ALLOWED_PATHS = [
+  `/get-session`,
+  `/.well-known/oauth-authorization-server`,
+  `/.well-known/openid-configuration`,
+] as const
+const API_KEY_ALLOWED_PATH_SET: ReadonlySet<string> = new Set(API_KEY_ALLOWED_PATHS)
+
+/** Pure: is `path` one an `expu_` key is refused on? */
+export function isApiKeyRefusedPath(path: string | undefined): boolean {
+  return !path || !API_KEY_ALLOWED_PATH_SET.has(path)
 }
 
 async function isApiKeyRowId(dbLike: DbLike, sessionId: string): Promise<boolean> {
@@ -454,8 +459,8 @@ export function emailChangeNotice(
 
 /** Better Auth flavour: the same rules in front of the endpoints a direct
  *  API caller could still reach (the clients go through tRPC): no GitHub
- *  sign-in while that login is off, no identity change, key management or
- *  device approval on an API key (FEED-76), the placeholder refusal on a
+ *  sign-in while that login is off, no API key outside its
+ *  allowed paths (#EXP-2864), the placeholder refusal on a
  *  requested email change, and the last-way-in rule on the two removals.
  *  Registered as a plugin so it composes with the config-level
  *  `hooks.before`. */
@@ -464,6 +469,32 @@ export function signInMethodsGuardPlugin(): BetterAuthPlugin {
     id: `exp-sign-in-methods-guard`,
     hooks: {
       before: [
+        // #EXP-2864: a key authenticates by header, on API_KEY_ALLOWED_PATHS;
+        // a session cookie holds a sign-in. Runs before the api-key plugin.
+        {
+          matcher: () => true,
+          handler: createAuthMiddleware(async (ctx) => {
+            const key = presentedApiKey(ctx.headers)
+            if (key) {
+              if (!isApiKeyRefusedPath(ctx.path)) {
+                if (!presentsTwoApiKeys(ctx.headers)) return
+                throw new APIError(`UNAUTHORIZED`, { code: API_KEY_NOT_ACCEPTED_CODE, message: TWO_API_KEYS_MESSAGE })
+              }
+              void logRefusedKey(db, key, ctx.path ?? `unknown`)
+              throw isIdentityOrKeyPath(ctx.path)
+                ? new APIError(`UNAUTHORIZED`, { code: API_KEY_IDENTITY_CODE, message: API_KEY_IDENTITY_MESSAGE })
+                : new APIError(`FORBIDDEN`, { code: API_KEY_NOT_ACCEPTED_CODE, message: API_KEY_NOT_ACCEPTED_MESSAGE })
+            }
+            if (!ctx.headers?.get(`cookie`)) return
+            const { name } = ctx.context.authCookies.sessionToken
+            const token = await ctx.getSignedCookie(name, ctx.context.secret)
+            if (!token || !isApiKeyToken(token)) return
+            void logRefusedKey(db, token, `cookie`)
+            const headers = new Headers(ctx.headers)
+            headers.set(`cookie`, ``)
+            return { context: { headers } }
+          }),
+        },
         {
           matcher: (ctx) => ctx.path === `/sign-in/social`,
           handler: createAuthMiddleware(async (ctx) => {
@@ -476,7 +507,7 @@ export function signInMethodsGuardPlugin(): BetterAuthPlugin {
           }),
         },
         {
-          matcher: (ctx) => isApiKeyRefusedPath(ctx.path),
+          matcher: (ctx) => isIdentityOrKeyPath(ctx.path),
           handler: createAuthMiddleware(async (ctx) => {
             const refuse = () => {
               throw new APIError(`UNAUTHORIZED`, {
@@ -484,7 +515,6 @@ export function signInMethodsGuardPlugin(): BetterAuthPlugin {
                 message: API_KEY_IDENTITY_MESSAGE,
               })
             }
-            if (apiKeyCredentialFromHeaders(ctx.headers)) refuse()
             const session = await getSessionFromCtx(ctx)
             // No session: the endpoint's own middleware answers 401.
             if (!session?.user) return

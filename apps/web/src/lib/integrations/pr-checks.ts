@@ -493,17 +493,16 @@ export async function flagQueuedChecks(now: Date = new Date()): Promise<number> 
  *  the PR's head: every team's live row of it records that commit (the one
  *  its check rows are about). → the rows written. */
 export async function recordGithubPullRequestHead(opts: {
-  repoFullName: string
+  repositoryIds: readonly string[]
   number: number
   headSha: string
 }): Promise<string[]> {
-  const repoIds = db.select({ id: repositories.id }).from(repositories).where(eq(repositories.fullName, opts.repoFullName))
   const rows = await db
     .update(pullRequests)
     .set({ headSha: opts.headSha })
     .where(
       and(
-        inArray(pullRequests.repositoryId, repoIds),
+        inArray(pullRequests.repositoryId, [...opts.repositoryIds]),
         eq(pullRequests.number, opts.number),
         inArray(pullRequests.state, [...LIVE_PR_STATES])
       )
@@ -512,16 +511,15 @@ export async function recordGithubPullRequestHead(opts: {
   return rows.map((row) => row.id)
 }
 
-/** The tracked live PRs a GitHub check delivery is about: the repo's PRs by
+/** The tracked live PRs a GitHub check delivery is about: the PRs of its repositories by
  *  number (the payload's `pull_requests`) or, when GitHub sends none (a fork
  *  or a push before the PR), by head branch. Every team that connected the
  *  repo has its own row. */
 export async function pullRequestsForCheck(opts: {
-  repoFullName: string
+  repositoryIds: readonly string[]
   numbers: readonly number[]
   headBranch: string | null
 }): Promise<Array<{ id: string; number: number; repositoryId: string; base: string }>> {
-  const repoIds = db.select({ id: repositories.id }).from(repositories).where(eq(repositories.fullName, opts.repoFullName))
   const match = [
     ...(opts.numbers.length > 0 ? [inArray(pullRequests.number, [...opts.numbers])] : []),
     ...(opts.headBranch ? [eq(pullRequests.head, opts.headBranch)] : []),
@@ -532,7 +530,7 @@ export async function pullRequestsForCheck(opts: {
     .from(pullRequests)
     .where(
       and(
-        inArray(pullRequests.repositoryId, repoIds),
+        inArray(pullRequests.repositoryId, [...opts.repositoryIds]),
         inArray(pullRequests.state, [...LIVE_PR_STATES]),
         or(...match)
       )

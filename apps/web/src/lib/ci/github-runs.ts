@@ -20,6 +20,7 @@ import { githubApiHeaders, installationActionsAccess, resolveRepoInstallationTok
 import { githubFetch } from "@/lib/integrations/github-client"
 import { githubErrorMessage } from "@/lib/integrations/github-error"
 import { resolveAppUserForGithubActor, type GithubActorRef } from "@/lib/integrations/github-identity"
+import { deliveredRepositories } from "@/lib/integrations/github-deliveries"
 import { pullRequestsForCheck } from "@/lib/integrations/pr-checks"
 import { runTitle } from "@/lib/ci/runs"
 import { isTrainBranch, linkedTrainId } from "@/lib/merge-train/commit-checks"
@@ -138,15 +139,6 @@ export function stepsFromGithub(steps: GithubWorkflowJob[`steps`]): CiStepState[
   })
 }
 
-/** The team repositories a GitHub repository is linked as (one per team). */
-async function linkedRepos(fullName: string, installationId: number | null) {
-  const rows = await db
-    .select({ id: repositories.id, teamId: repositories.teamId, installationId: repoInstallationId() })
-    .from(repositories)
-    .where(and(eq(repositories.fullName, fullName), eq(repositories.provider, `github`)))
-  return rows.filter((row) => installationId == null || row.installationId == null || row.installationId === installationId)
-}
-
 /** Upsert one workflow run into every team repository linked to it. A
  *  late delivery never moves a row back (an older attempt, or a lower
  *  status of the same attempt). Returns the run ids written. */
@@ -157,14 +149,14 @@ export async function ingestWorkflowRun(args: {
 }): Promise<string[]> {
   const run = args.run
   if (typeof run.id !== `number` || !run.head_sha) return []
-  const repos = await linkedRepos(args.fullName, args.installationId)
+  const repos = await deliveredRepositories(args)
   if (repos.length === 0) return []
   const status = checkStatusFromGithub(run.status)
   const attempt = run.run_attempt ?? 1
   const access = args.installationId != null ? await installationActionsAccess(args.installationId) : null
   const createdBy = await resolveAppUserForGithubActor(run.triggering_actor ?? run.actor ?? null)
   const prs = await pullRequestsForCheck({
-    repoFullName: args.fullName,
+    repositoryIds: repos.map((repo) => repo.id),
     numbers: (run.pull_requests ?? []).flatMap((pr) => (typeof pr.number === `number` ? [pr.number] : [])),
     headBranch: run.event === `pull_request` || run.event === `pull_request_target` ? (run.head_branch ?? null) : null,
   })
@@ -247,7 +239,7 @@ export async function ingestWorkflowJob(args: {
 }): Promise<string[]> {
   const job = args.job
   if (typeof job.id !== `number` || typeof job.run_id !== `number` || !job.name) return []
-  const repos = await linkedRepos(args.fullName, args.installationId)
+  const repos = await deliveredRepositories(args)
   if (repos.length === 0) return []
   const externalRunId = String(job.run_id)
   let runs = await db

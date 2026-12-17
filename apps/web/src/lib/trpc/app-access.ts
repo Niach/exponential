@@ -11,7 +11,7 @@ import { getTeamMember } from "@/lib/auth/membership"
 import { upstreamState, type ConsentUpstream } from "@/lib/emcp/apps-consent"
 import { recordMcpCalls } from "@/lib/emcp/audit"
 import { connectionFor } from "@/lib/emcp/upstream/credentials"
-import { authedProcedure, router } from "@/lib/trpc"
+import { authedProcedure, router, standingProcedure } from "@/lib/trpc"
 import { invalidateAppShapeRules } from "@/lib/apps/records-shape"
 import { appAccessLevel, levelOf, memberLevels } from "@/lib/apps/app-access-level"
 import { automationRows } from "@/lib/apps/automations"
@@ -249,7 +249,7 @@ export const appAccessRouter = router({
 
   /** #VAPP-237: mint (or rotate) a webhook's secret (owners); the secret
    *  is answered ONCE and stored only vault-sealed. */
-  rotateHook: authedProcedure
+  rotateHook: standingProcedure
     .input(z.object({ appId: uuid, name: z.string().min(1).max(40) }))
     .mutation(async ({ ctx, input }) => {
       const [app] = await ctx.db
@@ -264,7 +264,7 @@ export const appAccessRouter = router({
 
   /** VAPP-241: turn a public link on, rotate its token or turn it off; VAPP-247:
    *  `expire` sets a live link's expiry, `days` from now, none = never (owners). */
-  setShareLink: authedProcedure
+  setShareLink: standingProcedure
     .input(z.object({ appId: uuid, name: z.string().min(1).max(24), action: z.enum([`enable`, `rotate`, `revoke`, `expire`]), days: z.number().int().min(1).max(MAX_SHARE_EXPIRES_DAYS).nullish() }))
     .mutation(async ({ ctx, input }) => {
       const [app] = await ctx.db

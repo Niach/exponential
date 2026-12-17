@@ -3,7 +3,7 @@ import { loadSpaceGrant } from "@/lib/spaces/grant"
 import { deleteSpaceKeys, endAccountSpacesInTx, finishEndedSpaces, type EndedSpace } from "@/lib/spaces/end"
 import { z } from "zod"
 import { TRPCError } from "@trpc/server"
-import { router, authedProcedure, type Context } from "@/lib/trpc"
+import { router, authedProcedure, type Context, standingProcedure } from "@/lib/trpc"
 import { accounts, apikeys, passkeys, users } from "@/db/auth-schema"
 import { boards, teams } from "@/db/schema"
 import {
@@ -157,7 +157,7 @@ export const usersRouter = router({
   // clamp always applies. The caller must be the session's principal (its
   // starter or its device's host). It replaces the session's earlier key
   // and sweeps the member's keys of ended or vanished sessions.
-  mintPersonalApiKey: authedProcedure
+  mintPersonalApiKey: standingProcedure
     .input(
       z
         .object({
@@ -377,7 +377,7 @@ export const usersRouter = router({
   // names the caller's session and one configured provider, and
   // /api/mobile-oauth-start?link=<ticket> runs Better Auth's link-social on
   // that session. Two minutes, single-use (lib/auth/sign-in-link-ticket.ts).
-  mintSignInLinkTicket: authedProcedure
+  mintSignInLinkTicket: standingProcedure
     .input(z.object({ provider: z.string().min(1).max(120) }))
     .mutation(async ({ ctx, input }) => {
       await assertNotApiKeySession(ctx.db, ctx.session)

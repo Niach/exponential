@@ -43,6 +43,12 @@
 //!   compositor refuses driven input on it and drops virtual devices'
 //!   events while it is up, so both come from the person's hardware.
 //!
+//! A provider action confirmed per call (#EXP-2791) also allows nothing
+//! before its whole body was shown ([`Gate`]): it fits the card, or the
+//! person scrolled it to its end. Nothing else scrolls it: no command
+//! here, no field of the request, no agent's pointer (the compositor
+//! refuses those).
+//!
 //! One request per prompt: the asker starts one for each (its `position`
 //! says "1 of 3"); once shown, nothing the asker sends changes it (more
 //! bytes on the socket end the prompt unanswered).
@@ -71,7 +77,7 @@ use eui_gpui::view::SurfaceView;
 use gpui::{App, Entity};
 use serde_json::{json, Value};
 
-use super::{control, keys, open, run_on, Act, SECRET, SECRET_PASSWORD};
+use super::{control, keys, open, run_on, Act, Open, SECRET, SECRET_PASSWORD};
 
 thread_local! {
     static SHOWN: Cell<Option<Instant>> = const { Cell::new(None) };
@@ -85,6 +91,7 @@ thread_local! {
     static GATE: RefCell<keys::Gate> = RefCell::new(keys::Gate::default());
     /// The prompt's surface, for the keyboard path's focus moves.
     static VIEW: RefCell<Option<Entity<SurfaceView>>> = const { RefCell::new(None) };
+    static PUSHED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// #EDE-322: the prompt's surface (the keyboard path moves its focus).
@@ -193,6 +200,158 @@ fn clicked_by_person() -> bool {
 /// own Tab, both once armed ([`guard_keys`]).
 pub fn answered_by_person() -> bool {
     KEYED.with(Cell::get).is_some_and(|at| at.elapsed() < CLICK_COUNTS) || clicked_by_person()
+}
+
+/// The card was laid out again at a new size: its buttons moved. Every
+/// approval prompt starts its arming over (#359's review): the 700 ms
+/// count from the first frame drawn with the new layout ([`note_drawn`]
+/// asks for it again; until then no allowing press counts), a fresh move
+/// of the person's hand inside the card (the first pointer event after
+/// this is only the new starting point) and a click after both.
+fn rearm() {
+    SHOWN.with(|s| s.set(None));
+    ASKED.with(|a| a.set(false));
+    MOVED.with(|m| m.set(false));
+    FIRST_AT.with(|f| f.set(None));
+    CLICKED.with(|c| c.set(None));
+    KEYED.with(|k| k.set(None));
+}
+
+/// The person's wheel went down over a body that had nowhere left to go.
+pub fn note_scroll_down() {
+    PUSHED.with(|p| p.set(true));
+}
+
+/// A body lower than this shows no whole line: scrolling it shows nothing.
+const ONE_LINE: f32 = 24.0;
+
+/// The prompt's body (`body`) as it was last laid out, in logical px.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Look {
+    window: (f32, f32),
+    width: f32,
+    viewport: f32,
+    content: f32,
+    offset: f32,
+}
+
+impl Look {
+    fn fits(&self) -> bool {
+        self.content <= self.viewport + 0.5
+    }
+
+    fn at_end(&self) -> bool {
+        self.viewport >= ONE_LINE && self.offset + self.viewport >= self.content - 1.0
+    }
+
+    /// The same text in the same room (or more of it: the cue went).
+    fn same_room(&self, was: &Look) -> bool {
+        let near = |a: f32, b: f32| (a - b).abs() <= 0.5;
+        near(self.window.0, was.window.0) && near(self.window.1, was.window.1) && near(self.width, was.width) && near(self.content, was.content) && self.viewport >= was.viewport - 0.5
+    }
+}
+
+/// #EXP-2791 (#359's review): a provider action confirmed per call allows
+/// nothing the person could not see. Its whole body has to have been
+/// shown: it fits, or the PERSON scrolled it to its end (a layout that
+/// puts the end there does not count). A body that no longer fits after
+/// its output changed has to be scrolled again.
+struct Gate {
+    /// This prompt waits for its body to be shown.
+    waits: bool,
+    last: Option<Look>,
+    /// Since when all of the body has been shown.
+    shown: Option<Instant>,
+}
+
+impl Gate {
+    fn new(prompt: &ShownPrompt) -> Self {
+        Self { waits: whole_body_first(prompt), last: None, shown: None }
+    }
+
+    /// The body is now as `look` says (`None` = not laid out, or not all
+    /// of it inside the window); `pushed` = [`note_scroll_down`] since the
+    /// last look.
+    fn look(&mut self, look: Option<Look>, pushed: bool, now: Instant) {
+        let was = std::mem::replace(&mut self.last, look);
+        let Some(look) = look else {
+            self.shown = None;
+            return;
+        };
+        let same = was.is_some_and(|was| look.same_room(&was));
+        if !same {
+            self.shown = None;
+        }
+        // In the same room only the person's input moves the offset:
+        // nothing here scrolls, and the layout only clamps in another one.
+        let scrolled = pushed || was.is_some_and(|was| (was.offset - look.offset).abs() > 0.01 && (was.viewport - look.viewport).abs() <= 0.5);
+        if self.shown.is_none() && (look.fits() || (same && scrolled && look.at_end())) {
+            self.shown = Some(now);
+        }
+    }
+
+    /// An allowing press is held back.
+    fn held(&self) -> bool {
+        self.waits && self.shown.is_none()
+    }
+
+    /// The cue beside the actions, once the body is known not to fit.
+    fn cue(&self) -> &'static str {
+        if self.held() && self.last.is_some() { sealed::act_words::UNARMED } else { "" }
+    }
+
+    /// The person's last click came after the whole body was shown.
+    fn passes(&self, clicked: Option<Instant>) -> bool {
+        !self.waits || self.shown.is_some_and(|shown| clicked.is_some_and(|at| at >= shown))
+    }
+}
+
+/// Whether `prompt` allows nothing before its whole body was shown.
+fn whole_body_first(prompt: &ShownPrompt) -> bool {
+    matches!(&prompt.subject, ShownSubject::Act { act, .. } if act.per_call)
+}
+
+/// Whether `choice` counts now, however it was made (the one check every
+/// answer goes through): declining always, allowing only [`armed`] and
+/// past the [`Gate`].
+fn counts(choice: AnswerChoice, gate: &Gate) -> bool {
+    // #EDE-322: the person's click or their own keys, after the body.
+    choice.declines() || (answered_by_person() && gate.passes(CLICKED.with(Cell::get).max(KEYED.with(Cell::get))))
+}
+
+/// The body in the open prompt's window (`None`: not laid out yet, or a
+/// part of it outside the window, as while it takes a new size).
+fn body_look(open: &Open, window: (f32, f32), cx: &App) -> Option<Look> {
+    let v = open.view.read(cx);
+    let frame = v.frame(v.index_of("body")?)?;
+    let (offset, viewport, content) = v.scroll_extent("body")?;
+    let inside = frame.x >= -0.5 && frame.y >= -0.5 && frame.x + frame.w <= window.0 + 0.5 && frame.y + frame.h <= window.1 + 0.5;
+    inside.then_some(Look { window, width: frame.w, viewport, content, offset })
+}
+
+/// Follows the window to a new size (its output's), looks at the body and
+/// draws what the gate says.
+fn look_again(open: &Open, gate: &mut Gate, cx: &mut App) {
+    let Ok(window) = open.handle.update(cx, |_, window, _| {
+        let s = window.viewport_size();
+        (f32::from(s.width), f32::from(s.height))
+    }) else {
+        return;
+    };
+    let v = open.view.read(cx);
+    let laid_out = v.index_of("secret").and_then(|i| v.frame(i));
+    if laid_out.is_some_and(|f| (f.w - window.0).abs() > 0.5 || (f.h - window.1).abs() > 0.5) && window.0 >= 1.0 && window.1 >= 1.0 {
+        super::resize(open, SECRET, window, cx);
+        rearm();
+    }
+    let (held, cue) = (gate.held(), gate.cue());
+    gate.look(body_look(open, window, cx), PUSHED.with(|p| p.replace(false)), Instant::now());
+    if gate.held() != held {
+        super::set(open, "/held", json!(gate.held()), cx);
+    }
+    if gate.cue() != cue {
+        super::set(open, "/unread", json!(gate.cue()), cx);
+    }
 }
 
 /// Ends the prompt at once: `_exit` (no exit handlers or thread-local
@@ -386,10 +545,11 @@ fn approve(mut stream: UnixStream, app: gpui::Application, warning: String) {
         Err(_) => leave(3),
     }
     let mut writer = stream;
+    let mut gate = Gate::new(&prompt);
     run_on(app, move |cx| {
         let (acts_tx, acts) = mpsc::channel::<Act>();
         guard_keys(cx, acts_tx.clone(), decline, true);
-        let Some(_open) = open(SECRET, data, acts_tx, None, cx) else { leave(1) };
+        let Some(open) = open(SECRET, data, acts_tx, None, cx) else { leave(1) };
         tracing::info!("a secret request shows");
         cx.spawn(async move |cx| loop {
             if gone.load(Ordering::SeqCst) {
@@ -397,6 +557,9 @@ fn approve(mut stream: UnixStream, app: gpui::Application, warning: String) {
                 // answer; #EDE-322 (K2 rule 4): an unanswered approval.
                 leave(1);
             }
+            // Before any answer: a press made before a resize that took
+            // the end away counts for nothing.
+            cx.update(|cx| look_again(&open, &mut gate, cx));
             while let Ok(act) = acts.try_recv() {
                 let Act::Call { name, args } = act else { continue };
                 if name != "sealed_answer" {
@@ -412,8 +575,8 @@ fn approve(mut stream: UnixStream, app: gpui::Application, warning: String) {
                 if !offered.contains(&choice) {
                     continue;
                 }
-                if !choice.declines() && !answered_by_person() {
-                    tracing::warn!("an allowing press before the prompt was armed, or without the person's click, was ignored");
+                if !counts(choice, &gate) {
+                    tracing::warn!(held = gate.held(), "an allowing press before the prompt was armed, or without the person's click, was ignored");
                     continue;
                 }
                 let answer = PromptAnswer { ticket: prompt.ticket, digest: prompt.compute_digest(), choice, window: window.clone() };
@@ -621,6 +784,10 @@ fn compositor_text(text: &str) -> String {
 /// asks in our words ("Agent session", "App", "You", "Keys"), never a name
 /// the asker chose (review W1); an app's own name is a labelled line.
 pub fn approve_data(prompt: &ShownPrompt, position: Option<Position>, target: Option<&FillTarget>) -> Value {
+    // A provider action's words are composed by the policy's crate
+    // (#EXP-2791, `sealed::act_view`): drawn here, never composed.
+    let act_view = sealed::act_view(prompt);
+    let mut act_lines: Vec<Value> = Vec::new();
     let mut lines: Vec<Value> = Vec::new();
     // An empty value = the app set none: said by the mark, never by a
     // value an app could set as well.
@@ -668,6 +835,16 @@ pub fn approve_data(prompt: &ShownPrompt, position: Option<Position>, target: Op
             }
             (who, detail, wants(*operation).to_string(), Some(item), goes(destination, actor).to_string(), readable_line(*readable, actor))
         }
+        ShownSubject::Act { .. } => {
+            let view = act_view.as_ref().expect("an action prompt has its words");
+            for l in view.lines.iter().map(|l| (l.label.as_str(), l.value.as_str(), l.mark.as_str())).chain([(sealed::act_words::SCOPE_LABEL, view.scope.as_str(), "")]) {
+                let (label, value, mark) = l;
+                let value = if value.is_empty() { String::new() } else { iso(value) };
+                act_lines.push(json!({"label": label, "value": value, "mark": mark}));
+            }
+            let detail = if view.who_detail.is_empty() { String::new() } else { iso(&view.who_detail) };
+            (view.who.as_str(), detail, view.ask.clone(), None, view.class_line.clone(), view.fact.clone())
+        }
         ShownSubject::Change { change, item, readable } => match change {
             Change::SetSetting { scope, setting } => {
                 if let Scope::Folder { backend, path } = scope {
@@ -704,6 +881,10 @@ pub fn approve_data(prompt: &ShownPrompt, position: Option<Position>, target: Op
             }
         },
     };
+    for mut l in act_lines {
+        l["id"] = json!(lines.len().to_string());
+        lines.push(l);
+    }
     let offered = prompt.offered();
     let offer = |c: AnswerChoice| offered.contains(&c);
     let position = position.filter(|p| p.of > 1).map(|p| format!("{} of {}", p.index, p.of)).unwrap_or_default();
@@ -727,6 +908,8 @@ pub fn approve_data(prompt: &ShownPrompt, position: Option<Position>, target: Op
         "lines": lines,
         "goes": goes_text,
         "readable": readable,
+        "unread": "",
+        "held": whole_body_first(prompt),
         "offer": {
             "deny": offer(AnswerChoice::Deny),
             "once": offer(AnswerChoice::Once),
@@ -801,6 +984,51 @@ mod tests {
         assert_eq!(data["readable"], "The app will be able to read this value");
         assert_eq!(data["offer"]["standing"], true);
         assert_eq!(data["offer"]["session"], false);
+    }
+
+    /// An agent's call saying `text`: a message to a room (asked per
+    /// call), or one to a repository its app declares sends to nobody.
+    fn act_frame(text: &str, per_call: bool) -> Vec<u8> {
+        use ede_secrets::policy::{render_text, ActClass, Argument, Arguments, Op, Provider, ShownAct, Target, TargetKind};
+        let act = ShownAct {
+            asker: Some("Book a table".into()),
+            provider: Provider { id: "chat-wrapper".into(), hash: "b3".repeat(32), name: "Chat".into() },
+            op: Op { id: "sendMessage".into(), name: "Send message".into() },
+            // A room is always asked per call: the grant-covered case acts on a repository.
+            destination: if per_call { Target { kind: TargetKind::Room, id: "room-general".into(), label: "#general".into() } } else { Target { kind: TargetKind::Repository, id: "repo-web".into(), label: "web".into() } },
+            class: Some(if per_call { ActClass::SendsToPeople } else { ActClass::Other }),
+            per_call,
+            facts: vec!["mail-wrapper".into()],
+            more_facts: 0,
+            arguments: Arguments { values: vec![Argument { name: "text".into(), value: render_text(text) }], sha256: "a1".repeat(32) },
+            marked: false,
+        };
+        let mut p = Prompt { ticket: TicketId([1; 32]), subject: PromptSubject::Act { consumer: session(), act }, nonce: Nonce([2; 32]), expires: UnixTime(1), digest: Digest([0; 32]) };
+        p.digest = p.compute_digest();
+        sealed::approve_frame(&p, None)
+    }
+
+    fn act_prompt(text: &str, per_call: bool) -> ShownPrompt {
+        ShownPrompt::from_frame(&act_frame(text, per_call)).unwrap().0
+    }
+
+    /// #EXP-2791: an action prompt draws the policy's words; every name is
+    /// a labelled line, the class and the fact line are ours.
+    #[test]
+    fn an_action_prompt_draws_the_policys_words() {
+        let shown = act_prompt("Table for two at 8?\n\nThanks", true);
+        let data = approve_data(&shown, None, None);
+        assert_eq!(data["who"], "Agent session");
+        assert_eq!(data["ask"], sealed::act_words::ASK_SESSION);
+        assert_eq!(data["goes"], sealed::act_words::SENDS_TO_PEOPLE);
+        assert_eq!(data["readable"], sealed::act_words::FACT);
+        assert_eq!(data["item"]["visible"], false);
+        let lines = lines(&data);
+        assert!(lines.contains(&(sealed::act_words::APP.into(), iso("Chat"), "".into())));
+        assert!(lines.contains(&("Room id".into(), iso("room-general"), "".into())));
+        assert!(lines.contains(&("".into(), "".into(), "".into())), "a blank line of the message stays blank");
+        assert_eq!(lines.last().unwrap(), &(sealed::act_words::SCOPE_LABEL.into(), iso(sealed::act_words::PER_CALL), "".into()));
+        assert_eq!((data["offer"]["once"].as_bool(), data["offer"]["session"].as_bool(), data["offer"]["standing"].as_bool()), (Some(true), Some(false), Some(false)));
     }
 
     /// Review W1: an app's id never becomes the heading: "You", "Keys" and
@@ -961,5 +1189,388 @@ mod tests {
         assert!(app.index_of("session").is_none());
         let password = surface(SECRET_PASSWORD, password_data(&PasswordFrame { ticket: TicketId([3; 32]), file: "Passwords.kdbx".into(), copies: 2 }));
         assert!(password.index_of("merge").is_some());
+    }
+
+    // ---- #EXP-2791: what the person allows, they have seen ------------
+
+    use gpui::{point, px, size, Modifiers, MouseButton, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext};
+
+    const TALL: (f32, f32) = (1280.0, 1400.0);
+    const LAPTOP: (f32, f32) = (1280.0, 800.0);
+
+    /// More lines than a List shows without windowing.
+    fn long_text() -> String {
+        (1..=80).map(|i| format!("Line {i}")).collect::<Vec<_>>().join("\n")
+    }
+
+    /// The prompt in a headless window, as `approve` runs it: its keys
+    /// guarded, its own surface (with the person's input hooks), its loop's
+    /// look at every [`Rig::settle`].
+    struct Rig {
+        open: Open,
+        gate: Gate,
+        acts: mpsc::Receiver<Act>,
+        app: TestAppContext,
+        cx: VisualTestContext,
+    }
+
+    fn rig(prompt: &ShownPrompt, at: (f32, f32), cx: &mut TestAppContext) -> Rig {
+        for cell in [&SHOWN, &CLICKED] {
+            cell.with(|c| c.set(None));
+        }
+        FIRST_AT.with(|f| f.set(None));
+        for cell in [&MOVED, &PUSHED] {
+            cell.with(|c| c.set(false));
+        }
+        // The tests say when it showed, not the first frame.
+        ASKED.with(|a| a.set(true));
+        cx.update(gpui_component::init);
+        let (tx, acts) = mpsc::channel();
+        let open = cx.update(|cx| {
+            guard_keys(cx, tx.clone(), decline, true);
+            open(SECRET, approve_data(prompt, None, None), tx, Some(at), cx).expect("the prompt's window")
+        });
+        let window = VisualTestContext::from_window(open.handle.into(), cx);
+        let mut r = Rig { open, gate: Gate::new(prompt), acts, app: cx.clone(), cx: window };
+        r.resize(at);
+        // The prompt has been up long enough for today's arming.
+        r.time_passes();
+        r
+    }
+
+    impl Rig {
+        fn settle(&mut self) {
+            for _ in 0..4 {
+                self.cx.update(|window, cx| window.draw(cx).clear(cx));
+                self.cx.run_until_parked();
+                let (open, gate) = (&self.open, &mut self.gate);
+                self.app.update(|cx| look_again(open, gate, cx));
+            }
+        }
+
+        fn resize(&mut self, (w, h): (f32, f32)) {
+            self.cx.simulate_resize(size(px(w), px(h)));
+            self.settle();
+        }
+
+        /// Longer than [`ARMED_AFTER`] since the (new) layout was drawn:
+        /// the tests say when it showed, not the frame callback.
+        fn time_passes(&mut self) {
+            self.settle();
+            ASKED.with(|a| a.set(true));
+            SHOWN.with(|s| s.set(Some(Instant::now() - ARMED_AFTER * 2)));
+        }
+
+        fn frame(&mut self, id: &str) -> (f32, f32, f32, f32) {
+            let view = self.open.view.clone();
+            self.cx.update(|_, cx| {
+                let v = view.read(cx);
+                let f = v.frame(v.index_of(id).unwrap_or_else(|| panic!("{id} shows"))).unwrap();
+                (f.x, f.y, f.w, f.h)
+            })
+        }
+
+        fn has(&mut self, id: &str) -> bool {
+            let view = self.open.view.clone();
+            self.cx.update(|_, cx| view.read(cx).surface().index_of(id).is_some())
+        }
+
+        fn extent(&mut self) -> (f32, f32, f32) {
+            let view = self.open.view.clone();
+            self.cx.update(|_, cx| view.read(cx).scroll_extent("body").expect("the body laid out"))
+        }
+
+        /// The person's wheel over the body, `dy` px down.
+        fn wheel(&mut self, dy: f32) {
+            let (x, y, w, h) = self.frame("body");
+            self.cx.simulate_event(ScrollEvent { position: point(px(x + w / 2.0), px(y + h / 2.0)), delta: ScrollDelta::Pixels(point(px(0.0), px(-dy))), ..Default::default() });
+            self.settle();
+        }
+
+        /// The person's hand: a move inside the card, then a press on
+        /// `id`. What the prompt would answer.
+        fn click(&mut self, id: &str) -> Option<AnswerChoice> {
+            let (x, y, _, _) = self.frame("card");
+            self.cx.simulate_mouse_move(point(px(x + 10.0), px(y + 10.0)), None::<MouseButton>, Modifiers::default());
+            let (x, y, w, h) = self.frame(id);
+            let at = point(px(x + w / 2.0), px(y + h / 2.0));
+            self.cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::default());
+            self.cx.simulate_click(at, Modifiers::default());
+            self.answer()
+        }
+
+        /// What the loop would write for what was done since the last look.
+        fn answer(&mut self) -> Option<AnswerChoice> {
+            self.settle();
+            let mut answer = None;
+            while let Ok(act) = self.acts.try_recv() {
+                let Act::Call { name, args } = act else { continue };
+                assert_eq!(name, "sealed_answer");
+                let choice = match args["choice"].as_str() {
+                    Some("decline") => AnswerChoice::Deny,
+                    _ => serde_json::from_value(args["choice"].clone()).unwrap(),
+                };
+                if counts(choice, &self.gate) {
+                    answer.get_or_insert(choice);
+                }
+            }
+            answer
+        }
+    }
+
+    /// 1: a body taller than the card arms Allow once at its end, not
+    /// before; one that fits needs no scroll, only today's arming.
+    #[gpui::test]
+    fn allow_once_waits_for_the_whole_body(cx: &mut TestAppContext) {
+        let mut r = rig(&act_prompt(&long_text(), true), LAPTOP, cx);
+        let (_, viewport, content) = r.extent();
+        assert!(content > viewport * 2.0, "the body is taller than the card: {viewport} of {content}");
+        assert_eq!(r.click("once"), None, "allowed with the end unseen");
+        r.wheel(content - viewport - 40.0);
+        assert!(r.extent().0 > 0.0, "the wheel scrolls the body");
+        assert_eq!(r.click("once"), None, "allowed 40 px before the end");
+        r.wheel(400.0);
+        assert!(!r.gate.held());
+        // Reading again from the top takes nothing back.
+        r.wheel(-4000.0);
+        assert_eq!(r.extent().0, 0.0);
+        assert_eq!(r.click("once"), Some(AnswerChoice::Once));
+
+        let mut short = rig(&act_prompt("Table for two at 8?", true), TALL, cx);
+        let (_, viewport, content) = short.extent();
+        assert!(content <= viewport + 0.5, "the body fits: {viewport} of {content}");
+        assert!(!short.gate.held());
+        SHOWN.with(|s| s.set(Some(Instant::now())));
+        assert_eq!(short.click("once"), None, "today's 700 ms still count");
+        SHOWN.with(|s| s.set(Some(Instant::now() - ARMED_AFTER * 2)));
+        assert_eq!(short.click("once"), Some(AnswerChoice::Once));
+
+        // Only a per-call action waits.
+        for other in [act_prompt(&long_text(), false), prompt(session(), Destination::Pipe)] {
+            assert!(!Gate::new(&other).held());
+            assert_eq!(approve_data(&other, None, None)["held"], false);
+        }
+    }
+
+    /// The click has to come after the end was shown, not before.
+    #[test]
+    fn a_click_made_before_the_end_was_shown_does_not_count() {
+        let mut gate = Gate::new(&act_prompt("x", true));
+        let look = |offset| Some(Look { window: LAPTOP, width: 392.0, viewport: 400.0, content: 1000.0, offset });
+        let t = Instant::now();
+        gate.look(look(0.0), false, t);
+        gate.look(look(600.0), false, t + Duration::from_millis(50));
+        assert!(!gate.held());
+        assert!(!gate.passes(None));
+        assert!(!gate.passes(Some(t + Duration::from_millis(49))));
+        assert!(gate.passes(Some(t + Duration::from_millis(50))));
+    }
+
+    /// 2: the gate is on the answer, not on the button: every allowing
+    /// choice is refused while it holds, whatever sent it; the keys reach
+    /// nothing, and the disabled button sends nothing.
+    #[gpui::test]
+    fn no_way_of_answering_passes_the_gate(cx: &mut TestAppContext) {
+        let mut r = rig(&act_prompt(&long_text(), true), LAPTOP, cx);
+        assert_eq!(r.click("once"), None);
+        let allowing = [AnswerChoice::Once, AnswerChoice::Session, AnswerChoice::Standing, AnswerChoice::Accept];
+        let click_now = || CLICKED.with(|c| c.set(Some(Instant::now())));
+        click_now();
+        assert!(armed(), "today's arming alone would let it through");
+        for choice in allowing {
+            assert!(!counts(choice, &r.gate), "{choice:?}");
+        }
+        for key in ["tab", "enter", "space", "tab", "tab", "enter", "space", "shift-tab", "enter", "ctrl-enter"] {
+            r.cx.simulate_keystrokes(key);
+        }
+        r.settle();
+        assert!(r.acts.try_recv().is_err(), "a key answered");
+        assert_eq!(r.extent().0, 0.0, "a key that reaches nothing scrolled the body");
+        // The button itself sends nothing while it is held.
+        let (x, y, w, h) = r.frame("once");
+        r.cx.simulate_click(point(px(x + w / 2.0), px(y + h / 2.0)), Modifiers::default());
+        r.settle();
+        assert!(r.acts.try_recv().is_err(), "the disabled button answered");
+        r.wheel(100_000.0);
+        click_now();
+        for choice in allowing {
+            assert!(counts(choice, &r.gate), "{choice:?} after the end");
+        }
+        for key in ["tab", "enter", "space"] {
+            r.cx.simulate_keystrokes(key);
+        }
+        r.settle();
+        assert!(r.acts.try_recv().is_err(), "a key answered after the end");
+    }
+
+    /// 3: while it holds, the policy's words stand beside the actions;
+    /// they go at the end, and a prompt that does not wait never has them.
+    #[gpui::test]
+    fn the_cue_shows_while_allow_once_is_held(cx: &mut TestAppContext) {
+        let mut r = rig(&act_prompt(&long_text(), true), LAPTOP, cx);
+        assert_eq!(r.gate.cue(), sealed::act_words::UNARMED);
+        let (_, y, w, h) = r.frame("unread");
+        let (_, fy, _, fh) = r.frame("footer");
+        assert!(w > 0.0 && h > 0.0 && y >= fy && y + h <= fy + fh + 0.5, "the cue stands in the footer");
+        let view = r.open.view.clone();
+        let text = r.cx.update(|_, cx| view.read(cx).surface().get_data("/unread").cloned());
+        assert_eq!(text, Some(json!(sealed::act_words::UNARMED)));
+        r.wheel(100_000.0);
+        assert_eq!(r.gate.cue(), "");
+        assert!(!r.has("unread"), "the cue stayed at the end");
+        let mut fits = rig(&act_prompt("Table for two at 8?", true), TALL, cx);
+        assert!(!fits.has("unread"));
+        let mut other = rig(&act_prompt(&long_text(), false), LAPTOP, cx);
+        assert!(!other.has("unread"));
+    }
+
+    /// 4: Deny counts at any moment: by its button and by Escape, before
+    /// the end was shown and before the prompt is armed.
+    #[gpui::test]
+    fn deny_never_waits(cx: &mut TestAppContext) {
+        let mut r = rig(&act_prompt(&long_text(), true), LAPTOP, cx);
+        SHOWN.with(|s| s.set(None));
+        assert!(r.gate.held() && !armed());
+        assert_eq!(r.click("deny"), Some(AnswerChoice::Deny));
+        r.cx.simulate_keystrokes("escape");
+        assert_eq!(r.answer(), Some(AnswerChoice::Deny));
+    }
+
+    /// 5: an output that gets too small for the body holds Allow once
+    /// again until the person scrolls to the end, from a body that fitted
+    /// and from one read to its end; where the new layout puts the end in
+    /// view by itself, the person's wheel still has to say so.
+    #[gpui::test]
+    fn a_resize_that_unfits_the_body_holds_again(cx: &mut TestAppContext) {
+        let text = (1..=8).map(|i| format!("Line {i}")).collect::<Vec<_>>().join("\n");
+        let mut r = rig(&act_prompt(&text, true), TALL, cx);
+        assert!(!r.gate.held(), "it fits {TALL:?}");
+        r.resize((1280.0, 500.0));
+        let (card, root) = (r.frame("card"), r.frame("secret"));
+        assert_eq!((root.2, root.3), (1280.0, 500.0), "the prompt follows its output");
+        assert!(card.1 >= 0.0 && card.1 + card.3 <= 500.0, "the card left the output: {card:?}");
+        assert!(r.gate.held());
+        assert!(r.has("unread"));
+        assert_eq!(r.click("once"), None);
+        r.wheel(100_000.0);
+        assert!(!r.gate.held());
+        // Read to its end, then another size it does not fit either.
+        r.resize((1280.0, 520.0));
+        assert!(r.gate.held(), "what was read in another layout still counts");
+        assert_eq!(r.click("once"), None);
+        r.wheel(100_000.0);
+        assert!(!r.gate.held());
+        r.time_passes();
+        assert_eq!(r.click("once"), Some(AnswerChoice::Once));
+        r.resize(TALL);
+        assert!(!r.gate.held(), "it fits again");
+    }
+
+    /// 5, 6: a layout that puts the end in view by itself (a clamped
+    /// offset) arms nothing; the person's wheel there does, though it
+    /// moves nothing.
+    #[test]
+    fn a_layout_never_stands_in_for_the_person() {
+        let mut gate = Gate::new(&act_prompt("x", true));
+        let look = |h: f32, viewport, offset| Some(Look { window: (1280.0, h), width: 392.0, viewport, content: 1000.0, offset });
+        let t = Instant::now();
+        gate.look(look(800.0, 400.0, 0.0), false, t);
+        gate.look(look(800.0, 400.0, 600.0), false, t);
+        assert!(!gate.held());
+        gate.look(look(900.0, 400.0, 600.0), false, t);
+        assert!(gate.held(), "the window is new, the layout still the old one");
+        gate.look(look(900.0, 500.0, 500.0), false, t);
+        gate.look(look(900.0, 500.0, 500.0), false, t);
+        assert!(gate.held(), "clamped to the end");
+        gate.look(look(900.0, 500.0, 500.0), true, t);
+        assert!(!gate.held());
+    }
+
+    /// A body without room for one line shows nothing, however it scrolls;
+    /// one partly outside the window is not shown either.
+    #[test]
+    fn a_body_out_of_sight_is_never_shown() {
+        let mut gate = Gate::new(&act_prompt("x", true));
+        let look = |offset| Some(Look { window: LAPTOP, width: 392.0, viewport: 10.0, content: 100.0, offset });
+        let t = Instant::now();
+        gate.look(look(0.0), false, t);
+        gate.look(look(90.0), true, t);
+        assert!(gate.held());
+        gate.look(Some(Look { window: LAPTOP, width: 392.0, viewport: 100.0, content: 100.0, offset: 0.0 }), false, t);
+        assert!(!gate.held());
+        gate.look(None, true, t);
+        assert!(gate.held());
+    }
+
+    /// 6: only the person's input moves the body: the request has no field
+    /// for it, new data and a new size do not arm it, and nothing in this
+    /// binary or the document scrolls.
+    #[gpui::test]
+    fn only_the_person_scrolls_the_body(cx: &mut TestAppContext) {
+        let frame: Value = serde_json::from_slice(&act_frame(&long_text(), true)).unwrap();
+        assert!(ShownPrompt::from_frame(&serde_json::to_vec(&frame).unwrap()).is_ok());
+        for key in ["scroll", "offset", "held", "unread"] {
+            let mut forged = frame.clone();
+            forged[key] = json!(100_000);
+            assert!(ShownPrompt::from_frame(&serde_json::to_vec(&forged).unwrap()).is_err(), "the request takes {key}");
+            let mut forged = frame.clone();
+            forged["prompt"]["subject"]["act"][key] = json!(100_000);
+            assert!(ShownPrompt::from_frame(&serde_json::to_vec(&forged).unwrap()).is_err(), "the action takes {key}");
+        }
+        let mut r = rig(&act_prompt(&long_text(), true), LAPTOP, cx);
+        for _ in 0..5 {
+            r.settle();
+        }
+        r.resize((1280.0, 700.0));
+        assert_eq!(r.extent().0, 0.0);
+        assert!(r.gate.held());
+        // A wheel beside the body is no scroll of it.
+        let (x, y, _, _) = r.frame("card");
+        r.cx.simulate_event(ScrollEvent { position: point(px(x - 50.0), px(y + 50.0)), delta: ScrollDelta::Pixels(point(px(0.0), px(-900.0))), ..Default::default() });
+        r.settle();
+        assert_eq!(r.extent().0, 0.0);
+        assert!(r.gate.held());
+
+        let here = include_str!("secret.rs").split("#[cfg(test)]").next().unwrap();
+        for (file, code) in [("secret.rs", here), ("main.rs", include_str!("main.rs"))] {
+            for word in ["scroll_to", "ScrollIntoView", "ScrollToIndex", "scroll_into_view", "surface_mut"] {
+                assert!(!code.contains(word), "{file} scrolls with {word}");
+            }
+        }
+        let document: Value = serde_json::from_str(SECRET).unwrap();
+        let tree = document["root"].to_string();
+        assert_eq!(tree.matches("\"@call\":\"sealed_").count(), tree.matches("\"@call\":\"sealed_answer\"").count());
+        for word in ["scroll", "follow"] {
+            assert!(!tree.contains(word), "the document has {word}");
+        }
+    }
+
+    /// #359's review: a resize moves the buttons, so every approval prompt
+    /// arms again: a click right after it is ignored, a pointer event
+    /// without a move arms nothing, and after 700 ms a real move and a new
+    /// click count. For a secret use and for a per-call action that fits.
+    #[gpui::test]
+    fn a_resize_arms_every_prompt_again(cx: &mut TestAppContext) {
+        for prompt in [self::prompt(session(), Destination::Pipe), act_prompt("Table for two at 8?", true)] {
+            let mut r = rig(&prompt, TALL, cx);
+            assert!(!r.gate.held(), "it fits");
+            assert_eq!(r.click("once"), Some(AnswerChoice::Once), "armed before the resize");
+            r.resize((1280.0, 1300.0));
+            assert!(SHOWN.with(Cell::get).is_none_or(|s| s.elapsed() < ARMED_AFTER), "the count starts over at the new layout");
+            assert!(!MOVED.with(Cell::get) && FIRST_AT.with(Cell::get).is_none() && CLICKED.with(Cell::get).is_none());
+            assert_eq!(r.click("once"), None, "a click right after the resize");
+            // Deny stays immediate.
+            assert_eq!(r.click("deny"), Some(AnswerChoice::Deny));
+            r.resize((1280.0, 1250.0));
+            r.time_passes();
+            // A pointer event where the hand already is, then a press: no move.
+            let (x, y, w, h) = r.frame("once");
+            let at = point(px(x + w / 2.0), px(y + h / 2.0));
+            r.cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::default());
+            r.cx.simulate_click(at, Modifiers::default());
+            assert_eq!(r.answer(), None, "a pointer event without a move armed it");
+            // A real move inside the card and a new click.
+            assert_eq!(r.click("once"), Some(AnswerChoice::Once));
+        }
     }
 }

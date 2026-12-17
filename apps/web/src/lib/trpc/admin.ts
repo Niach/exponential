@@ -16,7 +16,7 @@ import {
   sql,
   type Column,
 } from "drizzle-orm"
-import { router, adminProcedure, generateTxId } from "@/lib/trpc"
+import { router, adminProcedure, credentialStands, generateTxId } from "@/lib/trpc"
 import { users, accounts, sessions } from "@/db/auth-schema"
 import {
   attachments,
@@ -235,6 +235,7 @@ export const adminRouter = router({
   }),
 
   setUserAdmin: adminProcedure
+    .use(credentialStands)
     .input(
       z.object({
         userId: z.string(),
