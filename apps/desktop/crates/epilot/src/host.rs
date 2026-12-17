@@ -1072,7 +1072,12 @@ impl Hosts {
         // words that include it, every time: one yes covers both.
         let memory = self.remembers.lock().unwrap().contains(session_id);
         let answer = confirm.ask(session_id, &id, &screen_run::summary(session_id, label, opener), continues.as_deref(), memory, voice.as_deref(), &stopped);
-        *self.last_ask.lock().unwrap() = Some(Instant::now());
+        // The gap is against prompt after prompt: a turn that continued a
+        // yes the desktop still held showed none, so it starts no gap (a
+        // new voice conversation right after it is asked, not put off).
+        if !(continues.is_some() && answer == Answer::Allowed) {
+            *self.last_ask.lock().unwrap() = Some(Instant::now());
+        }
         let refused = matches!(answer, Answer::Declined | Answer::Timeout);
         let kept = {
             let mut screens = self.screens.lock().unwrap();
@@ -2634,19 +2639,28 @@ mod tests {
     #[test]
     fn the_conversations_end_ends_its_yes_and_the_next_one_is_asked() {
         use screen_run::Opener;
-        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed; 4]));
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed; 5]));
         crate::set_run_origin("talk-b", "queued by a team agent", false);
         hosts.set_remembers("talk-b", true);
         turn(&hosts, "talk-b", true, Opener::Own);
         assert!(hosts.memory_gate("talk-b", "Assistant").is_none());
         let first = voiced(&fake).unwrap();
         hosts.turn_ended("talk-b");
+        // A continued spoken turn shows no prompt, so it starts no pause
+        // between questions: the next conversation is asked at once.
+        turn(&hosts, "talk-b", true, Opener::Own);
+        assert!(hosts.memory_gate("talk-b", "Assistant").is_none());
+        assert!(fake.continued.lock().unwrap().last().cloned().unwrap().is_some());
+        assert!(hosts.last_ask.lock().unwrap().is_none(), "a continued yes is no new question");
+        hosts.turn_ended("talk-b");
         // Between two turns (Mute, a call, voice switched off, sign-out:
         // every session's then; here this one's, other tests run beside it).
         hosts.voice_over(Some("talk-b"));
-        assert_eq!(fake.kept.lock().unwrap().as_slice(), [true, false], "the parked yes ended at the desktop");
-        turn(&hosts, "talk-b", true, Opener::Own);
-        assert!(hosts.memory_gate("talk-b", "Assistant").is_none());
+        assert_eq!(fake.kept.lock().unwrap().as_slice(), [true, true, false], "the parked yes ended at the desktop");
+        hosts.turn_prompt_of("talk-b", Opener::Own, Some("talk-b-next"));
+        screen_run::voice_said("talk-b", "talk-b-next");
+        hosts.turn_started("talk-b");
+        assert!(hosts.memory_gate("talk-b", "Assistant").is_none(), "asked without waiting");
         let second = voiced(&fake).unwrap();
         assert_ne!(first, second, "another conversation");
         assert_eq!(fake.continued.lock().unwrap().last().cloned().unwrap(), None, "asked, never continued");
