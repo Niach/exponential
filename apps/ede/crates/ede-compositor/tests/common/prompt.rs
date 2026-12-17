@@ -70,13 +70,19 @@ pub fn role() {
     let request = prompt::request(&mut socket).unwrap().unwrap_or_default();
     say(format!("request {}", String::from_utf8_lossy(&request)));
     say("drawn".into());
-    match role.as_str() {
-        "allow" | "deny" => prompt::answer(&mut socket, role.as_bytes()).unwrap(),
-        "picks" => prompt::answer(&mut socket, b"output:HEADLESS-1").unwrap(),
+    // An asker that went first (the test is over with it) reads nothing:
+    // said, not a panic in this process's output.
+    let answered = match role.as_str() {
+        "allow" | "deny" => prompt::answer(&mut socket, role.as_bytes()),
+        "picks" => prompt::answer(&mut socket, b"output:HEADLESS-1"),
         // Until the asker goes.
         _ => {
             let _ = prompt::request(&mut socket);
+            Ok(())
         }
+    };
+    if let Err(e) = answered {
+        say(format!("unanswered {e}"));
     }
     say("done".into());
     // As the real one: anything but a yes ends with a non-zero status
