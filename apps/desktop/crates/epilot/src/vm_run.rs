@@ -531,6 +531,9 @@ fn vm_voice_conversation() {
     hosts.turn_ended(v);
     let parked = hosts.parked_of(v);
     hosts.voice_over(None);
+    // The host's gap between two questions (`ASK_GAP`) runs from 2b's
+    // continued turn, which was a question to the desktop too.
+    rest();
     own_turn(&hosts, v, true);
     run.want("deny", false);
     let (refused, took) = memory_gate(&hosts, v);
