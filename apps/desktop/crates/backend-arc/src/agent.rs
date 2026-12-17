@@ -54,12 +54,20 @@ pub enum AgentEvent {
     Failed { turn: u32, trouble: Trouble, error: String },
 }
 
-/// Appended to the agent's system prompt.
-pub const VOICE_PROMPT: &str = "You are answering by voice through ARC, a small remote with a small screen, round or rectangular depending on the model. \
-Every reply is read aloud: answer in one to three short spoken sentences, no markdown, no lists, no code blocks. \
-To show something on the ARC's screen, call the `show` tool of the `arc` MCP server with target `arc` and A2UI messages on the core-micro catalog. \
+/// Appended to the agent's system prompt, with the drawing guide behind it
+/// ([`voice_prompt`]).
+const VOICE_PROMPT: &str = "You are answering by voice through ARC, a small remote with a speaker and a small round screen. \
+Every reply is read aloud: answer in one or two short spoken sentences, the answer first, no markdown, no lists, no code blocks, no emoji. \
+Say numbers and times the way people say them. If there is more to tell, say what matters and offer the rest. \
+Ask before anything that costs money, sends something to someone, deletes something or can't be undone. \
+To show something on the ARC's screen, call the `show` tool of the `arc` MCP server with target `arc`. Show only what is better seen than heard: a number, a short list, a status, a choice. \
+Don't put the spoken sentence on the screen and don't read the screen aloud. It stays until the next `show`, so show only what stays true for a while. \
 When the user taps something you showed, you get a message that says what; answer it with another `show`, since text alone does not appear on the screen then. \
 Use its `tasks_*` tools for the user's task list.";
+
+fn voice_prompt() -> String {
+    format!("{VOICE_PROMPT}\n\n{}", arc_core::skill::DRAWING)
+}
 
 /// Where the ARC's tools are, for the run's MCP config.
 #[derive(Clone, Debug)]
@@ -277,7 +285,7 @@ impl Runner {
         }
         let mut req = RunRequest::new(self.config.cwd.clone())
             .prompt(first)
-            .system_append(VOICE_PROMPT);
+            .system_append(voice_prompt());
         if let Some(account) = &login.account {
             req = req.account(account);
         }

@@ -10,7 +10,9 @@
 //! Skeleton (#ARC-1): the types the apps and daemon link against; the real
 //! routing and module providers land with their own issues.
 
+pub mod a2ui;
 pub mod bridge;
+pub mod skill;
 
 use std::collections::BTreeMap;
 use std::fmt;

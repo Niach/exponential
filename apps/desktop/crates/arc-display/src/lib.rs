@@ -28,6 +28,8 @@
 //! No surface = nothing is painted: a keyframe would put the ARC on its A2UI
 //! app screen (amendments 4).
 
+pub mod review;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
@@ -157,7 +159,19 @@ impl Display {
 
     fn screen_for(surface: &Surface) -> Result<MicroSurface, String> {
         let mut micro = MicroSurface::new(Assets::embedded());
-        let tree = serde_json::from_value(surface.root.clone()).map_err(|e| format!("surface.root: {e}"))?;
+        // A bare Text or Heading as the root is laid out at its own width
+        // and lands at the screen's left edge, cut off by the round glass:
+        // it goes into a Stack, so it wraps inside the safe area, centred.
+        let root = match surface.root.get("component").and_then(serde_json::Value::as_str) {
+            Some("Text" | "Heading") => serde_json::json!({
+                "id": "arc-root",
+                "component": "Stack",
+                "props": { "align": "center", "justify": "center" },
+                "children": [surface.root.clone()],
+            }),
+            _ => surface.root.clone(),
+        };
+        let tree = serde_json::from_value(root).map_err(|e| format!("surface.root: {e}"))?;
         let outcome = micro.surface_mut().set_nested(tree);
         if !outcome.issues.is_empty() {
             log::debug!("arc: surface issues: {:?}", outcome.issues);
@@ -176,6 +190,17 @@ impl Display {
     pub fn check(surface: &Surface) -> Result<(), String> {
         surface.check()?;
         Self::screen_for(surface).map(|_| ())
+    }
+
+    /// [`Self::check`] for what an agent draws: also whether it looks as meant
+    /// on the round ARC ([`review::problems`]).
+    pub fn check_drawing(surface: &Surface) -> Result<(), String> {
+        surface.check()?;
+        let problems = review::problems(surface)?;
+        if problems.is_empty() {
+            return Ok(());
+        }
+        Err(format!("Nothing was shown. {}", problems.join(" ")))
     }
 
     fn next_id(&mut self) -> u32 {
