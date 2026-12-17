@@ -1023,7 +1023,13 @@ impl Hosts {
         let stopped = || asking.load(std::sync::atomic::Ordering::Acquire);
         log::info!("[computer] asking the person for their screen for session {session_id}");
         let answer = confirm.ask(session_id, &id, &screen_run::summary(session_id, label, opener), continues.as_deref(), &stopped);
-        *self.last_ask.lock().unwrap() = Some(Instant::now());
+        // A turn that continued a parked yes and got it back asked nobody
+        // anything new: it does not restart the pause (a question right
+        // after it, e.g. a new voice conversation, is not "too recent").
+        // A refused continuation was a prompt the person answered: it does.
+        if !(continues.is_some() && answer == Answer::Allowed) {
+            *self.last_ask.lock().unwrap() = Some(Instant::now());
+        }
         let refused = matches!(answer, Answer::Declined | Answer::Timeout);
         let kept = {
             let mut screens = self.screens.lock().unwrap();
@@ -2169,6 +2175,42 @@ mod tests {
         rested(&hosts);
         assert!(hosts.person_gate("app", "EXP-2").is_none());
         assert_eq!(fake.continued.lock().unwrap().last().cloned().unwrap(), None, "it asks anew");
+    }
+
+    /// #EXP-2804: the host's pause between two questions runs from a real
+    /// question only: a turn that got its parked yes back leaves it alone,
+    /// while a fresh question, allowed or declined, and a refused
+    /// continuation start it.
+    #[test]
+    fn only_a_real_question_starts_the_pause_between_questions() {
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed, Answer::Allowed, Answer::Allowed]));
+        parked_for(&hosts, "own");
+        hosts.turn_prompt("own", screen_run::Opener::Own);
+        hosts.turn_started("own");
+        assert!(hosts.person_gate("own", "EXP-1").is_none());
+        assert!(fake.continued.lock().unwrap().last().cloned().unwrap().is_some(), "it continued the parked yes");
+        assert!(hosts.last_ask.lock().unwrap().is_none(), "a continued yes does not start the pause");
+        hosts.admit("other", Target::Person);
+        crate::set_run_origin("other", "from your account", true);
+        hosts.turn_prompt("other", screen_run::Opener::Own);
+        assert!(hosts.person_gate("other", "EXP-2").is_none(), "a new question right after it is asked");
+        assert_eq!(asked(&fake), 3);
+        assert!(hosts.last_ask.lock().unwrap().is_some(), "an allowed question starts the pause");
+
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed, Answer::Declined]));
+        parked_for(&hosts, "own");
+        hosts.turn_prompt("own", screen_run::Opener::Own);
+        hosts.turn_started("own");
+        assert!(hosts.person_gate("own", "EXP-1").is_some(), "the person said no to the continuation");
+        assert!(fake.continued.lock().unwrap().last().cloned().unwrap().is_some());
+        assert!(hosts.last_ask.lock().unwrap().is_some(), "a refused continuation starts the pause");
+
+        let (hosts, _) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Declined]));
+        hosts.admit("new", Target::Person);
+        crate::set_run_origin("new", "from your account", true);
+        hosts.turn_prompt("new", screen_run::Opener::Own);
+        assert!(hosts.person_gate("new", "EXP-3").is_some());
+        assert!(hosts.last_ask.lock().unwrap().is_some(), "a declined question starts the pause");
     }
 
     /// The person's own chat with a yes parked by its last turn.
