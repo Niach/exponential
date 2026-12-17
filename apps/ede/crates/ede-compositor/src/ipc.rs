@@ -988,6 +988,11 @@ impl Ede {
                     Some(t) => Some(crate::config::parse_transform(&t).ok_or_else(|| fail(ErrorCode::Invalid, &format!("transform is one of {}", crate::config::TRANSFORM_NAMES.join(", "))))?),
                     None => None,
                 };
+                // #EDE-322 (read): no program moves the outputs under a press
+                // prompt (the person's config and a hotplug still do).
+                if self.sealed_prompt_kind() == Some(crate::virtual_input::Prompt::Press) {
+                    return Err(fail(ErrorCode::Conflict, "a sealed prompt is open: the outputs change once it is answered"));
+                }
                 self.set_output(&name, &crate::outputs::OutputChange { mode, scale, position, transform, primary }).map_err(|e| fail(ErrorCode::Invalid, &e))?;
                 json(serde_json::Value::Null)
             }
