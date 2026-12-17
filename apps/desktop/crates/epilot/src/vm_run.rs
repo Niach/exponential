@@ -712,7 +712,8 @@ fn vm_park() {
 
 /// #EXP-2804 (#338): the prompt's take-back sentence for each run kind, as
 /// pictures: a run without an agent space (no tray row: the Assistant, a
-/// run placed on a display) and a space run. The person says Don't allow.
+/// run placed on a display), a space run before it opened its space and
+/// one after. The person says Don't allow.
 #[test]
 #[ignore = "the eDE VM only: E2804_DIR, a seated eDE session"]
 fn vm_take_back_sentences() {
@@ -728,8 +729,15 @@ fn vm_take_back_sentences() {
     own_space_run(&hosts, "e2804-vm-space");
     run.want("deny", false);
     let (reply, took) = timed(&hosts, "e2804-vm-space", "use_screen", person());
-    run.result("T2 a space run: asked (picture: Stop in the tray, the space line)", text(&reply) == screen_run::DECLINED && took > fast, &format!("{} after {took:?}", text(&reply)));
+    run.result("T2 a space run that has not opened its space yet (no tray row): asked (picture: no Stop, no space line)", text(&reply) == screen_run::DECLINED && took > fast, &format!("{} after {took:?}", text(&reply)));
     ToolHost::end(&hosts, "e2804-vm-space");
+    rest();
+    own_space_run(&hosts, "e2804-vm-open");
+    let (shot, _) = timed(&hosts, "e2804-vm-open", "screenshot", json!({}));
+    run.want("deny", false);
+    let (reply, took) = timed(&hosts, "e2804-vm-open", "use_screen", person());
+    run.result("T3 a space run with its space open: asked (picture: Stop in the tray, the space line)", ok(&shot) && text(&reply) == screen_run::DECLINED && took > fast, &format!("space screenshot {}; {} after {took:?}", ok(&shot), text(&reply)));
+    ToolHost::end(&hosts, "e2804-vm-open");
     run.line("END");
     assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a case failed: see RESULT lines");
 }
