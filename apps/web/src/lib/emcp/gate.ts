@@ -388,6 +388,30 @@ export async function serveMcp(
     : serveGated(gated.caller, gated.request, provider, options)
 }
 
+// #EXP-2867: `createMcpHandler` warns "responseMode: 'json' drops mid-call
+// notifications" on EVERY construction, and we build one per request (the
+// server is per request): 595k of 603k GlitchTip log rows on 2026-12-16.
+// JSON answers are our choice (handleMcpPost's doc), so that one warning is
+// logged once per process and swallowed after. The swap is safe: the
+// constructor is synchronous, nothing else runs in between.
+const JSON_MODE_WARNING = `responseMode: 'json' drops mid-call`
+let jsonModeWarned = false
+export function createJsonMcpHandler(server: McpServer | Server): ReturnType<typeof createMcpHandler> {
+  const warn = console.warn
+  console.warn = (...args: unknown[]) => {
+    if (typeof args[0] === `string` && args[0].startsWith(JSON_MODE_WARNING)) {
+      if (jsonModeWarned) return
+      jsonModeWarned = true
+    }
+    warn(...args)
+  }
+  try {
+    return createMcpHandler(() => server, { legacy: `reject`, responseMode: `json` })
+  } finally {
+    console.warn = warn
+  }
+}
+
 /**
  * #NEW-144: one POST through `server`, in the era it speaks. A 2026-07-28
  * request (the per-request `_meta` envelope) goes to the SDK's modern
@@ -417,7 +441,7 @@ export async function handleMcpPost(server: McpServer | Server, request: Request
     const id = (message as { id?: unknown }).id ?? null
     return jsonResponse(200, { jsonrpc: `2.0`, id, error: { code: -32601, message: `subscriptions/listen is not served by this endpoint` } })
   }
-  const modern = createMcpHandler(() => server, { legacy: `reject`, responseMode: `json` })
+  const modern = createJsonMcpHandler(server)
   try {
     return await modern.fetch(request)
   } finally {

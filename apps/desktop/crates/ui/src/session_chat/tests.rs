@@ -1671,7 +1671,7 @@ fn the_chat_tabs_plus_menu_attaches_and_a_chip_unattaches(cx: &mut gpui::TestApp
     assert_eq!(cx.update(|_, cx| inner.read(cx).composer_files()), 1);
     let remove = cx.update(|_, cx| {
         let document = document.read(cx);
-        document.placed_nodes().iter().find(|node| node.id.starts_with("chat_file") && node.id.contains("remove") && !node.hidden && !node.removed).map(|node| node.id.clone())
+        document.placed_nodes().iter().find(|node| node.id.starts_with("chat_file") && node.id.contains("remove") && !node.id.contains("remove_tip") && !node.hidden && !node.removed).map(|node| node.id.clone())
     });
     let remove = remove.expect("the file's chip is removable");
     let index = cx.update(|_, cx| document.read(cx).index_of(&remove)).unwrap();
@@ -1716,7 +1716,7 @@ fn the_chat_tabs_composer_drops_and_renumbers_image_markers(cx: &mut gpui::TestA
     assert_eq!(cx.update(|_, cx| inner.read(cx).composer_files()), 2);
     let remove = cx.update(|_, cx| {
         let document = document.read(cx);
-        document.placed_nodes().iter().find(|node| node.id.starts_with("chat_file") && node.id.contains("remove") && !node.hidden && !node.removed).map(|node| node.id.clone())
+        document.placed_nodes().iter().find(|node| node.id.starts_with("chat_file") && node.id.contains("remove") && !node.id.contains("remove_tip") && !node.hidden && !node.removed).map(|node| node.id.clone())
     });
     let index = cx.update(|_, cx| document.read(cx).index_of(&remove.expect("the first image's X"))).unwrap();
     cx.update(|window, cx| document.update(cx, |document, cx| document.press(index, window, cx)));

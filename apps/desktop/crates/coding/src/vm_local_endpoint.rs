@@ -9,10 +9,10 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use eagent::engine::transport::{spawn_lines, ChildLines, StderrPolicy};
+use eagent::process::background_command;
 use eagent::spawn::SpawnSpec;
 
 const T: Duration = Duration::from_secs(120);
@@ -56,7 +56,7 @@ fn run(session: &str, script: &str) -> ChildLines {
 /// `script` in a process that is NO run's descendant (double-forked away).
 fn outsider(script: &str, out: &Path) -> String {
     let wrapped = format!("( sleep 0.5; {{ {script}; }} > '{}.tmp' 2>&1; mv '{0}.tmp' '{0}' ) &", out.display());
-    assert!(Command::new("sh").args(["-c", &wrapped]).status().unwrap().success());
+    assert!(background_command("sh").args(["-c", &wrapped]).status().unwrap().success());
     let deadline = Instant::now() + T;
     while !out.exists() {
         assert!(Instant::now() < deadline, "the outsider never answered");

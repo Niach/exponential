@@ -15,10 +15,11 @@ $/notifications/list = []
 $/notifications/toasts = []
 root = Stack(direction="vertical", gap="sm", align="stretch", children=_template($/notifications/toasts, toast, key="id"))
 toast = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xs", padding: "$spacing.sm", backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[toast_head, toast_summary, toast_body, toast_actions], on={press: ede_notify_open(id=$id)})
-toast_head = Stack(direction="horizontal", gap="sm", align="center", children=[toast_icon, toast_app, toast_at, toast_close])
+toast_head = Stack(direction="horizontal", gap="sm", align="center", children=[toast_icon, toast_app, toast_at, toast_close_tip])
 toast_icon = Image(src=$icon, alt=$app, fit="contain", width=20, height=20, fallback="nav-notifications")
 toast_app = Text(text=$app, variant="caption", lines=1, style={flexGrow: 1})
 toast_at = Text(text=$at, variant="muted")
+toast_close_tip = Tooltip(content="Close", children=[toast_close])
 toast_close = Button(label="Close", icon="ui-close", variant="ghost", size="icon", on={press: ede_notify_close(id=$id, toast=true)})
 toast_summary = Text(text=$summary, variant="label", lines=2)
 toast_body = Text(text=$body, variant="muted", lines=3, visible=not(value=eq(a=$body, b="")))

@@ -402,3 +402,22 @@ fn sidebar_rail_tooltip_side_focus_slots_and_sections() {
     s.set_states("r", vec!["focus".into(), "focus-visible".into()]);
     assert!(s.layout(&mut fixed()).layers.is_empty(), "the Button keeps its own tooltip focus");
 }
+
+/// #EDE-297: a Tooltip with no content (bound to "") stays closed when opened;
+/// the same Tooltip with text opens. eDE's taskbar: a running app's hover
+/// previews name its windows, so its tooltip says nothing.
+#[test]
+fn an_empty_tooltip_stays_closed() {
+    let tree = json!({"id": "tip", "component": "Tooltip", "props": {"content": {"@path": "/tip"}}, "children": [{"id": "b", "component": "Button", "props": {"label": "Files", "icon": "ui-file", "size": "icon"}}]});
+    let mut s = themed(tree, "neutral", Mode::Dark);
+    s.set_viewport(400.0, 300.0, None);
+    s.set_data("/tip", Some(json!(""))).unwrap();
+    // The renderer opens it after its hover delay.
+    s.layout(&mut fixed());
+    s.set_open("tip", true);
+    let out = s.layout(&mut fixed());
+    assert!(out.layers.iter().all(|l| l.kind != "Tooltip"), "nothing to say: no tooltip");
+    s.set_data("/tip", Some(json!("Files"))).unwrap();
+    let out = s.layout(&mut fixed());
+    assert!(out.layers.iter().any(|l| l.kind == "Tooltip"), "with text it opens");
+}

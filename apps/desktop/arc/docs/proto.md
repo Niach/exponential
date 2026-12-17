@@ -313,7 +313,9 @@ Amendments 12 (#ARC-21), the live settings sync:
 - Keys, in this order: `lang` text `auto` | `de` | `en` (one per ARC, `auto`
   by default), `voice` text (a voice id; the list lives on the endpoints),
   `brightness` uint 0–100, `sound` uint 0–100, `haptics` bool, `avatar`
-  text. Unknown keys are ignored and kept out of the snapshot; a known key
+  text, `avatars` array of text (#ARC-64: the looks this ARC can draw, in
+  `settings` only; an ARC without it offers `orb` and `clawd`; only its
+  texts are kept, and a value that is no array drops the key). Unknown keys are ignored and kept out of the snapshot; a known key
   with a bad type or range is dropped (`local::Settings`).
 - Like every LOCAL message after amendments 11, these need an established
   session.

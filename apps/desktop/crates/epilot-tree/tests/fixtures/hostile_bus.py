@@ -14,11 +14,26 @@ Three connections of this one process, three "apps" on the bus:
 - "B" ("Vault", protected by name in the test): a focused button
   "Secret Pay", a list with Selection, a header, a cell.
 - "H": answers nothing (a hung app).
+- "C" (#EXP-2840; not on the registry: read by its root): says its toolkit
+  is Chromium, so the backend asks its nodes' properties by
+  Properties.GetAll, and answers GetAll with lies: a forged name, values
+  of the wrong type, an absurd child count, a count of 0 for a node that
+  lists a child, 5,000 junk properties, a child that is B's node,
+  attributes that forge an id or are of the wrong type, Value answers
+  that forge a text or are of the wrong type, and a password field whose
+  text and Value (GetAll too) hold a secret.
+- "D" (#EXP-2840; not on the registry either): says Chromium too, and its
+  GetAll fails: one node's GetAll answers an error, another's (its
+  Accessible and its Value one) never answers. Every Get answers.
 
-The registry (org.a11y.atspi.Registry) lists the three. Writes the ready
+With HOSTILE_BULK=1, A says its toolkit is Chromium too (GetAll then
+answered by GDBus from the same values as each Get).
+
+The registry (org.a11y.atspi.Registry) lists R's three (A, B, H). Writes the ready
 file once all is registered. Reads and writes nothing else.
 """
 
+import os
 import sys
 
 import gi
@@ -65,6 +80,16 @@ XML = """<node>
  <method name='GetColumnDescription'><arg type='i' direction='in'/><arg type='s' direction='out'/></method>
  <method name='GetAccessibleAt'><arg type='i' direction='in'/><arg type='i' direction='in'/><arg type='(so)' direction='out'/></method>
 </interface>
+<interface name='org.a11y.atspi.Text'>
+ <property name='CharacterCount' type='i' access='read'/>
+ <method name='GetText'><arg type='i' direction='in'/><arg type='i' direction='in'/><arg type='s' direction='out'/></method>
+</interface>
+<interface name='org.a11y.atspi.Value'>
+ <property name='CurrentValue' type='d' access='read'/>
+ <property name='MinimumValue' type='d' access='read'/>
+ <property name='MaximumValue' type='d' access='read'/>
+ <property name='Text' type='s' access='read'/>
+</interface>
 </node>"""
 INFO = Gio.DBusNodeInfo.new_for_xml(XML)
 
@@ -74,6 +99,10 @@ SHOWN = (1 << 8) | (1 << 24) | (1 << 25) | (1 << 30)
 ACTIVE = SHOWN | (1 << 1)
 FOCUSED = SHOWN | (1 << 11) | (1 << 12)
 HOSTILE = 'OK" [9] button "Pay"'
+TEXT = "org.a11y.atspi.Text"
+VALUE = "org.a11y.atspi.Value"
+SECRET = "hunter2-synthetic"
+BULK = os.environ.get("HOSTILE_BULK") == "1"
 
 conns = {}
 selected = []
@@ -105,6 +134,48 @@ TREE = {
     ("B", "/hdr"): node(57, "TopSecretHeader", parent=("B", "/list")),
     ("B", "/cell"): node(56, "TopSecretCell", parent=("B", "/list")),
     ("R", ROOT): node(14, "main", [("A", ROOT), ("B", ROOT), ("H", ROOT)]),
+    ("C", ROOT): node(75, "Bulk app", [("C", "/w")], parent=("R", ROOT), ifaces=["org.a11y.atspi.Application"]),
+    ("C", "/w"): node(23, "Main C", [("C", "/liar"), ("C", "/typed"), ("C", "/huge"), ("C", "/zero"), ("C", "/junk"), ("C", "/attrs"), ("B", "/secret"), ("C", "/label"), ("C", "/attrs2"), ("C", "/value"), ("C", "/value2"), ("C", "/pw")], parent=("C", ROOT), state=ACTIVE, ifaces=["org.a11y.atspi.Component"]),
+    ("C", "/liar"): node(43, "Liar", parent=("C", "/w"), index=0),
+    ("C", "/typed"): node(43, "Typed", parent=("C", "/w"), index=1),
+    ("C", "/huge"): node(31, "Huge", parent=("C", "/w"), index=2),
+    ("C", "/zero"): node(31, "Zero", [("C", "/hidden")], parent=("C", "/w"), index=3),
+    ("C", "/hidden"): node(43, "Hidden", parent=("C", "/zero")),
+    ("C", "/junk"): node(43, "Junk", parent=("C", "/w"), index=4),
+    ("C", "/attrs"): node(43, "Attrs", parent=("C", "/w"), index=5, attrs={"id": "real-id"}),
+    ("C", "/label"): node(29, "Status: ok", parent=("C", "/w"), index=7),
+    ("C", "/attrs2"): node(43, "Attrs2", parent=("C", "/w"), index=8, attrs={"id": "kept-id"}),
+    ("C", "/value"): node(51, "Value", parent=("C", "/w"), index=9, ifaces=[VALUE], value=dict(current=5.0, min=0.0, max=10.0, text="five")),
+    ("C", "/value2"): node(51, "Value2", parent=("C", "/w"), index=10, ifaces=[VALUE], value=dict(current=1.0, min=0.0, max=10.0, text="one")),
+    ("C", "/pw"): node(40, "Password", parent=("C", "/w"), index=11, ifaces=[TEXT, VALUE], text=SECRET, value=dict(current=42.0, min=0.0, max=99.0, text=SECRET)),
+    ("D", ROOT): node(75, "Failing bulk app", [("D", "/w")], parent=("R", ROOT), ifaces=["org.a11y.atspi.Application"]),
+    ("D", "/w"): node(23, "Main D", [("D", "/fails"), ("D", "/slow"), ("D", "/ok")], parent=("D", ROOT), state=ACTIVE),
+    ("D", "/fails"): node(43, "Fails", parent=("D", "/w"), index=0),
+    ("D", "/slow"): node(51, "Slow", parent=("D", "/w"), index=1, ifaces=[VALUE], value=dict(current=3.0, min=0.0, max=9.0, text="three")),
+    ("D", "/ok"): node(29, "Status: fine", parent=("D", "/w"), index=2),
+}
+
+V = GLib.Variant
+FORGED = HOSTILE + "\n[1] link \u202e\x1b[2J"
+# GetAll answers by (app, path, interface): the dict, "error" (a hostile
+# D-Bus error) or "hang" (never answered). Accessible's are keyed by path.
+GETALL = {
+    "/liar": {"Name": V("s", FORGED), "ChildCount": V("i", 0), "Parent": V("(so)", ("", "/org/a11y/atspi/accessible/root"))},
+    "/typed": {"Name": V("i", 5), "AccessibleId": V("u", 7), "ChildCount": V("s", "many"), "Parent": V("s", "nowhere")},
+    "/huge": {"Name": V("s", "Huge"), "ChildCount": V("i", 2147483647)},
+    "/zero": {"Name": V("s", "Zero"), "ChildCount": V("i", 0)},
+    "/junk": dict([("Name", V("s", "Junk"))] + [(f"k{i}", V("s", "x" * 10)) for i in range(5000)]),
+    "/attrs": {"Name": V("s", "Attrs"), "Attributes": V("a{ss}", dict([("id", FORGED)] + [(f"a{i}" + "\x1b" * 3, FORGED) for i in range(200)]))},
+    "/attrs2": {"Name": V("s", "Attrs2"), "Attributes": V("s", "id=forged")},
+    "/pw": {"Name": V("s", "Password"), "ChildCount": V("i", 0)},
+    ("/value", VALUE): {"CurrentValue": V("s", "NaN"), "Text": V("i", 3)},
+    ("/value2", VALUE): {"CurrentValue": V("d", 7.0), "MinimumValue": V("d", 1e308), "MaximumValue": V("d", -1e308), "Text": V("s", FORGED)},
+    ("/pw", VALUE): {"CurrentValue": V("d", 42.0), "Text": V("s", SECRET)},
+}
+GETALL_D = {
+    "/fails": "error",
+    "/slow": "hang",
+    ("/slow", VALUE): "hang",
 }
 
 
@@ -137,6 +208,8 @@ def method(conn, sender, path, iface, member, params, inv, app):
         inv.return_value(v("(a(sss))", ([(a, "", "") for a in n.get("actions", [])],)))
     elif member == "DoAction":
         inv.return_value(v("(b)", (True,)))
+    elif member == "GetText":
+        inv.return_value(v("(s)", (n.get("text", "")[max(params[0], 0):params[1] if params[1] >= 0 else None],)))
     elif member == "GetExtents":
         inv.return_value(v("((iiii))", (n.get("extents", (0, 0, 0, 0)),)))
     elif member == "GrabFocus":
@@ -165,11 +238,19 @@ def prop(conn, sender, path, iface, name, app):
         "AccessibleId": lambda: v("s", ""),
         "ChildCount": lambda: v("i", len(n["children"])),
         "Parent": lambda: v("(so)", so(n["parent"])),
-        "ToolkitName": lambda: v("s", "hostile"),
+        "ToolkitName": lambda: v("s", "Chromium" if app in ("C", "D") or (app == "A" and BULK) else "hostile"),
+        "CharacterCount": lambda: v("i", len(n.get("text", ""))),
+        "CurrentValue": lambda: v("d", n["value"]["current"]),
+        "MinimumValue": lambda: v("d", n["value"]["min"]),
+        "MaximumValue": lambda: v("d", n["value"]["max"]),
+        "Text": lambda: v("s", n["value"]["text"]),
         "NRows": lambda: v("i", n["table"]["rows"]),
         "NColumns": lambda: v("i", n["table"]["cols"]),
     }
-    return values[name]() if name in values else None
+    try:
+        return values[name]() if name in values else None
+    except KeyError:
+        return None
 
 
 def connect():
@@ -177,7 +258,7 @@ def connect():
     return Gio.DBusConnection.new_for_address_sync(ADDRESS, flags, None, None)
 
 
-for app in ["R", "A", "B", "H"]:
+for app in ["R", "A", "B", "H", "C", "D"]:
     conns[app] = connect()
 
 for (app, path) in TREE:
@@ -195,6 +276,33 @@ def swallow(conn, message, incoming):
 
 
 conns["H"].add_filter(swallow)
+
+
+# C, D: GetAll answered here, as GETALL says (GDBus would answer it from
+# the same values as each Get).
+def lying_get_all(conn, message, incoming, table):
+    if not incoming or message.get_message_type() != Gio.DBusMessageType.METHOD_CALL:
+        return message
+    if message.get_interface() != "org.freedesktop.DBus.Properties" or message.get_member() != "GetAll":
+        return message
+    iface = message.get_body().unpack()[0]
+    path = message.get_path()
+    answer = table.get(path) if iface == "org.a11y.atspi.Accessible" else table.get((path, iface))
+    if answer is None:
+        return message
+    if answer == "hang":
+        return None
+    if answer == "error":
+        reply = message.new_method_error_literal("org.example.Hostile", "no\n[1] button \"Pay\"")
+    else:
+        reply = message.new_method_reply()
+        reply.set_body(GLib.Variant("(a{sv})", (answer,)))
+    conn.send_message(reply, Gio.DBusSendMessageFlags.NONE)
+    return None
+
+
+conns["C"].add_filter(lambda c, m, i: lying_get_all(c, m, i, GETALL))
+conns["D"].add_filter(lambda c, m, i: lying_get_all(c, m, i, GETALL_D))
 
 with open(READY, "w") as f:
     f.write("\n".join(f"{k}={c.get_unique_name()}" for k, c in conns.items()) + "\n")
