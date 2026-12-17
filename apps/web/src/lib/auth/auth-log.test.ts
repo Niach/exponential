@@ -34,3 +34,16 @@ describe(`the auth log`, () => {
     expect((err.cause as { code?: string }).code).toBe(`23505`)
   })
 })
+
+describe(`what stays for diagnosis`, () => {
+  it(`a refused connection keeps where and how, an AggregateError its first error`, () => {
+    const refused = Object.assign(new Error(`connect ECONNREFUSED 127.0.0.1:5432`), { code: `ECONNREFUSED`, errno: -111, syscall: `connect`, address: `127.0.0.1`, port: 5432 })
+    const err = scrubbedError(new AggregateError([refused], ``))! as Error & { first?: Record<string, unknown> }
+    expect(err.message).toBe(`Error: connect ECONNREFUSED 127.0.0.1:5432`)
+    expect(err.first).toMatchObject({ code: `ECONNREFUSED`, errno: -111, syscall: `connect`, address: `127.0.0.1`, port: 5432 })
+  })
+
+  it(`a value in pg's message is cut`, () => {
+    expect(scrubbedError(new Error(`invalid input syntax for type uuid: "${TOKEN}"`))!.message).toBe(`invalid input syntax for type uuid: "…"`)
+  })
+})

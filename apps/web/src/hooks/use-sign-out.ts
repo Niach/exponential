@@ -20,9 +20,13 @@ export function useSignOut() {
   const navigate = useNavigate()
   const signOut = (): Promise<void> =>
     whileBlocking(blockingLabel(`signOut`), async () => {
-      // Background steer connections (EXP-621) are account-scoped state —
-      // close them before the session dies so nothing keeps streaming.
-      disposeAllSteerSessions()
+      // Nothing is stopped while the server cannot answer: it must still
+      // know this sign-in, read from its row, before anything goes.
+      const reachable = await authClient.getSession({ query: { disableCookieCache: true } }).then(({ error }) => !error, () => false)
+      if (!reachable) {
+        toast.error(SIGN_OUT_FAILED, { action: { label: `Retry`, onClick: () => void signOut() } })
+        return
+      }
       // EXP-1457: an explicit sign-out retires this install's eNet identity
       // (revoked server-side, forgotten locally). Best-effort: a failure
       // never blocks signing out.
@@ -34,6 +38,9 @@ export function useSignOut() {
         toast.error(SIGN_OUT_FAILED, { action: { label: `Retry`, onClick: () => void signOut() } })
         return
       }
+      // Background steer connections (EXP-621) are account-scoped state:
+      // nothing keeps streaming once the sign-in has ended.
+      disposeAllSteerSessions()
       // EXP-1635: a share waiting for its destination is account-scoped too.
       await clearPendingShare()
       // #EDE-120: the chat store holds chats decrypted: a deliberate sign-out
