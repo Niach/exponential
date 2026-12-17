@@ -22,6 +22,8 @@ struct Remote {
     packs: Vec<(String, u64, String, bool)>,
     bundles: Vec<(String, BTreeMap<String, String>)>,
     seq: u64,
+    /// Packs read from the bucket.
+    downloads: usize,
 }
 
 struct Server {
@@ -79,6 +81,7 @@ impl Server {
                             std::fs::write(&file, &body).unwrap();
                             return respond(&mut stream, 200, b"", "text/plain");
                         }
+                        shared.lock().unwrap().downloads += 1;
                         return match std::fs::read(&file) {
                             Ok(bytes) => respond(&mut stream, 200, &bytes, "application/octet-stream"),
                             Err(_) => respond(&mut stream, 404, b"", "text/plain"),
@@ -161,11 +164,21 @@ impl Server {
 }
 
 fn git(dir: &Path, args: &[&str], server: &str) -> (bool, String) {
+    git_with_tmp(dir, args, server, None)
+}
+
+fn git_with_tmp(dir: &Path, args: &[&str], server: &str, tmp: Option<&Path>) -> (bool, String) {
     let helper = PathBuf::from(env!("CARGO_BIN_EXE_git-remote-exp"));
     let path = format!("{}:{}", helper.parent().unwrap().display(), std::env::var("PATH").unwrap_or_default());
-    let out = Command::new("git")
+    let mut command = Command::new("git");
+    if let Some(tmp) = tmp {
+        command.env("TMPDIR", tmp);
+    }
+    let out = command
         .current_dir(dir)
         .args(["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main", "-c", "core.hooksPath=/dev/null"])
+        // A newer git's maintenance repacks in the background after a fetch.
+        .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
         .args(args)
         .env("PATH", path)
         .env("EXP_GIT_SERVER", server)
@@ -378,6 +391,84 @@ fn clone_fetch_push_jobs_and_a_restored_backup() {
 /// default branch stepped along its history, as a big repository's would be
 /// to stay under the upload cap; branches and tags; the merge train's refs
 /// never), then the mirror back out without the train's refs.
+/// The files in `dir` whose name ends with `suffix`.
+fn named(dir: &Path, suffix: &str) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .map(|entries| entries.filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|n| n.ends_with(suffix)).collect())
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+/// #EXP-2836: a fetch in a linked worktree downloads only what is new to the
+/// SHARED object store (the cursor lives in the common git dir), keeps no
+/// pack once the refs are written, and a failed fetch leaves no scratch pack.
+#[test]
+fn a_worktree_fetch_is_incremental_and_keeps_nothing() {
+    if !ecode::git_available() {
+        eprintln!("skipped: no git");
+        return;
+    }
+    let root = tempdir("incremental");
+    let server = Server::start(&root);
+    let url = "exp://team/app";
+    let tmp = root.join("tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let run = |dir: &Path, args: &[&str]| {
+        let (success, out) = git_with_tmp(dir, args, &server.url, Some(&tmp));
+        assert!(success, "git {args:?} failed:\n{out}");
+        out.trim().to_string()
+    };
+
+    // What the bucket served, never the local pack count: git may repack.
+    let downloads = || server.state.lock().unwrap().downloads;
+
+    let work = root.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    run(&work, &["init", "-q"]);
+    commit(&work, &server.url, "a.txt", "one\n");
+    run(&work, &["remote", "add", "origin", url]);
+    run(&work, &["push", "-q", "origin", "main"]);
+    commit(&work, &server.url, "a.txt", "one\ntwo\n");
+    run(&work, &["push", "-q", "origin", "main"]);
+
+    let clone = root.join("clone");
+    run(&root, &["clone", "-q", url, clone.to_str().unwrap()]);
+    let pack_dir = clone.join(".git/objects/pack");
+    assert_eq!(downloads(), 2, "a clone reads every remote pack once");
+    assert_eq!(named(&pack_dir, ".keep"), Vec::<String>::new(), "a clone keeps no pack");
+    assert_eq!(named(&clone.join(".git/ecode"), ".cursor").len(), 1);
+
+    // A new worktree's fetch reads only the pack pushed since.
+    let wt = root.join("wt");
+    run(&clone, &["worktree", "add", "-q", "--detach", wt.to_str().unwrap()]);
+    let c3 = commit(&work, &server.url, "b.txt", "three\n");
+    run(&work, &["push", "-q", "origin", "main"]);
+    run(&wt, &["fetch", "-q", "origin"]);
+    assert_eq!(run(&wt, &["rev-parse", "origin/main"]), c3);
+    assert_eq!(downloads(), 3, "only the new push, not every pack again");
+    assert_eq!(named(&pack_dir, ".keep"), Vec::<String>::new(), "the fetched pack is released once refs are written");
+    assert!(!clone.join(".git/worktrees/wt/ecode").exists(), "no cursor of the worktree's own");
+
+    // Another worktree has nothing to fetch.
+    let wt2 = root.join("wt2");
+    run(&clone, &["worktree", "add", "-q", "--detach", wt2.to_str().unwrap()]);
+    run(&wt2, &["fetch", "-q", "origin"]);
+    assert_eq!(downloads(), 3);
+
+    // A pack that cannot be downloaded fails the fetch and leaves nothing.
+    commit(&work, &server.url, "c.txt", "four\n");
+    run(&work, &["push", "-q", "origin", "main"]);
+    for name in named(&server.bucket, ".pack") {
+        std::fs::remove_file(server.bucket.join(name)).unwrap();
+    }
+    let (fetched, out) = git_with_tmp(&wt, &["fetch", "-q", "origin"], &server.url, Some(&tmp));
+    assert!(!fetched, "a missing pack must fail the fetch:\n{out}");
+    assert_eq!(named(&pack_dir, ".keep"), Vec::<String>::new());
+    assert_eq!(named(&tmp, ""), Vec::<String>::new(), "no scratch file left in TMPDIR");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn import_once_then_mirror_without_the_train() {
     if !ecode::git_available() {
