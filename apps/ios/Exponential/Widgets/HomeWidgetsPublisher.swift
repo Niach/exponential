@@ -10,63 +10,68 @@ import WidgetKit
 private let logger = Logger(subsystem: "at.exponential", category: "HomeWidgets")
 
 /// #EXP-1830 (home-widgets.json DATA): keeps the home screen widgets'
-/// snapshot current. One observation of the ACTIVE account's teams, boards,
-/// statuses and open issues (throttled: an issue row moves often), plus the
-/// Needs you rows the session lists fold (`follow`); every change writes
-/// `HomeWidgets.Snapshot` into the app group and reloads the timelines.
-/// Signed out = the signed-out snapshot. #EXP-2761 (Danny 2026-12-13): the
-/// rows carry their OPENED titles; only a card this install could not open
-/// reads `copy.sealedRow`. The file is readable after the first unlock only,
-/// and no title is ever logged.
+/// snapshot current. #EXP-2782 (no active account): one observation per
+/// signed-in account of its teams, boards, statuses and open issues
+/// (throttled: an issue row moves often), plus the Needs you rows each
+/// account's session lists fold (`follow`); every change writes the accounts'
+/// snapshots merged (`HomeWidgets.merged`, the home account first) into the
+/// app group and reloads the timelines. Signed out = the signed-out snapshot.
+/// #EXP-2761 (Danny 2026-12-13): the rows carry their OPENED titles; only a
+/// card this install could not open reads `copy.sealedRow`. The file is
+/// readable after the first unlock only, and no title is ever logged.
 @MainActor
 final class HomeWidgetsPublisher {
     static let shared = HomeWidgetsPublisher()
 
     private static let throttle: Duration = .seconds(2)
 
-    private var task: Task<Void, Never>?
-    private var boundAccountId: String?
-    private var me: String?
-    private var lists: Lists?
-    /// The rows the navigator last pushed, and its account: an account switch
-    /// keeps rows the new navigator pushed before `refresh` rebinds.
-    private var needsYou: [HomeWidgets.Snapshot.NeedsYouItem] = []
-    /// The roots of the rows whose card this install could not open.
-    private var lockedRootIds: [String] = []
-    private var needsYouAccountId: String?
+    /// One signed-in account's half of the snapshot.
+    private struct Bound {
+        let userId: String?
+        let task: Task<Void, Never>
+        var lists: Lists?
+        /// The Needs you rows its session lists last pushed.
+        var needsYou: [HomeWidgets.Snapshot.NeedsYouItem] = []
+        /// The roots of the rows whose card this install could not open.
+        var lockedRootIds: [String] = []
+    }
+
+    private var bound: [String: Bound] = [:]
+    /// The accounts in the snapshot's order (the home account first).
+    private var order: [String] = []
 
     /// Reconcile with the auth state (call when the accounts may have changed).
     func refresh(auth: AuthRepository, db: DatabaseManager) {
-        guard auth.hasAuthenticatedAccount, let accountId = auth.activeAccountId,
-              let account = auth.accounts.first(where: { $0.id == accountId && $0.token != nil })
-        else {
-            stop()
-            write()
-            return
+        let signedIn = auth.signedInHomeFirst
+        order = signedIn.map(\.id)
+        for (accountId, kept) in bound where !signedIn.contains(where: { $0.id == accountId && $0.userId == kept.userId }) {
+            kept.task.cancel()
+            bound[accountId] = nil
         }
-        guard accountId != boundAccountId else { return }
-        stop()
-        boundAccountId = accountId
-        me = account.userId
-        guard let reads = try? db.sharedReads(forAccountId: accountId) else { return }
-        // #ERR-26: read at most once per `throttle` (a sleep in this loop
-        // would not bound GRDB's fetches: they ran on every write).
-        let read = reads.shared("homeWidgets", tables: Self.tables, minInterval: Self.throttle) { writer in
-            try await writer.read { try Self.read($0) }
-        }
-        task = Task { @MainActor [weak self] in
-            for await lists in read.values() {
-                guard let self, self.boundAccountId == accountId else { return }
-                self.lists = lists
-                self.write()
+        for account in signedIn where bound[account.id] == nil {
+            guard let reads = try? db.sharedReads(forAccountId: account.id) else { continue }
+            let accountId = account.id
+            // #ERR-26: read at most once per `throttle` (a sleep in this loop
+            // would not bound GRDB's fetches: they ran on every write).
+            let read = reads.shared("homeWidgets", tables: Self.tables, minInterval: Self.throttle) { writer in
+                try await writer.read { try Self.read($0) }
             }
+            let task = Task { @MainActor [weak self] in
+                for await lists in read.values() {
+                    guard let self, self.bound[accountId] != nil else { return }
+                    self.bound[accountId]?.lists = lists
+                    self.write()
+                }
+            }
+            bound[accountId] = Bound(userId: account.userId, task: task)
         }
+        write()
     }
 
-    /// #EXP-2761: keeps the Needs you rows current off the session lists'
-    /// own read (every sync landing, and the minute: a stuck PR row follows
-    /// the clock), never the navigator's redraws, until cancelled.
-    func follow(_ lists: SessionListsModel, me: String?, accountId: String?) async {
+    /// #EXP-2761: keeps an account's Needs you rows current off its session
+    /// lists' own read (every sync landing, and the minute: a stuck PR row
+    /// follows the clock), never the navigator's redraws, until cancelled.
+    func follow(_ lists: SessionListsModel, me: String?, accountId: String) async {
         while !Task.isCancelled {
             let (changed, signal) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
             let (rows, locked) = withObservationTracking {
@@ -84,14 +89,13 @@ final class HomeWidgetsPublisher {
         }
     }
 
-    /// THE Needs you rows of the active account (every team), newest first;
-    /// a row whose card is in `lockedWaitIds` is withheld.
-    func setNeedsYou(_ rows: [NeedsYou.Row], lockedWaitIds: Set<String>, accountId: String?) {
+    /// THE Needs you rows of `accountId` (every team), newest first; a row
+    /// whose card is in `lockedWaitIds` is withheld.
+    func setNeedsYou(_ rows: [NeedsYou.Row], lockedWaitIds: Set<String>, accountId: String) {
         let (items, locked) = Self.needsYouItems(rows, lockedWaitIds: lockedWaitIds)
-        guard items != needsYou || locked != lockedRootIds || accountId != needsYouAccountId else { return }
-        needsYou = items
-        lockedRootIds = locked
-        needsYouAccountId = accountId
+        guard let current = bound[accountId], items != current.needsYou || locked != current.lockedRootIds else { return }
+        bound[accountId]?.needsYou = items
+        bound[accountId]?.lockedRootIds = locked
         write()
     }
 
@@ -114,34 +118,29 @@ final class HomeWidgetsPublisher {
         return (items, locked)
     }
 
-    private func stop() {
-        task?.cancel()
-        task = nil
-        boundAccountId = nil
-        me = nil
-        lists = nil
-    }
-
     private func write() {
         let snapshot: HomeWidgets.Snapshot
-        if let me, let lists {
-            snapshot = HomeWidgets.Snapshot(
-                me: me,
-                teams: lists.teams,
-                boards: lists.boards,
-                statuses: lists.statuses,
-                issues: lists.issues,
-                statusGlyphs: lists.statusGlyphs,
-                needsYou: needsYouAccountId == boundAccountId
-                    ? HomeWidgets.sealed(needsYou, sealedRootIds: lockedRootIds) : [],
-                sealedRootIds: needsYouAccountId == boundAccountId ? lockedRootIds : [],
-                glyphs: Self.glyphs
-            )
-        } else if boundAccountId != nil {
-            // Bound, first read not landed: keep what the widgets show.
-            return
-        } else {
+        if bound.isEmpty {
             snapshot = .signedOut
+        } else {
+            var parts: [HomeWidgets.Snapshot] = []
+            for accountId in order {
+                guard let part = bound[accountId] else { continue }
+                // Bound, first read not landed: keep what the widgets show.
+                guard let me = part.userId, let lists = part.lists else { return }
+                parts.append(HomeWidgets.Snapshot(
+                    me: me,
+                    teams: lists.teams,
+                    boards: lists.boards,
+                    statuses: lists.statuses,
+                    issues: lists.issues,
+                    statusGlyphs: lists.statusGlyphs,
+                    needsYou: HomeWidgets.sealed(part.needsYou, sealedRootIds: part.lockedRootIds),
+                    sealedRootIds: part.lockedRootIds,
+                    glyphs: Self.glyphs
+                ))
+            }
+            snapshot = HomeWidgets.merged(parts)
         }
         if HomeWidgets.writeSnapshot(snapshot) {
             WidgetCenter.shared.reloadAllTimelines()

@@ -16,17 +16,63 @@ import UIKit
 /// a draft with content stays (`new:<userId>`), toasts "Draft saved ·
 /// Reopen" and dots the New button; `···` › Discard draft drops it; a send
 /// or Create deletes it.
+///
+/// #EXP-2782 (no active account): the composer works in ONE signed-in
+/// server at a time, the last one it worked in (else the home account); its
+/// team filter lists every server's teams, and a team of another server
+/// moves it there (`AllAccounts.teamFilterPick`), the text, the tab and the
+/// issue title carried.
 struct NewComposerView: View {
     let seed: AgentComposerSeed
     /// The phone's overlay: close it (the scrim, the swipe, Back). nil = the
     /// iPad's detail page.
     var onClose: (() -> Void)?
-    /// Create filed an issue: the host replaces this page with it (nil =
-    /// push it).
+    /// Create filed an issue in `accountId`: the host replaces this page
+    /// with it (nil = push it).
+    var onIssueCreated: ((_ accountId: String, _ issueId: String) -> Void)?
+
+    @Environment(AppDependencies.self) private var deps
+    @Environment(\.accountId) private var homeId
+    @State private var moved: NewComposerMove?
+
+    /// The account the composer last worked in (kept across opens).
+    private static let lastAccountKey = "new_composer_account_v1"
+
+    private var accountId: String {
+        if let moved { return moved.accountId }
+        let last = UserDefaults.standard.string(forKey: Self.lastAccountKey)
+        return deps.auth.signedInAccounts.contains { $0.id == last } ? last ?? homeId : homeId
+    }
+
+    var body: some View {
+        let accountId = accountId
+        NewComposerPage(
+            seed: moved?.seed ?? seed,
+            moved: moved,
+            onClose: onClose,
+            onIssueCreated: onIssueCreated.map { created in { created(accountId, $0) } },
+            onMove: { move in
+                UserDefaults.standard.set(move.accountId, forKey: Self.lastAccountKey)
+                moved = move
+            }
+        )
+        .id(accountId)
+        .accountScope(accountId)
+    }
+}
+
+/// THE New composer in one account (`NewComposerView` picks it).
+private struct NewComposerPage: View {
+    let seed: AgentComposerSeed
+    let moved: NewComposerMove?
+    var onClose: (() -> Void)?
     var onIssueCreated: ((String) -> Void)?
+    /// #EXP-2782: a team of another server was picked.
+    let onMove: (NewComposerMove) -> Void
 
     @Environment(AppDependencies.self) private var deps
     @Environment(\.accountId) private var accountId
+    @Environment(\.accountScopes) private var scopes
     @Environment(TeamState.self) private var teamState
     @Environment(\.pushRoute) private var pushRoute
     @Environment(\.toaster) private var toaster
@@ -168,7 +214,9 @@ struct NewComposerView: View {
             chrome: onClose.map { NewComposerChrome.overlay(onClose: $0) } ?? .page,
             headerTitle: headerTitle,
             onPickTab: { model.pick($0) },
-            onTeams: formFactor == .phone ? nil : {
+            // #EXP-2782 (`teamFilterShown`): the issue and device tabs only,
+            // with more than one team.
+            onTeams: formFactor == .phone || !model.teamFilterShown ? nil : {
                 // The `···` menu's cover goes first: two presentations at once drop one.
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(350))
@@ -207,15 +255,17 @@ struct NewComposerView: View {
             AgentComposerPlusButton(
                 model: chat, newComposer: true, identifier: NewComposer.TestIds.plus,
                 // #EXP-2763: a phone picks the team filter from the + menu's first row.
-                teamRow: formFactor == .phone && model.teams.count > 1
+                // #EXP-2782: shown by `teamFilterShown` (never an agent tab).
+                teamRow: formFactor == .phone && model.teamFilterShown
                     ? ComposerPlusMenu.TeamRow(value: model.teamFilterLabel) { teamsOpen = true } : nil
             )
         }
         .composerFileDrop { urls in await chat.ingestFiles(urls) }
         .background {
             ComposerTeamFilterSelect(
-                teams: model.teams.map { .init(id: $0.id, name: $0.name, image: $0.iconUrl) },
-                filter: model.teamFilter, open: $teamsOpen, hideTrigger: true
+                teams: filterTeams(model),
+                filter: model.teamFilter, open: $teamsOpen, hideTrigger: true,
+                onPick: { pick in pickTeam(pick, model: model) }
             ) { model.teamFilter = $0 }
             .frame(width: 0, height: 0)
         }
@@ -334,11 +384,11 @@ struct NewComposerView: View {
 
     private func ensureModels() {
         if devicesModel == nil {
-            devicesModel = AgentsViewModel(accountId: accountId, userId: deps.auth.userId, db: deps.db)
+            devicesModel = AgentsViewModel(accountId: accountId, userId: deps.auth.userId(forAccountId: accountId), db: deps.db)
         }
         guard model == nil, let devicesModel else { return }
         let next = NewComposerModel(
-            accountId: accountId, deps: deps, teamState: teamState, devicesModel: devicesModel, seed: seed
+            accountId: accountId, deps: deps, teamState: teamState, devicesModel: devicesModel, seed: seed, moved: moved
         )
         devicesModel.teamId = next.composerTeamId
         model = next
@@ -358,6 +408,44 @@ struct NewComposerView: View {
             guard !refs.isEmpty, model.chat.draftText.isEmpty else { return }
             model.chat.draftText = refs.joined(separator: " ") + " "
         }
+    }
+
+    /// #EXP-2782: the filter's teams: this server's, then every other signed-in
+    /// server's under its name.
+    private func filterTeams(_ model: NewComposerModel) -> [ComposerTeamFilterSelect.Team] {
+        model.teams.map { .init(id: $0.id, name: $0.name, image: $0.iconUrl) }
+            + otherTeams.map { .init(id: $0.value.id, name: $0.value.name, image: $0.value.iconUrl, section: serverName($0.accountId)) }
+    }
+
+    private var otherTeams: [AllAccounts.Tagged<TeamEntity>] {
+        (scopes?.others ?? []).filter { $0.accountId != accountId }.flatMap { models in
+            models.teamState.orderedTeams.map { AllAccounts.Tagged(accountId: models.accountId, value: $0) }
+        }
+    }
+
+    private func serverName(_ accountId: String) -> String {
+        deps.auth.accounts.first { $0.id == accountId }?.displayName ?? ""
+    }
+
+    /// A pick in the team filter: this server's = the filter's own rule;
+    /// another server's moves the composer there.
+    private func pickTeam(_ pick: String, model: NewComposerModel) {
+        let teams = model.teams.map { AllAccounts.Tagged(accountId: accountId, value: $0.id) }
+            + otherTeams.map { AllAccounts.Tagged(accountId: $0.accountId, value: $0.value.id) }
+        let next = AllAccounts.teamFilterPick(model.teamFilter, pick: pick, teams: teams, accountId: accountId)
+        guard next.accountId != accountId else {
+            if next.filter != model.teamFilter { model.teamFilter = next.filter }
+            return
+        }
+        let text = model.chat.draftText
+        let title = model.title
+        let tab = model.selected
+        // The draft moves with it: this server's row goes.
+        model.discard()
+        onMove(NewComposerMove(
+            accountId: next.accountId, filter: next.filter,
+            seed: AgentComposerSeed(text: text.isEmpty ? nil : text, teamId: pick, tab: tab), title: title
+        ))
     }
 
     /// Back (or the swipe): a draft with content stays and says so.

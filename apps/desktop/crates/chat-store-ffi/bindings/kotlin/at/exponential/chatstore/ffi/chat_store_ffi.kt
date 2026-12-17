@@ -1861,7 +1861,10 @@ public interface ChatStoreInterface {
     
     /**
      * RETENTION: drops every non-prose event older than `window_days`
-     * (`None` = keep everything); returns how many went.
+     * (`None` = keep everything); returns how many went. #EXP-2803: then
+     * the store's maintenance (superseded slots, the text kept once, freed
+     * space back to the disk; blocking, so the apps call it off their main
+     * thread, as they do).
      */
     fun `applyRetention`(`nowMs`: kotlin.Long, `windowDays`: kotlin.UInt?): kotlin.ULong
     
@@ -2047,7 +2050,10 @@ open class ChatStore: Disposable, AutoCloseable, ChatStoreInterface
     
     /**
      * RETENTION: drops every non-prose event older than `window_days`
-     * (`None` = keep everything); returns how many went.
+     * (`None` = keep everything); returns how many went. #EXP-2803: then
+     * the store's maintenance (superseded slots, the text kept once, freed
+     * space back to the disk; blocking, so the apps call it off their main
+     * thread, as they do).
      */
     @Throws(ChatStoreException::class)override fun `applyRetention`(`nowMs`: kotlin.Long, `windowDays`: kotlin.UInt?): kotlin.ULong {
             return FfiConverterULong.lift(

@@ -1,8 +1,11 @@
 pub mod account;
 pub mod agents;
+pub mod arc;
+pub mod arc_migrate;
 pub mod backends;
 pub mod bundle;
 pub mod code;
+pub mod computer_use;
 pub mod daemon;
 pub mod devices;
 pub mod doctor;

@@ -15,6 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -136,6 +137,20 @@ class NewComposerTest {
                 input.getValue("teamIds").jsonArray.map { it.jsonPrimitive.content },
             )
             assertEquals(case.str("name"), case.getValue("expected"), filterJson(next))
+        }
+    }
+
+    @Test
+    fun `every team filter shown case matches (EXP-2782)`() {
+        val all = cases("teamFilterShownCases")
+        assertTrue(all.isNotEmpty())
+        for (case in all) {
+            val input = case.getValue("input").jsonObject
+            val shown = NewComposer.teamFilterShown(
+                NewComposer.TabKind.fromWire(input.str("kind"))!!,
+                input.getValue("teamCount").jsonPrimitive.int,
+            )
+            assertEquals(case.str("name"), case.getValue("expected").jsonPrimitive.boolean, shown)
         }
     }
 

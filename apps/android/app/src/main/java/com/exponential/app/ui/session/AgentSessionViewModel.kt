@@ -190,14 +190,22 @@ class AgentSessionViewModel @AssistedInject constructor(
     private val chatStores: com.exponential.app.data.chatstore.ChatStoreManager,
     // #EXP-2744: a child's row (a link, a push) and its tree load on open.
     private val sessionRows: com.exponential.app.data.electric.SessionRows,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+
 
     @AssistedFactory
     interface Factory {
         fun create(codingSessionId: String): AgentSessionViewModel
     }
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     /** EXP-920: the account DB the transcript's entity-preview sheets resolve
      *  their refs against ([EntityRefResolver]); scoped like every query here. */
@@ -205,7 +213,7 @@ class AgentSessionViewModel @AssistedInject constructor(
 
     /** The live connection for this session — shared with every other screen
      *  that has it open, and released in [onCleared]. */
-    private val connection = store.acquire(codingSessionId)
+    private val connection = store.acquire(codingSessionId, screenAccountId.value)
 
     /** The synced `sessions` row — flips to ended via Electric. Shared from
      *  the connection, which needs it eagerly for its redial loop. */
@@ -215,8 +223,10 @@ class AgentSessionViewModel @AssistedInject constructor(
         // #EXP-2744: only the roots and the live children sync up front; an
         // ended child (a deep link, a push) and its tree load here.
         viewModelScope.launch {
-            val row = sessionRows.ensure(codingSessionId) ?: return@launch
-            sessionRows.tree(row.rootId.ifEmpty { row.id })
+            // #EXP-2782: on the screen's own server, never the default's.
+            val account = screenAccountId.value ?: return@launch
+            val row = sessionRows.ensure(account, codingSessionId) ?: return@launch
+            sessionRows.tree(account, row.rootId.ifEmpty { row.id })
         }
     }
 
@@ -250,71 +260,15 @@ class AgentSessionViewModel @AssistedInject constructor(
             }
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    // ── #EXP-1715 (composer-menu.json `teamsPick`): the Assistant's Teams pick
-    /** The conversation is the viewer's own Assistant's (its root). */
-    private val toAssistant: StateFlow<Boolean> =
-        combine(agentDefinition, auth.userId) { agent, me -> agent != null && agent.isAssistant && agent.ownerId == me }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    private val _teamsPick = MutableStateFlow<List<String>?>(null)
-
-    fun setTeamsPick(next: List<String>?) {
-        val state = teamsPick.value
-        _teamsPick.value = state?.own?.let { com.exponential.app.domain.TeamsPick.plainPicked(it, next, state.teams.map { team -> team.id }) } ?: next
-    }
-
-    /** The pick's rows + value while the conversation is the viewer's
-     *  Assistant's or (#EXP-2122) a plain root the viewer started ([own] = its
-     *  team, always in); null anywhere else. Seeded from the root's synced
-     *  `scope_team_ids` (a pick made elsewhere re-seeds it). [scope] = the
-     *  next send's `scopeTeamIds`, null = the field is left out. */
-    data class TeamsPickState(
-        val teams: List<com.exponential.app.ui.agent.PickTeam>,
-        val picked: List<String>?,
-        val own: String? = null,
-        val scope: kotlinx.serialization.json.JsonElement? = null,
-        /** #EXP-2321: the `Only this team` shortcut's team (the Assistant's =
-         *  the screen's: the conversation's team). */
-        val current: String? = null,
-    )
-
-    /** #EXP-2122: a plain root's own team, for its starter. */
-    private val plainRow: Flow<SessionEntity?> = combine(session, auth.userId) { row, me ->
-        row?.takeIf {
-            it.parentId == null && it.agentId.isNullOrEmpty() && it.appId.isNullOrEmpty() && it.teamId.isNotEmpty() && it.userId == me
-        }
-    }.distinctUntilChanged()
-
-    val teamsPick: StateFlow<TeamsPickState?> = combine(
-        toAssistant,
-        plainRow,
-        dbFlow.scopedQuery(emptyList<com.exponential.app.data.db.TeamEntity>()) { it.teamDao().observeAll() },
-        _teamsPick,
-        session.map { it?.teamId }.distinctUntilChanged(),
-    ) { assistant, plain, rows, picked, screenTeam ->
-        val teams = com.exponential.app.ui.agent.pickTeams(com.exponential.app.data.crossTeamOrder(rows))
-        when {
-            assistant -> TeamsPickState(teams, picked, scope = SessionsSendInput.scope(picked), current = screenTeam)
-            // A team the viewer left offers no pick.
-            plain == null || teams.none { it.id == plain.teamId } -> null
-            else -> {
-                val pick = com.exponential.app.domain.TeamsPick.plain(plain.teamId, plain.scopeTeamIdList, picked, teams.map { it.id })
-                TeamsPickState(teams, pick.shown, plain.teamId, if (pick.changed) SessionsSendInput.scope(pick.scope) else null)
-            }
-        }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    init {
-        viewModelScope.launch {
-            session.map { it?.scopeTeamIdList }.distinctUntilChanged().collect { _teamsPick.value = it }
-        }
-    }
+    // #EXP-2782 (composer-menu.json `teamsPick`, scope-picker.json): no
+    // session composer picks teams: the Assistant has no team scope and a
+    // plain chat's teams are picked in the New composer only.
 
     /** EXP-656: when our own `devices` shape last completed a poll — presence
      *  derived from an unrefreshed cursor is unknown, never offline. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private val devicesPolledAt: Flow<Long> =
-        auth.activeAccountId.flatMapLatest { stats.devicesPolledAt(it) }
+        screenAccountId.flatMapLatest { stats.devicesPolledAt(it) }
 
     /**
      * EXP-549/550: the session's host machine, joined to its LIVE devices row
@@ -409,7 +363,7 @@ class AgentSessionViewModel @AssistedInject constructor(
     private val hostSteerDevice: StateFlow<SteerDevice?> = combine(
         hostDeviceRow,
         DeviceLiveness.ticker(),
-        auth.userId,
+        screenUserId,
     ) { device, now, userId ->
         device?.toSteerDevice(now, userId)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -449,7 +403,7 @@ class AgentSessionViewModel @AssistedInject constructor(
             } else {
                 combine(
                     dbFlow.scopedQuery(emptyList<SessionIssueEntity>()) { it.sessionIssueDao().observeByRoot(rootId) },
-                    dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAll() },
+                    dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAllBrief() },
                 ) { links, all ->
                     val byId = all.associateBy { it.id }
                     links.mapNotNull { byId[it.issueId] }
@@ -492,9 +446,9 @@ class AgentSessionViewModel @AssistedInject constructor(
         session,
         hostDeviceRow,
         hostSteerDevice,
-        // `auth.userId` rather than [currentUserId]: the same flow, declared
+        // `screenUserId` rather than [currentUserId]: the same flow, declared
         // below this one.
-        auth.userId,
+        screenUserId,
     ) { row, device, steerDevice, userId ->
         if (row == null) return@combine SessionAccountSwitchState()
         // #EXP-2746: a phone's local agent has no login: nothing to switch
@@ -528,8 +482,8 @@ class AgentSessionViewModel @AssistedInject constructor(
         session,
         // #EXP-2079: the Assistant's conversation lists its member's OWN
         // machines (its personal team is shared with no device).
-        steerDeviceFlow(dbFlow, com.exponential.app.ui.steer.sessionDeviceTeamFlow(dbFlow, session, auth.userId), auth.userId),
-        auth.userId,
+        steerDeviceFlow(dbFlow, com.exponential.app.ui.steer.sessionDeviceTeamFlow(dbFlow, session, screenUserId), screenUserId),
+        screenUserId,
         // #EXP-1541: a session under this row (the queued-root exception needs none).
         session.map { it?.id }.distinctUntilChanged().flatMapLatest { id ->
             if (id == null) {
@@ -618,7 +572,7 @@ class AgentSessionViewModel @AssistedInject constructor(
             return
         }
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runCatching {
                 devicesApi.createCommand(
                     accountId,
@@ -649,7 +603,7 @@ class AgentSessionViewModel @AssistedInject constructor(
      * over the RUN's team. Failures degrade to local-only.
      */
     suspend fun searchIssueRefs(query: String): List<IssueRefTarget> {
-        val accountId = auth.activeAccountId.value ?: return emptyList()
+        val accountId = screenAccountId.value ?: return emptyList()
         val teamIds = chatTeamIds.value.ifEmpty { return emptyList() }
         return try {
             com.exponential.app.ui.markdown.searchChatTeamIssueRefs(issuesApi, accountId, teamIds, query)
@@ -670,7 +624,7 @@ class AgentSessionViewModel @AssistedInject constructor(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.exponential.app.ui.markdown.IssueRefMenuPool.EMPTY)
 
     suspend fun searchIssueRefMenu(query: String): List<IssueRefTarget> =
-        com.exponential.app.ui.markdown.searchIssueRefMenu(issuesApi, auth.activeAccountId.value, issueRefMenu.value, query)
+        com.exponential.app.ui.markdown.searchIssueRefMenu(issuesApi, screenAccountId.value, issueRefMenu.value, query)
 
     /**
      * EXP-802/EXP-805 — the run team's members, the steer composer's `@`
@@ -714,11 +668,11 @@ class AgentSessionViewModel @AssistedInject constructor(
         .map { rows -> AttachmentDims.fromRows(rows) }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AttachmentDims.Empty)
 
-    val currentUserId: StateFlow<String?> = auth.userId
+    val currentUserId: StateFlow<String?> = screenUserId
 
     /** #FEED-239: the viewer's own synced user row (the own bubbles' avatar). */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val viewer: StateFlow<UserEntity?> = combine(chatTeamIds, auth.userId) { teams, me -> teams to me }
+    val viewer: StateFlow<UserEntity?> = combine(chatTeamIds, screenUserId) { teams, me -> teams to me }
         .flatMapLatest { (teamIds, me) ->
             if (teamIds.isEmpty() || me == null) {
                 flowOf(null)
@@ -896,7 +850,7 @@ class AgentSessionViewModel @AssistedInject constructor(
     private fun replyCall(verb: String, thing: String, call: suspend (accountId: String) -> Unit) {
         if (_replyPending.value) return
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             _replyPending.value = true
             try {
                 call(accountId)
@@ -1258,7 +1212,7 @@ class AgentSessionViewModel @AssistedInject constructor(
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     val ownTail: StateFlow<List<com.exponential.app.domain.MessageDelivery.Bubble>> = combine(
-        auth.userId.flatMapLatest { me ->
+        screenUserId.flatMapLatest { me ->
             if (me == null) {
                 kotlinx.coroutines.flow.flowOf(emptyList())
             } else {
@@ -1266,7 +1220,7 @@ class AgentSessionViewModel @AssistedInject constructor(
             }
         },
         dbFlow.scopedQuery(emptyList<com.exponential.app.data.db.OutboxEntity>()) { it.outboxDao().observeBySession(codingSessionId) },
-        auth.userId,
+        screenUserId,
         // HANDOFF's echoes: the transcript's person rows of the main lane.
         feedEchoes,
     ) { rows, entries, me, (feedEmpty, echoes) ->
@@ -1298,7 +1252,7 @@ class AgentSessionViewModel @AssistedInject constructor(
             val now = System.currentTimeMillis()
             val held = com.exponential.app.domain.MessageDelivery.ownHandoff(input.me, now, input.feedEmpty, input.rows, input.echoes)
             val tail = com.exponential.app.domain.MessageDelivery.tail(input.me, input.entries, input.rows, held)
-            val account = auth.activeAccountId.value
+            val account = screenAccountId.value
             if (account != null && tail.drop.isNotEmpty()) outbox.drop(account, tail.drop)
             emit(tail.bubbles)
             // Once the newest held row's hold runs out, evaluate again.
@@ -1318,7 +1272,7 @@ class AgentSessionViewModel @AssistedInject constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     val teammateTail: StateFlow<List<com.exponential.app.domain.MessageDelivery.Bubble>> = combine(
         dbFlow.scopedQuery(emptyList<MessageEntity>()) { it.messageDao().observeQueued(codingSessionId) },
-        auth.userId,
+        screenUserId,
     ) { rows, me -> teammatePending(rows, me) }
         .distinctUntilChanged()
         .flowOn(kotlinx.coroutines.Dispatchers.Default)
@@ -1334,7 +1288,7 @@ class AgentSessionViewModel @AssistedInject constructor(
 
     /** #FEED-237: a bubble's menu action (message-delivery.json `actionCases`). */
     fun ownBubbleAction(bubble: com.exponential.app.domain.MessageDelivery.Bubble, action: com.exponential.app.domain.MessageDelivery.Action) {
-        val account = auth.activeAccountId.value ?: return
+        val account = screenAccountId.value ?: return
         when (action) {
             com.exponential.app.domain.MessageDelivery.Action.Retry -> bubble.clientId?.let { outbox.retry(account, it) }
             com.exponential.app.domain.MessageDelivery.Action.Delete -> bubble.clientId?.let { outbox.delete(account, it) }
@@ -1371,7 +1325,7 @@ class AgentSessionViewModel @AssistedInject constructor(
 
     init {
         viewModelScope.launch {
-            combine(auth.activeAccountId, session.map { it?.teamId }.distinctUntilChanged()) { account, teamId ->
+            combine(screenAccountId, session.map { it?.teamId }.distinctUntilChanged()) { account, teamId ->
                 account to teamId
             }.collect { (account, teamId) ->
                 draftBinding.bind(account, ComposerDraft.Target(ComposerDraft.Kind.Session, codingSessionId), teamId)
@@ -1471,7 +1425,7 @@ class AgentSessionViewModel @AssistedInject constructor(
      *  lands THERE instead (composer-menu.json "at the caret"). */
     fun insertPrompt(promptId: String, at: Pair<Int, Int>? = null) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             try {
                 val body = promptsApi.get(accountId, promptId).body
                 val current = draft.value
@@ -1563,7 +1517,7 @@ class AgentSessionViewModel @AssistedInject constructor(
         if (mcpTeam == team) return
         mcpTeam = team
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: run {
+            val accountId = screenAccountId.value ?: run {
                 mcpTeam = null
                 return@launch
             }
@@ -1600,7 +1554,7 @@ class AgentSessionViewModel @AssistedInject constructor(
         if (designLoaded) return
         designLoaded = true
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: run {
+            val accountId = screenAccountId.value ?: run {
                 designLoaded = false
                 return@launch
             }
@@ -1680,7 +1634,7 @@ class AgentSessionViewModel @AssistedInject constructor(
         _configurePicks.update { it.overriddenBy(change) }
         viewModelScope.launch {
             try {
-                val accountId = auth.activeAccountId.value ?: throw IllegalStateException("No active account")
+                val accountId = screenAccountId.value ?: throw IllegalStateException("No active account")
                 sessionsApi.configure(
                     accountId,
                     com.exponential.app.data.api.SessionConfigureInput(
@@ -1749,7 +1703,7 @@ class AgentSessionViewModel @AssistedInject constructor(
             _sendRefusal.value = SlashCommands.COMMAND_WITH_ATTACHMENTS
             return
         }
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         _uploadError.value = null
         // The press: the field and the files leave, the synced draft is deleted.
         connection.settleSend(ComposerSend.Outcome.Sent, text, images)
@@ -1760,7 +1714,6 @@ class AgentSessionViewModel @AssistedInject constructor(
         // #EXP-1729: an ended app editor root's Account / Model picks ride
         // its next send (the revive takes them).
         val picks = appPicks?.takeIf { session.value?.isEnded == true }
-        val scope = if (toAssistant.value) SessionsSendInput.scope(_teamsPick.value) else teamsPick.value?.scope
         val builder = com.exponential.app.data.outbox.SessionOutbox.Builder(
             input = { body, uploaded ->
                 val ids = uploaded.takeIf { it.isNotEmpty() }
@@ -1770,10 +1723,7 @@ class AgentSessionViewModel @AssistedInject constructor(
                 } else if (picks != null) {
                     SessionsSendInput.message(codingSessionId, body, ids).withPicks()
                 } else {
-                    // #EXP-1715: every send to the viewer's Assistant carries
-                    // its Teams pick (null = every team); #EXP-2122: a plain
-                    // root's only once changed.
-                    SessionsSendInput.message(codingSessionId, body, ids, scopeTeamIds = scope)
+                    SessionsSendInput.message(codingSessionId, body, ids)
                         .copy(mcpServerIds = mcpPick, computerUse = computerUse)
                 }
             },
@@ -1795,7 +1745,7 @@ class AgentSessionViewModel @AssistedInject constructor(
      *  this, so a half-typed message is never clobbered by a pick. */
     fun sendCommand(text: String): Boolean {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             try {
                 sessionsApi.send(accountId, SessionsSendInput.message(codingSessionId, text))
             } catch (t: Throwable) {
@@ -1811,7 +1761,7 @@ class AgentSessionViewModel @AssistedInject constructor(
      *  THE send path: the body + THE action card (sealed in a keyed tree). */
     fun sendAction(post: com.exponential.app.domain.ChatExpress.ActionResult.Post) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             try {
                 sessionsApi.send(accountId, SessionsSendInput.action(codingSessionId, post.body, post.card.toJson()))
             } catch (t: Throwable) {
@@ -1834,7 +1784,7 @@ class AgentSessionViewModel @AssistedInject constructor(
     fun refreshWeeklyUsage() {
         if (weeklyUsageJob?.isActive == true) return
         weeklyUsageJob = viewModelScope.launch {
-            val accountId = auth.activeAccountId.value
+            val accountId = screenAccountId.value
             _weeklyUsageFeed.value = if (accountId == null) {
                 null
             } else {
@@ -1868,7 +1818,7 @@ class AgentSessionViewModel @AssistedInject constructor(
     fun switchAccount(option: SessionAccountOption) {
         if (_switchingAccount.value != null) return
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             _switchingAccount.value = option.profileId
             try {
                 sessionsApi.send(
@@ -1901,7 +1851,7 @@ class AgentSessionViewModel @AssistedInject constructor(
         val row = session.value ?: return
         SessionDeviceMove.pick(picked, row.deviceId) ?: return
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             try {
                 sessionsApi.send(accountId, SessionsSendInput.moveToDevice(codingSessionId, picked))
             } catch (t: Throwable) {
@@ -1944,7 +1894,7 @@ class AgentSessionViewModel @AssistedInject constructor(
         if (watchIds.isEmpty()) return
         _stoppedWatches.update { it + watchIds }
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value
+            val accountId = screenAccountId.value
             try {
                 if (accountId == null) error("Not signed in")
                 sessionsApi.unwatch(accountId, codingSessionId, watchIds)
@@ -1997,7 +1947,7 @@ class AgentSessionViewModel @AssistedInject constructor(
                 flowOf(WaitsSubjects())
             } else {
                 // #EXP-2744: a watched session may be an ended child: load it by id.
-                if (w.sessions.isNotEmpty()) viewModelScope.launch { sessionRows.rows(w.sessions) }
+                if (w.sessions.isNotEmpty()) viewModelScope.launch { screenAccountId.value?.let { sessionRows.rows(it, w.sessions) } }
                 val sessionsFlow: Flow<List<SessionEntity>> = if (w.sessions.isEmpty()) flowOf(emptyList()) else
                     dbFlow.scopedQuery(emptyList<SessionEntity>()) { it.sessionDao().observeByIds(w.sessions) }
                 val linksFlow: Flow<List<SessionIssueEntity>> = if (w.sessions.isEmpty()) flowOf(emptyList()) else
@@ -2007,7 +1957,7 @@ class AgentSessionViewModel @AssistedInject constructor(
                     dbFlow.scopedQuery(emptyList<SessionTree.Message>()) { db -> db.keyedMessages(db.messageDao().observeFirstTitleRowsByRoot(w.root)) }
                 val prsFlow: Flow<List<com.exponential.app.data.db.PullRequestEntity>> = if (w.pullRequests.isEmpty()) flowOf(emptyList()) else
                     dbFlow.scopedQuery(emptyList<com.exponential.app.data.db.PullRequestEntity>()) { it.pullRequestDao().observeByIds(w.pullRequests) }
-                val issuesFlow: Flow<List<IssueEntity>> = dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAll() }
+                val issuesFlow: Flow<List<IssueEntity>> = dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAllBrief() }
                 // #EXP-2462: every team's statuses: a watched issue resolves against ITS OWN team.
                 val statusesFlow: Flow<List<com.exponential.app.data.db.IssueStatusEntity>> = if (w.issues.isEmpty()) flowOf(emptyList()) else
                     dbFlow.scopedQuery(emptyList<com.exponential.app.data.db.IssueStatusEntity>()) { it.issueStatusDao().observeAll() }
@@ -2255,7 +2205,7 @@ class AgentSessionViewModel @AssistedInject constructor(
         viewModelScope.launch {
             _killError.value = null
             try {
-                val accountId = auth.activeAccountId.value
+                val accountId = screenAccountId.value
                     ?: throw IllegalStateException("No active account")
                 sessionsApi.answer(accountId, input)
                 settled(true)
@@ -2271,7 +2221,7 @@ class AgentSessionViewModel @AssistedInject constructor(
         viewModelScope.launch {
             _killError.value = null
             try {
-                val accountId = auth.activeAccountId.value
+                val accountId = screenAccountId.value
                     ?: throw IllegalStateException("No active account")
                 call(accountId)
             } catch (t: Throwable) {
@@ -2287,7 +2237,7 @@ class AgentSessionViewModel @AssistedInject constructor(
      *  background, so a failure stays silent. */
     fun markRead() {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             try {
                 sessionsApi.markRead(accountId, codingSessionId)
             } catch (t: Throwable) {

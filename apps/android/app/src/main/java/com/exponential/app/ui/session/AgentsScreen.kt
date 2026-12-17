@@ -1246,7 +1246,7 @@ private fun DeviceAccountPanel(
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary)
     val persisted = AgentAccountsRows.persistedLine(row)
     val status = item?.status?.let { DevicesList.Copy.STATUS[it] }
-    val usage = row.usage?.takeIf { row.signedIn && it.windows.isNotEmpty() }
+    val usage = AgentAccountsRows.panelUsage(row)
     Column(
         modifier = Modifier.fillMaxWidth().testTag("device-account-panel"),
         verticalArrangement = Arrangement.spacedBy(DevicesList.Card.PANEL_GAP.dp),

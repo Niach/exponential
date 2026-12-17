@@ -13,7 +13,8 @@
 //!
 //! A patch is a rectangle the painter repaints from scratch: fill it with
 //! `background`, then replay its ops clipped to it. A keyframe's patches
-//! tile the whole screen; a diff's cover only what changed since the
+//! tile the whole screen from (0, 0), so their extent is the size the sender
+//! laid out for; a diff's cover only what changed since the
 //! previous frame ([`dirty`]). Every message is paintable on its own, so the
 //! painter draws each as it arrives and presents after part `parts − 1`.
 
@@ -196,7 +197,7 @@ fn fitting(list: &DisplayList, rect: Rect, limit: usize, out: &mut Vec<Patch>) {
     fitting(list, b, limit, out);
 }
 
-/// The messages that paint `rects` of `list` (a keyframe: `[Rect::SCREEN]`),
+/// The messages that paint `rects` of `list` (a keyframe: `[list.screen.rect()]`),
 /// patches packed greedily, none over `limit` bytes ([`MAX_MESSAGE`]; a
 /// patch too big alone splits in halves until it fits). `input` goes at the
 /// end of the last part, or into a part of its own when it doesn't fit there;
@@ -204,7 +205,7 @@ fn fitting(list: &DisplayList, rect: Rect, limit: usize, out: &mut Vec<Patch>) {
 pub fn messages(list: &DisplayList, rects: &[Rect], key: bool, frame: u16, assets: u32, limit: usize, input: Option<InputTable>) -> Vec<Message> {
     let mut patches = Vec::new();
     for r in rects {
-        let r = r.intersect(&Rect::SCREEN);
+        let r = r.intersect(&list.screen.rect());
         if !r.is_empty() {
             fitting(list, r, limit, &mut patches);
         }
@@ -243,10 +244,10 @@ pub fn messages(list: &DisplayList, rects: &[Rect], key: bool, frame: u16, asset
 
 /// What changed between two frames: the bounds of every item only one of
 /// them has, plus those whose paint order changed, merged into a few
-/// rectangles. A new background = the whole screen.
+/// rectangles. A new background or size = the whole screen.
 pub fn dirty(prev: &DisplayList, next: &DisplayList) -> Vec<Rect> {
-    if prev.background != next.background {
-        return vec![Rect::SCREEN];
+    if prev.background != next.background || prev.screen != next.screen {
+        return vec![next.screen.rect()];
     }
     let mut rects: Vec<Rect> = Vec::new();
     // Multiset match, in order: an item of `next` takes the first unmatched
@@ -309,7 +310,6 @@ fn out_of_order(pairs: &[(usize, usize)]) -> Vec<usize> {
 /// fold into one).
 pub fn merge(mut rects: Vec<Rect>) -> Vec<Rect> {
     rects.retain(|r| !r.is_empty());
-    rects = rects.into_iter().map(|r| r.intersect(&Rect::SCREEN)).filter(|r| !r.is_empty()).collect();
     loop {
         let mut merged = false;
         'outer: for i in 0..rects.len() {

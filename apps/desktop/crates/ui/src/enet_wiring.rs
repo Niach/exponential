@@ -18,7 +18,7 @@ struct EnetInstalls {
     by_account: HashMap<String, InstallNode>,
     /// The synced team ids, shared with the node's allowlist loop.
     team_ids: Arc<Mutex<Vec<String>>>,
-    _teams: Option<Subscription>,
+    _teams: [Subscription; 2],
     /// #EXP-1941: the key holder watcher runs ([`watch_key_holder`]).
     watching: bool,
     /// #FEED-295: the active account's device-to-device transfers, on its
@@ -33,40 +33,38 @@ pub(crate) fn transfers(cx: &App) -> Option<steer::file_transfer::FileTransfers>
     cx.try_global::<EnetInstalls>().and_then(|state| state.transfers.clone())
 }
 
-fn synced_team_ids(cx: &App) -> Vec<String> {
-    let mut ids: Vec<String> = Store::global(cx)
-        .collections()
-        .teams
-        .read(cx)
-        .iter()
-        .map(|team| team.id.clone())
-        .collect();
+/// The login's synced teams (#EXP-2782: never a Local desktop's, which
+/// would shut the login's peers out of the node); `None` = not in memory.
+fn synced_team_ids(cx: &App) -> Option<Vec<String>> {
+    let mut ids: Vec<String> = crate::queries::login_rows(cx)?.teams.read(cx).iter().map(|team| team.id.clone()).collect();
     ids.sort();
-    ids
+    Some(ids)
+}
+
+/// The allowlist's teams as the login's rows have them now.
+fn teams_changed(cx: &mut App) {
+    let Some(ids) = synced_team_ids(cx) else { return };
+    let Some(installs) = cx.try_global::<EnetInstalls>() else { return };
+    let mut current = installs.team_ids.lock().unwrap_or_else(|p| p.into_inner());
+    if *current != ids {
+        *current = ids;
+        drop(current);
+        for node in installs.by_account.values() {
+            node.refresh();
+        }
+    }
 }
 
 fn installs(cx: &mut App) -> &mut EnetInstalls {
     if !cx.has_global::<EnetInstalls>() {
-        let teams = Store::global(cx).collections().teams.clone();
-        let subscription = cx.observe(&teams, |_, cx| {
-            let ids = synced_team_ids(cx);
-            let Some(installs) = cx.try_global::<EnetInstalls>() else {
-                return;
-            };
-            let mut current = installs.team_ids.lock().unwrap_or_else(|p| p.into_inner());
-            if *current != ids {
-                *current = ids;
-                drop(current);
-                for node in installs.by_account.values() {
-                    node.refresh();
-                }
-            }
-        });
-        let team_ids = Arc::new(Mutex::new(synced_team_ids(cx)));
+        let store = Store::global(cx).clone();
+        let teams = [store.collections().teams.clone(), store.beside_rows().teams.clone()];
+        let subscriptions = teams.map(|teams| cx.observe(&teams, |_, cx| teams_changed(cx)));
+        let team_ids = Arc::new(Mutex::new(synced_team_ids(cx).unwrap_or_default()));
         cx.set_global(EnetInstalls {
             by_account: HashMap::new(),
             team_ids,
-            _teams: Some(subscription),
+            _teams: subscriptions,
             watching: false,
             transfers: None,
         });
@@ -85,6 +83,7 @@ pub fn start(account: &api::Account, cx: &mut App) {
     };
     let auth = AuthContext::global(cx).clone();
     let rows = Store::global(cx).manager();
+    let teams = synced_team_ids(cx).unwrap_or_default();
     let own_rows = Arc::clone(&rows);
     let state = installs(cx);
     if let Some(node) = state.by_account.get(&account.id) {
@@ -97,6 +96,7 @@ pub fn start(account: &api::Account, cx: &mut App) {
         other.stop();
     }
     let team_ids = Arc::clone(&state.team_ids);
+    *team_ids.lock().unwrap_or_else(|p| p.into_inner()) = teams;
     let trpc = Arc::new(api::TrpcClient::new(
         &account.instance_url,
         auth.auth.token_provider(&account.id),
@@ -252,8 +252,10 @@ pub fn stop(account_id: &str, cx: &mut App) -> Option<InstallNode> {
     Some(node)
 }
 
-/// EXP-1459: the running node of the account the store syncs (the writer
-/// wraps a new root's key through it).
+/// EXP-1459: the running node of the account the app SHOWS (the writer
+/// wraps a new root's key through it, a session view dials through it).
+/// `None` on a Local desktop: its chats are clear and its runs are here;
+/// the login's node runs on ([`node`]).
 pub fn active_node(cx: &App) -> Option<InstallNode> {
     let account = crate::queries::active_account(cx)?;
     cx.try_global::<EnetInstalls>()?.by_account.get(&account.id).cloned()

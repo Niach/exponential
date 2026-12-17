@@ -15,7 +15,8 @@
   },
   "store": {
     "webpQuality": 80,
-    "encodePercent": 1
+    "encodePercent": 1,
+    "maxBytes": 134217728
   },
   "retentionMs": 600000,
   "tool": {

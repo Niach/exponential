@@ -83,7 +83,9 @@ struct Watched {
 /// the entity with the session host.
 #[cfg(feature = "gpui")]
 pub struct KillWatch {
-    sessions: Entity<Collection<SessionRow>>,
+    /// The shown account's rows and, #EXP-2782, the login's kept beside a
+    /// Local desktop.
+    sessions: [Entity<Collection<SessionRow>>; 2],
     watched: HashMap<String, Watched>,
 }
 
@@ -92,12 +94,14 @@ impl KillWatch {
     /// Subscribe to the store's `sessions` collection. The observer lives as
     /// long as the entity (subscription detached into the app).
     pub fn install(store: &Store, cx: &mut App) -> Entity<KillWatch> {
-        let sessions = store.collections().sessions.clone();
+        let sessions = [store.collections().sessions.clone(), store.beside_rows().sessions.clone()];
         cx.new(|cx: &mut Context<KillWatch>| {
-            cx.observe(&sessions, |watch: &mut KillWatch, sessions, cx| {
-                watch.sweep(&sessions, cx);
-            })
-            .detach();
+            for sessions in &sessions {
+                cx.observe(sessions, |watch: &mut KillWatch, sessions, cx| {
+                    watch.sweep(&sessions, cx);
+                })
+                .detach();
+            }
             KillWatch {
                 sessions,
                 watched: HashMap::new(),
@@ -118,10 +122,10 @@ impl KillWatch {
         cx: &Context<Self>,
     ) {
         let session_id = session_id.into();
-        let already_ended = session_row_fires_kill(
-            self.sessions.read(cx).get(&session_id),
-            own_device_id.as_deref(),
-        );
+        let already_ended = self
+            .sessions
+            .iter()
+            .any(|sessions| session_row_fires_kill(sessions.read(cx).get(&session_id), own_device_id.as_deref()));
         if already_ended {
             log::info!("kill-watch: session {session_id} already ended at register");
             on_ended(EndedFacts::default());

@@ -56,8 +56,18 @@ class McpSettingsViewModel @Inject constructor(
     private val servers: McpServersApi,
     private val api: McpSettingsApi,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+    /** #EXP-2782: the viewer's instanceUrl on this screen's server. */
+    private val screenInstanceUrl: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenInstanceUrl(auth, screenAccountId)
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     /** #EXP-2109: the team this screen shows ([screenTeamFlow]; no active team). */
     private val screenTeam: StateFlow<String?> =
@@ -68,7 +78,7 @@ class McpSettingsViewModel @Inject constructor(
         .flatMapLatest { (db, team) ->
             if (db == null || team == null) flowOf(emptyList()) else db.teamMemberDao().observeByTeam(team)
         }
-        .combine(auth.userId) { members, userId ->
+        .combine(screenUserId) { members, userId ->
             userId != null && members.firstOrNull { it.userId == userId }?.role == DomainContract.teamRoleOwner
         }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
@@ -81,7 +91,7 @@ class McpSettingsViewModel @Inject constructor(
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** The instance origin the built-in rows' URLs start with. */
-    val instanceUrl: StateFlow<String?> = auth.instanceUrl
+    val instanceUrl: StateFlow<String?> = screenInstanceUrl
 
     private val _tools = MutableStateFlow<Map<String, McpToolsLoad>>(emptyMap())
     /** Per team server id: its listed tools (fetched on the row's first open). */
@@ -114,7 +124,7 @@ class McpSettingsViewModel @Inject constructor(
     }
 
     private fun ids(): Pair<String, String>? {
-        val account = auth.activeAccountId.value ?: return null
+        val account = screenAccountId.value ?: return null
         val team = screenTeam.value ?: return null
         return account to team
     }
@@ -164,7 +174,7 @@ class McpSettingsViewModel @Inject constructor(
 
     /** Owners pick a member's level; optimistic, rolled back on a refusal. */
     fun setLevel(appId: String, userId: String, level: String) {
-        val account = auth.activeAccountId.value ?: return
+        val account = screenAccountId.value ?: return
         val before = _access.value ?: return
         _access.value = before.copy(
             rows = before.rows.map { if (it.userId == userId) it.copy(levels = it.levels + (appId to level)) else it },
@@ -219,7 +229,7 @@ class McpSettingsViewModel @Inject constructor(
     /** An open row's tools: fetched once (the server caches 5 minutes);
      *  [force] = the failure line's Retry. */
     fun loadTools(serverId: String, force: Boolean = false) {
-        val account = auth.activeAccountId.value ?: return
+        val account = screenAccountId.value ?: return
         val now = _tools.value[serverId]
         if (now is McpToolsLoad.Loading || (now != null && !force)) return
         _tools.value = _tools.value + (serverId to McpToolsLoad.Loading)
@@ -242,7 +252,7 @@ class McpSettingsViewModel @Inject constructor(
     /** The web page's connect deep link: `?connect=<serverId>` runs the
      *  OAuth (or Set key) flow there, where the provider's consent lives. */
     fun connectUrl(server: McpServerListRow): String? {
-        val origin = auth.instanceUrl.value?.trimEnd('/') ?: return null
+        val origin = screenInstanceUrl.value?.trimEnd('/') ?: return null
         val slug = teamSlug.value ?: return null
         return "$origin/t/$slug/settings/mcp?connect=${server.id}"
     }

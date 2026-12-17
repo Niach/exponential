@@ -503,7 +503,7 @@ final class IssueDraftViewModel {
             self.teams = teams.filter { offered.contains($0.id) }
             issueRecents = ScopeRecents.read(accountId: accountId, surface: .issue)
             if openedScope == nil, resolvedBoard, !reopened, parentId == nil, chatId == nil {
-                let me = deps.auth.userId
+                let me = deps.auth.userId(forAccountId: accountId)
                 let activity = (try? await pool.read { db in try ScopeWorld.activity(db, userId: me) }) ?? [:]
                 let opened = ScopePicker.resolveDefault(
                     world: ScopeWorld.world(teams: self.teams, boards: boards, activity: activity),
@@ -592,8 +592,8 @@ final class IssueDraftViewModel {
             },
             permissions: await TeamPermissions.resolve(
                 team: team,
-                currentUserId: deps.auth.userId,
-                isAdmin: deps.auth.isAdmin,
+                currentUserId: deps.auth.userId(forAccountId: accountId),
+                isAdmin: deps.auth.isAdmin(forAccountId: accountId),
                 dbPool: pool
             )
         )

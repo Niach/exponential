@@ -67,7 +67,7 @@ struct ComposerPlusMenu: View {
             computerUsePick: temporary || model.agentComputerUse != nil,
             prompts: !model.prompts.isEmpty,
             // #EXP-1715: the agent row picks the viewer's own Assistant.
-            assistant: model.teamsPick != nil,
+            assistant: model.toMyAssistant,
             // #EXP-2263: the Teams pick left the "+" for the scope pill.
             teams: false,
             // #EXP-2772: a published design system, never a phone's local.

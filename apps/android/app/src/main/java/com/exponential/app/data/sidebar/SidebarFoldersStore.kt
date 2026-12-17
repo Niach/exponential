@@ -52,7 +52,7 @@ class SidebarFoldersStore @Inject constructor(
     private val api: SidebarLayoutApi,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val holder = holder
 
     /** Every stored expanded flag, read eagerly so a sheet opens folded right. */
     val openFlags: StateFlow<Map<String, Boolean>> = context.sidebarFolderDataStore.data
@@ -60,8 +60,9 @@ class SidebarFoldersStore @Inject constructor(
         .stateIn(scope, SharingStarted.Eagerly, emptyMap())
 
     /** The section's layout rows in [teamId]. */
+    /** #EXP-2782: whichever signed-in server holds the team (no active account). */
     fun entries(teamId: String, section: String): Flow<List<SidebarFolders.Entry>> =
-        dbFlow.scopedQuery(emptyList<SidebarLayoutEntity>()) { it.sidebarLayoutDao().observe(teamId, section) }
+        com.exponential.app.data.db.allAccountsQuery(auth, holder) { it.sidebarLayoutDao().observe(teamId, section) }
             .map { rows -> rows.map(SidebarLayoutEntity::toEntry) }
 
     private class Pending(
@@ -76,7 +77,7 @@ class SidebarFoldersStore @Inject constructor(
     private val writes = Mutex()
 
     private val syncedByTeam: Flow<Map<String, List<SidebarFolders.Entry>>> =
-        dbFlow.scopedQuery(emptyList<SidebarLayoutEntity>()) { it.sidebarLayoutDao().observeSection(SidebarTree.SECTION) }
+        com.exponential.app.data.db.allAccountsQuery(auth, holder) { it.sidebarLayoutDao().observeSection(SidebarTree.SECTION) }
             .map { rows -> rows.groupBy({ it.teamId }, SidebarLayoutEntity::toEntry) }
 
     /** Every team's mixed list ([SidebarTree.SECTION]), the writes in flight applied. */
@@ -85,7 +86,7 @@ class SidebarFoldersStore @Inject constructor(
     }
 
     private suspend fun write(op: Pending, send: suspend (accountId: String) -> Unit) {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = com.exponential.app.data.db.teamAccount(auth, holder, op.teamId) ?: auth.defaultAccountId.value ?: return
         pending.update { it + op }
         try {
             writes.withLock { send(accountId) }

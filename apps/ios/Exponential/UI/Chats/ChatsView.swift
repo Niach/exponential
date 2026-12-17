@@ -23,6 +23,11 @@ import SwiftUI
 struct ChatsView: View {
     /// #EXP-1388: `.archived` = the pushed Archived page.
     var view: Chats.ChatListView = .list
+    /// #EXP-2782: another signed-in server's rows inside the list (no
+    /// header, scroll or selection of its own; its server's name over them,
+    /// every row opening in that server's account: the view sits in
+    /// `accountScope`).
+    var embedded = false
 
     @Environment(AppDependencies.self) private var deps
     @Environment(\.motion) private var motion
@@ -32,6 +37,10 @@ struct ChatsView: View {
     @Environment(\.accountId) private var accountId
     @Environment(\.pushRoute) private var pushRoute
     @Environment(\.toaster) private var toaster
+    @Environment(\.accountScopes) private var scopes
+
+    /// The signed-in user on this list's server.
+    private var me: String? { deps.auth.userId(forAccountId: accountId) }
 
     /// The teams the viewer owns.
     @State private var ownedTeams = Set<String>()
@@ -48,6 +57,39 @@ struct ChatsView: View {
     @State private var deleteSelection: [String]?
 
     var body: some View {
+        if embedded { embeddedBody } else { pageBody }
+    }
+
+    /// #EXP-2782: another server's block: its name, then its rows; nothing
+    /// while it lists nothing.
+    @ViewBuilder
+    private var embeddedBody: some View {
+        let list = list
+        let empty = list.rows.isEmpty && agentRows.isEmpty && appRows.isEmpty && list.archived == 0 && needsYouTotal == 0
+        VStack(alignment: .leading, spacing: 0) {
+            if lists.loaded, !empty {
+                ServerSectionHeader(accountId: accountId)
+                rows
+            }
+        }
+        .sheet(item: $menu, onDismiss: runPendingPick) { target in
+            ChatMenuSheet(title: target.title, entries: target.entries) { entry in
+                pendingPick = (target, entry)
+                menu = nil
+            }
+        }
+        .chatDeleteConfirm(target: $deleteTarget) { rootId in actions.delete(rootId: rootId) }
+        .task(id: accountId) { await observeOwned() }
+        .task(id: "assistant/\(accountId)") { await AssistantEnsure.run(deps, accountId: accountId, teamId: nil) }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                now = Date()
+            }
+        }
+    }
+
+    private var pageBody: some View {
         ZStack {
             AppBackground()
             // #EXP-2553: asks the model for this view's list (one it does not
@@ -131,20 +173,26 @@ struct ChatsView: View {
 
     // MARK: - List
 
-    private var list: Chats.ChatList {
+    private var list: Chats.ChatList { Self.list(lists, view: view, now: now) }
+
+    private static func list(_ lists: SessionListsModel, view: Chats.ChatListView, now: Date) -> Chats.ChatList {
         lists.chatList(view: view, now: now, utcOffsetMinutes: TimeZone.current.secondsFromGMT(for: now) / 60)
     }
 
     /// S-3: the AGENTS section pinned on top (`agentChatRows`). #EXP-1849
     /// (`sidebarAgents`): an app's agent has no row here; its chat IS the
     /// app row.
-    private var agentRows: [Chats.AgentChatRow] {
+    private var agentRows: [Chats.AgentChatRow] { Self.agentRows(lists, me: me, view: view, now: now) }
+
+    private static func agentRows(
+        _ lists: SessionListsModel, me: String?, view: Chats.ChatListView, now: Date
+    ) -> [Chats.AgentChatRow] {
         Chats.agentChatRows(
             agents: Chats.chatAgents(lists.listedAgents, apps: lists.appsByTeam.values.flatMap { $0 }),
             sessions: lists.sessions,
             messages: lists.chatMessages,
             reads: lists.reads,
-            me: deps.auth.userId,
+            me: me,
             members: lists.memberNames,
             view: view,
             now: Self.iso.string(from: now),
@@ -154,13 +202,17 @@ struct ChatsView: View {
 
     /// #EXP-1733: the APPS section between the Agents and the sections
     /// (`appChatRows`): every team's live apps; none on Archived.
-    private var appRows: [Chats.AppChatRow] {
+    private var appRows: [Chats.AppChatRow] { Self.appRows(lists, me: me, view: view, now: now) }
+
+    private static func appRows(
+        _ lists: SessionListsModel, me: String?, view: Chats.ChatListView, now: Date
+    ) -> [Chats.AppChatRow] {
         Chats.appChatRows(
             apps: lists.appsByTeam.values.flatMap { $0 },
             sessions: lists.sessions,
             messages: lists.chatMessages,
             reads: lists.reads,
-            me: deps.auth.userId,
+            me: me,
             members: lists.memberNames,
             view: view,
             now: Self.iso.string(from: now),
@@ -174,19 +226,49 @@ struct ChatsView: View {
         view == .archived ? list.rows : Chats.chatSections(list.rows).flatMap(\.rows)
     }
 
-    @ViewBuilder
+    /// The Needs you entry's count (none on Archived). #EXP-2782: ONE entry
+    /// over every signed-in server (the page lists them all); another
+    /// server's block has none.
+    private var needsYouTotal: Int {
+        guard view == .list, !embedded else { return 0 }
+        return NavBadges.appIconBadge([
+            lists.needsYouCounts(me: me, now: now, installs: deps.installTrust.snapshot(accountId).waitingRows).total,
+        ] + (scopes?.others ?? []).map { models in
+            models.sessionLists.needsYouCounts(
+                me: deps.auth.userId(forAccountId: models.accountId), now: now,
+                installs: deps.installTrust.snapshot(models.accountId).waitingRows
+            ).total
+        })
+    }
+
     private var content: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                rows
+                // #EXP-2782: every other signed-in server's chats follow
+                // (no switch: a row opens in its own account).
+                if view == .list {
+                    ForEach(scopes?.others ?? [], id: \.accountId) { models in
+                        ChatsView(embedded: true)
+                            .accountScope(models.accountId)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
+        }
+        .scrollContentBackground(.hidden)
+        .bulkBarInset(selectionActive)
+    }
+
+    /// The list's rows (the page's, or another server's block).
+    @ViewBuilder
+    private var rows: some View {
         let list = list
         let agentRows = agentRows
         let appRows = appRows
         let archivedEntry = view == .list && list.archived > 0
-        let needsYouCount = view == .list
-            ? lists.needsYouCounts(
-                me: deps.auth.userId, now: now, installs: deps.installTrust.snapshot(accountId).waitingRows
-            ).total
-            : 0
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
+        let needsYouCount = needsYouTotal
                 // #FEED-191 (needs-you.json THE ENTRY): the first row; none = no row.
                 if needsYouCount > 0 {
                     NeedsYouEntryRow(count: needsYouCount)
@@ -207,7 +289,7 @@ struct ChatsView: View {
                         appChatRow(row)
                     }
                 }
-                if list.rows.isEmpty, agentRows.isEmpty, appRows.isEmpty, !archivedEntry {
+                if list.rows.isEmpty, agentRows.isEmpty, appRows.isEmpty, !archivedEntry, !embedded {
                     Group {
                         if view == .archived {
                             EmptyState(title: Chats.Copy.Archived.empty, icon: AppIcons.uiArchive)
@@ -239,12 +321,6 @@ struct ChatsView: View {
                         archivedRow(list.archived)
                     }
                 }
-            }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 16)
-        }
-        .scrollContentBackground(.hidden)
-        .bulkBarInset(selectionActive)
     }
 
     /// #EXP-1388 THE ARCHIVED ENTRY: first under the Chats header.
@@ -374,7 +450,8 @@ struct ChatsView: View {
                     pushRoute(.chat(accountId: accountId, chatId: row.sessionId))
                 }
             },
-            onLongPress: { enterSelection(with: row.sessionId) }
+            // #EXP-2782: another server's block has no selection bar.
+            onLongPress: { if !embedded { enterSelection(with: row.sessionId) } }
         )
         .accessibilityIdentifier(Chats.TestIds.chatRow)
     }
@@ -426,25 +503,48 @@ struct ChatsView: View {
     /// #EXP-2666 (chats.json MARK ALL READ): the conversations of every
     /// listed row (chats, then agent and app rows) holding unread replies;
     /// none on Archived.
-    private var markAllIds: [String] {
-        let rows = list.rows.map { Chats.MarkAllRow(sessionId: $0.sessionId, unreadCount: $0.unreadCount) }
-            + agentRows.map { Chats.MarkAllRow(sessionId: $0.sessionId, unreadCount: $0.unreadCount) }
-            + appRows.map { Chats.MarkAllRow(sessionId: $0.sessionId, unreadCount: $0.unreadCount) }
+    private var markAllIds: [String] { Self.markAllIds(lists, me: me, view: view, now: now) }
+
+    private static func markAllIds(_ lists: SessionListsModel, me: String?, view: Chats.ChatListView, now: Date) -> [String] {
+        let rows = list(lists, view: view, now: now).rows
+            .map { Chats.MarkAllRow(sessionId: $0.sessionId, unreadCount: $0.unreadCount) }
+            + agentRows(lists, me: me, view: view, now: now)
+            .map { Chats.MarkAllRow(sessionId: $0.sessionId, unreadCount: $0.unreadCount) }
+            + appRows(lists, me: me, view: view, now: now)
+            .map { Chats.MarkAllRow(sessionId: $0.sessionId, unreadCount: $0.unreadCount) }
         return Chats.chatsMarkAllRead(rows: rows, view: view)
     }
 
+    /// #EXP-2782: every other signed-in server's listed ids (the list shows
+    /// their rows too), by account; none on Archived.
+    private var otherMarkAllIds: [(accountId: String, ids: [String])] {
+        guard view == .list else { return [] }
+        return (scopes?.others ?? []).compactMap { models in
+            let ids = Self.markAllIds(
+                models.sessionLists, me: deps.auth.userId(forAccountId: models.accountId), view: view, now: now
+            )
+            return ids.isEmpty ? nil : (models.accountId, ids)
+        }
+    }
+
     /// The header's `page` circle: the selection's Mark read over
-    /// `markAllIds` (sessions.setRead, 200-id batches; its failure toast).
+    /// `markAllIds` (sessions.setRead, 200-id batches; its failure toast),
+    /// every signed-in server's in its own account.
     private var markAllButton: AnyView? {
         let ids = markAllIds
-        guard !ids.isEmpty else { return nil }
+        let others = otherMarkAllIds
+        guard !ids.isEmpty || !others.isEmpty else { return nil }
         return AnyView(
             HeaderCircleButton(
                 icon: AppIcons.notificationMarkRead,
                 label: Chats.Copy.Selection.markAllRead,
                 identifier: "chats-mark-all-read"
             ) {
-                actions.run(Chats.ChatSelectionItem(action: .markRead, sessionIds: ids))
+                if !ids.isEmpty { actions.run(Chats.ChatSelectionItem(action: .markRead, sessionIds: ids)) }
+                for other in others {
+                    ChatActions(deps: deps, accountId: other.accountId, toaster: toaster)
+                        .run(Chats.ChatSelectionItem(action: .markRead, sessionIds: other.ids))
+                }
             }
         )
     }
@@ -463,7 +563,7 @@ struct ChatsView: View {
 
     /// The viewer started the chat.
     private func isStarter(_ rootId: String) -> Bool {
-        lists.rootStarter[rootId] != nil && lists.rootStarter[rootId] == deps.auth.userId
+        lists.rootStarter[rootId] != nil && lists.rootStarter[rootId] == me
     }
 
     /// web `canSteerSession`: a shared chat, or the viewer's own; anyone
@@ -532,7 +632,7 @@ struct ChatsView: View {
 
     /// Owners own the destructive surface (`resolveTeamAccess`).
     private func observeOwned() async {
-        guard let pool = try? deps.db.pool(forAccountId: accountId), let userId = deps.auth.userId else {
+        guard let pool = try? deps.db.pool(forAccountId: accountId), let userId = me else {
             ownedTeams = []
             return
         }

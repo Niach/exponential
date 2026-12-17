@@ -137,6 +137,19 @@ describe.skipIf(!ready.ok)(`MCP repositories configure_ci (real db)`, () => {
     expect(await configOf(repositoryId)).toEqual({ enabled: true, requiredChecks: [] })
   })
 
+  it(`maxRunning caps the repository's running jobs; 0 removes the cap (#EXP-2377)`, async () => {
+    const owner = await user()
+    const teamId = await team(owner)
+    const repositoryId = await repo(teamId)
+    const call = writeTool(owner)
+    expect(payload(await call({ op: `configure_ci`, repositoryId, enabled: true, maxRunning: 1 })).config).toEqual({ enabled: true, maxRunning: 1 })
+    expect((await logged(teamId))[0]!.payload).toMatchObject({ repositoryId, maxRunning: 1 })
+    payload(await call({ op: `configure_ci`, repositoryId, enabled: true }))
+    expect(await configOf(repositoryId)).toEqual({ enabled: true, maxRunning: 1 })
+    payload(await call({ op: `configure_ci`, repositoryId, enabled: true, maxRunning: 0 }))
+    expect(await configOf(repositoryId)).toEqual({ enabled: true })
+  })
+
   it(`the member who shared the repository may switch it`, async () => {
     const owner = await user()
     const sharer = await user()

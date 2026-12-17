@@ -139,6 +139,13 @@ export function teamFilterPick(current: TeamFilter, pick: string, teamIds: reado
   return ordered.length === 0 || ordered.length === teamIds.length ? `all` : ordered
 }
 
+/** #EXP-2782: the team filter shows only where it changes something: the
+ *  issue tab and a device tab (a plain chat), with more than one team. The
+ *  Assistant and a team agent have no team scope. */
+export function teamFilterShown(input: { kind: ComposerTabKind; teamCount: number }): boolean {
+  return input.kind !== `agent` && input.teamCount > 1
+}
+
 /** The filter's trigger label. */
 export function teamFilterLabel(current: TeamFilter, teams: readonly { id: string; name: string }[]): string {
   if (current === `all`) return fixture.copy.allTeams

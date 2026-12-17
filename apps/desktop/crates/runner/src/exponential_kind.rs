@@ -73,6 +73,14 @@ impl Kind for ExponentialKind {
         a.get(ACCOUNT_ID).is_some() && a.get(ACCOUNT_ID) == b.get(ACCOUNT_ID)
     }
 
+    fn may_be_root(&self) -> bool {
+        true
+    }
+
+    fn updates_runner(&self) -> bool {
+        true
+    }
+
     fn describe(&self, entry: &Entry) -> String {
         let email = entry.config_str("email").unwrap_or("?");
         let instance = entry.config_str("instanceUrl").unwrap_or("?");

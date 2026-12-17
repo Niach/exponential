@@ -5,8 +5,8 @@
 //! The rule is [`domain::app_link::link_open_outcome`]: not a member of the
 //! link's team = home + `copy.noAccess`; a page with no screen here = the
 //! browser at its absolute URL; missing or unreadable = the screen's own
-//! not-found state, else `copy.noAccess`; found in another of the viewer's
-//! teams = switch without asking, then open.
+//! not-found state, else `copy.noAccess`; found = it opens wherever it
+//! lives (#EXP-2782: no active team, never a switch).
 
 use std::rc::Rc;
 
@@ -279,23 +279,17 @@ fn open_in_app(link: AppLink, url: Option<String>, window: &mut Window, cx: &mut
     let target = resolve(&link, team_id.as_deref(), cx);
     // #EXP-2270 (issue-move.json OLD LINKS): a moved issue opens where it is
     // now, also under a team this viewer is not in.
-    let (member, team_id, target) = match (&target, moved_issue(&link, team_id.as_deref(), cx)) {
-        (Target::NotFound(_), Some((issue_id, board_id, team_id))) => {
-            (true, Some(team_id), Target::Found(Landing::Issue { issue_id, board_id }))
-        }
-        _ => (member, team_id, target),
+    let (member, target) = match (&target, moved_issue(&link, team_id.as_deref(), cx)) {
+        (Target::NotFound(_), Some((issue_id, board_id, _))) => (true, Target::Found(Landing::Issue { issue_id, board_id })),
+        _ => (member, target),
     };
     let (found, web_only) = match &target {
         Target::Found(_) => (true, false),
         Target::NotFound(_) => (false, false),
         Target::WebOnly => (true, true),
     };
-    let active_team = match team_id.as_deref() {
-        Some(team_id) => navigation::nav_for_window_id(window.window_handle().window_id(), cx)
-            .is_none_or(|nav| navigation::screen_team_id(&nav, cx).as_deref() == Some(team_id)),
-        None => true,
-    };
-    match (link_open_outcome(member, active_team, found, web_only), target) {
+    // #EXP-2782: no active team: a readable link opens wherever it lives.
+    match (link_open_outcome(member, found, web_only), target) {
         (LinkOpenOutcome::NoAccess, _) => {
             no_access(window, cx);
             navigation::navigate(window, cx, Screen::Home);
@@ -304,11 +298,10 @@ fn open_in_app(link: AppLink, url: Option<String>, window: &mut Window, cx: &mut
             Some(url) => crate::markdown::open_link_href(&url),
             None => log::info!("link has no absolute url: {link:?}"),
         },
-        (LinkOpenOutcome::NotFound, Target::NotFound(Some(landing))) => land_held(None, landing, window, cx),
+        (LinkOpenOutcome::NotFound, Target::NotFound(Some(landing))) => land_held(landing, window, cx),
         (LinkOpenOutcome::NotFound, _) => no_access(window, cx),
-        (LinkOpenOutcome::Open, Target::Found(landing)) => land_held(None, landing, window, cx),
-        (LinkOpenOutcome::SwitchTeam, Target::Found(landing)) => land_held(team_id, landing, window, cx),
-        (LinkOpenOutcome::Open | LinkOpenOutcome::SwitchTeam, _) => {}
+        (LinkOpenOutcome::Open, Target::Found(landing)) => land_held(landing, window, cx),
+        (LinkOpenOutcome::Open, _) => {}
     }
 }
 
@@ -527,13 +520,8 @@ fn app_target(app_slug: &str, team_id: &str, landing: impl FnOnce(String) -> Lan
 
 /// One held move on a New issue page (EXP-1212): the switch and the landing
 /// together, or neither.
-fn land_held(switch_to: Option<String>, landing: Landing, window: &mut Window, cx: &mut App) {
-    navigation::leave_held(window, cx, None, move |window, cx| {
-        if let Some(team_id) = switch_to {
-            navigation::reveal_team(window, cx, team_id);
-        }
-        land(landing, window, cx);
-    });
+fn land_held(landing: Landing, window: &mut Window, cx: &mut App) {
+    navigation::leave_held(window, cx, None, move |window, cx| land(landing, window, cx));
 }
 
 fn land(landing: Landing, window: &mut Window, cx: &mut App) {

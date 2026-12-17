@@ -981,6 +981,8 @@ internal class DecisionDecider(
     surfaceHandle: CardSurfaceHandle?,
     private val scope: kotlinx.coroutines.CoroutineScope,
     private val context: android.content.Context,
+    /** #EXP-2782: the card's screen's server (null = the default). */
+    private val accountId: String? = null,
 ) {
     internal var model by mutableStateOf(model)
     internal var draft by mutableStateOf(draft)
@@ -1010,7 +1012,7 @@ internal class DecisionDecider(
             return
         }
         scope.launch {
-            draft.uploadAttachments(context, sessionId, thing)
+            draft.uploadAttachments(context, sessionId, thing, accountId)
                 // #EXP-2740: the drawings name their uploaded PNGs.
                 .onSuccess { ids -> send(ids, draft.annotationsJson()) }
                 .onFailure { failure ->
@@ -1117,7 +1119,8 @@ internal fun rememberDecisionDecider(
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val toaster = LocalOverlayToaster.current
-    val decider = remember(model.row.id) { DecisionDecider(model, draft, actions, surfaceHandle, scope, context) }
+    val screenAccount = com.exponential.app.data.auth.LocalScreenAccount.current
+    val decider = remember(model.row.id, screenAccount) { DecisionDecider(model, draft, actions, surfaceHandle, scope, context, screenAccount) }
     decider.model = model
     decider.draft = draft
     decider.actions = actions

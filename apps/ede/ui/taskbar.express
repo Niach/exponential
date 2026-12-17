@@ -55,6 +55,8 @@
 # #EDE-253: the keyboard applet (keyboard@cinnamon.org) left of the network one, only with more than one
 # layout (/keyboard/show): the active layout's short label (us, de), its menu the layouts (the active one
 # checked; a pick switches: ede_keyboard_layout) and Keyboard settings.
+# #EDE-293: the device applet (applet-device.express anchored at applet_device) left of the network
+# one, once the holder's store has this device: its icon offline while the server sees it offline.
 # #EDE-239: the session area, a Cinnamon applet first on the right, before the status icons, only while
 # a session runs or waits (/sessions/count): THE IDE sidebar's Active band (uicore shell.json sessionArea
 # over the holder's `sessions`, the band's order), up to three chips (the agent mark, the title, a spinner
@@ -72,6 +74,9 @@ $/applets/sound/icon = "media-volume-up"
 $/cuTray/count = 0
 $/cuTray/shown = false
 $/cuTray/menu = []
+$/device/icon = "ui-device"
+$/device/show = false
+$/device/status = "Online"
 $/voice/dot = "none"
 $/voice/menu = []
 $/voice/show = false
@@ -122,7 +127,7 @@ window_count = Box(style={position: "absolute", top: 0, left: 0}, children=[wind
 window_count_badge = CountBadge(count=$count, tone="muted")
 notification_count = Box(style={position: "absolute", top: 0, right: 0}, children=[notification_count_badge], visible=lt(a=0, b=$notifications))
 notification_count_badge = CountBadge(count=$notifications, tone="attention")
-right = Stack(direction="horizontal", gap="xs", align="center", children=[sessions, tray, tray_entry, applet_bluetooth, needs_you, needs_you_count, cu_tray_menu, voice_tray_menu, bell, bell_count, applet_printers, applet_drives, applet_keyboard, applet_network, applet_sound, applet_battery, session, corner_bar])
+right = Stack(direction="horizontal", gap="xs", align="center", children=[sessions, tray, tray_entry, applet_bluetooth, needs_you, needs_you_count, cu_tray_menu, voice_tray_menu, bell, bell_count, applet_printers, applet_drives, applet_keyboard, applet_device_tip, applet_network, applet_sound, applet_battery, session, corner_bar])
 tray = Stack(direction="horizontal", gap="none", align="center", children=_template($/tray, tray_entry, key="service"))
 tray_entry = Box(style={display: "flex", alignItems: "center"}, children=[tray_item, tray_menu])
 tray_item = Box(style={display: "flex", alignItems: "center", justifyContent: "center", width: 34, height: 40, borderRadius: "$radius.md", ":hover": {backgroundColor: "$color.accent"}, ":pressed": {backgroundColor: "$color.accent"}}, pressable=true, children=[tray_icon], on={press: ede_tray(service=$service), auxPress: Event("ede_tray_input", {service: $service}), scroll: Event("ede_tray_input", {service: $service})}, visible=not(value=cond(if=$hasMenu, then=true, else=false)))
@@ -136,6 +141,8 @@ tray_menu_button = Box(style={display: "flex", alignItems: "center", justifyCont
 tray_menu_icon = Image(src=$icon, alt=$title, fit="contain", width=24, height=24, fallback="nav-apps")
 applet_keyboard = Menu(items=$/keyboard/items, open=$/keyboard/open, side="top", align="end", children=[applet_keyboard_button], on={select: Event("ede_keyboard_layout")}, visible=cond(if=$/keyboard/show, then=true, else=false))
 applet_keyboard_button = Button(label=$/keyboard/label, variant="ghost", size="sm")
+applet_device_tip = Tooltip(content=$/device/status, children=[applet_device], visible=cond(if=$/device/show, then=true, else=false))
+applet_device = Button(label="Exponential", icon=$/device/icon, variant="ghost", size="icon", on={press: Event("applet")}, visible=cond(if=$/device/show, then=true, else=false))
 applet_network = Button(label="Network", icon=$/applets/network/icon, variant="ghost", size="icon", on={press: Event("applet")})
 applet_sound = Button(label="Sound", icon=$/applets/sound/icon, variant="ghost", size="icon", on={press: Event("applet")})
 applet_bluetooth = Button(label="Bluetooth", icon="ede-bluetooth", variant="ghost", size="icon", on={press: Event("applet")}, visible=cond(if=$/applets/bluetooth/show, then=true, else=false))

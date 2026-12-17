@@ -60,7 +60,7 @@ fun imageBytesForSrc(context: Context, src: String): ImageBytes = ImageBytes {
         id != null -> loadTallImageBytes(context, id)
         s.startsWith("data:", ignoreCase = true) -> dataUriBytes(s)
         else -> {
-            val account = auth.activeAccountId.value ?: error("signed out")
+            val account = auth.defaultAccountId.value ?: error("signed out")
             tallImageEntryPoint(context).attachmentsApi().download(account, s)
         }
     }

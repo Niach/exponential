@@ -306,8 +306,8 @@ struct PromptSettingsPage: View {
             return
         }
         let teamId = teamId
-        let userId = deps.auth.userId
-        let isAdmin = deps.auth.isAdmin
+        let userId = deps.auth.userId(forAccountId: accountId)
+        let isAdmin = deps.auth.isAdmin(forAccountId: accountId)
         isOwner = (try? await pool.read { db in
             try TeamPermissions.resolve(
                 team: try TeamEntity.fetchOne(db, key: teamId), currentUserId: userId, isAdmin: isAdmin, db: db

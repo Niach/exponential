@@ -9,6 +9,7 @@
 //! after the space closed. Nothing of a space is listed, emitted or drawn
 //! on the person's side.
 
+pub mod a11y;
 mod close;
 pub mod control;
 pub mod frames;
@@ -211,6 +212,8 @@ pub struct AgentSpace {
     /// #EDE-266: who drives it ([`control`]), and where the person does.
     pub control: ede_protocol::SpaceControl,
     pub(crate) view: Option<ede_protocol::SpaceViewRect>,
+    /// #EDE-27: its accessibility bus's gate ([`a11y`]).
+    pub(crate) a11y: a11y::Gate,
 }
 
 impl AgentSpace {
@@ -304,8 +307,10 @@ impl Ede {
         let backend = self.display_handle.backend_handle();
         if let Some(space) = self.spaces.list.iter_mut().find(|s| s.desk.id == id) {
             space.clients.retain(|c| backend.get_client_data(c.id()).is_ok());
-            space.clients.push(client);
+            space.clients.push(client.clone());
         }
+        // #EDE-27: a protected app closes the space's accessibility bus.
+        self.space_a11y_client(id, crate::state::client_pid(&self.display_handle, &client));
     }
 
     /// A new space of `width`×`height` for `owner`: its directory and
@@ -394,7 +399,7 @@ impl Ede {
             tile_preview: Default::default(),
         };
         tracing::info!("{name}: {width}x{height} for {}", owner.as_str());
-        self.spaces.list.push(AgentSpace { id: SpaceId::new(&name).expect("space-n is a space id"), desk, owner, output, output_global, dir, listener, clients: Vec::new(), tracker, scheduled: false, pace: frames::SLOW, ticks: 0, serial: 0, last_use: None, created: std::time::Instant::now(), busy_until: None, expired_ticks: 0, sliced: false, session: session::Session::new(), software_rendering: true, browser_dirs: Vec::new(), #[cfg(feature = "xwayland")] x11: None, control: Default::default(), view: None });
+        self.spaces.list.push(AgentSpace { id: SpaceId::new(&name).expect("space-n is a space id"), desk, owner, output, output_global, dir, listener, clients: Vec::new(), tracker, scheduled: false, pace: frames::SLOW, ticks: 0, serial: 0, last_use: None, created: std::time::Instant::now(), busy_until: None, expired_ticks: 0, sliced: false, session: session::Session::new(), software_rendering: true, browser_dirs: Vec::new(), #[cfg(feature = "xwayland")] x11: None, control: Default::default(), view: None, a11y: Default::default() });
         Ok(id)
     }
 }

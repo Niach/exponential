@@ -55,7 +55,7 @@ pub use eagent::detect::{
 // EXP-1426: the probes moved to `eagent::detect`; the
 // crate-internal callers keep these paths.
 pub(crate) use eagent::detect::{
-    output_with_stdin_timeout, output_with_timeout, probe_claude_auth_status_in,
+    agent_output_with_timeout, output_with_stdin_timeout, output_with_timeout, probe_claude_auth_status_in,
     probe_codex_auth_in, PROBE_TIMEOUT,
 };
 
@@ -1006,16 +1006,7 @@ pub(crate) fn probe_profile_signed_in(
     path_env: &str,
     config_dir: &Path,
 ) -> Option<bool> {
-    let key = crate::agent_profiles::config_env_var(agent)?;
-    let config = Some((key, config_dir));
-    match agent {
-        // EXP-1533: a valid long-lived token is a sign-in without a probe.
-        CodingAgent::Claude if crate::claude_token::valid(config_dir).is_some() => Some(true),
-        CodingAgent::Claude => {
-            probe_claude_auth_status_in(program, path_env, config).map(|status| status.logged_in)
-        }
-        CodingAgent::Codex => probe_codex_auth_in(program, path_env, config),
-    }
+    eagent::accounts::profiles::probe_signed_in(agent, program, path_env, config_dir)
 }
 
 /// `<program> --version` ([`rt::check_tool`]), resolved against the

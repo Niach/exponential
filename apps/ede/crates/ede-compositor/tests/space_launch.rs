@@ -56,6 +56,11 @@ fn launched_client() {
     }
 }
 
+/// `name` on `PATH`.
+fn which(name: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(name).is_file()))
+}
+
 fn code<T: std::fmt::Debug>(reply: Result<T, Error>) -> ErrorCode {
     match reply {
         Err(Error::Failed(f)) => f.code,
@@ -146,6 +151,12 @@ fn a_launch_opens_in_its_space_with_the_spaces_own_environment_and_ends_with_it(
     assert!(Path::new(&got["GNUPGHOME"]).starts_with(&home));
     assert_eq!(std::fs::metadata(&got["SCREENDIR"]).map(|m| std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o777).unwrap(), 0o700, "screen wants its directory 0700");
     assert_ne!(got.get("DBUS_SESSION_BUS_ADDRESS").map(String::as_str), Some("unix:path=/nonexistent/persons-bus"), "the person's session bus reached the launch");
+    // #EDE-27: the space's one bus (no user manager here: its own
+    // `dbus-daemon`), and accessibility on from the start.
+    if which("dbus-daemon") && which("busctl") {
+        assert!(got.get("DBUS_SESSION_BUS_ADDRESS").is_some_and(|bus| bus.starts_with(&format!("unix:path={};", runtime.join("bus").display()))), "{:?}", got.get("DBUS_SESSION_BUS_ADDRESS"));
+    }
+    assert_eq!((got["QT_LINUX_ACCESSIBILITY_ALWAYS_ON"].as_str(), got["ACCESSIBILITY_ENABLED"].as_str()), ("1", "1"));
     // A profile of the space's own, under its home, made before the start.
     for name in PROFILE {
         let own = Path::new(&got[name]);
@@ -176,7 +187,7 @@ fn a_launch_is_refused_what_the_compositor_decides() {
     let (mut agent, _space) = agent(&h, "run-1");
     let sleep = || vec!["sleep".to_string(), "30".to_string()];
     // The names the compositor sets or drops are not the caller's.
-    for name in ["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "XDG_RUNTIME_DIR", "XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID", "DBUS_SESSION_BUS_ADDRESS", "EDE_TOKEN", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "TMUX_TMPDIR", "SCREENDIR", "GNUPGHOME", "XAUTHORITY", "VK_DRIVER_FILES", "VK_ICD_FILENAMES"] {
+    for name in ["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "XDG_RUNTIME_DIR", "XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID", "DBUS_SESSION_BUS_ADDRESS", "EDE_TOKEN", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "TMUX_TMPDIR", "SCREENDIR", "GNUPGHOME", "XAUTHORITY", "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "QT_LINUX_ACCESSIBILITY_ALWAYS_ON", "ACCESSIBILITY_ENABLED"] {
         assert_eq!(code(agent.launch(sleep(), [(name.to_string(), "x".to_string())].into(), None)), ErrorCode::Invalid, "{name}");
     }
     assert_eq!(code(agent.launch(vec![], Default::default(), None)), ErrorCode::Invalid);

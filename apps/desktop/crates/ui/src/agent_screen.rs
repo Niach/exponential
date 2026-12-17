@@ -243,9 +243,6 @@ struct FirstComposer {
     sending: bool,
     notice: Option<SharedString>,
     mention_team: Option<String>,
-    /// #EXP-1715 (composer-menu.json `teamsPick`): the Assistant's Teams
-    /// pick for the first message (`None` = every team).
-    teams_picked: crate::teams_pick::TeamsPick,
     /// #EXP-1793 (composer-menu.json `mcpPick`): the "+" › MCP servers pick
     /// for the first message (`None` = the agent's `mcpServerIds`, the
     /// seed); a pick that differs rides the send as `mcpServerIds`.
@@ -432,7 +429,6 @@ impl AgentScreenView {
                 sending: false,
                 notice: None,
                 mention_team: None,
-                teams_picked: None,
                 mcp_picked: None,
                 computer_use_picked: None,
                 draft: Default::default(),
@@ -469,13 +465,6 @@ impl AgentScreenView {
             Some(app) => app.name.clone(),
             None => self.agent.as_ref().map(agent_def_name).unwrap_or_default(),
         }
-    }
-
-    /// #EXP-1715: an agent chat with the viewer's own Assistant (the Teams
-    /// pick rides its sends).
-    fn to_assistant(&self, cx: &App) -> bool {
-        matches!(self.subject, ChannelSubject::Agent(_))
-            && self.agent.as_ref().is_some_and(|agent| crate::teams_pick::is_my_assistant(agent, cx))
     }
 
     /// #EXP-1793: the agent's team (the servers are its own team's).
@@ -596,8 +585,8 @@ impl AgentScreenView {
     /// starter read. #EXP-2079 (agent-settings.json `assistant.chatTeams`,
     /// superseding #EXP-1714's active team): the CHAT TEAMS key
     /// (`crate::chat_teams`): the agent's own team while it is synced; a
-    /// global Assistant (its personal team never syncs) reads the first
-    /// composer's Teams pick ∩ the synced teams, else all of them.
+    /// global Assistant (its personal team never syncs) reads every synced
+    /// team (#EXP-2782: no Teams pick).
     /// `send_first` keeps the agent's own team.
     fn subject_team_id(&self, cx: &App) -> Option<String> {
         match &self.app {
@@ -607,7 +596,7 @@ impl AgentScreenView {
                 if self.agent.is_none() || Store::try_global(cx).is_none() {
                     return team_id;
                 }
-                crate::chat_teams::key(team_id.as_deref(), self.first.teams_picked.as_deref(), cx)
+                crate::chat_teams::key(team_id.as_deref(), None, cx)
             }
         }
     }
@@ -1035,8 +1024,6 @@ impl AgentScreenView {
             return;
         };
         let upload_team = team_id.clone();
-        // #EXP-1715: the Assistant's first turn carries its Teams pick.
-        let scope = self.to_assistant(cx).then(|| self.first.teams_picked.clone());
         // #EXP-1793: a changed MCP servers pick rides it too.
         let mcp_ids = self.first_mcp_send();
         // #FEED-316: and its Computer use pick.
@@ -1052,7 +1039,7 @@ impl AgentScreenView {
             }
             None => {
                 let mut input = crate::chat_launch::agent_send_input(&team_id, &subject_id, text, attachment_ids);
-                input.scope_team_ids = scope.clone();
+                // #EXP-2782: never `scopeTeamIds` (the Assistant has no team scope).
                 input.mcp_server_ids = mcp_ids.clone();
                 input.computer_use = computer_use;
                 input

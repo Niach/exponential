@@ -225,13 +225,9 @@ impl ChatScreenView {
             .collect()
     }
 
-    /// A filter pick: it scopes the chat (the Assistant's teams; a plain
-    /// chat's team) and the Issue tab's team options.
+    /// A filter pick: it scopes a plain chat's team and the Issue tab's team
+    /// options (#EXP-2782: never the Assistant's; it has no team scope).
     pub(super) fn set_team_filter(&mut self, filter: TeamFilter, window: &mut Window, cx: &mut gpui::Context<Self>) {
-        self.teams_picked = match &filter {
-            TeamFilter::All => None,
-            TeamFilter::Teams(ids) => Some(ids.clone()),
-        };
         if let TeamFilter::Teams(ids) = &filter {
             if let Some(first) = ids.first().filter(|first| self.team_id.as_deref() != Some(first.as_str()) && !self.to_assistant(cx)) {
                 let pick = self.agent_pick.clone();
@@ -676,7 +672,10 @@ impl ChatScreenView {
         });
         let more = crate::new_composer::more_menu(key, crate::new_composer::more_props(&tabs.overflow, &icon, can_discard), more_pick, cx);
         let teams = self.filter_teams(cx);
-        let filter = (teams.len() > 1).then(|| {
+        // #EXP-2782 (`teamFilterShown`): the issue and device tabs only; an
+        // agent's (the Assistant's, a team agent's) has no team scope.
+        let shown = self.selected_tab(cx).is_some_and(|tab| domain::new_composer::team_filter_shown(tab.kind, teams.len()));
+        let filter = shown.then(|| {
             let view = view.clone();
             crate::new_composer::team_filter_select(
                 key,
@@ -800,7 +799,6 @@ impl ChatScreenView {
         let pill = crate::scope_pill::ScopePill {
             id: "new-composer-issue".into(),
             surface: crate::scope_pill::Surface::Issue,
-            multi: false,
             value: domain::scope_picker::ScopeValue {
                 team_id: board.as_ref().map(|board| board.team_id.clone()),
                 board_id: board.as_ref().map(|board| board.id.clone()),
@@ -812,7 +810,6 @@ impl ChatScreenView {
             flash: 0,
             host: Some(self.focus_handle.clone()),
             subtle: true,
-            multi_pick: None,
             on_pick: Rc::new(move |board_id, window, cx| {
                 if let Some(view) = view.upgrade() {
                     view.update(cx, |this, cx| this.pick_issue_board(board_id, window, cx));

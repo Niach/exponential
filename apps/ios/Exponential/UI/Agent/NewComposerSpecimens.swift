@@ -10,7 +10,8 @@ import SwiftUI
 /// device), every value THE genUI Select. `agent` = a team agent pinning its
 /// model (all read-only), `teams` = the team filter open, `context` = the +
 /// menu's Context page (a multi-pick that stays open), `plus` = the + menu
-/// at its root, #EXP-2763 the Team row first (the viewer in three teams),
+/// at its root on the DEVICE tab (#EXP-2782: an agent tab has no team
+/// filter), #EXP-2763 the Team row first (the viewer in three teams),
 /// `design` = #EXP-2772 the + on the device tab with its Design row,
 /// `account` = #EXP-2782 the device tab's Account pick open: THE account
 /// picker, each login over its usage (one with a 5h window, one week-only).
@@ -87,7 +88,11 @@ struct NewComposerSpecimens: View {
         switch kind {
         case "new-composer-issue": NewComposer.issueValue
         case "new-composer-agent": "agent:a1"
-        case "new-composer-device", "new-composer-design", "new-composer-account": NewComposer.deviceValue(Self.device.id)
+        // #EXP-2782 (`teamFilterShown`): the team filter is a device (or
+        // issue) tab's, never an agent's.
+        case "new-composer-device", "new-composer-design", "new-composer-account", "new-composer-teams",
+             "new-composer-plus":
+            NewComposer.deviceValue(Self.device.id)
         default: "agent:a0"
         }
     }
@@ -113,7 +118,7 @@ struct NewComposerSpecimens: View {
     private var sampleText: String {
         switch kind {
         case "new-composer-issue": "Profiled on a mid-range device: most of the time goes to the font load before the first frame."
-        case "new-composer-device", "new-composer-design", "new-composer-account": "Profile the launch path and move the font load off the main thread."
+        case "new-composer-device", "new-composer-design", "new-composer-account", "new-composer-plus": "Profile the launch path and move the font load off the main thread."
         case "new-composer-context": "Look at #APP-5 and #APP-10 together "
         case "new-composer-teams": ""
         default: "What blocks the iOS release this week?"
@@ -170,11 +175,18 @@ struct NewComposerSpecimens: View {
                 ComposerPlusMenuRows(
                     layout: ComposerPlusMenu.newComposerLayout(
                         ComposerMenu.composerMenuLayout(
-                            ComposerMenu.Conditions(mcp: true, skills: true, prompts: true, assistant: true, teams: true),
+                            // The device tab's + (a Temporary session on it).
+                            ComposerMenu.Conditions(
+                                temporary: true, device: true, account: true, model: true, repositories: true,
+                                mcp: true, mcpPick: true, skills: true, prompts: true
+                            ),
                             surface: .launch
                         )
                     ),
-                    teamRow: ComposerPlusMenu.TeamRow(value: NewComposer.Copy.allTeams) {}
+                    // #EXP-2782: the Team row follows `teamFilterShown` (the device
+                    // tab, three teams: `Team` · All teams ›).
+                    teamRow: NewComposer.teamFilterShown(kind: tabKind, teamCount: Self.teams.count)
+                        ? ComposerPlusMenu.TeamRow(value: NewComposer.Copy.allTeams) {} : nil
                 ) { row in
                     ComposerMenuRowLabel(row: row, label: row.label, value: nil)
                         .accessibilityIdentifier(ComposerMenu.rowTestId(row.id))

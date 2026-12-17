@@ -767,8 +767,13 @@ fn bus_answers(busctl: &Path, bus: &Path, limit: Duration) -> bool {
 }
 
 fn failed(stage: &str, reason: String) -> ! {
-    eprintln!("exponential-compositor {stage}: {reason}");
+    say(stage, &reason);
     std::process::exit(127)
+}
+
+/// What a stage process (never the compositor's thread) tells its stderr.
+pub(crate) fn say(stage: &str, what: &str) {
+    eprintln!("exponential-compositor {stage}: {what}");
 }
 
 /// `exponential-compositor space-run <run as JSON> -- argv…`: never
@@ -786,6 +791,14 @@ pub fn run_main(args: impl Iterator<Item = String>) -> ! {
     if let Some(bus) = &run.wait_bus {
         if !bus_answers(&run.busctl, bus, Duration::from_secs(BUS_SECONDS)) {
             failed("space-run", format!("the space's session did not start within {BUS_SECONDS} s"));
+        }
+        // #EDE-27: accessibility on before the program starts (Qt and
+        // Chromium read it once, at their start). Where AT-SPI is not
+        // installed it answers at once; the launch goes on either way.
+        let mut on = Command::new(&run.busctl);
+        on.args(super::launch::accessibility_on(&format!("unix:path={}", bus.display())));
+        if output_within(on, Duration::from_secs(6)).is_none_or(|output| !output.status.success()) {
+            say("space-run", "accessibility could not be switched on in the space (no AT-SPI here?)");
         }
     }
     // The space's first start (or its slice was taken away since): the

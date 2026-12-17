@@ -32,6 +32,8 @@ pub fn init(event_loop: &mut EventLoop<'static, Ede>, state: &mut Ede) -> Result
     );
     let _global = state.person_output_global(&output);
     output.change_current_state(Some(mode), Some(Transform::Flipped180), None, Some((0, 0).into()));
+    // #EDE-317: that flip is the GL's, not a rotation; this output does not rotate.
+    output.user_data().insert_if_missing_threadsafe(|| crate::outputs::FixedTransform);
     output.set_preferred(mode);
     state.add_output(&output);
 

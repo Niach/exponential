@@ -61,7 +61,7 @@ export {
   driveEnv,
   mintSessionToken,
   resolveBinary,
-  screenRecordingAllowed,
+  desktopCaptureAllowed,
   DEFAULT_ANCHOR_DELAY_MS,
   DEFAULT_BINARY,
   DEFAULT_PROCESS_NAME,

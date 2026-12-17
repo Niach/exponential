@@ -142,11 +142,10 @@ describe(`reconcileDeviceUsage (#FEED-304)`, () => {
     expect(profile(mac!, `098c5a75`).usage?.stale).toBe(false)
   })
 
-  it(`never crosses accounts, plans, signed-out or unmonitored logins`, () => {
+  it(`never crosses accounts, plans or unmonitored logins`, () => {
     const cases: Array<(row: ReturnType<typeof macbook>) => void> = [
       (row) => (profile(row, `b4bc56c4`).email = `someone@else.example`),
       (row) => (profile(row, `b4bc56c4`).plan = `pro`),
-      (row) => (profile(row, `b4bc56c4`).signedIn = false),
       (row) => (profile(row, `b4bc56c4`).unmonitored = true),
     ]
     for (const mutate of cases) {
@@ -156,6 +155,21 @@ describe(`reconcileDeviceUsage (#FEED-304)`, () => {
       expect(profile(mac!, `b4bc56c4`).usage?.windows?.[0]?.percent).toBe(100)
       expect(profile(mac!, `b4bc56c4`).usage?.stale).toBe(true)
     }
+  })
+
+  // #EXP-2815: the weekly limits are the account's: a signed-out login of
+  // the same account keeps showing the newest read, but never feeds one.
+  it(`a signed-out login takes the account's numbers and never gives its own`, () => {
+    const row = macbook()
+    profile(row, `b4bc56c4`).signedIn = false
+    profile(row, `b4bc56c4`).health = `signed_out`
+    const [mac] = reconcileDeviceUsage([row, mint()], NOW)
+    expect(profile(mac!, `b4bc56c4`).usage?.windows?.[0]?.percent).toBe(62)
+
+    const source = mint()
+    source.agentAccounts.claude!.profiles![0]!.signedIn = false
+    const [still] = reconcileDeviceUsage([macbook(), source], NOW)
+    expect(profile(still!, `b4bc56c4`).usage?.windows?.[0]?.percent).toBe(100)
   })
 
   it(`a clock running ahead never outranks a real read`, () => {

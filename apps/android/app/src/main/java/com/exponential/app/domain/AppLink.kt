@@ -82,7 +82,6 @@ const val LINK_NO_ACCESS = "Not found or no access"
 /** #EXP-1674: what opening a resolved in-app link does (`openCases`). */
 enum class LinkOpenOutcome(val wire: String) {
     Open("open"),
-    SwitchTeam("switchTeam"),
     NoAccess("noAccess"),
     Browser("browser"),
     NotFound("notFound"),
@@ -96,13 +95,14 @@ fun cardLinkOpens(href: String, origin: String, team: String?): Boolean =
         else -> true
     }
 
-/** #EXP-1674: the ONE open rule ×4; unreadable looks exactly like missing. */
-fun linkOpenOutcome(member: Boolean, activeTeam: Boolean, found: Boolean, webOnly: Boolean): LinkOpenOutcome = when {
+/** #EXP-1674: the ONE open rule ×4; unreadable looks exactly like missing.
+ *  #EXP-2782: no active team or account: a readable link opens wherever it
+ *  lives, on whichever signed-in server holds it. */
+fun linkOpenOutcome(member: Boolean, found: Boolean, webOnly: Boolean): LinkOpenOutcome = when {
     !member -> LinkOpenOutcome.NoAccess
     webOnly -> LinkOpenOutcome.Browser
     !found -> LinkOpenOutcome.NotFound
-    activeTeam -> LinkOpenOutcome.Open
-    else -> LinkOpenOutcome.SwitchTeam
+    else -> LinkOpenOutcome.Open
 }
 
 /** #EXP-2282 (app-link.json `sessionTeamCases`): a `session` / `plan` link's

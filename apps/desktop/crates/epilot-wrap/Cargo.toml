@@ -1,0 +1,30 @@
+[package]
+name = "epilot-wrap"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "EXP-2784: the GUI wrapper's `ui` port of a `provider` package (packages/eengine/fixtures/express-provider.json `ui`): locators resolved afresh on every call over epilot-tree's TreeBackend, strict and scoped, auto-wait inside the call's deadline, the dialog guard, health per instance, the app launched by a SpaceHost with its pinned environment. READ OPS ONLY in this round; agents get them only until #EXP-2791."
+repository = "https://github.com/Niach/exponential"
+publish = false
+
+# THE RULE: gpui-free, no Exponential app crate, builds on Linux, macOS and
+# Windows. It depends on eengine-provider (the port's contract, the worker,
+# the instance) and epilot-tree (the tree), never the other way round.
+[dependencies]
+eengine-provider = { path = "../eengine-provider", default-features = false }
+epilot-tree = { path = "../epilot-tree" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# Stopping the app gracefully (SIGTERM, wait, then the host ends it).
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = { workspace = true }
+
+[dev-dependencies]
+# In-memory envelopes for the tests (asset entries with their hashes).
+eui-core = { path = "../eui-core", default-features = false }
+
+# The live test in an agent space (`tests/space.rs`): the compositor's
+# control plane, to make a space and launch the sample app into it.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+ede-protocol = { path = "../ede-protocol" }

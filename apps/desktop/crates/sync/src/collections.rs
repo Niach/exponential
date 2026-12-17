@@ -50,6 +50,9 @@ use domain::rows::{
     EventRow, PromptRow, SkillRow, DesignSystemRow, DesignSystemVersionRow, DesignSystemDefaultRow, CiRunRow, CiJobRow, AppRow, AppVersionRow, AppRecordRow, SessionRow, Team, TeamInvite, TeamMember, User,
 };
 
+mod work_rows;
+pub use work_rows::{Beside, WorkRows};
+
 // ---------------------------------------------------------------------------
 // Session state machine (§5)
 // ---------------------------------------------------------------------------
@@ -111,6 +114,9 @@ pub struct SharedState {
     /// per-shape success reports would otherwise wake every observer on every
     /// batch.
     pub published_catching_up: bool,
+    /// #EXP-2782: the login whose work rows are kept while the store shows
+    /// a Local desktop ([`Store::keep_beside`]).
+    pub beside: Option<Beside>,
 }
 
 /// The active account's sync health, snapshot for render paths.
@@ -1520,14 +1526,19 @@ type Batch<T> = Vec<(RowKey, Option<T>)>;
 pub(crate) type Prepared = Box<dyn FnOnce(&Collections, &mut AsyncApp) + Send>;
 
 fn read_batch<T: ShapeRow>(keys: &[RowKey], sqlite: &ShapeStore) -> Option<(Batch<T>, ShapeSyncPhase)> {
+    let phase = phase_from_store(sqlite, T::spec().name);
+    Some((read_batch_with::<T>(keys, sqlite, |map| map), phase))
+}
+
+/// [`read_batch`]'s rows, each stored row through `trim` before it decodes.
+fn read_batch_with<T: ShapeRow>(keys: &[RowKey], sqlite: &ShapeStore, trim: fn(Map<String, Value>) -> Map<String, Value>) -> Batch<T> {
     let spec = T::spec();
     let _span = tracing::debug_span!("sync.read", shape = spec.name, rows = keys.len()).entered();
-    let phase = phase_from_store(sqlite, spec.name);
     let mut rows = Vec::with_capacity(keys.len());
     for key in keys {
         match sqlite.read_by_key(spec, key) {
             // Present in SQLite → it was an upsert.
-            Ok(Some(map)) => match serde_json::from_value::<T>(Value::Object(map)) {
+            Ok(Some(map)) => match serde_json::from_value::<T>(Value::Object(trim(map))) {
                 Ok(mut row) => {
                     row.open_sealed();
                     rows.push((key.clone(), Some(row)));
@@ -1539,7 +1550,7 @@ fn read_batch<T: ShapeRow>(keys: &[RowKey], sqlite: &ShapeStore) -> Option<(Batc
             Err(err) => log::warn!("[sync {}] point read failed: {err}", spec.name),
         }
     }
-    Some((rows, phase))
+    rows
 }
 
 fn commit_batch<T: ShapeRow>(entity: &Entity<Collection<T>>, batch: Batch<T>, phase: ShapeSyncPhase, up_to_date: bool, cx: &mut AsyncApp) {
@@ -1705,6 +1716,10 @@ fn reopen_rows<T: ShapeRow>(collection: &mut Collection<T>, rows: Vec<(RowKey, T
 pub struct Store {
     state: Entity<SharedState>,
     collections: Collections,
+    /// #EXP-2782: the login's work rows while the collections show a Local
+    /// desktop ([`Store::keep_beside`]); empty otherwise.
+    beside: WorkRows,
+    beside_generation: Arc<std::sync::atomic::AtomicU64>,
     manager: Arc<SyncManager>,
     /// EXP-501: CAS guard so at most one grace-expiry recheck timer is in
     /// flight (see [`Store::record_sync`]).
@@ -1741,6 +1756,7 @@ impl Store {
             published_health: SyncHealth::Ok,
             catch_up: CatchUp::default(),
             published_catching_up: false,
+            beside: None,
         });
         let collections = Collections::new(cx);
         let mut manager = SyncManager::new();
@@ -1753,6 +1769,8 @@ impl Store {
         let store = Self {
             state,
             collections,
+            beside: WorkRows::new(cx),
+            beside_generation: Arc::default(),
             manager: Arc::new(manager),
             health_recheck_pending: Arc::new(AtomicBool::new(false)),
             catch_up_recheck_pending: Arc::new(AtomicBool::new(false)),
@@ -1854,6 +1872,8 @@ impl Store {
         let account_id = config.account_id.clone();
         // #EXP-2653: the store's open (file IO, DDL) on the main thread.
         main_wait::waited("sync.open", || self.manager.start_account(config))?;
+        // #EXP-2782: the account holds the store itself again.
+        self.drop_beside(cx);
         if let Some(sqlite) = self.manager.store(&account_id) {
             self.collections.hydrate_all(&sqlite, cx);
         }
@@ -1898,6 +1918,12 @@ impl Store {
     /// EXP-1459: tree keys arrived (the key cache's change counter moved):
     /// re-open every row whose sealed content stayed closed.
     pub fn reopen_sealed(&self, cx: &mut App) {
+        // #EXP-2782: the login's, kept beside a Local desktop (its session
+        // rows carry no sealed content background work reads).
+        if let Some(sqlite) = self.beside_account(cx).and_then(|account_id| self.manager.store(&account_id)) {
+            let messages = self.beside.messages.clone();
+            cx.spawn(async move |cx| reopen_closed(&messages, &sqlite, cx).await).detach();
+        }
         let Some(account_id) = self.session(cx).account_id().map(str::to_string) else {
             return;
         };
@@ -2092,6 +2118,9 @@ impl Store {
                 // background account — stomping the in-flight sign-in with
                 // AuthExpired{wrong account} would mislabel it.
                 self.manager.stop_account(&account_id);
+                if self.beside_generation_of(&account_id, cx).is_some() {
+                    cx.update(|cx| self.drop_beside(cx));
+                }
                 self.state.update(cx, |state, cx| {
                     // EXP-501: drop the dead account's health so an offline
                     // banner can never race / shadow the login routing.
@@ -2131,6 +2160,11 @@ impl Store {
                     .state
                     .read_with(cx, |state, _| state.session.account_id().map(String::from));
                 if active.as_deref() != Some(account_id.as_str()) {
+                    // #EXP-2782: ...and the login's feed its work rows.
+                    drop(delta_span);
+                    if let (Some(generation), Some(sqlite)) = (self.beside_generation_of(&account_id, cx), self.manager.store(&account_id)) {
+                        self.apply_beside(generation, shape, keys, full_replace, up_to_date, &sqlite, cx).await;
+                    }
                     return;
                 }
                 // EXP-533: this core shape is back at head — shrink the
@@ -2175,6 +2209,9 @@ impl Store {
                     .state
                     .read_with(cx, |state, _| state.session.account_id().map(String::from));
                 if active.as_deref() != Some(account_id.as_str()) {
+                    if self.beside_generation_of(&account_id, cx).is_some() {
+                        self.beside_restarted(cx);
+                    }
                     return;
                 }
                 self.begin_catch_up(cx);

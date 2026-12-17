@@ -309,8 +309,6 @@ internal fun SessionComposer(
             },
         )
     }
-    // #EXP-1715: the viewer's Assistant's Teams pick (its row + chips).
-    val teamsPickState by viewModel.teamsPick.collectAsStateWithLifecycle()
     // #EXP-1793 (composer-menu.json `mcpPick`): an agent chat's "+" is the
     // `agent` surface, its MCP servers › = the conversation's pick.
     val agentChat by viewModel.agentChat.collectAsStateWithLifecycle()
@@ -373,15 +371,6 @@ internal fun SessionComposer(
         prompts = promptRows,
         onPickPrompt = { prompt -> viewModel.insertPrompt(prompt.id, at = promptCaret[0] to promptCaret[1]) },
         account = composerAccount,
-        teams = teamsPickState?.let { state ->
-            com.exponential.app.ui.agent.TeamsPickBinding(
-                state.teams,
-                state.picked,
-                viewModel::setTeamsPick,
-                state.own?.let { com.exponential.app.domain.TeamsPick.Owner.Root(it) } ?: com.exponential.app.domain.TeamsPick.Owner.Assistant,
-                current = state.current,
-            )
-        },
     )
 
     // Steer attach (EXP-511, wave D: ANY file, images included) — the system

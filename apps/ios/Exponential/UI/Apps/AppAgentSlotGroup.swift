@@ -135,7 +135,7 @@ struct AppAgentSlotGroup: View {
 
     private func start() async {
         allDevices = await DeviceQueries.devices(
-            db: deps.db, accountId: accountId, teamId: agent.teamId, userId: deps.auth.userId
+            db: deps.db, accountId: accountId, teamId: agent.teamId, userId: deps.auth.userId(forAccountId: accountId)
         )
         guard !seeded else { return }
         seeded = true

@@ -30,6 +30,9 @@ pub struct Screen {
     pub y: i32,
     pub width: i32,
     pub height: i32,
+    /// #EDE-318: the primary output (the taskbar's): drawn with a bar
+    /// along its bottom edge.
+    pub primary: bool,
 }
 
 impl Screen {
@@ -119,6 +122,12 @@ impl Layout {
         if !staged_dirty || !names_same {
             self.staged = self.current.clone();
             self.drag = None;
+        } else {
+            // #EDE-317/318: a staged arrangement keeps its places; a rotated
+            // screen's size and the primary follow the compositor.
+            for (staged, now) in self.staged.iter_mut().zip(&self.current) {
+                (staged.width, staged.height, staged.primary, staged.label) = (now.width, now.height, now.primary, now.label.clone());
+            }
         }
         if self.selected.as_ref().is_none_or(|n| !self.staged.iter().any(|s| &s.name == n)) {
             self.selected = self.staged.first().map(|s| s.name.clone());
@@ -316,10 +325,18 @@ impl Layout {
                 {"type": "fill", "color": if selected { "$color.secondary" } else { "$color.muted" }},
                 {"type": "stroke", "color": if selected { "$color.ring" } else { "$color.border" }, "width": if selected { 2 } else { 1 }},
             ]}));
+            if s.primary {
+                // #EDE-318: the taskbar's screen: a bar where the taskbar stands.
+                let bar = (h * 0.08).clamp(3.0, 8.0);
+                shapes.push(json!({"type": "group", "shapes": [
+                    {"type": "rect", "position": [x + w / 2.0, y + h - bar / 2.0 - 6.0], "size": [(w - 16.0).max(1.0), bar], "radius": bar / 2.0},
+                    {"type": "fill", "color": "$color.primary"},
+                ]}));
+            }
             let number = (i + 1).to_string();
             shapes.push(json!({"type": "text", "text": number, "position": [x + w / 2.0, y + h / 2.0 - 4.0], "size": (h * 0.28).clamp(16.0, 44.0), "weight": "semibold", "align": "center", "baseline": "alphabetic", "color": "$color.foreground"}));
             shapes.push(json!({"type": "text", "text": s.label, "position": [x + w / 2.0, y + h / 2.0 + 4.0], "size": 12, "align": "center", "baseline": "top", "color": "$color.mutedForeground"}));
-            screens.push(json!({"name": s.name, "number": number, "label": s.label, "selected": selected, "position": format!("{}, {}", s.x, s.y)}));
+            screens.push(json!({"name": s.name, "number": number, "label": s.label, "selected": selected, "primary": s.primary, "position": format!("{}, {}", s.x, s.y)}));
         }
         json!({
             "size": CANVAS,
@@ -375,6 +392,7 @@ mod tests {
     #[test]
     fn the_drawing_compiles_as_a_canvas() {
         let mut l = mint();
+        l.staged[0].primary = true;
         l.select("DP-1");
         let doc = l.json();
         let text = serde_json::to_string(&doc).unwrap();
@@ -414,8 +432,8 @@ mod tests {
     fn mint() -> Layout {
         let mut l = Layout::default();
         l.set_outputs(vec![
-            Screen { name: "HDMI-A-1".into(), label: "LG 4K".into(), x: 0, y: 0, width: 2560, height: 1440 },
-            Screen { name: "DP-1".into(), label: "Dell".into(), x: 2560, y: 0, width: 2560, height: 1440 },
+            Screen { name: "HDMI-A-1".into(), label: "LG 4K".into(), x: 0, y: 0, width: 2560, height: 1440, primary: false },
+            Screen { name: "DP-1".into(), label: "Dell".into(), x: 2560, y: 0, width: 2560, height: 1440, primary: false },
         ]);
         l
     }
@@ -507,9 +525,35 @@ mod tests {
         l.reset();
         assert!(!l.dirty());
         l.nudge(0, 1, false);
-        l.set_outputs(vec![Screen { name: "HDMI-A-1".into(), label: "LG 4K".into(), x: 0, y: 0, width: 2560, height: 1440 }]);
+        l.set_outputs(vec![Screen { name: "HDMI-A-1".into(), label: "LG 4K".into(), x: 0, y: 0, width: 2560, height: 1440, primary: false }]);
         assert!(!l.dirty());
         assert_eq!(l.selected(), Some("HDMI-A-1"), "the unplugged screen's selection moves on");
+    }
+
+    /// #EDE-317/318: a screen turned while an arrangement is staged takes
+    /// its new size in place; the primary one carries its taskbar bar.
+    #[test]
+    fn a_rotation_resizes_a_staged_screen_and_the_primary_is_marked() {
+        let mut l = mint();
+        let bars = |l: &Layout| l.json()["shapes"].as_array().unwrap().iter().filter(|s| s["shapes"][1]["color"] == "$color.primary").count();
+        assert_eq!(bars(&l), 0);
+        let mut screens = l.current.clone();
+        screens[0].primary = true;
+        l.set_outputs(screens);
+        assert_eq!(bars(&l), 1);
+        assert_eq!(l.json()["screens"][0]["primary"], true);
+        l.select("DP-1");
+        l.nudge(0, 1, false);
+        let turned = vec![
+            Screen { name: "HDMI-A-1".into(), label: "LG 4K".into(), x: 0, y: 0, width: 2560, height: 1440, primary: false },
+            Screen { name: "DP-1".into(), label: "Dell".into(), x: 2560, y: 0, width: 1440, height: 2560, primary: true },
+        ];
+        l.set_outputs(turned);
+        assert!(l.dirty(), "the staged place stays");
+        let dp = l.staged.iter().find(|s| s.name == "DP-1").unwrap();
+        assert_eq!((dp.width, dp.height, dp.primary), (1440, 2560, true));
+        assert_eq!(l.json()["screens"][1]["primary"], true);
+        assert_eq!(bars(&l), 1);
     }
 
     #[test]

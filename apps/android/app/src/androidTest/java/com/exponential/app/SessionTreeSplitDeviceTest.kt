@@ -54,7 +54,7 @@ class SessionTreeSplitDeviceTest {
 
     private fun sessions() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext.let { context ->
         val hooks = EntryPointAccessors.fromApplication(context, ScreenshotSessionEntryPoint::class.java)
-        hooks.databaseHolder().database(hooks.authRepository().activeAccountId.value!!).sessionDao()
+        hooks.databaseHolder().database(hooks.authRepository().defaultAccountId.value!!).sessionDao()
     }
 
     @Test

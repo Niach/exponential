@@ -58,6 +58,8 @@ internal fun SteerFileRows(
     val context = LocalContext.current
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
+    // #EXP-2782: the file lives on the screen's server (null = the default).
+    val screenAccount = com.exponential.app.data.auth.LocalScreenAccount.current
     Row(
         modifier = modifier
             .horizontalScroll(rememberScrollState())
@@ -75,7 +77,7 @@ internal fun SteerFileRows(
                         scope.launch {
                             // A failed download (401, offline) says so
                             // instead of a silent no-op tap.
-                            val local = downloadSteerFile(context, file) ?: run {
+                            val local = downloadSteerFile(context, file, screenAccount) ?: run {
                                 toaster.failedAction("download", "the file")
                                 return@launch
                             }
@@ -94,9 +96,9 @@ internal fun steerFileContentType(name: String): String {
     return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
 }
 
-private suspend fun downloadSteerFile(context: Context, file: SteerFile): File? {
+private suspend fun downloadSteerFile(context: Context, file: SteerFile, screenAccount: String?): File? {
     val points = EntryPointAccessors.fromApplication(context.applicationContext, SteerFileEntryPoint::class.java)
-    val accountId = points.authRepository().activeAccountId.value ?: return null
+    val accountId = screenAccount ?: points.authRepository().defaultAccountId.value ?: return null
     val target = File(File(File(context.cacheDir, "attachments"), file.id), sanitizeFilename(file.name))
     return try {
         withContext(Dispatchers.IO) { if (target.isFile && target.length() > 0) return@withContext target else null }

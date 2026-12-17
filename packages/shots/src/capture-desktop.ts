@@ -1,5 +1,6 @@
 /**
- * The desktop IDE capture lane (EXP-566). macOS only.
+ * The desktop IDE capture lane (EXP-566): macOS, and Linux in a hidden Xvfb
+ * (#EXP-2825, `desktop-xvfb.ts`; the same steps with X tools for macOS' own).
  *
  * The other three clients photograph themselves: Playwright drives the browser,
  * XCTest and Espresso drive the natives. The gpui desktop app has no UI-test
@@ -65,6 +66,7 @@ import {
 } from "../../../apps/web/scripts/screenshot-demo.ts"
 import sharp from "sharp"
 import { luminanceVariance } from "./encode.ts"
+import { XvfbScreen, xvfbMissing } from "./desktop-xvfb.ts"
 import { missingPlaceholder, resolveDriveValue, type DemoIds } from "./ids.ts"
 import { killChild, run, sleep, track, type Child } from "./lib/proc.ts"
 import { sessionManifestAdd } from "./lib/session-manifest.ts"
@@ -110,6 +112,8 @@ export const DEVICE_HOSTNAME = `Alex's Mac mini`
  * would otherwise land in the store.
  */
 export const SHELL_PROMPT = `alex@mac %1~ %# `
+/** The same prompt for bash, the dev shell of a Linux machine without zsh. */
+export const BASH_PROMPT = `alex@mac \\W % `
 /**
  * Quiet time AFTER the app signalled ready — the last frame of layout, not a
  * sync wait. It used to be 6s of blind sleep with the catalog pushing some
@@ -171,6 +175,69 @@ export interface CaptureDesktopResult {
   failures: number
 }
 
+/** Which screen the lane photographs on a platform (#EXP-2825). */
+export type DesktopScreenKind = `macos` | `xvfb`
+
+export function desktopScreenKind(platform: NodeJS.Platform = process.platform): DesktopScreenKind | undefined {
+  if (platform === `darwin`) return `macos`
+  // Never the person's live session: always a hidden display of our own.
+  if (platform === `linux`) return `xvfb`
+  return undefined
+}
+
+/** Can this machine take desktop captures? Checked once, in the preflight. */
+export async function desktopCaptureAllowed(
+  platform: NodeJS.Platform = process.platform
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  const kind = desktopScreenKind(platform)
+  if (kind === `macos`) return screenRecordingAllowed()
+  if (kind === `xvfb`) {
+    const missing = await xvfbMissing()
+    return missing ? { ok: false, message: missing } : { ok: true }
+  }
+  return { ok: false, message: `desktop captures need macOS (screencapture + System Events) or Linux (Xvfb)` }
+}
+
+/** The screen the app opens on and how its window is photographed. */
+interface DesktopScreen {
+  /** The environment the app starts from, before the lane's own variables. */
+  appEnv(): Record<string, string | undefined>
+  /** The app's login shell ($SHELL, also what the Tools pane prints). */
+  shell: string
+  windowRect(pid: number): Promise<string | undefined>
+  raise(pid: number): Promise<void>
+  parkPointer(rect: string): Promise<void>
+  shoot(pid: number, rect: string, out: string): Promise<void>
+  stop(): Promise<void>
+}
+
+const MAC_SCREEN: DesktopScreen = {
+  appEnv: () => process.env,
+  shell: `/bin/zsh`,
+  windowRect: macWindowRect,
+  raise: raiseWindow,
+  parkPointer,
+  shoot: shootWindow,
+  stop: async () => {},
+}
+
+async function openScreen(): Promise<DesktopScreen> {
+  if (desktopScreenKind() !== `xvfb`) return MAC_SCREEN
+  const xvfb = await XvfbScreen.start()
+  console.log(`[desktop] hidden display ${xvfb.display} (Xvfb)`)
+  const zsh = existsSync(`/bin/zsh`)
+  if (!zsh) xvfb.writeBashPrompt(BASH_PROMPT)
+  return {
+    appEnv: () => xvfb.appEnv(),
+    shell: zsh ? `/bin/zsh` : `/bin/bash`,
+    windowRect: (pid) => xvfb.windowRect(pid),
+    raise: (pid) => xvfb.raise(pid),
+    parkPointer: () => xvfb.parkPointer(),
+    shoot: (_pid, rect, out) => xvfb.shoot(rect, out),
+    stop: () => xvfb.stop(),
+  }
+}
+
 /**
  * Can this process take screenshots at all?
  *
@@ -180,12 +247,9 @@ export interface CaptureDesktopResult {
  * cheap signal, so this is checked once in preflight rather than discovered
  * forty screenshots later.
  */
-export async function screenRecordingAllowed(): Promise<
+async function screenRecordingAllowed(): Promise<
   { ok: true } | { ok: false; message: string }
 > {
-  if (process.platform !== `darwin`) {
-    return { ok: false, message: `desktop captures need macOS (screencapture + System Events)` }
-  }
   const grantMessage = [
     `macOS Screen Recording is not granted to this terminal.`,
     `  Grant it in System Settings → Privacy & Security → Screen & System Audio Recording,`,
@@ -497,8 +561,10 @@ export async function captureDesktop(
   // team-less NEWCOMER for the team sub-pages, the STARTER (owner of a
   // board-less team) for the invite and devices steps the wizard resumes at.
   const wizardTokens: Partial<Record<`newcomer` | `starter`, string>> = {}
+  let screen: DesktopScreen | undefined
 
   try {
+   screen = await openScreen()
    for (const view of views) {
     const desktop = view.desktop as DesktopCapture
     const kind = desktop.drive.kind
@@ -557,6 +623,7 @@ export async function captureDesktop(
 
     try {
       const file = await captureOne({
+        screen,
         viewId: view.id,
         binary,
         processName,
@@ -584,6 +651,7 @@ export async function captureDesktop(
     }
    }
   } finally {
+    await screen?.stop()
     // A mint failure or a stale session throws straight past the loop; without
     // this the run leaves an `exp-shots-desktop-*` dir (with a persisted
     // account in it) behind in tmp every time.
@@ -637,8 +705,7 @@ export function desktopChangelogHeadId(): string {
  * that reaches an interactive login shell's prompt from outside — `PS1` in the
  * environment is overwritten by whatever rc file runs next. Nothing else is
  * configured on purpose: the point is a shell that looks the same on every
- * machine. macOS-only, like the whole desktop lane; a non-zsh `$SHELL` simply
- * ignores it and keeps its own prompt.
+ * machine. A Linux machine without zsh gets [`BASH_PROMPT`] instead.
  */
 function makeShellRcDir(): string {
   const dir = mkdtempSync(join(tmpdir(), `exp-shots-zdotdir-`))
@@ -657,6 +724,7 @@ function makeShellRcDir(): string {
 }
 
 interface CaptureOneOptions {
+  screen: DesktopScreen
   viewId: string
   binary: string
   processName: string
@@ -690,6 +758,7 @@ interface CaptureOneOptions {
 }
 
 async function captureOne(options: CaptureOneOptions): Promise<string> {
+  const { screen } = options
   const out = rawShotPath(`desktop`, options.viewId)
   mkdirSync(dirname(out), { recursive: true })
 
@@ -706,7 +775,7 @@ async function captureOne(options: CaptureOneOptions): Promise<string> {
       Bun.spawn({
         cmd: [options.binary],
         env: {
-          ...process.env,
+          ...screen.appEnv(),
           EXP_INSTANCE_URL: options.baseUrl,
           ...(options.signedOut
             ? {}
@@ -738,7 +807,7 @@ async function captureOne(options: CaptureOneOptions): Promise<string> {
           // EXP-1654: the Tools pane's Terminal shell placeholder (and the
           // `terminal` shell, whose ZDOTDIR prompt is zsh) read $SHELL: pin
           // it, never the capture Mac's own login shell.
-          SHELL: `/bin/zsh`,
+          SHELL: screen.shell,
           ...(options.shellCwd ? { EXP_DEV_SHELL_CWD: options.shellCwd } : {}),
           ...options.driveVars,
         } as Record<string, string>,
@@ -751,7 +820,7 @@ async function captureOne(options: CaptureOneOptions): Promise<string> {
     )
 
     try {
-      const rect = await waitForWindowRect(child.pid)
+      const rect = await waitForWindowRect(screen, child.pid)
       if (!rect) {
         throw new Error(
           `no window from pid ${child.pid} (\`${options.processName}\`) within ${WINDOW_TIMEOUT_MS}ms (${describe(options.driveVars)})`
@@ -764,19 +833,19 @@ async function captureOne(options: CaptureOneOptions): Promise<string> {
       // reliably only after activation — measured at ~2s after the raise,
       // never within a 300ms grace. The second raise below is the guard
       // against something else having stolen the front in the meantime.
-      await raiseWindow(child.pid)
+      await screen.raise(child.pid)
       // Release train 2026-10-29: the shutter photographs whatever row sits
       // under the pointer HOVERED (a lit Chats / General row in every shot);
       // park it outside the window before the settle repaints.
-      await parkPointer(rect)
+      await screen.parkPointer(rect)
       await sleep(options.anchorDelayMs + (attempt === 1 ? FLAT_RETRY_EXTRA_MS : 0))
       // Raise the window right before the shutter: the `-R` fallback
       // photographs a screen RECT, so anything overlapping it would end up in
       // the store.
-      await raiseWindow(child.pid)
+      await screen.raise(child.pid)
       await sleep(300)
 
-      await shootWindow(child.pid, rect, out)
+      await screen.shoot(child.pid, rect, out)
 
       const variance = await luminanceVariance(readFileSync(out))
       if (variance < FLAT_IMAGE_STDEV) {
@@ -847,33 +916,38 @@ async function waitForReady(
   )
 }
 
+/** Poll `screen` until the app has a window; its `x,y,w,h` rect. */
+async function waitForWindowRect(screen: DesktopScreen, pid: number): Promise<string | undefined> {
+  const deadline = Date.now() + WINDOW_TIMEOUT_MS
+  while (Date.now() < deadline) {
+    const rect = await screen.windowRect(pid)
+    if (rect) return rect
+    await sleep(WINDOW_POLL_MS)
+  }
+  return undefined
+}
+
 /**
- * Poll System Events (Accessibility) until the process has a window, and return
- * its screen rect as the `x,y,w,h` string `screencapture -R` takes. Keyed by
+ * Ask System Events (Accessibility) for the process's window, and return its
+ * screen rect as the `x,y,w,h` string `screencapture -R` takes. Keyed by
  * PID, never by process name — the developer's own installed Exponential.app is
  * the same binary name, and photographing THAT window would leak their real
  * workspace into the store.
  */
-async function waitForWindowRect(pid: number): Promise<string | undefined> {
-  const deadline = Date.now() + WINDOW_TIMEOUT_MS
-  while (Date.now() < deadline) {
-    const result = await run({
-      cmd: [
-        `osascript`,
-        `-e`,
-        `tell application "System Events" to tell (first application process whose unix id is ${pid}) to get {position, size} of window 1`,
-      ],
-      timeoutMs: 10_000,
-    })
-    // "144, 109, 1440, 901" — position then size, comma-joined by osascript.
-    const parts = result.stdout.trim().split(`,`).map((part) => Number.parseInt(part.trim(), 10))
-    if (result.code === 0 && parts.length === 4 && parts.every(Number.isFinite)) {
-      const [x, y, w, h] = parts as [number, number, number, number]
-      if (w >= 200 && h >= 200) return `${x},${y},${w},${h}`
-    }
-    await sleep(WINDOW_POLL_MS)
-  }
-  return undefined
+async function macWindowRect(pid: number): Promise<string | undefined> {
+  const result = await run({
+    cmd: [
+      `osascript`,
+      `-e`,
+      `tell application "System Events" to tell (first application process whose unix id is ${pid}) to get {position, size} of window 1`,
+    ],
+    timeoutMs: 10_000,
+  })
+  // "144, 109, 1440, 901" — position then size, comma-joined by osascript.
+  const parts = result.stdout.trim().split(`,`).map((part) => Number.parseInt(part.trim(), 10))
+  if (result.code !== 0 || parts.length !== 4 || !parts.every(Number.isFinite)) return undefined
+  const [x, y, w, h] = parts as [number, number, number, number]
+  return w >= 200 && h >= 200 ? `${x},${y},${w},${h}` : undefined
 }
 
 /**
@@ -954,6 +1028,8 @@ export async function captureManual(
   viewId: string,
   options: { countdownMs?: number } = {}
 ): Promise<string> {
+  // Its frontmost window is a person's: only the Mac lane may photograph one.
+  if (desktopScreenKind() !== `macos`) throw new Error(`\`--manual\` captures need macOS`)
   const countdown = options.countdownMs ?? 3_000
   console.log(`[desktop] capturing \`${viewId}\` — bring the window to the front.`)
   for (let left = Math.ceil(countdown / 1000); left > 0; left--) {
@@ -973,7 +1049,7 @@ export async function captureManual(
   if (!owner || !Number.isFinite(pid)) {
     throw new Error(`could not determine the frontmost application`)
   }
-  const rect = await waitForWindowRect(pid)
+  const rect = await waitForWindowRect(MAC_SCREEN, pid)
   if (!rect) throw new Error(`\`${owner}\` has no capturable window`)
 
   const out = rawShotPath(`desktop`, viewId)
@@ -1129,7 +1205,7 @@ if (import.meta.main) {
     await captureManual(manual)
   } else {
     const { fetchDemoIds } = await import(`./ids.ts`)
-    const allowed = await screenRecordingAllowed()
+    const allowed = await desktopCaptureAllowed()
     if (!allowed.ok) {
       console.error(allowed.message)
       process.exit(1)

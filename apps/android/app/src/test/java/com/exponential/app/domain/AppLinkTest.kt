@@ -109,7 +109,7 @@ class AppLinkTest {
             assertEquals(
                 case.getValue("name").jsonPrimitive.content,
                 case.getValue("outcome").jsonPrimitive.content,
-                linkOpenOutcome(flag("member"), flag("activeTeam"), flag("found"), flag("webOnly")).wire,
+                linkOpenOutcome(flag("member"), flag("found"), flag("webOnly")).wire,
             )
         }
     }

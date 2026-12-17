@@ -22,7 +22,7 @@ class MediaDataSourcesTest {
         val request = resolveMediaRequest(
             "/api/attachments/att-1",
             listOf(cloud, selfHost),
-            activeAccountId = "b",
+            defaultAccountId = "b",
             activeInstanceUrl = "https://exp.corp.io/",
         )
         assertEquals("https://exp.corp.io/api/attachments/att-1", request.url)
@@ -35,7 +35,7 @@ class MediaDataSourcesTest {
         val request = resolveMediaRequest(
             "https://app.example.com/api/attachments/att-1",
             listOf(cloud, selfHost),
-            activeAccountId = "b",
+            defaultAccountId = "b",
             activeInstanceUrl = "https://exp.corp.io",
         )
         assertEquals("Bearer tok-a", request.headers["Authorization"])
@@ -46,7 +46,7 @@ class MediaDataSourcesTest {
         val request = resolveMediaRequest(
             "https://cdn.evil.example/clip.mp4",
             listOf(cloud, selfHost),
-            activeAccountId = "a",
+            defaultAccountId = "a",
             activeInstanceUrl = "https://app.example.com",
         )
         assertEquals("https://cdn.evil.example/clip.mp4", request.url)
@@ -59,7 +59,7 @@ class MediaDataSourcesTest {
         val request = resolveMediaRequest(
             "https://app.example.com.evil/api/attachments/x",
             listOf(cloud),
-            activeAccountId = "a",
+            defaultAccountId = "a",
             activeInstanceUrl = "https://app.example.com",
         )
         assertNull(request.headers["Authorization"])
@@ -70,7 +70,7 @@ class MediaDataSourcesTest {
         val request = resolveMediaRequest(
             "/api/attachments/att-1",
             listOf(cloud.copy(token = null)),
-            activeAccountId = "a",
+            defaultAccountId = "a",
             activeInstanceUrl = "https://app.example.com",
         )
         assertEquals("https://app.example.com/api/attachments/att-1", request.url)

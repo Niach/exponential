@@ -48,7 +48,7 @@ pub use client::{
 #[cfg(feature = "gpui")]
 pub use collections::{
     cmp_identifiers, derive_active_health, ActiveSyncStatus, Collection, Collections, SessionPhase,
-    ShapeRow, SharedState, Store,
+    ShapeRow, SharedState, Store, WorkRows,
 };
 pub use health::{AccountHealth, SyncHealth, ERROR_STALENESS_WINDOW, FAILURE_STREAK_GRACE};
 pub use kill_watch::{session_row_fires_kill, session_row_is_ended, EndedFacts};

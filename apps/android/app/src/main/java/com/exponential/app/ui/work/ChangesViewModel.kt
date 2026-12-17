@@ -44,14 +44,19 @@ class ChangesViewModel @AssistedInject constructor(
     holder: DatabaseHolder,
     private val auth: AuthRepository,
     private val pullRequestsApi: PullRequestsApi,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+
 
     @AssistedFactory
     interface Factory {
         fun create(pullRequestId: String): ChangesViewModel
     }
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     val pullRequest: StateFlow<PullRequestEntity?> =
         dbFlow.scopedQuery<PullRequestEntity?>(null) { it.pullRequestDao().observeById(pullRequestId) }
@@ -91,7 +96,7 @@ class ChangesViewModel @AssistedInject constructor(
         viewModelScope.launch {
             _load.value = ChangesLoadState.Loading
             try {
-                val accountId = auth.activeAccountId.value
+                val accountId = screenAccountId.value
                     ?: throw IllegalStateException("No active account")
                 val files = pullRequestsApi.files(accountId, pullRequestId).map { file ->
                     PullFile(
@@ -119,7 +124,7 @@ class ChangesViewModel @AssistedInject constructor(
         if (_merging.value || _closing.value) return
         lastMergeStack = stack
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             _merging.value = true
             _actionError.value = null
             _actionErrorFrom.value = null

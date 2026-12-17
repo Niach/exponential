@@ -3,10 +3,10 @@ import ExpUI
 import SwiftUI
 
 /// #EXP-2625 (capture only, `-uiTestingStyleguide composer-scope-select`):
-/// THE composer card with its team scope (the Assistant's multi pick) and
-/// the genUI Select's sheet open over it.
+/// THE ScopePicker's team Select open over a composer card. #EXP-2782: a
+/// single team pick (the Assistant's multi team scope is gone).
 struct ScopeSelectSpecimen: View {
-    @State private var teamIds: [String]? = ["t1", "t3"]
+    @State private var value = ScopePicker.Value(teamId: "t1")
     @State private var open = true
 
     private static let world = ScopePicker.World(
@@ -20,7 +20,7 @@ struct ScopeSelectSpecimen: View {
 
     var body: some View {
         GlassComposer(isOpaque: true, isFlat: true) {
-            Text("Ask the Assistant")
+            Text("Start a chat")
                 .foregroundStyle(.white.opacity(TextOpacity.tertiary))
                 .frame(minHeight: GlassComposerTokens.toolHitSize)
         } strip: {
@@ -29,11 +29,9 @@ struct ScopeSelectSpecimen: View {
             ScopePickerControl(
                 world: Self.world,
                 mode: .team,
-                multi: true,
-                value: ScopePicker.Value(teamIds: teamIds),
-                currentTeamId: "t1",
+                value: value,
                 open: $open
-            ) { picked in teamIds = picked.teamIds }
+            ) { picked in value = picked }
         } submit: {
             GlassComposerSubmitButton(AppIcons.uiSubmit, accessibilityLabel: "Send", action: {})
         }

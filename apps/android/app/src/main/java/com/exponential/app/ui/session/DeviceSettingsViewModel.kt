@@ -115,9 +115,14 @@ class DeviceSettingsViewModel @Inject constructor(
     holder: DatabaseHolder,
     private val devicesApi: DevicesApi,
     private val memberSpacesApi: com.exponential.app.data.api.MemberSpacesApi,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     // The devices ROW id the sheet is bound to (set from the composable —
     // idempotent, survives recomposition).
@@ -225,7 +230,7 @@ class DeviceSettingsViewModel @Inject constructor(
     }
 
     private suspend fun saveRenameNow(pending: Pair<String, String>) {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         _nameBusy.value = true
         runCatching { devicesApi.rename(accountId, pending.first, pending.second) }
             .fold(
@@ -239,7 +244,7 @@ class DeviceSettingsViewModel @Inject constructor(
     }
 
     private suspend fun saveDefaultsNow(pending: Pair<String, DeviceLaunchDefaults>) {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         _defaultsBusy.value = true
         runCatching { devicesApi.setLaunchDefaults(accountId, pending.first, pending.second) }
             .fold(
@@ -255,7 +260,7 @@ class DeviceSettingsViewModel @Inject constructor(
     /** FEED-33: toggle ONE team in or out of the machine's share set. */
     fun setShared(deviceId: String, teamId: String, shared: Boolean) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             _shareBusy.value = true
             runCatching { devicesApi.setShared(accountId, deviceId, teamId, shared) }
                 .onFailure { t ->
@@ -275,7 +280,7 @@ class DeviceSettingsViewModel @Inject constructor(
     fun setSandbox(deviceId: String, sandbox: Boolean, onDone: () -> Unit = {}) {
         if (_sandboxBusy.value) return
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             _sandboxBusy.value = true
             try {
                 devicesApi.setSandbox(accountId, deviceId, sandbox)
@@ -292,7 +297,7 @@ class DeviceSettingsViewModel @Inject constructor(
     /** `devices.setSandboxHosts`: the stored list ([DeviceSandbox.hostsFrom]). */
     fun setSandboxHosts(deviceId: String, hosts: List<String>) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runCatching { devicesApi.setSandboxHosts(accountId, deviceId, hosts) }
                 .onFailure { t ->
                     if (t is CancellationException) throw t
@@ -311,7 +316,7 @@ class DeviceSettingsViewModel @Inject constructor(
     fun setAssistantTeam(deviceId: String, teamId: String, allowed: Boolean, onDone: () -> Unit = {}) {
         if (_assistantsBusy.value) return
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             _assistantsBusy.value = true
             try {
                 devicesApi.setAssistantTeam(accountId, deviceId, teamId, allowed)
@@ -352,7 +357,7 @@ class DeviceSettingsViewModel @Inject constructor(
 
     private suspend fun reloadMembers() {
         val rowId = membersRowId ?: return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         runCatching { memberSpacesApi.forDevice(accountId, rowId) }
             .onFailure { if (it is CancellationException) throw it }
             .onSuccess { _members.value = it }
@@ -365,7 +370,7 @@ class DeviceSettingsViewModel @Inject constructor(
     fun removeSpace(spaceId: String) {
         if (_removingSpace.value != null) return
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             _removingSpace.value = spaceId
             try {
                 memberSpacesApi.remove(accountId, spaceId)
@@ -387,7 +392,7 @@ class DeviceSettingsViewModel @Inject constructor(
      */
     fun setDefault(deviceId: String, isDefault: Boolean) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             _defaultBusy.value = true
             runCatching { devicesApi.setDefault(accountId, deviceId, isDefault) }
                 .onFailure { t ->
@@ -489,7 +494,7 @@ class DeviceSettingsViewModel @Inject constructor(
     }
 
     private fun sendLoginCancel(deviceId: String, agent: String, loginCommandId: String) {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         deviceSettingsFlushScope.launch {
             runCatching {
                 devicesApi.createCommand(accountId, agentLoginCancelCommand(deviceId, agent, loginCommandId))
@@ -557,7 +562,7 @@ class DeviceSettingsViewModel @Inject constructor(
         onState: (DeviceCommandUiState) -> Unit = {},
     ): Job =
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runDeviceCommand(
                 devicesApi,
                 accountId,

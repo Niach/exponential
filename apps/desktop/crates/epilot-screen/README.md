@@ -1,14 +1,15 @@
 # epilot-screen
 
 Computer Use's screen memory: the last 10 minutes of the screen as deduplicated
-frames, and ONE MCP tool, `get_screenshots`, that hands an agent the frames of a
+frames in the host process's memory (never a file), and ONE MCP tool, `get_screenshots`, that hands an agent the frames of a
 time range ("what was I looking at when I said that"). Read-only, local, on a
 loopback MCP endpoint of its own with the [`epilot`](../epilot) topology (one
 listener per process, a per-run bearer token, plain JSON).
 
 Its only path dependency is `epilot` (the window list and display order, so
 frame numbers match `epilot::displays()`). gpui-free, talks to no server; the
-host hands it a data directory.
+host hands it a data directory, which holds no frame: only the Linux portal's
+restore token.
 
 ## Consuming
 
@@ -32,7 +33,7 @@ schema and description, the denylist, and the cases the tests replay.
 if !epilot_screen::available() { return; }
 epilot_screen::set_status_observer(|status| tray.show(status)); // Off / Active / Paused
 
-// Act: capture into <data dir>/screen + <data dir>/screen.sqlite.
+// Act: capture into this process's memory (the data dir: the portal's token).
 let ticket = epilot_screen::ticket();          // take when the start is ASKED for
 std::thread::spawn(move || epilot_screen::start_with(data_dir, ticket));
 epilot_screen::set_hotkey_paused(true);        // a host pause key (also the denylist pauses)
@@ -43,9 +44,11 @@ let grant = epilot_screen::grant("run-1")?;    // Err while off
 //               "headers": { "Authorization": "Bearer ${EXP_SCREEN_TOKEN}" } } }
 epilot_screen::revoke("run-1");
 
-epilot_screen::stop(/* forget */ true);        // off: delete every frame + row
+epilot_screen::stop(/* forget */ true);        // off: every frame is forgotten
 epilot_screen::forget(&data_dir);              // sign-out before any start
-epilot_screen::leftover(&data_dir);            // a buffer left on disk at start-up?
+if epilot_screen::leftover(&data_dir) {        // an older build's plain files?
+    epilot_screen::purge(&data_dir);           // at start-up, switch on or off
+}
 ```
 
 A stop cancels every start asked for before it (`CANCELLED`), also one waiting
@@ -68,18 +71,61 @@ are work displays NOW (evenly picked across the range), each a `{at} · {app} �
 - **Dedupe**: a 64-bit perceptual hash (64×64 luma, 8×8 blocks); a frame with the
   same app + title and a Hamming distance ≤ 5 to the display's last kept frame is
   dropped.
-- **Store**: cropped to the focused window, long edge ≤ 1568, lossy WebP in
-  `<data dir>/screen/<UTC yyyyMMdd-HH>/<at ms>-<display>.webp`, one row each in
-  `<data dir>/screen.sqlite` (`screen_frames`); encoded on one low-priority worker
-  held under 1 % of a core.
-- **Retention**: rows and files older than 10 minutes go every second (paused or
-  not), empty hour directories too; at start the same sweep runs and files
-  without a row are deleted. The tool never returns an older frame. A frame the
-  tool returned becomes part of that agent's transcript, outside this crate.
+- **Store**: cropped to the focused window, long edge ≤ 1568, lossy WebP, kept
+  with its app and window title in this process's memory and in no file;
+  encoded on one low-priority worker held under 1 % of a core. At most
+  `store.maxBytes` (128 MB): over it the oldest frames go first. Measured
+  (M-series, `cpu_budget`): a dense page is 350 to 470 KB a frame, and at 1 % of
+  a core two displays changing every second keep about 60 MB in ten minutes, so
+  the cap is a safety net, not a limit met in use.
+- **Retention**: frames older than 10 minutes go every second (paused or not).
+  The tool never returns an older frame. A stop, a quit or a crash of the host
+  forgets the whole buffer.
 - **Denylist** (`denylist.apps`, `denylist.titles`: password managers, private
   browsing, banking): capture PAUSES while the focused window matches; any other
   matching window on a captured display is filled black before the hash and in
   the stored picture. No window list = no capture (fail closed).
+
+## Who can read it (#EXP-2818)
+
+Every agent run on the machine has a shell as the same user, so a file of the
+screen is a file every run reads. The buffer therefore lives only in the host
+process's memory and leaves it only through `get_screenshots`.
+
+- **Old files.** A build before this kept the frames as files
+  (`<data dir>/screen/`, `<data dir>/screen.sqlite` and its `-wal`, `-shm`,
+  `-journal`). Old screen memory files are removed when the desktop app or the
+  background service starts (`purge`, called first thing, switch on or off),
+  and every `start` does so again first. Nothing is converted. Only the data
+  directory that start uses is cleaned: one an older install used under
+  another `EXP_DATA_DIR` keeps its files until something starts there. A file
+  that cannot be deleted is logged by name, and `exponential doctor` says
+  "Old screen memory files could not be removed" while any remains. Copies
+  the OS already made of them (Time Machine, file system snapshots, backups)
+  are out of reach.
+- **Core dumps (Linux).** A same-user program can crash the host with a signal
+  and read its core, so each frame with its app and title sits in a mapping
+  marked `MADV_DONTDUMP`. That covers the stored buffer only. A crash dump can
+  contain the newest frame and the window titles of that moment: the raw frame
+  being captured, the newest frame's encoded picture (the encode worker's
+  buffers, also just after they are freed), the last few seconds' window list,
+  the last focused title and the reply being built for a tool call are ordinary
+  memory. Measured on Linux: a core of the capturing process held the newest
+  frame twice and no older frame or title.
+- **The host's memory.** Linux with Yama `ptrace_scope` 1 (Ubuntu, Mint, eDE):
+  a run is the host's child, never its ancestor, and cannot read it. Yama 0:
+  it can. macOS: not for a release build (hardened runtime). Windows: it can.
+- **The screen itself.** On X11, on Windows and on macOS with a Screen
+  Recording grant, a program of the person's captures the screen without this
+  crate; there the change only takes the ten minutes of history away. On
+  Exponential Desktop capture needs the compositor's grant, so there it is the
+  whole door.
+- **A replaced binary.** A program that can replace the host or agent binary in
+  a user-writable place is the host (#EDE-145).
+- **Transcripts.** A frame the tool returned is part of that conversation's
+  transcript, which the agent CLI keeps as a plain file. Window titles and app
+  names of frames an assistant fetched are also in this computer's history
+  index (#EXP-2819).
 
 ## Permissions per OS
 

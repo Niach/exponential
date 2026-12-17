@@ -1,0 +1,352 @@
+//! The `arc` backend kind (`runner_core::backends::Kind`, #EXP-2751): how
+//! `backends add arc` pairs this machine with the user's phone, and how a
+//! host runs, describes and removes an ARC backend. The `exponential` CLI
+//! (also started as `arcd`) links it beside its own.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use eagent::agent::CodingAgent;
+use enet_core::{NetConfig, Node, RelayChoice};
+use runner_core::backends::{Entry, Kind, Worker, EXIT_OK, EXIT_RESTART};
+use serde_json::{json, Value};
+
+use crate::pair::{pair, qr};
+use crate::session::hex;
+use crate::store::Store;
+use crate::worker::{self, WorkerConfig};
+
+/// How long `backends add arc` waits for the phone.
+pub const PAIR_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// The kind. `speech_exe` = the binary that answers `__speech-worker`
+/// (`None` = this build has no speech: replies are text on the ARC).
+#[derive(Clone, Default)]
+pub struct ArcKind {
+    pub speech_exe: Option<PathBuf>,
+    /// Extra stop condition (the host's signal handler).
+    pub stop: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+    /// Whether another build of this binary is installed now: an idle worker
+    /// then ends with `EXIT_RESTART`.
+    pub renew: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+}
+
+impl std::fmt::Debug for ArcKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ArcKind")
+            .field("speech_exe", &self.speech_exe)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The parsed flags of `backends add arc`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AddArgs {
+    pub name: String,
+    pub agent: CodingAgent,
+    pub cwd: PathBuf,
+    pub language: String,
+    pub speech: bool,
+    /// Direct addresses on localhost only (tests).
+    pub local: bool,
+    pub timeout: Duration,
+}
+
+pub const USAGE: &str = "[--name <label>] [--agent claude|codex] [--cwd <dir>] [--language auto|de|en] [--no-speech]";
+
+fn default_name() -> String {
+    std::env::var("HOSTNAME")
+        .ok()
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
+        .map(|h| h.trim().to_string())
+        .filter(|h| !h.is_empty())
+        .unwrap_or_else(|| "arcd".into())
+}
+
+pub fn parse_agent(s: &str) -> Result<CodingAgent, String> {
+    match s {
+        "claude" => Ok(CodingAgent::Claude),
+        "codex" => Ok(CodingAgent::Codex),
+        other => Err(format!("--agent `{other}`: claude or codex")),
+    }
+}
+
+fn agent_name(a: CodingAgent) -> &'static str {
+    match a {
+        CodingAgent::Codex => "codex",
+        _ => "claude",
+    }
+}
+
+impl AddArgs {
+    pub fn parse(args: &[String]) -> Result<Self, String> {
+        let mut a = AddArgs {
+            name: default_name(),
+            agent: CodingAgent::Claude,
+            cwd: dirs_home(),
+            language: arc_voice::Setting::Auto.code().into(),
+            speech: true,
+            local: false,
+            timeout: PAIR_TIMEOUT,
+        };
+        let mut it = args.iter();
+        while let Some(flag) = it.next() {
+            let mut value = || it.next().cloned().ok_or_else(|| format!("{flag} needs a value"));
+            match flag.as_str() {
+                "--name" => a.name = value()?,
+                "--agent" => a.agent = parse_agent(&value()?)?,
+                "--cwd" => a.cwd = PathBuf::from(value()?),
+                "--language" => {
+                    a.language = value()?;
+                    if arc_voice::Setting::parse(&a.language).is_none() {
+                        return Err("--language: auto, de or en".into());
+                    }
+                }
+                "--no-speech" => a.speech = false,
+                "--local" => a.local = true,
+                "--timeout" => {
+                    a.timeout = Duration::from_secs(value()?.parse().map_err(|_| "--timeout: seconds".to_string())?)
+                }
+                other => return Err(format!("unknown flag {other} (arc: {USAGE})")),
+            }
+        }
+        Ok(a)
+    }
+}
+
+fn dirs_home() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// The eNet config of a backend (`local` = tests).
+pub fn net_config(local: bool) -> NetConfig {
+    if local {
+        NetConfig::local_only()
+    } else {
+        NetConfig {
+            relay: RelayChoice::default(),
+            ..NetConfig::default()
+        }
+    }
+}
+
+/// An entry's settings.
+#[derive(Clone, Debug)]
+pub struct Settings {
+    pub store: Store,
+    pub device: String,
+    pub user: String,
+    pub name: String,
+    pub agent: CodingAgent,
+    pub cwd: PathBuf,
+    pub language: String,
+    pub speech: bool,
+    pub local: bool,
+}
+
+impl Settings {
+    pub fn of(entry: &Entry, data_dir: &Path) -> Result<Self, String> {
+        let device = entry.config_str("device").ok_or("config has no device")?.to_string();
+        Ok(Settings {
+            store: Store::of(data_dir, &device),
+            device,
+            user: entry.config_str("user").unwrap_or_default().to_string(),
+            name: entry.config_str("name").unwrap_or_default().to_string(),
+            agent: parse_agent(entry.config_str("agent").unwrap_or("claude"))?,
+            cwd: entry.config_str("cwd").map(PathBuf::from).unwrap_or_else(dirs_home),
+            language: entry
+                .config_str("language")
+                .unwrap_or(arc_voice::Setting::Auto.code())
+                .to_string(),
+            speech: entry.config.get("speech").and_then(Value::as_bool).unwrap_or(true),
+            local: entry.config.get("local").and_then(Value::as_bool).unwrap_or(false),
+        })
+    }
+}
+
+/// Pairs a new runner identity under `data_dir`; prints the QR code and the
+/// pairing code to stderr. Returns the entry's config.
+pub fn add(data_dir: &Path, a: &AddArgs) -> Result<Value, String> {
+    let mut seed = [0u8; 32];
+    getrandom::fill(&mut seed).map_err(|e| e.to_string())?;
+    let device = hex(&arc_proto::identity::ed25519_pk(&seed));
+    let store = Store::of(data_dir, &device);
+    store.save_seed(&seed).map_err(|e| format!("save the identity: {e}"))?;
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let result = rt.block_on(async {
+        let node = Arc::new(
+            Node::start(net_config(a.local), enet_core::Identity::from_bytes(seed))
+                .await
+                .map_err(|e| e.to_string())?,
+        );
+        if !a.local {
+            let _ = node.online(Duration::from_secs(10)).await;
+        }
+        let paired = pair(node.clone(), seed, &a.name, a.timeout, |w| {
+            eprintln!("{}", qr(&w.ticket));
+            eprintln!("Pair this machine in the ARC app: scan the code above, or paste this code.\n");
+            eprintln!("  Code:  {}", w.ticket);
+            eprintln!("  Match: {}   (the phone shows the same)\n", w.code);
+            eprintln!("Waiting for the phone…");
+        })
+        .await;
+        let _ = node.shutdown().await;
+        paired.map_err(|e| e.to_string())
+    });
+    let paired = match result {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = store.remove();
+            return Err(e);
+        }
+    };
+    store
+        .save_paired(&paired)
+        .map_err(|e| format!("save the pairing: {e}"))?;
+    eprintln!(
+        "Paired with the user {}… as `{}` (caps: {}).",
+        &hex(&paired.cert.user.0)[..8],
+        paired.cert.name,
+        paired.cert.caps.names().join(", ")
+    );
+    Ok(json!({
+        "device": device,
+        "user": hex(&paired.cert.user.0),
+        "name": paired.cert.name,
+        "agent": agent_name(a.agent),
+        "cwd": a.cwd,
+        "language": a.language,
+        "speech": a.speech,
+        "local": a.local,
+    }))
+}
+
+impl Kind for ArcKind {
+    fn name(&self) -> &'static str {
+        "arc"
+    }
+
+    fn usage(&self) -> &'static str {
+        USAGE
+    }
+
+    fn configure(&self, data_dir: &Path, args: &[String]) -> Result<Value, String> {
+        add(data_dir, &AddArgs::parse(args)?)
+    }
+
+    fn suggest_id(&self, _config: &Value) -> String {
+        "arc".into()
+    }
+
+    /// One backend per user: a second pairing for the same user is the same
+    /// backend.
+    fn same(&self, a: &Value, b: &Value) -> bool {
+        a.get("user").is_some() && a.get("user") == b.get("user")
+    }
+
+    fn describe(&self, entry: &Entry) -> String {
+        let user = entry.config_str("user").unwrap_or("?");
+        format!(
+            "ARC of user {}…, runner {} ({}), agent {}",
+            &user[..user.len().min(8)],
+            entry.config_str("name").unwrap_or("?"),
+            entry
+                .config_str("device")
+                .map(|d| device_registry::pairing_code(&unhex32(d)))
+                .unwrap_or_default(),
+            entry.config_str("agent").unwrap_or("claude"),
+        )
+    }
+
+    fn run(&self, worker: Worker) -> Result<u8, String> {
+        let s = Settings::of(&worker.entry, &worker.data_dir)?;
+        let pidfile = worker.pidfile();
+        if let Some(parent) = pidfile.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(&pidfile, std::process::id().to_string());
+        let choice = s.store.file(crate::accounts::FILE);
+        let cfg = WorkerConfig {
+            store: s.store,
+            machine_dir: worker.data_dir.clone(),
+            agent: s.agent,
+            cwd: s.cwd,
+            language: s.language,
+            speech_exe: if s.speech { self.speech_exe.clone() } else { None },
+            net: net_config(s.local),
+            genui: crate::genui::Genui::start(&worker.data_dir, choice),
+        };
+        let extra = self.stop.clone();
+        let renew = self.renew.clone();
+        let result = worker::run(
+            cfg,
+            &|| worker.stop_requested() || extra.as_ref().is_some_and(|f| f()),
+            &|| renew.as_ref().is_some_and(|f| f()),
+        );
+        let _ = std::fs::remove_file(&pidfile);
+        result.map(|ended| match ended {
+            worker::Ended::Stopped => EXIT_OK,
+            worker::Ended::Renew => EXIT_RESTART,
+        })
+    }
+
+    fn removed(&self, entry: &Entry, data_dir: &Path) {
+        if let Ok(s) = Settings::of(entry, data_dir) {
+            if let Err(e) = s.store.remove() {
+                log::warn!("arc: forget {}: {e}", s.store.dir().display());
+            }
+        }
+    }
+}
+
+pub(crate) fn unhex32(s: &str) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    for (i, b) in out.iter_mut().enumerate() {
+        *b = s
+            .get(i * 2..i * 2 + 2)
+            .and_then(|h| u8::from_str_radix(h, 16).ok())
+            .unwrap_or(0);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn add_args() {
+        let a = AddArgs::parse(&[
+            "--name".into(),
+            "desk".into(),
+            "--agent".into(),
+            "codex".into(),
+            "--no-speech".into(),
+        ])
+        .unwrap();
+        assert_eq!(
+            (a.name.as_str(), a.agent, a.speech),
+            ("desk", CodingAgent::Codex, false)
+        );
+        assert!(AddArgs::parse(&["--agent".into(), "gpt".into()]).is_err());
+        assert!(AddArgs::parse(&["--bogus".into()]).is_err());
+        assert!(AddArgs::parse(&["--language".into(), "fr".into()]).is_err());
+    }
+
+    #[test]
+    fn one_backend_per_user() {
+        let k = ArcKind::default();
+        assert!(k.same(
+            &json!({"user": "aa", "device": "1"}),
+            &json!({"user": "aa", "device": "2"})
+        ));
+        assert!(!k.same(&json!({"user": "aa"}), &json!({"user": "bb"})));
+    }
+}

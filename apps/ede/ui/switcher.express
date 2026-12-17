@@ -10,7 +10,7 @@
 surface("switcher", extensions={ede: {layer: "overlay", size: {width: 760, height: 204}, onDemand: true, functions: ["ede_select", "ede_alt_tab_select"]}})
 $/switcher/title = ""
 $/switcher/windows = []
-root = Box(style={display: "flex", flexDirection: "column", alignItems: "center", gap: "$spacing.md", padding: "$spacing.lg", height: 204, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg"}, children=[tiles, tile, title])
+root = Box(style={display: "flex", flexDirection: "column", alignItems: "center", gap: "$spacing.md", padding: "$spacing.lg", height: 204, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[tiles, tile, title])
 tiles = Stack(direction="horizontal", gap="sm", align="center", justify="center", children=_template($/switcher/windows, tile, key="id"))
 tile = Box(style={position: "relative", display: "flex", alignItems: "center", justifyContent: "center", padding: "$spacing.sm", width: 208, height: 136, borderRadius: "$radius.md"}, pressable=true, children=[tile_selected, thumb_frame], on={press: ede_select(window=$id), hover: ede_alt_tab_select(window=$id)})
 tile_selected = Box(style={position: "absolute", inset: 0, borderRadius: "$radius.md", backgroundColor: "$color.accent"}, visible=cond(if=$selected, then=true, else=false))

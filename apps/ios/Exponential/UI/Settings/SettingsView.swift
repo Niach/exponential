@@ -156,7 +156,7 @@ struct SettingsListView: View {
         }
         .onAppear {
             if devicesModel == nil {
-                devicesModel = AgentsViewModel(accountId: accountId, userId: deps.auth.userId, db: deps.db)
+                devicesModel = AgentsViewModel(accountId: accountId, userId: deps.auth.userId(forAccountId: accountId), db: deps.db)
             }
             devicesModel?.startObserving()
         }
@@ -179,7 +179,7 @@ struct SettingsListView: View {
                    let stranded = deps.auth.activeAccountId,
                    stranded != prev {
                     deps.auth.removeAccount(id: stranded)
-                    deps.auth.switchAccount(id: prev)
+                    deps.auth.restoreHomeAccount(id: prev)
                 }
                 showAddServer = false
             }
@@ -189,7 +189,7 @@ struct SettingsListView: View {
     private func observeOwner() async {
         isOwner = false
         guard let teamId = team?.id, let pool = try? deps.db.pool(forAccountId: accountId) else { return }
-        let userId = deps.auth.userId
+        let userId = deps.auth.userId(forAccountId: accountId)
         let observation = ValueObservation.tracking { db in
             try TeamPageQueries.isOwner(db, teamId: teamId, userId: userId)
         }.removeDuplicates()

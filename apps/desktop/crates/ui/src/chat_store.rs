@@ -16,17 +16,22 @@
 //! A session view of another device's session opens FROM it ([`read_tail`])
 //! before the live feed attaches; the room's replay replaces that seed.
 //!
+//! #EXP-2803: a MAINTENANCE pass ([`MAINTAIN_FIRST`] after the start, then
+//! every [`MAINTAIN_EVERY`], on a thread of its own) holds the store's size
+//! cap and hands freed space back to the disk
+//! ([`chat_store::sqlite::SqliteStore::maintain`]).
+//!
 //! #EDE-108 S2: a BACKGROUND CATCH-UP (`steer::enet_catchup`) fills it over
 //! eNet for every chat the account reads, from the device running each
 //! session or another of the account's devices, and this device answers the
 //! same pages off this store ([`serving_slot`]) for its other devices.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use chat_store::sqlite::SqliteStore;
+use chat_store::sqlite::{Maintenance, SqliteStore};
 use chat_store::{StoredEvent, StoredMessage};
 use domain::rows::MessageRow;
 use gpui::{App, Subscription, Task};
@@ -53,6 +58,9 @@ const MESSAGES_PAGE: usize = 1000;
 /// How often the app looks at whether one of its windows is active (the
 /// catch-up's idleness on battery).
 const ACTIVITY_POLL: Duration = Duration::from_secs(30);
+/// #EXP-2803: the first maintenance pass after the store opened, then the next.
+const MAINTAIN_FIRST: Duration = Duration::from_secs(2 * 60);
+const MAINTAIN_EVERY: Duration = Duration::from_secs(60 * 60);
 
 /// The active account's store and its writer.
 struct ChatStoreGlobal {
@@ -60,21 +68,31 @@ struct ChatStoreGlobal {
     store: Arc<SqliteStore>,
     writes: flume::Sender<Write>,
     catch_up: Option<Task<()>>,
-    _messages: Option<Subscription>,
+    _messages: Vec<Subscription>,
     /// #EDE-108: the eNet catch-up loop, once the account's node is up.
     enet: Option<CatchUpHandle>,
     /// The chats the loop walks (the synced `sessions` rows).
     sessions: Arc<Mutex<Vec<CatchUpSession>>>,
     /// Ms of the last time an app window was active.
     last_active: Arc<AtomicU64>,
-    _sessions: Option<Subscription>,
+    _sessions: Vec<Subscription>,
     _activity: Option<Task<()>>,
     /// #EXP-2021: tells the open views which chats the store took rows of.
     changed: flume::Sender<Vec<String>>,
     _changed: Option<Task<()>>,
+    /// #EXP-2803: the maintenance loop and its stop (an account switch, a
+    /// sign-out: a running pass ends after its batch).
+    _maintain: Option<Task<()>>,
+    stopped: Arc<AtomicBool>,
 }
 
 impl gpui::Global for ChatStoreGlobal {}
+
+impl Drop for ChatStoreGlobal {
+    fn drop(&mut self) {
+        self.stopped.store(true, Ordering::SeqCst);
+    }
+}
 
 /// #EXP-2021 (find-in-chat.json THE STORE CATCHING UP): the store took in
 /// rows of these chats (root and session ids) at revision `rev`; an open
@@ -135,10 +153,12 @@ pub(crate) fn start(account_id: &str, cx: &mut App) {
         log::warn!("[chat-store] no writer thread: {err}");
         return;
     }
-    let messages = Store::try_global(cx).map(|sync| sync.collections().messages.clone());
-    let messages = messages.map(|messages| cx.observe(&messages, |_, cx| schedule_catch_up(cx)));
-    let sessions = Store::try_global(cx).map(|sync| sync.collections().sessions.clone());
-    let sessions = sessions.map(|sessions| cx.observe(&sessions, |_, cx| sessions_changed(cx)));
+    // #EXP-2782: the shown rows and the login's kept beside a Local desktop.
+    let sync = Store::try_global(cx).cloned();
+    let messages = sync.iter().flat_map(|sync| [sync.collections().messages.clone(), sync.beside_rows().messages.clone()]);
+    let messages = messages.map(|messages| cx.observe(&messages, |_, cx| schedule_catch_up(cx))).collect();
+    let sessions = sync.iter().flat_map(|sync| [sync.collections().sessions.clone(), sync.beside_rows().sessions.clone()]);
+    let sessions = sessions.map(|sessions| cx.observe(&sessions, |_, cx| sessions_changed(cx))).collect();
     *lock(&serving_slot()) = Some(Arc::clone(&store));
     let last_active = Arc::new(AtomicU64::new(now_ms() as u64));
     let activity = {
@@ -159,6 +179,33 @@ pub(crate) fn start(account_id: &str, cx: &mut App) {
             });
         }
     });
+    let stopped = Arc::new(AtomicBool::new(false));
+    let maintain = {
+        let (store, stopped) = (Arc::clone(&store), Arc::clone(&stopped));
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(MAINTAIN_FIRST).await;
+            while !stopped.load(Ordering::SeqCst) {
+                let plan = cx.update(maintenance_plan);
+                let (store, stop) = (Arc::clone(&store), Arc::clone(&stopped));
+                let pass = std::thread::Builder::new().name("chat-store-maintain".into()).spawn(move || {
+                    match store.maintain(&plan, &|| stop.load(Ordering::SeqCst)) {
+                        Ok(done) => log::info!("[chat-store] maintained: {done:?}"),
+                        Err(err) => log::warn!("[chat-store] maintenance failed: {err}"),
+                    }
+                });
+                match pass {
+                    // The next pass only once this one ended.
+                    Ok(pass) => {
+                        while !pass.is_finished() {
+                            cx.background_executor().timer(Duration::from_secs(5)).await;
+                        }
+                    }
+                    Err(err) => log::warn!("[chat-store] no maintenance thread: {err}"),
+                }
+                cx.background_executor().timer(MAINTAIN_EVERY).await;
+            }
+        })
+    };
     cx.set_global(ChatStoreGlobal {
         account_id: account_id.to_string(),
         store,
@@ -172,9 +219,50 @@ pub(crate) fn start(account_id: &str, cx: &mut App) {
         _activity: Some(activity),
         changed,
         _changed: Some(changed_task),
+        _maintain: Some(maintain),
+        stopped,
     });
     sessions_changed(cx);
     schedule_catch_up(cx);
+}
+
+/// #EXP-2803 What a maintenance pass may do on this desktop: the size cap,
+/// over the tool steps of the ELIGIBLE devices only (`chat-store.json`
+/// RETENTION): this device while its own session history is kept without a
+/// limit (its journals hold every step), and every registered install's
+/// device seen within [`chat_store::RECENT_DEVICE_DAYS`].
+fn maintenance_plan(cx: &mut App) -> Maintenance {
+    let now = now_ms();
+    let own = crate::queries::own_device_id(cx);
+    let own_kept = coding::session_retention::load_days(&crate::coding_flow::coding_data_dir(cx)).is_none();
+    let installs = cx
+        .try_global::<ChatStoreGlobal>()
+        .and_then(|global| crate::enet_wiring::node(&global.account_id, cx))
+        .map(|node| node.installs())
+        .unwrap_or_default();
+    let seen = installs.iter().filter_map(|install| {
+        let at = chrono::DateTime::parse_from_rfc3339(install.last_seen_at.as_deref()?).ok()?.timestamp_millis();
+        Some((install.device_id.clone()?, at))
+    });
+    Maintenance {
+        now_ms: now,
+        window_days: None,
+        cap_bytes: Some(chat_store::DESKTOP_CAP_BYTES),
+        eligible_devices: eligible_devices(seen, &own, own_kept, now),
+    }
+}
+
+/// The eligible devices of [`maintenance_plan`] (pure).
+fn eligible_devices(seen: impl IntoIterator<Item = (String, i64)>, own: &str, own_kept: bool, now_ms: i64) -> Vec<String> {
+    let recent = now_ms - i64::from(chat_store::RECENT_DEVICE_DAYS) * chat_store::DAY_MS;
+    let mut out: Vec<String> = seen.into_iter().filter(|(device, at)| !device.is_empty() && *at >= recent).map(|(device, _)| device).collect();
+    out.retain(|device| device != own);
+    if own_kept && !own.is_empty() {
+        out.push(own.to_string());
+    }
+    out.sort();
+    out.dedup();
+    out
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -192,24 +280,23 @@ pub(crate) fn serving_slot() -> ChatStoreSlot {
 /// starts, once the account's eNet node is up) and runs a pass.
 fn sessions_changed(cx: &mut App) {
     let Some(global) = cx.try_global::<ChatStoreGlobal>() else { return };
-    let list: Vec<CatchUpSession> = Store::try_global(cx)
-        .map(|sync| {
-            sync.collections()
-                .sessions
-                .read(cx)
-                .iter()
-                .filter_map(|row| {
-                    Some(CatchUpSession {
-                        session_id: row.id.clone(),
-                        root_id: row.root_id_or_self().to_string(),
-                        device_id: row.device_id.clone().filter(|device| !device.is_empty())?,
-                        updated_at: row.updated_at.clone(),
-                        busy: row.busy,
-                    })
-                })
-                .collect()
+    // #EXP-2782: the store's own account's sessions, never a Local
+    // desktop's; none in memory (a switch under way) changes nothing.
+    let Some(rows) = Store::try_global(cx).and_then(|sync| sync.work_rows(&global.account_id, cx)) else { return };
+    let list: Vec<CatchUpSession> = rows
+        .sessions
+        .read(cx)
+        .iter()
+        .filter_map(|row| {
+            Some(CatchUpSession {
+                session_id: row.id.clone(),
+                root_id: row.root_id_or_self().to_string(),
+                device_id: row.device_id.clone().filter(|device| !device.is_empty())?,
+                updated_at: row.updated_at.clone(),
+                busy: row.busy,
+            })
         })
-        .unwrap_or_default();
+        .collect();
     *lock(&global.sessions) = list;
     match &global.enet {
         Some(enet) => enet.kick(),
@@ -303,6 +390,11 @@ pub(crate) fn store(cx: &App) -> Option<Arc<SqliteStore>> {
     cx.try_global::<ChatStoreGlobal>().map(|global| Arc::clone(&global.store))
 }
 
+/// #EXP-2782: `account_id`'s open store, if it is the one open.
+pub(crate) fn store_of(account_id: &str, cx: &App) -> Option<Arc<SqliteStore>> {
+    cx.try_global::<ChatStoreGlobal>().filter(|global| global.account_id == account_id).map(|global| Arc::clone(&global.store))
+}
+
 /// A catch-up after [`MESSAGES_DEBOUNCE`] (one pending at a time).
 fn schedule_catch_up(cx: &mut App) {
     let Some(global) = cx.try_global::<ChatStoreGlobal>() else { return };
@@ -314,10 +406,11 @@ fn schedule_catch_up(cx: &mut App) {
         let _ = cx.update(|cx| {
             let device_id = crate::queries::own_device_id(cx);
             let data_dir = crate::coding_flow::coding_data_dir(cx);
-            let sqlite = Store::try_global(cx).and_then(|sync| {
-                let account_id = sync.session(cx).account_id()?.to_string();
-                sync.manager().store(&account_id)
-            });
+            // #EXP-2782: the chat store's own account's, whatever the app
+            // shows (a Local desktop's chats never land in the login's).
+            let sqlite = Store::try_global(cx)
+                .zip(cx.try_global::<ChatStoreGlobal>())
+                .and_then(|(sync, global)| sync.manager().store(&global.account_id));
             if let Some(global) = cx.try_global::<ChatStoreGlobal>() {
                 let _ = global.writes.send(Write::CatchUp { sqlite, data_dir, device_id });
             }
@@ -586,6 +679,18 @@ mod tests {
         assert!(!store_path(&data_dir, &account).exists());
         assert!(data_dir.join("accounts").join(&account).join("sync.sqlite").exists());
         let _ = std::fs::remove_dir_all(&data_dir);
+    }
+
+    /// #EXP-2803: the cap drops steps only of devices whose journal still
+    /// holds them: recently seen ones, and this one only while its history
+    /// is kept without a limit.
+    #[test]
+    fn only_recent_devices_and_a_kept_own_history_are_eligible() {
+        let now = 100 * chat_store::DAY_MS;
+        let seen = || vec![("mac".to_string(), now - chat_store::DAY_MS), ("vm".to_string(), now - 30 * chat_store::DAY_MS), ("me".to_string(), now)];
+        assert_eq!(eligible_devices(seen(), "me", true, now), ["mac", "me"]);
+        assert_eq!(eligible_devices(seen(), "me", false, now), ["mac"]);
+        assert_eq!(eligible_devices(Vec::new(), "me", true, now), ["me"]);
     }
 
     #[test]

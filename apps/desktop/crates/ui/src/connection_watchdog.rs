@@ -240,8 +240,10 @@ fn relaunch_after_exit(exe: &std::path::Path, pid: u32) -> std::io::Result<()> {
     }
     #[cfg(not(windows))]
     {
-        use std::process::{Command, Stdio};
-        Command::new("/bin/sh")
+        use std::process::Stdio;
+        // #EXP-2820: disclaimed on macOS like every helper the app starts
+        // (the relaunched app is its own responsible process either way).
+        terminal::process::background_command("/bin/sh")
             .arg("-c")
             .arg(r#"while kill -0 "$1" 2>/dev/null; do sleep 0.5; done; exec "$0""#)
             .arg(exe)

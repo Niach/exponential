@@ -68,19 +68,23 @@ internal fun teamDefaultId(rows: List<DesignSystemDefaultEntity>): String? =
 @Singleton
 class DesignSystemChatSender @Inject constructor(
     private val auth: AuthRepository,
-    holder: DatabaseHolder,
+    private val holder: DatabaseHolder,
     private val sender: SessionSender,
     private val images: IssueImagesApi,
     @ApplicationContext private val context: Context,
 ) {
     class NoDeviceException : Exception(DesignSystemPages.Copy.NO_DEVICE)
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    /** #EXP-2782: the server holding [teamId] (no active account). */
+    private suspend fun accountOf(teamId: String): String? =
+        com.exponential.app.data.db.teamAccount(auth, holder, teamId) ?: auth.defaultAccountId.value
 
     /** The device a new editor chat starts on (null = none online). */
     suspend fun device(teamId: String): String? {
+        val account = accountOf(teamId)
+        val me = auth.accounts.value.firstOrNull { it.id == account }?.userId
         val devices = withTimeoutOrNull(5_000) {
-            steerDeviceFlow(dbFlow, flowOf(teamId), auth.userId).filterNotNull().first()
+            steerDeviceFlow(accountDatabaseFlow(flowOf(account), holder), flowOf(teamId), flowOf(me)).filterNotNull().first()
         // #EXP-2746: never a phone (it runs only the launch composer's `local`).
         }.orEmpty().filter { it.pickable && !it.isPhone }
         return (devices.firstOrNull { it.isDefault } ?: devices.firstOrNull())?.deviceId
@@ -89,7 +93,7 @@ class DesignSystemChatSender @Inject constructor(
     /** One image picked from the photo picker, uploaded for a session not
      *  started yet (the team's session files); its attachment id. */
     suspend fun uploadPicture(teamId: String, uri: Uri): Pair<String, String> {
-        val accountId = auth.activeAccountId.value ?: throw TrpcException("Not signed in")
+        val accountId = accountOf(teamId) ?: throw TrpcException("Not signed in")
         val (bytes, name, type) = withContext(Dispatchers.IO) {
             val resolver = context.contentResolver
             val type = resolver.getType(uri) ?: "image/png"
@@ -106,7 +110,7 @@ class DesignSystemChatSender @Inject constructor(
      *  system; the chat's root session id. */
     suspend fun send(designSystemId: String, teamId: String, text: String, attachmentIds: List<String> = emptyList()): String {
         val device = device(teamId) ?: throw NoDeviceException()
-        return sender.send(SessionsSendInput.toDesignSystem(designSystemId, text, device, attachmentIds)).sessionId
+        return sender.send(SessionsSendInput.toDesignSystem(designSystemId, text, device, attachmentIds), accountOf(teamId)).sessionId
     }
 }
 
@@ -120,8 +124,12 @@ class DesignSystemsListViewModel @Inject constructor(
     private val api: DesignSystemsApi,
     private val chat: DesignSystemChatSender,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     val teamId: StateFlow<String?> = screenTeamFlow(dbFlow, savedStateHandle)
         .stateIn(viewModelScope, SharingStarted.Eagerly, savedStateHandle.get<String>(ARG_TEAM))
@@ -163,7 +171,7 @@ class DesignSystemsListViewModel @Inject constructor(
 
     private fun run(verb: String, thing: String, block: suspend (accountId: String, teamId: String) -> Unit) {
         if (_busy.value) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         val team = teamId.value ?: return
         _busy.value = true
         viewModelScope.launch {
@@ -239,13 +247,17 @@ class DesignSystemViewModel @Inject constructor(
     private val api: DesignSystemsApi,
     private val chat: DesignSystemChatSender,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+
 
     val id: String = savedStateHandle.get<String>("designSystemId").orEmpty()
 
     /** The editor's requested tab (`?tab=`, `editorTab` picks). */
     val requestedTab: String? = savedStateHandle.get<String>(DesignSystemPages.TAB_SEARCH)?.takeIf { it.isNotEmpty() }
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     /** The live synced row; null while syncing or once deleted. */
     val row: StateFlow<DesignSystemEntity?> =
@@ -305,7 +317,7 @@ class DesignSystemViewModel @Inject constructor(
 
     private fun fetch(number: Int) {
         if (fetched.value.containsKey(number)) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         viewModelScope.launch {
             try {
                 val read = api.get(accountId, id, number)
@@ -397,7 +409,7 @@ class DesignSystemViewModel @Inject constructor(
 
     private fun write(verb: String, thing: String, block: suspend (accountId: String, row: DesignSystemEntity) -> Unit) {
         if (_busy.value) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         val r = row.value ?: return
         _busy.value = true
         viewModelScope.launch {
@@ -457,7 +469,7 @@ class DesignSystemViewModel @Inject constructor(
 
     /** `designSystems.editorSession {id}` (on the editor's open). */
     fun loadEditorSession() {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         viewModelScope.launch {
             runCatching { api.editorSession(accountId, id) }
                 .onSuccess { found -> if (found != null) _sessionId.value = found }

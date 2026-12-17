@@ -15,6 +15,10 @@ publish = false
 name = "exponential"
 path = "src/main.rs"
 
+[features]
+# #EXP-2805 (c): the held Computer use switch (coding/held-computer-switch).
+held-computer-switch = ["coding/held-computer-switch"]
+
 [dependencies]
 # #EXP-2749: the daemon's host loop and what it runs (launch, session host,
 # registry, sign-ins, voice, spaces, self-update) as a library.
@@ -24,6 +28,8 @@ runner-core = { path = "../runner-core" }
 # #EXP-2750: the Exponential backend (its install registry for a foreground
 # session's eNet node).
 backend-exponential = { path = "../backend-exponential" }
+# #EXP-2807: the ARC backend kind (`exponential arc`, `arcd`).
+backend-arc = { path = "../backend-arc" }
 api = { path = "../api" }
 domain = { path = "../domain" }
 coding = { path = "../coding" }

@@ -371,7 +371,7 @@ struct IssueScreen: View {
         if readinessModel == nil {
             readinessModel = CodingReadinessModel(
                 accountId: accountId,
-                userId: deps.auth.userId,
+                userId: deps.auth.userId(forAccountId: accountId),
                 db: deps.db,
                 repositoriesApi: deps.repositoriesApi,
                 integrationsApi: deps.integrationsApi

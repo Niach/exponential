@@ -664,10 +664,13 @@ struct ChatScreen: View {
     /// #EXP-2079 (agent-settings.json `assistant.chatTeams`): the teams this
     /// chat's lists read (Link an issue, New issue, its cards' links): the
     /// root's own team while it is a synced one, else the turn's teams (the
-    /// root's Teams pick ∩ the synced teams, else all of them).
+    /// root's Teams pick ∩ the synced teams, else all of them). #EXP-2782:
+    /// the Assistant has no team scope: every team, never `scope_team_ids`.
     private var chatTeamIds: [String] {
-        guard let root = rows?.root else { return [] }
-        return teamState.chatTeamIds(ownTeamId: root.teamId, pickedTeamIds: root.scopeTeamIds)
+        guard let rows else { return [] }
+        let root = rows.root
+        let picked = rows.agent?.isAssistant == true ? nil : root.scopeTeamIds
+        return teamState.chatTeamIds(ownTeamId: root.teamId, pickedTeamIds: picked)
     }
 
     /// The root's team is one the viewer syncs (no team synced yet = yes).
@@ -684,9 +687,9 @@ struct ChatScreen: View {
     /// the viewer is the member's own, even while its agent row is away.
     private var canEdit: Bool {
         guard let rows else { return false }
-        if AgentSettings.isMyAssistant(rows.agent, me: deps.auth.userId) { return true }
+        if AgentSettings.isMyAssistant(rows.agent, me: deps.auth.userId(forAccountId: accountId)) { return true }
         if teamState.teams.contains(where: { $0.id == rows.root.teamId }) { return true }
-        return !teamState.teams.isEmpty && rows.root.userId == deps.auth.userId
+        return !teamState.teams.isEmpty && rows.root.userId == deps.auth.userId(forAccountId: accountId)
     }
 
     // MARK: - Tabs and opened items
@@ -1001,13 +1004,13 @@ struct ChatScreen: View {
     /// web `canSteerSession`: a shared chat, or the viewer's own.
     private var canSteer: Bool {
         guard let rows else { return false }
-        return rows.root.shared || rows.root.userId == deps.auth.userId
+        return rows.root.shared || rows.root.userId == deps.auth.userId(forAccountId: accountId)
     }
 
     /// The starter or a team owner deletes a chat (`sessions.delete`).
     private var canDelete: Bool {
         guard let rows else { return false }
-        return isOwner || rows.root.userId == deps.auth.userId
+        return isOwner || rows.root.userId == deps.auth.userId(forAccountId: accountId)
     }
 
     private var chatMenuTitle: String? {
@@ -1023,7 +1026,7 @@ struct ChatScreen: View {
         switch kind {
         case .session: false
         case .agent: isOwner
-        case .assistant: AgentSettings.isMyAssistant(rows.agent, me: deps.auth.userId)
+        case .assistant: AgentSettings.isMyAssistant(rows.agent, me: deps.auth.userId(forAccountId: accountId))
         case .app: true
         }
     }
@@ -1141,7 +1144,7 @@ struct ChatScreen: View {
     }
 
     private func resolveOwner() async {
-        guard let teamId = rows?.root.teamId, let userId = deps.auth.userId,
+        guard let teamId = rows?.root.teamId, let userId = deps.auth.userId(forAccountId: accountId),
               let pool = try? deps.db.pool(forAccountId: accountId) else { return }
         isOwner = (try? await pool.read { db in
             try TeamMemberEntity
@@ -1482,8 +1485,8 @@ final class ChatComposerDraft: SessionComposerDraft {
     var steerSending = false
     /// A refused send: the host toasts it (the draft stays put).
     var sendError: String?
-    /// #EXP-1715: the Assistant's Teams pick every send carries
-    /// (`scopeTeamIds`); nil = not the viewer's Assistant root (never sent).
+    /// #EXP-2122: a plain chat's Teams pick its sends carry (`scopeTeamIds`);
+    /// nil = left out (#EXP-2782: always for the Assistant).
     var scope: TeamsScope?
     /// #EXP-1793: the "+" MCP servers pick of the agent's conversation this
     /// first send opens (seeded from the agent's `mcpServerIds`).
@@ -1631,8 +1634,9 @@ struct ChatComposer: View {
     @State private var slashPrompts = TeamSlashPrompts()
     /// #EXP-1714: optional, a specimen may mount the composer without one.
     @Environment(TeamState.self) private var teamState: TeamState?
-    /// #EXP-1715: the Teams pick (nil = every team), seeded from the root's
-    /// synced `scope_team_ids` and re-seeded when another client moves it.
+    /// #EXP-2122: a plain chat's Teams pick, seeded from the root's synced
+    /// `scope_team_ids` and re-seeded when another client moves it (#EXP-2782:
+    /// never the Assistant's).
     @State private var teamsDraft = AgentSettings.TeamsPickDraft()
     private var teamsPicked: [String]? { teamsDraft.picked(stored: root?.scopeTeamIds) }
     /// #EXP-1793: the MCP servers (`mcpServers.list`) for the "+" MCP servers
@@ -1680,7 +1684,7 @@ struct ChatComposer: View {
               let pool = try? deps.db.pool(forAccountId: accountId)
         else { agentDeviceOffersComputerUse = false; return }
         let owner = agentRow?.ownerId
-        let me = deps.auth.userId
+        let me = deps.auth.userId(forAccountId: accountId)
         let observation = ValueObservation.tracking { db in
             try DeviceEntity.filter(Column("device_id") == deviceId).fetchAll(db)
         }
@@ -1706,26 +1710,22 @@ struct ChatComposer: View {
         }
     }
 
-    /// #EXP-1715 (composer-menu.json `teamsPick`): the Teams pick while this
-    /// composer writes into the viewer's OWN Assistant conversation ROOT (or
-    /// opens it), #EXP-2122 or a plain chat's root; nil anywhere else, a child
-    /// included (the server refuses a scope there).
+    /// #EXP-2122 (composer-menu.json `teamsPick`): a plain chat's stored
+    /// Teams pick while this composer writes into the viewer's plain ROOT;
+    /// nil anywhere else, a child included (the server refuses a scope
+    /// there). #EXP-2782: the Assistant has NO teams pick (always every
+    /// team): its sends never carry `scopeTeamIds`.
     private var teamsPick: ComposerTeamsBinding? {
-        let teams = ComposerTeamsBinding.teams(teamState?.teams ?? [])
-        if sessionId == root?.id, let plain = ComposerTeamsBinding(
-            root: root, me: deps.auth.userId, draft: teamsDraft, teams: teams, onPick: { teamsDraft.pick($0) }
-        ) { return plain }
-        guard AgentSettings.isMyAssistant(agentRow, me: deps.auth.userId),
-              sessionId.isEmpty || sessionId == root?.id
-        else { return nil }
+        guard sessionId == root?.id else { return nil }
         return ComposerTeamsBinding(
-            owner: .assistant,
-            teams: teams,
-            picked: teamsPicked,
-            // #EXP-2321: `Only this team` = the screen's team.
-            current: draftTeamId,
-            onChange: { teamsDraft.pick($0) }
+            root: root, me: deps.auth.userId(forAccountId: accountId), draft: teamsDraft,
+            teams: ComposerTeamsBinding.teams(teamState?.teams ?? []), onPick: { teamsDraft.pick($0) }
         )
+    }
+
+    /// #EXP-2782: the viewer's own Assistant (no team scope: every team).
+    private var isMyAssistant: Bool {
+        AgentSettings.isMyAssistant(agentRow, me: deps.auth.userId(forAccountId: accountId))
     }
 
     /// The upload / send team: the root's (the agent's before the first send).
@@ -1739,7 +1739,8 @@ struct ChatComposer: View {
     /// once).
     private var chatTeamIds: [String] {
         guard let teamState else { return draftTeamId.map { [$0] } ?? [] }
-        let picked = teamsPick != nil ? teamsPicked : root?.scopeTeamIds
+        // #EXP-2782: the Assistant reads every team (never `scope_team_ids`).
+        let picked = isMyAssistant ? nil : teamsPick != nil ? teamsPicked : root?.scopeTeamIds
         return teamState.chatTeamIds(ownTeamId: draftTeamId, pickedTeamIds: picked)
     }
 
@@ -1958,7 +1959,7 @@ struct ChatComposer: View {
             // #EXP-1535: the "+" Account page = the usage wall's session
             // account switch on the root (its live model's rules).
             account: steerModel?.composerAccountMenu,
-            // #EXP-1715: the viewer's Assistant chat's Teams pick.
+            // #EXP-2122: a plain chat's stored Teams pick (never the Assistant's).
             teams: teamsPick,
             // #EXP-2782: the "+" Device row = the root's device move while
             // `contextRow` says `move` (never an agent chat's).
@@ -2161,7 +2162,7 @@ struct AgentChatRoute: View {
             }
         }
         .onAppear {
-            model.bind(accountId: accountId, agentId: agentId, userId: deps.auth.userId, db: deps.db)
+            model.bind(accountId: accountId, agentId: agentId, userId: deps.auth.userId(forAccountId: accountId), db: deps.db)
         }
         .onDisappear { model.stop() }
     }
@@ -2288,7 +2289,7 @@ private struct AgentChatEmpty: View {
     /// #FEED-239: THE session screen menu: settings for an agent's team
     /// owners and the Assistant's owner (no conversation to steer yet).
     private var menuEntries: [ChatMenuSheet.Entry] {
-        let settings = agent.isAssistant ? AgentSettings.isMyAssistant(agent, me: deps.auth.userId) : isOwner
+        let settings = agent.isAssistant ? AgentSettings.isMyAssistant(agent, me: deps.auth.userId(forAccountId: accountId)) : isOwner
         return ChatMenuSheet.screenEntries(
             SessionScreen.menu(
                 kind: kind, phone: true, member: false, linkIssue: false, settings: settings,
@@ -2400,7 +2401,7 @@ private struct AgentChatEmpty: View {
     }
 
     private func resolveOwner() async {
-        guard let userId = deps.auth.userId, let pool = try? deps.db.pool(forAccountId: accountId) else { return }
+        guard let userId = deps.auth.userId(forAccountId: accountId), let pool = try? deps.db.pool(forAccountId: accountId) else { return }
         let teamId = agent.teamId
         isOwner = (try? await pool.read { db in
             try TeamMemberEntity

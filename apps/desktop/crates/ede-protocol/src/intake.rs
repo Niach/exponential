@@ -24,6 +24,12 @@ pub struct Handed {
     pub session_id: SessionId,
     /// What the connection's `call` holds.
     pub capabilities: Vec<Capability>,
+    /// #EDE-316: asked by the shell the compositor started itself (its
+    /// helper's channel or one that helper opened on its own grant): the
+    /// person. Never derived from a session name (the root session is also
+    /// what a consented `exponential-ctl` or a `control.toml` binary holds).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub person: bool,
 }
 
 /// A new intake: (the compositor's end, non-blocking: a daemon that stops
@@ -91,7 +97,7 @@ mod tests {
     fn a_connection_rides_on_its_message_and_the_close_ends_the_intake() {
         let (compositor, daemon) = pair().unwrap();
         let (asker, theirs) = UnixStream::pair().unwrap();
-        let handed = Handed { session_id: SessionId::new("root").unwrap(), capabilities: vec![Capability::Ui, Capability::System] };
+        let handed = Handed { session_id: SessionId::new("root").unwrap(), capabilities: vec![Capability::Ui, Capability::System], person: true };
         send(&compositor, &handed, &theirs).unwrap();
         drop(theirs);
         let (got, connection) = receive(&daemon).unwrap().expect("a connection");

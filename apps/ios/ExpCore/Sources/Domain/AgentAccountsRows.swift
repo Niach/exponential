@@ -320,20 +320,24 @@ public enum AgentAccountsRows {
     /// EXP-862: a chip whose one repair is a SIGN-IN — there is no login on
     /// that machine, or the agent refused the one there. Both read the same to
     /// a person: sign in. (Web `MachineAccountChip`, Android `chipSignsIn`.)
+    ///
+    /// #EXP-2815: `signed_out` counts too — an older device reports an expired
+    /// claude login as `signedIn: true` beside `health: signed_out`, and the
+    /// health wins (web `accountNeedsSignIn`).
     public static func chipSignsIn(_ row: AgentProfileUsageRow) -> Bool {
-        !row.signedIn || row.health == .needsRelogin
+        !row.signedIn || row.health == .needsRelogin || row.health == .signedOut
     }
 
-    /// EXP-1137: whether the chip menu offers "Sign out" for this login:
-    /// anything signed in. A revoked credential (`needsRelogin`) still signs
-    /// out — that is how the dead credential leaves the machine.
+    /// EXP-1137: whether the chip menu offers "Sign out" for this login: a
+    /// working login only. #EXP-2815: never beside "Sign in" — an expired
+    /// login has nothing left to sign out of.
     ///
     /// EXP-862/EXP-944: "Remove account" needs no rule of its own — every
     /// login on an actionable row offers it, signed out included (a dead
     /// profile is the thing people most want gone, and the removal never
     /// touches the account).
     public static func chipSignsOut(_ row: AgentProfileUsageRow) -> Bool {
-        row.signedIn
+        !chipSignsIn(row)
     }
 
     /// EXP-1626 PERSIST LOGIN: the chip menu's persist entry, right after

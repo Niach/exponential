@@ -46,10 +46,21 @@ class OnboardingViewModel @Inject constructor(
     private val holder: DatabaseHolder,
     private val sessionInvalidator: SessionInvalidator,
     private val ownDevices: OwnDevices,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+    /** #EXP-2782: the viewer's userEmail on this screen's server. */
+    private val screenUserEmail: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserEmail(auth, screenAccountId)
 
-    val accountId: StateFlow<String?> = auth.activeAccountId
-    val userEmail: StateFlow<String?> = auth.userEmail
+
+    val accountId: StateFlow<String?> = screenAccountId
+    val userEmail: StateFlow<String?> = screenUserEmail
 
     /** The flow to run, null while it resolves. */
     private val _start = MutableStateFlow<TeamSetupStart?>(null)
@@ -110,7 +121,7 @@ class OnboardingViewModel @Inject constructor(
             )
             val db = holder.database(forAccountId = accountId)
             runCatching { db.teamDao().upsert(team) }
-            val userId = auth.userId.value
+            val userId = screenUserId.value
             // The synced rows may still be landing on a cold start; read what is there.
             val members = withTimeoutOrNull(3_000) { db.teamMemberDao().observeByTeam(team.id).first { it.isNotEmpty() } }.orEmpty()
             val invites = db.teamInviteDao().observeByTeam(team.id).first().filter { it.acceptedAt == null }
@@ -148,7 +159,7 @@ class OnboardingViewModel @Inject constructor(
      * out: the SAME local sign-out an invalidated session performs.
      */
     fun signOut() {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         sessionInvalidator.signOut(accountId)
     }
 }

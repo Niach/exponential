@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
-use uicore_model::{alt_tab_order, start_menu_apps, start_menu_categories, switcher_sections, taskbar_buttons, workspace_badges, ShellState, StartMenuApp};
+use uicore_model::{alt_tab_order, start_menu_apps, start_menu_categories, taskbar_buttons, workspace_badges, ShellState, StartMenuApp};
 
 /// The data every open surface sees: `path` (`/windows`) → value. A host
 /// sets what changed and pushes the whole feed into its views.
@@ -77,10 +77,12 @@ pub fn shell_feed(state: &ShellState, apps: &[StartMenuApp], favourites: &[Strin
         // #EDE-65: the sidebar is the icon rail for good (sidebar.json's
         // Sidebar folds on it; the IDE feeds its own rail state).
         "rail": true,
-        "switcher": {
-            "current": state.switcher.current,
-            "entries": state.switcher.entries,
-            "sections": switcher_sections(state),
+        // #EXP-2782: the Local desktop the person opened (null = the login);
+        // no team or account switcher.
+        "local": {
+            "open": state.local.open,
+            "name": state.local.open_desktop().map(|d| d.name.clone()).unwrap_or_default(),
+            "desktops": state.local.desktops,
         },
         "workspaces": {
             "active": state.workspaces.active,

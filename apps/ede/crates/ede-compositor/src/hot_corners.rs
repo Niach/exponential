@@ -89,8 +89,8 @@ pub fn corner_at(area: smithay::utils::Rectangle<i32, Logical>, pos: Point<f64, 
 impl Ede {
     /// The enabled corner under `pos`, if the corners are awake.
     fn hot_corner_at(&self, pos: Point<f64, Logical>) -> Option<usize> {
-        let output = self.desk.space.outputs().next()?;
-        let area = self.desk.space.output_geometry(output)?;
+        let output = self.primary_output()?;
+        let area = self.desk.space.output_geometry(&output)?;
         let i = corner_at(area, pos)?;
         let corner = self.config.hot_corners.corner(i)?;
         if !corner.enabled || self.is_locked() {
