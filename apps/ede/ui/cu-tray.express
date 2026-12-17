@@ -19,6 +19,7 @@
 # #EDE-340: a row per screen permission in force (a run's yes to the sealed screen prompt, also of a run
 # without a space and between two turns): the prompt's label, Screen allowed or Screen allowed until HH:MM,
 # and Stop, which ends that permission at once (ede_cu {action: takeBack, session}).
+# #EDE-305: no space, no permission and nothing stopped = a compact No agent spaces.
 surface("cu-tray", extensions={ede: {popup: {parent: "taskbar", anchor: "cu_tray", placement: "top-end", size: {width: 480, height: 600}}, functions: ["ede_cu"]}})
 $/cuTray/badge = ""
 $/cuTray/count = 0
@@ -29,7 +30,8 @@ $/cuTray/screens = []
 $/cuTray/selected = null
 $/cuTray/stopped = []
 $/cuTray/tileState = "live"
-root = Box(style={display: "flex", flexDirection: "column", width: 480, height: 600, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl", overflow: "hidden"}, children=[head, spaces_scroll, tile_box, body, foot])
+root = Box(style={display: "flex", flexDirection: "column", width: 480, height: 600, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl", overflow: "hidden"}, children=[head, spaces_scroll, tile_box, body, cu_empty, foot])
+cu_empty = EmptyState(icon="nav-computer", title="No agent spaces", size="list", visible=and(values=[eq(a=fallback(value=$/cuTray/selected, default=false), b=false), eq(a=len(value=$/cuTray/rows), b=0), eq(a=len(value=$/cuTray/screens), b=0), eq(a=len(value=$/cuTray/stopped), b=0)]))
 head = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm", padding: "$spacing.md", flexShrink: 0}, children=[head_icon, head_title, head_fill, state_live, state_paused, state_person, head_badge])
 head_icon = Icon(name="nav-computer", size="default", style={color: "$color.ring"})
 head_title = Text(text="Background computer use", variant="title", lines=1, style={flexShrink: 1, minWidth: 0})

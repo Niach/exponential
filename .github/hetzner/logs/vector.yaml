@@ -37,8 +37,17 @@ transforms:
       if lvl == "log" || lvl == "notice" { lvl = "info" }
       if lvl == "" { lvl = "unknown" }
 
-      # The GlitchTip worker is ~85 % of all lines and almost all noise.
-      if resource == "glitchtip" && service == "worker" && !includes(["warn", "error", "fatal"], lvl) { abort }
+      # The GlitchTip worker is ~85 % of all lines and almost all noise. Below
+      # warn it keeps only the lines that name a task (#EXP-2867: its OOM kills
+      # leave no trace otherwise), without the two ingest types and the uptime
+      # dispatch, which are nearly all of them.
+      if resource == "glitchtip" && service == "worker" && !includes(["warn", "error", "fatal"], lvl) {
+        # Only the short bookkeeping lines, matched to their END, so a line
+        # that merely quotes one of these phrases (event content) stays out.
+        names_task = strlen(msg) < 300 && match(msg, r'(?:Processing \d+ tasks of type [\w.]+ in batch queue [\w-]+|Enqueuing due task: [\w.-]+|Task [\w-]+ finished in [\d.]+s)\s*\z')
+        routine = match(msg, r'ingest_transaction|ingest_logs|uptime-dispatch-checks')
+        if !names_task || routine { abort }
+      }
 
       # Secrets never reach storage.
       msg = redact(msg, filters: [

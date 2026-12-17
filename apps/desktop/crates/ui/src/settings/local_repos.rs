@@ -1364,10 +1364,7 @@ fn worktree_list(clone: &Path) -> Option<Vec<(PathBuf, Option<String>)>> {
 /// deliberately left behind (an unpushed commit survives on it). Blocking;
 /// runs on the background executor.
 fn remove_worktree(clone: &Path, worktree: &Path) -> Result<(), String> {
-    git_ok(
-        clone,
-        &["worktree", "remove", "--force", &worktree.to_string_lossy()],
-    )
+    coding::leftover::force_remove_worktree(clone, worktree)
 }
 
 /// Delete the clone and its `.worktrees` sibling from disk. Best-effort on the
@@ -1376,7 +1373,7 @@ fn remove_worktree(clone: &Path, worktree: &Path) -> Result<(), String> {
 fn remove_local_copy(clone: &Path) -> Result<(), String> {
     let worktrees = worktrees_dir(clone);
     if worktrees.exists() {
-        std::fs::remove_dir_all(&worktrees)
+        coding::leftover::remove_worktrees_dir(clone)
             .map_err(|err| format!("Couldn't remove worktrees: {err}"))?;
     }
     std::fs::remove_dir_all(clone)
@@ -1394,6 +1391,7 @@ fn base_git(cwd: &Path, args: &[&str]) -> std::io::Result<std::process::Output> 
 
 /// Run a local git command for its success/failure; on failure return the
 /// trimmed stderr (else the exit code) as the reported reason.
+#[cfg(test)]
 fn git_ok(cwd: &Path, args: &[&str]) -> Result<(), String> {
     let output = base_git(cwd, args).map_err(|err| err.to_string())?;
     if output.status.success() {

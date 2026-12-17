@@ -265,7 +265,7 @@ enum Seen {
 fn seen(blocked: Option<Blocked>) -> Seen {
     match blocked {
         None => Seen::Gone,
-        Some(b) if b.call.starts_with("epoll") => Seen::Idle,
+        Some(b) if b.in_poll() => Seen::Idle,
         Some(b) => Seen::Busy(b),
     }
 }
@@ -385,7 +385,7 @@ impl LoopWatch {
                     let seen = match syscall.as_ref().map(Blocked::polling) {
                         Some(Some(true)) => Seen::Idle,
                         Some(None) => Seen::Gone,
-                        Some(Some(false)) | None => seen(Blocked::of(tid)),
+                        Some(Some(false)) | None => seen(Blocked::read(tid, syscall.as_ref())),
                     };
                     let gone = seen == Seen::Gone;
                     if let Some(report) = dog.step(Instant::now(), seen) {
@@ -591,6 +591,78 @@ mod tests {
         assert!(took >= STUCK, "{took:?}");
         loop_thread.join().unwrap();
         assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "no hang while it sits in its poll");
+    }
+
+    /// #PERF-24 (EDE-3 on 0.2.50–0.2.54, `blocked_call=unknown`, state S):
+    /// a real session's compositor is non-dumpable, its `/proc` files are
+    /// root's and a fresh open of a thread's `syscall` is refused. A loop
+    /// idle in its poll for longer than STUCK must still read as idle (the
+    /// file kept from before, or the kernel's wchan), and a busy one as a
+    /// hang. In a child process of its own: non-dumpable is process-wide.
+    #[test]
+    fn a_non_dumpable_loop_in_its_poll_is_no_hang() {
+        const CHILD: &str = "EDE_OBS_TEST_NON_DUMPABLE";
+        if std::env::var_os(CHILD).is_none() {
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["stats::tests::a_non_dumpable_loop_in_its_poll_is_no_hang", "--exact", "--nocapture", "--test-threads=1"])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            return;
+        }
+        // One loop thread whose file was kept, one whose was not.
+        let spawn = |keep: bool| {
+            let (tid_tx, tid_rx) = std::sync::mpsc::channel();
+            let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+            let thread = std::thread::spawn(move || {
+                if keep {
+                    crate::blocked::keep_syscall_file();
+                }
+                tid_tx.send(crate::blocked::current_tid().unwrap()).unwrap();
+                go_rx.recv().unwrap();
+                let ep = unsafe { libc::epoll_create1(0) };
+                let mut ev = libc::epoll_event { events: 0, u64: 0 };
+                // Idle past STUCK.
+                unsafe { libc::epoll_wait(ep, &mut ev, 1, 2600) };
+                // A 300 ms render.
+                let t = Instant::now();
+                while t.elapsed() < Duration::from_millis(300) {
+                    std::hint::black_box(0u64.wrapping_add(1));
+                }
+                unsafe { libc::epoll_wait(ep, &mut ev, 1, 400) };
+                unsafe { libc::close(ep) };
+            });
+            (tid_rx.recv().unwrap(), go_tx, thread)
+        };
+        let (kept_tid, kept_go, kept) = spawn(true);
+        let (bare_tid, bare_go, bare) = spawn(false);
+        assert_eq!(unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) }, 0);
+        assert!(std::fs::File::open(format!("/proc/self/task/{bare_tid}/syscall")).is_err(), "non-dumpable: a fresh open is refused");
+        let watch = |tid: u32| {
+            let (tx, rx) = std::sync::mpsc::channel::<Report>();
+            assert!(LoopWatch::watch(tid, move |r| {
+                let _ = tx.send(r);
+            }));
+            rx
+        };
+        let kept_rx = watch(kept_tid);
+        let bare_rx = watch(bare_tid);
+        kept_go.send(()).unwrap();
+        bare_go.send(()).unwrap();
+        for (name, rx) in [("kept", &kept_rx), ("bare", &bare_rx)] {
+            match rx.recv_timeout(Duration::from_secs(5)) {
+                Ok(Report::Hang { took, blocked }) => {
+                    assert!(took >= Duration::from_millis(250) && took <= Duration::from_millis(450), "{name}: a 300 ms render read as {took:?}");
+                    if name == "kept" {
+                        assert_eq!(blocked.map(|b| b.call), Some("user code".into()), "{name}: the call is read");
+                    }
+                }
+                other => panic!("{name}: an idle loop then a 300 ms render read as {other:?}"),
+            }
+        }
+        kept.join().unwrap();
+        bare.join().unwrap();
     }
 
     #[test]

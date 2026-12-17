@@ -90,6 +90,7 @@
 //! keyboard applet, `open` with its menu open); the demo's window menu
 //! (`--open window-menu`) is the Terminal's.
 //! `EDE_SHELL_DEMO_TASKBAR_MENU=<app>` that taskbar group's menu open (#EDE-254).
+//! `EDE_SHELL_DEMO_NO_SOUND=1` no sound server (#EDE-305: the sound applet's disabled state).
 //! `EDE_SHELL_DEMO_SPACES=list|view|starting|closed` three sample agent spaces, their list
 //! open or the first one's view pinned (#EXP-2024).
 
@@ -766,14 +767,15 @@ impl HostPlugin for Host {
                     close(&shell, "start-menu", cx);
                 });
             }
-            "ede_logout" => {
-                with_ede(&self.shell, |ede| ede.logout());
-            }
-            "ede_power" => {
-                if let Some(action) = args.get("action").and_then(Value::as_str).map(String::from) {
-                    power(&shell, action, cx);
+            // #EDE-305: Log out asks first (Cinnamon's question); its Log out ends the session.
+            "ede_logout" => cx.defer(move |cx| logout_ask(&shell, cx)),
+            "ede_power" => match args.get("action").and_then(Value::as_str) {
+                Some("logout") => {
+                    with_ede(&self.shell, |ede| ede.logout());
                 }
-            }
+                Some(action) => power(&shell, action.to_string(), cx),
+                None => {}
+            },
             "ede_select" => {
                 if let Some(id) = window_arg(args) {
                     cx.defer(move |cx| switcher_commit(&shell, Some(id), cx));
@@ -1814,6 +1816,9 @@ fn accounts_feed(shell: &SharedShell) {
     s.feed.set("/account", json!({"signingOut": busy}));
 }
 
+/// #EDE-305: the tallest a dialog (Connect, Log out) grows to (its content hugs it).
+const CONNECT_MAX_HEIGHT: f32 = 640.0;
+
 /// #EDE-226: the account left: Connect starts over.
 fn connect_reset(shell: &SharedShell) {
     let mut s = shell.borrow_mut();
@@ -1824,6 +1829,50 @@ fn connect_reset(shell: &SharedShell) {
     }
 }
 
+/// #EDE-305: Connect Exponential is a dialog window (its frame, the taskbar,
+/// under other windows when they take the focus; Escape and × close it):
+/// asked again it comes to the front; a new one takes the keyboard as it
+/// maps (the compositor gives a shell window without a launch token none).
+fn connect_show(shell: &SharedShell, cx: &mut App) {
+    dialog_show(shell, connect::DOCUMENT, connect::APP_ID, cx);
+}
+
+/// A dialog window of the shell (`Surfaces::set_dialogs`) on screen: the
+/// open one comes to the front, a new one takes the keyboard as it maps.
+fn dialog_show(shell: &SharedShell, document: &str, app_id: &str, cx: &mut App) {
+    settings_reap(shell);
+    if shell.borrow().surfaces.is_open(document) {
+        let id = shell.borrow().model.windows.iter().find(|w| w.app == app_id).map(|w| w.id.clone());
+        match id.and_then(|id| ede_protocol::WindowId::new(&id).ok()) {
+            Some(id) => {
+                with_ede(shell, |ede| ede.focus(id));
+            }
+            None => {
+                shell.borrow().surfaces.activate(document, cx);
+            }
+        }
+        return;
+    }
+    {
+        let mut s = shell.borrow_mut();
+        let known: Vec<String> = s.windows.iter().map(|w| w.id.to_string()).collect();
+        s.focus_next.arm(&[app_id], known, Instant::now());
+    }
+    open_on_demand(shell, document, cx);
+}
+
+/// #EDE-305: the Log out question, a dialog window over the windows (the
+/// start menu that asked closes).
+fn logout_ask(shell: &SharedShell, cx: &mut App) {
+    close(shell, "start-menu", cx);
+    dispatch(shell, ShellEvent::StartMenuClose, cx);
+    dialog_show(shell, LOGOUT_DOCUMENT, LOGOUT_APP_ID, cx);
+}
+
+/// #EDE-305: the Log out question's document and its window's app id.
+const LOGOUT_DOCUMENT: &str = "logout";
+const LOGOUT_APP_ID: &str = "at.exponential.logout";
+
 /// #EDE-226: Connect with the sign-in's result, still on the instance it was for.
 fn connect_reopen(shell: &SharedShell, cx: &mut App) {
     if shell.borrow().surfaces.is_open("connect") {
@@ -1831,7 +1880,7 @@ fn connect_reopen(shell: &SharedShell, cx: &mut App) {
     }
     let instance = shell.borrow().connect.instance.clone();
     shell.borrow_mut().feed.set("/connect", json!({"instance": instance}));
-    open_on_demand(shell, "connect", cx);
+    connect_show(shell, cx);
     refresh(shell, cx);
     // The person's to edit from here.
     shell.borrow_mut().feed.remove("/connect");
@@ -2155,6 +2204,25 @@ fn app_icon(shell: &Shell, app: &str) -> String {
         .unwrap_or_default()
 }
 
+/// #EDE-305: the concept icon of a window the shell itself opens (System
+/// Settings, Version history, Connect Exponential), by its app id.
+fn shell_window_concept(app: &str) -> Option<&'static str> {
+    match app.trim_end_matches(".desktop") {
+        system_settings::APP_ID => Some("nav-settings"),
+        HISTORY_APP => Some("ui-history"),
+        connect::APP_ID => Some("brand-exponential"),
+        LOGOUT_APP_ID => Some("nav-sign-out"),
+        _ => None,
+    }
+}
+
+/// #EDE-297: a taskbar button's tooltip: the title of its one window (Cinnamon's
+/// grouped window list), else the app's name.
+fn button_tooltip(shell: &Shell, name: &str, windows: &[Value]) -> String {
+    let [one] = windows else { return name.to_string() };
+    one.as_str().and_then(|id| shell.model.windows.iter().find(|w| w.id == id)).map(|w| w.title.trim()).filter(|t| !t.is_empty()).map_or_else(|| name.to_string(), String::from)
+}
+
 /// The entry's name, else (#EDE-242, Cinnamon's window-backed app) a
 /// window's title, else the id.
 fn app_name(shell: &Shell, app: &str) -> String {
@@ -2235,8 +2303,15 @@ fn decorate_shell(shell: &Shell, mut value: Value) -> Value {
             let app = b["app"].as_str().unwrap_or_default().to_string();
             // #EDE-276: the button's key (its app while grouped, its window ungrouped).
             let key = b["key"].as_str().unwrap_or_default().to_string();
-            b["name"] = json!(app_name(shell, &app));
+            let name = app_name(shell, &app);
+            // #EDE-297: the button's tooltip: its one window's title, else the app's name.
+            b["tooltip"] = json!(button_tooltip(shell, &name, b["windows"].as_array().map(Vec::as_slice).unwrap_or_default()));
+            b["name"] = json!(name);
             b["icon"] = json!(app_icon(shell, &app));
+            // #EDE-305: the shell's own windows wear their concept icon (no theme file to find).
+            let concept = shell_window_concept(&app);
+            b["builtin"] = json!(concept.is_some());
+            b["concept"] = json!(concept.unwrap_or("nav-apps"));
             // #EDE-254: grouped-window-list's badges: the window count on a
             // group of two or more, the app's notification count.
             b["count"] = json!(b["windows"].as_array().map_or(0, Vec::len));
@@ -2331,16 +2406,50 @@ fn applets_json(services: &Value) -> Value {
     let bluetooth = &services["bluetooth"];
     let battery = &services["power"]["battery"];
     let charging = battery["state"].as_str() == Some("charging") || battery["state"].as_str() == Some("full");
+    // #EDE-297: the status icons' tooltips, Cinnamon's ("Wired, connected", "Volume 40 %").
+    let battery_tip = match (battery["percent"].as_u64(), services["power"]["batteryText"].as_str().filter(|t| !t.is_empty())) {
+        (_, Some(text)) => format!("Battery {text}"),
+        (Some(p), None) => format!("Battery {p} %"),
+        _ => "Battery".into(),
+    };
     json!({
-        "network": {"icon": network_icon},
-        "sound": {"icon": sound_icon},
+        "network": {"icon": network_icon, "tooltip": network_tooltip(network)},
+        "sound": {"icon": sound_icon, "tooltip": sound_tooltip(sound)},
         "bluetooth": {"show": bluetooth["available"].as_bool() == Some(true) && bluetooth["powered"].as_bool() == Some(true)},
-        "battery": {"show": battery["present"].as_bool() == Some(true), "icon": if charging { "ede-battery-charging" } else { "ede-battery" }},
+        "battery": {"show": battery["present"].as_bool() == Some(true), "icon": if charging { "ede-battery-charging" } else { "ede-battery" }, "tooltip": battery_tip},
         // #EDE-245: Cinnamon's printers applet "When printers exist", its
         // removable-drives applet while one is mounted.
         "printers": {"show": services["printers"]["printers"].as_array().is_some_and(|p| !p.is_empty())},
         "drives": {"show": services["disks"]["removable"].as_array().is_some_and(|d| !d.is_empty())},
     })
+}
+
+/// #EDE-297: the network icon's tooltip: the connection it shows.
+fn network_tooltip(network: &Value) -> String {
+    if network["available"].as_bool() != Some(true) {
+        return "Network unavailable".into();
+    }
+    if network["wiredConnected"].as_bool() == Some(true) {
+        return "Wired, connected".into();
+    }
+    if network["wifiEnabled"].as_bool() == Some(false) {
+        return "Wi-Fi off".into();
+    }
+    let ssid = network["accessPoints"].as_array().and_then(|aps| aps.iter().find(|ap| ap["active"].as_bool() == Some(true))).and_then(|ap| ap["ssid"].as_str()).filter(|s| !s.is_empty());
+    match (network["connected"].as_bool() == Some(true), ssid) {
+        (true, Some(ssid)) => format!("Wi-Fi, connected to {ssid}"),
+        (true, None) => "Connected".into(),
+        (false, _) => "Disconnected".into(),
+    }
+}
+
+/// #EDE-297: the sound icon's tooltip: the output volume.
+fn sound_tooltip(sound: &Value) -> String {
+    match (sound["available"].as_bool() == Some(true), sound["volume"].as_u64()) {
+        (false, _) | (true, None) => "No output devices".into(),
+        (true, Some(_)) if sound["muted"].as_bool() == Some(true) => "Volume muted".into(),
+        (true, Some(v)) => format!("Volume {v} %"),
+    }
 }
 
 /// The popup documents anchored at `component` of `parent`.
@@ -2511,6 +2620,12 @@ fn hosted_menu_room((_, out_h): (u32, u32)) -> f32 {
 fn fit_popups(shell: &SharedShell, cx: &mut App) {
     let room = hosted_menu_room(popup_output_size(&shell.borrow()));
     shell.borrow_mut().surfaces.set_hosted_room(Some(room), cx);
+    // #EDE-305: the Connect dialog hugs its content as its state changes.
+    for dialog in [connect::DOCUMENT, LOGOUT_DOCUMENT] {
+        if shell.borrow().surfaces.is_open(dialog) && shell.borrow_mut().surfaces.fit_popup(dialog, CONNECT_MAX_HEIGHT, cx) {
+            tracing::info!(document = dialog, "dialog fitted");
+        }
+    }
     let open: Vec<Document> = {
         let s = shell.borrow();
         let ui = s.ui.lock().unwrap_or_else(|p| p.into_inner());
@@ -4442,9 +4557,7 @@ fn panel_menu(shell: &SharedShell, value: &str, cx: &mut App) {
         "lock" => {
             with_ede(shell, |ede| ede.lock());
         }
-        "logout" => {
-            with_ede(shell, |ede| ede.logout());
-        }
+        "logout" => logout_ask(shell, cx),
         other => tracing::warn!(value = other, "unknown panel menu entry"),
     }
 }
@@ -4935,6 +5048,7 @@ fn main() {
         let on_frame: uicore_gpui::OnFrame = Rc::new(|name, digest| println!("{}", FrameLine::line_for_digest(name, digest)));
         let host: Box<dyn uicore_gpui::ShellHost> = if options.windowed { Box::new(WindowedHost) } else { Box::new(LayerShellHost::default()) };
         let mut surfaces = Surfaces::new(host, theme, plugin_for, on_frame, "at.exponential.ede.shell");
+        surfaces.set_dialogs(&[connect::DOCUMENT, LOGOUT_DOCUMENT]);
         // #EDE-316: the person-only snapshots reach the built-in documents alone.
         surfaces.withhold(person_only::ROOT, Rc::new(person_only::sees));
         let shell: SharedShell = Rc::new(RefCell::new(Shell {
@@ -5268,7 +5382,7 @@ fn main() {
                 }
                 // #EDE-226: the app asks for the sign-in (its login is Connect).
                 if connect_open_rx.try_iter().count() > 0 {
-                    cx.update(|cx| open_on_demand(&s, "connect", cx));
+                    cx.update(|cx| connect_show(&s, cx));
                     dirty = true;
                 }
                 while let Ok(account_id) = signed_out_rx.try_recv() {
@@ -5289,7 +5403,7 @@ fn main() {
                 if first_login && s.borrow().surfaces.is_open("taskbar") {
                     first_login = false;
                     tracing::info!("the first login: Connect Exponential");
-                    cx.update(|cx| open_on_demand(&s, "connect", cx));
+                    cx.update(|cx| connect_show(&s, cx));
                     dirty = true;
                 }
                 while let Ok(event) = connect_rx.try_recv() {
@@ -5417,6 +5531,39 @@ fn main() {
             .detach();
         }
     });
+}
+
+#[cfg(test)]
+mod survey_ede305 {
+    use super::*;
+
+    /// #EDE-297: the status icons' tooltips say what they show.
+    #[test]
+    fn the_status_icons_tooltips_name_their_state() {
+        let tips = |services: Value| {
+            let a = applets_json(&services);
+            (a["network"]["tooltip"].as_str().unwrap_or_default().to_string(), a["sound"]["tooltip"].as_str().unwrap_or_default().to_string())
+        };
+        let (net, sound) = tips(json!({"network": {"available": true, "connected": true, "wiredConnected": true}, "sound": {"available": true, "volume": 40, "muted": false}}));
+        assert_eq!((net.as_str(), sound.as_str()), ("Wired, connected", "Volume 40 %"));
+        let (net, sound) = tips(json!({"network": {"available": true, "connected": true, "wifiEnabled": true, "accessPoints": [{"ssid": "Home", "active": true}]}, "sound": {"available": true, "volume": 40, "muted": true}}));
+        assert_eq!((net.as_str(), sound.as_str()), ("Wi-Fi, connected to Home", "Volume muted"));
+        let (net, sound) = tips(json!({"network": {"available": false}, "sound": {"available": false, "reason": "no PipeWire"}}));
+        assert_eq!((net.as_str(), sound.as_str()), ("Network unavailable", "No output devices"), "no data: no bare %");
+        let battery = applets_json(&json!({"power": {"battery": {"present": true, "percent": 73}, "batteryText": "73% · 2:10 left"}}));
+        assert_eq!(battery["battery"]["tooltip"], "Battery 73% · 2:10 left");
+    }
+
+    /// #EDE-305: the shell's own windows wear their concept icon on the taskbar.
+    #[test]
+    fn the_shells_windows_have_their_concept_icon() {
+        assert_eq!(shell_window_concept(system_settings::APP_ID), Some("nav-settings"));
+        assert_eq!(shell_window_concept(&format!("{}.desktop", system_settings::APP_ID)), Some("nav-settings"));
+        assert_eq!(shell_window_concept(connect::APP_ID), Some("brand-exponential"));
+        assert_eq!(shell_window_concept("firefox"), None);
+        let connect = uicore_docs::doc(connect::DOCUMENT).expect("connect").json();
+        assert_eq!(connect["surface"]["window"]["appId"], connect::APP_ID, "the dialog's app id is the one the shell maps");
+    }
 }
 
 #[cfg(test)]

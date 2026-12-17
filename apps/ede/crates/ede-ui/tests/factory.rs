@@ -99,6 +99,30 @@ fn the_voice_tray_mute_toggle_presses_and_calls_the_holder() {
     assert_eq!(calls, vec![("ede_voice".to_string(), serde_json::json!({"action": "mute"}))]);
 }
 
+/// #EDE-297: every icon-only control in every factory document has a
+/// tooltip: `exponential-ui validate`'s warning (`ede_ui::doc::lint`) is
+/// silent on all of them, and it does warn on a bare icon Button.
+#[test]
+fn factory_icon_buttons_have_tooltips() {
+    for (name, doc) in factory_documents() {
+        let warnings = ede_ui::doc::lint(&doc);
+        assert!(warnings.is_empty(), "{name}: {}", warnings.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "));
+    }
+    let bare = ede_ui::compile_document("t", "surface(\"t\", extensions={ede: {layer: \"top\", size: {width: 100, height: 40}}})\nroot = Stack(direction=\"horizontal\", children=[close, tip])\nclose = Button(label=\"Close\", icon=\"ui-close\", variant=\"ghost\", size=\"icon\")\ntip = Tooltip(content=\"Add\", children=[add])\nadd = Button(icon=\"ui-add\", variant=\"ghost\", size=\"icon\")\n").expect("compiles");
+    let warnings = ede_ui::doc::lint(&bare);
+    assert_eq!(warnings.iter().map(|w| w.path.as_str()).collect::<Vec<_>>(), ["#close"], "{warnings:?}");
+    assert!(ede_ui::validate_express("t", "surface(\"t\", extensions={ede: {layer: \"top\", size: {width: 100, height: 40}}})\nroot = Stack(direction=\"horizontal\", children=[close])\nclose = Button(label=\"Close\", icon=\"ui-close\", variant=\"ghost\", size=\"icon\")\n").is_ok(), "a warning, never a refusal");
+}
+
+/// #EDE-305: Connect Exponential is a dialog window (its frame's ×, a
+/// taskbar entry, never above other windows), no layer.
+#[test]
+fn connect_is_a_window() {
+    let (_, doc) = factory_documents().into_iter().find(|(n, _)| n == "connect.express").expect("connect");
+    assert!(doc["surface"].get("layer").is_none(), "no top layer above every window");
+    assert_eq!(doc["surface"]["window"]["appId"], "at.exponential.connect");
+}
+
 /// #EDE-310: the pinned space view shows one state at a time (Starting…
 /// before the first frame, the picture live, Space closed once its space
 /// ended) and its Close unpins (`ede_space {}`); the tray's tile says
@@ -145,7 +169,12 @@ fn the_space_view_and_the_trays_tile_show_one_state_at_a_time() {
         }
         t.layout(&mut m);
         let shown = |id: &str| t.index_of(id).and_then(|i| t.layout_node(i)).is_some();
-        assert_eq!(["tile_box", "body", "foot"].map(|id| shown(id)), [false; 3], "{selected:?}: nothing of a space");
+        assert_eq!(["tile_box", "body", "foot", "cu_empty"].map(|id| shown(id)), [false; 4], "{selected:?}: nothing of a space, and the tray is not empty");
         assert!(shown("screens_list") && shown("spaces_scroll"), "{selected:?}: the screen rows");
+        // The last one gone while the popup is open: #EDE-305's empty state.
+        t.set_data("/cuTray/screens", Some(serde_json::json!([]))).unwrap();
+        t.layout(&mut m);
+        let shown = |id: &str| t.index_of(id).and_then(|i| t.layout_node(i)).is_some();
+        assert!(shown("cu_empty") && !shown("spaces_scroll"), "{selected:?}: No agent spaces");
     }
 }
