@@ -157,6 +157,20 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect(row!.payload).toMatchObject({ repositoryId: f.repositoryId, op: `repack`, memoryMaxMb: 4096, pauseWhenBusy: true })
   })
 
+  it(`two triggers for the same PR commit at once start one run`, async () => {
+    const f = await fixture()
+    const [pr] = await db
+      .insert(pullRequests)
+      .values({ teamId: f.teamId, repositoryId: f.repositoryId, number: 8, url: `https://github.com/org/${f.slug}/pull/8`, title: `t`, head: `feat`, base: `main` })
+      .returning({ id: pullRequests.id })
+    const start = () =>
+      runs.startRun({ repositoryId: f.repositoryId, sha: `f`.repeat(40), trigger: `pull_request`, ref: `feat`, base: `main`, pullRequestId: pr!.id, fork: false, file: PIPELINE })
+    const results = await Promise.all([start(), start(), start()])
+    expect(results.filter((r) => r.started)).toHaveLength(1)
+    expect(results.filter((r) => !r.started && r.reason === `exists`)).toHaveLength(2)
+    expect(await db.select({ id: ciRuns.id }).from(ciRuns).where(eq(ciRuns.pullRequestId, pr!.id))).toHaveLength(1)
+  })
+
   it(`a push to a PR cancels the older head's unfinished run`, async () => {
     const f = await fixture()
     const [pr] = await db
