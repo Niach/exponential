@@ -19,7 +19,9 @@
 //!   per line (`output:NAME`, `window:ID`, and `allow` for remote
 //!   control), empty for a cancel.
 //!
-//! Either side closing its end ends the prompt.
+//! Either side closing its end ends the prompt. One the compositor ended for
+//! a reason of its own, not the person's, says so ([`ended`]): [`ask`]
+//! returns it as an error, never as an answer.
 
 use std::{
     io::{Read, Write},
@@ -264,7 +266,8 @@ pub mod screen_run {
         /// back from this run, or from this session within 30 s), `busy`
         /// (the seat's pause after a no, or this asker's backoff after
         /// questions that ended unanswered), `locked`, `unavailable`,
-        /// `timeout`.
+        /// `timeout`, `display_changed` (its output changed under it:
+        /// nobody answered; ask again).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub reason: Option<String>,
     }
@@ -318,17 +321,42 @@ impl Consent {
     }
 }
 
+/// Why the compositor ended a press prompt whose output changed under it
+/// (it moved, changed size or scale, turned or went away): nobody answered.
+pub const DISPLAY_CHANGED: &str = "ended: the display changed";
+
+/// What no answer starts with: the frame is an end's reason.
+const ENDED: u8 = 0;
+
+/// The compositor's side: in place of an answer, why it ended the prompt.
+pub fn ended(socket: &mut impl Write, why: &str) -> std::io::Result<()> {
+    let mut frame = vec![ENDED];
+    frame.extend_from_slice(why.as_bytes());
+    write_frame(socket, &frame)
+}
+
+/// The reason in `frame`, when it is an end's ([`ended`]).
+pub fn ended_why(frame: &[u8]) -> Option<String> {
+    frame.strip_prefix(&[ENDED]).map(|why| String::from_utf8_lossy(why).into_owned())
+}
+
 /// The asker's side: writes `request` on the asker's end `fd` and waits
 /// for the prompt's one answer frame; `Ok(None)` = the prompt ended with
-/// none (it could not show, or was closed).
+/// none (it could not show, or was closed); `ConnectionAborted` with the
+/// reason = the compositor ended it ([`ended`]), not the person.
 pub fn ask(fd: OwnedFd, request: &[u8]) -> std::io::Result<Option<Vec<u8>>> {
     let mut socket = UnixStream::from(fd);
     write_frame(&mut socket, request)?;
-    read_frame(&mut socket)
+    let answer = read_frame(&mut socket)?;
+    if let Some(why) = answer.as_deref().and_then(ended_why) {
+        return Err(std::io::Error::new(std::io::ErrorKind::ConnectionAborted, why));
+    }
+    Ok(answer)
 }
 
 /// [`ask`] for a [`Consent`]: whether the person allowed it. No answer
-/// (the prompt could not show, or ended) is a no.
+/// (the prompt could not show, or ended) is a no; an end by the compositor
+/// is [`ask`]'s error, and no yes either.
 pub fn ask_consent(fd: OwnedFd, consent: &Consent) -> std::io::Result<bool> {
     let request = serde_json::to_vec(consent).map_err(std::io::Error::other)?;
     Ok(ask(fd, &request)?.is_some_and(|answer| answer == b"allow"))
@@ -403,6 +431,16 @@ mod tests {
         });
         assert!(!ask_consent(asker.into(), &consent).unwrap());
         t.join().unwrap();
+        // One the compositor ended: its reason, told apart from the person's
+        // no; an answer given before it stands.
+        let (asker, mut prompt) = UnixStream::pair().unwrap();
+        ended(&mut prompt, DISPLAY_CHANGED).unwrap();
+        let e = ask_consent(asker.into(), &consent).unwrap_err();
+        assert_eq!((e.kind(), e.to_string().as_str()), (std::io::ErrorKind::ConnectionAborted, DISPLAY_CHANGED));
+        let (asker, mut prompt) = UnixStream::pair().unwrap();
+        answer(&mut prompt, b"deny").unwrap();
+        ended(&mut prompt, DISPLAY_CHANGED).unwrap();
+        assert!(!ask_consent(asker.into(), &consent).unwrap());
     }
 
     #[test]
