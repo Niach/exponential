@@ -237,6 +237,7 @@ jobs:
           chmod +x "$RUNNER_TEMP/arc/exponential"
           echo "RUNNER=$RUNNER_TEMP/arc/exponential" >> "$GITHUB_ENV"
       - name: Package ARC.app + ARC.dmg
+        id: arc
         uses: ./.github/actions/macos-app
         with:
           binaries: |
@@ -269,6 +270,23 @@ jobs:
           lipo -archs "$app/Contents/MacOS/exponential" | grep -q arm64
           codesign --verify --strict --deep "$app"
           "$app/Contents/MacOS/exponential" version
+      # This runner is a clean Mac, thrown away afterwards: install the dmg
+      # as a person does, open it, run the real service, remove it all.
+      - name: Install, open and remove ARC (smoke)
+        shell: bash
+        env:
+          SIGNED: ${{ steps.arc.outputs.signed }}
+          ARTIFACT: ${{ steps.arc.outputs.artifact }}
+        run: |
+          set -euo pipefail
+          dmg="$RUNNER_TEMP/smoke/ARC.dmg"
+          mkdir -p "$RUNNER_TEMP/smoke"
+          if [ "$SIGNED" = true ]; then
+            cp "$ARTIFACT" "$dmg"
+          else
+            .github/actions/macos-app/dmg.sh --app dist/ARC.app --dmg "$dmg"
+          fi
+          apps/desktop/crates/arc-tray/packaging/smoke-macos.sh "$dmg" "$SIGNED"
       - uses: actions/upload-artifact@v4
         with:
           name: exp-cli-arc-macos
