@@ -199,6 +199,11 @@ export async function stepPullRequestInTx(
   if (after.state === `queued` && before.state !== `queued` && before.state !== `testing`) set.mergeReadyAt = ctx.now
   if (after.state !== `queued`) set.mergePosition = null
   if (leftTesting) set.mergeTrainId = null
+  // #EXP-2866: an approval is for the head it was given for; a new head needs a new one.
+  if (event.type === `push` && (pr.mergeApprovedAt !== null || pr.mergeApprovedHead !== null)) {
+    set.mergeApprovedAt = null
+    set.mergeApprovedHead = null
+  }
   for (const [key, value] of Object.entries(ctx.extra ?? {})) {
     if ((pr as Record<string, unknown>)[key] !== value) (set as Record<string, unknown>)[key] = value
   }
@@ -505,7 +510,7 @@ function waitOf(
       prBases
     ),
     mode: modes.get(pr.teamId) ?? `auto`,
-    approved: pr.mergeApprovedAt !== null,
+    approved: approvalStands(pr),
     stacked: stacked.has(pr.id),
     withStack: pr.mergeWithStack,
     missingPictures,
@@ -1147,6 +1152,8 @@ async function land(
     checks: tested.checks,
     mode: run.untested ? `untested` : `test`,
     proven,
+    // #EXP-2866: a base that requires checks (unreadable = it does) never lands on a `none`.
+    required: tested.checks === `none` ? await baseRequiresChecks(repo, forge, run.base) : false,
   })
   if (refusal) {
     console.error(`[merge-train] ${repo.fullName}: run ${run.id} never lands: ${refusal}`)
@@ -1399,6 +1406,20 @@ async function startRun(
       }
       if (late.length > 0) {
         await db.update(pullRequests).set({ mergeNow: false }).where(inArray(pullRequests.id, unit))
+        await requeue(unit.filter((id) => prs.get(id)?.mergeState === `testing`), base, now)
+        continue
+      }
+    }
+    // #EXP-2866: under approval the train composes only the approved head;
+    // another one (a push the webhook missed) drops the approval and waits.
+    if ((await teamMode(members[0]!.teamId)) === `approval`) {
+      const stale = members.filter((pr, i) => !pr!.mergeNow && (!approvalStands(pr!) || pr!.mergeApprovedHead !== reads[i]!.headSha))
+      if (stale.length > 0) {
+        await db
+          .update(pullRequests)
+          .set({ mergeApprovedAt: null, mergeApprovedHead: null })
+          .where(inArray(pullRequests.id, stale.map((pr) => pr!.id)))
+        console.warn(`[merge-train] ${repo.fullName}: skipped ${stale.map((pr) => `#${pr!.number}`).join(`, `)}: not approved at its head`)
         await requeue(unit.filter((id) => prs.get(id)?.mergeState === `testing`), base, now)
         continue
       }
@@ -1935,6 +1956,17 @@ export interface MergeNowResult {
   tested: boolean
 }
 
+async function baseRequiresChecks(repo: RepoRow, forge: Forge, base: string): Promise<boolean> {
+  const forgeRequired = await forge.requiredChecks(forgeRepo(repo), base).catch(() => null)
+  if (!forgeRequired) return true
+  return withRepoRequired(repo.ciConfig, forgeRequired).length > 0
+}
+
+async function teamMode(teamId: string): Promise<TeamMergeMode> {
+  const [team] = await db.select({ mode: teams.mergeMode }).from(teams).where(eq(teams.id, teamId)).limit(1)
+  return (team?.mode as TeamMergeMode | undefined) ?? `auto`
+}
+
 async function repoRow(repositoryId: string): Promise<RepoRow | null> {
   const [repo] = await db
     .select({
@@ -2057,12 +2089,30 @@ export async function approvePullRequest(pullRequestId: string, opts: { stack?: 
   mergeTrainEdge({ pullRequestId })
 }
 
+/** #EXP-2866: an approval stands while the PR's base has not changed since. */
+export function approvalStands(pr: Pick<PrRow, `mergeApprovedAt` | `mergeApprovedHead` | `mergeBaseChangedAt`>): boolean {
+  if (pr.mergeApprovedAt === null || pr.mergeApprovedHead === null) return false
+  return !pr.mergeBaseChangedAt || pr.mergeBaseChangedAt <= pr.mergeApprovedAt
+}
+
+/** The approval names the head it was given for (the forge's, read now). */
 async function approve(ids: string[], withStack: boolean, now: Date): Promise<void> {
   if (withStack) await db.update(pullRequests).set({ mergeWithStack: true }).where(inArray(pullRequests.id, ids))
-  await db
-    .update(pullRequests)
-    .set({ mergeApprovedAt: now })
-    .where(and(inArray(pullRequests.id, ids), sql`${pullRequests.mergeApprovedAt} IS NULL`))
+  const rows = await db
+    .select({ id: pullRequests.id, number: pullRequests.number, repositoryId: pullRequests.repositoryId })
+    .from(pullRequests)
+    .where(inArray(pullRequests.id, ids))
+  for (const row of rows) {
+    const of = await repoRow(row.repositoryId)
+    const read = of ? await (await forgeFor(forgeRepo(of))).readPullRequest(forgeRepo(of), row.number).catch(() => null) : null
+    const head = read?.headSha ?? null
+    // No head readable: no approval (it would name nothing).
+    if (!head) continue
+    await db
+      .update(pullRequests)
+      .set({ mergeApprovedAt: now, mergeApprovedHead: head })
+      .where(eq(pullRequests.id, row.id))
+  }
 }
 
 /** A PR and the live PRs beneath it, top first (cycle-safe). */

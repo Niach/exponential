@@ -905,11 +905,14 @@ export function landRefusal(input: {
   mode: `test` | `untested`
   /** The worker proved the lone unit's head (its required checks green). */
   proven: boolean
+  /** #EXP-2866: the base requires checks (the repository's own or the forge's). */
+  required?: boolean
 }): string | null {
   if (input.verdict !== `green`) return `the run is ${input.verdict}, not green`
   if (input.verdictHead !== input.head) return `the verdict is for ${input.verdictHead ?? `no head`}, not ${input.head}`
   if (input.checks === `proven` && !input.proven) return `the pipeline said proven, nothing proves ${input.head}`
   if (input.checks === `skipped` && input.mode !== `untested`) return `a test run skipped CI`
+  if (input.checks === `none` && input.required === true) return `the pipeline reported no checks, but the base requires some`
   return null
 }
 

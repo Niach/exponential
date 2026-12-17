@@ -1,0 +1,1 @@
+ALTER TABLE "pull_requests" ADD COLUMN "merge_approved_head" varchar(64);

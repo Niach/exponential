@@ -403,6 +403,39 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect(fake.dispatches).toEqual([])
   })
 
+  it(`an approval names its head: the train composes only that head; a push or a new base needs a new one (#EXP-2866)`, async () => {
+    const w = await world()
+    await db.update(teams).set({ mergeMode: `approval` }).where(eq(teams.id, w.teamId))
+    const a = await w.pr(212)
+    await w.idle()
+    await pass(w.repoId)
+    await worker.approvePullRequest(a)
+    expect(await prRow(a)).toMatchObject({ mergeApprovedHead: `head-212` })
+    expect(worker.approvalStands(await prRow(a))).toBe(true)
+
+    // A push clears it.
+    await worker.onPullRequestPush(a)
+    expect(await prRow(a)).toMatchObject({ mergeApprovedAt: null, mergeApprovedHead: null })
+    await worker.approvePullRequest(a)
+
+    // A new base after the approval voids it.
+    const approvedAt = (await prRow(a)).mergeApprovedAt!
+    expect(worker.approvalStands({ ...(await prRow(a)), mergeBaseChangedAt: new Date(approvedAt.getTime() + 1000) })).toBe(false)
+
+    // Another head at compose time (a push nobody told us about): no run, the approval goes.
+    await db.update(pullRequests).set({ mergeApprovedHead: `head-212-old` }).where(eq(pullRequests.id, a))
+    await pass(w.repoId)
+    expect(fake.dispatches).toEqual([])
+    expect(await prRow(a)).toMatchObject({ mergeApprovedAt: null, mergeApprovedHead: null })
+    await pass(w.repoId)
+    expect(await prRow(a)).toMatchObject({ mergeWait: `approval` })
+
+    // Approved at the head it has: it rides with that head.
+    await worker.approvePullRequest(a)
+    await pass(w.repoId)
+    expect(fake.dispatches.map((d) => d.units.flatMap((u) => u.prs.map((p) => p.head_sha)))).toEqual([[`head-212`]])
+  })
+
   // merge-train.json HELD WAKE (Danny: PRs never need a person): a Hold is a
   // waking line for its agent; no card, nothing under Needs you.
   it(`a hold wakes its opener with the note and never posts a card`, async () => {
@@ -950,6 +983,28 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect((await prRow(c)).state).toBe(`open`)
     const [batch] = await db.select().from(mergeTrains).where(eq(mergeTrains.id, fake.dispatches.at(-1)!.inputs.train_id))
     expect(batch!.error).toMatch(/^not landed: the pipeline said proven, nothing proves train-/)
+  })
+
+  it(`#EXP-2866: a pipeline that reports no checks never lands where the base requires some`, async () => {
+    const w = await world()
+    fake.claim = `none`
+    const a = await w.pr(2866)
+    await w.idle()
+    await pass(w.repoId, 2)
+    expect(fake.branch.get(`main`)).toBe(`base0`)
+    expect((await prRow(a)).state).toBe(`open`)
+    const [run] = await db.select().from(mergeTrains).where(eq(mergeTrains.id, fake.dispatches[0]!.inputs.train_id))
+    expect(run!.error).toBe(`not landed: the pipeline reported no checks, but the base requires some`)
+
+    // A base with no required check (no train CI) still lands on `none`.
+    worker.resetMergeTrainForTests()
+    const w2 = await world()
+    fake.claim = `none`
+    fake.required = []
+    const b = await w2.pr(2867)
+    await w2.idle()
+    await pass(w2.repoId, 2)
+    expect((await prRow(b)).state).toBe(`merged`)
   })
 
   it(`#EXP-2595: a lone unit whose head the worker proves lands proven`, async () => {

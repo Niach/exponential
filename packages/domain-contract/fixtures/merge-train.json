@@ -5711,7 +5711,7 @@
       ]
     },
     "landGuard": {
-      "$comment": "#EXP-2595 (server-only, `landRefusal`; #FEED-340, #FEED-282, #FEED-283, #EXP-2090 each landed red or running CI through a different hole): THE LANDING INVARIANT, the last read before the worker fast-forwards a base onto a train head, whatever earlier code decided: NEVER LAND WITHOUT A GREEN RUN ON THE COMPOSED HEAD. Input = the run's settled verdict (`trainVerdict`) and the head it read, the head about to land, the outcome's `checks` mode, the run's `mode` (`untested` = a person's Merge now) and `proven` (the worker re-reads it at landing: a lone unit, no mirror bridge, its PR head's REQUIRED checks green). Null = it may land; else the refusal (the run errors with it, its units re-queue, the repository backs off; no bounce: the train failed, not the PR). Rules, first hit wins: a verdict other than green refuses; a verdict read at another head refuses; `dispatched` lands (the verdict gated on the run's checks at that head); `proven` lands only when the worker itself proves the lone head (a pipeline never asserts it); `skipped` lands only from a Merge now run (a test run never skips CI); `none` lands (the base's `.exponential/merge-train.json` names no CI workflow: the repo runs no train CI). A repo without the pipeline (`landDirect`) is gated by its PR checks instead (#FEED-282).",
+      "$comment": "#EXP-2595 (server-only, `landRefusal`; #FEED-340, #FEED-282, #FEED-283, #EXP-2090 each landed red or running CI through a different hole): THE LANDING INVARIANT, the last read before the worker fast-forwards a base onto a train head, whatever earlier code decided: NEVER LAND WITHOUT A GREEN RUN ON THE COMPOSED HEAD. Input = the run's settled verdict (`trainVerdict`) and the head it read, the head about to land, the outcome's `checks` mode, the run's `mode` (`untested` = a person's Merge now) and `proven` (the worker re-reads it at landing: a lone unit, no mirror bridge, its PR head's REQUIRED checks green). Null = it may land; else the refusal (the run errors with it, its units re-queue, the repository backs off; no bounce: the train failed, not the PR). Rules, first hit wins: a verdict other than green refuses; a verdict read at another head refuses; `dispatched` lands (the verdict gated on the run's checks at that head); `proven` lands only when the worker itself proves the lone head (a pipeline never asserts it); `skipped` lands only from a Merge now run (a test run never skips CI); `none` lands only where the base requires no check (`required` false or absent: neither the repository's own required checks nor the forge's name one, and the base's `.exponential/merge-train.json` names no CI workflow: the repo runs no train CI); where the base requires checks a `none` is refused, whatever the mode (#EXP-2866: a base that requires checks never lands untested on the composing device's word). A repo without the pipeline (`landDirect`) is gated by its PR checks instead (#FEED-282).",
       "cases": [
         {
           "name": "dispatched and green lands",
@@ -5832,6 +5832,32 @@
             "proven": false
           },
           "expected": null
+        },
+        {
+          "name": "none where the base requires checks never lands",
+          "input": {
+            "verdict": "green",
+            "verdictHead": "h1",
+            "head": "h1",
+            "checks": "none",
+            "mode": "test",
+            "proven": false,
+            "required": true
+          },
+          "expected": "the pipeline reported no checks, but the base requires some"
+        },
+        {
+          "name": "none from a Merge now where the base requires checks never lands",
+          "input": {
+            "verdict": "green",
+            "verdictHead": "h1",
+            "head": "h1",
+            "checks": "none",
+            "mode": "untested",
+            "proven": false,
+            "required": true
+          },
+          "expected": "the pipeline reported no checks, but the base requires some"
         }
       ]
     },

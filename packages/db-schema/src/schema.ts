@@ -4010,6 +4010,9 @@ export const pullRequests = pgTable(
       onDelete: `set null`,
     }),
     mergeApprovedAt: timestamp(`merge_approved_at`, { withTimezone: true }),
+    // #EXP-2866 (SERVER-ONLY): the head the approval was given for. A push,
+    // a retarget or a base change clears both; the train composes only it.
+    mergeApprovedHead: varchar(`merge_approved_head`, { length: 64 }),
     // #FEED-307 (merge-train.json READINESS, SERVER-ONLY): its stack was
     // asked for (`stack: true`), so it may ride on its live parent; and the
     // last change of `base` (a required check that started before it says
