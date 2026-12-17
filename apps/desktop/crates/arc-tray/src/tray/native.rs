@@ -29,7 +29,6 @@ pub fn start(on: impl Fn(Event) + Send + Sync + 'static) -> Option<TrayIcon> {
     #[cfg(not(target_os = "macos"))]
     let builder = builder.with_icon(icon);
     let icon = builder.build().inspect_err(|err| log::error!("the tray icon: {err}")).ok()?;
-    log::info!("the tray icon: {:?}", icon.rect());
     ICON.with(|kept| *kept.borrow_mut() = Some(icon.clone()));
     Some(icon)
 }

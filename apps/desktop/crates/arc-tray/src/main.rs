@@ -30,6 +30,8 @@ enum Inbound {
     Action(Value),
     /// The tray icon, pressed at this screen position (when it is known).
     Icon(Option<(f32, f32)>),
+    /// Quit in the menu Linux panels draw themselves.
+    #[cfg(target_os = "linux")]
     Quit,
 }
 
@@ -232,7 +234,6 @@ impl Tray {
         self.paint_popup(cx);
         let height = self.height("tray");
         let (kind, bounds) = place(at, size(px(POPUP_WIDTH), px(height)), cx);
-        log::info!("TEMP popup at {at:?} -> {bounds:?}");
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: None,
@@ -333,6 +334,7 @@ impl Tray {
                 }
                 None => self.open_popup(at, cx),
             },
+            #[cfg(target_os = "linux")]
             Inbound::Quit => self.act(&json!({"name": "quit"}), cx),
         }
     }
