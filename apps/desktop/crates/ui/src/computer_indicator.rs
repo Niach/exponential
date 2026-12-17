@@ -218,8 +218,6 @@ fn show_notice_once(cx: &mut App) {
 /// switch's password prompt, the permission flow before the first grant).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 struct SwitchTick {
-    /// Run the held switch's reconcile (it may raise the password prompt).
-    ask_switch: bool,
     /// The switch went off: end every running grant now.
     shutdown: bool,
     /// The switch is on and the permission flow may ask now.
@@ -241,7 +239,7 @@ fn switch_tick(notice: bool, on: bool, switch_on: &mut bool, prepare_pending: &m
         *prepare_pending = false;
     }
     *switch_on = on;
-    SwitchTick { ask_switch: !notice, shutdown, prepare }
+    SwitchTick { shutdown, prepare }
 }
 
 /// #EXP-2827: ask the permission canary once more right before the OS is
@@ -490,8 +488,13 @@ pub(crate) fn init(cx: &mut App) {
             if notice {
                 cx.update(show_notice_once);
             }
-            if coding::computer_switch::ENFORCED && !notice {
-                cx.update(|cx| held_switch(&mut switch_control, &answer, asked, cx));
+            if coding::computer_switch::ENFORCED {
+                if notice {
+                    // Never asks, only drops the confirmation on an off.
+                    coding::computer_switch::settle(asked);
+                } else {
+                    cx.update(|cx| held_switch(&mut switch_control, &answer, asked, cx));
+                }
             }
             let on = coding::computer_switch::effective(asked);
             let tick = switch_tick(notice, on, &mut switch_on, &mut prepare_pending);
@@ -609,6 +612,7 @@ mod notice_tests {
         let between = &source[start..end];
         assert!(!between.contains("continue"), "the notice must not skip the off or the banner");
         assert!(between.contains("computer::shutdown()"), "the off is handled before the banner");
+        assert!(between.contains("computer_switch::settle(asked)"), "an off drops the held confirmation under the notice");
     }
 
     /// The notice holds back only what asks: the held switch's prompt and the
@@ -616,8 +620,8 @@ mod notice_tests {
     #[test]
     fn the_notice_holds_back_only_the_asking() {
         let ticks = run(&[(true, true), (true, true), (false, true), (false, true)]);
-        assert!(!ticks[0].ask_switch && !ticks[0].prepare && !ticks[1].prepare);
-        assert!(ticks[2].ask_switch && ticks[2].prepare, "the permission flow once the notice is dismissed");
+        assert!(!ticks[0].prepare && !ticks[1].prepare);
+        assert!(ticks[2].prepare, "the permission flow once the notice is dismissed");
         assert!(!ticks[3].prepare, "once");
         // An on the notice held back and an off before it closed: nothing asks after.
         let ticks = run(&[(true, true), (true, false), (false, false)]);
