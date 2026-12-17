@@ -720,6 +720,7 @@ export const pullRequestsColumns = {
   mergePosition: z.number().min(-2147483648).max(2147483647).int().nullable(),
   mergeTrainId: z.string().uuid().nullable(),
   mergeApprovedAt: z.date().nullable(),
+  mergeApprovedHead: z.string().max(64).nullable(),
   mergeWithStack: z.boolean(),
   mergeBaseChangedAt: z.date().nullable(),
   mergeNowBy: z.string().nullable(),
