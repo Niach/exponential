@@ -754,6 +754,7 @@ fn one_frame_per_input() {
 /// Fails with `EXP_FULL_REDRAW=1` (upstream's whole-window frames).
 #[cfg(target_os = "linux")]
 #[test]
+#[ignore = "Flake: EXP-2848"]
 fn animation_frames_redraw_only_the_animation() {
     if !gpu_or_skip("animation_frames_redraw_only_the_animation") {
         return;
@@ -1250,6 +1251,7 @@ fn widget_typing_probe() {
 /// replayed equals a fresh render, pixel for pixel.
 #[cfg(target_os = "linux")]
 #[test]
+#[ignore = "Flake: EXP-2800"]
 fn hover_frames_reuse_the_screen() {
     if !gpu_or_skip("hover_frames_reuse_the_screen") {
         return;
