@@ -607,7 +607,7 @@ function SettingsTab({ repo, isOwner, onRemoved }: { repo: Repo; isOwner: boolea
         </>
       )}
 
-      <RepoCiSection repositoryId={repo.id} provider={repo.provider ?? `github`} manager={manager} />
+      <RepoCiSection repositoryId={repo.id} provider={repo.provider ?? `github`} manager={manager} owner={isOwner} />
 
       {/* #EXP-2171 (sidebar-tree.json REMOVING): the repository's own
           Settings tab removes it, behind prompts.json `remove-repository`;

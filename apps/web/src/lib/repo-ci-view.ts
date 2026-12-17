@@ -33,6 +33,8 @@ export const REPO_CI_EVENTS = {
   githubStatuses: `repo-ci-github-statuses`,
   actionsRunners: `repo-ci-actions-runners`,
   pullRequestSecrets: `repo-ci-pull-request-secrets`,
+  confirmPullRequestSecrets: `repo-ci-confirm-pull-request-secrets`,
+  cancelPullRequestSecrets: `repo-ci-cancel-pull-request-secrets`,
   addSecret: `repo-ci-add-secret`,
   saveSecret: `repo-ci-save-secret`,
   cancelSecret: `repo-ci-cancel-secret`,
@@ -48,6 +50,9 @@ export const REPO_CI_PATHS = {
   secretName: `/secret/name`,
   secretValue: `/secret/value`,
   deleteOpen: `/deleteOpen`,
+  pullRequestSecretsOpen: `/pullRequestSecretsOpen`,
+  /** #EXP-2861: the switch is bound, so a cancelled confirm puts it back. */
+  pullRequestSecrets: `/pullRequestSecrets`,
 } as const
 
 /** `secretName`'s rule as the Input's regex check (≤ 128). */
@@ -93,6 +98,8 @@ export interface RepoCiSectionInput {
   provider: string
   /** The member who shared the repo or a team owner. */
   manager: boolean
+  /** #EXP-2861: a team owner (the only one who turns pull request secrets on). */
+  owner: boolean
   pipelines: Array<{ name: string; runId: string; state: string }>
   suggestions: readonly string[]
   /** null = still loading (the Secrets section waits, the rest shows). */
@@ -268,7 +275,13 @@ export function repoCiSectionTree(input: RepoCiSectionInput): NestedNode {
           {
             id: IDS[key],
             component: `Switch`,
-            props: { label: ``, name: IDS[key], checked: input.config[key] === true, disabled },
+            props: {
+              label: ``,
+              name: IDS[key],
+              checked: key === `pullRequestSecrets` ? { "@path": REPO_CI_PATHS.pullRequestSecrets } : input.config[key] === true,
+              // #EXP-2861: only an owner turns pull request secrets on; a manager may turn them off.
+              disabled: disabled || (key === `pullRequestSecrets` && !input.owner && input.config[key] !== true),
+            },
             on: { change: { event: { name: REPO_CI_EVENTS[key] } } },
           },
         ],
@@ -280,7 +293,27 @@ export function repoCiSectionTree(input: RepoCiSectionInput): NestedNode {
     id: `repo-ci-settings`,
     component: `Stack`,
     props: { direction: `vertical`, gap: `md`, align: `stretch` },
-    children: [ci, ...secretsSection(input)],
+    children: [ci, ...secretsSection(input), ...(input.manager ? [pullRequestSecretsConfirm()] : [])],
+  }
+}
+
+/** #EXP-2861: switching pull request secrets on asks first (the warning). */
+function pullRequestSecretsConfirm(): NestedNode {
+  return {
+    id: `repo-ci-pull-request-secrets-confirm`,
+    component: `AlertDialog`,
+    props: {
+      title: C.pullRequestSecrets.confirmTitle,
+      description: C.pullRequestSecrets.description,
+      confirmLabel: C.pullRequestSecrets.confirm,
+      cancelLabel: C.secrets.cancel,
+      destructive: true,
+      open: { "@path": REPO_CI_PATHS.pullRequestSecretsOpen },
+    },
+    on: {
+      confirm: { event: { name: REPO_CI_EVENTS.confirmPullRequestSecrets } },
+      cancel: { event: { name: REPO_CI_EVENTS.cancelPullRequestSecrets } },
+    },
   }
 }
 

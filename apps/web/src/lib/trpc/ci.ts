@@ -31,7 +31,7 @@ import {
 } from "@/lib/ci/runs"
 import { appendLog, CI_LOG_CHUNK_MAX, CI_LOG_READ_MAX, readLog } from "@/lib/ci/logs"
 import { repoCheckNames, runJobs } from "@/lib/ci/run-reads"
-import { assertWebForProtected, REQUIRED_CHECKS_EVENT } from "@/lib/ecode/protected-branch"
+import { assertOwnerInWeb, assertWebForProtected, REQUIRED_CHECKS_EVENT } from "@/lib/ecode/protected-branch"
 import { cancelGithubRun, GITHUB_CI, githubJobLog, rerunGithubRun } from "@/lib/ci/github-runs"
 import { actionsRunnerTargets, actionsRunnerToken } from "@/lib/ci/actions-runners"
 import { emitEventInTx } from "@/lib/events"
@@ -237,6 +237,8 @@ export const ciRouter = router({
       await assertRepoManager(ctx.session.user.id, repo)
       // #EXP-2860: what a protected branch requires is part of its protection.
       if (input.requiredChecks) await assertWebForProtected(ctx, repo.id, { owner: true })
+      // #EXP-2861: pull request runs read the secrets only on an owner's word.
+      if (input.pullRequestSecrets === true) await assertOwnerInWeb(ctx, repo.teamId)
       const next = await ctx.db.transaction(async (tx) => {
         // Locked: two changes at once both land.
         const [row] = await tx.select({ ciConfig: repositories.ciConfig }).from(repositories).where(eq(repositories.id, repo.id)).for(`update`)

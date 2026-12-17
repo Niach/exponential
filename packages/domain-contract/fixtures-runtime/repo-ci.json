@@ -61,7 +61,9 @@
       },
       "pullRequestSecrets": {
         "label": "Secrets for pull requests",
-        "description": "Pull request runs get this repository's secrets too. Off: only default-branch, tag and merge-train runs."
+        "description": "Pull request runs, including ones from any branch a member pushes, can read this repository's secrets. Off: only merge-train runs and runs of the protected default branch get them.",
+        "confirmTitle": "Let pull request runs read secrets?",
+        "confirm": "Turn on"
       }
     }
   },

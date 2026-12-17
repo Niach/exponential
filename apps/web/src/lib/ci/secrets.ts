@@ -1,9 +1,10 @@
 // #EXP-1617: a repository's CI secrets, sealed with the eMCP vault. People
 // write them (the repo's manager) and see only names; a runner reads the
 // ones its job names ONCE, at job start, with the job's one-time token.
-// #EXP-2180: only a trusted run gets them (`secretsReachRun`): tags, the
-// merge train and push / manual runs of the default branch, unless the
-// repository's owner allowed pull request runs (`ciConfig.pullRequestSecrets`).
+// #EXP-2180, #EXP-2861: only a run of landed or landing code gets them
+// (`secretsReachRun`): the repository's merge-train runs and push runs of
+// its protected default branch; pull request runs only when an owner allowed
+// them in the web app (`ciConfig.pullRequestSecrets`).
 // Every set and delete is an audit event in the team's stream.
 
 import { and, asc, eq, inArray, isNull } from "drizzle-orm"
@@ -12,6 +13,7 @@ import { ciJobs, ciRuns, ciSecrets, repositories, type RepositoryCiConfig } from
 import { emitEventInTx } from "@/lib/events"
 import { ciSecretSlot, openSecret, sealSecret } from "@/lib/emcp/vault"
 import { hashJobToken } from "@/lib/ci/runs"
+import { defaultBranchProtected } from "@/lib/ecode/protected-branch"
 
 /** Env var names (the pipeline's secret rule). */
 export const CI_SECRET_NAME = /^[A-Z_][A-Z0-9_]*$/
@@ -79,28 +81,33 @@ export async function deleteSecret(args: { teamId: string; repositoryId: string;
   })
 }
 
-/** #EXP-2180: does a run of this repository get its secrets? Tags, the
- *  merge train and push / manual runs of the default branch do; any other
- *  run (a pull request, another branch) only when the repository allows
- *  pull request runs. A merge-train run counts only when its ref names one
- *  of this repository's trains (`mergeTrainId`, set by `linkedTrainId`):
- *  a pushed `exp-train/<anything>` branch is a plain branch, no secrets.
- *  Fork pull requests never run at all (the planner's `fork` skip). */
+/** #EXP-2180, #EXP-2861: does a run of this repository get its secrets?
+ *  - a merge-train run, when its ref names one of this repository's trains
+ *    (`mergeTrainId`, set by `linkedTrainId`; a pushed `exp-train/<anything>`
+ *    branch is a plain branch), and its re-runs (same commit, same train);
+ *  - a push run of the default branch while it is protected
+ *    (`protectedDefaultBranch`: only the merge queue and the server's own
+ *    merge move it);
+ *  - a pull request run, only when an owner switched `pullRequestSecrets` on.
+ *  Nothing else: no manual run, no other branch, no tag run. Fork pull
+ *  requests never run at all (the planner's `fork` skip). */
 export function secretsReachRun(
   run: { trigger: string; ref: string | null; mergeTrainId?: string | null },
-  repo: { defaultBranch: string; defaultBranchOverride?: string | null; ciConfig: RepositoryCiConfig | null }
+  repo: { provider: string; defaultBranch: string; defaultBranchOverride?: string | null; ciConfig: RepositoryCiConfig | null }
 ): boolean {
-  if (repo.ciConfig?.pullRequestSecrets === true) return true
-  if (run.trigger === `tag`) return true
   if (run.trigger === `merge_train`) return !!run.mergeTrainId
-  const defaultBranch = repo.defaultBranchOverride ?? repo.defaultBranch
-  return (run.trigger === `push` || run.trigger === `manual`) && run.ref === defaultBranch
+  if (run.trigger === `pull_request`) return repo.ciConfig?.pullRequestSecrets === true
+  if (run.trigger === `push`) {
+    const defaultBranch = repo.defaultBranchOverride ?? repo.defaultBranch
+    return repo.provider === `ecode` && defaultBranchProtected(repo) && run.ref === defaultBranch
+  }
+  return false
 }
 
 /** The one log line a runner writes when a job's secrets were withheld. */
 export function withheldNotice(names: readonly string[], trigger: string): string {
   const what = trigger === `pull_request` ? `this pull request run` : `this run`
-  return `Secrets withheld from ${what}: ${names.join(`, `)}. Only default-branch, tag and merge-train runs get them unless the repository allows pull requests.`
+  return `Secrets withheld from ${what}: ${names.join(`, `)}. Only merge-train runs and push runs of the protected default branch get them, and pull request runs when an owner allows it.`
 }
 
 export interface JobSecrets {
@@ -135,6 +142,7 @@ export async function takeJobSecrets(args: { jobId: string; token: string; repos
       trigger: ciRuns.trigger,
       ref: ciRuns.ref,
       mergeTrainId: ciRuns.mergeTrainId,
+      provider: repositories.provider,
       defaultBranch: repositories.defaultBranch,
       defaultBranchOverride: repositories.defaultBranchOverride,
       ciConfig: repositories.ciConfig,

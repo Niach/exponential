@@ -414,7 +414,12 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     // CAS: a second claim loses.
     expect(await runs.claimJob({ userId: f.userId, deviceId: f.deviceId, jobId: build.id })).toBeNull()
 
-    // Secrets: once, with the token, never again.
+    // Secrets: once, with the token, never again (a run of the protected default branch).
+    const [before] = await db.select({ provider: repositories.provider, defaultBranch: repositories.defaultBranch }).from(repositories).where(eq(repositories.id, f.repositoryId))
+    await db
+      .update(repositories)
+      .set({ provider: `ecode`, defaultBranch: `main`, ciConfig: { enabled: true, protectedDefaultBranch: true } })
+      .where(eq(repositories.id, f.repositoryId))
     await setSecret({ teamId: f.teamId, repositoryId: f.repositoryId, name: `TOKEN`, value: `s3cret`, userId: f.userId })
     expect(await takeJobSecrets({ jobId: build.id, token: `expci_wrong-token-value`, repositoryId: f.repositoryId })).toBeNull()
     expect(await takeJobSecrets({ jobId: build.id, token: claimed!.token, repositoryId: f.repositoryId })).toEqual({
@@ -423,6 +428,7 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
       notice: null,
     })
     expect(await takeJobSecrets({ jobId: build.id, token: claimed!.token, repositoryId: f.repositoryId })).toBeNull()
+    await db.update(repositories).set({ ...before!, ciConfig: { enabled: true } }).where(eq(repositories.id, f.repositoryId))
 
     expect(await runs.beatJob({ jobId: build.id, token: claimed!.token })).toEqual({ cancel: false })
     let [check] = await db
@@ -689,7 +695,7 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect([runs.claimRank(true, true), runs.claimRank(true, false), runs.claimRank(false, true), runs.claimRank(false, false)]).toEqual([0, 1, 2, 3])
   })
 
-  it(`secrets reach only default-branch, tag and merge-train runs unless the repo allows pull requests (#EXP-2180)`, async () => {
+  it(`secrets reach only merge-train runs and the protected default branch, pull requests on an owner's word in the web app (#EXP-2861)`, async () => {
     const { ciRouter } = await import(`@/lib/trpc/ci`)
     const f = await fixture()
     await db.update(repositories).set({ defaultBranch: `main` }).where(eq(repositories.id, f.repositoryId))
@@ -714,9 +720,15 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect(pr?.notice).not.toContain(`s3cret`)
     expect((await take(`push`, `feat/x`))?.values).toEqual({})
     expect((await take(`manual`, `feat/x`))?.values).toEqual({})
+    expect((await take(`manual`, `main`))?.values).toEqual({})
+    expect((await take(`tag`, `v1.0`))?.values).toEqual({})
+    // The default branch: only while it is protected (a hosted repository).
+    expect((await take(`push`, `main`))?.values).toEqual({})
+    await db.update(repositories).set({ provider: `github`, ciConfig: { enabled: true, protectedDefaultBranch: true } }).where(eq(repositories.id, f.repositoryId))
+    expect((await take(`push`, `main`))?.values).toEqual({})
+    await db.update(repositories).set({ provider: `ecode` }).where(eq(repositories.id, f.repositoryId))
     expect((await take(`push`, `main`))?.values).toEqual({ TOKEN: `s3cret` })
-    expect((await take(`manual`, `main`))?.values).toEqual({ TOKEN: `s3cret` })
-    expect((await take(`tag`, `v1.0`))?.values).toEqual({ TOKEN: `s3cret` })
+    expect((await take(`manual`, `main`))?.values).toEqual({})
     // Only a ref naming one of this repo's trains: a pushed look-alike gets nothing.
     const [trainRow] = await db
       .insert(mergeTrains)
@@ -726,13 +738,18 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect((await take(`merge_train`, `exp-train/${crypto.randomUUID()}`))?.values).toEqual({})
     expect((await take(`merge_train`, `exp-train/evil`))?.values).toEqual({})
 
-    // A plain member cannot allow pull requests; the owner can (an audit event).
+    // A plain member cannot allow pull requests; the owner can, in the web app only (an audit event).
     const mateId = `u-${crypto.randomUUID()}`
     await db.insert(users).values({ id: mateId, name: `mate`, email: `mate-${f.slug}@example.com` })
     madeUsers.push(mateId)
     await db.insert(teamMembers).values({ teamId: f.teamId, userId: mateId, role: `member` })
-    const caller = (userId: string) => ciRouter.createCaller({ session: { user: { id: userId } }, db, request: new Request(`http://x.test`) } as never)
+    const caller = (userId: string, headers: Record<string, string> = { cookie: `session=x` }) =>
+      ciRouter.createCaller({ session: { user: { id: userId }, session: { id: `s`, token: `t` } }, db, request: new Request(`http://x.test`, { headers }) } as never)
     await expect(caller(mateId).setRepoConfig({ repositoryId: f.repositoryId, pullRequestSecrets: true })).rejects.toThrow(/owner/)
+    const aways: Record<string, string>[] = [{}, { cookie: `session=x`, authorization: `Bearer x` }, { cookie: `session=x`, "x-api-key": `expu_x` }]
+    for (const away of aways) {
+      await expect(caller(f.userId, away).setRepoConfig({ repositoryId: f.repositoryId, pullRequestSecrets: true })).rejects.toMatchObject({ code: `FORBIDDEN` })
+    }
     expect((await take(`pull_request`, `feat/y`))?.values).toEqual({})
     await caller(f.userId).setRepoConfig({ repositoryId: f.repositoryId, pullRequestSecrets: true })
     expect((await take(`pull_request`, `feat/y`))?.values).toEqual({ TOKEN: `s3cret` })

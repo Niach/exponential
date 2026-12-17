@@ -7,28 +7,37 @@ vi.mock(`@/lib/ci/runs`, () => ({ hashJobToken: vi.fn() }))
 
 const { secretsReachRun, withheldNotice } = await import(`@/lib/ci/secrets`)
 
-// #EXP-2180: which runs of a repository may read its CI secrets.
-const repo = { defaultBranch: `main`, defaultBranchOverride: null, ciConfig: { enabled: true } }
+// #EXP-2180, #EXP-2861: which runs of a repository may read its CI secrets.
+const repo = { provider: `ecode`, defaultBranch: `main`, defaultBranchOverride: null, ciConfig: { enabled: true, protectedDefaultBranch: true } }
 const train = `0b6b2c1e-5d3f-4c8a-9a51-2f1d7b0c9e11`
 
-describe(`secretsReachRun (#EXP-2180)`, () => {
+describe(`secretsReachRun (#EXP-2861)`, () => {
   it(`a pull request run sees no secret by default`, () => {
     expect(secretsReachRun({ trigger: `pull_request`, ref: `feat/x` }, repo)).toBe(false)
     // Even when its head branch is named like the default branch.
     expect(secretsReachRun({ trigger: `pull_request`, ref: `main` }, repo)).toBe(false)
   })
 
-  it(`default-branch push and manual runs, tags and the merge train get them`, () => {
+  it(`the merge train and push runs of the protected default branch get them`, () => {
     expect(secretsReachRun({ trigger: `push`, ref: `main` }, repo)).toBe(true)
-    expect(secretsReachRun({ trigger: `manual`, ref: `main` }, repo)).toBe(true)
-    expect(secretsReachRun({ trigger: `tag`, ref: `v1.0.0` }, repo)).toBe(true)
     expect(secretsReachRun({ trigger: `merge_train`, ref: `exp-train/${train}`, mergeTrainId: train }, repo)).toBe(true)
   })
 
-  it(`other branches get nothing`, () => {
+  it(`an unprotected default branch, or one on another forge, gets nothing`, () => {
+    expect(secretsReachRun({ trigger: `push`, ref: `main` }, { ...repo, ciConfig: { enabled: true } })).toBe(false)
+    expect(secretsReachRun({ trigger: `push`, ref: `main` }, { ...repo, ciConfig: null })).toBe(false)
+    expect(secretsReachRun({ trigger: `push`, ref: `main` }, { ...repo, provider: `github` })).toBe(false)
+    // The train still does.
+    expect(secretsReachRun({ trigger: `merge_train`, ref: `exp-train/${train}`, mergeTrainId: train }, { ...repo, ciConfig: null })).toBe(true)
+  })
+
+  it(`manual runs, tags and other branches get nothing`, () => {
+    expect(secretsReachRun({ trigger: `manual`, ref: `main` }, repo)).toBe(false)
+    expect(secretsReachRun({ trigger: `tag`, ref: `v1.0.0` }, repo)).toBe(false)
     expect(secretsReachRun({ trigger: `push`, ref: `feat/x` }, repo)).toBe(false)
     expect(secretsReachRun({ trigger: `manual`, ref: `feat/x` }, repo)).toBe(false)
     expect(secretsReachRun({ trigger: `push`, ref: null }, repo)).toBe(false)
+    expect(secretsReachRun({ trigger: `schedule`, ref: `main` }, repo)).toBe(false)
   })
 
   it(`a pushed exp-train look-alike is no merge-train run`, () => {
@@ -42,9 +51,13 @@ describe(`secretsReachRun (#EXP-2180)`, () => {
     expect(secretsReachRun({ trigger: `push`, ref: `main` }, overridden)).toBe(false)
   })
 
-  it(`the owner's opt-in lets pull request runs have them`, () => {
+  it(`the owner's opt-in lets pull request runs have them, and nothing else`, () => {
     const allowed = { ...repo, ciConfig: { enabled: true, pullRequestSecrets: true } }
     expect(secretsReachRun({ trigger: `pull_request`, ref: `feat/x` }, allowed)).toBe(true)
+    expect(secretsReachRun({ trigger: `push`, ref: `feat/x` }, allowed)).toBe(false)
+    expect(secretsReachRun({ trigger: `manual`, ref: `feat/x` }, allowed)).toBe(false)
+    expect(secretsReachRun({ trigger: `tag`, ref: `v1.0.0` }, allowed)).toBe(false)
+    expect(secretsReachRun({ trigger: `push`, ref: `main` }, allowed)).toBe(false)
   })
 
   it(`the withheld notice names the secrets, never a value`, () => {
