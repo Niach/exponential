@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { TRPCError } from "@trpc/server"
 import { APIError } from "better-auth/api"
 import { auth } from "@/lib/auth"
 import { db } from "@/db/connection"
@@ -9,12 +10,12 @@ import {
 import { authDbFailureCount } from "@/lib/auth/db-failure-signal"
 import {
   apiKeySessionMetadata,
-  isApiKeySession,
-  isApiKeyToken,
   presentedApiKey,
   type ApiKeyKind,
   type ApiKeyScope,
 } from "@/lib/auth/api-key-kind"
+import { clearSignInRows, signInStands } from "@/lib/auth/sign-in-row"
+import { scrubbedError } from "@/lib/auth/auth-log"
 import type { SpaceGrant } from "@/lib/spaces/context"
 import { loadSpaceGrant } from "@/lib/spaces/grant"
 import { TtlPromiseCache } from "@/lib/ttl-promise-cache"
@@ -71,25 +72,15 @@ const sessionCache = new TtlPromiseCache<ResolvedCredential>({
 
 export function invalidateSessionCache(): void {
   sessionCache.clear()
-  cookieSessionIsKey.clear()
+  clearSignInRows()
 }
 
-// #EXP-2864: a cookie session is a sign-in. One PK probe per session and TTL;
-// only "a sign-in" is kept.
-const cookieSessionIsKey = new TtlPromiseCache<boolean>({
-  ttlMs: SESSION_CACHE_TTL_MS,
-  maxEntries: 2_000,
-  retain: (isKey) => !isKey,
-})
-
-async function cookieBelongsToApiKey(session: NonNullable<Session>): Promise<boolean> {
-  if (isApiKeyToken(session.session?.token)) return true
-  const id = session.session?.id
-  if (!id) return false
+// A cookie session counts while its sign-in has a row (sign-in-row.ts).
+async function cookieSignInStands(session: NonNullable<Session>): Promise<boolean> {
   try {
-    return await cookieSessionIsKey.get(`${session.user.id}\0${id}`, () => isApiKeySession(db, session))
+    return await signInStands(session.session?.token)
   } catch (err) {
-    throw new SessionResolveError(`Session lookup failed (api key probe)`, { cause: err })
+    throw new SessionResolveError(`Session lookup failed (sign-in row)`, { cause: err })
   }
 }
 
@@ -158,10 +149,10 @@ async function resolveCredentialCore(
   const authorization = request.headers.get(`authorization`)
   const apiKey = request.headers.get(`x-api-key`)
   if (!authorization && !apiKey) {
-    // Cookie-only: the web app, a sign-in (an API key authenticates by
-    // header). No session caching — cookieCache covers it.
+    // Cookie-only: the web app. No session caching — cookieCache covers it,
+    // and its sign-in's row is asked for at most every 30 s.
     const session = await getSessionBearerOnly(request)
-    const signIn = session?.user && !(await cookieBelongsToApiKey(session)) ? session : null
+    const signIn = session?.user && (await cookieSignInStands(session)) ? session : null
     return { session: signIn, keyScope: null, keyKind: null }
   }
   const cacheKey = createHash(`sha256`)
@@ -195,7 +186,12 @@ async function resolveCredentialCore(
 // Callers must keep the two apart: swallowing a failure as null makes a
 // transient outage look like a bad credential, and a native client answered
 // 401 stops retrying and enters its unauthorized backoff (EXP-264).
-export class SessionResolveError extends Error {}
+// A 503, never a 401: the client tries again.
+export class SessionResolveError extends TRPCError {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super({ code: `SERVICE_UNAVAILABLE`, message, cause: scrubbedError(options?.cause) })
+  }
+}
 
 // EXP-1313: the apiKey plugin REJECTS a credential by throwing (an
 // `APIError` 401/403/404: `INVALID_API_KEY`, `KEY_NOT_FOUND`, a disabled or

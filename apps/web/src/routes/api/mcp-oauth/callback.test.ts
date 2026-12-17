@@ -18,6 +18,7 @@ vi.mock(`@/db/connection`, () => ({
     return h.db
   },
 }))
+vi.mock(`@/lib/auth/sign-in-row`, () => ({ signInStands: async () => true, clearSignInRows: () => {} }))
 vi.mock(`@/lib/auth`, () => ({
   auth: {
     api: {

@@ -3,6 +3,8 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { withAccountTokenVault } from "@/lib/emcp/account-vault"
 import { openAccountToken } from "@/lib/emcp/vault"
 import { presentedApiKey } from "@/lib/auth/api-key-kind"
+import { cookieCacheVersion } from "@/lib/auth/sign-in-row"
+import { authLogLine } from "@/lib/auth/auth-log"
 import { isAllowedDeviceClient } from "@/lib/auth/device-clients"
 import {
   bearer,
@@ -265,7 +267,7 @@ export const auth = betterAuth({
     cookieCache: {
       enabled: true,
       maxAge: 60 * 5,
-      version: `2`,
+      version: cookieCacheVersion,
     },
   },
   user: {
@@ -415,11 +417,7 @@ export const auth = betterAuth({
     log: (level, message, ...args) => {
       // stderr is unbuffered in Bun; console.log goes to stdout which can
       // get held in a buffer when not attached to a TTY (e.g. inside docker).
-      const payload =
-        args.length > 0
-          ? `[better-auth][${level}] ${message} ${JSON.stringify(args)}\n`
-          : `[better-auth][${level}] ${message}\n`
-      process.stderr.write(payload)
+      process.stderr.write(authLogLine(level, message, args))
     },
   },
   databaseHooks: {

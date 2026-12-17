@@ -22,7 +22,7 @@ import {
   clampAppsSelection,
   writeAppsGrant,
 } from "@/lib/emcp/apps-consent"
-import { authedProcedure, router, type Context } from "@/lib/trpc"
+import { authedProcedure, router, type Context, standingProcedure } from "@/lib/trpc"
 import { metadataClientHost } from "@/lib/auth/mcp-oauth-config"
 
 
@@ -191,7 +191,7 @@ export const mcpGrantsRouter = router({
   // selection — the redirect carrying the code is returned after the grant row
   // is written. Deny: complete the consent negatively — no grant is written or
   // changed.
-  grantAndConsent: authedProcedure
+  grantAndConsent: standingProcedure
     .input(
       scopeSelectionInput.extend({
         clientId: z.string().min(1).max(2048),
@@ -268,7 +268,7 @@ export const mcpGrantsRouter = router({
   // #VAPP-182: Allow writes the client's `apps` grant (one team, all apps or
   // a list, Read only | Full) after the consent hop, exactly like the
   // builtin grant above; Deny writes nothing.
-  grantAppsAndConsent: authedProcedure
+  grantAppsAndConsent: standingProcedure
     .input(
       z.object({
         clientId: z.string().min(1).max(2048),
