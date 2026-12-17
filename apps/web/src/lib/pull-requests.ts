@@ -57,6 +57,7 @@ import {
 } from "@/lib/pr-merge-guard"
 import { prLinks } from "@exp/domain-contract/issue-lifecycle"
 import { patchPullDescription } from "@/lib/trpc/pr-update"
+import { trainEdgeFor } from "@/lib/merge-train/edge"
 import {
   effectiveDefaultBranch,
   loadRepository,
@@ -731,7 +732,10 @@ export async function updatePullRequest(args: {
         .where(eq(pullRequests.id, pr.id))
     }
   }
-  if (args.draft !== undefined && args.draft !== (pr.state === `draft`)) {
+  // #FEED-401: our row may be behind the forge (a lost delivery), so the
+  // flip always goes to the forge (it reads first: a no-op when it agrees),
+  // and readied, the merge train re-reads the PR at once.
+  if (args.draft !== undefined) {
     try {
       const { forge, at } = await forgeOf(repo, token)
       await forge.setDraft(at, { number: pr.number, draft: args.draft })
@@ -739,6 +743,7 @@ export async function updatePullRequest(args: {
       fail(`BAD_GATEWAY`, `GitHub refused the draft change: ${err instanceof Error ? err.message : String(err)}`)
     }
     await applyPullRequestDraft({ pullRequestId: pr.id, draft: args.draft })
+    if (!args.draft) trainEdgeFor({ pullRequestId: pr.id })
   }
 }
 

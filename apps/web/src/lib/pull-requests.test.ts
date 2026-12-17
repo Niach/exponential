@@ -97,6 +97,7 @@ vi.mock(`@/lib/pr-stacks`, () => ({
   inferBaseBranch: vi.fn(async () => ({ base: `master`, prNumber: null })),
 }))
 vi.mock(`@/lib/trpc/pr-update`, () => ({ patchPullDescription: vi.fn(async () => {}) }))
+vi.mock(`@/lib/merge-train/edge`, () => ({ trainEdgeFor: vi.fn() }))
 vi.mock(`@/lib/sessions/pr-issues`, () => ({ prDefaultIssueIds: vi.fn(async () => []) }))
 vi.mock(`@/lib/pr-pictures`, () => ({
   loadPrPictures: vi.fn(async () => []),
@@ -121,6 +122,7 @@ import * as gh from "@/lib/integrations/github-pr"
 import * as sync from "@/lib/integrations/pr-sync"
 import * as stacks from "@/lib/pr-stacks"
 import { patchPullDescription } from "@/lib/trpc/pr-update"
+import { trainEdgeFor } from "@/lib/merge-train/edge"
 import { compareChangedFiles } from "@/lib/pr-ui-guard"
 import { compareCommitMessages, linkedIssuesOfPullRequest, loadPrPictures } from "@/lib/pr-pictures"
 import { prDefaultIssueIds } from "@/lib/sessions/pr-issues"
@@ -136,6 +138,7 @@ import {
   resolvePullRequest,
   syncPullRequestBodies,
   unlinkPullRequestIssue,
+  updatePullRequest,
   retargetPullRequest,
 } from "@/lib/pull-requests"
 
@@ -597,6 +600,34 @@ describe(`resolvePullRequest`, () => {
     await expect(resolvePullRequest({ userId: `u-9`, pullRequestId: `pr-1` })).rejects.toMatchObject({
       code: `NOT_FOUND`,
     })
+  })
+})
+
+describe(`updatePullRequest`, () => {
+  it(`#FEED-401: draft:false on a row that already reads ready still readies it on GitHub and re-reads the merge queue`, async () => {
+    // Our row missed nothing it knows of; GitHub (or the queue) may disagree.
+    await updatePullRequest({ userId: `u-1`, pullRequestId: `pr-1`, draft: false })
+    expect(gh.setPullRequestDraft).toHaveBeenCalledWith(expect.objectContaining({ repo: `o/r`, prNumber: 7, draft: false, token: `tok` }))
+    expect(sync.applyPullRequestDraft).toHaveBeenCalledWith({ pullRequestId: `pr-1`, draft: false })
+    expect(trainEdgeFor).toHaveBeenCalledWith({ pullRequestId: `pr-1` })
+  })
+
+  it(`#FEED-401: a draft readied re-reads the merge queue; drafting it does not`, async () => {
+    vi.mocked(sync.loadPullRequest).mockResolvedValue(pr({ state: `draft` }) as never)
+    await updatePullRequest({ userId: `u-1`, pullRequestId: `pr-1`, draft: false })
+    expect(trainEdgeFor).toHaveBeenCalledTimes(1)
+    vi.mocked(trainEdgeFor).mockClear()
+    vi.mocked(sync.loadPullRequest).mockResolvedValue(pr() as never)
+    await updatePullRequest({ userId: `u-1`, pullRequestId: `pr-1`, draft: true })
+    expect(gh.setPullRequestDraft).toHaveBeenLastCalledWith(expect.objectContaining({ draft: true }))
+    expect(trainEdgeFor).not.toHaveBeenCalled()
+  })
+
+  it(`a refused flip writes nothing`, async () => {
+    vi.mocked(gh.setPullRequestDraft).mockRejectedValueOnce(new Error(`nope`))
+    await expect(updatePullRequest({ userId: `u-1`, pullRequestId: `pr-1`, draft: false })).rejects.toThrow(/GitHub refused the draft change/)
+    expect(sync.applyPullRequestDraft).not.toHaveBeenCalled()
+    expect(trainEdgeFor).not.toHaveBeenCalled()
   })
 })
 
