@@ -217,10 +217,12 @@ describe.skipIf(!ready.ok)(`#EXP-2176: GitHub sync`, () => {
 })
 
 describe(`#EXP-2176: sync helpers`, () => {
-  it(`mirrors branches and tags, never the train's or a wip ref`, () => {
+  it(`mirrors branches and tags, never the train's, a leftover or a wip ref`, () => {
     expect(sync.isMirroredRef(`refs/heads/main`)).toBe(true)
     expect(sync.isMirroredRef(`refs/tags/v1`)).toBe(true)
     expect(sync.isMirroredRef(`refs/heads/exp-train/abc`)).toBe(false)
+    expect(sync.isMirroredRef(`refs/heads/exp/EXP-1`)).toBe(true)
+    expect(sync.isMirroredRef(`refs/heads/exp/leftover-1a2b3c4d`)).toBe(false)
     expect(sync.isMirroredRef(`refs/exp-wip/exp/EXP-1`)).toBe(false)
   })
   it(`reads user:token or a bare token`, () => {

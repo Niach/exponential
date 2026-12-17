@@ -4,7 +4,7 @@
 // - MIRROR: Exponential is the source. EVERY ref change (a push, a branch
 //   created or deleted, a landing, a restore) marks `changedAt` and queues
 //   one `mirror` job (`ecode_job` op `mirror` on a team device: every branch
-//   and tag, forced and pruned, the internal `exp-train/*` refs excluded;
+//   and tag, forced and pruned, `exp-train/*` and `exp/leftover-*` excluded;
 //   #EXP-2534: `prune` false keeps the other side's own branches).
 //   A burst coalesces into the one pending job; a change landing while it
 //   runs queues the next one when it answers; the watchdog (every minute)
@@ -58,11 +58,18 @@ export function validSyncUrl(url: string): boolean {
   return parseRemote(url)?.scheme === `https`
 }
 
-/** A ref the mirror carries: branches and tags, never the merge train's
- *  `exp-train/*` (nor anything outside heads and tags, e.g. `refs/exp-wip/*`). */
+/** Where a device parks a session's unpushed work (`exp/leftover-<id8>`,
+ *  run_cleanup.rs `LEFTOVER_BRANCH_PREFIX`). */
+const LEFTOVER_PREFIX = `exp/leftover-`
+
+/** A ref the mirror carries (ecode `MIRROR_EXCLUDED`): branches and tags, never
+ *  the merge train's `exp-train/*` nor (#EXP-2833) a device's `exp/leftover-*`,
+ *  nor anything outside heads and tags, e.g. `refs/exp-wip/*`. */
 export function isMirroredRef(ref: string): boolean {
   if (ref.startsWith(`refs/tags/`)) return true
-  return ref.startsWith(HEADS) && !ref.slice(HEADS.length).startsWith(TRAIN_REF_PREFIX)
+  if (!ref.startsWith(HEADS)) return false
+  const branch = ref.slice(HEADS.length)
+  return !branch.startsWith(TRAIN_REF_PREFIX) && !branch.startsWith(LEFTOVER_PREFIX)
 }
 
 /** `user:token` or a bare token (username `x-access-token`, which GitHub,

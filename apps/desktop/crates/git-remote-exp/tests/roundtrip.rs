@@ -429,16 +429,27 @@ fn import_once_then_mirror_without_the_train() {
     let again = ecode::exp_jobs::run_job(&remote, &cache, &json!({ "op": "import", "url": up }));
     assert!(again.is_err(), "{again:?}");
 
-    // The mirror out: the train's ref is neither pushed nor pruned.
-    server.state.lock().unwrap().refs.insert("refs/heads/exp-train/t2".into(), dev.clone());
+    // The mirror out: the train's ref is neither pushed nor pruned, nor
+    // (#EXP-2833) a device's leftover branch; another `exp/*` branch goes.
+    {
+        let mut s = server.state.lock().unwrap();
+        s.refs.insert("refs/heads/exp-train/t2".into(), dev.clone());
+        s.refs.insert("refs/heads/exp/leftover-1a2b3c4d".into(), dev.clone());
+        s.refs.insert("refs/heads/exp/leftover-1a2b3c4d-2".into(), dev.clone());
+        s.refs.insert("refs/heads/exp/EXP-1".into(), dev.clone());
+    }
     let mirror = root.join("mirror.git");
     ok(&root, &["init", "-q", "--bare", mirror.to_str().unwrap()], &server.url);
-    ok(&work, &["push", "-q", mirror.to_str().unwrap(), "dev:refs/heads/exp-train/old"], &server.url);
+    ok(&work, &["push", "-q", mirror.to_str().unwrap(), "dev:refs/heads/exp-train/old", "dev:refs/heads/exp/leftover-old"], &server.url);
     let pushed = ecode::exp_jobs::run_job(&remote, &cache, &json!({ "op": "mirror", "url": mirror.to_str().unwrap() })).unwrap();
-    assert_eq!(pushed["pushed"], 3, "{pushed}");
+    assert_eq!(pushed["pushed"], 4, "{pushed}");
     assert_eq!(ok(&mirror, &["rev-parse", "main"], &server.url), *tips.last().unwrap());
     assert!(!git(&mirror, &["rev-parse", "--verify", "refs/heads/exp-train/t2"], &server.url).0, "never pushed");
     assert!(git(&mirror, &["rev-parse", "--verify", "refs/heads/exp-train/old"], &server.url).0, "never pruned");
+    assert_eq!(ok(&mirror, &["for-each-ref", "--format=%(refname)", "refs/heads/exp"], &server.url), "refs/heads/exp/EXP-1\nrefs/heads/exp/leftover-old");
+    // A leftover branch is no train ref: `push_train` refuses it too.
+    let leftover = json!({ "op": "push_train", "url": mirror.to_str().unwrap(), "branch": "exp/leftover-1a2b3c4d", "sha": dev });
+    assert!(ecode::exp_jobs::run_job(&remote, &cache, &leftover).is_err(), "only a train ref");
     let _ = std::fs::remove_dir_all(&root);
 }
 

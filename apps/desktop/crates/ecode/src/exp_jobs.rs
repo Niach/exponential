@@ -289,10 +289,11 @@ fn repack(git: &ExpGit, cache: &Path) -> Result<Value> {
 
 /// Every branch and tag to the mirror, forced and pruned: the mirror equals
 /// the bucket (a branch deleted here, a merged head included, goes there).
-/// #EXP-2176: the merge train's `exp-train/*` stay here; an EMPTY repository
+/// #EXP-2176: the merge train's `exp-train/*` stay here, #EXP-2833: so do
+/// the devices' `exp/leftover-*` (`MIRROR_EXCLUDED`); an EMPTY repository
 /// pushes nothing (a prune would wipe the other side).
 fn mirror(repo: &LocalRepo, refs: &BTreeMap<String, String>, args: &Value) -> Result<Value> {
-    let pushed = refs.keys().filter(|name| mirrored(name)).count();
+    let pushed = refs.keys().filter(|name| branch_or_tag(name) && !matches_any(name, crate::MIRROR_EXCLUDED)).count();
     if pushed == 0 {
         return Ok(json!({ "pushed": 0, "skipped": "empty repository" }));
     }
@@ -309,7 +310,7 @@ fn push_train(repo: &LocalRepo, refs: &BTreeMap<String, String>, args: &Value) -
     let branch = arg(args, "branch")?;
     let sha = arg(args, "sha")?;
     let name = format!("refs/heads/{branch}");
-    if !mirror_excluded(&name) || branch.contains("..") {
+    if !matches_any(&name, &[crate::TRAIN_REFS]) || branch.contains("..") {
         return Err(Error::Invalid(format!("`{branch}` is not a merge train ref")));
     }
     if refs.get(&name).map(String::as_str) != Some(sha) {
@@ -319,15 +320,19 @@ fn push_train(repo: &LocalRepo, refs: &BTreeMap<String, String>, args: &Value) -
     Ok(json!({ "pushed": branch, "sha": sha }))
 }
 
-/// A ref only Exponential holds (`MIRROR_EXCLUDED`).
-fn mirror_excluded(name: &str) -> bool {
-    crate::MIRROR_EXCLUDED.iter().any(|pattern| name.starts_with(pattern.trim_end_matches('*')))
+/// Whether `name` matches one of the `refs/…*` prefix patterns.
+fn matches_any(name: &str, patterns: &[&str]) -> bool {
+    patterns.iter().any(|pattern| name.starts_with(pattern.trim_end_matches('*')))
 }
 
-/// A branch or tag a mirror or import carries (`MIRROR_EXCLUDED` aside).
-fn mirrored(name: &str) -> bool {
-    (name.starts_with("refs/heads/") || name.starts_with("refs/tags/"))
-        && !mirror_excluded(name)
+fn branch_or_tag(name: &str) -> bool {
+    name.starts_with("refs/heads/") || name.starts_with("refs/tags/")
+}
+
+/// A branch or tag an import carries (and that makes a repository non-empty):
+/// all but the merge train's.
+fn imported_ref(name: &str) -> bool {
+    branch_or_tag(name) && !matches_any(name, &[crate::TRAIN_REFS])
 }
 
 /// The job's other side: its url with the job's credentials, or anonymous.
@@ -358,13 +363,13 @@ fn import(git: &ExpGit, cache: &Path, refs: &BTreeMap<String, String>, args: &Va
 }
 
 pub fn import_with(git: &ExpGit, cache: &Path, refs: &BTreeMap<String, String>, args: &Value, step_bytes: u64) -> Result<Value> {
-    if refs.keys().any(|name| mirrored(name)) {
+    if refs.keys().any(|name| imported_ref(name)) {
         return Err(Error::Invalid("only an empty repository can import".into()));
     }
     let remote = sync_remote(args)?;
     let remote_head = remote.head_branch(cache).ok().flatten();
     let mut specs = vec![format!("+refs/heads/*:{IMPORTED}heads/*"), format!("+refs/tags/*:{IMPORTED}tags/*")];
-    specs.extend(crate::MIRROR_EXCLUDED.iter().map(|pattern| format!("^{pattern}")));
+    specs.push(format!("^{}", crate::TRAIN_REFS));
     let spec_refs: Vec<&str> = specs.iter().map(String::as_str).collect();
     let result = (|| {
         remote.fetch(cache, &spec_refs)?;
@@ -375,7 +380,7 @@ pub fn import_with(git: &ExpGit, cache: &Path, refs: &BTreeMap<String, String>, 
                 let (name, sha) = line.split_once(' ')?;
                 Some((format!("refs/{}", name.strip_prefix(IMPORTED)?), sha.to_string()))
             })
-            .filter(|(name, _)| mirrored(name))
+            .filter(|(name, _)| imported_ref(name))
             .collect();
         if imported.is_empty() {
             return Ok(json!({ "head": Value::Null, "refs": 0, "steps": 0 }));
