@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   FILTERED,
+  SCRUB_FAILED,
   scrubAttributes,
   scrubBreadcrumb,
   scrubData,
@@ -143,5 +144,28 @@ describe(`an error's text that carries a query's parameters`, () => {
     expect(JSON.stringify(scrubBreadcrumb(crumb))).not.toContain(TOKEN)
     expect(JSON.stringify(scrubEvent({ breadcrumbs: [crumb] }))).not.toContain(TOKEN)
     expect(JSON.stringify(scrubBreadcrumb(crumb))).toContain(`[conversion] failed:`)
+  })
+})
+
+describe(`a field that fails to scrub`, () => {
+  const TOKEN_ = `FakeSessionToken9f3kQz71XyWv`
+  const throwing = () => {
+    const data: Record<string, unknown> = { url: `/x?token=${TOKEN_}` }
+    Object.defineProperty(data, `boom`, { enumerable: true, get: () => { throw new Error(TOKEN_) } })
+    return data
+  }
+
+  it(`a throwing getter in breadcrumb data: the event still goes, that field as "[scrub failed]"`, () => {
+    const event = scrubEvent({ message: `kept`, breadcrumbs: [{ message: `crumb`, data: throwing() }], extra: throwing() })
+    expect(event).toEqual({ message: `kept`, breadcrumbs: [{ message: `crumb`, data: SCRUB_FAILED }], extra: SCRUB_FAILED })
+    expect(JSON.stringify(event)).not.toContain(TOKEN_)
+  })
+
+  it(`a non-string message or exception value is never sent as it was`, () => {
+    const odd = { toString: () => TOKEN_ }
+    const event = scrubEvent({ message: odd, exception: { values: [{ type: `Error`, value: odd }] }, logentry: { message: odd } })
+    expect(JSON.stringify(event)).not.toContain(TOKEN_)
+    expect((event.exception as { values: { value: unknown }[] }).values[0]!.value).toBe(SCRUB_FAILED)
+    expect(scrubLog({ message: odd, attributes: throwing() })).toEqual({ message: SCRUB_FAILED, attributes: SCRUB_FAILED })
   })
 })

@@ -47,3 +47,24 @@ describe(`what stays for diagnosis`, () => {
     expect(scrubbedError(new Error(`invalid input syntax for type uuid: "${TOKEN}"`))!.message).toBe(`invalid input syntax for type uuid: "…"`)
   })
 })
+
+describe(`an error that fails to scrub`, () => {
+  it(`a non-string message or stack gives "[scrub failed]", never the value`, () => {
+    const err = new Error(`x`)
+    Object.defineProperty(err, `message`, { value: { toString: () => TOKEN } })
+    Object.defineProperty(err, `stack`, { value: [TOKEN] })
+    const copy = scrubbedError(err)!
+    expect(copy.message).toBe(`[scrub failed]`)
+    expect(copy.stack).toBeUndefined()
+    expect(authLogLine(`error`, `failed`, [err])).not.toContain(TOKEN)
+  })
+
+  it(`a throwing getter gives "[scrub failed]"`, () => {
+    const err = new Error(`x`)
+    Object.defineProperty(err, `code`, { get: () => { throw new Error(TOKEN) } })
+    expect(scrubbedError(err)!.message).toBe(`[scrub failed]`)
+    const data = {}
+    Object.defineProperty(data, `boom`, { enumerable: true, get: () => { throw new Error(TOKEN) } })
+    expect(authLogLine(`error`, `failed`, [data])).toContain(`[scrub failed]`)
+  })
+})

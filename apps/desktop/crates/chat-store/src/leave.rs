@@ -65,6 +65,23 @@ pub fn plan(reason: LeaveReason, account: &str, files: &[String]) -> LeavePlan {
     LeavePlan { delete }
 }
 
+/// WEB OPEN (`chat-store.json` `webOpen`): the files opening `account`'s
+/// store on the web deletes: every other account's logs under `chat-store/`.
+pub fn web_open_plan(account: &str, files: &[String]) -> LeavePlan {
+    if !safe_account(account) {
+        return LeavePlan { delete: Vec::new() };
+    }
+    let delete = files
+        .iter()
+        .filter(|path| {
+            let parts: Vec<&str> = path.split('/').collect();
+            matches!(parts.as_slice(), ["chat-store", owner, name] if *owner != account && safe_account(owner) && !name.is_empty())
+        })
+        .cloned()
+        .collect();
+    LeavePlan { delete }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -74,6 +91,14 @@ mod tests {
     fn sign_out_cases() {
         for case in spec()["signOut"]["cases"].as_array().unwrap() {
             let got = plan(from(&case["reason"]), case["account"].as_str().unwrap(), &from::<Vec<String>>(&case["files"]));
+            assert_eq!(serde_json::to_value(got).unwrap(), case["expect"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn web_open_cases() {
+        for case in spec()["webOpen"]["cases"].as_array().unwrap() {
+            let got = web_open_plan(case["account"].as_str().unwrap(), &from::<Vec<String>>(&case["files"]));
             assert_eq!(serde_json::to_value(got).unwrap(), case["expect"], "{}", case["name"]);
         }
     }

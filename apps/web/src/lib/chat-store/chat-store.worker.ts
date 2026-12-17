@@ -23,6 +23,8 @@ async function init(account: string): Promise<boolean> {
   if (!/^(?!\.+$)[A-Za-z0-9._-]{1,255}$/.test(account)) return false
   if (!navigator.storage?.getDirectory || !navigator.locks) return false
   if (typeof FileSystemFileHandle === `undefined` || !(`createSyncAccessHandle` in FileSystemFileHandle.prototype)) return false
+  const { browserWipeDeps, deleteOtherChatStores } = await import(`./sign-out`)
+  await deleteOtherChatStores(account, browserWipeDeps()).catch(() => [])
   const root = await navigator.storage.getDirectory()
   const dir = await (await root.getDirectoryHandle(`chat-store`, { create: true })).getDirectoryHandle(account, { create: true })
   const host: FileHost = {

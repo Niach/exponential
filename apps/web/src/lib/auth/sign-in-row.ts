@@ -11,8 +11,9 @@ import { isApiKeyToken } from "@/lib/auth/api-key-kind"
 import { authRequest, noteAuthDbFailure } from "@/lib/auth/db-failure-signal"
 import { TtlPromiseCache } from "@/lib/ttl-promise-cache"
 import { scrubbedError } from "@/lib/auth/auth-log"
+import { SIGN_IN_ROW_MARKER } from "@/lib/auth/sign-in-row-marker"
 
-export const COOKIE_CACHE_VERSION = `2`
+export const COOKIE_CACHE_VERSION = SIGN_IN_ROW_MARKER
 export const SIGN_IN_ROW_TTL_MS = 30_000
 
 // Keyed by the sign-in's own token (hashed), never by the person.

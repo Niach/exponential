@@ -8,6 +8,17 @@ import { scrubbedDeep, scrubbedMessage } from "@/lib/auth/auth-log"
 
 export const FILTERED = `[Filtered]`
 
+/** What a field becomes when scrubbing it threw: never the raw value. */
+export const SCRUB_FAILED = `[scrub failed]`
+
+function guarded<V>(scrub: () => V): V | typeof SCRUB_FAILED {
+  try {
+    return scrub()
+  } catch {
+    return SCRUB_FAILED
+  }
+}
+
 /** Query/body/header keys whose values never leave the process. */
 export const SENSITIVE_KEY = /token|secret|password|key|ticket|session|dsn/i
 
@@ -175,8 +186,8 @@ function scrubUser(user: EventLike[`user`]): EventLike[`user`] {
 export function scrubBreadcrumb<T extends object | null>(crumb: T): T {
   if (!crumb) return crumb
   const out: BreadcrumbLike = { ...(crumb as BreadcrumbLike) }
-  if (out.data) out.data = scrubbedDeep(scrubAttributes(out.data)) as typeof out.data
-  if (typeof out.message === `string`) out.message = scrubUrlsInText(scrubbedMessage(out.message))
+  if (out.data) out.data = guarded(() => scrubbedDeep(scrubAttributes(out.data)) as typeof out.data) as typeof out.data
+  if (typeof out.message === `string`) out.message = guarded(() => scrubUrlsInText(scrubbedMessage(out.message as string)))
   return out as T
 }
 
@@ -189,45 +200,41 @@ export function scrubUrlsInText(text: string): string {
 export function scrubEvent<T extends object | null>(event: T): T {
   if (!event) return event
   const out: EventLike = { ...(event as EventLike) }
-  if (out.request) out.request = scrubRequest(out.request)
-  if (`user` in out) out.user = scrubUser(out.user)
-  if (out.extra) out.extra = scrubData(out.extra) as Record<string, unknown>
-  if (out.breadcrumbs) out.breadcrumbs = out.breadcrumbs.map((b) => scrubBreadcrumb(b))
-  if (typeof out.transaction === `string`) {
-    out.transaction = scrubUrlsInText(out.transaction)
+  const field = <K extends string>(key: K, scrub: (value: never) => unknown) => {
+    if (out[key] !== undefined) out[key] = guarded(() => scrub(out[key] as never))
   }
+  field(`request`, (request: RequestLike) => scrubRequest(request))
+  if (`user` in out) out.user = guarded(() => scrubUser(out.user)) as EventLike[`user`]
+  field(`extra`, (extra: Record<string, unknown>) => scrubData(extra))
+  field(`breadcrumbs`, (crumbs: BreadcrumbLike[]) => crumbs.map((b) => scrubBreadcrumb(b)))
+  field(`transaction`, (transaction: unknown) => (typeof transaction === `string` ? scrubUrlsInText(transaction) : transaction))
   // An error's text can carry a query's parameters (tokens, keys).
-  if (typeof out.message === `string`) out.message = scrubbedMessage(out.message)
-  const logentry = out.logentry as { message?: unknown; formatted?: unknown } | undefined
-  if (logentry) {
-    out.logentry = {
-      ...logentry,
-      ...(typeof logentry.message === `string` ? { message: scrubbedMessage(logentry.message) } : {}),
-      ...(typeof logentry.formatted === `string` ? { formatted: scrubbedMessage(logentry.formatted) } : {}),
-    }
-  }
-  const exception = out.exception as { values?: { value?: unknown }[] } | undefined
-  if (exception?.values) {
-    out.exception = {
-      ...exception,
-      values: exception.values.map((entry) => (typeof entry.value === `string` ? { ...entry, value: scrubbedMessage(entry.value) } : entry)),
-    }
-  }
-  if (out.contexts?.trace?.data) {
-    out.contexts = {
-      ...out.contexts,
-      trace: { ...out.contexts.trace, data: scrubAttributes(out.contexts.trace.data) },
-    }
-  }
-  if (out.spans) {
-    out.spans = out.spans.map((s) => ({
+  field(`message`, (message: unknown) => (typeof message === `string` ? scrubbedMessage(message) : message))
+  field(`logentry`, (logentry: { message?: unknown; formatted?: unknown }) => ({
+    ...logentry,
+    ...(typeof logentry.message === `string` ? { message: scrubbedMessage(logentry.message) } : {}),
+    ...(typeof logentry.formatted === `string` ? { formatted: scrubbedMessage(logentry.formatted) } : {}),
+  }))
+  field(`exception`, (exception: { values?: { value?: unknown }[] }) =>
+    exception.values
+      ? {
+          ...exception,
+          values: exception.values.map((entry) =>
+            typeof entry.value === `string` ? { ...entry, value: guarded(() => scrubbedMessage(entry.value as string)) } : entry.value === undefined ? entry : { ...entry, value: SCRUB_FAILED }
+          ),
+        }
+      : exception
+  )
+  field(`contexts`, (contexts: NonNullable<EventLike[`contexts`]>) =>
+    contexts.trace?.data ? { ...contexts, trace: { ...contexts.trace, data: scrubAttributes(contexts.trace.data) } } : contexts
+  )
+  field(`spans`, (spans: SpanLike[]) =>
+    spans.map((s) => ({
       ...s,
-      ...(typeof s.description === `string`
-        ? { description: scrubUrlsInText(s.description) }
-        : {}),
+      ...(typeof s.description === `string` ? { description: scrubUrlsInText(s.description) } : {}),
       ...(s.data ? { data: scrubAttributes(s.data) } : {}),
     }))
-  }
+  )
   return out as T
 }
 
@@ -238,10 +245,10 @@ export function scrubLog<T extends object>(input: T): T {
   const log = input as LogLike
   return {
     ...log,
-    ...(typeof log.message === `string`
-      ? { message: scrubUrlsInText(scrubbedMessage(log.message)) }
-      : {}),
-    ...(log.attributes ? { attributes: scrubAttributes(log.attributes) } : {}),
+    ...(log.message === undefined
+      ? {}
+      : { message: guarded(() => (typeof log.message === `string` ? scrubUrlsInText(scrubbedMessage(log.message)) : SCRUB_FAILED)) }),
+    ...(log.attributes ? { attributes: guarded(() => scrubAttributes(log.attributes)) } : {}),
   } as T
 }
 

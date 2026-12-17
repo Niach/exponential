@@ -5,7 +5,7 @@ import { eq, inArray } from "drizzle-orm"
 import { probeRealDb } from "@/test/real-db"
 import { apikeys, authSessions, oauthAccessTokens, oauthClients, oauthRefreshTokens, passkeys, users } from "@/db/auth-schema"
 import { agents, ciJobs, ciRuns, cliInstallTokens, devices, repositories, sessions, teams } from "@/db/schema"
-import { buildChecksSignIns, endSignIns, parseEndOptions, SERVER_MARKER } from "./end-sign-ins"
+import { buildChecksSignIns, EARLIER_SERVER_MARKER, endSignIns, parseEndOptions, SERVER_MARKER } from "./end-sign-ins"
 
 const ready = await probeRealDb(`SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'cli_install_tokens') AS ok`)
 if (!ready.ok) console.info(`[end-sign-ins.real-db] skipped: ${ready.reason}`)
@@ -110,7 +110,9 @@ describe(`the server build check`, () => {
     readFileSync: ((path: string) => files[path]!) as never,
   })
   it(`finds the check in a chunk, and nothing in an older build or none`, () => {
-    expect(buildChecksSignIns(`/o`, fs({ "/o/server/index.mjs": `x`, "/o/server/chunks/a.mjs": `throw Error("${SERVER_MARKER}")` }))).toBe(true)
+    expect(buildChecksSignIns(`/o`, fs({ "/o/server/index.mjs": `x`, "/o/server/chunks/a.mjs": `const v = "${SERVER_MARKER}"; throw Error("${EARLIER_SERVER_MARKER}")` }))).toBe(true)
+    expect(buildChecksSignIns(`/o`, fs({ "/o/server/chunks/a.mjs": `throw Error("${EARLIER_SERVER_MARKER}")` }))).toBe(true)
+    expect(buildChecksSignIns(`/o`, fs({ "/o/server/chunks/b.mjs": `const v = "${SERVER_MARKER}"` }))).toBe(false)
     expect(buildChecksSignIns(`/o`, fs({ "/o/server/index.mjs": `x`, "/o/server/chunks/a.mjs": `y` }))).toBe(false)
     expect(buildChecksSignIns(`/none`, fs({}))).toBe(false)
   })

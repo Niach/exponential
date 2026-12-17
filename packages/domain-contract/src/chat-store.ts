@@ -543,3 +543,14 @@ export function isChatStoreFile(account: string, path: string): boolean {
 export function chatStoreOnLeave(reason: ChatStoreLeaveReason, account: string, files: string[]): { delete: string[] } {
   return { delete: reason === `sign_out` ? files.filter((path) => isChatStoreFile(account, path)) : [] }
 }
+
+/** WEB OPEN: the files opening `account`'s store on the web deletes, given the files there are. */
+export function chatStoreOnWebOpen(account: string, files: string[]): { delete: string[] } {
+  if (!SAFE_ACCOUNT.test(account)) return { delete: [] }
+  return {
+    delete: files.filter((path) => {
+      const parts = path.split(`/`)
+      return parts.length === 3 && parts[0] === `chat-store` && parts[1] !== account && SAFE_ACCOUNT.test(parts[1]!) && parts[2] !== ``
+    }),
+  }
+}

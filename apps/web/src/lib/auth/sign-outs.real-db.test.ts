@@ -17,6 +17,7 @@ if (!ready.ok) console.info(`[sign-outs.real-db] skipped: ${ready.reason}`)
 
 const { db, pool } = await import(`@/db/connection`)
 const { sql } = await import(`drizzle-orm`)
+const { auth } = await import(`@/lib/auth`)
 const { Route: AuthRoute } = await import(`@/routes/api/auth/$`)
 const { Route: TrpcRoute } = await import(`@/routes/api/trpc/$`)
 const { Route: McpRoute } = await import(`@/routes/api/mcp`)
@@ -124,6 +125,26 @@ describe.skipIf(!ready.ok)(`an ended sign-in`, () => {
     await expectEnded(cookie)
     await expectEnded(other.cookie)
     expect(cookiesOf(changed)).toContain(`session_token=`)
+  })
+
+  it(`changing the password without "end the others" keeps them`, async () => {
+    const { email, password, cookie } = await signedUp()
+    const other = await signedInAgain(email, password)
+    expect((await post(`/change-password`, { currentPassword: password, newPassword: `${password}-2` }, { cookie: other.cookie })).status).toBe(200)
+    expect((await get(`/list-sessions`, { cookie })).status).toBe(200)
+  })
+
+  it(`a password reset by email ends every sign-in`, async () => {
+    const { email, password, userId, cookie } = await signedUp()
+    const other = await signedInAgain(email, password)
+    const token = randomBytes(12).toString(`hex`)
+    await (await auth.$context).internalAdapter.createVerificationValue({ value: userId, identifier: `reset-password:${token}`, expiresAt: new Date(Date.now() + 600_000) })
+    expect((await post(`/reset-password`, { newPassword: `${password}-3`, token }, {})).status).toBe(200)
+    await expectEnded(cookie)
+    await expectEnded(other.cookie)
+    invalidateSessionCache()
+    expect(await who({ cookie: other.cookie })).toBeNull()
+    expect((await signedInAgain(email, `${password}-3`)).cookie).toContain(`session_token=`)
   })
 
   it(`deleting an account ends its sign-ins`, async () => {

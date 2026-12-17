@@ -13,6 +13,7 @@ import {
 } from "@exp/ui"
 import { failedAction } from "@/lib/action-error"
 import { pageTitle } from "@/lib/page-title"
+import { RESET_DONE, RESET_SIGNS_OUT } from "@/lib/auth/password-reset-copy"
 
 export const Route = createFileRoute(`/auth/reset-password`)({
   head: () => ({ meta: [{ title: pageTitle(`Choose a new password`) }] }),
@@ -65,11 +66,13 @@ function ResetPasswordPage() {
 
   return (
     <AuthFormShell
-      title="Choose a new password"
+      title={done ? `Password updated` : `Choose a new password`}
       description={
-        invalidLink
-          ? `This reset link is invalid or has expired`
-          : `Set a new password for your account`
+        done
+          ? undefined
+          : invalidLink
+            ? `This reset link is invalid or has expired`
+            : `Set a new password for your account`
       }
       footer={
         <p className="mt-4 text-center text-sm text-muted-foreground">
@@ -95,9 +98,7 @@ function ResetPasswordPage() {
           {` `}page.
         </p>
       ) : done ? (
-        <p className="text-sm text-muted-foreground">
-          Your password has been updated. You can sign in with it now.
-        </p>
+        <p className="text-sm text-muted-foreground">{RESET_DONE}</p>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
@@ -125,6 +126,7 @@ function ResetPasswordPage() {
             />
             <FieldError>{error}</FieldError>
           </div>
+          <p className="text-sm text-muted-foreground">{RESET_SIGNS_OUT}</p>
           <Button
             type="submit"
             className="w-full"

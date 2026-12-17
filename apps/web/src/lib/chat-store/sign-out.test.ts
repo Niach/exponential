@@ -5,7 +5,7 @@
 // account's; an unmount (a session expiry) only stops it.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { deleteChatStoreFiles, type WipeDeps, type WipeDir } from "./sign-out"
+import { deleteChatStoreFiles, deleteOtherChatStores, type WipeDeps, type WipeDir } from "./sign-out"
 
 vi.mock(`@/lib/collections`, () => ({ sessionCollection: { get: () => undefined } }))
 vi.mock(`@/lib/enet/current-key-holder`, () => ({ currentKeySource: () => undefined, subscribeKeyChange: () => () => {} }))
@@ -225,5 +225,42 @@ describe(`the sign-out broadcast`, () => {
     await client.chatStoreCall(`meta`, `k`)
     expect(FakeWorker.all[0]!.posted.some((entry) => entry.op === `putMessages`)).toBe(false)
     client.stopChatStore()
+  })
+})
+
+describe(`deleteOtherChatStores`, () => {
+  it(`A then B: B's open deletes A's logs under their locks and A's dir`, async () => {
+    const opfs = memoryOpfs([`chat-store/u1/r1.log`, `chat-store/u1/r2.log`, `chat-store/u2/r1.log`, `exp-sync/u1/rows.sqlite`])
+    const locks: string[] = []
+    expect(await deleteOtherChatStores(`u2`, deps(opfs, locks))).toEqual([])
+    expect(opfs.list()).toEqual([`chat-store/u2/r1.log`, `exp-sync/u1/rows.sqlite`])
+    expect(opfs.isDir(`chat-store/u1`)).toBe(false)
+    expect(locks.sort()).toEqual([`exp-chat-store:u1/r1.log`, `exp-chat-store:u1/r2.log`])
+  })
+
+  it(`A, an expiry, A again: A's logs stay`, async () => {
+    const opfs = memoryOpfs([`chat-store/u1/r1.log`, `chat-store/u1/r2.log`])
+    expect(await deleteOtherChatStores(`u1`, deps(opfs))).toEqual([])
+    expect(opfs.list()).toEqual([`chat-store/u1/r1.log`, `chat-store/u1/r2.log`])
+  })
+
+  it(`A's sign-in ended elsewhere, then A signs in again: A's logs stay, anyone else's go`, async () => {
+    const opfs = memoryOpfs([`chat-store/u1/r1.log`, `chat-store/u10/r1.log`])
+    expect(await deleteOtherChatStores(`u1`, deps(opfs))).toEqual([])
+    expect(opfs.list()).toEqual([`chat-store/u1/r1.log`])
+  })
+
+  it(`a log another tab still holds is left for the next open`, async () => {
+    const opfs = memoryOpfs([`chat-store/u1/r1.log`, `chat-store/u1/r2.log`, `chat-store/u2/r1.log`])
+    opfs.held.add(`chat-store/u1/r2.log`)
+    expect(await deleteOtherChatStores(`u2`, deps(opfs))).toEqual([`chat-store/u1/r2.log`])
+    expect(opfs.list()).toEqual([`chat-store/u1/r2.log`, `chat-store/u2/r1.log`])
+    opfs.held.clear()
+    expect(await deleteOtherChatStores(`u2`, deps(opfs))).toEqual([])
+    expect(opfs.list()).toEqual([`chat-store/u2/r1.log`])
+  })
+
+  it(`no store yet: nothing to do`, async () => {
+    expect(await deleteOtherChatStores(`u1`, deps(memoryOpfs([`exp-sync/u1/rows.sqlite`])))).toEqual([])
   })
 })

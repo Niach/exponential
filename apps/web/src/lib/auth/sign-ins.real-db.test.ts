@@ -15,7 +15,8 @@ const ready = await probeRealDb(`SELECT EXISTS (SELECT 1 FROM information_schema
 if (!ready.ok) console.info(`[sign-ins.real-db] skipped: ${ready.reason}`)
 
 const { db } = await import(`@/db/connection`)
-const { sql } = await import(`drizzle-orm`)
+const { sql, eq } = await import(`drizzle-orm`)
+const { apikeys } = await import(`@/db/auth-schema`)
 const { auth } = await import(`@/lib/auth`)
 const { Route: AuthRoute } = await import(`@/routes/api/auth/$`)
 const { invalidateSessionCache, resolveSession } = await import(`./resolve-bearer`)
@@ -92,6 +93,24 @@ describe.skipIf(!ready.ok)(`what an API key may do on the account`, () => {
     expect(await codeOf(byKey.mintPersonalApiKey({ name: `p`, purpose: `personal` }))).toBe(`key refused`)
     expect(await codeOf(byKey.mintPersonalApiKey({ name: `a`, purpose: `agent` }))).toBe(`ok`)
     expect(await codeOf(usersRouter.createCaller(await ctxOf({ cookie })).mintPersonalApiKey({ name: `p` }))).toBe(`ok`)
+  })
+
+  it(`an agent key a key mints goes with that key and carries its expiry`, async () => {
+    const { userId, cookie } = await signedUp()
+    const { key, id } = await mint(userId, KINDS.unscoped!)
+    const expiresAt = new Date(Date.now() + 86_400_000)
+    await db.update(apikeys).set({ expiresAt }).where(eq(apikeys.id, id))
+    const agent = await usersRouter.createCaller(await ctxOf({ "x-api-key": key })).mintPersonalApiKey({ name: `a`, purpose: `agent` })
+    const bySignIn = await usersRouter.createCaller(await ctxOf({ cookie })).mintPersonalApiKey({ name: `a`, purpose: `agent` })
+    const rowOf = async (keyId: string) => (await db.select({ by: apikeys.mintedByKeyId, expiresAt: apikeys.expiresAt }).from(apikeys).where(eq(apikeys.id, keyId)))[0]
+    expect(await rowOf(agent.id)).toEqual({ by: id, expiresAt })
+    expect(await rowOf(bySignIn.id)).toEqual({ by: null, expiresAt: null })
+    const userOf = (k: string) => auth.api.getSession({ headers: new Headers({ "x-api-key": k }) }).then((s) => s?.user.id ?? null, () => null)
+    expect(await userOf(agent.key)).toBe(userId)
+    await db.delete(apikeys).where(eq(apikeys.id, id))
+    expect(await rowOf(agent.id)).toBeUndefined()
+    expect(await userOf(agent.key)).toBeNull()
+    expect(await userOf(bySignIn.key)).toBe(userId)
   })
 
   it(`a cloud device is made and reset from a signed-in browser or app`, async () => {

@@ -17,9 +17,17 @@ const KEPT = [`code`, `errno`, `syscall`, `address`, `port`, `severity`, `hint`,
 
 /** A copy of `err` that carries no parameters, down its causes. */
 export function scrubbedError(err: unknown, depth = 0): Error | undefined {
+  try {
+    return scrubbedErrorOf(err, depth)
+  } catch {
+    return new Error(`[scrub failed]`)
+  }
+}
+
+function scrubbedErrorOf(err: unknown, depth: number): Error | undefined {
   if (err === undefined || err === null) return undefined
   if (!(err instanceof Error)) return new Error(typeof err === `string` ? scrubbedMessage(err) : `non-error thrown`)
-  const copy = new Error(scrubbedMessage(err.message), depth < 4 && `cause` in err ? { cause: scrubbedError(err.cause, depth + 1) } : undefined)
+  const copy = new Error(typeof err.message === `string` ? scrubbedMessage(err.message) : `[scrub failed]`, depth < 4 && `cause` in err ? { cause: scrubbedError(err.cause, depth + 1) } : undefined)
   copy.name = err.name
   for (const key of KEPT) {
     const value = (err as unknown as Record<string, unknown>)[key]
@@ -31,7 +39,7 @@ export function scrubbedError(err: unknown, depth = 0): Error | undefined {
     if (!copy.message) copy.message = `${entry.name}: ${entry.message}`
     Object.assign(copy, { first: { name: entry.name, message: entry.message, ...Object.fromEntries(KEPT.flatMap((key) => (key in entry ? [[key, (entry as unknown as Record<string, unknown>)[key]]] : []))) } })
   }
-  copy.stack = err.stack ? `${copy.name}: ${copy.message}\n${err.stack.split(`\n`).filter((line) => /^\s+at /.test(line)).join(`\n`)}` : undefined
+  copy.stack = typeof err.stack === `string` ? `${copy.name}: ${copy.message}\n${err.stack.split(`\n`).filter((line) => /^\s+at /.test(line)).join(`\n`)}` : undefined
   return copy
 }
 
@@ -49,6 +57,14 @@ function plain(value: unknown, depth: number): unknown {
 
 /** Every string in `value` without query values; `params` keys dropped. */
 export function scrubbedDeep(value: unknown, depth = 0): unknown {
+  try {
+    return scrubbedDeepOf(value, depth)
+  } catch {
+    return `[scrub failed]`
+  }
+}
+
+function scrubbedDeepOf(value: unknown, depth: number): unknown {
   if (typeof value === `string`) return scrubbedMessage(value)
   if (value instanceof Error) return scrubbedError(value)
   if (value === null || typeof value !== `object` || depth > 8) return value
@@ -59,5 +75,12 @@ export function scrubbedDeep(value: unknown, depth = 0): unknown {
 /** One line of the auth library's log. */
 export function authLogLine(level: string, message: string, args: unknown[]): string {
   const text = scrubbedMessage(message)
-  return args.length > 0 ? `[better-auth][${level}] ${text} ${JSON.stringify(plain(args, 0))}\n` : `[better-auth][${level}] ${text}\n`
+  if (args.length === 0) return `[better-auth][${level}] ${text}\n`
+  let rest: string
+  try {
+    rest = JSON.stringify(plain(args, 0))
+  } catch {
+    rest = `"[scrub failed]"`
+  }
+  return `[better-auth][${level}] ${text} ${rest}\n`
 }

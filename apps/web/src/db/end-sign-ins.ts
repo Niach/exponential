@@ -53,6 +53,7 @@ import type { PgTable } from "drizzle-orm/pg-core"
 import type { db as Db } from "@/db/connection"
 import { apikeys, authSessions, deviceCodes, legacyOauthAccessTokens, oauthAccessTokens, oauthRefreshTokens, users } from "@/db/auth-schema"
 import { agents, ciJobs, cliInstallTokens, devices, installs, sessions } from "@/db/schema"
+import { SIGN_IN_ROW_MARKER } from "@/lib/auth/sign-in-row-marker"
 
 type Database = typeof Db
 
@@ -134,7 +135,9 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const MACHINE_WINDOW_MS = 10 * 60 * 1000
 const PLAN_MAX_AGE_MS = DAY_MS
 export const SUGGESTED_MADE_BEFORE = `2026-12-17T03:11:30Z`
-export const SERVER_MARKER = `The sign-in row could not be read`
+export const SERVER_MARKER = SIGN_IN_ROW_MARKER
+/** What the builds before the marker carry in the same check. */
+export const EARLIER_SERVER_MARKER = `The sign-in row could not be read`
 const VALUE_FLAGS = [`--people`, `--people-file`, `--sign-in`, `--made-before`, `--expect`, `--plan`, `--server-output`]
 const FLAGS = [`--everyone`, `--list`, `--connected-apps`, `--with-names`, `--apply`]
 
@@ -443,6 +446,12 @@ export async function endSignIns(database: Database, options: EndOptions, io: Io
   return reports
 }
 
+/** A file of the row check itself: its own text, with the marker beside it
+ *  from the builds that carry one; the marker alone is not the check. */
+function holdsRowCheck(text: string): boolean {
+  return text.includes(EARLIER_SERVER_MARKER)
+}
+
 /** Looks for the check of each sign-in in a server build's files. */
 export function buildChecksSignIns(outputDir: string, fs: { readdirSync: typeof import("node:fs").readdirSync; readFileSync: typeof import("node:fs").readFileSync }): boolean {
   const walk = (dir: string): boolean => {
@@ -454,7 +463,7 @@ export function buildChecksSignIns(outputDir: string, fs: { readdirSync: typeof 
     }
     for (const entry of entries) {
       const path = `${dir}/${entry.name}`
-      if (entry.isDirectory() ? walk(path) : /\.m?js$/.test(entry.name) && fs.readFileSync(path, `utf8`).includes(SERVER_MARKER)) return true
+      if (entry.isDirectory() ? walk(path) : /\.m?js$/.test(entry.name) && holdsRowCheck(fs.readFileSync(path, `utf8`))) return true
     }
     return false
   }

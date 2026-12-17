@@ -6,7 +6,7 @@
 // worker mid-write in another tab finishes first; a file still held is tried
 // again a few times and otherwise left.
 
-import { chatStoreOnLeave } from "@exp/domain-contract/chat-store"
+import { chatStoreOnLeave, chatStoreOnWebOpen } from "@exp/domain-contract/chat-store"
 
 /** The slice of an OPFS directory handle the wipe uses. */
 export type WipeDir = {
@@ -42,8 +42,39 @@ export async function deleteChatStoreFiles(account: string, deps: WipeDeps): Pro
   for await (const [name, handle] of dir.entries()) {
     if (handle.kind === `file`) files.push(`chat-store/${account}/${name}`)
   }
+  return removeFiles(stores, account, dir, chatStoreOnLeave(`sign_out`, account, files).delete, deps)
+}
+
+/** Deletes every other account's chat store files before `account`'s store
+ * opens; the files that would not go. */
+export async function deleteOtherChatStores(account: string, deps: WipeDeps): Promise<string[]> {
+  let stores: WipeDir
+  try {
+    stores = await (await deps.root()).getDirectoryHandle(`chat-store`)
+  } catch {
+    return []
+  }
+  const files: string[] = []
+  const owners: string[] = []
+  for await (const [owner, handle] of stores.entries()) {
+    if (handle.kind !== `directory`) continue
+    owners.push(owner)
+    for await (const [name, file] of (await stores.getDirectoryHandle(owner)).entries()) {
+      if (file.kind === `file`) files.push(`chat-store/${owner}/${name}`)
+    }
+  }
+  const doomed = chatStoreOnWebOpen(account, files).delete
   const left: string[] = []
-  for (const path of chatStoreOnLeave(`sign_out`, account, files).delete) {
+  for (const owner of owners) {
+    const paths = doomed.filter((path) => path.startsWith(`chat-store/${owner}/`))
+    if (paths.length > 0) left.push(...(await removeFiles(stores, owner, await stores.getDirectoryHandle(owner), paths, deps)))
+  }
+  return left
+}
+
+async function removeFiles(stores: WipeDir, account: string, dir: WipeDir, paths: string[], deps: WipeDeps): Promise<string[]> {
+  const left: string[] = []
+  for (const path of paths) {
     const name = path.slice(path.lastIndexOf(`/`) + 1)
     const tries = deps.tries ?? TRIES
     for (let attempt = 1; ; attempt++) {

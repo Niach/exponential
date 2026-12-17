@@ -11,6 +11,7 @@ import {
   catchUpRetryMs,
   catchUpWalk,
   chatStoreOnLeave,
+  chatStoreOnWebOpen,
   eventDocs,
   haveRuns,
   ingest,
@@ -129,5 +130,11 @@ describe(`chat store catch-up (#EDE-108)`, () => {
 describe(`chat store sign-out`, () => {
   for (const entry of fixture.signOut.cases) {
     test(entry.name, () => expect(chatStoreOnLeave(entry.reason as never, entry.account, entry.files)).toEqual(entry.expect))
+  }
+})
+
+describe(`chat store web open`, () => {
+  for (const entry of fixture.webOpen.cases) {
+    test(entry.name, () => expect(chatStoreOnWebOpen(entry.account, entry.files)).toEqual(entry.expect))
   }
 })

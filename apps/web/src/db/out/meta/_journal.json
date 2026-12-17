@@ -2472,6 +2472,13 @@
       "when": 1797479790676,
       "tag": "0353_exp2872_device_transfers_seq",
       "breakpoints": true
+    },
+    {
+      "idx": 353,
+      "version": "7",
+      "when": 1797500496680,
+      "tag": "0354_exp2864_key_minted_by",
+      "breakpoints": true
     }
   ]
 }
