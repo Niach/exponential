@@ -62,7 +62,6 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ("runner/src/machine.rs", 1, "this binary as a backend's worker"),
     ("runner/src/self_update.rs", 1, "this binary re-execs itself"),
     ("runner/src/session_env.rs", 1, "Linux only (systemd)"),
-    ("runner/src/unit_restart.rs", 2, "Linux only (systemd)"),
     ("ui/src/lag_bench.rs", 1, "a bench, not shipped behaviour"),
     ("ui/src/package_update.rs", 1, "Linux only (package managers)"),
     ("updater/src/app_shot.rs", 1, "no caller"),
