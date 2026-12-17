@@ -199,6 +199,53 @@ pub fn validate_document(name: &str, source: &Value) -> Result<Document, Vec<Iss
 }
 
 /// Every node of the nested authoring form, parents first.
+/// #EDE-297: the advisory checks of a document's JSON (`{surface, root}`),
+/// never refusals (`@exponential_app/eui`'s `lintSurface`, the same rule):
+/// every icon-only Button (an icon and the `icon` / `icon-xs` size, or no
+/// label) with no Tooltip around it, at any depth.
+pub fn lint(source: &Value) -> Vec<Issue> {
+    fn walk(node: &Value, tipped: bool, out: &mut Vec<Issue>) {
+        if !node.is_object() {
+            return;
+        }
+        let component = node.get("component").and_then(Value::as_str).unwrap_or_default();
+        let inside = tipped || component == "Tooltip";
+        if !inside && component == "Button" {
+            let props = node.get("props").filter(|p| p.is_object()).unwrap_or(node);
+            let has_icon = props.get("icon").is_some_and(|i| !i.is_null() && i.as_str() != Some(""));
+            let icon_size = matches!(props.get("size").and_then(Value::as_str), Some("icon" | "icon-xs"));
+            let no_label = props.get("label").is_none_or(|l| l.is_null() || l.as_str() == Some(""));
+            if has_icon && (icon_size || no_label) {
+                let id = node.get("id").and_then(Value::as_str).unwrap_or("?");
+                out.push(Issue::new(format!("#{id}"), "an icon-only Button needs a Tooltip around it (content = what it does)"));
+            }
+        }
+        if let Some(children) = node.get("children").and_then(Value::as_array) {
+            children.iter().for_each(|c| walk(c, inside, out));
+        }
+        if let Some(slots) = node.get("slots").and_then(Value::as_object) {
+            slots.values().for_each(|c| walk(c, inside, out));
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(root) = source.get("root") {
+        walk(root, false, &mut out);
+    }
+    if let Some(Value::Array(list)) = source.get("components") {
+        // A flat list: a Tooltip names its children by id.
+        let tipped: std::collections::HashSet<&str> = list.iter().filter(|c| c.get("component").and_then(Value::as_str) == Some("Tooltip")).flat_map(|c| c.get("children").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str)).collect();
+        for c in list.iter().filter(|c| !c.get("id").and_then(Value::as_str).is_some_and(|id| tipped.contains(id))) {
+            let mut leaf = c.clone();
+            if let Some(o) = leaf.as_object_mut() {
+                o.remove("children");
+                o.remove("slots");
+            }
+            walk(&leaf, false, &mut out);
+        }
+    }
+    out
+}
+
 fn collect_nodes<'a>(node: &'a Value, out: &mut Vec<&'a Value>) {
     if !node.is_object() {
         return;

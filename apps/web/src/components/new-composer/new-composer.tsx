@@ -191,6 +191,12 @@ export function NewComposer({
           surfaceId="new-composer-tabs"
           data-testid={NEW_COMPOSER_TEST_IDS.tabs}
           variant="quiet"
+          // The selected tab alone, wider than the row: its label ellipsizes.
+          className={
+            genuiTabs.length === 1
+              ? `max-w-full [&>*]:min-w-0 [&_.xui-Tabs-tab]:!min-w-0 [&_.xui-Tabs-tab]:!shrink [&_.xui-Tabs-tab-body]:max-w-full [&_.xui-Tabs-tab-body]:min-w-0 [&_.xui-Tabs-tab-body>span]:truncate`
+              : undefined
+          }
           tabs={genuiTabs}
           value={tabs.selected}
           onChange={model.selectTab}

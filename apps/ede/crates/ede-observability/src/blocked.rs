@@ -8,6 +8,26 @@
 //! by the time it is named) and only ever a diagnosis.
 
 use std::os::unix::fs::FileExt;
+use std::sync::OnceLock;
+
+/// #PERF-24: the thread's `syscall` file, opened by [`keep_syscall_file`]
+/// while the process could still open it.
+static KEPT: OnceLock<(u32, std::fs::File)> = OnceLock::new();
+
+/// #PERF-24: opens the calling thread's `/proc/…/syscall` now and keeps it,
+/// for [`Blocked::syscall_file`]. Call it on the loop's thread BEFORE the
+/// process turns non-dumpable (`PR_SET_DUMPABLE 0`, a real session's
+/// compositor, #EDE-172 P4): that makes its `/proc` files root's, a later
+/// open is refused (EACCES), while a descriptor opened before still reads.
+/// Without it the watchdog could not tell the loop's poll from anything
+/// else, and an idle loop was reported "stuck for over 2 s" with
+/// `blocked_call=unknown`, state S (EDE-3 on 0.2.50–0.2.54).
+pub fn keep_syscall_file() {
+    let Some(tid) = current_tid() else { return };
+    if let Ok(file) = std::fs::File::open(format!("/proc/self/task/{tid}/syscall")) {
+        let _ = KEPT.set((tid, file));
+    }
+}
 
 /// A thread's state, its system call and what that call is on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,15 +48,22 @@ pub struct Blocked {
 impl Blocked {
     /// Thread `tid` of this process now; `None` when it is gone.
     pub fn of(tid: u32) -> Option<Self> {
+        Self::read(tid, None)
+    }
+
+    /// [`Blocked::of`], the call read from `syscall` when given (the file
+    /// [`Blocked::syscall_file`] opened while it still could).
+    pub fn read(tid: u32, syscall: Option<&std::fs::File>) -> Option<Self> {
         let task = format!("/proc/self/task/{tid}");
         let stat = std::fs::read_to_string(format!("{task}/stat")).ok()?;
         // `tid (comm) S …`: the comm may hold spaces and parentheses.
         let state = stat.rsplit_once(')')?.1.trim_start().chars().next()?;
         let wchan = std::fs::read_to_string(format!("{task}/wchan")).ok().map(|w| w.trim().to_string()).filter(|w| !w.is_empty() && w != "0");
-        let (call, on) = match std::fs::read_to_string(format!("{task}/syscall")) {
-            Ok(line) => call(&line),
-            Err(_) => ("unknown".into(), None),
+        let line = match syscall {
+            Some(file) => read_line(file),
+            None => std::fs::read_to_string(format!("{task}/syscall")).ok(),
         };
+        let (call, on) = line.as_deref().map_or_else(|| ("unknown".into(), None), call);
         Some(Self { state, call, on, wchan })
     }
 
@@ -46,13 +73,23 @@ impl Blocked {
     /// it again in place (no path walk per look); the whole [`Blocked::of`]
     /// only when the loop is out of its poll.
     pub fn polling(file: &std::fs::File) -> Option<bool> {
-        let mut buf = [0u8; 256];
-        let n = file.read_at(&mut buf, 0).ok().filter(|n| *n > 0)?;
-        Some(call(std::str::from_utf8(&buf[..n]).ok()?).0.starts_with("epoll"))
+        Some(call(&read_line(file)?).0.starts_with("epoll"))
+    }
+
+    /// #PERF-24: whether it sits in its poll by what the kernel says it
+    /// sleeps in, for when its call could not be read (`unknown`).
+    pub fn in_poll(&self) -> bool {
+        self.call.starts_with("epoll") || (self.call == "unknown" && self.wchan.as_deref().is_some_and(|w| w.contains("epoll") || w == "ep_poll"))
     }
 
     /// The file [`Blocked::polling`] reads for thread `tid`.
+    /// The one [`keep_syscall_file`] kept for `tid`, else opened now.
     pub fn syscall_file(tid: u32) -> Option<std::fs::File> {
+        if let Some((kept, file)) = KEPT.get() {
+            if *kept == tid {
+                return file.try_clone().ok();
+            }
+        }
         std::fs::File::open(format!("/proc/self/task/{tid}/syscall")).ok()
     }
 
@@ -73,6 +110,13 @@ impl Blocked {
 /// This thread's id (`/proc/thread-self` names it).
 pub fn current_tid() -> Option<u32> {
     std::fs::read_link("/proc/thread-self").ok()?.file_name()?.to_str()?.parse().ok()
+}
+
+/// The `/proc/…/syscall` line of an open file, read again from its start.
+fn read_line(file: &std::fs::File) -> Option<String> {
+    let mut buf = [0u8; 256];
+    let n = file.read_at(&mut buf, 0).ok().filter(|n| *n > 0)?;
+    std::str::from_utf8(&buf[..n]).ok().map(str::to_string)
 }
 
 /// What `/proc/…/syscall` says: the call and what it is on.

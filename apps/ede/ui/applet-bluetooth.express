@@ -1,6 +1,6 @@
 # Exponential Desktop's factory Bluetooth applet (#EDE-43): the taskbar's Bluetooth button opens it as
 # a popup surface. The power switch (power), the known devices (/services/bluetooth/devices: Connect /
-# Disconnect), the Search switch that scans for a while (discover), and the Bluetooth settings link.
+# Disconnect), the Search switch that scans for a while (discover), and the Bluetooth settings button.
 # Every action is ede_service on the bluetooth domain.
 # #EDE-235: it hugs its rows at the eDE spacing scale; the header's height is only its cap.
 surface("applet-bluetooth", extensions={ede: {popup: {parent: "taskbar", anchor: "applet_bluetooth", placement: "top-end", size: {width: 380, height: 480}}, functions: ["ede_service", "ede_open_document"]}})
@@ -21,5 +21,5 @@ device_disconnect = Button(label="Disconnect", variant="outline", size="sm", on=
 device_connect = Button(label="Connect", variant="outline", size="sm", on={press: ede_service(action="connect", args={device: $path}, domain="bluetooth")}, visible=not(value=cond(if=$connected, then=true, else=false)))
 no_devices = Text(text="No devices", variant="muted", visible=eq(a=len(value=$/services/bluetooth/devices), b=0))
 discover = Switch(label="Search for devices", name="discover", checked=$/services/bluetooth/discovering, on={change: ede_service(action="discover", args={on: $/services/bluetooth/discovering}, domain="bluetooth")}, visible=cond(if=$/services/bluetooth/powered, then=true, else=false))
-bluetooth_foot = Stack(direction="horizontal", gap="sm", align="center", children=[bluetooth_settings])
-bluetooth_settings = Link(label="Bluetooth settings", on={press: ede_open_document(name="settings", page="bluetooth")})
+bluetooth_foot = Stack(direction="horizontal", gap="sm", align="center", justify="end", children=[bluetooth_settings])
+bluetooth_settings = Button(label="Bluetooth settings", variant="ghost", size="sm", on={press: ede_open_document(name="settings", page="bluetooth")})
