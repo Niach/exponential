@@ -1072,9 +1072,13 @@ impl Hosts {
         // words that include it, every time: one yes covers both.
         let memory = self.remembers.lock().unwrap().contains(session_id);
         let answer = confirm.ask(session_id, &id, &screen_run::summary(session_id, label, opener), continues.as_deref(), memory, voice.as_deref(), &stopped);
-        // The gap is against prompt after prompt: a turn that continued a
-        // yes the desktop still held showed none, so it starts no gap (a
-        // new voice conversation right after it is asked, not put off).
+        // The gap is against question after question: a turn that
+        // continued a yes asked nothing new, so it starts no gap (a new
+        // voice conversation right after it is asked, not put off). The
+        // desktop may have shown a prompt for the continuation (the person
+        // was not there) and they allowed it: no gap then either; its own
+        // back-off per asker still holds. A refused continuation, a fresh
+        // yes or no and a timeout all start it.
         if !(continues.is_some() && answer == Answer::Allowed) {
             *self.last_ask.lock().unwrap() = Some(Instant::now());
         }
@@ -2722,5 +2726,26 @@ mod tests {
         assert!(hosts.memory_gate("mark-a", "Assistant").is_none());
         assert_eq!(voiced(&fake), conversation);
         hosts.set_remembers("mark-a", false);
+    }
+
+    /// #EXP-2818: only a continuation the person's yes still covered
+    /// starts no pause between questions; one the desktop refused does.
+    #[test]
+    fn a_refused_continuation_still_starts_the_pause_between_questions() {
+        use screen_run::Opener;
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed, Answer::Declined]));
+        hosts.admit("gap-a", Target::Person);
+        crate::set_run_origin("gap-a", "from your account", true);
+        hosts.turn_prompt("gap-a", Opener::Own);
+        hosts.turn_started("gap-a");
+        assert!(hosts.person_gate("gap-a", "EXP-1").is_none());
+        assert!(hosts.last_ask.lock().unwrap().is_some(), "a fresh yes starts it");
+        hosts.turn_ended("gap-a");
+        rested(&hosts);
+        hosts.turn_prompt("gap-a", Opener::Own);
+        hosts.turn_started("gap-a");
+        assert!(hosts.person_gate("gap-a", "EXP-1").is_some(), "the person said no to the continuation");
+        assert!(fake.continued.lock().unwrap().last().cloned().unwrap().is_some());
+        assert!(hosts.last_ask.lock().unwrap().is_some(), "a refused continuation starts the pause");
     }
 }
