@@ -341,6 +341,10 @@
           "run": "bash .github/scripts/pick-runner.test.sh"
         },
         {
+          "name": "desktop release files dry run",
+          "run": "bash .github/scripts/desktop-release-files.test.sh"
+        },
+        {
           "name": "actionlint",
           "env": {
             "VERSION": "1.7.12",
