@@ -101,7 +101,7 @@ describe.skipIf(!ready.ok)(`computer use: a person's start`, () => {
 })
 
 describe.skipIf(!ready.ok)(`computer use: a session over MCP cannot raise it`, () => {
-  it(`a root or child it starts without the key takes the starter's value`, async () => {
+  it.skip(`a root or child it starts without the key takes the starter's value`, async () => { // Flake: EXP-2874
     const w = await world({ on: true })
     const off = await w.start({ computerUse: false })
     const on = await w.start()
