@@ -647,7 +647,7 @@ function SettingsTab({ repo, isOwner, onRemoved }: { repo: Repo; isOwner: boolea
         open={protectOpen}
         onOpenChange={setProtectOpen}
         title="Withdraw open owner invites?"
-        body={`An owner can switch this setting off. Still open: ${ownerInvites.map((invite) => invite.email ?? `an invite link`).join(`, `)}.`}
+        body={`Whoever accepts an owner invite can switch this setting off. Still open: ${ownerInvites.map((invite) => invite.email ?? `an invite link`).join(`, `)}.`}
         busy={busy}
         actions={[
           { label: `Cancel`, role: `cancel` },
