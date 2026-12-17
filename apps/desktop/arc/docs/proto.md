@@ -92,6 +92,16 @@ One GATT value is one fragment: `hdr u8 | seq u8 | body…`.
 | 0x06 | DISPLAY | plaintext display list (#CHRM-4), display characteristic only |
 | 0x07 | SEALED_AUDIO | a transport message whose plaintext is AUDIO or AUDIO_END |
 
+How the phone writes the downlink: SEALED_AUDIO fragments go out as write
+**without** response, every other kind as write **with** response, all in one
+queue and in order. A write of one sort never starts before the one ahead of
+it is finished (with response: answered; without: taken by the phone's
+Bluetooth stack), because fragments share a `seq` and the events around
+speech and AUDIO_END must not overtake the audio. Each write with response
+takes two connection intervals, 33 a second at 15 ms, and speech is 50
+packets a second (#ARC-59). A value the stack refuses is tried again, not
+dropped.
+
 Unknown kinds are reassembled and then ignored. Code:
 `frame::{fragment, Fragmenter, Reassembler, Hello, Close}`. Vectors:
 `frames.json` has every kind, an empty body, multi-fragment messages at

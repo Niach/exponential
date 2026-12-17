@@ -59,22 +59,182 @@ impl MicIn {
     }
 }
 
-/// Linear resampling of mono PCM (the voice speaks at 24 kHz).
+/// A whole piece of mono PCM at another rate. Sound that arrives in pieces
+/// goes through one [`Resampler`] instead: this starts over on every call.
 pub fn resample(pcm: &[i16], from: u32, to: u32) -> Vec<i16> {
-    if from == to || pcm.is_empty() {
-        return pcm.to_vec();
+    let mut r = Resampler::new(from, to);
+    let mut out = r.push(pcm);
+    out.extend(r.flush());
+    out
+}
+
+/// The resampler's filter passes everything up to this share of the lower
+/// rate's Nyquist frequency (7.4 kHz of 8) and stops everything from that
+/// frequency on.
+const PASS: f64 = 0.925;
+/// How far down the filter's stop band is, dB.
+const STOP_DB: f64 = 80.0;
+/// The most filter phases kept. Every usual rate needs fewer (22,050 Hz →
+/// 16 kHz: 320); an odd one gets the nearest phase.
+const MAX_PHASES: u64 = 1024;
+
+/// Mono PCM from one rate to another, streaming: a windowed-sinc low-pass
+/// (Kaiser) read at the output's exact positions. The position and the last
+/// samples are kept between pushes, so how the sound is cut up makes no
+/// difference. The output isn't shifted against the input, but it waits for
+/// half a filter of input to come: 4.2 ms when the lower rate is 16 kHz.
+/// Equal rates pass through unchanged.
+pub struct Resampler {
+    from: u32,
+    to: u32,
+    /// `from / to` in lowest terms: input samples per output sample.
+    step: u64,
+    per: u64,
+    /// `phases + 1` filters of `taps` each, for positions 0 to 1 between two
+    /// input samples.
+    phases: u64,
+    taps: usize,
+    filters: Vec<f32>,
+    /// The input still needed. The next output is the filter at `at`, with
+    /// its centre `frac / per` of a sample on.
+    buf: Vec<f32>,
+    at: usize,
+    frac: u64,
+}
+
+impl Resampler {
+    pub fn new(from: u32, to: u32) -> Self {
+        let (from, to) = (from.max(1), to.max(1));
+        let (mut g, mut r) = (from, to);
+        while r != 0 {
+            (g, r) = (r, g % r);
+        }
+        let (step, per) = ((from / g) as u64, (to / g) as u64);
+        let phases = per.min(MAX_PHASES);
+        let mut out = Resampler {
+            from,
+            to,
+            step,
+            per,
+            phases,
+            taps: 0,
+            filters: Vec::new(),
+            buf: Vec::new(),
+            at: 0,
+            frac: 0,
+        };
+        if from == to {
+            return out;
+        }
+        // Kaiser's formulas for the length and the window's shape; all
+        // frequencies are in shares of the input rate.
+        let nyquist = from.min(to) as f64 / 2.0 / from as f64;
+        let width = nyquist * (1.0 - PASS);
+        let cutoff = nyquist * (1.0 + PASS) / 2.0;
+        let half = ((STOP_DB - 7.95) / (14.36 * width) / 2.0).ceil() as usize;
+        let beta = 0.1102 * (STOP_DB - 8.7);
+        out.taps = 2 * half;
+        out.filters.reserve((phases as usize + 1) * out.taps);
+        for p in 0..=phases {
+            let centre = (half - 1) as f64 + p as f64 / phases as f64;
+            let filter: Vec<f64> = (0..out.taps)
+                .map(|i| {
+                    let t = i as f64 - centre;
+                    let w = (1.0 - (t / half as f64).powi(2)).max(0.0).sqrt();
+                    let x = std::f64::consts::TAU * cutoff * t;
+                    let sinc = if x == 0.0 { 1.0 } else { x.sin() / x };
+                    sinc * bessel_i0(beta * w)
+                })
+                .collect();
+            // Each phase at gain 1, so the level stays as it was.
+            let sum: f64 = filter.iter().sum();
+            out.filters.extend(filter.iter().map(|c| (c / sum) as f32));
+        }
+        out.rewind();
+        out
     }
-    let n = (pcm.len() as u64 * to as u64 / from as u64) as usize;
-    (0..n)
-        .map(|i| {
-            let pos = i as f64 * from as f64 / to as f64;
-            let at = pos.floor() as usize;
-            let frac = pos - at as f64;
-            let a = pcm[at.min(pcm.len() - 1)] as f64;
-            let b = pcm[(at + 1).min(pcm.len() - 1)] as f64;
-            (a + (b - a) * frac).round() as i16
-        })
-        .collect()
+
+    /// The next `from`-rate samples in; the `to`-rate ones that are ready.
+    pub fn push(&mut self, pcm: &[i16]) -> Vec<i16> {
+        if self.from == self.to {
+            return pcm.to_vec();
+        }
+        self.buf.extend(pcm.iter().map(|&s| s as f32));
+        self.drain()
+    }
+
+    /// The sound ended: the rest of it. The next push starts a new one.
+    pub fn flush(&mut self) -> Vec<i16> {
+        if self.from == self.to {
+            return Vec::new();
+        }
+        self.buf.resize(self.buf.len() + self.taps / 2, 0.0);
+        let out = self.drain();
+        self.rewind();
+        out
+    }
+
+    /// Silence before the first sample, which is the first output's centre.
+    fn rewind(&mut self) {
+        self.buf.clear();
+        self.buf.resize(self.taps / 2 - 1, 0.0);
+        self.at = 0;
+        self.frac = 0;
+    }
+
+    fn drain(&mut self) -> Vec<i16> {
+        let mut out = Vec::new();
+        while let Some(x) = self.buf.get(self.at..self.at + self.taps) {
+            let p = ((self.frac * self.phases + self.per / 2) / self.per) as usize;
+            let y = dot(x, &self.filters[p * self.taps..][..self.taps]);
+            out.push(y.round().clamp(-32768.0, 32767.0) as i16);
+            self.frac += self.step;
+            self.at += (self.frac / self.per) as usize;
+            self.frac %= self.per;
+        }
+        let used = self.at.min(self.buf.len());
+        self.buf.drain(..used);
+        self.at -= used;
+        out
+    }
+}
+
+/// The sum of products, in eight lanes so the compiler can use SIMD.
+fn dot(a: &[f32], b: &[f32]) -> f32 {
+    let (a8, b8) = (a.chunks_exact(8), b.chunks_exact(8));
+    let rest: f32 = a8.remainder().iter().zip(b8.remainder()).map(|(x, y)| x * y).sum();
+    let mut lanes = [0f32; 8];
+    for (x, y) in a8.zip(b8) {
+        for i in 0..8 {
+            lanes[i] += x[i] * y[i];
+        }
+    }
+    lanes.iter().sum::<f32>() + rest
+}
+
+/// The modified Bessel function I0 (the Kaiser window's), by its series.
+fn bessel_i0(x: f64) -> f64 {
+    let (mut sum, mut term, mut k) = (1.0, 1.0, 1.0);
+    while term > sum * 1e-12 {
+        term *= (x / 2.0 / k).powi(2);
+        sum += term;
+        k += 1.0;
+    }
+    sum
+}
+
+/// One stream's sound to [`RATE`]: `r` is made by the first samples, and
+/// again if their rate changes.
+fn to_rate(r: &mut Option<Resampler>, pcm: &[i16], rate: u32) -> Vec<i16> {
+    if pcm.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    if r.as_ref().is_some_and(|r| r.from != rate.max(1)) {
+        out = r.take().map(|mut r| r.flush()).unwrap_or_default();
+    }
+    out.extend(r.get_or_insert_with(|| Resampler::new(rate, RATE)).push(pcm));
+    out
 }
 
 /// The level a spoken reply is brought to: RMS of its speech (the 20 ms
@@ -242,12 +402,15 @@ impl Leveler {
 pub struct TtsOut {
     stream: u8,
     encoder: etalk_codec::Encoder,
+    resampler: Option<Resampler>,
     level: Leveler,
     pending: Vec<i16>,
     /// Encoded, not yet sent.
     queue: VecDeque<Sealed>,
     seq: u16,
-    started: Option<Instant>,
+    /// When the ARC began to play: the first audio handed out, moved on by
+    /// every pause of the voice in which the ARC ran dry.
+    first: Option<Instant>,
     /// Audio handed out so far.
     sent: Duration,
     ended: bool,
@@ -258,11 +421,12 @@ impl TtsOut {
         Ok(TtsOut {
             stream,
             encoder: etalk_codec::Encoder::new(RATE, TTS_BITRATE, None)?,
+            resampler: None,
             level: Leveler::new(),
             pending: Vec::new(),
             queue: VecDeque::new(),
             seq: 0,
-            started: None,
+            first: None,
             sent: Duration::ZERO,
             ended: false,
         })
@@ -272,9 +436,13 @@ impl TtsOut {
         self.stream
     }
 
-    /// Speech audio at `rate`.
+    /// Speech audio at `rate` (after the end it is dropped: nothing may
+    /// follow AUDIO_END).
     pub fn push(&mut self, pcm: &[i16], rate: u32) {
-        let levelled = self.level.push(&resample(pcm, rate, RATE));
+        if self.ended {
+            return;
+        }
+        let levelled = self.level.push(&to_rate(&mut self.resampler, pcm, rate));
         self.pending.extend(levelled);
         self.frame_out();
     }
@@ -306,8 +474,10 @@ impl TtsOut {
         if self.ended {
             return;
         }
-        let tail = self.level.flush();
-        self.pending.extend(tail);
+        if let Some(mut r) = self.resampler.take() {
+            self.pending.extend(self.level.push(&r.flush()));
+        }
+        self.pending.extend(self.level.flush());
         self.frame_out();
         if !self.pending.is_empty() {
             let mut frame = std::mem::take(&mut self.pending);
@@ -323,8 +493,12 @@ impl TtsOut {
 
     /// What may go out at `now` (real time + [`TTS_LEAD`]).
     pub fn due(&mut self, now: Instant) -> Vec<Sealed> {
-        let started = *self.started.get_or_insert(now);
-        let budget = now.saturating_duration_since(started) + TTS_LEAD;
+        // Time the ARC had nothing to play is no lead: the clock waits for audio.
+        if matches!(self.queue.front(), Some(Sealed::Audio { .. })) {
+            let dry = now.checked_sub(self.sent).unwrap_or(now);
+            self.first = Some(self.first.map_or(now, |t| t.max(dry)));
+        }
+        let budget = self.first.map_or(Duration::ZERO, |t| now.saturating_duration_since(t)) + TTS_LEAD;
         let mut out = Vec::new();
         while let Some(front) = self.queue.front() {
             let is_audio = matches!(front, Sealed::Audio { .. });
@@ -341,7 +515,13 @@ impl TtsOut {
 
     /// Some speech came in (a voice that produced nothing ends without audio).
     pub fn has_audio(&self) -> bool {
-        self.seq > 0 || !self.pending.is_empty() || !self.level.held.is_empty()
+        self.seq > 0 || self.resampler.is_some()
+    }
+
+    /// All the speech there is was handed out, and within `margin` the ARC
+    /// has played it.
+    pub fn runs_dry(&self, now: Instant, margin: Duration) -> bool {
+        self.queue.is_empty() && self.first.is_none_or(|t| now + margin >= t + self.sent)
     }
 
     /// Everything was handed out, AUDIO_END included.
@@ -360,6 +540,7 @@ pub const MIC_BITRATE: i32 = 32_000;
 pub struct MicOut {
     stream: u8,
     encoder: etalk_codec::Encoder,
+    resampler: Option<Resampler>,
     pending: Vec<i16>,
     seq: u16,
 }
@@ -369,6 +550,7 @@ impl MicOut {
         Ok(MicOut {
             stream,
             encoder: etalk_codec::Encoder::new(RATE, MIC_BITRATE, None)?,
+            resampler: None,
             pending: Vec::new(),
             seq: 0,
         })
@@ -376,7 +558,12 @@ impl MicOut {
 
     /// Mic audio at `rate`; the whole 20 ms packets it makes.
     pub fn push(&mut self, pcm: &[i16], rate: u32) -> Vec<Sealed> {
-        self.pending.extend(resample(pcm, rate, RATE));
+        let pcm = to_rate(&mut self.resampler, pcm, rate);
+        self.packets(&pcm)
+    }
+
+    fn packets(&mut self, pcm: &[i16]) -> Vec<Sealed> {
+        self.pending.extend(pcm);
         let mut out = Vec::new();
         while self.pending.len() >= FRAME {
             let frame: Vec<i16> = self.pending.drain(..FRAME).collect();
@@ -387,7 +574,8 @@ impl MicOut {
 
     /// The tail (padded) and AUDIO_END.
     pub fn end(&mut self) -> Vec<Sealed> {
-        let mut out = Vec::new();
+        let tail = self.resampler.take().map(|mut r| r.flush()).unwrap_or_default();
+        let mut out = self.packets(&tail);
         if !self.pending.is_empty() {
             let mut frame = std::mem::take(&mut self.pending);
             frame.resize(FRAME, 0);
@@ -462,7 +650,9 @@ mod tests {
             bytes / first.len()
         );
         assert_eq!(pcm, 150 * FRAME);
-        let rest = out.due(t0 + Duration::from_secs(20));
+        // Each call before the ARC runs dry, as the app's every 20 ms.
+        let rest: Vec<_> = [2, 4, 7].map(|s| out.due(t0 + Duration::from_secs(s))).concat();
+        assert_eq!(rest.len(), 351);
         assert_eq!(
             rest.last(),
             Some(&Sealed::AudioEnd {
@@ -471,6 +661,38 @@ mod tests {
             })
         );
         assert!(out.done());
+    }
+
+    /// #ARC-59: the time a slow voice took became lead, and past the 10 s the
+    /// ARC holds it dropped speech.
+    #[test]
+    fn a_slow_voice_gets_no_extra_lead() {
+        let mut out = TtsOut::new(0x80).unwrap();
+        let t0 = Instant::now();
+        // Asked while the voice still works on it.
+        for s in 0..=10 {
+            assert!(out.due(t0 + Duration::from_secs(s)).is_empty());
+        }
+        out.push(&tone(24_000, 480_000), 24_000);
+        let t1 = t0 + Duration::from_secs(10);
+        assert_eq!(out.due(t1).len(), 150);
+        assert_eq!(out.due(t1 + Duration::from_secs(1)).len(), 50);
+    }
+
+    #[test]
+    fn a_pause_of_the_voice_is_no_extra_lead() {
+        let mut out = TtsOut::new(0x80).unwrap();
+        let t0 = Instant::now();
+        // At 16 kHz: the resampler holds nothing back over the pause.
+        out.push(&tone(RATE, 80_000), RATE);
+        assert_eq!(out.due(t0).len(), 150);
+        assert_eq!(out.due(t0 + Duration::from_secs(2)).len(), 100);
+        assert!(out.runs_dry(t0 + Duration::from_secs(5), Duration::ZERO));
+        let back = t0 + Duration::from_secs(20);
+        out.push(&tone(RATE, 320_000), RATE);
+        assert_eq!(out.due(back).len(), 150);
+        assert!(!out.runs_dry(back, Duration::ZERO));
+        assert_eq!(out.due(back + Duration::from_secs(1)).len(), 50);
     }
 
     #[test]
@@ -582,6 +804,22 @@ mod tests {
     }
 
     #[test]
+    fn it_runs_dry_when_the_arc_has_played_it_all_and_nothing_follows_the_end() {
+        let mut out = TtsOut::new(0x80).unwrap();
+        let (t0, margin) = (Instant::now(), Duration::from_millis(500));
+        out.push(&tone(16_000, 5 * 16_000), 16_000);
+        out.due(t0);
+        assert!(!out.runs_dry(t0 + Duration::from_secs(9), margin), "2 s are still here");
+        out.due(t0 + Duration::from_secs(2));
+        assert!(!out.runs_dry(t0 + Duration::from_secs(4), margin));
+        assert!(out.runs_dry(t0 + Duration::from_millis(4_500), margin));
+        out.end();
+        out.push(&tone(16_000, 16_000), 16_000);
+        let last = out.due(t0 + Duration::from_secs(20));
+        assert!(matches!(last[..], [Sealed::AudioEnd { frames: 250, .. }]), "{last:?}");
+    }
+
+    #[test]
     fn tts_reaches_the_arc_at_the_target_level() {
         let quiet = bursts(32768.0 * db(-24.0) * std::f32::consts::SQRT_2, 3);
         let mut out = TtsOut::new(0x80).unwrap();
@@ -625,5 +863,138 @@ mod tests {
     fn resample_lengths() {
         assert_eq!(resample(&[0; 480], 24_000, 16_000).len(), 320);
         assert_eq!(resample(&[7; 10], 16_000, 16_000), vec![7; 10]);
+    }
+
+    /// Through one stream's resampler in pieces of `sizes`, over and over.
+    fn in_pieces(pcm: &[i16], rate: u32, sizes: &[usize]) -> Vec<i16> {
+        let (mut r, mut out, mut at) = (None, Vec::new(), 0);
+        for &n in sizes.iter().cycle() {
+            if at == pcm.len() {
+                break;
+            }
+            let to = (at + n).min(pcm.len());
+            out.extend(to_rate(&mut r, &pcm[at..to], rate));
+            at = to;
+        }
+        out.extend(r.unwrap().flush());
+        out
+    }
+
+    const AMP: f64 = 16_000.0;
+
+    /// `secs` of a tone at [`AMP`].
+    fn sine(hz: f64, rate: u32, secs: f64) -> Vec<i16> {
+        (0..(rate as f64 * secs).round() as usize)
+            .map(|i| ((i as f64 * hz * std::f64::consts::TAU / rate as f64).sin() * AMP).round() as i16)
+            .collect()
+    }
+
+    /// The tone at `hz` in 16 kHz PCM, and all the rest of it together, both
+    /// in dB against a tone at [`AMP`]. The ends are left out.
+    fn tone_and_rest(pcm: &[i16], hz: f64) -> (f64, f64) {
+        let pcm = &pcm[800..pcm.len() - 800];
+        let n = pcm.len() as f64;
+        let wave = |i: usize| (i as f64 * hz * std::f64::consts::TAU / RATE as f64).sin_cos();
+        let (mut a, mut b) = (0.0, 0.0);
+        for (i, &x) in pcm.iter().enumerate() {
+            let (sin, cos) = wave(i);
+            a += x as f64 * sin * 2.0 / n;
+            b += x as f64 * cos * 2.0 / n;
+        }
+        let rest: f64 = pcm
+            .iter()
+            .enumerate()
+            .map(|(i, &x)| {
+                let (sin, cos) = wave(i);
+                (x as f64 - a * sin - b * cos).powi(2)
+            })
+            .sum();
+        let db = |amp: f64| 20.0 * (amp / AMP).max(1e-9).log10();
+        (db(a.hypot(b)), db((rest / n * 2.0).sqrt()))
+    }
+
+    #[test]
+    fn the_pieces_a_voice_comes_in_make_no_difference() {
+        for rate in [8_000, 22_050, 24_000, 44_100, 48_000] {
+            let pcm = sine(1_000.0, rate, 1.0);
+            let whole = resample(&pcm, rate, RATE);
+            assert_eq!(whole.len(), RATE as usize, "{rate}");
+            assert!(in_pieces(&pcm, rate, &[256]) == whole, "{rate}");
+            assert!(in_pieces(&pcm, rate, &[1, 7, 333, 2, 1_021, 64, 3]) == whole, "{rate}");
+        }
+        let pcm = sine(1_000.0, RATE, 1.0);
+        assert!(in_pieces(&pcm, RATE, &[256, 1, 77]) == pcm, "16 kHz is left alone");
+    }
+
+    #[test]
+    fn a_tone_stays_one_tone_at_its_level() {
+        for rate in [22_050, 24_000] {
+            for hz in [300.0, 1_000.0, 3_000.0, 5_000.0, 7_000.0] {
+                let out = in_pieces(&sine(hz, rate, 1.1), rate, &[256]);
+                let (tone, rest) = tone_and_rest(&out, hz);
+                println!("{rate} Hz, {hz} Hz: tone {tone:.2} dB, false {rest:.1} dB");
+                assert!(tone.abs() < 0.05, "{rate} Hz, {hz} Hz: level {tone:.2} dB");
+                assert!(rest < -70.0, "{rate} Hz, {hz} Hz: false tones {rest:.1} dB");
+            }
+        }
+    }
+
+    #[test]
+    fn a_tone_the_arc_cannot_play_does_not_come_back_as_another() {
+        for rate in [22_050, 24_000, 48_000] {
+            for hz in [8_010.0, 8_100.0, 8_500.0, 9_000.0, 10_000.0, 11_000.0] {
+                let out = in_pieces(&sine(hz, rate, 1.1), rate, &[256]);
+                let (tone, rest) = tone_and_rest(&out, RATE as f64 - hz);
+                println!("{rate} Hz, {hz} Hz: {tone:.1} dB, rest {rest:.1} dB");
+                assert!(tone.max(rest) < -70.0, "{rate} Hz, {hz} Hz: {tone:.1}, {rest:.1} dB");
+            }
+        }
+    }
+
+    #[test]
+    fn a_full_scale_square_does_not_wrap() {
+        let pcm: Vec<i16> = (0..22_050).map(|i| if i / 50 % 2 == 0 { i16::MAX } else { i16::MIN }).collect();
+        let out = resample(&pcm, 22_050, RATE);
+        // The middle of each half wave.
+        for i in 0..440 {
+            let at = ((i * 50 + 25) as f64 * RATE as f64 / 22_050.0) as usize;
+            assert_eq!(out[at] > 0, i % 2 == 0, "half wave {i}");
+        }
+    }
+
+    #[test]
+    fn a_reply_lasts_as_long_as_the_voice_spoke() {
+        let pcm = sine(440.0, 22_050, 12.37);
+        let mut out = TtsOut::new(0x80).unwrap();
+        let mut mic = MicOut::new(1).unwrap();
+        let mut sent = Vec::new();
+        for c in pcm.chunks(256) {
+            out.push(c, 22_050);
+            sent.extend(mic.push(c, 22_050));
+        }
+        out.end();
+        sent.extend(mic.end());
+        // 618.5 packets.
+        assert_eq!(out.queue.back(), Some(&Sealed::AudioEnd { stream: 0x80, frames: 619 }));
+        assert_eq!(sent.last(), Some(&Sealed::AudioEnd { stream: 1, frames: 619 }));
+        // And a take is the same packets as in one go.
+        let mut mic = MicOut::new(1).unwrap();
+        let mut whole = mic.push(&pcm, 22_050);
+        whole.extend(mic.end());
+        assert!(sent == whole);
+    }
+
+    #[test]
+    fn a_voice_that_changes_its_rate_loses_nothing() {
+        let mut out = TtsOut::new(0x80).unwrap();
+        out.push(&[], 22_050);
+        assert!(!out.has_audio());
+        out.push(&[0; 10], 22_050);
+        assert!(out.has_audio(), "even while the filter holds it all");
+        out.push(&[0; 22_040], 22_050);
+        out.push(&[0; 24_000], 24_000);
+        out.end();
+        let last = out.due(Instant::now()).pop(); // all within the lead
+        assert_eq!(last, Some(Sealed::AudioEnd { stream: 0x80, frames: 100 }));
     }
 }
