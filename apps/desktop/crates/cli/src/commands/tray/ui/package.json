@@ -86,7 +86,7 @@
       {"id": "n7", "component": "Stack", "direction": "vertical", "gap": "sm", "align": "start", "children": ["n5"]},
       {"id": "claude_icon", "component": "Icon", "name": "brand-claude", "size": "lg"},
       {"id": "claude", "component": "Row", "title": "Claude", "value": {"@path": "/claude"}, "chevron": "right", "surface": "flat", "pressable": true, "slots": {"leading": "claude_icon"}, "on": {"press": {"event": {"name": "sign_in_agent", "context": {"who": "claude"}}}}},
-      {"id": "codex_icon", "component": "Image", "src": "asset:openai", "alt": "", "width": 20, "height": 20},
+      {"id": "codex_icon", "component": "Image", "src": "asset:openai", "alt": "", "width": 24, "height": 24},
       {"id": "codex", "component": "Row", "title": "ChatGPT", "value": {"@path": "/codex"}, "chevron": "right", "surface": "flat", "pressable": true, "slots": {"leading": "codex_icon"}, "on": {"press": {"event": {"name": "sign_in_agent", "context": {"who": "codex"}}}}},
       {"id": "n12", "component": "Section", "children": ["claude", "codex"]},
       {"id": "n13", "component": "Card", "padded": false, "children": ["n12"]},
