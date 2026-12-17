@@ -1776,14 +1776,10 @@ async function locked(repositoryId: string, fn: () => Promise<void>): Promise<vo
 
 const pending = new Set<Promise<void>>()
 
-export type EdgeScope = { rootId: string } | { pullRequestId: string } | { repositoryId: string } | { repoFullName: string }
+export type EdgeScope = { rootId: string } | { pullRequestId: string } | { repositoryId: string }
 
 async function repositoriesOf(scope: EdgeScope): Promise<string[]> {
   if (`repositoryId` in scope) return [scope.repositoryId]
-  if (`repoFullName` in scope) {
-    const rows = await db.select({ id: repositories.id }).from(repositories).where(eq(repositories.fullName, scope.repoFullName))
-    return rows.map((r) => r.id)
-  }
   const where =
     `rootId` in scope ? eq(pullRequests.rootSessionId, scope.rootId) : eq(pullRequests.id, scope.pullRequestId)
   const rows = await db.selectDistinct({ id: pullRequests.repositoryId }).from(pullRequests).where(where)

@@ -3,14 +3,14 @@ import { onForgePullRequest, onForgePush } from "@/lib/ci/triggers"
 import { ingestWorkflowJob, ingestWorkflowRun, refreshInstallationAccess, type GithubWorkflowJob, type GithubWorkflowRun } from "@/lib/ci/github-runs"
 import { forgetInstallationActionsAccess, forgetRepoDefaultBranch } from "@/lib/integrations/github-app"
 import { createFileRoute } from "@tanstack/react-router"
-import { and, eq, inArray, isNull, or, sql } from "drizzle-orm"
+import { and, eq, inArray, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { repositories, sessions } from "@/db/schema"
 import { providerConfigWithInstallation, repoInstallationId } from "@/lib/ecode/provider-config"
 import { touchSessionActivity } from "@/lib/sessions/watchdog"
-import { attributePush, pushedRepositoryIds, pushTime } from "@/lib/sessions/push-attribution"
+import { attributePush, pushTime } from "@/lib/sessions/push-attribution"
 import { checkFromGithubStatus } from "@/lib/ecode/github-status"
-import { isTrainBranch, writeCommitCheck } from "@/lib/merge-train/commit-checks"
+import { isTrainBranch, writeCommitCheck, type CommitCheckInput } from "@/lib/merge-train/commit-checks"
 import { mergeTrainEdge, onPullRequestPush } from "@/lib/merge-train/worker"
 import {
   adoptOutOfBandPullRequest,
@@ -33,6 +33,7 @@ import {
   requiredChecksFor,
   writePullRequestChecks,
 } from "@/lib/integrations/pr-checks"
+import { deliveredMirrors, deliveredRepositories, installationRows, type GithubDelivery } from "@/lib/integrations/github-deliveries"
 import { resolveRepoInstallationToken } from "@/lib/integrations/github-app"
 import {
   resolveAppUserForGithubActor,
@@ -59,6 +60,17 @@ function verifySignature(rawBody: string, signature: string, secret: string) {
   return timingSafeEqual(a, b)
 }
 
+// EXP-1709: a check on a merge train's ref, kept per commit on every row the
+// delivery is about: the connected ones and the hosted ones mirroring there.
+async function writeTrainCheck(delivery: GithubDelivery, sha: string, check: CommitCheckInput): Promise<void> {
+  const own = (await deliveredRepositories(delivery)).map((repo) => repo.id)
+  const repositoryIds = [...own, ...(await deliveredMirrors(delivery))]
+  if (repositoryIds.length === 0) return
+  await writeCommitCheck({ repositoryIds, sha, check })
+  if (check.status !== `completed`) return
+  for (const repositoryId of repositoryIds) mergeTrainEdge({ repositoryId })
+}
+
 // GitHub webhook receiver — the CLOUD PR-linking + merge-detection trigger
 // (self-hosted uses the outbound cron for merges instead). Acts on
 // `installation` `created`/`unsuspend` (upsert + clear the suspension mark),
@@ -73,7 +85,8 @@ function verifySignature(rawBody: string, signature: string, secret: string) {
 // check row; `check_suite`/`workflow_run` completed repair a PR's checks;
 // #EXP-2172 `workflow_run`/`workflow_job` write GitHub rows of the CI list),
 // and `repository` (#FEED-322: visibility, rename and transfer follow GitHub).
-// Everything else is acked.
+// Everything else is acked. #EXP-2863: the rows of an event are the sending
+// installation's (`github-deliveries`).
 async function handleGithubWebhook(request: Request): Promise<Response> {
   try {
     const secret = process.env.GITHUB_WEBHOOK_SECRET
@@ -111,7 +124,7 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
         await db
           .update(repositories)
           .set({ inaccessibleAt: new Date() })
-          .where(eq(repoInstallationId(), installation.id))
+          .where(and(eq(repositories.provider, `github`), eq(repoInstallationId(), installation.id)))
       }
       // #EXP-2172: an accepted permission change (Actions: write) turns on
       // Re-run and Cancel on that installation's GitHub run rows.
@@ -154,6 +167,7 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
           .set({ inaccessibleAt: new Date() })
           .where(
             and(
+              eq(repositories.provider, `github`),
               eq(repoInstallationId(), installation.id),
               inArray(repositories.fullName, removed)
             )
@@ -173,15 +187,7 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
             inaccessibleAt: null,
             providerConfig: providerConfigWithInstallation(installation.id),
           })
-          .where(
-            and(
-              inArray(repositories.fullName, added),
-              or(
-                isNull(repoInstallationId()),
-                eq(repoInstallationId(), installation.id)
-              )
-            )
-          )
+          .where(and(installationRows(installation.id), inArray(repositories.fullName, added)))
         // #FEED-322: the payload carries each repo's visibility; one write
         // per value, same scope as the heal.
         for (const isPrivate of [true, false]) {
@@ -192,16 +198,7 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
           await db
             .update(repositories)
             .set({ private: isPrivate })
-            .where(
-              and(
-                eq(repositories.provider, `github`),
-                inArray(repositories.fullName, names),
-                or(
-                  isNull(repoInstallationId()),
-                  eq(repoInstallationId(), installation.id)
-                )
-              )
-            )
+            .where(and(installationRows(installation.id), inArray(repositories.fullName, names)))
         }
       }
       return jsonResponse(200, { ok: true })
@@ -234,10 +231,7 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
       if (!installationId || !repo || !fullName) {
         return jsonResponse(200, { ok: true })
       }
-      const scope = and(
-        eq(repositories.provider, `github`),
-        or(isNull(repoInstallationId()), eq(repoInstallationId(), installationId))
-      )
+      const scope = installationRows(installationId)
       if (
         (payload.action === `privatized` || payload.action === `publicized` || payload.action === `edited`) &&
         typeof repo.private === `boolean`
@@ -295,30 +289,30 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
       }
       const branch = payload.ref?.startsWith(`refs/heads/`) ? payload.ref.slice(`refs/heads/`.length) : null
       const fullName = payload.repository?.full_name
+      const repos = fullName ? await deliveredRepositories({ fullName, installationId: payload.installation?.id ?? null }) : []
+      if (repos.length === 0) return jsonResponse(200, { ok: true })
+      const repositoryIds = repos.map((repo) => repo.id)
       // #EXP-1617: our own CI plans `push` / `tag` / `merge_train` runs.
-      if (fullName && payload.ref) {
+      if (payload.ref) {
         onForgePush({
-          fullName,
+          repositoryIds,
           ref: payload.ref,
           sha: payload.after ?? null,
           deleted: payload.deleted === true,
           title: payload.head_commit?.message ?? null,
         })
       }
-      if (branch && fullName && !payload.deleted && branch !== payload.repository?.default_branch) {
-        // #EXP-1540: the same full name may be registered by several teams;
-        // only this installation's rows (or still unbound ones) count.
-        const installationId = payload.installation?.id ?? null
+      if (branch && !payload.deleted && branch !== payload.repository?.default_branch) {
         await touchSessionActivity(
           and(
             eq(sessions.branch, branch),
-            inArray(sessions.repositoryId, pushedRepositoryIds({ fullName, installationId }))
+            inArray(sessions.repositoryId, repositoryIds)
           )!
         )
         // #EXP-1540: and the push is credited to the session that made it,
         // so a PR with no recorded session resolves its author through it.
         // Its time is the push's own (a redelivery is never "now").
-        await attributePush({ fullName, branch, installationId, at: pushTime(payload) })
+        await attributePush({ repositoryIds, branch, at: pushTime(payload) })
       }
       return jsonResponse(200, { ok: true })
     }
@@ -334,19 +328,20 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
           check_suite?: { head_branch?: string | null }
         }
         repository?: { full_name?: string }
+        installation?: { id?: number }
       }
       const run = payload.check_run
       const fullName = payload.repository?.full_name
       const check = run ? checkFromGithubRun(run) : null
+      const delivery = fullName ? { fullName, installationId: payload.installation?.id ?? null } : null
       // EXP-1709: a check on a merge train ref is kept per COMMIT.
-      if (run?.head_sha && fullName && check && isTrainBranch(run.check_suite?.head_branch)) {
-        await writeCommitCheck({ repoFullName: fullName, sha: run.head_sha, check })
-        if (check.status === `completed`) mergeTrainEdge({ repoFullName: fullName })
+      if (run?.head_sha && delivery && check && isTrainBranch(run.check_suite?.head_branch)) {
+        await writeTrainCheck(delivery, run.head_sha, check)
         return jsonResponse(200, { ok: true })
       }
-      if (run?.head_sha && fullName && check) {
+      if (run?.head_sha && fullName && delivery && check) {
         const prs = await pullRequestsForCheck({
-          repoFullName: fullName,
+          repositoryIds: (await deliveredRepositories(delivery)).map((repo) => repo.id),
           numbers: (run.pull_requests ?? []).flatMap((pr) => (typeof pr.number === `number` ? [pr.number] : [])),
           headBranch: run.check_suite?.head_branch ?? null,
         })
@@ -365,7 +360,9 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
           })
         }
         // EXP-1709: a PR's own checks feed its merge readiness.
-        if (prs.length > 0 && check.status === `completed`) mergeTrainEdge({ repoFullName: fullName })
+        if (check.status === `completed`) {
+          for (const repositoryId of new Set(prs.map((pr) => pr.repositoryId))) mergeTrainEdge({ repositoryId })
+        }
       }
       return jsonResponse(200, { ok: true })
     }
@@ -380,15 +377,15 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
         target_url?: string | null
         branches?: Array<{ name?: string }>
         repository?: { full_name?: string }
+        installation?: { id?: number }
       }
       const fullName = payload.repository?.full_name
       if (payload.sha && payload.context && fullName && (payload.branches ?? []).some((b) => isTrainBranch(b.name))) {
-        await writeCommitCheck({
-          repoFullName: fullName,
-          sha: payload.sha,
-          check: { name: payload.context, ...checkFromGithubStatus(payload.state), detailsUrl: payload.target_url ?? null },
+        await writeTrainCheck({ fullName, installationId: payload.installation?.id ?? null }, payload.sha, {
+          name: payload.context,
+          ...checkFromGithubStatus(payload.state),
+          detailsUrl: payload.target_url ?? null,
         })
-        mergeTrainEdge({ repoFullName: fullName })
       }
       return jsonResponse(200, { ok: true })
     }
@@ -428,6 +425,7 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
         check_suite?: { head_branch?: string | null; head_sha?: string | null; pull_requests?: Array<{ number?: number }> }
         workflow_run?: { event?: string | null; head_branch?: string | null; head_sha?: string | null; pull_requests?: Array<{ number?: number }> }
         repository?: { full_name?: string }
+        installation?: { id?: number }
       }
       const suite = payload.check_suite ?? payload.workflow_run
       const fullName = payload.repository?.full_name
@@ -437,8 +435,9 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
         // the PR's CI), like ci/github-runs.ts.
         const byBranch =
           !payload.workflow_run || payload.workflow_run.event === `pull_request` || payload.workflow_run.event === `pull_request_target`
+        const repos = await deliveredRepositories({ fullName, installationId: payload.installation?.id ?? null })
         const prs = await pullRequestsForCheck({
-          repoFullName: fullName,
+          repositoryIds: repos.map((repo) => repo.id),
           numbers: (suite.pull_requests ?? []).flatMap((pr) => (typeof pr.number === `number` ? [pr.number] : [])),
           headBranch: byBranch ? (suite.head_branch ?? null) : null,
         })
@@ -478,6 +477,7 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
         merged_by?: GithubActorRef | null
       }
       repository?: { full_name?: string }
+      installation?: { id?: number }
       sender?: GithubActorRef
       // `edited` names what changed; a base change moves the stored base.
       changes?: { base?: { from?: { ref?: string } } }
@@ -490,7 +490,17 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
     const htmlUrl = pr.html_url
     const repoFullName = payload.repository?.full_name
     const headRef = pr.head?.ref
-    const row = await loadPullRequestByUrl(htmlUrl)
+    const repos = repoFullName
+      ? await deliveredRepositories({ fullName: repoFullName, installationId: payload.installation?.id ?? null })
+      : []
+    if (!repoFullName || repos.length === 0) return jsonResponse(200, { ok: true })
+    const repositoryIds = repos.map((repo) => repo.id)
+    // The PR's row, when it is one of the delivery's repositories'.
+    const loadRow = async () => {
+      const found = await loadPullRequestByUrl(htmlUrl)
+      return found && repositoryIds.includes(found.repositoryId) ? found : null
+    }
+    const row = await loadRow()
 
     // Merge: the claim inside applyPullRequestMerged makes a redelivery (or
     // the in-app merge that already wrote it) a no-op.
@@ -498,8 +508,9 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
       // REV-26: a PR whose `opened` delivery was lost is adopted here first
       // (branch parse), so its issue never stays unlinked.
       let merged = row
-      if (!merged && repoFullName && headRef && pr.number) {
+      if (!merged && headRef && pr.number) {
         await adoptOutOfBandPullRequest({
+          repositories: repos,
           repoFullName,
           url: htmlUrl,
           number: pr.number,
@@ -509,13 +520,13 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
           base: pr.base?.ref ?? ``,
           actorUserId: null,
         })
-        merged = await loadPullRequestByUrl(htmlUrl)
+        merged = await loadRow()
       }
       if (!merged) return jsonResponse(200, { ok: true })
       // EXP-494: an in-app merge claimed its actor right before the GitHub
       // call (the webhook beats its own write).
       const claim =
-        repoFullName && pr.number ? takePrMergeClaim(repoFullName, pr.number) : null
+        pr.number ? takePrMergeClaim(repoFullName, pr.number) : null
       // EXP-617: whoever pressed Merge, if they ever connected that GitHub
       // account here. Never `pull_request.user` (an author wants to hear it).
       const githubActorUserId = await resolveAppUserForGithubActor(
@@ -550,14 +561,13 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
     // repository (a fork, or a deleted one) never runs.
     if (
       (payload.action === `opened` || payload.action === `synchronize` || payload.action === `reopened`) &&
-      repoFullName &&
       pr.number &&
       pr.head?.sha &&
       pr.base?.ref
     ) {
       const headRepo = pr.head.repo?.full_name ?? null
       onForgePullRequest({
-        fullName: repoFullName,
+        repositoryIds,
         number: pr.number,
         headSha: pr.head.sha,
         headRef: pr.head.ref ?? null,
@@ -565,7 +575,7 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
         fork: headRepo === null || headRepo.toLowerCase() !== (pr.base.repo?.full_name ?? repoFullName).toLowerCase(),
       })
       // #FEED-315: the PR's head, the one commit its check rows are about.
-      await recordGithubPullRequestHead({ repoFullName, number: pr.number, headSha: pr.head.sha })
+      await recordGithubPullRequestHead({ repositoryIds, number: pr.number, headSha: pr.head.sha })
     }
 
     if (payload.action === `reopened`) {
@@ -610,7 +620,7 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
       }
     }
 
-    if (payload.action === `opened` && repoFullName && headRef && pr.number) {
+    if (payload.action === `opened` && headRef && pr.number) {
       // EXP-494: pr_open claimed its actor keyed on the head branch.
       const claim = takePrOpenClaim(repoFullName, headRef)
       // EXP-617: for a PR opened out of band this is the only signal that
@@ -619,6 +629,7 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
         pr.user ?? payload.sender
       )
       await adoptOutOfBandPullRequest({
+        repositories: repos,
         repoFullName,
         url: htmlUrl,
         number: pr.number,
@@ -633,7 +644,7 @@ async function handleGithubWebhook(request: Request): Promise<Response> {
           : { actorUserId: null }),
       })
       // #FEED-315: the row adopted just now records its head too.
-      if (pr.head?.sha) await recordGithubPullRequestHead({ repoFullName, number: pr.number, headSha: pr.head.sha })
+      if (pr.head?.sha) await recordGithubPullRequestHead({ repositoryIds, number: pr.number, headSha: pr.head.sha })
       return jsonResponse(200, { ok: true })
     }
 

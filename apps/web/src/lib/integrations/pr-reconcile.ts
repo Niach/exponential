@@ -30,7 +30,7 @@ export async function reconcileStaleLivePullRequests(now: Date = new Date()): Pr
     })
     .from(pullRequests)
     .innerJoin(repositories, eq(repositories.id, pullRequests.repositoryId))
-    .where(and(inArray(pullRequests.state, [...LIVE_PR_STATES]), lt(pullRequests.updatedAt, cutoff)))
+    .where(and(eq(repositories.provider, `github`), inArray(pullRequests.state, [...LIVE_PR_STATES]), lt(pullRequests.updatedAt, cutoff)))
     .orderBy(asc(pullRequests.updatedAt))
   const live = new Set(rows.map((row) => row.id))
   for (const id of lastRead.keys()) if (!live.has(id)) lastRead.delete(id)

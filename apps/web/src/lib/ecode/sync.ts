@@ -98,7 +98,7 @@ function githubPath(url: string): string | null {
 /** #EXP-2863: the installations of the team's connections of a GitHub
  *  repository (live rows naming one; GitHub names are case-insensitive, so
  *  there may be several), none = not connected. */
-async function connectedInstallations(teamId: string, fullName: string): Promise<number[]> {
+export async function connectedInstallations(teamId: string, fullName: string): Promise<number[]> {
   const rows = await db
     .select({ installationId: repoInstallationId() })
     .from(repositories)
