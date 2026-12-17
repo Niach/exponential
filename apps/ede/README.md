@@ -1350,7 +1350,11 @@ app.slice/app-exponential_p<compositor pid>.slice    all spaces: CPU quota, memo
   holding the space's keyboard reads it, and the person's clipboard and
   X11 CLIPBOARD are never involved. A drag the space's X11 app starts runs
   on the space's seat. A space that closes in the middle of a paste ends
-  it there (an agent's read is answered `unavailable`).
+  it there (an agent's read is answered `unavailable`). An X server you
+  start yourself inside a space (Xvfb, Xephyr, a nested compositor) must
+  take `:10` or higher: the guard refuses a space's connect to a one-digit
+  display (#EDE-341), so a server on `:0`–`:9` is unreachable from the
+  space's own clients.
 - **A space's Xwayland costs the space (#EDE-149).** Right after its start
   it leaves the person's login session for a scope of its own in
   `app.slice` (`exponential-p<compositor>-s<space>-x11-<n>.scope`) whose
@@ -1375,11 +1379,15 @@ app.slice/app-exponential_p<compositor pid>.slice    all spaces: CPU quota, memo
   for each of its servers; only its launches get it, and it goes when the
   space closes. The `xauth_` names are the ones snaps can read: `snap run`
   copies only an `XAUTHORITY` under `/tmp`, and the x11 interface lets a
-  snap read `/run/user/<uid>/xauth_*`. So `DISPLAY=:0 xdotool type …` from a
-  space is refused by the person's server, and the person's apps cannot
-  reach a space's either. A snap app in a space that the space's Wayland
-  socket refuses (its AppArmor admits only `/run/user/<uid>/wayland-N`)
-  draws through the space's Xwayland.
+  snap read `/run/user/<uid>/xauth_*`. The cookie keeps other users (and
+  unauthenticated clients) out and gives each desk its own credential. The
+  cookie separates users; the space guard refuses a space's connect to a
+  one-digit X display from inside the space, on both of its sockets
+  (#EDE-341) — it separates well-behaved programs, not a barrier against one
+  that works around it; the person's apps are not given a space's display or
+  cookie. A snap app in a space that the
+  space's Wayland socket refuses (its AppArmor admits only
+  `/run/user/<uid>/wayland-N`) draws through the space's Xwayland.
 - **Browsers get the space's profile.** Snaps and Flatpaks keep their data
   under the person's `HOME`, which a space's own directories do not
   change. Without a profile of the space, its Chromium would hand its
@@ -1426,8 +1434,9 @@ app.slice/app-exponential_p<compositor pid>.slice    all spaces: CPU quota, memo
   (`Categories=WebBrowser`, or it opens `http`/`https` links): it would use
   the person's profile and may open on the person's desk (#EDE-166).
 - **The person's Xwayland starts again** when it dies, on the same display
-  and with the same cookie file, so the `DISPLAY` and `XAUTHORITY` the
-  session was given stay right. Its X11 windows are let go of, and its
+  if it is free (any free one-digit display otherwise) and with the same
+  cookie file, so the `DISPLAY` and `XAUTHORITY` the session was given stay
+  right. Its X11 windows are let go of, and its
   X11 copy goes too. It waits 1 s after the first death, and 2, 4, 8, 16,
   30, then 60 s after each further death of a server that ran less than
   a minute. After 8 such deaths in a row it is not started again, and X11
@@ -1493,16 +1502,16 @@ way to (`crates/ede-space-guard/src/connect.rs`):
 | `/run/docker.sock`, `/run/user/<uid>/docker.sock`, `/run/libvirt/…`, `/run/incus/…`, `/var/lib/incus/…`, `/var/lib/lxd/…`, `/var/snap/lxd/…` | daemons that act for their group as root, and a rootless docker of the person's |
 | `/run/…/pulse/native`, `/run/…/pipewire-<n>[-manager]`, `/dev/shm/jack…` | the person's sound servers: the microphone (a space has no speakers either), also as a snap's launch helper spells them (`/run/user/<uid>/snap.<name>/../pulse/native`) |
 | `/run/…/<wayland-N>` | the person's Wayland socket (#EDE-145): a program that names it (`WAYLAND_DISPLAY=/run/user/<uid>/wayland-1`) opens its windows on the person's desk. Its name is the one the directory of spaces carries (`<wayland-N>.spaces`, which `enter` hands the guard), and every path under `/run` ending in it is refused: also a snap's link to it (`/run/user/<uid>/snap.<name>/wayland-N`, which the snap's desktop launcher makes) and a Flatpak's bind of it (`/run/flatpak/wayland-N`). A space's own socket is in its directory, and eDE's socket is never `wayland-0`, the name a space's Flatpak gives the space's own |
+| `/tmp/.X11-unix/X<0..9>` and its abstract socket | the person's and the machine's X servers (#EDE-341). A one-digit display is the person's or the machine's; a space's own Xwayland takes `:10` and up, so a space's programs are refused a one-digit display from inside the space, and given their own. Refused under `/tmp` by the socket's last component and by the exact abstract name |
 | any path with `/../` | so no other rule is walked around by spelling |
 
 It reads the address as the caller passed it, bounded by its length
 (libdbus passes no NUL), before the kernel looks the path up; an address
-whose family is not AF_UNIX is refused (a misread layout fails closed). A
-symlink of the space's own, a relative path or `//` get around it, on
-purpose. Abstract sockets (the space's bus) are not paths and pass, and
-so does the person's Xwayland's abstract socket: until Xwayland gets an
-X authority (F3), `DISPLAY=:0 xdotool type …` from a space reaches the
-person's X11 apps.
+whose family is not AF_UNIX is refused (a misread layout fails closed). It
+matches the path string. Abstract sockets (the space's bus) are not
+paths and pass, EXCEPT the person's X server's abstract socket, which is
+matched exactly and refused (#EDE-341): a space's X clients are not given
+the person's display.
 
 Third, a signal program (#EDE-157, `crates/ede-space-guard/src/signals.rs`):
 the kernel lets a user signal all of its own processes, so from a space
