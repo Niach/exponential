@@ -228,6 +228,14 @@ struct Served {
 /// Why the machine counts as busy (`ci_runner::busy::busy_reason`).
 pub type BusyProbe = fn() -> Option<&'static str>;
 
+/// Whether the sandbox can hide here (`ci_runner::sandbox::hiding_available`).
+pub type SandboxProbe = fn(&ci_runner::Containment, &Path) -> Result<(), String>;
+
+/// #FEED-394: a sandbox that failed is probed again after this long, so a
+/// host that was fixed (user namespaces allowed again) serves without a
+/// daemon restart. A working one is never probed again.
+pub const SANDBOX_REPROBE: Duration = Duration::from_secs(10 * 60);
+
 /// The per-repository runners of this device.
 pub struct Supervisor<H, D> {
     host: H,
@@ -236,8 +244,10 @@ pub struct Supervisor<H, D> {
     served: BTreeMap<String, Served>,
     confinement: Confinement,
     busy: BusyProbe,
-    /// The sandbox probe, once (`Err` = why it cannot hide here).
-    sandbox: Option<Result<(), String>>,
+    sandbox_probe: SandboxProbe,
+    /// The sandbox probe's verdict and when (`Err` = why it cannot hide
+    /// here; re-probed after [`SANDBOX_REPROBE`]).
+    sandbox: Option<(Result<(), String>, Instant)>,
     /// What the last targets read said (logged on change only).
     last_read: Option<String>,
 }
@@ -275,7 +285,7 @@ fn kill_group(child: &mut Child) {
 
 impl<H: RunnerHost, D: RunnerDist> Supervisor<H, D> {
     pub fn new(host: H, dist: D, root: PathBuf) -> Self {
-        Self { host, dist, root, served: BTreeMap::new(), confinement: Confinement::default(), busy: || None, sandbox: None, last_read: None }
+        Self { host, dist, root, served: BTreeMap::new(), confinement: Confinement::default(), busy: || None, sandbox_probe: ci_runner::sandbox::hiding_available, sandbox: None, last_read: None }
     }
 
     /// #FEED-378: how its runners are confined.
@@ -302,15 +312,30 @@ impl<H: RunnerHost, D: RunnerDist> Supervisor<H, D> {
         self.last_read = Some(note);
     }
 
-    /// The sandbox's verdict on this machine (probed once).
+    /// #FEED-394: how the sandbox is probed (tests only: a stand-in).
+    #[cfg(test)]
+    pub(crate) fn with_sandbox_probe(mut self, probe: SandboxProbe) -> Self {
+        self.sandbox_probe = probe;
+        self
+    }
+
+    /// The sandbox's verdict on this machine: probed once when it works,
+    /// again every [`SANDBOX_REPROBE`] while it does not (#FEED-394: a
+    /// verdict cached for the daemon's life held a fixed host's runner
+    /// until a restart, and GitHub dropped the offline runner meanwhile).
     fn sandbox_ready(&mut self) -> Result<(), String> {
         if self.confinement.helper.is_none() {
             return if self.confinement.require { Err("no sandbox helper".to_string()) } else { Ok(()) };
         }
-        if self.sandbox.is_none() {
+        let stale = match &self.sandbox {
+            None => true,
+            Some((Ok(()), _)) => false,
+            Some((Err(_), at)) => at.elapsed() >= SANDBOX_REPROBE,
+        };
+        if stale {
             let probe = ci_runner::Containment { helper: self.confinement.helper.clone(), ..Default::default() };
             let _ = std::fs::create_dir_all(&self.root);
-            let verdict = match ci_runner::sandbox::hiding_available(&probe, &self.root) {
+            let verdict = match (self.sandbox_probe)(&probe, &self.root) {
                 Ok(()) => Ok(()),
                 Err(err) if self.confinement.require => Err(err),
                 Err(err) => {
@@ -318,9 +343,9 @@ impl<H: RunnerHost, D: RunnerDist> Supervisor<H, D> {
                     Ok(())
                 }
             };
-            self.sandbox = Some(verdict);
+            self.sandbox = Some((verdict, Instant::now()));
         }
-        self.sandbox.clone().unwrap_or(Ok(()))
+        self.sandbox.as_ref().map(|(verdict, _)| verdict.clone()).unwrap_or(Ok(()))
     }
 
     /// The repositories with a live runner process.
@@ -870,6 +895,48 @@ mod tests {
         assert!(sup.running().is_empty());
         assert!(tokens.borrow().is_empty());
         assert!(sup.served["r1"].held.as_deref().is_some_and(|h| h.starts_with("held: the sandbox cannot confine jobs here")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// #FEED-394: a failed sandbox probe is not final: once the host is
+    /// fixed, the next probe after [`SANDBOX_REPROBE`] lets the runner
+    /// register without a daemon restart. Until then it stays held.
+    #[cfg(unix)]
+    #[test]
+    fn a_sandbox_that_starts_working_is_seen_without_a_restart() {
+        use std::sync::atomic::AtomicUsize;
+        static PROBES: AtomicUsize = AtomicUsize::new(0);
+        static WORKS: AtomicBool = AtomicBool::new(false);
+        fn probe(_: &ci_runner::Containment, _: &Path) -> Result<(), String> {
+            PROBES.fetch_add(1, Ordering::SeqCst);
+            if WORKS.load(Ordering::SeqCst) { Ok(()) } else { Err("user namespaces are off".to_string()) }
+        }
+        let root = scratch("reprobe");
+        let (host, _, tokens) = fake(vec![target("r1")]);
+        let confinement = Confinement { require: true, helper: Some(PathBuf::from("/bin/true")), ..Default::default() };
+        let mut sup = Supervisor::new(host, StubDist { log: root.join("log.txt") }, root.join("runners"))
+            .with_confinement(confinement)
+            .with_sandbox_probe(probe);
+        sup.reconcile();
+        assert!(tokens.borrow().is_empty());
+        assert!(sup.served["r1"].held.as_deref().is_some_and(|h| h.contains("user namespaces are off")));
+        // Fixed on the host; within the re-probe window the verdict stands.
+        WORKS.store(true, Ordering::SeqCst);
+        sup.tick();
+        assert_eq!(PROBES.load(Ordering::SeqCst), 1);
+        assert!(tokens.borrow().is_empty());
+        // The window passed: probed again, no longer held, registered.
+        if let Some((_, at)) = sup.sandbox.as_mut() {
+            *at = at.checked_sub(SANDBOX_REPROBE).expect("the clock runs longer than the window");
+        }
+        sup.tick();
+        assert_eq!(PROBES.load(Ordering::SeqCst), 2);
+        assert!(sup.served["r1"].held.is_none());
+        assert_eq!(tokens.borrow().as_slice(), ["registration:r1"]);
+        // A working sandbox is never probed again.
+        sup.tick();
+        assert_eq!(PROBES.load(Ordering::SeqCst), 2);
+        sup.stop();
         let _ = std::fs::remove_dir_all(&root);
     }
 
