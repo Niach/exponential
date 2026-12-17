@@ -62,6 +62,7 @@ import { writeCommitCheck } from "@/lib/merge-train/commit-checks"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 import { conclusionOf, jobDiff, rollupOf, runState, runnerLabels } from "@/lib/ci/state"
 import { withRepoRequired } from "@/lib/ci/required"
+import { mirrorChecksAt } from "@/lib/ci/mirror-checks"
 import { prefixWorkflowChecks } from "@/lib/ci/check-names"
 import { capStoredSteps } from "@/lib/ci/sync-cap"
 import { changedFilesEnv, changedPaths, readWithin } from "@/lib/ci/changed-files"
@@ -268,9 +269,13 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
   const file = source.file
   const named = file && typeof file === `object` && typeof (file as { name?: unknown }).name === `string` ? (file as { name: string }).name : null
   const runName = (named ?? source.fallbackName).slice(0, 64)
-  // One run per (commit, trigger, PR, pipeline) unless a re-run or a manual one.
-  if (!input.rerunOf && input.trigger !== `manual`) {
-    const [existing] = await db
+  // One run per (commit, trigger, PR, pipeline) unless a re-run or a manual
+  // one. Asked again under the number lock below: opening a PR and the push
+  // before it start the same run seconds apart, and the changed paths are
+  // read in between (#EXP-2377: both were queued, so every job ran twice).
+  const once = !input.rerunOf && input.trigger !== `manual`
+  const existingRun = async (tx: Tx | typeof db) => {
+    const [row] = await tx
       .select({ id: ciRuns.id })
       .from(ciRuns)
       .where(
@@ -283,8 +288,9 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
         )
       )
       .limit(1)
-    if (existing) return { started: false, reason: `exists` }
+    return row !== undefined
   }
+  if (once && (await existingRun(db))) return { started: false, reason: `exists` }
 
   const errorLines: string[] | null = source.failure
     ? source.failure
@@ -323,6 +329,7 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
   const mergeTrainId = await linkedTrainId(repo.id, input.ref)
   const runId = await db.transaction(async (tx) => {
     const number = await nextRunNumber(tx, repo.id)
+    if (once && (await existingRun(tx))) return null
     const [run] = await tx
       .insert(ciRuns)
       .values({
@@ -399,6 +406,7 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
     }
     return run.id
   })
+  if (runId === null) return { started: false, reason: `exists` }
 
   if (input.trigger === `pull_request` && input.pullRequestId && !input.rerunOf) {
     await supersedeOlderRuns({ repositoryId: repo.id, pullRequestId: input.pullRequestId, name: runName, sha: input.sha, keep: runId })
@@ -665,10 +673,12 @@ export async function reportRun(runId: string, which: { all: true } | { jobIds: 
       const forge = await forgeFor(forgeRepo(repo)).catch(() => null)
       const forgeRequired = forge ? await forge.requiredChecks(forgeRepo(repo), pr.base).catch(() => null) : null
       const required = forgeRequired ? new Set(withRepoRequired(repo.ciConfig, forgeRequired)) : undefined
+      // #EXP-2857: the mirror's checks may have finished before the PR was opened.
+      const mirrored = `all` in which && repo.provider === `ecode` ? await mirrorChecksAt(repo.id, run.sha) : []
       await writePullRequestChecks({
         pullRequestId: pr.id,
         headSha: run.sha,
-        checks: inputs,
+        checks: [...inputs, ...mirrored],
         ...(required ? { required } : {}),
       }).catch((err) => console.error(`[ci] PR check write failed`, err))
     }

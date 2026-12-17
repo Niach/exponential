@@ -6,7 +6,7 @@ mod common;
 
 use common::{repo, sign, worker};
 use eengine_provider::conformance::run_tests;
-use eengine_provider::{load, load_dir, LoadOptions, OpClass};
+use eengine_provider::{load, load_dir, ActClass, DestinationKind, LoadOptions, OpClass};
 use serde_json::Value;
 
 fn dir() -> std::path::PathBuf {
@@ -29,6 +29,14 @@ fn loads_with_current_hashes() {
     );
     assert_eq!(p.spec.ops["friends"].source, ["untrusted:steam", "pii"]);
     assert_eq!(p.spec.ops["ownedGames"].source, ["untrusted:steam"]);
+    // #EXP-2791: both effects act on this device only (the Steam client
+    // opens its own dialog); the Web API sees the two reads' arguments.
+    for name in ["install", "launch"] {
+        let op = &p.spec.ops[name];
+        assert_eq!((op.act, op.destination.as_ref().unwrap().kind), (Some(ActClass::Other), DestinationKind::None), "{name}");
+    }
+    let leaving: Vec<&str> = p.spec.ops.values().filter(|o| o.arguments_leave_device).map(|o| o.name.as_str()).collect();
+    assert_eq!(leaving, ["ownedGames", "recentlyPlayed"]);
 }
 
 #[test]

@@ -594,6 +594,20 @@
       "name": "settings"
     },
     {
+      "body": "a361746873657474696e677366617661746172636f7262676176617461727384636f726265636c6177646b6f72622d73747269706564646d6f7373",
+      "fields": {
+        "avatar": "orb",
+        "avatars": [
+          "orb",
+          "clawd",
+          "orb-striped",
+          "moss"
+        ],
+        "t": "settings"
+      },
+      "name": "settings_avatars"
+    },
+    {
       "body": "a261746c73657474696e67732e736574646c616e67626465",
       "fields": {
         "lang": "de",

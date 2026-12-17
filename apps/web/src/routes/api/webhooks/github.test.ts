@@ -94,6 +94,11 @@ vi.mock(`@/lib/merge-train/commit-checks`, async (importOriginal) => {
 })
 // EXP-1610: the check writers own their tests (pr-checks.test.ts); here only
 // the routing of the CI events.
+vi.mock(`@/lib/ci/mirror-checks`, () => ({
+  isMirrorCheck: (name: string) => name.startsWith(`github `),
+  writeMirrorCheck: vi.fn(async () => 1),
+  hostedPullRequestsForMirror: vi.fn(async () => []),
+}))
 vi.mock(`@/lib/integrations/pr-checks`, async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/integrations/pr-checks")>()
   return {
@@ -814,6 +819,30 @@ describe(`github webhook — merge train commit checks (EXP-1709)`, () => {
     const worker = await import(`@/lib/merge-train/worker`)
     expect(worker.mergeTrainEdge).toHaveBeenCalledWith({ repositoryId: `r1` })
     expect(worker.mergeTrainEdge).toHaveBeenCalledWith({ repositoryId: `hosted1` })
+  })
+
+  it(`#EXP-2857: a mirror check of a hosted PR's branch is written there; any other check is not`, async () => {
+    const mirror = await import(`@/lib/ci/mirror-checks`)
+    vi.mocked(mirror.writeMirrorCheck).mockClear()
+    const deliver = (name: string, branch: string) =>
+      postHandler({
+        request: webhookRequest(`check_run`, {
+          action: `completed`,
+          check_run: { name, status: `completed`, conclusion: `failure`, head_sha: `h1`, pull_requests: [], check_suite: { head_branch: branch } },
+          repository: { full_name: `org/repo` },
+          installation: { id: 42 },
+        }),
+      })
+    await deliver(`release suite`, `exp/a`)
+    await deliver(`github rust-compiles ede`, `exp-train/t-1`)
+    expect(mirror.writeMirrorCheck).not.toHaveBeenCalled()
+    await deliver(`github rust-compiles ede`, `exp/a`)
+    expect(mirror.writeMirrorCheck).toHaveBeenCalledWith({
+      delivery: { fullName: `org/repo`, installationId: 42 },
+      sha: `h1`,
+      branch: `exp/a`,
+      check: expect.objectContaining({ name: `github rust-compiles ede`, conclusion: `failure` }),
+    })
   })
 
   it(`a push to a PR is the merge train's push`, async () => {

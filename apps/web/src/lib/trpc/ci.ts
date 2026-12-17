@@ -7,6 +7,7 @@
 //   and a device's runner settings (its owner).
 
 import { TRPCError } from "@trpc/server"
+import { isMirrorCheck } from "@/lib/ci/mirror-names"
 import { and, eq, isNull } from "drizzle-orm"
 import { z } from "zod"
 import { LABEL_MAX, checkConclusionValues } from "@exp/ecode"
@@ -237,6 +238,15 @@ export const ciRouter = router({
       await assertRepoManager(ctx.session.user.id, repo)
       // #EXP-2860: what a protected branch requires is part of its protection.
       if (input.requiredChecks) await assertWebForProtected(ctx, repo.id, { owner: true })
+      // #EXP-2857: a hosted train's commit never gets a `github …` row, so
+      // requiring one would hold every train until its timeout.
+      const mirrored = repo.provider === `ecode` ? (input.requiredChecks ?? []).filter(isMirrorCheck) : []
+      if (mirrored.length > 0) {
+        throw new TRPCError({
+          code: `BAD_REQUEST`,
+          message: `${mirrored.join(`, `)}: checks from the GitHub mirror are warnings only and cannot be required on a hosted repository`,
+        })
+      }
       const next = await ctx.db.transaction(async (tx) => {
         // Locked: two changes at once both land.
         const [row] = await tx.select({ ciConfig: repositories.ciConfig }).from(repositories).where(eq(repositories.id, repo.id)).for(`update`)

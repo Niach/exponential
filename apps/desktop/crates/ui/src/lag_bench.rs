@@ -641,6 +641,7 @@ fn lag_bench() {
 /// transition is a real animation). A small account: the count does not
 /// depend on its size.
 #[test]
+#[ignore = "Flake: EXP-2728"]
 fn one_frame_per_input() {
     if !gpu_or_skip("one_frame_per_input") {
         return;

@@ -117,6 +117,14 @@ impl Instance {
         &self.provider
     }
 
+    /// #EXP-2791: the args of `op` as a call would hand them to the script:
+    /// checked, defaults filled, values in format 7's JSON form, by param
+    /// name. Completing them again changes nothing.
+    pub fn complete_args(&self, op: &str, args: &Value) -> Result<Map<String, Value>, Failure> {
+        let op = self.provider.spec.ops.get(op).ok_or_else(|| Failure::new(FailureKind::UnknownOp, format!("no op {op}")))?;
+        Ok(named(op, &self.args(op, args)?))
+    }
+
     /// The op's args, checked and completed: an object by param name,
     /// defaults filled, values in format 7's JSON form, in param order.
     fn args(&self, op: &Op, args: &Value) -> Result<Vec<Value>, Failure> {
@@ -157,20 +165,33 @@ impl Instance {
 
     /// Calls one op. Waits for the calls before it; never retries.
     pub fn call(&self, op: &str, args: &Value) -> CallResult {
+        match self.call_gated(op, args, |_| Ok::<(), std::convert::Infallible>(())) {
+            Ok(result) => result,
+            Err(never) => match never {},
+        }
+    }
+
+    /// #EXP-2791: [`Self::call`] with a last look: `gate` runs when this
+    /// call's turn has come and its args are complete, right before the
+    /// script starts, with exactly the args the script gets (by param
+    /// name). An `Err` sends nothing and is returned as it is. A call that
+    /// fails before (an unknown op, invalid args) never reaches the gate.
+    pub fn call_gated<E>(&self, op: &str, args: &Value, gate: impl FnOnce(&Map<String, Value>) -> Result<(), E>) -> Result<CallResult, E> {
         let _turn = self.queue.enter();
         let Some(op) = self.provider.spec.ops.get(op) else {
-            return CallResult { op: op.into(), outcome: Err(Failure::new(FailureKind::UnknownOp, format!("no op {op}"))), labels: Vec::new(), trace: Vec::new(), operations: 0 };
+            return Ok(CallResult { op: op.into(), outcome: Err(Failure::new(FailureKind::UnknownOp, format!("no op {op}"))), labels: Vec::new(), trace: Vec::new(), operations: 0 });
         };
         let fail = |f: Failure| CallResult { op: op.name.clone(), outcome: Err(f), labels: op.source.clone(), trace: Vec::new(), operations: 0 };
         // Between calls only hung port calls are still running.
         let hung = self.in_flight.load(Ordering::SeqCst);
         if hung >= self.limits.max_hung_port_calls {
-            return fail(Failure::limit("hung_ports", format!("{hung} port calls of this instance never returned; restart it")));
+            return Ok(fail(Failure::limit("hung_ports", format!("{hung} port calls of this instance never returned; restart it"))));
         }
         let args = match self.args(op, args) {
             Ok(a) => a,
-            Err(f) => return fail(f),
+            Err(f) => return Ok(fail(f)),
         };
+        gate(&named(op, &args))?;
         let spec = &self.provider.spec;
         let granted_slots = |kind: &'static str| -> Vec<String> {
             spec.ports_of(kind)
@@ -218,6 +239,11 @@ impl Instance {
             (Err(f), OpClass::Effect) if fx.failed > 0 => Err(Failure { kind: FailureKind::EffectFailed, limit: None, error: f.error, message: format!("nothing happened: {f}"), ui: None }),
             (Err(f), _) => Err(f),
         };
-        CallResult { op: op.name.clone(), outcome, labels: op.source.clone(), trace, operations }
+        Ok(CallResult { op: op.name.clone(), outcome, labels: op.source.clone(), trace, operations })
     }
+}
+
+/// Positional args by param name.
+fn named(op: &Op, args: &[Value]) -> Map<String, Value> {
+    op.params.iter().map(|p| p.name.clone()).zip(args.iter().cloned()).collect()
 }

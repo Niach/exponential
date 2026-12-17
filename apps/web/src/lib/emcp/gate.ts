@@ -22,7 +22,7 @@ import { db } from "@/db/connection"
 import { users } from "@/db/auth-schema"
 import { sessions } from "@/db/schema"
 import { getPersonalTeamId, getUserTeamIds } from "@/lib/auth/membership"
-import { resolveMcpCredential } from "@/lib/auth/resolve-bearer"
+import { resolveMcpCredential, SessionResolveError } from "@/lib/auth/resolve-bearer"
 import { jsonResponse } from "@/lib/emcp/helpers"
 import { serveEventsStream } from "@/lib/emcp/events-mcp"
 import { serveSubscriptionsListen, type ListenSource } from "@/lib/emcp/subscriptions-listen"
@@ -267,7 +267,14 @@ async function withSessionHeader(request: Request, sessionId: string): Promise<R
 export async function authenticateMcpRequest(
   incoming: Request
 ): Promise<{ caller: EmcpCaller; request: Request; space?: SpaceGrant } | { response: Response }> {
-  const resolved = await resolveCredential(incoming)
+  let resolved: Awaited<ReturnType<typeof resolveCredential>>
+  try {
+    resolved = await resolveCredential(incoming)
+  } catch (err) {
+    if (!(err instanceof SessionResolveError)) throw err
+    console.error(`[mcp] session resolution failed:`, err)
+    return { response: new Response(`Service Unavailable`, { status: 503, headers: { "retry-after": `5`, "cache-control": `no-store` } }) }
+  }
   if (!resolved) return { response: unauthorized(incoming) }
   if (pluginOnlyToken(resolved.resources) && pathOf(incoming) !== PLUGIN_PATH) {
     return { response: jsonResponse(403, { error: PLUGIN_ONLY_TOKEN_MESSAGE }) }

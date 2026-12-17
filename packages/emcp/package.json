@@ -37,6 +37,7 @@
     "./sessions-get": "./src/sessions-get.ts",
     "./pr-get": "./src/pr-get.ts",
     "./ids": "./src/ids.ts",
+    "./provider-acts": "./src/provider-acts.ts",
     "./request-state": "./src/request-state.ts",
     "./fixtures/*": "./fixtures/*"
   },

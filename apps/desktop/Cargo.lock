@@ -925,6 +925,7 @@ dependencies = [
 name = "backend-arc"
 version = "0.14.210"
 dependencies = [
+ "api",
  "arc-audio",
  "arc-core",
  "arc-display",
@@ -932,6 +933,7 @@ dependencies = [
  "arc-voice",
  "backend-arc",
  "chrono",
+ "coding",
  "device-registry",
  "domain",
  "eagent",
@@ -2041,6 +2043,7 @@ dependencies = [
  "domain",
  "eagent",
  "ecode",
+ "eengine-provider",
  "emcp",
  "enet-core",
  "epilot",
@@ -2952,6 +2955,7 @@ name = "device-registry"
 version = "0.14.210"
 dependencies = [
  "arc-proto",
+ "blake2",
  "device-registry",
  "ed25519-dalek",
  "enet-core",

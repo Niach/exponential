@@ -58,6 +58,7 @@ import {
   authedProcedure,
   generateTxId,
   type Context,
+  standingProcedure,
 } from "@/lib/trpc"
 import {
   deviceAgentAccountsSchema,
@@ -2873,7 +2874,7 @@ export const devicesRouter = router({
   // anonymous POST /api/cli/install-token/redeem for a session token of the
   // caller — no device-code round trip. 15-minute TTL; only the sha256 is
   // stored (lib/auth/cli-install-token.ts).
-  createInstallToken: authedProcedure.mutation(async ({ ctx }) => {
+  createInstallToken: standingProcedure.mutation(async ({ ctx }) => {
     assertOutsideSpace()
     await assertSignedIn(ctx.db, ctx.session, `devices.createInstallToken`)
     const userId = ctx.session.user.id

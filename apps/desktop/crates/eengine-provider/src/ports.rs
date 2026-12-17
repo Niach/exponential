@@ -388,7 +388,7 @@ pub struct SystemOpener;
 impl Opener for SystemOpener {
     fn open(&self, url: &str) -> Result<(), HostError> {
         let mut cmd = if cfg!(target_os = "macos") {
-            std::process::Command::new("open")
+            std::process::Command::new("/usr/bin/open")
         } else if cfg!(windows) {
             let mut c = std::process::Command::new("rundll32");
             c.arg("url.dll,FileProtocolHandler");
@@ -396,7 +396,8 @@ impl Opener for SystemOpener {
         } else {
             std::process::Command::new("xdg-open")
         };
-        let child = cmd.arg(url).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+        cmd.arg(url).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        let child = crate::spawn_policy::apply(&mut cmd, false).and_then(|()| cmd.spawn());
         match child {
             Ok(mut c) => {
                 std::thread::spawn(move || c.wait());
@@ -467,6 +468,11 @@ pub struct UiCall {
     pub timeout_ms: Option<u64>,
     /// `ui_expect`'s text.
     pub text: Option<String>,
+    /// The op call this ui call belongs to: a number no other op call of
+    /// any instance has (#EXP-2840). The port may reuse one read of the
+    /// app's window for the ui calls of one op call, never across them;
+    /// `None` = reuse nothing.
+    pub op: Option<u64>,
 }
 
 /// Why a ui call did not answer a value.
@@ -490,6 +496,14 @@ impl From<crate::error::UiFailure> for UiError {
 /// that does not is cut there and counted as hung).
 pub trait Ui: Send + Sync {
     fn call(&self, call: &UiCall, deadline: std::time::Instant) -> Result<serde_json::Value, UiError>;
+    /// The op call `op` ([`UiCall::op`]) has ended: what the port kept
+    /// for it goes. Never blocks on the app.
+    fn end_op(&self, _op: u64) {}
+    /// The op call `op` did something outside the ui port (a file read, a
+    /// request, an opened URL) that may have changed the app or taken
+    /// time: what the port kept for it goes, the op call goes on. Never
+    /// blocks on the app.
+    fn outside(&self, _op: u64) {}
 }
 
 /// No ui port bound.

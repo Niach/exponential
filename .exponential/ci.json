@@ -272,12 +272,17 @@
         "packages/exponential-ui*/**",
         "packages/design-tokens/**",
         "packages/icons/**",
+        "scripts/ci/source-guards.sh",
         ".exponential/ci.json"
       ],
       "steps": [
         {
           "name": "gpui revs",
           "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun packages/exponential-ui/release/check-gpui-revs.ts"
+        },
+        {
+          "name": "Source guards",
+          "run": "export PATH=\"$HOME/.cargo/bin:$PATH\"\nbash scripts/ci/source-guards.sh"
         }
       ]
     },
@@ -339,6 +344,10 @@
         {
           "name": "pick-runner dry run",
           "run": "bash .github/scripts/pick-runner.test.sh"
+        },
+        {
+          "name": "desktop release files dry run",
+          "run": "bash .github/scripts/desktop-release-files.test.sh"
         },
         {
           "name": "actionlint",

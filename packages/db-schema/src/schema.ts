@@ -2025,6 +2025,8 @@ export const deviceTransfers = pgTable(
   `device_transfers`,
   {
     id: uuidPk(),
+    // The start order (created_at ties inside one transaction; #EXP-2872).
+    seq: bigint({ mode: `number` }).generatedAlwaysAsIdentity(),
     userId: text(`user_id`)
       .notNull()
       .references(() => users.id, { onDelete: `cascade` }),
