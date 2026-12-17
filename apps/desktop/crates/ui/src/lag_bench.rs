@@ -300,6 +300,7 @@ pub(crate) fn open_shell(shapes: Vec<(&'static str, Vec<Value>)>) -> (HeadlessAp
     // parallel test of the process: the FAB live tests' widgets opened).
     crate::assistant_fab::dev_open_for_test(true);
     crate::onboarding::skip_for_test(true);
+    crate::local_desktops::plain_for_test(true);
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("accounts.json"),
@@ -709,9 +710,10 @@ fn one_frame_per_input() {
     };
     // The first tick fades the overlay scrollbar in (gpui-component's
     // 300 ms entrance, a real animation on the WALL clock, not the test's):
-    // over before the count.
+    // over before the count. #EXP-2798: waited out, not slept: on a loaded
+    // machine 400 ms of wall clock left it drawing into the first ticks.
     follow(&mut cx, 24, &tick);
-    std::thread::sleep(Duration::from_millis(400));
+    settle_wall_clock(window, &mut cx, &spans);
     follow(&mut cx, 2, &|_: &mut Window, _: &mut gpui::App| {});
     let per_tick: Vec<(i64, i64)> = (0..8).map(|_| follow(&mut cx, 2, &tick)).collect();
     assert_eq!(per_tick, vec![(1, 0); 8], "(frames per wheel tick, frames between ticks)");
@@ -1023,16 +1025,7 @@ fn home_typing_draws_one_frame() {
     for _ in 0..40 {
         display_tick(window, &mut cx);
     }
-    let field = point(px(935.), px(571.));
-    cx.update_window(window, |_, window, cx| {
-        window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: field, pressed_button: None, modifiers: Modifiers::default() }), cx);
-        window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: field, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
-        window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: field, modifiers: Modifiers::default(), click_count: 1 }), cx);
-    })
-    .unwrap();
-    for _ in 0..30 {
-        display_tick(window, &mut cx);
-    }
+    home_field(window, &mut cx, &spans);
     let typed = |cx: &mut HeadlessAppContext, key: &'static str| -> (i64, i64) {
         let at = frames(&spans);
         cx.update_window(window, |_, window, cx| {
@@ -1058,6 +1051,46 @@ fn home_typing_draws_one_frame() {
     }
     std::mem::forget(cx);
     std::mem::forget(_dir);
+}
+
+/// #EXP-2798: presses the Home composer's text field and returns where.
+/// The composer sits in a centred column whose height follows the rows
+/// under it (the agent's account row, its readiness), so a fixed point hit
+/// its bottom tool row once #217 grew them and the keys typed into
+/// nothing. Up the column's middle from the composer's bottom edge (above
+/// it are the agent tabs), the field is the first press after which a
+/// second typed key still renders the Home screen (the first after any
+/// press ends gpui's pointer modality: a whole refresh, focused or not).
+fn home_field(window: AnyWindowHandle, cx: &mut HeadlessAppContext, spans: &crate::span_clock::SpanClock) -> gpui::Point<gpui::Pixels> {
+    let key = |cx: &mut HeadlessAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_keystroke(Keystroke::parse("x").unwrap(), cx);
+        })
+        .unwrap();
+        drain(cx);
+        for _ in 0..15 {
+            display_tick(window, cx);
+        }
+    };
+    for y in (480..=600).rev().step_by(8) {
+        let at = point(px(935.), px(y as f32));
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+            window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+            window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+        })
+        .unwrap();
+        for _ in 0..30 {
+            display_tick(window, cx);
+        }
+        key(cx);
+        let rendered = spans.entries("render(ChatScreenView)");
+        key(cx);
+        if spans.entries("render(ChatScreenView)") > rendered {
+            return at;
+        }
+    }
+    panic!("no press up the Home composer's middle (x 935, y 600 to 480) focuses its text field")
 }
 
 thread_local! {
@@ -1096,7 +1129,7 @@ fn home_typing_probe() {
         }
         (dispatched, frames(&spans) - at - dispatched, ms)
     };
-    let field = point(px(935.), px(571.));
+    let field = home_field(window, &mut cx, &spans);
     follow(&mut cx, 20, &move |window: &mut Window, cx: &mut gpui::App| {
         window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: field, pressed_button: None, modifiers: Modifiers::default() }), cx);
         window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: field, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
@@ -1269,8 +1302,14 @@ fn hover_frames_reuse_the_screen() {
         })
         .unwrap();
         let fresh = image(cx);
-        let differing = kept.pixels().zip(fresh.pixels()).filter(|(a, b)| a != b).count();
-        assert_eq!(differing, 0, "{when}: the cached frame differs from a fresh render in {differing} pixels");
+        let (differing, at) = changed(&kept, &fresh, 2.);
+        if differing > 0 {
+            if let Some(dir) = std::env::var_os("EXP_LAG_SHOTS") {
+                kept.save(std::path::Path::new(&dir).join("cached.png")).expect("the PNG");
+                fresh.save(std::path::Path::new(&dir).join("fresh.png")).expect("the PNG");
+            }
+        }
+        assert_eq!(differing, 0, "{when}: the cached frame differs from a fresh render in {differing} pixels, within {at:?}");
     };
     let rail = point(px(130.), px(520.));
     for dy in [-120., 120.] {

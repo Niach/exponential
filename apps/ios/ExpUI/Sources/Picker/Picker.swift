@@ -520,13 +520,6 @@ public struct GlassPicker<Value: Hashable & Sendable, Trigger: View>: View {
     /// the composer's batch guards — passes `false`, and a query with no hit
     /// still says so above it. `PickerEmptyLine.shows` is the rule.
     public let footerReplacesEmpty: Bool
-    /// #EXP-2321: pinned UNDER the search field and above the rows, shown
-    /// while searching too (the multi ScopePicker's shortcut chips).
-    public let header: (() -> AnyView)?
-    /// #EXP-2321: THE sheet's pinned primary action that only closes it (the
-    /// multi ScopePicker's Done); nil = none. Never drawn inline.
-    public let doneLabel: String?
-    public let doneIdentifier: String?
     /// Replaces a row's leading MARK. The selection language stays the
     /// primitive's, so a custom mark can never invent a second "this is
     /// picked" idiom.
@@ -575,9 +568,6 @@ public struct GlassPicker<Value: Hashable & Sendable, Trigger: View>: View {
         panel: (() -> AnyView)? = nil,
         footer: (() -> AnyView)? = nil,
         footerReplacesEmpty: Bool = true,
-        header: (() -> AnyView)? = nil,
-        doneLabel: String? = nil,
-        doneIdentifier: String? = nil,
         renderMark: ((PickerItem<Value>) -> AnyView?)? = nil,
         renderItem: ((PickerItem<Value>) -> AnyView?)? = nil,
         sheetIdentifier: String? = nil,
@@ -603,9 +593,6 @@ public struct GlassPicker<Value: Hashable & Sendable, Trigger: View>: View {
         self.panel = panel
         self.footer = footer
         self.footerReplacesEmpty = footerReplacesEmpty
-        self.header = header
-        self.doneLabel = doneLabel
-        self.doneIdentifier = doneIdentifier
         self.renderMark = renderMark
         self.renderItem = renderItem
         self.sheetIdentifier = sheetIdentifier
@@ -674,8 +661,7 @@ public struct GlassPicker<Value: Hashable & Sendable, Trigger: View>: View {
             fold: {
                 presented.wrappedValue = false
                 onDismiss?()
-            },
-            header: header
+            }
         )
     }
 
@@ -769,10 +755,7 @@ public struct GlassPicker<Value: Hashable & Sendable, Trigger: View>: View {
                 footerReplacesEmpty: footerReplacesEmpty,
                 renderMark: renderMark,
                 renderItem: renderItem,
-                onToggleGroup: onToggleGroup,
-                header: header,
-                doneLabel: doneLabel,
-                doneIdentifier: doneIdentifier
+                onToggleGroup: onToggleGroup
             )
             // Sheets present outside the host's environment, and the app is
             // dark-forced everywhere else (EXP-687).
@@ -912,11 +895,6 @@ private struct GlassPickerSheetBody<Value: Hashable & Sendable>: View {
     /// single pick calls instead of dismissing a sheet.
     var inline: Bool = false
     var fold: (() -> Void)? = nil
-    /// #EXP-2321: pinned between the search field and the rows.
-    var header: (() -> AnyView)? = nil
-    /// #EXP-2321: the pinned primary action that closes the sheet.
-    var doneLabel: String? = nil
-    var doneIdentifier: String? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var localQuery = ""
@@ -946,7 +924,6 @@ private struct GlassPickerSheetBody<Value: Hashable & Sendable>: View {
                 .padding(.horizontal, GlassPickerTokens.searchHPadding)
                 .padding(.vertical, GlassPickerTokens.searchVPadding)
             }
-            if let header, panel == nil { header() }
             ScrollView {
                 if let panel {
                     panel()
@@ -974,7 +951,6 @@ private struct GlassPickerSheetBody<Value: Hashable & Sendable>: View {
                     .padding(.horizontal, GlassPickerTokens.searchHPadding)
                     .padding(.vertical, GlassPickerTokens.searchVPadding)
                 }
-                if let header, panel == nil { header() }
             },
             content: {
                 if let panel {
@@ -983,13 +959,7 @@ private struct GlassPickerSheetBody<Value: Hashable & Sendable>: View {
                     rows
                 }
             },
-            primaryAction: {
-                if let doneLabel {
-                    GlassSubmitButton(doneLabel) { dismiss() }
-                        .accessibilityIdentifier(doneIdentifier ?? "picker-done")
-                }
-            },
-            actionVisible: doneLabel != nil
+            primaryAction: { EmptyView() }
         )
     }
 

@@ -98,6 +98,13 @@ class RepoPageViewModel @Inject constructor(
     ciPageSource: com.exponential.app.data.ci.CiPageSource,
     private val httpClient: io.ktor.client.HttpClient,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+
 
     val repositoryId: String = savedStateHandle.get<String>("repositoryId").orEmpty()
     /** #EXP-2742: a link's focus (`pr` | `ref` | `sha`), null = none. */
@@ -110,7 +117,7 @@ class RepoPageViewModel @Inject constructor(
     val tabParam: String? = focus?.tab ?: savedStateHandle.get<String>("tab")
     val initialTab: String = RepoPage.repoTab(tabParam)
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     /** #EXP-2109: the team this screen shows ([screenTeamFlow]; no active team). */
     private val screenTeam: StateFlow<String?> =
@@ -167,7 +174,7 @@ class RepoPageViewModel @Inject constructor(
     }
 
     /** Owners own the default branch, the backups' Restore and the mirror. */
-    val isOwner: StateFlow<Boolean> = combine(dbFlow, screenTeam, auth.userId) { db, team, user -> Triple(db, team, user) }
+    val isOwner: StateFlow<Boolean> = combine(dbFlow, screenTeam, screenUserId) { db, team, user -> Triple(db, team, user) }
         .flatMapLatest { (db, team, user) ->
             if (db == null || team == null || user == null) flowOf(false)
             else db.teamMemberDao().observeByTeam(team).map { rows ->
@@ -180,7 +187,7 @@ class RepoPageViewModel @Inject constructor(
     val state: StateFlow<RepoPageState> = _state
 
     /** #EXP-2227: the account's server (raw urls, the media policy) and its bearer. */
-    private fun account() = auth.activeAccountId.value?.let { id -> auth.accounts.value.firstOrNull { it.id == id } }
+    private fun account() = screenAccountId.value?.let { id -> auth.accounts.value.firstOrNull { it.id == id } }
     fun serverOrigin(): String? = account()?.instanceUrl?.trimEnd('/')
     fun serverToken(): String? = account()?.token
 
@@ -209,7 +216,7 @@ class RepoPageViewModel @Inject constructor(
         scope = viewModelScope,
         api = api,
         repositoryId = repositoryId,
-        accountId = { auth.activeAccountId.value },
+        accountId = { screenAccountId.value },
         origin = ::serverOrigin,
         linkBase = { linkBase },
         fail = { _failure.value = it },
@@ -239,7 +246,7 @@ class RepoPageViewModel @Inject constructor(
 
     /** repo-ci.json: the repo's managers (the member who shared it, or a
      *  team owner) change its CI settings; for others every control is off. */
-    val isManager: StateFlow<Boolean> = combine(isOwner, _state, auth.userId) { owner, s, user ->
+    val isManager: StateFlow<Boolean> = combine(isOwner, _state, screenUserId) { owner, s, user ->
         owner || (user != null && s.repo?.sharedBy?.id == user)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
@@ -260,7 +267,7 @@ class RepoPageViewModel @Inject constructor(
 
     fun load() {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value
+            val accountId = screenAccountId.value
             val teamId = screenTeam.value
             if (accountId == null || teamId == null) {
                 _state.value = _state.value.copy(loaded = true)
@@ -326,7 +333,7 @@ class RepoPageViewModel @Inject constructor(
      *  re-read of `ci.repoSettings`; a failure toasts with Retry and puts
      *  the stored values back. */
     private fun ciAct(verb: String, thing: String, onDone: (Boolean) -> Unit = {}, block: suspend (accountId: String) -> Unit) {
-        val accountId = auth.activeAccountId.value ?: return onDone(false)
+        val accountId = screenAccountId.value ?: return onDone(false)
         viewModelScope.launch {
             val ok = try {
                 block(accountId)
@@ -378,7 +385,7 @@ class RepoPageViewModel @Inject constructor(
 
     /** One owner write, then a re-read; a failure toasts with Retry. */
     private fun act(verb: String, thing: String, block: suspend (accountId: String) -> Unit) {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         _state.value = _state.value.copy(busy = true)
         viewModelScope.launch {
             try {
@@ -415,7 +422,7 @@ class RepoPageViewModel @Inject constructor(
     /** #EXP-2171: Remove (owners and the sharer, behind prompts.json
      *  `remove-repository`); boards defaulting to it keep none. */
     fun remove(onRemoved: () -> Unit) {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         if (_state.value.busy) return
         _state.value = _state.value.copy(busy = true)
         viewModelScope.launch {

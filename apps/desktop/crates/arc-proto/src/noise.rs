@@ -1,0 +1,258 @@
+//! The handshake: `Noise_XX_25519_ChaChaPoly_BLAKE2b`, prologue
+//! `"arc/noise/v1"`. The ARC initiates.
+//!
+//! - msg1 → `e` (empty payload)
+//! - msg2 ← `e, ee, s, es`, payload [`HandshakePayload`] of the endpoint
+//! - msg3 → `s, se`, payload [`HandshakePayload`] of the ARC
+//!
+//! Each side checks that the peer's Noise static equals the X25519 form of
+//! the payload's ed25519 key, then asks its trust callback about that key.
+//! After msg3 both sides hold a [`Transport`] from Split (`k1` ARC →
+//! endpoint, `k2` endpoint → ARC).
+
+use ciborium::Value;
+use snow::{Builder, HandshakeState};
+use zeroize::Zeroizing;
+
+use crate::cbor;
+use crate::identity::{ed25519_pk_to_x25519, ed25519_sk_to_x25519};
+use crate::transport::Transport;
+use crate::{Error, Result};
+
+pub const PATTERN: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2b";
+pub const PROLOGUE: &[u8] = b"arc/noise/v1";
+const MAX_NOISE: usize = 65535;
+
+/// The CBOR payload of msg2 and msg3: `{1: ed25519_pk (bstr 32), 2: cert
+/// (bstr, optional until #ARC-5)}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HandshakePayload {
+    pub ed25519_pk: [u8; 32],
+    pub cert: Option<Vec<u8>>,
+}
+
+impl HandshakePayload {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut m = vec![(cbor::uint(1), Value::Bytes(self.ed25519_pk.to_vec()))];
+        if let Some(c) = &self.cert {
+            m.push((cbor::uint(2), Value::Bytes(c.clone())));
+        }
+        cbor::to_bytes(&Value::Map(m))
+    }
+
+    pub fn decode(b: &[u8]) -> Result<Self> {
+        const W: &str = "handshake payload";
+        let v = cbor::from_bytes(b, W)?;
+        let m = cbor::map(&v, W)?;
+        let ed25519_pk = cbor::key32(cbor::get_int(m, 1).ok_or(Error::Malformed(W))?, W)?;
+        let cert = match cbor::get_int(m, 2) {
+            None | Some(Value::Null) => None,
+            Some(Value::Bytes(c)) => Some(c.clone()),
+            Some(_) => return Err(Error::Malformed(W)),
+        };
+        Ok(HandshakePayload { ed25519_pk, cert })
+    }
+}
+
+/// A finished handshake.
+#[derive(Debug)]
+pub struct Established {
+    /// The peer's verified, trusted identity.
+    pub peer: HandshakePayload,
+    /// Noise `h` after msg3 (64 B, BLAKE2b): a channel binding.
+    pub handshake_hash: [u8; 64],
+    pub transport: Transport,
+}
+
+fn builder_state(seed: &[u8; 32], ephemeral: Option<&[u8; 32]>, initiator: bool) -> Result<HandshakeState> {
+    let sk = Zeroizing::new(ed25519_sk_to_x25519(seed));
+    let mut b = Builder::new(PATTERN.parse()?)
+        .local_private_key(&sk[..])?
+        .prologue(PROLOGUE)?;
+    if let Some(e) = ephemeral {
+        b = b.fixed_ephemeral_key_for_testing_only(e);
+    }
+    Ok(if initiator {
+        b.build_initiator()?
+    } else {
+        b.build_responder()?
+    })
+}
+
+fn write(hs: &mut HandshakeState, payload: &[u8]) -> Result<Vec<u8>> {
+    let mut buf = vec![0u8; MAX_NOISE];
+    let n = hs.write_message(payload, &mut buf)?;
+    buf.truncate(n);
+    Ok(buf)
+}
+
+fn read(hs: &mut HandshakeState, msg: &[u8]) -> Result<Vec<u8>> {
+    let mut buf = vec![0u8; MAX_NOISE];
+    let n = hs.read_message(msg, &mut buf)?;
+    buf.truncate(n);
+    Ok(buf)
+}
+
+/// Decodes the peer's payload, checks its static key binding, asks `trust`.
+fn check_peer(
+    hs: &HandshakeState,
+    payload: &[u8],
+    trust: impl FnOnce(&HandshakePayload) -> bool,
+) -> Result<HandshakePayload> {
+    let peer = HandshakePayload::decode(payload)?;
+    let expected = ed25519_pk_to_x25519(&peer.ed25519_pk)?;
+    if hs.get_remote_static() != Some(&expected[..]) {
+        return Err(Error::StaticMismatch);
+    }
+    if !trust(&peer) {
+        return Err(Error::Untrusted);
+    }
+    Ok(peer)
+}
+
+fn finish(mut hs: HandshakeState, peer: HandshakePayload, initiator: bool) -> Established {
+    let handshake_hash: [u8; 64] = hs.get_handshake_hash().try_into().expect("BLAKE2b hash is 64 B");
+    let (k1, k2) = hs.dangerously_get_raw_split();
+    let (k1, k2) = (Zeroizing::new(k1), Zeroizing::new(k2));
+    let transport = if initiator {
+        Transport::new(&k1, &k2)
+    } else {
+        Transport::new(&k2, &k1)
+    };
+    Established {
+        peer,
+        handshake_hash,
+        transport,
+    }
+}
+
+/// The ARC side.
+pub struct Initiator {
+    hs: HandshakeState,
+    payload: Vec<u8>,
+}
+
+impl Initiator {
+    /// Starts a handshake as `seed` (ed25519) presenting `cert`; returns msg1.
+    pub fn start(seed: &[u8; 32], cert: Option<Vec<u8>>) -> Result<(Self, Vec<u8>)> {
+        Self::start_inner(seed, cert, None)
+    }
+
+    /// [`Initiator::start`] with a fixed ephemeral secret: test vectors only.
+    #[cfg(feature = "test-vectors")]
+    pub fn start_with_ephemeral(seed: &[u8; 32], cert: Option<Vec<u8>>, e: &[u8; 32]) -> Result<(Self, Vec<u8>)> {
+        Self::start_inner(seed, cert, Some(e))
+    }
+
+    fn start_inner(seed: &[u8; 32], cert: Option<Vec<u8>>, e: Option<&[u8; 32]>) -> Result<(Self, Vec<u8>)> {
+        let mut hs = builder_state(seed, e, true)?;
+        let msg1 = write(&mut hs, &[])?;
+        let payload = HandshakePayload {
+            ed25519_pk: crate::identity::ed25519_pk(seed),
+            cert,
+        }
+        .encode();
+        Ok((Initiator { hs, payload }, msg1))
+    }
+
+    /// Reads msg2, verifies and trusts the endpoint; returns msg3 and the
+    /// session (usable once msg3 is sent).
+    pub fn read_msg2(
+        mut self,
+        msg2: &[u8],
+        trust: impl FnOnce(&HandshakePayload) -> bool,
+    ) -> Result<(Vec<u8>, Established)> {
+        let payload = read(&mut self.hs, msg2)?;
+        let peer = check_peer(&self.hs, &payload, trust)?;
+        let msg3 = write(&mut self.hs, &self.payload)?;
+        Ok((msg3, finish(self.hs, peer, true)))
+    }
+}
+
+/// The endpoint side (runner or phone).
+pub struct Responder {
+    hs: HandshakeState,
+}
+
+impl Responder {
+    /// Reads msg1 and answers as `seed` presenting `cert`; returns msg2.
+    pub fn respond(seed: &[u8; 32], cert: Option<Vec<u8>>, msg1: &[u8]) -> Result<(Self, Vec<u8>)> {
+        Self::respond_inner(seed, cert, msg1, None)
+    }
+
+    /// [`Responder::respond`] with a fixed ephemeral secret: test vectors only.
+    #[cfg(feature = "test-vectors")]
+    pub fn respond_with_ephemeral(
+        seed: &[u8; 32],
+        cert: Option<Vec<u8>>,
+        msg1: &[u8],
+        e: &[u8; 32],
+    ) -> Result<(Self, Vec<u8>)> {
+        Self::respond_inner(seed, cert, msg1, Some(e))
+    }
+
+    fn respond_inner(
+        seed: &[u8; 32],
+        cert: Option<Vec<u8>>,
+        msg1: &[u8],
+        e: Option<&[u8; 32]>,
+    ) -> Result<(Self, Vec<u8>)> {
+        let mut hs = builder_state(seed, e, false)?;
+        // msg1's payload is empty in v1; anything there is ignored.
+        read(&mut hs, msg1)?;
+        let payload = HandshakePayload {
+            ed25519_pk: crate::identity::ed25519_pk(seed),
+            cert,
+        }
+        .encode();
+        let msg2 = write(&mut hs, &payload)?;
+        Ok((Responder { hs }, msg2))
+    }
+
+    /// Reads msg3, verifies and trusts the ARC.
+    pub fn read_msg3(mut self, msg3: &[u8], trust: impl FnOnce(&HandshakePayload) -> bool) -> Result<Established> {
+        let payload = read(&mut self.hs, msg3)?;
+        let peer = check_peer(&self.hs, &payload, trust)?;
+        Ok(finish(self.hs, peer, false))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::identity::ed25519_pk;
+
+    #[test]
+    fn handshake_and_transport() {
+        let (arc, ep) = ([1u8; 32], [2u8; 32]);
+        let (i, m1) = Initiator::start(&arc, None).unwrap();
+        let (r, m2) = Responder::respond(&ep, Some(b"cert".to_vec()), &m1).unwrap();
+        let (m3, mut a) = i.read_msg2(&m2, |p| p.ed25519_pk == ed25519_pk(&ep)).unwrap();
+        let mut b = r.read_msg3(&m3, |p| p.ed25519_pk == ed25519_pk(&arc)).unwrap();
+        assert_eq!(a.handshake_hash, b.handshake_hash);
+        assert_eq!(a.peer.cert.as_deref(), Some(&b"cert"[..]));
+        let s = a.transport.seal(b"hi").unwrap();
+        assert_eq!(b.transport.open(&s).unwrap(), b"hi");
+        let s = b.transport.seal(b"yo").unwrap();
+        assert_eq!(a.transport.open(&s).unwrap(), b"yo");
+    }
+
+    #[test]
+    fn untrusted_and_mismatch() {
+        let (i, m1) = Initiator::start(&[1; 32], None).unwrap();
+        let (_r, m2) = Responder::respond(&[2; 32], None, &m1).unwrap();
+        assert_eq!(i.read_msg2(&m2, |_| false).unwrap_err(), Error::Untrusted);
+
+        // An endpoint claiming someone else's ed25519 key.
+        let (i, m1) = Initiator::start(&[1; 32], None).unwrap();
+        let mut hs = builder_state(&[2; 32], None, false).unwrap();
+        read(&mut hs, &m1).unwrap();
+        let lie = HandshakePayload {
+            ed25519_pk: ed25519_pk(&[9; 32]),
+            cert: None,
+        }
+        .encode();
+        let m2 = write(&mut hs, &lie).unwrap();
+        assert_eq!(i.read_msg2(&m2, |_| true).unwrap_err(), Error::StaticMismatch);
+    }
+}

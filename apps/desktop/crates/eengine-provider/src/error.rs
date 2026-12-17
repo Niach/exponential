@@ -114,6 +114,10 @@ pub enum FailureKind {
     UnknownOutcome,
     /// An effect op whose port said no: nothing happened.
     EffectFailed,
+    /// The ui port failed the call (`ui` = the typed failure: a locator
+    /// not found or ambiguous, an unexpected dialog, ...). Not catchable by
+    /// the script: a wrapper never hides drift from its caller.
+    Ui,
 }
 
 impl FailureKind {
@@ -129,6 +133,7 @@ impl FailureKind {
             FailureKind::BadResult => "bad_result",
             FailureKind::UnknownOutcome => "unknown_outcome",
             FailureKind::EffectFailed => "effect_failed",
+            FailureKind::Ui => "ui",
         }
     }
 }
@@ -145,14 +150,115 @@ pub struct Failure {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<ErrorKind>,
     pub message: String,
+    /// A ui port's typed failure (kind [`FailureKind::Ui`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui: Option<UiFailure>,
 }
 
 impl Failure {
     pub fn new(kind: FailureKind, message: impl Into<String>) -> Self {
-        Self { kind, limit: None, error: None, message: message.into() }
+        Self { kind, limit: None, error: None, message: message.into(), ui: None }
     }
     pub fn limit(which: &str, message: impl Into<String>) -> Self {
-        Self { kind: FailureKind::Limit, limit: Some(which.into()), error: None, message: message.into() }
+        Self { kind: FailureKind::Limit, limit: Some(which.into()), error: None, message: message.into(), ui: None }
+    }
+    /// The ui port's failure.
+    pub fn ui(f: UiFailure) -> Self {
+        Self { kind: FailureKind::Ui, limit: None, error: None, message: f.to_string(), ui: Some(f) }
+    }
+}
+
+/// The code of a ui port's failure (`express-provider.json` `ui.failures`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UiCode {
+    NotFound,
+    Ambiguous,
+    UnexpectedDialog,
+    NeedsLogin,
+    UpdateAvailable,
+    Timeout,
+    Mismatch,
+    Truncated,
+    Unavailable,
+    Protected,
+}
+
+impl UiCode {
+    pub const ALL: &[UiCode] = &[
+        UiCode::NotFound,
+        UiCode::Ambiguous,
+        UiCode::UnexpectedDialog,
+        UiCode::NeedsLogin,
+        UiCode::UpdateAvailable,
+        UiCode::Timeout,
+        UiCode::Mismatch,
+        UiCode::Truncated,
+        UiCode::Unavailable,
+        UiCode::Protected,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            UiCode::NotFound => "not_found",
+            UiCode::Ambiguous => "ambiguous",
+            UiCode::UnexpectedDialog => "unexpected_dialog",
+            UiCode::NeedsLogin => "needs_login",
+            UiCode::UpdateAvailable => "update_available",
+            UiCode::Timeout => "timeout",
+            UiCode::Mismatch => "mismatch",
+            UiCode::Truncated => "truncated",
+            UiCode::Unavailable => "unavailable",
+            UiCode::Protected => "protected",
+        }
+    }
+}
+
+/// A node a ui failure lists: what the search saw (sanitised by the port).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeenNode {
+    pub role: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+}
+
+/// A ui port's typed failure: the evidence a later repair uses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiFailure {
+    pub code: UiCode,
+    /// The locator that failed (a `within` parent when that failed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locator: Option<String>,
+    /// Up to six nodes of its role the search saw (`not_found`), or the
+    /// matches (`ambiguous`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seen: Vec<SeenNode>,
+    /// The dialog's name (`unexpected_dialog`, `needs_login`, `update_available`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dialog: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+impl std::fmt::Display for UiFailure {
+    /// One line: app text only inside `{:?}` quotes (escaped).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.code.name())?;
+        if let Some(l) = &self.locator {
+            write!(f, ": locator {l}")?;
+        }
+        if let Some(d) = &self.dialog {
+            write!(f, ": dialog {d:?}")?;
+        }
+        if let Some(d) = &self.detail {
+            write!(f, " ({d:?})")?;
+        }
+        if !self.seen.is_empty() {
+            let seen: Vec<String> = self.seen.iter().map(|s| format!("{} {:?}", s.role, s.name)).collect();
+            write!(f, "; seen: {}", seen.join(", "))?;
+        }
+        Ok(())
     }
 }
 

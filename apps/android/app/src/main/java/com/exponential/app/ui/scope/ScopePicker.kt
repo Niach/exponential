@@ -43,9 +43,8 @@ import kotlinx.coroutines.delay
  * the trigger in the accent for a moment; [reason] (the resolved default's,
  * while it is still the value) puts its hint ([ScopePicker.REASON_HINTS]) on
  * the picked option as its muted description, in the popover and the sheet
- * alike (scope-picker.json `select` REASON). Multi
- * ([multi], #EXP-2321) = the Assistant's teams: [locked] never unchecks,
- * [current] is the `Only <team>` preset's team. [title] = the phone sheet's
+ * alike (scope-picker.json `select` REASON); one team or one board
+ * (#EXP-2782: no multi pick). [title] = the phone sheet's
  * title (#EXP-2628: [ScopePicker.SELECT_COPY_MOVE_TITLE] /
  * [ScopePicker.SELECT_COPY_CREATE_TITLE]). [open] opens it from the
  * host (a row, a menu entry); [hidden] = no trigger of its own (the sheet
@@ -59,9 +58,6 @@ fun ScopeSelect(
     value: ScopePicker.Value,
     onChange: (ScopePicker.Value) -> Unit,
     modifier: Modifier = Modifier,
-    multi: Boolean = false,
-    locked: String? = null,
-    current: String? = null,
     enabled: Boolean = true,
     flash: Int = 0,
     reason: String? = null,
@@ -71,15 +67,15 @@ fun ScopeSelect(
     hidden: Boolean = false,
     onOpenChange: (Boolean) -> Unit = {},
 ) {
-    val props = remember(source, mode, value, multi, current, reason, title) {
-        ScopePicker.selectProps(source.world, mode, value, multi, current, source.teamIcons, reason, title)
+    val props = remember(source, mode, value, reason, title) {
+        ScopePicker.selectProps(source.world, mode, value, images = source.teamIcons, reason = reason, title = title)
     }
     val latest = rememberUpdatedState(onChange)
     val select = @Composable { m: Modifier ->
         GenUiSelect(
             surfaceId = "scope-select",
             props = props,
-            onChange = { raw -> latest.value(ScopePicker.selectChange(source.world, mode, raw, multi, locked)) },
+            onChange = { raw -> latest.value(ScopePicker.selectChange(source.world, mode, raw)) },
             modifier = m,
             enabled = enabled,
             open = open,

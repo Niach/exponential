@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  accountNeedsSignIn,
   canSignOutAccountOn,
   removeAccountConfirmCopy,
   signOutConfirmCopy,
@@ -8,13 +9,19 @@ import {
 const HEALTHY = { profileId: `a1b2c3d4`, signedIn: true, health: `ok` as const }
 
 describe(`canSignOutAccountOn (EXP-1137)`, () => {
-  it(`offers the sign-out for any signed-in login`, () => {
+  it(`offers the sign-out for a working login only`, () => {
     expect(canSignOutAccountOn(HEALTHY)).toBe(true)
-    // A revoked credential is still a credential on the machine: signing
-    // out is how it leaves.
+    expect(canSignOutAccountOn({ ...HEALTHY, health: `unknown` })).toBe(true)
+    // #EXP-2815: an expired login offers "Sign in", never "Sign out".
     expect(
       canSignOutAccountOn({ ...HEALTHY, health: `needs_relogin` })
-    ).toBe(true)
+    ).toBe(false)
+  })
+
+  it(`reads an older device's signedIn + signed_out pair as signed out (#EXP-2815)`, () => {
+    const contradicting = { ...HEALTHY, health: `signed_out` as const }
+    expect(accountNeedsSignIn(contradicting)).toBe(true)
+    expect(canSignOutAccountOn(contradicting)).toBe(false)
   })
 
   it(`has nothing to sign out of on a signed-out login`, () => {

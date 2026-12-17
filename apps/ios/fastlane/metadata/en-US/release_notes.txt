@@ -64,3 +64,7 @@
 - An ended chat no longer says its device is offline while that device is online
 - New devices need your OK: a new install shows a short code and waits until you approve it on a device you already use. Devices you already have are trusted automatically.
 - Issue search takes filters such as is:open, status:, created:7d or updated:today
+- Needs you is a column of decision cards you answer in place
+- Code blocks in chat scroll sideways and have a copy button
+- Design systems in the sidebar and the New list
+- Owners can rename teams, boards and issue prefixes; old links keep working

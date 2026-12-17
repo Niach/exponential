@@ -122,8 +122,6 @@ impl SteerSessionView {
             draft_seen: String::new(),
             session_id: session_id.clone(),
             row: None,
-            teams_picked: None,
-            teams_seed: None,
             editor_device: None,
             editor_runner: None,
             may_message: false,
@@ -529,54 +527,12 @@ impl SteerSessionView {
         ))
     }
 
-    /// #EXP-1715: this is the viewer's own Assistant conversation (its ROOT;
-    /// the Teams pick rides its sends).
-    pub(super) fn to_assistant(&self, cx: &App) -> bool {
-        self.row.as_ref().is_some_and(|row| {
-            row.is_root()
-                && row
-                    .agent_id
-                    .as_deref()
-                    .and_then(|agent_id| crate::session_data::agent_def(agent_id, cx))
-                    .is_some_and(|agent| crate::teams_pick::is_my_assistant(&agent, cx))
-        })
-    }
-
-    /// #EXP-2122 (composer-menu.json `teamsPick`): a PLAIN root's own team,
-    /// for its starter (its Teams pick: that team and the others picked).
+    /// #EXP-2122: a PLAIN root's own team, for its starter (the chat
+    /// recents).
     pub(super) fn plain_team(&self, cx: &App) -> Option<String> {
         let row = self.row.as_ref()?;
         let me = crate::queries::active_account(cx).map(|account| account.user_id);
         (row.is_root() && row.agent_id.is_none() && row.app_id.is_none() && me.is_some() && row.user_id == me).then(|| row.team_id.clone()).flatten()
-    }
-
-    /// The Teams pick as the scope pill and the chips hold it; `None` = this
-    /// composer has none.
-    pub(super) fn teams_shown(&self, teams: &[crate::teams_pick::PickTeam], cx: &App) -> Option<crate::teams_pick::TeamsPick> {
-        if self.to_assistant(cx) {
-            return Some(self.teams_picked.clone());
-        }
-        let own = self.plain_team(cx)?;
-        Some(Some(crate::teams_pick::plain_teams_pick(&own, self.teams_seed.as_deref(), self.teams_picked.as_deref(), teams).shown))
-    }
-
-    /// What the next send carries as `scopeTeamIds` (`None` = left out).
-    pub(super) fn teams_scope(&self, cx: &App) -> Option<Option<Vec<String>>> {
-        if self.to_assistant(cx) {
-            return Some(self.teams_picked.clone());
-        }
-        let own = self.plain_team(cx)?;
-        crate::teams_pick::plain_teams_pick(&own, self.teams_seed.as_deref(), self.teams_picked.as_deref(), &crate::teams_pick::pick_teams(cx)).scope
-    }
-
-    /// #EXP-1715: a changed Teams pick lands on this composer (its events
-    /// run inside this view's update: never another one).
-    pub(super) fn set_teams(&mut self, next: crate::teams_pick::TeamsPick, cx: &mut gpui::Context<Self>) {
-        self.teams_picked = match self.plain_team(cx) {
-            Some(own) => Some(crate::teams_pick::plain_others(&own, next, &crate::teams_pick::pick_teams(cx))),
-            None => next,
-        };
-        cx.notify();
     }
 
     /// #EXP-1736: the origin its host set ([`Self::set_transcript_origin`]).

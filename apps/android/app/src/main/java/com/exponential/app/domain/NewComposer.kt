@@ -170,6 +170,11 @@ object NewComposer {
         return if (ordered.isEmpty() || ordered.size == teamIds.size) null else ordered
     }
 
+    /** #EXP-2782 (`teamFilterShown`): the filter shows only where it changes
+     *  something: the issue tab and a device tab (a plain chat), with more
+     *  than one team. An agent tab (the Assistant, a team agent) has none. */
+    fun teamFilterShown(kind: TabKind, teamCount: Int): Boolean = kind != TabKind.Agent && teamCount > 1
+
     data class NamedTeam(val id: String, val name: String)
 
     /** The filter's trigger label. */

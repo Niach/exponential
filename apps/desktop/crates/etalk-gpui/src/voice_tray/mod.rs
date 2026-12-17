@@ -310,8 +310,8 @@ enum ScreenOp {
     Start(u64),
     /// Stop; `forget` = the switch went off: delete the buffer too.
     Stop { forget: bool },
-    /// Stop and delete the buffer under the data dir (a sign-out, another
-    /// account or voice device, a buffer left at start-up).
+    /// Stop and forget the buffer (a sign-out, another account or voice
+    /// device).
     Forget,
 }
 
@@ -377,13 +377,6 @@ fn switch_step(screen: &mut ScreenMemory, on: bool, account: Option<String>) -> 
         step.ops.push(ScreenOp::Forget);
     }
     step
-}
-
-/// NEW-58: a buffer left on disk goes at install while the switch is off
-/// or, #FEED-164, while this machine cannot capture (Wayland: no row, no
-/// start, so nothing would ever sweep it).
-fn sweeps_leftover(switch_on: bool, available: bool) -> bool {
-    !switch_on || !available
 }
 
 /// NEW-58: the Screen memory switch and the capture it drives.
@@ -492,10 +485,11 @@ pub(crate) fn install(cx: &mut App) {
             })
             .detach();
     }
-    // A buffer an earlier run left behind with the switch off goes; #FEED-164:
-    // so does one on a machine that cannot capture now (Wayland hides the
-    // row, so nothing else would ever sweep an earlier X11 session's frames).
-    if sweeps_leftover(switch_on, screen.available) && epilot_screen::leftover(&data_dir) {
+    // #EXP-2818: screen memory lives in this process's memory only. The
+    // plain files an older build kept are deleted when the app starts
+    // (`coding::old_screen_memory`), not here: a start without a speaker or
+    // a host returns above. Any still there (it failed then) is tried again.
+    if epilot_screen::leftover(&data_dir) {
         let _ = screen_ops.send(ScreenOp::Forget);
     }
     if muted {
@@ -1271,16 +1265,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    /// #FEED-164: a leftover buffer goes at install with the switch off, and
-    /// with it on where nothing can capture (Wayland hides the row).
-    #[test]
-    fn a_leftover_buffer_is_swept_where_nothing_captures() {
-        assert!(sweeps_leftover(false, true), "switch off");
-        assert!(sweeps_leftover(true, false), "on, but Wayland");
-        assert!(sweeps_leftover(false, false));
-        assert!(!sweeps_leftover(true, true), "on and capturing: kept");
     }
 
     /// #NEW-86: Mute survives a restart on this device; no file (or a

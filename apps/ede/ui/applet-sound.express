@@ -21,7 +21,7 @@ $/services/sound/sinkOptions = []
 $/services/sound/sinks = []
 $/services/sound/streams = []
 $/services/sound/volume = 0
-root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm", padding: "$spacing.sm", backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.md"}, children=[sound_scroll, sound_foot])
+root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm", padding: "$spacing.sm", backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[sound_scroll, sound_foot])
 sound_scroll = ScrollArea(style={flexShrink: 1}, children=[sound_body])
 sound_body = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm", flexShrink: 0}, children=[players, player, volume, volume_muted, mute, output, apps_title, streams, stream])
 players = Stack(direction="vertical", gap="sm", children=_template($/services/media/players, player, key="name"))

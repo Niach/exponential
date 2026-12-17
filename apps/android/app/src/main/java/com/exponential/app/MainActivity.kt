@@ -203,18 +203,19 @@ class MainActivity : ComponentActivity() {
             "issue" -> data.pathSegments.firstOrNull()?.let {
                 // EXP-933: `?face=guide` = an agent message's report (old links
                 // say `results`; `navigateIssueDeepLink` normalises the face).
-                if (switchToPushAccount(linkUserId)) {
+                pushAccount(linkUserId)?.let { account ->
                     deepLinkBus.openIssue(
                         it,
                         face = data.getQueryParameter(PushDeepLinks.PARAM_FACE),
                         comment = data.getQueryParameter(PushDeepLinks.PARAM_COMMENT),
                         rooted = true,
+                        account = account.id,
                     )
                 }
             }
             "invite" -> data.pathSegments.firstOrNull()?.let { deepLinkBus.openInvite(it) }
             // agent_message push taps (EXP-801): the My Work inbox.
-            "inbox" -> if (switchToPushAccount(linkUserId)) deepLinkBus.openInbox()
+            "inbox" -> if (pushAccount(linkUserId) != null) deepLinkBus.openInbox()
             // session push taps (EXP-980 wall, #EXP-1456 decision/mention).
             "session" -> data.pathSegments.firstOrNull()?.let {
                 // waiting-cards.json DEEP LINKS: `?card=` = the card it is about.
@@ -223,11 +224,11 @@ class MainActivity : ComponentActivity() {
                     data.getQueryParameter(PushDeepLinks.PARAM_CARD_KIND),
                     data.getQueryParameter(PushDeepLinks.PARAM_ROOT),
                 )
-                if (switchToPushAccount(linkUserId)) deepLinkBus.openSession(it, card, rooted = true)
+                pushAccount(linkUserId)?.let { account -> deepLinkBus.openSession(it, card, rooted = true, account = account.id) }
             }
             // agent_signed_out push taps (#EXP-1534): that device's settings.
             "device" -> data.pathSegments.firstOrNull()?.let {
-                if (switchToPushAccount(linkUserId)) deepLinkBus.openDevice(it, rooted = true)
+                pushAccount(linkUserId)?.let { account -> deepLinkBus.openDevice(it, rooted = true, account = account.id) }
             }
             // Fired by the server's post-GitHub-App-install page: closes the
             // Custom Tab (singleTask clear-top) and lands back on the repo
@@ -240,9 +241,9 @@ class MainActivity : ComponentActivity() {
 
     // Route a backgrounded push tap's launcher-intent extras to its target.
     // Same account resolution as FcmService.onMessageReceived (REV2-81): a push
-    // for a non-active but still signed-in account switches to that account
-    // first instead of being dropped; one for an account that's gone stays
-    // dropped, since its ids would dead-end in no local database at all.
+    // for another signed-in account opens its screen ON that account
+    // (#EXP-2782: no switch); one for an account that's gone stays dropped,
+    // since its ids would dead-end in no local database at all.
     // AccountStore loads synchronously, so the resolution is valid even during
     // onCreate. AppNavHost parks the bus target until the auth token is ready,
     // so a cold-start tap navigates post-login.
@@ -258,25 +259,25 @@ class MainActivity : ComponentActivity() {
                 intent.getStringExtra(QuestionPush.ROOT_ID_KEY),
             ),
         ) ?: return
-        if (!switchToPushAccount(intent.getStringExtra("userId"))) return
+        val account = pushAccount(intent.getStringExtra("userId"))?.id ?: return
         // Belt-and-braces beside the savedInstanceState gate: an in-process
         // recreation reuses this same Intent instance via getIntent().
         when (target) {
             is PushDeepLinks.Target.Issue -> {
                 intent.removeExtra("issueId")
-                deepLinkBus.openIssue(target.id, rooted = true)
+                deepLinkBus.openIssue(target.id, rooted = true, account = account)
             }
             is PushDeepLinks.Target.IssueGuide -> {
                 intent.removeExtra("issueId")
-                deepLinkBus.openIssue(target.id, face = PushDeepLinks.FACE_GUIDE, rooted = true)
+                deepLinkBus.openIssue(target.id, face = PushDeepLinks.FACE_GUIDE, rooted = true, account = account)
             }
             is PushDeepLinks.Target.Session -> {
                 intent.removeExtra("sessionId")
-                deepLinkBus.openSession(target.id, target.card, rooted = true)
+                deepLinkBus.openSession(target.id, target.card, rooted = true, account = account)
             }
             is PushDeepLinks.Target.Device -> {
                 intent.removeExtra("deviceId")
-                deepLinkBus.openDevice(target.deviceId, rooted = true)
+                deepLinkBus.openDevice(target.deviceId, rooted = true, account = account)
             }
             PushDeepLinks.Target.Inbox -> {
                 intent.removeExtra("type")
@@ -286,8 +287,8 @@ class MainActivity : ComponentActivity() {
     }
 
     // Signed out, or an id this build does not know: the normal start screen.
-    // The shortcuts follow the ACTIVE account (DirectShareShortcuts republishes
-    // them on a switch), so no account resolution here.
+    // #EXP-2782: the shortcuts list every signed-in server's chats; AppNavHost
+    // opens each on the server holding its id.
     private fun handleAppShortcut(intent: Intent, id: String) {
         intent.removeExtra(EXTRA_APP_SHORTCUT)
         if (authRepository.token.value == null) return
@@ -295,9 +296,10 @@ class MainActivity : ComponentActivity() {
         deepLinkBus.openAppShortcut(target)
     }
 
-    // #EXP-1830: the widgets follow the ACTIVE account, like the app
-    // shortcuts. Signed out, `home` or a link this build does not know: the
-    // app on its normal start screen.
+    // #EXP-1830: a home widget's tap. #EXP-2782: the widgets read every
+    // signed-in server; AppNavHost opens the id on the server holding it.
+    // Signed out, `home` or a link this build does not know: the app on its
+    // normal start screen.
     private fun handleWidgetLink(data: android.net.Uri) {
         if (authRepository.token.value == null) return
         val target = WidgetLinks.parse(data.host, data.pathSegments.orEmpty()) { name ->
@@ -307,27 +309,26 @@ class MainActivity : ComponentActivity() {
         deepLinkBus.openWidget(target)
     }
 
+    /** #EXP-2782: the signed-in account a push opens on (no switch). */
+    private class PushAccount(val id: String?)
+
     /**
-     * Make the account a push belongs to active, returning false when it
-     * belongs to no signed-in account here (nothing to open). A null
-     * [targetUserId] is a link from any other producer — or a server predating
-     * the hint — and stays on the active account.
+     * The account a push belongs to, null when it belongs to no signed-in
+     * account here (nothing to open). A null [targetUserId] is a link from
+     * any other producer, or a server predating the hint: the default account.
      */
-    private fun switchToPushAccount(targetUserId: String?): Boolean {
-        val account = PushDeepLinks.resolveAccount(
-            accounts = authRepository.accounts.value,
-            activeAccountId = authRepository.activeAccountId.value,
-            targetUserId = targetUserId,
-        )
-        return when (account) {
-            PushDeepLinks.Account.Active -> true
-            is PushDeepLinks.Account.Switch -> {
-                authRepository.switchAccount(account.id)
-                true
-            }
-            PushDeepLinks.Account.Unknown -> false
+    private fun pushAccount(targetUserId: String?): PushAccount? =
+        when (
+            val account = PushDeepLinks.resolveAccount(
+                accounts = authRepository.accounts.value,
+                defaultAccountId = authRepository.defaultAccountId.value,
+                targetUserId = targetUserId,
+            )
+        ) {
+            PushDeepLinks.Account.Default -> PushAccount(authRepository.defaultAccountId.value)
+            is PushDeepLinks.Account.Other -> PushAccount(account.id)
+            PushDeepLinks.Account.Unknown -> null
         }
-    }
 
     private fun handleOauthReturn(data: android.net.Uri) {
         // The encoded fragment + query are parsed by the pure OauthReturn and
@@ -369,7 +370,7 @@ class MainActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             val account = authRepository.accounts.value
-                .firstOrNull { it.id == authRepository.activeAccountId.value }
+                .firstOrNull { it.id == authRepository.defaultAccountId.value }
                 ?: return@launch
             val token = authApi.exchangeOauthCode(account.instanceUrl, code, verifier)
             if (token == null) {
@@ -393,7 +394,7 @@ class MainActivity : ComponentActivity() {
         // token belongs to, so only the session read may supply the id
         // (iOS fetchSessionRetrying parity: fail closed, user retries).
         val account = authRepository.accounts.value
-            .firstOrNull { it.id == authRepository.activeAccountId.value }
+            .firstOrNull { it.id == authRepository.defaultAccountId.value }
             ?: return
         val ok = authApi.completeLogin(
             baseUrl = account.instanceUrl,

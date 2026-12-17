@@ -158,7 +158,12 @@ pub struct ChildExit {
 #[cfg(not(windows))]
 pub fn login_path() -> String {
     static PATH: OnceLock<String> = OnceLock::new();
-    PATH.get_or_init(resolve_login_path).clone()
+    let path = PATH.get_or_init(resolve_login_path).clone();
+    // #EXP-2820: the `git-remote-exp` link's dir, which is not on the app's
+    // own PATH (macOS), for the runs and terminals this PATH is handed to.
+    crate::git_command::path_with_helper(Some(path.clone().into()))
+        .and_then(|joined| joined.into_string().ok())
+        .unwrap_or(path)
 }
 
 #[cfg(windows)]
@@ -247,7 +252,13 @@ fn resolve_login_path() -> String {
     // invocation is deadline-bounded (see `run_captured`).
     let mut cmd = std::process::Command::new(&shell);
     cmd.args(["-lic", "printf %s \"$PATH\""]);
-    let base = run_captured(cmd, Duration::from_secs(8))
+    // #EXP-2820: the rc files are anyone's to append to (a run can), so on
+    // macOS they never run with the app's privacy grants; refused = this
+    // process's own PATH.
+    let disclaimed = crate::disclaim::prepare(&mut cmd, crate::disclaim::BaseEnv::Inherited);
+    let base = disclaimed
+        .ok()
+        .and_then(|()| run_captured(cmd, Duration::from_secs(8)))
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default());
@@ -274,6 +285,7 @@ fn resolve_login_path() -> String {
 fn npm_global_bin(base_path: &str) -> Option<String> {
     let mut cmd = std::process::Command::new("npm");
     cmd.env("PATH", base_path).args(["config", "get", "prefix"]);
+    crate::disclaim::prepare(&mut cmd, crate::disclaim::BaseEnv::Inherited).ok()?;
     let prefix = run_captured(cmd, Duration::from_secs(5))?;
     let prefix = prefix.trim();
     if prefix.is_empty() || prefix == "undefined" {

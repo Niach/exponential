@@ -1,0 +1,23 @@
+[package]
+name = "arc-voice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "ARC voice (#ARC-19, #ARC-20): the German/English detector for a spoken turn, the voice store (reference clip + text + metadata) and its copy between the user's own computers."
+
+[features]
+# The cross-language check (`examples/cross_lang.rs`): Qwen3-TTS and
+# Parakeet through etalk's pinned CrispASR runtime, on this machine's GPU.
+engine = ["dep:etalk-crispasr"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.10"
+getrandom = "0.4"
+etalk-crispasr = { path = "../etalk-crispasr", optional = true }
+
+[[example]]
+name = "cross_lang"
+required-features = ["engine"]

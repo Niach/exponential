@@ -188,6 +188,11 @@ impl Instance {
             args,
             files: granted_slots("files"),
             secrets: granted_slots("secret"),
+            // The declared locators, once the ui port is granted.
+            locators: match &spec.ui {
+                Some(ui) if self.grants.ports.contains(&ui.port) => ui.locators.keys().map(|name| crate::rpc::JobLocator { name: name.clone(), params: ui.params(name) }).collect(),
+                _ => Vec::new(),
+            },
             limits: self.limits,
         };
         let mut host = HostSide::new(&self.provider.id, spec, op.class, &self.ports, &self.grants.ports, self.limits, self.in_flight.clone());
@@ -198,6 +203,9 @@ impl Instance {
         // script claims: done only when handed over and answered yes.
         let outcome = match (outcome, op.class) {
             (Ok(done), OpClass::Read) => self.result(op, &done.value),
+            // A port call whose answer never came (it panicked, or the
+            // script caught its failure): whatever the script returned.
+            (Ok(_), OpClass::Effect) if fx.pending => Err(Failure::new(FailureKind::UnknownOutcome, "the effect may have happened: its port did not answer")),
             (Ok(_), OpClass::Effect) if fx.failed > 0 => Err(Failure::new(FailureKind::EffectFailed, format!("{} of {} effects failed", fx.failed, fx.failed + fx.done))),
             (Ok(_), OpClass::Effect) => Ok(serde_json::json!({ "done": fx.done > 0 })),
             (Err(f), OpClass::Effect) if fx.pending || fx.done > 0 => Err(Failure {
@@ -205,8 +213,9 @@ impl Instance {
                 limit: f.limit.clone(),
                 error: f.error,
                 message: format!("the effect may have happened: {f}"),
+                ui: f.ui.clone(),
             }),
-            (Err(f), OpClass::Effect) if fx.failed > 0 => Err(Failure { kind: FailureKind::EffectFailed, limit: None, error: f.error, message: format!("nothing happened: {f}") }),
+            (Err(f), OpClass::Effect) if fx.failed > 0 => Err(Failure { kind: FailureKind::EffectFailed, limit: None, error: f.error, message: format!("nothing happened: {f}"), ui: None }),
             (Err(f), _) => Err(f),
         };
         CallResult { op: op.name.clone(), outcome, labels: op.source.clone(), trace, operations }

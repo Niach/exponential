@@ -928,7 +928,10 @@ public protocol ChatStoreProtocol: AnyObject, Sendable {
     
     /**
      * RETENTION: drops every non-prose event older than `window_days`
-     * (`None` = keep everything); returns how many went.
+     * (`None` = keep everything); returns how many went. #EXP-2803: then
+     * the store's maintenance (superseded slots, the text kept once, freed
+     * space back to the disk; blocking, so the apps call it off their main
+     * thread, as they do).
      */
     func applyRetention(nowMs: Int64, windowDays: UInt32?) throws  -> UInt64
     
@@ -1082,7 +1085,10 @@ open func answerPage(sessionId: String, pageJson: String, access: PageAccess)thr
     
     /**
      * RETENTION: drops every non-prose event older than `window_days`
-     * (`None` = keep everything); returns how many went.
+     * (`None` = keep everything); returns how many went. #EXP-2803: then
+     * the store's maintenance (superseded slots, the text kept once, freed
+     * space back to the disk; blocking, so the apps call it off their main
+     * thread, as they do).
      */
 open func applyRetention(nowMs: Int64, windowDays: UInt32?)throws  -> UInt64  {
     return try  FfiConverterUInt64.lift(try rustCallWithError(FfiConverterTypeChatStoreError_lift) {
@@ -2075,7 +2081,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_chat_store_ffi_checksum_method_chatstore_answer_page() != 40672) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_chat_store_ffi_checksum_method_chatstore_apply_retention() != 32548) {
+    if (uniffi_chat_store_ffi_checksum_method_chatstore_apply_retention() != 7801) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_store_ffi_checksum_method_chatstore_count() != 37497) {

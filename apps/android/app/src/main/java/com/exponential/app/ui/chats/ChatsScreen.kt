@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -121,7 +123,7 @@ fun ChatsScreen(
     onOpenNeedsYou: () -> Unit = {},
     /** #EXP-1388: the Archived page's back control. */
     onBack: () -> Unit = {},
-    viewModel: ChatsViewModel = hiltViewModel(),
+    viewModel: ChatsModel = hiltViewModel<ChatsViewModel>(),
     trustViewModel: com.exponential.app.ui.session.InstallTrustViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(view) { viewModel.setView(view) }
@@ -402,7 +404,28 @@ fun ChatsContent(
             }
         },
     ) {
+    val listState = rememberLazyListState()
+    // #EXP-2792: the list's first row; a new one = rows came in above the top.
+    val firstKey = when {
+        archivedPage -> rows.firstOrNull()?.sessionId
+        needsYouCount > 0 -> "__needs_you__"
+        agentRows.isNotEmpty() -> "__section_agents__"
+        appRows.isNotEmpty() -> "__section_apps__"
+        else -> sections.firstOrNull()?.key?.wire
+    }
+    // On a first sign-in the rows sync in pieces: the apps, then the team
+    // agents, then the Assistant's conversation and the cards Needs you
+    // counts. A lazy list keeps the row it showed on top in place, so what
+    // came in ABOVE it (the Needs you entry, the Agents section) sat out of
+    // sight above the top until a restart drew it all in the first frame.
+    // A list resting at its top stays at its top.
+    remember(firstKey) {
+        Snapshot.withoutReadObservation {
+            if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) listState.requestScrollToItem(0)
+        }
+    }
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().testTag(SessionTree.ListCopy.TEST_ID_LIST),
         contentPadding = PaddingValues(bottom = BottomBarInset),
     ) {

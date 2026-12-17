@@ -125,6 +125,7 @@ Commands:
   daemon [--foreground] [--label <name>]  Run the device daemon (runs the sessions queued here)
   daemon install|uninstall|status         Manage the systemd/launchd service
   backends list|add|remove                The backends this machine's daemon runs (several accounts at once)
+  arc [pair|agent|voice|doctor|…]         Answer your ARC from this machine (also: `arcd`)
   update [--auto on|off]                  Self-update now, or switch auto-update
   lane ask|state|release|status           The device job queue (lane.sh asks through it)
   computer-use on|off|status              This machine's Computer use switch
@@ -192,6 +193,8 @@ fn main() -> ExitCode {
     // this process started with; the daemon states them to eDE.
     #[cfg(target_os = "linux")]
     ede_protocol::runs_on::started();
+    // #EXP-2820: first: the PTY trampoline execs here and never returns.
+    coding::disclaim_agent_spawns();
     // #EXP-2181: a CI step's namespace sandbox (`__ci-sandbox`): it unshares
     // namespaces, so before any thread, and it never returns.
     if let Some(code) = ci_runner::sandbox_main() {
@@ -218,6 +221,11 @@ fn main() -> ExitCode {
     // #ERR-12: the crash monitor (this binary, `__exp-crash-monitor`) runs
     // and exits here, before anything else starts.
     observability::run_crash_monitor_if_requested();
+    // #EXP-2805: a run's relay to a local screen server (`__mcp-bridge
+    // <socket>`, its agent CLI's stdio MCP server): stdin to the socket.
+    if coding::mcp_bridge::requested() {
+        coding::mcp_bridge::run_and_exit();
+    }
     // EXP-1287: code mode's script worker (`__codemode-worker`, one
     // child per `exec`): the engine and nothing else, killable by its host.
     if coding::codemode::worker::requested() {
@@ -241,7 +249,11 @@ fn main() -> ExitCode {
     // The ONE process-wide blocking HTTP client (EXP-304) — main-thread init.
     api::http::init();
 
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // #EXP-2807: `arcd` is this binary under another name.
+    if commands::arc::invoked_as_arcd() {
+        args = commands::arc::as_arcd(args);
+    }
     let command = args.first().map(String::as_str).unwrap_or("");
     let rest = &args[1.min(args.len())..];
     if space::is_space_command(command) {
@@ -266,6 +278,9 @@ fn main() -> ExitCode {
     // permissions now, not mid-run.
     if matches!(command, "code" | "run" | "daemon") {
         let data_dir = context::data_dir();
+        // #EXP-2818: the plain screen memory files an older desktop app
+        // left go on a machine where only this service runs too.
+        coding::old_screen_memory::purge(&data_dir);
         let settings = coding::Settings::load(&coding::Settings::default_path(&data_dir));
         // NEW-59: the Work screen the computer hub gates by.
         coding::computer::set_work_display(settings.computer_use_display_id.clone());
@@ -286,6 +301,7 @@ fn main() -> ExitCode {
         "devices" => commands::devices::run(rest),
         "agents" => commands::agents::run(rest),
         "backends" => commands::backends::run(rest),
+        "arc" => commands::arc::run(rest),
         "sessions" => commands::sessions::run(rest),
         "mcp" => commands::mcp::run(rest),
         "members" => commands::members::run(rest),

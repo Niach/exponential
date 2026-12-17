@@ -119,6 +119,7 @@ const PINNED_RECIPES = [
   `openSidebarTeamMenu`,
   `openNewTabMenu`,
   `openSidebarDeviceMenu`,
+  `openSignedOutLogin`,
   `openSidebarBoardMenu`,
   `openSidebarDesignSystemMenu`,
   `openTeamsDesignSystemMenu`,

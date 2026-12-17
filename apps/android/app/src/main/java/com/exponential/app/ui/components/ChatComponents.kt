@@ -271,6 +271,7 @@ fun AgentChatRowItem(
         preview = row.preview,
         unreadCount = row.unreadCount,
         needsYou = row.needsYou,
+        server = row.server,
         testTag = "chat-agent-row",
         needsYouTag = "chat-agent-row-needs-you",
         onClick = onClick,
@@ -350,6 +351,8 @@ private fun DiscChatRow(
     divider: Boolean,
     modifier: Modifier,
     team: com.exponential.app.data.db.TeamEntity?,
+    /** #EXP-2782: the server's name leading the preview (null = none). */
+    server: String? = null,
     disc: @Composable () -> Unit,
 ) {
     val unread = unreadCount > 0
@@ -407,7 +410,7 @@ private fun DiscChatRow(
                 }
                 Spacer(Modifier.height(3.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ChatPreviewText(preview, Modifier.weight(1f))
+                    ChatPreviewText(preview, Modifier.weight(1f), server = server)
                     val badge = NavBadges.rowBadge(unreadCount, needsYou)
                     if (badge.count > 0) {
                         Spacer(Modifier.width(8.dp))
@@ -422,8 +425,9 @@ private fun DiscChatRow(
     }
 }
 
-/** A chat row's text edge from the screen edge (both sides). */
-private val ChatRowEdge: Dp = 20.dp
+/** A chat row's text edge from the screen edge (both sides): 16, as on iOS and web
+ *  (#EXP-2776), so the Needs you glyph lines up with the cards' text. */
+private val ChatRowEdge: Dp = 16.dp
 
 /** The selected row's ground: the screen under the `fillActive` tint. */
 private val SelectedRowGround: Color = GlassTokens.RowFillActive.compositeOver(DesignTokens.Palette.Background)
@@ -588,7 +592,7 @@ fun ChatSelectionBar(
 }
 
 @Composable
-private fun ChatPreviewText(preview: Chats.ChatPreview, modifier: Modifier = Modifier) {
+private fun ChatPreviewText(preview: Chats.ChatPreview, modifier: Modifier = Modifier, server: String? = null) {
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary * 0.85f)
     val style = MaterialTheme.typography.bodyMedium
     // The prefix of a question / plan line reads at the title's colour.
@@ -597,8 +601,13 @@ private fun ChatPreviewText(preview: Chats.ChatPreview, modifier: Modifier = Mod
         "plan" -> Chats.Copy.PREVIEW_PLAN.substringBefore("{text}")
         else -> null
     }?.takeIf { preview.text.startsWith(it) }
-    val text = if (prefix != null) {
+    val text = if (prefix != null || server != null) {
         androidx.compose.ui.text.buildAnnotatedString {
+            if (server != null) append("$server · ")
+            if (prefix == null) {
+                append(preview.text)
+                return@buildAnnotatedString
+            }
             pushStyle(androidx.compose.ui.text.SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium))
             append(prefix)
             pop()

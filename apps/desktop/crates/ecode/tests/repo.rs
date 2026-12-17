@@ -35,6 +35,7 @@ fn me() -> Identity {
 
 #[test]
 fn commit_log_diff_and_revert_as_undo() {
+    plain_spawn_policy();
     let dir = TempDir::new("undo");
     let repo = LocalRepo::init(&dir.0).unwrap().with_identity(me());
     assert!(repo.work_dir().is_some());
@@ -69,6 +70,7 @@ fn commit_log_diff_and_revert_as_undo() {
 
 #[test]
 fn refs_move_by_compare_and_swap() {
+    plain_spawn_policy();
     let dir = TempDir::new("cas");
     let repo = LocalRepo::init_bare(&dir.0).unwrap().with_identity(me());
     let a = repo.commit(None, &files(&[("a", Some("1"))]), "a").unwrap();
@@ -87,6 +89,7 @@ fn refs_move_by_compare_and_swap() {
 
 #[test]
 fn mergeability_squash_and_bundles() {
+    plain_spawn_policy();
     let dir = TempDir::new("merge");
     let repo = LocalRepo::init_bare(dir.0.join("origin.git")).unwrap().with_identity(me());
     let base = repo.commit(None, &files(&[("a", Some("1")), ("b", Some("1"))]), "base").unwrap();
@@ -115,4 +118,10 @@ fn mergeability_squash_and_bundles() {
     assert!(other.bundle_verify(&bundle).is_err(), "the prerequisite is missing");
     repo.bundle_create(&dir.0.join("base.bundle"), &["refs/heads/main"], &[]).unwrap();
     assert_eq!(repo.bundle_verify(&dir.0.join("base.bundle")).unwrap().prerequisites, Vec::<String>::new());
+}
+
+/// #EXP-2820: a test process is no host: it spawns with the plain policy
+/// (a host installs the disclaiming one; without any, macOS refuses).
+fn plain_spawn_policy() {
+    ecode::spawn_policy::install(|_, _| Ok(()));
 }

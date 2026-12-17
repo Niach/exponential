@@ -8,6 +8,7 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use crate::host::{Ports, Step};
+use crate::ports::{NoUi, Ui};
 use crate::instance::{Grants, Instance};
 use crate::package::Provider;
 use crate::ports::{MapSecrets, MemFiles, RecordedNet, RecordingOpener, Response};
@@ -32,8 +33,14 @@ fn report(path: &str, detail: String, trace: Vec<Step>) -> TestReport {
     TestReport { path: path.into(), pass: detail.is_empty(), detail, trace }
 }
 
-/// Runs one recorded test.
+/// Runs one recorded test. A GUI wrapper's test (one with a `tree`) runs
+/// in epilot-wrap's runner, which binds the ui port.
 pub fn run_test(provider: &Provider, runner: &Runner, path: &str, bytes: &[u8]) -> TestReport {
+    run_test_with(provider, runner, path, bytes, &mut |_| Err("a test with a recorded tree runs in epilot-wrap's runner".into()))
+}
+
+/// Runs one recorded test; `ui` binds the ui port for a test with a `tree`.
+pub fn run_test_with(provider: &Provider, runner: &Runner, path: &str, bytes: &[u8], ui: &mut dyn FnMut(&Value) -> Result<Arc<dyn Ui>, String>) -> TestReport {
     let case: Value = match serde_json::from_slice(bytes) {
         Ok(v) => v,
         Err(e) => return report(path, format!("not JSON: {e}"), Vec::new()),
@@ -63,7 +70,15 @@ pub fn run_test(provider: &Provider, runner: &Runner, path: &str, bytes: &[u8]) 
         .collect();
     let net = Arc::new(RecordedNet::new(exchanges));
     let opener = Arc::new(RecordingOpener::default());
-    let ports = Ports { files: Arc::new(files), net: net.clone(), secrets: Arc::new(secrets), open: opener.clone(), ..Ports::default() };
+    let ui: Arc<dyn Ui> = if case.get("tree").is_some() {
+        match ui(&case) {
+            Ok(u) => u,
+            Err(e) => return report(path, e, Vec::new()),
+        }
+    } else {
+        Arc::new(NoUi)
+    };
+    let ports = Ports { files: Arc::new(files), net: net.clone(), secrets: Arc::new(secrets), open: opener.clone(), ui, ..Ports::default() };
     let instance = match Instance::new(provider.clone(), Grants::all(provider), ports, runner.clone()) {
         Ok(i) => i,
         Err(r) => return report(path, format!("refused: {r}"), Vec::new()),
@@ -90,8 +105,9 @@ pub fn run_test(provider: &Provider, runner: &Runner, path: &str, bytes: &[u8]) 
             }
         }
         (Err(f), e) if e.get("failure").is_some() => {
-            if Some(f.kind.name()) != e["failure"].as_str() || e.get("error").is_some_and(|k| Some(k.as_str().unwrap_or_default()) != f.error.map(|x| x.name())) {
-                problems.push(format!("expected {} {}, got {f}", e["failure"], e.get("error").map(Value::to_string).unwrap_or_default()));
+            let ui_code = f.ui.as_ref().map(|u| u.code.name());
+            if Some(f.kind.name()) != e["failure"].as_str() || e.get("error").is_some_and(|k| Some(k.as_str().unwrap_or_default()) != f.error.map(|x| x.name())) || e.get("ui").is_some_and(|k| k.as_str() != ui_code) {
+                problems.push(format!("expected {} {}{}, got {f}", e["failure"], e.get("error").map(Value::to_string).unwrap_or_default(), e.get("ui").map(Value::to_string).unwrap_or_default()));
             }
         }
         (Ok(v), _) => problems.push(format!("unexpected success: {v}")),

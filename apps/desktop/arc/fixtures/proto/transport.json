@@ -1,0 +1,112 @@
+{
+  "arc_to_endpoint": [
+    {
+      "ctr": 0,
+      "message": "00000000000000002cfdb55fdb0b46671719fadd4b547a391493d310def0e82a55002b440ce595d37b5c7f8db6",
+      "plaintext": "10a261746a74616c6b2e7374617274647475726e01"
+    },
+    {
+      "ctr": 1,
+      "message": "0100000000000000d5575b29d1e1a4ffbd3d77254a11be134a028052169568",
+      "plaintext": "01000000f8fffe"
+    },
+    {
+      "ctr": 2,
+      "message": "02000000000000007e7ede00a9937a0d616ee1f3ce083a7cbac4bc22",
+      "plaintext": "02000100"
+    },
+    {
+      "ctr": 3,
+      "message": "0300000000000000936fb67f7411fdb0e18ea21d827a69d9c363363a6ef52bac278ef02008081413e60774",
+      "plaintext": "10a261746874616c6b2e656e64647475726e01"
+    },
+    {
+      "ctr": 66,
+      "message": "4200000000000000b8e4315f9dffbd469ccfb3f27113e7653f",
+      "plaintext": "42"
+    },
+    {
+      "ctr": 70,
+      "message": "460000000000000049c2380adb645181cca21aee75ddb68549",
+      "plaintext": "46"
+    }
+  ],
+  "description": "Transport messages (docs/proto.md#transport): ctr u64 LE | ChaCha20-Poly1305-IETF(k, nonce = 00000000 || ctr LE, aad = empty). Keys from handshake.json. `receive` feeds messages in order to one fresh receiver (k1); result is ok | replay | decrypt | malformed.",
+  "endpoint_to_arc": [
+    {
+      "ctr": 0,
+      "message": "0000000000000000153a4606cbe26574e9c407e5547f487800a4ed9eddb3eec059f97bfe99814ac3eb1241921e5f",
+      "plaintext": "11a261746573746174656173696c697374656e696e67"
+    },
+    {
+      "ctr": 1,
+      "message": "010000000000000044382cb7487455811ac4196250df717a764993a8645ac8",
+      "plaintext": "01800000f8fffe"
+    },
+    {
+      "ctr": 2,
+      "message": "0200000000000000d378890efd2d11617847d11711eabc0f07569bed3e66797425e6a22473fe3e8c5f898001e87fd04d853982",
+      "plaintext": "11a36174657265706c79647475726e01647465787465446f6e652e"
+    }
+  ],
+  "k1": "3bba279d07dc558470fec09a0658e151b170e1dda584373a3d0194032d35d845",
+  "k2": "91b731d838c4f3ac6e471e5cf28b8b59288215695a90a447461dc471cef73a10",
+  "receive": [
+    {
+      "message": "02000000000000007e7ede00a9937a0d616ee1f3ce083a7cbac4bc22",
+      "name": "ctr 2 first",
+      "plaintext": "02000100",
+      "result": "ok"
+    },
+    {
+      "message": "00000000000000002cfdb55fdb0b46671719fadd4b547a391493d310def0e82a55002b440ce595d37b5c7f8db6",
+      "name": "ctr 0 late",
+      "plaintext": "10a261746a74616c6b2e7374617274647475726e01",
+      "result": "ok"
+    },
+    {
+      "message": "00000000000000002cfdb55fdb0b46671719fadd4b547a391493d310def0e82a55002b440ce595d37b5c7f8db6",
+      "name": "ctr 0 replayed",
+      "result": "replay"
+    },
+    {
+      "message": "0100000000000000d5575b29d1e1a4ffbd3d77254a11be134a028052169568",
+      "name": "ctr 1 late",
+      "plaintext": "01000000f8fffe",
+      "result": "ok"
+    },
+    {
+      "message": "4200000000000000b8e4315f9dffbd469ccfb3f27113e7653f",
+      "name": "ctr 66 jumps ahead",
+      "plaintext": "42",
+      "result": "ok"
+    },
+    {
+      "message": "0300000000000000936fb67f7411fdb0e18ea21d827a69d9c363363a6ef52bac278ef02008081413e60774",
+      "name": "ctr 3 = 66 - 63, last slot in window",
+      "plaintext": "10a261746874616c6b2e656e64647475726e01",
+      "result": "ok"
+    },
+    {
+      "message": "02000000000000007e7ede00a9937a0d616ee1f3ce083a7cbac4bc22",
+      "name": "ctr 2 = 66 - 64, out of window",
+      "result": "replay"
+    },
+    {
+      "message": "460000000000000049c2380adb645181cca21aee75ddb68548",
+      "name": "ctr 70 tag flipped",
+      "result": "decrypt"
+    },
+    {
+      "message": "460000000000000049c2380adb645181cca21aee75ddb68549",
+      "name": "ctr 70 genuine (a forgery does not burn the counter)",
+      "plaintext": "46",
+      "result": "ok"
+    },
+    {
+      "message": "460000000000000049c2380adb645181cca21aee75ddb6",
+      "name": "truncated (< 24 B)",
+      "result": "malformed"
+    }
+  ]
+}

@@ -591,7 +591,7 @@ struct IssueListView: View {
         // hide whenever the only online machine belongs to somebody else.
         steerDevices = await DeviceQueries.onlineStartTargets(
             db: deps.db, accountId: accountId,
-            teamId: viewModel?.board?.teamId, userId: deps.auth.userId
+            teamId: viewModel?.board?.teamId, userId: deps.auth.userId(forAccountId: accountId)
         )
     }
 
@@ -772,7 +772,7 @@ struct IssueListView: View {
                 members: vm.teamUsers.map(AssigneePickerMember.init),
                 // S-3: another member's Assistant is never an assignee option.
                 agents: vm.teamAgents
-                    .filter { AgentSettings.visibleAgent($0, me: deps.auth.userId) }
+                    .filter { AgentSettings.visibleAgent($0, me: deps.auth.userId(forAccountId: accountId)) }
                     .map(AssigneePickerAgent.init),
                 value: sharedAssignee(vm).map { [$0.pickerValue] } ?? [],
                 onChange: { picked in bulkSetAssignee(vm, IssueAssignee(pickerValue: picked.first)) },

@@ -1,0 +1,46 @@
+[package]
+name = "backend-arc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The ARC backend of the generic runner (#ARC-6, #EXP-2748 phase 4): this machine as the endpoint of the user's ARCs. Pairing and trust from the device registry, ARC wire v1 sealed over the phone's eNet relay, voice turns (etalk STT → the user's claude/codex through eagent → TTS), the show tool laid out by eui-micro into DISPLAY messages, and the ARC modules over eMCP. `arcd` and the `exponential` CLI link it as the `arc` backend kind."
+
+[features]
+# Fixed Noise ephemerals (arc-proto's test vectors): tests only.
+test-vectors = ["arc-proto/test-vectors"]
+
+[dependencies]
+runner-core = { path = "../runner-core" }
+arc-core = { path = "../arc-core" }
+arc-proto = { path = "../arc-proto" }
+arc-audio = { path = "../arc-audio" }
+arc-display = { path = "../arc-display" }
+arc-voice = { path = "../arc-voice" }
+device-registry = { path = "../device-registry", features = ["arc-proto"] }
+enet-core = { path = "../enet-core" }
+eagent = { path = "../eagent" }
+emcp = { path = "../emcp" }
+eui-micro = { path = "../eui-micro" }
+etalk = { path = "../etalk", default-features = false }
+etalk-codec = { path = "../etalk-codec" }
+genui-local = { path = "../genui-local" }
+domain = { path = "../domain" }
+eui-core = { path = "../eui-core", default-features = false, features = ["express", "descriptions"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+flume = "0.11"
+log = "0.4"
+getrandom = "0.4"
+thiserror = "2"
+# The reset time of a used-up quota, in this machine's time zone (#ARC-40).
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+qrcode = { version = "0.14", default-features = false }
+
+[dev-dependencies]
+backend-arc = { path = ".", features = ["test-vectors"] }
+arc-proto = { path = "../arc-proto", features = ["test-vectors"] }
+# The reference painter: the show test renders its frames (#EXP-2764).
+eui-micro = { path = "../eui-micro", features = ["raster"] }
+hex = "0.4.3"

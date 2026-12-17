@@ -13,11 +13,13 @@ fn ede_is_its_desktop_name_and_its_socket() {
     assert_eq!(session_of(env(&[("XDG_CURRENT_DESKTOP", "X-Cinnamon"), ("WAYLAND_DISPLAY", "wayland-0")])), None);
     assert_eq!(session_of(env(&[])), None);
     assert!(matches!(session_of(env(&[("XDG_CURRENT_DESKTOP", "Exponential")])), Some(Err(_))));
-    let session = session_of(env(&[("XDG_CURRENT_DESKTOP", "GNOME:Exponential"), ("XDG_RUNTIME_DIR", "/run/user/1000"), ("WAYLAND_DISPLAY", "wayland-1")]))
+    // A runtime dir of its own: the real one has a socket while eDE runs here.
+    let runtime = std::env::temp_dir().join(format!("epilot-session-{}", uuid::Uuid::new_v4()));
+    let session = session_of(env(&[("XDG_CURRENT_DESKTOP", "GNOME:Exponential"), ("XDG_RUNTIME_DIR", runtime.to_str().unwrap()), ("WAYLAND_DISPLAY", "wayland-1")]))
         .unwrap()
         .unwrap();
-    assert_eq!(session.socket, Path::new("/run/user/1000/exponential-desktop/wayland-1.sock"));
-    assert_eq!(session.token_file, Path::new("/run/user/1000/exponential-desktop/wayland-1.token"));
+    assert_eq!(session.socket, runtime.join("exponential-desktop/wayland-1.sock"));
+    assert_eq!(session.token_file, runtime.join("exponential-desktop/wayland-1.token"));
     let reason = unsupported(&Ok(session)).unwrap();
     assert!(reason.contains("control socket is missing"), "{reason}");
 }
@@ -438,6 +440,10 @@ fn fake_socket_of(fake: Fake) -> Faked {
                             spaces.1.insert(me.as_str().to_string(), info.clone());
                             Ok(serde_json::to_value(info).unwrap())
                         }
+                        Request::SpaceAccessibility if space.is_some() => {
+                            log.lock().unwrap().push(op);
+                            Ok(serde_json::json!({"bus": "unix:path=/nonexistent/epilot-space-bus", "processes": [], "windows": []}))
+                        }
                         Request::Launch { argv, env, cwd } if space.is_some() => {
                             log.lock().unwrap().push(format!("launch {argv:?} {env:?} {cwd:?}"));
                             Ok(serde_json::json!({"pid": 77}))
@@ -652,6 +658,23 @@ fn a_space_backend_lists_its_space_and_nothing_of_the_persons_desk() {
     assert_eq!(*PIXELS.lock().unwrap(), before);
     assert_eq!(logged(&faked)[2..], ["list_spaces", "create_space 1280x800", "list_outputs", "list_windows"]);
     close_space(&faked.session, run);
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EDE-27: a space's tree is read over the bus the compositor names for
+/// this grant; a person backend has none.
+#[test]
+fn the_accessibility_tree_is_the_spaces_bus() {
+    let faked = fake_socket_of(Fake::READY);
+    let run = "epilot-test-space-ax";
+    let ede = open_as(&faked.session, Some(admitted(run)), Target::Space(1)).unwrap();
+    let refused = ede.accessibility().err().unwrap();
+    assert!(refused.starts_with("This space's apps cannot be read: ") && refused.contains("/nonexistent/epilot-space-bus"), "{refused}");
+    assert!(logged(&faked).iter().any(|line| line == "space_accessibility"), "{:?}", logged(&faked));
+    let person = open_as(&faked.session, Some("epilot-test-person-ax"), Target::Person).unwrap();
+    assert_eq!(person.accessibility().err().unwrap(), crate::ax::ONLY_SPACES);
+    close_space(&faked.session, run);
+    faked.session.end_run("epilot-test-person-ax");
     let _ = std::fs::remove_dir_all(&faked.dir);
 }
 

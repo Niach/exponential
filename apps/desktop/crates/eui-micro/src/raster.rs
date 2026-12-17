@@ -1,6 +1,7 @@
 //! The reference painter (tiny-skia): replays DISPLAY messages exactly as
-//! the firmware should, into a 466 × 466 framebuffer. The goldens are its
-//! output with the panel's RGB565 quantisation and the round mask.
+//! the firmware should, into a framebuffer of the screen's size. The goldens
+//! are its output with the panel's RGB565 quantisation and, on a round
+//! screen, the round mask.
 //!
 //! Semantics (`docs/micro-display.md` § Painting): source-over blending in
 //! sRGB, antialiased shapes, glyph and icon masks blended at their alpha ×
@@ -9,19 +10,18 @@
 use tiny_skia::{FillRule, LineCap, Mask, Paint, PathBuilder, Pixmap, Rect as SkRect, Stroke, Transform};
 
 use crate::assets::Assets;
-use crate::display::{rgba, Color, Op, Rect, SCREEN};
+use crate::display::{rgba, Color, Op, Rect, ScreenSpec};
 use crate::wire::{Message, WireOp};
 
 /// A framebuffer the messages paint into (black at power-on).
 pub struct Screen {
     pub pixmap: Pixmap,
+    spec: ScreenSpec,
 }
 
 impl Default for Screen {
     fn default() -> Self {
-        let mut pixmap = Pixmap::new(SCREEN as u32, SCREEN as u32).expect("pixmap");
-        pixmap.fill(tiny_skia::Color::BLACK);
-        Screen { pixmap }
+        Screen::new(ScreenSpec::DEFAULT)
     }
 }
 
@@ -33,8 +33,8 @@ fn paint_of(c: Color) -> Paint<'static> {
     p
 }
 
-fn rect_mask(r: Rect) -> Option<Mask> {
-    let mut m = Mask::new(SCREEN as u32, SCREEN as u32)?;
+fn rect_mask(spec: ScreenSpec, r: Rect) -> Option<Mask> {
+    let mut m = Mask::new(spec.width() as u32, spec.height() as u32)?;
     let sk = SkRect::from_xywh(r.x as f32, r.y as f32, r.w as f32, r.h as f32)?;
     m.fill_path(&PathBuilder::from_rect(sk), FillRule::Winding, false, Transform::identity());
     Some(m)
@@ -63,10 +63,12 @@ fn rrect(pb: &mut PathBuilder, r: Rect, radius: f32) {
     pb.close();
 }
 
-/// Blend an alpha8 mask tinted `color` at (x, y), clipped to `clip`.
+/// Blend an alpha8 mask tinted `color` at (x, y), clipped to `clip` (which
+/// lies on the pixmap).
 fn blit(pixmap: &mut Pixmap, mask: &[u8], w: i32, h: i32, x: i32, y: i32, color: Color, clip: Rect) {
     let [r, g, b, a] = rgba(color);
-    let area = Rect::new(x, y, w, h).intersect(&clip).intersect(&Rect::SCREEN);
+    let edge = pixmap.width() as i32;
+    let area = Rect::new(x, y, w, h).intersect(&clip);
     if area.is_empty() {
         return;
     }
@@ -78,7 +80,7 @@ fn blit(pixmap: &mut Pixmap, mask: &[u8], w: i32, h: i32, x: i32, y: i32, color:
             if sa == 0 {
                 continue;
             }
-            let i = ((py * SCREEN + px) * 4) as usize;
+            let i = ((py * edge + px) * 4) as usize;
             // Premultiplied source-over.
             let inv = 255 - sa;
             for (k, c) in [r, g, b].iter().enumerate() {
@@ -91,10 +93,16 @@ fn blit(pixmap: &mut Pixmap, mask: &[u8], w: i32, h: i32, x: i32, y: i32, color:
 }
 
 impl Screen {
+    pub fn new(spec: ScreenSpec) -> Screen {
+        let mut pixmap = Pixmap::new(spec.width() as u32, spec.height() as u32).expect("pixmap");
+        pixmap.fill(tiny_skia::Color::BLACK);
+        Screen { pixmap, spec }
+    }
+
     /// Paint one message.
     pub fn apply(&mut self, assets: &Assets, m: &Message) {
         for patch in &m.patches {
-            let base = patch.rect.intersect(&Rect::SCREEN);
+            let base = patch.rect.intersect(&self.spec.rect());
             if base.is_empty() {
                 continue;
             }
@@ -104,12 +112,12 @@ impl Screen {
                 self.pixmap.fill_rect(sk, &p, Transform::identity(), None);
             }
             let mut clip = base;
-            let mut mask = rect_mask(clip);
+            let mut mask = rect_mask(self.spec, clip);
             for op in &patch.ops {
                 match op {
                     WireOp::Clip(c) => {
                         clip = c.map_or(base, |c| c.intersect(&base));
-                        mask = rect_mask(clip);
+                        mask = rect_mask(self.spec, clip);
                     }
                     WireOp::Draw(op) => {
                         if clip.is_empty() {
@@ -188,17 +196,20 @@ impl Screen {
         }
     }
 
-    /// What the panel shows: RGB565-quantised, the round mask applied
+    /// What the panel shows: RGB565-quantised, a round screen's mask applied
     /// (outside the circle transparent, its edge antialiased).
     pub fn golden(&self) -> image::RgbaImage {
-        let mut circle = Mask::new(SCREEN as u32, SCREEN as u32).expect("mask");
-        let half = SCREEN as f32 / 2.0;
-        if let Some(path) = PathBuilder::from_circle(half, half, half) {
-            circle.fill_path(&path, FillRule::Winding, true, Transform::identity());
+        let (w, h) = (self.spec.width() as u32, self.spec.height() as u32);
+        let mut shape = Mask::new(w, h).expect("mask");
+        let half = w as f32 / 2.0;
+        if !self.spec.is_round() {
+            shape.data_mut().fill(255);
+        } else if let Some(path) = PathBuilder::from_circle(half, half, half) {
+            shape.fill_path(&path, FillRule::Winding, true, Transform::identity());
         }
-        let mut out = image::RgbaImage::new(SCREEN as u32, SCREEN as u32);
+        let mut out = image::RgbaImage::new(w, h);
         let data = self.pixmap.data();
-        let m = circle.data();
+        let m = shape.data();
         for (i, px) in out.pixels_mut().enumerate() {
             let (r, g, b) = (data[i * 4], data[i * 4 + 1], data[i * 4 + 2]);
             let q = rgba(crate::display::color(r, g, b, 255));

@@ -849,6 +849,11 @@ public final class SurfaceModel {
     /// contract §2: keyboard focus only, never a press)?
     public func focusVisible(_ id: String) -> Bool { interaction[id]?.focusVisible ?? false }
 
+    /// #EDE-301: is this a Row root marked `selected` (its active marker)?
+    func rowSelected(_ n: NodeInfo) -> Bool {
+        isRowRoot(n) && (n.selected || n.a11y.selected == true || n.props.flag("selected"))
+    }
+
     /// Is a node (or its owner, label parts aside) disabled?
     func isDisabled(_ index: Int) -> Bool {
         guard let n = node(index) else { return true }

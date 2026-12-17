@@ -60,7 +60,7 @@ impl Tools {
         // `StartTransientUnit` fails for a slice that is there, as the real
         // one does; `refuse-slices` fails every call.
         let busctl = format!(
-            "#!/bin/sh\ncase \"$*\" in *GetNameOwner*) exit 0;; esac\n{log}\n[ -e \"$d/refuse-slices\" ] && {{ echo 'Call failed: Access denied' >&2; exit 1; }}\nunit=$9\n{place}\nif [ \"$7\" = StartTransientUnit ]; then\n  [ -d \"$place\" ] && {{ echo \"Call failed: Unit $unit was already loaded or has a fragment file.\" >&2; exit 1; }}\n  mkdir -p \"$place\"\nfi\nexit 0\n"
+            "#!/bin/sh\ncase \"$*\" in *GetNameOwner*) exit 0;; *org.a11y.Status*) echo \"$*\" >> \"$(dirname \"$0\")/a11y\"; exit 0;; esac\n{log}\n[ -e \"$d/refuse-slices\" ] && {{ echo 'Call failed: Access denied' >&2; exit 1; }}\nunit=$9\n{place}\nif [ \"$7\" = StartTransientUnit ]; then\n  [ -d \"$place\" ] && {{ echo \"Call failed: Unit $unit was already loaded or has a fragment file.\" >&2; exit 1; }}\n  mkdir -p \"$place\"\nfi\nexit 0\n"
         );
         // `exit` (#EDE-195, in a space's runtime directory): its manager
         // exits, unless `manager-stays` is there.
@@ -262,6 +262,13 @@ fn a_launch_asks_the_persons_user_manager_for_its_slices_and_its_scope() {
         assert!(env.lines().any(|l| l == line), "{line} is not what the program has: {env}");
     }
     assert!(env.lines().any(|l| l.starts_with(&format!("DBUS_SESSION_BUS_ADDRESS={address}"))), "the space's bus: {env}");
+    // #EDE-27: accessibility was switched on at the space's bus before the
+    // program started, and the program has the toolkits' switches.
+    let a11y = std::fs::read_to_string(tools.dir.join("a11y")).unwrap();
+    assert_eq!(a11y.lines().next(), Some(format!("--address unix:path={} --timeout=5 set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true", space_dir.join("bus").display()).as_str()), "{a11y}");
+    for line in ["QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1", "ACCESSIBILITY_ENABLED=1"] {
+        assert!(env.lines().any(|l| l == line), "{line} is not what the program has: {env}");
+    }
     assert!(!std::fs::read_dir(&space_dir).unwrap().any(|entry| entry.unwrap().file_name().to_string_lossy().starts_with(".launch")), "the caller's environment is still a file");
     // One process from the spawn to the program: the launch's stages are gone.
     let cmdline = String::from_utf8_lossy(&std::fs::read(format!("/proc/{pid}/cmdline")).unwrap()).into_owned();

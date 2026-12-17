@@ -3480,7 +3480,7 @@
     {
       "name": "exponential_repositories_configure_ci",
       "title": null,
-      "description": "Switch Exponential's own CI on or off for a team repository (enabled); actionsRunners = the team's runner devices also serve its GitHub Actions (independent of enabled; runs-on: [self-hosted, exp-actions-runner]; the GitHub App needs Administration: write); requiredChecks = check names the merge train also requires (replaces the list). The member who shared the repository or a team owner. Logged as a repository.ci_configured team event.",
+      "description": "Switch Exponential's own CI on or off for a team repository (enabled); actionsRunners = the team's runner devices also serve its GitHub Actions (independent of enabled; runs-on: [self-hosted, exp-actions-runner]; the GitHub App needs Administration: write); requiredChecks = check names the merge train also requires (replaces the list); maxRunning = at most that many of its jobs run at once over all runners (0 = no cap). The member who shared the repository or a team owner. Logged as a repository.ci_configured team event.",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -3504,6 +3504,11 @@
               "minLength": 1,
               "maxLength": 255
             }
+          },
+          "maxRunning": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 64
           }
         },
         "required": [
@@ -8347,7 +8352,7 @@
     {
       "name": "exponential_repositories_write",
       "title": "Change repositories",
-      "description": "A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup; rename = a hosted one's new name. Reads: exponential_repositories. op = create{teamId, fullName, provider?, defaultBranch?, private?, installationId?, sync?} | credentials{repositoryId, boardId?} | configure_ci{repositoryId, enabled, actionsRunners?, requiredChecks?} | rerun{runId, failedOnly?} | restore{repositoryId, backupId?, force?} | sync{repositoryId, mode, url?, prune?} | rename{repositoryId, name}",
+      "description": "A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup; rename = a hosted one's new name. Reads: exponential_repositories. op = create{teamId, fullName, provider?, defaultBranch?, private?, installationId?, sync?} | credentials{repositoryId, boardId?} | configure_ci{repositoryId, enabled, actionsRunners?, requiredChecks?, maxRunning?} | rerun{runId, failedOnly?} | restore{repositoryId, backupId?, force?} | sync{repositoryId, mode, url?, prune?} | rename{repositoryId, name}",
       "annotations": {
         "title": "Change repositories",
         "readOnlyHint": false,

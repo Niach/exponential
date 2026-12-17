@@ -91,7 +91,7 @@ object ScreenshotSession {
             }
         }
 
-        val active = auth.accounts.value.firstOrNull { it.id == auth.activeAccountId.value }
+        val active = auth.accounts.value.firstOrNull { it.id == auth.defaultAccountId.value }
         if (!signedIn || active?.token == null || !active.userEmail.equals(email, ignoreCase = true)) {
             cache.delete()
             if (keepOtherAccounts) {

@@ -1,11 +1,11 @@
-# Exponential Desktop's factory Connect Exponential (#EDE-56): the switcher's and Settings' Connect
+# Exponential Desktop's factory Connect Exponential (#EDE-56): Settings' Connect
 # Exponential rows open it as an on-demand top layer surface in the middle of the screen. The person
 # names the instance (app.exponential.at by default) and signs in the way the IDE does: the browser
 # (the PKCE flow; the exponential:// callback comes back to the shell when it is the registered
 # handler) or a code (the device-code flow: the code and the page to enter it at, the shell polls).
 # The host feeds /connecting {state idle|browser|code|done|failed, code, uri, email, error}; the
 # instance is the document's own data (/connect/instance). On success the account joins accounts.json
-# (the IDE's too) and its teams join the switcher. #EDE-226: it is the one sign-in of the login, shown
+# (the IDE's too) and its teams show in Exponential (#EXP-2782: no switcher). #EDE-226: it is the one sign-in of the login, shown
 # at the first one and in Settings, exactly one account; an install that waits for approval then shows
 # so with its code (install-trust.json's waiting state, /installs).
 surface("connect", extensions={ede: {layer: "top", size: {width: 520, height: 360}, keyboard: "on-demand", onDemand: true, functions: ["set", "ede_connect", "ede_close_document"]}})
@@ -18,7 +18,7 @@ $/connecting/state = "idle"
 $/connecting/uri = ""
 $/installs/code = ""
 $/installs/waiting = false
-root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.md", padding: "$spacing.lg", width: 520, height: 360, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg"}, children=[connect_head, connect_idle, connect_browser_wait, connect_code, connect_done, connect_failed])
+root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.md", padding: "$spacing.lg", width: 520, height: 360, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[connect_head, connect_idle, connect_browser_wait, connect_code, connect_done, connect_failed])
 connect_head = Stack(direction="horizontal", gap="sm", align="center", justify="between", children=[connect_title, connect_close])
 connect_title = Heading(text="Connect Exponential", level="h3")
 connect_close = Button(label="Close", icon="ui-close", variant="ghost", size="icon", on={press: ede_close_document(name="connect")})
@@ -48,7 +48,7 @@ connect_done_waiting_state = EmptyState(icon="ui-private", title="Waiting for ap
 connect_done_waiting_code = Text(text=$/installs/code, variant="muted", align="center")
 connect_done_text = Text(text="Connected as", variant="muted")
 connect_done_email = Text(text=$/connecting/email, variant="title", lines=1)
-connect_done_hint = Text(text="Your teams are in the switcher.", variant="body")
+connect_done_hint = Text(text="Your teams are in Exponential.", variant="body")
 connect_done_close = Button(label="Done", variant="default", on={press: ede_close_document(name="connect")})
 connect_failed = Stack(direction="vertical", gap="md", children=[connect_error, connect_retry], visible=eq(a=$/connecting/state, b="failed"))
 connect_error = Alert(title="Could not connect", message=$/connecting/error, type="error")

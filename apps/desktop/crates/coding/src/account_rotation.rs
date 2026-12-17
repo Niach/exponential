@@ -49,127 +49,12 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-use crate::agent_accounts::Health;
 use crate::CodingAgent;
 
-/// One usage window: `percent` used (0–100) and when it resets (unix ms).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Window {
-    pub percent: u8,
-    pub resets_at: Option<i64>,
-}
-
-impl Window {
-    /// The percent that still COUNTS at `now_ms`: a window whose reset has
-    /// passed since it was read is open again, whatever number it quoted.
-    fn effective_percent(&self, now_ms: i64) -> u8 {
-        if self.resets_at.is_some_and(|reset| reset <= now_ms) {
-            0
-        } else {
-            self.percent
-        }
-    }
-
-    /// Spent = at 100 % with a reset still in the future (or none known).
-    fn spent(&self, now_ms: i64) -> bool {
-        self.effective_percent(now_ms) >= 100
-    }
-}
-
-/// The windows the pickers weigh: the 5-hour session, the weekly, and the
-/// model-scoped weeklies keyed by model alias (lowercased display name, the
-/// `model:<alias>` key without its prefix).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct UsageWindows {
-    pub session: Option<Window>,
-    pub weekly: Option<Window>,
-    pub model: BTreeMap<String, Window>,
-}
-
-impl UsageWindows {
-    /// The model window a run on `model` would spend, when one is reported:
-    /// exact alias first, then a window whose alias contains the model
-    /// (`fable` ↔ `fable 5.1`), else none.
-    fn model_window(&self, model: Option<&str>) -> Option<&Window> {
-        let model = model.map(str::trim).filter(|m| !m.is_empty())?.to_ascii_lowercase();
-        self.model.get(&model).or_else(|| {
-            self.model
-                .iter()
-                .find(|(alias, _)| alias.contains(&model) || model.contains(alias.as_str()))
-                .map(|(_, window)| window)
-        })
-    }
-
-    /// The window `key` names in the wall vocabulary (contract
-    /// `codingSessionBlocked.windows`): `session`, `weekly`, or `model` — the
-    /// latter being the WORST model window, since the wall names no alias.
-    fn by_key(&self, key: &str, now_ms: i64) -> Option<Window> {
-        match key {
-            "session" => self.session.clone(),
-            "weekly" => self.weekly.clone(),
-            "model" => self
-                .model
-                .values()
-                .max_by_key(|window| window.effective_percent(now_ms))
-                .cloned(),
-            _ => None,
-        }
-    }
-}
-
-/// One account profile of one agent on this device, with its usage.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProfileUsage {
-    /// A device-local profile id.
-    pub profile_id: String,
-    pub agent: CodingAgent,
-    pub signed_in: bool,
-    pub health: Health,
-    pub windows: UsageWindows,
-    /// What every surface calls the login (`accountName`: its email, else
-    /// its plan). Never a decision input.
-    pub name: String,
-}
-
-impl ProfileUsage {
-    fn eligible(&self, agent: CodingAgent) -> bool {
-        self.agent == agent && self.signed_in && self.health == Health::Ok
-    }
-
-    /// EXP-1532: PROVABLY unusable — signed out, or its grant is dead. Not
-    /// the same as `!eligible`: a login never probed (`unknown`) is not
-    /// known broken, and a launch that names it keeps it.
-    fn broken(&self) -> bool {
-        !self.signed_in || matches!(self.health, Health::SignedOut | Health::NeedsRelogin)
-    }
-
-    /// What a person calls the login.
-    fn local_name(&self) -> &str {
-        &self.name
-    }
-
-    /// The ordering key — lowest 5h percent, then weekly, then the model
-    /// window the run needs. Windows a profile does not report count as
-    /// empty.
-    fn headroom_key(&self, model: Option<&str>, now_ms: i64) -> (u8, u8, u8) {
-        let pct = |window: Option<&Window>| {
-            window.map(|w| w.effective_percent(now_ms)).unwrap_or(0)
-        };
-        (
-            pct(self.windows.session.as_ref()),
-            pct(self.windows.weekly.as_ref()),
-            pct(self.windows.model_window(model)),
-        )
-    }
-
-    /// Any window a run on `model` would spend sits at 100 % with its
-    /// reset still ahead.
-    fn spent_for(&self, model: Option<&str>, now_ms: i64) -> bool {
-        self.windows.session.as_ref().is_some_and(|w| w.spent(now_ms))
-            || self.windows.weekly.as_ref().is_some_and(|w| w.spent(now_ms))
-            || self.windows.model_window(model).is_some_and(|w| w.spent(now_ms))
-    }
-}
+pub use eagent::accounts::pick::{
+    apply_start_pick, pick_start_account, rotates, start_pick, start_pick_from, until_suffix, window_label,
+    ProfileUsage, StartPick, UsageWindows, Window,
+};
 
 /// The brake on a rotating run: no rotation before `cooldown_until` (unix
 /// ms), and at most `cap` rotations per wall.
@@ -213,12 +98,6 @@ pub const CHAIN_GRACE_MS: i64 = 10 * 60 * 1000;
 /// login on every 5-second beat either.
 pub const SWITCH_RETRY_MS: i64 = 60 * 1000;
 
-/// Whether `windows` on `agent` leave the pick to the picker at all: only
-/// claude rotates (codex keeps one login per session — interface E).
-pub fn rotates(agent: CodingAgent) -> bool {
-    agent == CodingAgent::Claude
-}
-
 /// EXP-1005 — whether THIS device handles a wall on `agent` itself (rotates
 /// the run between turns), which is what tells the server to send the owner
 /// no rate-limit notification (`setBlocked { handled }`). True only when
@@ -247,48 +126,6 @@ pub fn wall_handled_here(
         settings,
         &crate::agent_usage::profile_usage_snapshot(agent, data_dir),
     )
-}
-
-/// The account a fresh start should run on: the signed-in, healthy profile
-/// of `agent` with the MOST HEADROOM — lowest session (5h) percent, then
-/// weekly, then the `model` window — skipping any profile whose window sits
-/// at 100 % with a reset still in the future. `None` = keep the launch's own
-/// account (no eligible profile at all).
-///
-/// Ties keep the listing order, so a caller that lists the launch's own
-/// account first keeps it unless another login has STRICTLY more headroom.
-pub fn pick_start_account(
-    profiles: &[ProfileUsage],
-    agent: CodingAgent,
-    model: Option<&str>,
-    now_ms: i64,
-) -> Option<String> {
-    if !rotates(agent) {
-        return None;
-    }
-    profiles
-        .iter()
-        .filter(|profile| profile.eligible(agent) && !profile.spent_for(model, now_ms))
-        .min_by_key(|profile| profile.headroom_key(model, now_ms))
-        .map(|profile| profile.profile_id.clone())
-}
-
-/// EXP-1669: [`pick_start_account`]'s fallback for a launch whose own login
-/// is broken or spent: any signed-in login of `agent` not PROVABLY broken
-/// (health `ok` or `unknown`) and not spent, most headroom first.
-fn pick_open_account(
-    profiles: &[ProfileUsage],
-    agent: CodingAgent,
-    model: Option<&str>,
-    now_ms: i64,
-) -> Option<String> {
-    profiles
-        .iter()
-        .filter(|profile| {
-            profile.agent == agent && !profile.broken() && !profile.spent_for(model, now_ms)
-        })
-        .min_by_key(|profile| profile.headroom_key(model, now_ms))
-        .map(|profile| profile.profile_id.clone())
 }
 
 /// The profile a run of `agent` (on `model`) that hit `window_hit` on
@@ -405,178 +242,6 @@ pub fn weigh_live_runs(
         });
     }
     profiles
-}
-
-/// What the start pick changed, for the log line and the run note.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StartPick {
-    /// The profile the launch named.
-    pub from: String,
-    /// The profile it runs on instead.
-    pub to: String,
-    pub to_name: String,
-    /// One sentence: which account, why (the log line and the run note).
-    pub message: String,
-}
-
-impl StartPick {
-    /// The line the RUN carries (prefixed to its seed prompt, so the hop is
-    /// visible in the transcript and the agent knows nothing else changed).
-    pub fn run_note(&self) -> String {
-        format!("Note: Exponential moved this session to another account before it started — {}.", self.message)
-    }
-}
-
-/// The pick for a launch on `agent`/`model` whose options name `account`
-/// (`None` = unpinned), off the usage cache. `None` = the launch's
-/// own account stands: rotation is off, the agent never rotates, no
-/// eligible profile has more headroom, or the launch's account IS the pick.
-///
-/// EXP-1107 (owner decision): a PINNED launch — `account` names a profile:
-/// the composer's pick, the last used login or a trigger's account
-/// — keeps it unless that login is WALLED (spent on a
-/// window the run would draw on); "less headroom" never overrides a person's
-/// choice. Only an unpinned launch (`None`, or [`start_pick_from`] told so)
-/// goes to the most headroom.
-///
-/// The launch's own account is listed FIRST, so a tie keeps it.
-pub fn start_pick(
-    profiles: &[ProfileUsage],
-    auto_rotate: bool,
-    agent: CodingAgent,
-    model: Option<&str>,
-    account: Option<&str>,
-    now_ms: i64,
-) -> Option<StartPick> {
-    let pinned = !crate::agent_profiles::is_unpinned(account);
-    start_pick_from(profiles, auto_rotate, agent, model, account, pinned, now_ms)
-}
-
-/// [`start_pick`] with the pin said outright: `pinned = false` starts from
-/// `account` but still goes to the most headroom.
-pub fn start_pick_from(
-    profiles: &[ProfileUsage],
-    auto_rotate: bool,
-    agent: CodingAgent,
-    model: Option<&str>,
-    account: Option<&str>,
-    pinned: bool,
-    now_ms: i64,
-) -> Option<StartPick> {
-    if !rotates(agent) {
-        return None;
-    }
-    let from = crate::agent_profiles::profile_id(account);
-    // EXP-1532: a launch bound for a BROKEN login moves off it whatever the
-    // pin or the rotation toggle say — keeping it only fails the start.
-    // EXP-1669: so does one bound for a SPENT login (a window the run draws
-    // on at 100 % until its reset): started there it walls before its first
-    // word, and the rotation that would rescue it may be switched off.
-    let own_stuck = profiles.iter().any(|profile| {
-        profile.profile_id == from && (profile.broken() || profile.spent_for(model, now_ms))
-    });
-    if !auto_rotate && !own_stuck {
-        return None;
-    }
-    let mut ordered: Vec<&ProfileUsage> = profiles.iter().collect();
-    ordered.sort_by_key(|profile| profile.profile_id != from);
-    let ordered: Vec<ProfileUsage> = ordered.into_iter().cloned().collect();
-    // EXP-1669: off a stuck login, a sibling whose health was merely never
-    // judged (`unknown`, not provably broken) with room left beats staying.
-    let to = pick_start_account(&ordered, agent, model, now_ms)
-        .or_else(|| own_stuck.then(|| pick_open_account(&ordered, agent, model, now_ms)).flatten())?;
-    if to == from {
-        return None;
-    }
-    let target = ordered.iter().find(|profile| profile.profile_id == to)?;
-    // A launch account the usage cache does not list (a login past
-    // MAX_USAGE_PROFILES, an API-key login that is never monitored) is not
-    // known to be walled: the launch keeps it rather than blaming a sign-in.
-    let own = ordered.iter().find(|profile| profile.profile_id == from)?;
-    if pinned && !own_stuck {
-        return None;
-    }
-    let reason = if own.broken() {
-        format!("{} is signed out", own.name)
-    } else if own.spent_for(model, now_ms) {
-        let (key, window) = spent_window(own, model, now_ms);
-        format!(
-            "{} hit its {} limit{}",
-            own.name,
-            window_label(key),
-            until_suffix(window.and_then(|w| w.resets_at))
-        )
-    } else {
-        format!("{} has less headroom", own.name)
-    };
-    let message = format!("Starting on {} — {reason}", target.name);
-    Some(StartPick {
-        from,
-        to: to.clone(),
-        to_name: target.name.clone(),
-        message,
-    })
-}
-
-/// Apply [`start_pick`] to a launch: rewrite `account` in place and hand
-/// back what changed. The ONE call `coding::prepare` makes for every fresh
-/// issue, batch and action launch on the device. An account the launch
-/// named explicitly (a composer, device-default or trigger pick) is kept unless it is walled (EXP-1107, see [`start_pick`]);
-/// `named = false` leaves it unpinned.
-pub fn apply_start_pick(
-    account: &mut Option<String>,
-    named: bool,
-    profiles: &[ProfileUsage],
-    auto_rotate: bool,
-    agent: CodingAgent,
-    model: Option<&str>,
-    now_ms: i64,
-) -> Option<StartPick> {
-    let pinned = named && !crate::agent_profiles::is_unpinned(account.as_deref());
-    let pick =
-        start_pick_from(profiles, auto_rotate, agent, model, account.as_deref(), pinned, now_ms)?;
-    *account = Some(pick.to.clone());
-    Some(pick)
-}
-
-fn spent_window<'a>(
-    profile: &'a ProfileUsage,
-    model: Option<&str>,
-    now_ms: i64,
-) -> (&'static str, Option<&'a Window>) {
-    if profile.windows.session.as_ref().is_some_and(|w| w.spent(now_ms)) {
-        ("session", profile.windows.session.as_ref())
-    } else if profile.windows.weekly.as_ref().is_some_and(|w| w.spent(now_ms)) {
-        ("weekly", profile.windows.weekly.as_ref())
-    } else {
-        ("model", profile.windows.model_window(model))
-    }
-}
-
-/// The wall vocabulary as a person reads it.
-pub fn window_label(key: &str) -> &'static str {
-    match key {
-        "session" => "5h",
-        "weekly" => "weekly",
-        "model" => "model",
-        _ => "usage",
-    }
-}
-
-/// ` (resets 23:10)` in local time, or nothing when the reset is unknown.
-pub fn until_suffix(resets_at_ms: Option<i64>) -> String {
-    resets_at_ms
-        .and_then(local_hhmm)
-        .map(|at| format!(" (resets {at})"))
-        .unwrap_or_default()
-}
-
-fn local_hhmm(unix_ms: i64) -> Option<String> {
-    use chrono::TimeZone as _;
-    chrono::Local
-        .timestamp_millis_opt(unix_ms)
-        .single()
-        .map(|at| at.format("%H:%M").to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -1179,6 +844,7 @@ const UNNAMED_ACCOUNT: &str = "another account";
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_accounts::Health;
 
     const NOW: i64 = 1_000_000;
 

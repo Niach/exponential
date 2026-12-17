@@ -165,6 +165,9 @@ struct ComposerTeamFilterSelect: View {
         let id: String
         let name: String
         var image: String?
+        /// #EXP-2782: another signed-in server's team lists under its
+        /// server's name (nil = the composer's own `Teams`).
+        var section: String?
     }
 
     let teams: [Team]
@@ -172,6 +175,9 @@ struct ComposerTeamFilterSelect: View {
     var open: Binding<Bool>?
     var hideTrigger = false
     var maxWidth: CGFloat = 150
+    /// #EXP-2782: takes the picked row itself (a team of another server
+    /// moves the composer); nil = `teamFilterPick` here.
+    var onPick: ((String) -> Void)?
     let onChange: (NewComposer.TeamFilter) -> Void
 
     private var current: [String] {
@@ -185,7 +191,7 @@ struct ComposerTeamFilterSelect: View {
             options: [ComposerFieldSelect.Option(label: NewComposer.Copy.allTeams, value: NewComposer.allTeamsValue)]
                 + teams.map { team in
                     ComposerFieldSelect.Option(
-                        label: team.name, value: team.id, image: team.image, section: NewComposer.Copy.teams
+                        label: team.name, value: team.id, image: team.image, section: team.section ?? NewComposer.Copy.teams
                     )
                 },
             value: current.joined(separator: ","),
@@ -204,6 +210,7 @@ struct ComposerTeamFilterSelect: View {
                 ? NewComposer.allTeamsValue
                 : toggled.first { $0 != NewComposer.allTeamsValue }
             guard let pick else { return }
+            if let onPick { return onPick(pick) }
             let updated = NewComposer.teamFilterPick(filter, pick: pick, teamIds: teams.map(\.id))
             if updated != filter { onChange(updated) }
         }

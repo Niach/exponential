@@ -66,7 +66,7 @@ final class MyIssuesViewModel {
     func startObserving() {
         stopObserving() // restartable: the view re-arms on every appear
         guard let pool = try? db.pool(forAccountId: accountId) else { return }
-        guard let userId = auth.userId else { return }
+        guard let userId = auth.userId(forAccountId: accountId) else { return }
 
         let syncedObservation = ValueObservation.tracking { db in
             try ElectricOffset.fetchOne(db, key: "issues")?.isLive ?? false
@@ -237,7 +237,7 @@ final class MyIssuesViewModel {
         let groups = CrossTeamStatusGroups.groups(
             issues: boardId.map { id in
                 Chats.boardMineIssues(
-                    issues, boardId: id, me: auth.userId,
+                    issues, boardId: id, me: auth.userId(forAccountId: accountId),
                     boardIdOf: \.boardId, assigneeIdOf: \.assigneeId
                 )
             } ?? [],

@@ -24,10 +24,15 @@
 //! `engine::run_scope`, `api::atomic_file`, `terminal::process`, …) re-export
 //! these modules, so no caller changed.
 
+// #EXP-2806: Exponential's agent account store (logins, usage, the start
+// pick), out of `coding`.
+pub mod accounts;
 pub mod atomic_config;
 pub mod atomic_file;
 // #EXP-1892: which writers a full disk refuses (the doctor's Disk writes row).
 pub mod disk_health;
+/// #EXP-2820: agent-side spawns on macOS start with responsibility disclaimed.
+pub mod disclaim;
 // EXP-1426 part 4c: the claude transcript locator (out of `coding::launcher`).
 pub mod claude_transcript;
 // EXP-1794: one conversation store for every claude login (links + migration).
@@ -59,6 +64,8 @@ pub mod git_command;
 // VAPP-264: `AgentProvider`, one way to start a run above the spawn seams
 // (`AcpAgent`, `LocalModel` behind `local-model`, `RemoteSession`).
 pub mod provider;
+/// #EXP-2805: which run a local process belongs to, by its ancestry.
+pub mod run_peers;
 /// NEW-17: each agent run in its own systemd scope on Linux.
 pub mod run_scope;
 // EXP-1426 part 4c: live rate-limit windows + their registry (`coding::agent_usage`).

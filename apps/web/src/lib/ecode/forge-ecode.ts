@@ -172,6 +172,9 @@ function refuse(reason: ForgeReason, message: string = reason): never {
 }
 
 /** The ecode capabilities (contract `capability.byProvider`). */
+/** The file lists kept per forge: every live PR's pair, with room. */
+const FILES_AT_MAX = 512
+
 export const ECODE_CAPABILITIES = capabilityValues.filter((c) => supports(`ecode`, c))
 
 /** Would basing a PR with head `head` on `base` close a loop of live PRs? */
@@ -246,8 +249,29 @@ export function createEcodeForge(host: EcodeHost): Forge {
     return sha
   }
 
-  async function filesBetween(repo: ForgeRepo, base: string, head: string): Promise<ForgeFile[]> {
-    return unwrap(await host.job(repo, { op: `files`, base, head })).files
+  // The files between two commits never change: ONE device job per pair
+  // (a push or a landing makes a new one). The merge train asks for every
+  // live PR's files on each pass (the picture rule, a red run's suspects):
+  // a job per PR per tick queued hundreds on the one device and starved
+  // the pass that composes the next train.
+  const filesAt = new Map<string, Promise<ForgeFile[]>>()
+  function filesBetween(repo: ForgeRepo, base: string, head: string): Promise<ForgeFile[]> {
+    const key = `${repo.id}:${base}:${head}`
+    const hit = filesAt.get(key)
+    if (hit) {
+      // Most recently used last: the oldest pair goes first.
+      filesAt.delete(key)
+      filesAt.set(key, hit)
+      return hit
+    }
+    const listed = host.job(repo, { op: `files`, base, head }).then((outcome) => unwrap(outcome).files)
+    // A failed job is asked again on the next pass.
+    listed.catch(() => {
+      if (filesAt.get(key) === listed) filesAt.delete(key)
+    })
+    filesAt.set(key, listed)
+    if (filesAt.size > FILES_AT_MAX) filesAt.delete(filesAt.keys().next().value!)
+    return listed
   }
 
   const forge: Forge = {

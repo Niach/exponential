@@ -30,8 +30,12 @@
 //! - **Recorded tests** ([`conformance`]) and **MCP tools** (`mcp`, feature
 //!   `mcp`: emcp's `ToolProvider`).
 //!
-//! The GUI wrapper's `ui` port, `locators` and `dialogs` are epilot-wrap's;
-//! this runtime refuses them (`guiReserved`).
+//! - **The `ui` port** (a GUI wrapper's): this crate checks its blocks
+//!   (`app`, `locators`, `dialogs`; [`body::UiSpec`]), hands the script
+//!   typed [`engine::Locator`]s for declared names only, and serves the
+//!   read functions through the [`ports::Ui`] trait, which epilot-wrap
+//!   implements over the accessibility tree. READ OPS ONLY in this round;
+//!   agents get them only until #EXP-2791.
 
 pub mod body;
 pub mod conformance;
@@ -50,7 +54,7 @@ pub mod rpc;
 pub mod worker;
 
 pub use body::{Op, OpClass, Port, PortScope, Refusal, Spec};
-pub use error::{ErrorKind, Failure, FailureKind, HostError};
+pub use error::{ErrorKind, Failure, FailureKind, HostError, SeenNode, UiCode, UiFailure};
 pub use instance::{CallResult, Grants, Instance, Step};
 pub use limits::Limits;
 pub use package::{load, load_dir, LoadOptions, Provider};

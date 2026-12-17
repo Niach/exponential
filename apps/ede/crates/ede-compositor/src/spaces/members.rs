@@ -111,7 +111,7 @@ impl Ede {
 }
 
 /// The process ids in `/proc` that run as this user.
-fn this_users_processes() -> Vec<u32> {
+pub(super) fn this_users_processes() -> Vec<u32> {
     use std::os::unix::fs::MetadataExt;
     let uid = smithay::reexports::rustix::process::getuid().as_raw();
     let Ok(entries) = std::fs::read_dir("/proc") else { return Vec::new() };

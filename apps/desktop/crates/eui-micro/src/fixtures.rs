@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Map, Value};
 
 use crate::assets::Assets;
-use crate::{cbor, wire, MicroSurface};
+use crate::{cbor, wire, MicroSurface, ScreenSpec};
 
 /// The repository root (from this crate's manifest dir).
 pub fn repo_root() -> PathBuf {
@@ -21,9 +21,19 @@ pub fn specimens(root: &Path) -> Vec<Value> {
     raw["specimens"].as_array().cloned().unwrap_or_default()
 }
 
-/// A screen showing `node` (a NestedNode).
+/// The screens the fixtures cover: each with what its file names end in.
+pub fn screens() -> [(ScreenSpec, &'static str); 2] {
+    [(ScreenSpec::DEFAULT, ""), (ScreenSpec::new(368, 448, false).expect("screen"), "-368x448")]
+}
+
+/// A default screen showing `node` (a NestedNode).
 pub fn screen(assets: &'static Assets, node: &Value) -> MicroSurface {
+    screen_at(assets, ScreenSpec::DEFAULT, node)
+}
+
+pub fn screen_at(assets: &'static Assets, spec: ScreenSpec, node: &Value) -> MicroSurface {
     let mut s = MicroSurface::new(assets);
+    s.set_screen(spec);
     let tree: eui_core::types::NestedNode = serde_json::from_value(node.clone()).expect("node");
     let outcome = s.surface_mut().set_nested(tree);
     assert!(outcome.issues.is_empty(), "issues: {:?}", outcome.issues);
@@ -82,12 +92,12 @@ fn diagnostic(v: &cbor::Value) -> Value {
 
 /// Replay one vector case: per step its messages (hex) and, decoded, the
 /// patches' rectangles.
-pub fn run_case(root: &Path, assets: &'static Assets, case: &Value) -> Vec<Value> {
+pub fn run_case(root: &Path, assets: &'static Assets, spec: ScreenSpec, case: &Value) -> Vec<Value> {
     let node = match case.get("specimen").and_then(Value::as_str) {
         Some(id) => specimens(root).into_iter().find(|s| s["id"] == id).map(|s| s["node"].clone()).unwrap_or_else(|| panic!("no specimen {id}")),
         None => case["node"].clone(),
     };
-    let mut s = screen(assets, &node);
+    let mut s = screen_at(assets, spec, &node);
     if let Some(limit) = case.get("limit").and_then(Value::as_u64) {
         s.set_max_message(limit as usize);
     }

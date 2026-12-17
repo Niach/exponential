@@ -94,6 +94,20 @@ pub fn grant(session_id: &str, label: &str, upstreams: Vec<Upstream>, direct_onl
     Ok(Grant { url: host.server.url().to_string(), token: host.server.grant(&id, label).into() })
 }
 
+/// #EXP-2805: [`grant`] made LOCAL ([`crate::local`]): `url` is the host's
+/// `unix:<socket>`; the run's config names [`crate::local::run_endpoint`],
+/// which only its own process tree reaches; the token is the host's alone and the
+/// loopback listener refuses it. For a run whose scripts may reach the
+/// screen (an unsandboxed one): its code-mode token no longer rides the
+/// agent's environment.
+pub fn grant_local(session_id: &str, label: &str, upstreams: Vec<Upstream>, direct_only: Vec<String>) -> Result<Grant, String> {
+    let id = crate::SessionId::new(session_id).map_err(|err| err.to_string())?;
+    let host = host()?;
+    let url = host.server.local_url()?;
+    host.hub.admit(session_id, label, upstreams, direct_only);
+    Ok(Grant { url, token: host.server.grant_local(&id, label).into() })
+}
+
 /// #EXP-2285: give the admitted run `session_id` the built-ins
 /// (`tools.local.*`) over `scope`, its worktree and shell. Before the
 /// agent starts: a catalog the run already loaded is reloaded with them.

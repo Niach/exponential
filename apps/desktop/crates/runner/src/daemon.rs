@@ -405,6 +405,8 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     // #EXP-1618: the device's background pusher: every session branch and
     // its uncommitted work reach origin while the run goes on.
     coding::auto_push::ensure_started(&ctx.data_dir);
+    // #EXP-2833: a session whose snapshots stay local is told so.
+    coding::auto_push::set_notice_sink(ctx.work());
 
     let device_id = ctx.device_id();
     ctx.backend.set_device_id(&device_id);
@@ -1459,9 +1461,14 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                 && members.as_ref().is_none_or(|members| members.none_up())
                 && lock_sessions(&sessions).iter().all(|live| live.session.is_done())
         });
-        // #EXP-2174: while an update waits, the CI runner takes no new job;
-        // the running ones hold the restart (at most to their timeout).
-        ci_runner_for(&ctx).set_draining(pending_update.is_some());
+        // #EXP-2174: the running CI jobs hold the restart (at most to their
+        // timeout). #EXP-2796: the runner stops taking new ones only once the
+        // sessions would let the restart go (now or draining), as the app
+        // does (#EXP-2465): an update waiting on busy sessions no longer
+        // stops the team's CI for the whole wait.
+        if pending_update.is_none() {
+            ci_runner_for(&ctx).set_draining(false);
+        }
         if let Some(PendingUpdate { trigger, since }) = pending_update {
             // EXP-1489: every live session paused between turns, the cap
             // reached, or an immediate trigger: install, and on a new build
@@ -1491,7 +1498,9 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                     updater_busy || starting,
                 );
                 seen.ci_left = ci_runner::hold_left(now);
-                updater::restart::decide(&seen, rested, now.saturating_duration_since(since))
+                let waited = now.saturating_duration_since(since);
+                ci_runner_for(&ctx).set_draining(updater::restart::ci_drains(&seen, rested, waited));
+                updater::restart::decide(&seen, rested, waited)
             };
             // #EXP-2144: turns are held for an update that is there, never
             // for a check that finds nothing.

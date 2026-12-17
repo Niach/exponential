@@ -1,7 +1,7 @@
 import { kindIcon } from "@exp/domain-contract/cloud-device"
 import { useRef, useState, type ReactNode } from "react"
 import { SESSIONS_SEND_TEXT_MAX } from "@exp/db-schema/domain"
-import { NEW_COMPOSER, teamFilterLabel, type ComposerPresentation, type ComposerTab } from "@exp/domain-contract/new-composer"
+import { NEW_COMPOSER, teamFilterLabel, teamFilterShown, type ComposerPresentation, type ComposerTab } from "@exp/domain-contract/new-composer"
 import {
   Button,
   ComposerSubmit,
@@ -112,6 +112,8 @@ export function NewComposer({
   const phone = presentation === `fullscreen` || presentation === `sheet`
   const [teamsOpen, setTeamsOpen] = useState(false)
   const issueTab = target.kind === `issue`
+  // #EXP-2782: no team scope on an agent tab (the Assistant: every team).
+  const showTeamFilter = teamFilterShown({ kind: target.kind, teamCount: model.teams.length })
   const busy = model.busy
   const pendingShown = useDelayedFlag(busy)
   const all = [...tabs.visible, ...tabs.overflow]
@@ -207,7 +209,7 @@ export function NewComposer({
       />
       {!phone && (
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          {model.teams.length > 1 && <TeamFilter model={model} />}
+          {showTeamFilter && <TeamFilter model={model} />}
           {presentation !== `inline` && (
             <>
               <ComposerTool
@@ -382,13 +384,13 @@ export function NewComposer({
               }}
               onAttach={(choice) => toolsRef.current?.attach(choice)}
               team={
-                phone && model.teams.length > 1
+                phone && showTeamFilter
                   ? { value: teamFilterLabel(model.teamFilter, model.teams), onOpen: () => setTeamsOpen(true) }
                   : undefined
               }
             />
           </span>
-          {phone && model.teams.length > 1 && <TeamFilter model={model} sheet={{ open: teamsOpen, onOpenChange: setTeamsOpen }} />}
+          {phone && showTeamFilter && <TeamFilter model={model} sheet={{ open: teamsOpen, onOpenChange: setTeamsOpen }} />}
           <ComposerInlineTools ref={toolsRef} onFiles={addFiles} />
           {action}
         </div>

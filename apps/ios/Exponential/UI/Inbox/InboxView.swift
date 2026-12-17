@@ -20,8 +20,38 @@ struct InboxListContent: View {
     @Environment(\.accountId) private var accountId
     @Environment(\.pushRoute) private var pushRoute
     let viewModel: InboxViewModel
+    /// #EXP-2782: the other signed-in servers' inboxes, whose rows follow
+    /// this account's (every server together; a row opens in its own account).
+    var others: [InboxViewModel] = []
+    /// #EXP-2782: another server's block inside the list: its name over its
+    /// rows, nothing while it has none.
+    var embedded = false
 
     var body: some View {
+        if embedded {
+            if !viewModel.entries.isEmpty {
+                VStack(spacing: 0) {
+                    ServerSectionHeader(accountId: accountId)
+                    rows
+                }
+            }
+        } else if others.isEmpty || viewModel.entries.isEmpty && !viewModel.notificationsSynced {
+            single
+        } else {
+            ScrollView {
+                VStack(spacing: 0) {
+                    rows
+                    ForEach(others, id: \.accountId) { other in
+                        InboxListContent(viewModel: other, embedded: true).accountScope(other.accountId)
+                    }
+                }
+                .padding()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var single: some View {
         if viewModel.entries.isEmpty, !viewModel.notificationsSynced {
             // EXP-1275 (D8): the first load is skeleton rows.
             SkeletonRows()
@@ -33,6 +63,16 @@ struct InboxListContent: View {
                 .frame(maxHeight: .infinity)
         } else {
             ScrollView {
+                rows
+                    .padding()
+            }
+            // Clearance for the floating tab bar (EXP-36) — the last
+            // row was fully hidden under it before.
+        }
+    }
+
+    /// The account's rows.
+    private var rows: some View {
                 // EXP-818: the inbox is a TABLE — flat rows with no gap
                 // (`.flatRow()`), the way web's and the IDE's inbox read.
                 LazyVStack(spacing: 0) {
@@ -65,11 +105,6 @@ struct InboxListContent: View {
                         }
                     }
                 }
-                .padding()
-            }
-            // Clearance for the floating tab bar (EXP-36) — the last
-            // row was fully hidden under it before.
-        }
     }
 
     /// #EXP-1456 (inbox-route.json): an issue-less row's tap marks it read

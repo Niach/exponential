@@ -274,8 +274,9 @@ struct AgentSessionView: View {
     /// #EXP-2443 (waits.json): THE "Waiting on" view's live subjects, its
     /// search and Show more, the optimistic stops.
     @State var waits = SessionWaitsModel()
-    /// #EXP-1715: the Teams pick (nil = every team), seeded from the root's
-    /// synced `scope_team_ids` and re-seeded when another client moves it.
+    /// #EXP-2122: a plain root's Teams pick, seeded from the root's synced
+    /// `scope_team_ids` and re-seeded when another client moves it (#EXP-2782:
+    /// never the Assistant's).
     @State var teamsDraft = AgentSettings.TeamsPickDraft()
     var teamsPicked: [String]? { teamsDraft.picked(stored: model?.session?.scopeTeamIds ?? session.scopeTeamIds) }
     /// #EXP-1793: the MCP servers for an agent chat's "+" MCP servers page
@@ -683,7 +684,10 @@ struct AgentSessionView: View {
     var chatTeamIds: [String] {
         guard let teamState else { return [session.teamId] }
         let root = transcriptRows?.root ?? (session.parentId == nil ? model?.session ?? session : nil)
-        let picked = teamsPick != nil ? teamsPicked : root?.scopeTeamIds
+        // #EXP-2782: the Assistant has no team scope: every team, never
+        // its root's `scope_team_ids`.
+        let assistant = transcriptRows?.agent?.isAssistant == true
+        let picked = assistant ? nil : teamsPick != nil ? teamsPicked : root?.scopeTeamIds
         return teamState.chatTeamIds(ownTeamId: session.teamId, pickedTeamIds: picked)
     }
 
@@ -748,7 +752,7 @@ extension AppDependencies {
             AgentSessionModel(
                 accountId: accountId,
                 session: session,
-                currentUserId: auth.userId,
+                currentUserId: auth.userId(forAccountId: accountId),
                 // #EXP-1956: the install's api, the one holding the sealer
                 // (a fresh `SessionsApi` sends in clear).
                 sessionsApi: sessionsApi,

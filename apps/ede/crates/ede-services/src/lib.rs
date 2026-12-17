@@ -20,6 +20,14 @@
 //!   #EDE-172: it is not started and mints no bearer over a socket until
 //!   agents reach it through a relay of their own.
 //!
+//! #EDE-316: a domain may be the person's alone ([`Service::person_only`],
+//! today `secrets`): it exists only in the daemon the compositor runs
+//! ([`domains::served`], never in the command line's or the units'
+//! registry), answers only connections the compositor handed over marked
+//! as the person's (asked by the shell it started itself, known by its
+//! connection: `Handed::person`), its `services.changed` events go to those
+//! alone, and the MCP face lists none of it ([`mcp::tools`]).
+//!
 //! Behaviour follows what Cinnamon's applets and settings do with the same
 //! daemons; no code is shared with them. `tests/tools.rs` pins the tool list
 //! (`exponential-services tools`): a new field or action lands there too.
@@ -74,7 +82,26 @@ pub trait Service: Send + Sync {
     fn watches(&self) -> Vec<Watch> {
         Vec::new()
     }
+    /// #EDE-316: only the person may read or act on this domain: the
+    /// connections the compositor handed over marked as the shell's own
+    /// (`Handed::person`). It is never an MCP tool ([`mcp::tools`]), no
+    /// other connection gets its snapshot, its actions or its events.
+    fn person_only(&self) -> bool {
+        false
+    }
 }
+
+/// #EDE-316: the person-only domains by name ([`Service::person_only`]),
+/// for a client that must keep them apart without asking (the shell keeps
+/// them off the feed every document binds). A test holds it to the served
+/// domains.
+pub const PERSON_ONLY: &[&str] = &["secrets"];
+
+/// The session of the compositor's root grant (its `ROOT_SESSION`). Not
+/// the person's mark (#EDE-316): a consented `exponential-ctl` and a
+/// `control.toml` binary hold it too; the compositor marks the shell's own
+/// connections (`Handed::person`).
+pub const SHELL_SESSION: &str = "exponential-shell";
 
 /// #EXP-2555: one bus match rule a domain is nudged by ([`Service::watches`]).
 #[derive(Clone, Debug, PartialEq)]
@@ -205,9 +232,42 @@ impl Registry {
         self.snapshots.lock().unwrap_or_else(|p| p.into_inner()).get(name).cloned()
     }
 
-    /// Runs `action` of `domain` for a caller holding `held` capabilities.
+    /// #EDE-316: whether `name` is the person's alone ([`Service::person_only`]).
+    pub fn person_only(&self, name: &str) -> bool {
+        self.service(name).is_some_and(|s| s.person_only())
+    }
+
+    /// The domains a caller sees: a person-only one only for the person.
+    pub fn names_for(&self, person: bool) -> Vec<&'static str> {
+        self.services.iter().filter(|s| person || !s.person_only()).map(|s| s.name()).collect()
+    }
+
+    /// A fresh snapshot of `name` for a caller who is the person or not; a
+    /// person-only domain refuses everyone else.
+    pub fn snapshot_as(&self, name: &str, person: bool) -> Result<Value, CallError> {
+        let s = self.service(name).ok_or_else(|| CallError::Unknown(format!("no domain {name}")))?;
+        if s.person_only() && !person {
+            tracing::warn!(domain = name, "refused a snapshot: not the shell's connection");
+            return Err(CallError::NotPerson);
+        }
+        Ok(s.snapshot())
+    }
+
+    /// Runs `action` of `domain` for a caller holding `held` capabilities
+    /// who is not the person (a person-only domain refuses it).
     pub fn call(&self, domain: &str, action: &str, args: &Value, held: &[Capability]) -> Result<Value, CallError> {
+        self.call_as(domain, action, args, held, false)
+    }
+
+    /// [`Registry::call`] for a caller who is the person (`person`: the
+    /// compositor marked the connection as the shell's own) or not.
+    pub fn call_as(&self, domain: &str, action: &str, args: &Value, held: &[Capability], person: bool) -> Result<Value, CallError> {
         let s = self.service(domain).ok_or_else(|| CallError::Unknown(format!("no domain {domain}")))?;
+        if s.person_only() && !person {
+            // The action's name only: never its arguments.
+            tracing::warn!(domain, action, "refused a call: not the shell's connection");
+            return Err(CallError::NotPerson);
+        }
         let spec = s.actions().into_iter().find(|a| a.name == action).ok_or_else(|| CallError::Unknown(format!("{domain} has no action {action}")))?;
         if let Some(cap) = spec.capability {
             if !held.contains(&cap) {
@@ -231,6 +291,8 @@ pub enum CallError {
     Denied(Capability),
     Invalid(String),
     Failed(String),
+    /// #EDE-316: a person-only domain, asked by someone else.
+    NotPerson,
 }
 
 impl std::fmt::Display for CallError {
@@ -238,6 +300,7 @@ impl std::fmt::Display for CallError {
         match self {
             CallError::Unknown(m) | CallError::Invalid(m) | CallError::Failed(m) => f.write_str(m),
             CallError::Denied(c) => write!(f, "needs the {} capability", c.as_str()),
+            CallError::NotPerson => f.write_str("only the person's own connection (the shell's) may use this domain"),
         }
     }
 }

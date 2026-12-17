@@ -22,6 +22,8 @@ fi
 
 mkdir -p "$DEST" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs/exponential"
 install -m 755 "$(dirname "$0")/disk-keeper.sh" "$DEST/disk-keeper.sh"
+# Step 0's sweep of the lanes' own targets (lane.sh --own-target).
+install -m 755 "$(dirname "$0")/../../../scripts/lanes/own-target.sh" "$DEST/own-target.sh"
 
 cat > "$PLIST" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

@@ -174,6 +174,25 @@ final class NewComposerTests: XCTestCase {
         }
     }
 
+    // #EXP-2782: the filter shows only on the issue and device tabs, with
+    // more than one team.
+    func testTeamFilterShown() throws {
+        let entries = try cases("teamFilterShownCases")
+        XCTAssertFalse(entries.isEmpty)
+        for entry in entries {
+            let name = entry["name"] as? String ?? "?"
+            let input = try XCTUnwrap(entry["input"] as? [String: Any], name)
+            XCTAssertEqual(
+                NewComposer.teamFilterShown(
+                    kind: try XCTUnwrap(NewComposer.TabKind(rawValue: input["kind"] as? String ?? ""), name),
+                    teamCount: try XCTUnwrap(input["teamCount"] as? Int, name)
+                ),
+                try XCTUnwrap(entry["expected"] as? Bool, name),
+                name
+            )
+        }
+    }
+
     func testDismiss() throws {
         for entry in try cases("dismissCases") {
             let name = entry["name"] as? String ?? "?"

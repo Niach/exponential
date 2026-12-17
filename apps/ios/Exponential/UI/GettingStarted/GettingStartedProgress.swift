@@ -91,7 +91,7 @@ final class GettingStartedProgress {
         recompute()
 
         guard let pool = try? deps.db.pool(forAccountId: accountId) else { return }
-        let userId = deps.auth.userId
+        let userId = deps.auth.userId(forAccountId: accountId)
         boundAccountId = accountId
         boundTeamId = teamId
         integrationsApi = deps.integrationsApi

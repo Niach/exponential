@@ -24,7 +24,7 @@ pub mod colour {
     pub const FOREGROUND: Rgba = [250, 250, 250, 255];
     pub const MUTED_FOREGROUND: Rgba = [161, 161, 161, 255];
     pub const DESTRUCTIVE: Rgba = [255, 100, 103, 255];
-    pub const RING: Rgba = [115, 115, 115, 255];
+    pub const RING: Rgba = [161, 161, 170, 255];
     /// `border` is white at 10 % over the card.
     pub const BORDER_ON_CARD: Rgba = [46, 46, 46, 255];
 }

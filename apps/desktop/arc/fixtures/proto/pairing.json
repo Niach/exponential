@@ -1,0 +1,67 @@
+{
+  "description": "Scan to connect (#ARC-18, amendments 11). link = https://agentremotecontrols.com/a#1 + unpadded base64url(ed25519_pk[32] || secret[16]); name = \"ARC-\" + uppercase hex of ed25519_pk[0..2]; tag = BLAKE2b-512(secret)[0..4], advertised as 128-bit service data on the ARC service UUID. proof = keyed BLAKE2b, 32-byte output, key = secret, message = the handshake hash of handshake.json; pair_plaintext = 0x12 | proof; pair_sealed = it sealed under handshake.json's k2 at counter 0 (the phone's first transport message). `invalid` links must be refused; `lenient` ones parse to links[0].",
+  "invalid": [
+    {
+      "link": "https://example.com/a#1A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbiAgYKDhIWGh4iJiouMjY6P",
+      "name": "other host"
+    },
+    {
+      "link": "https://agentremotecontrols.com/b#1A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbiAgYKDhIWGh4iJiouMjY6P",
+      "name": "other path"
+    },
+    {
+      "link": "https://agentremotecontrols.com/a?1A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbiAgYKDhIWGh4iJiouMjY6P",
+      "name": "query, not fragment"
+    },
+    {
+      "link": "https://agentremotecontrols.com/a#1A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbiAgYKDhIWGh4iJiouM",
+      "name": "short body"
+    },
+    {
+      "link": "https://agentremotecontrols.com/a#1A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbiAgYKDhIWGh4iJiouMjY6PAAAA",
+      "name": "long body"
+    },
+    {
+      "link": "https://agentremotecontrols.com/a#1*A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbiAgYKDhIWGh4iJiouMjY6P",
+      "name": "bad character"
+    },
+    {
+      "link": "https://agentremotecontrols.com/a#2A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbiAgYKDhIWGh4iJiouMjY6P",
+      "name": "version 2"
+    },
+    {
+      "link": "enet1qqqq",
+      "name": "not a link"
+    }
+  ],
+  "lenient": [
+    "HTTPS://agentremotecontrols.com/a#1A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbiAgYKDhIWGh4iJiouMjY6P",
+    "https://www.agentremotecontrols.com/a#1A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbiAgYKDhIWGh4iJiouMjY6P",
+    "http://agentremotecontrols.com/a#1A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbiAgYKDhIWGh4iJiouMjY6P",
+    "https://agentremotecontrols.com/a#1A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbiAgYKDhIWGh4iJiouMjY6P\n"
+  ],
+  "links": [
+    {
+      "ed25519_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "link": "https://agentremotecontrols.com/a#1A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbiAgYKDhIWGh4iJiouMjY6P",
+      "name": "ARC-03A1",
+      "secret": "808182838485868788898a8b8c8d8e8f",
+      "tag": "389afcde"
+    },
+    {
+      "ed25519_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "link": "https://agentremotecontrols.com/a#1A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbj_____________________",
+      "name": "ARC-03A1",
+      "secret": "ffffffffffffffffffffffffffffffff",
+      "tag": "2244fc41"
+    }
+  ],
+  "proof": {
+    "handshake_hash": "69d87e103aaaf05d8a0cfc5956158cdf63e76364864b9d604c27dc41d122655a5615588d3a7e1c05b8ba211917577992a1227247f3618b4365a3005f2da95a92",
+    "pair_plaintext": "12f7e4bf0e83eb54e9024b1466b2a7b9bb61741940d712f6737506ff1cdb2cc11d",
+    "pair_sealed": "0000000000000000166fc3cda012fa4174a32d825ba186b2cfa0f7eef303c9cd5fab305a6237adc74019022d42f96a48f8b2d6f1a7f77c7d64",
+    "proof": "f7e4bf0e83eb54e9024b1466b2a7b9bb61741940d712f6737506ff1cdb2cc11d",
+    "secret": "808182838485868788898a8b8c8d8e8f",
+    "wrong_proof": "f6e4bf0e83eb54e9024b1466b2a7b9bb61741940d712f6737506ff1cdb2cc11d"
+  }
+}

@@ -22,7 +22,7 @@ $/spaceView/picture = ""
 $/spaceView/session = null
 $/spaceView/state = "starting"
 $/spaceView/title = ""
-root = Box(style={display: "flex", flexDirection: "column", backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", overflow: "hidden"}, children=[space_view_head, space_view_picture, space_view_starting, space_view_closed])
+root = Box(style={display: "flex", flexDirection: "column", backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl", overflow: "hidden"}, children=[space_view_head, space_view_picture, space_view_starting, space_view_closed])
 space_view_head = Stack(direction="horizontal", gap="xs", align="center", style={height: 40, paddingLeft: "$spacing.sm", paddingRight: "$spacing.xs", flexShrink: 0}, children=[space_view_icon, space_view_title, space_view_size_tip, space_view_close_tip])
 space_view_icon = Icon(name="nav-computer", size="sm", style={color: "$color.mutedForeground"})
 space_view_title = Text(text=$/spaceView/title, lines=1, style={flexGrow: 1, minWidth: 0})

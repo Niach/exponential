@@ -50,9 +50,17 @@ import kotlinx.coroutines.withContext
 
 /** The signed-in account a team setup host binds the flow to. */
 @HiltViewModel
-class SignedInAccountViewModel @Inject constructor(auth: AuthRepository) : ViewModel() {
-    val accountId: StateFlow<String?> = auth.activeAccountId
-    val userEmail: StateFlow<String?> = auth.userEmail
+class SignedInAccountViewModel @Inject constructor(auth: AuthRepository,
+    screenHandle: androidx.lifecycle.SavedStateHandle,) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's userEmail on this screen's server. */
+    private val screenUserEmail: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserEmail(auth, screenAccountId)
+
+    val accountId: StateFlow<String?> = screenAccountId
+    val userEmail: StateFlow<String?> = screenUserEmail
 }
 
 @Composable
@@ -92,7 +100,18 @@ class TeamSetupViewModel @Inject constructor(
     private val ownDevicesSource: OwnDevices,
     private val shell: ShellState,
     private val sessionInvalidator: SessionInvalidator,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+    /** #EXP-2782: the viewer's instanceUrl on this screen's server. */
+    private val screenInstanceUrl: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenInstanceUrl(auth, screenAccountId)
+
 
     sealed interface RepoChoice {
         data class Use(val repositoryId: String) : RepoChoice
@@ -182,7 +201,7 @@ class TeamSetupViewModel @Inject constructor(
         private set
 
     /** The devices step's server install snippet points here. */
-    val instanceOrigin: String? get() = auth.instanceUrl.value
+    val instanceOrigin: String? get() = screenInstanceUrl.value
 
     // ── Done step ──
     var teamIconUrl: String? by mutableStateOf(null)
@@ -311,7 +330,7 @@ class TeamSetupViewModel @Inject constructor(
 
     val slugPreview: String
         get() {
-            val instance = auth.instanceUrl.value.orEmpty()
+            val instance = screenInstanceUrl.value.orEmpty()
             // `{origin}/t/{slug}` without the scheme (host and any port).
             val host = runCatching { Uri.parse(instance).authority }.getOrNull() ?: instance
             return "$host/t/${TeamSetup.slugPreview(teamName)}"
@@ -326,7 +345,7 @@ class TeamSetupViewModel @Inject constructor(
                 val db = holder.database(forAccountId = accountId)
                 val name = db.teamDao().observeById(source).first()?.name
                 val repos = db.repositoryDao().observeByTeam(source).first().count { it.provider == "github" }
-                val userId = auth.userId.value
+                val userId = screenUserId.value
                 val devices = ownDevicesSource.flow().first { it != null }.orEmpty()
                     .count { it.isServer && source in it.sharedTeamIds && (userId == null || it.isMine) }
                 sourceTeamName = name
@@ -528,7 +547,7 @@ class TeamSetupViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { invitesApi.create(accountId, teamId) }
                 .onSuccess { token ->
-                    val url = WebLinks.invite(auth.instanceUrl.value, token) ?: return@onSuccess
+                    val url = WebLinks.invite(screenInstanceUrl.value, token) ?: return@onSuccess
                     inviteUrl = url
                     onReady(url)
                     linkCopied = true
@@ -696,7 +715,7 @@ class TeamSetupViewModel @Inject constructor(
 
     /** Every step's footer: the same local sign-out an invalidated session runs. */
     fun signOut() {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         sessionInvalidator.signOut(accountId)
     }
 }

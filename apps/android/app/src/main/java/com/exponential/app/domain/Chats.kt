@@ -697,7 +697,7 @@ object Chats {
      * fold to [AgentTimes.Newest]; [rootTimes] is what a root keeps.
      */
     class DigestMessagesCache(private val rootTimes: AgentTimes = AgentTimes.All) {
-        private class Entry(val digest: String?, val child: Boolean, val messages: List<SessionTree.Message>)
+        private class Entry(val digest: String?, val child: Boolean, val lean: Boolean, val messages: List<SessionTree.Message>)
 
         private var last: Map<String, Entry> = emptyMap()
 
@@ -705,24 +705,63 @@ object Chats {
         var parsed: Int = 0
             private set
 
+        /**
+         * #EXP-2793: [whole] = the sessions whose digests are kept whole (null
+         * = every one); every other session keeps only [leanDigestMessages].
+         */
         fun read(
             rows: List<Pair<String, String?>>,
             children: Set<String> = emptySet(),
+            whole: Set<String>? = null,
         ): Map<String, List<SessionTree.Message>> {
             val next = HashMap<String, Entry>(rows.size * 2)
             for ((id, digest) in rows) {
                 val previous = last[id]
                 val child = id in children
-                next[id] = if (previous != null && previous.child == child && previous.digest == digest) {
+                val lean = whole != null && id !in whole
+                next[id] = if (previous != null && previous.child == child && previous.lean == lean && previous.digest == digest) {
                     previous
                 } else {
                     parsed++
                     val times = if (child && rootTimes == AgentTimes.All) AgentTimes.Newest else rootTimes
-                    Entry(digest, child, digestMessages(id, parseDigest(digest), times))
+                    val messages = digestMessages(id, parseDigest(digest), if (lean) AgentTimes.None else times)
+                    Entry(digest, child, lean, if (lean) leanDigestMessages(messages) else messages)
                 }
             }
             last = next
             return next.mapValues { it.value.messages }
+        }
+    }
+
+    /** #EXP-2793: the most of a preview a list row keeps (it draws two lines). */
+    const val ROW_PREVIEW_CHARS = 400
+
+    /** [text] as a list row holds it: at most [ROW_PREVIEW_CHARS] (never
+     *  splitting a surrogate pair); the row ellipsizes what it can't draw. */
+    fun rowPreviewText(text: String): String {
+        if (text.length <= ROW_PREVIEW_CHARS) return text
+        val end = if (Character.isHighSurrogate(text[ROW_PREVIEW_CHARS - 1])) ROW_PREVIEW_CHARS - 1 else ROW_PREVIEW_CHARS
+        return text.substring(0, end)
+    }
+
+    /** The card kinds a person acts on (Needs you reads only these). */
+    val WAITING_CARD_KINDS: Set<String> = setOf("plan", "question", "ask")
+
+    /**
+     * #EXP-2793 (ANDROID-45): what Needs you and the titles read of a session
+     * that is neither an agent's nor an app's chat (whose rows read its whole
+     * digest: [agentChatRows], [appChatRows]): its waiting cards whole, its
+     * prompts as their title line only ([SessionTitle.titleBody]), nothing
+     * else. Every session kept its parsed digest whole beside the digest
+     * text: the bodies (multi-KB agent reports) lived in memory twice.
+     */
+    fun leanDigestMessages(messages: List<SessionTree.Message>): List<SessionTree.Message> = messages.mapNotNull { m ->
+        val kind = (m.card?.get("kind") as? JsonPrimitive)?.takeIf { it.isString }?.content
+        when {
+            kind in WAITING_CARD_KINDS -> m
+            m.card == null && (m.authorKind == DomainContract.messageAuthorKindUser || !m.authorSessionId.isNullOrEmpty()) ->
+                m.copy(body = SessionTitle.titleBody(m.body))
+            else -> null
         }
     }
 
@@ -1127,6 +1166,10 @@ object Chats {
         val unreadCount: Int,
         val needsYou: Boolean,
         val busy: Boolean,
+        /** #EXP-2782: the server's name ahead of the preview, only while two
+         *  or more signed-in servers each pin an Assistant (Android's
+         *  [com.exponential.app.ui.chats.withAssistantServers]); null = none. */
+        val server: String? = null,
     )
 
     /** S-3: the Chats list's pinned AGENTS section (`agentRowCases`): one row

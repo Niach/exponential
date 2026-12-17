@@ -10,7 +10,8 @@
 # never a release); --no-build stages what target/ already holds.
 # Contents (#EDE-2): exponential-compositor, exponential-session,
 # exponential-ui, exponential-shell, exponential-sealed (#EDE-17: lock,
-# polkit, consent), exponential-services (#EDE-13), exponential-theme
+# polkit, consent), exponential-services (#EDE-13) and its child
+# exponential-secrets (#EDE-316, off by default), exponential-theme
 # (#EDE-19) in /usr/bin, xdg-desktop-portal-exponential (#EDE-15) and the space
 # guard (#EDE-146..148, a system service started by its socket) in /usr/libexec, the
 # factory documents in /usr/share/exponential-desktop/ui, the factory apps in
@@ -44,13 +45,13 @@ shell_target="${CARGO_TARGET_DIR:-$desktop/target}"
 
 if [ "$build" = 1 ]; then
   release=(--release); [ "$profile" = debug ] && release=()
-  (cd "$ede" && cargo build "${release[@]}" --locked -p ede-compositor -p ede-session -p ede-ui -p ede-services -p ede-portal -p ede-theme -p ede-ctl -p ede-space-guard -p ede-screen-permission --features ede-compositor/udev)
+  (cd "$ede" && cargo build "${release[@]}" --locked -p ede-compositor -p ede-session -p ede-ui -p ede-services -p ede-secrets-service -p ede-portal -p ede-theme -p ede-ctl -p ede-space-guard -p ede-screen-permission --features ede-compositor/udev)
   # The shell builds in the IDE's workspace (gpui never enters the compositor's).
   (cd "$desktop" && cargo build "${release[@]}" --locked -p ede-shell --bins)
 fi
 
 rm -rf "$stage"; mkdir -p "$stage"; chmod 755 "$stage"
-for bin in exponential-compositor exponential-session exponential-ui exponential-services exponential-theme exponential-ctl; do
+for bin in exponential-compositor exponential-session exponential-ui exponential-services exponential-secrets exponential-theme exponential-ctl; do
   install -Dm755 "$target/$profile/$bin" "$stage/usr/bin/$bin"
 done
 install -Dm755 "$shell_target/$profile/exponential-shell" "$stage/usr/bin/exponential-shell"

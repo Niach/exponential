@@ -711,15 +711,15 @@
         "ref": "$color.ring",
         "values": {
           "neutral": {
-            "light": "#a1a1a1",
-            "dark": "#737373"
+            "light": "#737373",
+            "dark": "#a3a3a3"
           },
           "exponential": {
-            "light": "#a1a1a1",
-            "dark": "#737373"
+            "light": "#71717a",
+            "dark": "#a1a1aa"
           },
           "playful": {
-            "light": "#a78bfa",
+            "light": "#7c3aed",
             "dark": "#a78bfa"
           },
           "orange": {
@@ -975,19 +975,19 @@
         "ref": "$color.strokeActive",
         "values": {
           "neutral": {
-            "light": "#a1a1a1",
-            "dark": "#737373"
+            "light": "#737373",
+            "dark": "#a3a3a3"
           },
           "exponential": {
-            "light": "#a1a1a1",
+            "light": "#71717a",
             "dark": "#ffffff29"
           },
           "playful": {
-            "light": "#a78bfa",
+            "light": "#7c3aed",
             "dark": "#a78bfa"
           },
           "orange": {
-            "light": "#a1a1a1",
+            "light": "#71717a",
             "dark": "#ffffff29"
           }
         }

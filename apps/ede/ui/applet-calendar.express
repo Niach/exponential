@@ -8,7 +8,7 @@ $/date = "2026-01-01"
 $/dateText/date = "1 January 2026"
 $/dateText/long = "Thursday, 1 January 2026"
 $/dateText/weekday = "Thursday"
-root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm", padding: "$spacing.sm", height: 440, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.md"}, children=[calendar_body, calendar_foot])
+root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm", padding: "$spacing.sm", height: 440, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[calendar_body, calendar_foot])
 calendar_body = Stack(direction="horizontal", gap="md", align="start", style={flexGrow: 1, minHeight: 0}, children=[agenda, month])
 agenda = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm", padding: "$spacing.md", flexGrow: 1, minWidth: 0, height: 372, borderRadius: "$radius.md", backgroundColor: "$color.card", borderWidth: 1, borderColor: "$color.border"}, children=[agenda_date, agenda_empty])
 agenda_date = Text(text=$/dateText/long, variant="label", align="center")

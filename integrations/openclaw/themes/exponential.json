@@ -47,7 +47,7 @@
     "destructive-foreground": "oklch(0.985 0 0)",
     "border": "#29292c",
     "input": "#2e2e30",
-    "ring": "oklch(0.556 0 0)",
+    "ring": "oklch(0.7118 0.0129 286.067)",
     "font-sans": "Inter, ui-sans-serif, system-ui, sans-serif",
     "font-mono": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
   }

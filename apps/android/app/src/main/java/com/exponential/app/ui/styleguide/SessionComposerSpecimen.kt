@@ -22,8 +22,6 @@ import androidx.compose.ui.unit.dp
 import com.exponential.app.domain.ComposerAddFileChoice
 import com.exponential.app.domain.ComposerMenuSurface
 import com.exponential.app.ui.agent.ComposerAttachPicker
-import com.exponential.app.ui.agent.PickTeam
-import com.exponential.app.ui.agent.TeamsPickBinding
 import com.exponential.app.ui.components.DEFAULT_AGENT
 import com.exponential.app.ui.components.PageHeader
 import com.exponential.app.ui.components.picker.AccountPickerOption
@@ -62,11 +60,6 @@ fun SessionComposerSpecimenScreen() {
                 options = listOf(AccountPickerOption(key = "claude:p1", agent = "claude", email = "alex@acme.dev")),
                 value = "claude:p1",
                 onPick = {},
-            ),
-            teams = TeamsPickBinding(
-                teams = listOf(PickTeam("t1", "Acme", null), PickTeam("t2", "Exponential", null), PickTeam("t3", "Nova", null)),
-                picked = null,
-                onChange = {},
             ),
         )
     }

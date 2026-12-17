@@ -110,6 +110,75 @@ final class ConformanceTests: XCTestCase {
         }
     }
 
+    /// #EDE-301 `focus-ring.json`: every probe through the painter's recipe
+    /// (`FocusRecipe`, what `FocusRing` / `RowMarker` paint) under each
+    /// built-in theme × mode × contrast, the colour from the theme the
+    /// painter queries (a `contrast: high` surface's effective theme) as
+    /// opaque hex, alpha composited over `background`.
+    func focusRingSuite() throws -> [Case] {
+        var out: [Case] = []
+        let f = try Fixtures.json("focus-ring.json")
+        let probes = f["probes"]?.array ?? []
+        for (themeId, byMode) in (f["themes"]?.object ?? [:]).sorted(by: { $0.key < $1.key }) {
+            for (modeKey, entry) in (byMode.object ?? [:]).sorted(by: { $0.key < $1.key }) {
+                let high = modeKey.hasSuffix("-contrast")
+                let mode = Mode(rawValue: String(modeKey.split(separator: "-").first ?? "")) ?? .light
+                var o = SurfaceOptions(catalogId: coreCatalogId())
+                o.theme = ThemeHandle.builtin(themeId)
+                o.mode = mode
+                o.settings = SurfaceSettings(mode: mode == .dark ? .dark : .light, contrast: high ? .high : .normal)
+                let m = try SurfaceModel(id: "focus-ring", options: o, host: NoHost())
+                func opaque(_ token: String) -> String? {
+                    guard let top = m.theme?.colorHex(token, mode: mode).flatMap(Self.rgba), let ground = m.theme?.colorHex("background", mode: mode).flatMap(Self.rgba) else { return nil }
+                    let mix = (0..<3).map { Int((top[$0] * top[3] + ground[$0] * (1 - top[3])).rounded()) }
+                    return "#" + mix.map { String(format: "%02x", $0) }.joined()
+                }
+                for p in probes {
+                    let name = p["name"]?.string ?? "?"
+                    out.append(run("\(themeId) \(modeKey) \(name)") {
+                        guard m.highContrast == high else { return "the surface's highContrast is \(m.highContrast)" }
+                        let i = p["input"]!
+                        let fr = i["frame"]!
+                        let frame = CGRect(x: fr["x"]!.number!, y: fr["y"]!.number!, width: fr["width"]!.number!, height: fr["height"]!.number!)
+                        guard let target = FocusRecipe.Target(rawValue: i["target"]?.string ?? "") else { return "unknown target" }
+                        let origin = i["origin"]?.string.flatMap(FocusRecipe.Origin.init(rawValue:))
+                        let outline = FocusRecipe.outline(target: target, origin: origin, highContrast: high, frame: frame, radius: CGFloat(i["radius"]?.number ?? 0))
+                        let marker = FocusRecipe.marker(target: target, selected: i["selected"]?.bool ?? false, rtl: i["direction"]?.string == "rtl", frame: frame)
+                        func box(_ r: CGRect) -> [String: JSONValue] { ["x": .number(r.minX), "y": .number(r.minY), "width": .number(r.width), "height": .number(r.height)] }
+                        var got: [String: JSONValue] = ["outline": .null, "marker": .null]
+                        if let outline {
+                            var b = box(outline.frame)
+                            b["radius"] = .number(outline.radius)
+                            b["strokeWidth"] = .number(outline.strokeWidth)
+                            b["token"] = .string(outline.token)
+                            b["color"] = opaque(outline.token).map { .string($0) } ?? .null
+                            got["outline"] = .object(b)
+                        }
+                        if let marker {
+                            var b = box(marker.frame)
+                            b["token"] = .string(marker.token)
+                            b["color"] = opaque(marker.token).map { .string($0) } ?? .null
+                            got["marker"] = .object(b)
+                        }
+                        return same(JSONValue.object(got).json, entry["cases"]?[name] ?? .null)
+                    })
+                }
+            }
+        }
+        return out
+    }
+
+    /// `#rgb`, `#rrggbb` or `#rrggbbaa` → [r, g, b] 0…255 + alpha 0…1.
+    static func rgba(_ hex: String) -> [Double]? {
+        var h = hex.trimmingCharacters(in: .whitespaces)
+        guard h.hasPrefix("#") else { return nil }
+        h.removeFirst()
+        if h.count == 3 || h.count == 4 { h = h.map { "\($0)\($0)" }.joined() }
+        guard h.count == 6 || h.count == 8, let v = UInt64(h, radix: 16) else { return nil }
+        let c = h.count == 8 ? v : (v << 8) | 0xff
+        return [Double((c >> 24) & 0xff), Double((c >> 16) & 0xff), Double((c >> 8) & 0xff), Double(c & 0xff) / 255]
+    }
+
     // MARK: - suites
 
     func catalogSuite() throws -> [Case] {
@@ -741,6 +810,7 @@ final class ConformanceTests: XCTestCase {
         case "read-only": try readOnlySuite()
         case "text-shimmer": try Round2Suites.textShimmer()
         case "text-clusters": try Round2Suites.textClusters()
+        case "focus-ring": try focusRingSuite()
         default: [("suite \(id)", "the runner does not know the suite \(id): add it")]
         }
     }

@@ -94,10 +94,10 @@ impl Screencopy {
     }
 }
 
-/// An output's size in buffer pixels: its current mode, what
-/// [`crate::backend::capture_output`] draws.
+/// An output's size in buffer pixels: its current mode turned upright
+/// (#EDE-317), what [`crate::backend::capture_output`] draws.
 fn output_size(output: &Output) -> Option<(i32, i32)> {
-    output.current_mode().map(|m| (m.size.w, m.size.h))
+    crate::backend::upright_size(output)
 }
 
 /// The presentation time a copy carries: now, on the monotonic clock.

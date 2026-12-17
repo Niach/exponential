@@ -58,9 +58,10 @@ pub(crate) fn is_pointer(tool: &str) -> bool {
 /// #EXP-1898: whether `tool` DRIVES (`inputTools`, plus the clipboard's
 /// `read_clipboard`): it takes the person's input for the call and queues
 /// with the other driving calls. Looking and waiting (`screenshot`,
-/// `list_windows`, `cursor_position`, `wait`) do neither.
+/// `list_windows`, `cursor_position`, `wait`) do neither. #EDE-27: a
+/// space run's `ax_act` drives its space's apps (`ax_snapshot` only looks).
 pub(crate) fn drives(tool: &str) -> bool {
-    is_input(tool) || tool == "read_clipboard"
+    is_input(tool) || tool == "read_clipboard" || tool == "ax_act"
 }
 
 /// Whether `tool` presses keys into the focused window (`keyTools`).

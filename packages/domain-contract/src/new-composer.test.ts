@@ -9,6 +9,7 @@ import {
   composerTabs,
   teamFilterLabel,
   teamFilterPick,
+  teamFilterShown,
   type ComposerDismiss,
   type ComposerFormFactor,
   type ComposerTabKind,
@@ -31,6 +32,11 @@ describe(`new-composer.json`, () => {
   for (const c of fixture.teamFilterCases) {
     test(`team filter: ${c.name}`, () => {
       expect(teamFilterPick(c.input.current as TeamFilter, c.input.pick, c.input.teamIds)).toEqual(c.expected as TeamFilter)
+    })
+  }
+  for (const c of fixture.teamFilterShownCases) {
+    test(`team filter shown: ${c.name}`, () => {
+      expect(teamFilterShown(c.input as Parameters<typeof teamFilterShown>[0])).toBe(c.expected)
     })
   }
   for (const c of fixture.teamLabelCases) {

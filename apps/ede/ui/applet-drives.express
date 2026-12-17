@@ -5,7 +5,7 @@
 # and ejects (else powers off) the drive (ede_service eject on the disks domain).
 surface("applet-drives", extensions={ede: {popup: {parent: "taskbar", anchor: "applet_drives", placement: "top-end", size: {width: 320, height: 200}}, functions: ["ede_service", "ede_launch"]}})
 $/services/disks/removable = []
-root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xs", padding: "$spacing.sm", backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.md"}, children=[drives_title, drives, drive, no_drives])
+root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xs", padding: "$spacing.sm", backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[drives_title, drives, drive, no_drives])
 drives_title = Text(text="Removable drives", variant="label")
 drives = List(gap="none", divided=true, children=_template($/services/disks/removable, drive, key="volume"))
 drive = Row(title=$name, subtitle=$mountPoint, icon="hard-drive", density="compact", pressable=true, slots={trailing: "drive_eject"}, on={press: ede_launch(command=concat(values=["xdg-open ", $uri]))})

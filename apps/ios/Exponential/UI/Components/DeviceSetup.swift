@@ -123,7 +123,7 @@ struct DeviceSetup: View {
         .onAppear {
             if viewModel == nil {
                 viewModel = AgentsViewModel(
-                    accountId: accountId, userId: deps.auth.userId, db: deps.db
+                    accountId: accountId, userId: deps.auth.userId(forAccountId: accountId), db: deps.db
                 )
             }
             viewModel?.startObserving()

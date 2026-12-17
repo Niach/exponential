@@ -16,9 +16,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::body::{OpClass, PortScope, Spec};
-use crate::convert::{capability, SECRET, SLOT};
-use crate::error::{ErrorKind, Failure, HostError};
-use crate::ports::{redact_query, relative_path_ok, Files, LogSink, Net, Opener, Request, SecretSource};
+use crate::convert::{capability, LOCATOR, SECRET, SLOT};
+use crate::error::{ErrorKind, Failure, FailureKind, HostError, UiCode, UiFailure};
+use crate::ports::{redact_query, relative_path_ok, Files, LogSink, Net, Opener, Request, SecretSource, Ui, UiCall, UiError, UiFunction};
 use crate::Limits;
 
 /// The ports a host binds. Every field has a "nothing" default.
@@ -29,12 +29,14 @@ pub struct Ports {
     pub secrets: Arc<dyn SecretSource>,
     pub open: Arc<dyn Opener>,
     pub log: Arc<dyn LogSink>,
+    /// A GUI wrapper's app (epilot-wrap's `UiPort`).
+    pub ui: Arc<dyn Ui>,
 }
 
 impl Default for Ports {
     fn default() -> Self {
-        use crate::ports::{NoFiles, NoLog, NoNet, NoOpen, NoSecrets};
-        Self { files: Arc::new(NoFiles), net: Arc::new(NoNet), secrets: Arc::new(NoSecrets), open: Arc::new(NoOpen), log: Arc::new(NoLog) }
+        use crate::ports::{NoFiles, NoLog, NoNet, NoOpen, NoSecrets, NoUi};
+        Self { files: Arc::new(NoFiles), net: Arc::new(NoNet), secrets: Arc::new(NoSecrets), open: Arc::new(NoOpen), log: Arc::new(NoLog), ui: Arc::new(NoUi) }
     }
 }
 
@@ -106,21 +108,51 @@ fn secret_forms(value: &str) -> Vec<String> {
     forms
 }
 
+/// Why a port call gave no answer ([`bounded`]).
+enum Missed {
+    /// Not before the deadline (its thread may still run).
+    Late,
+    /// It panicked: a bug in the port, never the script's. Its thread is
+    /// gone, so it is not a hung call.
+    Panicked,
+}
+
 /// Runs `f` on its own thread and waits until `deadline`: a port that
 /// blocks does not hold the call, nor the instance's queue, past its time.
 /// A port call that never returns keeps its thread (a thread cannot be
 /// killed): `in_flight` counts them per instance, and past
-/// `max_hung_port_calls` the instance refuses calls (`hung_ports`).
-fn bounded<T: Send + 'static>(deadline: Instant, in_flight: &Arc<AtomicUsize>, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+/// `max_hung_port_calls` the instance refuses calls (`hung_ports`). A port
+/// that panics fails the call at once ([`Missed::Panicked`]) and counts as
+/// nothing: the panic never reaches the host's thread.
+fn bounded<T: Send + 'static>(deadline: Instant, in_flight: &Arc<AtomicUsize>, f: impl FnOnce() -> T + Send + 'static) -> Result<T, Missed> {
     let (tx, rx) = mpsc::sync_channel(1);
     in_flight.fetch_add(1, Ordering::SeqCst);
-    let count = in_flight.clone();
+    // Counted down however the thread ends (a panic too).
+    struct Done(Arc<AtomicUsize>);
+    impl Drop for Done {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    let done = Done(in_flight.clone());
     std::thread::spawn(move || {
-        let _ = tx.send(f());
-        count.fetch_sub(1, Ordering::SeqCst);
+        let _done = done;
+        let _ = tx.send(std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|_| Missed::Panicked));
     });
-    rx.recv_timeout(deadline.saturating_duration_since(Instant::now())).ok()
+    match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        Ok(r) => r,
+        Err(mpsc::RecvTimeoutError::Timeout) => Err(Missed::Late),
+        Err(mpsc::RecvTimeoutError::Disconnected) => Err(Missed::Panicked),
+    }
 }
+
+/// A port that panicked: the host's fault, said so.
+fn port_failed(port: &str) -> HostError {
+    HostError::new(ErrorKind::Host, format!("the {port} port failed (a bug in the host)"))
+}
+
+/// The longest value of a locator's `{param}`, in characters.
+pub const MAX_LOCATOR_PARAM: usize = 256;
 
 impl<'a> HostSide<'a> {
     pub(crate) fn new(provider: &'a str, spec: &'a Spec, class: OpClass, ports: &'a Ports, granted: &'a BTreeSet<String>, limits: Limits, in_flight: Arc<AtomicUsize>) -> Self {
@@ -196,6 +228,7 @@ impl<'a> HostSide<'a> {
             "files_read_many" => self.files(params, "many"),
             "net_get" => self.net_get(params),
             "open_url" => self.open_url(params),
+            m if UiFunction::from_name(m).is_some() => self.ui(m, params),
             other => (other.to_string(), Err(Cut::Error(HostError::new(ErrorKind::Host, format!("no host function {other}"))))),
         };
         match r {
@@ -211,6 +244,23 @@ impl<'a> HostSide<'a> {
             Err(Cut::Timeout) => {
                 self.step(method, target, Some(ErrorKind::Host), start);
                 Reply::Stop(Failure::limit("timeout", format!("{method} did not answer in time")))
+            }
+            Err(Cut::Broken(port)) => {
+                let e = port_failed(port);
+                self.step(method, target, Some(e.kind), start);
+                Reply::Stop(Failure { kind: FailureKind::Script, limit: None, error: Some(e.kind), message: e.message, ui: None })
+            }
+            Err(Cut::Ui(mut f)) => {
+                // App text in a failure (what it read, saw, the dialog) is
+                // redacted like any other message: a window may show a secret.
+                f.detail = f.detail.map(|d| self.redact(&d));
+                f.dialog = f.dialog.map(|d| self.redact(&d));
+                for seen in &mut f.seen {
+                    seen.name = self.redact(&seen.name);
+                    seen.id = seen.id.as_ref().map(|id| self.redact(id));
+                }
+                self.step(method, format!("{target}: {}", f.code.name()), None, start);
+                Reply::Stop(Failure::ui(f))
             }
         }
     }
@@ -282,8 +332,9 @@ impl<'a> HostSide<'a> {
                 }
             });
             match answer {
-                Some(r) => r.map_err(Cut::Error),
-                None => Err(Cut::Timeout),
+                Ok(r) => r.map_err(Cut::Error),
+                Err(Missed::Late) => Err(Cut::Timeout),
+                Err(Missed::Panicked) => Err(Cut::Broken("files")),
             }
         })();
         (target, r)
@@ -361,14 +412,15 @@ impl<'a> HostSide<'a> {
             let (net, max) = (self.ports.net.clone(), self.limits.max_http_body_bytes);
             let timeout = self.deadline.saturating_duration_since(Instant::now());
             let response = match bounded(self.deadline, &self.in_flight, move || net.fetch(&request, max, timeout)) {
-                None => return Err(Cut::Timeout),
+                Err(Missed::Late) => return Err(Cut::Timeout),
+                Err(Missed::Panicked) => return Err(Cut::Broken("net")),
                 // The transport's own text may name the URL in any encoding:
                 // it never passes, only its kind.
-                Some(Err(e)) => {
+                Ok(Err(e)) => {
                     let kind = if e.kind == ErrorKind::TooLarge { ErrorKind::TooLarge } else { ErrorKind::Net };
                     return Err(HostError::new(kind, format!("the request to {origin}{} failed ({})", url.path(), kind.name())).into());
                 }
-                Some(Ok(r)) => r,
+                Ok(Ok(r)) => r,
             };
             if response.body.len() > max {
                 return Err(HostError::new(ErrorKind::TooLarge, format!("the body has {} bytes", response.body.len())).into());
@@ -377,6 +429,57 @@ impl<'a> HostSide<'a> {
             Ok(json!({ "status": response.status, "body": body }))
         })();
         (target, r)
+    }
+
+    /// A ui read (TYPED LOCATORS, the host's half): the locator is a
+    /// `{"$locator"}` value the worker made from a declared name, checked
+    /// here again against the package (never the worker's word), with
+    /// exactly the params its name and `within` chain take; then the port
+    /// answers under the call's deadline.
+    fn ui(&mut self, method: &str, params: &Value) -> (String, Result<Value, Cut>) {
+        let function = UiFunction::from_name(method).expect("a ui function");
+        let marker = params["locator"].as_object().filter(|o| o.len() == 1).and_then(|o| o.get(LOCATOR));
+        let name = marker.and_then(|m| m["name"].as_str()).unwrap_or_default().to_string();
+        let r = (|| {
+            if self.granted_ports("ui").next().is_none() {
+                return Err(HostError::denied("no granted ui port").into());
+            }
+            let Some(ui) = self.spec.ui.as_ref().filter(|u| u.locators.contains_key(&name)) else {
+                return Err(HostError::denied(format!("the package declares no locator {name}")).into());
+            };
+            let mut values = std::collections::BTreeMap::new();
+            for (k, v) in marker.and_then(|m| m["params"].as_object()).into_iter().flatten() {
+                let Some(v) = v.as_str() else { return Err(HostError::invalid(format!("the locator param {k} is not text")).into()) };
+                // An empty value would match every unnamed node of the role.
+                if v.trim().is_empty() || v.chars().count() > MAX_LOCATOR_PARAM {
+                    return Err(HostError::invalid(format!("the locator param {k} is empty or longer than {MAX_LOCATOR_PARAM} characters")).into());
+                }
+                values.insert(k.clone(), v.to_string());
+            }
+            if values.keys().cloned().collect::<Vec<_>>() != ui.params(&name) {
+                return Err(HostError::invalid(format!("the locator {name} takes the params {:?}", ui.params(&name))).into());
+            }
+            let timeout_ms = match function {
+                UiFunction::WaitFor => Some(params["timeout_ms"].as_u64().ok_or_else(|| HostError::invalid("ui_wait_for takes a timeout in ms"))?),
+                _ => None,
+            };
+            let text = match function {
+                UiFunction::Expect => Some(params["text"].as_str().ok_or_else(|| HostError::invalid("ui_expect takes a text"))?.to_string()),
+                _ => None,
+            };
+            let call = UiCall { function, locator: name.clone(), params: values, timeout_ms, text };
+            let (port, deadline) = (self.ports.ui.clone(), self.deadline);
+            match bounded(self.deadline, &self.in_flight, move || port.call(&call, deadline)) {
+                Err(Missed::Late) => Err(Cut::Timeout),
+                // Typed like any ui failure: the call ends, the script
+                // cannot catch it, the caller sees the port is broken.
+                Err(Missed::Panicked) => Err(Cut::Ui(UiFailure { code: UiCode::Unavailable, locator: Some(name.clone()), seen: Vec::new(), dialog: None, detail: Some("the ui port failed (a bug in the host)".into()) })),
+                Ok(Ok(v)) => Ok(v),
+                Ok(Err(UiError::Host(e))) => Err(Cut::Error(e)),
+                Ok(Err(UiError::Failure(f))) => Err(Cut::Ui(f)),
+            }
+        })();
+        (name, r)
     }
 
     fn open_url(&mut self, params: &Value) -> (String, Result<Value, Cut>) {
@@ -395,8 +498,11 @@ impl<'a> HostSide<'a> {
             self.effects.pending = true;
             let (open, u) = (self.ports.open.clone(), url.clone());
             match bounded(self.deadline, &self.in_flight, move || open.open(&u)) {
-                None => Err(Cut::Timeout),
-                Some(r) => {
+                Err(Missed::Late) => Err(Cut::Timeout),
+                // Whether it opened is unknown: `pending` stays set, and
+                // the call ends (the script cannot catch it and try again).
+                Err(Missed::Panicked) => Err(Cut::Broken("open")),
+                Ok(r) => {
                     self.effects.pending = false;
                     match r {
                         Ok(()) => {
@@ -420,6 +526,11 @@ enum Cut {
     Error(HostError),
     /// A port did not answer before the deadline.
     Timeout,
+    /// The ui port's typed failure: the call ends.
+    Ui(UiFailure),
+    /// A port panicked (a bug in the host): the call ends, the script
+    /// cannot catch it.
+    Broken(&'static str),
 }
 
 impl From<HostError> for Cut {

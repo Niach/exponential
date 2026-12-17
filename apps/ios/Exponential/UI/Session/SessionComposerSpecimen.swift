@@ -25,17 +25,8 @@ struct SessionComposerSpecimen: View {
             surface: .agent,
             account: SessionComposerFooter.AccountMenu(
                 options: [Self.login], current: Self.login, disabledKeys: [], onPick: { _ in }
-            ),
-            teams: ComposerTeamsBinding(
-                owner: .assistant,
-                teams: [
-                    ComposerMenu.PickTeam(id: "t1", name: "Acme"),
-                    ComposerMenu.PickTeam(id: "t2", name: "Exponential"),
-                    ComposerMenu.PickTeam(id: "t3", name: "Nova"),
-                ],
-                picked: nil,
-                onChange: { _ in }
             )
+            // #EXP-2782: the Assistant has no teams pick.
         )
     }
 

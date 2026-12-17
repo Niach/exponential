@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use serde_json::{Map, Value};
-use uicore_model::{StartMenuIssue, SwitcherKind, START_MENU_ISSUE_LIMIT};
+use uicore_model::{StartMenuIssue, SourceKind, START_MENU_ISSUE_LIMIT};
 
 /// One searchable issue with where it lives.
 #[derive(Debug, Clone, PartialEq)]
@@ -24,7 +24,7 @@ pub struct Indexed {
     pub status: Option<String>,
     pub created_at: Option<String>,
     pub updated_at: Option<String>,
-    pub source: SwitcherKind,
+    pub source: SourceKind,
     pub source_id: String,
     pub source_name: String,
     pub board: String,
@@ -44,7 +44,7 @@ fn text(row: &Row, key: &str) -> Option<String> {
 
 /// One store's issues, each with its board and its source (`None` from
 /// `source_of` = a team this store does not name: skipped).
-pub fn index_rows(issues: &[Row], boards: &[Row], source_of: impl Fn(&str) -> Option<(SwitcherKind, String, String)>) -> Vec<Indexed> {
+pub fn index_rows(issues: &[Row], boards: &[Row], source_of: impl Fn(&str) -> Option<(SourceKind, String, String)>) -> Vec<Indexed> {
     let boards: HashMap<String, (String, String)> = boards.iter().filter_map(|b| Some((text(b, "id")?, (text(b, "name").unwrap_or_default(), text(b, "team_id")?)))).collect();
     issues
         .iter()
@@ -85,7 +85,7 @@ pub fn build(sources: Vec<Source>) -> Vec<Indexed> {
                     }
                 };
                 let rows = |table: &str| store.rows(table).unwrap_or_default();
-                out.extend(index_rows(&rows("issues"), &rows("boards"), |_| Some((SwitcherKind::Local, id.clone(), name.clone()))));
+                out.extend(index_rows(&rows("issues"), &rows("boards"), |_| Some((SourceKind::Local, id.clone(), name.clone()))));
             }
         }
     }
@@ -156,8 +156,8 @@ pub fn search(index: &[Indexed], query: &str) -> Vec<StartMenuIssue> {
 
 /// The deep link that opens an issue in the Exponential app.
 /// #EDE-65 J4: where a start-menu issue lives (`ede_issue {source, sourceId}`).
-pub fn issue_source(args: &Value) -> Option<(SwitcherKind, String)> {
-    let kind = serde_json::from_value::<SwitcherKind>(args.get("source")?.clone()).ok()?;
+pub fn issue_source(args: &Value) -> Option<(SourceKind, String)> {
+    let kind = serde_json::from_value::<SourceKind>(args.get("source")?.clone()).ok()?;
     let id = args.get("sourceId")?.as_str().filter(|id| !id.is_empty())?;
     Some((kind, id.to_string()))
 }
@@ -166,9 +166,9 @@ pub fn issue_deep_link(identifier: &str) -> String {
     format!("{}://issue/{identifier}", api::login::OAUTH_CALLBACK_SCHEME)
 }
 
-/// The demo feed's issues (the goldens): the demo switcher's desktops and teams.
+/// The demo feed's issues (the goldens): the demo's desktops and teams.
 pub fn demo_index() -> Vec<Indexed> {
-    let issue = |id: &str, identifier: &str, title: &str, status: &str, source: SwitcherKind, source_id: &str, source_name: &str, board: &str| Indexed {
+    let issue = |id: &str, identifier: &str, title: &str, status: &str, source: SourceKind, source_id: &str, source_name: &str, board: &str| Indexed {
         id: id.into(),
         identifier: identifier.into(),
         title: title.into(),
@@ -182,11 +182,11 @@ pub fn demo_index() -> Vec<Indexed> {
         board: board.into(),
     };
     vec![
-        issue("d1", "FB-12", "Search issues from the start menu", "in_progress", SwitcherKind::Team, "t-feedback", "Feedback", "Shell"),
-        issue("d2", "FB-9", "The switcher's pick lands", "done", SwitcherKind::Team, "t-feedback", "Feedback", "Shell"),
-        issue("d3", "SP-4", "Search the side project's backlog", "backlog", SwitcherKind::Team, "t-side", "Side project", "Ideas"),
-        issue("d4", "LOC-3", "Search the Local desktop too", "in_review", SwitcherKind::Local, "local", "Local", "Issues"),
-        issue("d5", "WRK-7", "Quarterly report", "backlog", SwitcherKind::Local, "work", "Work", "Issues"),
+        issue("d1", "FB-12", "Search issues from the start menu", "in_progress", SourceKind::Team, "t-feedback", "Feedback", "Shell"),
+        issue("d2", "FB-9", "The switcher's pick lands", "done", SourceKind::Team, "t-feedback", "Feedback", "Shell"),
+        issue("d3", "SP-4", "Search the side project's backlog", "backlog", SourceKind::Team, "t-side", "Side project", "Ideas"),
+        issue("d4", "LOC-3", "Search the Local desktop too", "in_review", SourceKind::Local, "local", "Local", "Issues"),
+        issue("d5", "WRK-7", "Quarterly report", "backlog", SourceKind::Local, "work", "Work", "Issues"),
     ]
 }
 
@@ -198,13 +198,13 @@ mod tests {
     /// #EDE-65 J4: a hit names its team or Local desktop (the row's `source`, `sourceId`).
     #[test]
     fn a_hit_names_where_it_lives() {
-        assert_eq!(issue_source(&json!({"identifier": "GEN-1", "source": "local", "sourceId": "d1"})), Some((SwitcherKind::Local, "d1".into())));
-        assert_eq!(issue_source(&json!({"identifier": "EXP-1", "source": "team", "sourceId": "t1"})), Some((SwitcherKind::Team, "t1".into())));
+        assert_eq!(issue_source(&json!({"identifier": "GEN-1", "source": "local", "sourceId": "d1"})), Some((SourceKind::Local, "d1".into())));
+        assert_eq!(issue_source(&json!({"identifier": "EXP-1", "source": "team", "sourceId": "t1"})), Some((SourceKind::Team, "t1".into())));
         assert_eq!(issue_source(&json!({"identifier": "EXP-1"})), None);
         assert_eq!(issue_source(&json!({"identifier": "EXP-1", "source": "team", "sourceId": ""})), None);
         // The row the document binds carries both under those names.
-        let row = serde_json::to_value(uicore_model::StartMenuIssueRow { id: "i".into(), identifier: "GEN-1".into(), title: "t".into(), status: "backlog".into(), icon: String::new(), source: SwitcherKind::Local, source_id: "d1".into(), context: String::new() }).unwrap();
-        assert_eq!(issue_source(&row), Some((SwitcherKind::Local, "d1".into())));
+        let row = serde_json::to_value(uicore_model::StartMenuIssueRow { id: "i".into(), identifier: "GEN-1".into(), title: "t".into(), status: "backlog".into(), icon: String::new(), source: SourceKind::Local, source_id: "d1".into(), context: String::new() }).unwrap();
+        assert_eq!(issue_source(&row), Some((SourceKind::Local, "d1".into())));
     }
 
     fn row(value: Value) -> Row {
@@ -214,7 +214,7 @@ mod tests {
     fn pool() -> Vec<Indexed> {
         let boards = [row(json!({"id": "b1", "team_id": "t1", "name": "Engineering"})), row(json!({"id": "b2", "team_id": "t2", "name": "Ideas"}))];
         let team = |t: &str| match t {
-            "t1" => Some((SwitcherKind::Team, "t1".into(), "Acme".into())),
+            "t1" => Some((SourceKind::Team, "t1".into(), "Acme".into())),
             _ => None,
         };
         let mut index = index_rows(
@@ -230,7 +230,7 @@ mod tests {
         index.extend(index_rows(
             &[row(json!({"id": "l", "board_id": "lb", "identifier": "LOC-42", "title": "Search the Local desktop", "status": "backlog", "created_at": "2026-11-03T00:00:00Z"}))],
             &[row(json!({"id": "lb", "team_id": "lt", "name": "Issues"}))],
-            |_| Some((SwitcherKind::Local, "local".into(), "Local".into())),
+            |_| Some((SourceKind::Local, "local".into(), "Local".into())),
         ));
         index
     }
@@ -241,7 +241,7 @@ mod tests {
         // SIDE-1's team is not this store's, EXP-9's board is gone.
         assert_eq!(index.iter().map(|i| i.identifier.as_str()).collect::<Vec<_>>(), ["EXP-42", "EXP-7", "LOC-42"]);
         assert_eq!((index[0].source_name.as_str(), index[0].board.as_str()), ("Acme", "Engineering"));
-        assert_eq!((index[2].source.clone(), index[2].source_id.as_str()), (SwitcherKind::Local, "local"));
+        assert_eq!((index[2].source.clone(), index[2].source_id.as_str()), (SourceKind::Local, "local"));
     }
 
     /// One pool across teams and Local: an exact identifier first whatever
