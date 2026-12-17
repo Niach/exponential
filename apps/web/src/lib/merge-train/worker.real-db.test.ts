@@ -1994,6 +1994,33 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     }
   })
 
+  // #EXP-2377: the 2026-12-16 case: one bad PR in a batch of five. Once the
+  // split has found it, the other four go on in ONE run; the bad one stays
+  // out, and the base moves only to heads a green run tested.
+  it(`#EXP-2377: the culprit found, the rest of the batch lands in one run and it never comes back`, async () => {
+    const w = await world()
+    const ids: Record<number, string> = {}
+    for (const n of [2621, 2622, 2623, 2624, 2625]) ids[n] = await w.pr(n)
+    await w.idle()
+    fake.judge = (prs) => ({ red: prs.includes(2621) })
+    await pass(w.repoId, 12)
+    const runs = () => fake.dispatches.map((d) => [d.inputs.mode, d.units.flatMap((u) => u.prs.map((p) => p.number))])
+    const expected = [
+      [`test`, [2621, 2622, 2623, 2624, 2625]],
+      [`test`, [2621, 2622, 2623]],
+      [`test`, [2621, 2622]],
+      [`test`, [2621]],
+      [`test`, [2622, 2623, 2624, 2625]],
+    ]
+    expect(runs()).toEqual(expected)
+    for (const n of [2622, 2623, 2624, 2625]) expect((await prRow(ids[n]!)).state).toBe(`merged`)
+    expect(await prRow(ids[2621]!)).toMatchObject({ state: `open`, mergeState: `failing` })
+    const trains = await db.select().from(mergeTrains).where(eq(mergeTrains.repositoryId, w.repoId))
+    expect(trains.filter((t) => t.state === `landed`).map((t) => t.units.flat())).toEqual([[ids[2622], ids[2623], ids[2624], ids[2625]]])
+    await pass(w.repoId, 4)
+    expect(runs()).toEqual(expected)
+  })
+
   it(`#FEED-293: a Merge now of a draft or a person's Hold is refused with its reason, nothing queues`, async () => {
     const w = await world()
     const a = await w.pr(974)

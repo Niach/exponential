@@ -1341,7 +1341,7 @@ async function startRun(
     pipelineUnits.push({ prs: pipelinePrs, ...(tested ? { tested_sha: tested } : {}) })
   }
   if (units.length === 0) {
-    const next = plan.pending.length > 0 ? { units: plan.pending[0]!, attempt: 1, bisect: true, pending: plan.pending.slice(1) } : null
+    const next = plan.pending.length > 0 ? { units: plan.pending[0]!, attempt: Math.max(1, plan.attempt), bisect: true, pending: plan.pending.slice(1) } : null
     if (next) await startRun(repo, forge, next, opts)
     return
   }
