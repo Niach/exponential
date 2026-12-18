@@ -1,0 +1,10 @@
+[package]
+name = "disclaim"
+description = "#EXP-2820: on macOS a child process answers to the system for its own privacy requests instead of borrowing the signed app's grants; with it the one background `Command` constructor. A leaf over libc."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+libc.workspace = true

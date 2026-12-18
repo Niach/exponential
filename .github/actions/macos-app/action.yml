@@ -54,6 +54,12 @@ inputs:
   volume-name:
     description: The .dmg volume name (default the app name).
     default: ""
+  programs:
+    description: "#EXP-2808: more executables, one per line (already universal when they should be) → Contents/MacOS/<name>, signed before the app."
+    default: ""
+  program-entitlements:
+    description: The programs' hardened-runtime entitlements (optional).
+    default: ""
   helper-binary:
     description: "Optional: an executable for ONE nested helper app (Contents/Helpers/<helper-name>.app), same bundle id, signed first with `helper-requirement` and NO entitlements. Empty → none (unchanged behaviour)."
     default: ""
@@ -168,6 +174,8 @@ runs:
         OUT_DIR: ${{ inputs.output-dir }}
         IDENTITY: ${{ steps.cert.outputs.identity }}
         DESIGNATED_REQUIREMENT: ${{ inputs.designated-requirement }}
+        PROGRAMS: ${{ inputs.programs }}
+        PROGRAM_ENTITLEMENTS: ${{ inputs.program-entitlements }}
         HELPER_BINARY: ${{ inputs.helper-binary }}
         HELPER_NAME: ${{ inputs.helper-name }}
         HELPER_EXECUTABLE: ${{ inputs.helper-executable }}
@@ -180,6 +188,8 @@ runs:
               --lsuielement "$LSUIELEMENT" --identity "$IDENTITY")
         while IFS= read -r b; do [ -n "$b" ] && args+=(--binary "$b"); done <<<"$BINARIES"
         while IFS= read -r r; do [ -n "$r" ] && args+=(--resource "$r"); done <<<"$RESOURCES"
+        while IFS= read -r p; do [ -n "$p" ] && args+=(--program "$p"); done <<<"$PROGRAMS"
+        [ -n "$PROGRAM_ENTITLEMENTS" ] && args+=(--program-entitlements "$PROGRAM_ENTITLEMENTS")
         [ -n "$ENTITLEMENTS" ] && args+=(--entitlements "$ENTITLEMENTS")
         [ -n "$ICON" ] && args+=(--icon "$ICON")
         [ -n "$FRAMEWORKS_DIR" ] && args+=(--frameworks-dir "$FRAMEWORKS_DIR")

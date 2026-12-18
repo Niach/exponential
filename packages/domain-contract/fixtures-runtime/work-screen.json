@@ -22,7 +22,7 @@
   "space": {
     "value": "space",
     "label": "Agent space",
-    "only": "Agent space only"
+    "only": "Agent space · separate desktop, not a barrier"
   },
   "testIds": {
     "row": "device-settings-work-screen"

@@ -1385,17 +1385,18 @@ fn a_0229_hello_makes_no_space_also_for_a_run_admitted_on_unknown() {
     let older = || open_as(&faked.session, Some(admitted(run)), Target::Space(1)).err().unwrap();
     assert!(older().contains("too old"), "{}", older());
     // The launch found the desktop silent: the run was admitted on Unknown.
-    remember(&faked.session.socket, Said { at: Instant::now(), offer: SpaceOffer::Unknown, max: None });
+    remember(&faked.session.socket, Said { at: Instant::now(), offer: SpaceOffer::Unknown, max: None, signals_open: false });
     assert!(older().contains("too old"));
     // A `ready` from before the gate's trust ran out (the desktop was
     // replaced by an older one since).
     let long_ago = Instant::now().checked_sub(READY_FOR + Duration::from_secs(1)).unwrap();
-    remember(&faked.session.socket, Said { at: long_ago, offer: SpaceOffer::Offered, max: Some(4) });
+    remember(&faked.session.socket, Said { at: long_ago, offer: SpaceOffer::Offered, max: Some(4), signals_open: true });
+    assert!(space_signals_open(&faked.session), "what the last answer said");
     assert!(older().contains("too old"));
     assert_eq!(logged(&faked), Vec::<String>::new(), "nothing minted, created or asked of it");
     // The same run on a desktop that says ready: its first call makes the space.
     let ready = fake_socket_of(Fake::READY);
-    remember(&ready.session.socket, Said { at: Instant::now(), offer: SpaceOffer::Unknown, max: None });
+    remember(&ready.session.socket, Said { at: Instant::now(), offer: SpaceOffer::Unknown, max: None, signals_open: false });
     drop(open_as(&ready.session, Some(admitted(run)), Target::Space(1)).unwrap());
     assert_eq!(logged(&ready), ["space_readiness".to_string(), format!("mint {run} true"), "list_spaces".to_string(), "create_space 1280x800".to_string()]);
     close_space(&ready.session, run);
@@ -1506,7 +1507,7 @@ fn a_launch_asks_again_over_a_cached_timeout() {
     // The consent question was open at the beat: its timeout is cached.
     let ready = fake_socket_of(Fake::READY);
     let at = Instant::now();
-    *READINESS.lock().unwrap().entry(ready.session.socket.clone()).or_default() = (Some(Said { at, offer: SpaceOffer::Unknown, max: None }), false);
+    *READINESS.lock().unwrap().entry(ready.session.socket.clone()).or_default() = (Some(Said { at, offer: SpaceOffer::Unknown, max: None, signals_open: false }), false);
     assert_eq!(space_offer(&ready.session), SpaceOffer::Unknown, "the beat reads the timeout");
     // Allowed: the launch asks now and gets the space.
     assert_eq!(launch_offer(&ready.session), SpaceOffer::Offered);
@@ -1517,7 +1518,7 @@ fn a_launch_asks_again_over_a_cached_timeout() {
     assert_eq!(questions(&ready), asked, "a fresh real answer is not asked again");
     assert_eq!(space_offer(&ready.session), SpaceOffer::Offered);
     // A stale real answer is asked again.
-    *READINESS.lock().unwrap().entry(ready.session.socket.clone()).or_default() = (Some(Said { at: at - OFFER_REFRESH, offer: SpaceOffer::No(SpaceBlock::OlderDesktop), max: None }), true);
+    *READINESS.lock().unwrap().entry(ready.session.socket.clone()).or_default() = (Some(Said { at: at - OFFER_REFRESH, offer: SpaceOffer::No(SpaceBlock::OlderDesktop), max: None, signals_open: false }), true);
     assert_eq!(launch_offer(&ready.session), SpaceOffer::Offered, "a stale answer is not the launch's");
     // A desktop that does not answer the launch: Unknown (a space run
     // that asks again at its first call), and nothing is cached.

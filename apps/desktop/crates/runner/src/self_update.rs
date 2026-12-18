@@ -91,8 +91,13 @@ pub fn check_and_install() -> anyhow::Result<UpdateOutcome> {
     updater::verify_sha256(&staged, &sums_text, &asset_name).context("checksum verification")?;
 
     // The AppImage strategy is a plain chmod-755 + atomic rename on unix —
-    // exactly a bare-binary self-replace.
-    updater::install(&updater::Strategy::AppImage { appimage: exe.clone() }, &staged)
+    // exactly a bare-binary self-replace. Windows moves the running exe aside.
+    let strategy = if cfg!(windows) {
+        updater::Strategy::ReplaceExe
+    } else {
+        updater::Strategy::AppImage { appimage: exe.clone() }
+    };
+    updater::install(&strategy, &staged)
         .context("install the update")?;
     Ok(UpdateOutcome::Updated { version })
 }
@@ -136,8 +141,7 @@ pub fn check_and_install_shared(machine_dir: &std::path::Path, started: &BinaryS
     check_and_install()
 }
 
-/// An exclusive advisory lock on a file, held until dropped (none where
-/// the platform has no `flock`: the install's atomic rename still holds).
+/// An exclusive lock on a file, held until dropped.
 struct InstallLock(#[allow(dead_code)] Option<std::fs::File>);
 
 impl InstallLock {
@@ -150,6 +154,10 @@ impl InstallLock {
             use std::os::unix::io::AsRawFd as _;
             // Blocks while another worker installs (a download: minutes).
             unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+        }
+        #[cfg(not(unix))]
+        if file.lock().is_err() {
+            return Self(None);
         }
         Self(Some(file))
     }
@@ -310,10 +318,37 @@ pub fn exec_self() {
     log::warn!("re-exec after update failed: {err}");
 }
 
-/// #EXP-2753: no exec on Windows: the new binary takes over at the next start.
+/// #EXP-2808: Windows has no exec. A supervised daemon or worker ends and is
+/// started again; anything else runs the new binary as its child and ends
+/// with its status. Returns only when that child did not start.
 #[cfg(not(unix))]
 pub fn exec_self() {
-    log::warn!("re-exec after update is not supported on Windows: restart to run the new binary");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if runner_service::supervised(&args) {
+        std::process::exit(runner_service::EXIT_RESTART);
+    }
+    let Ok(exe) = running_exe() else {
+        return;
+    };
+    // The child is the machine's daemon now, not this waiting process.
+    let pidfile = runner_core::host::pidfile(&crate::context::data_dir());
+    let own = std::process::id().to_string();
+    let was_daemon = std::fs::read_to_string(&pidfile).is_ok_and(|pid| pid.trim() == own);
+    if was_daemon {
+        let _ = std::fs::remove_file(&pidfile);
+    }
+    match std::process::Command::new(exe).args(args).spawn() {
+        Ok(mut child) => {
+            let status = child.wait().ok().and_then(|status| status.code());
+            std::process::exit(status.unwrap_or(1));
+        }
+        Err(err) => {
+            log::warn!("starting the new binary failed: {err}");
+            if was_daemon {
+                let _ = std::fs::write(&pidfile, own);
+            }
+        }
+    }
 }
 
 pub use runner_core::host::running_exe;
