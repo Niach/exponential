@@ -50,8 +50,8 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-16-voice-call-yes",
-    date: "2026-12-16",
+    id: "2026-12-18-voice-call-yes",
+    date: "2026-12-18",
     title: "Exponential Desktop: one yes for a call with your Assistant",
     summary: "Exponential Desktop: in a call with your Assistant on this computer's microphone, its screen prompt asks once for the call, for up to 30 minutes, and it can look at Screen memory.",
     body: r##"- **Calls**: when you call your Assistant and the microphone is this computer's, Exponential Desktop asks once for the call ("For this voice conversation, for up to 30 minutes") instead of at every reply. When you hang up, Screen memory closes at once and the next call asks again.

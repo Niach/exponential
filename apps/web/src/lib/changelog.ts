@@ -25,8 +25,8 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    id: `2026-12-16-voice-call-yes`,
-    date: `2026-12-16`,
+    id: `2026-12-18-voice-call-yes`,
+    date: `2026-12-18`,
     title: `Exponential Desktop: one yes for a call with your Assistant`,
     summary: `Exponential Desktop: in a call with your Assistant on this computer's microphone, its screen prompt asks once for the call, for up to 30 minutes, and it can look at Screen memory.`,
     body: `- **Calls**: when you call your Assistant and the microphone is this computer's, Exponential Desktop asks once for the call ("For this voice conversation, for up to 30 minutes") instead of at every reply. When you hang up, Screen memory closes at once and the next call asks again.
@@ -34,8 +34,8 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **Not from elsewhere**: a call you make from a phone, the web or another computer never reads this computer's Screen memory, and nothing is asked here.`,
   },
   {
-    id: `2026-12-16-voice-conversation-yes`,
-    date: `2026-12-16`,
+    id: `2026-12-18-voice-conversation-yes`,
+    date: `2026-12-18`,
     title: `Exponential Desktop: one yes for a voice conversation with your Assistant`,
     summary: `Exponential Desktop: when you talk to your Assistant, its screen prompt asks once for the voice conversation, for up to 30 minutes, instead of at every reply.`,
     body: `- **One yes while you talk**: when you speak to your Assistant (push to talk or the wake word), Exponential Desktop's prompt asks once: "For this voice conversation, for up to 30 minutes". Its button is **Allow for this conversation**, and it includes the last 10 minutes of Screen memory.
@@ -44,8 +44,8 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **Everything else asks as before**: typed messages, every other session and every coding session.`,
   },
   {
-    id: `2026-12-16-screen-memory-yes`,
-    date: `2026-12-16`,
+    id: `2026-12-18-screen-memory-yes`,
+    date: `2026-12-18`,
     title: `Exponential Desktop: your Assistant asks before it looks at screen memory`,
     summary: `Exponential Desktop: your Assistant reads Screen memory only after your yes on the desktop's own prompt, which now says that it includes the last 10 minutes.`,
     body: `- **Screen memory on Exponential Desktop**: your Assistant gets the stored pictures of your screen only after your yes on the desktop's own prompt for that reply. The prompt says "This includes what was on your screen in the last 10 minutes (Screen memory)."
@@ -55,14 +55,28 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **macOS, Windows, X11**: unchanged, the Screen memory switch decides.`,
   },
   {
-    id: `2026-12-16-ede-ctrl-alt-delete`,
-    date: `2026-12-16`,
+    id: `2026-12-18-ede-ctrl-alt-delete`,
+    date: `2026-12-18`,
     title: `Exponential Desktop: Ctrl+Alt+Delete for its own prompts`,
     summary: `Exponential Desktop's consent, screen-share, secret and password prompts answer only after you press Ctrl+Alt+Delete; then read the line at the top of the screen.`,
     body: `- **Ctrl+Alt+Delete**: a consent, screen-share, secret or password prompt of Exponential Desktop takes your answer only after you press Ctrl+Alt+Delete. No app ever receives that key.
 - **Read the line at the top**: after Ctrl+Alt+Delete, Exponential Desktop says at the top of the screen what it armed ("Exponential Desktop prompt armed: administrator password"), or "This is not an Exponential Desktop prompt. Do not type a password here.", so a window that only looks like a prompt gives itself away. Over the lock screen it says "Locked by Exponential Desktop".
 - **Virtual machines and remote desktops**: their window keeps Ctrl+Alt+Delete for itself; use its own Send Ctrl+Alt+Delete.
 - **Keyboard grabs**: only the shell, its prompts and system apps you start from the menu can hold the keyboard over other windows; any other overlay takes it on a click.`,
+  },
+  {
+    id: `2026-12-17-desktop-0-14-211`,
+    date: `2026-12-17`,
+    title: `Faster board switches, worktrees that are never saved and removed at once, and a CI runner that keeps working during updates`,
+    summary: `Desktop 0.14.211 for Linux and Windows: board switches draw faster, a worktree is either saved or removed, never both, and the CI runner keeps taking jobs while an update waits.`,
+    body: `- **IDE**: switching boards draws faster, and the expanded New composer gives its room to the text.
+- **Worktrees**: a worktree is saved or removed, never both at once, and auto-push never puts a worktree snapshot on a public remote.
+- **Agent runs**: a session's run no longer inherits your screen's display variables (DISPLAY, WAYLAND_DISPLAY, XAUTHORITY), and starting a run no longer fails now and then with "text file busy".
+- **CI runner**: the CI runner keeps taking jobs while an update waits for busy sessions; a clean file cache and a run's own memory cap no longer hold sessions back.
+- **Hosted repositories**: fetching an exp:// repository downloads only what is new and keeps no leftover pack.
+- **Public repositories**: importing a public repository no longer uses your own git settings; a proxy or certificate authority set only in your user git config does not apply to it.
+- **ARC**: a computer can listen for its person's phone, and one runner answers both Exponential and the ARC.
+- **macOS and the CLI**: this release is for Linux and Windows; the Mac app and the CLI follow in a later release.`,
   },
   {
     id: `2026-12-16-macos-agent-permissions`,

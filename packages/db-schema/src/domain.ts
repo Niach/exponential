@@ -1933,6 +1933,11 @@ export const sessionsSendInputSchema = z
           .array(z.object({ installId: sendUuid, wrapped: z.string().min(1).max(256), signature: z.string().min(1).max(128).nullish() }))
           .min(1)
           .max(200),
+        // #FEED-386 (eagent start-replay.json): the new root's plaintext
+        // brief as the device gateway's HMAC-SHA256 (hex): a retry with the
+        // same one returns the root it made; without it a sealed start is
+        // never replayed.
+        startDigest: z.string().regex(/^[0-9a-f]{64}$/).optional(),
       })
       .optional(),
     // A new root's or child's issues (rows on it); a message's FORWARDED
@@ -2095,4 +2100,8 @@ export interface SessionsSendResult {
    *  deliver the message over `exp/enet/chat/1`; null when that device has
    *  no live install. */
   deliverTo?: { installId: string; endpointId: string } | null
+  /** #FEED-386 (eagent start-replay.json): this new-root start from a
+   *  session replayed one it made within the window: `sessionId` is that
+   *  EARLIER root and nothing was started; absent otherwise. */
+  reused?: true
 }

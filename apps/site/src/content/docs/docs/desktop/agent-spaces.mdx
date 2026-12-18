@@ -66,11 +66,12 @@ With **Agent space only** picked and no space offered, the Computer use row itse
 
 ## A space is not a sandbox
 
-A space guards against accidents, not against a program that works at it. Its programs run as your user. The space guard keeps them off your microphone, camera, radio switches and input devices, the system bus and your session's sockets, and polkit refuses them every action. What it does not do:
+An agent space is not a security barrier. It keeps an agent's windows, input and well-behaved programs out of your way, but a program that wants to can reach your apps and data. Don't rely on it for programs you don't trust. A sandbox for agent sessions is planned as that barrier; it is not built yet.
 
-- **One user, no wall.** A program in a space can still move itself into another of your cgroups, use a file descriptor passed in from outside, or read and write your files.
+For ordinary programs, the space guard refuses your microphone, camera, radio switches and input devices, the system bus and your session's sockets, and polkit refuses their requests. Its limits:
+
 - **A space's X11 apps** are drawn by an Xwayland of the space's that runs outside the space's limits.
 - **GPU time and disk** are shared with your apps; a busy space can slow them.
-- **Signals**: where the kernel runs no BPF LSM programs (Ubuntu 24.04, for example), a program in a space can end your apps (`pkill firefox`). `exponential doctor` says so. Elsewhere the space guard refuses a space's signals to your apps.
+- **Signals**: where the kernel runs no BPF LSM programs (Ubuntu 24.04, for example), a program in a space can end your apps. `exponential doctor` says so. Elsewhere the space guard refuses an ordinary program's signals to your apps.
 - **Sound**: a snap in a space can play sound on your speakers.
 - **An edited taskbar**: if you or an agent changed `~/.config/exponential-desktop/ui/taskbar.json`, your copy stays and the **Agent spaces** button is not in it. Take the button from the factory copy, `/usr/share/exponential-desktop/ui/taskbar.json`.

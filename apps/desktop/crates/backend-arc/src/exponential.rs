@@ -147,6 +147,14 @@ impl LocalDesk {
         }
         Ok((found, endpoint))
     }
+
+    /// The signed-in account's id and a tRPC client with its sign-in (the
+    /// app host's writes, #ARC-67).
+    pub fn trpc(&self) -> Result<(String, api::TrpcClient), CallError> {
+        let (found, _) = self.found()?;
+        let trpc = api::TrpcClient::new(&found.account.instance_url, found.auth.token_provider(&found.account.id));
+        Ok((found.account.user_id.clone(), trpc))
+    }
 }
 
 /// What the tool's own refusal means: the key holder names every refusal

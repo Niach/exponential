@@ -134,6 +134,8 @@ import { impliedRootTeam } from "@/lib/sessions/root-team"
 import { designSystemPickPin, findDesignSystemEditorSession, loadDesignSystem } from "@/lib/design-systems"
 import { DESIGN_SYSTEM_PAGES_COPY, editorTitle as designSystemEditorTitle } from "@exp/domain-contract/design-system-pages"
 import { allOn } from "@/db/all-on"
+import { findStartReplay, startReplayDigest } from "@/lib/sessions/start-replay"
+import type { StartReplayInput } from "@exp/eagent/start-replay"
 
 // EXP-1291/NEW-1/NEW-2: `sessions.send` — THE entrypoint (tRPC
 // `sessions.send` and MCP `exponential_sessions_send` both land here). Four
@@ -1238,7 +1240,8 @@ async function sendSessionAs(
       void relayPostNudge(config, outcome.queued.ownerId, outcome.queued.deviceId)
     }
   }
-  if (outcome.messageId) fireAndForgetSessionMessageNotify({ messageId: outcome.messageId })
+  // #FEED-386: a replayed start posted nothing, so nobody is notified again.
+  if (outcome.messageId && !outcome.reused) fireAndForgetSessionMessageNotify({ messageId: outcome.messageId })
   // EXP-1375: a start on a device low on disk says so.
   const disk = outcome.queued ? await startDiskWarning(outcome.queued) : null
   // #NEW-18: issues another live session works on, or done ones (never blocks).
@@ -1258,6 +1261,7 @@ async function sendSessionAs(
     messageId: outcome.messageId,
     status: outcome.status,
     txid: outcome.txid,
+    ...(outcome.reused ? { reused: true } : {}),
     ...(warning ? { warning } : {}),
     deliverTo: await deliverTo(outcome.sessionId),
   }
@@ -2554,6 +2558,37 @@ async function defaultRepository(tx: Tx, teamId: string, input: SessionsSendInpu
   })
 }
 
+/** #FEED-386: a new root's start as `startReplayKey` normalises it (the
+ *  resolved team and device, the picks as sent). */
+function startReplayInput(teamId: string, deviceId: string, input: SessionsSendInput): StartReplayInput {
+  return {
+    teamId,
+    deviceId,
+    cli: input.cli,
+    account: input.account,
+    model: input.model,
+    effort: input.effort,
+    subagentModel: input.subagentModel,
+    computerUse: input.computerUse,
+    mcpServerIds: input.mcpServerIds,
+    skillIds: input.skillIds,
+    issueIds: input.issueIds,
+    attachmentIds: input.attachmentIds,
+    mentionUserIds: input.mentionUserIds,
+    refIssueIds: input.refIssueIds,
+    scopeTeamIds: input.scopeTeamIds,
+    wakeOn: input.wakeOn,
+    promptId: input.promptId,
+    repositoryId: input.repositoryId,
+    designSystemPick: input.designSystemPick,
+    name: input.name,
+    sealedName: input.sealedName,
+    text: input.text,
+    seal: input.seal,
+    startDigest: input.seal?.startDigest,
+  }
+}
+
 async function startRoot(
   userId: string,
   uploaderIds: string[],
@@ -2611,6 +2646,30 @@ async function startRoot(
     const skillIds =
       (await assertSkillsInTeam(tx, teamId, input.skillIds)) ??
       (startedByAgentId ? await agentSkillIds(tx, startedByAgentId, teamId) : null)
+    // #FEED-386 (eagent start-replay.json): after every check of the start,
+    // a retried start from a session returns the root it already made;
+    // nothing is inserted, linked, watched or posted.
+    const startDigest = caller && !designSystemId ? startReplayDigest(startReplayInput(teamId, deviceId, input)) : null
+    if (caller && startDigest) {
+      const replay = await findStartReplay(tx, {
+        callerId: caller.id,
+        userId,
+        teamId,
+        digest: startDigest,
+        sealed: isSealedBody(input.text) || isSealedBody(input.sealedName) || !!input.seal,
+      })
+      if (replay) {
+        return {
+          sessionId: replay.id,
+          messageId: replay.messageId,
+          status: replay.status as SessionsSendResult[`status`],
+          txid,
+          queued: null,
+          reused: true,
+          warning: replay.warning,
+        }
+      }
+    }
 
     // NEW-2: a prompt run: the body plus what was typed is the first
     // message; the prompt names the session unless a name was passed.
@@ -2655,6 +2714,8 @@ async function startRoot(
       userId,
       deviceId,
       startedByAgentId,
+      // #FEED-386: the session that started it and its start (server-only).
+      ...(caller && !designSystemId ? { startedBySessionId: caller.id, startDigest } : {}),
       viaSpace: deviceRestrictedUser() !== null,
       // NEW-1: the root WORKS: the composer's picks are its own.
       ...runnerFields(input, { cli }, await gatedComputerUse(tx, computerUse, deviceId, device.ownerId, sandboxed)),
