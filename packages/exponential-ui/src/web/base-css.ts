@@ -15,7 +15,7 @@ import { QR_SCANNER } from "./round5"
 import { CODE_BLOCK_GEOMETRY, LOG_VIEW } from "./ci"
 import { LAYOUT_CONSTANTS, TOUCH_TARGET } from "../layout"
 import { FOCUS_RING } from "../focus-recipe"
-import { ANIMATION_NAMES, CI_STATUS_SPIN_MS, ANIMATION_PROPERTIES_CSS, EXIT_ANIMATION_NAMES, RTL_MIRRORED_ICONS, SEARCH_LIST_FADE, SKELETON_OPACITY_HIGH, SKELETON_OPACITY_LOW, SKELETON_PULSE_MS, SKELETON_REDUCED_OPACITY, TAB_STRIP_MAX_WIDTH, TEXT_SHIMMER, keyframesCss } from "@exponential_app/eui"
+import { ANIMATION_NAMES, CI_STATUS_SPIN_MS, DIFF_VIEW, ANIMATION_PROPERTIES_CSS, EXIT_ANIMATION_NAMES, RTL_MIRRORED_ICONS, SEARCH_LIST_FADE, SKELETON_OPACITY_HIGH, SKELETON_OPACITY_LOW, SKELETON_PULSE_MS, SKELETON_REDUCED_OPACITY, TAB_STRIP_MAX_WIDTH, TEXT_SHIMMER, keyframesCss } from "@exponential_app/eui"
 
 /** EXP-1324: the Text `shimmer` (catalog/style.json `textShimmer`, shadcn's
  *  `shimmer` utility): the glyphs clip a gradient of the text colour that
@@ -75,6 +75,47 @@ const CI_CSS = `[data-xui-c="LogLines"].xui-el{flex-direction:column;min-width:0
 .xui-JobGraph-meta{flex-shrink:0;white-space:nowrap;font-variant-numeric:tabular-nums}
 [data-xui-ci-spin]>svg{animation:xui-ci-spin ${CI_STATUS_SPIN_MS}ms linear infinite}
 @keyframes xui-ci-spin{to{rotate:360deg}}`
+
+/** #EDE-358 (docs/diff-graph-contract.md §1–§2): Diff (the header row: the
+ *  directory truncates at its START before the basename does, the hairline
+ *  under it while the body shows; the body scrolls both ways as one, every
+ *  row the widest's width, the gap label stays at the visible start) and
+ *  Graph (absolute nodes over the cubic edges, the box scrolls past its
+ *  size). The colours are the recipes'; the geometry style.json's. */
+const DIFF_GRAPH_CSS = `[data-xui-c="Diff"].xui-el{flex-direction:column;min-width:0;overflow:clip}
+.xui-Diff-header{display:flex;flex-direction:row;align-items:center;flex-shrink:0;box-sizing:border-box;width:100%;min-width:0;white-space:nowrap;text-align:start;cursor:pointer;user-select:none;outline:none}
+.xui-Diff-header:disabled{cursor:default}
+.xui-Diff-header[data-xui-open]{border-bottom-width:var(--xui-border-hairline,1px)}
+.xui-Diff-header:focus-visible{box-shadow:inset 0 0 0 ${FOCUS_RING.width}px var(--xui-color-ring)}
+.xui-Diff-letter{flex-shrink:0;text-align:center}
+.xui-diff-path{display:flex;flex-direction:row;flex:0 1 auto;min-width:0;overflow:clip}
+.xui-Diff-dir{flex:0 100000 auto;min-width:0;overflow:clip;text-overflow:ellipsis;direction:rtl;text-align:start}
+.xui-Diff-base{flex:0 1 auto;min-width:0;overflow:clip;text-overflow:ellipsis}
+.xui-Diff-previousPath{flex:0 100000 auto;min-width:0;overflow:clip;text-overflow:ellipsis}
+.xui-diff-spacer{flex:1 1 0;min-width:0}
+.xui-diff-counts,.xui-Diff-failed{flex-shrink:0;font-variant-numeric:tabular-nums}
+.xui-Diff-chevron{display:inline-flex;flex-shrink:0}
+.xui-Diff-chevron>svg{width:100%;height:100%}
+.xui-Diff-body{display:block;overflow:auto;outline:none;white-space:pre}
+.xui-Diff-body[data-max-lines]{max-height:calc(var(--xui-diff-lines) * ${DIFF_VIEW.lineHeight}px + 4px)}
+.xui-diff-rows{display:block;width:max-content;min-width:100%}
+.xui-Diff-gap,.xui-Diff-hunk{display:block;box-sizing:border-box;height:${DIFF_VIEW.lineHeight}px}
+.xui-diff-gap-text{position:sticky;inset-inline-start:${DIFF_VIEW.paddingX}px;display:inline-block}
+.xui-Diff-line{display:flex;flex-direction:row;height:${DIFF_VIEW.lineHeight}px}
+.xui-Diff-gutter{box-sizing:border-box;flex-shrink:0;width:${DIFF_VIEW.gutterWidth}px;text-align:end;font-variant-numeric:tabular-nums;user-select:none}
+.xui-Diff-sign{flex-shrink:0;width:${DIFF_VIEW.signWidth}px;text-align:center;user-select:none}
+.xui-Diff-code{flex:1 0 auto;white-space:pre;tab-size:4;padding-inline-end:${DIFF_VIEW.paddingX}px}
+.xui-Diff-line[data-r-kind="meta"]>.xui-Diff-code{padding-inline-start:${DIFF_VIEW.paddingX}px}
+.xui-Diff-note{display:block;font-family:var(--xui-font-sans);white-space:normal}
+[data-xui-c="Graph"].xui-el{flex-direction:column;min-width:0;overflow:auto}
+.xui-graph-canvas{position:relative;flex-shrink:0}
+.xui-graph-edges{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.xui-Graph-edge{fill:none;stroke:currentColor;stroke-linecap:round}
+[data-xui-c="Graph"] .xui-graph-canvas>.xui-Graph-node{position:absolute;box-sizing:border-box;display:flex;flex-direction:row;align-items:center;cursor:pointer;outline:none;text-align:start;white-space:nowrap;overflow:clip}
+.xui-Graph-icon{display:inline-flex;flex-shrink:0}
+.xui-Graph-icon>svg{width:100%;height:100%}
+.xui-Graph-identifier{flex-shrink:0}
+.xui-Graph-title{flex:0 1 auto;min-width:0;overflow:clip;text-overflow:ellipsis}`
 
 /** EXP-1259: under reduce motion nothing scales (a pressed button stays
  *  put) and a placeholder holds still at its reduced opacity. */
@@ -151,7 +192,7 @@ ${REVEAL_ROW}[data-m-reveal-trailing="swap"]${REVEALED}>${REVEAL_TRAIL}:has(${RE
  *  (`data-xui-key-focus`, focus.ts `watchFocusModality`): a click or an
  *  autofocus leaves it its `strokeActive` edge alone. */
 const FOCUS_ON = `:is(:focus-visible:not([data-xui-quiet-focus]),:is(button,a[href],[tabindex]:not([tabindex="-1"]))[data-xs~="focus"])`
-const FOCUS_TARGETS = `:is(.xui-el:not([data-xui-c="Input"],[data-xui-c="Textarea"],[data-xui-c="NumberField"],[data-xui-c="ChipInput"]),.xui-Menu-trigger,.xui-Resizable-handle,.xui-ChoiceTiles-tile,a.xui-CodeBlock-lineNumber,.xui-chart-svg,.xui-JobGraph-node)`
+const FOCUS_TARGETS = `:is(.xui-el:not([data-xui-c="Input"],[data-xui-c="Textarea"],[data-xui-c="NumberField"],[data-xui-c="ChipInput"]),.xui-Menu-trigger,.xui-Resizable-handle,.xui-ChoiceTiles-tile,a.xui-CodeBlock-lineNumber,.xui-chart-svg,.xui-JobGraph-node,.xui-Graph-node)`
 const FIELD_TARGETS = `:is(.xui-Input-field,.xui-Textarea-field,.xui-NumberField-field,.xui-ChipInput-field)`
 const FIELD_ON = `:is([data-xui-key-focus],:has([data-xui-key-focus]),.xui-el[data-xs~="focus"],.xui-el[data-xs~="focus"] *)`
 export const FOCUS_OUTLINE_CSS = `${FOCUS_TARGETS}${FOCUS_ON},${FIELD_TARGETS}${FIELD_ON}{outline:${FOCUS_RING.width}px solid var(--xui-color-${FOCUS_RING.color});outline-offset:${FOCUS_RING.offset}px}
@@ -656,6 +697,7 @@ a.xui-CodeBlock-lineNumber{color:inherit;text-decoration:none;cursor:pointer;out
 .xui-CodeBlock-blameAuthor{flex:1 1 auto;min-width:0;overflow:clip;text-overflow:ellipsis}
 .xui-CodeBlock-blameAge{margin-inline-start:auto;flex-shrink:0}
 ${CI_CSS}
+${DIFF_GRAPH_CSS}
 [data-xui-c="Table"].xui-el{flex-direction:column;min-width:0;overflow:auto}
 .xui-Table-header{display:flex;flex-direction:column}
 .xui-Table-header[data-sticky="true"]{position:sticky;top:0;z-index:1}

@@ -2106,6 +2106,31 @@ impl Surface {
                 out.extend(self.ci_write(owner_id, "value", Value::String(id.clone())));
                 out.extend(self.fire(owner_id, "select", Some(json!({"id": id}))));
             }
+            // #EDE-358 (docs/diff-graph-contract.md §1.2): a press on a ready
+            // Diff's header (`toggle {open?}` or `press`) flips `open` (a bound
+            // one is written), fires `change {open}`; not ready = nothing.
+            ("Diff", None, "toggle" | "press") => {
+                let node = self.node_by_id(owner_id);
+                if crate::layout_tree::diff_phase_of(node.and_then(|o| o.props.get("phase"))) != "ready" {
+                    return Some(vec![]);
+                }
+                let current = self.ci_current(owner_id, "open").and_then(|v| v.as_bool()).unwrap_or(true);
+                let now = p("open").and_then(Value::as_bool).unwrap_or(!current);
+                out.extend(self.ci_write(owner_id, "open", Value::Bool(now)));
+                out.extend(self.fire(owner_id, "change", Some(json!({"open": now}))));
+            }
+            // #EDE-358 §2: a node press (or Enter / Space) writes `value`,
+            // fires `select {id}`; an id that is not a node = nothing.
+            ("Graph", None, "select" | "press") => {
+                let id = p("id").and_then(Value::as_str)?.to_string();
+                let node = self.node_by_id(owner_id);
+                let layout = crate::graph::graph_layout(node.and_then(|o| o.props.get("nodes")), None, None, false, &crate::graph::GRAPH);
+                if !layout.nodes.iter().any(|g| g.id == id) {
+                    return Some(vec![]);
+                }
+                out.extend(self.ci_write(owner_id, "value", Value::String(id.clone())));
+                out.extend(self.fire(owner_id, "select", Some(json!({"id": id}))));
+            }
             _ => return None,
         }
         out.push(OutEvent::Relayout);

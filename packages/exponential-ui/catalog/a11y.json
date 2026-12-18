@@ -929,6 +929,21 @@
         "Tab moves through the nodes in column order; focusing a node shows its needs",
         "Enter, Space on a node: select it"
       ]
+    },
+    "Diff": {
+      "role": "group",
+      "notes": "group named its path; the header a button with aria-expanded (named the path, then the counts `+n −m`; a not-ready Diff's header is not pressable), the body a list of its rows (the sign column and the line numbers hidden from the reader; an add row reads `added`, a del row `removed` before its text); the gap rows read `unchangedLines`",
+      "keys": [
+        "Enter, Space on the header: open or close it"
+      ]
+    },
+    "Graph": {
+      "role": "group",
+      "notes": "group named `graph`; every node a button named its identifier then its title, selected = the `value` node; the edges are decorative",
+      "keys": [
+        "Tab moves through the nodes in input order",
+        "Enter, Space on a node: select it"
+      ]
     }
   }
 }

@@ -52,6 +52,9 @@ fun LeafContent(context: LeafContext) {
         // #EXP-2204: the CI leaves (CiLeaves.kt).
         "LogLines" -> LogLinesLeaf(cx)
         "JobGraph" -> JobGraphLeaf(cx)
+        // #EDE-358: Diff and Graph (DiffGraphLeaves.kt).
+        "Diff" -> DiffLeaf(cx)
+        "Graph" -> GraphLeaf(cx)
         "TreeGuides" -> TreeGuidesLeaf(cx)
         "Unknown" -> UnknownLeaf(cx)
         "Box" -> if (n.part == "indicator" && n.ownerComponent == "Carousel") CarouselIndicatorLeaf(cx)
