@@ -117,6 +117,10 @@ fn gated(h: &Harness, policy: PathBuf) -> mpsc::Receiver<StandIn> {
         ede.ipc.consent.on = true;
         ede.ipc.consent.stand_in = Some(tx);
         ede.ipc.consent.policy_path = Some(policy);
+        // The asking programs here are this test binary's copies: not
+        // signed by Exponential (M7: refused unless developer builds are on).
+        ede.ipc.consent.developer_builds_stand_in = Some(true);
+        ede.ipc.consent.unsigned_every_stand_in = Some(Duration::ZERO);
     });
     rx
 }

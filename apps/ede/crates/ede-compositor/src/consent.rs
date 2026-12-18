@@ -68,6 +68,10 @@ pub const POLICY_PATH: &str = "/etc/exponential-desktop/control.toml";
 /// After a "Don't allow", the same binary is not asked again sooner.
 pub const BACKOFF: Duration = Duration::from_secs(60);
 
+/// #EDE-327 (design v4, M7): with developer builds on, at most one prompt
+/// for a program not signed by Exponential this often.
+pub const UNSIGNED_EVERY: Duration = Duration::from_secs(10 * 60);
+
 /// #EDE-327: where the person's withdraw of the CLI daemon's permission
 /// is read from: root's record ([`ede_protocol::screen`]), the one
 /// interface to it. The compositor only reads it; the helper pkexec runs
@@ -213,6 +217,9 @@ pub struct Asking {
     pub file: Option<(u64, u64)>,
     /// Its content: a "Don't allow" backs that off too.
     pub hash: Option<[u8; 32]>,
+    /// #EDE-327 (M7): a program not signed by Exponential (developer builds
+    /// on): its prompt counts toward [`UNSIGNED_EVERY`].
+    pub unsigned: bool,
 }
 
 /// A path for the sealed prompt, as it is but for what could write its own
@@ -707,6 +714,9 @@ pub struct Gate {
     /// content (the app's, the CLI's) and by its file (`exponential-ctl`).
     backoff: HashMap<[u8; 32], Instant>,
     file_backoff: HashMap<(u64, u64), Instant>,
+    /// #EDE-327 (M7): the last prompt for a program not signed by
+    /// Exponential (developer builds on): at most one per [`UNSIGNED_EVERY`].
+    unsigned_asked: Option<Instant>,
     /// Executables hashed already ([`HashKey`]).
     hashes: HashMap<HashKey, [u8; 32]>,
     /// The hashes being read, one per [`HashKey`], and the hellos waiting
@@ -747,6 +757,11 @@ pub struct Gate {
     /// Tests: in place of [`crate::unit_watch::LASTING`], so the judge of
     /// the lasting permission stays tested while it is off.
     pub lasting_stand_in: Option<bool>,
+    /// Tests: in place of root's `[control] developer_builds` (M7), which
+    /// only a root-owned policy file can say.
+    pub developer_builds_stand_in: Option<bool>,
+    /// Tests: in place of [`UNSIGNED_EVERY`].
+    pub unsigned_every_stand_in: Option<Duration>,
     /// #EDE-327 (review): the person's user manager ([`crate::user_manager`]):
     /// a real session's; none = nothing is trusted for a unit.
     pub manager: Option<crate::user_manager::Access>,
@@ -988,6 +1003,18 @@ impl Gate {
             }
             _ => {}
         }
+        // #EDE-327 (design v4, M7): a program not signed by Exponential is
+        // refused, never asked, unless root's policy turns developer builds
+        // on; then at most one such prompt per UNSIGNED_EVERY, so no program
+        // in the session can make prompts nag.
+        if !matches!(examined, Examined::SignedDaemon(_) | Examined::SignedApp) {
+            if !(policy.control.developer_builds || self.developer_builds_stand_in == Some(true)) {
+                return Verdict::Refuse(format!("{} is not signed by Exponential: refused (an administrator can allow developer builds in {POLICY_PATH})", shown(&path.display().to_string())));
+            }
+            if self.unsigned_asked.is_some_and(|at| at.elapsed() < self.unsigned_every_stand_in.unwrap_or(UNSIGNED_EVERY)) {
+                return Verdict::Refuse("a program not signed by Exponential was asked about a moment ago".into());
+            }
+        }
         // #EDE-327: an Allow holds for the content run by that service of
         // the user manager, or for this process alone.
         let key = match (&unit, examined) {
@@ -1010,7 +1037,11 @@ impl Gate {
             body.push(' ');
             body.push_str(reason.sentence());
         }
-        Verdict::Ask(Asking { key, title: "Allow Exponential to use your screen?".into(), body, grants: Principal::ComputerUse, file, hash: Some(*hash) })
+        let unsigned = !matches!(examined, Examined::SignedDaemon(_) | Examined::SignedApp);
+        if unsigned {
+            body.push_str(" It is not signed by Exponential: the path is the program's own claim.");
+        }
+        Verdict::Ask(Asking { key, title: "Allow Exponential to use your screen?".into(), body, grants: Principal::ComputerUse, file, hash: Some(*hash), unsigned })
     }
 
     /// Whether the verdict for `peer` needs its executable's hash first.
@@ -1025,6 +1056,9 @@ impl Gate {
     /// and the binary backed off (no): by its content, and by the askers'
     /// `files` (so `exponential-ctl` in a loop is not asked again at once).
     pub fn answered(&mut self, asking: &Asking, allowed: bool, askers: &[(u32, u64)], files: &[(u64, u64)]) {
+        if asking.unsigned {
+            self.unsigned_asked = Some(Instant::now());
+        }
         if allowed {
             self.allowed.insert(asking.key.clone(), asking.grants);
             return;

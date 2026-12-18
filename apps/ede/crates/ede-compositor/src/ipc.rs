@@ -1673,7 +1673,7 @@ impl Ede {
                     crate::consent::Examined::SignedDaemon(version) if self.ipc.consent.cli_trusted() => tracing::info!(pid, %version, "the CLI's signed daemon: computer use without asking"),
                     crate::consent::Examined::SignedDaemon(version) => tracing::info!(pid, %version, "the CLI's signed daemon, withdrawn by the person: refused, not asked"),
                     crate::consent::Examined::Injected(injected) => tracing::warn!(pid, "an Exponential binary with code of another program's: {injected}"),
-                    crate::consent::Examined::Clean { unit } => tracing::info!(pid, ?unit, "not a signed Exponential binary, the person is asked: {}", why.join("; ")),
+                    crate::consent::Examined::Clean { unit } => tracing::info!(pid, ?unit, "not a signed Exponential binary (refused unless root's policy allows developer builds): {}", why.join("; ")),
                 }
                 if let Some(reason) = reason {
                     tracing::info!(pid, reason = reason.code(), "the CLI's daemon is asked: {}", reason.sentence());

@@ -10,8 +10,8 @@
 //!   what the person allowed);
 //! - an anonymous connection is refused `input`, `capture` and `hold_input`;
 //! - a copy of it named like the app (`exponential`) presenting the file's
-//!   token is asked about, the person (`--consent-answer deny`) says Don't
-//!   allow, and it is refused;
+//!   token is refused: it is not signed by Exponential (#EDE-327, M7), and
+//!   were it asked, the person (`--consent-answer deny`) says Don't allow;
 //! - the Wayland virtual keyboard and input-method managers are not offered;
 //! - there is no services socket to reach and it holds no socket;
 //! - `ptrace`, `pidfd_getfd` and `/proc/<pid>/environ` of the shell stand-in
@@ -139,7 +139,7 @@ fn a_process_of_the_person_without_a_channel_gets_nothing() {
     assert!(report.lines().any(|l| l.ends_with("DONE")), "the foreign process did not finish: {report}");
 
     let mut failures: Vec<String> = failures.into_iter().map(String::from).collect();
-    // The same, named like the app: asked, refused (the person said no).
+    // The same, named like the app: refused (unsigned, M7).
     let named = dir.path().join("named");
     std::fs::create_dir(&named).unwrap();
     let app_copy = named.join("exponential");
