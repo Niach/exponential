@@ -23,6 +23,7 @@ use gpui::{AnyEntity, App, AppContext as _, Entity, Global, Subscription};
 use serde_json::{json, Map, Value};
 use sync::Store;
 
+#[cfg(target_os = "linux")]
 use crate::ede_docs::{Changed, DocPage};
 use crate::navigation::Navigation;
 
@@ -49,6 +50,7 @@ impl GoTo {
     }
 }
 
+#[cfg(target_os = "linux")]
 /// The page `go` asks for to return to the previous one (the shell's
 /// Back), as `settings:back`.
 pub(crate) const BACK: &str = "back";
@@ -71,6 +73,7 @@ pub(crate) fn settings_nav(cx: &mut App) -> Entity<Navigation> {
     nav
 }
 
+#[cfg(target_os = "linux")]
 /// The page `page` (a `settings:` key's rest), headless.
 pub(crate) fn open(page: &str, go: crate::ede_docs::Go, changed: Changed, cx: &mut App) -> Option<Box<dyn DocPage>> {
     let go: Go = Rc::new(move |to: GoTo, cx: &mut App| go(format!("settings:{}", to.page()), cx));
@@ -111,6 +114,7 @@ pub(crate) fn open(page: &str, go: crate::ede_docs::Go, changed: Changed, cx: &m
     }
 }
 
+#[cfg(target_os = "linux")]
 /// The Agents index page over its headless pane.
 pub(crate) fn index_page(pane: &Entity<super::agents_index::AgentsIndexPane>, nav: Entity<Navigation>, changed: Changed, cx: &mut App) -> PaneDoc {
     let binding = pane.read(cx).binding().clone();
@@ -120,11 +124,14 @@ pub(crate) fn index_page(pane: &Entity<super::agents_index::AgentsIndexPane>, na
     PaneDoc::new(super::agents_index::SURFACE_ID, root, pane, &binding, host, Some(nav), |pane, cx| pane.update(cx, |pane, cx| pane.sync(cx)), changed, cx)
 }
 
+#[cfg(target_os = "linux")]
 /// The Account page shown last (Change email refetches its sign-in bands).
 struct EdeAccount(gpui::WeakEntity<super::account::AccountPane>);
 
+#[cfg(target_os = "linux")]
 impl Global for EdeAccount {}
 
+#[cfg(target_os = "linux")]
 /// The Account page over its headless pane.
 pub(crate) fn account_page(pane: &Entity<super::account::AccountPane>, changed: Changed, cx: &mut App) -> PaneDoc {
     let binding = pane.read(cx).binding().clone();
@@ -134,6 +141,7 @@ pub(crate) fn account_page(pane: &Entity<super::account::AccountPane>, changed: 
     PaneDoc::new(super::account::SURFACE_ID, root, pane, &binding, host, None, |pane, cx| pane.update(cx, |pane, cx| pane.sync(cx)), changed, cx)
 }
 
+#[cfg(target_os = "linux")]
 /// Change email's steps over their headless view.
 pub(crate) fn change_email_page(pane: &Entity<super::change_email_dialog::ChangeEmailDialogView>, changed: Changed, cx: &mut App) -> PaneDoc {
     let binding = pane.read(cx).binding().clone();
@@ -143,6 +151,7 @@ pub(crate) fn change_email_page(pane: &Entity<super::change_email_dialog::Change
     PaneDoc::new(super::change_email_dialog::SURFACE_ID, root, pane, &binding, host, None, |pane, cx| pane.update(cx, |pane, cx| pane.sync(cx)), changed, cx)
 }
 
+#[cfg(target_os = "linux")]
 /// The Voice page over its headless pane.
 pub(crate) fn voice_page(pane: &Entity<super::voice_prefs::VoicePrefsPane>, changed: Changed, cx: &mut App) -> PaneDoc {
     let binding = pane.read(cx).binding().clone();
@@ -154,6 +163,7 @@ pub(crate) fn voice_page(pane: &Entity<super::voice_prefs::VoicePrefsPane>, chan
     PaneDoc::new(super::voice_prefs::SURFACE_ID, root, pane, &binding, host, None, |pane, cx| at_ede_rem(cx, |cx| pane.update(cx, |pane, cx| pane.sync(cx))), changed, cx)
 }
 
+#[cfg(target_os = "linux")]
 /// The Coding CLIs page over its headless pane.
 pub(crate) fn clis_page(pane: &Entity<super::agents::AgentsPane>, changed: Changed, cx: &mut App) -> PaneDoc {
     let binding = pane.read(cx).binding().clone();
@@ -164,6 +174,7 @@ pub(crate) fn clis_page(pane: &Entity<super::agents::AgentsPane>, changed: Chang
     PaneDoc::new(super::agents::SURFACE_ID, root, pane, &binding, host, None, |pane, cx| pane.update(cx, |pane, cx| pane.sync(cx)), changed, cx)
 }
 
+#[cfg(target_os = "linux")]
 /// An agent's page over its headless pane.
 pub(crate) fn agent_page(pane: &Entity<super::agent_detail::AgentDetailPane>, changed: Changed, cx: &mut App) -> PaneDoc {
     let binding = pane.read(cx).binding().clone();
@@ -195,17 +206,21 @@ pub(crate) fn at_ede_rem<R>(cx: &mut App, f: impl FnOnce(&mut App) -> R) -> R {
     out
 }
 
+#[cfg(target_os = "linux")]
 /// What eDE's Agents index leaves out: New agent (its page is the app's
 /// own still).
 const INDEX_PRUNED: &[&str] = &["new"];
 
+#[cfg(target_os = "linux")]
 /// What eDE's agent page leaves out of the app's: the trigger list (its
 /// editors are the app's dialogs).
 const AGENT_PAGE_PRUNED: &[&str] = &["triggers_section"];
 
+#[cfg(target_os = "linux")]
 /// The page's document now (a page may rebuild it).
 type Root = Rc<dyn Fn(&App) -> Value>;
 
+#[cfg(target_os = "linux")]
 /// `tree` without the nodes `ids` names.
 pub(crate) fn without(tree: &Value, ids: &[&str]) -> Value {
     let mut tree = tree.clone();
@@ -222,6 +237,7 @@ pub(crate) fn without(tree: &Value, ids: &[&str]) -> Value {
     tree
 }
 
+#[cfg(target_os = "linux")]
 /// One settings pane, headless: its document, its binding's projection
 /// and the plugin its window would route the surface's events through.
 pub(crate) struct PaneDoc {
@@ -236,6 +252,7 @@ pub(crate) struct PaneDoc {
     _subscriptions: Vec<Subscription>,
 }
 
+#[cfg(target_os = "linux")]
 impl PaneDoc {
     #[allow(clippy::too_many_arguments)]
     fn new<P: 'static, S: 'static>(
@@ -281,6 +298,7 @@ impl PaneDoc {
     }
 }
 
+#[cfg(target_os = "linux")]
 /// `{a: {b: value}}` for the data-model path `/a/b`.
 pub(crate) fn data_at(path: &str, value: Value) -> Value {
     let mut out = value;
@@ -292,6 +310,7 @@ pub(crate) fn data_at(path: &str, value: Value) -> Value {
     out
 }
 
+#[cfg(target_os = "linux")]
 /// The person's teams as Select options (by name) and the settings team.
 fn teams(nav: &Entity<Navigation>, cx: &App) -> (Vec<Value>, Option<String>) {
     let Some(store) = Store::try_global(cx) else { return (Vec::new(), None) };
@@ -299,6 +318,7 @@ fn teams(nav: &Entity<Navigation>, cx: &App) -> (Vec<Value>, Option<String>) {
     (options, crate::navigation::settings_team_id(nav, cx))
 }
 
+#[cfg(target_os = "linux")]
 impl DocPage for PaneDoc {
     fn doc(&self, cx: &mut App) -> Value {
         let data = (self.data)(cx);

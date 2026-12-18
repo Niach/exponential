@@ -470,10 +470,13 @@ impl SignInMethodsSection {
         let call: RemovalCall = std::sync::Arc::new(call);
         let Some(window) = window else {
             // #EDE-359: eDE's Settings window asks it; a failure toasts there.
-            let answer = prompt.actions.iter().find(|a| a.role != domain::prompts::Role::Cancel);
-            let (label, danger) = answer.map_or(("OK", false), |a| (a.label, matches!(a.role, domain::prompts::Role::Destructive | domain::prompts::Role::QuietDestructive)));
-            let message = prompt.body.clone().unwrap_or_default();
-            crate::ede_docs::confirm(&prompt.title, &message, label, danger, Box::new(move |cx| run_removal(section, call, failure, None, cx)), cx);
+            #[cfg(target_os = "linux")]
+            {
+                let answer = prompt.actions.iter().find(|a| a.role != domain::prompts::Role::Cancel);
+                let (label, danger) = answer.map_or(("OK", false), |a| (a.label, matches!(a.role, domain::prompts::Role::Destructive | domain::prompts::Role::QuietDestructive)));
+                let message = prompt.body.clone().unwrap_or_default();
+                crate::ede_docs::confirm(&prompt.title, &message, label, danger, Box::new(move |cx| run_removal(section, call, failure, None, cx)), cx);
+            }
             return;
         };
         let handle = window.window_handle();
