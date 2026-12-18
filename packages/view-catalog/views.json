@@ -10129,7 +10129,7 @@
       "group": "ede",
       "title": "Exponential Desktop · Account settings",
       "blurb": "#EDE-359 / #EDE-328: System Settings › Exponential › Account (also Account Details and Online Accounts) in the Settings window: eDE's own Exponential group (this desktop's sign-in, Connect, Sign out), then the app's own Account page (identity, timezone, sign-in methods and passkeys, privacy, Danger zone) served by the holder; Change email is a page of the module, its confirms the window's. Never the app's Settings behind the window.",
-      "order": 34,
+      "order": 42,
       "ede": {
         "size": "1280x720",
         "open": [
@@ -10153,7 +10153,7 @@
       "group": "ede",
       "title": "Exponential Desktop · Voice settings",
       "blurb": "#EDE-359: System Settings › Exponential › Voice in the Settings window: the app's own Voice page (voice device, agent, push-to-talk shortcut recorder, wake word, language, the voice clip), served by the holder, its writes the app's.",
-      "order": 35,
+      "order": 43,
       "ede": {
         "size": "1280x720",
         "open": [
