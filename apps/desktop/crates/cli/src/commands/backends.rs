@@ -99,30 +99,42 @@ fn add(args: &[String]) -> CommandResult {
     }
     let data_dir = context::data_dir();
     let config = kind.configure(&data_dir, &args).map_err(|err| anyhow!(err))?;
-    let mut registry = Registry::load(&data_dir).map_err(|err| anyhow!(err))?.unwrap_or_default();
+    let (id, new) = register(&data_dir, kind.as_ref(), config, id, agents)?;
+    if new {
+        picked_up(&data_dir, &id, None);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Adds a configured backend to the machine's registry: its id, and whether
+/// it is new (`false` = a backend it already had took the new pairing, and
+/// the running daemon was asked about it already).
+pub fn register(data_dir: &Path, kind: &dyn backends::Kind, config: serde_json::Value, id: Option<String>, agents: AgentPolicy) -> anyhow::Result<(String, bool)> {
+    let kinds = kinds();
+    let mut registry = Registry::load(data_dir).map_err(|err| anyhow!(err))?.unwrap_or_default();
     if registry.backends.is_empty() {
         // The install this machine already runs becomes the root backend: its
         // data stays where it is, nothing moves.
         // Beside another kind that is only the account the daemon serves
         // here: pairing an ARC never makes a device of a desktop app's account.
-        let served = kind.may_be_root() || daemon_serves(&data_dir);
+        let served = kind.may_be_root() || daemon_serves(data_dir);
         if let Some(root) = legacy_root(&kinds, &config, kind.name())?.filter(|_| served) {
             println!("Registered this machine's current account as backend `{}` (its data stays in place).", root.id);
             registry.add(root).map_err(|err| anyhow!(err))?;
         }
     }
-    if let Some((old, new)) = configured_again(&mut registry, kind.as_ref(), &data_dir, config.clone())? {
-        registry.save(&data_dir).map_err(|err| anyhow!(err))?;
+    if let Some((old, new)) = configured_again(&mut registry, kind, data_dir, config.clone())? {
+        registry.save(data_dir).map_err(|err| anyhow!(err))?;
         // The old one's worker uses its data until the daemon restarts it.
-        let worker = backends::backend_dir(&data_dir, &new.id).join(backends::WORKER_PIDFILE);
+        let worker = backends::backend_dir(data_dir, &new.id).join(backends::WORKER_PIDFILE);
         let before = runner_core::host::live_pid(&worker);
         println!("Backend `{}` takes the new pairing: {}.", new.id, kind.describe(&new));
-        let answered = picked_up(&data_dir, &new.id, before);
+        let answered = picked_up(data_dir, &new.id, before);
         // A worker still on the old pairing writes into its folder again.
         if before.is_none() || answered {
-            kind.removed(&old, &data_dir);
+            kind.removed(&old, data_dir);
         }
-        return Ok(ExitCode::SUCCESS);
+        return Ok((new.id, false));
     }
     let taken = registry.ids();
     let id = match id {
@@ -142,10 +154,9 @@ fn add(args: &[String]) -> CommandResult {
     };
     let summary = kind.describe(&entry);
     registry.add(entry).map_err(|err| anyhow!(err))?;
-    registry.save(&data_dir).map_err(|err| anyhow!(err))?;
+    registry.save(data_dir).map_err(|err| anyhow!(err))?;
     println!("Added backend `{id}`: {summary}.");
-    picked_up(&data_dir, &id, None);
-    Ok(ExitCode::SUCCESS)
+    Ok((id, true))
 }
 
 /// `config` is a backend `registry` has already ([`backends::Kind::same`]):
@@ -275,25 +286,32 @@ fn legacy_root(kinds: &Kinds, adding: &serde_json::Value, adding_kind: &str) -> 
     }))
 }
 
-fn remove(args: &[String]) -> CommandResult {
-    let Some(id) = args.first().filter(|id| !id.starts_with('-')) else {
-        bail!("usage: exponential backends remove <id>");
-    };
-    let data_dir = context::data_dir();
-    let mut registry = Registry::load(&data_dir)
+/// Takes a backend out of the registry, waits for its worker to end and
+/// forgets what its kind keeps.
+pub fn unregister(data_dir: &Path, id: &str) -> anyhow::Result<Entry> {
+    let mut registry = Registry::load(data_dir)
         .map_err(|err| anyhow!(err))?
         .ok_or_else(|| anyhow!("no backends are registered"))?;
     let entry = registry.remove(id).ok_or_else(|| anyhow!("no backend `{id}` is registered"))?;
-    registry.save(&data_dir).map_err(|err| anyhow!(err))?;
+    registry.save(data_dir).map_err(|err| anyhow!(err))?;
     // Its worker goes within seconds (the host reads the registry).
-    let worker = backends::backend_dir(&data_dir, id).join(backends::WORKER_PIDFILE);
+    let worker = backends::backend_dir(data_dir, id).join(backends::WORKER_PIDFILE);
     let deadline = Instant::now() + Duration::from_secs(90);
     while runner_core::host::live_pid(&worker).is_some() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(500));
     }
     if let Some(kind) = kinds().get(&entry.kind) {
-        kind.removed(&entry, &data_dir);
+        kind.removed(&entry, data_dir);
     }
+    Ok(entry)
+}
+
+fn remove(args: &[String]) -> CommandResult {
+    let Some(id) = args.first().filter(|id| !id.starts_with('-')) else {
+        bail!("usage: exponential backends remove <id>");
+    };
+    let data_dir = context::data_dir();
+    let entry = unregister(&data_dir, id)?;
     println!("Removed backend `{id}`.");
     if !entry.root {
         println!(

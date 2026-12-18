@@ -30,7 +30,7 @@ public enum WorkScreen {
     public enum Space {
         public static let value = "space"
         public static let label = "Agent space"
-        public static let only = "Agent space only"
+        public static let only = "Agent space · separate desktop, not a barrier"
     }
 
     /// device-doctor.json's agent space row (#EXP-1514).

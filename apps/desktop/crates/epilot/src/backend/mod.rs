@@ -805,6 +805,16 @@ pub(crate) fn space_offer_settled(within: std::time::Duration) -> crate::SpaceOf
     space_offer()
 }
 
+/// #EDE-340: whether the desktop's last answer said that a space's signals
+/// to the person's apps are open ([`crate::space_signals_open`]).
+pub(crate) fn space_signals_open() -> bool {
+    #[cfg(target_os = "linux")]
+    if let Some(Ok(session)) = ede::session() {
+        return ede::space_signals_open(&session);
+    }
+    false
+}
+
 /// [`space_offer`] for this eDE session (`None` = not eDE).
 #[cfg(target_os = "linux")]
 pub(crate) fn space_offer_of(session: Option<Result<ede::Session, String>>) -> crate::SpaceOffer {
