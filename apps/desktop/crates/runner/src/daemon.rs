@@ -372,8 +372,13 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     ede_protocol::runs_on::uses(worker.map_or(&ctx.data_dir, |worker| &worker.data_dir));
     // #EDE-327 (M5): the server and account it works for: its identity on
     // eDE, granted once each.
+    // The address is the server's answer for this token now, never the
+    // account file's: a planted account shows its own (the reader on M5).
     #[cfg(target_os = "linux")]
-    ede_protocol::runs_on::on(&ctx.account.instance_url, &ctx.account.id);
+    {
+        let email = ctx.auth.token(&ctx.account.id).and_then(|token| api::login::AuthClient::new().fetch_session(&ctx.account.instance_url, &token).ok().flatten()).map(|user| user.email);
+        ede_protocol::runs_on::on(&ctx.account.instance_url, &ctx.account.id, email.as_deref());
+    }
     // #EXP-2751: a backend's worker under a host keeps its own pidfile; the
     // machine's is the host's.
     let pid_path = worker.map_or_else(|| pidfile(&ctx.data_dir), Worker::pidfile);

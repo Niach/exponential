@@ -119,6 +119,12 @@ impl App {
     }
 }
 
+/// #EDE-327 (M5): an address as the server answered it, for display: at
+/// most 254 characters, one `@`, nothing blank or a control.
+pub fn valid_email(email: &str) -> bool {
+    email.len() <= 254 && email.matches('@').count() == 1 && !email.starts_with('@') && !email.ends_with('@') && !email.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
 /// #EDE-327 (piece B, M5): a server's host as Settings and the prompt show
 /// it (`app.exponential.at`, `exp.example.org:8443`, `http://` before
 /// one reached without TLS): at most 253 of letters, digits, `.`, `-`,
@@ -191,6 +197,14 @@ mod tests {
             assert!(App::new(bad).is_err(), "{bad:?}");
         }
         assert!(serde_json::from_str::<App>("\"evil\"").is_err(), "checked when read, too");
+    }
+
+    #[test]
+    fn an_email_is_one_address() {
+        assert!(valid_email("p@example.org"));
+        for bad in ["", "p", "@x", "p@", "a@b@c", "p @x.org", "p@x.org\nline", &format!("{}@x.org", "a".repeat(250))] {
+            assert!(!valid_email(bad), "{bad:?}");
+        }
     }
 
     #[test]

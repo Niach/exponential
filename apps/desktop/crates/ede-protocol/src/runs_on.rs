@@ -29,6 +29,11 @@ pub struct RunsOn {
     pub server: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    /// The address the server answered for the daemon's token at this
+    /// start (`get-session`), never one read from its files: the prompt
+    /// names the account by it. None = the server did not answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
 }
 
 /// The variables that choose the daemon's home and base directories.
@@ -56,7 +61,7 @@ pub fn unset_environment_line() -> String {
 
 static STARTED: OnceLock<(Vec<String>, Vec<String>)> = OnceLock::new();
 static USES: OnceLock<String> = OnceLock::new();
-static ON: OnceLock<(String, String)> = OnceLock::new();
+static ON: OnceLock<(String, String, Option<String>)> = OnceLock::new();
 
 /// First thing in `main`: the `EXP_*` names and the directory variables of
 /// the environment now.
@@ -73,17 +78,19 @@ pub fn uses(data_dir: &std::path::Path) {
 }
 
 /// #EDE-327 (M5): the server and account the daemon works for, once it
-/// has its account.
-pub fn on(server: &str, account: &str) {
-    let _ = ON.set((server.to_string(), account.to_string()));
+/// has its account, and the address the server answered for its token.
+/// Once per process image: the daemon signs in to another account only
+/// through `exec_self`, which starts this anew (and says hello again).
+pub fn on(server: &str, account: &str, email: Option<&str>) {
+    let _ = ON.set((server.to_string(), account.to_string(), email.map(str::to_string)));
 }
 
 /// What this process states, if it is a daemon that said [`uses`].
 pub fn stated() -> Option<RunsOn> {
     let data_dir = USES.get()?.clone();
     let (exp_env, dirs) = STARTED.get().cloned().unwrap_or_else(|| (vec!["(not read at start)".into()], Vec::new()));
-    let (server, account) = ON.get().cloned().map_or((None, None), |(s, a)| (Some(s), Some(a)));
-    Some(RunsOn { data_dir, exp_env, dirs, server, account })
+    let (server, account, email) = ON.get().cloned().map_or((None, None, None), |(s, a, e)| (Some(s), Some(a), e));
+    Some(RunsOn { data_dir, exp_env, dirs, server, account, email })
 }
 
 /// The `EXP_*` names among `names`, sorted.
@@ -107,10 +114,11 @@ mod tests {
         let said = stated().unwrap();
         assert_eq!(said.data_dir, "/home/p/.local/share/exponential");
         assert_eq!((said.server.as_deref(), said.account.as_deref()), (None, None), "no account yet");
-        on("https://app.exponential.at", "app.exponential.at-u1");
+        on("https://app.exponential.at", "app.exponential.at-u1", Some("p@example.org"));
         let said = stated().unwrap();
         assert_eq!(said.server.as_deref(), Some("https://app.exponential.at"));
         assert_eq!(said.account.as_deref(), Some("app.exponential.at-u1"));
+        assert_eq!(said.email.as_deref(), Some("p@example.org"));
         assert!(said.dirs.iter().any(|d| d.starts_with("HOME=")), "{:?}", said.dirs);
         assert!(unset_environment_line().starts_with("UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT "));
         let wire = serde_json::to_value(crate::Request::Hello { version: 1, token: None, runs_on: Some(said.clone()) }).unwrap();

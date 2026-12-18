@@ -225,7 +225,7 @@ pub fn grants(dir: &Path, owner: u32, uid: u32, verb: Verb, app: Option<&ede_gra
         };
         for app in apps {
             match verb {
-                Verb::Withdraw => doc.set(store::Entry { app, permission, state: State::Withdrawn, key: None, floor: None, host: None, at: store::now() })?,
+                Verb::Withdraw => doc.set(store::Entry { app, permission, state: State::Withdrawn, key: None, floor: None, host: None, email: None, at: store::now() })?,
                 Verb::Restore => doc.forget(&app, permission),
             }
         }
@@ -345,13 +345,13 @@ mod tests {
         assert_eq!(grants_store::read(dir.path(), me(), 1000).unwrap().state(&cli, Permission::ComputerUse), None, "asked once again, never granted");
         // Every app and permission: a stored Don't allow is forgotten too.
         let app = App::new(&format!("sha256:{}", "ab".repeat(32))).unwrap();
-        grants_store::update(dir.path(), me(), 1000, |d| d.set(grants_store::Entry { app: app.clone(), permission: Permission::ScreenMemoryRead, state: State::Denied, key: None, floor: None, host: None, at: 1 })).unwrap();
+        grants_store::update(dir.path(), me(), 1000, |d| d.set(grants_store::Entry { app: app.clone(), permission: Permission::ScreenMemoryRead, state: State::Denied, key: None, floor: None, host: None, email: None, at: 1 })).unwrap();
         grants(dir.path(), me(), 1000, Verb::Restore, Some(&app), Permission::ScreenMemoryRead).unwrap();
         assert!(grants_store::read(dir.path(), me(), 1000).unwrap().entries.is_empty());
         // #EDE-327 (M5): no app named = the CLI on every server and account.
         let other = App::cli("fedcba9876543210fedcba9876543210").unwrap();
         for app in [&cli, &other] {
-            grants_store::update(dir.path(), me(), 1000, |d| d.set(grants_store::Entry { app: app.clone(), permission: Permission::ComputerUse, state: State::Granted, key: None, floor: None, host: Some("app.exponential.at".into()), at: 1 })).unwrap();
+            grants_store::update(dir.path(), me(), 1000, |d| d.set(grants_store::Entry { app: app.clone(), permission: Permission::ComputerUse, state: State::Granted, key: None, floor: None, host: Some("app.exponential.at".into()), email: None, at: 1 })).unwrap();
         }
         grants(dir.path(), me(), 1000, Verb::Withdraw, None, Permission::ComputerUse).unwrap();
         let doc = grants_store::read(dir.path(), me(), 1000).unwrap();

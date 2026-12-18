@@ -855,10 +855,19 @@ impl Ede {
                 if let Some((pid, start, uid)) = self.ipc.clients.iter().find(|c| c.id == id).and_then(|c| c.peer.as_ref()).map(|p| (p.pid, p.start, p.uid)) {
                     // #EDE-327 (M5): on its defaults, then bound to the server
                     // and account it reports.
-                    let said = crate::consent::runs_on_defaults(runs_on.as_ref(), crate::user_manager::home_of(uid).as_deref())
-                        .map_err(|why| crate::signed::CliRefused::new(crate::signed::Refusal::NotDefaults, why))
-                        .and_then(|()| crate::grants::bound(runs_on.as_ref().expect("judged above")));
-                    self.ipc.consent.stated(pid, start, said);
+                    // A hello that says nothing (the daemon's first, from
+                    // before it knows its account) is refused without a
+                    // class: no Settings row, no notification; its next
+                    // hello says it.
+                    match runs_on.as_ref() {
+                        None => self.ipc.consent.unstated(pid, start),
+                        Some(said) => {
+                            let said = crate::consent::runs_on_defaults(Some(said), crate::user_manager::home_of(uid).as_deref())
+                                .map_err(|why| crate::signed::CliRefused::new(crate::signed::Refusal::NotDefaults, why))
+                                .and_then(|()| crate::grants::bound(said));
+                            self.ipc.consent.stated(pid, start, said);
+                        }
+                    }
                 }
                 match self.ipc_gate(id, call_id, None)? {
                     Some(principal) => principal,
@@ -1782,6 +1791,7 @@ impl Ede {
                 }
                 let session = self.consent_session(peer.uid);
                 let Some(input) = self.ipc.consent.examine_input(peer, hash, session) else { return Err(fail(ErrorCode::Unauthorized, "its executable could not be read")) };
+                self.ipc.consent.examining(peer);
                 self.ipc.consent.checking.insert(process, vec![(id, call_id)]);
                 self.ipc.consent.checks_started += 1;
                 let tx = self.consent_events();

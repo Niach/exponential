@@ -831,6 +831,11 @@ pub struct Gate {
     pub signing_key: Option<String>,
     /// Processes examined ([`examine`]), for their life.
     examined: HashMap<(u32, u64), Examined>,
+    /// #EDE-327 (piece B): the file each examination was of. A process
+    /// that executes another file keeps its pid and start time (the CLI
+    /// daemon's `exec_self` after an update or a new sign-in): another
+    /// file is examined anew, never taken for the one examined.
+    examined_exe: HashMap<(u32, u64), (u64, u64)>,
     /// #EDE-327 (condition 2): why each examined process that claims to be
     /// Exponential is not recognised as it, for its life.
     refusals: HashMap<(u32, u64), crate::signed::Refusal>,
@@ -919,7 +924,21 @@ impl Gate {
             && peer.same_userns
             && !edes_own(peer, installed)
             && !installed.is(peer, crate::peer::CTL)
-            && !self.examined.contains_key(&(peer.pid, peer.start))
+            && (!self.examined.contains_key(&(peer.pid, peer.start)) || self.exe_changed(peer))
+    }
+
+    /// `peer` runs another file than the one its examination was of.
+    pub fn exe_changed(&self, peer: &Peer) -> bool {
+        let now = peer.exe.as_ref().map(|e| (e.dev, e.ino));
+        self.examined_exe.get(&(peer.pid, peer.start)).is_some_and(|was| Some(*was) != now)
+    }
+
+    /// The examination of `peer` begins: of the file it runs now.
+    pub fn examining(&mut self, peer: &Peer) {
+        self.examined_exe.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
+        if let Some(exe) = &peer.exe {
+            self.examined_exe.insert((peer.pid, peer.start), (exe.dev, exe.ino));
+        }
     }
 
     /// What [`examine`] needs for `peer`, whose executable is `hash`.
@@ -1119,6 +1138,12 @@ impl Gate {
         }
     }
 
+    /// Process `(pid, start)` said nothing of what it runs on in its
+    /// latest hello: what it said before no longer counts.
+    pub fn unstated(&mut self, pid: u32, start: u64) {
+        self.runs_on.remove(&(pid, start));
+    }
+
     /// The server and account process `(pid, start)` reported (M5).
     pub fn on(&self, pid: u32, start: u64) -> Option<&crate::grants::On> {
         self.runs_on.get(&(pid, start)).and_then(|said| said.as_ref().ok())
@@ -1229,6 +1254,9 @@ impl Gate {
         }
         let Some(hash) = hash else { return Verdict::Refuse("its executable could not be read".into()) };
         let Some(examined) = examined else { return Verdict::Refuse("its process was not examined".into()) };
+        if self.exe_changed(peer) {
+            return Verdict::Refuse("it runs another file than the one examined".into());
+        }
         // #EDE-327 (piece B): nothing is asked again per process. Another
         // program's code inside it: refused (its class is told), never
         // asked, also with developer builds on.
@@ -1321,6 +1349,19 @@ impl Gate {
             body.push_str(reason.sentence());
         }
         // "Allow Exponential, connected to {host}, to use your screen?"
+        // M5, the reader: the account, always, by the address its server
+        // answered (the daemon's own word); none answered and another CLI
+        // identity allowed: a different account than that one.
+        if let Some(on) = &lifetime {
+            let line = match &on.email {
+                Some(email) => Some(crate::grants::prompt_line("account").replace("{email}", email)),
+                None if self.grants.other_cli_granted(&on.app, Permission::ComputerUse) => Some(crate::grants::prompt_line("accountUnknown")),
+                None => None,
+            };
+            if let Some(line) = line {
+                body = format!("{line}. {body}");
+            }
+        }
         let name = crate::grants::app_name(lifetime.as_ref().map(|on| on.host.as_str()));
         let comma = if name.contains(',') { "," } else { "" };
         Verdict::Ask(Asking { key, title: format!("Allow {name}{comma} to use your screen?"), body, grants: Principal::ComputerUse, file, hash: Some(*hash), unsigned, app: lifetime })
@@ -1354,16 +1395,16 @@ impl Gate {
             self.unsigned_asked = Some(Instant::now());
         }
         // #EDE-327 (piece B): kept for the app's lifetime by the service.
-        if let Some(crate::grants::On { app, host }) = &asking.app {
+        if let Some(crate::grants::On { app, host, email }) = &asking.app {
             let state = if allowed { ede_grants::State::Granted } else { ede_grants::State::Denied };
             self.grants.set(app, Permission::ComputerUse, state);
             let permission = crate::grants::to_grants(Permission::ComputerUse);
-            let host = Some(host.clone());
+            let (host, email) = (Some(host.clone()), email.clone());
             self.outbox.push(if allowed {
                 let (key, floor) = self.signed_by(app);
-                ede_grants::wire::Request::Grant { app: app.clone(), permission, key, floor, host }
+                ede_grants::wire::Request::Grant { app: app.clone(), permission, key, floor, host, email }
             } else {
-                ede_grants::wire::Request::Deny { app: app.clone(), permission, host }
+                ede_grants::wire::Request::Deny { app: app.clone(), permission, host, email }
             });
         }
         if allowed {
@@ -1449,7 +1490,7 @@ mod tests {
 
     #[test]
     fn the_daemon_runs_on_the_logins_defaults_only() {
-        let said = |dirs: &[&str]| ede_protocol::RunsOn { data_dir: "/home/p/.local/share/exponential".into(), exp_env: Vec::new(), dirs: dirs.iter().map(|d| d.to_string()).collect(), server: None, account: None };
+        let said = |dirs: &[&str]| ede_protocol::RunsOn { data_dir: "/home/p/.local/share/exponential".into(), exp_env: Vec::new(), dirs: dirs.iter().map(|d| d.to_string()).collect(), server: None, account: None, email: None };
         let home = Some("/home/p");
         assert_eq!(runs_on_defaults(Some(&said(&[])), home), Ok(()));
         assert_eq!(runs_on_defaults(Some(&said(&["HOME=/home/p", "XDG_CONFIG_HOME=/home/p/.config/", "XDG_DATA_HOME=/home/p/.local/share", "XDG_STATE_HOME=/home/p/.local/state", "XDG_CACHE_HOME=/home/p/.cache"])), home), Ok(()));

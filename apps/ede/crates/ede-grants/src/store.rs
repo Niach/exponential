@@ -55,6 +55,10 @@ pub struct Entry {
     /// Settings shows it (never part of the identity: the app id is).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
+    /// The address the server answered for the CLI's token when the
+    /// person was asked, as Settings shows it (display only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
     /// When (Unix seconds).
     pub at: u64,
 }
@@ -72,6 +76,9 @@ impl Document {
             Some(at) => {
                 if entry.host.is_none() {
                     entry.host = self.entries[at].host.take();
+                }
+                if entry.email.is_none() {
+                    entry.email = self.entries[at].email.take();
                 }
                 self.entries[at] = entry
             }
@@ -277,7 +284,7 @@ pub(crate) mod tests {
     }
 
     fn granted(app: App, permission: Permission) -> Entry {
-        Entry { app, permission, state: State::Granted, key: Some("0123456789ABCDEF".into()), floor: Some("0.14.211".into()), host: None, at: 1 }
+        Entry { app, permission, state: State::Granted, key: Some("0123456789ABCDEF".into()), floor: Some("0.14.211".into()), host: None, email: None, at: 1 }
     }
 
     #[test]

@@ -126,7 +126,7 @@ fn gated(h: &Harness, policy: PathBuf) -> mpsc::Receiver<StandIn> {
         ede.ipc.consent.unsigned_every_stand_in = Some(Duration::ZERO);
         // The reader's A2: the askers start with this test's environment
         // and what the tests set; anything else is outside the daemon's list.
-        ede.ipc.consent.env_extra_stand_in = std::env::vars_os().map(|(k, _)| k.to_string_lossy().into_owned()).chain([ROLE, "EDE172_SOCKET", "EDE172_TOKEN", "E327_SERVER", "E327_ACCOUNT"].map(String::from)).collect();
+        ede.ipc.consent.env_extra_stand_in = std::env::vars_os().map(|(k, _)| k.to_string_lossy().into_owned()).chain([ROLE, "EDE172_SOCKET", "EDE172_TOKEN", "E327_SERVER", "E327_ACCOUNT", "E327_EMAIL"].map(String::from)).collect();
     });
     rx
 }
@@ -314,7 +314,7 @@ fn role_ask() {
     // empty = a CLI older than M5, which says neither).
     let server = std::env::var("E327_SERVER").unwrap_or_else(|_| "https://app.exponential.at".into());
     if !server.is_empty() {
-        ede_protocol::runs_on::on(&server, &std::env::var("E327_ACCOUNT").unwrap_or_else(|_| "app.exponential.at-test".into()));
+        ede_protocol::runs_on::on(&server, &std::env::var("E327_ACCOUNT").unwrap_or_else(|_| "app.exponential.at-test".into()), std::env::var("E327_EMAIL").ok().as_deref());
     }
     let started = Instant::now();
     let first = Client::over_waiting(UnixStream::connect(&sock).unwrap(), token, HELLO_WITHIN);
@@ -1251,10 +1251,11 @@ fn the_cli_is_asked_once_per_server_and_account() {
         ede.ipc.consent.grants.service = true;
         ede.ipc.consent.grants.entries(Vec::new());
     });
-    let first = run(&h, &asks, &cli, "", &[], Some((true, Duration::ZERO)));
+    let first = run(&h, &asks, &cli, "", &[("E327_EMAIL", "p@example.org".to_string())], Some((true, Duration::ZERO)));
     assert!(said(&first, "hello").starts_with("ok"), "{:?}", first.lines);
     let asking = first.asked.unwrap().asking;
     assert_eq!(asking.title, "Allow Exponential to use your screen?");
+    assert!(asking.body.starts_with("Signed in as p@example.org. "), "the account, by its server's answer: {}", asking.body);
     let home = asking.app.clone().expect("kept for the app's lifetime");
     assert_eq!(home.host, "app.exponential.at");
     let kept = move |h: &Harness, app: ede_grants::App| h.with(move |ede| ede.ipc.consent.grants.state(&app, ede_compositor::consent::Permission::ComputerUse));
@@ -1273,7 +1274,9 @@ fn the_cli_is_asked_once_per_server_and_account() {
     assert_eq!(said(&again, "hello"), "Unauthorized", "never asked again");
     // Another account on the default server: another app.
     let account = run(&h, &asks, &cli, "", &[("E327_ACCOUNT", "app.exponential.at-u2".to_string())], Some((true, Duration::ZERO)));
-    assert_ne!(account.asked.unwrap().asking.app.unwrap().app, home.app);
+    let asking = account.asked.unwrap().asking;
+    assert_ne!(asking.app.unwrap().app, home.app);
+    assert!(asking.body.starts_with("Signed in to a different account than the one you allowed. "), "no address answered, another allowed: {}", asking.body);
     // A CLI older than M5.
     let old = run(&h, &asks, &cli, "", &[("E327_SERVER", String::new())], None);
     assert_eq!(said(&old, "hello"), "Unauthorized");
@@ -1840,11 +1843,21 @@ fn holds_is_the_grants_stores_answer() {
     assert!(!gate.holds(me.0, me.1, Permission::ComputerUse), "never asked");
     let cli = App::cli("0123456789abcdef0123456789abcdef").unwrap();
     assert!(!gate.holds(me.0, me.1, Permission::ComputerUse), "M5: on no server, nothing");
-    gate.stated(me.0, me.1, Ok(ede_compositor::grants::On { app: cli.clone(), host: "app.exponential.at".into() }));
-    let entry = |permission, state| Entry { app: cli.clone(), permission, state, key: None, floor: None, host: None, at: 1 };
+    gate.stated(me.0, me.1, Ok(ede_compositor::grants::On { app: cli.clone(), host: "app.exponential.at".into(), email: None }));
+    let entry = |permission, state| Entry { app: cli.clone(), permission, state, key: None, floor: None, host: None, email: None, at: 1 };
     gate.grants.entries(vec![entry(ede_grants::Permission::ComputerUse, State::Granted), entry(ede_grants::Permission::VoiceScreenRead, State::Denied)]);
     assert!(gate.holds(me.0, me.1, Permission::ComputerUse));
     assert!(!gate.holds(me.0, me.1, Permission::VoiceScreenRead) && !gate.holds(me.0, me.1, Permission::ScreenMemoryRead), "per permission");
+    // The reader (M5): the daemon signs in to another account without
+    // a restart (`exec_self`: the same pid and start) and says hello
+    // again: re-bound, the old account's grant does not cover it.
+    let other = App::cli("fedcba9876543210fedcba9876543210").unwrap();
+    gate.stated(me.0, me.1, Ok(ede_compositor::grants::On { app: other.clone(), host: "app.exponential.at".into(), email: None }));
+    assert!(!gate.holds(me.0, me.1, Permission::ComputerUse), "another account: its own answer (none yet)");
+    gate.unstated(me.0, me.1);
+    assert!(!gate.holds(me.0, me.1, Permission::ComputerUse), "a hello that says nothing holds nothing");
+    gate.stated(me.0, me.1, Ok(ede_compositor::grants::On { app: cli.clone(), host: "app.exponential.at".into(), email: None }));
+    assert!(gate.holds(me.0, me.1, Permission::ComputerUse), "back on the allowed one");
     gate.grants.set(&cli, Permission::ComputerUse, State::Withdrawn);
     assert!(!gate.holds(me.0, me.1, Permission::ComputerUse), "withdrawn");
     gate.checked(me.0, me.1, Examined::SignedApp, None, None);

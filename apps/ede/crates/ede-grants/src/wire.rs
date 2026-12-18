@@ -25,9 +25,12 @@ pub enum Request {
         key: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         floor: Option<String>,
-        /// #EDE-327 (M5): the CLI's server as the prompt showed it.
+        /// #EDE-327 (M5): the CLI's server and account as the prompt
+        /// showed them.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         host: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        email: Option<String>,
     },
     /// The person said no when asked: not asked again until restored.
     Deny {
@@ -35,6 +38,8 @@ pub enum Request {
         permission: Permission,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         host: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        email: Option<String>,
     },
     /// The person took it back (Settings, through the compositor first).
     Withdraw { app: App, permission: Permission },

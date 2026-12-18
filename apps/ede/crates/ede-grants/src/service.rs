@@ -42,15 +42,16 @@ impl Service {
 
     /// `request` from the checked `peer`: about its own person and login only.
     pub fn handle(&self, peer: &Peer, request: Request) -> Result<Option<Answer>, String> {
-        let set = |app: App, permission: Permission, state: State, key: Option<String>, floor: Option<String>, host: Option<String>| {
-            // #EDE-327 (M5): only the CLI's entries name a server, a host's.
-            if host.as_deref().is_some_and(|h| !app.signed() || !crate::valid_host(h)) {
-                return Err("a host is a server's, the CLI's alone".into());
+        let set = |app: App, permission: Permission, state: State, key: Option<String>, floor: Option<String>, host: Option<String>, email: Option<String>| {
+            // #EDE-327 (M5): only the CLI's entries name a server and an
+            // account, a host's and an address.
+            if host.as_deref().is_some_and(|h| !app.signed() || !crate::valid_host(h)) || email.as_deref().is_some_and(|e| !app.signed() || !crate::valid_email(e)) {
+                return Err("a host and an address are a server's, the CLI's alone".into());
             }
-            store::update(&self.store, self.owner, peer.uid, |doc| doc.set(Entry { app, permission, state, key, floor, host, at: store::now() })).map(|()| None)
+            store::update(&self.store, self.owner, peer.uid, |doc| doc.set(Entry { app, permission, state, key, floor, host, email, at: store::now() })).map(|()| None)
         };
         match request {
-            Request::Grant { app, permission, key, floor, host } => {
+            Request::Grant { app, permission, key, floor, host, email } => {
                 // A signed app's grant names the key and floor it was examined
                 // under; an unsigned one's names neither (its id is its hash).
                 match (app.signed(), &key, &floor) {
@@ -58,10 +59,10 @@ impl Service {
                     (false, None, None) => {}
                     _ => return Err("a signed app's grant names its key and floor, an unsigned one's neither".into()),
                 }
-                set(app, permission, State::Granted, key, floor, host)
+                set(app, permission, State::Granted, key, floor, host, email)
             }
-            Request::Deny { app, permission, host } => set(app, permission, State::Denied, None, None, host),
-            Request::Withdraw { app, permission } => set(app, permission, State::Withdrawn, None, None, None),
+            Request::Deny { app, permission, host, email } => set(app, permission, State::Denied, None, None, host, email),
+            Request::Withdraw { app, permission } => set(app, permission, State::Withdrawn, None, None, None, None),
             Request::Hold { scope, permission } => holds::set(&self.holds, self.owner, peer.uid, &peer.login, &scope, permission, true).map(|()| None),
             Request::ReleaseHold { scope, permission } => holds::set(&self.holds, self.owner, peer.uid, &peer.login, &scope, permission, false).map(|()| None),
             Request::Holds {} => {

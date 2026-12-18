@@ -40,6 +40,10 @@ pub fn to_grants(permission: Permission) -> ede_grants::Permission {
 pub struct On {
     pub app: App,
     pub host: String,
+    /// The address the server answered for the daemon's token at its
+    /// start, as the daemon reports it (its own word; never part of the
+    /// identity). None = the server did not answer.
+    pub email: Option<String>,
 }
 
 /// The default server: its grant is named "Exponential" alone.
@@ -69,7 +73,18 @@ pub fn bound(said: &ede_protocol::RunsOn) -> Result<On, crate::signed::CliRefuse
     let digest = Sha256::new().chain_update(b"exponential-cli\0").chain_update(trimmed.as_bytes()).chain_update(b"\0").chain_update(account.as_bytes()).finalize();
     let binding: String = digest[..16].iter().map(|b| format!("{b:02x}")).collect();
     let app = App::cli(&binding).map_err(|e| CliRefused::new(Refusal::NotDefaults, e))?;
-    Ok(On { app, host })
+    let email = said.email.clone().filter(|e| ede_grants::valid_email(e));
+    Ok(On { app, host, email })
+}
+
+/// `screen-permissions.json`'s `prompt.<key>`.
+pub fn prompt_line(key: &str) -> String {
+    static PROMPT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    let prompt = PROMPT.get_or_init(|| {
+        let v: serde_json::Value = serde_json::from_str(include_str!("../../../../../packages/ede/fixtures/screen-permissions.json")).expect("screen-permissions.json");
+        v["prompt"].clone()
+    });
+    prompt[key].as_str().unwrap_or_default().to_string()
 }
 
 /// The app's name where the prompt or a Settings row names it: the
@@ -157,6 +172,12 @@ impl Cache {
         } else {
             self.holds.remove(&key);
         }
+    }
+
+    /// Another CLI identity than `app` holds `permission` (the prompt then
+    /// says this is a different account, when the server named none).
+    pub fn other_cli_granted(&self, app: &App, permission: Permission) -> bool {
+        self.entries.iter().any(|((a, p), s)| a != app && a.signed() && *p == to_grants(permission) && *s == State::Granted)
     }
 
     pub fn state(&self, app: &App, permission: Permission) -> Option<State> {
@@ -330,12 +351,12 @@ mod tests {
     }
 
     fn entry(id: &str, permission: ede_grants::Permission, state: State) -> Entry {
-        Entry { app: app(id), permission, state, key: None, floor: None, host: None, at: 1 }
+        Entry { app: app(id), permission, state, key: None, floor: None, host: None, email: None, at: 1 }
     }
 
     #[test]
     fn an_app_is_who_the_compositor_examined_never_who_it_says() {
-        let on = On { app: app(CLI), host: DEFAULT_HOST.into() };
+        let on = On { app: app(CLI), host: DEFAULT_HOST.into(), email: None };
         assert_eq!(app_of(&Examined::SignedApp, Some(&on)), None, "M6: the app holds no grant");
         assert_eq!(app_of(&Examined::SignedDaemon(crate::signed::CLI_FLOOR), Some(&on)), Some(app(CLI)));
         assert_eq!(app_of(&Examined::SignedDaemon(crate::signed::CLI_FLOOR), None), None, "M5: on no server, no app");
@@ -344,7 +365,7 @@ mod tests {
     }
 
     fn said(server: Option<&str>, account: Option<&str>) -> ede_protocol::RunsOn {
-        ede_protocol::RunsOn { data_dir: "/home/p/.local/share/exponential".into(), exp_env: Vec::new(), dirs: Vec::new(), server: server.map(str::to_string), account: account.map(str::to_string) }
+        ede_protocol::RunsOn { data_dir: "/home/p/.local/share/exponential".into(), exp_env: Vec::new(), dirs: Vec::new(), server: server.map(str::to_string), account: account.map(str::to_string), email: None }
     }
 
     /// #EDE-327 (M5): the server and the account are the CLI's identity:
