@@ -183,6 +183,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if no_xwayland {
         config.xwayland = false;
     }
+    // #459 (reader): a binary built with the test hooks (`cargo test
+    // --workspace` unifies `testing` onto the library) never runs a real
+    // session.
+    if cfg!(feature = "testing") && udev && headless.is_none() {
+        return Err("this build has the test hooks (feature `testing`): never a real screen (udev)".into());
+    }
     // #EDE-172 (P14, eDE's flip): a real session starts its helpers itself
     // and gates the root token; only root's policy file weakens that.
     if udev && headless.is_none() {
