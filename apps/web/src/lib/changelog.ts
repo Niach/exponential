@@ -56,6 +56,29 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **Keyboard grabs**: only the shell, its prompts and system apps you start from the menu can hold the keyboard over other windows; any other overlay takes it on a click.`,
   },
   {
+    id: `2026-12-18-desktop-0-14-212`,
+    date: `2026-12-18`,
+    title: `The Mac app catches up, and the update notice on a Mac only holds back the asking`,
+    summary: `Desktop 0.14.212 for macOS, Linux and Windows: Macs get everything from 0.14.211, the update notice on a Mac no longer blocks the rest of the app, and agent runs no longer share the app's macOS permissions.`,
+    body: `- **macOS**: the Mac app gets everything from 0.14.211 (faster board switches, worktrees that are saved or removed but never both, a CI runner that keeps working during updates).
+- **Update notice on a Mac**: while the update's permission notice is open, switching Computer use off and the banner still work; the notice holds back only the asking.
+- **Screen access on a Mac**: agent runs and the commands they start no longer use Exponential's macOS privacy permissions. While Computer use is on, sessions with it see and control your Mac without a question per session.
+- **eDE**: one + in the panel opens the New composer, and activating an app brings back its minimized and parked windows.
+- **Getting started**: a refresh that returns the same answer no longer redraws the window.
+- **Linux and Windows**: installed apps now offer updates automatically again.`,
+  },
+  {
+    id: `2026-12-18-arc-tray-app`,
+    date: `2026-12-18`,
+    title: `ARC on your computer: one installer for Mac, Windows and Linux`,
+    summary: `ARC.dmg, ARC-Setup.exe and a .deb or .rpm install ARC with the Exponential runner; Pip sits in the menu bar or tray and shows a code to scan with your phone.`,
+    body: `- **Install**: one file per system installs ARC and the runner it uses, and starts it when you sign in.
+- **First run**: scan the code with the ARC app on your phone, compare the code, then sign in to Claude or ChatGPT.
+- **New phone**: Settings has Connect a new phone; the old phone stops using this computer.
+- **Windows**: the installer is not signed, so Edge asks twice before it opens: Keep, then Keep anyway.
+- **Mac**: the runner ARC starts answers to macOS for its own permissions and never uses ARC's.`,
+  },
+  {
     id: `2026-12-17-desktop-0-14-211`,
     date: `2026-12-17`,
     title: `Faster board switches, worktrees that are never saved and removed at once, and a CI runner that keeps working during updates`,

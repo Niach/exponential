@@ -1107,7 +1107,7 @@ pub fn probe(exe: &Path) -> Result<(), String> {
                 _ => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err("The test space did not answer".to_string());
+                    return Err(NO_ANSWER.to_string());
                 }
             }
         };
@@ -1118,7 +1118,7 @@ pub fn probe(exe: &Path) -> Result<(), String> {
         if done && out.trim() == "ok" {
             return Ok(());
         }
-        let line = err.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("The test space failed");
+        let line = err.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("it said nothing");
         Err(explain(line.trim_start_matches("member-space: ")))
     })();
     let _ = std::fs::remove_dir_all(&dir);
@@ -1129,19 +1129,52 @@ fn nonce() -> u128 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos())
 }
 
+/// device-doctor.json `copy.sandbox*` (#EDE-340): why this machine builds no
+/// sandbox. The docs' Sandbox setup lists the person's choices.
+const APPARMOR: &str = "AppArmor blocks it · see Sandbox setup";
+const USERNS_OFF: &str = "User namespaces are off · see Sandbox setup";
+const USERNS_DENIED: &str = "User namespaces are not allowed here · see Sandbox setup";
+const NO_ANSWER: &str = "The test did not answer · it runs again by itself";
+const FAILED: &str = "The test failed: {reason} · it runs again by itself";
+
 /// What a failed step most likely means on this machine.
 fn explain(line: &str) -> String {
-    let says = |path: &str, value: &str| std::fs::read_to_string(path).is_ok_and(|text| text.trim() == value);
-    if says("/proc/sys/kernel/apparmor_restrict_unprivileged_userns", "1") {
-        return "AppArmor blocks user namespaces (kernel.apparmor_restrict_unprivileged_userns)".into();
+    let proc_sys = |name: &str| std::fs::read_to_string(format!("/proc/sys/{}", name.replace('.', "/"))).unwrap_or_default().trim().to_string();
+    explain_with(line, proc_sys)
+}
+
+fn explain_with(line: &str, sysctl: impl Fn(&str) -> String) -> String {
+    if sysctl("kernel.apparmor_restrict_unprivileged_userns") == "1" {
+        return APPARMOR.into();
     }
-    if says("/proc/sys/kernel/unprivileged_userns_clone", "0") || says("/proc/sys/user/max_user_namespaces", "0") {
-        return "User namespaces are off".into();
+    if ["kernel.unprivileged_userns_clone", "user.max_user_namespaces"].into_iter().any(|setting| sysctl(setting) == "0") {
+        return USERNS_OFF.into();
     }
     if line.starts_with("namespaces:") {
-        return "User namespaces are not allowed here".into();
+        return USERNS_DENIED.into();
     }
-    line.chars().take(160).collect()
+    FAILED.replace("{reason}", &line.chars().take(160).collect::<String>())
+}
+
+#[cfg(test)]
+mod explain_tests {
+    use super::*;
+
+    /// #EDE-340: the doctor's sandbox reasons are the fixture's.
+    #[test]
+    fn the_reasons_are_the_fixtures() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/device-doctor.json")).unwrap();
+        let copy = |key: &str| fixture["copy"][key].as_str().unwrap().to_string();
+        assert_eq!(NO_ANSWER, copy("sandboxNoAnswer"));
+        let with = |name: &'static str, value: &'static str| move |asked: &str| if asked == name { value.to_string() } else { String::new() };
+        assert_eq!(explain_with("namespaces: EPERM", with("kernel.apparmor_restrict_unprivileged_userns", "1")), copy("sandboxAppArmor"));
+        for setting in ["kernel.unprivileged_userns_clone", "user.max_user_namespaces"] {
+            assert_eq!(explain_with("x", with(setting, "0")), copy("sandboxUsernsOff"));
+        }
+        let none = |_: &str| String::new();
+        assert_eq!(explain_with("namespaces: EPERM", none), copy("sandboxUsernsDenied"));
+        assert_eq!(explain_with("/home is visible", none), copy("sandboxFailed").replace("{reason}", "/home is visible"));
+    }
 }
 
 /// Inside the test space: everything the space must be, checked from where
@@ -1290,7 +1323,7 @@ pub fn probe_session(exe: &Path) -> Result<(), String> {
                 _ => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err("The test sandbox did not answer".to_string());
+                    return Err(NO_ANSWER.to_string());
                 }
             }
         };
@@ -1300,7 +1333,7 @@ pub fn probe_session(exe: &Path) -> Result<(), String> {
         if done && out.trim() == "ok" && std::fs::read_to_string(dir.join("work/written")).is_ok_and(|text| text == "x") {
             return Ok(());
         }
-        let line = err.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("The test sandbox failed");
+        let line = err.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("it said nothing");
         Err(explain(line.trim_start_matches("member-space: ")))
     })();
     let _ = std::fs::remove_dir_all(&dir);

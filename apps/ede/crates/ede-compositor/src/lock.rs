@@ -183,6 +183,8 @@ impl Ede {
         keyboard.set_focus(self, None, serial);
         let pos = pointer.current_location();
         self.pointer_motion_to(pos, 0);
+        // #EDE-316 / #EDE-366: no game holds the pointer against the lock.
+        self.pointer_keep_refresh();
         if self.desk.space.outputs().next().is_none() {
             self.confirm_lock_if_shown();
         }

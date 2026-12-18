@@ -1,0 +1,27 @@
+# #EXP-2808: the runner as a Windows per-user service, the counterpart of the
+# systemd user unit and the launchd agent: `exponential-service.exe` (no
+# console window) starts at sign-in, runs `exponential.exe daemon` and starts
+# it again when it fails or asks for it. The library half is what the CLI and
+# the daemon share with it: graceful stops and process handles on Windows.
+[package]
+name = "runner-service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "runner_service"
+path = "src/lib.rs"
+
+[[bin]]
+name = "exponential-service"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Console",
+    "Win32_System_Threading",
+] }
