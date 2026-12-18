@@ -12,6 +12,7 @@
 //! exponential-ctl key <keycode> [--pressed|--released] [--bindings]  a key by evdev code (both edges by default; --bindings = as the person's, through Alt+Tab, Super, the media keys)
 //! exponential-ctl pointer <x> <y> [--click|--press|--release] [--right|--middle] [--wheel N] [--bindings]  pointer motion, optionally a left click (--right: the right button, a context menu; --middle the middle one; --wheel N wheel clicks, positive down), or one edge of it for a drag (--bindings = as the person's)
 //! exponential-ctl minimize <id> | restore <id>                         into the taskbar and back (#EDE-48)
+//! exponential-ctl clipboard set [--mime M] [--hint] (--file F | TEXT)   a copy (#EDE-315; --hint = marked secret)
 //! exponential-ctl space create [WxH] [--session NAME]    an agent space (#EDE-126): mints a space grant, makes its space, prints it with the grant's token
 //! exponential-ctl space list | space destroy <id>        the spaces (all of them with the root token); close one
 //! exponential-ctl launch [--cwd DIR] [--env K=V]… -- ARGV…   start a program in the space of the token in $EDE_TOKEN
@@ -47,7 +48,7 @@ use std::{
 
 use ede_protocol::{Capability, CaptureTarget, Client, ErrorCode, InputEvent, SessionId, SpaceId, WindowId};
 
-const USAGE: &str = "usage: exponential-ctl windows | outputs | output NAME [--scale S] [--mode WxH@R] [--position X,Y] [--transform normal|90|180|270|flipped…] [--primary] | capture [--output NAME | --window ID | --space ID] --png FILE [--expect-drawn] | space create [WxH] [--session NAME] | space list | space destroy ID | launch [--cwd DIR] [--env K=V] -- ARGV | key CODE [--pressed|--released] [--bindings] | pointer X Y [--click|--press|--release] [--right|--middle] [--wheel N] [--bindings] | minimize ID | restore ID | session (those commands from stdin, one per line)";
+const USAGE: &str = "usage: exponential-ctl windows | outputs | output NAME [--scale S] [--mode WxH@R] [--position X,Y] [--transform normal|90|180|270|flipped…] [--primary] | capture [--output NAME | --window ID | --space ID] --png FILE [--expect-drawn] | space create [WxH] [--session NAME] | space list | space destroy ID | launch [--cwd DIR] [--env K=V] -- ARGV | key CODE [--pressed|--released] [--bindings] | pointer X Y [--click|--press|--release] [--right|--middle] [--wheel N] [--bindings] | minimize ID | restore ID | clipboard set [--mime M] [--hint] (--file F | TEXT) | session (those commands from stdin, one per line)";
 
 /// A command that does not parse.
 #[derive(Debug)]
@@ -315,6 +316,32 @@ fn run(ede: &mut Client, mut args: impl Iterator<Item = String>) -> Result<()> {
                 send(InputEvent::PointerAxisDiscrete { dx: 0, dy: n })?;
             }
         }
+        // #EDE-315: a copy, as a program makes one: `--hint` adds a password
+        // manager's marker type (a secret the history never keeps).
+        "clipboard" => match args.next().as_deref() {
+            Some("set") => {
+                let (mut mime, mut file, mut hint, mut text) = (String::from("text/plain;charset=utf-8"), None, false, None);
+                while let Some(a) = args.next() {
+                    match a.as_str() {
+                        "--mime" => mime = next(&mut args)?,
+                        "--file" => file = Some(next(&mut args)?),
+                        "--hint" => hint = true,
+                        t => text = Some(t.to_string()),
+                    }
+                }
+                let data = match (file, text) {
+                    (Some(f), None) => std::fs::read(f)?,
+                    (None, Some(t)) => t.into_bytes(),
+                    _ => return Err(Usage.into()),
+                };
+                let mut items = vec![ede_protocol::ClipboardItem { mime, data }];
+                if hint {
+                    items.push(ede_protocol::ClipboardItem { mime: ede_protocol::CLIPBOARD_SECRET_HINT.into(), data: b"secret".to_vec() });
+                }
+                println!("{}", ede.clipboard_set(items, false)?);
+            }
+            _ => return Err(Usage.into()),
+        },
         "space" => match args.next().as_deref() {
             Some("create") => {
                 let (mut size, mut session) = ((1280, 800), format!("exponential-ctl-{}", std::process::id()));
