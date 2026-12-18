@@ -51,7 +51,6 @@ impl GoTo {
     }
 }
 
-#[cfg(target_os = "linux")]
 /// The page `go` asks for to return to the previous one (the shell's
 /// Back), as `settings:back`.
 pub(crate) const BACK: &str = "back";
