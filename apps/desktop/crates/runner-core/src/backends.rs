@@ -551,6 +551,14 @@ pub trait Kind: Send + Sync {
     fn same(&self, a: &serde_json::Value, b: &serde_json::Value) -> bool {
         a == b
     }
+    /// `backends add` configured a backend [`Self::same`] as `old` again
+    /// (#ARC-72: the same phone paired the same computer again, and the
+    /// phone holds the new pairing now). `true` = `new` takes `old`'s place
+    /// under its id; the kind has carried over to `new` what it keeps. The
+    /// default refuses (`false`): the backend is registered once.
+    fn configured_again(&self, _data_dir: &Path, _old: &Entry, _new: &Entry) -> bool {
+        false
+    }
     /// Whether a backend of this kind may be the machine's root
     /// ([`Entry::root`]: its data at the top of the machine data dir, its
     /// session keys bare). Only the kind whose data was there before there
