@@ -598,3 +598,24 @@ fn the_fullscreen_rule_never_warps_onto_a_sealed_prompt() {
     let (x, _) = nudge(&h, 0.0, 0.0);
     assert!(x <= 1279.0, "the rule did not hold once the prompt closed: {x}");
 }
+
+/// #EDE-316 reader (follow-up): a drop the compositor makes, a let-go by the
+/// chord or Alt+Tab included, never honours the lock's hint, even one inside
+/// the game's own surface; only the app ending its own lock does.
+#[test]
+fn a_let_go_drops_a_lock_without_honouring_its_hint() {
+    for keys in [&[KEY_LEFTCTRL, KEY_LEFTALT, KEY_DELETE][..], &[KEY_LEFTALT, KEY_TAB][..]] {
+        let h = harness();
+        let mut g = game(&h, true);
+        let l = g.e.lock(&g.t.surface, &g.pointer);
+        g.e.wait("locked", |s| s.events == ["locked"]);
+        l.set_cursor_position_hint(10.0, 20.0);
+        g.t.surface.commit();
+        g.e.roundtrip();
+        let before = pointer_at(&h);
+        let codes: &'static [u32] = keys;
+        chord(&h, codes);
+        g.e.wait("unlocked by the compositor", |s| s.events == ["locked", "unlocked"]);
+        assert_eq!(pointer_at(&h), before, "a let-go ({keys:?}) moved the cursor to the lock's hint");
+    }
+}

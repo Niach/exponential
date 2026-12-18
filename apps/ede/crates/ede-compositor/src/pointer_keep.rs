@@ -14,9 +14,10 @@
 //! ([`Keep::released`]), or the app leaving fullscreen. Ctrl+Alt+Delete is
 //! the exit that always works (Alt+Tab and Super are bindings, off while an
 //! agent holds the person's input); any copy for this rule says so.
-//! The compositor never moves the cursor to a place an app chose (an
-//! unlock's position hint) while the lock screen, a prompt or the chord is
-//! in force, nor outside the app's own surface. Neither ever holds
+//! An unlock's cursor position hint is honoured only when the app ends its
+//! own active lock, never on a drop the compositor makes (a let-go, the
+//! lock screen, a prompt, focus moving away), never while the lock screen
+//! or a prompt is up, and only onto the app's own surface. Neither ever holds
 //! against the lock screen, a sealed prompt (#EDE-316: polkit, consent,
 //! share, a secret prompt) or the Ctrl+Alt+Delete chord: the compositor
 //! drops the constraint itself ([`Ede::pointer_keep_refresh`]), and it comes
@@ -197,32 +198,21 @@ impl Ede {
         let allowed = self.constraint_allowed(&focus);
         let at = pointer.current_location();
         let local = self.focus_origin(&focus).map(|o| (at - o).to_i32_floor());
-        let mut hint = None;
-        let dropped = with_pointer_constraint(&focus, &pointer, |c| {
-            let c = c?;
+        // A compositor drop (a let-go, a prompt, the lock screen, focus
+        // moving away) leaves the cursor where it is: no hint is honoured.
+        with_pointer_constraint(&focus, &pointer, |c| {
+            let Some(c) = c else { return };
             if !allowed && c.is_active() {
-                if let PointerConstraint::Locked(l) = &*c {
-                    hint = l.cursor_position_hint();
-                }
                 c.deactivate();
-                return Some(());
-            }
-            if allowed && !c.is_active() && local.is_some_and(|p| c.region().is_none_or(|r| r.contains(p))) {
+            } else if allowed && !c.is_active() && local.is_some_and(|p| c.region().is_none_or(|r| r.contains(p))) {
                 c.activate();
             }
-            None
         });
-        if dropped.is_some() {
-            // The cursor shows where the game drew it.
-            if let Some(to) = hint.and_then(|hint| self.hint_target(&focus, hint)) {
-                self.pointer_motion_to(to, crate::ipc::now_ms() as u32);
-            }
-        }
     }
 
-    /// Where an unlock's cursor position hint puts the cursor: only onto
-    /// the app's own surface, and never while the lock screen or a prompt
-    /// is up (#EDE-316: no app places the cursor on a prompt's Allow).
+    /// Where the app's own unlock's cursor position hint puts the cursor:
+    /// only onto the app's own surface, and never while the lock screen or a
+    /// prompt is up (#EDE-316: no app places the cursor on a prompt's Allow).
     fn hint_target(&self, surface: &WlSurface, hint: Point<f64, Logical>) -> Option<Point<f64, Logical>> {
         if self.pointer_keep_overridden() {
             return None;
