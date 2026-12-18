@@ -142,6 +142,11 @@ The tray item, Settings and the wizard show one state line, from the fixture's
 | on | Agent space only | nothing; what was kept is forgotten | Nothing is kept: Work screen is set to Agent space only |
 | on | screen locked | nothing new; nothing is deleted | Nothing new is kept while the screen is locked |
 
+A look that gets no answer (the desktop restarting, no connection, a desktop
+older than the check) keeps nothing new and forgets nothing: only an answer
+forgets the store, never a failed question. It shows the "reading isn't
+allowed" line, and no session reads meanwhile.
+
 A hold counts as a pause: after it, only frames delivered one interval later
 are taken, so nothing the OS delivered under it is kept. A frame the encode
 worker still held when the store was forgotten is dropped too.

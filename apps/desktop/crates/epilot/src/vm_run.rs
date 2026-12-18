@@ -390,9 +390,9 @@ fn vm_screen_memory_permission() {
     let (refused, took) = gate(reader);
     let capture = hosts.capture_verdict();
     let (want_read, want_capture) = match state.as_str() {
-        "on" => (None, Verdict::Allowed),
-        "withdrawn" => (Some(screen_run::memory_refusal(Verdict::Withdrawn)), Verdict::Withdrawn),
-        _ => (Some(screen_run::memory_refusal(Verdict::NotAllowed)), Verdict::NotAllowed),
+        "on" => (None, Some(Verdict::Allowed)),
+        "withdrawn" => (Some(screen_run::memory_refusal(Verdict::Withdrawn)), Some(Verdict::Withdrawn)),
+        _ => (Some(screen_run::memory_refusal(Verdict::NotAllowed)), Some(Verdict::NotAllowed)),
     };
     run.result(&format!("p2 permission {state}: the reader's read and the capture get the desktop's verdict, no prompt"), refused.as_deref() == want_read && capture == want_capture && took < fast, &format!("read {refused:?} after {took:?}, capture {capture:?}"));
 
@@ -419,17 +419,17 @@ fn vm_screen_memory_permission() {
     let (refused, _) = gate(reader);
     let capture = hosts.capture_verdict();
     crate::set_work_display(None);
-    run.result("p5 Agent space only: no read, nothing kept", refused.as_deref() == Some(screen_run::MEMORY_SPACE_ONLY) && capture == Verdict::SpaceOnly, &format!("read {refused:?}, capture {capture:?}"));
+    run.result("p5 Agent space only: no read, nothing kept", refused.as_deref() == Some(screen_run::MEMORY_SPACE_ONLY) && capture == Some(Verdict::SpaceOnly), &format!("read {refused:?}, capture {capture:?}"));
 
     if state == "on" {
         // p6: the lock ends the reading and the keeping; the unlock gives both back.
         run.want("lock", true);
         let (refused, took) = gate(reader);
         let capture = hosts.capture_verdict();
-        run.result("p6 the screen locked: no read, nothing new kept, no prompt", refused.as_deref() == Some(screen_run::memory_refusal(Verdict::Locked)) && capture == Verdict::Locked && took < fast, &format!("read {refused:?}, capture {capture:?}"));
+        run.result("p6 the screen locked: no read, nothing new kept, no prompt", refused.as_deref() == Some(screen_run::memory_refusal(Verdict::Locked)) && capture == Some(Verdict::Locked) && took < fast, &format!("read {refused:?}, capture {capture:?}"));
         run.want("unlock", true);
         let (refused, _) = gate(reader);
-        run.result("p7 unlocked: read again, not asked", refused.is_none() && hosts.capture_verdict() == Verdict::Allowed, &format!("{refused:?}"));
+        run.result("p7 unlocked: read again, not asked", refused.is_none() && hosts.capture_verdict() == Some(Verdict::Allowed), &format!("{refused:?}"));
 
         // p8: the tray's Stop for the reader's tree stops a session the
         // tree starts afterwards (its call) and the capture.
@@ -443,7 +443,7 @@ fn vm_screen_memory_permission() {
         screen_run::call_here(call, false);
         let capture = hosts.capture_verdict();
         let stopped = Some(screen_run::memory_refusal(Verdict::TakenBack));
-        run.result("p8 the tree stopped in the tray: the reader, a call it starts afterwards and the capture all stop", refused.as_deref() == stopped && child.as_deref() == stopped && capture == Verdict::TakenBack, &format!("reader {refused:?}, call {child:?}, capture {capture:?}"));
+        run.result("p8 the tree stopped in the tray: the reader, a call it starts afterwards and the capture all stop", refused.as_deref() == stopped && child.as_deref() == stopped && capture == Some(Verdict::TakenBack), &format!("reader {refused:?}, call {child:?}, capture {capture:?}"));
         hosts.set_remembers(call, None);
         run.want(&format!("give-back {root}"), true);
         let (refused, _) = gate(reader);

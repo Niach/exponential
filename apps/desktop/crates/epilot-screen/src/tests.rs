@@ -1428,10 +1428,12 @@ fn status_of(rig: &Rig) -> Option<Status> {
 /// asked) and delete nothing: what was kept is unreadable meanwhile and
 /// ages out as ever; once the verdict is yes again the capture goes on.
 #[test]
-fn a_stop_in_the_tray_and_the_lock_keep_nothing_new_and_delete_nothing() {
+fn a_stop_the_lock_and_a_look_without_an_answer_keep_nothing_new_and_delete_nothing() {
     let rig = rig(40);
     wait_until(|| count(&rig.memory) >= 4);
-    for (verdict, hold) in [(epilot::ScreenCapture::Stopped, crate::Hold::Stopped), (epilot::ScreenCapture::Locked, crate::Hold::Locked)] {
+    // ...and so does a look that gets no answer at all (the desktop
+    // restarting, no connection): a failed question never wipes the store.
+    for (verdict, hold) in [(epilot::ScreenCapture::Stopped, crate::Hold::Stopped), (epilot::ScreenCapture::Locked, crate::Hold::Locked), (epilot::ScreenCapture::Unknown, crate::Hold::Unknown)] {
         *rig.verdict.lock().unwrap() = verdict;
         wait_until(|| status_of(&rig) == Some(Status::Held(hold)));
         // The encode worker may still finish what was grabbed before.
@@ -1496,7 +1498,7 @@ fn a_cleared_store_takes_no_frame_captured_before_the_clear() {
 /// #EXP-2818: every hold has its state line in the fixture.
 #[test]
 fn every_hold_has_its_state_line() {
-    for hold in [crate::Hold::NoPermission, crate::Hold::Stopped, crate::Hold::SpaceOnly, crate::Hold::Locked] {
+    for hold in [crate::Hold::NoPermission, crate::Hold::Stopped, crate::Hold::SpaceOnly, crate::Hold::Locked, crate::Hold::Unknown] {
         let line = crate::fixture::fixture()["copy"]["captureState"][hold.key()].as_str().unwrap_or_default();
         assert!(line.starts_with("Nothing"), "{hold:?}: {line}");
     }

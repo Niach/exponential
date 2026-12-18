@@ -1281,16 +1281,18 @@ impl Hosts {
     /// #EXP-2818: may the app's own capture for Screen memory keep what is
     /// on the screen NOW? The same verdict as a read, asked as
     /// [`screen_run::CAPTURER`]: where no session may read, nothing new is
-    /// kept either. A desktop that cannot say counts as never allowed.
-    pub(crate) fn capture_verdict(&self) -> screen_run::Verdict {
+    /// kept either. `None` = the desktop could not say (no connection, a
+    /// restart, one older than the check): nothing new is kept, and what
+    /// was kept is NOT forgotten for it; only an answer forgets.
+    pub(crate) fn capture_verdict(&self) -> Option<screen_run::Verdict> {
         if self.space_only() {
-            return screen_run::Verdict::SpaceOnly;
+            return Some(screen_run::Verdict::SpaceOnly);
         }
         let confirm = self.confirm();
         if !confirm.needed() {
-            return screen_run::Verdict::Allowed;
+            return Some(screen_run::Verdict::Allowed);
         }
-        confirm.permits(screen_run::CAPTURER, screen_run::CAPTURER, screen_run::Permission::ScreenMemoryRead).unwrap_or(screen_run::Verdict::NotAllowed)
+        confirm.permits(screen_run::CAPTURER, screen_run::CAPTURER, screen_run::Permission::ScreenMemoryRead).ok()
     }
 
     /// #EXP-2804: the `use_screen` tool: where a space run's next calls go.
@@ -2637,7 +2639,7 @@ mod tests {
         hosts.set_remembers("voice", Some("voice"));
         let said = refused(hosts.memory_gate("voice"));
         assert!(said.contains("could not say") && said.contains("No stored screenshot was read"), "{said}");
-        assert_eq!(hosts.capture_verdict(), Verdict::NotAllowed, "and nothing is kept");
+        assert_eq!(hosts.capture_verdict(), None, "and nothing new is kept, nothing forgotten: it gave no answer");
         assert_eq!(asked(&fake), 0);
     }
 
@@ -2649,10 +2651,10 @@ mod tests {
         let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::default());
         hosts.set_remembers("voice", Some("voice"));
         assert!(hosts.memory_gate("voice").is_none());
-        assert_eq!(hosts.capture_verdict(), Verdict::Allowed);
+        assert_eq!(hosts.capture_verdict(), Some(Verdict::Allowed));
         *hosts.pick.lock().unwrap() = Some(Some(crate::work_screen::SPACE_PICK.to_string()));
         assert_eq!(refused(hosts.memory_gate("voice")), screen_run::MEMORY_SPACE_ONLY);
-        assert_eq!(hosts.capture_verdict(), Verdict::SpaceOnly);
+        assert_eq!(hosts.capture_verdict(), Some(Verdict::SpaceOnly));
         assert!(fake.checked.lock().unwrap().is_empty());
         assert_eq!(asked(&fake), 0);
     }
@@ -2666,25 +2668,25 @@ mod tests {
     #[test]
     fn the_capture_passes_the_same_verdict_as_a_read() {
         let (hosts, fake) = permitting(Verdict::NotAllowed);
-        assert_eq!(hosts.capture_verdict(), Verdict::NotAllowed);
+        assert_eq!(hosts.capture_verdict(), Some(Verdict::NotAllowed));
         for verdict in [Verdict::Allowed, Verdict::Withdrawn, Verdict::Locked, Verdict::SpaceOnly] {
             fake.permit(Permission::ScreenMemoryRead, verdict);
-            assert_eq!(hosts.capture_verdict(), verdict);
+            assert_eq!(hosts.capture_verdict(), Some(verdict));
         }
         fake.permit(Permission::ScreenMemoryRead, Verdict::Allowed);
         fake.taken_back.lock().unwrap().insert(screen_run::CAPTURER.to_string());
-        assert_eq!(hosts.capture_verdict(), Verdict::TakenBack);
+        assert_eq!(hosts.capture_verdict(), Some(Verdict::TakenBack));
         let checked = fake.checked.lock().unwrap().clone();
         assert!(checked.iter().all(|check| *check == (screen_run::CAPTURER.to_string(), screen_run::CAPTURER.to_string(), Permission::ScreenMemoryRead)), "{checked:?}");
         // The live screen's permission is not the capture's.
         let (hosts, fake) = permitting(Verdict::NotAllowed);
         fake.permit(Permission::ComputerUse, Verdict::Allowed);
         fake.permit(Permission::VoiceScreenRead, Verdict::Allowed);
-        assert_eq!(hosts.capture_verdict(), Verdict::NotAllowed);
+        assert_eq!(hosts.capture_verdict(), Some(Verdict::NotAllowed));
         *hosts.pick.lock().unwrap() = Some(Some(crate::work_screen::SPACE_PICK.to_string()));
         fake.permit(Permission::ScreenMemoryRead, Verdict::Allowed);
         let before = fake.checked.lock().unwrap().len();
-        assert_eq!(hosts.capture_verdict(), Verdict::SpaceOnly);
+        assert_eq!(hosts.capture_verdict(), Some(Verdict::SpaceOnly));
         assert_eq!(fake.checked.lock().unwrap().len(), before, "Agent space only is this device's own rule too");
     }
 

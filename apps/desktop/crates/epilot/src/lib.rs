@@ -649,19 +649,27 @@ pub enum ScreenCapture {
     Stopped,
     /// The screen is locked: nothing NEW is kept.
     Locked,
+    /// Nobody could say (the desktop gave no answer, the hub did not
+    /// start): nothing NEW is kept, and nothing is forgotten for it.
+    Unknown,
 }
 
 /// #EXP-2818: may the app's capture for Screen memory keep what is on the
 /// screen now? The same verdict as a session's read: where nothing may be
-/// read, nothing new is kept. A hub that cannot start = nothing is kept.
+/// read, nothing new is kept. What was kept is forgotten only on an ANSWER
+/// that says so (never allowed, withdrawn, Agent space only): a desktop that
+/// could not say and a hub that cannot start keep nothing new and forget
+/// nothing ([`ScreenCapture::Unknown`]), so a restart of the desktop never
+/// wipes what the person wanted kept. Reads stay closed meanwhile.
 pub fn screen_capture() -> ScreenCapture {
-    let Ok(live) = live() else { return ScreenCapture::NoPermission };
+    let Ok(live) = live() else { return ScreenCapture::Unknown };
     match live.host.capture_verdict() {
-        screen_run::Verdict::Allowed => ScreenCapture::Keep,
-        screen_run::Verdict::NotAllowed | screen_run::Verdict::Withdrawn => ScreenCapture::NoPermission,
-        screen_run::Verdict::SpaceOnly => ScreenCapture::SpaceOnly,
-        screen_run::Verdict::TakenBack => ScreenCapture::Stopped,
-        screen_run::Verdict::Locked => ScreenCapture::Locked,
+        Some(screen_run::Verdict::Allowed) => ScreenCapture::Keep,
+        Some(screen_run::Verdict::NotAllowed | screen_run::Verdict::Withdrawn) => ScreenCapture::NoPermission,
+        Some(screen_run::Verdict::SpaceOnly) => ScreenCapture::SpaceOnly,
+        Some(screen_run::Verdict::TakenBack) => ScreenCapture::Stopped,
+        Some(screen_run::Verdict::Locked) => ScreenCapture::Locked,
+        None => ScreenCapture::Unknown,
     }
 }
 

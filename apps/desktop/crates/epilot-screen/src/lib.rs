@@ -69,13 +69,17 @@ pub enum Hold {
     SpaceOnly,
     /// The screen is locked: what was kept stays.
     Locked,
+    /// The desktop could not say whether reading is allowed (no answer, a
+    /// restart): what was kept stays; shown as [`Hold::NoPermission`]'s
+    /// line, since nothing is readable meanwhile.
+    Unknown,
 }
 
 impl Hold {
     /// The key of its state line in `copy.captureState`.
     pub fn key(self) -> &'static str {
         match self {
-            Hold::NoPermission => "noPermission",
+            Hold::NoPermission | Hold::Unknown => "noPermission",
             Hold::Stopped => "stopped",
             Hold::SpaceOnly => "spaceOnly",
             Hold::Locked => "locked",

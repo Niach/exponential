@@ -347,8 +347,9 @@ impl Loop {
 
     /// #EXP-2818: what `verdict` holds the capture for (`None` = it keeps).
     /// Reading not allowed and Agent space only also forget what was kept,
-    /// at once; a Stop in the tray and the lock keep it (unreadable
-    /// meanwhile, aged out as ever).
+    /// at once; a Stop in the tray, the lock and a desktop that could not
+    /// say keep it (unreadable meanwhile, aged out as ever): only an
+    /// answer forgets, never a failed question.
     fn hold(&mut self, verdict: epilot::ScreenCapture) -> Option<Hold> {
         let hold = match verdict {
             epilot::ScreenCapture::Keep => return None,
@@ -356,6 +357,7 @@ impl Loop {
             epilot::ScreenCapture::SpaceOnly => Hold::SpaceOnly,
             epilot::ScreenCapture::Stopped => Hold::Stopped,
             epilot::ScreenCapture::Locked => Hold::Locked,
+            epilot::ScreenCapture::Unknown => Hold::Unknown,
         };
         if matches!(hold, Hold::NoPermission | Hold::SpaceOnly) {
             // Also what the encode worker still holds: it is older.
