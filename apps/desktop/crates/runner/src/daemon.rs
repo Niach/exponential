@@ -107,6 +107,11 @@ pub fn install_signal_handler() {
         libc::signal(libc::SIGINT, handler);
         libc::signal(libc::SIGTERM, handler);
     }
+    // #EXP-2808: what `daemon uninstall` and the host send in place of SIGTERM.
+    #[cfg(windows)]
+    if let Err(err) = runner_service::win::on_stop_request(|| SIGNALED.store(true, Ordering::SeqCst)) {
+        log::warn!("no graceful stop: {err}");
+    }
 }
 
 pub fn shutdown_requested() -> bool {

@@ -750,7 +750,7 @@ jobs:
         working-directory: apps/desktop
         run: |
           cargo test --locked -p eagent --test disclaim_macos --test spawn_guard
-          cargo test --locked -p eagent --lib -- disclaim::
+          cargo test --locked -p disclaim
           cargo test --locked -p coding --test disclaim_hosts
 
   # EXP-1542 (#FEED-171): the Windows-only cases (leftover.rs's long-path

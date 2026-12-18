@@ -1168,6 +1168,18 @@ impl Session {
     }
 }
 
+/// #EDE-330: one Xwayland-starting test at a time in this test binary.
+/// Every server takes a one-digit display (`:0`–`:9`, machine-wide), and a
+/// test with a space runs two or more; parallel tests ran out of them, and
+/// a restart took a display a sibling's server had just left. Take it as
+/// the test's FIRST line, so it is held until its harness and servers are
+/// gone. New X11 tests take it too.
+#[cfg(feature = "xwayland")]
+pub fn one_xwayland_test_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// #EDE-138: a connection to the Xwayland on `:display` that shows the
 /// cookie in `xauthority` (`None`: none, as a stranger to that server).
 #[cfg(feature = "xwayland")]

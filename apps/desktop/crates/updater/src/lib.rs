@@ -230,7 +230,7 @@ pub fn expected_asset_name(strategy: &Strategy) -> String {
 /// Unsupported OS/arch combinations still produce a name — it simply never
 /// matches an asset and the update check degrades to "no update found".
 pub fn cli_asset_name() -> String {
-    format!("exponential-{}", cli_target_triple())
+    format!("exponential-{}{}", cli_target_triple(), std::env::consts::EXE_SUFFIX)
 }
 
 /// The build-cli.yml target triple for the running host.
@@ -239,6 +239,7 @@ pub fn cli_target_triple() -> String {
     match std::env::consts::OS {
         "linux" => format!("{arch}-unknown-linux-gnu"),
         "macos" => format!("{arch}-apple-darwin"),
+        "windows" => format!("{arch}-pc-windows-msvc"),
         other => format!("{arch}-{other}"),
     }
 }
@@ -618,6 +619,19 @@ fn install_exe(staged: &Path) -> Result<()> {
     {
         let _ = staged;
         bail!("exe self-replace is Windows-only");
+    }
+}
+
+/// Deletes the running binary (`exponential uninstall`): on Windows, where
+/// a running exe cannot be deleted, as soon as it ended.
+pub fn delete_running_exe(exe: &Path) -> Result<()> {
+    #[cfg(windows)]
+    {
+        self_replace::self_delete().with_context(|| format!("delete {}", exe.display()))
+    }
+    #[cfg(not(windows))]
+    {
+        fs::remove_file(exe).with_context(|| format!("delete {}", exe.display()))
     }
 }
 

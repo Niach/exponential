@@ -23,6 +23,8 @@ notarized + stapled `.dmg`. Without one: an ad-hoc-signed `.zip` and a
 | `icon` | no | | `.svg` (rasterized, librsvg installed if missing) or `.icns` |
 | `frameworks-dir` | no | | its `*.dylib`/`*.framework` → Contents/Frameworks, signed |
 | `resources` | no | | files/dirs → Contents/Resources (before signing), one per line |
+| `programs` | no | | more executables, one per line → Contents/MacOS, signed (hardened runtime) before the app |
+| `program-entitlements` | no | | the programs' entitlements |
 | `lsuielement` | no | `false` | `true` = tray-only app (no Dock icon); `false` removes the key |
 | `output-dir` | no | `dist` | where the `.app` and `.dmg`/`.zip` land |
 | `dmg-name` / `zip-name` | no | `<app-name>.dmg` / `.zip` | artifact file names |
