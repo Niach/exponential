@@ -9,8 +9,8 @@
 //! peer ([`crate::peer`]):
 //!
 //! - The compositor itself, the children it started (its helpers, the
-//!   lock, the consent prompt) and the tests' stand-ins: root, no prompt.
-//!   eDE's own root-owned binaries (the shell, sealed, the portal) by file
+//!   lock) and the tests' stand-ins: root, no prompt. eDE's own root-owned
+//!   binaries (the shell, the portal; #EDE-322: never sealed) by file
 //!   too, but only while their units start them (`[session] helpers =
 //!   "units"`): with the compositor starting them (eDE's flip, P14) they
 //!   hold their channel, and a genuine binary that anything else started
@@ -88,8 +88,8 @@ impl Principal {
 pub struct Own {
     /// The compositor itself and a test's stand-ins.
     pub pids: Vec<u32>,
-    /// The children the compositor started (its helpers, the lock client,
-    /// the consent prompt): theirs only while the compositor is the
+    /// The children the compositor started (its helpers, the lock client):
+    /// theirs only while the compositor is the
     /// process's parent (a pid used again is someone else's).
     pub children: Vec<u32>,
     /// eDE's installed binaries by file ([`Installed`]) too: only while the
@@ -111,9 +111,11 @@ fn asking_named(peer: &Peer) -> bool {
     peer.exe_path().and_then(|p| p.file_name().and_then(|n| n.to_str()).map(|n| ASKING_NAMES.contains(&n))).unwrap_or(false)
 }
 
-/// `peer` runs eDE's installed shell, sealed or portal ([`Installed::is`]).
+/// `peer` runs eDE's installed shell or portal ([`Installed::is`]).
+/// #EDE-322: never `exponential-sealed`: its prompts hold the channel the
+/// compositor started them with, and its file gives nothing.
 fn edes_own(peer: &Peer, installed: &Installed) -> bool {
-    [crate::peer::SHELL, crate::peer::SEALED, crate::peer::PORTAL].iter().any(|name| installed.is(peer, name))
+    [crate::peer::SHELL, crate::peer::PORTAL].iter().any(|name| installed.is(peer, name))
 }
 
 /// What the compositor does with a root `hello` from a peer.
@@ -210,6 +212,23 @@ pub struct Policy {
     /// helpers again (and `services.sock` comes back). As `[control]`: only
     /// from here.
     pub session: crate::config::Session,
+    /// #EDE-323: `[input] virtual_devices`, input devices made through
+    /// `/dev/uinput` (by name) that reach a sealed prompt as hardware does:
+    /// a remapper root runs. Honoured only where the person cannot write
+    /// `/dev/uinput` ([`crate::virtual_input`]).
+    pub input: InputPolicy,
+}
+
+/// `[input]` of the policy file.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct InputPolicy {
+    pub virtual_devices: Vec<String>,
+    /// Review K4: devices on a bus whose device file the person's user can
+    /// write (a udev `uaccess` rule) get no input through a press prompt,
+    /// as virtual ones (off by default: they only warn). Never the lock's
+    /// or polkit's.
+    pub writable_devices_as_virtual: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -380,9 +399,8 @@ pub struct Gate {
     pub hashes_started: u32,
     /// The hellos waiting for an answer; the first one's question is open.
     pub waiting: VecDeque<Waiter>,
-    /// The open question's key and, when the compositor spawned the
-    /// prompt, the prompt's pid (its surface is sealed).
-    pub open: Option<(Key, Option<u32>)>,
+    /// The open question's key.
+    pub open: Option<Key>,
     /// Tests: questions go here instead of to a prompt.
     pub stand_in: Option<std::sync::mpsc::Sender<StandIn>>,
     /// `--consent-answer` (a headless or nested test compositor): the

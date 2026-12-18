@@ -482,7 +482,7 @@ jobs:
       # The vendored gpui-pre-windows' run in check-desktop-windows.yml.
       - name: Vendored gpui-pre-linux patch tests
         working-directory: apps/desktop
-        run: cargo test --locked -p gpui-pre-linux --lib -- uri_list input_shape pointer_left clipboard frame_demand x11_connection background_priority input_frame present_mode acquire_backoff
+        run: cargo test --locked -p gpui-pre-linux --lib -- uri_list input_shape pointer_left clipboard frame_demand x11_connection background_priority input_frame present_mode acquire_backoff read_only_a11y
       # DESKTOP-2 (#EXP-2731): the vendored wgpu-core's settable acquire
       # timeout (vendor/wgpu-core/PATCHES.md), same reason as above.
       - name: Vendored wgpu-core patch tests

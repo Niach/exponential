@@ -56,14 +56,16 @@ int pam_end(void *handle, int status) { return 0; }
 const char *pam_strerror(void *handle, int error) { return error == 13 ? "User account has expired" : "Authentication failure"; }
 "#;
 
-/// Each test points the process's `XDG_RUNTIME_DIR` and `LD_LIBRARY_PATH`
+/// Each test points the process's `XDG_RUNTIME_DIR`
 /// (which the compositor and the lock client it starts read) at a
 /// directory of its own: one at a time.
 static ENV: Mutex<()> = Mutex::new(());
 
-/// Builds the PAM stub into `dir` and points the process's environment at
-/// it and at a runtime directory of its own there: the lock client inherits
-/// both. Call it holding [`ENV`].
+/// Builds the PAM stub into `dir` and points the process's runtime
+/// directory at one of its own there (the lock client gets it). The stub
+/// reaches the lock client by its argv alone ([`stubbed`]): #EDE-322, the
+/// compositor hands a sealed prompt no `LD_LIBRARY_PATH` of its own. Call
+/// it holding [`ENV`].
 fn stub_pam(dir: &Path) {
     let (source, runtime) = (dir.join("pam.c"), dir.join("run"));
     std::fs::write(&source, PAM_STUB).unwrap();
@@ -73,8 +75,13 @@ fn stub_pam(dir: &Path) {
     // Under ENV: no other test reads the environment meanwhile.
     unsafe {
         std::env::set_var("XDG_RUNTIME_DIR", &runtime);
-        std::env::set_var("LD_LIBRARY_PATH", dir);
     }
+}
+
+/// `exponential-sealed lock` with the PAM stub in `dir` in front of the
+/// system's libpam (and `env`'s other variables), never the real one.
+fn stubbed(dir: &Path, env: Vec<String>, bin: &str) -> Vec<String> {
+    ["/usr/bin/env".to_string(), format!("LD_LIBRARY_PATH={}", dir.display())].into_iter().chain(env).chain([bin.to_string(), "lock".into()]).collect()
 }
 
 fn wait(what: &str, mut ok: impl FnMut() -> bool) {
@@ -132,7 +139,7 @@ fn the_password_typed_into_the_real_lock_client_unlocks() {
     });
 
     h.with(|ede| ede.listen().map(|_| ())).unwrap();
-    let first = vec![bin.clone(), "lock".into()];
+    let first = stubbed(dir.path(), vec![], &bin);
     h.with(move |ede| ede.begin_sealed_lock_with(first));
     wait("the lock client never took the keyboard", || {
         h.with(|ede| ede.desk.seat.get_keyboard().unwrap().current_focus().is_some_and(|f| ede.is_lock_surface(&f)))
@@ -171,9 +178,9 @@ fn the_password_typed_into_the_real_lock_client_unlocks() {
         app.state.keys == [A - 8]
     });
 
-    // #ERR-29: the lock client reports through ede-observability now. A
-    // lock that cannot start because of its error reporting is worse than
-    // no report: it locks and unlocks with reporting off; on, with a
+    // #ERR-29: a lock that cannot start because of its error reporting is
+    // worse than no report. #EDE-322: the lock reports nothing at all now;
+    // it locks and unlocks with reporting off; "on", with a
     // server that takes the connection and never answers (a crash report
     // of an earlier launch waiting to go); and on, with the crash monitor
     // unable to start. A start that waited on any of it would take the
@@ -215,7 +222,7 @@ fn the_password_typed_into_the_real_lock_client_unlocks() {
         ("no crash monitor (its directory cannot be made)", on(&not_a_directory), false),
     ];
     for (case, env, reports) in cases {
-        let argv: Vec<String> = std::iter::once("env".to_string()).chain(env).chain([bin.clone(), "lock".into()]).collect();
+        let argv = stubbed(dir.path(), env, &bin);
         let started = Instant::now();
         h.with(move |ede| ede.begin_sealed_lock_with(argv));
         wait(&format!("{case}: the lock client never took the keyboard"), || {
@@ -224,19 +231,14 @@ fn the_password_typed_into_the_real_lock_client_unlocks() {
         let took = started.elapsed();
         assert!(took < Duration::from_secs(10), "{case}: the lock waited on its error reporting ({took:?})");
         assert!(is_locked(&h), "{case}");
-        if reports {
-            // The report did try to go: the never-answering server was
-            // called. #EDE-188: it goes out in the background, so the call
-            // is waited for while this lock is up (a single look after the
-            // cases missed it on a busy runner); the unlock below then runs
-            // with the report hanging on the server.
-            wait(&format!("{case}: reporting was on, the server was never called"), || match tarpit.accept() {
-                Ok((call, _)) => {
-                    calls.push(call);
-                    true
-                }
-                Err(_) => false,
-            });
+        // #EDE-322: the lock reports nothing, whatever its environment
+        // (argv's here) says: no crash monitor, no Sentry. Even with a
+        // report of an earlier launch waiting, the server is never called.
+        let _ = reports;
+        std::thread::sleep(Duration::from_millis(1500));
+        if let Ok((call, _)) = tarpit.accept() {
+            calls.push(call);
+            panic!("{case}: the lock called the error reporting server");
         }
         type_keys(&h, &[A, S, D, F, ENTER]);
         wait(&format!("{case}: the right password did not unlock"), || !is_locked(&h));
@@ -257,7 +259,8 @@ fn a_refusal_that_is_no_wrong_password_says_so() {
     config.keyboard.layout = "us".into();
     let h = Harness::start(config, &[(1280, 720)]);
     h.with(|ede| ede.listen().map(|_| ())).unwrap();
-    h.with(move |ede| ede.begin_sealed_lock_with(vec![bin, "lock".into()]));
+    let argv = stubbed(dir.path(), vec![], &bin);
+    h.with(move |ede| ede.begin_sealed_lock_with(argv));
     wait("the lock client never took the keyboard", || {
         h.with(|ede| ede.desk.seat.get_keyboard().unwrap().current_focus().is_some_and(|f| ede.is_lock_surface(&f)))
     });
@@ -304,7 +307,8 @@ fn what_was_typed_survives_a_mode_change() {
     config.keyboard.layout = "us".into();
     let h = Harness::start(config, &[(800, 600)]);
     h.with(|ede| ede.listen().map(|_| ())).unwrap();
-    h.with(move |ede| ede.begin_sealed_lock_with(vec![bin, "lock".into()]));
+    let argv = stubbed(dir.path(), vec![], &bin);
+    h.with(move |ede| ede.begin_sealed_lock_with(argv));
     wait("the lock client never took the keyboard", || {
         h.with(|ede| ede.desk.seat.get_keyboard().unwrap().current_focus().is_some_and(|f| ede.is_lock_surface(&f)))
     });

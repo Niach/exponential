@@ -1045,6 +1045,48 @@ pub fn check_keyboard(system: Option<&crate::config::Keyboard>) -> Check {
     }
 }
 
+/// Review K4 (#EDE-323): input devices on a bus whose device file the
+/// person's user can write (`(devnode, name)`): any of their programs can
+/// type and click with them, so a press prompt (consent, the share
+/// chooser, a secret approval) warns while one is in use. A udev rule
+/// gives that write access (a `uaccess` tag, e.g. OpenRGB's
+/// `60-openrgb.rules` for keyboards and mice with RGB lighting).
+pub fn check_writable_input(devices: &[(String, String)]) -> Check {
+    let name = "input devices";
+    if devices.is_empty() {
+        return Check { name, level: Level::Ok, detail: "no keyboard or mouse is writable by your user".into() };
+    }
+    let list: Vec<String> = devices.iter().map(|(node, dev)| format!("{dev} ({node})")).collect();
+    Check {
+        name,
+        level: Level::Warn,
+        detail: format!(
+            "other programs on this computer can control {}: a udev rule gives your user write access to them (a `uaccess` tag, e.g. OpenRGB's 60-openrgb.rules; `udevadm info <device>` shows its TAGS). Consent, the share chooser and secret approvals warn while one is present; `[input] writable_devices_as_virtual = true` in {} makes them answer no press prompt (never the lock or polkit)",
+            list.join(", "),
+            crate::consent::POLICY_PATH
+        ),
+    }
+}
+
+/// The input devices on a bus the person's user can write (`/dev/input/event*`).
+fn writable_input_devices() -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let Ok(dir) = std::fs::read_dir("/dev/input") else { return out };
+    for entry in dir.filter_map(|e| e.ok()) {
+        let sysname = entry.file_name().to_string_lossy().into_owned();
+        if !sysname.starts_with("event") || crate::secret::virtual_sysname(&sysname) {
+            continue;
+        }
+        let node = entry.path();
+        if crate::virtual_input::person_can_write(&node) {
+            let dev = std::fs::read_to_string(format!("/sys/class/input/{sysname}/device/name")).map(|n| n.trim().to_string()).unwrap_or_else(|_| sysname.clone());
+            out.push((node.to_string_lossy().into_owned(), dev));
+        }
+    }
+    out.sort();
+    out
+}
+
 /// Runs `program args` and returns stdout + stderr, `None` when it can't run.
 fn command_output(program: &str, args: &[&str]) -> Option<String> {
     let o = Command::new(program).args(args).output().ok()?;
@@ -1100,6 +1142,7 @@ pub fn run_checks() -> Vec<Check> {
         })),
         check_space_rendering(&crate::spaces::render::lavapipe_icds(root, std::env::var_os("XDG_DATA_DIRS").as_deref())),
         check_space_guard(running_guard_state().as_deref()),
+        check_writable_input(&writable_input_devices()),
     ]);
     let nvidia = Nvidia::read(root).map(|mut nv| {
         nv.suspend_units = command_output("systemctl", &["is-enabled", "nvidia-suspend.service", "nvidia-resume.service"]);
@@ -1142,6 +1185,18 @@ pub fn to_json(checks: &[Check]) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// Review K4: a writable keyboard is named with the udev rule's cause
+    /// and the setting; none is fine.
+    #[test]
+    fn a_writable_input_device_names_the_udev_rule() {
+        assert_eq!(super::check_writable_input(&[]).level, super::Level::Ok);
+        let c = super::check_writable_input(&[("/dev/input/event4".into(), "Keychron K2".into())]);
+        assert_eq!(c.level, super::Level::Warn);
+        for part in ["Keychron K2 (/dev/input/event4)", "uaccess", "60-openrgb.rules", "writable_devices_as_virtual", "/etc/exponential-desktop/control.toml"] {
+            assert!(c.detail.contains(part), "{part}: {}", c.detail);
+        }
+    }
+
     use super::*;
 
     /// What a Mint 22.3 box with an RTX 4090 (driver 595.99.02, open kernel

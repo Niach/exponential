@@ -128,6 +128,20 @@ pub fn read_list(root: &Path, key: &str) -> Result<List, String> {
 /// auditing library, and every executable mapping is accounted for (its
 /// executable, a root-owned file, or a file the list holds).
 pub fn untampered(pid: u32, exe: &Exe, list: &List) -> Result<(), String> {
+    let mut hashed: HashMap<(PathBuf, u64), bool> = HashMap::new();
+    untampered_with(pid, exe, |path, inode| *hashed.entry((path.to_path_buf(), inode)).or_insert_with(|| hash_file(path, inode).is_ok_and(|h| list.holds(&h))))
+}
+
+/// Re-check K1: [`untampered`] for a system program (the portal its unit
+/// runs): every executable mapping is its executable or a root-owned file
+/// (`also`: a test's own binary, which only code in this process names).
+pub fn untampered_system(pid: u32, exe: &Exe, also: Option<&Path>) -> Result<(), String> {
+    untampered_with(pid, exe, |path, _| also.is_some_and(|a| a == path))
+}
+
+/// The checks of [`untampered`]; `known` accepts a mapping that is neither
+/// the executable nor a root-owned file.
+fn untampered_with(pid: u32, exe: &Exe, mut known: impl FnMut(&Path, u64) -> bool) -> Result<(), String> {
     let status = std::fs::read_to_string(format!("/proc/{pid}/status")).map_err(|e| format!("its status: {e}"))?;
     let tracer = status.lines().find_map(|l| l.strip_prefix("TracerPid:")).map(str::trim).ok_or("its status has no TracerPid")?;
     if tracer != "0" {
@@ -138,7 +152,6 @@ pub fn untampered(pid: u32, exe: &Exe, list: &List) -> Result<(), String> {
         return Err(format!("it was started with {var}"));
     }
     let maps = std::fs::read_to_string(format!("/proc/{pid}/maps")).map_err(|e| format!("its mappings: {e}"))?;
-    let mut hashed: HashMap<(PathBuf, u64), bool> = HashMap::new();
     for mapping in executable_mappings(&maps) {
         let Mapping { inode, path } = mapping;
         if inode == exe.ino && path == exe.path {
@@ -158,8 +171,7 @@ pub fn untampered(pid: u32, exe: &Exe, list: &List) -> Result<(), String> {
         if crate::peer::root_owned(&path).is_some_and(|(_, ino)| ino == inode) {
             continue;
         }
-        let known = *hashed.entry((path.clone(), inode)).or_insert_with(|| hash_file(&path, inode).is_ok_and(|h| list.holds(&h)));
-        if !known {
+        if !known(&path, inode) {
             return Err(format!("it maps {}, which is neither the system's nor signed", path.display()));
         }
     }

@@ -325,24 +325,32 @@ fn refused_char(c: char) -> bool {
 /// is escaped like any trailing space, so the cut text is never
 /// display-safe (a trimmed `Hetzner Console …` would read like a name).
 pub fn shown_text(s: &str) -> (String, bool) {
+    shown_text_up_to(s, MAX_TEXT)
+}
+
+/// [`shown_text`] with `max` in place of [`MAX_TEXT`] (and twice it in
+/// place of [`MAX_SHOWN`]): #EDE-322, a consent's body, a longer text
+/// under the same rule.
+pub fn shown_text_up_to(s: &str, max: usize) -> (String, bool) {
+    let max_shown = 2 * max;
     if s.is_empty() {
         return (NO_NAME.into(), true);
     }
-    if display_safe(s) && s != NO_NAME {
+    if s.chars().count() <= max && unsafe_at(s).is_empty() && s != NO_NAME {
         return (s.to_owned(), false);
     }
     let chars: Vec<char> = s.chars().collect();
-    if chars.len() <= MAX_TEXT {
+    if chars.len() <= max {
         let whole = escaped_text(s);
-        if whole.chars().count() <= MAX_SHOWN {
+        if whole.chars().count() <= max_shown {
             return (whole, true);
         }
     }
-    let mut n = chars.len().min(MAX_TEXT);
+    let mut n = chars.len().min(max);
     loop {
         let prefix: String = chars[..n].iter().collect();
         let mut cut = escaped_text(&prefix);
-        if cut.chars().count() < MAX_SHOWN || n == 1 {
+        if cut.chars().count() < max_shown || n == 1 {
             cut.push('…');
             return (cut, true);
         }

@@ -3,6 +3,8 @@
 
 #![allow(dead_code)]
 
+pub mod a11y;
+pub mod prompt;
 pub mod space;
 
 use std::{io::Write, os::fd::AsFd, os::unix::net::UnixStream};

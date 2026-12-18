@@ -2,8 +2,9 @@
 //! polkit agent the compositor starts (`[session] helpers = "compositor"`)
 //! hold the channel they were handed at fd 3 and ask everything on it: the
 //! outputs, `unlock` (which counts on that connection alone),
-//! `space_of_process`. Without one (their unit, consent, the share
-//! chooser) they connect as before.
+//! `space_of_process`. #EDE-322: consent and the share chooser hold one
+//! too and take their request on it; no mode runs without one but the
+//! lock started with its grant on stdin (`[session] helpers = "units"`).
 
 use std::sync::{Mutex, OnceLock};
 
@@ -42,11 +43,11 @@ pub fn with<R>(ask: impl FnOnce(&mut Client) -> Result<R, Error>, connect: impl 
 }
 
 /// After gpui's first roundtrip (and the channel's hello): no other process
-/// of the person reads this one. Only one the compositor started.
+/// of the person reads this one. #EDE-322: every mode that gets here was
+/// started by the compositor (the lock on either path, too); one started
+/// any other way exited before.
 pub fn refuse_ptrace() {
-    if held() {
-        if let Err(e) = ede_protocol::process::refuse_ptrace() {
-            tracing::warn!("PR_SET_DUMPABLE: {e}");
-        }
+    if let Err(e) = ede_protocol::process::refuse_ptrace() {
+        tracing::warn!("PR_SET_DUMPABLE: {e}");
     }
 }

@@ -172,7 +172,24 @@ pub const SEALED_ALLOWED: [&str; 4] = ["LANG", "LC_ALL", "LC_CTYPE", "XDG_RUNTIM
 /// gpui needs to pick Wayland; it draws on the `WAYLAND_SOCKET`
 /// [`ede_protocol::process::hand_over`] adds).
 pub fn sealed_env(base: impl IntoIterator<Item = (OsString, OsString)>, wayland_display: Option<&std::ffi::OsStr>) -> Vec<(OsString, OsString)> {
-    let mut env: Vec<(OsString, OsString)> = base.into_iter().filter(|(k, _)| SEALED_ALLOWED.iter().any(|a| k == a)).collect();
+    sealed_env_also(base, wayland_display, &[])
+}
+
+/// #EDE-322: the session bus every sealed surface's read-only
+/// accessibility tree is announced on (screen readers read it; no
+/// action reaches the prompt, `refuse_accessibility_actions`).
+pub const SEALED_A11Y: [&str; 2] = ["DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS"];
+
+/// #EDE-322: what the lock gets besides: its clock pinned (the goldens).
+pub const SEALED_LOCK_ALSO: [&str; 3] = ["DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS", "EDE_SHELL_CLOCK"];
+
+/// #EDE-322: what the polkit agent gets besides: the logind session it
+/// registers for (else it asks logind for its own).
+pub const SEALED_POLKIT_ALSO: [&str; 3] = ["DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS", "XDG_SESSION_ID"];
+
+/// [`sealed_env`] with the variables `also` names passed on too.
+pub fn sealed_env_also(base: impl IntoIterator<Item = (OsString, OsString)>, wayland_display: Option<&std::ffi::OsStr>, also: &[&str]) -> Vec<(OsString, OsString)> {
+    let mut env: Vec<(OsString, OsString)> = base.into_iter().filter(|(k, _)| SEALED_ALLOWED.iter().chain(also).any(|a| k == a)).collect();
     env.extend(PINNED.iter().map(|(k, v)| (OsString::from(k), OsString::from(v))));
     if let Some(display) = wayland_display {
         env.push(("WAYLAND_DISPLAY".into(), display.to_os_string()));
@@ -314,6 +331,9 @@ pub fn app_spec(path: &str) -> Option<Spec> {
     Path::new(path).is_file().then(|| Spec { name: APP.into(), argv: vec![path.to_string()], channel: None, wayland: None, env: vec![] })
 }
 
+/// The polkit agent's helper name.
+pub const POLKIT: &str = "exponential-polkit-agent";
+
 /// The shell's helper name (its supervisor's channel is root's).
 pub const SHELL: &str = "exponential-shell";
 
@@ -350,11 +370,16 @@ pub struct Helpers {
     pub journal: bool,
     /// What their environment is made from; `None` = this process's.
     pub base_env: Option<Vec<(OsString, OsString)>>,
+    /// #EDE-322: `[session] helpers = "units"` (root's policy file): the
+    /// units start the shell, the portal and the services; the compositor
+    /// still starts the polkit agent, the one helper whose prompt must be
+    /// sealed, and only it ([`Ede::start_helpers`]).
+    pub polkit_alone: bool,
 }
 
 impl Helpers {
     pub fn new(on: bool) -> Self {
-        Self { on, running: Vec::new(), journal: false, base_env: None }
+        Self { on, running: Vec::new(), journal: false, base_env: None, polkit_alone: false }
     }
 
     /// The pid of the helper `name` while it runs.
@@ -515,7 +540,21 @@ impl Ede {
     /// Starts the session's helpers when `[session] helpers = "compositor"`;
     /// once, before the autostart commands.
     pub fn start_helpers(&mut self) {
-        if !self.helpers.on || !self.helpers.running.is_empty() {
+        if !self.helpers.running.is_empty() {
+            return;
+        }
+        if !self.helpers.on && self.helpers.polkit_alone {
+            // #EDE-322: units mode: the polkit agent alone, as in
+            // compositor mode (its unit's copy finds no channel and ends).
+            self.helpers.journal = true;
+            let Some(spec) = session_specs(false).into_iter().find(|s| s.name == POLKIT) else { return };
+            tracing::info!(helper = spec.name, "units mode: the compositor starts the polkit agent itself");
+            let now = Instant::now();
+            self.helpers.running.push(Running { spec, child: None, conn: None, grant: None, unit: None, started: now, respawns: 0, retry_at: now, starts: 0 });
+            self.start_helper(self.helpers.running.len() - 1);
+            return;
+        }
+        if !self.helpers.on {
             return;
         }
         self.helpers.journal = true;
@@ -542,6 +581,13 @@ impl Ede {
         let state = ClientState { helper: Some(kind), helper_pid: AtomicU32::new(0), ..ClientState::default() };
         let client = self.display_handle.insert_client(ours, Arc::new(state)).map_err(|e| tracing::warn!("a helper's Wayland connection: {e}")).ok()?;
         Some((client, theirs.into()))
+    }
+
+    /// #EDE-322: a sealed surface's environment ([`sealed_env_also`]) from
+    /// the compositor's own.
+    pub fn sealed_env_for(&self, also: &[&str]) -> Vec<(OsString, OsString)> {
+        let base = self.helpers.base_env.clone().unwrap_or_else(|| std::env::vars_os().collect());
+        sealed_env_also(base, self.socket_name.as_deref(), also)
     }
 
     /// The command for helper `argv`, `name`'s: in a scope of its own when
@@ -657,6 +703,11 @@ impl Ede {
             _ => None,
         };
         let Some(mut cmd) = self.helper_command(&spec.name, &spec.argv, &spec.env, unit.as_deref().filter(|_| self.spaces.units.is_some())) else { return };
+        // #EDE-322: the polkit agent is a sealed prompt: the allow list, not
+        // the helpers' deny list (no log filter, no crash reporting's DSN).
+        if spec.name == POLKIT {
+            cmd.env_clear().envs(self.sealed_env_for(&SEALED_POLKIT_ALSO)).envs(spec.env.iter().map(|(k, v)| (k, v)));
+        }
         let (conn, fd, grant) = match channel {
             Some((conn, fd, grant)) => (conn, Some(fd), grant),
             None => (None, None, None),
@@ -698,7 +749,7 @@ impl Ede {
     /// Once a second: a helper that ended is started again (its channel
     /// and what it held go first), at once unless it keeps dying.
     pub fn helpers_tick(&mut self) {
-        if !self.helpers.on {
+        if !self.helpers.on && !self.helpers.polkit_alone {
             return;
         }
         for i in 0..self.helpers.running.len() {

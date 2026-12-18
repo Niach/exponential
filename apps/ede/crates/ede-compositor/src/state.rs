@@ -189,6 +189,12 @@ pub struct Ede {
     /// #EDE-316: the secret prompt the compositor runs for the secrets
     /// service ([`crate::secret`]).
     pub secret: crate::secret::SecretPrompts,
+    /// #EDE-323: the virtual input devices and what reaches a sealed prompt
+    /// from them.
+    pub virtual_input: crate::virtual_input::VirtualInput,
+    /// #EDE-322: the consent and share prompts the compositor runs
+    /// ([`crate::prompts`]).
+    pub prompts: crate::prompts::Prompts,
     /// ext-image-copy-capture + wlr-screencopy for the person's own
     /// unsandboxed tools ([`crate::screencopy`]).
     pub screencopy: crate::screencopy::Screencopy,
@@ -284,7 +290,10 @@ impl Ede {
         crate::popup_namespace::create_global(&dh);
         let idle_notifier = smithay::wayland::idle_notify::IdleNotifierState::new(&dh, loop_handle.clone());
         crate::idle::start_timer(&loop_handle);
-        let helpers = crate::helpers::Helpers::new(config.session.helpers() == crate::config::Helpers::Compositor);
+        let mut helpers = crate::helpers::Helpers::new(config.session.helpers() == crate::config::Helpers::Compositor);
+        // #EDE-322: root's `helpers = "units"` still gets the polkit agent
+        // from the compositor (its prompt is sealed only so).
+        helpers.polkit_alone = config.session.helpers == Some(crate::config::Helpers::Units);
 
         Self {
             start_time: Instant::now(),
@@ -376,6 +385,8 @@ impl Ede {
             helpers,
             services: Default::default(),
             secret: Default::default(),
+            virtual_input: Default::default(),
+            prompts: Default::default(),
             screencopy: crate::screencopy::Screencopy::new(&dh),
             screen_pick: None,
         }

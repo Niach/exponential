@@ -16,8 +16,15 @@ use std::{
 };
 
 use common::Session;
-use ede_compositor::{backend::headless::Harness, Config};
-use ede_protocol::{Capability, SessionId};
+use ede_compositor::{
+    backend::headless::Harness,
+    helpers::{Channel, Kind, Spec, Wayland},
+    Config,
+};
+use ede_protocol::{
+    prompt::{self, SealedPrompt},
+    Capability, SessionId,
+};
 
 /// Each test points the process's `XDG_RUNTIME_DIR` (which the compositor
 /// and the clients it starts read) at a directory of its own: one at a time.
@@ -98,12 +105,13 @@ fn every_sealed_prompt_hides_the_window_under_its_card() {
     for doc in [POLKIT, CONSENT, SHARE] {
         assert!(card_padding(&under, card_width(doc)).iter().all(|p| p & 0x00ff_ffff != 0), "the person's window does not lie under the cards");
     }
-    let display = h.with(|ede| ede.listen()).unwrap();
-    let sealed = |mode: &str| {
-        let mut c = Command::new(&bin);
-        c.arg(mode).env("WAYLAND_DISPLAY", &display).env("XDG_RUNTIME_DIR", &runtime).stdout(Stdio::null());
-        c
-    };
+    h.with(|ede| ede.listen()).unwrap();
+    // #EDE-322: every prompt only as the compositor starts it.
+    h.with({
+        let bin = bin.clone();
+        move |ede| ede.prompts.binary = Some(bin)
+    });
+    let mut root = h.ipc();
 
     // The polkit prompt, for the person's own `pkexec`.
     let (_bus, address) = private_bus(dir.path());
@@ -116,28 +124,64 @@ fn every_sealed_prompt_hides_the_window_under_its_card() {
         .unwrap()
         .build()
         .unwrap();
-    let agent = Kill(sealed("polkit").env("DBUS_SYSTEM_BUS_ADDRESS", &address).env("XDG_SESSION_ID", "ede181").spawn().unwrap());
+    start_polkit_agent(&h, &bin, &address, "ede181", &dir.path().join("agent.log"));
     wait("the agent never registered with polkitd", || authority.agent.lock().unwrap().is_some());
     let registered = authority.agent.lock().unwrap().clone().unwrap();
     let person = Kill(Command::new("sleep").arg("120").spawn().unwrap());
     let reply = prompt_with_the_keyboard(&h, &mut app, &polkitd, &registered, "ede181", person.0.id());
     hides(&h, &mut app, &t, "polkit", card_width(POLKIT));
     cancel(&h, &mut app, &t, &polkitd, &registered, "ede181", reply);
-    drop(agent);
+    stop_helpers(&h);
+    wait("the agent's surface stayed after its end", || layers(&h) == 0);
 
-    // A consent.
-    let consent = Kill(sealed("consent").args(["--title", "Install the package list?", "--body", "An agent asks to run apt-get update as the super user."]).spawn().unwrap());
+    // A consent, as the shell raises one.
+    let fd = root.open_sealed_prompt(SealedPrompt::Consent).unwrap();
+    let asked = std::thread::spawn(move || prompt::ask_consent(fd, &prompt::Consent::new("Install the package list?", "An agent asks to run apt-get update as the super user.")));
     hides(&h, &mut app, &t, "consent", card_width(CONSENT));
-    drop(consent);
+    h.with(|ede| ede.prompts.open.clear());
     wait("the consent stayed after its end", || layers(&h) == 0);
+    assert!(!asked.join().unwrap().unwrap_or(false), "an ended consent allowed");
 
-    // The share chooser.
-    let mut share = sealed("share").stdin(Stdio::piped()).spawn().unwrap();
+    // The share chooser, as the portal raises it.
+    let fd = root.open_sealed_prompt(SealedPrompt::Share).unwrap();
     let ask = r#"{"app_id": "org.example.Viewer", "types": ["monitor", "window"], "multiple": false, "remote_control": false, "outputs": [{"name": "HEADLESS-1", "width": 800, "height": 600}], "windows": [{"id": "1", "title": "app", "app_id": "app"}]}"#;
-    std::io::Write::write_all(&mut share.stdin.take().unwrap(), ask.as_bytes()).unwrap();
-    let share = Kill(share);
+    let asked = std::thread::spawn(move || prompt::ask(fd, ask.as_bytes()));
     hides(&h, &mut app, &t, "share", card_width(SHARE));
-    drop(share);
+    h.with(|ede| ede.prompts.open.clear());
+    let _ = asked.join();
+}
+
+/// #EDE-322: the real polkit agent as the compositor starts it (its
+/// channel, a sealed Wayland connection at fd 4): only so does its prompt
+/// show. Its stderr goes to `log` too.
+fn start_polkit_agent(h: &Harness, bin: &str, address: &str, session: &str, log: &Path) {
+    let spec = Spec {
+        name: "exponential-polkit-agent".into(),
+        argv: vec!["sh".into(), "-c".into(), r#"exec "$0" polkit 2>>"$1""#.into(), bin.into(), log.display().to_string()],
+        channel: Some(Channel::Child { session: "exponential-polkit-agent".into(), capabilities: vec![] }),
+        wayland: Some(Wayland::AtStart(Kind::Sealed)),
+        env: vec![("DBUS_SYSTEM_BUS_ADDRESS".into(), address.into()), ("XDG_SESSION_ID".into(), session.into())],
+    };
+    h.with(move |ede| ede.start_helpers_with(vec![spec]));
+}
+
+/// The helpers this test started end, and none starts again.
+fn stop_helpers(h: &Harness) {
+    h.with(|ede| {
+        for r in &mut ede.helpers.running {
+            if let Some(mut child) = r.child.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+        ede.helpers.running.clear();
+        ede.helpers.on = false;
+    });
+}
+
+/// The lines in `log` so far.
+fn log_lines(log: &Path) -> Vec<String> {
+    std::fs::read_to_string(log).unwrap_or_default().lines().map(String::from).collect()
 }
 
 const POLKIT: &str = include_str!("../../../sealed/polkit.json");
@@ -288,19 +332,6 @@ fn layers(h: &Harness) -> usize {
     h.with(|ede| ede.desk.space.outputs().map(|o| smithay::desktop::layer_map_for_output(o).layers().count()).sum())
 }
 
-/// `child`'s stderr lines so far (each still printed).
-fn log_of(child: &mut Child) -> Arc<Mutex<Vec<String>>> {
-    let lines: Arc<Mutex<Vec<String>>> = Arc::default();
-    let (stderr, out) = (child.stderr.take().expect("a piped stderr"), lines.clone());
-    std::thread::spawn(move || {
-        for line in std::io::BufRead::lines(std::io::BufReader::new(stderr)).map_while(Result::ok) {
-            eprintln!("{line}");
-            out.lock().unwrap().push(line);
-        }
-    });
-    lines
-}
-
 /// #EDE-127: polkitd finds the authentication agent by the login session,
 /// and an agent space's processes are in the person's session. So the real
 /// agent hears a request whose subject is a process launched into a space:
@@ -339,7 +370,7 @@ fn the_polkit_agent_refuses_a_request_from_an_agent_space_before_anything_maps()
         app.roundtrip();
         app.state.keyboard_focus.as_ref() == Some(&t.surface)
     });
-    let display = h.with(|ede| ede.listen()).unwrap();
+    h.with(|ede| ede.listen()).unwrap();
 
     // polkitd on a bus of the test's own, and the real agent registered with it.
     let (_bus, address) = private_bus(dir.path());
@@ -352,17 +383,14 @@ fn the_polkit_agent_refuses_a_request_from_an_agent_space_before_anything_maps()
         .unwrap()
         .build()
         .unwrap();
-    let mut agent = Command::new(&bin).arg("polkit").env("DBUS_SYSTEM_BUS_ADDRESS", &address).env("XDG_SESSION_ID", "ede127").env("WAYLAND_DISPLAY", &display).env("XDG_RUNTIME_DIR", &runtime).stderr(Stdio::piped()).spawn().unwrap();
-    let log = log_of(&mut agent);
-    let _agent = Kill(agent);
+    let log = dir.path().join("agent.log");
+    start_polkit_agent(&h, &bin, &address, "ede127", &log);
     wait("the agent never registered with polkitd", || authority.agent.lock().unwrap().is_some());
     let registered = authority.agent.lock().unwrap().clone().unwrap();
-    // #EDE-184: wgpu's device (gpui's line) and the whole warm-up came
-    // before any request; its window never stayed.
-    wait("the agent never brought its renderer up before a request", || {
-        let log = log.lock().unwrap();
-        log.iter().any(|l| l.contains("Selected GPU adapter")) && log.iter().any(|l| l.contains("the renderer is up"))
-    });
+    // #EDE-184: the whole warm-up came before any request; its window
+    // never stayed. (#EDE-322: the agent's log filter is fixed in code,
+    // its own lines alone: gpui's adapter line no longer shows.)
+    wait("the agent never brought its renderer up before a request", || log_lines(&log).iter().any(|l| l.contains("the renderer is up")));
     wait("the agent's warm-up left a surface on the person's desk", || layers(&h) == 0);
 
     // 0. #EDE-143: no agent space yet. A process outside the person's

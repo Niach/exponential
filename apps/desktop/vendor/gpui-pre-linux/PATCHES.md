@@ -318,11 +318,33 @@ each, on the main thread, whatever the present mode.
 - **Test:** `acquire_backoff::tests`, in the gate's vendored patch test
   step.
 
+## An accessibility tree read, never acted on (#EDE-322)
+
+Marked `Exponential patch (#EDE-322)` in the source.
+
+- **`src/linux/read_only_a11y.rs` (new):** `refuse_accessibility_actions()`
+  turns, for the rest of the process, every action request from the
+  accessibility bus into nothing; `admits(request)` is the check. The tree
+  is still exported, so a screen reader reads every window.
+- **`src/linux/wayland/window.rs`, `src/linux/x11/window.rs`:** the
+  AccessKit adapter's `ActionHandler` drops a request that `admits`
+  refuses before it reaches gpui's window (where `Focus` moves the
+  keyboard focus, `Click` dispatches a synthetic click).
+- **`src/linux.rs`, `src/gpui_linux.rs`:** declare the module and export
+  `refuse_accessibility_actions`.
+
+Exponential Desktop's sealed prompts (`exponential-sealed lock`, `polkit`,
+`consent`, `share`) call it before their first window: any process of the
+person's user can be an AT-SPI client, and `Component.GrabFocus` moved a
+prompt's focus onto Allow for the person's next Enter. gpui offers no way to
+keep the tree and refuse its actions (`Application::new_inaccessible` drops
+both). Test: `read_only_a11y::tests`, in the gate's vendored patch test step.
+
 ## Packaging
 
 `Cargo.toml` stays the crates.io-normalised manifest. Dropped from the
 published crate: `Cargo.lock`, `Cargo.toml.orig`, `.cargo_vcs_info.json`,
-`.cargo-ok`. Tests: `cargo test -p gpui-pre-linux --lib -- uri_list input_shape pointer_left clipboard handed_activation frame_demand x11_connection background_priority input_frame present_mode acquire_backoff`
+`.cargo-ok`. Tests: `cargo test -p gpui-pre-linux --lib -- uri_list input_shape pointer_left clipboard handed_activation frame_demand x11_connection background_priority input_frame present_mode acquire_backoff read_only_a11y`
 from `apps/desktop` (the input shape and clipboard round-trip tests start a
 private Xvfb and are skipped without one).
 
