@@ -268,6 +268,36 @@ fn escape_closes_the_shells_expo_and_scale() {
     assert!(hotkeys(&mut ipc).is_empty());
 }
 
+/// #EDE-353: Escape leaves the shell's full-screen agent space view (its
+/// layer an overlay); the view in its corner (a top layer) keeps no key.
+#[test]
+fn escape_leaves_the_full_screen_space_view() {
+    use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1::Layer, zwlr_layer_surface_v1::KeyboardInteractivity};
+    let h = harness();
+    let (mut app, _a) = focused_app(&h, "terminal", RED);
+    let mut ipc = h.ipc();
+    ipc.subscribe().unwrap();
+    ipc.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+    let mut shell = Session::connect(h.connect());
+    let pid = std::process::id();
+    for (layer, kept) in [(Layer::Top, false), (Layer::Overlay, true)] {
+        h.with(move |ede| ede.shell_stand_in = Some(pid));
+        let l = shell.keyboard_layer(ede_protocol::SPACE_VIEW_NAMESPACE, layer, (200, 100), KeyboardInteractivity::None);
+        h.with(|ede| ede.shell_stand_in = None);
+        shell.draw_layer(&l, GREEN);
+        press(&h, KEY_ESC);
+        if kept {
+            assert_eq!(hotkeys(&mut ipc), ["overlay.close"], "full screen");
+        } else {
+            wait_for(&mut app, |c| c.state.keys == [KEY_ESC]);
+            assert!(hotkeys(&mut ipc).is_empty(), "in its corner");
+        }
+        l.layer.destroy();
+        l.surface.destroy();
+        shell.roundtrip();
+    }
+}
+
 /// A popup that does not grab (a hover preview of the taskbar) leaves the
 /// keyboard with the window.
 #[test]
