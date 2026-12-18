@@ -20,7 +20,8 @@ mkdir -p "$out"
 stage="$(mktemp -d)"; chmod 755 "$stage"
 trap 'rm -rf "$stage"' EXIT
 cp -a "$src/." "$stage/"; rm -f "$stage/.version"
-# #EDE-316 (review S9): the sealed prompts unreadable by others (stage.sh).
+# #EDE-316 (review S9): the sealed prompts unreadable by others, set here at
+# pack time (the stage keeps it readable for packers running as other users).
 chmod 0711 "$stage/usr/bin/exponential-sealed"
 # #EDE-327: the screen permission store, root's alone and empty (no record =
 # not withdrawn); never created or filled by an upgrade's scripts.

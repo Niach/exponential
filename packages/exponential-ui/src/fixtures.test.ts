@@ -181,7 +181,9 @@ describe(`kitchen-sink.json`, () => {
     // #EXP-2204: LogView (over the new LogLines native) and JobGraph join
     // once every renderer paints them; catalog-components.json,
     // ci-log.json, job-graph.json + specimens.json lock them.
-    const later = [`Calendar`, `Timeline`, `KeyRecorder`, `Embed`, `IconPicker`, `ColorPicker`, `CountBadge`, `MessageStatus`, `AvatarBadge`, `NavBar`, `Footer`, `Hero`, `MediaCard`, `DayStrip`, `AvatarGroup`, `Board`, `MapPlaceholder`, `LogView`, `JobGraph`]
+    // #EDE-358: Diff and Graph likewise (catalog-components.json, diff.json,
+    // graph.json + specimens.json lock them).
+    const later = [`Calendar`, `Timeline`, `KeyRecorder`, `Embed`, `IconPicker`, `ColorPicker`, `CountBadge`, `MessageStatus`, `AvatarBadge`, `NavBar`, `Footer`, `Hero`, `MediaCard`, `DayStrip`, `AvatarGroup`, `Board`, `MapPlaceholder`, `LogView`, `JobGraph`, `Diff`, `Graph`]
     // VAPP-217: a macro the HOST fills (RecordForm, RecordTable: props marked
     // `host`) paints only once filled; its catalog specimen shows it (the
     // styleguide entries) and it expands into natives the sink already has.

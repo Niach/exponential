@@ -4,9 +4,10 @@
 //! Its own test binary: the capture is the process's one subscriber; each
 //! test reads the events of its own compositor's thread.
 
+mod common;
+
 use std::{
     fmt::Debug,
-    os::unix::fs::PermissionsExt,
     sync::{Arc, Mutex, OnceLock},
     thread::ThreadId,
     time::{Duration, Instant},
@@ -86,8 +87,7 @@ fn a_lock_client_that_cannot_start_is_logged_once_not_every_second() {
     let dir = tempfile::tempdir().unwrap();
     let client = dir.path().join("exponential-sealed");
     // Its first start works: it removes its own binary and ends.
-    std::fs::write(&client, "#!/bin/sh\nrm -f -- \"$0\"\nexit 1\n").unwrap();
-    std::fs::set_permissions(&client, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::write_exec(&client, "#!/bin/sh\nrm -f -- \"$0\"\nexit 1\n");
     let h = Harness::start(Config::default(), &[(800, 600)]);
     let thread = h.with(|_| std::thread::current().id());
     let argv = vec![client.to_string_lossy().into_owned()];
@@ -118,8 +118,7 @@ fn a_lock_client_that_cannot_start_is_logged_once_not_every_second() {
     assert!(h.capture(0).pixels.iter().all(|p| p & 0x00ff_ffff == 0), "the lock stays black");
 
     // The binary is back: the next tick starts it, and says after how many tries.
-    std::fs::write(&client, "#!/bin/sh\nexec sleep 30\n").unwrap();
-    std::fs::set_permissions(&client, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::write_exec(&client, "#!/bin/sh\nexec sleep 30\n");
     let deadline = Instant::now() + Duration::from_secs(5);
     while !logged(&records, thread).iter().any(|(level, message)| *level == Level::INFO && message.starts_with("the lock client started after ")) {
         assert!(Instant::now() < deadline, "the lock client did not start once its binary was back: {:?}", logged(&records, thread));

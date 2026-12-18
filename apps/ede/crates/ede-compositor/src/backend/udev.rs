@@ -152,6 +152,19 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
     let open_seat = || LibSeatSession::new().map_err(|e| format!("no seat session (run it from a TTY or a login manager): {e}"));
     let (session, notifier) = open_seat()?;
     let seat_name = session.seat();
+    let ours = std::env::var("XDG_SESSION_ID").ok().filter(|id| !id.is_empty()).unwrap_or_else(|| "auto".into());
+    // #EDE-370: a start that could not drive a display while logind does not
+    // call this login active (a text console switched in front during the
+    // start) is not a fault: exponential-session starts it again, and the
+    // seat wait waits; only a failure while active gets safe mode.
+    let failed = |reason: String| -> Box<dyn std::error::Error> {
+        let ours_now = || super::activation::holder(&seat_name, &ours, super::activation::loginctl);
+        if super::activation::still_ours(ours_now, std::thread::sleep, 4) {
+            reason.into()
+        } else {
+            Box::new(super::activation::NotActive(format!("this login lost the displays during its start: {reason}")))
+        }
+    };
     // #EDE-218, #EDE-219: no GPU is opened before the seat is ours. An
     // inactive session's DRM device comes without DRM master, and the start
     // ended as "no GPU could be driven" and at the login screen. Logind
@@ -161,7 +174,6 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
     } else {
         tracing::warn!("the seat is not active (the login manager has not switched to this session yet, or another session has the displays: the login screen after logind restarted, another VT); waiting for it before a GPU is opened");
         let since = std::time::Instant::now();
-        let ours = std::env::var("XDG_SESSION_ID").ok().filter(|id| !id.is_empty()).unwrap_or_else(|| "auto".into());
         let seat = super::activation::wait_for_seat(
             (session, notifier),
             |(session, _)| session.is_active(),
@@ -366,14 +378,14 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
         // Nothing to draw on: stop here with every card's reason instead of
         // holding the seat's input devices (#EDE-59: a GPU whose driver
         // stack is broken says so on the recovery screen).
-        return Err(super::no_gpu_message(&failures).into());
+        return Err(failed(super::no_gpu_message(&failures)));
     }
     // #EDE-69: a display is there and none came up: the recovery screen says
     // why, never a black session. (No display at all is fine: one may come;
     // on another VT the scan at the switch back tries them again.)
     let active = udev.borrow().session.is_active();
     if let Some(reason) = super::all_dark_message(state.desk.space.outputs().count(), &dark).filter(|_| active) {
-        return Err(reason.into());
+        return Err(failed(reason));
     }
     {
         let mut u = udev.borrow_mut();
