@@ -102,8 +102,7 @@ mod tests {
             r#"{"op":"withdraw","app":"exponential-cli","permission":"voiceScreenRead"}"#,
             r#"{"op":"entries"}"#,
             r#"{"op":"hold","scope":{"root":"tree-a"},"permission":"screenMemoryRead"}"#,
-            r#"{"op":"hold","scope":{"app":"exponential-cli"},"permission":"computerUse"}"#,
-            r#"{"op":"release_hold","scope":{"app":"exponential-app"},"permission":"screenMemoryRead"}"#,
+            r#"{"op":"release_hold","scope":{"root":"tree-a"},"permission":"screenMemoryRead"}"#,
             r#"{"op":"holds"}"#,
         ] {
             assert!(Request::parse(ok).is_ok(), "{ok}");
@@ -116,6 +115,8 @@ mod tests {
             r#"{"op":"hold","scope":{"root":"../x"},"permission":"computerUse"}"#,
             r#"{"op":"hold","scope":{"app":"exponential-cli","root":"tree-a"},"permission":"computerUse"}"#,
             r#"{"op":"hold","scope":{"app":"evil"},"permission":"computerUse"}"#,
+            r#"{"op":"hold","scope":{"app":"exponential-cli"},"permission":"computerUse"}"#,
+            r#"{"op":"release_hold","scope":{"app":"exponential-app"},"permission":"screenMemoryRead"}"#,
             r#"{"op":"holds","login":"c2"}"#,
             r#"{"op":"restore","app":"exponential-cli","permission":"computerUse"}"#,
             r#"{"op":"entries","uid":0}"#,

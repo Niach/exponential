@@ -1,8 +1,10 @@
 //! The holds: a Stop, per login, kept until the person allows again
-//! (#EDE-340, v4.1 item 6). What a hold covers is its [`Scope`]: an app
-//! identity (every session of that app on this device) or a root id the
-//! compositor pinned (pending the Assistant's decision between the two;
-//! the format carries both). `<dir>/<uid>/<login>`: one JSON [`Holds`] per logind session,
+//! (#EDE-340, v4.1 item 6). What a hold covers is its [`Scope`]: the root
+//! id the compositor pinned, one chat's tree. Danny's decision (Stop
+//! option b): "Stop takes the screen back from this chat. Another
+//! Exponential chat, including one this chat wrote to, can still use the
+//! screen until you stop it too." There is no app-wide hold: an
+//! `{"app": …}` scope is refused. `<dir>/<uid>/<login>`: one JSON [`Holds`] per logind session,
 //! root's, under `/run`, so a hold outlives the app's connection and a
 //! compositor restart and goes with the login ([`sweep`]).
 
@@ -10,7 +12,7 @@ use std::{ffi::CString, os::fd::AsRawFd, path::Path};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{store, App, Permission, Root};
+use crate::{store, Permission, Root};
 
 pub const VERSION: u32 = 1;
 /// At most this many holds per login.
@@ -23,12 +25,10 @@ pub struct Holds {
     pub holds: Vec<Hold>,
 }
 
-/// What one hold covers: `{"app": "<app id>"}` or `{"root": "<root id>"}`.
+/// What one hold covers: `{"root": "<root id>"}`, one chat's tree.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Scope {
-    /// Every session of the app on this device.
-    App(App),
     /// What the compositor pinned as one root (never assumed to be a
     /// session tree's root).
     Root(Root),
@@ -141,10 +141,10 @@ mod tests {
         set(dir.path(), me(), 1000, "c2", &root("tree-a"), Permission::ScreenMemoryRead, true).unwrap();
         let held = list(dir.path(), me(), 1000, "c2").unwrap();
         assert_eq!(held.len(), 2, "one hold per scope and permission: {held:?}");
-        let cli = Scope::App(App::new(App::CLI).unwrap());
-        set(dir.path(), me(), 1000, "c2", &cli, Permission::ScreenMemoryRead, true).unwrap();
-        assert_eq!(list(dir.path(), me(), 1000, "c2").unwrap().len(), 3, "an app's hold beside a root's");
-        set(dir.path(), me(), 1000, "c2", &cli, Permission::ScreenMemoryRead, false).unwrap();
+        set(dir.path(), me(), 1000, "c2", &root("tree-b"), Permission::ScreenMemoryRead, true).unwrap();
+        assert_eq!(list(dir.path(), me(), 1000, "c2").unwrap().len(), 3, "another chat's hold beside this one's");
+        set(dir.path(), me(), 1000, "c2", &root("tree-b"), Permission::ScreenMemoryRead, false).unwrap();
+        assert!(serde_json::from_str::<Scope>(r#"{"app":"exponential-cli"}"#).is_err(), "no app-wide Stop");
         assert!(list(dir.path(), me(), 1000, "c3").unwrap().is_empty(), "another login's");
         assert!(list(dir.path(), me(), 1001, "c2").unwrap().is_empty(), "another person's");
         set(dir.path(), me(), 1000, "c2", &root("tree-a"), Permission::ScreenMemoryRead, false).unwrap();
