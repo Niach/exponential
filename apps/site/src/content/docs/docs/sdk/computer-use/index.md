@@ -49,7 +49,7 @@ The host serves it as one loopback MCP server, `computer`. A session gets its UR
 
 ## Foreground only
 
-The agent drives the person's real pointer, so the person's own mouse and keyboard are held while it works. Esc takes them back and stops the agent. The desktop app shows a banner the whole time.
+The agent drives the person's real pointer, so the person's own mouse and keyboard are held while it works. Esc takes them back and stops the agent. A run that only looks at the screen leaves them free. Either way a banner shows first: if it cannot be shown, the agent's calls are refused. It goes 30 seconds after the last call.
 
 The work screen decides what the agent sees and drives: every display without a fullscreen app, or one display you pick.
 

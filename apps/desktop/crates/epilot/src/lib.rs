@@ -14,7 +14,8 @@
 //!
 //! gpui-free: the IDE's banner ("Computer use in progress · Esc to abort")
 //! follows [`set_presence_observer`]; a host without one (the daemon) says
-//! it with a system notification ([`notice`], #EDE-69).
+//! it with a system notification ([`notice`], #EDE-69). #EXP-2842: every
+//! call on the person's screen waits until the banner is on it.
 
 mod ax;
 mod backend;
@@ -24,6 +25,8 @@ mod notice;
 mod screen_run;
 mod server;
 mod tools;
+
+pub use host::Banner;
 // The eDE VM checks; their helpers exist on Linux only.
 #[cfg(all(test, target_os = "linux"))]
 mod vm_run;
@@ -668,9 +671,13 @@ pub fn on_abort(session_id: &str, hook: Arc<dyn Fn() + Send + Sync>) {
     }
 }
 
-/// Who hears the lock engage (`Some(label)`) and release (`None`): the
-/// IDE's banner. Called at once with the current state.
-pub fn set_presence_observer(observer: impl Fn(Option<String>) + Send + Sync + 'static) {
+/// Who shows the banner (`computer-use-banner.json`): `Some` while a run
+/// uses the person's screen (looking included, #EXP-2842; `holds` while
+/// their input is held), `None` once it goes: the IDE's banner. Called at
+/// once with the current state. The observer says whether the banner is
+/// on screen ([`Banner::visible`]); until it does, no call reaches the
+/// screen.
+pub fn set_presence_observer(observer: impl Fn(Option<Banner>) + Send + Sync + 'static) {
     let presence: host::Presence = Arc::new(observer);
     if PRESENCE.set(presence.clone()).is_err() {
         log::warn!("[computer] a presence observer was already set");
