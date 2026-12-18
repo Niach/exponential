@@ -154,10 +154,10 @@ mod tests {
         let s = Service { checker: Box::new(Away), ..service(&dir, None) };
         let (a, _b) = std::os::unix::net::UnixStream::pair().unwrap();
         let fd = a.as_fd();
-        for line in [r#"{"op":"withdraw","app":"exponential-cli","permission":"computerUse"}"#, r#"{"op":"hold","scope":{"app":"exponential-cli"},"permission":"computerUse"}"#, r#"{"op":"entries"}"#, r#"{"op":"holds"}"#] {
+        for line in [r#"{"op":"withdraw","app":"exponential-cli","permission":"computerUse"}"#, r#"{"op":"hold","scope":{"root":"tree-a"},"permission":"computerUse"}"#, r#"{"op":"entries"}"#, r#"{"op":"holds"}"#] {
             assert!(s.answer(fd, || Ok(line.to_string())).is_ok(), "{line}");
         }
-        for line in [r#"{"op":"grant","app":"sha256:0000000000000000000000000000000000000000000000000000000000000000","permission":"computerUse"}"#, r#"{"op":"deny","app":"exponential-app","permission":"computerUse"}"#, r#"{"op":"release_hold","scope":{"app":"exponential-cli"},"permission":"computerUse"}"#] {
+        for line in [r#"{"op":"grant","app":"sha256:0000000000000000000000000000000000000000000000000000000000000000","permission":"computerUse"}"#, r#"{"op":"deny","app":"exponential-app","permission":"computerUse"}"#, r#"{"op":"release_hold","scope":{"root":"tree-a"},"permission":"computerUse"}"#] {
             assert_eq!(s.answer(fd, || Ok(line.to_string())), Err("its login is not active".into()), "{line}");
         }
     }
