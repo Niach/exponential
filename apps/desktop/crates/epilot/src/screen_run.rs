@@ -1,0 +1,286 @@
+//! #EXP-2804: the person's yes for ONE run on their own screen.
+//!
+//! A run works in its agent space by default. When the task is about the
+//! person's own screen, a space run calls `use_screen` (`screen: "person"`)
+//! and a run placed on the person's screen (a picked display) makes its
+//! first call there: on Exponential Desktop either asks the person first,
+//! on a sealed prompt the compositor raises and answers itself
+//! (`confirm_screen_run`, #EXP-2805 route B): nothing local can press or
+//! fake it, and how the run was started implies nothing. The yes holds for
+//! that run only: its end, the person's Esc on their screen and the tray's
+//! Stop drop it ([`crate::host::Hosts`]). A no holds for the run too: it is
+//! not asked again.
+//!
+//! "Agent space only" refuses before anything is asked; a missing or broken
+//! space never moves a run to the person's screen.
+//!
+//! Elsewhere (X11, macOS, Windows) no desktop can raise such a prompt and
+//! no space exists: a run there works on the person's screen as before
+//! ([`Confirm::needed`] is false).
+
+/// The person's answer, as the compositor says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Answer {
+    Allowed,
+    /// The person said no: the run is not asked again.
+    Declined,
+    /// Another sealed prompt is open, or one was just answered.
+    Busy,
+    /// The person's session is locked.
+    Locked,
+    /// Nobody answered in time.
+    Timeout,
+    /// The run ended, or its turn was stopped, while the prompt waited.
+    Cancelled,
+    /// No prompt could be raised (an older eDE, no connection): why.
+    Unavailable(String),
+    /// Not asked: the person was asked too recently (seconds to wait).
+    Later(u64),
+    /// Not asked: this turn's access ended (Esc, Stop, no answer).
+    Closed,
+    /// Not asked: the desktop ended the yes itself (the screen locked, it
+    /// sat idle, another turn of the session asked): ended, never retried.
+    Withdrawn,
+    /// #EDE-322: the prompt's display changed under it and the desktop
+    /// ended it unanswered: nobody's no, it may be asked again (once: a
+    /// second in a row counts as [`Answer::Timeout`]).
+    DisplayChanged,
+}
+
+/// Who asks the person ([`Desktop`]; a stand-in in tests).
+pub(crate) trait Confirm: Send + Sync {
+    /// Whether a run needs the person's yes before it reaches their screen
+    /// here (Exponential Desktop).
+    fn needed(&self) -> bool;
+    /// Ask the person whether `session`'s run `run` (a fresh, unguessable
+    /// id per turn; `summary` = what the banner calls it and who started
+    /// it) may see and control their screen; blocks until they answer or
+    /// `cancelled` says so.
+    /// `continues` = the previous turn's id whose yes the desktop parked
+    /// ([`carries_over`]): it may answer yes without a prompt.
+    fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer;
+    /// The run's yes ends (its turn's or its own end, Esc, Stop, the
+    /// switch going off): the desktop drops it too. `keep` = only the
+    /// turn ended and the chat may go on: the desktop ends the turn's
+    /// grants and parks the yes for a while ([`carries_over`]).
+    fn end(&self, session: &str, run: &str, keep: bool);
+}
+
+/// This machine's desktop.
+pub(crate) struct Desktop;
+
+impl Confirm for Desktop {
+    fn needed(&self) -> bool {
+        crate::backend::confirms_screen_runs()
+    }
+
+    fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer {
+        crate::backend::confirm_screen_run(session, run, summary, continues, cancelled)
+    }
+
+    fn end(&self, session: &str, run: &str, keep: bool) {
+        crate::backend::end_screen_run(session, run, keep);
+    }
+}
+
+/// Who started each session's run, as the launcher knows it from the
+/// session's own row (never from its text): the prompt says it, so a run
+/// someone else queued never reads as the person's own.
+/// The flag: the person's own account started it (no app, agent, other
+/// session or trigger).
+static ORIGINS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, (String, bool)>>> = std::sync::LazyLock::new(Default::default);
+
+/// [`crate::set_run_origin`].
+pub(crate) fn set_origin(session: &str, origin: &str, persons_own: bool) {
+    ORIGINS.lock().unwrap_or_else(|p| p.into_inner()).insert(session.to_string(), (origin.to_string(), persons_own));
+}
+
+/// #EXP-2804: who wrote what a turn reads: this device's signed-in
+/// member, another member (a teammate in a shared session), or nobody
+/// (a child's report, a CI wake, a trigger, another session, the agent or
+/// the host itself).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opener {
+    Own,
+    Member,
+    Other,
+}
+
+impl Opener {
+    /// A turn that read prompts of several: the one furthest from the
+    /// person's own counts.
+    pub(crate) fn and(self, other: Opener) -> Opener {
+        let rank = |opener: Opener| match opener {
+            Opener::Own => 0,
+            Opener::Member => 1,
+            Opener::Other => 2,
+        };
+        if rank(other) > rank(self) { other } else { self }
+    }
+}
+
+/// What the prompt names the run: its label, what opened its turn (when
+/// not the person's own message; an unknown one is not theirs) and who
+/// started the session.
+pub(crate) fn summary(session: &str, label: &str, opener: Option<Opener>) -> String {
+    let origin = ORIGINS.lock().unwrap_or_else(|p| p.into_inner()).get(session).map(|(origin, _)| origin.clone());
+    let origin = match origin {
+        Some(origin) if !origin.trim().is_empty() => origin,
+        _ => UNKNOWN_ORIGIN.to_string(),
+    };
+    match opener {
+        Some(Opener::Own) => format!("{label} · {origin}"),
+        Some(Opener::Member) => format!("{label} · {MEMBER_OPENED} · {origin}"),
+        Some(Opener::Other) | None => format!("{label} · {WOKEN} · {origin}"),
+    }
+}
+
+/// A turn a teammate's message opened.
+pub(crate) const MEMBER_OPENED: &str = "a message from another member of your team";
+
+/// A turn no person's message opened.
+pub(crate) const WOKEN: &str = "woken by another session or an event";
+
+/// A run whose start this host does not know.
+pub(crate) const UNKNOWN_ORIGIN: &str = "started by someone this computer cannot name";
+
+/// #EXP-2804: whether the yes carries over to the chat's next turn: the
+/// desktop parks it and answers the next turn's question without a prompt
+/// only while the parked yes is young and it saw the person's own keyboard
+/// or pointer just now (both windows are eDE's, `confirm_screen_run`'s
+/// `continues`); otherwise it asks. Decided for Danny's chats.
+pub(crate) const CARRY_OVER: bool = true;
+
+/// #EXP-2804: the scope of a yes, the one policy: a turn's yes may be
+/// parked only for a run the person's own account started; an app's, a
+/// team agent's, another session's or a trigger's turn always asks. A
+/// parked yes is continued only by a turn the person's own message opened
+/// ([`Opener::Own`], `Hosts::ask`).
+pub(crate) fn carries_over(session: &str) -> bool {
+    CARRY_OVER && ORIGINS.lock().unwrap_or_else(|p| p.into_inner()).get(session).is_some_and(|(_, own)| *own)
+}
+
+/// A fresh, unguessable id for one turn's question.
+pub(crate) fn run_id() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}
+
+/// What a person-screen call or `use_screen` answers for `answer` (not
+/// [`Answer::Allowed`]). Never "try another way": the person decides.
+pub(crate) fn refusal(answer: &Answer) -> String {
+    match answer {
+        Answer::Allowed => String::new(),
+        Answer::Declined => DECLINED.to_string(),
+        Answer::Busy => "The person's screen could not be asked for now (another Exponential Desktop prompt is open). Nothing was done; try again in a moment.".to_string(),
+        Answer::Locked => "The person's screen is locked, so they could not be asked. Nothing was done; tell them.".to_string(),
+        Answer::Timeout => "The person did not answer the prompt for their screen. Nothing was done; tell them in the chat to look for it, then try again.".to_string(),
+        Answer::Cancelled => crate::host::CANCELLED.to_string(),
+        Answer::Unavailable(why) => format!("The person could not be asked for their screen: {why}. Nothing was done."),
+        Answer::Closed => ENDED_THIS_TURN.to_string(),
+        Answer::Withdrawn => WITHDRAWN.to_string(),
+        Answer::DisplayChanged => "The person's screen could not be asked just now: their display changed while the prompt was open, so nobody answered. Nothing was done; you may ask once more.".to_string(),
+        Answer::Later(seconds) => format!("The person was asked for their screen too recently. Nothing was done; ask them in the chat, or try again in {seconds} s."),
+    }
+}
+
+/// A no, now or earlier in this run.
+pub(crate) const DECLINED: &str = "The person did not allow this run on their screen. Nothing was done, and they will not be asked again in this turn: keep to your agent space, or tell them what you need.";
+
+/// After the person's Esc or the tray's Stop, or a prompt nobody answered.
+pub(crate) const WITHDRAWN: &str = "The person's screen is closed to this run for the rest of this turn: their desktop ended the yes (it locked, sat idle, or another turn of this chat asked). Nothing was done; tell them what you need.";
+pub(crate) const ENDED_THIS_TURN: &str = "The person's screen is closed to this run for the rest of this turn (they pressed Esc or Stop, or did not answer). Nothing was done; tell them what you need.";
+
+/// "Agent space only": refused before anything is asked.
+pub(crate) const SPACE_ONLY: &str = "This device's Work screen is set to Agent space only: no run works on the person's screen here, and nothing was asked. Keep working in your agent space; only the person can change that setting.";
+
+/// What a space run reads once allowed.
+pub(crate) const ON_PERSON: &str = "You now work on the person's own screen, for this turn only. Every coordinate is in your next screenshot's pixels, so take one first. Their keyboard and pointer are held only while you act; Esc gives them back and ends your access to their screen. Call use_screen with screen \"space\" to go back to your agent space; launch_app works only there.";
+
+/// What a space run reads back in its space.
+pub(crate) const IN_SPACE: &str = "You work in your agent space again. Take a screenshot before you act.";
+
+/// The `use_screen` tool of a space run on Exponential Desktop.
+pub(crate) fn tool() -> serde_json::Value {
+    serde_json::json!({
+        "name": "use_screen",
+        "description": "Choose where your next calls work. You start in your agent space. Only when the task is about the person's own screen (they ask you to look at or act on what they see), switch to \"person\": they are asked on their screen and decide; a no holds for this run. \"space\" goes back.",
+        "inputSchema": { "type": "object", "properties": {
+            "screen": { "type": "string", "enum": ["person", "space"], "description": "\"person\" = the person's own screen, \"space\" = your agent space" } },
+            "required": ["screen"] }
+    })
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    /// A desktop that answers from a script and records what it was told.
+    #[derive(Default)]
+    pub(crate) struct FakeConfirm {
+        pub needed: bool,
+        pub answers: Mutex<Vec<Answer>>,
+        pub asked: Mutex<Vec<(String, String, String)>>,
+        pub ended: Mutex<Vec<(String, String)>>,
+        pub continued: Mutex<Vec<Option<String>>>,
+        pub kept: Mutex<Vec<bool>>,
+        /// Ask waits until `cancelled` says so (a prompt nobody answers).
+        pub hang: bool,
+    }
+
+    impl FakeConfirm {
+        pub(crate) fn answering(answers: Vec<Answer>) -> Self {
+            FakeConfirm { needed: true, answers: Mutex::new(answers), ..Default::default() }
+        }
+    }
+
+    impl Confirm for FakeConfirm {
+        fn needed(&self) -> bool {
+            self.needed
+        }
+
+        fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer {
+            self.asked.lock().unwrap().push((session.to_string(), run.to_string(), summary.to_string()));
+            self.continued.lock().unwrap().push(continues.map(str::to_string));
+            if self.hang {
+                while !cancelled() {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                return Answer::Cancelled;
+            }
+            let mut answers = self.answers.lock().unwrap();
+            if answers.is_empty() { Answer::Declined } else { answers.remove(0) }
+        }
+
+        fn end(&self, session: &str, run: &str, keep: bool) {
+            self.ended.lock().unwrap().push((session.to_string(), run.to_string()));
+            self.kept.lock().unwrap().push(keep);
+        }
+    }
+
+    #[test]
+    fn every_refusal_says_nothing_was_done() {
+        for answer in [Answer::Declined, Answer::Busy, Answer::Locked, Answer::Timeout, Answer::Unavailable("update eDE".into()), Answer::Later(9), Answer::DisplayChanged] {
+            assert!(refusal(&answer).contains("Nothing was done"), "{answer:?}");
+        }
+        assert!(SPACE_ONLY.contains("nothing was asked"));
+    }
+
+    /// #EXP-2804 (review 5): the prompt names who started the run, from
+    /// the row's facts; an unknown start says so, never nothing.
+    #[test]
+    fn the_summary_says_who_started_the_run() {
+        assert_eq!(summary("origin-unknown", "EXP-1", Some(Opener::Own)), format!("EXP-1 · {UNKNOWN_ORIGIN}"));
+        assert_eq!(summary("origin-unknown", "EXP-1", None), format!("EXP-1 · {WOKEN} · {UNKNOWN_ORIGIN}"), "an unknown opener is not the person's");
+        assert_eq!(summary("origin-unknown", "EXP-1", Some(Opener::Member)), format!("EXP-1 · {MEMBER_OPENED} · {UNKNOWN_ORIGIN}"));
+        assert_eq!(Opener::Own.and(Opener::Member).and(Opener::Own), Opener::Member);
+        assert_eq!(Opener::Member.and(Opener::Other), Opener::Other);
+        set_origin("origin-agent", "queued by a team agent", false);
+        assert!(!carries_over("origin-agent") && !carries_over("origin-unknown"), "never for a run the person did not start");
+        set_origin("origin-own", "from your account", true);
+        assert!(carries_over("origin-own"));
+        assert_eq!(summary("origin-agent", "Book a table", Some(Opener::Own)), "Book a table · queued by a team agent");
+        let (a, b) = (run_id(), run_id());
+        assert!(a != b && a.len() == 32, "{a}");
+    }
+}

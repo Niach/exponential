@@ -17,6 +17,18 @@ With **Computer use** on, a session on Exponential Desktop works in an **agent s
 
 A change of the pick applies from a session's next start.
 
+## Your own screen, for one run
+
+When you ask an agent about your own screen ("look at what I see", "click this for me"), it can ask to work there too. Exponential Desktop shows its own prompt for that; no program can press it for you, and you confirm it with Ctrl+Alt+Del. **Allow for this run** lets it see and control your screen for that reply. While you keep chatting at the computer, its next reply to a message you typed goes on without asking again; when you have been away for a while, it asks again. A reply to anything else (a teammate's message, another session's report, a CI result, a trigger) asks again, and the prompt says what woke it. **Don't allow** holds for that reply. A session that an app, a team agent, another session or another member started asks every time, and the prompt says who started it.
+
+Screen memory is separate: while it is on, the last ten minutes of your screen are kept only in the app's memory, never in files a run could read.
+
+- A session placed on your screen by **Display n** asks the same way before its first step there.
+- **Agent space only** is a hard no: nothing is asked.
+- A space that is missing or broken never sends an agent to your screen.
+- This prompt guards Exponential's own screen tools. A program the agent starts from its shell is not held to it yet: it can open windows on your screen without asking.
+- While it works there, your keyboard and pointer are held only for its steps. **Esc** or **Stop** in the computer-use tray, locking the screen or logging out ends its access at once; the next time, it asks again.
+
 ## What a space is
 
 - **One per session.** Every session gets its own space, a child session too. A space lives as long as its session, so the next message finds the apps the agent left open. A chat never ends by itself: its space stays until you delete the chat, switch Computer use off, log out, or close the space.
