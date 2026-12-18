@@ -102,7 +102,6 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::LaunchEntry { entry: "/usr/share/applications/x.desktop".into(), token: None },
         Request::ConfirmScreenRun { session: SessionId::new("run-x").unwrap(), run: ede_protocol::RunId::new("r1").unwrap(), summary: "x".into(), continues: None, memory: false, voice: None },
         Request::EndScreenRun { session: SessionId::new("run-x").unwrap(), run: None, keep: false },
-        Request::ScreenRunHolds { session: SessionId::new("run-x").unwrap(), run: ede_protocol::RunId::new("r1").unwrap() },
         Request::SecretFillTarget { space: 1 },
     ];
     let ops: std::collections::HashSet<std::mem::Discriminant<Request>> = all.iter().map(every).collect();
@@ -121,7 +120,7 @@ fn every(request: &Request) -> std::mem::Discriminant<Request> {
         Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello | Request::PickRegion { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => {}
         Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => {}
-        Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::ScreenRunHolds { .. } => {}
+        Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => {}
     }
     std::mem::discriminant(request)
