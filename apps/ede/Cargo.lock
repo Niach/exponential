@@ -1041,6 +1041,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ede-grants"
+version = "0.2.32"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ede-observability"
 version = "0.2.32"
 dependencies = [
@@ -1099,6 +1108,7 @@ dependencies = [
 name = "ede-screen-permission"
 version = "0.2.32"
 dependencies = [
+ "ede-grants",
  "ede-protocol",
  "libc",
 ]
@@ -1160,6 +1170,7 @@ name = "ede-session"
 version = "0.2.32"
 dependencies = [
  "ede-observability",
+ "ede-protocol",
  "ede-theme",
  "libc",
  "serde_json",

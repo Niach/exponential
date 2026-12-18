@@ -1,5 +1,5 @@
 //! #EDE-327: the screen permission helper, `/usr/libexec/exponential-screen-permission
-//! withdraw|restore`. pkexec runs it as root for the person who asked
+//! withdraw|restore [<app> <permission>]` (no more: the CLI's computer use). pkexec runs it as root for the person who asked
 //! (`PKEXEC_UID`); polkit decides per argument
 //! (`at.exponential.desktop.screen-permission.policy`): `withdraw` is
 //! allowed to the active session's person, `restore` takes an
@@ -35,12 +35,39 @@ pub enum Verb {
     Restore,
 }
 
-/// The one argument: `withdraw` or `restore`, nothing else.
+const USAGE: &str = "usage: exponential-screen-permission withdraw|restore [<app> <permission>] (run by pkexec)";
+
+/// The first argument: `withdraw` or `restore`; then nothing (the CLI's
+/// computer use) or an app id and a permission ([`subject`]).
 pub fn verb(args: &[OsString]) -> Result<Verb, String> {
+    let verb = match args.first() {
+        Some(one) if one == "withdraw" => Verb::Withdraw,
+        Some(one) if one == "restore" => Verb::Restore,
+        _ => return Err(USAGE.into()),
+    };
+    subject(args)?;
+    Ok(verb)
+}
+
+/// #EDE-327 (the architect, for every app and all three permissions):
+/// which app's permission: the CLI's computer use without more arguments,
+/// else `<app> <permission>` (`exponential-app`, `exponential-cli` or
+/// `sha256:<hex>`; `computerUse`, `screenMemoryRead`, `voiceScreenRead`).
+pub fn subject(args: &[OsString]) -> Result<(ede_grants::App, ede_grants::Permission), String> {
+    use ede_grants::{App, Permission};
     match args {
-        [one] if one == "withdraw" => Ok(Verb::Withdraw),
-        [one] if one == "restore" => Ok(Verb::Restore),
-        _ => Err("usage: exponential-screen-permission withdraw|restore (run by pkexec)".into()),
+        [_] => Ok((App::new(App::CLI).expect("the CLI's id"), Permission::ComputerUse)),
+        [_, app, permission] => {
+            let app = App::new(app.to_str().ok_or(USAGE)?).map_err(|_| USAGE.to_string())?;
+            let permission = match permission.to_str() {
+                Some("computerUse") => Permission::ComputerUse,
+                Some("screenMemoryRead") => Permission::ScreenMemoryRead,
+                Some("voiceScreenRead") => Permission::VoiceScreenRead,
+                _ => return Err(USAGE.into()),
+            };
+            Ok((app, permission))
+        }
+        _ => Err(USAGE.into()),
     }
 }
 
@@ -182,12 +209,31 @@ fn open_dir(dir: &Path) -> Result<Fd, String> {
     Ok(at)
 }
 
+/// #EDE-327 (piece A): `verb` in the grants store (`dir`, `owner`'s) for
+/// user `uid` and `app`'s `permission`: a withdraw keeps it withdrawn; a
+/// restore forgets it (a withdraw or a stored Don't allow), so the
+/// compositor asks once again (never a grant: only the checked compositor
+/// grants, after the person's own Allow).
+pub fn grants(dir: &Path, owner: u32, uid: u32, verb: Verb, app: &ede_grants::App, permission: ede_grants::Permission) -> Result<(), String> {
+    use ede_grants::{store, State};
+    store::update(dir, owner, uid, |doc| match verb {
+        Verb::Withdraw => doc.set(store::Entry { app: app.clone(), permission, state: State::Withdrawn, key: None, floor: None, at: store::now() }),
+        Verb::Restore => {
+            doc.forget(app, permission);
+            Ok(())
+        }
+    })
+}
+
 /// The whole run: `args` (without the program name), this process's real
 /// and effective `ids`, `PKEXEC_UID`, the store `dir` and its `owner`.
 pub fn run(args: &[OsString], ids: (u32, u32), pkexec_uid: Option<&OsStr>, dir: &Path, owner: u32, exists: impl Fn(u32) -> bool) -> Result<(u32, Verb), String> {
     let verb = verb(args)?;
     let uid = target(ids, pkexec_uid, exists)?;
-    apply(dir, owner, uid, verb)?;
+    // The old record (`DIR`) is the CLI's computer use alone.
+    if args.len() == 1 {
+        apply(dir, owner, uid, verb)?;
+    }
     Ok((uid, verb))
 }
 
@@ -229,7 +275,9 @@ mod tests {
     fn one_argument_and_nothing_else() {
         assert_eq!(verb(&os(&["withdraw"])), Ok(Verb::Withdraw));
         assert_eq!(verb(&os(&["restore"])), Ok(Verb::Restore));
-        for bad in [&[][..], &["withdraw", "1001"], &["restore", "/tmp/x"], &["--dir", "/tmp", "withdraw"], &["Withdraw"]] {
+        assert_eq!(verb(&os(&["restore", "exponential-app", "screenMemoryRead"])), Ok(Verb::Restore));
+        assert_eq!(subject(&os(&["withdraw", "exponential-app", "voiceScreenRead"])).unwrap().1, ede_grants::Permission::VoiceScreenRead);
+        for bad in [&[][..], &["withdraw", "1001"], &["restore", "/tmp/x"], &["--dir", "/tmp", "withdraw"], &["Withdraw"], &["restore", "evil", "computerUse"], &["restore", "exponential-app", "everything"], &["restore", "exponential-app", "computerUse", "x"]] {
             assert!(verb(&os(bad)).is_err(), "{bad:?}");
         }
     }
@@ -276,6 +324,23 @@ mod tests {
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
         assert!(apply(dir.path(), me().wrapping_add(1), 1000, Verb::Restore).is_err());
         assert!(apply(Path::new("relative"), me(), 1000, Verb::Restore).is_err());
+    }
+
+    #[test]
+    fn the_grants_store_gets_the_withdraw_and_forgets_on_restore() {
+        use ede_grants::{store as grants_store, App, Permission, State};
+        let dir = store();
+        let cli = App::new(App::CLI).unwrap();
+        grants(dir.path(), me(), 1000, Verb::Withdraw, &cli, Permission::ComputerUse).unwrap();
+        assert_eq!(grants_store::read(dir.path(), me(), 1000).unwrap().state(&cli, Permission::ComputerUse).map(|e| e.state), Some(State::Withdrawn));
+        grants(dir.path(), me(), 1000, Verb::Restore, &cli, Permission::ComputerUse).unwrap();
+        assert_eq!(grants_store::read(dir.path(), me(), 1000).unwrap().state(&cli, Permission::ComputerUse), None, "asked once again, never granted");
+        // Every app and permission: a stored Don't allow is forgotten too.
+        let app = App::new(App::APP).unwrap();
+        grants_store::update(dir.path(), me(), 1000, |d| d.set(grants_store::Entry { app: app.clone(), permission: Permission::ScreenMemoryRead, state: State::Denied, key: None, floor: None, at: 1 })).unwrap();
+        grants(dir.path(), me(), 1000, Verb::Restore, &app, Permission::ScreenMemoryRead).unwrap();
+        assert!(grants_store::read(dir.path(), me(), 1000).unwrap().entries.is_empty());
+        assert_eq!(ede_grants::STORE_DIR, "/var/lib/exponential-desktop/grants");
     }
 
     #[test]

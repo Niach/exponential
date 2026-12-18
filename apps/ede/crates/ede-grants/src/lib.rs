@@ -1,0 +1,182 @@
+//! #EDE-327 (design v4.1, piece A): Exponential Desktop's grants service.
+//!
+//! Danny's rule: computer use and the screen reads are asked ONCE PER APP,
+//! for its lifetime. The answer is kept here, by root, so nothing the
+//! person's programs can write decides it:
+//!
+//! - **The store** ([`store`]): `/var/lib/exponential-desktop/grants/<uid>`,
+//!   root's (file 0600, directory 0755), one JSON document per person:
+//!   per app ([`App`]: `exponential-cli`, `exponential-app`, an unsigned
+//!   program's `sha256:<hex>`) and permission ([`Permission`]) a state
+//!   ([`State`]), the signing key's id and release floor it was given
+//!   under, and when. The compositor reads it through `entries` and
+//!   watches its directory (M8); only this service and the helper write it.
+//! - **The holds** ([`holds`]): a Stop, per login, for an app identity or
+//!   a pinned root, under `/run/exponential-grants/holds/<uid>/<login>`:
+//!   they outlive the app's connection and a compositor restart, and go
+//!   with the login.
+//! - **The verbs** ([`wire`]): `grant`, `deny`, `withdraw`, `hold`,
+//!   `release_hold`, and the reads `holds` and `entries`. Nothing else, no
+//!   free text; the permission is an enum in every one (M9).
+//! - **The peer** ([`peer`]): every verb is checked against the asking
+//!   process, by root, each time: the session's compositor, started as the
+//!   display manager starts it, holding the seat's DRM master, with no
+//!   code but root's (M3, v4.1 item 2). `withdraw` alone is also taken
+//!   from the person's own helper (`exponential-screen-permission`, under
+//!   pkexec), which links this crate and writes the store itself.
+
+pub mod holds;
+pub mod peer;
+pub mod service;
+pub mod store;
+pub mod wire;
+
+use serde::{Deserialize, Serialize};
+
+/// Where the store lives.
+pub const STORE_DIR: &str = "/var/lib/exponential-desktop/grants";
+/// Where the holds live (`RuntimeDirectory=exponential-grants`, preserved).
+pub const HOLDS_DIR: &str = "/run/exponential-grants/holds";
+/// The per-login records of the checked compositor (root's, 0700; never a
+/// grant by itself: "this process is the one we checked").
+pub const TRUSTED_DIR: &str = "/run/exponential-grants/trusted";
+/// The installed eDE release (the package's), read at a full check.
+pub const RELEASE_FILE: &str = "/usr/lib/exponential-desktop/version";
+/// Optional: a release that fixes the gate itself raises this; a compositor
+/// checked under an older release grants nothing new until the next login.
+pub const MIN_FOR_GRANTS_FILE: &str = "/usr/lib/exponential-desktop/min-version-for-grants";
+/// The service's socket (`exponential-grants.socket`).
+pub const SOCKET: &str = "/run/exponential-grants.sock";
+/// The one program whose requests count.
+pub const COMPOSITOR: &str = "/usr/bin/exponential-compositor";
+
+/// The permissions an app is asked for once (`ede_protocol::Permission`'s
+/// wire names).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Permission {
+    ComputerUse,
+    ScreenMemoryRead,
+    VoiceScreenRead,
+}
+
+impl Permission {
+    pub const ALL: [Permission; 3] = [Permission::ComputerUse, Permission::ScreenMemoryRead, Permission::VoiceScreenRead];
+}
+
+/// An app's state for one permission. No entry = never asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    /// The person allowed it, for the app's lifetime.
+    Granted,
+    /// The person said no when asked: not asked again until restored.
+    Denied,
+    /// The person took it back in Settings (or a terminal).
+    Withdrawn,
+}
+
+/// An app's identity, as the compositor examined it (never as it says).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct App(String);
+
+impl App {
+    pub const CLI: &'static str = "exponential-cli";
+    pub const APP: &'static str = "exponential-app";
+
+    /// `exponential-cli`, `exponential-app`, or `sha256:` and 64 lowercase
+    /// hex digits; nothing else.
+    pub fn new(id: &str) -> Result<App, String> {
+        let unsigned = id.strip_prefix("sha256:").is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+        if id == App::CLI || id == App::APP || unsigned {
+            Ok(App(id.to_string()))
+        } else {
+            Err("not an app id".into())
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// Signed by Exponential (its key and floor are kept with a grant).
+    pub fn signed(&self) -> bool {
+        self.0 == App::CLI || self.0 == App::APP
+    }
+}
+
+impl TryFrom<String> for App {
+    type Error = String;
+    fn try_from(id: String) -> Result<App, String> {
+        App::new(&id)
+    }
+}
+
+impl From<App> for String {
+    fn from(app: App) -> String {
+        app.0
+    }
+}
+
+/// A root session id (the Assistant tree a hold covers): a session id's
+/// characters, at most 64.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Root(String);
+
+impl Root {
+    pub fn new(id: &str) -> Result<Root, String> {
+        let ok = !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        ok.then(|| Root(id.to_string())).ok_or_else(|| "not a root session id".into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for Root {
+    type Error = String;
+    fn try_from(id: String) -> Result<Root, String> {
+        Root::new(&id)
+    }
+}
+
+impl From<Root> for String {
+    fn from(root: Root) -> String {
+        root.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_ids_are_the_three_kinds_and_nothing_else() {
+        assert!(App::new("exponential-cli").unwrap().signed());
+        assert!(App::new("exponential-app").unwrap().signed());
+        let hex = "ab".repeat(32);
+        assert!(!App::new(&format!("sha256:{hex}")).unwrap().signed());
+        for bad in ["", "exponential", "Exponential-cli", "sha256:", &format!("sha256:{}", "AB".repeat(32)), &format!("sha256:{hex}0"), "../etc", "exponential-cli\n"] {
+            assert!(App::new(bad).is_err(), "{bad:?}");
+        }
+        assert!(serde_json::from_str::<App>("\"evil\"").is_err(), "checked when read, too");
+    }
+
+    #[test]
+    fn root_ids_are_plain() {
+        assert!(Root::new("6d78e609-c3e6-41ff-a490-0da336dfb901").is_ok());
+        assert!(Root::new("capturer").is_ok());
+        for bad in ["", "a/b", "a b", "a\n", &"x".repeat(65)] {
+            assert!(Root::new(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn permissions_are_the_protocols_wire_names() {
+        let names: Vec<String> = Permission::ALL.iter().map(|p| serde_json::to_string(p).unwrap()).collect();
+        assert_eq!(names, ["\"computerUse\"", "\"screenMemoryRead\"", "\"voiceScreenRead\""]);
+    }
+}

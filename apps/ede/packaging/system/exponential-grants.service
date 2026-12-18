@@ -1,0 +1,46 @@
+# Exponential Desktop's grants service (#EDE-327). Started by its socket,
+# ends after 10 minutes without a request. Root, because the store is
+# root's (/var/lib/exponential-desktop/grants) and it reads the asking
+# compositor's non-dumpable /proc files and takes a copy of its DRM
+# descriptor to check it holds the seat's master: CAP_SYS_PTRACE is its one
+# capability.
+[Unit]
+Description=Exponential Desktop grants service
+Documentation=https://exponential.at/desktop/
+Requires=exponential-grants.socket
+
+[Service]
+ExecStart=/usr/libexec/exponential-grants
+CapabilityBoundingSet=CAP_SYS_PTRACE
+NoNewPrivileges=yes
+StateDirectory=exponential-desktop/grants
+StateDirectoryMode=0755
+RuntimeDirectory=exponential-grants
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectKernelTunables=yes
+ProtectClock=yes
+ProtectHostname=yes
+# ProtectProc stays at its default and ProcSubset at `all`: it reads the
+# asking compositor's /proc files.
+PrivateTmp=yes
+PrivateNetwork=yes
+PrivateIPC=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service pidfd_getfd pidfd_send_signal
+SystemCallFilter=~@chown @keyring @memlock @setuid @resources @mount @module @reboot @swap @raw-io
+SystemCallErrorNumber=EPERM
+UMask=0022
+MemoryMax=64M
+TasksMax=32
