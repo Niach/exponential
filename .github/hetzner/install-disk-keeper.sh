@@ -27,6 +27,8 @@ After=docker.service
 
 [Service]
 Type=oneshot
+# a wedged docker exec must not hold the timer (and first aid) for good
+TimeoutStartSec=10min
 ExecStart=/bin/bash $DEST
 Nice=10
 IOSchedulingClass=idle

@@ -89,6 +89,9 @@
 # Step 0d, every run: dead fetches' leftovers (`ecode-<pid>-*-fetch.pack` in the
 # user temp dir, a repo's `tmp_pack_*`), DISK_KEEPER_FETCH_MIN_AGE_MIN (60),
 # DISK_KEEPER_TMPDIR (getconf DARWIN_USER_TEMP_DIR).
+# Step 0e, every run (#FEED-387): the app's own keeper, `exponential
+# sweep-target --if-low` (its cadence = <data dir>/disk-keeper.json),
+# DISK_KEEPER_CLI (else `exponential` on PATH, else ~/.local/bin).
 # Step 0c, every run, whatever the free space: SIZE CAPS, oldest output first
 # (mint's 0c, #272). 2026-12-16: free disk fell from 43 to 31 GB in 15 minutes
 # while the shared target's `debug` grew from 6 to 24 GB; step 11 skips
@@ -382,6 +385,32 @@ fetch_leftovers() {
   done < <(find "$REPOS" -mindepth 6 -maxdepth 6 -path '*/.git/objects/pack/*' -type f \( -name 'tmp_pack_*' -o -name 'tmp_idx_*' \) -mmin +"$age" -print0 2>/dev/null)
 }
 fetch_leftovers
+
+# 0e. #FEED-387: the app's own disk keeper, every run. This job is NOT the
+# one that keeps `<data dir>/disk-keeper.json`: that is coding::disk_keeper
+# (unused triples, simulators, DerivedData, ended sessions' temp dirs),
+# which only the daemon's beat, the IDE and `exponential sweep-target` ran,
+# so a `launchctl kickstart` of this job never moved it (2026-12-13: it sat
+# at its 15:34 pass while every lane refused under 30 GB). Its own cadence
+# and floor decide (`--if-low`); every shared target, not CARGO_TARGET_DIR's
+# alone. DISK_KEEPER_CLI, else the `exponential` on PATH, else
+# ~/.local/bin/exponential; one too old for `sweep-target` is said and skipped.
+# A dry run runs `sweep-target --dry-run` (a report of a pass now, nothing
+# deleted): never `--if-low --dry-run`, which a CLI before #FEED-387 ran for
+# real (its keeper ignored --dry-run under --if-low).
+app_keeper() {
+  local cli out rc
+  for cli in "${DISK_KEEPER_CLI:-}" "$(command -v exponential 2>/dev/null)" "$HOME/.local/bin/exponential"; do
+    [ -n "$cli" ] && [ -x "$cli" ] && [ ! -d "$cli" ] || continue
+    out="$(env -u CARGO_TARGET_DIR "$cli" sweep-target $([ "$MODE" = "dry-run" ] && echo --dry-run || echo --if-low) 2>&1)"; rc=$?
+    case "$out" in *"Unknown command"*) log "WARN app keeper: $cli is too old for sweep-target"; continue ;; esac
+    [ "$rc" -eq 0 ] || log "WARN app keeper: $cli sweep-target failed (exit $rc)"
+    [ -n "$out" ] && printf '%s\n' "$out" | while IFS= read -r line; do log "app keeper: $line"; done
+    return 0
+  done
+  log "WARN app keeper: no exponential CLI found (DISK_KEEPER_CLI, PATH, ~/.local/bin)"
+}
+app_keeper
 
 start="$(free_gb)"
 if [ "$MODE" != "dry-run" ] && [ "$start" -ge "$TARGET_GB" ]; then

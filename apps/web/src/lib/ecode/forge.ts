@@ -168,7 +168,10 @@ export interface Forge {
    *  reason `exists`. */
   openPullRequest(
     repo: ForgeRepo,
-    args: { head: string; base: string; title: string; body?: string; draft?: boolean }
+    /** `issueIds` (#FEED-396): the issues an in-app opener links; a forge
+     *  that records the PR itself (eCode) links exactly these instead of
+     *  what the head, title and body name. Omitted = the out-of-band rule. */
+    args: { head: string; base: string; title: string; body?: string; draft?: boolean; issueIds?: string[] }
   ): Promise<{ number: number; url: string; /** The base the forge recorded (#FEED-252). */ base?: string }>
   /** The live PR on `head` (narrowed to `base` when given), null = none. */
   findOpenByHead(repo: ForgeRepo, head: string, base?: string): Promise<ForgePullRef | null>

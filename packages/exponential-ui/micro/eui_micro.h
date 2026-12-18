@@ -10,7 +10,10 @@
 #define EUI_MICRO_FLAG_INPUT 2
 #define EUI_MICRO_ELEMENT_PRIMARY 1
 #define EUI_MICRO_MAX_ELEMENTS 32
-#define EUI_MICRO_ASSET_ID 0x78fb9321u
+#define EUI_MICRO_ASSET_ID 0x0961da69u
+/* What every frame names (#ARC-3 amendments 22): a newer pack paints it the same. */
+#define EUI_MICRO_WIRE_ASSET_ID 0x78fb9321u
+#define EUI_MICRO_ICONS 354
 #define EUI_MICRO_ASSET_VERSION 1
 
 enum eui_micro_op {
@@ -65,7 +68,7 @@ enum eui_micro_op {
 #define EUI_DARK_INFOFOREGROUND 0x00ffffu
 #define EUI_DARK_BORDER 0xe5ffffu
 #define EUI_DARK_INPUT 0xd9ffffu
-#define EUI_DARK_RING 0x00738eu
+#define EUI_DARK_RING 0x00a515u
 #define EUI_DARK_CHART1 0x00123cu
 #define EUI_DARK_CHART2 0x0005efu
 #define EUI_DARK_CHART3 0x00fcc0u
@@ -119,7 +122,7 @@ enum eui_micro_op {
 #define EUI_LIGHT_INFOFOREGROUND 0x00ffffu
 #define EUI_LIGHT_BORDER 0x00e73cu
 #define EUI_LIGHT_INPUT 0x00e73cu
-#define EUI_LIGHT_RING 0x00a514u
+#define EUI_LIGHT_RING 0x00738fu
 #define EUI_LIGHT_CHART1 0x00f240u
 #define EUI_LIGHT_CHART2 0x0004b1u
 #define EUI_LIGHT_CHART3 0x00126cu
@@ -136,7 +139,7 @@ enum eui_micro_op {
 #define EUI_LIGHT_LINK 0x002ad9u
 #define EUI_LIGHT_BORDERSTRONG 0x00d6bau
 #define EUI_LIGHT_GHOSTHOVER 0x00f7beu
-#define EUI_LIGHT_STROKEACTIVE 0x00a514u
+#define EUI_LIGHT_STROKEACTIVE 0x00738fu
 #define EUI_LIGHT_BUBBLEOWN 0x00e79fu
 #define EUI_LIGHT_DESTRUCTIVEFILL 0x00e001u
 #define EUI_LIGHT_STROKESECTION 0x00e73cu
