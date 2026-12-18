@@ -315,29 +315,6 @@ fn unattended(row: &WorkItem, brief: &SessionBrief) -> bool {
     brief.unattended || is_child_session(row)
 }
 
-/// #EXP-2804 (review 5): who started the session's run, from the row's
-/// own facts (never its title or brief, which whoever queued it wrote): the
-/// per-run prompt for the person's screen says it.
-/// The person's own class only for a row this device's signed-in member
-/// (`user_id`) started: another member's session (a shared one) says so.
-pub fn run_origin(row: &WorkItem, unattended: bool, user_id: &str) -> &'static str {
-    if row.app_id.as_deref().is_some_and(|id| !id.trim().is_empty()) {
-        "queued by an app"
-    } else if row.agent_id.as_deref().is_some_and(|id| !id.trim().is_empty()) {
-        "queued by a team agent"
-    } else if is_child_session(row) {
-        "queued by another agent session"
-    } else if unattended {
-        "run for another agent session"
-    } else if !crate::pickup::is_own_member(user_id, row.user_id.as_deref()) {
-        "started by another member of your team"
-    } else {
-        OWN_RUN_ORIGIN
-    }
-}
-
-/// #EXP-2804: [`run_origin`] of a run the person's own account started.
-pub const OWN_RUN_ORIGIN: &str = "from your account: this computer, the web, a phone or a program with your key";
 
 /// EXP-1292 — the session's OWN branch, `exp/session-<id8>`
 /// ([`SESSION_BRANCH_PREFIX`]): nobody else's, so the session owns (and may
@@ -1817,11 +1794,9 @@ fn attach_computer_use(
     team_mcp: &mut ResolvedMcp,
     session_id: &str,
     label: &str,
-    origin: &str,
     had_space: bool,
 ) -> crate::computer_place::Placed {
     use crate::computer_place::{Inputs, Pick, Place, Placed};
-    epilot::set_run_origin(session_id, origin, origin == OWN_RUN_ORIGIN);
     let inputs = Inputs {
         // #EXP-2805 (c): the switch as it works here (held on macOS).
         switch: crate::computer_switch::effective(deps.settings.computer_use),
@@ -1838,7 +1813,7 @@ fn attach_computer_use(
                 false
             }
         });
-        if place != Place::Space && machine.kept(session_id) {
+        if !matches!(place, Place::Space | Place::PersonFirst) && machine.kept(session_id) {
             log::info!("coding: session {session_id}'s launch is not a space run: its agent space closes first");
             machine.close_space(session_id);
         }
@@ -1851,12 +1826,13 @@ fn attach_computer_use(
             }
             Place::Person => machine.grant(session_id, label).map(|grant| (grant, Placed::Person)),
             Place::Space => machine.grant_space(session_id, label, had_space).map(|grant| (grant, Placed::Space)),
+            Place::PersonFirst => machine.grant_space_from_person(session_id, label, had_space).map(|grant| (grant, Placed::PersonFirst)),
         };
         match granted {
             Ok((grant, placed)) => {
                 epilot::note_cannot_run(session_id, None);
                 crate::mcp_servers::attach_computer(team_mcp, &grant);
-                if placed == Placed::Space {
+                if placed.keeps_space() {
                     crate::session_teardown::saw_space_row(session_id);
                 }
                 placed
@@ -1992,6 +1968,7 @@ fn run_extras(
         computer_use: match computer_use {
             Placed::Person => Some(ComputerUse::Screen(model())),
             Placed::Space => Some(ComputerUse::Space(model())),
+            Placed::PersonFirst => Some(ComputerUse::ScreenFirst(model())),
             Placed::None(Some(reason)) => Some(ComputerUse::Unavailable(reason.clone())),
             Placed::None(None) => None,
         },
@@ -2619,7 +2596,7 @@ fn prepare_session(
     // the clipboard in the sandbox.
     let computer_use = match &sandbox {
         Some(_) => crate::computer_place::Placed::None(None),
-        None => attach_computer_use(deps, options, &mut team_mcp, &session_id, &label, run_origin(row, unattended(row, &req.brief), &deps.user_id), had_space),
+        None => attach_computer_use(deps, options, &mut team_mcp, &session_id, &label, had_space),
     };
     // #EXP-2524: before code mode, so its scripts may call `generate_ui`.
     let genui = attach_genui(deps, &report, &mut team_mcp, &session_id, &label);
@@ -2720,7 +2697,7 @@ fn prepare_session(
                 if had_space {
                     extra.insert(crate::run_registry::HAD_SPACE_KEY.to_string(), serde_json::Value::Bool(true));
                 }
-                if let (crate::computer_place::Placed::Space, Some(device)) = (&computer_use, &deps.device_id) {
+                if let (true, Some(device)) = (computer_use.keeps_space(), &deps.device_id) {
                     extra.insert(crate::run_registry::SPACE_HOST_KEY.to_string(), serde_json::Value::String(device.clone()));
                 }
                 extra
@@ -2837,7 +2814,7 @@ fn prepare_session(
                 long_lived_env(&deps.data_dir, options.agent, options.account.as_deref()).filter(|_| sandbox.is_none()),
             ),
             skills_dir: team_skills.dir.clone(),
-            computer_space: computer_use == crate::computer_place::Placed::Space,
+            computer_space: computer_use.keeps_space(),
         },
         seed_message_id: None,
         start_note: None,
@@ -3493,7 +3470,7 @@ fn prepare_resume(
     let computer_use = if aside || sandbox.is_some() {
         crate::computer_place::Placed::None(None)
     } else {
-        attach_computer_use(deps, &options, &mut team_mcp, &session_id, &label, run_origin(row, unattended(row, &req.brief), &deps.user_id), had_space)
+        attach_computer_use(deps, &options, &mut team_mcp, &session_id, &label, had_space)
     };
     // #EXP-2524: before code mode (its scripts may call it); an aside gets
     // no MCP servers at all.
@@ -3598,7 +3575,7 @@ fn prepare_resume(
     // space run, none for any other (its kept space closed first). An aside
     // never touches it.
     if !aside {
-        let space_host = (computer_use == crate::computer_place::Placed::Space).then_some(deps.device_id.as_deref()).flatten();
+        let space_host = computer_use.keeps_space().then_some(deps.device_id.as_deref()).flatten();
         resumed_record.set_space_host(space_host);
     }
     // #EXP-1514: never written back over.
@@ -3683,7 +3660,7 @@ fn prepare_resume(
                 long_lived_env(&deps.data_dir, options.agent, options.account.as_deref()).filter(|_| sandbox.is_none()),
             ),
             skills_dir: team_skills.dir.clone(),
-            computer_space: computer_use == crate::computer_place::Placed::Space,
+            computer_space: computer_use.keeps_space(),
         },
         seed_message_id: resume.message_id.clone(),
         start_note: None,

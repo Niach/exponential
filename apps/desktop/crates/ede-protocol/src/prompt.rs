@@ -154,8 +154,6 @@ pub mod arm_chord {
         SecretPassword,
         /// The polkit agent's prompt.
         Polkit,
-        /// #EXP-2804: a per-run screen-use question.
-        ScreenRun,
     }
 
     impl ArmedKind {
@@ -167,7 +165,6 @@ pub mod arm_chord {
                 ArmedKind::SecretApprove => "use of a saved secret",
                 ArmedKind::SecretPassword => "password for a password file",
                 ArmedKind::Polkit => "administrator password",
-                ArmedKind::ScreenRun => "screen use",
             }
         }
 
@@ -208,9 +205,6 @@ pub enum SealedPrompt {
     Consent,
     /// The portal's screen-share chooser.
     Share,
-    /// #EXP-2804: one agent run's use of the person's screen
-    /// ([`crate::Request::ConfirmScreenRun`]); only the compositor asks it.
-    ScreenRun,
 }
 
 impl SealedPrompt {
@@ -219,95 +213,37 @@ impl SealedPrompt {
         match self {
             SealedPrompt::Consent => "consent",
             SealedPrompt::Share => "share",
-            SealedPrompt::ScreenRun => "screen_run",
         }
     }
 }
 
-/// #EXP-2804: the per-run screen question the compositor puts to the
-/// person: the words are fixed here; only the run's label (`summary`, as
-/// the app names it, shown through the secret prompt's display rule) and
-/// the session's short id are the asker's.
+/// #EXP-2804: a run's registration for the person's screen
+/// ([`crate::Request::ConfirmScreenRun`]). #EDE-327 (Danny: Computer use is
+/// asked once per app, for its lifetime): nothing is asked per run; the
+/// compositor answers at once from what it knows itself.
 pub mod screen_run {
     use serde::{Deserialize, Serialize};
 
-    pub const TITLE: &str = "Exponential wants to see and control your screen";
-    pub const ALLOW: &str = "Allow for this run";
-    pub const DENY: &str = "Don't allow";
-    /// How long the question waits for an answer.
-    pub const TIMEOUT_SECS: u64 = 120;
-    /// The label's longest shown form, in characters.
-    pub const SUMMARY_MAX: usize = 200;
-
-    /// What the compositor hands the prompt.
-    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-    pub struct Question {
-        /// The run's label, as the app names it (raw: the prompt shows it
-        /// through the display rule).
-        pub summary: String,
-        /// The session's short id.
-        pub session: String,
-        /// The compositor's own fact: the session has an agent space, so a
-        /// row (with Stop) in the computer-use tray. A run without one (the
-        /// Assistant, a run placed on a display) has no Stop to name.
-        #[serde(default)]
-        pub space: bool,
-    }
-
-    /// The ways the person takes their screen back, as the prompt names
-    /// them ([`take_back`]); a prompt names only those that work for its
-    /// run. Esc acts only while the run holds the keyboard and pointer (it
-    /// types or clicks), never on a run that only looks.
-    pub const BACK_TRAY_STOP: &str = "Stop in the computer-use tray";
-    pub const BACK_LOCK: &str = "locking your screen";
-    pub const BACK_OFF: &str = "switching Computer use off";
-    pub const BACK_ESC: &str = "Esc while it types or clicks";
-
-    /// One sentence of `ways` (at least one): "A, B or C takes your
-    /// screen back.", the first capitalized.
-    pub fn take_back(ways: &[&str]) -> String {
-        let mut said = match ways {
-            [] => String::new(),
-            [one] => one.to_string(),
-            [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
-        };
-        if let Some(first) = said.get(..1) {
-            said.replace_range(..1, &first.to_uppercase());
-        }
-        format!("{said} takes your screen back.")
-    }
-
-    /// The take-back sentence for a run with an agent space (`space`) or
-    /// without one.
-    pub fn take_back_for(space: bool) -> String {
-        match space {
-            true => take_back(&[BACK_TRAY_STOP, BACK_LOCK, BACK_OFF, BACK_ESC]),
-            false => take_back(&[BACK_LOCK, BACK_OFF, BACK_ESC]),
-        }
-    }
-
-    /// The body, around the label as shown: only a run with an agent
-    /// space "otherwise works" there.
-    pub fn body(shown_summary: &str, session: &str, space: bool) -> String {
-        let space_line = if space { " It otherwise works in its own agent space." } else { "" };
-        format!("For one run only: \u{201c}{shown_summary}\u{201d} (as the app names it; session {session}).{space_line} {}", take_back_for(space))
-    }
-
-    /// A session id's short form (its first 8 characters).
-    pub fn short(session: &str) -> String {
-        session.chars().take(8).collect()
-    }
+    /// The app holds no Computer use permission ([`crate::Request::ConfirmScreenRun`]).
+    pub const NOT_ALLOWED: &str = "not_allowed";
+    /// The person took the app's Computer use permission back in Settings
+    /// (#EDE-327; until the permission's store exists, said as [`NOT_ALLOWED`]).
+    pub const WITHDRAWN: &str = "withdrawn";
+    /// The person's screen is locked.
+    pub const LOCKED: &str = "locked";
+    /// The app's Work screen is Agent space only ([`crate::Request::SetSpaceOnly`]).
+    pub const SPACE_ONLY: &str = "space_only";
+    /// The person took the screen back from this run (for good) or from
+    /// its session (for 30 s): Escape during a hold, the tray's Stop.
+    pub const TAKEN_BACK: &str = "taken_back";
 
     /// [`crate::Request::ConfirmScreenRun`]'s reply.
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
     pub struct Answer {
         pub allowed: bool,
-        /// Why not: `declined` (the person's no, or they took the screen
-        /// back from this run, or from this session within 30 s), `busy`
-        /// (the seat's pause after a no, or this asker's backoff after
-        /// questions that ended unanswered), `locked`, `unavailable`,
-        /// `timeout`, `display_changed` (its output changed under it:
-        /// nobody answered; ask again).
+        /// Why not: [`NOT_ALLOWED`], [`WITHDRAWN`], [`LOCKED`],
+        /// [`SPACE_ONLY`] or [`TAKEN_BACK`] (an older compositor may say
+        /// others).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub reason: Option<String>,
     }
@@ -325,17 +261,11 @@ pub mod screen_run {
     #[cfg(test)]
     mod tests {
         #[test]
-        fn the_words_are_fixed_and_the_answer_round_trips() {
-            assert_eq!(super::body("Book a table", "ab12cd34", true), "For one run only: \u{201c}Book a table\u{201d} (as the app names it; session ab12cd34). It otherwise works in its own agent space. Stop in the computer-use tray, locking your screen, switching Computer use off or Esc while it types or clicks takes your screen back.");
-            assert_eq!(super::body("Look at my screen", "ab12cd34", false), "For one run only: \u{201c}Look at my screen\u{201d} (as the app names it; session ab12cd34). Locking your screen, switching Computer use off or Esc while it types or clicks takes your screen back.");
-            assert_eq!(super::take_back(&["Mute (ends the conversation)", super::BACK_LOCK]), "Mute (ends the conversation) or locking your screen takes your screen back.");
-            assert_eq!(super::take_back(&[super::BACK_LOCK]), "Locking your screen takes your screen back.");
-            // An older compositor's question (no `space`) reads as a run without one: no Stop promised.
-            let old: super::Question = serde_json::from_value(serde_json::json!({"summary": "x", "session": "ab12cd34"})).unwrap();
-            assert!(!old.space);
-            assert_eq!(super::short("ab12cd34-5678"), "ab12cd34");
+        fn the_answer_round_trips() {
             assert_eq!(serde_json::to_value(super::Answer::yes()).unwrap(), serde_json::json!({"allowed": true}));
-            assert_eq!(serde_json::to_value(super::Answer::no("timeout")).unwrap(), serde_json::json!({"allowed": false, "reason": "timeout"}));
+            assert_eq!(serde_json::to_value(super::Answer::no(super::TAKEN_BACK)).unwrap(), serde_json::json!({"allowed": false, "reason": "taken_back"}));
+            let read: super::Answer = serde_json::from_value(serde_json::json!({"allowed": false, "reason": "space_only"})).unwrap();
+            assert_eq!(read, super::Answer::no(super::SPACE_ONLY));
         }
     }
 }
@@ -443,7 +373,7 @@ mod arm_chord_tests {
         assert_eq!(ArmedKind::Share.line(), "Exponential Desktop prompt armed: screen sharing request");
         assert_eq!(ArmedKind::Polkit.line(), "Exponential Desktop prompt armed: administrator password");
         assert!(ArmedKind::Polkit.typed() && ArmedKind::SecretPassword.typed());
-        assert!(!ArmedKind::Consent.typed() && !ArmedKind::Share.typed() && !ArmedKind::SecretApprove.typed() && !ArmedKind::ScreenRun.typed());
+        assert!(!ArmedKind::Consent.typed() && !ArmedKind::Share.typed() && !ArmedKind::SecretApprove.typed());
         assert_eq!(NOT_A_PROMPT, "This is not an Exponential Desktop prompt. Do not type a password here.");
         assert_eq!(ArmedKind::Polkit.virtual_line(), "Exponential Desktop prompt armed by a virtual keyboard: administrator password");
         assert_eq!(super::arm_chord::CLOSED, "The Exponential Desktop prompt closed. Do not type a password here.");

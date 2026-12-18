@@ -5814,7 +5814,7 @@ mod diagnostics {
             "exponential-sealed",
             sealed,
             &["ede_observability::run_crash_monitor_if_requested();"],
-            &["sealed-lock", "sealed-polkit", "sealed-consent", "sealed-share", "sealed-screen-run"],
+            &["sealed-lock", "sealed-polkit", "sealed-consent", "sealed-share"],
         );
         let reporting = sealed.find("ede_observability::init_with(").expect("consent and share report");
         let gate = sealed.find("let _diagnostics = if matches!(mode, \"secret\" | \"lock\" | \"polkit\") {").expect("the password prompts' gate");

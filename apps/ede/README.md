@@ -1416,74 +1416,68 @@ for w in ede.windows()? { println!("{} {:?}", w.id, w.title); }
 let mut agent = ede_protocol::Client::connect_as(SessionId::new("my-agent")?, vec![Capability::Capture], None)?;
 ```
 
-### One run's use of the screen: `confirm_screen_run` (#EXP-2804)
+### One run's use of the screen: `confirm_screen_run` (#EXP-2804, #EDE-327)
 
-The computer-use principal's yes is to the app, not to every run of it.
-Before a run drives or sees the person's own desk, the app asks
-`confirm_screen_run {session, run, summary}` on a root-grant connection
-(`run` = an opaque id the app chooses per run or turn), and the compositor
-asks the person in a sealed prompt of its own (`exponential-sealed
-screen_run`, `apps/ede/sealed/screen-run.json`): the title "Exponential
-wants to see and control your screen", the body "For one run only:
-“<summary>” (as the app names it; session <first 8 characters>). It
-otherwise works in its own agent space. Stop in the computer-use tray,
-locking your screen, switching Computer use off or Esc while it types or
-clicks takes your screen back." for a session with an agent space (a tray row with Stop); without
-one (the Assistant, a run placed on a display, a space run that has not
-opened its space yet) neither the space line nor
-Stop: "Locking your screen, switching Computer use off or Esc while it
-types or clicks takes your screen back." (`Question.space`, the
-compositor's own fact; Esc acts only during the run's input hold), the buttons "Don't allow" and "Allow for this
-run". Only the summary and the session's short id are the app's; both pass
-the secret prompt's display rule, the summary cut at 200 characters. It is
-a press prompt: armed by the person's Ctrl+Alt+Delete like consent, Escape
-is Don't allow.
-
-The reply waits: `{allowed: true}`, or `{allowed: false, reason}`:
+Computer use is asked once per app, for its lifetime (Danny: never once
+per run, per login or per turn). Nothing here asks: before a run drives or
+sees the person's own desk, the app registers it with `confirm_screen_run
+{session, run}` on a root-grant connection (`run` = an opaque id the app
+chooses per run or turn; an older app's `summary` and `continues` are read
+and ignored), and the compositor answers at once from what it knows
+itself, never from the app's word (`screen_use_verdict`, one chain in
+`crates/ede-compositor/src/screen_run.rs`, in this order):
 
 | reason | when |
 |---|---|
-| `declined` | the person's Don't allow; or they took the screen back (Escape during a hold, Stop) from this run (for good) or from this session less than 30 s ago |
-| `busy` | the seat's 3 s pause after a person's no, or this asker's backoff: questions of the same process that ended unanswered wait 3 s, 10 s, 30 s, 2 min, then 10 min each, until one is answered |
+| `not_allowed` | the registering connection has no process the compositor read, or that process does not hold the Computer use permission (`consent::Gate::holds`; until the permission's store exists: a process bound to the root grant by its hello) |
+| `withdrawn` | the person took the app's permission back in Settings (said once the permission's store exists; until then `not_allowed`) |
 | `locked` | the session is locked |
-| `unavailable` | no prompt installed, or it ended without an answer, or the asking connection closed |
-| `timeout` | 2 minutes without an answer |
+| `space_only` | the app said its Work screen is Agent space only (`set_space_only {on: true}`) |
+| `taken_back` | the person took the screen back (Escape during a hold, the tray's Stop) from this run (for good) or from this session less than 30 s ago |
 
-One question is open at a time on the seat (`conflict` while it is); the
-asking connection's end closes it. An unanswered question never starts the
-seat's pause that consent, the share chooser and the secret Approve wait
-on; only the person's no does. Asking again for a (session, run) that has
-its yes answers yes at once.
+Else `{allowed: true}`. `set_space_only {on}` (root-grant holders; not
+stored, the app says it after each hello and at every change of its pick)
+ends every registration at once when on. Every registration (allowed or
+refused, and why), every end and every take-back is logged with the
+session, the run and the registering process and executable, so which
+session used the screen can be told afterwards.
+
+What stays exposed: once Exponential is allowed Computer use, every session
+of it, also one misled by something it read, can see and control the
+screen without a further question. The person's signals and ways back are
+the banner, the computer-use tray's row with Stop, Escape while a run holds
+the keyboard and pointer, and the lock; Agent space only is their standing
+no, refused by the compositor as well as by the app.
 
 **Whoever holds the `computer-use` principal can always SEE the person's
 screen**: its own root connection captures the person's outputs and windows,
 and reads `list_windows` with titles and app ids (screen memory's
 excluded-apps filter needs the app ids; blanking them would make it fail
-open) and `list_workspaces`, without any per-run yes (the app's screen memory; not per run). The per-run
-yes governs CONTROL and a run's own captures:
+open) and `list_workspaces`, without any registration (the app's screen memory; not per run). A run's
+registration governs CONTROL and its own captures:
 
-- The yes is for (session, run). Only grants computer use minted with
+- A registration is for (session, run). Only grants computer use minted with
   `run_id = run` (`mint_grant`, `Client::mint_for_run`) for that session,
   and channels opened on them (a channel is of its grant's run), use it.
 - On the person's desk, input, the hold and its release, the clipboard,
   focus, the window ops, the layout and the workspaces exist only through
-  such a grant. The principal's own root connection does none of them, yes
-  or not; any other computer-use grant does them only while its (session,
-  run) has the yes. Agent spaces are not affected.
-- Without the yes, computer use mints and opens no `input:person` for the
+  such a grant. The principal's own root connection does none of them,
+  registered or not; any other computer-use grant does them only while its
+  (session, run) is registered. Agent spaces are not affected.
+- Unregistered, computer use mints and opens no `input:person` for the
   session, and its grants capture none of the person's outputs or windows.
-- Gated behind a run's yes on the person's desk: `input`, `hold_input`,
+- Gated behind a run's registration on the person's desk: `input`, `hold_input`,
   `release_input`, `pointer_position` (polled, a movement trace),
   `bind_shortcuts` and `unbind_shortcuts`, `subscribe`'s events of the
-  person's desk (a grant without the yes hears only its own spaces'),
+  person's desk (an unregistered grant hears only its own spaces'),
   `open_services` (media and sound act with `ui` alone), every clipboard op, `focus_window`, `close_window`,
   `move_window`, `minimize_window`, `restore_window`, `toggle_desktop`,
   `window_action`, `set_keyboard_layout`, `switch_workspace`,
   `move_to_workspace`, and capture of the person's outputs and windows.
   `pick_region` is never a computer-use grant's. Launching on the
   person's desk is no grant's at all (`launch` is a space
-  grant's, `launch_entry` the shell's). Open without a yes, to every
-  grant: `list_windows` (without the run's yes, a grant computer use
+  grant's, `launch_entry` the shell's). Open unregistered, to every
+  grant: `list_windows` (unregistered, a grant computer use
   minted gets every window with ids, geometry and state but no title or
   app id: a title is content; a space's own list keeps its titles; the
   principal's own connection keeps both), `list_outputs`, `list_workspaces`,
@@ -1492,32 +1486,16 @@ yes governs CONTROL and a run's own captures:
   needs no op. ePilot's process grant (`epilot`, `{capture, ui}`) is an
   ordinary grant now: it reads the lists; screen memory captures on the
   app's root connection only.
-- The lock and logout end every yes at once (an open question is answered
-  `locked`).
-- A chat's next turn: the app ends a turn with `end_screen_run {session,
-  run, keep: true}` (the agent went idle): the run's grants end at once and
-  its yes is parked. The next turn asks `confirm_screen_run {session, run:
-  <new>, summary, continues: <previous run>}`; the compositor answers yes
-  without a prompt only if that yes is parked for less than `PARK` (120 s),
-  the same connection asks, and the person's own keyboard or pointer was
-  used within `PRESENT` (60 s); else it asks as for a first run. Both
-  constants sit together in `crates/ede-compositor/src/screen_run.rs`. The
-  app leaves `continues` out for turns from an app, another agent, a
-  trigger or a parent session; the compositor does not know origins. Escape,
-  Stop, the lock, logout, `end_screen_run` without `keep` and the
-  connection's end leave nothing parked. Known limit: "the person's own"
-  device is a real one as arming tells it, so a user-writable input device
-  that root's policy does not name as virtual counts as the person, exactly
-  as it does for Ctrl+Alt+Delete.
-- The yes ends on `end_screen_run {session}`, the tray's Stop
-  (`park_session`), the person's Escape during a hold (every session whose
-  connection held it), the lock, logout, the asking connection's end (the
-  app keeps it open for the run), ten minutes without input, hold or
-  capture by the run, a question for another run of the same session (a
-  "run" is the app's to define: per turn, or across a chat's turns), and a
-  restart (it is kept
-  in memory only). The session's per-run grants (all but its space grant),
-  with what was opened on them, end with it at once, not at their expiry.
+- The lock, logout and Agent space only end every registration at once.
+- A registration ends on `end_screen_run {session}` (`run` and `keep` are
+  read and ignored: nothing is parked), the tray's Stop (`park_session`),
+  the person's Escape during a hold (every session whose connection held
+  it), the lock, logout, Agent space only, the registering connection's end
+  (the app keeps it open for the run), another run's registration for the
+  same session (a "run" is the app's to define: per turn, or across a
+  chat's turns), and a restart (it is kept in memory only). The session's
+  per-run grants (all but its space grant), with what was opened on them,
+  end with it at once, not at their expiry.
 
 ### ePilot on eDE (#EDE-23)
 
@@ -1525,7 +1503,7 @@ ePilot (`apps/desktop/crates/epilot`) drives an eDE session through this
 socket instead of XTest: `XDG_CURRENT_DESKTOP=Exponential` and the socket
 present = the eDE backend (`epilot::backend_name()` says `eDE`). A run on
 the person's desk works only through a grant minted for it
-(`mint_for_run`) after that run's `confirm_screen_run` yes, never the
+(`mint_for_run`) after that run's `confirm_screen_run` registration, never the
 process's own (`capture`, `ui`) grant; screen memory and the doctor read
 (capture, `list_windows`, `list_workspaces`) on the app's root connection
 and control nothing. A tool call is `input` (keysyms, so the compositor's
@@ -1533,24 +1511,19 @@ layout decides the key) / `capture` / `list_windows`; its lock is
 `hold_input` on a connection of its own, so the IDE's banner and Esc work
 as on X11.
 
-What this promises, and what not: a run sees and controls your screen
-through ePilot's tools only after you allow that run on Exponential
-Desktop's own prompt (a program the run starts from its shell is not
-held to it yet: #EXP-2843); the
-yes ends with the reply, Esc, Stop, a lock or the run's end. While you
-keep chatting at the computer, the same chat's next reply continues
-without a new question, only when you typed the message that opened it.
-The prompt names who started the session from its record, and what
-opened the turn when it was not your message; a program using your key
-reads as your account. A message sent with your key counts as yours: a
-program holding it, or your other devices, can open such a turn, and
-that buys only a continuation while the yes is under 120 s old, on the
-same connection, with your own keyboard or pointer used within 60 s.
+What this promises, and what not: once you allowed Exponential Computer
+use (asked once, for the app's lifetime), its runs see and control your
+screen through ePilot's tools without a question per run (a program a run
+starts from its shell is not held to the registration yet: #EXP-2843);
+every session of it can, also one misled by something it read. The
+banner shows while a run drives; Esc while it types or clicks, Stop in the
+computer-use tray and the lock take your screen back, from that run for
+good; Agent space only keeps every run off your screen.
 Screen memory is separate: while it is on, the
 last ten minutes of your screen live only in the app's memory (#EXP-2818);
 a crash dump can hold the newest frame. The Exponential app itself can see
 your screen without a question (screen memory, the banner); it cannot
-control it. On X11, macOS and Windows there is no such prompt. Headless test: `EDE_COMPOSITOR=<target>/debug/exponential-compositor
+control it. Headless test: `EDE_COMPOSITOR=<target>/debug/exponential-compositor
 cargo test -p epilot headless_ede` (in `apps/desktop`); the gate's `ede` job
 runs it on every PR that touches eDE or ePilot (#EDE-140).
 

@@ -83,6 +83,29 @@ impl Principal {
     }
 }
 
+/// #EDE-327 (Danny: asked once per app, for its lifetime): what an app may
+/// hold. Wire names `computerUse`, `screenMemoryRead`, `voiceScreenRead`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Permission {
+    /// See and control the person's screen for its runs.
+    ComputerUse,
+    /// Its screen memory reads the person's screen.
+    ScreenMemoryRead,
+    /// Voice may read the person's screen.
+    VoiceScreenRead,
+}
+
+impl Permission {
+    /// The wire name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Permission::ComputerUse => "computerUse",
+            Permission::ScreenMemoryRead => "screenMemoryRead",
+            Permission::VoiceScreenRead => "voiceScreenRead",
+        }
+    }
+}
+
 /// Row 1 of design v3's 3.3' (#EDE-172): who gets root with no prompt.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Own {
@@ -415,6 +438,9 @@ pub struct Gate {
     signed: HashMap<(u32, u64), bool>,
     /// The checks being run, per process, and the hellos waiting for each.
     pub checking: HashMap<(u32, u64), Vec<(u64, u64)>>,
+    /// #EDE-327 (stand-in for the permission's store): the processes that
+    /// said `hello` with the root token and were bound, and as what.
+    bound: HashMap<(u32, u64), Principal>,
     /// How many checks were started (tests).
     pub checks_started: u32,
 }
@@ -457,6 +483,28 @@ impl Gate {
     pub fn checked(&mut self, pid: u32, start: u64, passed: bool) {
         self.signed.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
         self.signed.insert((pid, start), passed);
+    }
+
+    /// #EDE-327: process `(pid, start)` was bound to the root grant as
+    /// `principal` (its hello); what processes that are gone left goes.
+    pub fn bound(&mut self, pid: u32, start: u64, principal: Principal) {
+        self.bound.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
+        self.bound.insert((pid, start), principal);
+    }
+
+    /// Whether the process (pid + start) belongs to an app that holds
+    /// `permission`. Never prompts. `(pid, start)` is the asking
+    /// connection's peer, never a value an app sends.
+    ///
+    /// Stand-in until the permission's store (#EDE-327, 6d78e609): Computer
+    /// use = the process was bound to the root grant (the first-party app,
+    /// one the person allowed, the policy file's, eDE's own); the other two
+    /// are held by nobody yet.
+    pub fn holds(&self, pid: u32, start: u64, permission: Permission) -> bool {
+        match permission {
+            Permission::ComputerUse => self.bound.contains_key(&(pid, start)),
+            Permission::ScreenMemoryRead | Permission::VoiceScreenRead => false,
+        }
     }
 
     pub fn cached_hash(&self, peer: &Peer) -> Option<[u8; 32]> {
@@ -566,6 +614,21 @@ impl Gate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EDE-327: the stand-in holds Computer use for a bound process only,
+    /// and the other permissions for nobody.
+    #[test]
+    fn holds_is_the_bound_process_and_computer_use_only() {
+        let mut gate = Gate::default();
+        let me = std::process::id();
+        let start = crate::peer::stat_of(me).expect("this process").0;
+        assert!(!gate.holds(me, start, Permission::ComputerUse), "never bound");
+        gate.bound(me, start, Principal::ComputerUse);
+        assert!(gate.holds(me, start, Permission::ComputerUse));
+        assert!(!gate.holds(me, start + 1, Permission::ComputerUse), "another process with the pid");
+        assert!(!gate.holds(me, start, Permission::ScreenMemoryRead) && !gate.holds(me, start, Permission::VoiceScreenRead));
+        assert_eq!([Permission::ComputerUse.name(), Permission::ScreenMemoryRead.name(), Permission::VoiceScreenRead.name()], ["computerUse", "screenMemoryRead", "voiceScreenRead"]);
+    }
 
     #[test]
     fn the_policy_parses_and_refuses_what_it_does_not_know() {

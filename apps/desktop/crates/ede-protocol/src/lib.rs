@@ -356,27 +356,24 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         token: Option<String>,
     },
-    /// #EXP-2804: the compositor asks the person, in a sealed prompt it
-    /// starts and answers itself, whether run `run` (opaque, the daemon's,
-    /// one per run or turn) of agent session `session` may see and control
-    /// their screen (`summary` = the run's label, as the app names it). The
-    /// reply waits for the answer ([`prompt::screen_run::Answer`]). The yes
-    /// is for (`session`, `run`): only grants minted with that `run_id`
-    /// (and channels opened on them) control the person's desk or capture
-    /// it; a yes for another run of the session replaces it. It ends on
-    /// [`Request::EndScreenRun`], the person's Escape during a hold, the
-    /// tray's Stop, the asking connection's end, ten minutes without
-    /// input, hold or capture, and a restart, its grants at once. Only the
-    /// root grant's holders ask; [`ErrorCode::Conflict`] while another one
-    /// is open.
-    ///
-    /// `continues` = the previous run of the same chat whose turn ended
-    /// with `end_screen_run {keep: true}`: the compositor answers yes
-    /// without a prompt if that yes is parked for less than
-    /// `screen_run::PARK`, this is the connection that asked it, and the
-    /// person's own (real) keyboard or pointer was used in the last
-    /// `screen_run::PRESENT`; else it asks as for a first run. The app
-    /// leaves it out for turns it did not get from the person.
+    /// #EXP-2804, #EDE-327: registers run `run` (opaque, the daemon's,
+    /// one per run or turn) of agent session `session` for the person's
+    /// screen. Nothing is asked: Computer use is asked once per app, for its
+    /// lifetime (Danny). The compositor answers at once
+    /// ([`prompt::screen_run::Answer`]): allowed only if the registering
+    /// connection's process (its peer, never a value the app sends) holds
+    /// the Computer use permission, the screen is not locked, the app's Work
+    /// screen is not Agent space only ([`Request::SetSpaceOnly`]) and the
+    /// person did not take the screen back from this run (for good) or its
+    /// session (for 30 s); else `{allowed: false, reason}` (`not_allowed`, `withdrawn`,
+    /// `locked`, `space_only`, `taken_back`). Only grants minted with that
+    /// `run_id` (and channels opened on them) control the person's desk or
+    /// capture it; a registration of another run of the session replaces
+    /// it. It ends on [`Request::EndScreenRun`], the person's Escape during
+    /// a hold, the tray's Stop, the lock, Agent space only, the registering
+    /// connection's end and a restart, its grants at once. Only the root
+    /// grant's holders register. `summary` and `continues` are read and
+    /// ignored (an older app sends them).
     ConfirmScreenRun {
         session: SessionId,
         run: RunId,
@@ -384,16 +381,23 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         continues: Option<RunId>,
     },
-    /// #EXP-2804: the run is over: session `session`'s yes ends and its
-    /// per-run grants with it. `keep` (with `run`) = only the turn of run
-    /// `run` is over (the agent went idle): its grants end at once and its
-    /// yes is parked for a next turn's `continues`.
+    /// #EXP-2804: the run is over: session `session`'s registration ends
+    /// and its per-run grants with it. `run` and `keep` are read and
+    /// ignored (an older app parks a turn with them; nothing is parked).
     EndScreenRun {
         session: SessionId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         run: Option<RunId>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         keep: bool,
+    },
+    /// #EDE-327: the app's Work screen is Agent space only (`on`), or no
+    /// longer. While on, [`Request::ConfirmScreenRun`] is refused
+    /// `space_only`, and turning it on ends every registration for the
+    /// person's screen at once. Not stored: the app says it after each
+    /// hello and at every change of its pick. Only the root grant's holders.
+    SetSpaceOnly {
+        on: bool,
     },
     /// #EDE-316 (review S5): on the open secret prompt's own channel only,
     /// what the compositor knows of agent space `space` a fill would type
@@ -932,7 +936,7 @@ impl Request {
             // #EDE-322: by the connection and its principal (the arms check).
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => None,
             // #EXP-2804: by the grant held (the arms check).
-            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } => None,
+            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::SetSpaceOnly { .. } => None,
             Request::FocusWindow { .. } | Request::CloseWindow { .. } | Request::MoveWindow { .. } | Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::WindowAction { .. } | Request::SetKeyboardLayout { .. } | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => Some(Capability::Ui),
             Request::SetOutput { .. } => Some(Capability::System),
             Request::Capture { .. } | Request::PickRegion { .. } => Some(Capability::Capture),
@@ -965,7 +969,7 @@ impl Request {
             Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => false,
-            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } => false,
+            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::SetSpaceOnly { .. } => false,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
             Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy | Request::SpaceAccessibility => false,
         }
@@ -992,7 +996,7 @@ impl Request {
             Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => false,
-            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } => false,
+            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::SetSpaceOnly { .. } => false,
             // #EDE-266: the person's hand on a space, never the space's own.
             Request::ControlSpace { .. } | Request::ParkSession { .. } => false,
         }
@@ -1813,19 +1817,16 @@ impl Client {
         reply.get("pid").and_then(serde_json::Value::as_u64).and_then(|p| u32::try_from(p).ok()).ok_or_else(|| Error::Protocol("launch_entry answered without a pid".into()))
     }
 
-    /// #EXP-2804 ([`Request::ConfirmScreenRun`]): waits for the person's
-    /// answer (up to [`prompt::screen_run::TIMEOUT_SECS`] and a little).
+    /// #EXP-2804 ([`Request::ConfirmScreenRun`]): the run's registration,
+    /// answered at once.
     pub fn confirm_screen_run(&mut self, session: SessionId, run: RunId, summary: &str) -> Result<prompt::screen_run::Answer, Error> {
         self.continue_screen_run(session, run, None, summary)
     }
 
-    /// [`Client::confirm_screen_run`] for the next turn of the run
-    /// `continues` (see [`Request::ConfirmScreenRun`]).
+    /// [`Client::confirm_screen_run`] with an older app's `continues`
+    /// (read and ignored by the compositor).
     pub fn continue_screen_run(&mut self, session: SessionId, run: RunId, continues: Option<RunId>, summary: &str) -> Result<prompt::screen_run::Answer, Error> {
-        let was = self.call_timeout;
-        self.call_timeout = std::time::Duration::from_secs(prompt::screen_run::TIMEOUT_SECS + 10);
         let reply = self.call(Request::ConfirmScreenRun { session, run, summary: summary.to_string(), continues });
-        self.call_timeout = was;
         serde_json::from_value(reply?).map_err(|e| Error::Protocol(e.to_string()))
     }
 
@@ -1834,10 +1835,10 @@ impl Client {
         self.call(Request::EndScreenRun { session, run: None, keep: false }).map(|_| ())
     }
 
-    /// #EXP-2804: the turn of run `run` is over (the agent went idle); its
-    /// yes is parked for the next turn ([`Request::EndScreenRun`] `keep`).
-    pub fn end_screen_turn(&mut self, session: SessionId, run: RunId) -> Result<(), Error> {
-        self.call(Request::EndScreenRun { session, run: Some(run), keep: true }).map(|_| ())
+    /// #EDE-327 ([`Request::SetSpaceOnly`]). An older compositor answers
+    /// [`Error::Unsupported`].
+    pub fn set_space_only(&mut self, on: bool) -> Result<(), Error> {
+        self.call(Request::SetSpaceOnly { on }).map(|_| ())
     }
 
     pub fn take_sealed_request(&mut self) -> Result<(prompt::SealedPrompt, OwnedFd, Vec<prompt::Controllable>), Error> {
@@ -2819,6 +2820,7 @@ mod tests {
             (Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: None }, false),
             (Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), summary: "s".into(), continues: None }, false),
             (Request::EndScreenRun { session: SessionId::new("run").unwrap(), run: None, keep: false }, false),
+            (Request::SetSpaceOnly { on: true }, false),
             (Request::SecretFillTarget { space: 1 }, false),
         ];
         let mut seen = std::collections::BTreeSet::new();
@@ -2826,7 +2828,7 @@ mod tests {
             assert_eq!(request.in_space(), *allowed, "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 60, "one row per variant at least");
+        assert_eq!(seen.len(), 61, "one row per variant at least");
         // The new ops name `space`, or `system` where the person's side may ask.
         assert_eq!(Request::CreateSpace { width: 1, height: 1 }.capability(), Some(Capability::Space));
         assert_eq!(Request::Launch { argv: vec![], env: Default::default(), cwd: None }.capability(), Some(Capability::Space));
@@ -2906,6 +2908,7 @@ mod tests {
             Request::LaunchEntry { .. } => "launch_entry",
             Request::ConfirmScreenRun { .. } => "confirm_screen_run",
             Request::EndScreenRun { .. } => "end_screen_run",
+            Request::SetSpaceOnly { .. } => "set_space_only",
             Request::SecretFillTarget { .. } => "secret_fill_target",
         }
     }
@@ -3053,6 +3056,8 @@ mod tests {
             (Request::EndScreenRun { session: SessionId::new("run-1").unwrap(), run: None, keep: false }, serde_json::json!({"id": 1, "op": "end_screen_run", "session": "run-1"})),
             (Request::EndScreenRun { session: SessionId::new("run-1").unwrap(), run: Some(RunId::new("turn-7").unwrap()), keep: true }, serde_json::json!({"id": 1, "op": "end_screen_run", "session": "run-1", "run": "turn-7", "keep": true})),
             (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-8").unwrap(), summary: "Book a table".into(), continues: Some(RunId::new("turn-7").unwrap()) }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-8", "summary": "Book a table", "continues": "turn-7"})),
+            (Request::SetSpaceOnly { on: true }, serde_json::json!({"id": 1, "op": "set_space_only", "on": true})),
+            (Request::SetSpaceOnly { on: false }, serde_json::json!({"id": 1, "op": "set_space_only", "on": false})),
         ] {
             let call = Call { id: 1, request };
             assert_eq!(serde_json::to_value(&call).unwrap(), json);
@@ -3188,6 +3193,7 @@ mod tests {
             Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: None },
             Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), summary: "s".into(), continues: None },
             Request::EndScreenRun { session: SessionId::new("run").unwrap(), run: None, keep: false },
+            Request::SetSpaceOnly { on: true },
             Request::SecretFillTarget { space: 1 },
             Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] },
             Request::UnbindShortcuts { owner: "p".into() },
@@ -3216,7 +3222,7 @@ mod tests {
             assert!(!request.anonymous(), "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 60, "every op has a row");
+        assert_eq!(seen.len(), 61, "every op has a row");
     }
 
     /// #EDE-172: only a socket is taken as the inherited control connection.

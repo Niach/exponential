@@ -5,18 +5,23 @@
 //! the session's `computer_use` (and one day its own place), the Work screen
 //! pick, the desktop's offer and whether the person's screen can be driven.
 //!
-//! The rule ([`resolve`], pure): the device allows {space, person} for Auto,
-//! {space} for `Agent space only`, {person} for a picked display; the session
-//! likewise for its place. A space when both allow one and the offer is not a
-//! stable no (an Exponential Desktop that did not answer is a space run whose
-//! first call asks again: never the person's screen); else the person's
-//! screen when both allow it and it can be driven; else nothing. The offer
-//! is asked only where both allow a space, the screen only where both allow
-//! it.
+//! The rule ([`resolve`], pure): the device allows {space, person} for Auto
+//! and for a picked display (#EXP-2804: the pick is the person's
+//! PREFERENCE, the run moves within it), {space} for `Agent space only`; the
+//! session likewise for its place. A display pick prefers the person's
+//! screen: when it can be driven, the person's screen first and the space
+//! too when one is offered ([`Place::PersonFirst`]); when it cannot, the
+//! space unless the offer is a stable no. Otherwise a space when both allow
+//! one and the offer is not a stable no (an Exponential Desktop that did not
+//! answer is a space run whose first call asks again: never the person's
+//! screen); else the person's screen when both allow it and it can be
+//! driven; else nothing. The offer is asked only where both allow a space,
+//! the screen only where both allow it.
 //!
 //! What the answer does is the launcher's (`attach_computer_use`): a space
-//! run gets `epilot::grant_space`, a person run `epilot::grant`, and a launch
-//! that is not a space run closes the session's kept space first. The
+//! run gets `epilot::grant_space`, a person-first run
+//! `epilot::grant_space_from_person`, a person run `epilot::grant`, and a
+//! launch that keeps no space closes the session's kept space first. The
 //! machine is behind [`Machine`] so a test can stand in for ePilot.
 
 /// Where the session's computer use may happen, as the session says (option
@@ -57,7 +62,8 @@ pub enum Pick {
     Auto,
     /// `Agent space only` (the reserved value `space`): never the screen.
     Space,
-    /// A display of the person's screen: never a space.
+    /// A display of the person's screen: the run starts there and may move
+    /// to an agent space when one is offered.
     Display,
 }
 
@@ -76,7 +82,7 @@ impl Pick {
         match self {
             Self::Auto => Allowed { space: true, person: true },
             Self::Space => Allowed { space: true, person: false },
-            Self::Display => Allowed { space: false, person: true },
+            Self::Display => Allowed { space: true, person: true },
         }
     }
 }
@@ -108,6 +114,8 @@ pub enum Place {
     None,
     Person,
     Space,
+    /// #EXP-2804: a space run whose turns start on the person's screen.
+    PersonFirst,
 }
 
 /// Where one side lets a run work.
@@ -136,7 +144,19 @@ pub fn resolve(inputs: &Inputs, offer: impl FnOnce() -> Offer, person: impl FnOn
         return Place::None;
     }
     let (device, session) = (inputs.pick.allows(), inputs.session.allows());
-    if device.space && session.space && offer() != Offer::No {
+    let space = device.space && session.space;
+    // #EXP-2804: a display is the person's screen first.
+    if inputs.pick == Pick::Display && device.person && session.person {
+        let drivable = person();
+        let offered = if space { offer() } else { Offer::No };
+        return match (drivable, offered) {
+            (true, Offer::Offered) => Place::PersonFirst,
+            (true, _) => Place::Person,
+            (false, Offer::No) => Place::None,
+            (false, _) => Place::Space,
+        };
+    }
+    if space && offer() != Offer::No {
         return Place::Space;
     }
     if device.person && session.person && person() {
@@ -157,6 +177,17 @@ pub enum Placed {
     Person,
     /// An agent space of the session's own.
     Space,
+    /// #EXP-2804: an agent space of the session's own, its turns starting
+    /// on the person's screen.
+    PersonFirst,
+}
+
+impl Placed {
+    /// The run has an agent space of the session's own (made on its first
+    /// call there): its host keeps it.
+    pub fn keeps_space(&self) -> bool {
+        matches!(self, Placed::Space | Placed::PersonFirst)
+    }
 }
 
 /// What a launch asks this machine about computer use: ePilot in a host
@@ -170,6 +201,9 @@ pub trait Machine {
     fn close_space(&self, session_id: &str);
     fn grant(&self, session_id: &str, label: &str) -> Result<epilot::Grant, String>;
     fn grant_space(&self, session_id: &str, label: &str, had_space: bool) -> Result<epilot::Grant, String>;
+    /// #EXP-2804: [`Machine::grant_space`] for a run whose turns start on the
+    /// person's screen.
+    fn grant_space_from_person(&self, session_id: &str, label: &str, had_space: bool) -> Result<epilot::Grant, String>;
 }
 
 /// The host's own machine.
@@ -205,6 +239,10 @@ impl Machine for Epilot {
 
     fn grant_space(&self, session_id: &str, label: &str, had_space: bool) -> Result<epilot::Grant, String> {
         epilot::grant_space(session_id, label, had_space)
+    }
+
+    fn grant_space_from_person(&self, session_id: &str, label: &str, had_space: bool) -> Result<epilot::Grant, String> {
+        epilot::grant_space_from_person(session_id, label, had_space)
     }
 }
 
@@ -269,17 +307,18 @@ mod tests {
             "none" => Place::None,
             "person" => Place::Person,
             "space" => Place::Space,
+            "personFirst" => Place::PersonFirst,
             other => panic!("a place the fixture does not define: {other}"),
         }
     }
 
     /// #EXP-1514: every `placeCases` row, ×4 with the TS reference. The
-    /// offer is asked only where both sides allow a space; a display pick
-    /// never asks it (the desktop's silence is not the screen's business).
+    /// offer is asked only where both sides allow a space (#EXP-2804: a
+    /// display pick allows one too).
     #[test]
     fn the_place_replays_the_fixture() {
         let cases = fixture()["placeCases"].as_array().unwrap().clone();
-        assert!(cases.len() >= 21, "{} cases", cases.len());
+        assert!(cases.len() >= 24, "{} cases", cases.len());
         for case in cases {
             let name = case["name"].as_str().unwrap();
             let inputs = Inputs {
@@ -298,7 +337,7 @@ mod tests {
                 || case["person"].as_bool().unwrap(),
             );
             assert_eq!(got, place(case["expect"].as_str().unwrap()), "{name}");
-            let space_allowed = inputs.switch && inputs.computer_use && inputs.pick != Pick::Display && inputs.session != SessionPlace::Person;
+            let space_allowed = inputs.switch && inputs.computer_use && inputs.session != SessionPlace::Person;
             assert_eq!(asked.get(), space_allowed, "{name}: the offer is asked only where both allow a space");
         }
     }

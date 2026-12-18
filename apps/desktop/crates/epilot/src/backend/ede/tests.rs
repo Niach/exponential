@@ -2242,32 +2242,36 @@ fn headless_ede_drives_and_captures() {
 }
 
 /// #EXP-2804 against a real headless compositor: `confirm_screen_run`
-/// reaches it and a desktop that cannot show its prompt (no sealed binary
-/// here) is never a yes; a run that stops waiting closes its question, and
-/// `end_screen_run` for a run without a yes is harmless.
+/// reaches it and is answered at once (no prompt, Danny's rule: once per
+/// app); a registration keeps its connection until `end_screen_run`, and
+/// `set_space_only` refuses the next one.
 #[test]
-fn headless_ede_never_takes_an_unshown_prompt_for_a_yes() {
+fn headless_ede_registers_a_run_at_once() {
     let Some((_compositor, session)) = headless_compositor() else { return };
-    let answer = confirm_screen_run(&session, "epilot-test-screen-run", "q1", "EXP-2804", None, &|| false);
-    assert!(matches!(answer, Answer::Unavailable(_) | Answer::Busy | Answer::Timeout), "{answer:?}");
     let started = std::time::Instant::now();
-    let cancelled = confirm_screen_run(&session, "epilot-test-screen-run-2", "q2", "EXP-2804", None, &|| true);
-    assert!(cancelled != Answer::Allowed, "{cancelled:?}");
-    assert!(started.elapsed() < Duration::from_secs(5), "a stopped run does not wait for the person");
-    end_screen_run(&session, "epilot-test-screen-run", "q1", false);
-    assert!(lock(&YES_CONNECTIONS).is_empty(), "no yes, no kept connection");
+    let answer = confirm_screen_run(&session, "epilot-test-screen-run", "q1");
+    assert!(started.elapsed() < Duration::from_secs(2), "answered at once, never a prompt");
+    assert!(matches!(answer, Answer::Allowed | Answer::NotAllowed), "{answer:?}");
+    assert_eq!(lock(&YES_CONNECTIONS).contains_key("epilot-test-screen-run"), answer == Answer::Allowed);
+    end_screen_run(&session, "epilot-test-screen-run");
+    assert!(lock(&YES_CONNECTIONS).is_empty(), "the registration's connection closes with it");
+    set_space_only(&session, true).unwrap();
+    assert!(matches!(confirm_screen_run(&session, "epilot-test-screen-run-2", "q2"), Answer::SpaceOnly | Answer::NotAllowed));
+    set_space_only(&session, false).unwrap();
+    end_screen_run(&session, "epilot-test-screen-run-2");
 }
 
-/// #EXP-2804 / #EDE-322: the compositor's reasons as ePilot reads them; a
-/// prompt its display change ended is nobody's no (asked again, nothing
-/// closed for the turn), an unknown reason still a no.
+/// #EXP-2804: the compositor's reasons as ePilot reads them; an unknown
+/// reason is still a no.
 #[test]
-fn a_display_change_is_not_the_persons_no() {
+fn the_compositors_reasons_read_as_their_answers() {
     use ede_protocol::prompt::screen_run::Answer as Said;
     let socket = std::path::Path::new("/run/test");
     let said = |reason: &str| answer_of(Ok(Said { allowed: false, reason: Some(reason.to_string()) }), socket);
-    assert_eq!(said("display_changed"), Answer::DisplayChanged);
-    assert_eq!(said("declined"), Answer::Declined);
-    assert_eq!(said("timeout"), Answer::Timeout);
-    assert_eq!(said("something new"), Answer::Declined, "fail closed");
+    assert_eq!(said("not_allowed"), Answer::NotAllowed);
+    assert_eq!(said("withdrawn"), Answer::Revoked);
+    assert_eq!(said("locked"), Answer::Locked);
+    assert_eq!(said("space_only"), Answer::SpaceOnly);
+    assert_eq!(said("taken_back"), Answer::TakenBack);
+    assert_eq!(said("something new"), Answer::NotAllowed, "fail closed");
 }

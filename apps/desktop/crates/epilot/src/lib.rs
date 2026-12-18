@@ -293,7 +293,18 @@ pub struct ScreenState {
 /// `spaceOnly`; screen memory and the voice overlay read it as Auto.
 pub fn set_work_display(id: Option<String>) {
     let space_only = id.as_deref() == Some(work_screen::SPACE_PICK);
+    let was = work_screen::picked(backend::Target::Person).as_deref() == Some(work_screen::SPACE_PICK);
     work_screen::set_picked(backend::Target::Person, id);
+    // #EXP-2804: Exponential Desktop's compositor enforces it too.
+    if space_only != was {
+        // One at a time, each sending the value as it is when it runs, so
+        // two quick changes never land in the wrong order.
+        static TELLING: Mutex<()> = Mutex::new(());
+        let _ = std::thread::Builder::new().name("computer-use-space-only".into()).spawn(|| {
+            let _one = TELLING.lock().unwrap_or_else(|p| p.into_inner());
+            backend::set_space_only(work_display().as_deref() == Some(work_screen::SPACE_PICK));
+        });
+    }
     if space_only {
         if let Some(Ok(live)) = LIVE.get() {
             let host = live.host.clone();
@@ -525,29 +536,25 @@ pub fn grant_space(session_id: &str, label: &str, had_space: bool) -> Result<Gra
     let live = live()?;
     let url = endpoint(&live.server)?;
     backend::admit_space(id.as_str(), had_space);
-    live.host.admit_space(id.as_str());
+    live.host.admit_space(id.as_str(), false);
     Ok(Grant { url, token: mint(&live.server, &id, label).into() })
 }
 
-/// #EXP-2804: who started `session_id`'s run, from its row (an app, a team
-/// agent, another session, the person's account): the per-run prompt for
-/// the person's screen says it, so a queued run never reads as theirs.
-/// `persons_own` = the person's own account started it (no app, team
-/// agent, other session or trigger): only such a run's yes may carry over
-/// to the chat's next turn.
-pub fn set_run_origin(session_id: &str, origin: &str, persons_own: bool) {
-    screen_run::set_origin(session_id, origin, persons_own);
-}
-
-pub use screen_run::Opener;
-
-/// #EXP-2804: a prompt went into `session_id`'s turn, written by `opener`:
-/// a yes for the person's screen continues into the next turn only when
-/// every prompt of it was the person's own.
-pub fn turn_prompt(session_id: &str, opener: Opener) {
-    if let Some(Ok(live)) = LIVE.get() {
-        live.host.turn_prompt(session_id, opener);
+/// #EXP-2804: [`grant_space`] for a run whose turns START on the person's
+/// screen (the device's Work screen is a display, and the desktop offers
+/// a space): its calls go to the person's screen until it moves to its
+/// space (`use_screen`), and each turn starts there again. Its space is
+/// made on its first call there, as for every space run.
+pub fn grant_space_from_person(session_id: &str, label: &str, had_space: bool) -> Result<Grant, String> {
+    if !backend::makes_spaces() {
+        return Err("Agent spaces need Exponential Desktop.".to_string());
     }
+    let id = emcp::SessionId::new(session_id).map_err(|err| err.to_string())?;
+    let live = live()?;
+    let url = endpoint(&live.server)?;
+    backend::admit_space(id.as_str(), had_space);
+    live.host.admit_space(id.as_str(), true);
+    Ok(Grant { url, token: mint(&live.server, &id, label).into() })
 }
 
 /// The run ended: its token is dead, its call in flight stopped (this waits

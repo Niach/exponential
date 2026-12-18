@@ -74,7 +74,6 @@ use serde_json::{json, Value};
 const LOCK: &str = include_str!("../../../../../../ede/sealed/lock.json");
 const POLKIT: &str = include_str!("../../../../../../ede/sealed/polkit.json");
 const CONSENT: &str = include_str!("../../../../../../ede/sealed/consent.json");
-const SCREEN_RUN: &str = include_str!("../../../../../../ede/sealed/screen-run.json");
 const SHARE: &str = include_str!("../../../../../../ede/sealed/share.json");
 const SECRET: &str = include_str!("../../../../../../ede/sealed/secret.json");
 const SECRET_PASSWORD: &str = include_str!("../../../../../../ede/sealed/secret-password.json");
@@ -805,21 +804,6 @@ fn consent(args: &[String]) {
     ask_press(CONSENT, socket, question.title, question.body, warning);
 }
 
-/// #EXP-2804: the compositor's per-run screen question: fixed words
-/// around the run's label (the display rule's), Don't allow or Allow for
-/// this run; answered as consent is.
-fn screen_run() {
-    use ede_protocol::prompt::screen_run;
-    let (socket, request, warning) = compositor_request(ede_protocol::prompt::SealedPrompt::ScreenRun);
-    let Ok(question) = serde_json::from_slice::<screen_run::Question>(&request) else {
-        eprintln!("exponential-sealed screen_run: a request it cannot read; nothing is shown");
-        exit(4);
-    };
-    let summary = ede_secrets::policy::shown_text_up_to(&question.summary, screen_run::SUMMARY_MAX).0;
-    let session = ede_secrets::policy::shown_text_up_to(&question.session, 8).0;
-    ask_press(SCREEN_RUN, socket, screen_run::TITLE.to_string(), screen_run::body(&summary, &session, question.space), warning);
-}
-
 /// A press prompt of `doc` (consent's layout): its answer on `socket`, the
 /// exit code 0 (allow) or 1.
 fn ask_press(doc: &'static str, mut socket: std::os::unix::net::UnixStream, title: String, body: String, warning: String) {
@@ -987,7 +971,6 @@ fn main() {
         "lock" => "sealed-lock",
         "polkit" => "sealed-polkit",
         "consent" => "sealed-consent",
-        "screen_run" => "sealed-screen-run",
         "share" => "sealed-share",
         "secret" => "sealed-secret",
         _ => usage(),
@@ -1035,8 +1018,6 @@ fn main() {
         "lock" => lock(),
         "polkit" => polkit_agent(),
         "consent" => consent(&args[1..]),
-        "screen_run" if args.len() == 1 => screen_run(),
-        "screen_run" => usage(),
         "secret" if args.len() == 1 => secret::run(),
         "secret" => usage(),
         _ => share(),
@@ -1155,7 +1136,7 @@ mod tests {
     #[test]
     fn every_sealed_card_lies_on_an_opaque_colour() {
         let theme = uicore_docs::factory_theme();
-        for (name, doc) in [("lock", LOCK), ("polkit", POLKIT), ("consent", CONSENT), ("screen-run", SCREEN_RUN), ("share", SHARE), ("secret", SECRET), ("secret-password", SECRET_PASSWORD)] {
+        for (name, doc) in [("lock", LOCK), ("polkit", POLKIT), ("consent", CONSENT), ("share", SHARE), ("secret", SECRET), ("secret-password", SECRET_PASSWORD)] {
             let parsed: Value = serde_json::from_str(doc).expect(name);
             let path = path_to(&parsed["root"], "card").unwrap_or_else(|| panic!("{name} has a card"));
             for mode in [Mode::Light, Mode::Dark] {
@@ -1175,7 +1156,7 @@ mod tests {
     #[test]
     fn the_sealed_documents_call_what_the_binary_answers() {
         let source = [include_str!("main.rs"), include_str!("secret.rs")].concat();
-        for (name, doc) in [("lock", LOCK), ("polkit", POLKIT), ("consent", CONSENT), ("screen-run", SCREEN_RUN), ("share", SHARE), ("secret", SECRET), ("secret-password", SECRET_PASSWORD)] {
+        for (name, doc) in [("lock", LOCK), ("polkit", POLKIT), ("consent", CONSENT), ("share", SHARE), ("secret", SECRET), ("secret-password", SECRET_PASSWORD)] {
             let parsed: Value = serde_json::from_str(doc).expect(name);
             let mut found = Vec::new();
             calls(&parsed, &mut found);
