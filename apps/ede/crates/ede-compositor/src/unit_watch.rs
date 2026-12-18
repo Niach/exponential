@@ -978,6 +978,13 @@ mod tests {
         let watch = Watch::start(config);
         wait_for(&watch, "armed", |s| s.since.is_some());
         let count = |w: &Watch| w.seen().changes.len();
+        // The unit file written above can close after the watch armed: a
+        // test of this binary that spawns a process forks while it is open,
+        // and the child's exec drops the last reference (IN_CLOSE_WRITE, seen
+        // in a stress run under load). Counted as a change, which only means
+        // asked. So the churn is measured from a settled baseline.
+        std::thread::sleep(Duration::from_millis(300));
+        let settled = count(&watch);
         // Unrelated churn: a thousand transient units, another service.
         for i in 0..1000 {
             let f = transient.join(format!("run-u{i}.service"));
@@ -987,7 +994,7 @@ mod tests {
         std::fs::write(config_user.join("arcd.service"), "x").unwrap();
         std::fs::create_dir_all(config_user.join("arcd.service.d")).unwrap();
         std::thread::sleep(Duration::from_millis(300));
-        assert_eq!(count(&watch), 0, "unrelated churn: {:?}", watch.seen());
+        assert_eq!(count(&watch), settled, "unrelated churn: {:?}", watch.seen());
         assert!(!watch.seen().lost);
         // Each operation on each kind of name, in a unit folder and in the
         // transient one.

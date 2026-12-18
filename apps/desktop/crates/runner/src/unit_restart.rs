@@ -180,11 +180,20 @@ fn alone_in_unit() -> bool {
     std::fs::read_to_string(format!("/sys/fs/cgroup{}/cgroup.procs", path.trim())).is_ok_and(|procs| procs.split_whitespace().all(|p| p.parse::<u32>().ok() == Some(std::process::id())))
 }
 
-fn now_monotonic() -> u64 {
+/// The manager's clock (µs). None off Unix: the restart runs on Linux only
+/// ([`UnitRestart::start`]), and without the clock [`manager`] is None, so
+/// nothing restarts (the desktop builds this crate for Windows too).
+#[cfg(unix)]
+fn now_monotonic() -> Option<u64> {
     let mut ts: libc::timespec = unsafe { std::mem::zeroed() };
     // Safety: a valid timespec.
     unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
-    ts.tv_sec as u64 * 1_000_000 + ts.tv_nsec as u64 / 1_000
+    Some(ts.tv_sec as u64 * 1_000_000 + ts.tv_nsec as u64 / 1_000)
+}
+
+#[cfg(not(unix))]
+fn now_monotonic() -> Option<u64> {
+    None
 }
 
 fn systemctl(args: &[&str]) -> bool {
@@ -221,7 +230,7 @@ fn manager() -> Option<Manager> {
         main_pid: unit.get("MainPID")?.parse().ok()?,
         started: unit.get("ExecMainStartTimestampMonotonic")?.parse().ok()?,
         units_loaded: mgr.get("UnitsLoadTimestampMonotonic")?.parse().ok()?,
-        now: now_monotonic(),
+        now: now_monotonic()?,
     })
 }
 
