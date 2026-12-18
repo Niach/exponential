@@ -837,6 +837,19 @@ fn forwarded_issues_reach_the_agent() {
     assert_eq!(bodies(messages), expected);
 }
 
+/// #EXP-2888: a prompt row's mark is its `via`, and only a person's own
+/// row (author user, no author session) counts as one.
+#[test]
+fn a_prompt_rows_mark_is_its_via_and_whether_a_person_wrote_it() {
+    let said = WorkMessage { via: Some("voice".to_string()), ..message("pm1", "s", "1") };
+    assert_eq!(prompt_mark(&said), (Some("voice"), true));
+    let forged = WorkMessage { author_session_id: Some("child".to_string()), ..said.clone() };
+    assert_eq!(prompt_mark(&forged), (Some("voice"), false));
+    let agent = WorkMessage { author_kind: Some("agent".to_string()), ..said };
+    assert_eq!(prompt_mark(&agent), (Some("voice"), false));
+    assert_eq!(prompt_mark(&message("pm2", "s", "1")), (None, true));
+}
+
 /// #ARC-66: a message spoken on an ARC (`via: arc`) reaches the agent with
 /// the ARC skill after its words, sealed or plaintext, on a wake and a live
 /// delivery alike; an unmarked one is unchanged.

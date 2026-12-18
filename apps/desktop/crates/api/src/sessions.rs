@@ -26,6 +26,10 @@ use serde::{Deserialize, Serialize};
 use crate::error::ApiError;
 use crate::trpc::TrpcClient;
 
+/// #EXP-2888 (etalk voice.json `spokenMark.via`): the mark of a message
+/// this app heard.
+pub const VIA_VOICE: &str = "voice";
+
 /// `sessions.send` input. Every key is optional and omitted when unset; the
 /// server's rules decide which combinations are valid (a message needs
 /// `session_id` + text/attachments/`account` — an `account` on a message is
@@ -103,6 +107,10 @@ pub struct SendInput {
     /// the message's `expires_at` (`contract.meeting.retentionDays`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub meeting: Option<bool>,
+    /// #EXP-2888 (etalk voice.json SPOKEN MARK): `voice` = this app heard
+    /// the text; the device that runs the turn treats it as a spoken one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
     /// F21: the caller's stable id for this message (at most 64 chars),
     /// reused across retries: the server dedupes a send it already took
     /// (a meeting part whose answer was lost).
@@ -186,6 +194,13 @@ impl SendInput {
     /// there is none yet (set by the caller on the returned input).
     pub fn meeting(mut self) -> Self {
         self.meeting = Some(true);
+        self
+    }
+
+    /// #EXP-2888: an utterance this app heard (`via: voice`). Only a send
+    /// on the member's sign-in may say so; the server refuses any other.
+    pub fn spoken(mut self) -> Self {
+        self.via = Some(VIA_VOICE.to_string());
         self
     }
 
@@ -732,6 +747,14 @@ mod tests {
         let request = request(&captured);
         assert!(request.starts_with("POST /api/trpc/sessions.unwatch HTTP/1.1"), "{request}");
         assert!(request.ends_with(r#"{"sessionId":"s-1","ids":["w-1"]}"#), "{request}");
+    }
+
+    /// #EXP-2888: an utterance carries `via: voice`; nothing else does.
+    #[test]
+    fn an_utterance_says_it_was_spoken() {
+        let input = SendInput::message("s-1", "Hello", Vec::new()).spoken();
+        assert_eq!(serde_json::to_string(&input).unwrap(), r#"{"sessionId":"s-1","text":"Hello","via":"voice"}"#);
+        assert!(!serde_json::to_string(&SendInput::message("s-1", "Hello", Vec::new())).unwrap().contains("via"));
     }
 
     /// NEW-57: a meeting turn carries `meeting: true`; nothing else does.

@@ -599,6 +599,21 @@ pub fn voice_said(session_id: &str, message_id: &str) {
     screen_run::voice_said(session_id, message_id);
 }
 
+/// #EXP-2888 (etalk voice.json SPOKEN MARK, THE TURN'S SCREEN): the
+/// `messages` row `message_id` is handed to `session_id`'s run as a prompt;
+/// `via` = the row's synced `via`, `person` = its `author_kind` is `user`
+/// and it names no author session. Told by whoever hands rows to runs, in
+/// EVERY process (the app, the CLI daemon), before the prompt reaches the
+/// turn: a turn with an own prompt marked `voice` is a spoken one (its
+/// screen falls under "Voice may read the screen"), one marked `arc` gets
+/// the person's screen only with both permissions and never just sees. A
+/// typed row tells nothing.
+pub fn prompt_row(session_id: &str, message_id: &str, via: Option<&str>, person: bool) {
+    if let Some(mark) = screen_run::Mark::of(via, person) {
+        screen_run::row_marked(session_id, message_id, mark);
+    }
+}
+
 /// #EXP-2818: this process's voice pipeline is about to send an utterance
 /// to `session_id` (`None` = the server makes the conversation): told at
 /// SEND time, before any row exists, because only the pipeline knows that

@@ -383,7 +383,79 @@ pub(crate) fn voice_ended(session: Option<&str>) -> Vec<String> {
 /// waited for a turn of it.
 pub(crate) fn voice_forget(session: &str) {
     VOICES.lock().unwrap_or_else(|p| p.into_inner()).remove(session);
+    ROW_MARKS.lock().unwrap_or_else(|p| p.into_inner()).remove(session);
     sending().retain(|sent| sent.session.as_deref() != Some(session));
+}
+
+/// #EXP-2888 (etalk voice.json SPOKEN MARK): the mark a prompt's `messages`
+/// row carries in its synced `via`, so the device that runs the turn knows
+/// in ANY process how the prompt came. Ordered: the strictest of a turn's
+/// own prompts decides ([`Mark::max`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Mark {
+    /// `voice`: the member's own app heard it. Counted only on a person's
+    /// row (the server stores it for the member's sign-in alone).
+    Voice,
+    /// `arc`: said on an ARC. It comes over MCP, so an agent can forge it:
+    /// it only ever takes the screen away (both permissions, never the
+    /// see-only registration).
+    Arc,
+}
+
+/// The row's `via` values (`MESSAGE_VIA`).
+pub(crate) const VIA_VOICE: &str = "voice";
+pub(crate) const VIA_ARC: &str = "arc";
+
+impl Mark {
+    /// The mark of a row: `person` = its `author_kind` is `user` and it
+    /// names no author session. `None` = a typed one.
+    pub(crate) fn of(via: Option<&str>, person: bool) -> Option<Mark> {
+        match via {
+            Some(VIA_ARC) => Some(Mark::Arc),
+            Some(VIA_VOICE) if person => Some(Mark::Voice),
+            _ => None,
+        }
+    }
+}
+
+/// Per session, the marked rows handed to its run that no turn took yet:
+/// (row, mark, when).
+static ROW_MARKS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, std::collections::VecDeque<(String, Mark, std::time::Instant)>>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// [`crate::prompt_row`]: `row` of `session` is handed to its run.
+pub(crate) fn row_marked(session: &str, row: &str, mark: Mark) {
+    let mut marks = ROW_MARKS.lock().unwrap_or_else(|p| p.into_inner());
+    let rows = marks.entry(session.to_string()).or_default();
+    if rows.iter().any(|(known, ..)| known == row) {
+        return;
+    }
+    if rows.len() >= UTTERANCES_KEPT {
+        rows.pop_front();
+    }
+    rows.push_back((row.to_string(), mark, std::time::Instant::now()));
+}
+
+/// A prompt of the person's own went into `session`'s turn: the mark it
+/// brings. Its `row`'s, taken; a prompt WITHOUT a row (a run's first
+/// message, a steer) takes the strictest of the marked rows handed within
+/// [`SENDING_WAITS`] that no turn took (it is one of them, and nobody can
+/// tell which). `None` = typed.
+pub(crate) fn row_mark_take(session: &str, row: Option<&str>) -> Option<Mark> {
+    let mut marks = ROW_MARKS.lock().unwrap_or_else(|p| p.into_inner());
+    let rows = marks.get_mut(session)?;
+    match row {
+        Some(row) => {
+            let at = rows.iter().position(|(known, ..)| known == row)?;
+            rows.remove(at).map(|(_, mark, _)| mark)
+        }
+        None => {
+            let fresh = |at: &std::time::Instant| at.elapsed() < SENDING_WAITS;
+            let mark = rows.iter().filter(|(_, _, at)| fresh(at)).map(|(_, mark, _)| *mark).max();
+            rows.retain(|(_, _, at)| !fresh(at));
+            mark
+        }
+    }
 }
 
 /// #EXP-2818: what a run registered under [`Permission::VoiceScreenRead`]
@@ -553,7 +625,14 @@ pub(crate) mod tests {
             self.registered.lock().unwrap().push((session.to_string(), run.to_string()));
             self.permissions.lock().unwrap().push(permission);
             let mut answers = self.answers.lock().unwrap();
-            if answers.is_empty() { Answer::Allowed } else { answers.remove(0) }
+            if !answers.is_empty() {
+                return answers.remove(0);
+            }
+            // A permission the test set to anything but allowed is refused.
+            match self.permitted.lock().unwrap().get(&permission) {
+                Some(Verdict::Allowed) | None => Answer::Allowed,
+                Some(_) => Answer::NotAllowed,
+            }
         }
 
         /// The desktop's chain, in its order: the root pinned at the

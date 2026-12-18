@@ -160,19 +160,24 @@ to your Assistant it may read your screen; anything the microphone hears can
 start that"), asked once and withdrawn in Settings. Nothing is asked in a
 turn. It lets a spoken turn SEE the screen, never control it.
 
-**Known gap, until the server marks voice-made rows (#EXP-2888; required
-before any release that offers the switch).** Whether a prompt was spoken is
-known only to the process that heard the microphone. Where the turn runs in
-another process (the background service as the host, another device on the
-same machine, a wake turn dialled to the agent's own desktop) the utterance is
-an ordinary row there and its turn is a typed one, under Computer use alone.
-The switch does not bind there yet.
+**The spoken mark (#EXP-2888).** The app that hears an utterance sends it
+with `via: voice`, and the row carries that in its synced `via` (etalk
+`voice.json` SPOKEN MARK; the server stores it only for a send on the member's
+sign-in, never for a key). Whoever hands rows to runs tells the host each
+row's mark (`epilot::prompt_row`), so every process that runs the turn knows
+it was spoken: the app, the background service, another device, a wake turn
+dialled to the agent's own desktop. With the switch off nothing said reaches
+the screen, whatever Computer use says. What the hearing process knows besides
+(the table's send-time mark, Mute) stays for a prompt that reaches its turn
+without a row and for the time before a row is learned.
 
 | Question | Answer |
 | --- | --- |
 | Which sessions | The member's private voice conversation with their Assistant and a call's own session of it, from the launch brief (`voice_policy` or `call`, the row not shared), for the tree the launch row names. Not tied to Screen memory: it holds with Screen memory off and in the background service. |
 | Which turn is a spoken one | A turn of the screen-memory reader (or of its call's session) in which a prompt of the person's own is the very `messages` row an utterance of this device's microphone was stored as. |
 | A prompt without a row | The message that starts the conversation's run and a steer reach the host without their `messages` row. Such a prompt is a spoken one if and only if this app's voice pipeline has an utterance waiting for a turn of that session: the pipeline says so when it SENDS (`epilot::voice_sending`, then `voice_said` or `voice_unsent`), and the utterance waits until a turn takes it, at most 120 s. With none waiting it was typed. While a send is in flight, a turn whose row is not known yet is spoken too. |
+| A row that carries the mark | A turn with an own prompt whose row is `via: voice`, written by a person (`author_kind` user, no author session), is a spoken one in any process and for any session. The strictest mark among ALL the turn's own prompts, opener and steers, decides (`voice.json` `screenCases`, replayed by `the_turns_screen_follows_the_strictest_mark_of_its_own_prompts`). A call's session whose microphone is another desk's gets no screen. |
+| Said on an ARC | A turn with an own prompt whose row is `via: arc` gets the person's screen only with BOTH `voiceScreenRead` and Computer use, and then acts as a typed turn does. It never gets the see-only registration: `arc` is set over MCP, so an agent can forge it, and under this rule a forged mark can only take the screen away. |
 | Which is a typed one | Every turn with no spoken prompt in it: a typed message, an answered card, a message sent with the person's key, a typed first message, a typed steer, a turn only a wake opened. Typing never needs this permission: Computer use alone. |
 | Once spoken, always spoken | What comes into a spoken turn afterwards (a teammate's message, a steer, a typed message) never makes it a typed turn. |
 | Mute | A safeguard, never an upgrade. When listening ends while a spoken turn runs (Mute, voice off or moved, sign-out, a call taking the microphone, the call's end, a call that is not on this desk) the turn gets the person's screen no more until it ends: every call is refused, the registration it held ends at the desktop, nothing is registered in its place, talking again does not open it. |
@@ -191,14 +196,15 @@ Its limits:
   microphone. A program that holds the app's root grant can register a run
   under `voiceScreenRead` as the app does; it gets capture only, and only
   while the person's switch is on.
-- **A dialled wake turn is not covered** (#EXP-2888). The wake word heard on
-  one device and the turn run by the agent's own desktop: there the utterance
-  is an ordinary `messages` row, because a row does not say that a microphone
-  produced it. That desktop treats the turn as a typed one, under its
-  Computer use. Closing it needs the server to mark such rows.
-- **Another process's utterance** (the known gap above). What a process
-  other than the turn's host heard has neither its marks nor its waiting
-  utterance in the host's process: its turn is typed there.
+- **A program running as you.** A program running as you outside an agent
+  space can mark a message as spoken with your sign-in; with Voice may read
+  the screen on it can then see your screen; agent spaces cannot.
+- **An older server.** A server from before the mark refuses `via: voice`;
+  the app then sends the utterance without it, and only the process that
+  heard it treats the turn as spoken.
+- **A first message folded into the brief.** A marked row counts when it is
+  handed to a run as a message. A run whose first prompt is the server's
+  brief has no row for it; there only the hearing process knows.
 - **120 seconds.** A run that starts later than that after its spoken first
   message gets it as a typed one. A voice send hanging past 120 s: a turn
   that registers before the row arrives is typed until the row is recorded.

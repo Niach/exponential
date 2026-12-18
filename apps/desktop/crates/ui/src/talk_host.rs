@@ -227,6 +227,12 @@ fn refused(err: &api::ApiError) -> bool {
     matches!(err, api::ApiError::Http { status, .. } if (400..500).contains(status) && !matches!(*status, 401 | 408 | 429))
 }
 
+/// #EXP-2888: the server refused the send's `via` as a value it does not
+/// know (an older server's input check names the field).
+fn mark_unknown(err: &api::ApiError) -> bool {
+    matches!(err, api::ApiError::Http { status: 400, .. }) && err.to_string().contains("via")
+}
+
 /// `settled` = the send's tree was known here (an unsynced one's 400 may be
 /// its lookup failing: the next send decides).
 fn send_error(err: api::ApiError, settled: bool) -> SendError {
@@ -243,6 +249,11 @@ fn send_input(outgoing: Outgoing) -> api::sessions::SendInput {
     };
     if outgoing.meeting {
         input = input.meeting();
+    } else {
+        // #EXP-2888: what this app heard is marked as spoken, so whichever
+        // device runs the turn knows (a meeting's transcript is no prompt
+        // of the member's own voice).
+        input = input.spoken();
     }
     if outgoing.client_message_id.is_some() {
         input.client_message_id = outgoing.client_message_id;
@@ -621,6 +632,17 @@ impl TalkHost for ExponentialHost {
         let settled = !matches!(plan.target, crate::sealing::SealTarget::Unsynced(_));
         Some(Box::new(move || {
             crate::sealing::send_blocking(&trpc, &input, &plan)
+                .or_else(|err| {
+                    // #EXP-2888: a server from before the mark refuses the
+                    // value: the utterance goes without it (this process
+                    // still knows it was spoken).
+                    if input.via.is_none() || !mark_unknown(&err) {
+                        return Err(err);
+                    }
+                    log::info!("[voice] the server does not know the spoken mark ({err}): sent without it");
+                    let plain = api::sessions::SendInput { via: None, ..input.clone() };
+                    crate::sealing::send_blocking(&trpc, &plain, &plan)
+                })
                 .map(|output| Sent { session_id: output.session_id, message_id: output.message_id })
                 .map_err(|err| send_error(err, settled))
         }))
@@ -960,6 +982,13 @@ mod tests {
         assert_eq!(json["meeting"], true);
         let plain = serde_json::to_value(send_input(Outgoing { target, meeting: false, client_message_id: None })).unwrap();
         assert!(plain.get("clientMessageId").is_none());
-        assert_eq!(plain, serde_json::to_value(api::sessions::SendInput::message("s1", "hi", Vec::new())).unwrap());
+        // #EXP-2888: an utterance is marked as spoken; a meeting's part never.
+        assert!(json.get("via").is_none());
+        assert_eq!(plain, serde_json::to_value(api::sessions::SendInput::message("s1", "hi", Vec::new()).spoken()).unwrap());
+        assert_eq!(plain["via"], "voice");
+        // An older server's refusal of the value is the one error retried without it.
+        assert!(mark_unknown(&api::ApiError::Http { status: 400, message: r#"[{"path":["via"],"message":"Invalid option"}]"#.into() }));
+        assert!(!mark_unknown(&api::ApiError::Http { status: 400, message: "Only the app that heard it marks a message as spoken".into() }));
+        assert!(!mark_unknown(&api::ApiError::Http { status: 403, message: "via".into() }));
     }
 }

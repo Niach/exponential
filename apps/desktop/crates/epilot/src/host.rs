@@ -676,6 +676,10 @@ pub(crate) struct Hosts {
     /// turn's end whatever comes after it: such a turn never turns into a
     /// typed one.
     said: Mutex<HashMap<String, (Option<String>, u64)>>,
+    /// #EXP-2888: per session, the strictest mark the rows of its running
+    /// turn's own prompts carry ([`screen_run::Mark`], from the server's
+    /// `via`, known in any process); gone at the turn's end.
+    marked: Mutex<HashMap<String, screen_run::Mark>>,
     /// A test's Work screen pick (`Some(None)` = Auto), instead of the
     /// process's.
     #[cfg(test)]
@@ -882,6 +886,7 @@ impl Hosts {
         self.openers.lock().unwrap().remove(session_id);
         self.rows.lock().unwrap().remove(session_id);
         self.said.lock().unwrap().remove(session_id);
+        self.marked.lock().unwrap().remove(session_id);
     }
 
     /// #EXP-2804: a prompt went into the session's turn, written by `opener`.
@@ -902,6 +907,12 @@ impl Hosts {
             drop(rows);
             self.said_unseen(session_id, message_id);
             self.said_now(session_id);
+            // #EXP-2888: what the row itself says, whoever heard it.
+            if let Some(mark) = screen_run::row_mark_take(session_id, message_id) {
+                let mut marked = self.marked.lock().unwrap();
+                let now = marked.get(session_id).map_or(mark, |was| (*was).max(mark));
+                marked.insert(session_id.to_string(), now);
+            }
         }
         let mut openers = self.openers.lock().unwrap();
         let now = openers.get(session_id).map_or(opener, |was| was.and(opener));
@@ -939,6 +950,7 @@ impl Hosts {
         self.openers.lock().unwrap().clear();
         self.rows.lock().unwrap().clear();
         self.said.lock().unwrap().clear();
+        self.marked.lock().unwrap().clear();
         // The readers' spoken marks close with the switch.
         let readers: Vec<String> = self.remembers.lock().unwrap().keys().cloned().collect();
         for session_id in readers {
@@ -1067,7 +1079,16 @@ impl Hosts {
     /// mark closed or gone): the turn gets the person's screen no more.
     fn spoken(&self, session_id: &str) -> Spoken {
         self.said_now(session_id);
-        let Some((row, since)) = self.said.lock().unwrap().get(session_id).cloned() else { return Spoken::No };
+        let Some((row, since)) = self.said.lock().unwrap().get(session_id).cloned() else {
+            // #EXP-2888: nothing of it was heard in this process, and a row
+            // of it carries the server's mark: spoken all the same. A
+            // call's session only while this desk's microphone holds it.
+            if self.marked.lock().unwrap().get(session_id).is_none() {
+                return Spoken::No;
+            }
+            let elsewhere = screen_run::talker(session_id) == Some(true) && !screen_run::call_is_here(session_id);
+            return if elsewhere { Spoken::Over } else { Spoken::Yes };
+        };
         let talking = row.is_none_or(|row| screen_run::voice_mark(session_id, &row) == Some(true)) && since == screen_run::voice_ends(session_id);
         // A call's session: only while this desk's microphone holds the call.
         let here = match screen_run::talker(session_id) {
@@ -1111,13 +1132,17 @@ impl Hosts {
             Spoken::Yes => true,
             Spoken::Over => return self.unregister(session_id, Answer::VoiceOver),
         };
-        if spoken {
+        // #EXP-2888: a prompt said on an ARC: both permissions, and never
+        // the see-only registration (its mark can be forged over MCP, so it
+        // may only take the screen away).
+        let arc = self.marked.lock().unwrap().get(session_id) == Some(&screen_run::Mark::Arc);
+        if spoken || arc {
             match self.voice_holds(session_id) {
                 Answer::Allowed => {}
                 refused => return self.unregister(session_id, refused),
             }
         }
-        let sees_only = spoken && tool.is_none_or(|tool| screen_run::VOICE_TOOLS.contains(&tool));
+        let sees_only = spoken && !arc && tool.is_none_or(|tool| screen_run::VOICE_TOOLS.contains(&tool));
         let outgrown = {
             let mut screens = self.screens.lock().unwrap();
             let run = self.screen(&mut screens, session_id);
@@ -2632,6 +2657,98 @@ mod tests {
 
     fn permissions(fake: &crate::screen_run::tests::FakeConfirm) -> Vec<Permission> {
         fake.permissions.lock().unwrap().clone()
+    }
+
+    /// #EXP-2888: etalk voice.json `spokenMark.screenCases` (THE TURN'S
+    /// SCREEN), with ALL the turn's own prompts, opener and steers: what the
+    /// turn may do on the person's screen follows the strictest mark among
+    /// them and the two permissions. No utterance is heard in this process:
+    /// the rows' marks alone decide, as in the CLI daemon.
+    #[test]
+    fn the_turns_screen_follows_the_strictest_mark_of_its_own_prompts() {
+        use screen_run::Opener;
+        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../../../../packages/etalk/fixtures/voice.json")).unwrap();
+        let mark = &fixture["spokenMark"];
+        assert_eq!(mark["via"], screen_run::VIA_VOICE);
+        let cases = mark["screenCases"].as_array().unwrap();
+        assert!(cases.len() >= 20);
+        for (n, case) in cases.iter().enumerate() {
+            let session = format!("screen-case-{n}");
+            let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(Vec::new()));
+            let verdict = |on: &serde_json::Value| if on.as_bool().unwrap() { Verdict::Allowed } else { Verdict::NotAllowed };
+            fake.permit(Permission::VoiceScreenRead, verdict(&case["voice"]));
+            fake.permit(Permission::ComputerUse, verdict(&case["computerUse"]));
+            hosts.admit(&session, Target::Person);
+            screen_run::set_root(&session, &session);
+            hosts.turn_started(&session);
+            for (at, prompt) in case["prompts"].as_array().unwrap().iter().enumerate() {
+                let row = format!("{session}-{at}");
+                crate::prompt_row(&session, &row, prompt["via"].as_str(), prompt["person"].as_bool().unwrap());
+                hosts.turn_prompt_of(&session, Opener::Own, Some(&row));
+            }
+            let sees = hosts.person_gate(&session, "screenshot").is_none();
+            let acts = hosts.person_gate(&session, "left_click").is_none();
+            let screen = if acts { "acts" } else if sees { "sees" } else { "none" };
+            assert_eq!(screen, case["screen"].as_str().unwrap(), "{}", case["name"]);
+            if screen == "sees" {
+                assert_eq!(permissions(&fake).first(), Some(&Permission::VoiceScreenRead), "{}", case["name"]);
+            }
+            // An ARC turn never gets the see-only registration.
+            if case["prompts"].as_array().unwrap().iter().any(|p| p["via"] == screen_run::VIA_ARC) {
+                assert!(!permissions(&fake).contains(&Permission::VoiceScreenRead), "{}", case["name"]);
+            }
+            hosts.turn_ended(&session);
+            screen_run::voice_forget(&session);
+        }
+    }
+
+    /// #EXP-2888: a prompt that reaches the turn WITHOUT its row (a run's
+    /// first message) takes the mark of the row just handed to the run; the
+    /// next turn is a typed one again; a call's session whose microphone
+    /// is another desk's gets no screen from a marked row.
+    #[test]
+    fn a_marked_row_makes_the_turn_spoken_in_a_process_that_heard_nothing() {
+        use screen_run::Opener;
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(Vec::new()));
+        fake.permit(Permission::VoiceScreenRead, Verdict::NotAllowed);
+        fake.permit(Permission::ComputerUse, Verdict::Allowed);
+        hosts.admit("mark-a", Target::Person);
+        screen_run::set_root("mark-a", "mark-a");
+        crate::prompt_row("mark-a", "mark-a-1", Some("voice"), true);
+        hosts.turn_started("mark-a");
+        hosts.turn_prompt_of("mark-a", Opener::Own, None);
+        assert_eq!(hosts.spoken("mark-a"), Spoken::Yes);
+        assert!(hosts.person_gate("mark-a", "left_click").is_some(), "voice off: Computer use gives a spoken turn nothing");
+        assert!(permissions(&fake).is_empty());
+        hosts.turn_ended("mark-a");
+        // The mark went with its turn: typing works under Computer use.
+        hosts.turn_started("mark-a");
+        hosts.turn_prompt_of("mark-a", Opener::Own, None);
+        assert_eq!(hosts.spoken("mark-a"), Spoken::No);
+        assert!(hosts.person_gate("mark-a", "left_click").is_none());
+        assert_eq!(permissions(&fake), [Permission::ComputerUse]);
+        hosts.turn_ended("mark-a");
+        // A row that is not the person's own tells nothing.
+        crate::prompt_row("mark-a", "mark-a-2", Some("voice"), false);
+        hosts.turn_started("mark-a");
+        hosts.turn_prompt_of("mark-a", Opener::Own, Some("mark-a-2"));
+        assert_eq!(hosts.spoken("mark-a"), Spoken::No);
+        hosts.turn_ended("mark-a");
+        screen_run::voice_forget("mark-a");
+
+        // A call's session: only while this desk's microphone holds it.
+        fake.permit(Permission::VoiceScreenRead, Verdict::Allowed);
+        hosts.admit("mark-call", Target::Person);
+        screen_run::set_root("mark-call", "mark-call");
+        screen_run::set_talker("mark-call", Some(true));
+        crate::prompt_row("mark-call", "mark-call-1", Some("voice"), true);
+        hosts.turn_started("mark-call");
+        hosts.turn_prompt_of("mark-call", Opener::Own, Some("mark-call-1"));
+        assert_eq!(hosts.spoken("mark-call"), Spoken::Over);
+        assert!(hosts.person_gate("mark-call", "screenshot").is_some());
+        hosts.turn_ended("mark-call");
+        screen_run::set_talker("mark-call", None);
+        screen_run::voice_forget("mark-call");
     }
 
     /// #EXP-2818 (decided): "Voice may read the screen" = a spoken turn

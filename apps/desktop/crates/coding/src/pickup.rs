@@ -3239,6 +3239,14 @@ pub fn deliver_messages(
     deliver(session_id, None, rows, deps)
 }
 
+/// #EXP-2888 (etalk voice.json THE TURN'S SCREEN): a prompt row's mark
+/// and whether it is a PERSON's row (`author_kind` user, no author
+/// session): only such a row's `voice` counts.
+pub(crate) fn prompt_mark(message: &WorkMessage) -> (Option<&str>, bool) {
+    let person = message.author_kind.as_deref() == Some("user") && message.author_session_id.as_deref().is_none_or(str::is_empty);
+    (message.via.as_deref(), person)
+}
+
 /// [`deliver_messages`] for a [`PickupAction::Resume`]: the row is known, so
 /// its CURRENT pickers (model, effort, computer use) drive the resume, and a
 /// session with no run record left here (a purged record) starts afresh
@@ -3380,6 +3388,12 @@ fn deliver(
         .filter(|m| m.session_id == session_id && (is_pending_input(m) || is_answered_tool_card(m)))
         .collect();
     pending.sort_by(|a, b| message_order(a, b));
+    // #EXP-2888: how each prompt came (the row's `via`), told before it
+    // reaches a turn: its screen follows the strictest mark in it.
+    for message in &pending {
+        let (via, person) = prompt_mark(message);
+        crate::computer::prompt_row(session_id, &message.id, via, person);
+    }
     deps.live.settle_handed(rows);
 
     // #FEED-336: an engine on its way out (an idle release, a kill the plan
