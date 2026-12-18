@@ -199,16 +199,23 @@ impl Ede {
     /// any chat of this login is. Never asks.
     pub fn screen_run_holds(&self, conn: u64, session: &SessionId, root: &SessionId, permission: Permission) -> ede_protocol::RunHolds {
         use ede_protocol::HoldReason;
-        let capturer = session.as_str() == ede_protocol::CAPTURER && root.as_str() == ede_protocol::CAPTURER;
+        // A registration counts for the process that made it, on any of its
+        // connections (the app checks on a fresh one).
+        let peer = |c: u64| self.ipc.conn_peer(c).map(|p| (p.pid, p.start));
+        let same_process = |a: u64, b: u64| a == b || matches!((peer(a), peer(b)), (Some(x), Some(y)) if x == y);
+        // The app's own capturer: the two reads only (the reader).
+        let capturer = session.as_str() == ede_protocol::CAPTURER && root.as_str() == ede_protocol::CAPTURER && permission != Permission::ComputerUse;
         let verdict = if capturer {
             match self.ipc.conn_peer(conn).map(|p| (p.pid, p.start)) {
                 None => Err(screen_run::NOT_ALLOWED),
                 Some(_) if self.is_locked() => Err(screen_run::LOCKED),
+                // Agent space only: nothing kept, nothing read.
+                Some(_) if self.screen_run.space_only => Err(screen_run::SPACE_ONLY),
                 Some(_) if self.ipc.consent.grants.any_held(permission) => Err(screen_run::TAKEN_BACK),
                 Some((pid, start)) if self.ipc.consent.holds(pid, start, permission) || self.held_for_tests(pid, start, permission) => Ok(()),
                 Some(_) => Err(screen_run::NOT_ALLOWED),
             }
-        } else if permission == Permission::ComputerUse && !self.screen_run.registered.iter().any(|y| &y.session == session && y.conn == conn) {
+        } else if permission == Permission::ComputerUse && !self.screen_run.registered.iter().any(|y| &y.session == session && same_process(y.conn, conn)) {
             Err(screen_run::NOT_ALLOWED)
         } else {
             self.screen_use_verdict(conn, session, Some(root), permission)
@@ -254,6 +261,9 @@ impl Ede {
         let verdict = if permission == Permission::ScreenMemoryRead {
             // Screen memory reads its store, never the live screen.
             Err(screen_run::NOT_REGISTRABLE)
+        } else if session.as_str() == ede_protocol::CAPTURER || root.as_ref().is_some_and(|r| r.as_str() == ede_protocol::CAPTURER) {
+            // The reader: the app's own capturer is no chat and no run.
+            Err(screen_run::BAD_ROOT)
         } else if self.screen_run.registered.iter().any(|y| y.session == session && y.permission != permission) {
             // A run's permission is fixed: a seeing run never becomes a
             // controlling one (nor back) without ending first.

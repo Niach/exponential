@@ -669,6 +669,51 @@ pub fn written_code(smaps: &str) -> Option<String> {
     None
 }
 
+/// The file-backed executable mappings of process `pid` now (none when
+/// its mappings cannot be read).
+pub fn exec_mappings_of(pid: u32) -> std::collections::HashSet<(PathBuf, u64)> {
+    std::fs::read_to_string(format!("/proc/{pid}/maps")).map(|maps| executable_mappings(&maps).into_iter().map(|m| (m.path, m.inode)).collect()).unwrap_or_default()
+}
+
+/// #EDE-327 (the reader's 6): what process `pid` maps now that its
+/// examination did not see: a writable and executable mapping, or an
+/// executable file mapping that is neither its executable (`exe_inode`),
+/// a root-owned file (or a deleted one in a root directory: an upgrade),
+/// nor one it mapped when it was examined (`known`). Why, if so.
+pub fn mapped_since(pid: u32, exe_inode: Option<u64>, known: &std::collections::HashSet<(PathBuf, u64)>) -> Option<String> {
+    let Ok(maps) = std::fs::read_to_string(format!("/proc/{pid}/maps")) else { return Some("its mappings cannot be read".into()) };
+    mapped_since_in(&maps, exe_inode, known, |path, inode| crate::peer::root_owned(path).is_some_and(|(_, ino)| ino == inode))
+}
+
+/// [`mapped_since`] over a `maps` text, `roots` telling a root-owned file.
+pub fn mapped_since_in(maps: &str, exe_inode: Option<u64>, known: &std::collections::HashSet<(PathBuf, u64)>, roots: impl Fn(&Path, u64) -> bool) -> Option<String> {
+    for line in maps.lines() {
+        let perms = line.split(' ').nth(1).unwrap_or_default().as_bytes();
+        if perms.get(1) == Some(&b'w') && perms.get(2) == Some(&b'x') {
+            return Some(format!("it has a writable and executable mapping ({})", line.split(' ').next().unwrap_or_default()));
+        }
+    }
+    for Mapping { inode, path } in executable_mappings(maps) {
+        if Some(inode) == exe_inode || known.contains(&(path.clone(), inode)) {
+            continue;
+        }
+        if path.to_str().is_none_or(|p| p.starts_with("/memfd:") || p.starts_with("/SYSV")) {
+            return Some(format!("it maps {}, which is nobody's file", path.display()));
+        }
+        if let Some(gone) = path.to_str().and_then(|p| p.strip_suffix(" (deleted)")) {
+            if Path::new(gone).parent().is_some_and(root_owned_dir) {
+                continue;
+            }
+            return Some(format!("it maps {} (deleted)", Path::new(gone).display()));
+        }
+        if roots(&path, inode) {
+            continue;
+        }
+        return Some(format!("it mapped {} after it was examined", path.display()));
+    }
+    None
+}
+
 /// #EDE-327 (review T2): `kernel.yama.ptrace_scope`, 0 when there is no
 /// Yama (any process of the person may attach to any other of theirs).
 pub fn ptrace_scope(path: &Path) -> u32 {
@@ -775,6 +820,25 @@ mod tests {
         assert!(relro_writable(smaps, unreadable).unwrap().contains("cannot be checked"));
         let updated: RelroOf = |_, _, _| None;
         assert_eq!(relro_writable(&opened, updated), None, "a file root replaced is not read");
+    }
+
+    #[test]
+    fn a_mapping_the_examination_did_not_see_is_refused() {
+        let known: std::collections::HashSet<(PathBuf, u64)> = [(PathBuf::from("/home/p/.local/lib/libk.so"), 7)].into_iter().collect();
+        let roots = |path: &Path, _| path.starts_with("/usr");
+        let base = "55d0b000-55d0c000 r-xp 00001000 fd:01 1234 /home/p/.local/bin/exponential\n\
+                    7f00-7f01 r-xp 00000000 fd:01 55 /usr/lib/libc.so.6\n\
+                    7f02-7f03 r-xp 00000000 fd:01 7 /home/p/.local/lib/libk.so\n\
+                    7f04-7f05 rw-p 00000000 00:00 0 \n";
+        assert_eq!(mapped_since_in(base, Some(1234), &known, roots), None);
+        let new_lib = format!("{base}7f06-7f07 r-xp 00000000 fd:01 9 /home/p/evil.so\n");
+        assert!(mapped_since_in(&new_lib, Some(1234), &known, roots).unwrap().contains("after it was examined"));
+        let rwx = format!("{base}7f08-7f09 rwxp 00000000 00:00 0 \n");
+        assert!(mapped_since_in(&rwx, Some(1234), &known, roots).unwrap().contains("writable and executable"));
+        let memfd = format!("{base}7f0a-7f0b r-xp 00000000 00:01 3 /memfd:x (deleted)\n");
+        assert!(mapped_since_in(&memfd, Some(1234), &known, roots).unwrap().contains("nobody's"));
+        let swapped = base.replace(" 7 /home/p/.local/lib/libk.so", " 8 /home/p/.local/lib/libk.so");
+        assert!(mapped_since_in(&swapped, Some(1234), &known, roots).is_some(), "another file at a known path");
     }
 
     #[test]

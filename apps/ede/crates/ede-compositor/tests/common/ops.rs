@@ -70,7 +70,6 @@ pub fn requests(window: &WindowId) -> Vec<Request> {
         Request::ParkSession { session: None, parked: None },
         Request::ScreenPermission {},
         Request::ScreenPermissionSwitch { app: "exponential-cli:0123456789abcdef0123456789abcdef".into(), permission: ede_protocol::Permission::ComputerUse, on: false },
-        Request::ScreenAllowAgain { root: SessionId::new("root-1").unwrap() },
         Request::ScreenRunHolds { session: SessionId::new("run-1").unwrap(), root: SessionId::new("root-1").unwrap(), permission: ede_protocol::Permission::ScreenMemoryRead },
         Request::ListSpaces,
         Request::Launch { argv: vec!["true".into()], env: Default::default(), cwd: None },
@@ -81,7 +80,7 @@ pub fn requests(window: &WindowId) -> Vec<Request> {
         Request::PickRegion { mode: ede_protocol::PickMode::Area },
     ];
     let ops: std::collections::HashSet<std::mem::Discriminant<Request>> = all.iter().map(every).collect();
-    assert_eq!(ops.len(), 65, "one request per op at least");
+    assert_eq!(ops.len(), 64, "one request per op at least");
     all
 }
 
@@ -92,7 +91,7 @@ pub fn every(request: &Request) -> std::mem::Discriminant<Request> {
         Request::ReleaseInput | Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::ListWorkspaces | Request::SwitchWorkspace { .. } => {}
         Request::MoveToWorkspace { .. } | Request::SetOutput { .. } | Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello => {}
         Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } | Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } => {}
-        Request::ClipboardText | Request::LaunchToken | Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ScreenPermission { .. } | Request::ScreenPermissionSwitch { .. } | Request::ScreenAllowAgain { .. } | Request::ScreenRunHolds { .. } | Request::ListSpaces | Request::Launch { .. } => {}
+        Request::ClipboardText | Request::LaunchToken | Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ScreenPermission { .. } | Request::ScreenPermissionSwitch { .. } | Request::ScreenRunHolds { .. } | Request::ListSpaces | Request::Launch { .. } => {}
         Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::SpaceBusy | Request::SpaceAccessibility | Request::PickRegion { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => {}
         Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => {}

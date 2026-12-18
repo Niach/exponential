@@ -97,6 +97,14 @@ pub struct Ipc {
     /// seat's compositor only: `consent.grants.service`).
     grants_client: Option<crate::grants::Client>,
     grants_loader: crate::grants::Loader,
+    /// The last DRM master and activity the loader saw (a retry asks with
+    /// them).
+    grants_seat: (bool, bool),
+    /// Failed reads in a row (the next retry waits longer).
+    grants_read_failures: u32,
+    /// Settings' switch-offs waiting for the service to keep them: the
+    /// shell's reply goes once it did (or failed to).
+    grants_off_waiting: Vec<(ede_grants::App, ede_grants::Permission, u64, u64)>,
 }
 
 /// #EDE-172 (P5'): what the gate hears on the loop.
@@ -1345,32 +1353,23 @@ impl Ede {
                     return Err(fail(ErrorCode::Forbidden, "the screen permission is the person's, in the shell's Settings"));
                 }
                 let app = ede_grants::App::new(&app).map_err(|_| fail(ErrorCode::Invalid, "not an app id"))?;
+                let grants = &self.ipc.consent.grants;
+                if !grants.service || !grants.loaded {
+                    return Err(fail(ErrorCode::Unavailable, "the person's answers are not kept on this desktop (no grants service, or not read yet)"));
+                }
+                // The reader's 5: the switch is only for an app the person
+                // was asked about, named as it was then.
+                if grants.state(&app, permission).is_none() {
+                    return Err(fail(ErrorCode::Invalid, "the person was never asked about this app"));
+                }
                 if !on {
                     self.screen_permission_off(&app, permission);
-                    return json(serde_json::to_value(ede_protocol::SwitchAnswer { allowed: false }).unwrap());
+                    // Replied once the service kept it (the reader's 4).
+                    self.ipc.grants_off_waiting.push((app, crate::grants::to_grants(permission), id, call_id));
+                    return Ok(None);
                 }
                 let Some(asking) = self.ipc.consent.switch_asking(&app, permission) else {
-                    return Err(fail(ErrorCode::Unavailable, "the person's answers are not kept on this desktop (no grants service yet)"));
-                };
-                self.ipc.consent.waiting.push_back(Waiter { conn: id, call: call_id, pid: 0, start: 0, asking });
-                self.consent_ask_next();
-                Ok(None)
-            }
-            // #EDE-327 (piece B): "Allow again" after a Stop, sealed.
-            Request::ScreenAllowAgain { root } => {
-                if principal != Principal::Root || grant.session_id.as_str() != ROOT_SESSION || !self.ipc_is_shell(id) {
-                    return Err(fail(ErrorCode::Forbidden, "the screen permission is the person's, in the shell's Settings"));
-                }
-                ede_grants::Root::new(root.as_str()).map_err(|_| fail(ErrorCode::Invalid, "not a root"))?;
-                let asking = crate::consent::Asking {
-                    key: Key::AllowAgain(root.as_str().to_string()),
-                    title: "Allow this chat to use your screen again?".into(),
-                    body: "You stopped it. It can see and control your screen again until you stop it.".into(),
-                    grants: Principal::ComputerUse,
-                    file: None,
-                    hash: None,
-                    unsigned: false,
-                    app: None,
+                    return Err(fail(ErrorCode::Invalid, "the person was never asked about this app"));
                 };
                 self.ipc.consent.waiting.push_back(Waiter { conn: id, call: call_id, pid: 0, start: 0, asking });
                 self.consent_ask_next();
@@ -1637,10 +1636,13 @@ impl Ede {
 
     /// #EDE-327 (piece B): the person allowed the chat with root `root`
     /// again after a Stop: its holds released, its tree no longer taken
-    /// back.
+    /// back. The one way back is the tray's sealed "Allow again" element
+    /// (e17b299a, #EDE-340), whose press on the real seat calls this; no op
+    /// reaches it. Until that lands, a logout clears the login's holds.
     pub fn screen_allow_again(&mut self, root: &str) {
         let Ok(held) = ede_grants::Root::new(root) else { return };
         self.ipc.consent.allow_again(&held);
+        self.grants_flush();
         let Ok(root) = SessionId::new(root) else { return };
         let tree: Vec<SessionId> = self.screen_run.roots.iter().filter(|(_, r)| **r == root).map(|(s, _)| s.clone()).collect();
         self.screen_run.taken_back.remove(&root);
@@ -1672,6 +1674,10 @@ impl Ede {
         if self.ipc.consent.reread() {
             self.screen_withdrawn();
         }
+        // The reader's 3: a change in the directory (the helper marks every
+        // change it makes, `<uid>.changed`) and every examination read the
+        // person's answers again.
+        self.grants_refresh();
     }
 
     /// #EDE-327: the withdraw is read from `withdrawal` from now on, and its
@@ -1806,7 +1812,7 @@ impl Ede {
             // #EDE-272: the park is the person's say too; reading it is not.
             Request::ParkSession { session, parked } => session.is_some() || parked.is_some(),
             // #EDE-327: its own permission is the person's say.
-            Request::ScreenPermission { .. } | Request::ScreenPermissionSwitch { .. } | Request::ScreenAllowAgain { .. } => true,
+            Request::ScreenPermission { .. } | Request::ScreenPermissionSwitch { .. } => true,
             Request::Input { bindings, person, .. } => *bindings || *person,
             _ => false,
         };
@@ -2040,6 +2046,24 @@ impl Ede {
         if self.ipc.consent.open.is_some() {
             return;
         }
+        // The reader's 6 (M2): each process waiting for the question is
+        // checked again right before it is shown (what it runs, what it
+        // maps, Yama); one that changed is refused, never asked about.
+        // Safety: getuid has no preconditions.
+        let uid = unsafe { libc::getuid() };
+        let waiting = std::mem::take(&mut self.ipc.consent.waiting);
+        let mut kept = std::collections::VecDeque::new();
+        for w in waiting {
+            if w.pid != 0 {
+                if let Err(why) = self.ipc.consent.recheck(w.pid, w.start, uid) {
+                    tracing::warn!(pid = w.pid, "not asked about: {why}");
+                    self.ipc_reply_later(w.conn, w.call, Err(fail(ErrorCode::Unauthorized, &format!("not asked about: {why}"))));
+                    continue;
+                }
+            }
+            kept.push_back(w);
+        }
+        self.ipc.consent.waiting = kept;
         let Some(asking) = self.ipc.consent.waiting.front().map(|w| w.asking.clone()) else { return };
         let key = asking.key.clone();
         let (tx, rx) = smithay::reexports::calloop::channel::channel::<bool>();
@@ -2105,8 +2129,12 @@ impl Ede {
         }
         if self.ipc.grants_client.is_none() {
             let tx = self.consent_events();
+            let stand_in = self.ipc.consent.service_stand_in.clone();
             let spawned = crate::grants::Client::spawn(
-                |request| crate::grants::ask_service(ede_grants::SOCKET, request),
+                move |request| match &stand_in {
+                    Some(stand_in) => stand_in(request),
+                    None => crate::grants::ask_service(ede_grants::SOCKET, request),
+                },
                 move |request, answer| {
                     let _ = tx.send(ConsentEvent::Grants { request, answer });
                 },
@@ -2130,6 +2158,7 @@ impl Ede {
     /// `entries` (and this login's holds) once the compositor holds DRM
     /// master and logind calls the login active, until one answer came.
     pub fn grants_activated(&mut self, master: bool, active: bool) {
+        self.ipc.grants_seat = (master, active);
         if !self.ipc.consent.grants.service || !self.ipc.grants_loader.activated(master, active, self.ipc.consent.grants.loaded) {
             return;
         }
@@ -2138,21 +2167,108 @@ impl Ede {
         self.grants_flush();
     }
 
+    /// #EDE-327 (the reader's 3): the person's answers read again once they
+    /// were read this login (a change from the helper, another login of
+    /// the same person, each examination of the CLI's daemon). Before the
+    /// first read only the loader asks (it waits for DRM master and an
+    /// active login).
+    pub fn grants_refresh(&mut self) {
+        if !self.ipc.consent.grants.service || !self.ipc.consent.grants.loaded {
+            return;
+        }
+        self.ipc.consent.outbox.push(ede_grants::wire::Request::Entries {});
+        self.ipc.consent.outbox.push(ede_grants::wire::Request::Holds {});
+        self.grants_flush();
+    }
+
+    /// `request` again after a pause (a failed read or a taking-away write
+    /// the service did not keep).
+    fn grants_retry(&mut self, request: Option<ede_grants::wire::Request>, after: std::time::Duration) {
+        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+        let inserted = self.loop_handle.insert_source(Timer::from_duration(after), move |_, _, state| {
+            match &request {
+                Some(request) => {
+                    state.ipc.consent.outbox.push(request.clone());
+                    state.grants_flush();
+                }
+                None => {
+                    let (master, active) = state.ipc.grants_seat;
+                    state.grants_activated(master, active);
+                }
+            }
+            TimeoutAction::Drop
+        });
+        if let Err(e) = inserted {
+            tracing::error!("the grants service's retry could not be set: {e}");
+        }
+    }
+
     fn grants_answered(&mut self, request: ede_grants::wire::Request, answer: Result<ede_grants::wire::Reply, String>) {
         use ede_grants::wire::Request;
+        let read_failed = |state: &mut Self, what: &str, why: &str| {
+            // The reader's 2: nothing counts as read until both reads came;
+            // asked again, sooner than the next activation.
+            state.ipc.grants_loader.failed();
+            state.ipc.grants_read_failures += 1;
+            let after = std::time::Duration::from_secs(1u64 << state.ipc.grants_read_failures.min(6));
+            tracing::warn!("the grants service's {what}: {why}; asked again in {}s", after.as_secs());
+            if !state.ipc.consent.grants.loaded {
+                state.grants_retry(None, after);
+            }
+        };
         match (request, answer) {
             (Request::Entries {}, Ok(reply)) => {
                 let entries = reply.entries.unwrap_or_default();
                 tracing::info!(entries = entries.len(), "the grants service's entries");
                 self.ipc.consent.grants.entries(entries);
+                self.ipc.grants_read_failures = 0;
             }
-            (Request::Entries {}, Err(why)) => {
-                tracing::warn!("the grants service's entries: {why}; asked again at the next activation");
-                self.ipc.grants_loader.failed();
+            (Request::Entries {}, Err(why)) => read_failed(self, "entries", &why),
+            (Request::Holds {}, Ok(reply)) => {
+                self.ipc.consent.grants.holds(reply.holds.unwrap_or_default());
             }
-            (Request::Holds {}, Ok(reply)) => self.ipc.consent.grants.holds(reply.holds.unwrap_or_default()),
-            (request, Err(why)) => tracing::warn!(op = request.op(), "the grants service did not keep it: {why}"),
-            (_, Ok(_)) => {}
+            (Request::Holds {}, Err(why)) => read_failed(self, "holds", &why),
+            (request, Ok(_)) => {
+                self.ipc.consent.grants.kept(&request);
+                if let Request::Withdraw { app, permission } = &request {
+                    self.grants_off_answered(app, *permission, Ok(()));
+                }
+            }
+            (request, Err(why)) => {
+                tracing::warn!(op = request.op(), "the grants service did not keep it: {why}");
+                match &request {
+                    // The reader's 4: a withdraw or a Stop the service did
+                    // not keep stays in force here, the shell says so, and
+                    // it is sent again until kept (else it would come back
+                    // at the next login).
+                    Request::Withdraw { app, permission } => {
+                        let (app, permission) = (app.clone(), *permission);
+                        self.grants_off_answered(&app, permission, Err(why));
+                        self.grants_retry(Some(request), std::time::Duration::from_secs(5));
+                    }
+                    Request::Hold { .. } => self.grants_retry(Some(request), std::time::Duration::from_secs(5)),
+                    _ => self.ipc.consent.grants.dropped(&request),
+                }
+            }
+        }
+    }
+
+    /// The service kept (or did not keep) Settings' switch-off of `app`'s
+    /// `permission`: the shell's waiting reply.
+    fn grants_off_answered(&mut self, app: &ede_grants::App, permission: ede_grants::Permission, kept: Result<(), String>) {
+        let waiting = std::mem::take(&mut self.ipc.grants_off_waiting);
+        let (mine, rest): (Vec<_>, Vec<_>) = waiting.into_iter().partition(|(a, p, _, _)| a == app && *p == permission);
+        self.ipc.grants_off_waiting = rest;
+        // The shell's toast, once per switch-off (not at each retry).
+        if kept.is_err() && !mine.is_empty() {
+            self.emit_to_shell("screen_permission_not_kept", serde_json::json!({ "app": app.as_str(), "permission": permission }));
+        }
+        for (_, _, conn, call) in mine {
+            let reply = match &kept {
+                Ok(()) => Ok(serde_json::to_value(ede_protocol::SwitchAnswer { allowed: false }).unwrap()),
+                Err(why) => Err(fail(ErrorCode::Unavailable, &format!("switched off on this desktop now, but not kept yet ({why}); sent again until it is"))),
+            };
+            self.ipc_reply_later(conn, call, reply);
         }
     }
 
@@ -2165,15 +2281,11 @@ impl Ede {
         let waiting = std::mem::take(&mut self.ipc.consent.waiting);
         let (mine, rest): (Vec<Waiter>, Vec<Waiter>) = waiting.into_iter().partition(|w| w.asking.key == key);
         self.ipc.consent.waiting = rest.into();
-        // #EDE-327 (piece B): Settings' switch and "Allow again" let no
-        // process in: the answer is the service's, the reply the switch's.
-        if matches!(key, Key::Switch(..) | Key::AllowAgain(_)) {
+        // #EDE-327 (piece B): Settings' switch lets no process in: the
+        // answer is the service's, the reply the switch's.
+        if let Key::Switch(_, permission) = &key {
             if let Some(first) = mine.first() {
-                match &key {
-                    Key::Switch(_, permission) => self.ipc.consent.switch_answered(&first.asking, *permission, allowed),
-                    Key::AllowAgain(root) if allowed => self.screen_allow_again(root),
-                    _ => {}
-                }
+                self.ipc.consent.switch_answered(&first.asking, *permission, allowed);
             }
             self.grants_flush();
             tracing::info!(allowed, "the person answered Settings' screen permission prompt");
