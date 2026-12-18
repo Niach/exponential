@@ -864,9 +864,11 @@ impl Ede {
             return match request {
                 Request::ListOutputs => Ok(Some((serde_json::to_value(self.output_infos()).unwrap(), None))),
                 Request::SpaceReadiness => Ok(Some((serde_json::to_value(self.space_readiness_reply()).unwrap(), None))),
+                // #459: the hearing app holds no grant (M6): by its peer.
+                Request::VoiceListening { listening } => self.ipc_voice_listening(id, listening).map(|v| Some((v, None))),
                 other => {
                     debug_assert!(!other.anonymous(), "{other:?} is on the allowlist and has no arm here");
-                    Err(fail(ErrorCode::Forbidden, "an anonymous connection asks only list_outputs and space_readiness"))
+                    Err(fail(ErrorCode::Forbidden, "an anonymous connection asks only list_outputs, space_readiness and voice_listening"))
                 }
             };
         }
@@ -1302,11 +1304,13 @@ impl Ede {
             }
             // #EDE-327: the app's own question about its run. Until B's
             // grants store is in, nothing holds a permission this way.
-            Request::ScreenRunHolds { .. } => {
+            Request::ScreenRunHolds { permission: request_permission, .. } => {
                 if !matches!(principal, Principal::Root | Principal::ComputerUse) {
                     return Err(fail(ErrorCode::Forbidden, "an app's own root connection only"));
                 }
-                json(serde_json::to_value(ede_protocol::RunHolds { allowed: false, reason: ede_protocol::HoldReason::NotAllowed }).unwrap())
+                // #459: a voice check carries the listening generation.
+                let listening = match request_permission { ede_protocol::Permission::VoiceScreenRead => self.screen_run.listening(), _ => None };
+                json(serde_json::to_value(ede_protocol::RunHolds { allowed: false, reason: ede_protocol::HoldReason::NotAllowed, listening }).unwrap())
             }
             // Only a space grant has a space to make or to launch into.
             Request::CreateSpace { .. } | Request::Launch { .. } | Request::SpaceBusy | Request::SpaceAccessibility => Err(fail(ErrorCode::Forbidden, "a space grant only")),
@@ -1416,12 +1420,14 @@ impl Ede {
             Request::SealedArmed => json(serde_json::json!({ "armed": self.sealed_armed(id)? })),
             // #EXP-2804, #EDE-327: the root grant's holders register a run
             // of theirs; nothing is asked.
-            Request::ConfirmScreenRun { session, run, root, permission, .. } => {
+            Request::ConfirmScreenRun { session, run, root, permission, spoken, .. } => {
                 if grant.session_id.as_str() != ROOT_SESSION {
                     return Err(fail(ErrorCode::Forbidden, "only the root grant's holders register a run for the person's screen"));
                 }
-                json(serde_json::to_value(self.register_screen_run(id, session, run, root, permission)).unwrap())
+                json(serde_json::to_value(self.register_screen_run(id, session, run, root, permission, spoken)).unwrap())
             }
+            // #459 (Voice listening): by the connection's process, never a grant.
+            Request::VoiceListening { listening } => self.ipc_voice_listening(id, listening).map(|v| Some((v, None))),
             Request::EndScreenRun { session, .. } => {
                 if grant.session_id.as_str() != ROOT_SESSION {
                     return Err(fail(ErrorCode::Forbidden, "only the root grant's holders end a run's use of the screen"));
@@ -1605,6 +1611,12 @@ impl Ede {
             Ok(token) => self.ipc.screen_watch = Some(token),
             Err(e) => tracing::warn!("the screen permission's store is not watched: {e}"),
         }
+    }
+
+    /// #459: [`Request::VoiceListening`] on connection `id`.
+    fn ipc_voice_listening(&mut self, id: u64, listening: bool) -> Result<serde_json::Value, Failure> {
+        let generation = self.set_voice_listening(id, listening).map_err(|why| fail(ErrorCode::Forbidden, why))?;
+        Ok(serde_json::to_value(ede_protocol::VoiceListeningReply { generation }).unwrap())
     }
 
     fn screen_withdrawn(&mut self) {

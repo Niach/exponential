@@ -63,6 +63,8 @@ fn an_anonymous_connection_asks_only_the_allowlist() {
             // This harness makes no spaces: it reads the op as an older
             // compositor does (space_readiness.rs has the spaces' answer).
             Request::SpaceReadiness => assert!(matches!(anonymous.call(request.clone()), Err(Error::Unsupported(_))), "{request:?}"),
+            // #459: on the allowlist, by its peer: this one is no signed app.
+            Request::VoiceListening { listening: true } => assert_eq!(code(anonymous.call(request.clone())), ErrorCode::Forbidden),
             r => {
                 assert!(!r.anonymous(), "{r:?} is on the allowlist and has no row here");
                 assert_eq!(code(anonymous.call(request.clone())), ErrorCode::Forbidden, "{request:?}");

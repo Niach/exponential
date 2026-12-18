@@ -70,6 +70,9 @@ pub struct Registration {
     /// [`Permission::ComputerUse`] (sees and controls) or
     /// [`Permission::VoiceScreenRead`] (only sees).
     pub permission: Permission,
+    /// #459 (Voice listening): made for a spoken or ARC turn (the host
+    /// says so): a closing event ends it, whatever its permission.
+    pub spoken: bool,
 }
 
 #[derive(Debug, Default)]
@@ -84,6 +87,17 @@ pub struct ScreenRuns {
     pub space_only: bool,
     /// The connections that said whether it is (`set_space_only`).
     pub stated: HashSet<u64>,
+    /// #459 (Voice listening): each connected hearing app's say, by its
+    /// connection: (the app's identity, listening). Only the signed app
+    /// declares; per login, in memory (the app says it again after every
+    /// reconnect).
+    pub hearing: HashMap<u64, (String, bool)>,
+    /// Hearing apps whose connection ended: not listening until that app
+    /// says so again (never cleared toward listening by a disconnect).
+    pub hearing_gone: HashSet<String>,
+    /// The login's listening generation, bumped at every closing event:
+    /// `voice_listening false`, a hearing app's disconnect, the lock.
+    pub listening_generation: u64,
     /// Tests only (the in-process harness is no examined app): processes
     /// whose computer use the verdict takes as held. Not in a release
     /// build (feature `testing`, on for `cargo test` only).
@@ -112,6 +126,12 @@ impl ScreenRuns {
     pub fn permission_of(&self, session: &SessionId, run: Option<&RunId>) -> Option<Permission> {
         let run = run?;
         self.registered.iter().find(|y| &y.session == session && &y.run == run).map(|y| y.permission)
+    }
+
+    /// #459: `Some(generation)` while every declared hearing app listens
+    /// (none declared = listening), `None` while one does not.
+    pub fn listening(&self) -> Option<u64> {
+        (self.hearing_gone.is_empty() && self.hearing.values().all(|(_, on)| *on)).then_some(self.listening_generation)
     }
 
     /// The person's earlier Escape or Stop covers `session` (its tree,
@@ -176,7 +196,7 @@ impl Ede {
 
     /// `confirm_screen_run` on connection `conn`: registered, or refused
     /// with why. Nothing is asked.
-    pub(crate) fn register_screen_run(&mut self, conn: u64, session: SessionId, run: RunId, root: Option<SessionId>, permission: Option<Permission>) -> screen_run::Answer {
+    pub(crate) fn register_screen_run(&mut self, conn: u64, session: SessionId, run: RunId, root: Option<SessionId>, permission: Option<Permission>, spoken: bool) -> screen_run::Answer {
         let app = self.screen_run_app(conn);
         let root_said = root.as_ref().map(|r| r.as_str().to_string()).unwrap_or_else(|| "none".into());
         let permission = permission.unwrap_or(Permission::ComputerUse);
@@ -193,7 +213,13 @@ impl Ede {
                 None => Err(screen_run::BAD_ROOT),
                 Some(root) => self.screen_use_verdict(conn, &session, Some(root), permission),
             }
-        };
+        }
+        // #459 (Voice listening): a turn the person spoke, or a voice run,
+        // only while every declared hearing app listens.
+        .and_then(|()| match (permission == Permission::VoiceScreenRead || spoken) && self.screen_run.listening().is_none() {
+            true => Err(screen_run::NOT_LISTENING),
+            false => Ok(()),
+        });
         if let Err(reason) = verdict {
             tracing::info!(session = %session, run = %run.as_str(), root = %root_said, app = %app, permission = ?permission, reason, "a run's registration for the person's screen was refused");
             return screen_run::Answer::no(reason);
@@ -203,15 +229,17 @@ impl Ede {
                 tracing::info!(session = %session, root = %root, app = %app, "a session's root is pinned");
             }
         }
-        if self.screen_run.allows(&session, Some(&run)) {
+        if let Some(same) = self.screen_run.registered.iter_mut().find(|y| y.session == session && y.run == run && y.permission == Permission::ComputerUse) {
+            // Registered already; a spoken turn's registration stays marked.
+            same.spoken |= spoken;
             return screen_run::Answer::yes();
         }
         // Another run of the session: its registration and grants end here.
         if self.screen_run.registered.iter().any(|y| y.session == session) {
             self.end_screen_run(&session, "another run of the session registered");
         }
-        tracing::info!(session = %session, run = %run.as_str(), app = %app, permission = ?permission, "a run registered for the person's screen");
-        self.screen_run.registered.push(Registration { session, run, conn, app, permission });
+        tracing::info!(session = %session, run = %run.as_str(), app = %app, permission = ?permission, spoken, "a run registered for the person's screen");
+        self.screen_run.registered.push(Registration { session, run, conn, app, permission, spoken });
         screen_run::Answer::yes()
     }
 
@@ -287,9 +315,90 @@ impl Ede {
         }
     }
 
+    /// #459 (Voice listening): connection `conn` says whether its hearing
+    /// app listens. `true` only from the signed app (examined, checked
+    /// again now; a peer never examined is refused); `false` from any
+    /// process outside an agent space (Mute never fails). The login's
+    /// generation after it, or why not.
+    pub(crate) fn set_voice_listening(&mut self, conn: u64, listening: bool) -> Result<u64, &'static str> {
+        let Some((pid, start, exe)) = self.ipc.conn_peer(conn).map(|p| (p.pid, p.start, p.exe_path())) else {
+            return Err("a connection with no process the compositor read");
+        };
+        if self.space_of_process(pid).is_some() {
+            return Err("an agent space never says whether the person's app listens");
+        }
+        let app = self.hearing_app(pid, start, exe);
+        if listening && app.is_none() {
+            return Err("only the signed Exponential app says it listens");
+        }
+        // The app says its state again every few seconds (that is how it
+        // notices a restart): the same state on the same connection is no
+        // event. Only a change, the connection's end and the lock are.
+        let mut changed = true;
+        if let Some(identity) = app {
+            let gone = self.screen_run.hearing_gone.remove(&identity);
+            let was = self.screen_run.hearing.insert(conn, (identity.clone(), listening)).map(|(_, on)| on);
+            changed = was != Some(listening) || gone;
+            if changed {
+                tracing::info!(app = %identity, listening, "Voice listening");
+            }
+        }
+        if !listening && changed {
+            self.voice_closing(&format!("Voice listening off ({})", self.screen_run_app(conn)));
+        }
+        Ok(self.screen_run.listening_generation)
+    }
+
+    /// The signed app's identity (its executable) if `(pid, start)` is it,
+    /// after [`crate::consent::Gate::recheck`] (`screen_withdrawn`'s
+    /// predicate); a peer the compositor never examined is not.
+    fn hearing_app(&mut self, pid: u32, start: u64, exe: Option<std::path::PathBuf>) -> Option<String> {
+        // Safety: getuid has no preconditions; the person's processes are the compositor's user's.
+        let uid = unsafe { libc::getuid() };
+        let signed = self.ipc.consent.recheck(pid, start, uid).is_ok() && matches!(self.ipc.consent.examined(pid, start), Some(crate::consent::Examined::SignedApp));
+        (signed || self.app_for_tests(pid, start)).then(|| exe.map(|p| p.display().to_string()).unwrap_or_else(|| format!("pid {pid}")))
+    }
+
+    #[cfg(feature = "testing")]
+    fn app_for_tests(&self, pid: u32, start: u64) -> bool {
+        self.screen_run.held_for_tests.contains(&(pid, start))
+    }
+
+    #[cfg(not(feature = "testing"))]
+    fn app_for_tests(&self, _pid: u32, _start: u64) -> bool {
+        false
+    }
+
+    /// #459: a closing event: the generation moves on (a running spoken
+    /// turn is over for good, whatever is said later), and every voice
+    /// registration and every spoken one ends at once, take-back style
+    /// (held input released in the same call).
+    pub(crate) fn voice_closing(&mut self, why: &str) {
+        self.screen_run.listening_generation += 1;
+        let sessions: Vec<SessionId> = self.screen_run.registered.iter().filter(|y| y.spoken || y.permission == Permission::VoiceScreenRead).map(|y| y.session.clone()).collect();
+        tracing::info!(generation = self.screen_run.listening_generation, ended = sessions.len(), "a spoken turn's closing event: {why}");
+        for session in sessions {
+            self.end_screen_run(&session, why);
+        }
+    }
+
+    /// #459: the lock: every declared hearing app counts as not listening
+    /// until it says so again, and the generation moves on.
+    pub(crate) fn voice_listening_lock(&mut self) {
+        for (_, on) in self.screen_run.hearing.values_mut() {
+            *on = false;
+        }
+        self.voice_closing("the lock");
+    }
+
     /// Connection `id` dropped: its registrations end.
     pub(crate) fn screen_run_conn_dropped(&mut self, id: u64) {
         self.screen_run.stated.remove(&id);
+        // #459: a hearing app gone is not listening (never toward listening).
+        if let Some((identity, _)) = self.screen_run.hearing.remove(&id) {
+            self.screen_run.hearing_gone.insert(identity);
+            self.voice_closing("the hearing app's connection ended");
+        }
         let sessions: Vec<SessionId> = self.screen_run.registered.iter().filter(|y| y.conn == id).map(|y| y.session.clone()).collect();
         for session in sessions {
             self.end_screen_run(&session, "the registering connection ended");
