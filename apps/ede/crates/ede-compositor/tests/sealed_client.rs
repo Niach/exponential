@@ -478,6 +478,25 @@ fn the_polkit_agent_refuses_a_request_from_an_agent_space_before_anything_maps()
     elsewhere();
     let reply = prompt_with_the_keyboard(&h, &mut app, &polkitd, &registered, "no-space", person.0.id());
     picture(&h, "no-space-with-the-keyboard");
+    // The person's Escape cancels the prompt (unarmed), as on every
+    // sealed prompt: the request ends as cancelled.
+    common::space::person_key(&h, 1);
+    assert!(reply.recv_timeout(Duration::from_secs(15)).expect("Escape never cancelled the polkit prompt").is_err());
+    wait("the prompt stayed after Escape", || layers(&h) == 0);
+    let reply = prompt_with_the_keyboard(&h, &mut app, &polkitd, &registered, "no-space-armed", person.0.id());
+    // Armed too.
+    h.with(|ede| {
+        use smithay::backend::input::KeyState;
+        for (key, state) in [(29u32, KeyState::Pressed), (56, KeyState::Pressed), (111, KeyState::Pressed), (111, KeyState::Released), (56, KeyState::Released), (29, KeyState::Released)] {
+            ede.keyboard_key((key + 8).into(), state, 0);
+        }
+        ede.arm.notice = None;
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    common::space::person_key(&h, 1);
+    assert!(reply.recv_timeout(Duration::from_secs(15)).expect("Escape never cancelled the armed polkit prompt").is_err());
+    wait("the armed prompt stayed after Escape", || layers(&h) == 0);
+    let reply = prompt_with_the_keyboard(&h, &mut app, &polkitd, &registered, "no-space", person.0.id());
     cancel(&h, &mut app, &t, &polkitd, &registered, "no-space", reply);
 
     // An agent space, and a process its shell started there.

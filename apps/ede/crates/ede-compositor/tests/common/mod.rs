@@ -270,6 +270,21 @@ impl Session {
         Toplevel { index, surface, xdg_surface, toplevel }
     }
 
+    /// A toplevel with an app id, set before its first commit.
+    #[allow(dead_code)]
+    pub fn toplevel_with_app_id(&mut self, title: &str, app_id: &str) -> Toplevel {
+        let surface = self.state.compositor.as_ref().unwrap().create_surface(&self.qh, ());
+        let index = self.state.toplevels.len();
+        self.state.toplevels.push(ToplevelState::default());
+        let xdg_surface = self.state.wm_base.as_ref().unwrap().get_xdg_surface(&surface, &self.qh, index);
+        let toplevel = xdg_surface.get_toplevel(&self.qh, index);
+        toplevel.set_title(title.into());
+        toplevel.set_app_id(app_id.into());
+        surface.commit();
+        self.roundtrip();
+        Toplevel { index, surface, xdg_surface, toplevel }
+    }
+
     /// A toplevel that names `parent` before its first commit (a dialog).
     pub fn child_toplevel(&mut self, parent: &Toplevel, title: &str) -> Toplevel {
         let surface = self.state.compositor.as_ref().unwrap().create_surface(&self.qh, ());
