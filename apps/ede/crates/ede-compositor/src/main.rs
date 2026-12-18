@@ -48,7 +48,9 @@ fn failure_file() -> Option<std::path::PathBuf> {
 }
 
 fn main() {
-    // #EDE-327 (M1): first, before any thread exists.
+    // #EDE-327 (M1): first, before any thread exists, anything read from
+    // the environment or any file opened (but its own /proc file below).
+    refuse_ptrace_from_exec();
     drop_capabilities();
     ede_compositor::person_env::take();
     // #EDE-138: a launch into a space (it becomes the program, or ends),
@@ -70,9 +72,31 @@ fn main() {
     }
 }
 
+/// #EDE-327: the real compositor (AT_SECURE: the package's file
+/// capability) turns non-dumpable at its first instruction: an exec with
+/// file capabilities alone leaves a process dumpable (the kernel compares
+/// only the ids), its `/proc` the person's. Until here it still holds
+/// `cap_sys_nice`, which no process of the person's holds, so none could
+/// attach or read it before either (the capability check); from here on
+/// `/proc/<pid>` is root's, and [`drop_capabilities`] keeps it so. The
+/// loop watchdog's own `/proc` file is opened just before (it could not be
+/// after). A test or nested compositor (no AT_SECURE) is unchanged.
+fn refuse_ptrace_from_exec() {
+    // Safety: a plain read of the auxiliary vector.
+    if unsafe { libc::getauxval(libc::AT_SECURE) } == 0 {
+        return;
+    }
+    ede_observability::blocked::keep_syscall_file();
+    // Safety: a plain prctl on this process.
+    if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 {
+        eprintln!("exponential-compositor: PR_SET_DUMPABLE 0: {}", std::io::Error::last_os_error());
+        std::process::exit(1);
+    }
+}
+
 /// #EDE-327 (M1): the package gives this binary `cap_sys_nice` as a FILE
 /// capability only so the loader runs it with AT_SECURE (no `LD_*`
-/// honoured) and the kernel makes it non-dumpable from exec on; the grants
+/// honoured); [`refuse_ptrace_from_exec`] makes it non-dumpable; the grants
 /// service checks both. It needs no capability, so it holds none from here
 /// on: every set emptied, before any thread is started (capabilities are
 /// per thread). A drop keeps it non-dumpable (only a gain resets that).
