@@ -217,6 +217,7 @@ fn serve_x11(conn: &impl Connection, text: &[u8]) {
 /// a focused X11 app and in a background X11 one (xclip, a manager).
 #[test]
 fn the_ides_copy_pastes_in_every_other_app() {
+    let _one = common::one_xwayland_test_at_a_time();
     let h = harness();
     let Some(conn) = xwayland(&h) else { return };
     let (mut ide, device, _primary) = app(&h, "ide");
@@ -257,6 +258,7 @@ fn the_ides_copy_pastes_in_every_other_app() {
 /// background too.
 #[test]
 fn an_x11_password_manager_pastes_a_wayland_copy() {
+    let _one = common::one_xwayland_test_at_a_time();
     let h = harness();
     let Some(conn) = xwayland(&h) else { return };
     let (mut browser, device, _primary) = app(&h, "browser");
@@ -273,6 +275,7 @@ fn an_x11_password_manager_pastes_a_wayland_copy() {
 /// CLIPBOARD and the primary selection (select, middle-click).
 #[test]
 fn wayland_and_x11_copy_and_paste_both_ways() {
+    let _one = common::one_xwayland_test_at_a_time();
     let h = harness();
     let Some(conn) = xwayland(&h) else { return };
     let (mut wl, device, primary) = app(&h, "wayland-app");
@@ -334,6 +337,7 @@ fn wayland_and_x11_copy_and_paste_both_ways() {
 /// is the person's copy.
 #[test]
 fn a_copy_survives_a_background_clipboard_manager() {
+    let _one = common::one_xwayland_test_at_a_time();
     let h = harness();
     let Some(manager) = xwayland(&h) else { return };
     let clipboard = atom(&manager, "CLIPBOARD");
@@ -433,6 +437,7 @@ fn x11_gets_nothing(conn: &impl Connection, win: u32, selection: &str, pump: &mu
 /// The protected app's Ctrl+C copy (CLIPBOARD) still pastes in X11.
 #[test]
 fn a_secret_or_protected_selection_stays_off_x11() {
+    let _one = common::one_xwayland_test_at_a_time();
     let h = harness();
     let Some(conn) = xwayland(&h) else { return };
     let x = x11_window(&conn, false);

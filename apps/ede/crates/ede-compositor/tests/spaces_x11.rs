@@ -1140,6 +1140,7 @@ fn a_persons_xwayland_that_stops_answering_never_stops_the_compositor() {
 /// them.
 #[test]
 fn a_spaces_x11_client_reads_nothing_of_the_persons_clipboard() {
+    let _one = common::one_xwayland_test_at_a_time();
     let (h, dir) = start_with_spaces(&[(800, 600)]);
     let Some(person_x) = xwayland(&h) else { return };
     // The person copies and selects text in a Wayland app.
