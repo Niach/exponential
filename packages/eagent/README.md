@@ -23,6 +23,7 @@ dotted `kind`), every id follows Core's id rule, every refusal is a
 | `wakeups.json` | watchers and event watches (#NEW-49), pending input, schedules (fold, re-arm, quiet ticks), event triggers |
 | `watchdog.json` | unclaimed, nudges, stuck, offline, interruptions and their resume clock, usage walls, the heartbeat |
 | `reuse.json` | when an agent's message reuses a thread or forks a fresh one |
+| `start-replay.json` | a retried new-root start from a session returns the root it made (#FEED-386; server only) |
 | `subagents.json` | CLI subagents as child rows the device writes (#EXP-1731): their edges, no slot, no wake-up of the parent, sends go to the parent, strays swept |
 | `incidents.json` | the field failures of 2026-10-30/31 (#FEED-172, #EXP-1500, interrupted runs, #FEED-178) |
 

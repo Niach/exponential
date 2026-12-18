@@ -728,7 +728,7 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
   the keyboard. A process anywhere else gets a prompt that shows WITHOUT
   taking the keyboard and names it ("Asked by <command line> (process
   N)"): the person's user services, snaps, Flatpaks, a coding session's
-  shell, or a space's process that moved itself out of its slice. The
+  shell, or any other process outside the login session. The
   person clicks into the prompt to type. While a space has launches
   outside systemd scopes (no user manager), they are in the session's
   cgroup too, so every request is of the second kind. The second kind
@@ -1808,9 +1808,8 @@ app.slice/app-exponential_p<compositor pid>.slice    all spaces: CPU quota, memo
   not there in a space: its installation is under `XDG_DATA_HOME`, and a
   space has its own; system-wide ones are (#EDE-158). Such a launch is
   refused with why, and so is a caller's `FLATPAK_USER_DIR`: the person's
-  installation is never shared, since a space's programs run as the person
-  and `flatpak install`, `update`, `uninstall` or `remote-add` would write
-  into it. `flatpak run` asks
+  installation is never shared, so a space's `flatpak install`, `update`,
+  `uninstall` or `remote-add` never writes into it. `flatpak run` asks
   the person's user manager for its scope whatever the environment says,
   so the compositor finds such a scope of a space's (its first process is
   a launch of the space's, or a child of one) within a second and moves
@@ -1936,10 +1935,11 @@ app.slice/app-exponential_p<compositor pid>.slice    all spaces: CPU quota, memo
   a minute. After 8 such deaths in a row it is not started again, and X11
   apps return at the next login. Each death is logged as an error, which
   diagnostics report.
-- **Not a wall.** Everything in a space is the person's user. Every cgroup
-  under the user manager belongs to that user: a process that works at it
-  raises its own limits or moves itself into another cgroup. The slice
-  guards against the accidents of ordinary programs (#EDE-145).
+- **Not a security barrier.** The slice guards against the accidents of
+  ordinary programs. A program that wants to can reach the person's apps
+  and data; don't rely on a space for programs you don't trust. The
+  sandbox for agent sessions is the planned barrier and is not built yet
+  (#EDE-145).
 - **The close also ends what got out** (#EDE-183). A close ends the slice
   and the launches' process groups. It also ends every process the
   compositor ties to the space some other way: it descends from one of the
@@ -1947,20 +1947,15 @@ app.slice/app-exponential_p<compositor pid>.slice    all spaces: CPU quota, memo
   holds wherever the process's cgroup is now, and also for a process that
   left its launch's group. Each one is told to end, and killed after 2 s.
   Until then a space still counts as there for the polkit prompt's class
-  (#EDE-143), so such a process never gets the person's keyboard prompt. A
-  process that cleared its environment, left its launch's lineage and
-  group, and left the slice is tied to nothing (#EDE-145).
+  (#EDE-143), so such a process never gets the person's keyboard prompt.
 
 ## The space guard: `exponential-space-guard` (#EDE-146, #EDE-147, #EDE-148, #EDE-157)
 
-A space's programs are the person's user, so by user they may open the
-person's microphone and camera (the `uaccess` ACLs logind gives the person,
-the audio and video groups), switch their radios off (`/dev/rfkill`) or type
-into their session (`/dev/uinput`). What tells a space's processes apart is
-their slice (above). The space guard is the one privileged part of eDE that
-acts on it: when a process INSIDE a space's slice asks, it attaches a fixed
-eBPF device program to that slice. From then on the kernel refuses every
-`open()` and `mknod()` by a process of the space of:
+Without the guard, a space's programs could open the person's microphone
+and camera, switch their radios off (`/dev/rfkill`) or type into their
+session (`/dev/uinput`). The guard applies to the space's programs.
+It is the one privileged part of eDE; with it the kernel refuses every
+`open()` and `mknod()` by a program of the space of:
 
 | devices | why |
 |---|---|
@@ -1980,9 +1975,8 @@ space. The person's own processes are not affected. The table is
 `crates/ede-space-guard/src/devices.rs`; the program is generated from it
 and tested in an eBPF interpreter on every device.
 
-With it the guard attaches a connect program, for `connect()` and for a
-datagram's `sendto()`, which refuses a unix socket made in the space the
-way to (`crates/ede-space-guard/src/connect.rs`):
+It also refuses a space's programs, for `connect()` and a datagram's
+`sendto()`, the unix sockets of (`crates/ede-space-guard/src/connect.rs`):
 
 | path | why |
 |---|---|
@@ -2002,45 +1996,36 @@ way to (`crates/ede-space-guard/src/connect.rs`):
 It reads the address as the caller passed it, bounded by its length
 (libdbus passes no NUL), before the kernel looks the path up; an address
 whose family is not AF_UNIX is refused (a misread layout fails closed). It
-matches the path string. Abstract sockets (the space's bus) are not
-paths and pass, EXCEPT the person's X server's abstract socket, which is
-matched exactly and refused (#EDE-341): a space's X clients are not given
-the person's display.
+guards against accidents: it does not stop a program that sets out to
+reach the person's sockets. The person's X server's abstract socket is
+refused too (#EDE-341): a space's X clients are not given the person's
+display.
 
 Third, a signal program (#EDE-157, `crates/ede-space-guard/src/signals.rs`):
-the kernel lets a user signal all of its own processes, so from a space
-`pkill firefox` would end the person's Firefox, `killall Xwayland` their
-X11 apps and `pkill -f exponential` their session. Where the kernel runs
+without it, a program in a space could end the person's apps and their
+session. Where the kernel runs
 BPF LSM programs (`bpf` in `/sys/kernel/security/lsm`; Linux 6.5 or newer),
-the guard attaches an LSM program to the slice (`BPF_LSM_CGROUP` on
-`bpf_lsm_task_kill`, the hook's and the kfuncs' BTF ids read from
-`/sys/kernel/btf/vmlinux`). It runs for every signal a process of the slice
-sends (kill, tkill, tgkill, pidfd_send_signal, rt_sigqueueinfo) and lets
-through signal 0 (`kill -0`, is it there?) and any signal to a process
-inside the same slice (`bpf_cgroup_from_id` of the slice's id, baked into
-the program, `bpf_task_under_cgroup`); every other one is refused with
-`EPERM`. Inside the space nothing changes (its user manager, bus and
+the guard refuses a space's programs every signal to a process outside the
+space with `EPERM`, but signal 0 (`kill -0`, is it there?). Inside the space nothing changes (its user manager, bus and
 launches signal each other as before); the person still signals a space's
-processes. Not covered: `fcntl(F_SETOWN)` + SIGIO, a process that left its
-cgroup. Where the BPF LSM is off (Ubuntu 24.04's default list), spaces are
+processes. Where the BPF LSM is off (Ubuntu 24.04's default list), spaces are
 still offered: the probe's `probe signals` answers why not, readiness
 carries `signals: open`, and the doctor's line says that programs in a
 space can end your apps (`exponential-space-guard probe` prints
 `signals closed` or `signals open: <why>`).
 
 The package also ships `/usr/share/polkit-1/rules.d/00-00-exponential-agent-spaces.rules`:
-polkit answers NO for every action whose subject is in a space's slice
-(polkit takes a space's processes for the person's active session, so
-suspend, reboot, network and mounts would pass without a prompt). It reads
-the subject's `/proc/<pid>/cgroup` with `cat`: about 4 ms per polkit check
-of a process of the person's user manager (measured on Ubuntu 26.04), and
-polkitd checks one at a time, so a flood of such checks slows every
-authorization on the machine. It never answers YES; when polkitd cannot
-run `cat` at all, it asks for an administrator's password instead of
+polkit answers NO for every action a space's program asks for (polkit
+takes a space's programs for the person's active session, so suspend,
+reboot, network and mounts would pass without a prompt). It costs about
+4 ms per polkit check of a process of the person's user manager (measured
+on Ubuntu 26.04), and polkitd checks one at a time, so a flood of such
+checks slows every authorization on the machine. It never answers YES;
+when it cannot decide, it asks for an administrator's password instead of
 passing. An earlier rule that answers wins (polkit sorts all rule files
 by name: hence `00-00-`). logind's `Lock`/`Terminate` for the session's
 owner never ask polkit: the connect program closes those. The session
-checks that the rule is read: a probe in its spaces' slice asks for the
+checks that the rule is read: a probe in a space asks for the
 package's action `at.exponential.desktop.space-probe`, which the rule
 answers with a challenge; readiness and the doctor's line need it.
 
@@ -2073,29 +2058,21 @@ answers with a challenge; readiness and the doctor's line need it.
   users' processes) and, with `CAP_BPF` and `CAP_PERFMON`, load tracing
   programs that read kernel and process memory.
 - **What a hostile caller can make it do.** Anyone on the machine can ask.
-  The guard takes the asking process's user and cgroup from the kernel
-  (`SO_PEERCRED`, `/proc/<pid>/cgroup`), requires that cgroup to be inside
-  a space slice (`app-exponential_p<pid>-s<n>.slice`) under THAT user's own
-  manager and owned by them, and attaches its fixed programs there. So the
-  most a caller can do is restrict cgroups of its own user: take sound,
-  cameras and input devices away from its own processes. It writes no file,
-  never detaches anything and touches no other user. A space's programs
-  cannot undo it: the person's user can neither load a program nor get a
-  descriptor of the guard's, and without one the kernel refuses to detach
-  programs attached with `BPF_F_ALLOW_MULTI`. No user can starve another:
+  It acts only for a caller in a space of the caller's own user, so the
+  most a caller can do is restrict its own user's programs: take sound,
+  cameras and input devices away from its own processes. It writes no
+  file, never undoes anything and touches no other user. A space's
+  programs cannot undo it. No user can starve another:
   each user has two requests in the guard's hands at most (users without a
   runtime directory, such as a user namespace's subordinate ids, share
   two), each request gets one second from connect to its line, and
   `space-enter` asks again after `busy` within its 5 s. At most 64 live
-  space slices per user carry its programs, and at most 4 directories of
-  spaces have connect programs; a removed slice frees its place.
-- **Not a wall** (#EDE-145). Not stopped by it: a process that moves itself
-  to another cgroup of the user; a descriptor opened outside the space and
-  passed in; the person's terminals (`/dev/pts/*`: a space can read what
-  the person types into a shell, or print a fake prompt there, as any
-  program of the person's can); where `kernel.yama.ptrace_scope` is 0, a
-  space taking descriptors from the person's processes (`pidfd_getfd`);
-  root in a space (sudo with the person's password) detaching the program.
+  spaces per user and at most 4 directories of spaces carry its rules; a
+  closed space frees its place.
+- **Not a security barrier** (#EDE-145). The guard closes what ordinary
+  programs would reach by accident; a program that wants to can still
+  reach the person's apps and data. The sandbox for agent sessions is the
+  planned barrier and is not built yet.
 - **Needs** cgroup v2, Linux 6.7 or newer (the unix connect hook) with BTF,
   lockdown below `confidentiality`, and a kernel that loads both programs
   (`exponential-space-guard probe` prints `ok` or why not); the signal

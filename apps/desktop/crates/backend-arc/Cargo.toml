@@ -29,6 +29,8 @@ domain = { path = "../domain" }
 # #ARC-63: Exponential on this computer (its key holder, its account).
 api = { path = "../api" }
 coding = { path = "../coding" }
+# #ARC-67: the person's apps on the ARC.
+app-host = { path = "../app-host" }
 eui-core = { path = "../eui-core", default-features = false, features = ["express", "descriptions"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
