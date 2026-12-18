@@ -224,8 +224,13 @@ fn checked(pidfd: &OwnedFd, uid: u32, trusted: &Path, owner: u32) -> Result<Peer
             };
             alive(pidfd)?;
             write_record(trusted, owner, &fresh)?;
-            let (regions, bytes) = anonymous_code(&maps);
-            eprintln!("checked in full: compositor {pid} of login {login}, started by exponential-session {parent}, {}; anonymous code: {regions} regions, {} KiB", chain.join(" <- "), bytes / 1024);
+            let ((jit, jit_bytes), (rwx, rwx_bytes)) = anonymous_code(&maps);
+            eprintln!(
+                "checked in full: compositor {pid} of login {login}, started by exponential-session {parent}, {}; anonymous code: {jit} read-only regions ({} KiB), {rwx} writable ({} KiB)",
+                chain.join(" <- "),
+                jit_bytes / 1024,
+                rwx_bytes / 1024
+            );
         }
     }
     // Everything above was the process the pidfd names, still running.
@@ -324,35 +329,59 @@ pub fn session_base(session: &str, uid: u32) -> Result<(), String> {
     Ok(())
 }
 
-/// How much anonymous code `maps` holds (regions, bytes), for the log.
-pub fn anonymous_code(maps: &str) -> (usize, u64) {
-    maps.lines()
-        .filter_map(|line| {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            (fields.len() == 5 && fields[1].contains('x') && fields[3] == "00:00" && fields[4] == "0").then_some(fields[0])
-        })
-        .filter_map(|range| range.split_once('-').and_then(|(a, b)| Some(u64::from_str_radix(b, 16).ok()?.saturating_sub(u64::from_str_radix(a, 16).ok()?))))
-        .fold((0, 0), |(n, total), size| (n + 1, total + size))
+/// The most writable and executable anonymous memory let through: glapi's
+/// one exec heap (10 MiB in today's Mesa).
+pub const MAX_RWX: u64 = 16 << 20;
+
+/// Whether a root file named so `named` is mapped executable (the check
+/// of every executable mapping decides whether it is root's).
+fn mapped(maps: &str, named: impl Fn(&str) -> bool) -> bool {
+    maps.lines().any(|line| {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        fields.get(1).is_some_and(|p| p.contains('x')) && fields.get(5).is_some_and(|p| p.starts_with('/')) && fields.get(5).and_then(|p| Path::new(p).file_name()).and_then(|n| n.to_str()).is_some_and(&named)
+    })
+}
+
+/// The bytes `a-b` (hex) spans.
+fn range_size(range: &str) -> u64 {
+    range.split_once('-').and_then(|(a, b)| Some(u64::from_str_radix(b, 16).ok()?.saturating_sub(u64::from_str_radix(a, 16).ok()?))).unwrap_or(u64::MAX)
+}
+
+/// How much anonymous code `maps` holds, for the log at the pin:
+/// ((read-only regions, bytes), (writable regions, bytes)).
+pub fn anonymous_code(maps: &str) -> ((usize, u64), (usize, u64)) {
+    let mut counts = ((0, 0), (0, 0));
+    for line in maps.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() == 5 && fields[1].contains('x') && fields[3] == "00:00" && fields[4] == "0" {
+            let slot = if fields[1].contains('w') { &mut counts.1 } else { &mut counts.0 };
+            *slot = (slot.0 + 1, slot.1 + range_size(fields[0]));
+        }
+    }
+    counts
 }
 
 /// Every executable mapping of `maps`: a root file on disk now, or (with
 /// `recorded`) a deleted file whose (device, inode) the full check
 /// recorded. Anonymous code (no file: device 00:00, inode 0, no name) is
-/// the process's own making, Mesa's llvmpipe JIT: nothing else can write
-/// into or map into a non-dumpable AT_SECURE process whose every
-/// file-backed code is root's, and the compositor turns Mesa's disk cache
-/// (code the person could write) off. It passes (outside the set) only
-/// private and not writable, and only while a root `libLLVM*`,
-/// `libgallium*`, `*_dri.so` or swrast is mapped executable (the JIT or
-/// Mesa this service sees, never what the compositor says);
-/// a memfd, `[stack]`, `[heap]` or any other named or file mapping does
-/// not. Returns the set.
+/// the process's own making (Mesa: llvmpipe's JIT, glapi's dispatch
+/// stubs): nothing else can write into or map into a non-dumpable
+/// AT_SECURE process whose every file-backed code is root's, and the
+/// compositor turns Mesa's disk cache (code the person could write) off.
+/// It passes (outside the set) only private, and only while the library
+/// that makes it is mapped executable from a root file, as this service
+/// sees it (never what the compositor says): read-only code needs a
+/// `libLLVM*`, `libgallium*`, `*_dri.so` or swrast; one writable and
+/// executable region (glapi's exec heap, 10 MiB today) needs `libglapi`,
+/// `libGLdispatch`, `libGL`, `libEGL` or `libGLX`, and at most
+/// [`MAX_RWX`]: a second or a bigger one is refused by range and size, so
+/// a new Mesa shows as a named refusal. A memfd, `[stack]`, `[heap]` or
+/// any other named or file mapping never passes. Returns the set.
 pub fn exec_maps(maps: &str, recorded: Option<&[(String, u64)]>, root_file: impl Fn(&Path) -> Result<(), String>) -> Result<Vec<(String, u64)>, String> {
     let mut set = Vec::new();
-    let jit = maps.lines().any(|line| {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        fields.get(1).is_some_and(|p| p.contains('x')) && fields.get(5).and_then(|p| Path::new(p).file_name()).and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("libLLVM") || n.starts_with("libgallium") || n.ends_with("_dri.so") || n.contains("swrast"))
-    });
+    let jit = mapped(maps, |n| n.starts_with("libLLVM") || n.starts_with("libgallium") || n.contains("_dri.so") || n.contains("swrast"));
+    let dispatch = mapped(maps, |n| ["libglapi", "libGLdispatch", "libGL.", "libEGL", "libGLX"].iter().any(|l| n.starts_with(l)));
+    let mut rwx = 0;
     for line in maps.lines() {
         let fields: Vec<&str> = line.splitn(6, char::is_whitespace).collect();
         let (Some(perms), path) = (fields.get(1), fields.get(5).map(|p| p.trim())) else { continue };
@@ -363,13 +392,20 @@ pub fn exec_maps(maps: &str, recorded: Option<&[(String, u64)]>, root_file: impl
         match path {
             Some("[vdso]") | Some("[vsyscall]") => continue,
             None | Some("") if id == ("00:00".to_string(), 0) => {
-                if perms.contains('w') {
-                    return Err("it has memory that is writable and executable at once".into());
-                }
                 if !perms.ends_with('p') {
                     return Err("it runs code from shared anonymous memory".into());
                 }
-                if !jit {
+                if perms.contains('w') {
+                    let range = fields[0];
+                    let size = range_size(range);
+                    rwx += 1;
+                    if !dispatch {
+                        return Err(format!("it has writable and executable memory ({range}) with no GL dispatch library loaded"));
+                    }
+                    if rwx > 1 || size > MAX_RWX {
+                        return Err(format!("it has writable and executable memory beyond Mesa's one exec heap ({range}, {} KiB, region {rwx})", size / 1024));
+                    }
+                } else if !jit {
                     return Err("it runs code from anonymous memory with no Mesa or LLVM loaded".into());
                 }
                 continue;
@@ -697,11 +733,20 @@ mod tests {
         let llvm = "7e00-7e01 r-xp 0 08:01 5 /usr/lib/x86_64-linux-gnu/libLLVM.so.20.1\n";
         assert_eq!(exec_maps(&format!("{llvm}7f00-7f01 r-xp 0 00:00 0 \n7f02-7f03 r-xp 0 00:00 0\n"), None, root_ok).unwrap(), vec![("08:01".to_string(), 5)], "anonymous code: its own JIT's");
         assert!(exec_maps("7f00-7f01 r-xp 0 00:00 0 \n", None, root_ok).is_err(), "anonymous code with no JIT mapped");
-        assert!(exec_maps(&format!("{llvm}7f02-7f03 rwxp 0 00:00 0\n"), None, root_ok).is_err(), "writable and executable");
+        assert!(exec_maps(&format!("{llvm}7f02-7f03 rwxp 0 00:00 0\n"), None, root_ok).is_err(), "writable and executable with no GL dispatch library");
+        let glapi = "7d00-7d01 r-xp 0 08:01 6 /usr/lib/x86_64-linux-gnu/libglapi.so.0.0.0\n";
+        assert!(exec_maps(&format!("{llvm}{glapi}7dda1d400000-7dda1de00000 rwxp 0 00:00 0\n"), None, root_ok).is_ok(), "glapi's exec heap (10 MiB)");
+        assert!(exec_maps(&format!("{glapi}7dda1d400000-7dda1de00000 rwxp 0 00:00 0\n"), None, root_ok).is_ok(), "the exec heap needs no LLVM");
+        let two = exec_maps(&format!("{glapi}7dda1d400000-7dda1de00000 rwxp 0 00:00 0\n7e00000000-7e00001000 rwxp 0 00:00 0\n"), None, root_ok).unwrap_err();
+        assert!(two.contains("7e00000000-7e00001000") && two.contains("region 2"), "{two}");
+        let big = exec_maps(&format!("{glapi}7d0000000000-7d0001001000 rwxp 0 00:00 0\n"), None, root_ok).unwrap_err();
+        assert!(big.contains("16388 KiB"), "{big}");
+        assert!(exec_maps(&format!("{glapi}7f02-7f03 rwxs 0 00:00 0\n"), None, root_ok).is_err(), "shared");
+        assert!(exec_maps(&format!("{glapi}7ffd-7ffe rwxp 0 00:00 0 [stack]\n"), None, root_ok).is_err(), "an executable stack");
         assert!(exec_maps(&format!("{llvm}7f02-7f03 r-xs 0 00:00 0\n"), None, root_ok).is_err(), "shared");
         assert!(exec_maps(&format!("{llvm}7ffd-7ffe r-xp 0 00:00 0 [stack]\n"), None, root_ok).is_err(), "an executable stack");
         assert!(exec_maps(&format!("{llvm}5600-5601 r-xp 0 00:00 0 [heap]\n"), None, root_ok).is_err(), "an executable heap");
-        assert_eq!(anonymous_code(&format!("{llvm}7f00-7f10 r-xp 0 00:00 0 \n7f20-7f30 r-xp 0 00:00 0\n")), (2, 0x20));
+        assert_eq!(anonymous_code(&format!("{llvm}7f00-7f10 r-xp 0 00:00 0 \n7f20-7f30 r-xp 0 00:00 0\n7f40-7f80 rwxp 0 00:00 0\n")), ((2, 0x20), (1, 0x40)));
         assert!(exec_maps(&format!("{llvm}7f00-7f01 r-xp 0 00:01 7 /memfd:x (deleted)\n"), None, root_ok).is_err(), "a memfd is no anonymous code");
         assert!(exec_maps(&format!("{llvm}7f00-7f01 r-xp 0 00:00 0 [anon:jit]\n"), None, root_ok).is_err(), "a named mapping is not let through");
         assert!(exec_maps(&format!("{llvm}7f00-7f01 r-xp 0 00:05 3 \n"), None, root_ok).is_err(), "a nameless mapping of a file is not anonymous");

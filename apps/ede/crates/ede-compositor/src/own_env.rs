@@ -55,6 +55,12 @@ pub fn confine() {
     for (name, value) in FORCED {
         std::env::set_var(name, value);
     }
+    // The start-up assert (the reader: `/proc/<pid>/environ` keeps the
+    // block from exec and never shows these): Mesa reads them with getenv.
+    if !std::env::vars_os().all(|(name, _)| kept(&name) || FORCED.iter().any(|(f, _)| name == *f)) || !FORCED.iter().all(|(name, value)| std::env::var(name).as_deref() == Ok(*value)) {
+        eprintln!("exponential-compositor: its own environment is not confined");
+        std::process::exit(1);
+    }
 }
 
 #[cfg(test)]
