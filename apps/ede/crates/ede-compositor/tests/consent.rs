@@ -679,7 +679,7 @@ fn computer_use_is_held_to_what_the_app_does() {
 }
 
 /// The verdicts that need a root-owned file: eDE's own binary passes,
-/// `exponential-ctl` is asked per process, a policy entry grants without a
+/// `exponential-ctl` is refused (#EDE-327), a policy entry grants without a
 /// question. `/usr/bin/sleep` stands in for each (root-owned here).
 #[test]
 fn installed_binaries_ctl_and_the_policy() {
@@ -700,25 +700,13 @@ fn installed_binaries_ctl_and_the_policy() {
     // started by hand (the reviewer's) gets no root.
     let as_sealed = Installed::of(&[("exponential-sealed".into(), sleep.clone())]);
     assert!(matches!(gate.verdict(Some(&peer), &as_sealed, &units, &none, None), Verdict::Refuse(_)), "exponential-sealed passes by its file");
+    // #EDE-327 (design v3 §3): exponential-ctl is refused on a live
+    // session, never asked; only root's policy names it.
     let as_ctl = Installed::of(&[("exponential-ctl".into(), sleep.clone())]);
-    let Verdict::Ask(ask) = gate.verdict(Some(&peer), &as_ctl, &units, &none, None) else { panic!("ctl is asked") };
-    assert_eq!((ask.key.clone(), ask.grants), (Key::Process(peer.pid, peer.start), Principal::Root));
-    let mut gate = gate;
-    gate.answered(&ask, true, &[(peer.pid, peer.start)], &[]);
-    assert_eq!(gate.verdict(Some(&peer), &as_ctl, &units, &none, None), Verdict::Grant(Principal::Root), "that process, from now on");
-    // A "Don't allow" to ctl backs its file off: another ctl process (the
-    // same file) is refused without a question for the back-off.
-    let other = Command::new(&sleep).arg("30").spawn().unwrap();
-    let second = peer_running(other.id(), &sleep);
-    let Verdict::Ask(asked) = gate.verdict(Some(&second), &as_ctl, &units, &none, None) else { panic!("another ctl process is asked") };
-    gate.answered(&asked, false, &[(second.pid, second.start)], &[asked.file.unwrap()]);
-    let third = Command::new(&sleep).arg("30").spawn().unwrap();
-    let third_peer = peer_running(third.id(), &sleep);
-    assert!(matches!(gate.verdict(Some(&third_peer), &as_ctl, &units, &none, None), Verdict::Refuse(_)), "ctl in a loop is not asked again at once");
-    for mut child in [other, third] {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
+    let Verdict::Refuse(why) = gate.verdict(Some(&peer), &as_ctl, &units, &none, None) else { panic!("ctl is refused") };
+    assert!(why.contains("control.toml"), "{why}");
+    let ctl_root = Policy::parse(&format!("[[allow]]\npath = \"{}\"\nprincipal = \"root\"\n", sleep.display())).unwrap();
+    assert_eq!(gate.verdict(Some(&peer), &as_ctl, &units, &ctl_root, None), Verdict::Grant(Principal::Root), "the administrator's switch");
     let policy = Policy::parse(&format!("[[allow]]\npath = \"{}\"\nprincipal = \"computer-use\"\n", sleep.display())).unwrap();
     assert_eq!(gate.verdict(Some(&peer), &Installed::default(), &units, &policy, None), Verdict::Grant(Principal::ComputerUse));
     let wrong_hash = Policy::parse(&format!("[[allow]]\npath = \"{}\"\nsha256 = \"{}\"\nprincipal = \"root\"\n", sleep.display(), "0".repeat(64))).unwrap();

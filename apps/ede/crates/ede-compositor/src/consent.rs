@@ -16,8 +16,9 @@
 //!   hold their channel, and a genuine binary that anything else started
 //!   gets nothing by its file ([`Own`]).
 //! - What the root-owned policy file names: its principal, no prompt.
-//! - The root-owned `exponential-ctl`: the sealed consent for every ctl
-//!   process (D3 a); on Allow, root for that process.
+//! - The root-owned `exponential-ctl`: refused, never asked (#EDE-327,
+//!   "once per app, lifetime": it is no app and holds no grant), unless
+//!   the policy file names it.
 //! - The genuine Exponential app, told by its signed binaries list
 //!   ([`crate::signed`]): the `computer-use` principal, no prompt.
 //! - #EDE-327: the CLI's genuine daemon, told by its release's signed
@@ -950,22 +951,13 @@ impl Gate {
         let parent = starter(peer, unit.as_deref());
         let file = peer.exe.as_ref().map(|e| (e.dev, e.ino));
         let backed_off = |until: Option<&Instant>| until.is_some_and(|until| Instant::now() < *until);
+        // #EDE-327 (design v3 §3, "once per app, lifetime"): exponential-ctl
+        // is no app and holds no grant. On a live session it is refused,
+        // never asked; root's policy file can name it (a developer switch,
+        // as a VM or CI machine does), and a nested or headless compositor
+        // has no gate.
         if installed.is(peer, crate::peer::CTL) {
-            let key = Key::Process(peer.pid, peer.start);
-            if self.allowed.contains_key(&key) {
-                return Verdict::Grant(Principal::Root);
-            }
-            if backed_off(file.and_then(|f| self.file_backoff.get(&f))) {
-                return Verdict::Refuse("the person did not allow exponential-ctl a moment ago".into());
-            }
-            return Verdict::Ask(Asking {
-                key,
-                title: "Allow exponential-ctl to control your desktop?".into(),
-                body: format!("exponential-ctl (process {}, started by {parent}) wants to see your screen and control your windows and your input.", peer.pid),
-                grants: Principal::Root,
-                file,
-                hash: None,
-            });
+            return Verdict::Refuse(format!("exponential-ctl is refused on this desktop: an administrator can allow it in {POLICY_PATH}"));
         }
         let named = asking_named(peer);
         if edes_own(peer, installed) {
