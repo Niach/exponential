@@ -546,7 +546,7 @@ impl Ede {
             let root = self.screen_run.roots.get(&y.session).cloned().unwrap_or_else(|| y.session.clone());
             match rows.iter_mut().find(|r| r.session == root && r.permission == y.permission) {
                 Some(row) => row.spoken |= y.spoken,
-                None => rows.push(ScreenRunInfo { session: root, permission: y.permission, spoken: y.spoken, until: None }),
+                None => rows.push(ScreenRunInfo { session: root, permission: y.permission, spoken: y.spoken }),
             }
         }
         // A root's rows stay together in first-seen order, computerUse

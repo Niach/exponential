@@ -728,10 +728,6 @@ pub struct ScreenRunInfo {
     /// person's app stops listening).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub spoken: bool,
-    /// When it ends at the latest (epoch ms, whole seconds), from the clock
-    /// that ends it. None = no end time (every registration today).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub until: Option<i64>,
 }
 
 fn computer_use() -> Permission {

@@ -93,15 +93,12 @@ pub struct Spaces {
 }
 
 /// #EDE-340: the compositor's list as the tray's rows read it: one per
-/// tree (its root) and permission, the end time as the taskbar's clock
-/// writes it, cut to its minute. The label is the root's title, read when
-/// the tray folds ([`Spaces::screen_rows`]); the compositor names none.
+/// tree (its pinned root) and permission, in its order (computerUse first).
+/// The title is the root's own, read when the tray folds
+/// ([`Spaces::screen_rows`]); the compositor and the app name none.
 pub fn screen_inputs(list: &[ede_protocol::ScreenRunInfo]) -> Vec<ScreenInput> {
-    list.iter().map(|s| ScreenInput { session: s.session.to_string(), label: String::new(), until: s.until.map(|ms| uicore_data::clock::time_at(ms.div_euclid(1000))) }).collect()
+    list.iter().map(|s| ScreenInput { session: s.session.to_string(), title: None }).collect()
 }
-
-/// #EDE-340: a screen row whose root's title is not known (yet).
-pub const SCREEN_ROW_UNTITLED: &str = "A session";
 
 /// The compositor's word for who drives a space, as the fold reads it.
 pub fn control_of(control: ede_protocol::SpaceControl) -> SpaceControl {
@@ -205,11 +202,11 @@ impl Spaces {
 
     /// #EDE-272: the parked sessions with their titles, as a row reads them
     /// (its session's title; a child's chat).
-    /// #EDE-340: the screen rows, each named by its root's title (a label
-    /// the demo set stays).
+    /// #EDE-340: the screen rows, each with its root's title as this
+    /// machine reads it (none = the fixture's `chatUntitled`).
     fn screen_rows(&self) -> Vec<ScreenInput> {
-        let title = |session: &str| self.sessions.iter().find(|s| s.id == session).and_then(|s| s.title.clone()).filter(|t| !t.is_empty());
-        self.screens.iter().map(|s| ScreenInput { label: if s.label.is_empty() { title(&s.session).unwrap_or_else(|| SCREEN_ROW_UNTITLED.into()) } else { s.label.clone() }, ..s.clone() }).collect()
+        let title = |session: &str| self.sessions.iter().find(|s| s.id == session).and_then(|s| s.title.clone());
+        self.screens.iter().map(|s| ScreenInput { title: s.title.clone().or_else(|| title(&s.session)), ..s.clone() }).collect()
     }
 
     fn stopped_inputs(&self) -> Vec<StoppedInput> {
@@ -467,8 +464,8 @@ impl Spaces {
             ],
             // #EDE-272: a session the person stopped, waiting for Allow computer use again.
             stopped: vec!["demo-stopped".into()],
-            // #EDE-340: the Assistant's voice conversation may use the screen.
-            screens: vec![ScreenInput { session: "demo-assistant".into(), label: "Your Assistant".into(), until: Some("14:32".into()) }],
+            // #EDE-340: the Assistant's chat may use the screen.
+            screens: vec![ScreenInput { session: "demo-assistant".into(), title: Some("Your Assistant".into()) }],
             demo: true,
             ..Default::default()
         };
@@ -593,21 +590,19 @@ mod tests {
     }
 
     /// #EDE-340: a screen permission without any space shows the icon and
-    /// its row: one per tree, named by its root's title once known, the
-    /// minute it ends in (never a later one), no time without one.
+    /// its row: one per chat (its pinned root), named by the root's title
+    /// once this machine reads it, "A session" until then.
     #[test]
-    fn a_screen_permission_has_its_row_named_by_its_root_and_its_minute() {
-        let info = |session: &str, until: Option<i64>| ede_protocol::ScreenRunInfo { session: SessionId::new(session).unwrap(), permission: ede_protocol::Permission::ComputerUse, spoken: false, until };
+    fn a_screen_permission_has_its_row_named_by_its_root() {
+        let info = |session: &str, permission| ede_protocol::ScreenRunInfo { session: SessionId::new(session).unwrap(), permission, spoken: false };
         let mut s = Spaces::default();
         assert!(!s.tray_shown());
-        // 59 s into a minute: that minute, not the next.
-        let end = 1_781_620_379_000;
-        s.held(&[info("talk", Some(end)), info("s7", None)]);
+        s.held(&[info("talk", ede_protocol::Permission::ComputerUse), info("talk", ede_protocol::Permission::VoiceScreenRead), info("s7", ede_protocol::Permission::ComputerUse)]);
+        s.sessions = vec![SpaceSession { id: "s7".into(), title: Some(" Fix the login page ".into()), parent_id: None, root_id: Some("s7".into()) }];
         let tray = s.tray(&[]);
         assert!(s.tray_shown() && tray.count == 0 && tray.selected.is_none());
-        let minute = uicore_data::clock::time_at(end / 1000 - 59);
-        assert_eq!((tray.screens[0].title.as_str(), tray.screens[0].subtitle.clone()), (SCREEN_ROW_UNTITLED, format!("Screen allowed until {minute}")));
-        assert_eq!((tray.screens[1].title.as_str(), tray.screens[1].subtitle.as_str()), (SCREEN_ROW_UNTITLED, "Screen allowed"));
+        let rows: Vec<(&str, &str, &str)> = tray.screens.iter().map(|r| (r.session.as_str(), r.title.as_str(), r.subtitle.as_str())).collect();
+        assert_eq!(rows, [("talk", "A session", "Screen allowed"), ("s7", "Fix the login page", "Screen allowed")], "one row per chat");
         assert!(s.wanted_sessions().contains(&"talk".to_string()), "its root's title is read");
         assert_eq!(tray.menu[0]["value"], "takeBack:talk");
         s.held(&[]);
