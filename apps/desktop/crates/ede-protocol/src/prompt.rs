@@ -21,10 +21,11 @@
 //!
 //! Either side closing its end ends the prompt.
 
-use std::{
-    io::{Read, Write},
-    os::{fd::OwnedFd, unix::net::UnixStream},
-};
+use std::io::{Read, Write};
+// The asker's socket pair is a Unix one; the desktop builds this crate
+// for Windows too (its frames and words only).
+#[cfg(unix)]
+use std::os::{fd::OwnedFd, unix::net::UnixStream};
 
 use serde::{Deserialize, Serialize};
 
@@ -154,6 +155,7 @@ impl Consent {
 /// The asker's side: writes `request` on the asker's end `fd` and waits
 /// for the prompt's one answer frame; `Ok(None)` = the prompt ended with
 /// none (it could not show, or was closed).
+#[cfg(unix)]
 pub fn ask(fd: OwnedFd, request: &[u8]) -> std::io::Result<Option<Vec<u8>>> {
     let mut socket = UnixStream::from(fd);
     write_frame(&mut socket, request)?;
@@ -162,6 +164,7 @@ pub fn ask(fd: OwnedFd, request: &[u8]) -> std::io::Result<Option<Vec<u8>>> {
 
 /// [`ask`] for a [`Consent`]: whether the person allowed it. No answer
 /// (the prompt could not show, or ended) is a no.
+#[cfg(unix)]
 pub fn ask_consent(fd: OwnedFd, consent: &Consent) -> std::io::Result<bool> {
     let request = serde_json::to_vec(consent).map_err(std::io::Error::other)?;
     Ok(ask(fd, &request)?.is_some_and(|answer| answer == b"allow"))
@@ -181,6 +184,7 @@ pub fn answer(socket: &mut impl Write, answer: &[u8]) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn a_consent_round_trips_and_only_allow_allows() {
         let consent = Consent::new("Change your desktop?", "The Assistant wants to write “panel”.");
