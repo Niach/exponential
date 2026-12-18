@@ -587,6 +587,23 @@ pub fn voice_said(session_id: &str, message_id: &str) {
     screen_run::voice_said(session_id, message_id);
 }
 
+/// #EXP-2818: this process's voice pipeline is about to send an utterance
+/// to `session_id` (`None` = the server makes the conversation): told at
+/// SEND time, before any row exists, because only the pipeline knows that
+/// the prompt is a spoken one. Until [`voice_said`] names its row (or
+/// [`voice_unsent`] says it failed) a turn of that session whose row is not
+/// known here counts as spoken, and a prompt of the person's own without a
+/// row (the message that starts a run, a steer) is a spoken one if and
+/// only if such an utterance waits for it.
+pub fn voice_sending(session_id: Option<&str>) {
+    screen_run::voice_sending(session_id);
+}
+
+/// #EXP-2818: that send failed: nothing waits for a turn.
+pub fn voice_unsent(session_id: Option<&str>) {
+    screen_run::voice_unsent(session_id);
+}
+
 /// #EXP-2818: `session_id` was handed the app's screen memory
 /// (`epilot-screen`'s grant). `root_id` = the root session of its tree, from
 /// its launch row: every read is checked for that tree

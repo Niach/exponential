@@ -14,10 +14,30 @@ thread_local! {
 }
 
 /// What this thread's test told the screen since the last call, in order
-/// (`said <session> <message>`, `over`, `call <session>`, `call over <session>`).
+/// (`sending <session>`, `unsent <session>`, `said <session> <message>`,
+/// `over`, `call <session>`, `call over <session>`).
 #[cfg(test)]
 pub(crate) fn told() -> Vec<String> {
     TOLD.with(|told| std::mem::take(&mut *told.borrow_mut()))
+}
+
+/// This microphone's utterance is about to be sent to `session_id` (`None`
+/// = the server makes the conversation): said at SEND time, since only the
+/// voice pipeline knows that the prompt is a spoken one, and a run's first
+/// message and a steer reach the screen's host without their row.
+pub(crate) fn sending(session_id: Option<&str>) {
+    #[cfg(test)]
+    TOLD.with(|told| told.borrow_mut().push(format!("sending {}", session_id.unwrap_or("-"))));
+    #[cfg(not(test))]
+    epilot::voice_sending(session_id);
+}
+
+/// That send failed: nothing waits for a turn.
+pub(crate) fn unsent(session_id: Option<&str>) {
+    #[cfg(test)]
+    TOLD.with(|told| told.borrow_mut().push(format!("unsent {}", session_id.unwrap_or("-"))));
+    #[cfg(not(test))]
+    epilot::voice_unsent(session_id);
 }
 
 /// This microphone's utterance was stored for `session_id` as the

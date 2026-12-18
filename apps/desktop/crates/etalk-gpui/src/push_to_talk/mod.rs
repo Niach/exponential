@@ -1279,10 +1279,17 @@ impl PushToTalk {
         };
         let generation = self.generation;
         let agent_id = turn_agent;
+        // #EXP-2818: the screen's host hears of a spoken prompt when it is
+        // SENT (a run's first message reaches it without its row).
+        let to = match &outgoing.target {
+            etalk::voice::UtteranceTarget::Session { session_id, .. } => Some(session_id.clone()),
+            etalk::voice::UtteranceTarget::Agent { .. } => None,
+        };
         let Some(job) = host::send(outgoing, cx) else {
             self.send_failed(agent_id, text, cx);
             return;
         };
+        crate::screen_voice::sending(to.as_deref());
         cx.spawn(async move |this, cx| {
             let result = cx.background_executor().spawn(async move { job() }).await;
             let _ = this.update(cx, |this, cx| {
@@ -1310,6 +1317,7 @@ impl PushToTalk {
                     }
                     Err(err) => {
                         log::warn!("[voice] push to talk: the send failed: {err}");
+                        crate::screen_voice::unsent(to.as_deref());
                         this.send_failed(agent_id, text, cx);
                     }
                 }
@@ -1622,12 +1630,13 @@ mod tests {
         rig.message(SENT, "user", "what is on my screen", 1, cx);
         cx.run_until_parked();
         said("and the window behind it", 2, cx);
-        assert_eq!(told(), [utterance.clone(), utterance.clone()], "two utterances, no end between them");
+        let sending = "sending s-1".to_string();
+        assert_eq!(told(), [sending.clone(), utterance.clone(), sending.clone(), utterance.clone()], "two utterances, each told when it is sent and when it is stored; no end between them");
         cx.update(|cx| mute_changed(true, cx));
         assert_eq!(told(), ["over"], "Mute ends it");
         cx.update(|cx| mute_changed(false, cx));
         said("once more", 3, cx);
-        assert_eq!(told(), [utterance], "the next utterance: epilot begins another conversation");
+        assert_eq!(told(), [sending, utterance], "the next utterance opens the next spoken turn");
         key(true, cx);
         key(false, cx);
         rig.worker(etalk::Event::Empty { id: "ptt-4".into() }, cx);

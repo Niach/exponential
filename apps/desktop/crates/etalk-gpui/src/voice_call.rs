@@ -1378,6 +1378,11 @@ impl VoiceCall {
             outgoing.target = etalk::voice::UtteranceTarget::Session { session_id: session, text };
         }
         let Some(job) = host::send(outgoing, cx) else { return };
+        // #EXP-2818: an utterance of this microphone's own call is a spoken
+        // prompt from the moment it is sent.
+        if let Some(session) = &said_here {
+            crate::screen_voice::sending(Some(session));
+        }
         let call = self.active.as_ref().map(|active| active.id.clone()).unwrap_or_default();
         cx.spawn(async move |this, cx| {
             let result = cx.background_executor().spawn(async move { job() }).await;
@@ -1386,6 +1391,7 @@ impl VoiceCall {
                 // chat, no key holder here): the call ends instead of
                 // listening on and swallowing every line.
                 Err(err) if err.unstorable => {
+                    crate::screen_voice::unsent(said_here.as_deref());
                     log::warn!("[voice] call {call}: the send was refused and nothing can be stored here: {err}");
                     let _ = this.update(cx, |this, cx| {
                         if this.is_call(&call) {
@@ -1396,6 +1402,7 @@ impl VoiceCall {
                 // The call goes on; the words are in the log, never lost
                 // silently: a toast says the line did not go out.
                 Err(err) => {
+                    crate::screen_voice::unsent(said_here.as_deref());
                     log::warn!("[voice] call: the send failed: {err}");
                     let _ = cx.update(|cx| host::notify(Notice::Error(etalk::voice::VOICE.ptt_copy.overlay_not_sent.clone()), cx));
                     let _ = this.update(cx, |this, cx| {
@@ -2636,7 +2643,7 @@ mod tests {
         rig.worker(etalk::Event::Said { id: id.clone(), text: "what is on my screen".into() }, cx);
         cx.update(|cx| end(cx));
         cx.run_until_parked();
-        assert_eq!(told(), ["over".to_string(), "call call-screen".to_string(), format!("said call-screen {}", crate::test_support::SENT), "call over call-screen".to_string()], "this microphone's own call: began, its utterance, the hang-up");
+        assert_eq!(told(), ["over".to_string(), "call call-screen".to_string(), "sending call-screen".to_string(), format!("said call-screen {}", crate::test_support::SENT), "call over call-screen".to_string()], "this microphone's own call: began, its utterance (sent, then stored), the hang-up");
     }
 
     /// #EXP-1981: a call that ends while its session is still asked: the

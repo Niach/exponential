@@ -163,8 +163,8 @@ turn. It lets a spoken turn SEE the screen, never control it.
 | Question | Answer |
 | --- | --- |
 | Which turn is a spoken one | A turn of the screen-memory reader (or of its call's session) in which a prompt of the person's own is the very `messages` row an utterance of this device's microphone was stored as. |
-| Which nobody can tell | A prompt of the person's own that reaches the host without its row: the message that starts the conversation's run, a steer. It counts as spoken (closed towards the switch), also when it comes into a typed turn. |
-| Which is a typed one | Only a turn in which every prompt of the person's own is a row that is no utterance's (a typed message, an answered card, a message sent with the person's key), and a turn only a wake opened. |
+| A prompt without a row | The message that starts the conversation's run and a steer reach the host without their `messages` row. Such a prompt is a spoken one if and only if this app's voice pipeline has an utterance waiting for a turn of that session: the pipeline says so when it SENDS (`epilot::voice_sending`, then `voice_said` or `voice_unsent`), and the utterance waits until a turn takes it, at most 120 s. With none waiting it was typed. While a send is in flight, a turn whose row is not known yet is spoken too. |
+| Which is a typed one | Every turn with no spoken prompt in it: a typed message, an answered card, a message sent with the person's key, a typed first message, a typed steer, a turn only a wake opened. Typing never needs this permission: Computer use alone. |
 | Once spoken, always spoken | What comes into a spoken turn afterwards (a teammate's message, a steer, a typed message) never makes it a typed turn. |
 | Mute | A safeguard, never an upgrade. When listening ends while a spoken turn runs (Mute, voice off or moved, sign-out, a call taking the microphone, the call's end, a call that is not on this desk) the turn gets the person's screen no more until it ends: every call is refused, the registration it held ends at the desktop, nothing is registered in its place, talking again does not open it. |
 | What a typed turn needs | Computer use. `voiceScreenRead` alone never lets it in. |
@@ -182,14 +182,18 @@ Its limits:
   microphone. A program that holds the app's root grant can register a run
   under `voiceScreenRead` as the app does; it gets capture only, and only
   while the person's switch is on.
-- **A dialled wake turn is not covered.** The wake word heard on one device
-  and the turn run by the agent's own desktop: there the utterance is an
-  ordinary `messages` row, because a row does not say that a microphone
+- **A dialled wake turn is not covered** (#EXP-2888). The wake word heard on
+  one device and the turn run by the agent's own desktop: there the utterance
+  is an ordinary `messages` row, because a row does not say that a microphone
   produced it. That desktop treats the turn as a typed one, under its
   Computer use. Closing it needs the server to mark such rows.
-- **A call before its row is known.** A turn whose first call on the screen
-  comes before this device has learned its row from the server is a typed
-  turn for that call.
+- **Another process's utterance.** What another device or the background
+  service sent has no waiting mark in this process: a prompt without a row
+  that it opens is typed here.
+- **120 seconds.** A run that starts later than that after its spoken first
+  message gets it as a typed one. The other way round, a typed first message
+  or steer that arrives while a spoken utterance still waits for that session
+  takes its place and counts as spoken (the closed side).
 - **A call** runs in its own session. When that session belongs to the private
   voice conversation, it is handed the tool too, and its turns are spoken ones
   while this desk's microphone holds the call, checked for the conversation's

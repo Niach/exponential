@@ -669,9 +669,10 @@ pub(crate) struct Hosts {
     /// turn's end.
     rows: Mutex<HashMap<String, String>>,
     /// #EXP-2818: per session, what made its running turn a SPOKEN one
-    /// ([`Hosts::spoken`]): the utterance's row (`None` = a prompt of the
-    /// person's own that has no row, so nobody can tell whether it was
-    /// spoken), and how often listening had ended by then. Kept until the
+    /// ([`Hosts::spoken`]): the utterance's row (`None` = its row is not
+    /// known here: the voice pipeline sent it and it reached the turn
+    /// without one, or before the send's answer), and how often listening
+    /// had ended by then. Kept until the
     /// turn's end whatever comes after it: such a turn never turns into a
     /// typed one.
     said: Mutex<HashMap<String, (Option<String>, u64)>>,
@@ -704,8 +705,7 @@ enum Spoken {
     /// A typed turn: no prompt of it came from the microphone or could
     /// have (or the session is not the reader).
     No,
-    /// A spoken turn (or one nobody can tell of), and the person is still
-    /// talking.
+    /// A spoken turn, and the person is still talking.
     Yes,
     /// A spoken turn, and listening ended since.
     Over,
@@ -900,10 +900,8 @@ impl Hosts {
                 None => rows.remove(session_id),
             };
             drop(rows);
-            match message_id {
-                Some(_) => self.said_now(session_id),
-                None => self.said_unknown(session_id),
-            }
+            self.said_unseen(session_id, message_id);
+            self.said_now(session_id);
         }
         let mut openers = self.openers.lock().unwrap();
         let now = openers.get(session_id).map_or(opener, |was| was.and(opener));
@@ -1014,6 +1012,8 @@ impl Hosts {
         }
         let Some(row) = self.rows.lock().unwrap().get(session_id).cloned() else { return };
         if screen_run::voice_mark(session_id, &row).is_some() {
+            // This turn is the one that utterance waited for.
+            screen_run::voice_take(session_id, Some(&row));
             let ends = screen_run::voice_ends(session_id);
             let mut said = self.said.lock().unwrap();
             // An utterance's row tells more than "nobody can tell".
@@ -1024,13 +1024,27 @@ impl Hosts {
         }
     }
 
-    /// #EXP-2818: a prompt of the person's own without a `messages` row
-    /// went into the reader's turn (the message that starts its run, a
-    /// steer): nobody here can tell whether the microphone heard it, so the
-    /// turn counts as a spoken one (closed towards the voice switch).
-    fn said_unknown(&self, session_id: &str) {
-        if self.remembers.lock().unwrap().contains_key(session_id) {
-            self.said.lock().unwrap().entry(session_id.to_string()).or_insert_with(|| (None, screen_run::voice_ends(session_id)));
+    /// #EXP-2818: a prompt of the person's own went into the reader's
+    /// turn while this process's voice pipeline has an utterance for the
+    /// session that no turn took yet: a prompt WITHOUT a row (the message
+    /// that starts its run, a steer) takes the oldest one that waits, and a
+    /// prompt whose row is no known utterance's is one while a send is
+    /// still in flight (its row arrives with the send's answer). The turn
+    /// is a spoken one from here on. With nothing waiting the prompt was
+    /// typed, and nothing is noted.
+    fn said_unseen(&self, session_id: &str, row: Option<&str>) {
+        if !self.remembers.lock().unwrap().contains_key(session_id) {
+            return;
+        }
+        let now = screen_run::voice_ends(session_id);
+        let talking = match row {
+            None => screen_run::voice_take(session_id, None),
+            Some(row) => screen_run::voice_take(session_id, Some(row)).or_else(|| (screen_run::voice_mark(session_id, row).is_none() && screen_run::voice_in_flight(session_id)).then_some(true)),
+        };
+        if let Some(talking) = talking {
+            // Listening that ended since it was sent: closed from the start.
+            let since = if talking { now } else { u64::MAX };
+            self.said.lock().unwrap().entry(session_id.to_string()).or_insert((None, since));
         }
     }
 
@@ -1038,9 +1052,11 @@ impl Hosts {
     /// whether the person is still talking. A spoken turn = a turn of a
     /// session that was handed screen memory (the member's private
     /// conversation with their Assistant, or its call) in which a prompt of
-    /// the person's own is the row an utterance of this desk's microphone
-    /// was stored as, or has no row at all (nobody can tell: it counts as
-    /// spoken). Only a turn with no such prompt is a typed one. That is
+    /// the person's own is an utterance of this desk's microphone: its row
+    /// is one an utterance was stored as, or it has no row (or one not
+    /// learned yet) while this process's voice pipeline has an utterance
+    /// waiting for a turn of the session ([`Hosts::said_unseen`]). A typed
+    /// prompt is never one: typing works under Computer use alone. That is
     /// fixed once seen: what comes into the turn afterwards (a steer, a
     /// typed message, a teammate's, a wake) and what ends afterwards
     /// (listening, the call, the reader's grant) never make it a typed
@@ -2843,61 +2859,109 @@ mod tests {
         screen_run::voice_forget("say-call");
     }
 
-    /// ATTACK (#EXP-2818, the reader's change): a turn nobody can tell of
-    /// falls under the voice switch. The message that starts the reader's
-    /// run and a steer reach the host WITHOUT their `messages` row, so the
-    /// host cannot know whether the microphone heard them: with "Voice may
-    /// read the screen" off such a turn reaches nothing, whatever Computer
-    /// use says; with it on it sees, and acts with Computer use besides. A
-    /// steer into a typed turn makes it one of these for the rest of the
-    /// turn. Mute while one runs closes it as it closes a spoken turn. A
-    /// session that is not the reader is untouched.
+    /// #EXP-2818 (the architect's read): TYPING works under Computer use
+    /// alone, always. A prompt of the person's own that reaches the host
+    /// WITHOUT its row (the message that starts the reader's run, a steer)
+    /// is a spoken one if and only if this process's voice pipeline has an
+    /// utterance waiting for a turn of that session, which it says at SEND
+    /// time; otherwise it was typed.
+    /// ATTACK: a spoken first message with the voice switch off reaches
+    /// nothing, also when its first call on the screen comes before the
+    /// send's answer named its row, and when its run starts long after the
+    /// send answered; a spoken steer makes a typed turn a spoken one; Mute
+    /// between the send and the turn closes the turn; a failed send leaves
+    /// nothing waiting.
     #[test]
-    fn a_turn_nobody_can_tell_of_falls_under_the_voice_switch() {
+    fn a_prompt_without_a_row_is_spoken_only_if_the_voice_pipeline_sent_it() {
         use screen_run::Opener;
         let (hosts, fake) = reader_on_the_persons_screen("say-h");
         fake.permit(Permission::ComputerUse, Verdict::Allowed);
-        // The run's first message, the voice switch off.
         fake.permit(Permission::VoiceScreenRead, Verdict::NotAllowed);
-        hosts.turn_started("say-h");
-        hosts.turn_prompt_of("say-h", Opener::Own, None);
-        for tool in ["screenshot", "left_click"] {
-            assert_eq!(refused(hosts.person_gate("say-h", tool)), screen_run::voice_refusal(Verdict::NotAllowed), "{tool}");
-        }
-        assert_eq!(registered(&fake), 0);
-        hosts.turn_ended("say-h");
-        // The switch on: it sees, and acts under Computer use.
-        fake.permit(Permission::VoiceScreenRead, Verdict::Allowed);
-        hosts.turn_started("say-h");
-        hosts.turn_prompt_of("say-h", Opener::Own, None);
+        let rowless = |hosts: &Hosts| {
+            hosts.turn_started("say-h");
+            hosts.turn_prompt_of("say-h", Opener::Own, None);
+        };
+        let voice_off = screen_run::voice_refusal(Verdict::NotAllowed);
+        // A TYPED first message, the voice switch off: Computer use alone.
+        rowless(&hosts);
         assert!(hosts.person_gate("say-h", "screenshot").is_none());
         assert!(hosts.person_gate("say-h", "left_click").is_none());
-        assert_eq!(permissions(&fake), [Permission::VoiceScreenRead, Permission::ComputerUse]);
-        // Mute while it runs.
-        screen_run::voice_ended(Some("say-h"));
-        assert_eq!(refused(hosts.person_gate("say-h", "screenshot")), screen_run::VOICE_OVER);
-        assert_eq!(refused(hosts.person_gate("say-h", "left_click")), screen_run::VOICE_OVER);
-        assert_eq!(fake.ended.lock().unwrap().len(), 2);
+        assert_eq!(permissions(&fake), [Permission::ComputerUse]);
+        assert!(fake.checked.lock().unwrap().is_empty(), "the voice switch was not asked");
         hosts.turn_ended("say-h");
-        // A typed turn, then a steer into it, the switch off.
+        // A SPOKEN first message: sent and answered, its run starts later
+        // and its prompt comes without the row.
+        screen_run::voice_sending(Some("say-h"));
+        screen_run::voice_said("say-h", "h-first");
+        rowless(&hosts);
+        for tool in ["screenshot", "left_click"] {
+            assert_eq!(refused(hosts.person_gate("say-h", tool)), voice_off, "{tool}");
+        }
+        hosts.turn_ended("say-h");
+        // It was taken: the next prompt without a row is typed again.
+        rowless(&hosts);
+        assert!(hosts.person_gate("say-h", "left_click").is_none());
+        hosts.turn_ended("say-h");
+        // Spoken, and the conversation is made by the server (no session at
+        // send time); the turn's first call comes while the send is in flight.
+        screen_run::voice_sending(None);
+        rowless(&hosts);
+        assert_eq!(refused(hosts.person_gate("say-h", "screenshot")), voice_off);
+        hosts.turn_ended("say-h");
+        // The row is known here before the send's answer names it.
+        screen_run::voice_sending(Some("say-h"));
+        hosts.turn_started("say-h");
+        hosts.turn_prompt_of("say-h", Opener::Own, Some("h-early"));
+        assert_eq!(refused(hosts.person_gate("say-h", "left_click")), voice_off, "before the row is learned");
+        screen_run::voice_said("say-h", "h-early");
+        assert_eq!(refused(hosts.person_gate("say-h", "screenshot")), voice_off);
+        hosts.turn_ended("say-h");
+        assert_eq!(registered(&fake), 2, "only the two typed turns registered");
+        // A typed steer into a typed turn stays typed; a spoken one makes
+        // the turn a spoken one.
         voice_turn(&hosts, "say-h", "h-typed", false, Opener::Own);
         assert!(hosts.person_gate("say-h", "left_click").is_none());
-        assert_eq!(permissions(&fake).last(), Some(&Permission::ComputerUse));
-        fake.permit(Permission::VoiceScreenRead, Verdict::NotAllowed);
-        assert!(hosts.person_gate("say-h", "left_click").is_none(), "a typed turn does not ask the voice switch");
         hosts.turn_prompt_of("say-h", Opener::Own, None);
-        assert_eq!(refused(hosts.person_gate("say-h", "left_click")), screen_run::voice_refusal(Verdict::NotAllowed));
+        assert!(hosts.person_gate("say-h", "left_click").is_none(), "a typed steer");
+        screen_run::voice_sending(Some("say-h"));
+        hosts.turn_prompt_of("say-h", Opener::Own, None);
+        assert_eq!(refused(hosts.person_gate("say-h", "left_click")), voice_off, "a spoken steer");
         assert_eq!(fake.ended.lock().unwrap().len(), registered(&fake), "its Computer use registration ended at the desktop");
         hosts.turn_ended("say-h");
         screen_run::voice_forget("say-h");
-        // Not the reader: a prompt without a row is an ordinary turn's.
+        // A send that failed leaves nothing waiting.
+        screen_run::voice_sending(Some("say-h"));
+        screen_run::voice_unsent(Some("say-h"));
+        rowless(&hosts);
+        assert!(hosts.person_gate("say-h", "left_click").is_none());
+        hosts.turn_ended("say-h");
+        // The switch on: a spoken first message sees; Mute between the send
+        // and the turn closes it.
+        fake.permit(Permission::VoiceScreenRead, Verdict::Allowed);
+        screen_run::voice_sending(Some("say-h"));
+        rowless(&hosts);
+        assert!(hosts.person_gate("say-h", "screenshot").is_none());
+        assert_eq!(permissions(&fake).last(), Some(&Permission::VoiceScreenRead));
+        screen_run::voice_ended(Some("say-h"));
+        assert_eq!(refused(hosts.person_gate("say-h", "screenshot")), screen_run::VOICE_OVER);
+        hosts.turn_ended("say-h");
+        screen_run::voice_sending(Some("say-h"));
+        screen_run::voice_ended(Some("say-h"));
+        rowless(&hosts);
+        assert_eq!(refused(hosts.person_gate("say-h", "screenshot")), screen_run::VOICE_OVER);
+        assert_eq!(refused(hosts.person_gate("say-h", "left_click")), screen_run::VOICE_OVER);
+        hosts.turn_ended("say-h");
+        screen_run::voice_forget("say-h");
+        // A session that is not the reader takes nothing.
         let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(Vec::new()));
         hosts.admit("say-other", Target::Person);
+        screen_run::voice_sending(Some("say-other"));
         hosts.turn_started("say-other");
         hosts.turn_prompt_of("say-other", Opener::Own, None);
         assert!(hosts.person_gate("say-other", "left_click").is_none());
         assert_eq!(permissions(&fake), [Permission::ComputerUse]);
         assert!(fake.checked.lock().unwrap().is_empty());
+        screen_run::voice_forget("say-other");
     }
 
     /// ATTACK (#EXP-2818): what a voice registration may call is an ALLOW

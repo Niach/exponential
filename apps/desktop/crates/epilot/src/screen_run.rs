@@ -219,11 +219,104 @@ pub(crate) fn call_is_here(session: &str) -> bool {
     CALLS.lock().unwrap_or_else(|p| p.into_inner()).contains(session)
 }
 
+/// #EXP-2818: an utterance this process's voice pipeline is sending, or
+/// sent, that no turn has taken yet. The pipeline knows that a prompt is a
+/// spoken one when it sends it, before any row exists; a prompt of the
+/// person's own that reaches the host WITHOUT a row (the message that
+/// starts a run, a steer) is a spoken one if and only if one of these waits
+/// for its session, and a turn whose row this device has not learned yet is
+/// one while its send is in flight.
+struct Sending {
+    /// The session it goes to (`None` = the server makes the conversation).
+    session: Option<String>,
+    /// The row it was stored as, once the send answered.
+    row: Option<String>,
+    at: std::time::Instant,
+    /// How often listening had ended when it was sent ([`voice_ends`]).
+    ends: u64,
+}
+
+impl Sending {
+    fn of(&self, session: &str) -> bool {
+        self.session.as_deref().is_none_or(|of| of == session)
+    }
+
+    /// Listening has not ended since it was sent.
+    fn talking(&self, session: &str) -> bool {
+        if self.session.is_some() { self.ends == voice_ends(session) } else { self.ends == VOICE_ENDS.lock().unwrap_or_else(|p| p.into_inner()).0 }
+    }
+}
+
+static SENDING: std::sync::LazyLock<std::sync::Mutex<Vec<Sending>>> = std::sync::LazyLock::new(Default::default);
+
+/// How long a sent utterance waits for the turn it opens (a run that has to
+/// start first takes its time); after that a prompt without a row is a
+/// typed one again.
+pub(crate) const SENDING_WAITS: std::time::Duration = std::time::Duration::from_secs(120);
+
+fn sending() -> std::sync::MutexGuard<'static, Vec<Sending>> {
+    let mut sending = SENDING.lock().unwrap_or_else(|p| p.into_inner());
+    sending.retain(|sent| sent.at.elapsed() < SENDING_WAITS);
+    sending
+}
+
+/// [`crate::voice_sending`].
+pub(crate) fn voice_sending(session: Option<&str>) {
+    let ends = session.map_or_else(|| VOICE_ENDS.lock().unwrap_or_else(|p| p.into_inner()).0, voice_ends);
+    sending().push(Sending { session: session.map(str::to_string), row: None, at: std::time::Instant::now(), ends });
+}
+
+/// [`crate::voice_unsent`]: the oldest send in flight for `session` failed.
+pub(crate) fn voice_unsent(session: Option<&str>) {
+    let mut sending = sending();
+    if let Some(at) = sending.iter().position(|sent| sent.row.is_none() && sent.session.as_deref() == session) {
+        sending.remove(at);
+    }
+}
+
+/// A send of this process's voice pipeline is in flight for `session` (its
+/// row is not known yet).
+pub(crate) fn voice_in_flight(session: &str) -> bool {
+    sending().iter().any(|sent| sent.row.is_none() && sent.of(session))
+}
+
+/// A turn of `session` takes the utterance that waits for it: the one
+/// stored as `row`, or for a prompt without a row (`None`) the oldest that
+/// waits, in flight or sent. `None` = none waits: the prompt was typed;
+/// `Some(talking)` = one did, and listening has (not) ended since it was
+/// sent.
+pub(crate) fn voice_take(session: &str, row: Option<&str>) -> Option<bool> {
+    let mut sending = sending();
+    let found = match row {
+        Some(row) => sending.iter().position(|sent| sent.row.as_deref() == Some(row) && sent.of(session)),
+        None => sending.iter().position(|sent| sent.of(session)),
+    };
+    found.map(|at| sending.remove(at).talking(session))
+}
+
 /// [`crate::voice_said`].
 pub(crate) fn voice_said(session: &str, message: &str) {
+    // The send it answers (the oldest in flight for the session): it now
+    // waits under its row. Listening that ended since it was sent closes
+    // its mark from the start.
+    let open = {
+        let mut sending = sending();
+        let mine = sending.iter_mut().find(|sent| sent.row.is_none() && sent.of(session));
+        match mine {
+            Some(sent) => {
+                let open = sent.talking(session);
+                // From here on it is counted with its session.
+                sent.ends = voice_ends(session);
+                sent.session = Some(session.to_string());
+                sent.row = Some(message.to_string());
+                open
+            }
+            None => true,
+        }
+    };
     let mut voices = VOICES.lock().unwrap_or_else(|p| p.into_inner());
     let said = voices.entry(session.to_string()).or_default();
-    said.push_back((message.to_string(), true));
+    said.push_back((message.to_string(), open));
     if said.len() > UTTERANCES_KEPT {
         said.pop_front();
     }
@@ -265,9 +358,11 @@ pub(crate) fn voice_ended(session: Option<&str>) -> Vec<String> {
     closed
 }
 
-/// `session`'s run ended: its utterance marks are forgotten.
+/// `session`'s run ended: its utterance marks are forgotten, and what
+/// waited for a turn of it.
 pub(crate) fn voice_forget(session: &str) {
     VOICES.lock().unwrap_or_else(|p| p.into_inner()).remove(session);
+    sending().retain(|sent| sent.session.as_deref() != Some(session));
 }
 
 /// #EXP-2818: what a run registered under [`Permission::VoiceScreenRead`]
