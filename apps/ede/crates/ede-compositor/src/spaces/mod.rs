@@ -31,6 +31,17 @@ pub mod slice;
 #[cfg(feature = "xwayland")]
 pub mod x11;
 
+/// `path` = `text`, mode 0755, written by a child process: a write
+/// descriptor in the test process would be inherited by any child another
+/// test thread forks meanwhile, and running the file then fails with
+/// `ETXTBSY` until that child execs (#EDE-331; the integration tests'
+/// `common::exec`).
+#[cfg(test)]
+pub(crate) fn write_exec(path: &std::path::Path, text: &str) {
+    let status = std::process::Command::new("/bin/sh").args(["-c", r#"printf '%s' "$2" > "$1" && chmod 755 "$1""#, "sh"]).arg(path).arg(text).status().unwrap();
+    assert!(status.success(), "{}: {status}", path.display());
+}
+
 use std::{os::unix::fs::DirBuilderExt, path::PathBuf, sync::Arc};
 
 use ede_protocol::{ErrorCode, Failure, SessionId, SpaceId};

@@ -37,6 +37,9 @@ for b in /usr/bin/exponential-compositor /usr/bin/exponential-session /usr/bin/e
   test -x "$b"
   if ldd "$b" | grep 'not found'; then echo "$b: missing libraries" >&2; exit 1; fi
 done
+# #EDE-316 (review S9): every package installs the sealed prompts unreadable
+# by others (the packers set it; the stage leaves it readable).
+test "$(stat -c %a /usr/bin/exponential-sealed)" = 711 || { echo "exponential-sealed: mode $(stat -c %a /usr/bin/exponential-sealed), not 711" >&2; exit 1; }
 exponential-ui --dir "$(mktemp -d)/ui" check
 test -f /usr/share/exponential-desktop/apps/notes.app.json
 HOME="$(mktemp -d)" exponential-theme apply --files-only | grep -q '^GTK '

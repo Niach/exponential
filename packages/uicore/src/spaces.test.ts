@@ -9,7 +9,7 @@ describe(`spaces.json rows (#EXP-2024)`, () => {
 
 describe(`spaces.json view (#EXP-2024)`, () => {
   test(`has its cases`, () => expect(fixture.view.length).toBeGreaterThanOrEqual(10))
-  for (const c of fixture.view) test(c.name, () => expect(spaceView(c.space, c.display as SpaceDisplay, c.large)).toEqual(c.expected))
+  for (const c of fixture.view) test(c.name, () => expect(spaceView(c.space, c.display as SpaceDisplay, c.large, (c as { fullscreen?: boolean }).fullscreen ?? false)).toEqual(c.expected))
 })
 
 describe(`spaces.json tray (#EDE-266)`, () => {
