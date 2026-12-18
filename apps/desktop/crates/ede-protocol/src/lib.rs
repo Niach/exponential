@@ -109,6 +109,10 @@ pub mod events {
     /// prompt with the keyboard: `{"text": "No eDE prompt is open"}`, which
     /// the compositor draws itself; the shell says it to a screen reader.
     pub const ARM_NOTICE: &str = "prompt.arm_notice";
+    /// #EDE-340: the screen permissions in force changed (no data: the
+    /// shell reads them, [`super::Request::ListScreenRuns`]). To the shell
+    /// the compositor started alone.
+    pub const SCREEN_RUNS: &str = "screen_runs.changed";
 }
 
 /// The socket and token file of the compositor serving `wayland_display`.
@@ -446,6 +450,18 @@ pub enum Request {
     VoiceListening {
         listening: bool,
     },
+    /// #EDE-340: the computer-use tray's rows: `Vec<ScreenRunInfo>`, one
+    /// per (pinned root, permission) of the registrations for the person's
+    /// screen. Only the shell the compositor started (`forbidden` for
+    /// everyone else, every other holder of the root grant included).
+    ListScreenRuns,
+    /// #EDE-340: the tray's Stop on such a row: the person takes their
+    /// screen back from tree `session` (the root the row names), as their
+    /// Escape does: every registration in it ends at once, its per-run
+    /// grants with it, and it is refused `taken_back`. Nothing is parked:
+    /// agent spaces go on. Answers the rows then, like
+    /// [`Request::ListScreenRuns`]. The shell's alone too.
+    TakeBackScreen { session: SessionId },
     /// #EDE-316 (review S5): on the open secret prompt's own channel only,
     /// what the compositor knows of agent space `space` a fill would type
     /// into: [`secret::FillTarget`] `{space, session, window}` (`window` =
@@ -694,6 +710,32 @@ pub struct SpaceInfo {
     /// compositor sends none: its agent.
     #[serde(default)]
     pub control: SpaceControl,
+}
+
+/// #EDE-340: a row of the computer-use tray ([`Request::ListScreenRuns`]):
+/// registrations for the person's screen in force, by tree and permission.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenRunInfo {
+    /// The tree's root, as pinned at its sessions' first registration
+    /// (never a run's own session): the shell names the row by it, and its
+    /// Stop ([`Request::TakeBackScreen`]) names it back.
+    pub session: SessionId,
+    /// What the tree's registrations hold: `computerUse` (sees and
+    /// controls) or `voiceScreenRead` (only sees). Absent = `computerUse`.
+    #[serde(default = "computer_use")]
+    pub permission: Permission,
+    /// One of them was made for a turn the person spoke (it ends when the
+    /// person's app stops listening).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spoken: bool,
+    /// When it ends at the latest (epoch ms, whole seconds), from the clock
+    /// that ends it. None = no end time (every registration today).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<i64>,
+}
+
+fn computer_use() -> Permission {
+    Permission::ComputerUse
 }
 
 /// What ties a process to an agent space ([`ProcessSpace::by`]).
@@ -1176,6 +1218,8 @@ impl Request {
             Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::SetSpaceOnly { .. } => None,
             // #459: by the connection's examined app or its place (the arm checks).
             Request::VoiceListening { .. } => None,
+            // #EDE-340: by the connection, never by a capability (the arms check).
+            Request::ListScreenRuns | Request::TakeBackScreen { .. } => None,
             Request::FocusWindow { .. } | Request::CloseWindow { .. } | Request::MoveWindow { .. } | Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::WindowAction { .. } | Request::SetKeyboardLayout { .. } | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => Some(Capability::Ui),
             Request::SetOutput { .. } => Some(Capability::System),
             Request::Capture { .. } | Request::PickRegion { .. } => Some(Capability::Capture),
@@ -1215,6 +1259,7 @@ impl Request {
             Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::SetSpaceOnly { .. } => false,
             // #459: the hearing app holds no grant (M6); the arm checks its peer.
             Request::VoiceListening { .. } => true,
+            Request::ListScreenRuns | Request::TakeBackScreen { .. } => false,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
             Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy | Request::SpaceAccessibility => false,
             Request::ScreenPermission { .. } | Request::ScreenRunHolds { .. } | Request::ScreenPermissionSwitch { .. } => false,
@@ -1245,6 +1290,7 @@ impl Request {
             Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::SetSpaceOnly { .. } => false,
             // #459: whether the person's hearing app listens, never a space's say.
             Request::VoiceListening { .. } => false,
+            Request::ListScreenRuns | Request::TakeBackScreen { .. } => false,
             // #EDE-266: the person's hand on a space, never the space's own.
             Request::ControlSpace { .. } | Request::ParkSession { .. } => false,
             // #EDE-327: the person's screen permission, never a space's.
@@ -2417,6 +2463,17 @@ impl Client {
         self.call_as(Request::ScreenRunHolds { session: session.clone(), root: root.clone(), permission })
     }
 
+    /// [`Request::ListScreenRuns`] (#EDE-340): the shell's alone.
+    pub fn screen_runs(&mut self) -> Result<Vec<ScreenRunInfo>, Error> {
+        self.call_as(Request::ListScreenRuns)
+    }
+
+    /// [`Request::TakeBackScreen`] (#EDE-340): the shell's alone; answers
+    /// what is in force then.
+    pub fn take_back_screen(&mut self, session: SessionId) -> Result<Vec<ScreenRunInfo>, Error> {
+        self.call_as(Request::TakeBackScreen { session })
+    }
+
     pub fn spaces(&mut self) -> Result<Vec<SpaceInfo>, Error> {
         self.call_as(Request::ListSpaces)
     }
@@ -3114,6 +3171,8 @@ mod tests {
             (Request::EndScreenRun { session: SessionId::new("run").unwrap(), run: None, keep: false }, false),
             (Request::SetSpaceOnly { on: true }, false),
             (Request::VoiceListening { listening: false }, false),
+            (Request::ListScreenRuns, false),
+            (Request::TakeBackScreen { session: SessionId::new("run").unwrap() }, false),
             (Request::SecretFillTarget { space: 1 }, false),
         ];
         let mut seen = std::collections::BTreeSet::new();
@@ -3121,7 +3180,7 @@ mod tests {
             assert_eq!(request.in_space(), *allowed, "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 65, "one row per variant at least");
+        assert_eq!(seen.len(), 67, "one row per variant at least");
         // The new ops name `space`, or `system` where the person's side may ask.
         assert_eq!(Request::CreateSpace { width: 1, height: 1 }.capability(), Some(Capability::Space));
         assert_eq!(Request::Launch { argv: vec![], env: Default::default(), cwd: None }.capability(), Some(Capability::Space));
@@ -3206,6 +3265,8 @@ mod tests {
             Request::EndScreenRun { .. } => "end_screen_run",
             Request::SetSpaceOnly { .. } => "set_space_only",
             Request::VoiceListening { .. } => "voice_listening",
+            Request::ListScreenRuns => "list_screen_runs",
+            Request::TakeBackScreen { .. } => "take_back_screen",
             Request::SecretFillTarget { .. } => "secret_fill_target",
         }
     }
@@ -3359,6 +3420,8 @@ mod tests {
             (Request::SetSpaceOnly { on: false }, serde_json::json!({"id": 1, "op": "set_space_only", "on": false})),
             (Request::VoiceListening { listening: false }, serde_json::json!({"id": 1, "op": "voice_listening", "listening": false})),
             (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-3").unwrap(), root: Some(SessionId::new("chat-1").unwrap()), summary: String::new(), continues: None, permission: None, spoken: true }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-3", "root": "chat-1", "summary": "", "spoken": true})),
+            (Request::ListScreenRuns, serde_json::json!({"id": 1, "op": "list_screen_runs"})),
+            (Request::TakeBackScreen { session: SessionId::new("run-1").unwrap() }, serde_json::json!({"id": 1, "op": "take_back_screen", "session": "run-1"})),
         ] {
             let call = Call { id: 1, request };
             assert_eq!(serde_json::to_value(&call).unwrap(), json);
@@ -3496,6 +3559,8 @@ mod tests {
             Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), root: None, summary: "s".into(), continues: None, permission: None, spoken: false },
             Request::EndScreenRun { session: SessionId::new("run").unwrap(), run: None, keep: false },
             Request::SetSpaceOnly { on: true },
+            Request::ListScreenRuns,
+            Request::TakeBackScreen { session: SessionId::new("run").unwrap() },
             Request::SecretFillTarget { space: 1 },
             Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] },
             Request::UnbindShortcuts { owner: "p".into() },
@@ -3527,7 +3592,7 @@ mod tests {
             assert!(!request.anonymous(), "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 65, "every op has a row");
+        assert_eq!(seen.len(), 67, "every op has a row");
     }
 
     /// #EDE-172: only a socket is taken as the inherited control connection.

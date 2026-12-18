@@ -50,10 +50,16 @@
 //!   take-back is logged with the session, the run and the registering app
 //!   (its process and executable), so which session used the screen can be
 //!   told afterwards.
+//! - #EDE-340: every registration is a row of the computer-use tray, one
+//!   per (pinned root, permission): `list_screen_runs` tells them to the
+//!   shell the compositor started and to nobody else
+//!   ([`Ede::screen_run_infos`]), `screen_runs.changed` tells it when they
+//!   changed, `take_back_screen {session}` (the root the row names) is the
+//!   row's Stop: [`Ede::screen_run_taken_back`] on that tree.
 
 use std::collections::{HashMap, HashSet};
 
-use ede_protocol::{prompt::screen_run, RunId, SessionId};
+use ede_protocol::{prompt::screen_run, RunId, ScreenRunInfo, SessionId};
 
 use crate::{consent::Permission, state::Ede};
 
@@ -106,6 +112,8 @@ pub struct ScreenRuns {
     #[cfg(feature = "testing")]
     #[doc(hidden)]
     pub held_for_tests: HashSet<(u32, u64)>,
+    /// #EDE-340: the rows the shell was last told of (`screen_runs.changed`).
+    told: Vec<ScreenRunInfo>,
 }
 
 impl ScreenRuns {
@@ -293,6 +301,7 @@ impl Ede {
         if let Some(same) = self.screen_run.registered.iter_mut().find(|y| y.session == session && y.run == run && y.permission == Permission::ComputerUse) {
             // Registered already; a spoken turn's registration stays marked.
             same.spoken |= spoken;
+            self.screen_runs_changed();
             return screen_run::Answer::yes();
         }
         // Another run of the session: its registration and grants end here.
@@ -301,6 +310,7 @@ impl Ede {
         }
         tracing::info!(session = %session, run = %run.as_str(), app = %app, permission = ?permission, spoken, "a run registered for the person's screen");
         self.screen_run.registered.push(Registration { session, run, conn, app, permission, spoken });
+        self.screen_runs_changed();
         screen_run::Answer::yes()
     }
 
@@ -329,6 +339,7 @@ impl Ede {
         if ended_runs.is_empty() && ended > 0 {
             tracing::info!(session = %session, ended, "a session's per-run grants ended: {why}");
         }
+        self.screen_runs_changed();
     }
 
     /// The lock, logout, Agent space only: every registration ends at once.
@@ -523,5 +534,41 @@ impl Ede {
     /// capture and nothing else.
     pub(crate) fn screen_run_only_sees(&self, session: &SessionId, run: Option<&RunId>) -> bool {
         self.screen_run.permission_of(session, run) == Some(Permission::VoiceScreenRead)
+    }
+
+    /// #EDE-340: the screen permissions in force, for the computer-use
+    /// tray: one row per (pinned root, permission) of the registrations, in
+    /// the order they were made. No end time: a registration has none
+    /// (`until` stays for a later one).
+    pub fn screen_run_infos(&self) -> Vec<ScreenRunInfo> {
+        let mut rows: Vec<ScreenRunInfo> = Vec::new();
+        for y in &self.screen_run.registered {
+            let root = self.screen_run.roots.get(&y.session).cloned().unwrap_or_else(|| y.session.clone());
+            match rows.iter_mut().find(|r| r.session == root && r.permission == y.permission) {
+                Some(row) => row.spoken |= y.spoken,
+                None => rows.push(ScreenRunInfo { session: root, permission: y.permission, spoken: y.spoken, until: None }),
+            }
+        }
+        // A root's rows stay together in first-seen order, computerUse
+        // first: the tray shows a root's first row ("Screen allowed").
+        let order: Vec<SessionId> = rows.iter().fold(Vec::new(), |mut o, r| { if !o.contains(&r.session) { o.push(r.session.clone()) } o });
+        rows.sort_by_key(|r| (order.iter().position(|s| s == &r.session), r.permission != Permission::ComputerUse));
+        rows
+    }
+
+    /// #EDE-340: the compositor knows `session` as a pinned root or a
+    /// registered or pinned session (a row's Stop names one).
+    pub(crate) fn screen_run_known(&self, session: &SessionId) -> bool {
+        self.screen_run.roots.iter().any(|(s, r)| s == session || r == session) || self.screen_run.registered.iter().any(|y| &y.session == session)
+    }
+
+    /// #EDE-340: tells the shell when the rows changed (no data: it reads
+    /// them, `list_screen_runs`).
+    fn screen_runs_changed(&mut self) {
+        let now = self.screen_run_infos();
+        if now != self.screen_run.told {
+            self.screen_run.told = now;
+            self.emit_to_shell(ede_protocol::events::SCREEN_RUNS, serde_json::Value::Null);
+        }
     }
 }

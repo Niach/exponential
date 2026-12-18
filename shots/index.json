@@ -2393,8 +2393,8 @@
         "file": "shots/ede-agent-spaces/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 17834,
-        "sha256": "fdfe442d3242c87d7133463e65b7ddbbc4cfec555e24b3607711693babb48b63"
+        "bytes": 18262,
+        "sha256": "9c8886ecdfa43ef79bed66b32c646c1c8cd16055d79b9ffcf781a9499db81f9f"
       }
     },
     "ede-applet-battery": {

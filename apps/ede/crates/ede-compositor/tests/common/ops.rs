@@ -55,6 +55,8 @@ pub fn requests(window: &WindowId) -> Vec<Request> {
         Request::EndScreenRun { session: SessionId::new("run-x").unwrap(), run: None, keep: false },
         Request::SetSpaceOnly { on: true },
         Request::VoiceListening { listening: true },
+        Request::ListScreenRuns,
+        Request::TakeBackScreen { session: SessionId::new("run-x").unwrap() },
         Request::SecretFillTarget { space: 1 },
         Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] },
         Request::UnbindShortcuts { owner: "p".into() },
@@ -80,7 +82,7 @@ pub fn requests(window: &WindowId) -> Vec<Request> {
         Request::PickRegion { mode: ede_protocol::PickMode::Area },
     ];
     let ops: std::collections::HashSet<std::mem::Discriminant<Request>> = all.iter().map(every).collect();
-    assert_eq!(ops.len(), 64, "one request per op at least");
+    assert_eq!(ops.len(), 66, "one request per op at least");
     all
 }
 
@@ -95,7 +97,7 @@ pub fn every(request: &Request) -> std::mem::Discriminant<Request> {
         Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::SpaceBusy | Request::SpaceAccessibility | Request::PickRegion { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => {}
         Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => {}
-        Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::SetSpaceOnly { .. } | Request::VoiceListening { .. } => {}
+        Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::SetSpaceOnly { .. } | Request::VoiceListening { .. } | Request::ListScreenRuns | Request::TakeBackScreen { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => {}
     }
     std::mem::discriminant(request)

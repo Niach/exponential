@@ -16,31 +16,38 @@
 # #EDE-310: a row's right click opens its menu (Open = Watch, Take over, Close = ends that space alone,
 # never its session: ede_cu {action, space}); the icon-only Stop and Pause carry tooltips; an empty
 # space's tile is the compositor's dimmed ground with Idle, a tile before its first frame Starting….
-# #EDE-305: no space and nothing stopped = a compact No agent spaces.
+# #EDE-340: a row per screen permission in force (a run's yes to the sealed screen prompt, also of a run
+# without a space and between two turns): the prompt's label, Screen allowed or Screen allowed until HH:MM,
+# and Stop, which ends that permission at once (ede_cu {action: takeBack, session}).
+# #EDE-305: no space, no permission and nothing stopped = a compact No agent spaces.
 surface("cu-tray", extensions={ede: {popup: {parent: "taskbar", anchor: "cu_tray", placement: "top-end", size: {width: 480, height: 628}}, functions: ["ede_cu"]}})
 $/cuTray/badge = ""
 $/cuTray/count = 0
 $/cuTray/list = false
 $/cuTray/picture = ""
 $/cuTray/rows = []
+$/cuTray/screens = []
 $/cuTray/selected = null
 $/cuTray/stopped = []
 $/cuTray/tileState = "live"
 root = Box(style={display: "flex", flexDirection: "column", width: 480, height: 628, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl", overflow: "hidden"}, children=[head, spaces_scroll, tile_box, body, cu_empty, foot])
-cu_empty = EmptyState(icon="nav-computer", title="No agent spaces", size="list", visible=and(values=[eq(a=$/cuTray/selected, b=null), eq(a=len(value=$/cuTray/rows), b=0), eq(a=len(value=$/cuTray/stopped), b=0)]))
+cu_empty = EmptyState(icon="nav-computer", title="No agent spaces", size="list", visible=and(values=[eq(a=fallback(value=$/cuTray/selected, default=false), b=false), eq(a=len(value=$/cuTray/rows), b=0), eq(a=len(value=$/cuTray/screens), b=0), eq(a=len(value=$/cuTray/stopped), b=0)]))
 head = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm", padding: "$spacing.md", flexShrink: 0}, children=[head_icon, head_title, head_fill, state_live, state_paused, state_person, head_badge])
 head_icon = Icon(name="nav-computer", size="default", style={color: "$color.ring"})
 head_title = Text(text="Background computer use", variant="title", lines=1, style={flexShrink: 1, minWidth: 0})
 head_fill = Box(style={flexGrow: 1, minWidth: 0})
 head_badge = Badge(text=$/cuTray/badge, variant="secondary")
-spaces_scroll = ScrollArea(maxHeight=132, style={flexShrink: 0, marginLeft: "$spacing.md", marginRight: "$spacing.md", marginBottom: "$spacing.sm"}, children=[stopped_list, spaces_list], visible=or(values=[$/cuTray/list, not(value=eq(a=len(value=$/cuTray/stopped), b=0))]))
+spaces_scroll = ScrollArea(maxHeight=132, style={flexShrink: 0, marginLeft: "$spacing.md", marginRight: "$spacing.md", marginBottom: "$spacing.sm"}, children=[screens_list, stopped_list, spaces_list], visible=or(values=[$/cuTray/list, not(value=eq(a=len(value=$/cuTray/screens), b=0)), not(value=eq(a=len(value=$/cuTray/stopped), b=0))]))
 spaces_list = List(gap="none", divided=true, children=_template($/cuTray/rows, space_row_menu, key="id"), visible=cond(if=$/cuTray/list, then=true, else=false))
 space_row_menu = Menu(items=[{label: "Open", value: "watch", icon: "eye"}, {label: "Take over", value: "takeOver", icon: "hand"}, {kind: "separator"}, {label: "Close", value: "close", icon: "ui-close", destructive: true}], side="bottom", align="start", openOn="contextmenu", children=[space_row], on={select: Event("ede_cu", {space: $id})})
 space_row = Row(title=$title, subtitle=$subtitle, icon="nav-computer", density="compact", selected=$selected, pressable=true, on={press: ede_cu(action="select", space=$id)})
+screens_list = List(gap="none", divided=true, children=_template($/cuTray/screens, screen_row, key="session"))
+screen_row = Row(title=$title, subtitle=$subtitle, icon="eye", density="compact", slots={trailing: "screen_stop"})
+screen_stop = Button(label=$stop/label, icon=$stop/icon, variant="outline", size="sm", on={press: ede_cu(action=$stop/value, session=$session)})
 stopped_list = List(gap="none", divided=true, children=_template($/cuTray/stopped, stopped_row, key="session"))
 stopped_row = Row(title=$title, subtitle=$subtitle, icon="ui-stop", density="compact", slots={trailing: "stopped_allow"})
 stopped_allow = Button(label=$allow/label, icon=$allow/icon, variant="outline", size="sm", on={press: ede_cu(action=$allow/value, session=$session)})
-tile_box = Box(style={flexShrink: 0, marginLeft: "$spacing.md", marginRight: "$spacing.md", borderRadius: "$radius.lg", overflow: "hidden", borderWidth: 1, borderColor: "$color.border"}, children=[tile, tile_starting], visible=not(value=eq(a=$/cuTray/selected, b=null)))
+tile_box = Box(style={flexShrink: 0, marginLeft: "$spacing.md", marginRight: "$spacing.md", borderRadius: "$radius.lg", overflow: "hidden", borderWidth: 1, borderColor: "$color.border"}, children=[tile, tile_starting], visible=not(value=eq(a=fallback(value=$/cuTray/selected, default=false), b=false)))
 tile = Image(src=$/cuTray/picture, alt="The agent's space, live", fit="contain", width=446, height=250, fallback="nav-computer", visible=not(value=eq(a=$/cuTray/tileState, b="starting")))
 tile_starting = Box(style={display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", gap: "$spacing.md", width: 446, height: 250}, children=[tile_starting_skeleton, tile_starting_text], visible=eq(a=$/cuTray/tileState, b="starting"))
 tile_starting_skeleton = Skeleton(width="60%", rows=3)
@@ -48,7 +55,7 @@ tile_starting_text = Text(text="Starting…", variant="muted")
 state_live = Badge(text=$/cuTray/selected/state/label, icon="circle-dot", variant="destructive", visible=eq(a=$/cuTray/selected/control, b="agent"))
 state_paused = Badge(text=$/cuTray/selected/state/label, icon="pause", variant="secondary", visible=eq(a=$/cuTray/selected/control, b="paused"))
 state_person = Badge(text=$/cuTray/selected/state/label, icon="hand", visible=eq(a=$/cuTray/selected/control, b="person"))
-body = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm", padding: "$spacing.md", flexGrow: 1, minHeight: 0, overflow: "hidden"}, children=[who, space_label, now, steps_scroll], visible=not(value=eq(a=$/cuTray/selected, b=null)))
+body = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm", padding: "$spacing.md", flexGrow: 1, minHeight: 0, overflow: "hidden"}, children=[who, space_label, now, steps_scroll], visible=not(value=eq(a=fallback(value=$/cuTray/selected, default=false), b=false)))
 who = Row(title=$/cuTray/selected/title, subtitle=$/cuTray/selected/subtitle, density="compact", icon="nav-computer")
 space_label = Text(text="Agent space · a separate desktop, not a barrier", variant="muted", lines=1)
 now = Text(text=$/cuTray/selected/now, variant="body", lines=1, visible=not(value=eq(a=$/cuTray/selected/now, b=null)))
@@ -58,7 +65,7 @@ step = Box(style={display: "flex", flexDirection: "column"}, children=[step_runn
 step_running = TraceItem(title=$title, icon="trace-tool", status="running", size="sm", visible=eq(a=$status, b="running"))
 step_done = TraceItem(title=$title, icon="trace-tool", status="done", size="sm", visible=eq(a=$status, b="done"))
 step_error = TraceItem(title=$title, icon="trace-tool", status="error", size="sm", visible=eq(a=$status, b="error"))
-foot = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm", padding: "$spacing.md", borderTopWidth: 1, borderColor: "$color.border", flexShrink: 0}, children=[stop_tip, pause_tip, foot_fill, watch, take], visible=not(value=eq(a=$/cuTray/selected, b=null)))
+foot = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm", padding: "$spacing.md", borderTopWidth: 1, borderColor: "$color.border", flexShrink: 0}, children=[stop_tip, pause_tip, foot_fill, watch, take], visible=not(value=eq(a=fallback(value=$/cuTray/selected, default=false), b=false)))
 stop_tip = Tooltip(content="Stop", children=[stop])
 stop = Button(label="Stop", icon="ui-stop", variant="ghost", size="icon", on={press: ede_cu(action="stop", space=$/cuTray/selected/id)})
 pause_tip = Tooltip(content=$/cuTray/selected/pause/label, children=[pause], visible=not(value=eq(a=$/cuTray/selected/control, b="person")))

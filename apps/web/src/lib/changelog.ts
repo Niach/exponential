@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-18-screen-permission-rows`,
+    date: `2026-12-18`,
+    title: `Exponential Desktop: see and stop every screen permission in the computer-use tray`,
+    summary: `Exponential Desktop: the computer-use icon in the taskbar has a row for every chat that may use your screen right now, with Stop.`,
+    body: `- **A row per chat**: while a session may use your screen, the computer-use icon in the taskbar lists its chat, also when it has no agent space (your Assistant, a session placed on your screen).
+- **Stop** takes the screen back from that chat at once. Another Exponential chat, including one this chat wrote to, can still use the screen until you stop it too. Agent spaces go on.
+- **It goes by itself** when nothing of the chat uses your screen any more: the reply is over, you press Esc while it types or clicks, lock the screen, switch Computer use off or set the Work screen to Agent space only.`,
+  },
+  {
     id: `2026-12-18-screen-memory-read-permission`,
     date: `2026-12-18`,
     title: `Exponential Desktop: Screen memory is read with a permission you give once`,

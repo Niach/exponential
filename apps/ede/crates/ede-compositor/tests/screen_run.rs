@@ -657,6 +657,142 @@ fn two_apps_one_muted_is_not_listening() {
     assert_eq!(generation(&h), None, "the other one still is not");
 }
 
+/// #EDE-340: a connection of the shell the compositor started (the
+/// headless harness's stand-in for it).
+fn shell(h: &Harness) -> Client {
+    let pid = std::process::id();
+    h.with(move |ede| ede.shell_stand_in = Some(pid));
+    let client = h.ipc();
+    h.with(|ede| ede.shell_stand_in = None);
+    client
+}
+
+fn rows(shell: &mut Client) -> Vec<(String, Permission, bool)> {
+    shell.screen_runs().unwrap().into_iter().map(|r| { assert_eq!(r.until, None, "no registration has an end time"); (r.session.to_string(), r.permission, r.spoken) }).collect()
+}
+
+fn row(root: &str, permission: Permission, spoken: bool) -> (String, Permission, bool) {
+    (root.into(), permission, spoken)
+}
+
+/// #EDE-340 (`list_screen_runs`): one row per (pinned root, permission) of
+/// the registrations in force, named by the root, never by a run's own
+/// session; every end takes it with it.
+#[test]
+fn the_shell_reads_one_row_per_tree_and_permission() {
+    let h = harness();
+    let (mut cu, mut tray) = (app(&h), shell(&h));
+    assert!(rows(&mut tray).is_empty());
+    assert!(under(&mut cu, "chat", "r0", "chat").allowed);
+    assert!(under(&mut cu, "child", "r1", "chat").allowed);
+    assert!(register(&mut cu, "other", "r1").allowed);
+    assert_eq!(rows(&mut tray), [row("chat", Permission::ComputerUse, false), row("other", Permission::ComputerUse, false)], "the child is its root's row");
+    assert_eq!(spoken(&mut cu, "talk", "r1", Permission::VoiceScreenRead), Answer::yes());
+    assert_eq!(rows(&mut tray), [row("chat", Permission::ComputerUse, false), row("chat", Permission::VoiceScreenRead, true), row("other", Permission::ComputerUse, false)], "a voice run of the tree: its own row, after the tree's computerUse row");
+    let mut reader = app(&h);
+    assert_eq!(reader.confirm_screen_run_spoken(s("late"), r("r1"), s("late"), Permission::VoiceScreenRead, true).unwrap(), Answer::yes());
+    assert!(under(&mut reader, "late-child", "r2", "late").allowed);
+    let late: Vec<_> = rows(&mut tray).into_iter().filter(|r| r.0 == "late").map(|r| r.1).collect();
+    assert_eq!(late, [Permission::ComputerUse, Permission::VoiceScreenRead], "computerUse first, also when it came second");
+    drop(reader);
+    wait("the reader's end ends its rows", || rows(&mut tray).len() == 3);
+    // The run's end, the registering connection's end, the lock.
+    cu.end_screen_run(s("other")).unwrap();
+    assert_eq!(rows(&mut tray).len(), 2);
+    let mut second = app(&h);
+    assert!(register(&mut second, "gone", "r1").allowed);
+    drop(second);
+    wait("the registering connection's end ends its row", || rows(&mut tray).len() == 2);
+    let mut locker = Session::connect(h.connect());
+    let _lock = locker.lock();
+    assert!(rows(&mut tray).is_empty(), "the lock");
+}
+
+/// #EDE-340 (`take_back_screen`): the row's Stop names the root and takes
+/// the screen back from the whole tree at once, as Escape does, with its
+/// grants; another tree and the tree's agent spaces go on; nothing is
+/// parked. An id the compositor never knew takes nothing back.
+#[test]
+fn stop_on_a_row_takes_its_tree_back_and_touches_nothing_else() {
+    let h = harness();
+    let (mut cu, mut tray) = (app(&h), shell(&h));
+    assert!(under(&mut cu, "chat", "r0", "chat").allowed);
+    assert!(under(&mut cu, "child", "r1", "chat").allowed);
+    assert!(register(&mut cu, "other", "r1").allowed);
+    let hands = mint(&mut cu, "child", Some("r1"), ALL.to_vec()).unwrap();
+    let space = cu.mint(s("child"), vec![Capability::Space], None).unwrap();
+    assert_eq!(screen(&h, &hands.token), None);
+    let left = tray.take_back_screen(s("chat")).unwrap();
+    assert_eq!(left.iter().map(|r| r.session.as_str()).collect::<Vec<_>>(), ["other"], "answers what is left");
+    assert!(!allows(&h, "child", "r1") && !allows(&h, "chat", "r0") && !alive(&h, &hands.token));
+    assert!(alive(&h, &space.token), "its agent space's grant goes on");
+    assert_eq!(under(&mut cu, "child", "r2", "chat"), Answer::no("taken_back"));
+    assert_eq!(under(&mut cu, "sibling", "r1", "chat"), Answer::no("taken_back"), "a session of the tree it never saw");
+    assert!(allows(&h, "other", "r1"), "another tree is not touched");
+    // #EDE-327 (piece B, the reader on the #346 merge): a row's Stop is the
+    // same hold on the root as Escape's, kept by the grants service, so a
+    // compositor restart does not forget it.
+    let held = |root: &str| {
+        let root = ede_grants::Root::new(root).unwrap();
+        h.with(move |ede| [Permission::ComputerUse, Permission::ScreenMemoryRead, Permission::VoiceScreenRead].map(|p| ede.ipc.consent.grants.held(&root, p)))
+    };
+    assert_eq!((held("chat"), held("other")), ([true; 3], [false; 3]));
+    assert!(h.ipc().park_session(None).unwrap().is_empty(), "nothing is parked");
+    // An id the compositor never pinned or registered: nothing taken back.
+    assert_eq!(tray.take_back_screen(s("never")).unwrap().len(), 1);
+    assert!(register(&mut cu, "never", "r1").allowed);
+    assert_eq!(prompts(&h), 0, "nothing is ever asked");
+}
+
+/// ATTACK (#EDE-340): nobody but the shell the compositor started learns
+/// which trees are registered, or takes one back: not the app the person
+/// allowed, not another holder of the root token, not a run's own grant,
+/// not a space grant, not a channel on another root connection (nor an
+/// anonymous connection: `anonymous.rs`, `space_grants.rs`); and no one
+/// else hears that they changed.
+#[test]
+fn only_the_shell_reads_or_takes_back_and_hears() {
+    let h = harness();
+    let mut cu = app(&h);
+    let mut tray = shell(&h);
+    tray.subscribe().unwrap();
+    let mut root = h.ipc();
+    root.subscribe().unwrap();
+    assert!(register(&mut cu, "run-a", "r1").allowed);
+    let hands = mint(&mut cu, "run-a", Some("r1"), ALL.to_vec()).unwrap();
+    let space = cu.mint(s("run-a"), vec![Capability::Space], None).unwrap();
+    for (who, client) in [("the app", &mut cu), ("a root token", &mut h.ipc()), ("the run", &mut h.ipc_with(hands.token.clone()).unwrap()), ("its space grant", &mut h.ipc_with(space.token).unwrap())] {
+        assert_eq!(code(client.screen_runs()), Some(ErrorCode::Forbidden), "{who} reads");
+        assert_eq!(code(client.take_back_screen(s("run-a"))), Some(ErrorCode::Forbidden), "{who} takes back");
+    }
+    let held = root.hello.capabilities.clone();
+    let (mut channel, _) = root.open_channel(None, held.clone(), None).unwrap();
+    assert_eq!(code(channel.screen_runs()), Some(ErrorCode::Forbidden));
+    assert_eq!(code(channel.take_back_screen(s("run-a"))), Some(ErrorCode::Forbidden));
+    // The shell's own channel (its capture loop's connection) is the shell's.
+    let (mut own, _) = tray.open_channel(None, held, None).unwrap();
+    assert_eq!(own.screen_runs().unwrap().len(), 1);
+    assert!(allows(&h, "run-a", "r1"));
+    // The shell hears that they changed, and nothing of what.
+    let heard = loop {
+        let event = tray.next_event().unwrap();
+        if event.kind == ede_protocol::events::SCREEN_RUNS {
+            break event;
+        }
+    };
+    assert!(heard.data.is_null(), "{heard:?}");
+    // The other root subscriber: the lock's word comes, theirs never did.
+    let mut locker = Session::connect(h.connect());
+    let _lock = locker.lock();
+    loop {
+        let event = root.next_event().unwrap();
+        assert_ne!(event.kind, ede_protocol::events::SCREEN_RUNS);
+        if event.kind == ede_protocol::events::SESSION_LOCKED {
+            break;
+        }
+    }
+}
+
 /// Who may say it: `true` never from a process the compositor did not
 /// examine as the signed app; `false` from any process outside a space.
 #[test]

@@ -23,14 +23,15 @@ pub fn date() -> String {
     format!("{:04}-{:02}-{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday)
 }
 
+/// `HH:MM` local for a unix time, as [`time`] writes now: cut to the minute.
+pub fn time_at(epoch: i64) -> String {
+    let tm = local_at(epoch);
+    format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
+}
+
 /// `yyyy-mm-dd HH:MM` local for a unix time (a history entry).
 pub fn stamp(epoch: i64) -> String {
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    let t: libc::time_t = epoch as libc::time_t;
-    // SAFETY: localtime_r writes into the tm we own.
-    unsafe {
-        libc::localtime_r(&t, &mut tm);
-    }
+    let tm = local_at(epoch);
     format!("{:04}-{:02}-{:02} {:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min)
 }
 
@@ -59,6 +60,16 @@ pub fn date_words(ymd: &str) -> Value {
     let weekday = WEEKDAYS[dow as usize];
     let date = format!("{d} {} {y}", MONTHS[(m - 1) as usize]);
     json!({"weekday": weekday, "date": date, "long": format!("{weekday}, {date}")})
+}
+
+fn local_at(epoch: i64) -> libc::tm {
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let t: libc::time_t = epoch as libc::time_t;
+    // SAFETY: localtime_r writes into the tm we own.
+    unsafe {
+        libc::localtime_r(&t, &mut tm);
+    }
+    tm
 }
 
 fn local() -> libc::tm {

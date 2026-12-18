@@ -127,6 +127,22 @@ export interface TrayInput {
   watching?: string | null
   /** #EDE-272: the sessions the person stopped (parked), oldest first. */
   stopped?: StoppedInput[]
+  /** #EDE-340: the screen permissions in force, in the compositor's order. */
+  screens?: ScreenInput[]
+}
+
+/** A screen permission in force: the label the prompt showed, its end time (`HH:MM`). */
+export interface ScreenInput {
+  session: string
+  label: string
+  until?: string | null
+}
+
+export interface TrayScreen {
+  session: string
+  title: string
+  subtitle: string
+  stop: TrayAction
 }
 
 /** A parked session as the shell resolved it (a row's title and chat). */
@@ -182,6 +198,7 @@ export interface Tray {
   selected: TraySelected | null
   menu: TrayMenuItem[]
   stopped: TrayStopped[]
+  screens: TrayScreen[]
 }
 
 /** #EDE-266: the computer-use tray's popup and applet menu. */
@@ -219,9 +236,13 @@ export function cuTray(input: TrayInput): Tray {
   const menu: TrayMenuItem[] = selected
     ? [item(selected.watch), ...(selected.pause ? [item(selected.pause)] : []), item(selected.take), { kind: `separator` }, { ...item(action(`stop`)), destructive: true }]
     : []
+  // #EDE-340: the screen permissions in force, each with Stop.
+  const screens: TrayScreen[] = (input.screens ?? []).map((s) => ({ session: s.session, title: s.label, subtitle: s.until ? copy.screenUntil.replaceAll(`{time}`, () => s.until ?? ``) : copy.screenAllowed, stop: { ...action(`stop`), value: `takeBack` } }))
+  if (screens.length > 0 && menu.length > 0) menu.push({ kind: `separator` })
+  for (const s of screens) menu.push({ label: s.stop.label, value: `takeBack:${s.session}`, icon: s.stop.icon, destructive: true, detail: s.title })
   // #EDE-272: the parked sessions, each with Allow computer use again.
   const stopped: TrayStopped[] = (input.stopped ?? []).map((s) => ({ session: s.session, title: trimmed(s.title ?? ``) || copy.stoppedUntitled, subtitle: s.subtitle ?? null, allow: action(`allow`) }))
   if (stopped.length > 0 && menu.length > 0) menu.push({ kind: `separator` })
   for (const s of stopped) menu.push({ label: s.allow.label, value: `allow:${s.session}`, icon: s.allow.icon, detail: s.title })
-  return { count, shown: count > 0 || stopped.length > 0, badge, list: count > 1, rows: rows.map((r) => ({ ...r, selected: r.id === selected?.id })), selected, menu, stopped }
+  return { count, shown: count > 0 || stopped.length > 0 || screens.length > 0, badge, list: count > 1, rows: rows.map((r) => ({ ...r, selected: r.id === selected?.id })), selected, menu, stopped, screens }
 }
