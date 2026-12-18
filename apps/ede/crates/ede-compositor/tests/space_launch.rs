@@ -395,11 +395,9 @@ fn the_compositor_knows_which_processes_are_a_spaces() {
 /// A stand-in browser named `name` in `bin`: it writes its arguments to
 /// `args`, one a line, and stays.
 fn stand_in(bin: &Path, name: &str, args: &Path) -> String {
-    use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(bin).unwrap();
     let path = bin.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > {0}.tmp && mv {0}.tmp {0}\nexec sleep 60\n", args.display())).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::write_exec(&path, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > {0}.tmp && mv {0}.tmp {0}\nexec sleep 60\n", args.display()));
     path.to_string_lossy().into_owned()
 }
 
@@ -470,11 +468,9 @@ fn playwrights_chrome_keeps_its_own_profile_and_draws_in_software() {
 /// A stand-in program named `name` in `bin`: it writes its environment to
 /// `env`, one variable a line, and its arguments to `env.args`, and stays.
 fn env_stand_in(bin: &Path, name: &str, env: &Path) -> String {
-    use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(bin).unwrap();
     let path = bin.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > {0}.args\nenv > {0}.tmp && mv {0}.tmp {0}\nexec sleep 60\n", env.display())).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::write_exec(&path, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > {0}.args\nenv > {0}.tmp && mv {0}.tmp {0}\nexec sleep 60\n", env.display()));
     path.to_string_lossy().into_owned()
 }
 
