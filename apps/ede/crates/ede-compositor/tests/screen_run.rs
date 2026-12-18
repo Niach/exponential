@@ -707,3 +707,26 @@ fn any_signed_apps_say_clears_a_gone_app() {
     hearing.voice_listening(true).unwrap();
     assert!(generation(&h).is_some());
 }
+
+/// #EDE-327 (piece B): the app's check before each screen action answers
+/// for that chat: allowed while registered, taken back after its Stop
+/// (another chat untouched), allowed again only by the person's "Allow
+/// again"; a session it never registered is not allowed.
+#[test]
+fn the_holds_check_answers_per_chat() {
+    use ede_protocol::HoldReason;
+    let h = harness();
+    let mut cu = app(&h);
+    assert!(register(&mut cu, "chat-a", "r1").allowed);
+    assert!(register(&mut cu, "chat-b", "r1").allowed);
+    let mut holds = |cu: &mut Client, session: &str| cu.screen_run_holds(&s(session), &s(session), Permission::ComputerUse).unwrap().reason;
+    assert_eq!(holds(&mut cu, "chat-a"), HoldReason::Allowed);
+    assert_eq!(holds(&mut cu, "never-registered"), HoldReason::NotAllowed);
+    h.with(|ede| ede.screen_run_taken_back(&s("chat-a"), "the tray's Stop"));
+    assert_ne!(holds(&mut cu, "chat-a"), HoldReason::Allowed, "after its Stop");
+    assert!(!register(&mut cu, "chat-a", "r2").allowed, "a Stop holds until the person allows again");
+    assert_eq!(holds(&mut cu, "chat-b"), HoldReason::Allowed, "another chat keeps the screen");
+    h.with(|ede| ede.screen_allow_again("chat-a"));
+    assert!(register(&mut cu, "chat-a", "r3").allowed);
+    assert_eq!(holds(&mut cu, "chat-a"), HoldReason::Allowed);
+}

@@ -545,6 +545,17 @@ pub enum Request {
     /// Answers [`RunHolds`]; never asks the person. `computerUse` needs a
     /// registered run; the reads need `root` (none = refused).
     ScreenRunHolds { session: SessionId, root: SessionId, permission: Permission },
+    /// #EDE-327 (piece B): Settings switches an app's `permission` on or
+    /// off (`app` = an id of [`ScreenPermission::grants`]). On raises the
+    /// compositor's sealed consent for the app's lifetime and answers
+    /// [`SwitchAnswer`] once the person answered (only their Allow there
+    /// grants it); off withdraws it at once, ends what the app holds and
+    /// tells its connections (`permissions_changed`). The shell's alone.
+    ScreenPermissionSwitch { app: String, permission: Permission, on: bool },
+    /// #EDE-327 (piece B): "Allow again" for the chat with root `root`
+    /// after a Stop: the sealed consent, then the hold is released for
+    /// every permission ([`SwitchAnswer`]). The shell's alone.
+    ScreenAllowAgain { root: SessionId },
     /// The caller's space, or every space for `system`: `Vec<SpaceInfo>`.
     ListSpaces,
     /// Starts `argv` inside the caller's space: [`Launched`]. The
@@ -771,6 +782,36 @@ pub struct ScreenPermission {
     /// the next login (#EDE-327 condition 2).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refused: Vec<ScreenRefused>,
+    /// #EDE-327 (piece B): the person's answer per app and permission, as
+    /// the grants service keeps it (Settings' rows and switches).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grants: Vec<ScreenGrant>,
+}
+
+/// #EDE-327 (piece B): one app's answer for one permission.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenGrant {
+    /// The app id ([`Request::ScreenPermissionSwitch`]'s `app`).
+    pub app: String,
+    pub permission: Permission,
+    /// `granted | denied | withdrawn`.
+    pub state: String,
+    /// The CLI's server as the prompt named it (none = the default's name
+    /// alone, "Exponential").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    /// The account's address the server answered when it was asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+}
+
+/// #EDE-327 (piece B): the [`Request::ScreenPermissionSwitch`] and
+/// [`Request::ScreenAllowAgain`] reply: whether the permission is on now
+/// (the person's answer to the sealed consent, or `false` after a switch
+/// off).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SwitchAnswer {
+    pub allowed: bool,
 }
 
 /// #EDE-327: the screen permissions an app is asked for once, for its
@@ -1152,7 +1193,7 @@ impl Request {
             Request::CreateSpace { .. } | Request::Launch { .. } | Request::SpaceBusy | Request::SpaceAccessibility => Some(Capability::Space),
             Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces => Some(Capability::System),
             // #EDE-327: the person's say, in the shell's Settings.
-            Request::ScreenPermission { .. } => Some(Capability::System),
+            Request::ScreenPermission { .. } | Request::ScreenPermissionSwitch { .. } | Request::ScreenAllowAgain { .. } => Some(Capability::System),
             // #EDE-327: by the connection's examined app (the arm checks).
             Request::ScreenRunHolds { .. } => None,
             // #EDE-172: whether a pid is in an agent space tells nothing of
@@ -1180,7 +1221,7 @@ impl Request {
             Request::VoiceListening { .. } => true,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
             Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy | Request::SpaceAccessibility => false,
-            Request::ScreenPermission { .. } | Request::ScreenRunHolds { .. } => false,
+            Request::ScreenPermission { .. } | Request::ScreenRunHolds { .. } | Request::ScreenPermissionSwitch { .. } | Request::ScreenAllowAgain { .. } => false,
         }
     }
 
@@ -1211,7 +1252,7 @@ impl Request {
             // #EDE-266: the person's hand on a space, never the space's own.
             Request::ControlSpace { .. } | Request::ParkSession { .. } => false,
             // #EDE-327: the person's screen permission, never a space's.
-            Request::ScreenPermission { .. } | Request::ScreenRunHolds { .. } => false,
+            Request::ScreenPermission { .. } | Request::ScreenRunHolds { .. } | Request::ScreenPermissionSwitch { .. } | Request::ScreenAllowAgain { .. } => false,
         }
     }
 }
@@ -2369,6 +2410,16 @@ impl Client {
         self.call_as(Request::ScreenPermission {})
     }
 
+    /// [`Request::ScreenPermissionSwitch`] (#EDE-327): Settings' switch.
+    pub fn screen_permission_switch(&mut self, app: &str, permission: Permission, on: bool) -> Result<SwitchAnswer, Error> {
+        self.call_as(Request::ScreenPermissionSwitch { app: app.to_string(), permission, on })
+    }
+
+    /// [`Request::ScreenAllowAgain`] (#EDE-327): "Allow again" after a Stop.
+    pub fn screen_allow_again(&mut self, root: &SessionId) -> Result<SwitchAnswer, Error> {
+        self.call_as(Request::ScreenAllowAgain { root: root.clone() })
+    }
+
     /// [`Request::ScreenRunHolds`] (#EDE-327): whether this connection's
     /// app holds `permission` for run `session` of tree `root` now.
     pub fn screen_run_holds(&mut self, session: &SessionId, root: &SessionId, permission: Permission) -> Result<RunHolds, Error> {
@@ -2710,6 +2761,11 @@ mod tests {
             (Request::ParkSession { session: None, parked: None }, serde_json::json!({"id": 1, "op": "park_session"})),
             (Request::ScreenPermission {}, serde_json::json!({"id": 1, "op": "screen_permission"})),
             (
+                Request::ScreenPermissionSwitch { app: "exponential-cli:0".into(), permission: Permission::VoiceScreenRead, on: true },
+                serde_json::json!({"id": 1, "op": "screen_permission_switch", "app": "exponential-cli:0", "permission": "voiceScreenRead", "on": true}),
+            ),
+            (Request::ScreenAllowAgain { root: SessionId::new("root-1").unwrap() }, serde_json::json!({"id": 1, "op": "screen_allow_again", "root": "root-1"})),
+            (
                 Request::ScreenRunHolds { session: SessionId::new("run-1").unwrap(), root: SessionId::new("root-1").unwrap(), permission: Permission::ScreenMemoryRead },
                 serde_json::json!({"id": 1, "op": "screen_run_holds", "session": "run-1", "root": "root-1", "permission": "screenMemoryRead"}),
             ),
@@ -3046,6 +3102,8 @@ mod tests {
             (Request::ControlSpace { space: space(), control: SpaceControl::Paused, view: None }, false),
             (Request::ParkSession { session: None, parked: None }, false),
             (Request::ScreenPermission {}, false),
+            (Request::ScreenPermissionSwitch { app: "exponential-cli:0".into(), permission: Permission::ComputerUse, on: true }, false),
+            (Request::ScreenAllowAgain { root: SessionId::new("root-1").unwrap() }, false),
             (Request::ScreenRunHolds { session: SessionId::new("run-1").unwrap(), root: SessionId::new("root-1").unwrap(), permission: Permission::ComputerUse }, false),
             (Request::ListSpaces, true),
             (Request::Launch { argv: vec!["foot".into()], env: Default::default(), cwd: None }, true),
@@ -3074,7 +3132,7 @@ mod tests {
             assert_eq!(request.in_space(), *allowed, "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 64, "one row per variant at least");
+        assert_eq!(seen.len(), 66, "one row per variant at least");
         // The new ops name `space`, or `system` where the person's side may ask.
         assert_eq!(Request::CreateSpace { width: 1, height: 1 }.capability(), Some(Capability::Space));
         assert_eq!(Request::Launch { argv: vec![], env: Default::default(), cwd: None }.capability(), Some(Capability::Space));
@@ -3138,6 +3196,8 @@ mod tests {
             Request::ParkSession { .. } => "park_session",
             Request::ScreenPermission { .. } => "screen_permission",
             Request::ScreenRunHolds { .. } => "screen_run_holds",
+            Request::ScreenPermissionSwitch { .. } => "screen_permission_switch",
+            Request::ScreenAllowAgain { .. } => "screen_allow_again",
             Request::ListSpaces => "list_spaces",
             Request::Launch { .. } => "launch",
             Request::SpaceOfProcess { .. } => "space_of_process",
@@ -3463,6 +3523,8 @@ mod tests {
             Request::ParkSession { session: None, parked: None },
             Request::ScreenPermission {},
             Request::ScreenRunHolds { session: SessionId::new("run-1").unwrap(), root: SessionId::new("root-1").unwrap(), permission: Permission::VoiceScreenRead },
+            Request::ScreenPermissionSwitch { app: "exponential-cli:0".into(), permission: Permission::ScreenMemoryRead, on: false },
+            Request::ScreenAllowAgain { root: SessionId::new("root-1").unwrap() },
             Request::ListSpaces,
             Request::Launch { argv: vec![], env: Default::default(), cwd: None },
             Request::SpaceOfProcess { pid: 1 },
@@ -3478,7 +3540,7 @@ mod tests {
             assert!(!request.anonymous(), "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 64, "every op has a row");
+        assert_eq!(seen.len(), 66, "every op has a row");
     }
 
     /// #EDE-172: only a socket is taken as the inherited control connection.

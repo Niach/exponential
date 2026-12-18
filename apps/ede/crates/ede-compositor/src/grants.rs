@@ -124,6 +124,8 @@ pub fn app_of(examined: &Examined, on: Option<&On>) -> Option<App> {
 #[derive(Debug, Default)]
 pub struct Cache {
     entries: HashMap<(App, ede_grants::Permission), State>,
+    /// Per app, the host and address it was asked under (Settings' rows).
+    labels: HashMap<App, (Option<String>, Option<String>)>,
     holds: HashSet<(Root, ede_grants::Permission)>,
     /// An `entries` answer came this login.
     pub loaded: bool,
@@ -148,6 +150,7 @@ pub enum Ask {
 impl Cache {
     /// The service's `entries` answer.
     pub fn entries(&mut self, entries: Vec<Entry>) {
+        self.labels = entries.iter().filter(|e| e.host.is_some() || e.email.is_some()).map(|e| (e.app.clone(), (e.host.clone(), e.email.clone()))).collect();
         self.entries = entries.into_iter().map(|e| ((e.app, e.permission), e.state)).collect();
         self.loaded = true;
     }
@@ -180,8 +183,48 @@ impl Cache {
         self.entries.iter().any(|((a, p), s)| a != app && a.signed() && *p == to_grants(permission) && *s == State::Granted)
     }
 
+    /// The host and address `app` was last asked under.
+    pub fn label(&self, app: &App) -> (Option<String>, Option<String>) {
+        self.labels.get(app).cloned().unwrap_or_default()
+    }
+
+    /// Kept with an answer the person gave.
+    pub fn set_label(&mut self, app: &App, host: Option<String>, email: Option<String>) {
+        self.labels.insert(app.clone(), (host, email));
+    }
+
+    /// Every answer, Settings' rows (sorted: app, then permission).
+    pub fn rows(&self) -> Vec<ede_protocol::ScreenGrant> {
+        let mut rows: Vec<ede_protocol::ScreenGrant> = self
+            .entries
+            .iter()
+            .map(|((app, permission), state)| {
+                let (host, email) = self.label(app);
+                let permission = match permission {
+                    ede_grants::Permission::ComputerUse => Permission::ComputerUse,
+                    ede_grants::Permission::ScreenMemoryRead => Permission::ScreenMemoryRead,
+                    ede_grants::Permission::VoiceScreenRead => Permission::VoiceScreenRead,
+                };
+                let state = match state {
+                    State::Granted => "granted",
+                    State::Denied => "denied",
+                    State::Withdrawn => "withdrawn",
+                };
+                ede_protocol::ScreenGrant { app: app.as_str().to_string(), permission, state: state.into(), host, email }
+            })
+            .collect();
+        rows.sort_by(|a, b| (&a.app, a.permission as u8).cmp(&(&b.app, b.permission as u8)));
+        rows
+    }
+
     pub fn state(&self, app: &App, permission: Permission) -> Option<State> {
         self.entries.get(&(app.clone(), to_grants(permission))).copied()
+    }
+
+    /// Any chat of this login is held for `permission` (an app's own
+    /// capturer is no chat: it stops while any is, failing closed).
+    pub fn any_held(&self, permission: Permission) -> bool {
+        self.holds.iter().any(|(_, p)| *p == to_grants(permission))
     }
 
     pub fn held(&self, root: &Root, permission: Permission) -> bool {

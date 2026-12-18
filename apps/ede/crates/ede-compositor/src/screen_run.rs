@@ -185,9 +185,55 @@ impl Ede {
             return Err(screen_run::TAKEN_BACK);
         }
         if !self.ipc.consent.holds(pid, start, permission) && !self.held_for_tests(pid, start, permission) {
-            return Err(screen_run::NOT_ALLOWED);
+            // #EDE-327 (piece B): taken back in Settings, said so.
+            let withdrawn = self.ipc.consent.app_of(pid, start).is_some_and(|app| self.ipc.consent.grants.state(&app, permission) == Some(ede_grants::State::Withdrawn));
+            return Err(if withdrawn { screen_run::WITHDRAWN } else { screen_run::NOT_ALLOWED });
         }
         Ok(())
+    }
+
+    /// #EDE-327 (piece B): [`ede_protocol::Request::ScreenRunHolds`] on
+    /// connection `conn`: [`Ede::screen_use_verdict`] for run `session` of
+    /// tree `root` (computer use only for a registered run); the app's own
+    /// capturer ([`ede_protocol::CAPTURER`] as both) is no chat: held while
+    /// any chat of this login is. Never asks.
+    pub fn screen_run_holds(&self, conn: u64, session: &SessionId, root: &SessionId, permission: Permission) -> ede_protocol::RunHolds {
+        use ede_protocol::HoldReason;
+        let capturer = session.as_str() == ede_protocol::CAPTURER && root.as_str() == ede_protocol::CAPTURER;
+        let verdict = if capturer {
+            match self.ipc.conn_peer(conn).map(|p| (p.pid, p.start)) {
+                None => Err(screen_run::NOT_ALLOWED),
+                Some(_) if self.is_locked() => Err(screen_run::LOCKED),
+                Some(_) if self.ipc.consent.grants.any_held(permission) => Err(screen_run::TAKEN_BACK),
+                Some((pid, start)) if self.ipc.consent.holds(pid, start, permission) || self.held_for_tests(pid, start, permission) => Ok(()),
+                Some(_) => Err(screen_run::NOT_ALLOWED),
+            }
+        } else if permission == Permission::ComputerUse && !self.screen_run.registered.iter().any(|y| &y.session == session && y.conn == conn) {
+            Err(screen_run::NOT_ALLOWED)
+        } else {
+            self.screen_use_verdict(conn, session, Some(root), permission)
+        };
+        // #459: a voice check carries the listening generation.
+        let listening = match permission {
+            Permission::VoiceScreenRead => self.screen_run.listening(),
+            _ => None,
+        };
+        let verdict = verdict.and_then(|()| match permission == Permission::VoiceScreenRead && listening.is_none() {
+            true => Err(screen_run::NOT_LISTENING),
+            false => Ok(()),
+        });
+        let reason = match verdict {
+            Ok(()) => HoldReason::Allowed,
+            Err(screen_run::WITHDRAWN) => HoldReason::Withdrawn,
+            Err(screen_run::LOCKED) => HoldReason::Locked,
+            Err(screen_run::SPACE_ONLY) => HoldReason::SpaceOnly,
+            Err(screen_run::TAKEN_BACK) => HoldReason::TakenBack,
+            Err(screen_run::BAD_ROOT) => HoldReason::BadRoot,
+            Err(screen_run::UNSTATED) => HoldReason::Unstated,
+            Err(screen_run::NOT_LISTENING) => HoldReason::NotListening,
+            Err(_) => HoldReason::NotAllowed,
+        };
+        ede_protocol::RunHolds { allowed: reason == HoldReason::Allowed, reason, listening }
     }
 
     /// Who is at the other end of `conn`, for the log.

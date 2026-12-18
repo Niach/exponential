@@ -292,6 +292,12 @@ pub enum Key {
     /// One process (pid and start), for its life: `exponential-ctl`, and
     /// the app or the CLI started any other way or injected.
     Process(u32, u64),
+    /// #EDE-327 (piece B): Settings switching app `.0`'s permission on
+    /// ([`Gate::switch_asking`]): the answer is the grants service's, for
+    /// the app's lifetime; no process is let in by it.
+    Switch(String, Permission),
+    /// #EDE-327 (piece B): "Allow again" for the chat with this root.
+    AllowAgain(String),
 }
 
 /// #EDE-327: what a process of the app's or the CLI's name is, examined
@@ -1144,6 +1150,66 @@ impl Gate {
         self.runs_on.remove(&(pid, start));
     }
 
+    /// #EDE-327 (piece B): the sealed question Settings' switch raises for
+    /// `app`'s `permission`, kept for its lifetime by the grants service;
+    /// `None` = no such app known, or no service to keep it.
+    pub fn switch_asking(&self, app: &ede_grants::App, permission: Permission) -> Option<Asking> {
+        if !self.grants.service || !self.grants.loaded {
+            return None;
+        }
+        let (host, email) = self.grants.label(app);
+        let host = host.unwrap_or_else(|| crate::grants::DEFAULT_HOST.to_string());
+        let on = crate::grants::On { app: app.clone(), host, email };
+        let name = crate::grants::app_name(Some(&on.host));
+        let comma = if name.contains(',') { "," } else { "" };
+        let title = match permission {
+            Permission::ComputerUse => format!("Allow {name}{comma} to use your screen?"),
+            Permission::ScreenMemoryRead => format!("Allow {name}{comma} to read your screen history?"),
+            Permission::VoiceScreenRead => format!("Allow {name}{comma} to see your screen in voice?"),
+        };
+        let mut body = String::from("Settings asks for it, for as long as this app is installed.");
+        if let Some(email) = &on.email {
+            body = format!("{}. {body}", crate::grants::prompt_line("account").replace("{email}", email));
+        }
+        Some(Asking { key: Key::Switch(app.as_str().to_string(), permission), title, body, grants: Principal::ComputerUse, file: None, hash: None, unsigned: false, app: Some(on) })
+    }
+
+    /// The person answered Settings' switch: kept, and sent to the service.
+    pub fn switch_answered(&mut self, asking: &Asking, permission: Permission, allowed: bool) {
+        let Some(crate::grants::On { app, host, email }) = &asking.app else { return };
+        if !allowed {
+            // No to a switch the person flipped: as it was before.
+            return;
+        }
+        self.grants.set(app, permission, ede_grants::State::Granted);
+        self.grants.set_label(app, app.signed().then(|| host.clone()), email.clone());
+        let (key, floor) = self.signed_by(app);
+        let host = app.signed().then(|| host.clone());
+        self.outbox.push(ede_grants::wire::Request::Grant { app: app.clone(), permission: crate::grants::to_grants(permission), key, floor, host, email: email.clone() });
+    }
+
+    /// Settings switched `app`'s `permission` off: withdrawn at once.
+    pub fn switch_off(&mut self, app: &ede_grants::App, permission: Permission) {
+        self.grants.set(app, permission, ede_grants::State::Withdrawn);
+        self.outbox.push(ede_grants::wire::Request::Withdraw { app: app.clone(), permission: crate::grants::to_grants(permission) });
+    }
+
+    /// "Allow again" for the chat with root `root`: every permission's
+    /// hold released.
+    pub fn allow_again(&mut self, root: &ede_grants::Root) {
+        for permission in [Permission::ComputerUse, Permission::ScreenMemoryRead, Permission::VoiceScreenRead] {
+            self.grants.hold(root, permission, false);
+            if self.grants.service {
+                self.outbox.push(ede_grants::wire::Request::ReleaseHold { scope: ede_grants::holds::Scope::Root(root.clone()), permission: crate::grants::to_grants(permission) });
+            }
+        }
+    }
+
+    /// The app identity process `(pid, start)` was examined as (M5).
+    pub fn app_of(&self, pid: u32, start: u64) -> Option<ede_grants::App> {
+        crate::grants::app_of(self.examined.get(&(pid, start))?, self.on(pid, start))
+    }
+
     /// The server and account process `(pid, start)` reported (M5).
     pub fn on(&self, pid: u32, start: u64) -> Option<&crate::grants::On> {
         self.runs_on.get(&(pid, start)).and_then(|said| said.as_ref().ok())
@@ -1398,6 +1464,7 @@ impl Gate {
         if let Some(crate::grants::On { app, host, email }) = &asking.app {
             let state = if allowed { ede_grants::State::Granted } else { ede_grants::State::Denied };
             self.grants.set(app, Permission::ComputerUse, state);
+            self.grants.set_label(app, Some(host.clone()), email.clone());
             let permission = crate::grants::to_grants(Permission::ComputerUse);
             let (host, email) = (Some(host.clone()), email.clone());
             self.outbox.push(if allowed {

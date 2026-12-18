@@ -1882,3 +1882,79 @@ fn an_allowed_developer_build_holds_computer_use() {
     assert!(!gate.holds(me.0, me.1, Permission::ScreenMemoryRead) && !gate.holds(me.0, me.1, Permission::VoiceScreenRead));
     assert!(!gate.holds(me.0, me.1 + 1, Permission::ComputerUse), "not another process");
 }
+
+/// #EDE-327 (piece B): Settings' switch for an app's permission. On raises
+/// the sealed consent, named by the host and account the app was asked
+/// under; only the person's Allow there grants it, kept by the grants
+/// service; a no leaves it as it was. Off withdraws at once. "Allow again"
+/// after a Stop is sealed too and releases that chat's holds. Without a
+/// grants service nothing is switched on.
+#[test]
+fn settings_switches_an_apps_permission_through_the_sealed_prompt() {
+    use ede_compositor::consent::Permission;
+    use ede_grants::{store::Entry, App, State};
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let asks = gated(&h, dir.path().join("no-policy.toml"));
+    let cli = App::cli("0123456789abcdef0123456789abcdef").unwrap();
+    let id = cli.as_str().to_string();
+    let state = |h: &Harness, permission| {
+        let cli = App::cli("0123456789abcdef0123456789abcdef").unwrap();
+        h.with(move |ede| ede.ipc.consent.grants.state(&cli, permission))
+    };
+    let code = |r: Result<ede_protocol::SwitchAnswer, Error>| match r {
+        Err(Error::Failed(f)) => Some(f.code),
+        _ => None,
+    };
+    // The shell's own connection alone.
+    assert_eq!(code(h.ipc().screen_permission_switch(&id, Permission::ComputerUse, false)), Some(ErrorCode::Forbidden));
+    h.with(|ede| ede.shell_stand_in = Some(std::process::id()));
+    // No grants service (a nested compositor): nothing to switch on.
+    assert_eq!(code(h.ipc().screen_permission_switch(&id, Permission::ComputerUse, true)), Some(ErrorCode::Unavailable));
+    let withdrawn = Entry { app: cli.clone(), permission: ede_grants::Permission::ComputerUse, state: State::Withdrawn, key: None, floor: None, host: Some("exp.example.org".into()), email: Some("p@example.org".into()), at: 1 };
+    h.with(move |ede| {
+        ede.ipc.consent.grants.service = true;
+        ede.ipc.consent.grants.entries(vec![withdrawn]);
+    });
+    let rows = h.ipc().screen_permission().unwrap().grants;
+    assert_eq!((rows.len(), rows[0].state.as_str(), rows[0].host.as_deref(), rows[0].email.as_deref()), (1, "withdrawn", Some("exp.example.org"), Some("p@example.org")), "Settings' row");
+    // On, answered no, then yes.
+    for allowed in [false, true] {
+        let mut shell = h.ipc();
+        let switch = std::thread::spawn({
+            let id = id.clone();
+            move || shell.screen_permission_switch(&id, Permission::ComputerUse, true)
+        });
+        let ask = asks.recv_timeout(Duration::from_secs(10)).expect("the sealed consent");
+        assert_eq!(ask.asking.title, "Allow Exponential, connected to exp.example.org, to use your screen?");
+        assert!(ask.asking.body.starts_with("Signed in as p@example.org. "), "{}", ask.asking.body);
+        ask.answer.send(allowed).unwrap();
+        assert_eq!(switch.join().unwrap().unwrap().allowed, allowed);
+        assert_eq!(state(&h, Permission::ComputerUse), Some(if allowed { State::Granted } else { State::Withdrawn }), "allowed {allowed}");
+    }
+    // Another permission of the same app is its own question.
+    assert_eq!(state(&h, Permission::VoiceScreenRead), None);
+    // Off: at once, no prompt.
+    assert!(!h.ipc().screen_permission_switch(&id, Permission::ComputerUse, false).unwrap().allowed);
+    assert_eq!(state(&h, Permission::ComputerUse), Some(State::Withdrawn));
+    assert!(asks.try_recv().is_err(), "a switch off asks nothing");
+    assert_eq!(code(h.ipc().screen_permission_switch("evil", Permission::ComputerUse, false)), Some(ErrorCode::Invalid), "an app id only");
+    // "Allow again" after a Stop on one chat.
+    let chat = SessionId::new("chat-a").unwrap();
+    let root = ede_grants::Root::new("chat-a").unwrap();
+    h.with({
+        let chat = chat.clone();
+        move |ede| ede.screen_run_taken_back(&chat, "the tray's Stop")
+    });
+    let held = |h: &Harness| {
+        let root = ede_grants::Root::new("chat-a").unwrap();
+        h.with(move |ede| ede.ipc.consent.grants.held(&root, Permission::ComputerUse))
+    };
+    assert!(held(&h));
+    let mut shell = h.ipc();
+    let again = std::thread::spawn(move || shell.screen_allow_again(&chat));
+    let ask = asks.recv_timeout(Duration::from_secs(10)).expect("the sealed consent");
+    ask.answer.send(true).unwrap();
+    assert!(again.join().unwrap().unwrap().allowed);
+    assert!(!held(&h), "released: {root:?}");
+}

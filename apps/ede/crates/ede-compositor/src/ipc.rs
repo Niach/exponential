@@ -1330,15 +1330,51 @@ impl Ede {
                 self.screen_permission_reread();
                 json(serde_json::to_value(self.screen_permission()).unwrap())
             }
-            // #EDE-327: the app's own question about its run. Until B's
-            // grants store is in, nothing holds a permission this way.
-            Request::ScreenRunHolds { permission: request_permission, .. } => {
+            // #EDE-327 (piece B): the app's own question about its run,
+            // answered from the grants service's answer and this login's
+            // holds ([`Ede::screen_run_holds`]).
+            Request::ScreenRunHolds { session, root, permission } => {
                 if !matches!(principal, Principal::Root | Principal::ComputerUse) {
                     return Err(fail(ErrorCode::Forbidden, "an app's own root connection only"));
                 }
-                // #459: a voice check carries the listening generation.
-                let listening = match request_permission { ede_protocol::Permission::VoiceScreenRead => self.screen_run.listening(), _ => None };
-                json(serde_json::to_value(ede_protocol::RunHolds { allowed: false, reason: ede_protocol::HoldReason::NotAllowed, listening }).unwrap())
+                json(serde_json::to_value(self.screen_run_holds(id, &session, &root, permission)).unwrap())
+            }
+            // #EDE-327 (piece B): Settings' switch for an app's permission.
+            Request::ScreenPermissionSwitch { app, permission, on } => {
+                if principal != Principal::Root || grant.session_id.as_str() != ROOT_SESSION || !self.ipc_is_shell(id) {
+                    return Err(fail(ErrorCode::Forbidden, "the screen permission is the person's, in the shell's Settings"));
+                }
+                let app = ede_grants::App::new(&app).map_err(|_| fail(ErrorCode::Invalid, "not an app id"))?;
+                if !on {
+                    self.screen_permission_off(&app, permission);
+                    return json(serde_json::to_value(ede_protocol::SwitchAnswer { allowed: false }).unwrap());
+                }
+                let Some(asking) = self.ipc.consent.switch_asking(&app, permission) else {
+                    return Err(fail(ErrorCode::Unavailable, "the person's answers are not kept on this desktop (no grants service yet)"));
+                };
+                self.ipc.consent.waiting.push_back(Waiter { conn: id, call: call_id, pid: 0, start: 0, asking });
+                self.consent_ask_next();
+                Ok(None)
+            }
+            // #EDE-327 (piece B): "Allow again" after a Stop, sealed.
+            Request::ScreenAllowAgain { root } => {
+                if principal != Principal::Root || grant.session_id.as_str() != ROOT_SESSION || !self.ipc_is_shell(id) {
+                    return Err(fail(ErrorCode::Forbidden, "the screen permission is the person's, in the shell's Settings"));
+                }
+                ede_grants::Root::new(root.as_str()).map_err(|_| fail(ErrorCode::Invalid, "not a root"))?;
+                let asking = crate::consent::Asking {
+                    key: Key::AllowAgain(root.as_str().to_string()),
+                    title: "Allow this chat to use your screen again?".into(),
+                    body: "You stopped it. It can see and control your screen again until you stop it.".into(),
+                    grants: Principal::ComputerUse,
+                    file: None,
+                    hash: None,
+                    unsigned: false,
+                    app: None,
+                };
+                self.ipc.consent.waiting.push_back(Waiter { conn: id, call: call_id, pid: 0, start: 0, asking });
+                self.consent_ask_next();
+                Ok(None)
             }
             // Only a space grant has a space to make or to launch into.
             Request::CreateSpace { .. } | Request::Launch { .. } | Request::SpaceBusy | Request::SpaceAccessibility => Err(fail(ErrorCode::Forbidden, "a space grant only")),
@@ -1579,6 +1615,40 @@ impl Ede {
     }
 
     /// #EDE-327: what holds the screen now, for Settings.
+    /// #EDE-327 (piece B): Settings switched `app`'s `permission` off:
+    /// withdrawn at once (the service keeps it), what the app holds of it
+    /// ends, and its connections and the shell are told.
+    pub fn screen_permission_off(&mut self, app: &ede_grants::App, permission: ede_protocol::Permission) {
+        self.ipc.consent.switch_off(app, permission);
+        self.grants_flush();
+        let ids: Vec<u64> = self.ipc.clients.iter().filter(|c| !c.dead && c.subscribed).filter(|c| c.peer.as_ref().is_some_and(|p| self.ipc.consent.app_of(p.pid, p.start).as_ref() == Some(app))).map(|c| c.id).collect();
+        let changed = serde_json::to_value(ede_protocol::PermissionsChanged { permission, state: ede_protocol::PermissionState::Withdrawn }).unwrap_or_default();
+        let envelope = Envelope::new(&format!("ev-{}", self.ipc.next_event_id()), "permissions_changed", now_ms(), EVENT_SOURCE, None, changed);
+        let message = Message::Event { event: envelope };
+        for id in ids {
+            self.ipc_send(id, &message, None);
+        }
+        if permission == ede_protocol::Permission::ComputerUse {
+            let app = app.clone();
+            self.end_computer_use(move |gate, maker| gate.app_of(maker.0, maker.1).as_ref() == Some(&app), "the person switched the app's screen permission off in Settings");
+        }
+        self.emit_to_shell("permissions_changed", serde_json::json!({}));
+    }
+
+    /// #EDE-327 (piece B): the person allowed the chat with root `root`
+    /// again after a Stop: its holds released, its tree no longer taken
+    /// back.
+    pub fn screen_allow_again(&mut self, root: &str) {
+        let Ok(held) = ede_grants::Root::new(root) else { return };
+        self.ipc.consent.allow_again(&held);
+        let Ok(root) = SessionId::new(root) else { return };
+        let tree: Vec<SessionId> = self.screen_run.roots.iter().filter(|(_, r)| **r == root).map(|(s, _)| s.clone()).collect();
+        self.screen_run.taken_back.remove(&root);
+        for s in tree {
+            self.screen_run.taken_back.remove(&s);
+        }
+    }
+
     pub fn screen_permission(&self) -> ede_protocol::ScreenPermission {
         let mut holders: Vec<ede_protocol::ScreenHolder> = Vec::new();
         for c in self.ipc.clients.iter().filter(|c| !c.dead && c.principal == Principal::ComputerUse && c.token.is_some()) {
@@ -1589,7 +1659,7 @@ impl Ede {
             let (how, version) = self.ipc.consent.how(peer.pid, peer.start);
             holders.push(ede_protocol::ScreenHolder { path: peer.exe_path().unwrap_or_default().display().to_string(), pid: peer.pid, how, version });
         }
-        ede_protocol::ScreenPermission { trusted: self.ipc.consent.cli_trusted(), holders, refused: self.ipc.consent.told().to_vec() }
+        ede_protocol::ScreenPermission { trusted: self.ipc.consent.cli_trusted(), holders, refused: self.ipc.consent.told().to_vec(), grants: self.ipc.consent.grants.rows() }
     }
 
     /// #EDE-327: the person withdrew it: every connection holding the
@@ -1736,7 +1806,7 @@ impl Ede {
             // #EDE-272: the park is the person's say too; reading it is not.
             Request::ParkSession { session, parked } => session.is_some() || parked.is_some(),
             // #EDE-327: its own permission is the person's say.
-            Request::ScreenPermission { .. } => true,
+            Request::ScreenPermission { .. } | Request::ScreenPermissionSwitch { .. } | Request::ScreenAllowAgain { .. } => true,
             Request::Input { bindings, person, .. } => *bindings || *person,
             _ => false,
         };
@@ -2095,6 +2165,27 @@ impl Ede {
         let waiting = std::mem::take(&mut self.ipc.consent.waiting);
         let (mine, rest): (Vec<Waiter>, Vec<Waiter>) = waiting.into_iter().partition(|w| w.asking.key == key);
         self.ipc.consent.waiting = rest.into();
+        // #EDE-327 (piece B): Settings' switch and "Allow again" let no
+        // process in: the answer is the service's, the reply the switch's.
+        if matches!(key, Key::Switch(..) | Key::AllowAgain(_)) {
+            if let Some(first) = mine.first() {
+                match &key {
+                    Key::Switch(_, permission) => self.ipc.consent.switch_answered(&first.asking, *permission, allowed),
+                    Key::AllowAgain(root) if allowed => self.screen_allow_again(root),
+                    _ => {}
+                }
+            }
+            self.grants_flush();
+            tracing::info!(allowed, "the person answered Settings' screen permission prompt");
+            if allowed {
+                self.emit_to_shell("permissions_changed", serde_json::json!({}));
+            }
+            for w in mine {
+                self.ipc_reply_later(w.conn, w.call, Ok(serde_json::to_value(ede_protocol::SwitchAnswer { allowed }).unwrap()));
+            }
+            self.consent_ask_next();
+            return;
+        }
         let askers: Vec<(u32, u64)> = mine.iter().map(|w| (w.pid, w.start)).collect();
         let files: Vec<(u64, u64)> = mine.iter().filter_map(|w| w.asking.file).collect();
         if let Some(first) = mine.first() {
