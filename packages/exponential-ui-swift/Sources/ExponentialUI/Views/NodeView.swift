@@ -94,7 +94,8 @@ private func selfHandling(_ n: NodeInfo) -> Bool {
     switch (n.component, n.part) {
     // Round 8: a Canvas sends its own `press {x, y}` (CanvasLeaf).
     // #EXP-2204: LogLines and JobGraph press their own rows and nodes.
-    case ("Slider", "track"), ("Segmented", _), ("Canvas", _), ("LogLines", _), ("JobGraph", _): return true
+    // #EDE-358: Diff presses its header, Graph its nodes.
+    case ("Slider", "track"), ("Segmented", _), ("Canvas", _), ("LogLines", _), ("JobGraph", _), ("Diff", _), ("Graph", _): return true
     case ("Box", "indicator"): return n.ownerComponent == "Carousel"
     default: return false
     }

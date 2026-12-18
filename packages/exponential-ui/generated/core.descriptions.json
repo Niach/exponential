@@ -1962,6 +1962,102 @@
         "value": "test"
       }
     },
+    "Diff": {
+      "props": {
+        "patch": {
+          "description": "Hunks: `@@` lines + signed lines (GitHub's `patch`)."
+        },
+        "path": {
+          "description": "File path; picks the language."
+        },
+        "previousPath": {
+          "description": "Renamed from."
+        },
+        "status": {
+          "description": "Header letter (A, D, M, R, C)."
+        },
+        "language": {
+          "description": "Syntax colouring; unset = from `path`."
+        },
+        "phase": {
+          "description": "Not ready = header only."
+        },
+        "open": {
+          "description": "Lines show; the header toggles it."
+        },
+        "flush": {
+          "description": "No border or radius (a card's row)."
+        },
+        "maxLines": {
+          "description": "Lines before it scrolls."
+        }
+      },
+      "description": "One file's unified diff: header, numbered lines, folds.",
+      "example": {
+        "path": "src/cache/ttl.ts",
+        "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n "
+      }
+    },
+    "Graph": {
+      "props": {
+        "nodes": {
+          "description": "Placed by wave and lane."
+        },
+        "edges": {
+          "description": "Upstream → downstream."
+        },
+        "orientation": {
+          "description": "vertical = waves are rows."
+        },
+        "compact": {
+          "description": "Narrow nodes: icon + identifier."
+        },
+        "value": {
+          "description": "Selected node id."
+        }
+      },
+      "description": "Nodes in waves and lanes, edges between them (blockers).",
+      "example": {
+        "nodes": [
+          {
+            "id": "a",
+            "identifier": "EXP-12",
+            "title": "Ship the parser",
+            "icon": "status-done",
+            "wave": 0,
+            "lane": 0
+          },
+          {
+            "id": "b",
+            "identifier": "EXP-15",
+            "title": "Wire the view",
+            "icon": "status-in-progress",
+            "wave": 0,
+            "lane": 1
+          },
+          {
+            "id": "c",
+            "identifier": "EXP-20",
+            "title": "Release",
+            "icon": "status-backlog",
+            "wave": 1,
+            "lane": 0,
+            "ring": "primary"
+          }
+        ],
+        "edges": [
+          {
+            "from": "a",
+            "to": "c"
+          },
+          {
+            "from": "b",
+            "to": "c"
+          }
+        ],
+        "value": "c"
+      }
+    },
     "Button": {
       "props": {
         "label": {
@@ -4567,6 +4663,52 @@
         }
       },
       "description": "One JobGraph job."
+    },
+    "graphNode": {
+      "properties": {
+        "id": {
+          "description": "Reported by `select`; edges name it."
+        },
+        "title": {
+          "description": "Node text (default: the id)."
+        },
+        "identifier": {
+          "description": "Mono id before the title (`EXP-12`)."
+        },
+        "icon": {
+          "description": "Lead glyph (a status)."
+        },
+        "iconColor": {
+          "description": "Tints the icon."
+        },
+        "wave": {
+          "description": "Row (vertical) or column, 0 first."
+        },
+        "lane": {
+          "description": "Place across the waves, 0 first."
+        },
+        "ring": {
+          "description": "Outline: the subject, a cycle."
+        }
+      },
+      "description": "One Graph node."
+    },
+    "graphEdge": {
+      "properties": {
+        "from": {
+          "description": "Upstream node id."
+        },
+        "to": {
+          "description": "Downstream node id."
+        },
+        "tone": {
+          "description": "Stroke colour (default neutral)."
+        },
+        "dashed": {
+          "description": "Dashed stroke."
+        }
+      },
+      "description": "One Graph edge."
     },
     "blameEntry": {
       "properties": {

@@ -538,7 +538,7 @@ impl SurfaceView {
         // #EXP-1629: a Select option's cursor is its fill, never a ring.
         let option = n.owner_component.as_deref() == Some("Select") && n.part.as_deref() == Some("item");
         // #EXP-2204: a JobGraph's focus is its keyboard node's `focus` look.
-        let own_focus = n.component == "JobGraph";
+        let own_focus = matches!(n.component.as_str(), "JobGraph" | "Graph");
         // #EDE-301 (eui_core::focus, fixtures/focus-ring.json): a selected
         // Row's leading bar, separate from focus; then the keyboard focus
         // outline, 1 px of `ring` 1 px outside the box (more contrast: 2 px
@@ -1475,6 +1475,10 @@ impl SurfaceView {
             // graph (view/ci_leaf.rs).
             ("LogLines", None) => self.log_lines_element(&lcx, window, cx),
             ("JobGraph", None) => self.job_graph_element(&lcx, cx),
+            // #EDE-358: the diff (header + rows) and the wave graph
+            // (view/diff_graph_leaf.rs).
+            ("Diff", None) => self.diff_element(&lcx, window, cx),
+            ("Graph", None) => self.graph_element(&lcx, cx),
             // #EDE-65: the nested surface in place (view/embed.rs).
             ("Embed", _) => self.embed_element(n, window, cx)?,
             ("Video", _) => natives::video(&lcx, self.media_play(n, "mp4")),
