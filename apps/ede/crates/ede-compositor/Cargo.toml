@@ -37,6 +37,7 @@ udev = [
 
 [dependencies]
 ede-protocol = { path = "../../../desktop/crates/ede-protocol" }
+ede-grants = { path = "../ede-grants" }
 serde_json = "1"
 # #LOGS-2: Sentry (through the server's tunnel) + frame-time and hang spans.
 ede-observability = { path = "../ede-observability" }

@@ -28,6 +28,7 @@ pub mod frames;
 pub mod grabs;
 pub mod helpers;
 mod handlers;
+pub mod grants;
 pub mod hold;
 pub mod hot_corners;
 pub mod hotkeys;

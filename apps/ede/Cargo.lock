@@ -1002,6 +1002,7 @@ version = "0.2.32"
 dependencies = [
  "bitflags 2.13.2",
  "ede-compositor",
+ "ede-grants",
  "ede-observability",
  "ede-protocol",
  "ede-secrets",
