@@ -151,8 +151,70 @@ pub const CLI_SUMS_SIGNATURE: &str = "SHA256SUMS.txt.minisig";
 /// The repositories whose CLI releases count (the trusted comment's `repo:`).
 pub const CLI_REPOS: &[&str] = &["Niach/exponential"];
 /// The oldest CLI release that counts: raised when a release closes a hole
-/// an older one has (an old release stays signed for good).
-pub const CLI_FLOOR: Version = Version(0, 14, 210);
+/// an older one has (an old release stays signed for good). #EDE-327: at
+/// least the first release that keeps its signed list
+/// (`runner::release_manifest`); an older daemon keeps none and is refused
+/// as [`Refusal::NeedsUpdate`].
+///
+/// PLACEHOLDER: 0.14.211 stands in for the first CLI release carrying
+/// #287; the release shepherd sets the real one before this lands.
+pub const CLI_FLOOR: Version = Version(0, 14, 211);
+
+/// #EDE-327: why a program that claims to be Exponential was refused, as
+/// the person is told (Settings' row, one notification per program per
+/// login); the sentences are `packages/ede/fixtures/screen-permissions.json`'s.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Refusal {
+    NotSigned,
+    NotDaemonService,
+    ReleaseListMissing,
+    NeedsUpdate,
+}
+
+const PERMISSIONS_FIXTURE: &str = include_str!("../../../../../packages/ede/fixtures/screen-permissions.json");
+
+impl Refusal {
+    pub const ALL: [Refusal; 4] = [Refusal::NotSigned, Refusal::NotDaemonService, Refusal::ReleaseListMissing, Refusal::NeedsUpdate];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Refusal::NotSigned => "not_signed",
+            Refusal::NotDaemonService => "not_daemon_service",
+            Refusal::ReleaseListMissing => "release_list_missing",
+            Refusal::NeedsUpdate => "needs_update",
+        }
+    }
+
+    /// The row's and the notification's one sentence.
+    pub fn sentence(self) -> &'static str {
+        static TABLE: std::sync::OnceLock<std::collections::HashMap<String, String>> = std::sync::OnceLock::new();
+        let table = TABLE.get_or_init(|| {
+            let v: serde_json::Value = serde_json::from_str(PERMISSIONS_FIXTURE).expect("screen-permissions.json");
+            v["refusals"].as_array().into_iter().flatten().filter_map(|r| Some((r["code"].as_str()?.to_string(), r["sentence"].as_str()?.to_string()))).collect()
+        });
+        table.get(self.code()).map(String::as_str).unwrap_or("")
+    }
+}
+
+/// A CLI check that failed: the class the person is told, and the detail
+/// for the log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CliRefused {
+    pub class: Refusal,
+    pub detail: String,
+}
+
+impl CliRefused {
+    fn new(class: Refusal, detail: impl Into<String>) -> CliRefused {
+        CliRefused { class, detail: detail.into() }
+    }
+}
+
+impl std::fmt::Display for CliRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} ({})", self.detail, self.class.code())
+    }
+}
 /// At most this many kept releases are looked at, each file this large.
 const MAX_RELEASES: usize = 32;
 const MAX_SUMS: u64 = 64 * 1024;
@@ -193,6 +255,9 @@ pub struct CliRule {
     pub mapped: Option<PathBuf>,
 }
 
+/// How [`cli_release`] says a verified list does not name the binary.
+const NOT_NAMED: &str = "its executable is not release";
+
 /// `text` signed by `signature` under `key` is a CLI release's checksums
 /// naming `asset` with the content `hash`, at or above `floor`: its version.
 pub fn cli_release(text: &[u8], signature: &str, key: &str, asset: &str, hash: &[u8; 32], floor: Version) -> Result<Version, String> {
@@ -215,7 +280,7 @@ pub fn cli_release(text: &[u8], signature: &str, key: &str, asset: &str, hash: &
         line.split_once("  ").is_some_and(|(hex, name)| name.trim_start_matches('*') == asset && crate::consent::hex32(hex).as_ref() == Some(hash))
     });
     if !named {
-        return Err(format!("its executable is not release {version}'s {asset}"));
+        return Err(format!("{NOT_NAMED} {version}'s {asset}"));
     }
     Ok(version)
 }
@@ -238,12 +303,18 @@ pub fn cli_release_dirs(environ: &[u8]) -> Vec<PathBuf> {
 }
 
 /// The newest kept release under `dirs` that names `hash` ([`cli_release`]).
-pub fn find_cli_release(dirs: &[PathBuf], key: &str, asset: &str, hash: &[u8; 32], floor: Version) -> Result<Version, String> {
+/// Refused as [`Refusal::NeedsUpdate`] when no list is kept at all (a CLI
+/// before [`CLI_FLOOR`] keeps none) or a release naming it is below
+/// `floor`; [`Refusal::ReleaseListMissing`] when valid lists are kept but
+/// none names it; [`Refusal::NotSigned`] when no kept list verifies.
+pub fn find_cli_release(dirs: &[PathBuf], key: &str, asset: &str, hash: &[u8; 32], floor: Version) -> Result<Version, CliRefused> {
     let mut why = String::from("no signed CLI release is kept");
     let mut found: Option<Version> = None;
+    let (mut kept, mut valid, mut below) = (false, false, false);
     for dir in dirs {
         let Ok(entries) = std::fs::read_dir(dir) else { continue };
         for entry in entries.flatten().take(MAX_RELEASES) {
+            kept = true;
             let read = |name: &str| -> Result<Vec<u8>, String> {
                 let mut out = Vec::new();
                 std::fs::File::open(entry.path().join(name)).and_then(|f| f.take(MAX_SUMS).read_to_end(&mut out)).map_err(|e| format!("{}: {e}", entry.path().join(name).display()))?;
@@ -251,7 +322,19 @@ pub fn find_cli_release(dirs: &[PathBuf], key: &str, asset: &str, hash: &[u8; 32
             };
             let checked = read(CLI_SUMS).and_then(|text| {
                 let signature = String::from_utf8(read(CLI_SUMS_SIGNATURE)?).map_err(|_| "the signature is not text".to_string())?;
-                cli_release(&text, &signature, key, asset, hash, floor)
+                // Held to no floor here: a release naming it below the floor
+                // is told apart from no release naming it.
+                match cli_release(&text, &signature, key, asset, hash, Version(0, 0, 0)) {
+                    Ok(v) if v < floor => {
+                        below = true;
+                        Err(format!("release {v} is older than {floor}, the oldest this eDE trusts"))
+                    }
+                    Err(e) if e.starts_with(NOT_NAMED) => {
+                        valid = true;
+                        Err(e)
+                    }
+                    other => other,
+                }
             });
             match checked {
                 Ok(v) => found = found.max(Some(v)),
@@ -259,25 +342,32 @@ pub fn find_cli_release(dirs: &[PathBuf], key: &str, asset: &str, hash: &[u8; 32
             }
         }
     }
-    found.ok_or(why)
+    let class = if !kept || below {
+        Refusal::NeedsUpdate
+    } else if valid {
+        Refusal::ReleaseListMissing
+    } else {
+        Refusal::NotSigned
+    };
+    found.ok_or(CliRefused::new(class, why))
 }
 
 /// Process `pid` (started at `start`, running `exe` whose content is
 /// `exe_hash`, in cgroup `cgroup`, of `uid`) is the CLI's genuine daemon
 /// under `rule`: its release.
-pub fn check_cli(pid: u32, start: u64, uid: u32, exe: &Exe, exe_hash: &[u8; 32], cgroup: &str, rule: &CliRule) -> Result<Version, String> {
+pub fn check_cli(pid: u32, start: u64, uid: u32, exe: &Exe, exe_hash: &[u8; 32], cgroup: &str, rule: &CliRule) -> Result<Version, CliRefused> {
     let path = cgroup_path(cgroup);
     if !crate::prompts::in_unit(path, uid, CLI_UNIT) {
-        return Err(format!("it runs in {path}, not the user manager's {CLI_UNIT}"));
+        return Err(CliRefused::new(Refusal::NotDaemonService, format!("it runs in {path}, not the user manager's {CLI_UNIT}")));
     }
-    untampered_system(pid, exe, rule.mapped.as_deref())?;
+    untampered_system(pid, exe, rule.mapped.as_deref()).map_err(|e| CliRefused::new(Refusal::NotDaemonService, e))?;
     let dirs = match &rule.dirs {
         Some(dirs) => dirs.clone(),
         None => cli_release_dirs(&std::fs::read(format!("/proc/{pid}/environ")).unwrap_or_default()),
     };
     let version = find_cli_release(&dirs, &rule.key, &rule.asset, exe_hash, rule.floor)?;
     if crate::peer::stat_of(pid).is_none_or(|(now, _)| now != start) {
-        return Err("the process ended".into());
+        return Err(CliRefused::new(Refusal::NotDaemonService, "the process ended"));
     }
     Ok(version)
 }

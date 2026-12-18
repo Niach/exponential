@@ -1335,6 +1335,37 @@ fn what_is_not_the_clis_genuine_daemon_is_asked() {
     }
 }
 
+/// #EDE-327 (condition 2): a refused CLI is told why in one of the
+/// fixture's classes: nothing kept or a release below the floor = it needs
+/// an update; valid lists that do not name it = its list is missing; lists
+/// that do not verify = not signed. Every class has its sentence.
+#[test]
+fn a_refused_cli_is_told_its_class() {
+    use ede_compositor::signed::{find_cli_release, Refusal};
+    for class in Refusal::ALL {
+        assert!(class.sentence().starts_with("Refused: "), "{class:?} has no sentence in screen-permissions.json");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let signer = signer();
+    let asset = ede_compositor::signed::cli_asset();
+    let releases = dir.path().join("cli-release");
+    let exe = copy_as(&dir.path().join("bin"), "exponential", b"release 301");
+    let hash: [u8; 32] = sha2::Digest::digest(std::fs::read(&exe).unwrap()).into();
+    let class = |dirs: &[PathBuf]| find_cli_release(dirs, &signer.key, &asset, &hash, FLOOR).map_err(|e| e.class);
+    assert_eq!(class(&[releases.clone()]), Err(Refusal::NeedsUpdate), "nothing kept: a CLI before the floor");
+    release(&releases, &signer, "0.14.299", &exe, None, None);
+    assert_eq!(class(&[releases.clone()]), Err(Refusal::NeedsUpdate), "only a release below the floor names it");
+    std::fs::remove_dir_all(&releases).unwrap();
+    let other = copy_as(&dir.path().join("other"), "exponential", b"release 300");
+    release(&releases, &signer, "0.14.300", &other, None, None);
+    assert_eq!(class(&[releases.clone()]), Err(Refusal::ReleaseListMissing), "a valid list that does not name it");
+    std::fs::remove_dir_all(&releases).unwrap();
+    release(&releases, &self::signer(), "0.14.301", &exe, None, None);
+    assert_eq!(class(&[releases.clone()]), Err(Refusal::NotSigned), "another key's list");
+    release(&releases, &signer, "0.14.301", &exe, None, None);
+    assert_eq!(class(&[releases.clone()]), Ok(Version(0, 14, 301)));
+}
+
 /// #EDE-327 (review T1-T3): the genuine release is trusted only as its user
 /// manager started it: the plain unit is not asked; code that is no
 /// file's, a page of code written over, a process another program started
