@@ -36,8 +36,13 @@ if (!ready.ok) console.info(`[own-assistant.real-db] skipped: ${ready.reason}`)
 
 const { sendSession, TEAM_OUT_OF_SCOPE_MESSAGE, AGENT_TO_ASSISTANT_MESSAGE } = await import(`@/lib/sessions/send`)
 const { confineMcpAccessToActingSession } = await import(`@/lib/sessions/acting`)
-const { FULL_ACCESS } = await import(`./scope`)
-const { registerNounTools } = await import(`./nouns`)
+const { FULL_ACCESS, assertTransfersAllowed, resolveMcpAccessForGrant } = await import(`./scope`)
+const { accessForActingSession } = await import(`./gate`)
+const { loadSpaceGrant } = await import(`@/lib/spaces/grant`)
+const { runInSpace, SPACE_KEY_MESSAGE } = await import(`@/lib/spaces/context`)
+const { devicesRouter } = await import(`@/lib/trpc/devices`)
+const { composeSessionBrief } = await import(`@/lib/sessions/brief`)
+const { registerNounTools, SPACE_TOOL_MESSAGE } = await import(`./nouns`)
 const { watchSessions } = await import(`@/lib/sessions/bus`)
 const { invalidateMembershipCaches } = await import(`@/lib/auth/membership-cache`)
 
@@ -230,5 +235,136 @@ describe.skipIf(!ready.ok)(`#EXP-2107 a chat reaches its member's own Assistant`
     // on it reaches nothing of my personal team through that chat.
     const hostCall = await tools(w.me, mateChat)
     expect((await hostCall(`sessions_send`, { sessionId: w.conv, text: `Via the host.` })).isError).toBe(true)
+  })
+})
+
+// #FEED-385: a chat the member's own Assistant started is a plain chat: the
+// device runs it on a key bound to the session (the brief names no agent),
+// and on that key it may move files between the member's machines. A team
+// agent's tree and the Assistant's conversation keep their agent keys and
+// stay refused, and so does any request on a non-own credential.
+describe.skipIf(!ready.ok)(`#FEED-385 transfers from a chat the Assistant started`, () => {
+  const access = (u: McpUser, sessionId: string, ownCredential: boolean) =>
+    confineMcpAccessToActingSession(
+      FULL_ACCESS,
+      new Request(`https://x.test/api/mcp`, { headers: { "x-exp-session-id": sessionId } }),
+      u.id,
+      sessionId,
+      ownCredential
+    )
+  /** A transfer call as that request makes it (assertTransfersAllowed). */
+  const transfer = async (u: McpUser, sessionId: string, ownCredential: boolean) => {
+    const confined = await access(u, sessionId, ownCredential)
+    return () => assertTransfersAllowed(confined)
+  }
+
+  it(`its brief names no agent and its own key may transfer, from it and from its children`, async () => {
+    const w = await world()
+    expect((await composeSessionBrief(w.chat)).rootAgentId).toBeNull()
+    expect(await transfer(w.me, w.chat, true)).not.toThrow()
+    const child = (
+      await sendSession({ userId: w.me.id, callerSessionId: w.chat, viaMcp: true, input: { parentId: w.chat, text: `Child.` } })
+    ).sessionId
+    expect(await transfer(w.me, child, true)).not.toThrow()
+    // A root the chat starts stays the Assistant's chat (its started_by_agent_id).
+    const next = (
+      await sendSession({ userId: w.me.id, callerSessionId: w.chat, viaMcp: true, input: { teamId: w.a, text: `Another.` } })
+    ).sessionId
+    expect((await composeSessionBrief(next)).rootAgentId).toBeNull()
+    expect(await transfer(w.me, next, true)).not.toThrow()
+    // Not on a team's agent key, whatever session it names.
+    expect(await transfer(w.me, w.chat, false)).toThrow(/not granted access/)
+  })
+
+  it(`a team agent's tree and the Assistant's conversation stay refused`, async () => {
+    const w = await world()
+    const agentConv = (await sendSession({ userId: w.me.id, input: { agentId: w.teamAgent.id, text: `Hi.` } })).sessionId
+    expect((await composeSessionBrief(agentConv)).rootAgentId).toBe(w.teamAgent.id)
+    expect(await transfer(w.me, agentConv, true)).toThrow(/not granted access/)
+    const agentRoot = (
+      await sendSession({ userId: w.me.id, callerSessionId: agentConv, viaMcp: true, input: { teamId: w.a, text: `Work.` } })
+    ).sessionId
+    expect((await composeSessionBrief(agentRoot)).rootAgentId).toBe(w.teamAgent.id)
+    expect(await transfer(w.me, agentRoot, true)).toThrow(/not granted access/)
+    expect((await composeSessionBrief(w.conv)).rootAgentId).not.toBeNull()
+    expect(await transfer(w.me, w.conv, true)).toThrow(/not granted access/)
+  })
+})
+
+// #FEED-385 (independent read): the same chat on a member SPACE. Its session
+// key is minted through the space (metadata `spaceId`), so the gate resolves
+// it as the space's (lib/emcp/gate.ts: reach = personal + spaceTeams, origin
+// `session`, `space` set). Three layers refuse its transfer: the space's tool
+// allowlist (member-space.json `tools` has no transfers op), its access
+// (`accessForActingSession` never counts a space key as the member's own
+// credential, so no `ownChat`), and `devices.startTransfer`
+// (`assertOutsideSpace`).
+describe.skipIf(!ready.ok)(`#FEED-385 an Assistant-started chat on a member space`, () => {
+  it(`may not transfer: the space's key is no own credential`, async () => {
+    const w = await world()
+    // The mate's server, opted into the member's Assistant for team A, and
+    // the member's space on it (member-space.json: a devices row of theirs).
+    const [host] = await db
+      .insert(devices)
+      .values({ userId: w.mate.id, deviceId: `host-${id8()}`, label: `box`, kind: `server`, sharedTeamIds: [w.a], assistantTeamIds: [w.a] })
+      .returning({ id: devices.id })
+    const spaceDeviceId = `space-${crypto.randomUUID()}`
+    const [spaceRow] = await db
+      .insert(devices)
+      .values({ userId: w.me.id, deviceId: spaceDeviceId, label: `box`, kind: `server`, spaceHostId: host!.id, spaceTeamId: w.a })
+      .returning({ id: devices.id })
+    invalidateMembershipCaches()
+    const space = await loadSpaceGrant(db, w.me.id, spaceRow!.id)
+    expect(space?.reach).toEqual(expect.arrayContaining([w.personal, w.a]))
+    await db.update(sessions).set({ deviceId: spaceDeviceId }).where(eq(sessions.id, w.chat))
+    expect((await composeSessionBrief(w.chat)).rootAgentId).toBeNull()
+
+    // What the gate resolves for a session key minted through the space
+    // (no scope: the space's reach, origin `session`).
+    const resolved = {
+      access: await resolveMcpAccessForGrant({ allTeams: false, teamIds: space!.reach, boardIds: [] }, `session`),
+      clientId: null,
+      space: space!,
+    }
+    const request = new Request(`https://x.test/api/mcp`, { headers: { "x-exp-session-id": w.chat } })
+    const access = await runInSpace(space!, () => accessForActingSession(resolved, request, w.me.id, w.chat))
+    expect(access.ownChat).toBeUndefined()
+    expect(() => assertTransfersAllowed(access)).toThrow(/not granted access/)
+
+    // Through the tool, as the gate serves it (inside the space): not on the
+    // space's allowlist.
+    const handlers = new Map<string, (args: Record<string, unknown>, extra: unknown) => Promise<ToolResult>>()
+    const server = {
+      registerTool: (name: string, _def: unknown, handler: (args: Record<string, unknown>, extra: unknown) => Promise<ToolResult>) => {
+        handlers.set(name, handler)
+      },
+    }
+    registerNounTools(server as never, w.me, request, access, w.chat)
+    const sent = await runInSpace(space!, async () => {
+      try {
+        return await handlers.get(`exponential_transfers_write`)!(
+          { op: `send`, fromDeviceId: w.deviceId, toDeviceId: spaceDeviceId, srcPath: `~/a`, destPath: `~/b` },
+          {}
+        )
+      } catch (e) {
+        return { isError: true, content: [{ type: `text`, text: e instanceof Error ? e.message : String(e) }] }
+      }
+    })
+    expect(sent.isError).toBe(true)
+    expect(text(sent)).toBe(SPACE_TOOL_MESSAGE)
+
+    // And the procedure underneath refuses anything speaking through a space.
+    const devicesCaller = devicesRouter.createCaller({
+      session: { user: { id: w.me.id }, session: { id: `s` } },
+      db,
+      request: new Request(`http://x.test`),
+    } as never)
+    await expect(
+      runInSpace(space!, () => devicesCaller.startTransfer({ fromDeviceId: w.deviceId, toDeviceId: spaceDeviceId, srcPath: `~/a`, destPath: `~/b` }))
+    ).rejects.toThrow(SPACE_KEY_MESSAGE)
+
+    // The same chat on the member's own session key (no space) may.
+    const own = await accessForActingSession({ access: FULL_ACCESS, clientId: null }, request, w.me.id, w.chat)
+    expect(own.ownChat).toBe(true)
   })
 })

@@ -9,6 +9,7 @@ import {
   type SQL,
 } from "drizzle-orm"
 import { fill, rules as eagentRules } from "@exp/eagent/copy"
+import type { TreeRootKind } from "@exp/emcp/access"
 import { db } from "@/db/connection"
 import { mcpGrants, oauthAccessTokens, boards } from "@/db/schema"
 import { boardVisible } from "@/lib/board-visibility"
@@ -41,8 +42,8 @@ export interface McpAccess {
    * labels, members — for issue workflows).
    */
   visibleTeamIds: ReadonlySet<string>
-  /** #FEED-347: the tree clamp of a PERSON-started plain chat (its root has
-   *  no agent_id/started_by_agent_id) on the member's own full credential:
+  /** #FEED-347: the tree clamp of a plain chat (a person's, or one their own
+   *  Assistant started: #FEED-385) on the member's own full credential:
    *  it may still move files between the member's own machines
    *  (`assertTransfersAllowed`). Never set for agent trees, OAuth or scoped keys. */
   ownChat?: boolean
@@ -310,21 +311,24 @@ export function assertBoardGranted(
 }
 
 /** #FEED-347: mark `clamped` (a session tree's clamp of `base`) as a
- *  person-started chat on the member's own full credential. `ownCredential`
- *  = the credential is the member's own (session-bound launcher key, cookie
- *  or unscoped personal key: no OAuth client, no scoped or agent key). */
+ *  plain chat on the member's own full credential. `treeKind` = what the
+ *  tree is (lib/sessions/tree-teams.ts `treeRootKind`): only a `chat`, one a
+ *  person started or their own Assistant did (#FEED-385); never a team
+ *  agent's tree nor the Assistant's conversation. `ownCredential` = the
+ *  credential is the member's own (session-bound launcher key, cookie or
+ *  unscoped personal key: no OAuth client, no scoped or agent key). */
 export function markOwnChatAccess(
   clamped: McpAccess,
   base: McpAccess,
-  rootAgentId: string | null,
+  treeKind: TreeRootKind | null,
   ownCredential: boolean
 ): McpAccess {
-  if (!ownCredential || !base.full || rootAgentId !== null || clamped.origin !== `session`) return clamped
+  if (!ownCredential || !base.full || treeKind !== `chat` || clamped.origin !== `session`) return clamped
   return { ...clamped, ownChat: true }
 }
 
 /** Transfers between the member's own machines (#FEED-347): full access, or
- *  a person-started chat on the member's own full credential. */
+ *  a plain chat on the member's own full credential (`markOwnChatAccess`). */
 export function assertTransfersAllowed(access: McpAccess) {
   if (access.ownChat === true) return
   assertFullAccess(access)
