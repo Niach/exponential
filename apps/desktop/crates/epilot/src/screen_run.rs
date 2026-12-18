@@ -628,4 +628,11 @@ pub(crate) mod tests {
         assert!(text.contains("\"space\"") && text.contains("\"person\"") && text.contains("Work screen prefers"));
         assert!(!text.contains("asked"), "{text}");
     }
+
+    /// The capturer's id is the protocol's (this crate links it on Linux only).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_capturers_id_is_the_protocols() {
+        assert_eq!(CAPTURER, ede_protocol::CAPTURER);
+    }
 }
