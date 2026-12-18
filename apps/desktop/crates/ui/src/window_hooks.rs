@@ -235,7 +235,7 @@ mod tests {
         }
         let module = module_path!().split_once("::").map_or(module_path!(), |(_, module)| module);
         let name = format!("{module}::a_relaunch_of_the_session_device_is_the_session_device");
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_home::tempdir().unwrap();
         for (device, expected) in [(true, "env= args=--session-device"), (false, "env= args=")] {
             let out = dir.path().join(format!("started-{device}"));
             // The "new version": writes down how it was started.

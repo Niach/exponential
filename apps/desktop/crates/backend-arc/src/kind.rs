@@ -320,6 +320,14 @@ impl Kind for ArcKind {
         })
     }
 
+    /// The same phone paired again: the phone holds the new pairing, so it
+    /// replaces the old one, with the old one's agent, voices and who
+    /// answers (#ARC-72).
+    fn configured_again(&self, data_dir: &Path, old: &Entry, new: &Entry) -> bool {
+        keep_settings(data_dir, old, new);
+        true
+    }
+
     fn removed(&self, entry: &Entry, data_dir: &Path) {
         if let Ok(s) = Settings::of(entry, data_dir) {
             if let Err(e) = s.store.remove() {
@@ -327,6 +335,44 @@ impl Kind for ArcKind {
             }
         }
     }
+}
+
+/// What a pairing's store keeps when the same phone pairs again: the
+/// agent, who answers, the user's voices and the task list. The identity,
+/// certificate, device list and screen belong to the old pairing.
+pub const KEPT_ON_REPAIR: [&str; 4] = [crate::accounts::FILE, crate::answers::FILE, "voices", "modules.json"];
+
+/// The phone of `old` paired again as `new`: [`KEPT_ON_REPAIR`] goes on with
+/// the new pairing (#ARC-72). Best effort.
+pub fn keep_settings(data_dir: &Path, old: &Entry, new: &Entry) {
+    let (Ok(old), Ok(new)) = (Settings::of(old, data_dir), Settings::of(new, data_dir)) else {
+        return;
+    };
+    if old.store == new.store {
+        return;
+    }
+    for name in KEPT_ON_REPAIR {
+        if let Err(e) = copy_all(&old.store.file(name), &new.store.file(name)) {
+            log::warn!("arc: keep {name} for the new pairing: {e}");
+        }
+    }
+}
+
+/// Nothing when `from` isn't there. Copies keep their mode.
+fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
+    if from.is_dir() {
+        std::fs::create_dir_all(to)?;
+        for entry in std::fs::read_dir(from)? {
+            let entry = entry?;
+            copy_all(&entry.path(), &to.join(entry.file_name()))?;
+        }
+    } else if from.is_file() {
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::copy(from, to)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn unhex32(s: &str) -> [u8; 32] {

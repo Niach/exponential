@@ -7,6 +7,8 @@
 import { and, arrayContains, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { repoPacks, repoRefs, repositories, teams } from "@/db/schema"
+import type { TokenJob } from "@/lib/ecode/jobs"
+import { defaultBranchProtected } from "@/lib/ecode/protected-branch"
 import type { StorageRepoUsage } from "@/lib/storage-usage"
 
 type Db = typeof db
@@ -181,16 +183,55 @@ export async function livePacks(repositoryId: string, after = 0): Promise<PackRo
     .orderBy(asc(repoPacks.seq))
 }
 
+class ProtectedRef extends Error {}
+/** The job a push or restore came from ended before its refs moved. */
+export class JobOver extends Error {}
+
+/** #EXP-2860: the job still runs, read under the repository's lock: what
+ *  ends it (protected-branch.ts) holds the row until it did. */
+async function requireJobInTx(tx: Tx, job: TokenJob): Promise<void> {
+  await tx.select({ id: repositories.id }).from(repositories).where(eq(repositories.id, job.repositoryId)).for(`share`).limit(1)
+  const { jobRuns } = await import(`@/lib/ecode/jobs`)
+  if (!(await jobRuns(job, tx))) throw new JobOver(`This job is over`)
+}
+
+/** #EXP-2860 (protected-branch.ts): throws when `updates` would change a
+ *  protected default branch. The repository row is share-locked, so neither
+ *  its default branch nor its protection changes until the refs moved. */
+async function refuseProtectedInTx(tx: Tx, repositoryId: string, updates: RefUpdate[]): Promise<void> {
+  const [repo] = await tx
+    .select({ defaultBranch: repositories.defaultBranch, override: repositories.defaultBranchOverride, ciConfig: repositories.ciConfig })
+    .from(repositories)
+    .where(eq(repositories.id, repositoryId))
+    .for(`share`)
+    .limit(1)
+  if (!repo || !defaultBranchProtected(repo)) return
+  const ref = `${HEADS}${repo.override ?? repo.defaultBranch}`
+  if (!updates.some((update) => update.ref === ref)) return
+  const [exists] = await tx
+    .select({ ref: repoRefs.ref })
+    .from(repoRefs)
+    .where(and(eq(repoRefs.repositoryId, repositoryId), eq(repoRefs.ref, ref)))
+    .limit(1)
+  // Its first push creates it.
+  if (exists) throw new ProtectedRef(ref)
+}
+
 /** A push: its pack (if it brought objects) and its ref updates, atomically.
- *  `rejected` = the ref that had moved (the client fetches and retries). */
+ *  `rejected` = the ref that had moved (the client fetches and retries);
+ *  `protected` = the push would change a protected default branch
+ *  (`importJob`: an import's own job may). Either way nothing of it lands. */
 export async function recordPush(args: {
   teamId: string
   repositoryId: string
   pack: { key: string; bytes: number } | null
   updates: RefUpdate[]
-}): Promise<{ ok: true } | { ok: false; rejected: string }> {
+  importJob?: TokenJob
+}): Promise<{ ok: true } | { ok: false; rejected: string } | { ok: false; protected: true }> {
   try {
     await db.transaction(async (tx) => {
+      if (args.importJob) await requireJobInTx(tx, args.importJob)
+      else if (args.updates.length > 0) await refuseProtectedInTx(tx, args.repositoryId, args.updates)
       if (args.pack) {
         await commitObject(tx, { teamId: args.teamId, repositoryId: args.repositoryId, kind: `pack`, key: args.pack.key, bytes: args.pack.bytes })
       }
@@ -199,6 +240,7 @@ export async function recordPush(args: {
     return { ok: true }
   } catch (err) {
     if (err instanceof CasFailed) return { ok: false, rejected: err.ref }
+    if (err instanceof ProtectedRef) return { ok: false, protected: true }
     throw err
   }
 }
@@ -228,8 +270,10 @@ export async function replaceRepository(args: {
   repositoryId: string
   pack: { key: string; bytes: number }
   refs: Record<string, string>
+  job?: TokenJob
 }): Promise<void> {
   await db.transaction(async (tx) => {
+    if (args.job) await requireJobInTx(tx, args.job)
     await tx
       .update(repoPacks)
       .set({ supersededAt: new Date() })
