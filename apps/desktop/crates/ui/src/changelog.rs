@@ -50,13 +50,18 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-16-screen-permission",
-    date: "2026-12-16",
-    title: "Exponential Desktop says why it asks for your screen",
-    summary: "Exponential Desktop asks once at every start of the Exponential CLI's daemon (at login, and after it updates or restarts) and says why, and System Settings shows what uses your screen.",
-    body: r##"- **Screen permission**: "Allow Exponential to use your screen?" still comes for now, once at every start of the Exponential CLI's daemon: at login, and after it updates or restarts. The prompt says why it asks. Your Allow counts until the daemon restarts.
-- **Settings**: System Settings, Privacy shows what uses your screen now.
-- **Safer Allow**: an Allow for a development build counts only for the daemon's own service; the same program started by hand or with another program's code inside it is asked again."##,
+    id: "2026-12-17-desktop-0-14-211",
+    date: "2026-12-17",
+    title: "Faster board switches, worktrees that are never saved and removed at once, and a CI runner that keeps working during updates",
+    summary: "Desktop 0.14.211 for Linux and Windows: board switches draw faster, a worktree is either saved or removed, never both, and the CI runner keeps taking jobs while an update waits.",
+    body: r##"- **IDE**: switching boards draws faster, and the expanded New composer gives its room to the text.
+- **Worktrees**: a worktree is saved or removed, never both at once, and auto-push never puts a worktree snapshot on a public remote.
+- **Agent runs**: a session's run no longer inherits your screen's display variables (DISPLAY, WAYLAND_DISPLAY, XAUTHORITY), and starting a run no longer fails now and then with "text file busy".
+- **CI runner**: the CI runner keeps taking jobs while an update waits for busy sessions; a clean file cache and a run's own memory cap no longer hold sessions back.
+- **Hosted repositories**: fetching an exp:// repository downloads only what is new and keeps no leftover pack.
+- **Public repositories**: importing a public repository no longer uses your own git settings; a proxy or certificate authority set only in your user git config does not apply to it.
+- **ARC**: a computer can listen for its person's phone, and one runner answers both Exponential and the ARC.
+- **macOS and the CLI**: this release is for Linux and Windows; the Mac app and the CLI follow in a later release."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

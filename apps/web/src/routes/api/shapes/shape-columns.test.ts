@@ -156,6 +156,9 @@ describe(`sessions allowlist`, () => {
     expect(SESSION_COLUMNS).toContain(`watching`)
     // #EXP-2231: the start's sandbox decision syncs (the daemon + the header chip).
     expect(SESSION_COLUMNS).toContain(`sandboxed`)
+    // #FEED-386: who started a root and its start digest stay server-only.
+    expect(SESSION_COLUMNS).not.toContain(`started_by_session_id`)
+    expect(SESSION_COLUMNS).not.toContain(`start_digest`)
   })
   it(`the NEW-8 legacy columns are gone from the tables`, () => {
     const names = (table: Parameters<typeof getTableColumns>[0]) =>

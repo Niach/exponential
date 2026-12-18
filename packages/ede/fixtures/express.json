@@ -147,6 +147,7 @@
     ],
     "ede_settings_nav": [
       "action",
+      "category",
       "module",
       "query",
       "tab",

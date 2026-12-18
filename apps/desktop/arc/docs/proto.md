@@ -1,7 +1,7 @@
 # ARC wire v1
 
 The protocol between the ARC, the phone and an agent endpoint. It is frozen
-in #ARC-3 ("ARC wire v1: frozen" + amendments 1–18, 21). Changing it needs a v2
+in #ARC-3 ("ARC wire v1: frozen" + amendments 1–18, 21, 23). Changing it needs a v2
 or the lead's OK. The reference implementation is `crates/arc-proto`; the
 test vectors are in `fixtures/proto/*.json` (all byte strings are lowercase
 hex). Every implementation (firmware, phones, `arcd`, bridge) replays those
@@ -528,3 +528,27 @@ same device rule:
 - No message carries an account's name, its address or a token.
 - An endpoint before amendments 21 ignores `agent.*`; the phone tells by a
   `voices.get` right behind `agent.get`, as for `listen.check`.
+
+### The user's apps on a computer (amendments 23, #ARC-67)
+
+The phone asks one of the user's computers which of the user's Exponential
+apps it can show on an ARC, and has it show or stop one there. The same `AV1`
+messages on eNet `chat`, the same device rule:
+
+- Phone → endpoint, COMMAND: `apps.get {}`; `apps.show {id, arc}` and
+  `apps.hide {id, arc}`, `arc` = the ARC's ed25519 key (32 bytes).
+- Endpoint → phone, EVENT: `apps.info {signedIn, apps: [{id, name, about?,
+  team, state, arc?}]}`, at once for each `apps.*`, and again when something
+  changes while that phone is connected (≤ 32 apps):
+  - `signedIn`: false = the computer has no Exponential sign-in; `apps` is
+    empty then;
+  - `about`: one line on what the app does, from the app;
+  - `team`: the team the app belongs to, as the phone shows it;
+  - `state`: `available` | `showing`; `arc`: the ARC it shows on, only
+    while `showing`.
+- The computer draws the app's screen and runs its actions with its own
+  Exponential sign-in; the ARC gets it like any screen a host shows, and
+  its taps go back the same way. No message carries the app's definition, its
+  data, an account's name or a token.
+- An endpoint before amendments 23 ignores `apps.*`; the phone tells by a
+  `voices.get` right behind `apps.get`.
