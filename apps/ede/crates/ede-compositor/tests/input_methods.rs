@@ -22,10 +22,7 @@ mod common;
 use std::{
     io::{BufRead, BufReader},
     os::fd::{AsFd, OwnedFd},
-    os::unix::{
-        fs::PermissionsExt,
-        net::{UnixListener, UnixStream},
-    },
+    os::unix::net::{UnixListener, UnixStream},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
@@ -116,16 +113,9 @@ impl Desk {
         let mut command = Command::new(program);
         command.args(args).args(["--exact", "role_type", "--ignored", "--nocapture", "--test-threads=1"]);
         command.env(ROLE, "type").env(SOCKET, &self.socket).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit());
-        // #EXP-2546/#EDE-280: a copy written just now can still be open
-        // for writing in a child a sibling test forked meanwhile, until that
-        // child execs; `exec` says "Text file busy" (ETXTBSY) until then.
-        let busy_until = Instant::now() + Duration::from_secs(5);
-        let mut child = Killed(loop {
-            match command.spawn() {
-                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && Instant::now() < busy_until => std::thread::sleep(Duration::from_millis(10)),
-                spawned => break spawned.unwrap(),
-            }
-        });
+        // #EXP-2546/#EDE-280: its copies are written by a child
+        // (`common::exec`), so `exec` never says "Text file busy".
+        let mut child = Killed(command.spawn().unwrap());
         let deadline = Instant::now() + Duration::from_secs(10);
         let stream = loop {
             match self.listener.accept() {
@@ -198,8 +188,7 @@ fn a_listed_binary_types_and_the_same_name_at_another_path_does_not() {
     wait_for(&mut d.app, |a| (a.state.keys.as_slice(), a.state.key_releases.as_slice()) == (&[KEY_A][..], &[KEY_A][..]));
 
     let copy = d.dir.path().join(loader.file_name().unwrap());
-    std::fs::copy(&loader, &copy).unwrap();
-    std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::copy_exec(&loader, &copy, b"");
     assert_eq!(d.connect(&[copy.as_path(), test.as_path()]), (false, false), "a copy at {} is another file", copy.display());
     assert_eq!(d.keys(), (vec![KEY_A], vec![KEY_A]), "the copy typed nothing");
 }
@@ -212,8 +201,7 @@ fn a_renamed_copy_and_a_list_the_person_writes_count_for_nothing() {
     let mut d = desk();
     d.h.with(|ede| ede.input_methods = InputMethods::system());
     let fcitx5 = d.dir.path().join("fcitx5");
-    std::fs::copy(std::env::current_exe().unwrap(), &fcitx5).unwrap();
-    std::fs::set_permissions(&fcitx5, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::copy_exec(&std::env::current_exe().unwrap(), &fcitx5, b"");
     assert_eq!(d.connect(&[fcitx5.as_path()]), (false, false), "a copy named fcitx5 is no input method");
 
     if let Some(loader) = loader() {

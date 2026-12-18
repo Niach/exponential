@@ -16,7 +16,8 @@ top="$(mktemp -d)"
 trap 'rm -rf "$top"' EXIT
 mkdir -p "$top/root" "$top/repo/etc/yum.repos.d" "$top/repo/etc/pki/rpm-gpg"
 cp -a "$src/." "$top/root/"; rm -f "$top/root/.version"
-# #EDE-316 (review S9): the sealed prompts unreadable by others (stage.sh).
+# #EDE-316 (review S9): the sealed prompts unreadable by others, set here at
+# pack time (the stage keeps it readable for packers running as other users).
 chmod 0711 "$top/root/usr/bin/exponential-sealed"
 install -Dm644 "$here/pam/exponential-desktop.login" "$top/root/etc/pam.d/exponential-desktop"
 sed "s|@PKG_HOST@|$PKG_HOST|g" "$here/repo/exponential.repo.in" > "$top/repo/etc/yum.repos.d/exponential.repo"

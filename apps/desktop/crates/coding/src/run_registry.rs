@@ -707,7 +707,7 @@ fn load_registry(data_dir: &Path) -> Registry {
     };
     let mut registry = Registry::default();
     for entry in entries {
-        match serde_json::from_value::<RunRecord>(entry.clone()) {
+        match RunRecord::deserialize(&entry) {
             Ok(mut record) => {
                 // EXP-693: keys this build RETIRED are not keys it never heard
                 // of — [`RunRecord::extra`] would otherwise carry a pre-0.15
@@ -898,20 +898,75 @@ static PARSED: Mutex<Option<Parsed>> = Mutex::new(None);
 /// read it (under the registry's lock, which a sweep holds for long) on
 /// every frame. The file is written by atomic rename ([`save`]), so a read
 /// without the lock sees a whole file; one parse per change, process-wide.
+///
+/// #EDE-354: a change is re-parsed OFF the calling thread: the records as
+/// last parsed answer until the new parse lands. The daemon rewrites the
+/// 2.4 MB file on every run's start, end and update, and each rewrite cost
+/// the UI thread's next frame 50-240 ms (the `[hang] … on
+/// run_registry.cached` lines), a keystroke's frame among them. Only the
+/// first read of a registry parses on the caller.
 pub fn get_cached(data_dir: &Path, session_id: &str) -> Option<RunRecord> {
     let path = registry_path(data_dir);
     let (modified, len) = match std::fs::metadata(&path) {
         Ok(meta) => (meta.modified().ok(), meta.len()),
         Err(_) => return None,
     };
-    let _wait = main_wait::wait("run_registry.cached");
-    let mut parsed = PARSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let fresh = parsed.as_ref().is_some_and(|(at, when, size, _)| *at == path && when.is_some() && *when == modified && *size == len);
-    if !fresh {
-        let records = load(data_dir).into_iter().map(|record| (record.session_id.clone(), record)).collect();
-        *parsed = Some((path, modified, len, std::sync::Arc::new(records)));
+    let known = {
+        let _wait = main_wait::wait("run_registry.cached");
+        let parsed = PARSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        parsed.as_ref().filter(|(at, _, _, _)| *at == path).map(|(_, when, size, records)| {
+            let fresh = when.is_some() && *when == modified && *size == len;
+            (fresh, records.clone())
+        })
+    };
+    let records = match known {
+        Some((fresh, records)) => {
+            if !fresh {
+                refresh_cached(data_dir);
+            }
+            records
+        }
+        None => parse_cached(data_dir, path, modified, len),
+    };
+    records.get(session_id).cloned()
+}
+
+/// A background re-parse of [`get_cached`]'s records is running.
+static REFRESHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Parse `data_dir`'s registry (stamped `modified`/`len`, read before the
+/// parse: a write meanwhile is the next refresh's) into [`PARSED`].
+fn parse_cached(data_dir: &Path, path: PathBuf, modified: Option<std::time::SystemTime>, len: u64) -> std::sync::Arc<std::collections::HashMap<String, RunRecord>> {
+    let records = std::sync::Arc::new(load(data_dir).into_iter().map(|record| (record.session_id.clone(), record)).collect());
+    *PARSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((path, modified, len, std::sync::Arc::clone(&records)));
+    records
+}
+
+/// [`parse_cached`] on a thread of its own, one at a time.
+fn refresh_cached(data_dir: &Path) {
+    use std::sync::atomic::Ordering;
+    if REFRESHING.swap(true, Ordering::AcqRel) {
+        return;
     }
-    parsed.as_ref().and_then(|(_, _, _, records)| records.get(session_id).cloned())
+    let data_dir = data_dir.to_path_buf();
+    let spawned = std::thread::Builder::new().name("run-registry-parse".into()).spawn(move || {
+        let path = registry_path(&data_dir);
+        if let Ok(meta) = std::fs::metadata(&path) {
+            parse_cached(&data_dir, path, meta.modified().ok(), meta.len());
+        }
+        REFRESHING.store(false, Ordering::Release);
+    });
+    if spawned.is_err() {
+        REFRESHING.store(false, Ordering::Release);
+    }
+}
+
+/// Test aid: wait for a running [`refresh_cached`].
+#[cfg(test)]
+fn settle_cached() {
+    while REFRESHING.load(std::sync::atomic::Ordering::Acquire) {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
 }
 
 /// EXP-757: the recorded cwds of `session_ids` — the scratch sweep's keep
@@ -1161,6 +1216,22 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// #EDE-354: a rewritten registry is re-parsed off the reader's thread:
+    /// the read right after the write answers from the last parse, the
+    /// next one (the parse landed) from the new file.
+    #[test]
+    fn a_rewritten_registry_is_parsed_off_the_readers_thread() {
+        let dir = temp_dir("cached");
+        record(&dir, sample_record("s-1"));
+        assert!(get_cached(&dir, "s-1").is_some(), "the first read parses");
+        record(&dir, sample_record("s-2"));
+        assert!(get_cached(&dir, "s-2").is_none(), "the read after the write answers from the last parse");
+        assert!(get_cached(&dir, "s-1").is_some());
+        settle_cached();
+        assert!(get_cached(&dir, "s-2").is_some(), "the parse landed");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// #EXP-1514: a session's first space lands on its record once and

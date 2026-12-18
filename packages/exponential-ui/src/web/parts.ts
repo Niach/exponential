@@ -31,6 +31,8 @@ export const PLACED: Readonly<Record<string, readonly string[]>> = {
   CodeBlock: [`header`, `title`, `copy`, `body`],
   // #EXP-2204: the LogLines toolbar and body (rows are per item: `.line.<n>`).
   LogLines: [`toolbar`, `search`, `count`, `prev`, `next`, `follow`, `timestamps`, `body`],
+  // #EDE-358: the Diff header and body (rows are per item: `.line.<n>`).
+  Diff: [`header`, `body`],
   AudioPlayer: [`track`, `controls`],
   Video: [`controls`],
   Image: [`fallback`],

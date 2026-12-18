@@ -204,6 +204,11 @@ pub struct Ede {
     /// The person picking a part of their screen (`pick_region`,
     /// [`crate::screen_pick`]); one at a time.
     pub screen_pick: Option<crate::screen_pick::Pick>,
+    /// #EDE-366: games' pointer locks and confinements, and the fullscreen
+    /// rule ([`crate::pointer_keep`]); the relative pointer they read.
+    pub pointer_constraints_state: smithay::wayland::pointer_constraints::PointerConstraintsState,
+    pub relative_pointer_state: smithay::wayland::relative_pointer::RelativePointerManagerState,
+    pub pointer_keep: crate::pointer_keep::Keep,
 }
 
 /// Tries a client's dmabuf on the backend's renderer.
@@ -394,6 +399,9 @@ impl Ede {
             prompts: Default::default(),
             screencopy: crate::screencopy::Screencopy::new(&dh),
             screen_pick: None,
+            pointer_constraints_state: smithay::wayland::pointer_constraints::PointerConstraintsState::new::<Self>(&dh),
+            relative_pointer_state: smithay::wayland::relative_pointer::RelativePointerManagerState::new::<Self>(&dh),
+            pointer_keep: Default::default(),
         }
     }
 

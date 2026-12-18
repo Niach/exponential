@@ -64,6 +64,8 @@
     "CodeBlock": { "parts": ["root", "header", "title", "copy", "gutter", "line", "lineNumber", "token", "body", "code", "blame", "blameAvatar", "blameAuthor", "blameAge"], "props": ["lineNumbers", "wrap", "kind", "variant", "size"] },
     "LogLines": { "parts": ["root", "toolbar", "search", "count", "prev", "next", "follow", "timestamps", "body", "section", "chevron", "sectionIcon", "sectionTitle", "sectionMeta", "line", "gutter", "time", "code", "token", "match"], "props": ["status", "kind", "open"] },
     "JobGraph": { "parts": ["root", "stage", "node", "icon", "name", "meta", "edge", "row", "chevron"], "props": ["status"] },
+    "Diff": { "parts": ["root", "header", "letter", "dir", "base", "previousPath", "additions", "deletions", "failed", "chevron", "body", "gap", "hunk", "line", "gutter", "sign", "code", "token", "note"], "props": ["status", "kind", "phase", "open", "flush"] },
+    "Graph": { "parts": ["root", "node", "icon", "identifier", "title", "edge"], "props": ["ring", "tone", "compact"] },
     "Composer": { "parts": ["root", "field", "placeholder", "attachment", "send", "sendIcon"], "props": ["attachments", "busy", "layout"] },
     "TreeGuides": { "parts": ["root", "line"], "props": ["tee"] },
     "Unknown": { "parts": ["root", "label"], "props": [] }

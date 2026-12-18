@@ -14,7 +14,7 @@ use std::{
 
 use ede_session::{
     application_dirs, compositor_args, device_start, failure_file, load_crashes, migrate_legacy_dirs, recovery_args, state_file, store_crashes, take_failure, xdg_homes, DeviceStart, Exit, Next, Policy, DAEMON_UNIT, DEVICE_ENV, DEVICE_DESKTOP_ENTRIES,
-    EXPORTED_ENV, FATAL_EXIT, PORTAL_UNITS, SESSION_ENV,
+    EXPORTED_ENV, FATAL_EXIT, NOT_ACTIVE_EXIT, PORTAL_UNITS, SESSION_ENV,
 };
 
 /// SIGTERM/SIGHUP/SIGINT arrived: the login manager ends the session.
@@ -196,6 +196,10 @@ fn run(mut safe_mode: bool) -> ExitCode {
                 tracing::error!("exponential-compositor stopped: {reason}");
                 (Exit::Fatal { ran }, reason)
             }
+            Ok(s) if s.code() == Some(NOT_ACTIVE_EXIT) => {
+                let reason = failure.as_deref().and_then(take_failure).unwrap_or_else(|| "this login is not the active one".into());
+                (Exit::NotActive, reason)
+            }
             Ok(s) => {
                 tracing::error!("exponential-compositor ended: {s}");
                 (Exit::Crashed { ran }, format!("exponential-compositor ended: {s}"))
@@ -207,6 +211,16 @@ fn run(mut safe_mode: bool) -> ExitCode {
         };
         stop_session_units();
         let next = policy.after(exit);
+        // #EDE-370: one line, no recovery screen (there are no displays to
+        // show it on), the crash count untouched.
+        if exit == Exit::NotActive {
+            if next == Next::Logout {
+                tracing::info!("this login never became the active one ({detail}); ending it");
+                return ExitCode::SUCCESS;
+            }
+            tracing::info!("this login is not the active one ({detail}); exponential-compositor starts again and waits for the displays");
+            continue;
+        }
         if let Some(path) = &crashes_path {
             store_crashes(path, policy.quick_crashes_in_a_row);
         }

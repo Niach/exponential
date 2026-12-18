@@ -2447,8 +2447,8 @@
         "file": "shots/ede-applet-drives/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 8106,
-        "sha256": "3486a6abb8096a1518e67f159270fe5777b619d24d8f1ae8f7c11f6d7fcd68cf"
+        "bytes": 6710,
+        "sha256": "f26418f6fe2e094f73a8012754d6c501aed68e13be52c1589dff0a851b2eb40a"
       }
     },
     "ede-applet-keyboard": {
@@ -2456,8 +2456,8 @@
         "file": "shots/ede-applet-keyboard/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 7508,
-        "sha256": "055ae8577d5ee4245357cfc3071a1525d8e14e4717cb326c0d068cfca9f7387f"
+        "bytes": 6474,
+        "sha256": "5a7ace07c0cfa69d227067ff14a1934957d1ed1a21bfac9961bf242d88792ccd"
       }
     },
     "ede-applet-network": {
@@ -2474,8 +2474,8 @@
         "file": "shots/ede-applet-printers/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 10154,
-        "sha256": "4a76873543daf64654cf1fa2dbd01590c039cdadf02b036b60e4f2728763931e"
+        "bytes": 8840,
+        "sha256": "dca93cdccbc1f11f620f8747bb679f7028dd511afea74404f72c08e916f5e250"
       }
     },
     "ede-applet-sound": {
@@ -2537,8 +2537,8 @@
         "file": "shots/ede-osd/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 6686,
-        "sha256": "93df0517dace6df80f2f405fad7eb81054b6cdfd0a066648ca6635c5108b3d45"
+        "bytes": 5224,
+        "sha256": "b504498aca13b4eeec87bf136a26f270bb51216cfc4fb67ef2bfe577bdfeda3a"
       }
     },
     "ede-panel": {
@@ -2564,8 +2564,8 @@
         "file": "shots/ede-scale/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 9596,
-        "sha256": "09813b4bc58e6bbe33cc701c91ebfc6356aa10574a58769433dcef35aa65d363"
+        "bytes": 7756,
+        "sha256": "bc2adf1594dc66b92eecc666ec8fa8fb659cf3d1d910fc308bb5b4f039f29791"
       }
     },
     "ede-settings": {
@@ -2600,8 +2600,8 @@
         "file": "shots/ede-settings-module/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 13498,
-        "sha256": "c2b1a1ecff5d72617d4478e8061f4478465e1d27803f0cc340f99dbb905e6e34"
+        "bytes": 11464,
+        "sha256": "7da527bf3e1f35f43d28f7d1e5da72e3ec4f4041c4ba30438043860be929dc27"
       }
     },
     "ede-settings-share": {
@@ -2609,8 +2609,8 @@
         "file": "shots/ede-settings-share/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 16146,
-        "sha256": "54eadd2d4f330ece975d11c9320231096570592e9e7c055caffb3af1b41e17c8"
+        "bytes": 13726,
+        "sha256": "2d61c1aa79649686e3961b5f58829ac1750f71f5342f2a5bf492b19dabd692d8"
       }
     },
     "ede-space-view": {
@@ -2622,13 +2622,22 @@
         "sha256": "b83fad397acbecfe41758fbe4e8970c2c50e247d91965e95a1a2e501c204a792"
       }
     },
+    "ede-space-view-fullscreen": {
+      "ede": {
+        "file": "shots/ede-space-view-fullscreen/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 5484,
+        "sha256": "00f3bd84869ed336059f6b06548a2a32c05128000c603c60cddf4bba0b976a5c"
+      }
+    },
     "ede-switcher": {
       "ede": {
         "file": "shots/ede-switcher/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 8124,
-        "sha256": "a7880c49e9479c9bcfe9e1e5dc7cdc0c413fdb08a87b3e8a3af45edd5a85648b"
+        "bytes": 6468,
+        "sha256": "b8e579c812577af22776f69bc16f7aafc3d20e3c711843ee39dd71fb3fcfae1e"
       }
     },
     "ede-taskbar-menu": {
@@ -2636,8 +2645,8 @@
         "file": "shots/ede-taskbar-menu/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 11574,
-        "sha256": "44629879f78d1b07a63da654940f4935efc1643b5864325367914509a85598f5"
+        "bytes": 10448,
+        "sha256": "455b6d07d3aff6a9cfac53d462f7730db6679323536740d31f4af2412d390193"
       }
     },
     "ede-window-menu": {

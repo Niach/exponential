@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod a11y;
+pub mod exec;
 pub mod prompt;
 pub mod space;
 
@@ -1148,6 +1149,18 @@ impl Session {
     }
 }
 
+/// #EDE-330: one Xwayland-starting test at a time in this test binary.
+/// Every server takes a one-digit display (`:0`–`:9`, machine-wide), and a
+/// test with a space runs two or more; parallel tests ran out of them, and
+/// a restart took a display a sibling's server had just left. Take it as
+/// the test's FIRST line, so it is held until its harness and servers are
+/// gone. New X11 tests take it too.
+#[cfg(feature = "xwayland")]
+pub fn one_xwayland_test_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// #EDE-138: a connection to the Xwayland on `:display` that shows the
 /// cookie in `xauthority` (`None`: none, as a stranger to that server).
 #[cfg(feature = "xwayland")]
@@ -1160,20 +1173,4 @@ pub fn x11_connect(display: u32, xauthority: Option<&std::path::Path>) -> Result
     let cookie = xauthority.and_then(|path| ede_compositor::xauth::cookie_for(path, display));
     let (name, data) = cookie.map_or((Vec::new(), Vec::new()), |cookie| (ede_compositor::xauth::MIT_MAGIC_COOKIE.to_vec(), cookie));
     RustConnection::connect_to_stream_with_auth_info(stream, 0, name, data)
-}
-
-/// #EXP-2536/#EXP-2546: `command` started, where its program is a copy
-/// written a moment ago. Every test binary runs its tests on threads, so a
-/// sibling test can fork while that copy's write descriptor is still open;
-/// the forked child holds it (close-on-exec only drops it at its own exec)
-/// and the kernel refuses to run the copy (`ETXTBSY`) until then. That
-/// window is a fork-to-exec, so a short retry always outlasts it.
-pub fn spawn_copy(command: &mut std::process::Command) -> std::process::Child {
-    let busy_until = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    loop {
-        match command.spawn() {
-            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && std::time::Instant::now() < busy_until => std::thread::sleep(std::time::Duration::from_millis(10)),
-            spawned => return spawned.unwrap(),
-        }
-    }
 }
