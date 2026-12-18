@@ -184,6 +184,17 @@ impl Opener {
 /// run's end forgets them ([`voice_forget`]).
 static VOICES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, std::collections::VecDeque<(String, bool)>>>> = std::sync::LazyLock::new(Default::default);
 
+/// #EXP-2818: how often listening ended, for every session and per
+/// session ([`voice_ended`], [`voice_ends`]).
+static VOICE_ENDS: std::sync::LazyLock<std::sync::Mutex<(u64, std::collections::HashMap<String, u64>)>> = std::sync::LazyLock::new(Default::default);
+
+/// How often listening ended for `session` so far: a spoken turn that saw
+/// another count than now ran while it ended.
+pub(crate) fn voice_ends(session: &str) -> u64 {
+    let ends = VOICE_ENDS.lock().unwrap_or_else(|p| p.into_inner());
+    ends.0 + ends.1.get(session).copied().unwrap_or(0)
+}
+
 /// How many of a session's utterances are remembered.
 const UTTERANCES_KEPT: usize = 32;
 
@@ -236,6 +247,13 @@ pub(crate) fn voice_spoke(session: &str, message: &str) -> bool {
 /// Listening ended or changed for `session` (`None` = for every session):
 /// its utterance marks are closed; the sessions that had open ones.
 pub(crate) fn voice_ended(session: Option<&str>) -> Vec<String> {
+    {
+        let mut ends = VOICE_ENDS.lock().unwrap_or_else(|p| p.into_inner());
+        match session {
+            Some(session) => *ends.1.entry(session.to_string()).or_default() += 1,
+            None => ends.0 += 1,
+        }
+    }
     let mut voices = VOICES.lock().unwrap_or_else(|p| p.into_inner());
     let mut closed = Vec::new();
     for (of, said) in voices.iter_mut().filter(|(of, _)| session.is_none_or(|session| session == of.as_str())) {

@@ -163,7 +163,8 @@ turn. It lets a spoken turn SEE the screen, never control it.
 | Question | Answer |
 | --- | --- |
 | Which turn is a spoken one | A turn of the screen-memory reader (or of its call's session) in which a prompt of the person's own is the very `messages` row an utterance of this device's microphone was stored as. |
-| Which is a typed one | A turn that only other rows opened: a typed message, an answered card, a message sent with the person's key, a prompt without a row (a steer, a run's seed), a wake, an utterance nothing was stored for. |
+| Which nobody can tell | A prompt of the person's own that reaches the host without its row: the message that starts the conversation's run, a steer. It counts as spoken (closed towards the switch), also when it comes into a typed turn. |
+| Which is a typed one | Only a turn in which every prompt of the person's own is a row that is no utterance's (a typed message, an answered card, a message sent with the person's key), and a turn only a wake opened. |
 | Once spoken, always spoken | What comes into a spoken turn afterwards (a teammate's message, a steer, a typed message) never makes it a typed turn. |
 | Mute | A safeguard, never an upgrade. When listening ends while a spoken turn runs (Mute, voice off or moved, sign-out, a call taking the microphone, the call's end, a call that is not on this desk) the turn gets the person's screen no more until it ends: every call is refused, the registration it held ends at the desktop, nothing is registered in its place, talking again does not open it. |
 | What a typed turn needs | Computer use. `voiceScreenRead` alone never lets it in. |
@@ -181,21 +182,26 @@ Its limits:
   microphone. A program that holds the app's root grant can register a run
   under `voiceScreenRead` as the app does; it gets capture only, and only
   while the person's switch is on.
-- **The first message of a run.** The message that starts the Assistant's
-  run reaches it without its row, so that turn is a typed one.
-- **A dialled wake turn** (the wake word heard here, the turn run by another
-  desktop) is a typed one there.
-- **A call** runs in its own session. When that session belongs to the
-  private voice conversation, it is handed the tool too, and its turns are
-  spoken ones while this desk's microphone holds the call, checked for the
-  conversation's tree: a Stop of the conversation stops its call. Only a call whose microphone is this device's own: a call streamed
-  in from a phone, the web or another desktop, one dialled out, a wake turn's
-  call and a call that is over are refused and nothing is asked, on every
-  desktop (nobody sits at that screen). It needs a server that says
-  `screenMemory` for a call's session (only while the call runs); an older
-  one never does, and the tool stays away. The server only says "may": a
-  call session a program starts with the member's key while no call is on
-  this desk's microphone reads nothing, and nothing is asked.
+- **A dialled wake turn is not covered.** The wake word heard on one device
+  and the turn run by the agent's own desktop: there the utterance is an
+  ordinary `messages` row, because a row does not say that a microphone
+  produced it. That desktop treats the turn as a typed one, under its
+  Computer use. Closing it needs the server to mark such rows.
+- **A call before its row is known.** A turn whose first call on the screen
+  comes before this device has learned its row from the server is a typed
+  turn for that call.
+- **A call** runs in its own session. When that session belongs to the private
+  voice conversation, it is handed the tool too, and its turns are spoken ones
+  while this desk's microphone holds the call, checked for the conversation's
+  tree: a Stop of the conversation stops its call. Only a call whose
+  microphone is this device's own: a call streamed in from a phone, the web or
+  another desktop, one dialled out, a wake turn's call and a call that is over
+  are refused and nothing is asked, on every desktop (nobody sits at that
+  screen). It needs a server that says `screenMemory` for a call's session
+  (only while the call runs); an older one never does, and the tool stays
+  away. The server only says "may": a call session a program starts with the
+  member's key while no call is on this desk's microphone reads nothing, and
+  nothing is asked.
 
 ## Who can read it (#EXP-2818)
 
