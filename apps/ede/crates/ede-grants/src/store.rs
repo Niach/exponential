@@ -63,8 +63,8 @@ impl Document {
 
     /// Sets `entry`, replacing `app`'s for that permission.
     pub fn set(&mut self, entry: Entry) -> Result<(), String> {
-        match self.entries.iter_mut().find(|e| e.app == entry.app && e.permission == entry.permission) {
-            Some(old) => *old = entry,
+        match self.entries.iter().position(|e| e.app == entry.app && e.permission == entry.permission) {
+            Some(at) => self.entries[at] = entry,
             None if self.entries.len() >= MAX_ENTRIES => return Err("too many apps are kept".into()),
             None => self.entries.push(entry),
         }
