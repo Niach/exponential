@@ -214,6 +214,10 @@ pub fn handle_open_urls(urls: Vec<String>, cx: &mut App) {
             open_new_issue_deep_link(team_id, cx);
             continue;
         }
+        if is_new_composer_deep_link(&url) {
+            open_new_composer_deep_link(cx);
+            continue;
+        }
         log::info!("[ui] open-urls: unhandled URL {url}");
     }
 }
@@ -367,12 +371,44 @@ fn open_new_issue_deep_link(team_id: Option<String>, cx: &mut App) {
                 let Some(board) = crate::navigation::active_board_id(&nav, cx).or_else(first) else { return false };
                 #[cfg(test)]
                 OPENED_NEW_ISSUE.with(|o| *o.borrow_mut() = Some(board.clone()));
+                // #EDE-355: the window its composer opens in comes forward
+                // (before, it stayed behind the others: a dead press).
+                window.activate_window();
                 crate::issue_draft_screen::open_new_from_rail(window, cx, board);
                 true
             })
             .unwrap_or(false)
     });
 }
+
+/// #EDE-355 `exponential://new`: eDE's panel `+`, THE New composer
+/// (new-composer.json) floating, as the app's New button opens it.
+pub(crate) fn is_new_composer_deep_link(url: &str) -> bool {
+    let prefix = format!("{}://new", api::login::OAUTH_CALLBACK_SCHEME);
+    url.strip_prefix(prefix.as_str()).is_some_and(|rest| rest.is_empty() || rest == "/" || rest.starts_with(['?', '#']))
+}
+
+/// #EDE-355: the New composer over the window the link lands in (eDE: the
+/// active page window, else the newest; the bus opens one for the link when
+/// there is none), and that window comes FORWARD with the press's token. The
+/// panel's old new-issue button opened its composer in a window it never
+/// brought forward: behind the others, the press looked dead.
+fn open_new_composer_deep_link(cx: &mut App) {
+    land_when_ready(&NEW_COMPOSER_LINK, true, cx, |cx| {
+        let Some(window) = crate::navigation::active_or_primary_window(cx) else { return false };
+        window
+            .update(cx, |_, window, cx| {
+                window.activate_window();
+                #[cfg(test)]
+                OPENED_NEW_COMPOSER.with(|o| o.set(true));
+                crate::composer_dialog::open_new(window, cx, crate::navigation::ChatSeed::default());
+            })
+            .is_ok()
+    });
+}
+
+/// The latest New composer link.
+static NEW_COMPOSER_LINK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// The latest new-issue link (a newer one ends an older one's wait).
 static NEW_ISSUE_LINK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -498,6 +534,8 @@ fn open_found_issue((issue_id, board_id): (String, String), cx: &mut App) -> boo
 thread_local! {
     /// The issue the last issue link resolved to (the tests read it).
     static OPENED_ISSUE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    /// #EDE-355: a New composer link opened the composer.
+    static OPENED_NEW_COMPOSER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The board the last new-issue link opened its page on.
     static OPENED_NEW_ISSUE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
@@ -858,7 +896,7 @@ mod tests {
     #[gpui::test]
     fn an_issue_link_waits_for_its_local_desktop(cx: &mut gpui::TestAppContext) {
         cx.executor().allow_parking();
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_home::tempdir().unwrap();
         let path = dir.path().to_path_buf();
         cx.update(|cx| {
             let store = sync::Store::open(cx, None, None);
@@ -887,13 +925,42 @@ mod tests {
         let _ = cx.add_window_view(|_, _| gpui::Empty);
     }
 
+    /// #EDE-355: eDE's panel `+` sends `exponential://new`.
+    #[test]
+    fn the_new_composer_link_parses() {
+        assert!(is_new_composer_deep_link("exponential://new"));
+        assert!(is_new_composer_deep_link("exponential://new/"));
+        assert!(is_new_composer_deep_link("exponential://new?x=1"));
+        assert!(!is_new_composer_deep_link("exponential://new-issue"));
+        assert!(!is_new_composer_deep_link("exponential://news"));
+        assert!(!is_new_composer_deep_link("exponential://new/t1"));
+    }
+
+    /// #EDE-355: the panel's `+` opens THE New composer floating over the
+    /// window the link lands in.
+    #[gpui::test]
+    fn the_new_composer_link_opens_the_composer(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            crate::native_dialog::init(cx);
+            let store = sync::Store::open(cx, None, None);
+            cx.set_global(store);
+        });
+        let window = cx.add_window(|_, _| gpui::Empty);
+        cx.update(|cx| handle_open_urls(vec!["exponential://new".into()], cx));
+        cx.run_until_parked();
+        assert!(OPENED_NEW_COMPOSER.with(|o| o.get()), "the + opened no composer");
+        let open = window.update(cx, |_, window, cx| crate::native_dialog::dialog_size(window, cx).is_some()).unwrap();
+        assert!(open, "the composer is the window's dialog");
+    }
+
     /// #EDE-65 J3: eDE's new-issue button on a Local desktop sends
     /// `new-issue/<desktop id>`: the app (on an account, or another
     /// desktop) opens that desktop and its new-issue page on its board.
     #[gpui::test]
     fn the_new_issue_link_opens_on_its_local_desktop(cx: &mut gpui::TestAppContext) {
         cx.executor().allow_parking();
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_home::tempdir().unwrap();
         let path = dir.path().to_path_buf();
         let (first, work) = {
             let mut desktops = elocal::Desktops::open(&path).unwrap();

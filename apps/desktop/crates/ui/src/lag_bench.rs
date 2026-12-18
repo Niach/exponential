@@ -301,7 +301,7 @@ pub(crate) fn open_shell(shapes: Vec<(&'static str, Vec<Value>)>) -> (HeadlessAp
     crate::assistant_fab::dev_open_for_test(true);
     crate::onboarding::skip_for_test(true);
     crate::local_desktops::plain_for_test(true);
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_home::tempdir().unwrap();
     std::fs::write(
         dir.path().join("accounts.json"),
         json!({"accounts": [{"id": "acc", "instanceUrl": "http://127.0.0.1:1", "userId": ME, "email": "me@example.test", "name": "Me"}]}).to_string(),
@@ -1058,6 +1058,11 @@ fn one_frame_per_session_write() {
         spans.reset();
         let at_frames = frames(&spans);
         let views = crate::session_data::ROOT_CHAT_VIEWS_NEW.with(std::cell::Cell::get);
+        // #EXP-2801: the Getting-started block refetches on a render more
+        // than 3 s of wall clock after its last round (here every round
+        // fails: the block stays loading); a slow run reached that in some
+        // write's render, a fast one did not. Every write reaches it now.
+        cx.update(crate::getting_started::GettingStartedProgress::expire_fetch_throttle);
         write(&mut cx, r, k + 1);
         drain(&mut cx);
         per_write.push((
@@ -1767,6 +1772,11 @@ fn board_switch_reselects_the_rail_without_a_gather() {
         return;
     }
     WIDGET_CLOSED.with(|c| c.set(true));
+    // #EXP-2849: a new wall-clock minute derives the rows whole (their
+    // relative times); a run that crossed one between two switches
+    // gathered on the second ("1 rail gathers, 0 re-selects").
+    let minute = crate::session_data::now_ms() / 60_000;
+    crate::sidebar::RAIL_MINUTE.with(|m| m.set(Some(minute)));
     let (spans, _spans) = crate::span_clock::SpanClock::install();
     let (mut cx, window, _dir) = open_shell(seed_shapes_of(120, 20));
     for _ in 0..40 {

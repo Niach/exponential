@@ -4160,6 +4160,55 @@
       ]
     },
     {
+      "name": "Diff",
+      "kind": "native",
+      "parts": [
+        "root",
+        "header",
+        "letter",
+        "dir",
+        "base",
+        "previousPath",
+        "additions",
+        "deletions",
+        "failed",
+        "chevron",
+        "body",
+        "gap",
+        "hunk",
+        "line",
+        "gutter",
+        "sign",
+        "code",
+        "token",
+        "note"
+      ],
+      "props": [
+        "status",
+        "kind",
+        "phase",
+        "open",
+        "flush"
+      ]
+    },
+    {
+      "name": "Graph",
+      "kind": "native",
+      "parts": [
+        "root",
+        "node",
+        "icon",
+        "identifier",
+        "title",
+        "edge"
+      ],
+      "props": [
+        "ring",
+        "tone",
+        "compact"
+      ]
+    },
+    {
       "name": "Button",
       "kind": "native",
       "parts": [

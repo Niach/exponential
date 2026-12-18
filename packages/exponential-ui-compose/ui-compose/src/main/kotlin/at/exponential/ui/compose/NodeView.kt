@@ -128,7 +128,9 @@ internal fun selfHandling(n: NodeInfo): Boolean {
         (n.ownerComponent == "Resizable" && n.part == "handle") ||
         n.component == "Canvas" ||
         // #EXP-2204: LogLines and JobGraph press their own rows and nodes (CiLeaves.kt).
-        n.component == "LogLines" || n.component == "JobGraph"
+        n.component == "LogLines" || n.component == "JobGraph" ||
+        // #EDE-358: a Diff presses its own header, a Graph its nodes (DiffGraphLeaves.kt).
+        n.component == "Diff" || n.component == "Graph"
 }
 
 /** One frame of a keyframe animation (round 2 §2): the channels the core computed. */
@@ -300,7 +302,7 @@ private fun NodeBody(index: Int, node: NodeInfo, model: SurfaceModel, modifier: 
         }
         // Self-handling controls (picker triggers, a slider track, carousel
         // dots) still take keyboard focus for their keys.
-        node.pressable && !readOnlyTrigger && !node.isTextField && selfHandling(node) && node.ownerComponent != "Resizable" && node.component != "Canvas" && node.component != "LogLines" && node.component != "JobGraph" && !invisible -> Modifier
+        node.pressable && !readOnlyTrigger && !node.isTextField && selfHandling(node) && node.ownerComponent != "Resizable" && node.component != "Canvas" && node.component != "LogLines" && node.component != "JobGraph" && node.component != "Diff" && node.component != "Graph" && !invisible -> Modifier
             .focusRequester(focusRequester)
             .onFocusChanged { model.focus(node.id, it.isFocused, inputMode.inputMode == InputMode.Keyboard) }
             .focusable(enabled = !disabled)

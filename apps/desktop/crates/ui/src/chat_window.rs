@@ -438,7 +438,7 @@ mod tests {
     /// `Load earlier` widens it; Results reads the WHOLE chat.
     #[gpui::test]
     fn a_chat_reads_its_newest_page_off_the_main_thread(cx: &mut gpui::TestAppContext) {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_home::tempdir().unwrap();
         let db = dir.path().join("local.sqlite");
         let disk = ShapeStore::open(&db).unwrap();
         let card = json!({"kind": "question", "title": "Which?", "questions": [{"id": "q", "prompt": "Which?", "options": [{"label": "A"}]}]});
@@ -510,7 +510,7 @@ mod tests {
     /// chat counts the store's hits in them and `Load earlier` widens.
     #[gpui::test]
     fn a_page_read_before_the_catch_up_knows_older_rows_exist_after_it(cx: &mut gpui::TestAppContext) {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_home::tempdir().unwrap();
         let db = dir.path().join("local.sqlite");
         let disk = ShapeStore::open(&db).unwrap();
         put(&disk, "sessions", vec![json!({"id": "r1", "team_id": "t1", "root_id": "r1", "status": "idle", "shared": "t", "created_at": at(0)})]);

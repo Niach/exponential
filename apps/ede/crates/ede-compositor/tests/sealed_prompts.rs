@@ -382,6 +382,71 @@ fn one_change_is_one_end_and_the_persons_answer_ends_the_run() {
     assert_eq!(ends(&h), 0, "the person's answer did not end the run");
 }
 
+/// #EDE-322 (read 3): only the person's answer ends an asker's run of
+/// display ends: a prompt that refuses to start (exit 3) does not, their
+/// no ([`prompt::EXIT_DECLINED`]) does.
+#[test]
+fn a_prompt_that_fails_is_nobodys_answer() {
+    let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
+    let h = Harness::start(Config::default(), &[(800, 600)]);
+    let dir = tempfile::tempdir().unwrap();
+    let hold = fake::script(dir.path(), "hold", &dir.path().join("hold"));
+    h.with(move |ede| ede.prompts.binary = Some(hold));
+    let mut root = h.ipc();
+    let ends = |h: &Harness| h.with(|ede| ede.prompts.display_ends.len());
+    let mut asker = UnixStream::from(root.open_sealed_prompt(SealedPrompt::Consent).unwrap());
+    prompt::write_json(&mut asker, &Consent::new("Change your desktop?", "The Assistant wants to write “panel”.")).unwrap();
+    wait("the prompt never drew", || sealed_layers(&h) == 1);
+    change(&h, "HEADLESS-1", OutputChange { scale: Some(1.5), ..Default::default() }).unwrap();
+    assert_eq!(ends(&h), 1);
+    wait("the ended prompt's layer stayed", || layers(&h) == 0);
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+
+    let fail = fake::script(dir.path(), "fail", &dir.path().join("fail"));
+    h.with(move |ede| ede.prompts.binary = Some(fail));
+    let fd = root.open_sealed_prompt(SealedPrompt::Consent).unwrap();
+    assert!(!matches!(prompt::ask(fd, br#"{"title": "t", "body": "b"}"#), Ok(Some(_))), "a failed prompt answered");
+    ended(&h);
+    assert_eq!(ends(&h), 1, "a prompt that refused to start ended the run");
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+
+    let deny = fake::script(dir.path(), "deny", &dir.path().join("deny"));
+    h.with(move |ede| ede.prompts.binary = Some(deny));
+    let fd = root.open_sealed_prompt(SealedPrompt::Consent).unwrap();
+    assert_eq!(prompt::ask(fd, br#"{"title": "t", "body": "b"}"#).unwrap().as_deref(), Some(&b"deny"[..]));
+    ended(&h);
+    assert_eq!(ends(&h), 0, "the person's no did not end the run");
+}
+
+/// #EDE-322 (read 3): a `reload_config` refused while a press prompt is
+/// open is not lost: once the prompt is gone the file's output settings
+/// apply.
+#[test]
+fn a_reload_a_prompt_refused_runs_once_it_is_gone() {
+    let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
+    let h = Harness::start(Config::default(), &[(800, 600)]);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("compositor.toml");
+    std::fs::write(&path, "[[outputs]]\nname = \"HEADLESS-1\"\nscale = 1.5\n").unwrap();
+    let hold = fake::script(dir.path(), "hold", &dir.path().join("hold"));
+    h.with(move |ede| {
+        ede.config_path = Some(path);
+        ede.prompts.binary = Some(hold);
+    });
+    let scale = |h: &Harness| h.with(|ede| ede.output_named("HEADLESS-1").unwrap().current_scale().fractional_scale());
+    let mut root = h.ipc();
+    let mut asker = UnixStream::from(root.open_sealed_prompt(SealedPrompt::Consent).unwrap());
+    prompt::write_json(&mut asker, &Consent::new("Change your desktop?", "The Assistant wants to write “panel”.")).unwrap();
+    wait("the prompt never drew", || sealed_layers(&h) == 1);
+    assert_eq!(code(root.call(ede_protocol::Request::ReloadConfig).unwrap_err()), ErrorCode::Conflict);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(scale(&h), 1.0, "the refused reload ran under the prompt");
+    drop(asker);
+    ended(&h);
+    wait("the held-back reload never ran", || scale(&h) == 1.5);
+    assert!(!h.with(|ede| ede.prompts.reload_pending));
+}
+
 /// #EDE-322: a typed prompt (polkit) outlives its monitor: it shows on the
 /// one that is left, or on the next one plugged in, with the keyboard. Read:
 /// while it waits and after, no window gets a key or the keyboard, not the
@@ -842,8 +907,7 @@ fn rig(a11y_address: Option<&str>) -> Rig {
     // The prompt's stderr (its journal stream) into `<dir>/log`, shown when
     // a test fails.
     let wrapper = dir.path().join("exponential-sealed");
-    std::fs::write(&wrapper, format!("#!/bin/sh\nexec '{bin}' \"$@\" 2>>'{}'\n", dir.path().join("log").display())).unwrap();
-    std::fs::set_permissions(&wrapper, <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755)).unwrap();
+    common::exec::write_exec(&wrapper, format!("#!/bin/sh\nexec '{bin}' \"$@\" 2>>'{}'\n", dir.path().join("log").display()));
     let b = wrapper.to_string_lossy().into_owned();
     h.with(move |ede| ede.prompts.binary = Some(b));
     let mut app = Session::connect(h.connect());
@@ -1335,7 +1399,15 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     let line = |h: &Harness| h.with(|ede| ede.arm.notice.as_ref().map(|n| n.text.clone()));
     let answer = ask_consent(&r.h);
     settled(&r.h);
+    // The reader on 3ad6ec339a4e: a capture never shows the positive line:
+    // its top band is the same before and after the chord.
+    let top = |h: &Harness| {
+        let f = h.capture_shared(0);
+        f.pixels[..f.width as usize * 80].to_vec()
+    };
+    let before = top(&r.h);
     assert_eq!(ctrl_alt_delete_from(&r.h, None), ArmedKind::Consent.line());
+    assert!(top(&r.h) == before, "a capture shows the armed line");
     tap(&r.h, KEY_ESC);
     assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("Escape never answered"), false);
     wait("the prompt stayed after its answer", || layers(&r.h) == 0);
@@ -1449,4 +1521,67 @@ fn the_lock_screen_reads_to_a_screen_reader_and_takes_no_action_from_it() {
     unsafe { std::env::remove_var("RUST_LOG") };
     assert!(!said.contains("hunter") && !said.contains(" TRACE ") && !said.contains(" DEBUG "), "the lock logged by the environment's RUST_LOG: {said}");
     assert!(r.h.with(|ede| ede.is_locked()));
+}
+
+/// The app asks `confirm_screen_run` on a thread of its own: the answer.
+/// The asking connection comes back with the answer (the yes lasts as
+/// long as it does).
+fn ask_screen_run(h: &Harness, session: &'static str) -> mpsc::Receiver<(prompt::screen_run::Answer, ede_protocol::Client)> {
+    let mut app = h.ipc();
+    h.with(|ede| ede.newest_conn_as_computer_use());
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let answer = app.confirm_screen_run(SessionId::new(session).unwrap(), ede_protocol::RunId::new("turn-1").unwrap(), "Book the 9:12 to Graz on the rail site").unwrap();
+        let _ = tx.send((answer, app));
+    });
+    rx
+}
+
+/// #EXP-2804: the compositor's own question for one run's use of the
+/// screen: its fixed words, armed like consent, Don't allow by Escape,
+/// Allow for this run by the person's rested Tab, Tab and Enter.
+#[test]
+#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+fn the_screen_run_question_is_the_compositors_and_the_persons() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let r = rig(None);
+    let answer = ask_screen_run(&r.h, "a1b2c3d4-run");
+    wait("the screen-use question never drew", || sealed_drawn(&r.h));
+    for key in [KEY_TAB, KEY_TAB, KEY_ENTER] {
+        tap(&r.h, key);
+    }
+    let early = answer.recv_timeout(Duration::from_millis(1200));
+    assert!(early.is_err(), "Tab and Enter before arming answered {:?}", early.map(|a| a.0));
+    settled(&r.h);
+    picture(&r.h, "screen-run");
+    assert_eq!(ctrl_alt_delete_from(&r.h, Some(false)), ede_protocol::prompt::arm_chord::NOT_ARMED_VIRTUAL, "a press prompt: a virtual chord arms nothing");
+    assert_eq!(ctrl_alt_delete_from(&r.h, None), ede_protocol::prompt::arm_chord::ArmedKind::ScreenRun.line());
+    assert!(consent_armed(&r.h), "the person's Ctrl+Alt+Delete armed it");
+    picture(&r.h, "screen-run-armed");
+    r.h.with(|ede| {
+        ede.arm.notice = None;
+        ede.render_hint = true;
+    });
+    std::thread::sleep(Duration::from_millis(1200));
+    let first_tab = Instant::now();
+    tap(&r.h, KEY_TAB);
+    std::thread::sleep((first_tab + Duration::from_millis(700)).saturating_duration_since(Instant::now()));
+    tap(&r.h, KEY_TAB);
+    std::thread::sleep(Duration::from_millis(300));
+    picture(&r.h, "screen-run-tab-on-allow");
+    std::thread::sleep(Duration::from_millis(600));
+    tap(&r.h, KEY_ENTER);
+    let (said, _asker) = answer.recv_timeout(Duration::from_secs(10)).expect("the person's Tab and Enter never answered");
+    assert_eq!(said, prompt::screen_run::Answer::yes());
+    assert!(r.h.with(|ede| ede.screen_run.allows(&SessionId::new("a1b2c3d4-run").unwrap(), Some(&ede_protocol::RunId::new("turn-1").unwrap()))));
+    wait("the prompt stayed after its answer", || layers(&r.h) == 0);
+    r.h.with(|ede| ede.sealed_prompts_tick());
+
+    // Escape: Don't allow, whether armed or not.
+    let answer = ask_screen_run(&r.h, "e5f6-run");
+    settled(&r.h);
+    tap(&r.h, KEY_ESC);
+    assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("Escape never answered").0, prompt::screen_run::Answer::no("declined"));
+    wait("the prompt stayed after Escape", || layers(&r.h) == 0);
+    assert!(!r.h.with(|ede| ede.screen_run.allows(&SessionId::new("e5f6-run").unwrap(), Some(&ede_protocol::RunId::new("turn-1").unwrap()))));
 }

@@ -682,10 +682,12 @@ async function postSendMessage(
     ? await postSessionInput(tx, session, from.sessionId, text)
     : await postPersonMessage(tx, session, authorId, text, from?.sessionId ?? null)
   if (actionCard) await tx.update(messages).set({ card: actionCard }).where(eq(messages.id, messageId))
-  if (input.mentionUserIds?.length || input.refIssueIds?.length || scope !== undefined) {
+  if (input.mentionUserIds?.length || input.refIssueIds?.length || scope !== undefined || input.via) {
     await tx
       .update(messages)
       .set({
+        // #ARC-66: spoken on an ARC (the device adds the ARC skill to the turn).
+        ...(input.via ? { via: input.via } : {}),
         ...(input.mentionUserIds?.length ? { mentionUserIds: [...new Set(input.mentionUserIds)] } : {}),
         ...(input.refIssueIds?.length ? { refIssueIds: [...new Set(input.refIssueIds)] } : {}),
         ...(scope !== undefined ? { scopeTeamIds: scope } : {}),

@@ -17,6 +17,7 @@ publish = false
 domain = { path = "../domain" }
 # The reply cards and subagent rows a run posts (the agent core's).
 eagent = { path = "../eagent" }
+runner-service = { path = "../runner-service" }
 serde = { workspace = true }
 # #EXP-2751: the backend registry's seeding logs a failed copy.
 log = "0.4"

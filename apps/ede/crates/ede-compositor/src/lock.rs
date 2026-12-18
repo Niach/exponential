@@ -163,6 +163,8 @@ impl Ede {
         // open as the lock begins is closed, declined (its asker reads no
         // answer); none comes back over the lock.
         self.close_prompts_for_lock();
+        // #EXP-2804: the lock takes the screen back from every run.
+        self.screen_run_end_all("the lock", Some("locked"));
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.desk.seat.get_pointer().unwrap();
         // A drag in progress ends; nothing behind the lock keeps input.
@@ -181,6 +183,8 @@ impl Ede {
         keyboard.set_focus(self, None, serial);
         let pos = pointer.current_location();
         self.pointer_motion_to(pos, 0);
+        // #EDE-316 / #EDE-366: no game holds the pointer against the lock.
+        self.pointer_keep_refresh();
         if self.desk.space.outputs().next().is_none() {
             self.confirm_lock_if_shown();
         }

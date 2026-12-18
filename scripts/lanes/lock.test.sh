@@ -1,6 +1,8 @@
 #!/bin/sh
 # EXP-1393: the lane lock rules, end to end (`bun run test:lanes`).
 set -u
+# The shared-target guard (target-guard.test.sh) stays off the machine's real target.
+export LANE_TARGET_GUARD=0
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lock.sh"
 root=$(mktemp -d "${TMPDIR:-/tmp}/exp-lane-test.XXXXXX")

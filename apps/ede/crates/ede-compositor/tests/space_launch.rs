@@ -395,11 +395,9 @@ fn the_compositor_knows_which_processes_are_a_spaces() {
 /// A stand-in browser named `name` in `bin`: it writes its arguments to
 /// `args`, one a line, and stays.
 fn stand_in(bin: &Path, name: &str, args: &Path) -> String {
-    use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(bin).unwrap();
     let path = bin.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > {0}.tmp && mv {0}.tmp {0}\nexec sleep 60\n", args.display())).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::write_exec(&path, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > {0}.tmp && mv {0}.tmp {0}\nexec sleep 60\n", args.display()));
     path.to_string_lossy().into_owned()
 }
 
@@ -423,8 +421,10 @@ fn a_browser_in_a_space_gets_the_spaces_profile() {
     agent.launch(vec![chromium.clone(), "https://example.org".into()], Default::default(), None).unwrap();
     let got = args_of(&args);
     let profile = dir.path().join("homes").join(format!("p{}", std::process::id())).join(space.id.as_str()).join("browsers/chromium");
-    assert_eq!(got, [format!("--user-data-dir={}", profile.display()), "--enable-unsafe-swiftshader".into(), "--use-angle=swiftshader".into(), "https://example.org".into()]);
+    assert_eq!(got, [format!("--user-data-dir={}", profile.display()), "--no-first-run".into(), "--no-default-browser-check".into(), "--hide-crash-restore-bubble".into(), "--password-store=basic".into(), "--enable-unsafe-swiftshader".into(), "--use-angle=swiftshader".into(), "https://example.org".into()]);
     assert!(profile.is_dir(), "the profile was not made");
+    // #EDE-368: its preferences, once: no translate bubble, no restored session.
+    assert_eq!(std::fs::read_to_string(profile.join("Default/Preferences")).unwrap(), ede_compositor::spaces::browsers::CHROMIUM_PREFERENCES);
 
     // The person's own profile is not the space's to take (#EDE-186): not
     // by its path, not by a link to it.
@@ -458,7 +458,7 @@ fn playwrights_chrome_keeps_its_own_profile_and_draws_in_software() {
     let launch = [format!("--user-data-dir={}", own.display()), "--remote-debugging-pipe".into(), "--no-first-run".into(), "about:blank".into()];
     agent.launch([chrome.clone()].into_iter().chain(launch.iter().cloned()).collect(), Default::default(), None).unwrap();
     let got = args_of(&args);
-    assert_eq!(got, ["--enable-unsafe-swiftshader".to_string(), "--use-angle=swiftshader".into()].into_iter().chain(launch).collect::<Vec<_>>());
+    assert_eq!(got, ["--password-store=basic".to_string(), "--enable-unsafe-swiftshader".into(), "--use-angle=swiftshader".into()].into_iter().chain(launch).collect::<Vec<_>>());
     let spaces = dir.path().join("homes").join(format!("p{}", std::process::id())).join(space.id.as_str()).join("browsers");
     assert!(!spaces.join("chrome").exists(), "the space made a profile the browser does not use");
 
@@ -468,11 +468,9 @@ fn playwrights_chrome_keeps_its_own_profile_and_draws_in_software() {
 /// A stand-in program named `name` in `bin`: it writes its environment to
 /// `env`, one variable a line, and its arguments to `env.args`, and stays.
 fn env_stand_in(bin: &Path, name: &str, env: &Path) -> String {
-    use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(bin).unwrap();
     let path = bin.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > {0}.args\nenv > {0}.tmp && mv {0}.tmp {0}\nexec sleep 60\n", env.display())).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::write_exec(&path, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > {0}.args\nenv > {0}.tmp && mv {0}.tmp {0}\nexec sleep 60\n", env.display()));
     path.to_string_lossy().into_owned()
 }
 
@@ -505,6 +503,10 @@ fn firefoxs_restart_variables_never_reach_a_spaces_browser() {
     let profile = dir.path().join("homes").join(format!("p{}", std::process::id())).join(space.id.as_str()).join("browsers/firefox");
     let args: Vec<String> = std::fs::read_to_string(format!("{}.args", recorded.display())).unwrap().lines().map(str::to_string).collect();
     assert_eq!(args, ["--profile".to_string(), profile.display().to_string(), "--new-instance".into(), "about:blank".into()]);
+    // #EDE-350: the space's profile starts without first-run tabs, popups
+    // or a restore of old tabs.
+    let user_js = std::fs::read_to_string(profile.join("user.js")).unwrap();
+    assert!(user_js.contains(r#"user_pref("browser.sessionstore.resume_from_crash", false);"#), "{user_js}");
 
     agent.destroy_space(space.id.clone()).unwrap();
 }

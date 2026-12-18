@@ -38,31 +38,9 @@ fn pid_alive(pid: u32) -> bool {
     unsafe { libc::kill(pid as i32, 0) == 0 }
 }
 
-/// #EXP-2753: no signal 0 on Windows: `tasklist` names the pid when it
-/// runs (`coding::process::is_alive`'s rule; one that cannot run at all
-/// reads alive).
-#[cfg(not(unix))]
+#[cfg(windows)]
 fn pid_alive(pid: u32) -> bool {
-    use std::os::windows::process::CommandExt as _;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    if pid == 0 {
-        return false;
-    }
-    let Ok(output) = std::process::Command::new("tasklist")
-        .args(["/FI", &format!("PID eq {pid}"), "/NH"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-    else {
-        return true;
-    };
-    if !output.status.success() {
-        return true;
-    }
-    let wanted = pid.to_string();
-    String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter(|line| !line.trim_start().starts_with("INFO:"))
-        .any(|line| line.split_whitespace().any(|field| field == wanted))
+    runner_service::win::alive(pid)
 }
 
 /// The names the runner's binary is started under: `arcd` is a link to
@@ -105,11 +83,25 @@ fn pid_is_runner(pid: u32) -> bool {
             .file_name()
             .is_none_or(|name| name.to_str().is_some_and(is_runner_name))
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    // Every sign-out on Windows leaves a pidfile behind, so the identity
+    // counts. An update renames the running exe to `.exponential.….exe`.
+    #[cfg(windows)]
+    {
+        runner_service::win::image(pid).is_none_or(|path| {
+            path.file_name().and_then(|name| name.to_str()).is_none_or(is_windows_runner)
+        })
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         let _ = pid;
         true
     }
+}
+
+#[cfg(any(windows, test))]
+fn is_windows_runner(file_name: &str) -> bool {
+    let name = file_name.to_ascii_lowercase();
+    name.trim_start_matches('.').split('.').next().is_some_and(is_runner_name)
 }
 
 /// The path this binary lives at, healed of Linux's post-replace artifact
@@ -145,6 +137,16 @@ pub fn heal_deleted_suffix(path: std::path::PathBuf) -> std::path::PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_windows_runner_is_known_by_its_file_also_after_an_update() {
+        for name in ["exponential.exe", "Exponential.EXE", ".exponential.__relocated__x1.exe", "arcd.exe"] {
+            assert!(is_windows_runner(name), "{name}");
+        }
+        for name in ["exponential-service.exe", "exponential-tray.exe", "svchost.exe"] {
+            assert!(!is_windows_runner(name), "{name}");
+        }
+    }
 
     #[test]
     fn the_runner_answers_to_both_its_names() {

@@ -5,6 +5,8 @@
 # a private root: the sweep root, the lock root, the manifests, the
 # worktrees. Nothing of the machine is read but /proc.
 set -u
+# The shared-target guard (target-guard.test.sh) stays off the machine's real target.
+export LANE_TARGET_GUARD=0
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(mktemp -d "${TMPDIR:-/tmp}/exp-own-target-test.XXXXXX")
 pids=

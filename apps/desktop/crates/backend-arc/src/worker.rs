@@ -147,6 +147,7 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
         let (speech_exe, language) = (cfg.speech_exe.clone(), cfg.language.clone());
         let (machine_dir, busy) = (cfg.machine_dir.clone(), busy.clone());
         let (answers_dir, paired_agent, speaks) = (cfg.machine_dir.clone(), cfg.agent, cfg.speech_exe.is_some());
+        let here_dir = cfg.store.dir().to_path_buf();
         let machine_dir_apps = cfg.machine_dir.clone();
         std::thread::Builder::new()
             .name("arc-hub".into())
@@ -202,6 +203,8 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
                 })
                 .with_answers(answers)
                 .with_apps(apps);
+                let mut here = hub.here();
+                here.save(&here_dir);
                 let mut last_tick = Instant::now();
                 while !stopping.load(Ordering::SeqCst) {
                     let input = match hub_rx.recv_timeout(TICK) {
@@ -216,6 +219,11 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
                         outs.extend(hub.handle(Input::Tick, now));
                     }
                     busy.store(hub.busy(), Ordering::SeqCst);
+                    let now_here = hub.here();
+                    if now_here != here {
+                        here = now_here;
+                        here.save(&here_dir);
+                    }
                     for o in outs {
                         let _ = out_tx.send(o);
                     }
@@ -252,6 +260,7 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
     stopping.store(true, Ordering::SeqCst);
     drop(hub_tx);
     let _ = hub_thread.join();
+    crate::here::Here::forget(cfg.store.dir());
     tools.revoke_all();
     // The local genUI model's llama-server (ours only, by its handle).
     if cfg.genui.is_some() {

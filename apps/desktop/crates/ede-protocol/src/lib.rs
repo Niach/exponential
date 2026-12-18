@@ -363,6 +363,45 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         token: Option<String>,
     },
+    /// #EXP-2804: the compositor asks the person, in a sealed prompt it
+    /// starts and answers itself, whether run `run` (opaque, the daemon's,
+    /// one per run or turn) of agent session `session` may see and control
+    /// their screen (`summary` = the run's label, as the app names it). The
+    /// reply waits for the answer ([`prompt::screen_run::Answer`]). The yes
+    /// is for (`session`, `run`): only grants minted with that `run_id`
+    /// (and channels opened on them) control the person's desk or capture
+    /// it; a yes for another run of the session replaces it. It ends on
+    /// [`Request::EndScreenRun`], the person's Escape during a hold, the
+    /// tray's Stop, the asking connection's end, ten minutes without
+    /// input, hold or capture, and a restart, its grants at once. Only the
+    /// root grant's holders ask; [`ErrorCode::Conflict`] while another one
+    /// is open.
+    ///
+    /// `continues` = the previous run of the same chat whose turn ended
+    /// with `end_screen_run {keep: true}`: the compositor answers yes
+    /// without a prompt if that yes is parked for less than
+    /// `screen_run::PARK`, this is the connection that asked it, and the
+    /// person's own (real) keyboard or pointer was used in the last
+    /// `screen_run::PRESENT`; else it asks as for a first run. The app
+    /// leaves it out for turns it did not get from the person.
+    ConfirmScreenRun {
+        session: SessionId,
+        run: RunId,
+        summary: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        continues: Option<RunId>,
+    },
+    /// #EXP-2804: the run is over: session `session`'s yes ends and its
+    /// per-run grants with it. `keep` (with `run`) = only the turn of run
+    /// `run` is over (the agent went idle): its grants end at once and its
+    /// yes is parked for a next turn's `continues`.
+    EndScreenRun {
+        session: SessionId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run: Option<RunId>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        keep: bool,
+    },
     /// #EDE-316 (review S5): on the open secret prompt's own channel only,
     /// what the compositor knows of agent space `space` a fill would type
     /// into: [`secret::FillTarget`] `{space, session, window}` (`window` =
@@ -939,6 +978,8 @@ impl Request {
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => None,
             // #EDE-322: by the connection and its principal (the arms check).
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => None,
+            // #EXP-2804: by the grant held (the arms check).
+            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } => None,
             Request::FocusWindow { .. } | Request::CloseWindow { .. } | Request::MoveWindow { .. } | Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::WindowAction { .. } | Request::SetKeyboardLayout { .. } | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => Some(Capability::Ui),
             Request::SetOutput { .. } => Some(Capability::System),
             Request::Capture { .. } | Request::PickRegion { .. } => Some(Capability::Capture),
@@ -973,6 +1014,7 @@ impl Request {
             Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => false,
+            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } => false,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
             Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy | Request::SpaceAccessibility => false,
             Request::ScreenPermission { .. } => false,
@@ -1000,6 +1042,7 @@ impl Request {
             Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => false,
+            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } => false,
             // #EDE-266: the person's hand on a space, never the space's own.
             Request::ControlSpace { .. } | Request::ParkSession { .. } => false,
             // #EDE-327: the person's screen permission, never a space's.
@@ -1822,6 +1865,33 @@ impl Client {
         reply.get("pid").and_then(serde_json::Value::as_u64).and_then(|p| u32::try_from(p).ok()).ok_or_else(|| Error::Protocol("launch_entry answered without a pid".into()))
     }
 
+    /// #EXP-2804 ([`Request::ConfirmScreenRun`]): waits for the person's
+    /// answer (up to [`prompt::screen_run::TIMEOUT_SECS`] and a little).
+    pub fn confirm_screen_run(&mut self, session: SessionId, run: RunId, summary: &str) -> Result<prompt::screen_run::Answer, Error> {
+        self.continue_screen_run(session, run, None, summary)
+    }
+
+    /// [`Client::confirm_screen_run`] for the next turn of the run
+    /// `continues` (see [`Request::ConfirmScreenRun`]).
+    pub fn continue_screen_run(&mut self, session: SessionId, run: RunId, continues: Option<RunId>, summary: &str) -> Result<prompt::screen_run::Answer, Error> {
+        let was = self.call_timeout;
+        self.call_timeout = std::time::Duration::from_secs(prompt::screen_run::TIMEOUT_SECS + 10);
+        let reply = self.call(Request::ConfirmScreenRun { session, run, summary: summary.to_string(), continues });
+        self.call_timeout = was;
+        serde_json::from_value(reply?).map_err(|e| Error::Protocol(e.to_string()))
+    }
+
+    /// #EXP-2804 ([`Request::EndScreenRun`]).
+    pub fn end_screen_run(&mut self, session: SessionId) -> Result<(), Error> {
+        self.call(Request::EndScreenRun { session, run: None, keep: false }).map(|_| ())
+    }
+
+    /// #EXP-2804: the turn of run `run` is over (the agent went idle); its
+    /// yes is parked for the next turn ([`Request::EndScreenRun`] `keep`).
+    pub fn end_screen_turn(&mut self, session: SessionId, run: RunId) -> Result<(), Error> {
+        self.call(Request::EndScreenRun { session, run: Some(run), keep: true }).map(|_| ())
+    }
+
     pub fn take_sealed_request(&mut self) -> Result<(prompt::SealedPrompt, OwnedFd, Vec<prompt::Controllable>), Error> {
         self.fds.clear();
         let reply = self.call(Request::TakeSealedRequest)?;
@@ -1989,7 +2059,13 @@ impl Client {
 
     /// The grant reads with the capabilities this build knows (#EXP-1994).
     pub fn mint(&mut self, session_id: SessionId, capabilities: Vec<Capability>, expires_at: Option<i64>) -> Result<Grant, Error> {
-        let mut grant = self.call(Request::MintGrant { session_id, run_id: None, capabilities, expires_at })?;
+        self.mint_for_run(session_id, None, capabilities, expires_at)
+    }
+
+    /// [`Client::mint`] for run `run_id` of the session (#EXP-2804: the
+    /// run the person allowed, [`Client::confirm_screen_run`]).
+    pub fn mint_for_run(&mut self, session_id: SessionId, run_id: Option<RunId>, capabilities: Vec<Capability>, expires_at: Option<i64>) -> Result<Grant, Error> {
+        let mut grant = self.call(Request::MintGrant { session_id, run_id, capabilities, expires_at })?;
         if let Some(serde_json::Value::Array(capabilities)) = grant.get_mut("capabilities") {
             capabilities.retain(|capability| capability.as_str().and_then(Capability::parse).is_some());
         }
@@ -2801,6 +2877,8 @@ mod tests {
             (Request::TakeSealedRequest, false),
             (Request::SealedArmed, false),
             (Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: None }, false),
+            (Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), summary: "s".into(), continues: None }, false),
+            (Request::EndScreenRun { session: SessionId::new("run").unwrap(), run: None, keep: false }, false),
             (Request::SecretFillTarget { space: 1 }, false),
         ];
         let mut seen = std::collections::BTreeSet::new();
@@ -2808,7 +2886,7 @@ mod tests {
             assert_eq!(request.in_space(), *allowed, "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 59, "one row per variant at least");
+        assert_eq!(seen.len(), 61, "one row per variant at least");
         // The new ops name `space`, or `system` where the person's side may ask.
         assert_eq!(Request::CreateSpace { width: 1, height: 1 }.capability(), Some(Capability::Space));
         assert_eq!(Request::Launch { argv: vec![], env: Default::default(), cwd: None }.capability(), Some(Capability::Space));
@@ -2887,6 +2965,8 @@ mod tests {
             Request::TakeSealedRequest => "take_sealed_request",
             Request::SealedArmed => "sealed_armed",
             Request::LaunchEntry { .. } => "launch_entry",
+            Request::ConfirmScreenRun { .. } => "confirm_screen_run",
+            Request::EndScreenRun { .. } => "end_screen_run",
             Request::SecretFillTarget { .. } => "secret_fill_target",
         }
     }
@@ -3030,6 +3110,10 @@ mod tests {
             (Request::HelperHello, serde_json::json!({"id": 1, "op": "helper_hello"})),
             (Request::SealedArmed, serde_json::json!({"id": 1, "op": "sealed_armed"})),
             (Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: Some("t".into()) }, serde_json::json!({"id": 1, "op": "launch_entry", "entry": "/usr/share/applications/a.desktop", "token": "t"})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-7").unwrap(), summary: "Book a table".into(), continues: None }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-7", "summary": "Book a table"})),
+            (Request::EndScreenRun { session: SessionId::new("run-1").unwrap(), run: None, keep: false }, serde_json::json!({"id": 1, "op": "end_screen_run", "session": "run-1"})),
+            (Request::EndScreenRun { session: SessionId::new("run-1").unwrap(), run: Some(RunId::new("turn-7").unwrap()), keep: true }, serde_json::json!({"id": 1, "op": "end_screen_run", "session": "run-1", "run": "turn-7", "keep": true})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-8").unwrap(), summary: "Book a table".into(), continues: Some(RunId::new("turn-7").unwrap()) }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-8", "summary": "Book a table", "continues": "turn-7"})),
         ] {
             let call = Call { id: 1, request };
             assert_eq!(serde_json::to_value(&call).unwrap(), json);
@@ -3163,6 +3247,8 @@ mod tests {
             Request::TakeSealedRequest,
             Request::SealedArmed,
             Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: None },
+            Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), summary: "s".into(), continues: None },
+            Request::EndScreenRun { session: SessionId::new("run").unwrap(), run: None, keep: false },
             Request::SecretFillTarget { space: 1 },
             Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] },
             Request::UnbindShortcuts { owner: "p".into() },
@@ -3192,7 +3278,7 @@ mod tests {
             assert!(!request.anonymous(), "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 59, "every op has a row");
+        assert_eq!(seen.len(), 61, "every op has a row");
     }
 
     /// #EDE-172: only a socket is taken as the inherited control connection.

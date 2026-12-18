@@ -4,6 +4,14 @@ The Exponential Desktop Environment (#NEW-10): a Wayland compositor plus a
 shell drawn in genUI. This is its own Cargo workspace; it depends on the shared
 libraries, never the other way round.
 
+**Rule for all eDE work (#EDE-298):** new features are integrated into the
+shell and its Settings, never bolted on: no app windows, AppImage launches or
+separate dialogs for something the shell can draw. A view is a shell document
+(a popup, a panel or a shell window) over the holder's data, built from the
+genUI catalogue with the app's look; a missing low-level component goes into
+genUI first. A setting is a System Settings module, and a first-run question is
+a page of the first-run wizard.
+
 | Crate | Role |
 |---|---|
 | `exponential-session` | What the login screen starts: the session environment (`XDG_CURRENT_DESKTOP=Exponential`, Wayland hints for Firefox/Qt/Electron), `exponential-compositor` on the seat, then `exponential-session.target` (XDG autostart via systemd's generator, polkit agent, gnome-keyring, `exponential-device.service` = `exponential-session --device`: eDE's component `exponential-app` (#EDE-227) when the units start the helpers, else the Exponential app from its launcher entry, restarted when it crashes, so the machine stays an online device; nothing when the CLI daemon's own unit runs). Restarts a crashed compositor; three quick crashes in a row (also across logins) bring it back in safe mode. |
@@ -163,9 +171,18 @@ them.
 ```bash
 apps/ede/scripts/ede-dev.sh                   # nested in the desktop around it: compositor + supervisor + shell
 apps/ede/scripts/ede-dev.sh --headless 1280x720
-WAYLAND_DISPLAY=wayland-1 target/debug/exponential-ctl capture --png /tmp/panel.png --expect-drawn
-WAYLAND_DISPLAY=wayland-1 target/debug/exponential-ctl pointer 40 20 --click   # the menu
+S=<the socket ede-dev.sh printed>             # never the one you inherited
+WAYLAND_DISPLAY=$S target/debug/exponential-ctl capture --png /tmp/panel.png --expect-drawn
+WAYLAND_DISPLAY=$S target/debug/exponential-ctl pointer 40 20 --click   # the menu
 ```
+
+**`exponential-ctl` is for your own nested or headless compositor, the VM
+and CI, never a person's live desktop.** On a dev box the `$WAYLAND_DISPLAY`
+you inherited is the person's compositor (often `wayland-1` as well), and
+every ctl process puts "Allow?" on their screen. An agent drives a person's
+desktop and its agent spaces through the daemon they already allowed
+(Computer Use); a test or lane job runs without the inherited display
+variables.
 
 The M0 demo (#EDE-1), in the `ubuntu-wayland` VM: edit the scratch
 directory's `taskbar.express` and the taskbar redraws within the watcher's
@@ -859,20 +876,26 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
   was: when its output changes place, size, scale or rotation, stops being
   the primary one, starts to be overlapped by another, or goes away
   (`set_output`, a config reload, a monitor plugged, unplugged or resized),
-  consent, the share chooser and the secret approval end, unanswered, in the
-  same turn as the change; the log and the asker read `ended: the display
-  changed`. It is nobody's no: the seat's 3 s follow, and an asker whose
+  consent, the share chooser, the secret approval and the screen-use question
+  end, unanswered, in the same turn as the change; the log and the asker read
+  `ended: the display changed` (the screen-use reply says `display_changed`). It is nobody's no: the seat's 3 s follow, and an asker whose
   prompts the display ends twice or more in a row (each within 60 s of the
   last) waits 3 s, 10 s, 30 s, 2 min, then 10 min before its next (a change
   that ends several of its prompts, and changes within 2 s of each other,
-  count once; the person's answer to one of its prompts ends the run). polkit and
+  count once; the person's answer to one of its prompts ends the run, yes or
+  no: a prompt that fails, refuses to start or dies does not; the portal is
+  one asker for every app behind it, so one app's display-ended prompts back
+  the others off too). polkit and
   the secret password prompt stay, on an output that is left (or, with none
   left, keeping the keyboard until the next one comes: no window takes it),
   and wait for the next Ctrl+Alt+Delete. Any other output change while a
   prompt is up ends nothing but disarms every prompt (the pointer may be
   somewhere else now). While a press prompt is open, `set_output` and
-  `reload_config` over the socket answer `conflict`; a hotplug, and the
-  config the next reload reads, still change the outputs. A typed prompt
+  `reload_config` over the socket answer `conflict`; a refused reload runs
+  by itself once no press prompt is open, even under a typed prompt
+  (polkit, the secret password), which it may move and disarm like any
+  output change (the setting is the person's own), and a hotplug still
+  changes the outputs. A typed prompt
   waiting for an output stays protected: no driven key, no input method's
   grab, no hold reaches it, and an unlock gives it the keyboard back. The secret approval also disarms itself when its own surface
   changes size: keep both, an output change ends it before that matters, and
@@ -1308,9 +1331,16 @@ its session became active while no DRM device is open, which was a black
 screen at every login from lightdm, the one login manager that starts a
 Wayland session before it switches to its VT (#EDE-219). While another
 session shows (the login screen after logind restarted, another VT) the
-wait has no end; while nobody has the displays logind is asked for them
-every second (`loginctl activate`), and after 10 s the start fails with that reason, which ends at the
-login screen like every fatal start
+wait has no end; while nobody has the displays (a text console in front)
+logind is asked for them every second (`loginctl activate`), for as long as
+the login lasts (#EDE-370). A start whose login is not the active one is no
+fault: when the login is gone or closing for 10 s, or the displays failed
+while logind did not call the login active (a text console switched in
+front during the start), the compositor ends with exit code 4 and one line
+in the journal, and `exponential-session` starts it again as it was (no
+safe mode, no crash counted), then, after 5 such starts in one login, ends
+the login with one line, never through safe mode. Safe mode is only for a
+start that fails while its login is active
 (`crates/ede-compositor/src/backend/activation.rs`). A failed close
 or open in libinput's seat callbacks is a line in the journal, never a
 panic (`crates/ede-compositor/src/backend/seat.rs`).
@@ -1337,7 +1367,7 @@ first; each op needs the Core capability it names:
 
 | Op | Capability |
 |---|---|
-| `list_windows`, `list_outputs`, `pointer_position`, `subscribe` (events: `window.opened/closed/focused/changed/minimized/restored`, `session.locked/unlocked`, `config.reloaded`; #EDE-91: a window, an output and their events may name a `space`, absent = the person's desk, which is all the shell, ePilot and screen memory read; nothing sets it yet) | any grant |
+| `list_windows`, `list_outputs`, `pointer_position`, `subscribe` (events: `window.opened/closed/focused/changed/minimized/restored`, `session.locked/unlocked`, `config.reloaded`; #EDE-91: a window, an output and their events may name a `space`, absent = the person's desk, which is all the shell, ePilot and screen memory read; nothing sets it yet) | any grant (#EXP-2804: a grant computer use minted, without its run's yes: no titles or app ids, no `pointer_position`, no events of the person's desk; the principal's own connection keeps titles and app ids and gets neither of the others) |
 | `focus_window` (a minimized window comes back first, a parked one brings its workspace along), `close_window`, `move_window`, `minimize_window`, `restore_window` (#EDE-48: into the taskbar and back; a minimized window keeps its geometry and workspace, `WindowInfo.minimized`; `exponential-ctl minimize <id>` / `restore <id>`) | `ui` |
 | `capture` (an output: protected windows black, locked = black; a window: protected ones refused) | `capture` |
 | `pick_region {mode: "area" \| "point"}` (the person picks with a crosshair: a dragged band, a click = the window under it (frame included, `window` = its id) or on bare desktop the output; `point` = one pixel. The reply waits for them: `{x, y, width, height, window?}` in global logical coordinates, `null` = Escape or the right button. The person's desk only (never an agent's grant, computer use or a space), refused while locked, one pick at a time (`conflict`); the band is drawn on their monitors, never into a capture) | `capture` |
@@ -1657,6 +1687,103 @@ for w in ede.windows()? { println!("{} {:?}", w.id, w.title); }
 // Anyone else: a grant of its own, minted from the root token and no wider than it needs.
 let mut agent = ede_protocol::Client::connect_as(SessionId::new("my-agent")?, vec![Capability::Capture], None)?;
 ```
+
+### One run's use of the screen: `confirm_screen_run` (#EXP-2804)
+
+The computer-use principal's yes is to the app, not to every run of it.
+Before a run drives or sees the person's own desk, the app asks
+`confirm_screen_run {session, run, summary}` on a root-grant connection
+(`run` = an opaque id the app chooses per run or turn), and the compositor
+asks the person in a sealed prompt of its own (`exponential-sealed
+screen_run`, `apps/ede/sealed/screen-run.json`): the title "Exponential
+wants to see and control your screen", the body "For one run only:
+“<summary>” (as the app names it; session <first 8 characters>). It
+otherwise works in its own agent space. Esc or Stop in the computer-use tray
+takes your screen back.", the buttons "Don't allow" and "Allow for this
+run". Only the summary and the session's short id are the app's; both pass
+the secret prompt's display rule, the summary cut at 200 characters. It is
+a press prompt: armed by the person's Ctrl+Alt+Delete like consent, Escape
+is Don't allow.
+
+The reply waits: `{allowed: true}`, or `{allowed: false, reason}`:
+
+| reason | when |
+|---|---|
+| `declined` | the person's Don't allow; or they took the screen back (Escape during a hold, Stop) from this run (for good) or from this session less than 30 s ago |
+| `busy` | the seat's 3 s pause after a person's no, or this asker's backoff: questions of the same process that ended unanswered wait 3 s, 10 s, 30 s, 2 min, then 10 min each, until one is answered |
+| `locked` | the session is locked |
+| `unavailable` | no prompt installed, or it ended without an answer, or the asking connection closed |
+| `timeout` | 2 minutes without an answer |
+
+One question is open at a time on the seat (`conflict` while it is); the
+asking connection's end closes it. An unanswered question never starts the
+seat's pause that consent, the share chooser and the secret Approve wait
+on; only the person's no does. Asking again for a (session, run) that has
+its yes answers yes at once.
+
+**Whoever holds the `computer-use` principal can always SEE the person's
+screen**: its own root connection captures the person's outputs and windows,
+and reads `list_windows` with titles and app ids (screen memory's
+excluded-apps filter needs the app ids; blanking them would make it fail
+open) and `list_workspaces`, without any per-run yes (the app's screen memory; not per run). The per-run
+yes governs CONTROL and a run's own captures:
+
+- The yes is for (session, run). Only grants computer use minted with
+  `run_id = run` (`mint_grant`, `Client::mint_for_run`) for that session,
+  and channels opened on them (a channel is of its grant's run), use it.
+- On the person's desk, input, the hold and its release, the clipboard,
+  focus, the window ops, the layout and the workspaces exist only through
+  such a grant. The principal's own root connection does none of them, yes
+  or not; any other computer-use grant does them only while its (session,
+  run) has the yes. Agent spaces are not affected.
+- Without the yes, computer use mints and opens no `input:person` for the
+  session, and its grants capture none of the person's outputs or windows.
+- Gated behind a run's yes on the person's desk: `input`, `hold_input`,
+  `release_input`, `pointer_position` (polled, a movement trace),
+  `bind_shortcuts` and `unbind_shortcuts`, `subscribe`'s events of the
+  person's desk (a grant without the yes hears only its own spaces'),
+  `open_services` (media and sound act with `ui` alone), every clipboard op, `focus_window`, `close_window`,
+  `move_window`, `minimize_window`, `restore_window`, `toggle_desktop`,
+  `window_action`, `set_keyboard_layout`, `switch_workspace`,
+  `move_to_workspace`, and capture of the person's outputs and windows.
+  `pick_region` is never a computer-use grant's. Launching on the
+  person's desk is no grant's at all (`launch` is a space
+  grant's, `launch_entry` the shell's). Open without a yes, to every
+  grant: `list_windows` (without the run's yes, a grant computer use
+  minted gets every window with ids, geometry and state but no title or
+  app id: a title is content; a space's own list keeps its titles; the
+  principal's own connection keeps both), `list_outputs`, `list_workspaces`,
+  `list_keyboard_layouts`, `space_readiness`,
+  `space_of_process`. Computer use's banner is the app's own window and
+  needs no op. ePilot's process grant (`epilot`, `{capture, ui}`) is an
+  ordinary grant now: it reads the lists; screen memory captures on the
+  app's root connection only.
+- The lock and logout end every yes at once (an open question is answered
+  `locked`).
+- A chat's next turn: the app ends a turn with `end_screen_run {session,
+  run, keep: true}` (the agent went idle): the run's grants end at once and
+  its yes is parked. The next turn asks `confirm_screen_run {session, run:
+  <new>, summary, continues: <previous run>}`; the compositor answers yes
+  without a prompt only if that yes is parked for less than `PARK` (120 s),
+  the same connection asks, and the person's own keyboard or pointer was
+  used within `PRESENT` (60 s); else it asks as for a first run. Both
+  constants sit together in `crates/ede-compositor/src/screen_run.rs`. The
+  app leaves `continues` out for turns from an app, another agent, a
+  trigger or a parent session; the compositor does not know origins. Escape,
+  Stop, the lock, logout, `end_screen_run` without `keep` and the
+  connection's end leave nothing parked. Known limit: "the person's own"
+  device is a real one as arming tells it, so a user-writable input device
+  that root's policy does not name as virtual counts as the person, exactly
+  as it does for Ctrl+Alt+Delete.
+- The yes ends on `end_screen_run {session}`, the tray's Stop
+  (`park_session`), the person's Escape during a hold (every session whose
+  connection held it), the lock, logout, the asking connection's end (the
+  app keeps it open for the run), ten minutes without input, hold or
+  capture by the run, a question for another run of the same session (a
+  "run" is the app's to define: per turn, or across a chat's turns), and a
+  restart (it is kept
+  in memory only). The session's per-run grants (all but its space grant),
+  with what was opened on them, end with it at once, not at their expiry.
 
 ### ePilot on eDE (#EDE-23)
 
@@ -2032,12 +2159,16 @@ app.slice/app-exponential_p<compositor pid>.slice    all spaces: CPU quota, memo
   person's `profiles.ini`), a profile flag that names no directory, and a
   Chromium `--profile-directory=` that is a path, not a name.
   Chromium and Electron apps (VS Code, VSCodium) also always get
-  `--enable-unsafe-swiftshader`, so their WebGL can fall back to software,
+  `--password-store=basic` (the space's bus would activate an empty
+  keyring whose new-password prompt the browser waits on forever,
+  #EDE-350) and `--enable-unsafe-swiftshader`, so their WebGL can fall back to software,
   and `--use-angle=swiftshader` while the space renders in software, with
   their own profile as with the space's. A snap
   of the Chromium family also gets `--ozone-platform=x11`: it exits where
   the space's Wayland socket is refused, rather than falling back. Firefox
-  gets nothing more: it switches to software WebRender by itself. A browser
+  gets no switches (it switches to software WebRender by itself), and the
+  space's own profile a `user.js`: no first-run or privacy-notice tab, no
+  translation popup, no quit confirmation, no tabs restored (#EDE-350). A browser
   of the system that is not on the list runs like any other program and
   keeps its data in the space's own directories. A snap or Flatpak the list
   does not know is refused when its `.desktop` file says it is a browser

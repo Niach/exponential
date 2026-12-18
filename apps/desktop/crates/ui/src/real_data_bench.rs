@@ -277,7 +277,7 @@ fn real_data_bench() {
 #[gpui::test]
 fn deltas_read_off_the_main_thread_land_in_order(cx: &mut gpui::TestAppContext) {
     use sync::protocol::{RowKey, ShapeMessage};
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_home::tempdir().unwrap();
     let db = dir.path().join("local.sqlite");
     let store = sync::store::ShapeStore::open(&db).unwrap();
     let spec = sync::shapes::shape_by_name("pull_requests").unwrap();
@@ -314,7 +314,7 @@ fn deltas_read_off_the_main_thread_land_in_order(cx: &mut gpui::TestAppContext) 
 #[gpui::test]
 fn a_heavy_shapes_delta_lands_after_its_off_main_hydrate(cx: &mut gpui::TestAppContext) {
     use sync::protocol::{RowKey, ShapeMessage};
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_home::tempdir().unwrap();
     let db = dir.path().join("local.sqlite");
     let store = sync::store::ShapeStore::open(&db).unwrap();
     let spec = sync::shapes::shape_by_name("messages").unwrap();
@@ -466,7 +466,7 @@ fn real_chat_bench() {
     }
     let steer = cx.update(|cx| chat.read(cx).inner_for_bench(cx));
     let path = std::path::PathBuf::from(journal);
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_home::tempdir().unwrap();
     let copy = steer::journal_path(dir.path(), "bench").expect("a path");
     std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
     std::fs::copy(&path, &copy).unwrap();
@@ -672,5 +672,106 @@ fn rail_derive_bench() {
         println!("[rail] p50 after a {what} write: {p50:.2} ms · p95 {:.2} ms", percentile(&times, 0.95));
         assert!(p50 < 5., "the rail derive after a {what} write: p50 {p50:.2} ms (budget 5 ms)");
     }
+    std::mem::forget(cx);
+}
+
+/// #EDE-354: keystrokes into the Assistant WIDGET's composer on a real
+/// account's store (`LOGS_REAL_DB` / `LOGS_REAL_DATA` / `LOGS_REAL_ACCOUNT`
+/// as [`real_data_bench`]; `LOGS_REAL_DEVICE` = this machine's device id):
+/// each key's dispatch + frame, and which spans it ran. Every
+/// `LOGS_REAL_TOUCH` keys (default 10) the data dir's `runs.json` is
+/// rewritten (the daemon's run registry writes, every run's start, end and
+/// heartbeat).
+#[test]
+#[ignore = "a release bench on a real store: run with --ignored --nocapture"]
+fn real_widget_typing() {
+    use gpui::{point, Keystroke, Modifiers, PlatformInput};
+    let (Some(db), Some(data), Some(account)) = (std::env::var_os("LOGS_REAL_DB"), std::env::var_os("LOGS_REAL_DATA"), std::env::var("LOGS_REAL_ACCOUNT").ok()) else {
+        eprintln!("[real] LOGS_REAL_DB / LOGS_REAL_DATA / LOGS_REAL_ACCOUNT unset: skipped");
+        return;
+    };
+    let db = std::path::PathBuf::from(db);
+    let data = std::path::PathBuf::from(data);
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    crate::assistant_fab::dev_open_for_test(true);
+    crate::onboarding::skip_for_test(true);
+    crate::local_desktops::plain_for_test(true);
+    let mut cx = headless();
+    let (_changes, rx) = flume::unbounded::<(String, Vec<String>)>();
+    cx.update(|cx| {
+        crate::init(cx);
+        cx.set_global(crate::AuthContext { auth: api::AuthStore::load(data.clone()), client: std::sync::Arc::new(api::AuthClient::new()), data_dir: data.clone() });
+        if let Ok(device) = std::env::var("LOGS_REAL_DEVICE") {
+            crate::queries::set_own_device_id_for_test(&device, cx);
+        }
+        let store = sync::Store::open(cx, None, None);
+        cx.set_global(store);
+        sync::Store::global(cx).clone().connect_local(&account, &db, rx, cx).expect("the store hydrates");
+    });
+    wait_hydrated(&mut cx);
+    let handle = cx
+        .open_window(size(px(1600.), px(1000.)), |window: &mut Window, cx| {
+            let shell = cx.new(|cx| crate::Shell::new(0, window, cx));
+            cx.new(|cx| gpui_component::Root::new(shell, window, cx))
+        })
+        .expect("a headless window");
+    let window: AnyWindowHandle = handle.into();
+    cx.update_window(window, |_, window, _| window.activate_window()).unwrap();
+    for _ in 0..40 {
+        frame(window, &mut cx);
+        cx.advance_clock(Duration::from_millis(50));
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let shot = |cx: &mut HeadlessAppContext, name: &str| {
+        if let Some(dir) = std::env::var_os("LOGS_REAL_SHOTS") {
+            cx.capture_screenshot(window).expect("the frame").save(std::path::Path::new(&dir).join(name)).expect("the PNG");
+        }
+    };
+    shot(&mut cx, "real-open.png");
+    let field = point(px(1300.), px(866.));
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: field, pressed_button: None, modifiers: Modifiers::default() }), cx);
+        window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: field, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+        window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: field, modifiers: Modifiers::default(), click_count: 1 }), cx);
+    })
+    .unwrap();
+    for _ in 0..10 {
+        cx.run_until_parked();
+        frame(window, &mut cx);
+    }
+    let focused = cx.update_window(window, |_, window, cx| window.focused(cx).is_some()).unwrap();
+    println!("[real] widget composer focused: {focused}");
+    let touch_every: usize = std::env::var("LOGS_REAL_TOUCH").ok().and_then(|n| n.parse().ok()).unwrap_or(10);
+    let runs = data.join("runs.json");
+    let keys: usize = std::env::var("LOGS_REAL_KEYS").ok().and_then(|n| n.parse().ok()).unwrap_or(60);
+    spans.reset();
+    let (mut plain, mut touched) = (Vec::new(), Vec::new());
+    for k in 0..keys {
+        let touch = touch_every > 0 && k % touch_every == touch_every - 1 && runs.exists();
+        if touch {
+            // The daemon's write: same records, a new mtime (and size).
+            let mut text = std::fs::read_to_string(&runs).unwrap();
+            text.push(if k % 2 == 0 { ' ' } else { '\n' });
+            std::fs::write(&runs, text).unwrap();
+        }
+        let key = ["a", "b", "c", "d", "e", "space"][k % 6];
+        let started = Instant::now();
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        frame(window, &mut cx);
+        let ms = started.elapsed().as_secs_f64() * 1e3;
+        if touch { touched.push(ms) } else { plain.push(ms) }
+        cx.advance_clock(Duration::from_millis(60));
+        cx.run_until_parked();
+    }
+    println!("[real] widget key → frame: {}", Stats(plain));
+    println!("[real] widget key → frame, runs.json just written: {}", Stats(touched));
+    println!("[real] widget typing spans (self): {}", spans.top(20));
+    println!("[real] widget typing spans: {}", spans.watched(&["render(", "composer.", "dock.", "steer.", "cards.", "eui."]));
+    shot(&mut cx, "real-typed.png");
     std::mem::forget(cx);
 }

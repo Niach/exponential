@@ -91,6 +91,9 @@ pub enum Asker {
     Grant(Token),
     /// The secrets service the compositor runs (its approval).
     Secrets,
+    /// #EXP-2804: the compositor's own per-run screen question, for the
+    /// connection that asked ([`crate::screen_run`]).
+    ScreenRun(u64),
 }
 
 /// The portal's helper name ([`crate::helpers::session_specs`]).
@@ -214,6 +217,9 @@ pub struct Prompts {
     /// #EDE-322 (read): when the display ended each asker's prompts
     /// ([`DISPLAY_BACKOFF`]).
     pub display_ends: Vec<(Asker, Instant)>,
+    /// #EDE-322 (read 3): a `reload_config` refused while a press prompt
+    /// was open; it runs once none is ([`Ede::reload_when_answered`]).
+    pub reload_pending: bool,
 }
 
 /// Where a sealed prompt is on the person's screens: its surface, its
@@ -355,6 +361,8 @@ impl Ede {
                     });
                 root || portal || unit_portal
             }
+            // #EXP-2804: the compositor's own question alone.
+            SealedPrompt::ScreenRun => false,
         }
     }
 
@@ -415,12 +423,17 @@ impl Ede {
             if let Some(status) = status {
                 tracing::info!(%status, prompt = open.prompt.mode(), "a sealed prompt ended");
             }
-            // Read: it ended by itself: the person's answer.
-            if !open.killed && status.is_some() {
+            // Read: it ended by itself with the person's answer (read 3:
+            // not a refusal to start, a failure, a crash or a signal).
+            if !open.killed && status.is_some_and(|s| ede_protocol::prompt::persons_answer(s.code())) {
                 self.prompts.answered(&open.asker);
             }
             // Rule 4: both are press prompts; anything but a yes (exit 0).
-            self.prompts.ended(open.asker.clone(), status.is_some_and(|s| s.success()), Instant::now());
+            // #EXP-2804: the screen-use question reports its own end
+            // (only the person's no pauses the seat; `crate::screen_run`).
+            if !matches!(open.asker, Asker::ScreenRun(_)) {
+                self.prompts.ended(open.asker.clone(), status.is_some_and(|s| s.success()), Instant::now());
+            }
             open.child = None;
             let (client, grant) = (open.client.take(), open.grant.take());
             self.end_sealed_prompt(open.conn, grant.as_ref(), client);
@@ -511,6 +524,11 @@ impl Ede {
         }
         self.arm.disarm();
         self.render_hint = true;
+        // #EXP-2804: the screen-use question ends as the display's, not the
+        // person's no nor the asker's silence (no backoff).
+        if let Some(p) = self.screen_run.open.as_mut().filter(|p| p.ended.is_none()) {
+            p.ended = Some(crate::screen_run::DISPLAY_CHANGED);
+        }
         let closed = self.close_prompts(false, true);
         tracing::warn!(closed, "ended: the display changed: the press prompts that were open ended unanswered, the typed ones are no longer armed");
     }
@@ -578,6 +596,20 @@ impl Ede {
         self.sealed_prompts_tick();
         self.secret_prompt_tick();
         closed
+    }
+
+    /// #EDE-322 (read 3): the `reload_config` a press prompt refused, once
+    /// none is open. Called from the second's timer after the prompts'
+    /// ticks, never from inside an output change (a closed prompt's tick
+    /// runs there, and the reload changes the outputs again).
+    pub fn reload_when_answered(&mut self) {
+        if !self.prompts.reload_pending || self.sealed_prompt_kind() == Some(crate::virtual_input::Prompt::Press) {
+            return;
+        }
+        match self.reload_config() {
+            Ok(()) => tracing::info!("the config reload a sealed prompt held back ran"),
+            Err(e) => tracing::warn!("the config reload a sealed prompt held back failed: {e}"),
+        }
     }
 
     /// #EDE-323: the sealed prompt that is up, by what answers it: a press

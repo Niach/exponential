@@ -28,6 +28,8 @@
 //! No surface = nothing is painted: a keyframe would put the ARC on its A2UI
 //! app screen (amendments 4).
 
+pub mod review;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
@@ -35,7 +37,7 @@ use std::path::{Path, PathBuf};
 use arc_core::bridge::Surface;
 use arc_proto::local;
 use eui_core::surface::OutEvent;
-use eui_micro::assets::Assets;
+use eui_micro::assets::{Assets, FIRST_ICONS};
 use eui_micro::{MicroSurface, ScreenSpec, Tap};
 
 /// One ARC's screen state.
@@ -75,6 +77,10 @@ struct Kept {
     /// come before the first one of a session. `None` = it reported none.
     #[serde(skip_serializing_if = "Option::is_none")]
     screen: Option<KeptScreen>,
+    /// How many icons it said it has then (amendments 22). `None` = the
+    /// first pack's: a newer icon goes out as its stand-in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    icons: Option<u16>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -157,7 +163,19 @@ impl Display {
 
     fn screen_for(surface: &Surface) -> Result<MicroSurface, String> {
         let mut micro = MicroSurface::new(Assets::embedded());
-        let tree = serde_json::from_value(surface.root.clone()).map_err(|e| format!("surface.root: {e}"))?;
+        // A bare Text or Heading as the root is laid out at its own width
+        // and lands at the screen's left edge, cut off by the round glass:
+        // it goes into a Stack, so it wraps inside the safe area, centred.
+        let root = match surface.root.get("component").and_then(serde_json::Value::as_str) {
+            Some("Text" | "Heading") => serde_json::json!({
+                "id": "arc-root",
+                "component": "Stack",
+                "props": { "align": "center", "justify": "center" },
+                "children": [surface.root.clone()],
+            }),
+            _ => surface.root.clone(),
+        };
+        let tree = serde_json::from_value(root).map_err(|e| format!("surface.root: {e}"))?;
         let outcome = micro.surface_mut().set_nested(tree);
         if !outcome.issues.is_empty() {
             log::debug!("arc: surface issues: {:?}", outcome.issues);
@@ -178,6 +196,17 @@ impl Display {
         Self::screen_for(surface).map(|_| ())
     }
 
+    /// [`Self::check`] for what an agent draws: also whether it looks as meant
+    /// on the round ARC ([`review::problems`]).
+    pub fn check_drawing(surface: &Surface) -> Result<(), String> {
+        surface.check()?;
+        let problems = review::problems(surface)?;
+        if problems.is_empty() {
+            return Ok(());
+        }
+        Err(format!("Nothing was shown. {}", problems.join(" ")))
+    }
+
     fn next_id(&mut self) -> u32 {
         self.last_id = self.last_id.wrapping_add(1).max(1);
         self.last_id
@@ -186,7 +215,8 @@ impl Display {
     /// The latest show is over on every ARC.
     fn over(&mut self) {
         self.screens.clear();
-        self.kept.retain(|_, k| k.asks || k.screen.is_some());
+        self.kept
+            .retain(|_, k| k.asks || k.screen.is_some() || k.icons.is_some());
         for k in self.kept.values_mut() {
             k.ids.clear();
             k.closed = false;
@@ -221,10 +251,17 @@ impl Display {
         self.keyframe(arc)
     }
 
-    /// LOCAL `display.refresh {input?, w?, h?, round?}`: the keyframe, laid
-    /// out for `screen` (`None` = 466 × 466 round); empty = answer with
+    /// LOCAL `display.refresh {input?, w?, h?, round?, icons?}`: the keyframe,
+    /// laid out for `screen` (`None` = 466 × 466 round) and drawn with the
+    /// first `icons` icons (`None` = the first pack's); empty = answer with
     /// `display.clear`.
-    pub fn refresh(&mut self, arc: [u8; 32], input: Option<u32>, screen: Option<local::Screen>) -> Vec<Vec<u8>> {
+    pub fn refresh(
+        &mut self,
+        arc: [u8; 32],
+        input: Option<u32>,
+        screen: Option<local::Screen>,
+        icons: Option<u16>,
+    ) -> Vec<Vec<u8>> {
         let takes = input.is_some_and(|n| n >= 1);
         if takes {
             self.input.insert(arc);
@@ -238,10 +275,14 @@ impl Display {
             round: s.round,
         });
         let known = self.kept.get(&key);
-        if known.is_some_and(|k| k.asks) != takes || known.and_then(|k| k.screen) != screen {
+        if known.is_some_and(|k| k.asks) != takes
+            || known.and_then(|k| k.screen) != screen
+            || known.and_then(|k| k.icons) != icons
+        {
             let kept = self.kept.entry(key).or_default();
             kept.asks = takes;
             kept.screen = screen;
+            kept.icons = icons;
             self.persist_kept();
         }
         self.keyframe(arc)
@@ -285,9 +326,11 @@ impl Display {
         let id = self.kept.get(&key).and_then(|k| k.ids.last().copied());
         let input = id.filter(|_| self.input.contains(&arc)).and_then(NonZeroU32::new);
         let spec = self.kept.get(&key).map_or(ScreenSpec::DEFAULT, Kept::spec);
+        let icons = self.kept.get(&key).and_then(|k| k.icons).unwrap_or(FIRST_ICONS);
         let t = self.t_ms();
         let screen = self.screens.get_mut(&arc).expect("just set");
         screen.micro.set_screen(spec);
+        screen.micro.set_icons(icons);
         screen.micro.set_input(input);
         screen.shown = true;
         screen.micro.reset();
@@ -602,7 +645,7 @@ mod tests {
         let mut d = Display::new(None);
         d.show(sample(), &[]).unwrap();
         assert!(!d.established(arc).is_empty(), "an older ARC does not ask");
-        assert!(!d.refresh(arc, Some(1), None).is_empty());
+        assert!(!d.refresh(arc, Some(1), None, None).is_empty());
         assert!(d.input.contains(&arc));
         assert!(d.established(arc).is_empty());
         assert!(!d.input.contains(&arc), "it has to say so in every session");
@@ -610,7 +653,7 @@ mod tests {
         assert!(!d.show(sample(), &[arc]).unwrap()[0].1.is_empty());
         assert!(d.established(arc).is_empty());
         // Older firmware again: it stops saying so.
-        assert!(!d.refresh(arc, None, None).is_empty());
+        assert!(!d.refresh(arc, None, None, None).is_empty());
         assert!(!d.established(arc).is_empty());
     }
 
@@ -711,8 +754,8 @@ mod tests {
             let mut d = Display::new(None);
             d.last_id = 41;
             let mut out = d.show(buttons.clone(), &[arc]).unwrap().remove(0).1;
-            out.extend(d.refresh(arc, Some(1), screen));
-            out.extend(d.refresh(arc, None, screen));
+            out.extend(d.refresh(arc, Some(1), screen, None));
+            out.extend(d.refresh(arc, None, screen, None));
             out.iter().map(hex::encode).collect::<Vec<_>>()
         };
         let plain = frames(None);
@@ -742,12 +785,16 @@ mod tests {
         let id = d.kept[&hex(&arc)].ids.clone();
 
         // The same surface, its counter running on.
-        let key = d.refresh(arc, Some(1), Some(RECT));
+        let key = d.refresh(arc, Some(1), Some(RECT), None);
         assert_eq!(extent(&key), (368, 448));
         assert_eq!(number(&key), number(&shown[0].1) + 1);
         assert_eq!(d.last_frame(&arc), number(&key));
         assert_eq!(d.kept[&hex(&arc)].ids, id);
-        assert_eq!(extent(&d.refresh([1; 32], Some(1), None)), (466, 466), "only that ARC");
+        assert_eq!(
+            extent(&d.refresh([1; 32], Some(1), None, None)),
+            (466, 466),
+            "only that ARC"
+        );
 
         // A later session, and a later arcd: a show comes before the refresh.
         d.away(&arc);
@@ -759,8 +806,46 @@ mod tests {
         assert_eq!(extent(&d.show(sample(), &[arc]).unwrap()[0].1), (368, 448));
 
         // The latest refresh counts: none reported = 466 round again.
-        assert_eq!(extent(&d.refresh(arc, Some(1), None)), (466, 466));
+        assert_eq!(extent(&d.refresh(arc, Some(1), None, None)), (466, 466));
         assert_eq!(extent(&start().keyframe(arc)), (466, 466));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Amendments 22: an ARC gets a newer icon only once it says it has it,
+    /// its stand-in until then; kept across restarts.
+    #[test]
+    fn an_arc_gets_the_icons_it_has() {
+        let dir = std::env::temp_dir().join(format!("arc-display-icons-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let start = || Display::new(Some(dir.join("surface.json")));
+        let icon = |key: &[Vec<u8>]| {
+            key.iter()
+                .flat_map(|m| eui_micro::wire::decode(m).unwrap().patches)
+                .flat_map(|p| p.ops)
+                .find_map(|op| match op {
+                    eui_micro::wire::WireOp::Draw(eui_micro::display::Op::Icon { icon, .. }) => Some(icon),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let assets = Assets::embedded();
+        let (own, stand_in) = (assets.icon_id("bus").unwrap(), assets.icon_id("map-pin").unwrap());
+        assert!(own >= FIRST_ICONS && stand_in < FIRST_ICONS);
+        let surface: Surface = serde_json::from_value(json!({
+            "version": "1.0",
+            "root": {"id": "i", "component": "Icon", "props": {"name": "bus"}}
+        }))
+        .unwrap();
+        let arc = [7u8; 32];
+        let mut d = start();
+        assert_eq!(icon(&d.show(surface.clone(), &[arc]).unwrap()[0].1), stand_in);
+        assert_eq!(icon(&d.refresh(arc, Some(1), None, None)), stand_in);
+        let all = assets.icons.len() as u16;
+        assert_eq!(icon(&d.refresh(arc, Some(1), None, Some(all))), own);
+        let mut d = start();
+        assert_eq!(icon(&d.show(surface, &[arc]).unwrap()[0].1), own);
+        // Older firmware again.
+        assert_eq!(icon(&d.refresh(arc, Some(1), None, None)), stand_in);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

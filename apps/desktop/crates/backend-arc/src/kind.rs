@@ -12,6 +12,8 @@ use enet_core::{NetConfig, Node, RelayChoice};
 use runner_core::backends::{Entry, Kind, Worker, EXIT_OK, EXIT_RESTART};
 use serde_json::{json, Value};
 
+use device_registry::Answer;
+
 use crate::pair::{pair, qr, Progress};
 use crate::session::hex;
 use crate::store::Store;
@@ -170,6 +172,27 @@ impl Settings {
 /// Pairs a new runner identity under `data_dir`; prints the QR code and the
 /// pairing code to stderr. Returns the entry's config.
 pub fn add(data_dir: &Path, a: &AddArgs) -> Result<Value, String> {
+    let (config, _) = pair_new(data_dir, a, std::future::pending(), |progress| match progress {
+        Progress::Waiting(w) => {
+            eprintln!("{}", qr(&w.link));
+            eprintln!("Connect this computer in the ARC app: scan the code above, or paste this one.\n");
+            eprintln!("  {}\n", w.ticket);
+            eprintln!("Waiting for the phone…");
+        }
+        Progress::Scanned { phone } => eprintln!("{phone} scanned the code."),
+        Progress::Compare { code, same } => {
+            std::thread::spawn(move || same.send(ask_same(&code)));
+        }
+    })?;
+    let of = |key: &str| config[key].as_str().unwrap_or_default().to_string();
+    eprintln!("Paired with the user {}… as `{}`.", &of("user")[..8], of("name"));
+    Ok(config)
+}
+
+/// Pairs a new runner identity under `data_dir` and keeps who should answer
+/// ([`crate::answers`]). `on_progress` hears what the screen must show;
+/// `stop` ends the wait. Returns the entry's config and the phone's answer.
+pub fn pair_new(data_dir: &Path, a: &AddArgs, stop: impl std::future::Future<Output = ()>, on_progress: impl FnMut(Progress)) -> Result<(Value, Answer), String> {
     let mut seed = [0u8; 32];
     getrandom::fill(&mut seed).map_err(|e| e.to_string())?;
     let device = hex(&arc_proto::identity::ed25519_pk(&seed));
@@ -189,41 +212,26 @@ pub fn add(data_dir: &Path, a: &AddArgs) -> Result<Value, String> {
         if !a.local {
             let _ = node.online(Duration::from_secs(10)).await;
         }
-        let paired = pair(node.clone(), seed, &a.name, a.timeout, |progress| {
-            match progress {
-                Progress::Waiting(w) => {
-                    eprintln!("{}", qr(&w.link));
-                    eprintln!("Connect this computer in the ARC app: scan the code above, or paste this one.\n");
-                    eprintln!("  {}\n", w.ticket);
-                    eprintln!("Waiting for the phone…");
-                }
-                Progress::Scanned { phone } => eprintln!("{phone} scanned the code."),
-                Progress::Compare { code, same } => {
-                    std::thread::spawn(move || same.send(ask_same(&code)));
-                }
-            }
-        })
-        .await;
+        let paired = tokio::select! {
+            paired = pair(node.clone(), seed, &a.name, a.timeout, on_progress) => paired.map_err(|e| e.to_string()),
+            () = stop => Err("stopped".into()),
+        };
         let _ = node.shutdown().await;
-        paired.map(|p| p.paired).map_err(|e| e.to_string())
+        paired
     });
-    let paired = match result {
+    let saved = result.and_then(|p| {
+        store.save_paired(&p.paired).map_err(|e| format!("save the pairing: {e}"))?;
+        crate::answers::from_pairing(&store, p.answer.byte()).map_err(|e| format!("save who answers: {e}"))?;
+        Ok((p.paired, p.answer))
+    });
+    let (paired, answer) = match saved {
         Ok(p) => p,
         Err(e) => {
             let _ = store.remove();
             return Err(e);
         }
     };
-    store
-        .save_paired(&paired)
-        .map_err(|e| format!("save the pairing: {e}"))?;
-    eprintln!(
-        "Paired with the user {}… as `{}` (caps: {}).",
-        &hex(&paired.cert.user.0)[..8],
-        paired.cert.name,
-        paired.cert.caps.names().join(", ")
-    );
-    Ok(json!({
+    let config = json!({
         "device": device,
         "user": hex(&paired.cert.user.0),
         "name": paired.cert.name,
@@ -232,7 +240,8 @@ pub fn add(data_dir: &Path, a: &AddArgs) -> Result<Value, String> {
         "language": a.language,
         "speech": a.speech,
         "local": a.local,
-    }))
+    });
+    Ok((config, answer))
 }
 
 /// Asks at the terminal whether the phone shows `code` too (stdin may be a
@@ -320,6 +329,14 @@ impl Kind for ArcKind {
         })
     }
 
+    /// The same phone paired again: the phone holds the new pairing, so it
+    /// replaces the old one, with the old one's agent, voices and who
+    /// answers (#ARC-72).
+    fn configured_again(&self, data_dir: &Path, old: &Entry, new: &Entry) -> bool {
+        keep_settings(data_dir, old, new);
+        true
+    }
+
     fn removed(&self, entry: &Entry, data_dir: &Path) {
         if let Ok(s) = Settings::of(entry, data_dir) {
             if let Err(e) = s.store.remove() {
@@ -327,6 +344,44 @@ impl Kind for ArcKind {
             }
         }
     }
+}
+
+/// What a pairing's store keeps when the same phone pairs again: the
+/// agent, who answers, the user's voices and the task list. The identity,
+/// certificate, device list and screen belong to the old pairing.
+pub const KEPT_ON_REPAIR: [&str; 4] = [crate::accounts::FILE, crate::answers::FILE, "voices", "modules.json"];
+
+/// The phone of `old` paired again as `new`: [`KEPT_ON_REPAIR`] goes on with
+/// the new pairing (#ARC-72). Best effort.
+pub fn keep_settings(data_dir: &Path, old: &Entry, new: &Entry) {
+    let (Ok(old), Ok(new)) = (Settings::of(old, data_dir), Settings::of(new, data_dir)) else {
+        return;
+    };
+    if old.store == new.store {
+        return;
+    }
+    for name in KEPT_ON_REPAIR {
+        if let Err(e) = copy_all(&old.store.file(name), &new.store.file(name)) {
+            log::warn!("arc: keep {name} for the new pairing: {e}");
+        }
+    }
+}
+
+/// Nothing when `from` isn't there. Copies keep their mode.
+fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
+    if from.is_dir() {
+        std::fs::create_dir_all(to)?;
+        for entry in std::fs::read_dir(from)? {
+            let entry = entry?;
+            copy_all(&entry.path(), &to.join(entry.file_name()))?;
+        }
+    } else if from.is_file() {
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::copy(from, to)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn unhex32(s: &str) -> [u8; 32] {

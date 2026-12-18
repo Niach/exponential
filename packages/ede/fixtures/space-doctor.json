@@ -1,0 +1,270 @@
+{
+  "$comment": "#EDE-340: what Exponential Desktop's doctor (`exponential-compositor doctor`, and `--json` for Settings › About) says about agent spaces. An agent space is a separate desktop for agents, never a security barrier: the `Agent spaces` row says so in every state, and no text calls a space isolated, protected, contained or sandboxed. The `Space guard` row reads ok only while nothing it can refuse is left open; each open part is a warning row of its own (`Space guard: windows`, `Space guard: X display`, `Space guard: signals`). `guardCases`: `state` = the lines of the running session's guard state file (null = no session), `rows` = the doctor's rows in order; {always}, {wayland}, {signals} in a detail stand for `refuses`. Replayed by ede-compositor src/doctor.rs.",
+  "refuses": {
+    "always": "sound and camera devices, /dev/input, /dev/uinput, HID raw and USB traffic, writes to rfkill, I2C and raw USB; the system bus, your session bus, user manager and eDE's sockets, PID 1 and logind for root, wpa_supplicant, VPN daemons, docker, libvirt and lxd; your sound servers",
+    "wayland": "your Wayland socket (also through a snap's link to it)",
+    "x": "your X display: a space's programs are not given it and are refused it from inside the space, for spaces started from now on (close any space open during the update; a space uses its own)",
+    "signals": "signals to your apps (a program there ends only the space's own)"
+  },
+  "spaces": [
+    {
+      "name": "Agent spaces",
+      "level": "ok",
+      "detail": "a separate desktop for agents, not a security barrier; systemd 255: a slice per space; 8 spaces at most ([spaces] in compositor.toml)"
+    },
+    {
+      "name": "Agent spaces",
+      "level": "warn",
+      "detail": "a separate desktop for agents, not a security barrier; systemd 249 is older than 252: what an agent space starts runs in your login session, without limits (needs a systemd user manager from 252 on, with systemd-run and busctl)"
+    }
+  ],
+  "guardCases": [
+    {
+      "name": "nothing it can refuse is open",
+      "state": [
+        "guard required",
+        "probe ok",
+        "user-manager yes",
+        "polkit ok",
+        "wayland closed",
+        "signals closed"
+      ],
+      "rows": [
+        {
+          "name": "Space guard",
+          "level": "ok",
+          "detail": "on, not a security barrier; refused for ordinary programs in an agent space: {always}; {wayland}; {x}; {signals}"
+        }
+      ]
+    },
+    {
+      "name": "the kernel gives it no way to refuse signals",
+      "state": [
+        "guard required",
+        "probe ok",
+        "user-manager yes",
+        "polkit ok",
+        "wayland closed",
+        "signals open this kernel runs no BPF LSM programs"
+      ],
+      "rows": [
+        {
+          "name": "Space guard",
+          "level": "warn",
+          "detail": "partly on, not a security barrier; refused for ordinary programs in an agent space: {always}; {wayland}; {x}"
+        },
+        {
+          "name": "Space guard: signals",
+          "level": "warn",
+          "detail": "programs in an agent space can end your apps (this kernel runs no BPF LSM programs)"
+        }
+      ]
+    },
+    {
+      "name": "signals still asked",
+      "state": [
+        "guard required",
+        "probe ok",
+        "user-manager yes",
+        "polkit ok",
+        "wayland closed",
+        "signals pending"
+      ],
+      "rows": [
+        {
+          "name": "Space guard",
+          "level": "warn",
+          "detail": "partly on, not a security barrier; refused for ordinary programs in an agent space: {always}; {wayland}; {x}"
+        },
+        {
+          "name": "Space guard: signals",
+          "level": "warn",
+          "detail": "this session is still asking it"
+        }
+      ]
+    },
+    {
+      "name": "an older guard",
+      "state": [
+        "guard required",
+        "probe ok",
+        "user-manager yes",
+        "polkit ok",
+        "wayland open",
+        "signals open the running space guard is an older one"
+      ],
+      "rows": [
+        {
+          "name": "Space guard",
+          "level": "warn",
+          "detail": "partly on, not a security barrier; refused for ordinary programs in an agent space: {always}"
+        },
+        {
+          "name": "Space guard: windows",
+          "level": "warn",
+          "detail": "programs in an agent space can open their windows on your desk (the running guard is an older one: update Exponential Desktop, then sign in again)"
+        },
+        {
+          "name": "Space guard: X display",
+          "level": "warn",
+          "detail": "programs in an agent space can reach your X display (the running guard is an older one: update Exponential Desktop, then sign in again)"
+        },
+        {
+          "name": "Space guard: signals",
+          "level": "warn",
+          "detail": "programs in an agent space can end your apps (the running space guard is an older one)"
+        }
+      ]
+    },
+    {
+      "name": "the state file of an older compositor",
+      "state": [
+        "guard required",
+        "probe ok",
+        "user-manager yes",
+        "polkit ok"
+      ],
+      "rows": [
+        {
+          "name": "Space guard",
+          "level": "warn",
+          "detail": "partly on, not a security barrier; refused for ordinary programs in an agent space: {always}"
+        },
+        {
+          "name": "Space guard: windows",
+          "level": "warn",
+          "detail": "programs in an agent space can open their windows on your desk (the running guard is an older one: update Exponential Desktop, then sign in again)"
+        },
+        {
+          "name": "Space guard: X display",
+          "level": "warn",
+          "detail": "programs in an agent space can reach your X display (the running guard is an older one: update Exponential Desktop, then sign in again)"
+        },
+        {
+          "name": "Space guard: signals",
+          "level": "warn",
+          "detail": "programs in an agent space can end your apps"
+        }
+      ]
+    },
+    {
+      "name": "polkit does not refuse a space",
+      "state": [
+        "guard required",
+        "probe ok",
+        "user-manager yes",
+        "polkit polkit authorizes a space's programs",
+        "wayland closed",
+        "signals closed"
+      ],
+      "rows": [
+        {
+          "name": "Space guard",
+          "level": "warn",
+          "detail": "polkit authorizes a space's programs: programs in an agent space may get polkit's yes without a prompt"
+        }
+      ]
+    },
+    {
+      "name": "polkit still asked",
+      "state": [
+        "guard required",
+        "probe ok",
+        "user-manager yes",
+        "polkit pending",
+        "wayland closed",
+        "signals closed"
+      ],
+      "rows": [
+        {
+          "name": "Space guard",
+          "level": "warn",
+          "detail": "this session is still asking polkit"
+        }
+      ]
+    },
+    {
+      "name": "the guard still asked",
+      "state": [
+        "guard required",
+        "probe pending",
+        "user-manager yes",
+        "polkit pending",
+        "wayland open",
+        "signals pending"
+      ],
+      "rows": [
+        {
+          "name": "Space guard",
+          "level": "warn",
+          "detail": "this session is still asking it"
+        }
+      ]
+    },
+    {
+      "name": "the guard does not answer",
+      "state": [
+        "guard required",
+        "probe the space guard: busy",
+        "user-manager yes",
+        "polkit pending",
+        "wayland open",
+        "signals pending"
+      ],
+      "rows": [
+        {
+          "name": "Space guard",
+          "level": "warn",
+          "detail": "the space guard: busy: nothing starts in an agent space until it answers"
+        }
+      ]
+    },
+    {
+      "name": "no user manager",
+      "state": [
+        "guard required",
+        "probe ok",
+        "user-manager no",
+        "polkit pending",
+        "wayland closed",
+        "signals pending"
+      ],
+      "rows": [
+        {
+          "name": "Space guard",
+          "level": "warn",
+          "detail": "no systemd user manager: nothing starts in an agent space"
+        }
+      ]
+    },
+    {
+      "name": "not installed",
+      "state": [
+        "guard absent",
+        "probe pending",
+        "user-manager yes",
+        "polkit pending",
+        "wayland open",
+        "signals pending"
+      ],
+      "rows": [
+        {
+          "name": "Space guard",
+          "level": "warn",
+          "detail": "not installed (exponential-space-guard.socket): programs in an agent space can use your microphone, camera, radio switches and input devices, end your apps, open their windows on your desk and reach your X display"
+        }
+      ]
+    },
+    {
+      "name": "no session",
+      "state": null,
+      "rows": [
+        {
+          "name": "Space guard",
+          "level": "warn",
+          "detail": "no Exponential Desktop session runs here: the guard is the session's to ask"
+        }
+      ]
+    }
+  ]
+}

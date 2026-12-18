@@ -1454,7 +1454,7 @@
       "id": "device-sandbox",
       "group": "coding",
       "title": "Device sandbox",
-      "blurb": "The sandbox for shared team devices (#EXP-2231, device-sandbox.json): under Sharing in a server's Device settings, the Sandbox switch with its badge and, while on, the allowed hosts (a refused entry says so inline); the badge every shared device wears (Sandboxed, Full access, Sandbox unavailable); a team owner's on-only switch; and the chip a sandboxed session's header shows.",
+      "blurb": "The sandbox for shared team devices (#EXP-2231, device-sandbox.json): under Sharing in a server's Device settings, the Sandbox switch with its badge and, while on, the allowed hosts (a refused entry says so inline); the badge every shared device wears (Sandboxed, Not sandboxed, Sandbox unavailable); a team owner's on-only switch; and the chip a sandboxed session's header shows.",
       "order": 106,
       "web": {
         "route": "/home?dev=device-sandbox",
@@ -9797,7 +9797,7 @@
       "id": "ede-panel",
       "group": "ede",
       "title": "Exponential Desktop · shell",
-      "blurb": "The IDE look (#EDE-42, #EDE-65): the ground (apps/ede/ui/ground.express, the rounded panel the focused window sits on; no left rail since #EDE-238, the start menu is the navigation) and Mint's taskbar along the whole bottom edge (taskbar.json: the Exponential start button, the chat button and the new-issue button bottom-left, icon-only grouped buttons with the sample windows, the applets, the bell and the clock) on the headless compositor's 1280×720 output.",
+      "blurb": "The IDE look (#EDE-42, #EDE-65): the ground (apps/ede/ui/ground.express, the rounded panel the focused window sits on; no left rail since #EDE-238, the start menu is the navigation) and Mint's taskbar along the whole bottom edge (taskbar.json: the Exponential start button and the + (#EDE-355: the New composer) bottom-left, icon-only grouped buttons with the sample windows, the applets, the bell and the clock) on the headless compositor's 1280×720 output.",
       "order": 1,
       "ede": {
         "size": "1280x720",
@@ -10105,7 +10105,7 @@
       "id": "ede-space-view",
       "group": "ede",
       "title": "Exponential Desktop · a pinned space view",
-      "blurb": "#EXP-2024: the pinned live view of an agent's space (apps/ede/ui/space-view.express): an on-demand top layer at the bottom right above the taskbar that never takes the keyboard, sized by the display (640 or a third of its width, the space's aspect), the session's title with the size and the close button over the space as the shell's capture loop pictures it (a sample picture in the golden; captures of the person's screen show it black, so the golden captures unredacted).",
+      "blurb": "#EXP-2024: the pinned live view of an agent's space (apps/ede/ui/space-view.express): an on-demand top layer at the bottom right above the taskbar that never takes the keyboard, sized by the display (640 or a third of its width, the space's aspect), the session's title with the full-screen and the close button over the space as the shell's capture loop pictures it (a sample picture in the golden; captures of the person's screen show it black, so the golden captures unredacted).",
       "order": 23,
       "ede": {
         "size": "1280x720",
@@ -10114,6 +10114,31 @@
         ],
         "env": {
           "EDE_SHELL_DEMO_SPACES": "view",
+          "EDE_SHELL_SHOT_UNREDACTED": "1"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-space-view-fullscreen",
+      "group": "ede",
+      "title": "Exponential Desktop · a space view full screen",
+      "blurb": "#EDE-353: the pinned space view after its full-screen button: an overlay layer on all four edges of the display, over the taskbar, the session's title with Exit full screen and Close over the space's picture fitted to the rest (Escape or the button bring it back to its corner; captures of the person's screen show it black, so the golden captures unredacted).",
+      "order": 31,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "space-view"
+        ],
+        "env": {
+          "EDE_SHELL_DEMO_SPACES": "fullscreen",
           "EDE_SHELL_SHOT_UNREDACTED": "1"
         },
         "settleMs": 2500

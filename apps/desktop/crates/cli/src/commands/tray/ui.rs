@@ -1,0 +1,145 @@
+//! The tray app's screens: a genUI package (`ui/package.json`, one template
+//! a screen) in the ARC design system (`ui/theme.json`), and the pictures in
+//! it. The app gets them from here as its first line, so an update of this
+//! binary changes the screens and the words together.
+//! `ui/samples.json` holds one state of each, for the tests and the pictures.
+
+use serde_json::Value;
+
+const PICTURES: &[(&str, &str)] = &[
+    ("device", include_str!("ui/device.svg")),
+    ("logo", include_str!("ui/logo.svg")),
+    ("openai", include_str!("ui/openai.svg")),
+    ("pip-asleep", include_str!("ui/pip-asleep.svg")),
+    ("pip-happy", include_str!("ui/pip-happy.svg")),
+    ("pip-idle", include_str!("ui/pip-idle.svg")),
+    ("pip-listening", include_str!("ui/pip-listening.svg")),
+];
+
+/// The package, ready to install: its theme and its pictures filled in.
+pub fn package() -> Value {
+    let mut package: Value = serde_json::from_str(include_str!("ui/package.json")).expect("ui/package.json");
+    package["theme"] = serde_json::from_str(include_str!("ui/theme.json")).expect("ui/theme.json");
+    fill(&mut package);
+    package
+}
+
+/// `asset:pip-happy` → that picture as a data URL, all through `value`.
+pub fn fill(value: &mut Value) {
+    match value {
+        Value::String(s) => {
+            let named = s.strip_prefix("asset:").and_then(|name| PICTURES.iter().find(|(picture, _)| *picture == name));
+            if let Some((_, svg)) = named {
+                *s = data_url(svg);
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(fill),
+        Value::Object(fields) => fields.values_mut().for_each(fill),
+        _ => {}
+    }
+}
+
+fn data_url(svg: &str) -> String {
+    let mut url = String::from("data:image/svg+xml,");
+    for byte in svg.bytes() {
+        match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => url.push(byte as char),
+            _ => url.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    url
+}
+
+/// How tall the popup is for `data` (the `tray` template): its window's size
+/// and place are set before the first frame.
+pub fn popup_height(data: &Value) -> f64 {
+    let on = |path: &str| data.pointer(path).and_then(Value::as_bool).unwrap_or(false);
+    let rows = |key: &str| -> f64 {
+        let rows = data[key].as_array().map(Vec::as_slice).unwrap_or_default();
+        let height = |row: &Value| if row["detail"].as_str().unwrap_or("").is_empty() { 46.0 } else { 56.0 };
+        // Its heading, the rows, the gap below.
+        19.0 + rows.iter().map(height).sum::<f64>() + 14.0
+    };
+    // The padding, the name, the gap and Settings.
+    let mut height = 108.0;
+    if on("/need/show") {
+        height += if on("/need/hasLine") { 152.0 } else { 126.0 };
+    }
+    if on("/noArc") {
+        height += 50.0;
+    }
+    for (shown, list) in [("/hasArcs", "arcs"), ("/hasPhones", "phones"), ("/hasOptions", "options"), ("/hasAccounts", "accounts")] {
+        if on(shown) {
+            height += rows(list);
+        }
+    }
+    height
+}
+
+/// The settings page's height.
+pub fn settings_height(data: &Value) -> f64 {
+    if data["paired"] == true { 450.0 } else { 358.0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    const TEXT: &str = concat!(include_str!("ui/package.json"), include_str!("ui/samples.json"));
+
+    #[test]
+    fn every_template_has_a_sample() {
+        let samples: Value = serde_json::from_str(include_str!("ui/samples.json")).unwrap();
+        let shown: BTreeSet<String> = samples.as_object().unwrap().values().map(|sample| sample["template"].as_str().unwrap().to_string()).collect();
+        let templates: BTreeSet<String> = package()["templates"].as_object().unwrap().keys().cloned().collect();
+        assert_eq!(shown, templates);
+    }
+
+    /// What the app does with it first: one wrong value and nothing shows.
+    #[test]
+    fn the_package_installs() {
+        let issues = eui_core::host::package::validate_package(&package(), &eui_core::host::package::supported_catalog_ids::<&str>(&[]));
+        assert!(issues.is_empty(), "{issues:?}");
+    }
+
+    #[test]
+    fn every_picture_is_there() {
+        for name in TEXT.split("asset:").skip(1).map(|rest| rest.split('"').next().unwrap()) {
+            assert!(PICTURES.iter().any(|(picture, _)| *picture == name), "ui/{name}.svg");
+        }
+    }
+
+    /// The words a newcomer never needs.
+    #[test]
+    fn no_technical_words() {
+        let text = format!("{TEXT}{}", include_str!("view.rs").split("mod tests").next().unwrap_or_default()).to_lowercase();
+        for word in ["certificate", "encrypt", "\"pairing", "daemon is", "backend is"] {
+            assert!(!text.contains(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn the_popup_is_as_tall_as_its_rows() {
+        let samples: Value = serde_json::from_str(include_str!("ui/samples.json")).unwrap();
+        let height = |name: &str| popup_height(&samples[name]["data"]);
+        assert!(height("tray-none") < height("tray") && height("tray") < height("tray-need"));
+    }
+
+    /// For the pictures (`crates/arc-tray/tests/screens.rs`).
+    #[test]
+    fn writes_the_samples() {
+        let Some(file) = std::env::var_os("ARC_TRAY_SAMPLES") else { return };
+        let mut samples: Value = serde_json::from_str(include_str!("ui/samples.json")).unwrap();
+        fill(&mut samples);
+        for sample in samples.as_object_mut().unwrap().values_mut() {
+            let height = match sample["template"].as_str().unwrap() {
+                "tray" => popup_height(&sample["data"]),
+                "settings" => settings_height(&sample["data"]),
+                _ => 600.0,
+            };
+            *sample = serde_json::json!({"schema": 1, "package": package(), "templateId": sample["template"], "data": sample["data"], "width": sample["width"], "height": height});
+        }
+        std::fs::write(file, samples.to_string()).unwrap();
+    }
+}

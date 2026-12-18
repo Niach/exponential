@@ -91,17 +91,10 @@ fn role(exe: &Path, name: &str) -> Command {
     command
 }
 
-/// `command` started. A copy written a moment ago can still be open for
-/// writing in another test's child, between its fork and its exec, and
-/// the kernel then refuses to run it (`ETXTBSY`): tried again a while.
+/// `command` started. Its copy never fails with `ETXTBSY`: a child wrote
+/// it ([`common::exec`]).
 fn spawn(command: &mut Command) -> std::process::Child {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        match command.spawn() {
-            Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
-            spawned => return spawned.unwrap(),
-        }
-    }
+    command.spawn().unwrap()
 }
 
 fn harness() -> Harness {
@@ -127,9 +120,7 @@ fn gated(h: &Harness, policy: PathBuf) -> mpsc::Receiver<StandIn> {
 fn copy_as(dir: &Path, name: &str, extra: &[u8]) -> PathBuf {
     std::fs::create_dir_all(dir).unwrap();
     let path = dir.join(name);
-    std::fs::copy(loader().map_or_else(|| std::env::current_exe().unwrap(), Path::to_path_buf), &path).unwrap();
-    std::fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(extra).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::copy_exec(&loader().map_or_else(|| std::env::current_exe().unwrap(), Path::to_path_buf), &path, extra);
     path
 }
 
@@ -317,7 +308,9 @@ fn role_ask() {
         r("open_services", client.open_services(vec![Capability::Ui]).map(|_| ()));
         r("mint_system", client.mint(SessionId::new("x").unwrap(), vec![Capability::System], None).map(|_| ()));
         r("mint_mixed", client.mint(SessionId::new("x").unwrap(), vec![Capability::Space, Capability::Capture], None).map(|_| ()));
-        let run = client.mint(SessionId::new("cu-run").unwrap(), vec![Capability::Capture, Capability::InputPerson, Capability::Ui], None);
+        // #EXP-2804: the person's hands only for a run they allowed.
+        r("mint_person", client.mint(SessionId::new("cu-run").unwrap(), vec![Capability::Capture, Capability::InputPerson, Capability::Ui], None).map(|_| ()));
+        let run = client.mint(SessionId::new("cu-run").unwrap(), vec![Capability::Capture, Capability::Ui], None);
         r("mint_run", run.as_ref().map(|_| ()).map_err(|e| Error::Protocol(e.to_string())));
         r("mint_space", client.mint(SessionId::new("cu-space").unwrap(), vec![Capability::Space], None).map(|_| ()));
         println!("\n@@ list_spaces {}", client.spaces().map_or_else(code, |s| s.len().to_string()));
@@ -665,7 +658,7 @@ fn computer_use_is_held_to_what_the_app_does() {
     let foreign_grant = h.ipc().mint(SessionId::new("someone").unwrap(), vec![Capability::Ui], None).unwrap().token;
     let app = copy_as(&dir.path().join("a"), "exp-desktop", b"");
     let cu = run(&h, &asks, &app, "cu", &[("EDE172_FOREIGN_SPACE", foreign_space.clone()), ("EDE172_FOREIGN_GRANT", foreign_grant.as_str().to_string())], Some((true, Duration::ZERO)));
-    for refused in ["lock", "logout", "set_output", "bindings", "subscribe", "launch_token", "open_services", "mint_system", "revoke_foreign", "screen_permission"] {
+    for refused in ["lock", "logout", "set_output", "bindings", "subscribe", "launch_token", "open_services", "mint_system", "mint_person", "revoke_foreign", "screen_permission"] {
         assert_eq!(said(&cu, refused), "Forbidden", "{refused}: {:?}", cu.lines);
     }
     assert_eq!(said(&cu, "mint_mixed"), "Invalid", "a space grant is [space] alone, for anyone");
@@ -889,8 +882,7 @@ fn the_component_is_root_as_the_compositors_helper_and_nobody_is_asked() {
     let dir = tempfile::tempdir().unwrap();
     let asks = gated(&h, dir.path().join("no-policy.toml"));
     let app = dir.path().join(ede_compositor::helpers::APP);
-    std::fs::copy(&python, &app).unwrap();
-    std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::copy_exec(&python, &app, b"");
     h.with(|ede| ede.start_helpers_with(vec![]));
     let kind = |said: &serde_json::Value| said["type"].as_str().unwrap_or_default().to_string();
     let by_hand = |env: Vec<(String, String)>| {

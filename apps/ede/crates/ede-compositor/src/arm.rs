@@ -296,6 +296,7 @@ impl Ede {
             let kind = match p.prompt {
                 ede_protocol::prompt::SealedPrompt::Consent => ArmedKind::Consent,
                 ede_protocol::prompt::SealedPrompt::Share => ArmedKind::Share,
+                ede_protocol::prompt::SealedPrompt::ScreenRun => ArmedKind::ScreenRun,
             };
             return Some((p.conn, kind));
         }

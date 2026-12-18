@@ -977,9 +977,7 @@ mod tests {
         // A stand-in that writes down its arguments, prints what the probe's
         // shell would, and exits as systemd-run would.
         let answer = |line: &str, code: u8| {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::write(&fake, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nprintf '{line}'\nexit {code}\n", dir.join("args").display())).unwrap();
-            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::spaces::write_exec(&fake, &format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nprintf '{line}'\nexit {code}\n", dir.join("args").display()));
             polkit_probe(&Units { systemd_run: fake.clone(), ..units() })
         };
         assert_eq!(answer("pkcheck=2\\n", 0), Ok(()));

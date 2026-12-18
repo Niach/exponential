@@ -86,7 +86,15 @@ where
 
     let mut elements = Vec::new();
     // The recovery screen (#EDE-16) sits above everything but the cursor.
-    elements.extend(state.arm_notice_elements(renderer, output, false).into_iter().map(OutputElements::Texture));
+    // The arm's line is the person's monitors' only (the reader on
+    // 3ad6ec339a4e): a capture (a screenshot, screen memory, a share)
+    // never tells an agent or a look-alike window that the person
+    // pressed Ctrl+Alt+Delete or what it armed. Its expiry runs anyway.
+    if redact {
+        state.arm_notice_check();
+    } else {
+        elements.extend(state.arm_notice_elements(renderer, output, false).into_iter().map(OutputElements::Texture));
+    }
     elements.extend(state.recovery_elements(renderer, output).into_iter().map(OutputElements::Texture));
     // #EDE-213: a sealed surface that came up takes a shown frame tooltip
     // away (it is drawn below every sealed layer in any case).
@@ -474,6 +482,9 @@ pub fn frame_done(state: &mut Ede, output: &Output, presented: bool) {
         layer.send_frame(output, now, Some(HIDDEN_FRAME_INTERVAL), |_, _| primary.clone());
     }
     state.lock_frame_done(output, now);
+    // #EDE-366: what holds the pointer follows the frame's state (a prompt
+    // that came up, a window that left fullscreen).
+    state.pointer_keep_refresh();
     state.desk.space.refresh();
     state.popups.cleanup();
     layer_map_for_output(output).cleanup();

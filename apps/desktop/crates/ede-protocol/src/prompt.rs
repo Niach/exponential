@@ -212,6 +212,9 @@ pub enum SealedPrompt {
     Consent,
     /// The portal's screen-share chooser.
     Share,
+    /// #EXP-2804: one agent run's use of the person's screen
+    /// ([`crate::Request::ConfirmScreenRun`]); only the compositor asks it.
+    ScreenRun,
 }
 
 impl SealedPrompt {
@@ -220,6 +223,78 @@ impl SealedPrompt {
         match self {
             SealedPrompt::Consent => "consent",
             SealedPrompt::Share => "share",
+            SealedPrompt::ScreenRun => "screen_run",
+        }
+    }
+}
+
+/// #EXP-2804: the per-run screen question the compositor puts to the
+/// person: the words are fixed here; only the run's label (`summary`, as
+/// the app names it, shown through the secret prompt's display rule) and
+/// the session's short id are the asker's.
+pub mod screen_run {
+    use serde::{Deserialize, Serialize};
+
+    pub const TITLE: &str = "Exponential wants to see and control your screen";
+    pub const ALLOW: &str = "Allow for this run";
+    pub const DENY: &str = "Don't allow";
+    /// How long the question waits for an answer.
+    pub const TIMEOUT_SECS: u64 = 120;
+    /// The label's longest shown form, in characters.
+    pub const SUMMARY_MAX: usize = 200;
+
+    /// What the compositor hands the prompt.
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    pub struct Question {
+        /// The run's label, as the app names it (raw: the prompt shows it
+        /// through the display rule).
+        pub summary: String,
+        /// The session's short id.
+        pub session: String,
+    }
+
+    /// The body, around the label as shown.
+    pub fn body(shown_summary: &str, session: &str) -> String {
+        format!("For one run only: \u{201c}{shown_summary}\u{201d} (as the app names it; session {session}). It otherwise works in its own agent space. Esc or Stop in the computer-use tray takes your screen back.")
+    }
+
+    /// A session id's short form (its first 8 characters).
+    pub fn short(session: &str) -> String {
+        session.chars().take(8).collect()
+    }
+
+    /// [`crate::Request::ConfirmScreenRun`]'s reply.
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    pub struct Answer {
+        pub allowed: bool,
+        /// Why not: `declined` (the person's no, or they took the screen
+        /// back from this run, or from this session within 30 s), `busy`
+        /// (the seat's pause after a no, or this asker's backoff after
+        /// questions that ended unanswered), `locked`, `unavailable`,
+        /// `timeout`, `display_changed` (its output changed under it:
+        /// nobody answered; ask again).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub reason: Option<String>,
+    }
+
+    impl Answer {
+        pub fn yes() -> Self {
+            Answer { allowed: true, reason: None }
+        }
+
+        pub fn no(reason: &str) -> Self {
+            Answer { allowed: false, reason: Some(reason.into()) }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn the_words_are_fixed_and_the_answer_round_trips() {
+            assert_eq!(super::body("Book a table", "ab12cd34"), "For one run only: \u{201c}Book a table\u{201d} (as the app names it; session ab12cd34). It otherwise works in its own agent space. Esc or Stop in the computer-use tray takes your screen back.");
+            assert_eq!(super::short("ab12cd34-5678"), "ab12cd34");
+            assert_eq!(serde_json::to_value(super::Answer::yes()).unwrap(), serde_json::json!({"allowed": true}));
+            assert_eq!(serde_json::to_value(super::Answer::no("timeout")).unwrap(), serde_json::json!({"allowed": false, "reason": "timeout"}));
         }
     }
 }
@@ -249,6 +324,18 @@ impl Consent {
     pub fn new(title: impl Into<String>, body: impl Into<String>) -> Self {
         Consent { title: title.into(), body: body.into(), allow: allow(), deny: deny() }
     }
+}
+
+/// The sealed prompt's exit status when the person said no (refused,
+/// shared nothing, declined; Escape is theirs too). 0 is their yes; every
+/// other code (1 = it failed or its asker went, 3 = it refused to start,
+/// 4 = an unreadable request) and a signal are no answer of theirs.
+pub const EXIT_DECLINED: i32 = 10;
+
+/// Whether a press prompt's exit `code` is the person's answer, yes or no
+/// (#EDE-322: only that ends its asker's run of display ends).
+pub fn persons_answer(code: Option<i32>) -> bool {
+    matches!(code, Some(0) | Some(EXIT_DECLINED))
 }
 
 /// Why the compositor ended a press prompt whose output changed under it

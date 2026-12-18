@@ -234,6 +234,62 @@ impl Builder<'_, '_> {
         self.style_default(index, &defaults);
     }
 
+    /// #EDE-358 Diff (docs/diff-graph-contract.md §1): ONE leaf the platform
+    /// paints from `diff_view::diff_model` (the header, then the body). Its
+    /// state reaches the painter resolved: `status` (an unknown one =
+    /// `modified`), `phase` (`ready`), `open` (true), `language` (the set
+    /// one, else from `path`). Its height = the root's hairlines (none
+    /// `flush`) + `headerHeight` + (a ready, open Diff) the header's hairline
+    /// + the body (`diff_view::diff_body_height`), unless the node style
+    /// sets a height or flex.
+    pub(crate) fn diff(&mut self, index: u32) {
+        let props = self.nodes[index as usize].props.clone();
+        let model = crate::diff_view::diff_model(props.get("patch"));
+        let status = crate::diff_view::diff_status_of(props.get("status"));
+        let phase = diff_phase_of(props.get("phase"));
+        let open = props.get("open").and_then(Value::as_bool).unwrap_or(true);
+        let flush = props.get("flush").and_then(Value::as_bool) == Some(true);
+        let language = crate::diff_view::diff_language(props.get("language"), props.get("path"));
+        let max_lines = props.get("maxLines").and_then(Value::as_f64);
+        {
+            let p = &mut self.nodes[index as usize].props;
+            p.insert("status".into(), json!(status));
+            p.insert("phase".into(), json!(phase));
+            p.insert("open".into(), json!(open));
+            p.insert("language".into(), json!(language));
+        }
+        let path = str_prop(&props, "path").unwrap_or("").to_string();
+        self.default_a11y(index, "label", json!(path));
+        let mut defaults = vec![("minWidth", json!(0))];
+        if !self.sized_by_style(index) {
+            let sm = (self.ctx.gap_px)("sm");
+            let body = (phase == "ready" && open).then(|| crate::diff_view::diff_body_height(model.rows.len(), max_lines, diff_note_height(sm), &crate::diff_view::DIFF_VIEW) as f32);
+            defaults.push(("height", json!(diff_height(body, if flush { 0.0 } else { self.ctx.hairline }, self.ctx.hairline))));
+        }
+        self.style_default(index, &defaults);
+    }
+
+    /// #EDE-358 Graph (docs/diff-graph-contract.md §2): ONE leaf the
+    /// platform paints from `graph::graph_layout`; `compact` resolved. Its
+    /// height = the layout's, unless the node style sets a height or flex.
+    pub(crate) fn graph(&mut self, index: u32) {
+        let props = self.nodes[index as usize].props.clone();
+        let compact = props.get("compact").and_then(Value::as_bool) == Some(true);
+        let layout = crate::graph::graph_layout(props.get("nodes"), props.get("edges"), props.get("orientation"), compact, &crate::graph::GRAPH);
+        {
+            let p = &mut self.nodes[index as usize].props;
+            p.insert("compact".into(), json!(compact));
+            p.insert("orientation".into(), json!(layout.orientation));
+        }
+        let label = self.string("graph");
+        self.default_a11y(index, "label", json!(label));
+        let mut defaults = vec![("minWidth", json!(0))];
+        if !self.sized_by_style(index) {
+            defaults.push(("height", json!(layout.height)));
+        }
+        self.style_default(index, &defaults);
+    }
+
     /// Chart: one leaf; `props.chart` carries the shared numbers.
     pub(crate) fn chart(&mut self, index: u32) {
         let props = self.nodes[index as usize].props.clone();
@@ -294,4 +350,28 @@ pub fn log_toolbar_height(compact: bool, control: f32, gap: f32) -> f32 {
 /// as the web's body is maxLines lines plus its padding.
 pub fn log_lines_height(toolbar: f32, gap: f32, max_lines: f32, body_inset: f32) -> f32 {
     toolbar + gap + max_lines * CODE_LINE_HEIGHT + 2.0 * body_inset
+}
+
+/// #EDE-358: a Diff `phase` (`ready` | `pending` | `done` | `failed`; anything
+/// else = `ready`).
+pub fn diff_phase_of(value: Option<&Value>) -> &'static str {
+    match value.and_then(Value::as_str) {
+        Some("pending") => "pending",
+        Some("done") => "done",
+        Some("failed") => "failed",
+        _ => "ready",
+    }
+}
+
+/// #EDE-358: the height of a Diff's one `note` line: the `note` recipe's
+/// paddingVertical (`$spacing.sm`) around `$type.lineHeight.xs` (16).
+pub fn diff_note_height(sm: f32) -> f64 {
+    (2.0 * sm + 16.0) as f64
+}
+
+/// #EDE-358: a Diff leaf's default height: its `border` (per edge; `flush`:
+/// 0), the header, then (`body` = a ready, open Diff's body) the header's
+/// `hairline` and the body.
+pub fn diff_height(body: Option<f32>, border: f32, hairline: f32) -> f32 {
+    2.0 * border + crate::diff_view::DIFF_VIEW.header_height as f32 + body.map_or(0.0, |b| hairline + b)
 }

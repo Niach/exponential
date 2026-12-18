@@ -242,6 +242,23 @@ describe(`writeShot: the empty eDE desktop`, () => {
     expect((await writeShot(`ede-panel`, `ede`, await desktop(), { force: true })).state).toBe(`updated`)
     expect((await writeShot(`ede-osd`, `ede`, await desktop())).state).toBe(`new`)
   })
+
+  // #EDE-298: nine goldens from the old theme were refused as "the empty
+  // desktop" although the shell drew them: the old golden differs from
+  // today's bare desktop everywhere.
+  test(`a drawn view over a golden from an older look stores; the empty desktop still does not`, async () => {
+    await writeShot(`ede-panel`, `ede`, await desktop())
+    const block = await sharp({ create: { width: 120, height: 120, channels: 3, background: { r: 120, g: 160, b: 220 } } })
+      .png()
+      .toBuffer()
+    const oldLook = await sharp({ create: { width: 400, height: 300, channels: 3, background: { r: 60, g: 30, b: 28 } } })
+      .composite([{ input: block, left: 40, top: 150 }])
+      .png()
+      .toBuffer()
+    await writeShot(`ede-chat`, `ede`, new Uint8Array(oldLook))
+    await expect(writeShot(`ede-chat`, `ede`, await desktop(), { force: true })).rejects.toThrow(/empty desktop/)
+    expect((await writeShot(`ede-chat`, `ede`, await drawn(40))).state).toBe(`updated`)
+  })
 })
 
 // #EDE-140: an eDE golden has a fixed clock, date, demo data and fonts, so it

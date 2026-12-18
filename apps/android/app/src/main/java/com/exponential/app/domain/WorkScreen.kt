@@ -37,7 +37,7 @@ object WorkScreen {
     object Space {
         const val VALUE = "space"
         const val LABEL = "Agent space"
-        const val ONLY = "Agent space only"
+        const val ONLY = "Agent space · separate desktop, not a barrier"
 
         /** Fixture key → constant, for the replay test. */
         val all: Map<String, String> = mapOf(

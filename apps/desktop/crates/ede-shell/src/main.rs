@@ -85,8 +85,9 @@
 //! `EDE_SHELL_DEMO=1` feeds fixed sample data (apps, windows) instead
 //! of the machine's, so a golden never depends on what is installed. Since
 //! #EDE-238 the sidebar is never drawn (the start menu's tree is the
-//! navigation); the taskbar holds the start, Assistant and new-issue
-//! buttons, `ede_launch {new: issue}` hands off (`exponential://new-issue`);
+//! navigation); the taskbar holds the start button and the `+` (#EDE-355:
+//! `ede_launch {new: composer}` hands off `exponential://new`, the New
+//! composer); `ede_launch {new: issue}` hands off (`exponential://new-issue`);
 //! `EDE_SHELL_DEMO_TRAY=1` adds the demo's inbox entries and Needs you;
 //! `EDE_SHELL_DEMO_KEYBOARD=1|open` two keyboard layouts (#EDE-253: the
 //! keyboard applet, `open` with its menu open); the demo's window menu
@@ -695,7 +696,9 @@ impl HostPlugin for Host {
         let shell = self.shell.clone();
         match name {
             "ede_launch" => {
-                if args.get("new").and_then(Value::as_str) == Some("issue") {
+                if args.get("new").and_then(Value::as_str) == Some("composer") {
+                    new_composer(&self.shell);
+                } else if args.get("new").and_then(Value::as_str) == Some("issue") {
                     new_issue(&self.shell);
                 } else if let Some(command) = args.get("command").and_then(Value::as_str) {
                     person_launch(&self.shell, command);
@@ -1095,13 +1098,14 @@ impl HostPlugin for Host {
                 }
             }
             // #EXP-2024: a row of the Agent spaces list pins its session's view
-            // (null unpins; `size` = "large" | "default", the view's size button).
+            // (null unpins; `size` = "large" | "default" | #EDE-353 "fullscreen",
+            // the view's full-screen button).
             "ede_space" => {
                 let session = args.get("session").and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from);
-                let large = args.get("size").and_then(Value::as_str).map(|s| s == "large");
+                let size = args.get("size").and_then(Value::as_str).filter(|s| matches!(*s, "large" | "default" | "fullscreen")).map(String::from);
                 cx.defer(move |cx| {
-                    let picked = session.is_some() && large.is_none();
-                    shell.borrow_mut().spaces.pin(session.as_deref(), large);
+                    let picked = session.is_some() && size.is_none();
+                    shell.borrow_mut().spaces.pin(session.as_deref(), size.as_deref());
                     // A row's press: the list makes way for the view it pinned
                     // (as the switcher's pick closes its menu, #EDE-65).
                     if picked {
@@ -2580,10 +2584,19 @@ fn header_for(shell: &Shell, doc: &Document) -> SurfaceHeader {
         size.width = Some(switcher_width(uicore_model::alt_tab_order(&shell.model).len(), focused_output_size(shell).0));
     }
     // #EXP-2024: the pinned view is sized by the display and its space (spaces.json).
-    if let (true, SurfaceHeader::Layer { size, .. }) = (doc.name == spaces::VIEW, &mut header) {
+    if let (true, SurfaceHeader::Layer { size, layer, anchor, margin, exclusive_zone, .. }) = (doc.name == spaces::VIEW, &mut header) {
         if let Some((_, view)) = shell.spaces.view(first_display(shell)) {
             size.width = Some(view.width);
             size.height = Some(view.height);
+            // #EDE-353: full screen = an overlay on all four edges of the
+            // display, over the taskbar (no exclusive zone moves it).
+            if view.fullscreen {
+                use ede_ui::surface::Edge;
+                *layer = ede_ui::surface::Layer::Overlay;
+                *anchor = vec![Edge::Top, Edge::Bottom, Edge::Left, Edge::Right];
+                *margin = Default::default();
+                *exclusive_zone = -1;
+            }
         }
     }
     // #EDE-253: the window menu's one-pixel layer stands at its point.
@@ -3259,6 +3272,13 @@ fn new_issue(shell: &SharedShell) {
     hand_off(shell, &link);
 }
 
+/// #EDE-355: the panel's `+`: THE New composer (new-composer.json), floating
+/// in the Exponential app's window, which comes forward with the press's
+/// token (a minimized one too: the compositor restores it).
+fn new_composer(shell: &SharedShell) {
+    hand_off(shell, &accounts::new_composer_deep_link());
+}
+
 /// A deep link to the Exponential app: the running one, else a new one
 /// started with it (its single-instance guard reads the link off argv).
 fn hand_off(shell: &SharedShell, url: &str) {
@@ -3703,11 +3723,20 @@ fn hotkey(shell: &SharedShell, name: &str, at: i64, cx: &mut App) {
         "expo.toggle" => overlay_toggle(shell, "expo", cx),
         "scale.toggle" => overlay_toggle(shell, "scale", cx),
         // #EDE-263: Escape (the compositor keeps it while one is open) closes Expo and Scale, as on Cinnamon.
+        // #EDE-353: and leaves the full-screen agent space view (the compositor
+        // keeps it while that view is up, unless the person's keys go into the space).
         "overlay.close" => {
+            let mut closed = false;
             for name in ["expo", "scale"] {
                 if shell.borrow().surfaces.is_open(name) {
                     overlay_close(shell, name, cx);
+                    closed = true;
                 }
+            }
+            let session = shell.borrow().spaces.pinned.as_ref().filter(|p| p.fullscreen).map(|p| p.session.clone());
+            if let (false, Some(session)) = (closed, session) {
+                shell.borrow_mut().spaces.pin(Some(&session), Some("default"));
+                spaces_changed(shell, cx);
             }
         }
         "volume.up" | "volume.down" => osd_show(shell, system::volume_step(name == "volume.up"), cx),
@@ -4128,10 +4157,21 @@ fn spaces_changed(shell: &SharedShell, cx: &mut App) {
         let s = shell.borrow();
         s.spaces.view(first_display(&s)).map(|(_, v)| (v.width, v.height))
     };
+    let fullscreen = shell.borrow().spaces.fullscreen();
+    // #EDE-353: into or out of full screen: a layer's layer and anchor are
+    // set when it opens, so the view's layer opens anew.
+    let open = if open && fullscreen != shell.borrow().spaces.shown_fullscreen {
+        close(shell, spaces::VIEW, cx);
+        false
+    } else {
+        open
+    };
     match (wanted, open) {
         (true, false) => {
             open_on_demand(shell, spaces::VIEW, cx);
-            shell.borrow_mut().spaces.shown_size = size;
+            let mut s = shell.borrow_mut();
+            s.spaces.shown_size = size;
+            s.spaces.shown_fullscreen = fullscreen;
         }
         (false, true) => {
             close(shell, spaces::VIEW, cx);
@@ -5865,7 +5905,7 @@ mod diagnostics {
             "exponential-sealed",
             sealed,
             &["ede_observability::run_crash_monitor_if_requested();"],
-            &["sealed-lock", "sealed-polkit", "sealed-consent", "sealed-share"],
+            &["sealed-lock", "sealed-polkit", "sealed-consent", "sealed-share", "sealed-screen-run"],
         );
         let reporting = sealed.find("ede_observability::init_with(").expect("consent and share report");
         let gate = sealed.find("let _diagnostics = if matches!(mode, \"secret\" | \"lock\" | \"polkit\") {").expect("the password prompts' gate");

@@ -20,6 +20,8 @@ publish = false
 [dependencies]
 # VAPP-264: the provider's failure shape, session/run ids and the hub token.
 ecore = { path = "../ecore" }
+# #EXP-2820: the spawn wrapper, shared with ARC.app (a leaf over libc).
+disclaim = { path = "../disclaim" }
 serde_json = { workspace = true }
 # codex `config.toml` trust entries (codex_trust).
 toml = "0.8"

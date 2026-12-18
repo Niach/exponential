@@ -40,6 +40,9 @@
 //!   line (`output:NAME`, `window:ID`, and `allow` for remote control).
 //!   Share counts as consent's Allow does; Escape cancels.
 //!
+//! None of them reads or writes the primary selection (#EDE-365: the
+//! person's X11 apps read it freely); `tests/sealed_no_primary.rs` keeps it so.
+//!
 //! Drawn with the same gpui + eui-gpui the shell uses, the same tokens. A
 //! surface is protected (black in captures, never driven, no input method)
 //! only on the Wayland connection the compositor made for a process it
@@ -74,6 +77,7 @@ use serde_json::{json, Value};
 const LOCK: &str = include_str!("../../../../../../ede/sealed/lock.json");
 const POLKIT: &str = include_str!("../../../../../../ede/sealed/polkit.json");
 const CONSENT: &str = include_str!("../../../../../../ede/sealed/consent.json");
+const SCREEN_RUN: &str = include_str!("../../../../../../ede/sealed/screen-run.json");
 const SHARE: &str = include_str!("../../../../../../ede/sealed/share.json");
 const SECRET: &str = include_str!("../../../../../../ede/sealed/secret.json");
 const SECRET_PASSWORD: &str = include_str!("../../../../../../ede/sealed/secret-password.json");
@@ -395,6 +399,25 @@ fn user_name() -> String {
     })
 }
 
+/// #EDE-312: the date under the lock's clock (`Tuesday, 15 December
+/// 2026`; `EDE_SHELL_DATE` pins it like the shell's).
+fn date_line() -> String {
+    uicore_data::clock::date_text()["long"].as_str().unwrap_or_default().to_string()
+}
+
+/// #EDE-312: who the lock shows: the account's full name (its GECOS
+/// field's first entry) else the login, and the initial in the disc.
+fn shown_person(login: &str) -> (String, String) {
+    // SAFETY: getpwuid returns a static buffer or null; the string is copied out.
+    let gecos = unsafe {
+        let pw = libc::getpwuid(libc::getuid());
+        if pw.is_null() || (*pw).pw_gecos.is_null() { String::new() } else { std::ffi::CStr::from_ptr((*pw).pw_gecos).to_string_lossy().split(',').next().unwrap_or("").trim().to_string() }
+    };
+    let name = if gecos.is_empty() { login.to_string() } else { gecos };
+    let initial = name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_default();
+    (name, initial)
+}
+
 fn usage() -> ! {
     eprintln!("usage: exponential-sealed lock | polkit | consent | share | secret (each started by the compositor only)");
     std::process::exit(2)
@@ -546,11 +569,25 @@ fn lock() {
             let mut seen = Vec::new();
             let mut minute = clock();
             let mut password = String::new();
+            let (name, initial) = shown_person(&user);
             loop {
-                cx.update(|cx| cover_outputs(&mut shown, &mut seen, json!({"time": clock(), "user": user.clone()}), &acts_tx, cx));
+                cx.update(|cx| cover_outputs(&mut shown, &mut seen, json!({"time": clock(), "date": date_line(), "name": name.clone(), "initial": initial.clone()}), &acts_tx, cx));
                 while let Ok(act) = acts_rx.try_recv() {
                     match act {
-                        Act::Input { path, value } if path == "/password" => password = value.as_str().unwrap_or_default().to_string(),
+                        Act::Input { path, value } if path == "/password" => {
+                            let was_empty = password.is_empty();
+                            password = value.as_str().unwrap_or_default().to_string();
+                            // #EDE-312: Unlock waits for a password (the field's
+                            // text stays in the field, so the document is told).
+                            if was_empty != password.is_empty() {
+                                let empty = password.is_empty();
+                                cx.update(|cx| {
+                                    for s in &shown {
+                                        set(&s.open, "/empty", json!(empty), cx);
+                                    }
+                                });
+                            }
+                        }
                         Act::Call { name, args } if name == "sealed_unlock" => {
                             let typed = args.get("password").and_then(Value::as_str).map(String::from).unwrap_or_else(|| password.clone());
                             cx.update(|cx| {
@@ -602,6 +639,7 @@ fn lock() {
                                 for s in &shown {
                                     set(&s.open, "/busy", json!(false), cx);
                                     assign(&s.open, "/password", json!(""), cx);
+                                    set(&s.open, "/empty", json!(true), cx);
                                     set(&s.open, "/error", json!(shown_error), cx);
                                     focus(&s.open, "password", cx);
                                 }
@@ -612,9 +650,11 @@ fn lock() {
                 let now = clock();
                 if now != minute {
                     minute = now.clone();
+                    let date = date_line();
                     cx.update(|cx| {
                         for s in &shown {
                             set(&s.open, "/time", json!(now), cx);
+                            set(&s.open, "/date", json!(date), cx);
                         }
                     });
                 }
@@ -657,15 +697,20 @@ fn polkit_agent() {
         // last window is the prompt, and the agent outlives every prompt.
         cx.set_quit_mode(gpui::QuitMode::Explicit);
         warm(cx);
+        let (acts_tx, acts_rx) = mpsc::channel::<Act>();
         // #EDE-322 (PR C): no password is typed before the person's
-        // Ctrl+Alt+Delete armed the prompt; Escape still cancels.
-        cx.intercept_keystrokes(|event, _, cx| {
-            if !arm::armed() && event.keystroke.key != "escape" {
+        // Ctrl+Alt+Delete armed the prompt. Escape cancels, armed or not,
+        // as on every other sealed prompt (the document binds no Escape).
+        let escape_tx = acts_tx.clone();
+        cx.intercept_keystrokes(move |event, _, cx| {
+            if event.keystroke.key == "escape" {
+                let _ = escape_tx.send(Act::Call { name: "sealed_cancel".into(), args: json!({}) });
+                cx.stop_propagation();
+            } else if !arm::armed() {
                 cx.stop_propagation();
             }
         })
         .detach();
-        let (acts_tx, acts_rx) = mpsc::channel::<Act>();
         // The open prompt and its answer channel.
         let mut current: Option<(String, Open, mpsc::Sender<polkit::Answer>)> = None;
         let mut password = String::new();
@@ -787,7 +832,7 @@ fn consent(args: &[String]) {
     if !args.is_empty() {
         usage();
     }
-    let (mut socket, request, warning) = compositor_request(ede_protocol::prompt::SealedPrompt::Consent);
+    let (socket, request, warning) = compositor_request(ede_protocol::prompt::SealedPrompt::Consent);
     let Ok(question) = serde_json::from_slice::<ede_protocol::prompt::Consent>(&request) else {
         eprintln!("exponential-sealed consent: a request it cannot read; nothing is shown");
         exit(4);
@@ -796,6 +841,29 @@ fn consent(args: &[String]) {
         eprintln!("exponential-sealed consent: a question without a title; nothing is shown");
         exit(4);
     }
+    ask_press(CONSENT, socket, question.title, question.body, warning);
+}
+
+/// #EXP-2804: the compositor's per-run screen question: fixed words
+/// around the run's label (the display rule's), Don't allow or Allow for
+/// this run; answered as consent is.
+fn screen_run() {
+    use ede_protocol::prompt::screen_run;
+    let (socket, request, warning) = compositor_request(ede_protocol::prompt::SealedPrompt::ScreenRun);
+    let Ok(question) = serde_json::from_slice::<screen_run::Question>(&request) else {
+        eprintln!("exponential-sealed screen_run: a request it cannot read; nothing is shown");
+        exit(4);
+    };
+    let summary = ede_secrets::policy::shown_text_up_to(&question.summary, screen_run::SUMMARY_MAX).0;
+    let session = ede_secrets::policy::shown_text_up_to(&question.session, 8).0;
+    ask_press(SCREEN_RUN, socket, screen_run::TITLE.to_string(), screen_run::body(&summary, &session), warning);
+}
+
+/// A press prompt of `doc` (consent's layout): its answer on `socket`, the
+/// exit code 0 (allow), [`ede_protocol::prompt::EXIT_DECLINED`] (the
+/// person's no) or 1 (no answer).
+fn ask_press(doc: &'static str, mut socket: std::os::unix::net::UnixStream, title: String, body: String, warning: String) {
+    let question = ede_protocol::prompt::Consent::new(title, body);
     run_app(move |cx| {
         let (acts_tx, acts_rx) = mpsc::channel::<Act>();
         // #EDE-322: as the secret prompt's Approve ([`secret::guard_keys`]):
@@ -806,7 +874,7 @@ fn consent(args: &[String]) {
         // the document's own, never the asker's.
         let title = ede_secrets::policy::shown_text(&question.title).0;
         let body = if question.body.is_empty() { String::new() } else { ede_secrets::policy::shown_text_up_to(&question.body, CONSENT_BODY_MAX).0 };
-        let open = open(CONSENT, json!({"title": title, "body": body, "warning": warning}), acts_tx, None, cx);
+        let open = open(doc, json!({"title": title, "body": body, "warning": warning}), acts_tx, None, cx);
         if open.is_none() {
             exit(1);
         }
@@ -821,7 +889,11 @@ fn consent(args: &[String]) {
                                 continue;
                             }
                             let written = ede_protocol::prompt::answer(&mut socket, answer.as_bytes());
-                            secret::leave(if written.is_ok() && answer == "allow" { 0 } else { 1 });
+                            secret::leave(match (written.is_ok(), answer) {
+                                (true, "allow") => 0,
+                                (true, _) => ede_protocol::prompt::EXIT_DECLINED,
+                                (false, _) => 1,
+                            });
                         }
                     }
                 }
@@ -907,7 +979,11 @@ fn share() {
                                 let lines = share_answer(&args, &picks);
                                 let shared = args["answer"].as_str() == Some("share");
                                 let written = ede_protocol::prompt::answer(&mut socket, lines.join("\n").as_bytes());
-                                secret::leave(if written.is_ok() && shared { 0 } else { 1 });
+                                secret::leave(match (written.is_ok(), shared) {
+                                    (true, true) => 0,
+                                    (true, false) => ede_protocol::prompt::EXIT_DECLINED,
+                                    (false, _) => 1,
+                                });
                             }
                             _ => {}
                         },
@@ -959,6 +1035,7 @@ fn main() {
         "lock" => "sealed-lock",
         "polkit" => "sealed-polkit",
         "consent" => "sealed-consent",
+        "screen_run" => "sealed-screen-run",
         "share" => "sealed-share",
         "secret" => "sealed-secret",
         _ => usage(),
@@ -1006,6 +1083,8 @@ fn main() {
         "lock" => lock(),
         "polkit" => polkit_agent(),
         "consent" => consent(&args[1..]),
+        "screen_run" if args.len() == 1 => screen_run(),
+        "screen_run" => usage(),
         "secret" if args.len() == 1 => secret::run(),
         "secret" => usage(),
         _ => share(),
@@ -1124,7 +1203,7 @@ mod tests {
     #[test]
     fn every_sealed_card_lies_on_an_opaque_colour() {
         let theme = uicore_docs::factory_theme();
-        for (name, doc) in [("lock", LOCK), ("polkit", POLKIT), ("consent", CONSENT), ("share", SHARE), ("secret", SECRET), ("secret-password", SECRET_PASSWORD)] {
+        for (name, doc) in [("lock", LOCK), ("polkit", POLKIT), ("consent", CONSENT), ("screen-run", SCREEN_RUN), ("share", SHARE), ("secret", SECRET), ("secret-password", SECRET_PASSWORD)] {
             let parsed: Value = serde_json::from_str(doc).expect(name);
             let path = path_to(&parsed["root"], "card").unwrap_or_else(|| panic!("{name} has a card"));
             for mode in [Mode::Light, Mode::Dark] {
@@ -1138,13 +1217,40 @@ mod tests {
         }
     }
 
+    /// #EDE-312: the lock's field says Password once (its placeholder; the
+    /// accessible name for assistive tech, no visible label above it), and
+    /// Unlock is disabled only while the field is empty, Checking… while PAM
+    /// runs, else the one button that unlocks.
+    #[test]
+    fn the_lock_says_password_once_and_unlock_waits_for_one() {
+        let parsed: Value = serde_json::from_str(LOCK).unwrap();
+        let field = path_to(&parsed["root"], "password").unwrap().pop().unwrap();
+        assert_eq!(field["props"]["label"], "");
+        assert_eq!(field["props"]["placeholder"], "Password");
+        assert_eq!(field["@accessibility"]["label"], "Password");
+        let button = |id: &str| path_to(&parsed["root"], id).unwrap().pop().unwrap().clone();
+        let (waiting, unlock, checking) = (button("unlock-waiting"), button("unlock"), button("unlock-checking"));
+        assert_eq!(waiting["props"]["disabled"], true);
+        assert!(waiting["on"].is_null() && checking["on"].is_null(), "only the live Unlock unlocks");
+        assert_eq!(unlock["on"]["press"]["functionCall"]["@call"], "sealed_unlock");
+        assert_eq!(checking["props"]["loading"], true);
+        assert_eq!(checking["visible"], json!({"@path": "/busy"}));
+        assert_eq!(unlock["visible"], json!({"@call": "and", "args": {"values": [{"@call": "not", "args": {"value": {"@path": "/empty"}}}, {"@call": "not", "args": {"value": {"@path": "/busy"}}}]}}));
+        assert_eq!(waiting["visible"], json!({"@call": "and", "args": {"values": [{"@path": "/empty"}, {"@call": "not", "args": {"value": {"@path": "/busy"}}}]}}));
+        assert_eq!(parsed["data"]["empty"], true, "Unlock starts disabled");
+        assert!(include_str!("main.rs").contains(r#"set(&s.open, "/empty", json!(empty), cx)"#), "the binary tells the lock when the field fills");
+        for key in ["time", "date", "name", "initial", "password", "empty", "busy", "error"] {
+            assert!(parsed["data"].get(key).is_some(), "the lock's data has no {key}");
+        }
+    }
+
     /// Every call a sealed document makes is one this binary handles, and
     /// the source matches each by its flat name (#VAPP-289 renamed the
     /// documents' calls; the lock screen must keep unlocking).
     #[test]
     fn the_sealed_documents_call_what_the_binary_answers() {
         let source = [include_str!("main.rs"), include_str!("secret.rs")].concat();
-        for (name, doc) in [("lock", LOCK), ("polkit", POLKIT), ("consent", CONSENT), ("share", SHARE), ("secret", SECRET), ("secret-password", SECRET_PASSWORD)] {
+        for (name, doc) in [("lock", LOCK), ("polkit", POLKIT), ("consent", CONSENT), ("screen-run", SCREEN_RUN), ("share", SHARE), ("secret", SECRET), ("secret-password", SECRET_PASSWORD)] {
             let parsed: Value = serde_json::from_str(doc).expect(name);
             let mut found = Vec::new();
             calls(&parsed, &mut found);

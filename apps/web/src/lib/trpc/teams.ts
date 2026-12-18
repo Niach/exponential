@@ -1,3 +1,4 @@
+import { assertWebForProtectingTeam } from "@/lib/ecode/protected-branch"
 import { endSpacesInTx, finishEndedSpaces, spacesOfTeam, type EndedSpace } from "@/lib/spaces/end"
 import { z } from "zod"
 import { contract } from "@exp/domain-contract"
@@ -269,6 +270,7 @@ export const teamsRouter = router({
         ...(rotationAccounts !== undefined ? { rotationAccounts: normalizeRotationAccounts(rotationAccounts) } : {}),
       }
       await assertTeamOwner(ctx.session.user.id, id)
+      if (updates.mergeMode) await assertWebForProtectingTeam(ctx, id)
       if (updates.leadAssistantId) {
         const [lead] = await ctx.db
           .select({ ownerId: agents.ownerId })
@@ -363,6 +365,7 @@ export const teamsRouter = router({
     .input(z.object({ teamId: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
       await assertTeamOwner(ctx.session.user.id, input.teamId)
+      await assertWebForProtectingTeam(ctx, input.teamId)
 
       // Collected inside the tx BEFORE the cascade drops the attachment rows;
       // the cascade never touches S3, so without this the blobs orphan.

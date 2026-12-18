@@ -7,7 +7,7 @@
 
 use std::{
     io::Write,
-    os::{fd::FromRawFd, unix::{fs::PermissionsExt, net::UnixStream}},
+    os::{fd::FromRawFd, unix::net::UnixStream},
     path::{Path, PathBuf},
 };
 
@@ -31,8 +31,7 @@ pub fn script(dir: &Path, role: &str, out: &Path) -> String {
         out.display(),
         exe.display()
     );
-    std::fs::write(&path, text).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    super::exec::write_exec(&path, text);
     path.to_string_lossy().into_owned()
 }
 
@@ -87,6 +86,11 @@ pub fn role() {
         // #EDE-327: what a reviewer saw of the real one: Allow, then an abort at exit.
         "allow-abort" => prompt::answer(&mut socket, b"allow"),
         "picks" => prompt::answer(&mut socket, b"output:HEADLESS-1"),
+        // As a prompt that refuses to start: no answer, exit 3.
+        "fail" => {
+            say("done".into());
+            std::process::exit(3)
+        }
         // Until the asker goes.
         _ => {
             let _ = prompt::request(&mut socket);
@@ -98,9 +102,11 @@ pub fn role() {
     }
     say("done".into());
     // As the real one: anything but a yes ends with a non-zero status
-    // (review K2 rule 4 keeps that asker's next press prompt away).
+    // (review K2 rule 4 keeps that asker's next press prompt away); the
+    // person's no has its own. `fail` ends as a prompt that refused to
+    // start (no answer of the person's).
     if role == "deny" {
-        std::process::exit(1);
+        std::process::exit(prompt::EXIT_DECLINED);
     }
     if role == "allow-abort" {
         std::process::abort();
