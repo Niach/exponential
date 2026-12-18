@@ -28,6 +28,7 @@ import {
   railVoice,
   trayIcon,
   trayMenu,
+  spokenMarkStep,
   utteranceInput,
   voiceDeviceOptions,
   wakePhrasePlaceholder,
@@ -148,6 +149,10 @@ describe(`voice.json`, () => {
   for (const c of fixture.utteranceCases) {
     it(`utteranceInput: ${c.name}`, () =>
       expect(utteranceInput(c.heard, { teamId: c.teamId, agentId: c.agentId, conversationId: c.conversationId })).toEqual(c.input))
+  }
+  for (const c of fixture.spokenMark.cases) {
+    it(`spokenMarkStep: ${c.name}`, () =>
+      expect(spokenMarkStep({ via: c.via, over: c.over as `trpc`, callerSession: c.callerSession, space: c.space })).toBe(c.step as `stored`))
   }
   for (const c of fixture.speechChunkCases) {
     it(`speechChunks: ${c.name}`, () => expect(speechChunks(c.text, c.streaming)).toEqual(c.chunks))

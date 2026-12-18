@@ -116,6 +116,7 @@ import { hostRowCondition, resolveSessionHost, SHARING_ORDER } from "@/lib/sessi
 import { DEVICE_OTHER_TEAM_MESSAGE, deviceUsableInTeam } from "@/lib/session-device-move"
 import { agentReuseRefusal } from "@/lib/sessions/agent-reuse"
 import { meetingAgentIsPrivate, MEETING_SHARED_REFUSED } from "@/lib/sessions/meeting-access"
+import { SPOKEN_MARK_REFUSED, spokenMarkStep } from "@exp/etalk/voice"
 import type { Db, Tx } from "@/lib/sessions/tx"
 import { buildAttachmentUrl } from "@/lib/storage/issue-attachments"
 import { attachmentLine } from "@/lib/sessions/attachment-lines"
@@ -1189,6 +1190,15 @@ async function sendSessionAs(
   }
   await assertCallerTreeTeam(input, caller, args.userId)
   if (args.meeting) await assertMeetingSend(args.userId, input, args.viaMcp === true)
+  // #EXP-2888 (etalk voice.json SPOKEN MARK): only a person's own app marks
+  // a message as spoken; an agent's or a space's send naming it is refused.
+  const spoken = spokenMarkStep({
+    via: input.via ?? null,
+    over: args.viaMcp ? `mcp` : `trpc`,
+    callerSession: Boolean(args.callerSessionId),
+    space: Boolean(deviceRestrictedUser() || currentSpace()),
+  })
+  if (spoken === `refused`) throw new TRPCError({ code: `BAD_REQUEST`, message: SPOKEN_MARK_REFUSED })
 
   const clientMessageId = args.viaMcp ? undefined : args.clientMessageId
   if (clientMessageId) {

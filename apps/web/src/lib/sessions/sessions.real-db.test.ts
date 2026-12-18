@@ -27,6 +27,7 @@ import {
   userVoiceSettings,
 } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
+import { SPOKEN_MARK_REFUSED } from "@exp/etalk/voice"
 import { inSession, messageWithSession } from "@/lib/sessions/messages"
 import { createTreeKeyInTx } from "@/lib/sessions/tree-keys"
 
@@ -581,6 +582,39 @@ describe.skipIf(!ready.ok)(`sessions.send — children, messages, continuation`,
     await sendSession({ userId: w.owner, input: { sessionId: grouped.sessionId, issueIds: [a] } })
     expect(await holders(a)).toEqual([grouped.sessionId])
     expect((await composeSessionBrief(grouped.sessionId)).brief).toContain(`Typo`)
+  })
+
+  it(`#EXP-2888: only the person's own app marks a message as spoken; an agent's send naming the mark posts nothing`, async () => {
+    const w = await world()
+    const root = await sendSession({ userId: w.owner, input: { teamId: w.teamId, deviceId: w.deviceId, text: `first` } })
+    const via = async (messageId: string | null) =>
+      (await db.select({ via: messages.via }).from(messages).where(eq(messages.id, messageId!)))[0]!.via
+    const count = async () =>
+      (await db.select({ id: messages.id }).from(messages).where(eq(messages.sessionId, root.sessionId))).length
+
+    const said = await sendSession({ userId: w.owner, input: { sessionId: root.sessionId, text: `said`, via: `voice` } })
+    expect(await via(said.messageId)).toBe(`voice`)
+    const typed = await sendSession({ userId: w.owner, input: { sessionId: root.sessionId, text: `typed` } })
+    expect(await via(typed.messageId)).toBeNull()
+
+    const before = await count()
+    const refused = { code: `BAD_REQUEST`, message: SPOKEN_MARK_REFUSED }
+    // The session's own key over MCP, the member's MCP access without a
+    // session, and a tRPC send that names a calling session.
+    await expect(
+      sendSession({ userId: w.owner, viaMcp: true, callerSessionId: root.sessionId, input: { sessionId: root.sessionId, text: `forged`, via: `voice` } })
+    ).rejects.toMatchObject(refused)
+    await expect(
+      sendSession({ userId: w.owner, viaMcp: true, input: { sessionId: root.sessionId, text: `forged`, via: `voice` } })
+    ).rejects.toMatchObject(refused)
+    await expect(
+      sendSession({ userId: w.owner, callerSessionId: root.sessionId, input: { sessionId: root.sessionId, text: `forged`, via: `voice` } })
+    ).rejects.toMatchObject(refused)
+    expect(await count()).toBe(before)
+
+    // #ARC-66 is as it was: its bridge sets `arc` over MCP.
+    const arc = await sendSession({ userId: w.owner, viaMcp: true, input: { sessionId: root.sessionId, text: `on an ARC`, via: `arc` } })
+    expect(await via(arc.messageId)).toBe(`arc`)
   })
 
   it(`a message to a live session lands on it; to an ended chat it revives the SAME row (FEED-134)`, async () => {

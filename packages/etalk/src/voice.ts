@@ -848,6 +848,28 @@ export function utteranceInput(
   return { teamId: target.teamId, agentId: target.agentId, text }
 }
 
+/** #EXP-2888 (voice.json SPOKEN MARK): the `via` an utterance is sent with. */
+export const VOICE_VIA = fixture.spokenMark.via
+export const SPOKEN_MARK_REFUSED = fixture.spokenMark.refused
+
+export interface SpokenMarkSend {
+  via: string | null
+  over: `trpc` | `mcp`
+  /** The send names a calling session. */
+  callerSession: boolean
+  /** It comes through a space's key. */
+  space: boolean
+}
+
+/** #EXP-2888: what the server does with a send's spoken mark: only a
+ *  person's own app sets it (a spoken turn sees the screen under a
+ *  permission a typed one does not have). */
+export function spokenMarkStep(send: SpokenMarkSend): `stored` | `refused` | `none` {
+  if (send.via === null) return `none`
+  if (send.via !== VOICE_VIA) return `stored`
+  return send.over === `trpc` && !send.callerSession && !send.space ? `stored` : `refused`
+}
+
 /** #NEW-91: the sentences of a spoken text (split after `.` `!` `?` + a space). */
 function spokenSentences(spoken: string): string[] {
   const out: string[] = []

@@ -3866,7 +3866,9 @@ export const messages = pgTable(
     // #ARC-66: where the person's message was spoken (`sessions.send {via}`,
     // `messageVia`: `arc` = said on an ARC): clear even when the body is
     // sealed; the device hands the agent that surface's skill with this one
-    // input. NULL = typed as ever. SYNCED.
+    // input. #EXP-2888: `voice` = heard by the member's own app (etalk
+    // voice.json SPOKEN MARK): the device that runs the turn treats it as a
+    // spoken one, in any process. NULL = typed as ever. SYNCED.
     via: text(),
     // #EXP-1720: the Teams pick this turn was sent with (a message into the
     // Assistant's conversation; it also became the root's scope_team_ids).

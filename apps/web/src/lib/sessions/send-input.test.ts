@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { parseSessionWatchSpec, sessionsConfigureInputSchema, sessionsSendInputSchema } from "@exp/db-schema/domain"
+import { MESSAGE_VIA, parseSessionWatchSpec, sessionsConfigureInputSchema, sessionsSendInputSchema } from "@exp/db-schema/domain"
+import { VOICE_VIA } from "@exp/etalk/voice"
 
 // EXP-849: `account` on a message (`sessionId`) is an account SWITCH and may
 // ride alone; every other message still needs text or attachments.
@@ -184,5 +185,10 @@ describe(`via (#ARC-66)`, () => {
     expect(sessionsSendInputSchema.parse({ agentId: AGENT, text: `What's next?`, via: `arc` }).via).toBe(`arc`)
     expect(sessionsSendInputSchema.parse({ agentId: AGENT, text: `What's next?` }).via).toBeUndefined()
     expect(sessionsSendInputSchema.safeParse({ agentId: AGENT, text: `What's next?`, via: `phone` }).success).toBe(false)
+  })
+  // #EXP-2888: the app that heard it (who may send it: voice.json SPOKEN MARK).
+  it(`marks a message the member's own app heard`, () => {
+    expect(sessionsSendInputSchema.parse({ agentId: AGENT, text: `What's next?`, via: `voice` }).via).toBe(`voice`)
+    expect(MESSAGE_VIA).toContain(VOICE_VIA)
   })
 })
