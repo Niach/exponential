@@ -16,7 +16,7 @@
 # /pages (#EDE-47), /privacy (#EDE-327). Controls are two-way bound and call a host function with
 # the new value: ede_service {domain, action, args}, ede_output {name, mode?, scale?, transform?,
 # primary?} or {action: keep|revert} (#EDE-250), ede_config {theme, display, diagnostics}, ede_settings {page, key, value},
-# ede_lock (Users: Lock), ede_screen_permission {trusted} (#EDE-327: honoured from this factory document alone). A setting
+# ede_lock (Lock the screen), ede_screen_permission {trusted} (#EDE-327: honoured from this factory document alone). A setting
 # the machine cannot apply yet is a read-only value row, never a dead control.
 surface("settings", extensions={ede: {window: {title: "System Settings", appId: "at.exponential.settings", size: {width: 1040, height: 700}}, functions: ["set", "ede_account", "ede_service", "ede_output", "ede_display", "ede_config", "ede_settings", "ede_settings_nav", "ede_launch", "ede_connect", "ede_workspace", "ede_notify_clear", "ede_share", "ede_lock", "ede_screen_permission"]}})
 $/accounts = []
