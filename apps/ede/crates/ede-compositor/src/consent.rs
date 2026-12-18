@@ -1051,6 +1051,27 @@ impl Gate {
 mod tests {
     use super::*;
 
+    /// The reader on #468: a parent whose executable cannot be read (eDE's
+    /// session, non-dumpable since #EDE-327) is named by its process name
+    /// in the prompt and changes no verdict: the parent's path is a prompt's
+    /// word, never trust.
+    #[test]
+    fn an_unreadable_parent_is_a_name_and_never_more_trusted() {
+        let mut peer = crate::peer::Peer::of_pid(std::process::id()).expect("this process");
+        let (ppid, path) = peer.parent.clone().expect("a parent");
+        assert!(path.is_some(), "a test's parent is readable");
+        let gate = Gate::default();
+        let (installed, own, policy) = (crate::peer::Installed::default(), Own::default(), Policy::default());
+        let read = gate.verdict(Some(&peer), &installed, &own, &policy, None);
+        peer.parent = Some((ppid, None));
+        assert_eq!(gate.verdict(Some(&peer), &installed, &own, &policy, None), read, "the same verdict without the parent's path");
+        let comm = std::fs::read_to_string(format!("/proc/{ppid}/comm")).unwrap();
+        assert_eq!(starter(&peer, None), format!("{} (process {ppid})", shown(comm.trim())));
+        // A child of the compositor counts by pids alone.
+        let mine = Own { children: vec![peer.pid], ..Own::default() };
+        assert!(!mine.holds(&peer, &installed), "its parent is not the compositor, path or none");
+    }
+
     #[test]
     fn the_policy_parses_and_refuses_what_it_does_not_know() {
         assert!(Policy::parse("[[allow]]\npath = \"/x\"\n").is_err(), "the principal is said");
