@@ -27,9 +27,18 @@ fn docs() -> Value {
         clis.update(cx, |pane, cx| pane.show(super::agents::agents_shot(), cx));
         docs.insert("settings:coding-clis".into(), ede::clis_page(&clis, changed.clone(), cx).doc(cx));
 
+        let nav = ede::settings_nav(cx);
+        let account = cx.new(|cx| crate::settings::account::AccountPane::headless(nav, std::rc::Rc::new(|_, _| {}), cx));
+        account.update(cx, |pane, cx| pane.show(super::account::account_shot(), super::account::sign_in_shot(Some(super::account::many_ways_in())), cx));
+        docs.insert("settings:account".into(), ede::account_page(&account, changed.clone(), cx).doc(cx));
+
+        let voice = ede::at_ede_rem(cx, |cx| cx.new(crate::settings::voice_prefs::VoicePrefsPane::headless));
+        voice.update(cx, |pane, cx| pane.show(crate::settings::voice_prefs::VoiceShot { settings: super::voice::voice_settings("ctrl+shift+space"), capture: None }, cx));
+        docs.insert("settings:voice".into(), ede::voice_page(&voice, changed.clone(), cx).doc(cx));
+
         super::agent_detail::seed(super::agent_detail::agent("a1", "agent", "mint", super::agent_detail::triggers()), cx);
         let nav = ede::settings_nav(cx);
-        let page = cx.new(|cx| AgentDetailPane::headless("a1".into(), nav, cx));
+        let page = ede::at_ede_rem(cx, |cx| cx.new(|cx| AgentDetailPane::headless("a1".into(), nav, cx)));
         page.update(cx, |pane, cx| pane.show(true, Some(Ok(super::agent_detail::INSTRUCTIONS.into())), cx));
         docs.insert("settings:agent:a1".into(), ede::agent_page(&page, changed, cx).doc(cx));
         Value::Object(docs)
@@ -44,7 +53,7 @@ fn docs() -> Value {
 #[ignore]
 fn ede_demo_docs() {
     let docs = docs();
-    for key in ["settings:agents", "settings:coding-clis", "settings:agent:a1"] {
+    for key in ["settings:agents", "settings:coding-clis", "settings:agent:a1", "settings:account", "settings:voice"] {
         let doc = &docs[key];
         assert!(doc["root"].is_object() && doc["data"]["pane"].is_object(), "{key} has a document and its data: {doc}");
     }

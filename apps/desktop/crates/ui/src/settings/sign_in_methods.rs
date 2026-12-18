@@ -296,9 +296,13 @@ impl SignInMethodsSection {
 
     /// A document action: `row` (the `kind` of the row's button on the row
     /// `key`), `addPasskey`, `copy`, `retry`.
-    pub(super) fn action(&mut self, name: &str, kind: &str, key: &str, window: &mut Window, cx: &mut gpui::Context<Self>) {
+    pub(super) fn action(&mut self, name: &str, kind: &str, key: &str, window: Option<&mut Window>, cx: &mut gpui::Context<Self>) {
         match (name, kind) {
-            ("row", "change") => self.open_change_email(window, cx),
+            ("row", "change") => {
+                if let Some(window) = window {
+                    self.open_change_email(window, cx);
+                }
+            }
             ("row", "link") => {
                 if let Some(provider) = self.provider(key).filter(|p| !p.linked && p.available) {
                     self.link(&provider, cx);
@@ -406,7 +410,7 @@ impl SignInMethodsSection {
     fn confirm_unlink(
         &mut self,
         provider: &SignInProvider,
-        window: &mut Window,
+        window: Option<&mut Window>,
         cx: &mut gpui::Context<Self>,
     ) {
         let (window_title, prompt) = if provider.kind == "password" {
@@ -436,7 +440,7 @@ impl SignInMethodsSection {
     fn confirm_remove_passkey(
         &mut self,
         passkey: &SignInPasskey,
-        window: &mut Window,
+        window: Option<&mut Window>,
         cx: &mut gpui::Context<Self>,
     ) {
         let id = passkey.id.clone();
@@ -459,52 +463,31 @@ impl SignInMethodsSection {
         prompt: domain::prompts::Prompt,
         failure: (&'static str, String),
         call: impl Fn(&api::TrpcClient) -> Result<(), api::ApiError> + Send + Sync + 'static,
-        window: &mut Window,
+        window: Option<&mut Window>,
         cx: &mut gpui::Context<Self>,
     ) {
         let section = cx.entity().downgrade();
+        let call: RemovalCall = std::sync::Arc::new(call);
+        let Some(window) = window else {
+            // #EDE-359: eDE's Settings window asks it; a failure toasts there.
+            let answer = prompt.actions.iter().find(|a| a.role != domain::prompts::Role::Cancel);
+            let (label, danger) = answer.map_or(("OK", false), |a| (a.label, matches!(a.role, domain::prompts::Role::Destructive | domain::prompts::Role::QuietDestructive)));
+            let message = prompt.body.clone().unwrap_or_default();
+            crate::ede_docs::confirm(&prompt.title, &message, label, danger, Box::new(move |cx| run_removal(section, call, failure, None, cx)), cx);
+            return;
+        };
         let handle = window.window_handle();
-        let call = std::sync::Arc::new(call);
         let spec = AlertSpec::from_prompt(window_title, &prompt)
             .on_ok(move |_, cx| {
-                let Some(trpc) = queries::trpc_client(cx) else {
-                    return true;
-                };
-                let _ = section.update(cx, |this, cx| {
-                    this.busy = true;
-                    cx.notify();
-                });
-                let section = section.clone();
-                let call = call.clone();
-                let failure = failure.clone();
-                cx.spawn(async move |cx| {
-                    let result = cx
-                        .background_executor()
-                        .spawn(async move { call(&trpc) })
-                        .await;
-                    let _ = section.update(cx, |this, cx| {
-                        this.busy = false;
-                        if result.is_ok() {
-                            this.refetch(cx);
-                        }
-                        cx.notify();
-                    });
-                    if let Err(err) = result {
-                        log::warn!("[ui] sign-in method removal failed: {err}");
-                        let note = crate::action_error::failed_toast(
-                            failure.0,
-                            &failure.1,
-                            crate::action_error::action_error_description(&err),
-                        );
-                        let _ = handle.update(cx, |_, window, cx| {
-                            crate::toast::show(note, window, cx);
-                        });
-                    }
-                })
-                .detach();
+                run_removal(section.clone(), call.clone(), failure.clone(), Some(handle), cx);
                 true
             });
         open_alert(window, cx, spec);
+    }
+
+    /// #EDE-359: the address Change email starts from (eDE's page).
+    pub(super) fn current_email(&self) -> Option<String> {
+        self.methods().map(|methods| methods.email.clone())
     }
 
     fn open_change_email(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
@@ -932,4 +915,51 @@ mod tests {
             "https://app.exponential.at/t/acme/settings/account"
         );
     }
+}
+
+type RemovalCall = std::sync::Arc<dyn Fn(&api::TrpcClient) -> Result<(), api::ApiError> + Send + Sync>;
+
+/// A confirmed removal: the mutation in the background, then the
+/// refetch; a refusal toasts in `handle`'s window (none = the window the
+/// person is in, eDE's Settings window included).
+fn run_removal(section: gpui::WeakEntity<SignInMethodsSection>, call: RemovalCall, failure: (&'static str, String), handle: Option<gpui::AnyWindowHandle>, cx: &mut App) {
+    let Some(trpc) = queries::trpc_client(cx) else {
+        return;
+    };
+    let _ = section.update(cx, |this, cx| {
+        this.busy = true;
+        cx.notify();
+    });
+    cx.spawn(async move |cx| {
+        let result = cx
+            .background_executor()
+            .spawn(async move { call(&trpc) })
+            .await;
+        let _ = section.update(cx, |this, cx| {
+            this.busy = false;
+            if result.is_ok() {
+                this.refetch(cx);
+            }
+            cx.notify();
+        });
+        if let Err(err) = result {
+            log::warn!("[ui] sign-in method removal failed: {err}");
+            let note = crate::action_error::failed_toast(
+                failure.0,
+                &failure.1,
+                crate::action_error::action_error_description(&err),
+            );
+            match handle {
+                Some(handle) => {
+                    let _ = handle.update(cx, |_, window, cx| {
+                        crate::toast::show(note, window, cx);
+                    });
+                }
+                None => {
+                    let _ = cx.update(|cx| crate::toast::show_in_active_window(note, cx));
+                }
+            }
+        }
+    })
+    .detach();
 }

@@ -80,7 +80,13 @@ impl Nav {
 
     /// #EDE-359: the shown holder page asks for another (`go {key}`): it
     /// opens inside the module (back returns).
+    /// `settings:back` (a page done: Change email sent) returns to the one
+    /// it was opened from.
     pub fn go(&mut self, key: &str) {
+        if key == "settings:back" {
+            self.doc_stack.pop();
+            return;
+        }
         if self.doc_key().is_some_and(|now| now != key) && key.starts_with("settings:") {
             self.doc_stack.push(key.to_string());
         }
@@ -214,10 +220,10 @@ mod tests {
         nav.step(&SettingsEvent::Open { id: "voice".into() });
         assert_eq!(nav.feed()["kind"], "signedOut", "signed out: Connect Exponential in the window");
         nav.set_holder(true);
-        let opened = nav.step(&SettingsEvent::Link { target: "~/settings/account".into() });
-        assert_eq!((opened.page.as_deref(), nav.feed()["inModule"].as_bool()), (Some("~/settings/account"), Some(false)), "signed in: the holder's window, the grid here");
+        let opened = nav.step(&SettingsEvent::Link { target: "~/settings/this-device".into() });
+        assert_eq!((opened.page.as_deref(), nav.feed()["inModule"].as_bool()), (Some("device:"), Some(false)), "signed in: the holder's window, the grid here");
         nav.set_holder(false);
-        assert!(!nav.installed.iter().any(|id| id == "account"));
+        assert!(!nav.installed.iter().any(|id| id == "this-device"));
     }
 
     /// #EDE-301: the jump list (All + each category with its hits) and the
@@ -262,6 +268,11 @@ mod tests {
         assert_eq!(nav.doc_key().as_deref(), Some("settings:agents"), "a tab drops the pages opened inside");
         nav.step(&SettingsEvent::Back);
         assert_eq!((nav.doc_key(), nav.state.module.as_str()), (None, ""), "then the grid");
+        nav.step(&SettingsEvent::Link { target: "~/settings/online-accounts".into() });
+        assert_eq!(nav.doc_key().as_deref(), Some("settings:account"), "#EDE-328: Account is drawn in the window");
+        nav.go("settings:change-email");
+        nav.go("settings:back");
+        assert_eq!(nav.doc_key().as_deref(), Some("settings:account"), "a page done returns to its opener");
         nav.step(&SettingsEvent::Link { target: "~/settings/agents".into() });
         nav.set_holder(false);
         assert_eq!(nav.doc_key(), None, "signing out drops the page");

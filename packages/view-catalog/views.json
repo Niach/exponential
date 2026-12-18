@@ -10125,6 +10125,54 @@
       }
     },
     {
+      "id": "ede-settings-account",
+      "group": "ede",
+      "title": "Exponential Desktop · Account settings",
+      "blurb": "#EDE-359 / #EDE-328: System Settings › Exponential › Account (also Account Details and Online Accounts) in the Settings window: eDE's own Exponential group (this desktop's sign-in, Connect, Sign out), then the app's own Account page (identity, timezone, sign-in methods and passkeys, privacy, Danger zone) served by the holder; Change email is a page of the module, its confirms the window's. Never the app's Settings behind the window.",
+      "order": 33,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "account"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-settings-voice",
+      "group": "ede",
+      "title": "Exponential Desktop · Voice settings",
+      "blurb": "#EDE-359: System Settings › Exponential › Voice in the Settings window: the app's own Voice page (voice device, agent, push-to-talk shortcut recorder, wake word, language, the voice clip), served by the holder, its writes the app's.",
+      "order": 34,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "voice"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "ede-agent-spaces",
       "group": "ede",
       "title": "Exponential Desktop · Background computer use",

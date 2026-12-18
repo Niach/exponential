@@ -41,7 +41,8 @@ pub(super) fn open(
         DialogContent::new(view)
             .can_close(move |cx| !busy.read(cx).busy)
             .on_enter(move |window, cx| {
-                submit.update(cx, |view, cx| view.submit(window, cx));
+                let _ = window;
+                submit.update(cx, |view, cx| view.submit(cx));
             })
     });
 }
@@ -84,7 +85,11 @@ pub(crate) struct ChangeEmailDialogView {
     /// shows must not keep the window rendering).
     focus_tries: u8,
     binding: Entity<Binding<Value>>,
-    view: Entity<SurfaceView>,
+    /// `None` = headless (#EDE-359: a page of eDE's Settings window).
+    view: Option<Entity<SurfaceView>>,
+    /// Its dialog window, or (headless) how the page leaves.
+    window: Option<gpui::AnyWindowHandle>,
+    close: Option<std::rc::Rc<dyn Fn(&mut App)>>,
 }
 
 impl ChangeEmailDialogView {
@@ -94,29 +99,25 @@ impl ChangeEmailDialogView {
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) -> Self {
-        // Every action leaves the binding for the view (the steps' writes
-        // and the window's close need its window).
-        let me = cx.weak_entity();
-        let handle = window.window_handle();
-        let binding = cx.new(|_| {
-            let mut binding = Binding::new("/pane", Value::Null, |state: &Value, _| state.clone());
-            binding.set_toasts(std::rc::Rc::new(IdeToasts));
-            for name in ["edit", "submit", "cancel", "resend", "different"] {
-                let me = me.clone();
-                binding.on_action(name, move |_, event, cx| {
-                    let field = event.context.get("field").and_then(Value::as_str).unwrap_or_default().to_string();
-                    let value = event.payload.as_ref().and_then(|p| p.get("value")).and_then(Value::as_str).unwrap_or_default().to_string();
-                    let me = me.clone();
-                    cx.defer(move |cx| {
-                        let _ = handle.update(cx, |_, window, cx| {
-                            let _ = me.update(cx, |view, cx| view.action(name, &field, value, window, cx));
-                        });
-                    });
-                    None
-                });
-            }
-            binding
-        });
+        let mut this = Self::build(current_email, section, Some(window.window_handle()), None, cx);
+        this.view = Some(super::doc::mount_with(SURFACE_ID, Self::document(cx), &this.binding, std::rc::Rc::new(super::doc::ide_plugin()), true, window, cx));
+        this
+    }
+
+    /// #EDE-359: the steps as a page of eDE's Settings window; `close`
+    /// leaves it (Cancel, the change done).
+    pub(crate) fn headless(current_email: String, section: WeakEntity<SignInMethodsSection>, close: std::rc::Rc<dyn Fn(&mut App)>, cx: &mut gpui::Context<Self>) -> Self {
+        let mut this = Self::build(current_email, section, None, Some(close), cx);
+        this.want_focus = None;
+        this
+    }
+
+    pub(crate) fn binding(&self) -> &Entity<Binding<Value>> {
+        &self.binding
+    }
+
+    /// The document.
+    pub(crate) fn document(cx: &App) -> Value {
         let theme = cx.theme();
         let chrome = Chrome {
             radius: f32::from(theme.radius),
@@ -130,7 +131,41 @@ impl ChangeEmailDialogView {
             primary_fg: hex(theme.button_primary_foreground),
             primary_hover: hex(theme.button_primary_hover),
         };
-        let view = super::doc::mount_with("change-email", document(&Ink::of(cx), &chrome), &binding, std::rc::Rc::new(super::doc::ide_plugin()), true, window, cx);
+        document(&Ink::of(cx), &chrome)
+    }
+
+    /// The projection, written (its window's render and eDE's page run it).
+    pub(crate) fn sync(&mut self, cx: &mut gpui::Context<Self>) {
+        self.push(cx);
+    }
+
+    fn build(
+        current_email: String,
+        section: WeakEntity<SignInMethodsSection>,
+        handle: Option<gpui::AnyWindowHandle>,
+        close: Option<std::rc::Rc<dyn Fn(&mut App)>>,
+        cx: &mut gpui::Context<Self>,
+    ) -> Self {
+        // Every action leaves the binding for the view (the steps' writes
+        // and the window's close need its window).
+        let me = cx.weak_entity();
+        let binding = cx.new(|_| {
+            let mut binding = Binding::new("/pane", Value::Null, |state: &Value, _| state.clone());
+            binding.set_toasts(std::rc::Rc::new(IdeToasts));
+            for name in ["edit", "submit", "cancel", "resend", "different"] {
+                let me = me.clone();
+                binding.on_action(name, move |_, event, cx| {
+                    let field = event.context.get("field").and_then(Value::as_str).unwrap_or_default().to_string();
+                    let value = event.payload.as_ref().and_then(|p| p.get("value")).and_then(Value::as_str).unwrap_or_default().to_string();
+                    let me = me.clone();
+                    cx.defer(move |cx| {
+                        let _ = me.update(cx, |view, cx| view.action(name, &field, value, cx));
+                    });
+                    None
+                });
+            }
+            binding
+        });
         let mut this = Self {
             current_email,
             section,
@@ -144,7 +179,9 @@ impl ChangeEmailDialogView {
             want_focus: Some("email.field"),
             focus_tries: FOCUS_TRIES,
             binding,
-            view,
+            view: None,
+            window: handle,
+            close,
         };
         this.push(cx);
         this
@@ -153,7 +190,7 @@ impl ChangeEmailDialogView {
     /// A document action: a field's edit (the code keeps six digits only:
     /// web `replace(/\D/g, "")` + maxLength 6), Enter, Cancel, Resend code,
     /// Use a different email.
-    fn action(&mut self, name: &str, field: &str, value: String, window: &mut Window, cx: &mut gpui::Context<Self>) {
+    fn action(&mut self, name: &str, field: &str, value: String, cx: &mut gpui::Context<Self>) {
         match name {
             "edit" => match field {
                 "email" => self.email = value,
@@ -166,11 +203,11 @@ impl ChangeEmailDialogView {
                 }
                 _ => return,
             },
-            "submit" => self.submit(window, cx),
-            "cancel" => native_dialog::close_dialog_window(window, cx),
+            "submit" => self.submit(cx),
+            "cancel" => self.leave(cx),
             "resend" => {
                 if let Step::Code { new_email } = self.step.clone() {
-                    self.send_code(new_email, window, cx);
+                    self.send_code(new_email, cx);
                 }
             }
             "different" => self.back_to_address(cx),
@@ -194,7 +231,7 @@ impl ChangeEmailDialogView {
         // with; a code step shot directly has none.
         // The field lets the shot's text in only while unfocused (a
         // focused field keeps what the user typed): blur, write, refocus.
-        self.view.update(cx, |view, cx| view.blur_field("email.field", window, cx));
+        self.view.clone().expect("the bench's view").update(cx, |view, cx| view.blur_field("email.field", window, cx));
         (self.want_focus, self.focus_tries) = ((shot.code_for.is_none()).then_some("email.field"), FOCUS_TRIES);
         (self.email, self.shown_email) = (shot.email.to_string(), shot.email.to_string());
         (self.code, self.shown_code) = (shot.code.to_string(), shot.code.to_string());
@@ -204,17 +241,28 @@ impl ChangeEmailDialogView {
     }
 
     /// Enter / the primary button: whichever submit the visible step means.
-    fn submit(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
-        match self.step.clone() {
-            Step::Address => {
-                let address = self.email.clone();
-                self.send_code(address, window, cx);
-            }
-            Step::Code { new_email } => self.confirm(new_email, window, cx),
+    /// Its window closes, or (headless) the page is left.
+    fn leave(&mut self, cx: &mut gpui::Context<Self>) {
+        if let Some(close) = self.close.clone() {
+            close(cx);
+        } else if let Some(handle) = self.window {
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, cx| native_dialog::close_dialog_window(window, cx));
+            });
         }
     }
 
-    fn send_code(&mut self, address: String, window: &mut Window, cx: &mut gpui::Context<Self>) {
+    fn submit(&mut self, cx: &mut gpui::Context<Self>) {
+        match self.step.clone() {
+            Step::Address => {
+                let address = self.email.clone();
+                self.send_code(address, cx);
+            }
+            Step::Code { new_email } => self.confirm(new_email, cx),
+        }
+    }
+
+    fn send_code(&mut self, address: String, cx: &mut gpui::Context<Self>) {
         if self.busy {
             return;
         }
@@ -234,7 +282,7 @@ impl ChangeEmailDialogView {
         self.busy = true;
         self.error = None;
         cx.notify();
-        cx.spawn_in(window, async move |this, cx| {
+        cx.spawn(async move |this, cx| {
             let target_bg = target.clone();
             let result = cx
                 .background_executor()
@@ -242,7 +290,7 @@ impl ChangeEmailDialogView {
                     async move { client.request_email_change(&instance_url, &token, &target_bg) },
                 )
                 .await;
-            let _ = this.update_in(cx, |this, _window, cx| {
+            let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 match result {
                     Ok(()) => {
@@ -272,7 +320,7 @@ impl ChangeEmailDialogView {
         .detach();
     }
 
-    fn confirm(&mut self, new_email: String, window: &mut Window, cx: &mut gpui::Context<Self>) {
+    fn confirm(&mut self, new_email: String, cx: &mut gpui::Context<Self>) {
         if self.busy {
             return;
         }
@@ -290,7 +338,7 @@ impl ChangeEmailDialogView {
         self.busy = true;
         self.error = None;
         cx.notify();
-        cx.spawn_in(window, async move |this, cx| {
+        cx.spawn(async move |this, cx| {
             let email_bg = new_email.clone();
             // Change, then re-read the session for the identity to persist —
             // a failed re-read still counts as changed (the server did it).
@@ -302,7 +350,7 @@ impl ChangeEmailDialogView {
                     Ok::<_, api::ApiError>(user)
                 })
                 .await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 match result {
                     Ok(user) => {
@@ -319,7 +367,7 @@ impl ChangeEmailDialogView {
                         });
                         // The Account header reads accounts.json on render.
                         cx.refresh_windows();
-                        native_dialog::close_dialog_window(window, cx);
+                        this.leave(cx);
                     }
                     // The CODE the server refused stays under the field.
                     Err(err @ api::ApiError::Http { .. }) => {
@@ -414,6 +462,9 @@ impl ChangeEmailDialogView {
     }
 }
 
+/// #EDE-359: the surface id the document runs under.
+pub(crate) const SURFACE_ID: &str = "change-email";
+
 /// Renders a wanted focus is retried for: the field appears on the paint
 /// after the one that first shows it.
 const FOCUS_TRIES: u8 = 4;
@@ -422,9 +473,8 @@ impl Render for ChangeEmailDialogView {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "ChangeEmailDialogView").entered();
         self.push(cx);
-        if let Some(id) = self.want_focus.filter(|_| self.focus_tries > 0) {
+        if let Some((id, view)) = self.want_focus.filter(|_| self.focus_tries > 0).zip(self.view.clone()) {
             self.focus_tries -= 1;
-            let view = self.view.clone();
             cx.defer_in(window, move |this, window, cx| {
                 // Focus once the field holds its bound text: a focused field
                 // keeps its own text over a later write.
@@ -437,7 +487,7 @@ impl Render for ChangeEmailDialogView {
                 }
             });
         }
-        div().w_full().min_w_0().child(self.view.clone())
+        div().w_full().min_w_0().children(self.view.clone())
     }
 }
 

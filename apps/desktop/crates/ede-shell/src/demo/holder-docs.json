@@ -1456,6 +1456,4967 @@
       }
     }
   },
+  "settings:account": {
+    "surfaceId": "settings-account",
+    "root": {
+      "id": "root",
+      "component": "Box",
+      "style": {
+        "display": "flex",
+        "flexDirection": "column",
+        "gap": 24.0,
+        "width": "100%"
+      },
+      "children": [
+        {
+          "id": "identity",
+          "component": "Box",
+          "style": {
+            "display": "flex",
+            "flexDirection": "row",
+            "alignItems": "center",
+            "gap": 12.0,
+            "width": "100%",
+            "minWidth": 0
+          },
+          "children": [
+            {
+              "id": "identity_avatar",
+              "component": "Avatar",
+              "props": {
+                "name": {
+                  "@path": "/pane/account/title"
+                },
+                "src": {
+                  "@path": "/pane/account/picture"
+                },
+                "seed": {
+                  "@path": "/pane/account/seed"
+                },
+                "size": "xl"
+              },
+              "style": {
+                "flexShrink": 0
+              }
+            },
+            {
+              "id": "identity_text",
+              "component": "Box",
+              "style": {
+                "display": "flex",
+                "flexDirection": "column",
+                "minWidth": 0
+              },
+              "children": [
+                {
+                  "id": "identity_title",
+                  "component": "Text",
+                  "props": {
+                    "text": {
+                      "@path": "/pane/account/title"
+                    },
+                    "lines": 1
+                  },
+                  "style": {
+                    "fontSize": 16.0,
+                    "lineHeight": 22.5,
+                    "color": "#fafafaff",
+                    "fontWeight": 500
+                  }
+                },
+                {
+                  "id": "identity_email",
+                  "component": "Text",
+                  "props": {
+                    "text": {
+                      "@path": "/pane/account/email"
+                    },
+                    "lines": 1
+                  },
+                  "style": {
+                    "fontSize": 14.0,
+                    "lineHeight": 22.652475357055664,
+                    "color": "#a1a1a1ff"
+                  },
+                  "visible": {
+                    "@path": "/pane/account/hasEmail"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "timezone_group",
+          "component": "Box",
+          "style": {
+            "display": "flex",
+            "flexDirection": "column",
+            "width": "100%",
+            "borderRadius": 12.0,
+            "backgroundColor": "#ffffff0f",
+            "overflow": "hidden"
+          },
+          "children": [
+            {
+              "id": "timezone",
+              "component": "Select",
+              "visible": {
+                "@path": "/pane/tz/ready"
+              },
+              "props": {
+                "label": "Timezone",
+                "name": "timezone",
+                "triggerVariant": "row",
+                "searchable": true,
+                "emptyText": "No matching timezone.",
+                "value": {
+                  "@path": "/pane/tz/value"
+                },
+                "options": {
+                  "@path": "/pane/tz/options"
+                }
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "timezone"
+                  }
+                }
+              }
+            },
+            {
+              "id": "timezone_loading",
+              "component": "Box",
+              "visible": {
+                "@path": "/pane/tz/loading"
+              },
+              "style": {
+                "display": "flex",
+                "flexDirection": "row",
+                "alignItems": "center",
+                "gap": 12.0,
+                "paddingHorizontal": 16.0,
+                "paddingVertical": 12.0,
+                "opacity": 1.0
+              },
+              "children": [
+                {
+                  "id": "timezone_loading_text",
+                  "component": "Box",
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "column",
+                    "flexShrink": 0
+                  },
+                  "children": [
+                    {
+                      "id": "timezone_loading_label",
+                      "component": "Text",
+                      "props": {
+                        "text": "Timezone"
+                      },
+                      "style": {
+                        "fontSize": 14.0,
+                        "lineHeight": 22.652475357055664,
+                        "color": "#fafafaff"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "timezone_loading_control",
+                  "component": "Box",
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "row",
+                    "alignItems": "center",
+                    "justifyContent": "flex-end",
+                    "gap": 8.0,
+                    "flexGrow": 1,
+                    "minWidth": 200
+                  },
+                  "children": [
+                    {
+                      "id": "timezone_loading_trigger",
+                      "component": "Box",
+                      "style": {
+                        "display": "flex",
+                        "flexDirection": "row",
+                        "alignItems": "center",
+                        "gap": 8.0
+                      },
+                      "children": [
+                        {
+                          "id": "timezone_bar",
+                          "component": "Skeleton",
+                          "props": {
+                            "width": "96",
+                            "height": "8"
+                          },
+                          "style": {
+                            "backgroundColor": "#a1a1a12e",
+                            "borderRadius": 4
+                          }
+                        },
+                        {
+                          "id": "timezone_loading_chevron",
+                          "component": "Icon",
+                          "props": {
+                            "name": "ui-chevron-right"
+                          },
+                          "style": {
+                            "width": 16.0,
+                            "height": 16.0,
+                            "color": "#fafafaff",
+                            "opacity": 0.699999988079071,
+                            "flexShrink": 0
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "timezone_failed",
+              "component": "Box",
+              "visible": {
+                "@path": "/pane/tz/failed"
+              },
+              "style": {
+                "display": "flex",
+                "flexDirection": "row",
+                "alignItems": "center",
+                "gap": 12.0,
+                "paddingHorizontal": 16.0,
+                "paddingVertical": 12.0,
+                "opacity": 1.0
+              },
+              "children": [
+                {
+                  "id": "timezone_failed_text",
+                  "component": "Box",
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "column",
+                    "flexShrink": 0
+                  },
+                  "children": [
+                    {
+                      "id": "timezone_failed_label",
+                      "component": "Text",
+                      "props": {
+                        "text": "Timezone"
+                      },
+                      "style": {
+                        "fontSize": 14.0,
+                        "lineHeight": 22.652475357055664,
+                        "color": "#fafafaff"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "timezone_failed_control",
+                  "component": "Box",
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "row",
+                    "alignItems": "center",
+                    "justifyContent": "flex-end",
+                    "gap": 8.0,
+                    "flexGrow": 1,
+                    "minWidth": 200
+                  },
+                  "children": [
+                    {
+                      "id": "timezone_failed_trigger",
+                      "component": "Box",
+                      "style": {
+                        "display": "flex",
+                        "flexDirection": "row",
+                        "alignItems": "center",
+                        "gap": 8.0
+                      },
+                      "children": [
+                        {
+                          "id": "timezone_unavailable",
+                          "component": "Text",
+                          "props": {
+                            "text": "Unavailable"
+                          },
+                          "style": {
+                            "fontSize": 14.0,
+                            "lineHeight": 20.0,
+                            "color": "#fafafaff",
+                            "opacity": 0.699999988079071,
+                            "paddingVertical": 1
+                          }
+                        },
+                        {
+                          "id": "timezone_failed_chevron",
+                          "component": "Icon",
+                          "props": {
+                            "name": "ui-chevron-right"
+                          },
+                          "style": {
+                            "width": 16.0,
+                            "height": 16.0,
+                            "color": "#fafafaff",
+                            "opacity": 0.699999988079071,
+                            "flexShrink": 0
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "timezone_retry",
+                      "component": "Box",
+                      "props": {
+                        "pressable": true
+                      },
+                      "on": {
+                        "press": {
+                          "event": {
+                            "name": "retryTimezone"
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "timezone_retry_text",
+                          "component": "Text",
+                          "props": {
+                            "text": "Retry"
+                          },
+                          "style": {
+                            "fontSize": 12.0,
+                            "lineHeight": 19.41640853881836,
+                            "color": "#e5e5e5ff",
+                            "cursor": "pointer"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "methods",
+          "component": "Box",
+          "style": {
+            "display": "flex",
+            "flexDirection": "column",
+            "gap": 8.0,
+            "width": "100%",
+            "minWidth": 0
+          },
+          "children": [
+            {
+              "id": "methods_band",
+              "component": "Box",
+              "style": {
+                "display": "flex",
+                "flexDirection": "row",
+                "alignItems": "center",
+                "width": "100%",
+                "minWidth": 0,
+                "gap": 6.0,
+                "paddingHorizontal": 12.0,
+                "paddingVertical": 6.0,
+                "marginBottom": 4.0,
+                "borderRadius": 10.0,
+                "backgroundColor": "#ffffff0a"
+              },
+              "children": [
+                {
+                  "id": "methods_band_label",
+                  "component": "Text",
+                  "props": {
+                    "text": "Sign-in methods",
+                    "lines": 1
+                  },
+                  "style": {
+                    "fontSize": 14.0,
+                    "lineHeight": 22.652475357055664,
+                    "color": "#fafafaff",
+                    "opacity": 0.8500000238418579,
+                    "fontWeight": 500,
+                    "minWidth": 0,
+                    "flexShrink": 1
+                  }
+                },
+                {
+                  "id": "methods_band_spacer",
+                  "component": "Box",
+                  "style": {
+                    "flexGrow": 1
+                  }
+                }
+              ]
+            },
+            {
+              "id": "methods_rows",
+              "component": "List",
+              "visible": {
+                "@path": "/pane/ready"
+              },
+              "props": {
+                "gap": "none"
+              },
+              "template": {
+                "component": "methods_wrap",
+                "path": "/pane/methods",
+                "key": "key"
+              },
+              "children": [
+                {
+                  "id": "methods_wrap",
+                  "component": "Box",
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "column",
+                    "width": "100%",
+                    "minWidth": 0
+                  },
+                  "children": [
+                    {
+                      "id": "methods_row",
+                      "component": "Box",
+                      "style": {
+                        "display": "flex",
+                        "flexDirection": "row",
+                        "alignItems": "center",
+                        "width": "100%",
+                        "minWidth": 0,
+                        "gap": 12.0,
+                        "paddingHorizontal": 12.0,
+                        "paddingVertical": 8.0,
+                        "borderRadius": 10.0
+                      },
+                      "children": [
+                        {
+                          "id": "methods_leading",
+                          "component": "Box",
+                          "style": {
+                            "display": "flex",
+                            "alignItems": "center",
+                            "justifyContent": "center",
+                            "flexShrink": 0,
+                            "width": 32.0,
+                            "height": 32.0
+                          },
+                          "children": [
+                            {
+                              "id": "methods_glyph",
+                              "component": "Icon",
+                              "visible": {
+                                "@path": "hasGlyph"
+                              },
+                              "props": {
+                                "name": {
+                                  "@path": "glyph"
+                                }
+                              },
+                              "style": {
+                                "width": 14.0,
+                                "height": 14.0,
+                                "color": "#a1a1a1ff",
+                                "flexShrink": 0
+                              }
+                            },
+                            {
+                              "id": "methods_mark",
+                              "component": "Icon",
+                              "visible": {
+                                "@path": "hasMark"
+                              },
+                              "props": {
+                                "name": {
+                                  "@path": "mark"
+                                }
+                              },
+                              "style": {
+                                "width": 16.0,
+                                "height": 16.0,
+                                "color": "#a1a1a1ff",
+                                "flexShrink": 0
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "methods_text",
+                          "component": "Box",
+                          "style": {
+                            "display": "flex",
+                            "flexDirection": "column",
+                            "flexGrow": 1,
+                            "flexShrink": 1,
+                            "flexBasis": 0,
+                            "minWidth": 0
+                          },
+                          "children": [
+                            {
+                              "id": "methods_title",
+                              "component": "Text",
+                              "props": {
+                                "text": {
+                                  "@path": "title"
+                                },
+                                "lines": 1
+                              },
+                              "style": {
+                                "fontSize": 14.0,
+                                "lineHeight": 22.652475357055664,
+                                "color": "#fafafaff",
+                                "minWidth": 0,
+                                "flexShrink": 1,
+                                "fontWeight": 500
+                              }
+                            },
+                            {
+                              "id": "methods_subtitle",
+                              "component": "Text",
+                              "props": {
+                                "text": {
+                                  "@path": "subtitle"
+                                },
+                                "lines": 1
+                              },
+                              "style": {
+                                "fontSize": 12.0,
+                                "lineHeight": 19.41640853881836,
+                                "color": "#a1a1a1ff",
+                                "minWidth": 0,
+                                "flexShrink": 1
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "methods_action",
+                          "component": "Box",
+                          "visible": {
+                            "@call": "and",
+                            "args": {
+                              "values": [
+                                {
+                                  "@path": "hasAction"
+                                },
+                                {
+                                  "@call": "not",
+                                  "args": {
+                                    "value": {
+                                      "@path": "disabled"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          },
+                          "style": {
+                            "display": "flex",
+                            "flexDirection": "row",
+                            "alignItems": "center",
+                            "justifyContent": "center",
+                            "flexShrink": 0,
+                            "height": 32,
+                            "paddingHorizontal": 12,
+                            "borderRadius": 10.0,
+                            "borderWidth": 1,
+                            "borderColor": "#ffffff1a",
+                            "backgroundColor": "#f9f9f908",
+                            "cursor": "pointer",
+                            ":hover": {
+                              "backgroundColor": "#ffffff0d"
+                            }
+                          },
+                          "children": [
+                            {
+                              "id": "methods_action_label_danger",
+                              "component": "Text",
+                              "visible": {
+                                "@path": "danger"
+                              },
+                              "props": {
+                                "text": {
+                                  "@path": "action"
+                                }
+                              },
+                              "style": {
+                                "fontSize": 14.0,
+                                "lineHeight": 14.0,
+                                "paddingTop": 1,
+                                "color": "#ff6467ff",
+                                "flexShrink": 0
+                              }
+                            },
+                            {
+                              "id": "methods_action_label",
+                              "component": "Text",
+                              "visible": {
+                                "@call": "not",
+                                "args": {
+                                  "value": {
+                                    "@path": "danger"
+                                  }
+                                }
+                              },
+                              "props": {
+                                "text": {
+                                  "@path": "action"
+                                }
+                              },
+                              "style": {
+                                "fontSize": 14.0,
+                                "lineHeight": 14.0,
+                                "paddingTop": 1,
+                                "color": "#fafafaff",
+                                "flexShrink": 0
+                              }
+                            }
+                          ],
+                          "props": {
+                            "pressable": true
+                          },
+                          "@accessibility": {
+                            "label": {
+                              "@path": "action"
+                            }
+                          },
+                          "on": {
+                            "press": {
+                              "event": {
+                                "name": "row",
+                                "context": {
+                                  "key": {
+                                    "@path": "key"
+                                  },
+                                  "kind": {
+                                    "@path": "kind"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "id": "methods_action_dim",
+                          "component": "Box",
+                          "visible": {
+                            "@call": "and",
+                            "args": {
+                              "values": [
+                                {
+                                  "@path": "hasAction"
+                                },
+                                {
+                                  "@path": "disabled"
+                                }
+                              ]
+                            }
+                          },
+                          "style": {
+                            "display": "flex",
+                            "flexDirection": "row",
+                            "alignItems": "center",
+                            "justifyContent": "center",
+                            "flexShrink": 0,
+                            "height": 32,
+                            "paddingHorizontal": 12,
+                            "borderRadius": 10.0,
+                            "borderWidth": 1,
+                            "borderColor": "#ffffff0d",
+                            "backgroundColor": "#f9f9f904"
+                          },
+                          "children": [
+                            {
+                              "id": "methods_action_dim_label_danger",
+                              "component": "Text",
+                              "visible": {
+                                "@path": "danger"
+                              },
+                              "props": {
+                                "text": {
+                                  "@path": "action"
+                                }
+                              },
+                              "style": {
+                                "fontSize": 14.0,
+                                "lineHeight": 14.0,
+                                "paddingTop": 1,
+                                "color": "#ff6467ff",
+                                "flexShrink": 0
+                              }
+                            },
+                            {
+                              "id": "methods_action_dim_label",
+                              "component": "Text",
+                              "visible": {
+                                "@call": "not",
+                                "args": {
+                                  "value": {
+                                    "@path": "danger"
+                                  }
+                                }
+                              },
+                              "props": {
+                                "text": {
+                                  "@path": "action"
+                                }
+                              },
+                              "style": {
+                                "fontSize": 14.0,
+                                "lineHeight": 14.0,
+                                "paddingTop": 1,
+                                "color": "#a1a1a1ff",
+                                "flexShrink": 0,
+                                "opacity": 0.5
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "copy",
+              "component": "Box",
+              "visible": {
+                "@path": "/pane/hasCopyUrl"
+              },
+              "style": {
+                "display": "flex",
+                "flexDirection": "column",
+                "gap": 4.0,
+                "width": "100%"
+              },
+              "children": [
+                {
+                  "id": "copy_caption",
+                  "component": "Text",
+                  "props": {
+                    "text": "Couldn't open your browser. Open this link manually:"
+                  },
+                  "style": {
+                    "fontSize": 14.0,
+                    "lineHeight": 22.652475357055664,
+                    "color": "#a1a1a1ff",
+                    "width": "100%"
+                  }
+                },
+                {
+                  "id": "copy_row",
+                  "component": "Box",
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "row",
+                    "alignItems": "center",
+                    "gap": 8.0,
+                    "width": "100%"
+                  },
+                  "children": [
+                    {
+                      "id": "copy_url",
+                      "component": "Box",
+                      "style": {
+                        "flexGrow": 1,
+                        "flexShrink": 1,
+                        "flexBasis": 0,
+                        "minWidth": 0,
+                        "paddingHorizontal": 8.0,
+                        "paddingVertical": 4.0,
+                        "borderRadius": 10.0,
+                        "borderWidth": 1,
+                        "borderColor": "#ffffff0f",
+                        "overflow": "hidden"
+                      },
+                      "children": [
+                        {
+                          "id": "copy_url_text",
+                          "component": "Text",
+                          "props": {
+                            "text": {
+                              "@path": "/pane/copyUrl"
+                            }
+                          },
+                          "style": {
+                            "fontSize": 12.0,
+                            "lineHeight": 19.41640853881836,
+                            "color": "#a1a1a1ff"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "copy_button",
+                      "component": "Box",
+                      "visible": {
+                        "@call": "not",
+                        "args": {
+                          "value": false
+                        }
+                      },
+                      "style": {
+                        "display": "flex",
+                        "flexDirection": "row",
+                        "alignItems": "center",
+                        "justifyContent": "center",
+                        "flexShrink": 0,
+                        "gap": 4.0,
+                        "height": 24,
+                        "paddingHorizontal": 8,
+                        "borderRadius": 9999,
+                        "backgroundColor": "#ffffff0f",
+                        "borderWidth": 1,
+                        "borderColor": "#ffffff1a",
+                        "cursor": "pointer",
+                        ":hover": {
+                          "backgroundColor": "#ffffff1c"
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "copy_button_text",
+                          "component": "Text",
+                          "props": {
+                            "text": "Copy"
+                          },
+                          "style": {
+                            "fontSize": 12.0,
+                            "lineHeight": 12.0,
+                            "color": "#fafafaff",
+                            "opacity": 0.699999988079071,
+                            "flexShrink": 0
+                          }
+                        }
+                      ],
+                      "props": {
+                        "pressable": true
+                      },
+                      "on": {
+                        "press": {
+                          "event": {
+                            "name": "copy"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "methods_failed",
+              "component": "Box",
+              "visible": {
+                "@path": "/pane/failed"
+              },
+              "style": {
+                "display": "flex",
+                "flexDirection": "column",
+                "alignItems": "center",
+                "gap": 6.0,
+                "paddingHorizontal": 12.0,
+                "paddingVertical": 24.0,
+                "width": "100%"
+              },
+              "children": [
+                {
+                  "id": "methods_failed_icon",
+                  "component": "Icon",
+                  "props": {
+                    "name": "settings-account"
+                  },
+                  "style": {
+                    "width": 20,
+                    "height": 20,
+                    "color": "#a1a1a1ff",
+                    "opacity": 0.6000000238418579
+                  }
+                },
+                {
+                  "id": "methods_failed_title",
+                  "component": "Text",
+                  "props": {
+                    "text": "No sign-in methods"
+                  },
+                  "style": {
+                    "fontSize": 14.0,
+                    "lineHeight": 22.652475357055664,
+                    "color": "#a1a1a1ff",
+                    "textAlign": "center"
+                  }
+                },
+                {
+                  "id": "methods_failed_retry",
+                  "component": "Box",
+                  "props": {
+                    "pressable": true
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "retry"
+                      }
+                    }
+                  },
+                  "children": [
+                    {
+                      "id": "methods_failed_retry_text",
+                      "component": "Text",
+                      "props": {
+                        "text": "Retry"
+                      },
+                      "style": {
+                        "fontSize": 12.0,
+                        "lineHeight": 19.41640853881836,
+                        "color": "#e5e5e5ff",
+                        "cursor": "pointer",
+                        "textAlign": "center"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "methods_skeleton",
+              "component": "Skeleton",
+              "visible": {
+                "@path": "/pane/loading"
+              },
+              "props": {
+                "rows": 3,
+                "rowHeight": 40.0
+              }
+            }
+          ]
+        },
+        {
+          "id": "passkeys",
+          "component": "Box",
+          "style": {
+            "display": "flex",
+            "flexDirection": "column",
+            "gap": 8.0,
+            "width": "100%",
+            "minWidth": 0
+          },
+          "children": [
+            {
+              "id": "passkeys_band",
+              "component": "Box",
+              "style": {
+                "display": "flex",
+                "flexDirection": "row",
+                "alignItems": "center",
+                "width": "100%",
+                "minWidth": 0,
+                "gap": 6.0,
+                "paddingHorizontal": 12.0,
+                "paddingVertical": 6.0,
+                "marginBottom": 4.0,
+                "borderRadius": 10.0,
+                "backgroundColor": "#ffffff0a"
+              },
+              "children": [
+                {
+                  "id": "passkeys_band_label",
+                  "component": "Text",
+                  "props": {
+                    "text": "Passkeys",
+                    "lines": 1
+                  },
+                  "style": {
+                    "fontSize": 14.0,
+                    "lineHeight": 22.652475357055664,
+                    "color": "#fafafaff",
+                    "opacity": 0.8500000238418579,
+                    "fontWeight": 500,
+                    "minWidth": 0,
+                    "flexShrink": 1
+                  }
+                },
+                {
+                  "id": "passkeys_band_spacer",
+                  "component": "Box",
+                  "style": {
+                    "flexGrow": 1
+                  }
+                },
+                {
+                  "id": "passkeys_add",
+                  "component": "Box",
+                  "visible": {
+                    "@path": "/pane/addPasskey"
+                  },
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "row",
+                    "alignItems": "center",
+                    "justifyContent": "center",
+                    "flexShrink": 0,
+                    "gap": 4.0,
+                    "height": 24,
+                    "paddingHorizontal": 8,
+                    "borderRadius": 9999,
+                    "backgroundColor": "#ffffff0f",
+                    "borderWidth": 1,
+                    "borderColor": "#ffffff1a",
+                    "cursor": "pointer",
+                    ":hover": {
+                      "backgroundColor": "#ffffff1c"
+                    }
+                  },
+                  "children": [
+                    {
+                      "id": "passkeys_add_text",
+                      "component": "Text",
+                      "props": {
+                        "text": "Add passkey"
+                      },
+                      "style": {
+                        "fontSize": 12.0,
+                        "lineHeight": 12.0,
+                        "color": "#fafafaff",
+                        "opacity": 0.699999988079071,
+                        "flexShrink": 0
+                      }
+                    }
+                  ],
+                  "props": {
+                    "pressable": true
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "addPasskey"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "passkeys_rows",
+              "component": "List",
+              "visible": {
+                "@path": "/pane/hasPasskeys"
+              },
+              "props": {
+                "gap": "none"
+              },
+              "template": {
+                "component": "passkeys_wrap",
+                "path": "/pane/passkeys",
+                "key": "key"
+              },
+              "children": [
+                {
+                  "id": "passkeys_wrap",
+                  "component": "Box",
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "column",
+                    "width": "100%",
+                    "minWidth": 0
+                  },
+                  "children": [
+                    {
+                      "id": "passkeys_row",
+                      "component": "Box",
+                      "style": {
+                        "display": "flex",
+                        "flexDirection": "row",
+                        "alignItems": "center",
+                        "width": "100%",
+                        "minWidth": 0,
+                        "gap": 12.0,
+                        "paddingHorizontal": 12.0,
+                        "paddingVertical": 8.0,
+                        "borderRadius": 10.0
+                      },
+                      "children": [
+                        {
+                          "id": "passkeys_leading",
+                          "component": "Box",
+                          "style": {
+                            "display": "flex",
+                            "alignItems": "center",
+                            "justifyContent": "center",
+                            "flexShrink": 0,
+                            "width": 32.0,
+                            "height": 32.0
+                          },
+                          "children": [
+                            {
+                              "id": "passkeys_glyph",
+                              "component": "Icon",
+                              "visible": {
+                                "@path": "hasGlyph"
+                              },
+                              "props": {
+                                "name": {
+                                  "@path": "glyph"
+                                }
+                              },
+                              "style": {
+                                "width": 14.0,
+                                "height": 14.0,
+                                "color": "#a1a1a1ff",
+                                "flexShrink": 0
+                              }
+                            },
+                            {
+                              "id": "passkeys_mark",
+                              "component": "Icon",
+                              "visible": {
+                                "@path": "hasMark"
+                              },
+                              "props": {
+                                "name": {
+                                  "@path": "mark"
+                                }
+                              },
+                              "style": {
+                                "width": 16.0,
+                                "height": 16.0,
+                                "color": "#a1a1a1ff",
+                                "flexShrink": 0
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "passkeys_text",
+                          "component": "Box",
+                          "style": {
+                            "display": "flex",
+                            "flexDirection": "column",
+                            "flexGrow": 1,
+                            "flexShrink": 1,
+                            "flexBasis": 0,
+                            "minWidth": 0
+                          },
+                          "children": [
+                            {
+                              "id": "passkeys_title",
+                              "component": "Text",
+                              "props": {
+                                "text": {
+                                  "@path": "title"
+                                },
+                                "lines": 1
+                              },
+                              "style": {
+                                "fontSize": 14.0,
+                                "lineHeight": 22.652475357055664,
+                                "color": "#fafafaff",
+                                "minWidth": 0,
+                                "flexShrink": 1,
+                                "fontWeight": 500
+                              }
+                            },
+                            {
+                              "id": "passkeys_subtitle",
+                              "component": "Text",
+                              "props": {
+                                "text": {
+                                  "@path": "subtitle"
+                                },
+                                "lines": 1
+                              },
+                              "style": {
+                                "fontSize": 12.0,
+                                "lineHeight": 19.41640853881836,
+                                "color": "#a1a1a1ff",
+                                "minWidth": 0,
+                                "flexShrink": 1
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "passkeys_action",
+                          "component": "Box",
+                          "visible": {
+                            "@call": "and",
+                            "args": {
+                              "values": [
+                                {
+                                  "@path": "hasAction"
+                                },
+                                {
+                                  "@call": "not",
+                                  "args": {
+                                    "value": {
+                                      "@path": "disabled"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          },
+                          "style": {
+                            "display": "flex",
+                            "flexDirection": "row",
+                            "alignItems": "center",
+                            "justifyContent": "center",
+                            "flexShrink": 0,
+                            "height": 32,
+                            "paddingHorizontal": 12,
+                            "borderRadius": 10.0,
+                            "borderWidth": 1,
+                            "borderColor": "#ffffff1a",
+                            "backgroundColor": "#f9f9f908",
+                            "cursor": "pointer",
+                            ":hover": {
+                              "backgroundColor": "#ffffff0d"
+                            }
+                          },
+                          "children": [
+                            {
+                              "id": "passkeys_action_label_danger",
+                              "component": "Text",
+                              "visible": {
+                                "@path": "danger"
+                              },
+                              "props": {
+                                "text": {
+                                  "@path": "action"
+                                }
+                              },
+                              "style": {
+                                "fontSize": 14.0,
+                                "lineHeight": 14.0,
+                                "paddingTop": 1,
+                                "color": "#ff6467ff",
+                                "flexShrink": 0
+                              }
+                            },
+                            {
+                              "id": "passkeys_action_label",
+                              "component": "Text",
+                              "visible": {
+                                "@call": "not",
+                                "args": {
+                                  "value": {
+                                    "@path": "danger"
+                                  }
+                                }
+                              },
+                              "props": {
+                                "text": {
+                                  "@path": "action"
+                                }
+                              },
+                              "style": {
+                                "fontSize": 14.0,
+                                "lineHeight": 14.0,
+                                "paddingTop": 1,
+                                "color": "#fafafaff",
+                                "flexShrink": 0
+                              }
+                            }
+                          ],
+                          "props": {
+                            "pressable": true
+                          },
+                          "@accessibility": {
+                            "label": {
+                              "@path": "action"
+                            }
+                          },
+                          "on": {
+                            "press": {
+                              "event": {
+                                "name": "row",
+                                "context": {
+                                  "key": {
+                                    "@path": "key"
+                                  },
+                                  "kind": {
+                                    "@path": "kind"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "id": "passkeys_action_dim",
+                          "component": "Box",
+                          "visible": {
+                            "@call": "and",
+                            "args": {
+                              "values": [
+                                {
+                                  "@path": "hasAction"
+                                },
+                                {
+                                  "@path": "disabled"
+                                }
+                              ]
+                            }
+                          },
+                          "style": {
+                            "display": "flex",
+                            "flexDirection": "row",
+                            "alignItems": "center",
+                            "justifyContent": "center",
+                            "flexShrink": 0,
+                            "height": 32,
+                            "paddingHorizontal": 12,
+                            "borderRadius": 10.0,
+                            "borderWidth": 1,
+                            "borderColor": "#ffffff0d",
+                            "backgroundColor": "#f9f9f904"
+                          },
+                          "children": [
+                            {
+                              "id": "passkeys_action_dim_label_danger",
+                              "component": "Text",
+                              "visible": {
+                                "@path": "danger"
+                              },
+                              "props": {
+                                "text": {
+                                  "@path": "action"
+                                }
+                              },
+                              "style": {
+                                "fontSize": 14.0,
+                                "lineHeight": 14.0,
+                                "paddingTop": 1,
+                                "color": "#ff6467ff",
+                                "flexShrink": 0
+                              }
+                            },
+                            {
+                              "id": "passkeys_action_dim_label",
+                              "component": "Text",
+                              "visible": {
+                                "@call": "not",
+                                "args": {
+                                  "value": {
+                                    "@path": "danger"
+                                  }
+                                }
+                              },
+                              "props": {
+                                "text": {
+                                  "@path": "action"
+                                }
+                              },
+                              "style": {
+                                "fontSize": 14.0,
+                                "lineHeight": 14.0,
+                                "paddingTop": 1,
+                                "color": "#a1a1a1ff",
+                                "flexShrink": 0,
+                                "opacity": 0.5
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "passkeys_empty",
+              "component": "Box",
+              "visible": {
+                "@path": "/pane/noPasskeys"
+              },
+              "style": {
+                "display": "flex",
+                "flexDirection": "column",
+                "alignItems": "center",
+                "gap": 6.0,
+                "paddingHorizontal": 12.0,
+                "paddingVertical": 24.0,
+                "width": "100%"
+              },
+              "children": [
+                {
+                  "id": "passkeys_empty_icon",
+                  "component": "Icon",
+                  "props": {
+                    "name": "auth-passkey"
+                  },
+                  "style": {
+                    "width": 20,
+                    "height": 20,
+                    "color": "#a1a1a1ff",
+                    "opacity": 0.6000000238418579
+                  }
+                },
+                {
+                  "id": "passkeys_empty_title",
+                  "component": "Text",
+                  "props": {
+                    "text": "No passkeys yet"
+                  },
+                  "style": {
+                    "fontSize": 14.0,
+                    "lineHeight": 22.652475357055664,
+                    "color": "#a1a1a1ff",
+                    "textAlign": "center"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "passkeys_skeleton",
+              "component": "Skeleton",
+              "visible": {
+                "@path": "/pane/loading"
+              },
+              "props": {
+                "rows": 3,
+                "rowHeight": 40.0
+              }
+            }
+          ]
+        },
+        {
+          "id": "privacy",
+          "component": "Box",
+          "style": {
+            "display": "flex",
+            "flexDirection": "column",
+            "gap": 8.0,
+            "width": "100%",
+            "minWidth": 0
+          },
+          "children": [
+            {
+              "id": "privacy_band",
+              "component": "Box",
+              "style": {
+                "display": "flex",
+                "flexDirection": "row",
+                "alignItems": "center",
+                "width": "100%",
+                "minWidth": 0,
+                "gap": 6.0,
+                "paddingHorizontal": 12.0,
+                "paddingVertical": 6.0,
+                "marginBottom": 4.0,
+                "borderRadius": 10.0,
+                "backgroundColor": "#ffffff0a"
+              },
+              "children": [
+                {
+                  "id": "privacy_band_label",
+                  "component": "Text",
+                  "props": {
+                    "text": "Privacy",
+                    "lines": 1
+                  },
+                  "style": {
+                    "fontSize": 14.0,
+                    "lineHeight": 22.652475357055664,
+                    "color": "#fafafaff",
+                    "opacity": 0.8500000238418579,
+                    "fontWeight": 500,
+                    "minWidth": 0,
+                    "flexShrink": 1
+                  }
+                },
+                {
+                  "id": "privacy_band_spacer",
+                  "component": "Box",
+                  "style": {
+                    "flexGrow": 1
+                  }
+                }
+              ]
+            },
+            {
+              "id": "privacy_group",
+              "component": "Box",
+              "style": {
+                "display": "flex",
+                "flexDirection": "column",
+                "width": "100%",
+                "borderRadius": 12.0,
+                "backgroundColor": "#ffffff0f",
+                "overflow": "hidden"
+              },
+              "children": [
+                {
+                  "id": "diagnostics",
+                  "component": "Box",
+                  "visible": true,
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "row",
+                    "alignItems": "center",
+                    "gap": 12.0,
+                    "paddingHorizontal": 16.0,
+                    "paddingVertical": 12.0,
+                    "opacity": 1.0
+                  },
+                  "children": [
+                    {
+                      "id": "diagnostics_text",
+                      "component": "Box",
+                      "style": {
+                        "display": "flex",
+                        "flexDirection": "column",
+                        "flexGrow": 1,
+                        "flexShrink": 1,
+                        "minWidth": 0
+                      },
+                      "children": [
+                        {
+                          "id": "diagnostics_label",
+                          "component": "Text",
+                          "props": {
+                            "text": "Send diagnostics"
+                          },
+                          "style": {
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
+                            "color": "#fafafaff"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "diagnostics_switch",
+                      "component": "Switch",
+                      "props": {
+                        "label": "",
+                        "name": "diagnostics",
+                        "checked": {
+                          "@path": "/pane/diagnostics"
+                        }
+                      },
+                      "on": {
+                        "change": {
+                          "event": {
+                            "name": "diagnostics"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "danger",
+          "component": "Box",
+          "visible": {
+            "@path": "/pane/hasDanger"
+          },
+          "style": {
+            "display": "flex",
+            "flexDirection": "column",
+            "width": "100%",
+            "minWidth": 0
+          },
+          "children": [
+            {
+              "id": "danger_band",
+              "component": "Box",
+              "style": {
+                "display": "flex",
+                "flexDirection": "row",
+                "alignItems": "center",
+                "width": "100%",
+                "minWidth": 0,
+                "gap": 6.0,
+                "paddingHorizontal": 12.0,
+                "paddingVertical": 6.0,
+                "marginBottom": 4.0,
+                "borderRadius": 10.0,
+                "backgroundColor": "#ffffff0a"
+              },
+              "children": [
+                {
+                  "id": "danger_band_label",
+                  "component": "Text",
+                  "props": {
+                    "text": "Danger zone"
+                  },
+                  "style": {
+                    "fontSize": 14.0,
+                    "lineHeight": 22.652475357055664,
+                    "color": "#ff6467ff",
+                    "fontWeight": 500
+                  }
+                },
+                {
+                  "id": "danger_band_spacer",
+                  "component": "Box",
+                  "style": {
+                    "flexGrow": 1
+                  }
+                }
+              ]
+            },
+            {
+              "id": "danger_group",
+              "component": "Box",
+              "style": {
+                "display": "flex",
+                "flexDirection": "column",
+                "width": "100%",
+                "borderRadius": 12.0,
+                "backgroundColor": "#ffffff0f",
+                "overflow": "hidden"
+              },
+              "children": [
+                {
+                  "id": "danger_row",
+                  "component": "Box",
+                  "visible": true,
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "row",
+                    "alignItems": "center",
+                    "gap": 12.0,
+                    "paddingHorizontal": 16.0,
+                    "paddingVertical": 12.0,
+                    "opacity": 1.0,
+                    "justifyContent": "space-between"
+                  },
+                  "children": [
+                    {
+                      "id": "danger_text",
+                      "component": "Text",
+                      "props": {
+                        "text": "Permanently delete your account and every team where you are the only member."
+                      },
+                      "style": {
+                        "fontSize": 14.0,
+                        "lineHeight": 22.652475357055664,
+                        "color": "#a1a1a1ff",
+                        "flexGrow": 1,
+                        "flexShrink": 1,
+                        "minWidth": 0
+                      }
+                    },
+                    {
+                      "id": "danger_delete",
+                      "component": "Box",
+                      "props": {
+                        "pressable": true
+                      },
+                      "@accessibility": {
+                        "label": "Delete account"
+                      },
+                      "on": {
+                        "press": {
+                          "event": {
+                            "name": "deleteAccount"
+                          }
+                        }
+                      },
+                      "style": {
+                        "display": "flex",
+                        "flexDirection": "row",
+                        "alignItems": "center",
+                        "justifyContent": "center",
+                        "flexShrink": 0,
+                        "gap": 4.0,
+                        "height": 24,
+                        "paddingHorizontal": 8,
+                        "borderRadius": 10.0,
+                        "backgroundColor": "#ff646799",
+                        "cursor": "pointer",
+                        ":hover": {
+                          "backgroundColor": "#ff6467b3"
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "danger_delete_icon",
+                          "component": "Icon",
+                          "props": {
+                            "name": "ui-delete"
+                          },
+                          "style": {
+                            "width": 12.0,
+                            "height": 12.0,
+                            "color": "#ffffffff",
+                            "flexShrink": 0
+                          }
+                        },
+                        {
+                          "id": "danger_delete_text",
+                          "component": "Text",
+                          "props": {
+                            "text": "Delete account"
+                          },
+                          "style": {
+                            "fontSize": 12.0,
+                            "lineHeight": 12.0,
+                            "paddingTop": 1,
+                            "color": "#ffffffff",
+                            "flexShrink": 0
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "data": {
+      "pane": {
+        "loading": false,
+        "failed": false,
+        "ready": true,
+        "methods": [
+          {
+            "key": "email",
+            "hasGlyph": true,
+            "glyph": "ui-mail",
+            "hasMark": false,
+            "mark": "",
+            "title": "Email code",
+            "subtitle": "dana@example.com",
+            "hasAction": true,
+            "action": "Change",
+            "kind": "change",
+            "danger": false,
+            "disabled": false
+          },
+          {
+            "key": "google",
+            "hasGlyph": false,
+            "glyph": "",
+            "hasMark": true,
+            "mark": "sign-in-google",
+            "title": "Google",
+            "subtitle": "Linked Sep 1, 2026",
+            "hasAction": true,
+            "action": "Unlink",
+            "kind": "unlink",
+            "danger": true,
+            "disabled": false
+          },
+          {
+            "key": "apple",
+            "hasGlyph": true,
+            "glyph": "sign-in-apple",
+            "hasMark": false,
+            "mark": "",
+            "title": "Apple",
+            "subtitle": "Not linked",
+            "hasAction": true,
+            "action": "Link",
+            "kind": "link",
+            "danger": false,
+            "disabled": false
+          },
+          {
+            "key": "github",
+            "hasGlyph": true,
+            "glyph": "ui-github",
+            "hasMark": false,
+            "mark": "",
+            "title": "GitHub",
+            "subtitle": "Not linked",
+            "hasAction": true,
+            "action": "Link",
+            "kind": "link",
+            "danger": false,
+            "disabled": true
+          },
+          {
+            "key": "acme-sso",
+            "hasGlyph": false,
+            "glyph": "",
+            "hasMark": false,
+            "mark": "",
+            "title": "Acme SSO",
+            "subtitle": "Linked · no longer offered on this instance",
+            "hasAction": true,
+            "action": "Unlink",
+            "kind": "unlink",
+            "danger": true,
+            "disabled": false
+          },
+          {
+            "key": "credential",
+            "hasGlyph": false,
+            "glyph": "",
+            "hasMark": false,
+            "mark": "",
+            "title": "Password",
+            "subtitle": "Linked Aug 12, 2026",
+            "hasAction": true,
+            "action": "Unlink",
+            "kind": "unlink",
+            "danger": true,
+            "disabled": false
+          }
+        ],
+        "noPasskeys": false,
+        "hasPasskeys": true,
+        "passkeys": [
+          {
+            "key": "pk1",
+            "hasGlyph": true,
+            "glyph": "auth-passkey",
+            "hasMark": false,
+            "mark": "",
+            "title": "MacBook",
+            "subtitle": "added Sep 2, 2026",
+            "hasAction": true,
+            "action": "Remove",
+            "kind": "passkey",
+            "danger": true,
+            "disabled": false
+          },
+          {
+            "key": "pk2",
+            "hasGlyph": true,
+            "glyph": "auth-passkey",
+            "hasMark": false,
+            "mark": "",
+            "title": "Passkey",
+            "subtitle": "added Sep 2, 2026 · synced across your devices",
+            "hasAction": true,
+            "action": "Remove",
+            "kind": "passkey",
+            "danger": true,
+            "disabled": false
+          }
+        ],
+        "hasCopyUrl": false,
+        "copyUrl": "",
+        "addPasskey": true,
+        "account": {
+          "title": "Dana Scully",
+          "seed": "user-dana",
+          "picture": "",
+          "hasEmail": true,
+          "email": "dana@example.com"
+        },
+        "tz": {
+          "ready": true,
+          "loading": false,
+          "failed": false,
+          "value": "Europe/Vienna",
+          "options": [
+            {
+              "label": "Africa/Abidjan",
+              "value": "Africa/Abidjan"
+            },
+            {
+              "label": "Africa/Algiers",
+              "value": "Africa/Algiers"
+            },
+            {
+              "label": "Africa/Bissau",
+              "value": "Africa/Bissau"
+            },
+            {
+              "label": "Africa/Cairo",
+              "value": "Africa/Cairo"
+            },
+            {
+              "label": "Africa/Casablanca",
+              "value": "Africa/Casablanca"
+            },
+            {
+              "label": "Africa/Ceuta",
+              "value": "Africa/Ceuta"
+            },
+            {
+              "label": "Africa/El_Aaiun",
+              "value": "Africa/El_Aaiun"
+            },
+            {
+              "label": "Africa/Johannesburg",
+              "value": "Africa/Johannesburg"
+            },
+            {
+              "label": "Africa/Juba",
+              "value": "Africa/Juba"
+            },
+            {
+              "label": "Africa/Khartoum",
+              "value": "Africa/Khartoum"
+            },
+            {
+              "label": "Africa/Lagos",
+              "value": "Africa/Lagos"
+            },
+            {
+              "label": "Africa/Maputo",
+              "value": "Africa/Maputo"
+            },
+            {
+              "label": "Africa/Monrovia",
+              "value": "Africa/Monrovia"
+            },
+            {
+              "label": "Africa/Nairobi",
+              "value": "Africa/Nairobi"
+            },
+            {
+              "label": "Africa/Ndjamena",
+              "value": "Africa/Ndjamena"
+            },
+            {
+              "label": "Africa/Sao_Tome",
+              "value": "Africa/Sao_Tome"
+            },
+            {
+              "label": "Africa/Tripoli",
+              "value": "Africa/Tripoli"
+            },
+            {
+              "label": "Africa/Tunis",
+              "value": "Africa/Tunis"
+            },
+            {
+              "label": "Africa/Windhoek",
+              "value": "Africa/Windhoek"
+            },
+            {
+              "label": "America/Adak",
+              "value": "America/Adak"
+            },
+            {
+              "label": "America/Anchorage",
+              "value": "America/Anchorage"
+            },
+            {
+              "label": "America/Araguaina",
+              "value": "America/Araguaina"
+            },
+            {
+              "label": "America/Argentina/Buenos_Aires",
+              "value": "America/Argentina/Buenos_Aires"
+            },
+            {
+              "label": "America/Argentina/Catamarca",
+              "value": "America/Argentina/Catamarca"
+            },
+            {
+              "label": "America/Argentina/Cordoba",
+              "value": "America/Argentina/Cordoba"
+            },
+            {
+              "label": "America/Argentina/Jujuy",
+              "value": "America/Argentina/Jujuy"
+            },
+            {
+              "label": "America/Argentina/La_Rioja",
+              "value": "America/Argentina/La_Rioja"
+            },
+            {
+              "label": "America/Argentina/Mendoza",
+              "value": "America/Argentina/Mendoza"
+            },
+            {
+              "label": "America/Argentina/Rio_Gallegos",
+              "value": "America/Argentina/Rio_Gallegos"
+            },
+            {
+              "label": "America/Argentina/Salta",
+              "value": "America/Argentina/Salta"
+            },
+            {
+              "label": "America/Argentina/San_Juan",
+              "value": "America/Argentina/San_Juan"
+            },
+            {
+              "label": "America/Argentina/San_Luis",
+              "value": "America/Argentina/San_Luis"
+            },
+            {
+              "label": "America/Argentina/Tucuman",
+              "value": "America/Argentina/Tucuman"
+            },
+            {
+              "label": "America/Argentina/Ushuaia",
+              "value": "America/Argentina/Ushuaia"
+            },
+            {
+              "label": "America/Asuncion",
+              "value": "America/Asuncion"
+            },
+            {
+              "label": "America/Bahia",
+              "value": "America/Bahia"
+            },
+            {
+              "label": "America/Bahia_Banderas",
+              "value": "America/Bahia_Banderas"
+            },
+            {
+              "label": "America/Barbados",
+              "value": "America/Barbados"
+            },
+            {
+              "label": "America/Belem",
+              "value": "America/Belem"
+            },
+            {
+              "label": "America/Belize",
+              "value": "America/Belize"
+            },
+            {
+              "label": "America/Boa_Vista",
+              "value": "America/Boa_Vista"
+            },
+            {
+              "label": "America/Bogota",
+              "value": "America/Bogota"
+            },
+            {
+              "label": "America/Boise",
+              "value": "America/Boise"
+            },
+            {
+              "label": "America/Cambridge_Bay",
+              "value": "America/Cambridge_Bay"
+            },
+            {
+              "label": "America/Campo_Grande",
+              "value": "America/Campo_Grande"
+            },
+            {
+              "label": "America/Cancun",
+              "value": "America/Cancun"
+            },
+            {
+              "label": "America/Caracas",
+              "value": "America/Caracas"
+            },
+            {
+              "label": "America/Cayenne",
+              "value": "America/Cayenne"
+            },
+            {
+              "label": "America/Chicago",
+              "value": "America/Chicago"
+            },
+            {
+              "label": "America/Chihuahua",
+              "value": "America/Chihuahua"
+            },
+            {
+              "label": "America/Ciudad_Juarez",
+              "value": "America/Ciudad_Juarez"
+            },
+            {
+              "label": "America/Costa_Rica",
+              "value": "America/Costa_Rica"
+            },
+            {
+              "label": "America/Coyhaique",
+              "value": "America/Coyhaique"
+            },
+            {
+              "label": "America/Cuiaba",
+              "value": "America/Cuiaba"
+            },
+            {
+              "label": "America/Danmarkshavn",
+              "value": "America/Danmarkshavn"
+            },
+            {
+              "label": "America/Dawson",
+              "value": "America/Dawson"
+            },
+            {
+              "label": "America/Dawson_Creek",
+              "value": "America/Dawson_Creek"
+            },
+            {
+              "label": "America/Denver",
+              "value": "America/Denver"
+            },
+            {
+              "label": "America/Detroit",
+              "value": "America/Detroit"
+            },
+            {
+              "label": "America/Edmonton",
+              "value": "America/Edmonton"
+            },
+            {
+              "label": "America/Eirunepe",
+              "value": "America/Eirunepe"
+            },
+            {
+              "label": "America/El_Salvador",
+              "value": "America/El_Salvador"
+            },
+            {
+              "label": "America/Fort_Nelson",
+              "value": "America/Fort_Nelson"
+            },
+            {
+              "label": "America/Fortaleza",
+              "value": "America/Fortaleza"
+            },
+            {
+              "label": "America/Glace_Bay",
+              "value": "America/Glace_Bay"
+            },
+            {
+              "label": "America/Goose_Bay",
+              "value": "America/Goose_Bay"
+            },
+            {
+              "label": "America/Grand_Turk",
+              "value": "America/Grand_Turk"
+            },
+            {
+              "label": "America/Guatemala",
+              "value": "America/Guatemala"
+            },
+            {
+              "label": "America/Guayaquil",
+              "value": "America/Guayaquil"
+            },
+            {
+              "label": "America/Guyana",
+              "value": "America/Guyana"
+            },
+            {
+              "label": "America/Halifax",
+              "value": "America/Halifax"
+            },
+            {
+              "label": "America/Havana",
+              "value": "America/Havana"
+            },
+            {
+              "label": "America/Hermosillo",
+              "value": "America/Hermosillo"
+            },
+            {
+              "label": "America/Indiana/Indianapolis",
+              "value": "America/Indiana/Indianapolis"
+            },
+            {
+              "label": "America/Indiana/Knox",
+              "value": "America/Indiana/Knox"
+            },
+            {
+              "label": "America/Indiana/Marengo",
+              "value": "America/Indiana/Marengo"
+            },
+            {
+              "label": "America/Indiana/Petersburg",
+              "value": "America/Indiana/Petersburg"
+            },
+            {
+              "label": "America/Indiana/Tell_City",
+              "value": "America/Indiana/Tell_City"
+            },
+            {
+              "label": "America/Indiana/Vevay",
+              "value": "America/Indiana/Vevay"
+            },
+            {
+              "label": "America/Indiana/Vincennes",
+              "value": "America/Indiana/Vincennes"
+            },
+            {
+              "label": "America/Indiana/Winamac",
+              "value": "America/Indiana/Winamac"
+            },
+            {
+              "label": "America/Inuvik",
+              "value": "America/Inuvik"
+            },
+            {
+              "label": "America/Iqaluit",
+              "value": "America/Iqaluit"
+            },
+            {
+              "label": "America/Jamaica",
+              "value": "America/Jamaica"
+            },
+            {
+              "label": "America/Juneau",
+              "value": "America/Juneau"
+            },
+            {
+              "label": "America/Kentucky/Louisville",
+              "value": "America/Kentucky/Louisville"
+            },
+            {
+              "label": "America/Kentucky/Monticello",
+              "value": "America/Kentucky/Monticello"
+            },
+            {
+              "label": "America/La_Paz",
+              "value": "America/La_Paz"
+            },
+            {
+              "label": "America/Lima",
+              "value": "America/Lima"
+            },
+            {
+              "label": "America/Los_Angeles",
+              "value": "America/Los_Angeles"
+            },
+            {
+              "label": "America/Maceio",
+              "value": "America/Maceio"
+            },
+            {
+              "label": "America/Managua",
+              "value": "America/Managua"
+            },
+            {
+              "label": "America/Manaus",
+              "value": "America/Manaus"
+            },
+            {
+              "label": "America/Martinique",
+              "value": "America/Martinique"
+            },
+            {
+              "label": "America/Matamoros",
+              "value": "America/Matamoros"
+            },
+            {
+              "label": "America/Mazatlan",
+              "value": "America/Mazatlan"
+            },
+            {
+              "label": "America/Menominee",
+              "value": "America/Menominee"
+            },
+            {
+              "label": "America/Merida",
+              "value": "America/Merida"
+            },
+            {
+              "label": "America/Metlakatla",
+              "value": "America/Metlakatla"
+            },
+            {
+              "label": "America/Mexico_City",
+              "value": "America/Mexico_City"
+            },
+            {
+              "label": "America/Miquelon",
+              "value": "America/Miquelon"
+            },
+            {
+              "label": "America/Moncton",
+              "value": "America/Moncton"
+            },
+            {
+              "label": "America/Monterrey",
+              "value": "America/Monterrey"
+            },
+            {
+              "label": "America/Montevideo",
+              "value": "America/Montevideo"
+            },
+            {
+              "label": "America/New_York",
+              "value": "America/New_York"
+            },
+            {
+              "label": "America/Nome",
+              "value": "America/Nome"
+            },
+            {
+              "label": "America/Noronha",
+              "value": "America/Noronha"
+            },
+            {
+              "label": "America/North_Dakota/Beulah",
+              "value": "America/North_Dakota/Beulah"
+            },
+            {
+              "label": "America/North_Dakota/Center",
+              "value": "America/North_Dakota/Center"
+            },
+            {
+              "label": "America/North_Dakota/New_Salem",
+              "value": "America/North_Dakota/New_Salem"
+            },
+            {
+              "label": "America/Nuuk",
+              "value": "America/Nuuk"
+            },
+            {
+              "label": "America/Ojinaga",
+              "value": "America/Ojinaga"
+            },
+            {
+              "label": "America/Panama",
+              "value": "America/Panama"
+            },
+            {
+              "label": "America/Paramaribo",
+              "value": "America/Paramaribo"
+            },
+            {
+              "label": "America/Phoenix",
+              "value": "America/Phoenix"
+            },
+            {
+              "label": "America/Port-au-Prince",
+              "value": "America/Port-au-Prince"
+            },
+            {
+              "label": "America/Porto_Velho",
+              "value": "America/Porto_Velho"
+            },
+            {
+              "label": "America/Puerto_Rico",
+              "value": "America/Puerto_Rico"
+            },
+            {
+              "label": "America/Punta_Arenas",
+              "value": "America/Punta_Arenas"
+            },
+            {
+              "label": "America/Rankin_Inlet",
+              "value": "America/Rankin_Inlet"
+            },
+            {
+              "label": "America/Recife",
+              "value": "America/Recife"
+            },
+            {
+              "label": "America/Regina",
+              "value": "America/Regina"
+            },
+            {
+              "label": "America/Resolute",
+              "value": "America/Resolute"
+            },
+            {
+              "label": "America/Rio_Branco",
+              "value": "America/Rio_Branco"
+            },
+            {
+              "label": "America/Santarem",
+              "value": "America/Santarem"
+            },
+            {
+              "label": "America/Santiago",
+              "value": "America/Santiago"
+            },
+            {
+              "label": "America/Santo_Domingo",
+              "value": "America/Santo_Domingo"
+            },
+            {
+              "label": "America/Sao_Paulo",
+              "value": "America/Sao_Paulo"
+            },
+            {
+              "label": "America/Scoresbysund",
+              "value": "America/Scoresbysund"
+            },
+            {
+              "label": "America/Sitka",
+              "value": "America/Sitka"
+            },
+            {
+              "label": "America/St_Johns",
+              "value": "America/St_Johns"
+            },
+            {
+              "label": "America/Swift_Current",
+              "value": "America/Swift_Current"
+            },
+            {
+              "label": "America/Tegucigalpa",
+              "value": "America/Tegucigalpa"
+            },
+            {
+              "label": "America/Thule",
+              "value": "America/Thule"
+            },
+            {
+              "label": "America/Tijuana",
+              "value": "America/Tijuana"
+            },
+            {
+              "label": "America/Toronto",
+              "value": "America/Toronto"
+            },
+            {
+              "label": "America/Vancouver",
+              "value": "America/Vancouver"
+            },
+            {
+              "label": "America/Whitehorse",
+              "value": "America/Whitehorse"
+            },
+            {
+              "label": "America/Winnipeg",
+              "value": "America/Winnipeg"
+            },
+            {
+              "label": "America/Yakutat",
+              "value": "America/Yakutat"
+            },
+            {
+              "label": "Antarctica/Casey",
+              "value": "Antarctica/Casey"
+            },
+            {
+              "label": "Antarctica/Davis",
+              "value": "Antarctica/Davis"
+            },
+            {
+              "label": "Antarctica/Macquarie",
+              "value": "Antarctica/Macquarie"
+            },
+            {
+              "label": "Antarctica/Mawson",
+              "value": "Antarctica/Mawson"
+            },
+            {
+              "label": "Antarctica/Palmer",
+              "value": "Antarctica/Palmer"
+            },
+            {
+              "label": "Antarctica/Rothera",
+              "value": "Antarctica/Rothera"
+            },
+            {
+              "label": "Antarctica/Troll",
+              "value": "Antarctica/Troll"
+            },
+            {
+              "label": "Antarctica/Vostok",
+              "value": "Antarctica/Vostok"
+            },
+            {
+              "label": "Asia/Almaty",
+              "value": "Asia/Almaty"
+            },
+            {
+              "label": "Asia/Amman",
+              "value": "Asia/Amman"
+            },
+            {
+              "label": "Asia/Anadyr",
+              "value": "Asia/Anadyr"
+            },
+            {
+              "label": "Asia/Aqtau",
+              "value": "Asia/Aqtau"
+            },
+            {
+              "label": "Asia/Aqtobe",
+              "value": "Asia/Aqtobe"
+            },
+            {
+              "label": "Asia/Ashgabat",
+              "value": "Asia/Ashgabat"
+            },
+            {
+              "label": "Asia/Atyrau",
+              "value": "Asia/Atyrau"
+            },
+            {
+              "label": "Asia/Baghdad",
+              "value": "Asia/Baghdad"
+            },
+            {
+              "label": "Asia/Baku",
+              "value": "Asia/Baku"
+            },
+            {
+              "label": "Asia/Bangkok",
+              "value": "Asia/Bangkok"
+            },
+            {
+              "label": "Asia/Barnaul",
+              "value": "Asia/Barnaul"
+            },
+            {
+              "label": "Asia/Beirut",
+              "value": "Asia/Beirut"
+            },
+            {
+              "label": "Asia/Bishkek",
+              "value": "Asia/Bishkek"
+            },
+            {
+              "label": "Asia/Chita",
+              "value": "Asia/Chita"
+            },
+            {
+              "label": "Asia/Colombo",
+              "value": "Asia/Colombo"
+            },
+            {
+              "label": "Asia/Damascus",
+              "value": "Asia/Damascus"
+            },
+            {
+              "label": "Asia/Dhaka",
+              "value": "Asia/Dhaka"
+            },
+            {
+              "label": "Asia/Dili",
+              "value": "Asia/Dili"
+            },
+            {
+              "label": "Asia/Dubai",
+              "value": "Asia/Dubai"
+            },
+            {
+              "label": "Asia/Dushanbe",
+              "value": "Asia/Dushanbe"
+            },
+            {
+              "label": "Asia/Famagusta",
+              "value": "Asia/Famagusta"
+            },
+            {
+              "label": "Asia/Gaza",
+              "value": "Asia/Gaza"
+            },
+            {
+              "label": "Asia/Hebron",
+              "value": "Asia/Hebron"
+            },
+            {
+              "label": "Asia/Ho_Chi_Minh",
+              "value": "Asia/Ho_Chi_Minh"
+            },
+            {
+              "label": "Asia/Hong_Kong",
+              "value": "Asia/Hong_Kong"
+            },
+            {
+              "label": "Asia/Hovd",
+              "value": "Asia/Hovd"
+            },
+            {
+              "label": "Asia/Irkutsk",
+              "value": "Asia/Irkutsk"
+            },
+            {
+              "label": "Asia/Jakarta",
+              "value": "Asia/Jakarta"
+            },
+            {
+              "label": "Asia/Jayapura",
+              "value": "Asia/Jayapura"
+            },
+            {
+              "label": "Asia/Jerusalem",
+              "value": "Asia/Jerusalem"
+            },
+            {
+              "label": "Asia/Kabul",
+              "value": "Asia/Kabul"
+            },
+            {
+              "label": "Asia/Kamchatka",
+              "value": "Asia/Kamchatka"
+            },
+            {
+              "label": "Asia/Karachi",
+              "value": "Asia/Karachi"
+            },
+            {
+              "label": "Asia/Kathmandu",
+              "value": "Asia/Kathmandu"
+            },
+            {
+              "label": "Asia/Khandyga",
+              "value": "Asia/Khandyga"
+            },
+            {
+              "label": "Asia/Kolkata",
+              "value": "Asia/Kolkata"
+            },
+            {
+              "label": "Asia/Krasnoyarsk",
+              "value": "Asia/Krasnoyarsk"
+            },
+            {
+              "label": "Asia/Kuching",
+              "value": "Asia/Kuching"
+            },
+            {
+              "label": "Asia/Macau",
+              "value": "Asia/Macau"
+            },
+            {
+              "label": "Asia/Magadan",
+              "value": "Asia/Magadan"
+            },
+            {
+              "label": "Asia/Makassar",
+              "value": "Asia/Makassar"
+            },
+            {
+              "label": "Asia/Manila",
+              "value": "Asia/Manila"
+            },
+            {
+              "label": "Asia/Nicosia",
+              "value": "Asia/Nicosia"
+            },
+            {
+              "label": "Asia/Novokuznetsk",
+              "value": "Asia/Novokuznetsk"
+            },
+            {
+              "label": "Asia/Novosibirsk",
+              "value": "Asia/Novosibirsk"
+            },
+            {
+              "label": "Asia/Omsk",
+              "value": "Asia/Omsk"
+            },
+            {
+              "label": "Asia/Oral",
+              "value": "Asia/Oral"
+            },
+            {
+              "label": "Asia/Pontianak",
+              "value": "Asia/Pontianak"
+            },
+            {
+              "label": "Asia/Pyongyang",
+              "value": "Asia/Pyongyang"
+            },
+            {
+              "label": "Asia/Qatar",
+              "value": "Asia/Qatar"
+            },
+            {
+              "label": "Asia/Qostanay",
+              "value": "Asia/Qostanay"
+            },
+            {
+              "label": "Asia/Qyzylorda",
+              "value": "Asia/Qyzylorda"
+            },
+            {
+              "label": "Asia/Riyadh",
+              "value": "Asia/Riyadh"
+            },
+            {
+              "label": "Asia/Sakhalin",
+              "value": "Asia/Sakhalin"
+            },
+            {
+              "label": "Asia/Samarkand",
+              "value": "Asia/Samarkand"
+            },
+            {
+              "label": "Asia/Seoul",
+              "value": "Asia/Seoul"
+            },
+            {
+              "label": "Asia/Shanghai",
+              "value": "Asia/Shanghai"
+            },
+            {
+              "label": "Asia/Singapore",
+              "value": "Asia/Singapore"
+            },
+            {
+              "label": "Asia/Srednekolymsk",
+              "value": "Asia/Srednekolymsk"
+            },
+            {
+              "label": "Asia/Taipei",
+              "value": "Asia/Taipei"
+            },
+            {
+              "label": "Asia/Tashkent",
+              "value": "Asia/Tashkent"
+            },
+            {
+              "label": "Asia/Tbilisi",
+              "value": "Asia/Tbilisi"
+            },
+            {
+              "label": "Asia/Tehran",
+              "value": "Asia/Tehran"
+            },
+            {
+              "label": "Asia/Thimphu",
+              "value": "Asia/Thimphu"
+            },
+            {
+              "label": "Asia/Tokyo",
+              "value": "Asia/Tokyo"
+            },
+            {
+              "label": "Asia/Tomsk",
+              "value": "Asia/Tomsk"
+            },
+            {
+              "label": "Asia/Ulaanbaatar",
+              "value": "Asia/Ulaanbaatar"
+            },
+            {
+              "label": "Asia/Urumqi",
+              "value": "Asia/Urumqi"
+            },
+            {
+              "label": "Asia/Ust-Nera",
+              "value": "Asia/Ust-Nera"
+            },
+            {
+              "label": "Asia/Vladivostok",
+              "value": "Asia/Vladivostok"
+            },
+            {
+              "label": "Asia/Yakutsk",
+              "value": "Asia/Yakutsk"
+            },
+            {
+              "label": "Asia/Yangon",
+              "value": "Asia/Yangon"
+            },
+            {
+              "label": "Asia/Yekaterinburg",
+              "value": "Asia/Yekaterinburg"
+            },
+            {
+              "label": "Asia/Yerevan",
+              "value": "Asia/Yerevan"
+            },
+            {
+              "label": "Atlantic/Azores",
+              "value": "Atlantic/Azores"
+            },
+            {
+              "label": "Atlantic/Bermuda",
+              "value": "Atlantic/Bermuda"
+            },
+            {
+              "label": "Atlantic/Canary",
+              "value": "Atlantic/Canary"
+            },
+            {
+              "label": "Atlantic/Cape_Verde",
+              "value": "Atlantic/Cape_Verde"
+            },
+            {
+              "label": "Atlantic/Faroe",
+              "value": "Atlantic/Faroe"
+            },
+            {
+              "label": "Atlantic/Madeira",
+              "value": "Atlantic/Madeira"
+            },
+            {
+              "label": "Atlantic/South_Georgia",
+              "value": "Atlantic/South_Georgia"
+            },
+            {
+              "label": "Atlantic/Stanley",
+              "value": "Atlantic/Stanley"
+            },
+            {
+              "label": "Australia/Adelaide",
+              "value": "Australia/Adelaide"
+            },
+            {
+              "label": "Australia/Brisbane",
+              "value": "Australia/Brisbane"
+            },
+            {
+              "label": "Australia/Broken_Hill",
+              "value": "Australia/Broken_Hill"
+            },
+            {
+              "label": "Australia/Darwin",
+              "value": "Australia/Darwin"
+            },
+            {
+              "label": "Australia/Eucla",
+              "value": "Australia/Eucla"
+            },
+            {
+              "label": "Australia/Hobart",
+              "value": "Australia/Hobart"
+            },
+            {
+              "label": "Australia/Lindeman",
+              "value": "Australia/Lindeman"
+            },
+            {
+              "label": "Australia/Lord_Howe",
+              "value": "Australia/Lord_Howe"
+            },
+            {
+              "label": "Australia/Melbourne",
+              "value": "Australia/Melbourne"
+            },
+            {
+              "label": "Australia/Perth",
+              "value": "Australia/Perth"
+            },
+            {
+              "label": "Australia/Sydney",
+              "value": "Australia/Sydney"
+            },
+            {
+              "label": "Europe/Andorra",
+              "value": "Europe/Andorra"
+            },
+            {
+              "label": "Europe/Astrakhan",
+              "value": "Europe/Astrakhan"
+            },
+            {
+              "label": "Europe/Athens",
+              "value": "Europe/Athens"
+            },
+            {
+              "label": "Europe/Belgrade",
+              "value": "Europe/Belgrade"
+            },
+            {
+              "label": "Europe/Berlin",
+              "value": "Europe/Berlin"
+            },
+            {
+              "label": "Europe/Brussels",
+              "value": "Europe/Brussels"
+            },
+            {
+              "label": "Europe/Bucharest",
+              "value": "Europe/Bucharest"
+            },
+            {
+              "label": "Europe/Budapest",
+              "value": "Europe/Budapest"
+            },
+            {
+              "label": "Europe/Chisinau",
+              "value": "Europe/Chisinau"
+            },
+            {
+              "label": "Europe/Dublin",
+              "value": "Europe/Dublin"
+            },
+            {
+              "label": "Europe/Gibraltar",
+              "value": "Europe/Gibraltar"
+            },
+            {
+              "label": "Europe/Helsinki",
+              "value": "Europe/Helsinki"
+            },
+            {
+              "label": "Europe/Istanbul",
+              "value": "Europe/Istanbul"
+            },
+            {
+              "label": "Europe/Kaliningrad",
+              "value": "Europe/Kaliningrad"
+            },
+            {
+              "label": "Europe/Kirov",
+              "value": "Europe/Kirov"
+            },
+            {
+              "label": "Europe/Kyiv",
+              "value": "Europe/Kyiv"
+            },
+            {
+              "label": "Europe/Lisbon",
+              "value": "Europe/Lisbon"
+            },
+            {
+              "label": "Europe/London",
+              "value": "Europe/London"
+            },
+            {
+              "label": "Europe/Madrid",
+              "value": "Europe/Madrid"
+            },
+            {
+              "label": "Europe/Malta",
+              "value": "Europe/Malta"
+            },
+            {
+              "label": "Europe/Minsk",
+              "value": "Europe/Minsk"
+            },
+            {
+              "label": "Europe/Moscow",
+              "value": "Europe/Moscow"
+            },
+            {
+              "label": "Europe/Paris",
+              "value": "Europe/Paris"
+            },
+            {
+              "label": "Europe/Prague",
+              "value": "Europe/Prague"
+            },
+            {
+              "label": "Europe/Riga",
+              "value": "Europe/Riga"
+            },
+            {
+              "label": "Europe/Rome",
+              "value": "Europe/Rome"
+            },
+            {
+              "label": "Europe/Samara",
+              "value": "Europe/Samara"
+            },
+            {
+              "label": "Europe/Saratov",
+              "value": "Europe/Saratov"
+            },
+            {
+              "label": "Europe/Simferopol",
+              "value": "Europe/Simferopol"
+            },
+            {
+              "label": "Europe/Sofia",
+              "value": "Europe/Sofia"
+            },
+            {
+              "label": "Europe/Tallinn",
+              "value": "Europe/Tallinn"
+            },
+            {
+              "label": "Europe/Tirane",
+              "value": "Europe/Tirane"
+            },
+            {
+              "label": "Europe/Ulyanovsk",
+              "value": "Europe/Ulyanovsk"
+            },
+            {
+              "label": "Europe/Vienna",
+              "value": "Europe/Vienna"
+            },
+            {
+              "label": "Europe/Vilnius",
+              "value": "Europe/Vilnius"
+            },
+            {
+              "label": "Europe/Volgograd",
+              "value": "Europe/Volgograd"
+            },
+            {
+              "label": "Europe/Warsaw",
+              "value": "Europe/Warsaw"
+            },
+            {
+              "label": "Europe/Zurich",
+              "value": "Europe/Zurich"
+            },
+            {
+              "label": "Indian/Chagos",
+              "value": "Indian/Chagos"
+            },
+            {
+              "label": "Indian/Maldives",
+              "value": "Indian/Maldives"
+            },
+            {
+              "label": "Indian/Mauritius",
+              "value": "Indian/Mauritius"
+            },
+            {
+              "label": "Pacific/Apia",
+              "value": "Pacific/Apia"
+            },
+            {
+              "label": "Pacific/Auckland",
+              "value": "Pacific/Auckland"
+            },
+            {
+              "label": "Pacific/Bougainville",
+              "value": "Pacific/Bougainville"
+            },
+            {
+              "label": "Pacific/Chatham",
+              "value": "Pacific/Chatham"
+            },
+            {
+              "label": "Pacific/Easter",
+              "value": "Pacific/Easter"
+            },
+            {
+              "label": "Pacific/Efate",
+              "value": "Pacific/Efate"
+            },
+            {
+              "label": "Pacific/Fakaofo",
+              "value": "Pacific/Fakaofo"
+            },
+            {
+              "label": "Pacific/Fiji",
+              "value": "Pacific/Fiji"
+            },
+            {
+              "label": "Pacific/Galapagos",
+              "value": "Pacific/Galapagos"
+            },
+            {
+              "label": "Pacific/Gambier",
+              "value": "Pacific/Gambier"
+            },
+            {
+              "label": "Pacific/Guadalcanal",
+              "value": "Pacific/Guadalcanal"
+            },
+            {
+              "label": "Pacific/Guam",
+              "value": "Pacific/Guam"
+            },
+            {
+              "label": "Pacific/Honolulu",
+              "value": "Pacific/Honolulu"
+            },
+            {
+              "label": "Pacific/Kanton",
+              "value": "Pacific/Kanton"
+            },
+            {
+              "label": "Pacific/Kiritimati",
+              "value": "Pacific/Kiritimati"
+            },
+            {
+              "label": "Pacific/Kosrae",
+              "value": "Pacific/Kosrae"
+            },
+            {
+              "label": "Pacific/Kwajalein",
+              "value": "Pacific/Kwajalein"
+            },
+            {
+              "label": "Pacific/Marquesas",
+              "value": "Pacific/Marquesas"
+            },
+            {
+              "label": "Pacific/Nauru",
+              "value": "Pacific/Nauru"
+            },
+            {
+              "label": "Pacific/Niue",
+              "value": "Pacific/Niue"
+            },
+            {
+              "label": "Pacific/Norfolk",
+              "value": "Pacific/Norfolk"
+            },
+            {
+              "label": "Pacific/Noumea",
+              "value": "Pacific/Noumea"
+            },
+            {
+              "label": "Pacific/Pago_Pago",
+              "value": "Pacific/Pago_Pago"
+            },
+            {
+              "label": "Pacific/Palau",
+              "value": "Pacific/Palau"
+            },
+            {
+              "label": "Pacific/Pitcairn",
+              "value": "Pacific/Pitcairn"
+            },
+            {
+              "label": "Pacific/Port_Moresby",
+              "value": "Pacific/Port_Moresby"
+            },
+            {
+              "label": "Pacific/Rarotonga",
+              "value": "Pacific/Rarotonga"
+            },
+            {
+              "label": "Pacific/Tahiti",
+              "value": "Pacific/Tahiti"
+            },
+            {
+              "label": "Pacific/Tarawa",
+              "value": "Pacific/Tarawa"
+            },
+            {
+              "label": "Pacific/Tongatapu",
+              "value": "Pacific/Tongatapu"
+            },
+            {
+              "label": "UTC",
+              "value": "UTC"
+            }
+          ]
+        },
+        "diagnostics": false,
+        "hasDanger": true
+      }
+    }
+  },
+  "settings:voice": {
+    "surfaceId": "settings-voice",
+    "root": {
+      "id": "root",
+      "component": "Box",
+      "style": {
+        "display": "flex",
+        "flexDirection": "column",
+        "gap": 8.0,
+        "width": "100%"
+      },
+      "children": [
+        {
+          "id": "skeleton",
+          "component": "Skeleton",
+          "visible": {
+            "@call": "or",
+            "args": {
+              "values": [
+                {
+                  "@path": "/pane/loading"
+                },
+                {
+                  "@path": "/pane/failed"
+                }
+              ]
+            }
+          },
+          "props": {
+            "rows": 3,
+            "rowHeight": 40.0
+          }
+        },
+        {
+          "id": "first",
+          "component": "Box",
+          "style": {
+            "display": "flex",
+            "flexDirection": "column",
+            "width": "100%",
+            "borderRadius": 12.0,
+            "backgroundColor": "#ffffff0f",
+            "overflow": "hidden"
+          },
+          "children": [
+            {
+              "id": "device",
+              "component": "Select",
+              "visible": {
+                "@call": "and",
+                "args": {
+                  "values": [
+                    {
+                      "@path": "/pane/pickers"
+                    },
+                    true
+                  ]
+                }
+              },
+              "props": {
+                "triggerVariant": "row",
+                "label": "Voice device",
+                "name": "device",
+                "value": {
+                  "@path": "/pane/device/value"
+                },
+                "options": [
+                  {
+                    "label": "None",
+                    "value": "none"
+                  },
+                  {
+                    "label": "",
+                    "value": "d-mint"
+                  }
+                ],
+                "disabled": false
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "device"
+                  }
+                }
+              }
+            },
+            {
+              "id": "first_divider_1",
+              "component": "Box",
+              "visible": {
+                "@path": "/pane/pickers"
+              },
+              "style": {
+                "height": 1,
+                "flexShrink": 0,
+                "backgroundColor": "#ffffff0f"
+              }
+            },
+            {
+              "id": "agent",
+              "component": "Select",
+              "visible": {
+                "@call": "and",
+                "args": {
+                  "values": [
+                    {
+                      "@path": "/pane/pickers"
+                    },
+                    true
+                  ]
+                }
+              },
+              "props": {
+                "triggerVariant": "row",
+                "label": "Agent",
+                "name": "agent",
+                "value": {
+                  "@path": "/pane/agent/value"
+                },
+                "options": [
+                  {
+                    "label": "None",
+                    "value": "none"
+                  },
+                  {
+                    "label": "",
+                    "value": "a1"
+                  }
+                ],
+                "disabled": false
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "agent"
+                  }
+                }
+              }
+            },
+            {
+              "id": "first_divider_2",
+              "component": "Box",
+              "visible": {
+                "@path": "/pane/pickers"
+              },
+              "style": {
+                "height": 1,
+                "flexShrink": 0,
+                "backgroundColor": "#ffffff0f"
+              }
+            },
+            {
+              "id": "language",
+              "component": "Select",
+              "visible": {
+                "@call": "and",
+                "args": {
+                  "values": [
+                    true,
+                    true
+                  ]
+                }
+              },
+              "props": {
+                "triggerVariant": "row",
+                "label": "Language",
+                "name": "language",
+                "value": {
+                  "@path": "/pane/language/value"
+                },
+                "options": [
+                  {
+                    "label": "English · Needs a GPU on …",
+                    "value": "en"
+                  },
+                  {
+                    "label": "Deutsch · Needs a GPU on …",
+                    "value": "de"
+                  }
+                ],
+                "disabled": false
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "language"
+                  }
+                }
+              }
+            },
+            {
+              "id": "first_divider_3",
+              "component": "Box",
+              "visible": {
+                "@path": "/pane/hasTray"
+              },
+              "style": {
+                "height": 1,
+                "flexShrink": 0,
+                "backgroundColor": "#ffffff0f"
+              }
+            },
+            {
+              "id": "voice_file",
+              "component": "Input",
+              "visible": {
+                "@path": "/pane/hasTray"
+              },
+              "props": {
+                "variant": "row",
+                "label": "Voice file",
+                "name": "voiceFile",
+                "placeholder": "Built-in",
+                "value": {
+                  "@path": "/pane/fields/voiceFile"
+                }
+              }
+            },
+            {
+              "id": "first_divider_4",
+              "component": "Box",
+              "visible": {
+                "@path": "/pane/hasTray"
+              },
+              "style": {
+                "height": 1,
+                "flexShrink": 0,
+                "backgroundColor": "#ffffff0f"
+              }
+            },
+            {
+              "id": "voice_transcript",
+              "component": "Input",
+              "visible": {
+                "@path": "/pane/hasTray"
+              },
+              "props": {
+                "variant": "row",
+                "label": "Transcript",
+                "name": "voiceTranscript",
+                "placeholder": "What the clip says",
+                "value": {
+                  "@path": "/pane/fields/voiceTranscript"
+                }
+              }
+            }
+          ],
+          "visible": {
+            "@path": "/pane/ready"
+          }
+        },
+        {
+          "id": "tray_header",
+          "component": "Box",
+          "style": {
+            "display": "flex",
+            "flexDirection": "row",
+            "alignItems": "center",
+            "width": "100%",
+            "minWidth": 0,
+            "gap": 6.0,
+            "paddingHorizontal": 12.0,
+            "paddingVertical": 6.0,
+            "marginBottom": 4.0,
+            "borderRadius": 10.0,
+            "backgroundColor": "#ffffff0a"
+          },
+          "children": [
+            {
+              "id": "tray_header_label",
+              "component": "Text",
+              "props": {
+                "text": {
+                  "@path": "/pane/tray/header"
+                },
+                "lines": 1
+              },
+              "style": {
+                "fontSize": 14.0,
+                "lineHeight": 22.652475357055664,
+                "color": "#fafafaff",
+                "opacity": 0.8500000238418579,
+                "fontWeight": 500,
+                "minWidth": 0,
+                "flexShrink": 1
+              }
+            },
+            {
+              "id": "tray_header_spacer",
+              "component": "Box",
+              "style": {
+                "flexGrow": 1
+              }
+            }
+          ],
+          "visible": {
+            "@path": "/pane/hasTray"
+          }
+        },
+        {
+          "id": "tray",
+          "component": "Box",
+          "style": {
+            "display": "flex",
+            "flexDirection": "column",
+            "width": "100%",
+            "borderRadius": 12.0,
+            "backgroundColor": "#ffffff0f",
+            "overflow": "hidden"
+          },
+          "children": [
+            {
+              "id": "ptt",
+              "component": "Box",
+              "style": {
+                "display": "flex",
+                "flexDirection": "column",
+                "width": "100%"
+              },
+              "children": [
+                {
+                  "id": "ptt_row",
+                  "component": "Box",
+                  "visible": {
+                    "@call": "not",
+                    "args": {
+                      "value": {
+                        "@path": "/pane/tray/ptt/hint"
+                      }
+                    }
+                  },
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "row",
+                    "alignItems": "center",
+                    "gap": 12.0,
+                    "paddingHorizontal": 16.0,
+                    "paddingVertical": 12.0,
+                    "opacity": 1.0
+                  },
+                  "children": [
+                    {
+                      "id": "ptt_row_text",
+                      "component": "Box",
+                      "style": {
+                        "display": "flex",
+                        "flexDirection": "column",
+                        "gap": 2.0,
+                        "minWidth": 0,
+                        "flexGrow": 0,
+                        "flexShrink": 0
+                      },
+                      "children": [
+                        {
+                          "id": "ptt_row_text_label",
+                          "component": "Text",
+                          "props": {
+                            "text": "Push to talk"
+                          },
+                          "style": {
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
+                            "color": "#fafafaff"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "ptt_row_control",
+                      "component": "Box",
+                      "style": {
+                        "display": "flex",
+                        "flexDirection": "row",
+                        "justifyContent": "flex-end",
+                        "flexGrow": 1,
+                        "minWidth": 200
+                      },
+                      "children": [
+                        {
+                          "id": "ptt_here",
+                          "component": "Box",
+                          "visible": {
+                            "@path": "/pane/tray/ptt/here"
+                          },
+                          "style": {
+                            "display": "flex",
+                            "flexDirection": "row",
+                            "alignItems": "center",
+                            "gap": 4.0
+                          },
+                          "children": [
+                            {
+                              "id": "ptt_recorder",
+                              "component": "KeyRecorder",
+                              "props": {
+                                "label": "Push to talk",
+                                "value": {
+                                  "@path": "/pane/tray/ptt/keys"
+                                },
+                                "recording": {
+                                  "@path": "/pane/tray/ptt/recording"
+                                },
+                                "pending": {
+                                  "@path": "/pane/tray/ptt/pending"
+                                },
+                                "placeholder": "Press any key or combination…"
+                              },
+                              "on": {
+                                "start": {
+                                  "event": {
+                                    "name": "pttStart"
+                                  }
+                                },
+                                "stop": {
+                                  "event": {
+                                    "name": "pttStop"
+                                  }
+                                },
+                                "key": {
+                                  "event": {
+                                    "name": "pttKey"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "id": "ptt_clear",
+                              "component": "Box",
+                              "visible": {
+                                "@path": "/pane/tray/ptt/clear"
+                              },
+                              "props": {
+                                "pressable": true
+                              },
+                              "@accessibility": {
+                                "label": "Clear"
+                              },
+                              "on": {
+                                "press": {
+                                  "event": {
+                                    "name": "pttClear"
+                                  }
+                                }
+                              },
+                              "style": {
+                                "display": "flex",
+                                "flexDirection": "row",
+                                "alignItems": "center",
+                                "justifyContent": "center",
+                                "flexShrink": 0,
+                                "height": 20.0,
+                                "paddingHorizontal": 4.0,
+                                "cursor": "pointer"
+                              },
+                              "children": [
+                                {
+                                  "id": "ptt_clear_text",
+                                  "component": "Text",
+                                  "props": {
+                                    "text": "Clear"
+                                  },
+                                  "style": {
+                                    "fontSize": 12.0,
+                                    "lineHeight": 12.0,
+                                    "color": "#fafafaff",
+                                    "marginTop": 0.5,
+                                    "marginBottom": -0.5
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ptt_keys",
+                          "component": "KbdGroup",
+                          "visible": {
+                            "@call": "and",
+                            "args": {
+                              "values": [
+                                {
+                                  "@path": "/pane/tray/ptt/readOnly"
+                                },
+                                {
+                                  "@path": "/pane/tray/ptt/bound"
+                                }
+                              ]
+                            }
+                          },
+                          "props": {
+                            "keys": {
+                              "@path": "/pane/tray/ptt/keys"
+                            }
+                          }
+                        },
+                        {
+                          "id": "ptt_none",
+                          "component": "Text",
+                          "props": {
+                            "text": "None"
+                          },
+                          "style": {
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
+                            "color": "#a1a1a1ff"
+                          },
+                          "visible": {
+                            "@call": "and",
+                            "args": {
+                              "values": [
+                                {
+                                  "@path": "/pane/tray/ptt/readOnly"
+                                },
+                                {
+                                  "@path": "/pane/tray/ptt/unbound"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "ptt_row_hinted",
+                  "component": "Box",
+                  "visible": {
+                    "@path": "/pane/tray/ptt/hint"
+                  },
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "row",
+                    "alignItems": "center",
+                    "gap": 12.0,
+                    "paddingHorizontal": 16.0,
+                    "paddingVertical": 12.0,
+                    "opacity": 1.0
+                  },
+                  "children": [
+                    {
+                      "id": "ptt_row_hinted_text",
+                      "component": "Box",
+                      "style": {
+                        "display": "flex",
+                        "flexDirection": "column",
+                        "gap": 2.0,
+                        "minWidth": 0,
+                        "flexGrow": 0,
+                        "flexShrink": 1
+                      },
+                      "children": [
+                        {
+                          "id": "ptt_row_hinted_text_label",
+                          "component": "Text",
+                          "props": {
+                            "text": "Push to talk"
+                          },
+                          "style": {
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
+                            "color": "#fafafaff"
+                          }
+                        },
+                        {
+                          "id": "ptt_row_hinted_text_hint",
+                          "component": "Text",
+                          "props": {
+                            "text": {
+                              "@path": "/pane/tray/ptt/reason"
+                            }
+                          },
+                          "style": {
+                            "fontSize": 12.0,
+                            "lineHeight": 19.41640853881836,
+                            "color": "#fafafaff",
+                            "opacity": 0.5,
+                            "maxWidth": 460.0
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "ptt_row_hinted_control",
+                      "component": "Box",
+                      "style": {
+                        "display": "flex",
+                        "flexDirection": "row",
+                        "justifyContent": "flex-end",
+                        "flexGrow": 1,
+                        "minWidth": 200
+                      },
+                      "children": [
+                        {
+                          "id": "ptt_here_h",
+                          "component": "Box",
+                          "visible": {
+                            "@path": "/pane/tray/ptt/here"
+                          },
+                          "style": {
+                            "display": "flex",
+                            "flexDirection": "row",
+                            "alignItems": "center",
+                            "gap": 4.0
+                          },
+                          "children": [
+                            {
+                              "id": "ptt_recorder_h",
+                              "component": "KeyRecorder",
+                              "props": {
+                                "label": "Push to talk",
+                                "value": {
+                                  "@path": "/pane/tray/ptt/keys"
+                                },
+                                "recording": {
+                                  "@path": "/pane/tray/ptt/recording"
+                                },
+                                "pending": {
+                                  "@path": "/pane/tray/ptt/pending"
+                                },
+                                "placeholder": "Press any key or combination…"
+                              },
+                              "on": {
+                                "start": {
+                                  "event": {
+                                    "name": "pttStart"
+                                  }
+                                },
+                                "stop": {
+                                  "event": {
+                                    "name": "pttStop"
+                                  }
+                                },
+                                "key": {
+                                  "event": {
+                                    "name": "pttKey"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "id": "ptt_clear_h",
+                              "component": "Box",
+                              "visible": {
+                                "@path": "/pane/tray/ptt/clear"
+                              },
+                              "props": {
+                                "pressable": true
+                              },
+                              "@accessibility": {
+                                "label": "Clear"
+                              },
+                              "on": {
+                                "press": {
+                                  "event": {
+                                    "name": "pttClear"
+                                  }
+                                }
+                              },
+                              "style": {
+                                "display": "flex",
+                                "flexDirection": "row",
+                                "alignItems": "center",
+                                "justifyContent": "center",
+                                "flexShrink": 0,
+                                "height": 20.0,
+                                "paddingHorizontal": 4.0,
+                                "cursor": "pointer"
+                              },
+                              "children": [
+                                {
+                                  "id": "ptt_clear_text_h",
+                                  "component": "Text",
+                                  "props": {
+                                    "text": "Clear"
+                                  },
+                                  "style": {
+                                    "fontSize": 12.0,
+                                    "lineHeight": 12.0,
+                                    "color": "#fafafaff",
+                                    "marginTop": 0.5,
+                                    "marginBottom": -0.5
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "ptt_keys_h",
+                          "component": "KbdGroup",
+                          "visible": {
+                            "@call": "and",
+                            "args": {
+                              "values": [
+                                {
+                                  "@path": "/pane/tray/ptt/readOnly"
+                                },
+                                {
+                                  "@path": "/pane/tray/ptt/bound"
+                                }
+                              ]
+                            }
+                          },
+                          "props": {
+                            "keys": {
+                              "@path": "/pane/tray/ptt/keys"
+                            }
+                          }
+                        },
+                        {
+                          "id": "ptt_none_h",
+                          "component": "Text",
+                          "props": {
+                            "text": "None"
+                          },
+                          "style": {
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
+                            "color": "#a1a1a1ff"
+                          },
+                          "visible": {
+                            "@call": "and",
+                            "args": {
+                              "values": [
+                                {
+                                  "@path": "/pane/tray/ptt/readOnly"
+                                },
+                                {
+                                  "@path": "/pane/tray/ptt/unbound"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "ptt_error",
+                  "component": "Box",
+                  "visible": {
+                    "@path": "/pane/tray/ptt/hasError"
+                  },
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "column",
+                    "paddingHorizontal": 16.0,
+                    "paddingBottom": 12.0
+                  },
+                  "children": [
+                    {
+                      "id": "ptt_error_text",
+                      "component": "Text",
+                      "props": {
+                        "text": {
+                          "@path": "/pane/tray/ptt/error"
+                        }
+                      },
+                      "style": {
+                        "fontSize": 13.0,
+                        "lineHeight": 20,
+                        "color": "#ff6467ff"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "tray_divider_1",
+              "component": "Box",
+              "visible": true,
+              "style": {
+                "height": 1,
+                "flexShrink": 0,
+                "backgroundColor": "#ffffff0f"
+              }
+            },
+            {
+              "id": "wake",
+              "component": "Box",
+              "visible": {
+                "@call": "and",
+                "args": {
+                  "values": [
+                    {
+                      "@call": "not",
+                      "args": {
+                        "value": {
+                          "@path": "/pane/tray/wake/hint"
+                        }
+                      }
+                    },
+                    {
+                      "@call": "not",
+                      "args": {
+                        "value": {
+                          "@path": "/pane/tray/wake/disabled"
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "style": {
+                "display": "flex",
+                "flexDirection": "row",
+                "alignItems": "center",
+                "gap": 12.0,
+                "paddingHorizontal": 16.0,
+                "paddingVertical": 12.0,
+                "opacity": 1.0
+              },
+              "children": [
+                {
+                  "id": "wake_text",
+                  "component": "Box",
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "column",
+                    "gap": 2.0,
+                    "minWidth": 0,
+                    "flexGrow": 1,
+                    "flexShrink": 1
+                  },
+                  "children": [
+                    {
+                      "id": "wake_text_label",
+                      "component": "Text",
+                      "props": {
+                        "text": "Wake word"
+                      },
+                      "style": {
+                        "fontSize": 14.0,
+                        "lineHeight": 22.652475357055664,
+                        "color": "#fafafaff"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "wake_switch",
+                  "component": "Switch",
+                  "props": {
+                    "label": "",
+                    "name": "wake",
+                    "checked": {
+                      "@path": "/pane/tray/wake/checked"
+                    },
+                    "disabled": false
+                  },
+                  "on": {
+                    "change": {
+                      "event": {
+                        "name": "wake"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "wake_hinted",
+              "component": "Box",
+              "visible": {
+                "@call": "and",
+                "args": {
+                  "values": [
+                    {
+                      "@path": "/pane/tray/wake/hint"
+                    },
+                    {
+                      "@call": "not",
+                      "args": {
+                        "value": {
+                          "@path": "/pane/tray/wake/disabled"
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "style": {
+                "display": "flex",
+                "flexDirection": "row",
+                "alignItems": "center",
+                "gap": 12.0,
+                "paddingHorizontal": 16.0,
+                "paddingVertical": 12.0,
+                "opacity": 1.0
+              },
+              "children": [
+                {
+                  "id": "wake_hinted_text",
+                  "component": "Box",
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "column",
+                    "gap": 2.0,
+                    "minWidth": 0,
+                    "flexGrow": 1,
+                    "flexShrink": 1
+                  },
+                  "children": [
+                    {
+                      "id": "wake_hinted_text_label",
+                      "component": "Text",
+                      "props": {
+                        "text": "Wake word"
+                      },
+                      "style": {
+                        "fontSize": 14.0,
+                        "lineHeight": 22.652475357055664,
+                        "color": "#fafafaff"
+                      }
+                    },
+                    {
+                      "id": "wake_hinted_text_hint",
+                      "component": "Text",
+                      "props": {
+                        "text": {
+                          "@path": "/pane/tray/wake/detail"
+                        }
+                      },
+                      "style": {
+                        "fontSize": 12.0,
+                        "lineHeight": 19.41640853881836,
+                        "color": "#fafafaff",
+                        "opacity": 0.5,
+                        "maxWidth": 460.0
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "wake_hinted_switch",
+                  "component": "Switch",
+                  "props": {
+                    "label": "",
+                    "name": "wake_hinted",
+                    "checked": {
+                      "@path": "/pane/tray/wake/checked"
+                    },
+                    "disabled": false
+                  },
+                  "on": {
+                    "change": {
+                      "event": {
+                        "name": "wake"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "wake_off",
+              "component": "Box",
+              "visible": {
+                "@call": "and",
+                "args": {
+                  "values": [
+                    {
+                      "@call": "not",
+                      "args": {
+                        "value": {
+                          "@path": "/pane/tray/wake/hint"
+                        }
+                      }
+                    },
+                    {
+                      "@path": "/pane/tray/wake/disabled"
+                    }
+                  ]
+                }
+              },
+              "style": {
+                "display": "flex",
+                "flexDirection": "row",
+                "alignItems": "center",
+                "gap": 12.0,
+                "paddingHorizontal": 16.0,
+                "paddingVertical": 12.0,
+                "opacity": 1.0
+              },
+              "children": [
+                {
+                  "id": "wake_off_text",
+                  "component": "Box",
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "column",
+                    "gap": 2.0,
+                    "minWidth": 0,
+                    "flexGrow": 1,
+                    "flexShrink": 1
+                  },
+                  "children": [
+                    {
+                      "id": "wake_off_text_label",
+                      "component": "Text",
+                      "props": {
+                        "text": "Wake word"
+                      },
+                      "style": {
+                        "fontSize": 14.0,
+                        "lineHeight": 22.652475357055664,
+                        "color": "#fafafaff"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "wake_off_switch",
+                  "component": "Switch",
+                  "props": {
+                    "label": "",
+                    "name": "wake_off",
+                    "checked": {
+                      "@path": "/pane/tray/wake/checked"
+                    },
+                    "disabled": true
+                  },
+                  "on": {
+                    "change": {
+                      "event": {
+                        "name": "wake"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "wake_hinted_off",
+              "component": "Box",
+              "visible": {
+                "@call": "and",
+                "args": {
+                  "values": [
+                    {
+                      "@path": "/pane/tray/wake/hint"
+                    },
+                    {
+                      "@path": "/pane/tray/wake/disabled"
+                    }
+                  ]
+                }
+              },
+              "style": {
+                "display": "flex",
+                "flexDirection": "row",
+                "alignItems": "center",
+                "gap": 12.0,
+                "paddingHorizontal": 16.0,
+                "paddingVertical": 12.0,
+                "opacity": 1.0
+              },
+              "children": [
+                {
+                  "id": "wake_hinted_off_text",
+                  "component": "Box",
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "column",
+                    "gap": 2.0,
+                    "minWidth": 0,
+                    "flexGrow": 1,
+                    "flexShrink": 1
+                  },
+                  "children": [
+                    {
+                      "id": "wake_hinted_off_text_label",
+                      "component": "Text",
+                      "props": {
+                        "text": "Wake word"
+                      },
+                      "style": {
+                        "fontSize": 14.0,
+                        "lineHeight": 22.652475357055664,
+                        "color": "#fafafaff"
+                      }
+                    },
+                    {
+                      "id": "wake_hinted_off_text_hint",
+                      "component": "Text",
+                      "props": {
+                        "text": {
+                          "@path": "/pane/tray/wake/detail"
+                        }
+                      },
+                      "style": {
+                        "fontSize": 12.0,
+                        "lineHeight": 19.41640853881836,
+                        "color": "#fafafaff",
+                        "opacity": 0.5,
+                        "maxWidth": 460.0
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "wake_hinted_off_switch",
+                  "component": "Switch",
+                  "props": {
+                    "label": "",
+                    "name": "wake_hinted_off",
+                    "checked": {
+                      "@path": "/pane/tray/wake/checked"
+                    },
+                    "disabled": true
+                  },
+                  "on": {
+                    "change": {
+                      "event": {
+                        "name": "wake"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "tray_divider_2",
+              "component": "Box",
+              "visible": true,
+              "style": {
+                "height": 1,
+                "flexShrink": 0,
+                "backgroundColor": "#ffffff0f"
+              }
+            },
+            {
+              "id": "wake_phrase",
+              "component": "Input",
+              "visible": true,
+              "props": {
+                "variant": "row",
+                "label": "Wake phrase",
+                "name": "wakePhrase",
+                "placeholder": "Hey Agent",
+                "value": {
+                  "@path": "/pane/fields/wakePhrase"
+                }
+              }
+            }
+          ],
+          "visible": {
+            "@path": "/pane/hasTray"
+          }
+        },
+        {
+          "id": "wake_invalid",
+          "component": "Box",
+          "visible": {
+            "@call": "and",
+            "args": {
+              "values": [
+                {
+                  "@path": "/pane/hasTray"
+                },
+                {
+                  "@path": "/pane/tray/hasWakeInvalid"
+                }
+              ]
+            }
+          },
+          "style": {
+            "display": "flex",
+            "flexDirection": "column",
+            "paddingHorizontal": 4.0,
+            "paddingBottom": 0.0
+          },
+          "children": [
+            {
+              "id": "wake_invalid_text",
+              "component": "Text",
+              "props": {
+                "text": {
+                  "@path": "/pane/tray/wakeInvalid"
+                }
+              },
+              "style": {
+                "fontSize": 13.0,
+                "lineHeight": 20,
+                "color": "#ff6467ff"
+              }
+            }
+          ]
+        },
+        {
+          "id": "meeting_group",
+          "component": "Box",
+          "style": {
+            "display": "flex",
+            "flexDirection": "column",
+            "width": "100%",
+            "borderRadius": 12.0,
+            "backgroundColor": "#ffffff0f",
+            "overflow": "hidden"
+          },
+          "children": [
+            {
+              "id": "meeting",
+              "component": "Box",
+              "visible": {
+                "@call": "and",
+                "args": {
+                  "values": [
+                    {
+                      "@call": "not",
+                      "args": {
+                        "value": {
+                          "@path": "/pane/tray/meeting/hint"
+                        }
+                      }
+                    },
+                    {
+                      "@call": "not",
+                      "args": {
+                        "value": {
+                          "@path": "/pane/tray/meeting/disabled"
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "style": {
+                "display": "flex",
+                "flexDirection": "row",
+                "alignItems": "center",
+                "gap": 12.0,
+                "paddingHorizontal": 16.0,
+                "paddingVertical": 12.0,
+                "opacity": 1.0
+              },
+              "children": [
+                {
+                  "id": "meeting_text",
+                  "component": "Box",
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "column",
+                    "gap": 2.0,
+                    "minWidth": 0,
+                    "flexGrow": 1,
+                    "flexShrink": 1
+                  },
+                  "children": [
+                    {
+                      "id": "meeting_text_label",
+                      "component": "Text",
+                      "props": {
+                        "text": "Meeting mode"
+                      },
+                      "style": {
+                        "fontSize": 14.0,
+                        "lineHeight": 22.652475357055664,
+                        "color": "#fafafaff"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "meeting_switch",
+                  "component": "Switch",
+                  "props": {
+                    "label": "",
+                    "name": "meeting",
+                    "checked": {
+                      "@path": "/pane/tray/meeting/checked"
+                    },
+                    "disabled": false
+                  },
+                  "on": {
+                    "change": {
+                      "event": {
+                        "name": "meeting"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "meeting_hinted",
+              "component": "Box",
+              "visible": {
+                "@call": "and",
+                "args": {
+                  "values": [
+                    {
+                      "@path": "/pane/tray/meeting/hint"
+                    },
+                    {
+                      "@call": "not",
+                      "args": {
+                        "value": {
+                          "@path": "/pane/tray/meeting/disabled"
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "style": {
+                "display": "flex",
+                "flexDirection": "row",
+                "alignItems": "center",
+                "gap": 12.0,
+                "paddingHorizontal": 16.0,
+                "paddingVertical": 12.0,
+                "opacity": 1.0
+              },
+              "children": [
+                {
+                  "id": "meeting_hinted_text",
+                  "component": "Box",
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "column",
+                    "gap": 2.0,
+                    "minWidth": 0,
+                    "flexGrow": 1,
+                    "flexShrink": 1
+                  },
+                  "children": [
+                    {
+                      "id": "meeting_hinted_text_label",
+                      "component": "Text",
+                      "props": {
+                        "text": "Meeting mode"
+                      },
+                      "style": {
+                        "fontSize": 14.0,
+                        "lineHeight": 22.652475357055664,
+                        "color": "#fafafaff"
+                      }
+                    },
+                    {
+                      "id": "meeting_hinted_text_hint",
+                      "component": "Text",
+                      "props": {
+                        "text": {
+                          "@path": "/pane/tray/meeting/detail"
+                        }
+                      },
+                      "style": {
+                        "fontSize": 12.0,
+                        "lineHeight": 19.41640853881836,
+                        "color": "#fafafaff",
+                        "opacity": 0.5,
+                        "maxWidth": 460.0
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "meeting_hinted_switch",
+                  "component": "Switch",
+                  "props": {
+                    "label": "",
+                    "name": "meeting_hinted",
+                    "checked": {
+                      "@path": "/pane/tray/meeting/checked"
+                    },
+                    "disabled": false
+                  },
+                  "on": {
+                    "change": {
+                      "event": {
+                        "name": "meeting"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "meeting_off",
+              "component": "Box",
+              "visible": {
+                "@call": "and",
+                "args": {
+                  "values": [
+                    {
+                      "@call": "not",
+                      "args": {
+                        "value": {
+                          "@path": "/pane/tray/meeting/hint"
+                        }
+                      }
+                    },
+                    {
+                      "@path": "/pane/tray/meeting/disabled"
+                    }
+                  ]
+                }
+              },
+              "style": {
+                "display": "flex",
+                "flexDirection": "row",
+                "alignItems": "center",
+                "gap": 12.0,
+                "paddingHorizontal": 16.0,
+                "paddingVertical": 12.0,
+                "opacity": 1.0
+              },
+              "children": [
+                {
+                  "id": "meeting_off_text",
+                  "component": "Box",
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "column",
+                    "gap": 2.0,
+                    "minWidth": 0,
+                    "flexGrow": 1,
+                    "flexShrink": 1
+                  },
+                  "children": [
+                    {
+                      "id": "meeting_off_text_label",
+                      "component": "Text",
+                      "props": {
+                        "text": "Meeting mode"
+                      },
+                      "style": {
+                        "fontSize": 14.0,
+                        "lineHeight": 22.652475357055664,
+                        "color": "#fafafaff"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "meeting_off_switch",
+                  "component": "Switch",
+                  "props": {
+                    "label": "",
+                    "name": "meeting_off",
+                    "checked": {
+                      "@path": "/pane/tray/meeting/checked"
+                    },
+                    "disabled": true
+                  },
+                  "on": {
+                    "change": {
+                      "event": {
+                        "name": "meeting"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "meeting_hinted_off",
+              "component": "Box",
+              "visible": {
+                "@call": "and",
+                "args": {
+                  "values": [
+                    {
+                      "@path": "/pane/tray/meeting/hint"
+                    },
+                    {
+                      "@path": "/pane/tray/meeting/disabled"
+                    }
+                  ]
+                }
+              },
+              "style": {
+                "display": "flex",
+                "flexDirection": "row",
+                "alignItems": "center",
+                "gap": 12.0,
+                "paddingHorizontal": 16.0,
+                "paddingVertical": 12.0,
+                "opacity": 1.0
+              },
+              "children": [
+                {
+                  "id": "meeting_hinted_off_text",
+                  "component": "Box",
+                  "style": {
+                    "display": "flex",
+                    "flexDirection": "column",
+                    "gap": 2.0,
+                    "minWidth": 0,
+                    "flexGrow": 1,
+                    "flexShrink": 1
+                  },
+                  "children": [
+                    {
+                      "id": "meeting_hinted_off_text_label",
+                      "component": "Text",
+                      "props": {
+                        "text": "Meeting mode"
+                      },
+                      "style": {
+                        "fontSize": 14.0,
+                        "lineHeight": 22.652475357055664,
+                        "color": "#fafafaff"
+                      }
+                    },
+                    {
+                      "id": "meeting_hinted_off_text_hint",
+                      "component": "Text",
+                      "props": {
+                        "text": {
+                          "@path": "/pane/tray/meeting/detail"
+                        }
+                      },
+                      "style": {
+                        "fontSize": 12.0,
+                        "lineHeight": 19.41640853881836,
+                        "color": "#fafafaff",
+                        "opacity": 0.5,
+                        "maxWidth": 460.0
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "meeting_hinted_off_switch",
+                  "component": "Switch",
+                  "props": {
+                    "label": "",
+                    "name": "meeting_hinted_off",
+                    "checked": {
+                      "@path": "/pane/tray/meeting/checked"
+                    },
+                    "disabled": true
+                  },
+                  "on": {
+                    "change": {
+                      "event": {
+                        "name": "meeting"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "meeting_group_divider_1",
+              "component": "Box",
+              "visible": true,
+              "style": {
+                "height": 1,
+                "flexShrink": 0,
+                "backgroundColor": "#ffffff0f"
+              }
+            },
+            {
+              "id": "auto_stop",
+              "component": "Select",
+              "visible": {
+                "@call": "and",
+                "args": {
+                  "values": [
+                    true,
+                    {
+                      "@call": "not",
+                      "args": {
+                        "value": {
+                          "@path": "/pane/tray/autoStop/disabled"
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "props": {
+                "triggerVariant": "row",
+                "label": "Stop after",
+                "name": "auto_stop",
+                "value": {
+                  "@path": "/pane/tray/autoStop/value"
+                },
+                "options": [
+                  {
+                    "label": "1 hour",
+                    "value": "1"
+                  },
+                  {
+                    "label": "2 hours",
+                    "value": "2"
+                  },
+                  {
+                    "label": "3 hours",
+                    "value": "3"
+                  },
+                  {
+                    "label": "4 hours",
+                    "value": "4"
+                  },
+                  {
+                    "label": "8 hours",
+                    "value": "8"
+                  }
+                ],
+                "disabled": false
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "autoStop"
+                  }
+                }
+              }
+            },
+            {
+              "id": "auto_stop_dim",
+              "component": "Select",
+              "visible": {
+                "@call": "and",
+                "args": {
+                  "values": [
+                    true,
+                    {
+                      "@path": "/pane/tray/autoStop/disabled"
+                    }
+                  ]
+                }
+              },
+              "props": {
+                "triggerVariant": "row",
+                "label": "Stop after",
+                "name": "auto_stop_dim",
+                "value": {
+                  "@path": "/pane/tray/autoStop/value"
+                },
+                "options": [
+                  {
+                    "label": "1 hour",
+                    "value": "1"
+                  },
+                  {
+                    "label": "2 hours",
+                    "value": "2"
+                  },
+                  {
+                    "label": "3 hours",
+                    "value": "3"
+                  },
+                  {
+                    "label": "4 hours",
+                    "value": "4"
+                  },
+                  {
+                    "label": "8 hours",
+                    "value": "8"
+                  }
+                ],
+                "disabled": true
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "autoStop"
+                  }
+                }
+              }
+            },
+            {
+              "id": "meeting_group_divider_2",
+              "component": "Box",
+              "visible": true,
+              "style": {
+                "height": 1,
+                "flexShrink": 0,
+                "backgroundColor": "#ffffff0f"
+              }
+            },
+            {
+              "id": "desktop_audio",
+              "component": "Select",
+              "visible": {
+                "@call": "and",
+                "args": {
+                  "values": [
+                    true,
+                    true
+                  ]
+                }
+              },
+              "props": {
+                "triggerVariant": "row",
+                "label": "Desktop audio",
+                "name": "desktop_audio",
+                "value": {
+                  "@path": "/pane/tray/desktopAudio/value"
+                },
+                "options": [
+                  {
+                    "label": "Off",
+                    "value": "off"
+                  }
+                ],
+                "disabled": false
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "desktopAudio"
+                  }
+                }
+              }
+            },
+            {
+              "id": "meeting_group_divider_3",
+              "component": "Box",
+              "visible": {
+                "@path": "/pane/tray/apps/shown"
+              },
+              "style": {
+                "height": 1,
+                "flexShrink": 0,
+                "backgroundColor": "#ffffff0f"
+              }
+            },
+            {
+              "id": "apps",
+              "component": "Select",
+              "visible": {
+                "@path": "/pane/tray/apps/shown"
+              },
+              "props": {
+                "triggerVariant": "row",
+                "label": "Apps",
+                "name": "apps",
+                "value": {
+                  "@path": "/pane/tray/apps/value"
+                },
+                "options": [],
+                "disabled": false,
+                "multiple": true,
+                "searchable": true,
+                "placeholder": "None"
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "app"
+                  }
+                }
+              }
+            }
+          ],
+          "visible": {
+            "@path": "/pane/hasTray"
+          }
+        }
+      ]
+    },
+    "data": {
+      "pane": {
+        "loading": false,
+        "failed": false,
+        "ready": true,
+        "pickers": true,
+        "device": {
+          "value": "d-mint",
+          "label": ""
+        },
+        "agent": {
+          "value": "a1",
+          "label": ""
+        },
+        "language": {
+          "value": "en"
+        },
+        "fields": {
+          "wakePhrase": "",
+          "voiceFile": "",
+          "voiceTranscript": ""
+        },
+        "hasTray": true,
+        "tray": {
+          "header": "On … (tray)",
+          "ptt": {
+            "here": true,
+            "readOnly": false,
+            "keys": [
+              "Ctrl",
+              "Shift",
+              "Space"
+            ],
+            "bound": true,
+            "unbound": false,
+            "recording": false,
+            "pending": [],
+            "clear": true,
+            "reason": null,
+            "hint": false,
+            "error": null,
+            "hasError": false
+          },
+          "wake": {
+            "checked": false,
+            "disabled": false,
+            "detail": null,
+            "hint": false
+          },
+          "meeting": {
+            "checked": false,
+            "disabled": false,
+            "detail": null,
+            "hint": false
+          },
+          "autoStop": {
+            "value": "4",
+            "label": "4 hours",
+            "disabled": false
+          },
+          "desktopAudio": {
+            "value": "off",
+            "label": "Off"
+          },
+          "apps": {
+            "shown": false,
+            "value": ""
+          },
+          "wakeInvalid": null,
+          "hasWakeInvalid": false
+        }
+      }
+    }
+  },
   "settings:agent:a1": {
     "surfaceId": "settings-agent",
     "root": {
