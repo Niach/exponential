@@ -63,6 +63,12 @@ impl Nav {
         next
     }
 
+    /// #EDE-359: where the window is (module, tab, the page opened inside
+    /// it): a change opens the body at its top.
+    pub fn place(&self) -> (String, String, Option<String>) {
+        (self.state.module.clone(), self.state.tab.clone(), self.doc_stack.last().cloned())
+    }
+
     /// #EDE-359: the open holder module's page key (`settings:<tab>`, else
     /// `settings:<module>`; a page opened inside it), `None` elsewhere or
     /// signed out.
@@ -277,7 +283,12 @@ mod tests {
         assert_eq!(nav.doc_key().as_deref(), Some("settings:this-device"), "#EDE-359: This Device is drawn in the window");
         nav.step(&SettingsEvent::Tab { value: "ci-runner".into() });
         assert_eq!(nav.doc_key().as_deref(), Some("settings:ci-runner"));
+        let place = nav.place();
         nav.step(&SettingsEvent::Link { target: "~/settings/agents".into() });
+        assert_ne!(nav.place(), place, "another module is another place: it opens at its top");
+        let place = nav.place();
+        nav.go("settings:agent:a1");
+        assert_ne!(nav.place(), place, "so is a page opened inside it");
         nav.set_holder(false);
         assert_eq!(nav.doc_key(), None, "signing out drops the page");
     }

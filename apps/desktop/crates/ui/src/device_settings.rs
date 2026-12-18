@@ -458,6 +458,10 @@ pub struct DeviceSettingsView {
     /// EXP-696 (OWN device only): the `defaults_wire` value the row write
     /// still owes the server after the local save.
     pending_push: Option<serde_json::Value>,
+    /// #EDE-359: a default toggle that arrived mid-write (the latest wins).
+    pending_default: Option<bool>,
+    /// #EDE-359: team shares that arrived mid-write, in order.
+    pending_sharing: Vec<(String, bool)>,
     /// The sections whose last write failed (FEED-79: each was a toast).
     section_errors: HashMap<String, SharedString>,
     /// A finished command's device-reported SUCCESS message, per key.
@@ -640,6 +644,8 @@ impl DeviceSettingsView {
             rollback: None,
             queued: Vec::new(),
             pending_push: None,
+            pending_default: None,
+            pending_sharing: Vec::new(),
             section_errors: HashMap::new(),
             section_notes: HashMap::new(),
             tracked: Vec::new(),
@@ -926,13 +932,32 @@ impl DeviceSettingsView {
     /// Replay the oldest parked section now that the executor is free; its
     /// own completion drains the next one.
     fn drain_queued(&mut self, cx: &mut gpui::Context<Self>) {
-        if self.queued.is_empty() {
-            return;
+        // #EDE-359: a parked section with nothing left to write starts no
+        // write, so the next one goes at once (else it would wait forever).
+        while !self.queued.is_empty() && self.busy_section.is_none() {
+            self.drain_one(cx);
         }
+    }
+
+    fn drain_one(&mut self, cx: &mut gpui::Context<Self>) {
         match self.queued.remove(0) {
             "name" => self.save_name(cx),
             "icon" => self.commit_icon(cx),
             "defaults" => self.save_defaults(cx),
+            "default" => {
+                if let Some(on) = self.pending_default.take() {
+                    self.save_default(on, cx);
+                }
+            }
+            "sharing" => {
+                if !self.pending_sharing.is_empty() {
+                    let (team_id, shared) = self.pending_sharing.remove(0);
+                    if !self.pending_sharing.is_empty() {
+                        self.queue_section("sharing");
+                    }
+                    self.save_sharing(team_id, shared, cx);
+                }
+            }
             _ => {}
         }
     }
@@ -1001,6 +1026,13 @@ impl DeviceSettingsView {
     /// The switches are disabled while a section write is in flight, so a
     /// second toggle never lands on a busy executor.
     fn save_sharing(&mut self, team_id: String, shared: bool, cx: &mut gpui::Context<Self>) {
+        // #EDE-359: a share that lands mid-write (eDE's page, two quick
+        // presses) parks instead of being dropped.
+        if self.busy_section.is_some() {
+            self.pending_sharing.push((team_id, shared));
+            self.queue_section("sharing");
+            return;
+        }
         let device_id = self.device_id.clone();
         self.run_section(
             "sharing",
@@ -1038,6 +1070,13 @@ impl DeviceSettingsView {
     /// toggle, no draft); the server clears the flag on the caller's other
     /// machines and the switch re-renders off the row's Electric echo.
     fn save_default(&mut self, is_default: bool, cx: &mut gpui::Context<Self>) {
+        // #EDE-359: a toggle that lands mid-write parks (the latest wins)
+        // instead of being dropped.
+        if self.busy_section.is_some() {
+            self.pending_default = Some(is_default);
+            self.queue_section("default");
+            return;
+        }
         let device_id = self.device_id.clone();
         self.run_section(
             "default",
