@@ -1406,25 +1406,40 @@ fn is_short_id(id: &str) -> bool {
 /// Why a session's root is unknown: no key holder at all, or a lookup miss.
 /// #FEED-386: the key of this daemon's start digests: random per process,
 /// never leaves it (a retry within the replay window runs in the same one).
+/// Its own key: SHA-256 over a label and two v4 UUIDs (244 bits from the
+/// OS's random source), never another key's material.
 fn start_digest_key() -> &'static [u8; 32] {
     static KEY: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
-    KEY.get_or_init(|| enet_core::PushKeypair::generate().secret())
+    KEY.get_or_init(|| {
+        use sha2::{Digest, Sha256};
+        Sha256::new()
+            .chain_update(b"exp start-digest key v2")
+            .chain_update(uuid::Uuid::new_v4().as_bytes())
+            .chain_update(uuid::Uuid::new_v4().as_bytes())
+            .finalize()
+            .into()
+    })
 }
 
 /// #FEED-386: HMAC-SHA256(key, caller ‖ text ‖ name), hex: the server
 /// compares it in place of a sealed new root's text and name (trimmed like
-/// the server's plaintext; a blank one = none).
+/// the server's plaintext; a blank one = none). Each part is length-prefixed
+/// (u64 big-endian), so no text or name can shift a boundary.
 fn start_digest(key: &[u8; 32], caller: &str, text: Option<&str>, name: Option<&str>) -> String {
     use sha2::{Digest, Sha256};
     let part = |v: Option<&str>| v.map(str::trim).unwrap_or("").to_string();
-    let message = format!("feed386-v1\0{caller}\0{}\0{}", part(text), part(name));
+    let mut message = b"feed386-v2".to_vec();
+    for field in [caller.to_string(), part(text), part(name)] {
+        message.extend_from_slice(&(field.len() as u64).to_be_bytes());
+        message.extend_from_slice(field.as_bytes());
+    }
     let mut ipad = [0x36u8; 64];
     let mut opad = [0x5cu8; 64];
     for (i, b) in key.iter().enumerate() {
         ipad[i] ^= b;
         opad[i] ^= b;
     }
-    let inner = Sha256::new().chain_update(ipad).chain_update(message.as_bytes()).finalize();
+    let inner = Sha256::new().chain_update(ipad).chain_update(&message).finalize();
     let outer = Sha256::new().chain_update(opad).chain_update(inner).finalize();
     outer.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -2934,7 +2949,9 @@ mod tests {
     #[test]
     fn feed386_start_digest_is_an_hmac_of_the_plaintext_brief() {
         let key = [0x0bu8; 32];
-        assert_eq!(start_digest(&key, "s-own", Some(" Fix it\n"), Some("Fix login")), "773c4f093070bafe6c7290fa0b5a5c1a90aeb84c3e77e3c199574d16eaa297fe");
+        assert_eq!(start_digest(&key, "s-own", Some(" Fix it\n"), Some("Fix login")), "46cdecae5015ed35b30057b25ac291c346267ec19857a18a79be1c942e25dc61");
+        // #FEED-386 nit: a NUL in the text never shifts into the name.
+        assert_ne!(start_digest(&key, "s-own", Some("a\0b"), Some("c")), start_digest(&key, "s-own", Some("a"), Some("b\0c")));
         assert_ne!(start_digest(&key, "s-own", Some("Fix it"), None), start_digest(&key, "s-two", Some("Fix it"), None));
         assert_ne!(start_digest(&key, "s-own", Some("Fix it"), None), start_digest(&[0x0cu8; 32], "s-own", Some("Fix it"), None));
     }

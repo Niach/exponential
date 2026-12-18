@@ -1032,11 +1032,14 @@ export function mergeNowQueuedText(number: number, red: readonly string[], behin
 /** #FEED-293 (merge-train.json `mergeNowRules.refusals`): a force the train
  *  must not take, as the reply's `refused` text (the stack's first blocker,
  *  draft first); null = it queues, red checks or not. */
-export function mergeNowRefusal(input: { number: number; draft: boolean; personHold: boolean; stackedOn?: number | null }): string | null {
+export function mergeNowRefusal(input: { number: number; draft: boolean; personHold: boolean; stackedOn?: number | null; notGreen?: boolean; noRequired?: boolean }): string | null {
   if (input.draft) return `Can't merge #${input.number} now: it is a draft. Mark it ready for review first.`
   if (input.personHold) return `Can't merge #${input.number} now: a person put it on hold. Only their Resume lifts it.`
   // #FEED-307: a force without `stack` is that one PR's.
   if (input.stackedOn != null) return `Can't merge #${input.number} now: it is stacked on #${input.stackedOn}. Merge #${input.stackedOn} first, or pass stack: true to land the whole stack.`
+  // #EXP-2860: a protected repository's force from a session.
+  if (input.noRequired) return `Can't merge #${input.number} now: this repository has no required checks set, so nothing proves it green. An owner sets them in the web app; until then it lands with the queue, or a person merges it in the app.`
+  if (input.notGreen) return `Can't merge #${input.number} now: its required checks are not all green. It lands by itself once they are; only a person can merge it before that, in the app.`
   return null
 }
 

@@ -105,6 +105,7 @@ pub struct Scan {
 /// AppImage's, `exp-desktop`'s) are hidden then, so the start menu, its
 /// search and favourites show one Exponential, not two.
 pub fn scan_in(dirs: &[PathBuf], component: bool) -> Scan {
+    let locale = messages_locale();
     let mut seen: HashMap<String, App> = HashMap::new();
     let mut standalone = Vec::new();
     for dir in dirs {
@@ -121,7 +122,7 @@ pub fn scan_in(dirs: &[PathBuf], component: bool) -> Scan {
                 standalone.push(id.trim_end_matches(".desktop").to_string());
                 Parsed::Hidden
             } else {
-                parse(&id, &text, "Exponential")
+                parse_for(&id, &text, "Exponential", &locale)
             };
             // A hidden entry in a higher-priority directory hides the id entirely.
             match parsed {
@@ -229,8 +230,54 @@ pub enum Parsed {
     NotAnApp,
 }
 
-/// One desktop file; `desktop` is `XDG_CURRENT_DESKTOP`.
+/// #EDE-349: the locale the session's messages are in, as the Desktop
+/// Entry spec picks it: `LC_ALL`, else `LC_MESSAGES`, else `LANG`; empty
+/// for none (or `C`/`POSIX`, which have no translations).
+pub fn messages_locale() -> String {
+    ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty())).unwrap_or_default()
+}
+
+/// #EDE-349: the `[locale]` suffixes a localized key is looked up under, in
+/// the spec's order (`lang_COUNTRY@MODIFIER`, `lang_COUNTRY`,
+/// `lang@MODIFIER`, `lang`); the encoding (`.UTF-8`) is ignored.
+pub fn locale_suffixes(locale: &str) -> Vec<String> {
+    let (rest, modifier) = match locale.split_once('@') {
+        Some((r, m)) => (r, Some(m)),
+        None => (locale, None),
+    };
+    let rest = rest.split('.').next().unwrap_or_default();
+    let (lang, country) = match rest.split_once('_') {
+        Some((l, c)) => (l, Some(c)),
+        None => (rest, None),
+    };
+    if lang.is_empty() || lang == "C" || lang == "POSIX" {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    if let (Some(c), Some(m)) = (country, modifier) {
+        out.push(format!("{lang}_{c}@{m}"));
+    }
+    if let Some(c) = country {
+        out.push(format!("{lang}_{c}"));
+    }
+    if let Some(m) = modifier {
+        out.push(format!("{lang}@{m}"));
+    }
+    out.push(lang.to_string());
+    out
+}
+
+/// One desktop file in the session's locale ([`messages_locale`]);
+/// `desktop` is `XDG_CURRENT_DESKTOP`.
 pub fn parse(id: &str, text: &str, desktop: &str) -> Parsed {
+    parse_for(id, text, desktop, &messages_locale())
+}
+
+/// One desktop file; `desktop` is `XDG_CURRENT_DESKTOP`, `locale` picks
+/// the localized `Name`, `GenericName`, `Comment` and `Keywords`
+/// (#EDE-349: Mint's "Software Manager" is "Anwendungsverwaltung" in a
+/// German session, as Cinnamon's menu shows it).
+pub fn parse_for(id: &str, text: &str, desktop: &str, locale: &str) -> Parsed {
     let mut section = "";
     let mut kv: HashMap<&str, &str> = HashMap::new();
     for line in text.lines() {
@@ -274,13 +321,26 @@ pub fn parse(id: &str, text: &str, desktop: &str) -> Parsed {
     let exec = if terminal { format!("x-terminal-emulator -e {exec}") } else { exec };
     let raw = get("Exec");
     let exec_url = (raw.contains("%u") || raw.contains("%U")).then(|| if terminal { format!("x-terminal-emulator -e {raw}") } else { raw.to_string() });
-    let name = get("Name").to_string();
-    let generic = get("GenericName");
-    let keywords = format!("{} {} {} {}", name, generic, get("Keywords").replace(';', " "), id.trim_end_matches(".desktop")).to_lowercase();
+    let suffixes = locale_suffixes(locale);
+    let localized = |k: &str| suffixes.iter().find_map(|s| kv.get(format!("{k}[{s}]").as_str()).copied().filter(|v| !v.is_empty())).unwrap_or_else(|| get(k));
+    let name = localized("Name").to_string();
+    // The search finds an app by its localized words and by the untranslated
+    // ones (a German session still finds "Software Manager").
+    let mut words = vec![name.clone()];
+    for key in ["Name", "GenericName", "Keywords"] {
+        for v in [localized(key), get(key)] {
+            let v = v.replace(';', " ");
+            if !words.contains(&v) {
+                words.push(v);
+            }
+        }
+    }
+    words.push(id.trim_end_matches(".desktop").to_string());
+    let keywords = words.join(" ").to_lowercase();
     Parsed::Shown(App {
         id: id.to_string(),
         name,
-        comment: get("Comment").to_string(),
+        comment: localized("Comment").to_string(),
         exec,
         exec_url,
         icon: Some(get("Icon")).filter(|i| !i.is_empty()).and_then(icon_file),
@@ -535,6 +595,68 @@ mod tests {
         assert_eq!(filter(&apps, "calc math").len(), 1);
         assert_eq!(filter(&apps, "calc music").len(), 0);
         assert_eq!(filter(&apps, "CALC")[0]["exec"], "gnome-calculator");
+    }
+
+    /// #EDE-349: Mint's Software Manager as `mintinstall` 8.3.8 installs it
+    /// (translations trimmed to three).
+    const MINTINSTALL: &str = "[Desktop Entry]\nName=Software Manager\nName[de]=Anwendungsverwaltung\nName[fr]=Logithèque\nName[pt_BR]=Gerenciador de Aplicativos\nComment=Install new applications\nComment[de]=Neue Anwendungen installieren\nKeywords=program;software;store;repository;package;add;install;uninstall;remove;apps;applications;games;flatpak;\nExec=mintinstall\nIcon=mintinstall\nTerminal=false\nType=Application\nEncoding=UTF-8\nCategories=Application;System;Settings;XFCE;X-XFCE-SettingsDialog;X-XFCE-SystemSettings;\nNotShowIn=KDE;\nStartupNotify=true\n";
+
+    #[test]
+    fn names_follow_the_sessions_locale() {
+        assert_eq!(locale_suffixes("de_DE.UTF-8"), ["de_DE", "de"]);
+        assert_eq!(locale_suffixes("sr_RS.UTF-8@latin"), ["sr_RS@latin", "sr_RS", "sr@latin", "sr"]);
+        assert_eq!(locale_suffixes("fr"), ["fr"]);
+        assert!(locale_suffixes("C.UTF-8").is_empty() && locale_suffixes("POSIX").is_empty() && locale_suffixes("").is_empty());
+
+        let Parsed::Shown(de) = parse_for("mintinstall.desktop", MINTINSTALL, "Exponential", "de_DE.UTF-8") else { panic!("shown in eDE") };
+        assert_eq!(de.name, "Anwendungsverwaltung", "Name[de] via de_DE");
+        assert_eq!(de.comment, "Neue Anwendungen installieren");
+        let apps = vec![de.clone()];
+        assert_eq!(filter(&apps, "anwendungsv").len(), 1, "the German name finds it");
+        assert_eq!(filter(&apps, "software manager").len(), 1, "and the English one still does");
+        assert_eq!(filter(&apps, "flatpak").len(), 1);
+        let model = de.start_menu_app();
+        assert_eq!(uicore_model::query_rank(&model, "anwendung"), Some(0), "the start menu ranks it first by its name");
+        assert_eq!(uicore_model::app_groups(&model), ["administration"]);
+
+        let Parsed::Shown(br) = parse_for("mintinstall.desktop", MINTINSTALL, "Exponential", "pt_BR.UTF-8") else { panic!() };
+        assert_eq!(br.name, "Gerenciador de Aplicativos", "lang_COUNTRY first");
+        let Parsed::Shown(fr) = parse_for("mintinstall.desktop", MINTINSTALL, "Exponential", "fr_CA.UTF-8") else { panic!() };
+        assert_eq!((fr.name.as_str(), fr.comment.as_str()), ("Logithèque", "Install new applications"), "lang, then the untranslated key");
+        let Parsed::Shown(c) = parse_for("mintinstall.desktop", MINTINSTALL, "Exponential", "C.UTF-8") else { panic!() };
+        assert_eq!(c.name, "Software Manager");
+    }
+
+    /// #EDE-349: Mint's own tools show in eDE; Cinnamon's settings modules
+    /// (they configure Cinnamon, eDE has its own) and the KDE variants stay
+    /// out. The filter lines are mint's 22.x entries'.
+    #[test]
+    fn mints_tools_show_and_cinnamons_modules_stay_out() {
+        let entry = |name: &str, exec: &str, extra: &str| format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\nCategories=System;Settings;\n{extra}");
+        let shown = [
+            ("mintinstall", "Software Manager", "mintinstall", "NotShowIn=KDE;\n"),
+            ("mintupdate", "Update Manager", "mintupdate", "NotShowIn=KDE;\n"),
+            ("mintdrivers", "Driver Manager", "driver-manager", "NotShowIn=KDE;\n"),
+            ("mintsources", "Software Sources", "pkexec mintsources", ""),
+            ("mintsysadm", "System Administration", "pkexec mintsysadm", ""),
+            ("mintbackup", "Backup Tool", "mintbackup", "NotShowIn=KDE;\n"),
+            ("mintreport", "System Reports", "mintreport", "NotShowIn=KDE;\n"),
+            ("mintwelcome", "Welcome Screen", "mintwelcome", "NotShowIn=KDE;\n"),
+            ("mintstick", "USB Image Writer", "mintstick -m iso", "NotShowIn=KDE;\n"),
+            ("mintlocale", "Languages", "mintlocale", ""),
+        ];
+        for (id, name, exec, extra) in shown {
+            assert!(matches!(parse_for(&format!("{id}.desktop"), &entry(name, exec, extra), "Exponential", "de_DE.UTF-8"), Parsed::Shown(_)), "{id} shows");
+        }
+        let hidden = [
+            ("cinnamon-settings", "System Settings", "cinnamon-settings", "OnlyShowIn=X-Cinnamon;\n"),
+            ("cinnamon-menu-editor", "Main Menu", "cinnamon-menu-editor", "OnlyShowIn=X-Cinnamon;\nNoDisplay=true\n"),
+            ("mintinstall-kde", "Software Manager", "mintinstall", "OnlyShowIn=KDE;\n"),
+            ("mintinstall-fp-handler", "Software Manager", "mintinstall-fp-handler %u", "NoDisplay=true\n"),
+        ];
+        for (id, name, exec, extra) in hidden {
+            assert!(matches!(parse_for(&format!("{id}.desktop"), &entry(name, exec, extra), "Exponential", "de_DE.UTF-8"), Parsed::Hidden), "{id} stays out");
+        }
     }
 
     /// #EDE-227: what the app's launcher integration writes (its
