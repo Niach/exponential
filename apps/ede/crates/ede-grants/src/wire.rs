@@ -1,0 +1,114 @@
+//! The service's requests and replies: one JSON line each way. Nothing
+//! else is accepted: unknown ops or fields are refused, and nothing a
+//! request carries is a path or free text.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{holds::Hold, App, Permission, Root};
+
+/// A request is never longer.
+pub const MAX_LINE: usize = 4096;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Request {
+    /// The person allowed `app` `permission` (the compositor's own prompt).
+    /// A signed app's grant names the key and floor it was examined under.
+    Grant {
+        app: App,
+        permission: Permission,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        floor: Option<String>,
+    },
+    /// The person said no when asked: not asked again until restored.
+    Deny { app: App, permission: Permission },
+    /// The person took it back (Settings, through the compositor first).
+    Withdraw { app: App, permission: Permission },
+    /// The person allowed it again (= grant).
+    Restore {
+        app: App,
+        permission: Permission,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        floor: Option<String>,
+    },
+    /// A Stop: `permission` held for the tree `root` in this login.
+    Hold { root: Root, permission: Permission },
+    /// The person allowed it again in the tray (Tier A).
+    ReleaseHold { root: Root, permission: Permission },
+    /// Every hold of this login.
+    Holds {},
+}
+
+impl Request {
+    pub fn parse(line: &str) -> Result<Request, String> {
+        if line.len() > MAX_LINE {
+            return Err("the request is too long".into());
+        }
+        serde_json::from_str(line.trim_end_matches('\n')).map_err(|_| "not a request".into())
+    }
+}
+
+/// The reply.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reply {
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holds: Option<Vec<Hold>>,
+}
+
+impl Reply {
+    pub fn line(result: &Result<Option<Vec<Hold>>, String>) -> String {
+        let reply = match result {
+            Ok(holds) => Reply { ok: true, error: None, holds: holds.clone() },
+            Err(e) => Reply { ok: false, error: Some(e.clone()), holds: None },
+        };
+        let mut line = serde_json::to_string(&reply).unwrap_or_else(|_| r#"{"ok":false}"#.into());
+        line.push('\n');
+        line
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_seven_verbs_and_nothing_else() {
+        let grant = Request::parse(r#"{"op":"grant","app":"exponential-cli","permission":"computerUse","key":"0123456789abcdef","floor":"0.14.211"}"#).unwrap();
+        assert!(matches!(grant, Request::Grant { permission: Permission::ComputerUse, .. }));
+        for ok in [
+            r#"{"op":"deny","app":"exponential-app","permission":"screenMemoryRead"}"#,
+            r#"{"op":"withdraw","app":"exponential-cli","permission":"voiceScreenRead"}"#,
+            r#"{"op":"restore","app":"exponential-cli","permission":"computerUse"}"#,
+            r#"{"op":"hold","root":"tree-a","permission":"screenMemoryRead"}"#,
+            r#"{"op":"release_hold","root":"tree-a","permission":"screenMemoryRead"}"#,
+            r#"{"op":"holds"}"#,
+        ] {
+            assert!(Request::parse(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            r#"{"op":"grant","app":"evil","permission":"computerUse"}"#,
+            r#"{"op":"grant","app":"exponential-cli","permission":"everything"}"#,
+            r#"{"op":"grant","app":"exponential-cli","permission":"computerUse","uid":0}"#,
+            r#"{"op":"read","path":"/etc/shadow"}"#,
+            r#"{"op":"hold","root":"../x","permission":"computerUse"}"#,
+            r#"{"op":"holds","login":"c2"}"#,
+            "not json",
+        ] {
+            assert!(Request::parse(bad).is_err(), "{bad}");
+        }
+        assert!(Request::parse(&format!(r#"{{"op":"holds"}}{}"#, " ".repeat(MAX_LINE))).is_err());
+    }
+
+    #[test]
+    fn replies_are_one_line() {
+        assert_eq!(Reply::line(&Ok(None)), "{\"ok\":true}\n");
+        assert_eq!(Reply::line(&Err("no".into())), "{\"ok\":false,\"error\":\"no\"}\n");
+    }
+}

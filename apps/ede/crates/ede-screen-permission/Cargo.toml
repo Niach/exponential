@@ -9,6 +9,8 @@ publish = false
 
 [dependencies]
 libc = "0.2"
+# #EDE-327 (piece A): the withdraw goes into the grants store too.
+ede-grants = { path = "../ede-grants" }
 
 # The installed name (Exponential Desktop); the crate keeps its ede- name.
 [[bin]]

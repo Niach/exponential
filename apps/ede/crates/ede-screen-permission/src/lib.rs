@@ -182,6 +182,22 @@ fn open_dir(dir: &Path) -> Result<Fd, String> {
     Ok(at)
 }
 
+/// #EDE-327 (piece A): `verb` in the grants store (`dir`, `owner`'s) for
+/// user `uid`: a withdraw keeps the CLI's computer use withdrawn; a restore
+/// forgets it, so the compositor asks once again (never a grant: only the
+/// checked compositor grants, after the person's own Allow).
+pub fn grants(dir: &Path, owner: u32, uid: u32, verb: Verb) -> Result<(), String> {
+    use ede_grants::{store, App, Permission, State};
+    let cli = App::new(App::CLI).expect("the CLI's id");
+    store::update(dir, owner, uid, |doc| match verb {
+        Verb::Withdraw => doc.set(store::Entry { app: cli.clone(), permission: Permission::ComputerUse, state: State::Withdrawn, key: None, floor: None, at: store::now() }),
+        Verb::Restore => {
+            doc.forget(&cli, Permission::ComputerUse);
+            Ok(())
+        }
+    })
+}
+
 /// The whole run: `args` (without the program name), this process's real
 /// and effective `ids`, `PKEXEC_UID`, the store `dir` and its `owner`.
 pub fn run(args: &[OsString], ids: (u32, u32), pkexec_uid: Option<&OsStr>, dir: &Path, owner: u32, exists: impl Fn(u32) -> bool) -> Result<(u32, Verb), String> {
@@ -276,6 +292,18 @@ mod tests {
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
         assert!(apply(dir.path(), me().wrapping_add(1), 1000, Verb::Restore).is_err());
         assert!(apply(Path::new("relative"), me(), 1000, Verb::Restore).is_err());
+    }
+
+    #[test]
+    fn the_grants_store_gets_the_withdraw_and_forgets_on_restore() {
+        use ede_grants::{store as grants_store, App, Permission, State};
+        let dir = store();
+        grants(dir.path(), me(), 1000, Verb::Withdraw).unwrap();
+        let cli = App::new(App::CLI).unwrap();
+        assert_eq!(grants_store::read(dir.path(), me(), 1000).unwrap().state(&cli, Permission::ComputerUse).map(|e| e.state), Some(State::Withdrawn));
+        grants(dir.path(), me(), 1000, Verb::Restore).unwrap();
+        assert_eq!(grants_store::read(dir.path(), me(), 1000).unwrap().state(&cli, Permission::ComputerUse), None, "asked once again, never granted");
+        assert_eq!(ede_grants::STORE_DIR, "/var/lib/exponential-desktop/grants");
     }
 
     #[test]

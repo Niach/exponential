@@ -48,6 +48,8 @@ fn failure_file() -> Option<std::path::PathBuf> {
 }
 
 fn main() {
+    // #EDE-327 (M1): first, before any thread exists.
+    drop_capabilities();
     // #EDE-138: a launch into a space (it becomes the program, or ends),
     // and the end of a compositor's spaces.
     let mut args = std::env::args().skip(1);
@@ -63,6 +65,35 @@ fn main() {
     ede_observability::run_crash_monitor_if_requested();
     if let Err(e) = run() {
         eprintln!("exponential-compositor: {e}");
+        std::process::exit(1);
+    }
+}
+
+/// #EDE-327 (M1): the package gives this binary `cap_sys_nice` as a FILE
+/// capability only so the loader runs it with AT_SECURE (no `LD_*`
+/// honoured) and the kernel makes it non-dumpable from exec on; the grants
+/// service checks both. It needs no capability, so it holds none from here
+/// on: every set emptied, before any thread is started (capabilities are
+/// per thread). A drop keeps it non-dumpable (only a gain resets that).
+fn drop_capabilities() {
+    #[repr(C)]
+    struct Header {
+        version: u32,
+        pid: libc::c_int,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct Data {
+        effective: u32,
+        permitted: u32,
+        inheritable: u32,
+    }
+    const LINUX_CAPABILITY_VERSION_3: u32 = 0x2008_0522;
+    let mut header = Header { version: LINUX_CAPABILITY_VERSION_3, pid: 0 };
+    let data = [Data::default(); 2];
+    // Safety: a v3 header and its two data words, both live for the call.
+    if unsafe { libc::syscall(libc::SYS_capset, &mut header as *mut Header, data.as_ptr()) } != 0 {
+        eprintln!("exponential-compositor: dropping its capabilities: {}", std::io::Error::last_os_error());
         std::process::exit(1);
     }
 }

@@ -45,7 +45,7 @@ shell_target="${CARGO_TARGET_DIR:-$desktop/target}"
 
 if [ "$build" = 1 ]; then
   release=(--release); [ "$profile" = debug ] && release=()
-  (cd "$ede" && cargo build "${release[@]}" --locked -p ede-compositor -p ede-session -p ede-ui -p ede-services -p ede-secrets-service -p ede-portal -p ede-theme -p ede-ctl -p ede-space-guard -p ede-screen-permission --features ede-compositor/udev)
+  (cd "$ede" && cargo build "${release[@]}" --locked -p ede-compositor -p ede-session -p ede-ui -p ede-services -p ede-secrets-service -p ede-portal -p ede-theme -p ede-ctl -p ede-space-guard -p ede-screen-permission -p ede-grants --features ede-compositor/udev)
   # The shell builds in the IDE's workspace (gpui never enters the compositor's).
   (cd "$desktop" && cargo build "${release[@]}" --locked -p ede-shell --bins)
 fi
@@ -84,6 +84,11 @@ install -Dm755 "$target/$profile/exponential-space-guard" "$stage/usr/libexec/ex
 for f in "$here"/system/*; do install -Dm644 "$f" "$stage/usr/lib/systemd/system/$(basename "$f")"; done
 mkdir -p "$stage/usr/lib/systemd/system/sockets.target.wants"
 ln -sf ../exponential-space-guard.socket "$stage/usr/lib/systemd/system/sockets.target.wants/exponential-space-guard.socket"
+# #EDE-327 (piece A): the grants service, root's, started by its socket; its
+# store's directory ships empty (no entry = never asked).
+install -Dm755 "$target/$profile/exponential-grants" "$stage/usr/libexec/exponential-grants"
+ln -sf ../exponential-grants.socket "$stage/usr/lib/systemd/system/sockets.target.wants/exponential-grants.socket"
+install -dm755 "$stage/var/lib/exponential-desktop/grants"
 # #EDE-146: polkit refuses every action to a process of an agent space.
 install -Dm644 "$here/polkit/00-00-exponential-agent-spaces.rules" "$stage/usr/share/polkit-1/rules.d/00-00-exponential-agent-spaces.rules"
 install -Dm644 "$here/polkit/at.exponential.desktop.space-probe.policy" "$stage/usr/share/polkit-1/actions/at.exponential.desktop.space-probe.policy"

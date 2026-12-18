@@ -10,7 +10,13 @@ fn main() {
     let pkexec_uid = std::env::var_os("PKEXEC_UID");
     let dir = std::path::Path::new(ede_screen_permission::DIR);
     match ede_screen_permission::run(&args, ids, pkexec_uid.as_deref(), dir, 0, ede_screen_permission::user_exists) {
-        Ok((uid, verb)) => eprintln!("exponential-screen-permission: {verb:?} for user {uid}"),
+        Ok((uid, verb)) => {
+            if let Err(e) = ede_screen_permission::grants(std::path::Path::new(ede_grants::STORE_DIR), 0, uid, verb) {
+                eprintln!("exponential-screen-permission: the grants store: {e}");
+                std::process::exit(1);
+            }
+            eprintln!("exponential-screen-permission: {verb:?} for user {uid}");
+        }
         Err(e) => {
             eprintln!("exponential-screen-permission: {e}");
             std::process::exit(1);

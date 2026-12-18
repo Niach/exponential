@@ -2196,6 +2196,17 @@ answers with a challenge; readiness and the doctor's line need it.
   program also `bpf` among the kernel's LSMs (`lsm=` on the kernel's
   command line where it is not).
 
+## The grants service: `exponential-grants` (#EDE-327)
+
+Computer use and the screen reads (Screen memory, Voice) are asked ONCE PER APP, for the app's lifetime. Root keeps the answer, so nothing the person's programs can write decides it:
+
+- **Store:** `/var/lib/exponential-desktop/grants/<uid>`, root's (file 0644, directory 0755), one JSON document. Per app (`exponential-cli`, `exponential-app`, an unsigned program's `sha256:<hex>`) and permission (`computerUse`, `screenMemoryRead`, `voiceScreenRead`) it holds a state (`granted`, `denied`, `withdrawn`). A signed app's grant also keeps the key id and release floor it was given under. No entry = never asked. The compositor reads the file itself and watches the directory; a read that fails counts as no grant.
+- **Holds:** a Stop on a reader or a run is kept per login and per root session (the whole tree) under `/run/exponential-grants/holds/<uid>/<login>`. It outlives the app's connection and a compositor restart, and it goes with the login.
+- **Verbs** (one JSON line on `/run/exponential-grants.sock`): `grant`, `deny`, `withdraw`, `restore` (= grant), `hold`, `release_hold`, `holds`. Nothing else is accepted, and no request carries a path or free text.
+- **Peer check:** every request is checked against the asking process, each time. It must be `/usr/bin/exponential-compositor` running with AT_SECURE and non-dumpable, with no `LD_*` and no executable mapping that is not root's. Its parent must be `exponential-session`, under lightdm's session child (the logind leader), in an active local wayland session on seat0 of the asker's uid. Decisive: it holds the seat's DRM master. The service runs as root with `CAP_SYS_PTRACE` alone, to read the compositor's `/proc` files and take a copy of its DRM descriptor.
+- **Settings' helper:** `exponential-screen-permission withdraw` (pkexec) also writes the withdraw into the store. `restore` forgets the entry, so the app is asked once again; it never grants.
+- **Packaging (M1):** the package runs `setcap cap_sys_nice+ep /usr/bin/exponential-compositor` at every install and upgrade, and the install fails when `getcap` does not show it or `fs.suid_dumpable` is 1. The file capability is there only for AT_SECURE and non-dumpability: the compositor drops every capability at its first instruction. Under AT_SECURE, glibc removes its unsafe variables (`TMPDIR`, `LD_LIBRARY_PATH`, `GCONV_PATH`, ...) from the compositor's environment, so programs it starts do not inherit them.
+
 ## Agent spaces: readiness (#EXP-1514, #EXP-2011)
 
 eDE 0.2.29 and before say `spaces` in their hello and nothing else: no

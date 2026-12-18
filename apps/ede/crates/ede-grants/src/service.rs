@@ -1,0 +1,139 @@
+//! A request, from its checked peer to its reply.
+
+use std::{os::fd::BorrowedFd, path::PathBuf};
+
+use crate::{
+    holds::{self, Hold},
+    peer::{Checker, Peer},
+    store::{self, Entry},
+    wire::Request,
+    App, Permission, State,
+};
+
+/// Where the service keeps its files, whose they are, and how it checks.
+pub struct Service {
+    pub store: PathBuf,
+    pub holds: PathBuf,
+    /// Root (a test's runner).
+    pub owner: u32,
+    pub checker: Box<dyn Checker>,
+}
+
+impl Service {
+    /// The installed service.
+    pub fn system() -> Service {
+        Service { store: crate::STORE_DIR.into(), holds: crate::HOLDS_DIR.into(), owner: 0, checker: Box::new(crate::peer::System) }
+    }
+
+    /// Checks the peer on `socket`, and only then reads its request with
+    /// `read` and answers it.
+    pub fn answer(&self, socket: BorrowedFd<'_>, read: impl FnOnce() -> Result<String, String>) -> Result<Option<Vec<Hold>>, String> {
+        let peer = self.checker.check(socket)?;
+        let request = Request::parse(&read()?)?;
+        self.handle(&peer, request)
+    }
+
+    /// `request` from the checked `peer`: about its own person and login only.
+    pub fn handle(&self, peer: &Peer, request: Request) -> Result<Option<Vec<Hold>>, String> {
+        let set = |app: App, permission: Permission, state: State, key: Option<String>, floor: Option<String>| {
+            store::update(&self.store, self.owner, peer.uid, |doc| doc.set(Entry { app, permission, state, key, floor, at: store::now() })).map(|()| None)
+        };
+        match request {
+            Request::Grant { app, permission, key, floor } | Request::Restore { app, permission, key, floor } => {
+                // A signed app's grant names the key and floor it was examined
+                // under; an unsigned one's names neither (its id is its hash).
+                match (app.signed(), &key, &floor) {
+                    (true, Some(k), Some(f)) if store::valid_key(k) && store::valid_floor(f) => {}
+                    (false, None, None) => {}
+                    _ => return Err("a signed app's grant names its key and floor, an unsigned one's neither".into()),
+                }
+                set(app, permission, State::Granted, key, floor)
+            }
+            Request::Deny { app, permission } => set(app, permission, State::Denied, None, None),
+            Request::Withdraw { app, permission } => set(app, permission, State::Withdrawn, None, None),
+            Request::Hold { root, permission } => holds::set(&self.holds, self.owner, peer.uid, &peer.login, &root, permission, true).map(|()| None),
+            Request::ReleaseHold { root, permission } => holds::set(&self.holds, self.owner, peer.uid, &peer.login, &root, permission, false).map(|()| None),
+            Request::Holds {} => {
+                holds::sweep(&self.holds, self.owner, holds::login_alive);
+                holds::list(&self.holds, self.owner, peer.uid, &peer.login).map(Some)
+            }
+        }
+    }
+}
+
+/// Tests: a checker that takes every peer as the given one, or refuses all.
+#[cfg(test)]
+pub(crate) struct StandIn(pub Option<Peer>);
+
+#[cfg(test)]
+impl Checker for StandIn {
+    fn check(&self, _: BorrowedFd<'_>) -> Result<Peer, String> {
+        self.0.clone().ok_or_else(|| "not the compositor".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::tests::{me, Dir};
+    use std::os::fd::AsFd;
+
+    fn service(dir: &Dir, peer: Option<Peer>) -> Service {
+        std::fs::create_dir_all(dir.path().join("store")).unwrap();
+        std::fs::create_dir_all(dir.path().join("holds")).unwrap();
+        Service { store: dir.path().join("store"), holds: dir.path().join("holds"), owner: me(), checker: Box::new(StandIn(peer)) }
+    }
+
+    fn compositor() -> Option<Peer> {
+        Some(Peer { pid: 4242, uid: 1000, login: "c2".into() })
+    }
+
+    #[test]
+    fn the_checked_compositor_grants_for_its_own_person() {
+        let dir = Dir::new();
+        let s = service(&dir, compositor());
+        let (a, _b) = std::os::unix::net::UnixStream::pair().unwrap();
+        let fd = a.as_fd();
+        s.answer(fd, || Ok(r#"{"op":"grant","app":"exponential-cli","permission":"computerUse","key":"0123456789abcdef","floor":"0.14.211"}"#.to_string())).unwrap();
+        let doc = store::read(&s.store, me(), 1000).unwrap();
+        let entry = doc.state(&App::new(App::CLI).unwrap(), Permission::ComputerUse).unwrap();
+        assert_eq!((entry.state, entry.key.as_deref(), entry.floor.as_deref()), (State::Granted, Some("0123456789abcdef"), Some("0.14.211")));
+        s.answer(fd, || Ok(r#"{"op":"withdraw","app":"exponential-cli","permission":"computerUse"}"#.to_string())).unwrap();
+        assert_eq!(store::read(&s.store, me(), 1000).unwrap().entries[0].state, State::Withdrawn);
+        // A signed grant without its key, an unsigned one with one: refused.
+        assert!(s.answer(fd, || Ok(r#"{"op":"grant","app":"exponential-app","permission":"computerUse"}"#.to_string())).is_err());
+        let unsigned = format!("sha256:{}", "a".repeat(64));
+        assert!(s.answer(fd, || Ok(format!(r#"{{"op":"grant","app":"{unsigned}","permission":"computerUse","key":"0123456789abcdef","floor":"0.1.0"}}"#))).is_err());
+        s.answer(fd, || Ok(format!(r#"{{"op":"grant","app":"{unsigned}","permission":"computerUse"}}"#))).unwrap();
+        s.answer(fd, || Ok(r#"{"op":"deny","app":"exponential-app","permission":"voiceScreenRead"}"#.to_string())).unwrap();
+        assert_eq!(store::read(&s.store, me(), 1000).unwrap().entries.len(), 3);
+        assert!(store::read(&s.store, me(), 1001).unwrap().entries.is_empty(), "never another person's");
+    }
+
+    #[test]
+    fn anyone_else_is_refused_before_the_request_is_read() {
+        let dir = Dir::new();
+        let s = service(&dir, None);
+        let (a, _b) = std::os::unix::net::UnixStream::pair().unwrap();
+        for line in [r#"{"op":"grant","app":"exponential-cli","permission":"computerUse","key":"0123456789abcdef","floor":"0.14.211"}"#, r#"{"op":"withdraw","app":"exponential-cli","permission":"computerUse"}"#, r#"{"op":"holds"}"#, "garbage"] {
+            assert_eq!(s.answer(a.as_fd(), || Ok(line.to_string())), Err("not the compositor".into()), "{line}");
+        }
+        assert_eq!(std::fs::read_dir(&s.store).unwrap().count(), 0, "nothing written");
+    }
+
+    #[test]
+    fn holds_are_the_peers_login() {
+        let dir = Dir::new();
+        let s = service(&dir, compositor());
+        let peer = compositor().unwrap();
+        let root = crate::Root::new("tree-a").unwrap();
+        s.handle(&peer, Request::Hold { root: root.clone(), permission: Permission::ScreenMemoryRead }).unwrap();
+        let other = Peer { login: "c9".into(), ..peer.clone() };
+        assert_eq!(s.handle(&other, Request::Holds {}).unwrap(), Some(vec![]), "another login sees none");
+        // The test's login is no logind session: the sweep at `holds` takes it.
+        let held = holds::list(&s.holds, me(), 1000, "c2").unwrap();
+        assert_eq!(held.len(), 1);
+        s.handle(&peer, Request::ReleaseHold { root, permission: Permission::ScreenMemoryRead }).unwrap();
+        assert!(holds::list(&s.holds, me(), 1000, "c2").unwrap().is_empty());
+    }
+}

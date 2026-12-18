@@ -20,7 +20,7 @@ cp -a "$src/." "$top/root/"; rm -f "$top/root/.version"
 chmod 0711 "$top/root/usr/bin/exponential-sealed"
 # #EDE-327: the screen permission store, root's alone and empty (no record =
 # not withdrawn); never created or filled by an upgrade's scripts.
-chmod 0755 "$top/root/var/lib/exponential-desktop" "$top/root/var/lib/exponential-desktop/screen" "$top/root/usr/libexec/exponential-screen-permission"
+chmod 0755 "$top/root/var/lib/exponential-desktop" "$top/root/var/lib/exponential-desktop/screen" "$top/root/var/lib/exponential-desktop/grants" "$top/root/usr/libexec/exponential-screen-permission" "$top/root/usr/libexec/exponential-grants"
 install -Dm644 "$here/pam/exponential-desktop.login" "$top/root/etc/pam.d/exponential-desktop"
 sed "s|@PKG_HOST@|$PKG_HOST|g" "$here/repo/exponential.repo.in" > "$top/repo/etc/yum.repos.d/exponential.repo"
 cp "$here/repo/exponential.asc" "$top/repo/etc/pki/rpm-gpg/RPM-GPG-KEY-exponential"
@@ -55,6 +55,8 @@ Requires: dbus
 # does not install /usr/bin/dbus-daemon.
 Requires: dbus-daemon
 Requires: systemd
+# #EDE-327 (M1): setcap/getcap in %post.
+Requires(post): libcap
 Requires: glib2
 Recommends: exponential-repo
 # Also lavapipe, the software Vulkan an agent space's apps draw with (#EDE-138).
@@ -80,6 +82,8 @@ The dnf repository and signing key of the Exponential packages.
 cp -a $top/root/. %{buildroot}/
 
 %post
+$(cat "$here/compositor-caps.sh")
+exponential_compositor_caps || exit 1
 # #EDE-146..148: the space guard's socket listens from now on (the
 # package's link in sockets.target.wants starts it at every boot); a guard
 # of the old version still running takes the new one.
@@ -87,12 +91,15 @@ if [ -d /run/systemd/system ]; then
   systemctl daemon-reload || :
   systemctl start exponential-space-guard.socket || :
   systemctl try-restart exponential-space-guard.service || :
+  systemctl start exponential-grants.socket || :
+  systemctl try-restart exponential-grants.service || :
 fi
 
 %preun
 # Removal (not an upgrade) stops the space guard.
 if [ \$1 -eq 0 ] && [ -d /run/systemd/system ]; then
   systemctl stop exponential-space-guard.socket exponential-space-guard.service || :
+  systemctl stop exponential-grants.socket exponential-grants.service || :
 fi
 
 %files -f $top/desktop.files
