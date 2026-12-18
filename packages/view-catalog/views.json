@@ -10177,7 +10177,7 @@
       "group": "ede",
       "title": "Exponential Desktop · This Device settings",
       "blurb": "#EDE-359: System Settings › Exponential › This Device in the Settings window: the app's own device page (name and icon, Default device, the readiness block with Computer use, genUI, the agent defaults, the Danger zone) as ONE genUI document the IDE draws too, served by the holder, its writes the app's; CI runner is its second tab.",
-      "order": 35,
+      "order": 36,
       "ede": {
         "size": "1280x720",
         "open": [
