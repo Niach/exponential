@@ -722,15 +722,15 @@ pub(crate) fn confirms_screen_runs() -> bool {
 
 /// #EXP-2804: register `run` on the person's screen under `permission`;
 /// answered at once ([`crate::screen_run::Desktop`]).
-pub(crate) fn confirm_screen_run(run: &str, question: &str, root: Option<&str>, permission: crate::screen_run::Permission) -> crate::screen_run::Answer {
+pub(crate) fn confirm_screen_run(run: &str, question: &str, root: Option<&str>, permission: crate::screen_run::Permission, spoken: bool) -> crate::screen_run::Answer {
     #[cfg(target_os = "linux")]
     if let Some(session) = ede::session() {
         return match session {
-            Ok(session) => ede::confirm_screen_run(&session, run, question, root, permission),
+            Ok(session) => ede::confirm_screen_run(&session, run, question, root, permission, spoken),
             Err(reason) => crate::screen_run::Answer::Unavailable(reason),
         };
     }
-    let _ = (run, question, root, permission);
+    let _ = (run, question, root, permission, spoken);
     crate::screen_run::Answer::Unavailable("this desktop registers no runs".to_string())
 }
 
@@ -743,6 +743,33 @@ pub(crate) fn screen_run_permits(session: &str, root: &str, permission: crate::s
     }
     let _ = (session, root, permission);
     Err("this desktop keeps no such permission".to_string())
+}
+
+/// #EXP-2818 (Voice listening): [`screen_run_permits`] of "Voice may read
+/// the screen", with whether the hearing app still listens
+/// ([`crate::screen_run::Confirm::hears`]).
+pub(crate) fn screen_run_hears(session: &str, root: &str) -> Result<crate::screen_run::Heard, String> {
+    #[cfg(target_os = "linux")]
+    if let Some(desktop) = ede::session() {
+        return ede::screen_run_hears(&desktop?, session, root);
+    }
+    let _ = (session, root);
+    Err("this desktop keeps no such permission".to_string())
+}
+
+/// #EXP-2818 (Voice listening): this process HEARS the person (the app's
+/// voice pipeline) and tells the desktop whether it still listens. `false`
+/// = a closing event: the desktop moves its generation and ends, at once,
+/// everything registered for a spoken or ARC turn, in whichever process
+/// that turn runs. `Ok(false)` = no desktop here keeps it (nothing to
+/// tell); `Err` = the desktop refused or could not be told: why.
+pub(crate) fn voice_listening(listening: bool) -> Result<bool, String> {
+    #[cfg(target_os = "linux")]
+    if let Some(desktop) = ede::session() {
+        return ede::voice_listening(&desktop?, listening).map(|()| true);
+    }
+    let _ = listening;
+    Ok(false)
 }
 
 /// #EXP-2804: `run`'s registration ends; the desktop drops it too.

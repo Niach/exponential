@@ -15,7 +15,7 @@ thread_local! {
 
 /// What this thread's test told the screen since the last call, in order
 /// (`sending <session>`, `unsent <session>`, `said <session> <message>`,
-/// `over`, `call <session>`, `call over <session>`).
+/// `over`, `muted <bool>`, `call <session>`, `call over <session>`).
 #[cfg(test)]
 pub(crate) fn told() -> Vec<String> {
     TOLD.with(|told| std::mem::take(&mut *told.borrow_mut()))
@@ -58,6 +58,21 @@ pub(crate) fn over() {
     TOLD.with(|told| told.borrow_mut().push("over".to_string()));
     #[cfg(not(test))]
     epilot::voice_over();
+}
+
+/// The tray's Mute changed. Muted, the desktop is told that this app
+/// listens no more, which closes every spoken turn that would use THIS
+/// desktop's screen, in whichever process it runs; unmuted, that it listens
+/// again (for turns that start later). `Err` = the desktop could not be
+/// told or refused: the caller shows it, Mute never fails silently.
+pub(crate) fn muted(muted: bool) -> Result<(), String> {
+    #[cfg(test)]
+    {
+        TOLD.with(|told| told.borrow_mut().push(format!("muted {muted}")));
+        Ok(())
+    }
+    #[cfg(not(test))]
+    epilot::voice_muted(muted)
 }
 
 /// A call whose microphone is THIS device's own (never one streamed in, a

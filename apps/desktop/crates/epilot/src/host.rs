@@ -680,6 +680,10 @@ pub(crate) struct Hosts {
     /// turn's own prompts carry ([`screen_run::Mark`], from the server's
     /// `via`, known in any process); gone at the turn's end.
     marked: Mutex<HashMap<String, screen_run::Mark>>,
+    /// #EXP-2818 (Voice listening): per session, what the desktop said of
+    /// listening when its running turn was classified a spoken or ARC one
+    /// ([`Ear`]); gone at the turn's end.
+    heard: Mutex<HashMap<String, Ear>>,
     /// A test's Work screen pick (`Some(None)` = Auto), instead of the
     /// process's.
     #[cfg(test)]
@@ -701,6 +705,21 @@ struct ScreenRun {
     /// #EXP-2818: the registration is a spoken turn's under "Voice may
     /// read the screen": it only sees ([`screen_run::VOICE_TOOLS`]).
     sees_only: bool,
+}
+
+/// #EXP-2818 (Voice listening): a spoken or ARC turn and the desktop's
+/// listening generation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ear {
+    /// The permission did not hold when the turn was classified: no
+    /// generation yet; the first check that allows names it.
+    Unset,
+    /// The generation at the turn's first check: any other one, or "not
+    /// listening", ends the turn's use of the screen for good.
+    Since(u64),
+    /// Listening ended since (or nobody could tell): closed until the
+    /// turn ends; listening again never reopens it.
+    Over,
 }
 
 /// #EXP-2818: [`Hosts::spoken`].
@@ -887,6 +906,7 @@ impl Hosts {
         self.rows.lock().unwrap().remove(session_id);
         self.said.lock().unwrap().remove(session_id);
         self.marked.lock().unwrap().remove(session_id);
+        self.heard.lock().unwrap().remove(session_id);
     }
 
     /// #EXP-2804: a prompt went into the session's turn, written by `opener`.
@@ -913,6 +933,8 @@ impl Hosts {
                 let now = marked.get(session_id).map_or(mark, |was| (*was).max(mark));
                 marked.insert(session_id.to_string(), now);
             }
+            // The desktop's listening generation, at the turn's first check.
+            self.hear_first(session_id);
         }
         let mut openers = self.openers.lock().unwrap();
         let now = openers.get(session_id).map_or(opener, |was| was.and(opener));
@@ -951,6 +973,7 @@ impl Hosts {
         self.rows.lock().unwrap().clear();
         self.said.lock().unwrap().clear();
         self.marked.lock().unwrap().clear();
+        self.heard.lock().unwrap().clear();
         // The readers' spoken marks close with the switch.
         let readers: Vec<String> = self.remembers.lock().unwrap().keys().cloned().collect();
         for session_id in readers {
@@ -1098,18 +1121,63 @@ impl Hosts {
         if talking && here { Spoken::Yes } else { Spoken::Over }
     }
 
-    /// #EXP-2818: "Voice may read the screen" for a spoken turn, asked of
-    /// the desktop at this very call for the session's tree: whatever a
-    /// spoken turn does on the person's screen needs it, seeing and (with
-    /// Computer use besides) acting alike, so the switch being off closes
-    /// the screen to everything the microphone starts.
+    /// #EXP-2888: a prompt said on an ARC is among the turn's own.
+    fn arc(&self, session_id: &str) -> bool {
+        self.marked.lock().unwrap().get(session_id) == Some(&screen_run::Mark::Arc)
+    }
+
+    /// #EXP-2818 (Voice listening): the turn was just classified a spoken
+    /// or ARC one: its FIRST check of the desktop, made now and not at its
+    /// first screen call, names the listening generation it holds on to.
+    /// Once per turn; nothing where no desktop registers runs.
+    fn hear_first(&self, session_id: &str) {
+        if !self.confirm().needed() || self.heard.lock().unwrap().contains_key(session_id) {
+            return;
+        }
+        if self.spoken(session_id) == Spoken::No && !self.arc(session_id) {
+            return;
+        }
+        let Some(root) = screen_run::root_of(session_id).map(|root| root.trim().to_string()).filter(|root| !root.is_empty()) else { return };
+        let ear = match self.confirm().hears(session_id, &root) {
+            Ok(screen_run::Heard::Listening(generation)) => Ear::Since(generation),
+            Ok(screen_run::Heard::NotListening | screen_run::Heard::Unsaid) => Ear::Over,
+            Ok(screen_run::Heard::Refused(_)) | Err(_) => Ear::Unset,
+        };
+        self.heard.lock().unwrap().entry(session_id.to_string()).or_insert(ear);
+    }
+
+    /// #EXP-2818: "Voice may read the screen" for a spoken or ARC turn,
+    /// asked of the desktop at this very call for the session's tree:
+    /// whatever such a turn does on the person's screen needs it, seeing and
+    /// (with Computer use besides) acting alike, so the switch being off
+    /// closes the screen to everything the microphone starts. The same
+    /// answer says whether the app that hears the person still listens
+    /// ([`screen_run::Heard`]): "not listening", or another generation than
+    /// the one of the turn's first check, closes the turn for good
+    /// ([`Answer::VoiceOver`]), in whichever process it runs.
     fn voice_holds(&self, session_id: &str) -> Answer {
         let Some(root) = screen_run::root_of(session_id).map(|root| root.trim().to_string()).filter(|root| !root.is_empty()) else {
             return Answer::Unavailable(screen_run::VOICE_NO_ROOT.to_string());
         };
-        match self.confirm().permits(session_id, &root, screen_run::Permission::VoiceScreenRead) {
-            Ok(screen_run::Verdict::Allowed) => Answer::Allowed,
-            Ok(verdict) => Answer::Voice(verdict),
+        self.hear_first(session_id);
+        let ear = self.heard.lock().unwrap().get(session_id).copied().unwrap_or(Ear::Unset);
+        if ear == Ear::Over {
+            return Answer::VoiceOver;
+        }
+        let over = || {
+            self.heard.lock().unwrap().insert(session_id.to_string(), Ear::Over);
+            Answer::VoiceOver
+        };
+        match self.confirm().hears(session_id, &root) {
+            Ok(screen_run::Heard::Listening(generation)) => match ear {
+                Ear::Since(first) if first != generation => over(),
+                _ => {
+                    self.heard.lock().unwrap().insert(session_id.to_string(), Ear::Since(generation));
+                    Answer::Allowed
+                }
+            },
+            Ok(screen_run::Heard::NotListening | screen_run::Heard::Unsaid) => over(),
+            Ok(screen_run::Heard::Refused(verdict)) => Answer::Voice(verdict),
             Err(why) => Answer::Unavailable(why),
         }
     }
@@ -1135,7 +1203,7 @@ impl Hosts {
         // #EXP-2888: a prompt said on an ARC: both permissions, and never
         // the see-only registration (its mark can be forged over MCP, so it
         // may only take the screen away).
-        let arc = self.marked.lock().unwrap().get(session_id) == Some(&screen_run::Mark::Arc);
+        let arc = self.arc(session_id);
         if spoken || arc {
             match self.voice_holds(session_id) {
                 Answer::Allowed => {}
@@ -1161,7 +1229,15 @@ impl Hosts {
         }
         let id = screen_run::run_id();
         let permission = if sees_only { screen_run::Permission::VoiceScreenRead } else { screen_run::Permission::ComputerUse };
-        let answer = self.confirm().register(session_id, &id, permission);
+        // The desktop ends what was registered FOR a spoken or ARC turn the
+        // moment listening ends, the Computer use one too.
+        let answer = match self.confirm().register(session_id, &id, permission, spoken || arc) {
+            Answer::VoiceOver => {
+                self.heard.lock().unwrap().insert(session_id.to_string(), Ear::Over);
+                Answer::VoiceOver
+            }
+            answer => answer,
+        };
         log::info!("[computer] session {session_id} on the person's screen ({permission:?}): {answer:?}");
         let unused = {
             let mut screens = self.screens.lock().unwrap();
@@ -2702,6 +2778,116 @@ mod tests {
         }
     }
 
+    /// #EXP-2818 (Voice listening): screen-memory.json `voiceListening.cases`.
+    /// The turn is hosted where nothing was heard (the row's mark alone
+    /// makes it spoken, as in the background service): what the desktop says
+    /// of listening at the turn's classification and at a later screen
+    /// call decides, and listening again never reopens it.
+    #[test]
+    fn the_desktops_listening_generation_closes_a_spoken_turn_in_any_process() {
+        use screen_run::Opener;
+        use std::sync::atomic::Ordering;
+        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/screen-memory.json")).unwrap();
+        let cases = fixture["voiceListening"]["cases"].as_array().unwrap();
+        assert!(cases.len() >= 11);
+        for (n, case) in cases.iter().enumerate() {
+            let session = format!("listen-case-{n}");
+            let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(Vec::new()));
+            fake.permit(Permission::ComputerUse, Verdict::Allowed);
+            let says = |said: &serde_json::Value| {
+                fake.permit(Permission::VoiceScreenRead, Verdict::Allowed);
+                fake.unsaid.store(false, Ordering::SeqCst);
+                match said.as_str() {
+                    Some("notListening") => *fake.listening.lock().unwrap() = None,
+                    Some("unsaid") => fake.unsaid.store(true, Ordering::SeqCst),
+                    Some("refused") => fake.permit(Permission::VoiceScreenRead, Verdict::NotAllowed),
+                    _ => *fake.listening.lock().unwrap() = Some(said["listening"].as_u64().unwrap()),
+                }
+            };
+            hosts.admit(&session, Target::Person);
+            screen_run::set_root(&session, &session);
+            says(&case["first"]);
+            crate::prompt_row(&session, "row", Some("voice"), true);
+            hosts.turn_started(&session);
+            hosts.turn_prompt_of(&session, Opener::Own, Some("row"));
+            says(&case["then"]);
+            let screen = |hosts: &Hosts| match hosts.person_gate(&session, "screenshot") {
+                None => "open",
+                Some(refusal) if refused(Some(refusal.clone())) == screen_run::VOICE_OVER => "over",
+                Some(_) => "refused",
+            };
+            let name = &case["name"];
+            assert_eq!(screen(&hosts), case["screen"].as_str().unwrap(), "{name}");
+            if case["screen"] == "over" {
+                assert!(permissions(&fake).is_empty(), "{name}: nothing registered");
+                // Listening again, under whatever generation: still closed,
+                // to a tool that acts too.
+                fake.listen();
+                assert_eq!(screen(&hosts), "over", "{name}: listening again does not reopen it");
+                assert_eq!(refused(hosts.person_gate(&session, "left_click")), screen_run::VOICE_OVER, "{name}");
+                // The NEXT turn is its own.
+                hosts.turn_ended(&session);
+                fake.unsaid.store(false, Ordering::SeqCst);
+                crate::prompt_row(&session, "next", Some("voice"), true);
+                hosts.turn_started(&session);
+                hosts.turn_prompt_of(&session, Opener::Own, Some("next"));
+                assert_eq!(screen(&hosts), "open", "{name}: the next turn");
+            }
+            hosts.turn_ended(&session);
+            screen_run::voice_forget(&session);
+        }
+    }
+
+    /// #EXP-2818 (Voice listening): what a spoken or ARC turn registers is
+    /// marked as such, the Computer use registration too, so the desktop can
+    /// end it when listening ends; a typed turn's is not, and a typed turn
+    /// never asks the desktop about listening. Mute at the desktop while a
+    /// spoken turn acts: the next call is refused and its registration ends.
+    #[test]
+    fn a_spoken_turns_registrations_say_so_and_end_when_listening_ends() {
+        use screen_run::Opener;
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(Vec::new()));
+        fake.permit(Permission::VoiceScreenRead, Verdict::Allowed);
+        fake.permit(Permission::ComputerUse, Verdict::Allowed);
+        hosts.admit("ear-a", Target::Person);
+        screen_run::set_root("ear-a", "ear-a");
+        // Typed: Computer use, not marked, the desktop not asked about voice.
+        hosts.turn_started("ear-a");
+        hosts.turn_prompt_of("ear-a", Opener::Own, Some("typed"));
+        assert!(hosts.person_gate("ear-a", "left_click").is_none());
+        assert_eq!(*fake.spoken.lock().unwrap(), [false]);
+        assert!(fake.checked.lock().unwrap().iter().all(|(_, _, permission)| *permission != Permission::VoiceScreenRead));
+        hosts.turn_ended("ear-a");
+        // Spoken: seeing, then acting; both marked.
+        crate::prompt_row("ear-a", "said", Some("voice"), true);
+        hosts.turn_started("ear-a");
+        hosts.turn_prompt_of("ear-a", Opener::Own, Some("said"));
+        assert!(hosts.person_gate("ear-a", "screenshot").is_none() && hosts.person_gate("ear-a", "left_click").is_none());
+        assert_eq!(*fake.spoken.lock().unwrap(), [false, true, true]);
+        assert_eq!(permissions(&fake)[1..], [Permission::VoiceScreenRead, Permission::ComputerUse]);
+        // Mute at the desktop, while it holds the Computer use registration.
+        let acting = fake.registered.lock().unwrap().last().cloned().unwrap();
+        fake.stop_listening(true);
+        assert_eq!(refused(hosts.person_gate("ear-a", "left_click")), screen_run::VOICE_OVER);
+        assert!(fake.ended.lock().unwrap().contains(&acting), "what it held is ended here too");
+        assert_eq!(fake.registered.lock().unwrap().len(), 3, "nothing registered in its place");
+        hosts.turn_ended("ear-a");
+        // On an ARC: Computer use, marked.
+        fake.listen();
+        crate::prompt_row("ear-a", "arc", Some("arc"), false);
+        hosts.turn_started("ear-a");
+        hosts.turn_prompt_of("ear-a", Opener::Own, Some("arc"));
+        assert!(hosts.person_gate("ear-a", "left_click").is_none());
+        assert_eq!(fake.spoken.lock().unwrap().last(), Some(&true));
+        assert_eq!(permissions(&fake).last(), Some(&Permission::ComputerUse));
+        // A closing event that is not Mute (a call ended): the generation
+        // moved and listening is back; the ARC turn is closed all the same.
+        fake.stop_listening(false);
+        assert_eq!(refused(hosts.person_gate("ear-a", "left_click")), screen_run::VOICE_OVER);
+        hosts.turn_ended("ear-a");
+        screen_run::voice_forget("ear-a");
+    }
+
     /// #EXP-2888: a prompt that reaches the turn WITHOUT its row (a run's
     /// first message) takes the mark of the row just handed to the run; the
     /// next turn is a typed one again; a call's session whose microphone
@@ -2856,7 +3042,7 @@ mod tests {
         assert_eq!(refused(hosts.person_gate("say-c", "left_click")), screen_run::voice_refusal(Verdict::Withdrawn), "though it holds a registration under Computer use");
         hosts.turn_ended("say-c");
         let checks = fake.checked.lock().unwrap().iter().filter(|(session, root, permission)| session == "say-c" && root == "say-c" && *permission == Permission::VoiceScreenRead).count();
-        assert_eq!(checks, 4 * 3 + 4, "asked at every call of a spoken turn, for the session's tree");
+        assert_eq!(checks, 4 * 3 + 4 + 5, "asked at every call of a spoken turn and once when each of the five turns was found to be spoken, for the session's tree");
         // A typed turn: the voice permission is not asked, and it is not
         // what lets it in (the desktop refuses Computer use here).
         let before = fake.checked.lock().unwrap().len();

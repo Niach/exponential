@@ -123,7 +123,7 @@ fn vm_a_space_run_on_both_targets() {
     crate::set_work_display(Some(crate::work_screen::SPACE_PICK.to_string()));
     std::thread::sleep(Duration::from_secs(1));
     let (reply, took) = timed(&hosts, k, "use_screen", person());
-    let direct = crate::backend::confirm_screen_run(k, &screen_run::run_id(), Some(k), screen_run::Permission::ComputerUse);
+    let direct = crate::backend::confirm_screen_run(k, &screen_run::run_id(), Some(k), screen_run::Permission::ComputerUse, false);
     crate::set_work_display(None);
     std::thread::sleep(Duration::from_secs(1));
     run.result("9 Agent space only: refused at once, the compositor refuses too, still in its space", text(&reply) == screen_run::SPACE_ONLY && took < fast && direct == Answer::SpaceOnly && hosts.home_of(k) == Some(space_k), &format!("{} after {took:?}; compositor {direct:?}", text(&reply)));

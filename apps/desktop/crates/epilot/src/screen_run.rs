@@ -87,6 +87,26 @@ pub enum Verdict {
     TakenBack,
 }
 
+/// #EXP-2818 (Voice listening): the desktop's answer to "Voice may read
+/// the screen" for a spoken or ARC turn ([`Confirm::hears`]). The desktop
+/// keeps, per login, whether every app that hears the person here still
+/// listens, and ONE generation that every closing event bumps (Mute, voice
+/// off or moved, sign-out, a call's end, a call taking the microphone, the
+/// hearing app gone, the lock), so a turn hosted by ANOTHER process than
+/// the hearer learns of them at its next check.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Heard {
+    /// The permission does not hold: why (never [`Verdict::Allowed`]).
+    Refused(Verdict),
+    /// It holds, and a hearing app said it listens no more.
+    NotListening,
+    /// It holds and nobody stopped listening: the generation now.
+    Listening(u64),
+    /// It holds, and the desktop names no generation (one from before it
+    /// kept any): nobody can tell whether listening ended. A no.
+    Unsaid,
+}
+
 /// Who registers a run with the desktop ([`Desktop`]; a stand-in in tests).
 pub(crate) trait Confirm: Send + Sync {
     /// Whether a run registers before it reaches the person's screen here
@@ -95,7 +115,12 @@ pub(crate) trait Confirm: Send + Sync {
     /// Register `session`'s run `run` (a fresh, unguessable id per turn) on
     /// the person's screen under `permission` (computer use: it sees and
     /// controls; voice: it only sees); answered at once, never a prompt.
-    fn register(&self, session: &str, run: &str, permission: Permission) -> Answer;
+    /// `spoken` = the registration is made FOR a spoken or ARC turn (under
+    /// either permission): the desktop ends it the moment listening ends.
+    fn register(&self, session: &str, run: &str, permission: Permission, spoken: bool) -> Answer;
+    /// #EXP-2818: [`Confirm::permits`] of [`Permission::VoiceScreenRead`],
+    /// with whether the hearing app still listens ([`Heard`]).
+    fn hears(&self, session: &str, root: &str) -> Result<Heard, String>;
     /// #EXP-2818: does the app hold `permission` for `session` right now?
     /// Never a prompt, never cached: the desktop decides at this very call
     /// (the permission the person gave the app once, the lock, "Agent space
@@ -118,8 +143,12 @@ impl Confirm for Desktop {
         crate::backend::confirms_screen_runs()
     }
 
-    fn register(&self, session: &str, run: &str, permission: Permission) -> Answer {
-        crate::backend::confirm_screen_run(session, run, root_of(session).as_deref(), permission)
+    fn register(&self, session: &str, run: &str, permission: Permission, spoken: bool) -> Answer {
+        crate::backend::confirm_screen_run(session, run, root_of(session).as_deref(), permission, spoken)
+    }
+
+    fn hears(&self, session: &str, root: &str) -> Result<Heard, String> {
+        crate::backend::screen_run_hears(session, root)
     }
 
     fn permits(&self, session: &str, root: &str, permission: Permission) -> Result<Verdict, String> {
@@ -601,15 +630,37 @@ pub(crate) mod tests {
         pub checked: Mutex<Vec<(String, String, Permission)>>,
         /// #EXP-2818: a desktop that cannot say (older than the check).
         pub mute: bool,
+        /// Per registration, whether it was made for a spoken or ARC turn.
+        pub spoken: Mutex<Vec<bool>>,
+        /// The desktop's listening generation (`None` = a hearing app does
+        /// not listen); nobody declared = listening, generation 0.
+        pub listening: Mutex<Option<u64>>,
+        /// A desktop that names no generation.
+        pub unsaid: std::sync::atomic::AtomicBool,
+        pub generation: Mutex<u64>,
     }
 
     impl FakeConfirm {
         pub(crate) fn answering(answers: Vec<Answer>) -> Self {
-            FakeConfirm { needed: true, answers: Mutex::new(answers), ..Default::default() }
+            FakeConfirm { needed: true, answers: Mutex::new(answers), listening: Mutex::new(Some(0)), ..Default::default() }
         }
 
         /// The desktop answers `verdict` for `permission` from here on (the
         /// person allowed or withdrew it, locked, chose Agent space only).
+        /// A closing event at the desktop (`stays` = Mute: it stays so):
+        /// the generation moves, and what was registered for a spoken or
+        /// ARC turn is ended there.
+        pub(crate) fn stop_listening(&self, stays: bool) {
+            let mut generation = self.generation.lock().unwrap();
+            *generation += 1;
+            *self.listening.lock().unwrap() = if stays { None } else { Some(*generation) };
+        }
+
+        /// The hearing app listens again.
+        pub(crate) fn listen(&self) {
+            *self.listening.lock().unwrap() = Some(*self.generation.lock().unwrap());
+        }
+
         pub(crate) fn permit(&self, permission: Permission, verdict: Verdict) {
             self.permitted.lock().unwrap().insert(permission, verdict);
         }
@@ -620,9 +671,14 @@ pub(crate) mod tests {
             self.needed
         }
 
-        fn register(&self, session: &str, run: &str, permission: Permission) -> Answer {
+        fn register(&self, session: &str, run: &str, permission: Permission, spoken: bool) -> Answer {
+            // A voice or spoken registration while nobody listens: refused.
+            if (spoken || permission == Permission::VoiceScreenRead) && self.listening.lock().unwrap().is_none() {
+                return Answer::VoiceOver;
+            }
             self.registered.lock().unwrap().push((session.to_string(), run.to_string()));
             self.permissions.lock().unwrap().push(permission);
+            self.spoken.lock().unwrap().push(spoken);
             let mut answers = self.answers.lock().unwrap();
             if !answers.is_empty() {
                 return answers.remove(0);
@@ -632,6 +688,14 @@ pub(crate) mod tests {
                 Some(Verdict::Allowed) | None => Answer::Allowed,
                 Some(_) => Answer::NotAllowed,
             }
+        }
+
+        fn hears(&self, session: &str, root: &str) -> Result<Heard, String> {
+            Ok(match self.permits(session, root, Permission::VoiceScreenRead)? {
+                Verdict::Allowed if self.unsaid.load(std::sync::atomic::Ordering::SeqCst) => Heard::Unsaid,
+                Verdict::Allowed => self.listening.lock().unwrap().map_or(Heard::NotListening, Heard::Listening),
+                refused => Heard::Refused(refused),
+            })
         }
 
         /// The desktop's chain, in its order: the root pinned at the

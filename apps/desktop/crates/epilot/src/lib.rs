@@ -665,6 +665,10 @@ pub fn voice_call_here(session_id: &str) -> bool {
 pub fn voice_call_ended(session_id: &str) {
     screen_run::voice_ended(Some(session_id));
     screen_run::call_here(session_id, false);
+    // The desktop too: a call's end closes every running spoken turn here.
+    if let Err(why) = closing_event() {
+        log::error!("[voice] the desktop was not told that the call ended: {why}");
+    }
 }
 
 /// #EXP-2818: listening on this device's microphone ended or changed
@@ -674,6 +678,41 @@ pub fn voice_call_ended(session_id: &str) {
 /// said afterwards opens the NEXT turn as a spoken one again.
 pub fn voice_over() {
     screen_run::voice_ended(None);
+    if let Err(why) = closing_event() {
+        log::error!("[voice] the desktop was not told that listening ended: {why}");
+    }
+}
+
+/// #EXP-2818 (Voice listening): the person muted this app's microphone (the
+/// tray's Mute), or unmuted it. Muted, the desktop is told this app
+/// listens no more and stays so: every spoken or ARC turn that would see or
+/// act on THIS desktop is closed, in whichever process it runs and wherever
+/// it was heard, until the person unmutes. `Err` = the desktop could not be
+/// told or refused: the caller SHOWS it (Mute never fails silently). Turns
+/// this process hosts are closed either way ([`voice_over`]).
+pub fn voice_muted(muted: bool) -> Result<(), String> {
+    VOICE_MUTED.store(muted, std::sync::atomic::Ordering::SeqCst);
+    if muted {
+        screen_run::voice_ended(None);
+    }
+    backend::voice_listening(!muted).map(|_| ())
+}
+
+static VOICE_MUTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A closing event that is not Mute (voice off or moved, sign-out, a call's
+/// end, a call taking the microphone): the desktop hears "not listening",
+/// which moves its generation and ends what spoken turns hold, and then
+/// "listening" again unless the person muted, so only turns that start
+/// LATER get the screen.
+fn closing_event() -> Result<(), String> {
+    if !backend::voice_listening(false)? {
+        return Ok(());
+    }
+    if !VOICE_MUTED.load(std::sync::atomic::Ordering::SeqCst) {
+        backend::voice_listening(true)?;
+    }
+    Ok(())
 }
 
 /// #EXP-2818: may `session_id` read the STORED screen (screen memory's

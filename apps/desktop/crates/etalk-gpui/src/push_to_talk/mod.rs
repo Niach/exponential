@@ -439,6 +439,13 @@ pub(crate) fn mute_changed(muted: bool, cx: &mut App) {
         }
         this.sync_wake(cx);
     });
+    // #EXP-2818 (Voice listening): the desktop hears it too, so a spoken
+    // turn another process runs loses this screen. Mute never fails
+    // silently: a desktop that was not told is said.
+    if let Err(why) = crate::screen_voice::muted(muted) {
+        let noun = if muted { "your screen to a reply that is still running" } else { "the microphone's mute for your screen" };
+        crate::host::notify(crate::host::Notice::Failed { verb: if muted { "close" } else { "lift" }, noun, reason: Some(why) }, cx);
+    }
 }
 
 /// #NEW-56: the wake word holds the microphone open (the tray's dot).
@@ -1633,8 +1640,9 @@ mod tests {
         let sending = "sending s-1".to_string();
         assert_eq!(told(), [sending.clone(), utterance.clone(), sending.clone(), utterance.clone()], "two utterances, each told when it is sent and when it is stored; no end between them");
         cx.update(|cx| mute_changed(true, cx));
-        assert_eq!(told(), ["over"], "Mute ends it");
+        assert_eq!(told(), ["over", "muted true"], "Mute ends it, and the desktop is told");
         cx.update(|cx| mute_changed(false, cx));
+        assert_eq!(told(), ["muted false"], "and that the app listens again");
         said("once more", 3, cx);
         assert_eq!(told(), [sending, utterance], "the next utterance opens the next spoken turn");
         key(true, cx);

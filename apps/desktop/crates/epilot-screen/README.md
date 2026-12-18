@@ -180,12 +180,32 @@ without a row and for the time before a row is learned.
 | Said on an ARC | A turn with an own prompt whose row is `via: arc` gets the person's screen only with BOTH `voiceScreenRead` and Computer use, and then acts as a typed turn does. It never gets the see-only registration: `arc` is set over MCP, so an agent can forge it, and under this rule a forged mark can only take the screen away. |
 | Which is a typed one | Every turn with no spoken prompt in it: a typed message, an answered card, a message sent with the person's key, a typed first message, a typed steer, a turn only a wake opened. Typing never needs this permission: Computer use alone. |
 | Once spoken, always spoken | What comes into a spoken turn afterwards (a teammate's message, a steer, a typed message) never makes it a typed turn. |
-| Mute | In the process that heard the person (for a turn another process runs, see the limits). A safeguard, never an upgrade. When listening ends while a spoken turn runs (Mute, voice off or moved, sign-out, a call taking the microphone, the call's end, a call that is not on this desk) the turn gets the person's screen no more until it ends: every call is refused, the registration it held ends at the desktop, nothing is registered in its place, talking again does not open it. |
+| Mute | A safeguard, never an upgrade, in whichever process on this machine the turn runs (Voice listening, below). When listening ends while a spoken turn runs (Mute, voice off or moved, sign-out, a call taking the microphone, the call's end, a call that is not on this desk) the turn gets the person's screen no more until it ends: every call is refused, the registration it held ends at the desktop, nothing is registered in its place, talking again does not open it. |
 | What a typed turn needs | Computer use. `voiceScreenRead` alone never lets it in. |
 | What a spoken turn needs | `voiceScreenRead` for everything it does on the person's screen, asked of the desktop at every call for the conversation's tree. Off, withdrawn, locked, Agent space only, stopped in the tray or no answer: nothing is done, also in the middle of a turn, whatever Computer use says. |
 | What it may then do | Its run registers under `voiceScreenRead` and only sees: `screenshot` and `wait`, an allow list (`screen_run::VOICE_TOOLS`); the desktop grants such a run capture and nothing else. |
 | When it has to act | A tool that is not on the list takes a registration under Computer use in its place (the seeing one ends first: the desktop fixes a registration's permission) and needs that permission as any turn does. |
 | The stored ten minutes | `screenMemoryRead` in every turn, spoken or not (above). |
+
+### Voice listening
+
+Mute, voice off or moved, sign-out, a call's end and a call taking the
+microphone are known to the process that hears the person. The desktop
+carries them to every other process (`screen-memory.json` VOICE LISTENING,
+`voiceListening.cases`):
+
+| Question | Answer |
+| --- | --- |
+| What the desktop keeps | Per login, whether each app that hears the person still listens, and ONE generation for the machine. Every closing event moves it: the app's "not listening", the hearing app's connection closing, the lock. Nobody declared = listening. |
+| What the hearing app says | `voice_listening {listening}` on a connection it holds for its whole life (it needs no grant; the desktop takes the peer for the signed app by its own examination) and says again every 5 s, so a restarted desktop learns it again. Mute = "not listening" until unmute. Every other closing event = "not listening" and at once "listening" again, which only moves the generation. |
+| What a host reads | The check it already makes at every call of a spoken or ARC turn (`screen_run_holds {permission: voiceScreenRead}`) names the generation, or says not listening. The host records the generation at the turn's FIRST check, made when the turn is classified spoken or ARC, and closes the turn for good on not listening, on any other generation, and on a desktop that names none. Listening again never reopens a running turn. |
+| What the desktop ends itself | At a closing event, at once and with held input released: every see-only registration and every Computer use registration made FOR a spoken or ARC turn. The host marks those when it registers (`spoken`). |
+| What the agent reads | The listening-ended text, never the permission's refusal: it must not tell the person to switch a permission on. |
+| Mute that could not be told | The app shows it. Turns the app itself hosts are closed either way. |
+
+Consequences to know: muting this desktop's app also stops turns heard on a
+phone that would see or act on THIS desktop; a call's end closes every
+running spoken turn here.
 
 Its limits:
 
@@ -202,13 +222,15 @@ Its limits:
 - **An older server.** A server from before the mark refuses `via: voice`;
   the app then sends the utterance without it, and only the process that
   heard it treats the turn as spoken.
-- **Mute reaches only the process that heard you.** Mute, voice off or
-  moved, sign-out and the call's end are known to the hearing process alone.
-  A spoken turn that ANOTHER process runs through the row's mark (the
-  background service, another device) is not closed by them: it keeps the
-  screen under the permissions until it ends. Withdrawing the permission,
-  the lock, Agent space only and Stop close it everywhere, at the next call.
-  Open, required before the release that offers the switch (same machine).
+- **A turn hosted on another machine.** Mute and every other end of
+  listening reach a spoken or ARC turn through THIS machine's desktop (Voice
+  listening, below). A turn that another machine hosts is not reached; there
+  the permission withdrawn, the lock, Agent space only and Stop still close
+  it.
+- **A program running as you can speak for the app.** A program running as
+  you outside an agent space can start the Exponential app under its control
+  and speak for it to the desktop: it can say "listening" after the app said
+  "not listening". Agent spaces cannot.
 - **A first prompt carried by the server's brief.** A marked row counts when
   it is handed to a run as a message; the launch itself knows no row
   (`sessions.brief` carries neither the seed message's id nor its `via`).

@@ -454,7 +454,7 @@ static ALLOWED_TURNS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(D
 /// (none: refused). The connection says Agent space only first: the
 /// desktop never assumes it off. An eDE without the op is
 /// [`Answer::Unavailable`], never a yes.
-pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str, tree: Option<&str>, permission: crate::screen_run::Permission) -> Answer {
+pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str, tree: Option<&str>, permission: crate::screen_run::Permission, spoken: bool) -> Answer {
     let Some(tree) = tree else {
         return Answer::Unavailable("this run's session tree is not known here".to_string());
     };
@@ -473,7 +473,7 @@ pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str, t
         Err(ede_protocol::Error::Unsupported(_)) => return Answer::Unavailable(NO_SCREEN_PROMPT.to_string()),
         Err(err) => return Answer::Unavailable(format!("eDE ({}): {err}", session.socket.display())),
     }
-    let answer = answer_of(root.confirm_screen_run_as(id, turn, tree, wire_permission(permission)), &session.socket);
+    let answer = answer_of(root.confirm_screen_run_spoken(id, turn, tree, wire_permission(permission), spoken), &session.socket);
     if answer == Answer::Allowed {
         // Grants of an earlier turn are not this turn's.
         end_run(run);
@@ -489,6 +489,40 @@ pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str, t
 /// the asking process from it, never from what is sent. `Err` = it cannot
 /// say; an eDE older than the op is one of those, never a yes.
 pub(crate) fn screen_run_permits(session: &Session, run: &str, root: &str, permission: crate::screen_run::Permission) -> Result<crate::screen_run::Verdict, String> {
+    match screen_run_holds(session, run, root, permission)? {
+        Held::Verdict(verdict) => Ok(verdict),
+        // Only a voice check is answered so, and that one asks
+        // [`screen_run_hears`]: never a yes here.
+        Held::Listening(Some(_)) => Ok(crate::screen_run::Verdict::Allowed),
+        Held::Listening(None) => Ok(crate::screen_run::Verdict::Allowed),
+        Held::NotListening => Err("their desktop says the app that hears them listens no more".to_string()),
+    }
+}
+
+/// #EXP-2818 (Voice listening): [`screen_run_permits`] of "Voice may read
+/// the screen", with the desktop's listening generation.
+pub(crate) fn screen_run_hears(session: &Session, run: &str, root: &str) -> Result<crate::screen_run::Heard, String> {
+    use crate::screen_run::{Heard, Verdict};
+    Ok(match screen_run_holds(session, run, root, crate::screen_run::Permission::VoiceScreenRead)? {
+        Held::Listening(Some(generation)) => Heard::Listening(generation),
+        Held::Listening(None) => Heard::Unsaid,
+        Held::NotListening => Heard::NotListening,
+        // Never reached for an allowed answer; a contradiction is a no.
+        Held::Verdict(Verdict::Allowed) => Heard::Unsaid,
+        Held::Verdict(refused) => Heard::Refused(refused),
+    })
+}
+
+/// What `screen_run_holds` said.
+enum Held {
+    /// A refusal ([`crate::screen_run::Verdict`], never `Allowed`).
+    Verdict(crate::screen_run::Verdict),
+    /// Allowed; the listening generation the desktop named (voice checks).
+    Listening(Option<u64>),
+    NotListening,
+}
+
+fn screen_run_holds(session: &Session, run: &str, root: &str, permission: crate::screen_run::Permission) -> Result<Held, String> {
     use crate::screen_run::Verdict;
     use ede_protocol::HoldReason;
     let id = SessionId::new(run).map_err(|err| err.to_string())?;
@@ -506,20 +540,90 @@ pub(crate) fn screen_run_permits(session: &Session, run: &str, root: &str, permi
         ede_protocol::Error::Unsupported(_) => "update Exponential Desktop".to_string(),
         err => format!("eDE ({}): {err}", session.socket.display()),
     })?;
-    Ok(match holds.reason {
+    Ok(Held::Verdict(match holds.reason {
         // Both must say yes: a reply that contradicts itself is a no.
-        HoldReason::Allowed if holds.allowed => Verdict::Allowed,
+        HoldReason::Allowed if holds.allowed => return Ok(Held::Listening(holds.listening)),
         HoldReason::Allowed | HoldReason::NotAllowed => Verdict::NotAllowed,
         HoldReason::Withdrawn => Verdict::Withdrawn,
         HoldReason::Locked => Verdict::Locked,
         HoldReason::SpaceOnly => Verdict::SpaceOnly,
         HoldReason::TakenBack => Verdict::TakenBack,
+        HoldReason::NotListening => return Ok(Held::NotListening),
         // This host names the launch row's root and nothing else: a root
         // the desktop refuses, and a connection it knows too little of,
         // are answers it cannot give, never a yes.
         HoldReason::BadRoot => return Err("their desktop knows this session under another conversation".to_string()),
         HoldReason::Unstated => return Err("their desktop was not told this computer's Work screen setting".to_string()),
-    })
+    }))
+}
+
+/// #EXP-2818 (Voice listening): what this process, the app that HEARS the
+/// person, last told the desktop, and the connection it told it on. The
+/// desktop keeps the state per hearing app and takes a closed connection
+/// for "not listening", so the connection is HELD for the process's life;
+/// the desktop forgets with its own restart, so the state is said again on
+/// every new connection ([`restate_listening`]).
+struct Hearing {
+    state: Option<bool>,
+    told: Option<(PathBuf, Client)>,
+    watched: bool,
+}
+
+static HEARING: LazyLock<Mutex<Hearing>> = LazyLock::new(|| Mutex::new(Hearing { state: None, told: None, watched: false }));
+
+/// How often the held connection is tried and the state said again.
+const HEARING_RESTATED: std::time::Duration = std::time::Duration::from_secs(5);
+
+impl Hearing {
+    /// Say the state on the held connection, or on a new one when it is
+    /// gone or another desktop's. A sender needs no grant: the desktop
+    /// takes the peer for the app by its own examination.
+    fn tell(&mut self, session: &Session) -> Result<(), String> {
+        let Some(listening) = self.state else { return Ok(()) };
+        for fresh in [false, true] {
+            if fresh || self.told.as_ref().is_none_or(|(socket, _)| *socket != session.socket) {
+                self.told = Some((session.socket.clone(), Client::anonymous_at(&session.socket).map_err(|err| session.said(err))?));
+            }
+            let Some((_, client)) = self.told.as_mut() else { continue };
+            match client.voice_listening(listening) {
+                Ok(_) => return Ok(()),
+                // A desktop from before it keeps none: its checks name no
+                // generation, which already closes every spoken turn.
+                Err(ede_protocol::Error::Unsupported(_)) => return Ok(()),
+                // The desktop said no (a peer it does not take for the app).
+                Err(err @ ede_protocol::Error::Failed(_)) => return Err(session.said(err)),
+                Err(err) if fresh => {
+                    self.told = None;
+                    return Err(format!("eDE ({}): {err}", session.socket.display()));
+                }
+                Err(_) => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+/// [`crate::backend::voice_listening`].
+pub(crate) fn voice_listening(session: &Session, listening: bool) -> Result<(), String> {
+    let mut hearing = lock(&HEARING);
+    hearing.state = Some(listening);
+    if !hearing.watched {
+        hearing.watched = true;
+        std::thread::Builder::new().name("voice-listening".to_string()).spawn(restate_listening).ok();
+    }
+    hearing.tell(session)
+}
+
+/// The desktop restarted, or the connection broke: the state is said again
+/// (the same state twice changes nothing there).
+fn restate_listening() {
+    loop {
+        std::thread::sleep(HEARING_RESTATED);
+        let Some(Ok(desktop)) = session() else { continue };
+        if let Err(why) = lock(&HEARING).tell(&desktop) {
+            log::warn!("[voice] the desktop was not told whether this app listens: {why}");
+        }
+    }
 }
 
 /// ePilot's permission as the wire names it.
@@ -541,6 +645,9 @@ fn answer_of(said: Result<ede_protocol::prompt::screen_run::Answer, ede_protocol
             Some("space_only") => Answer::SpaceOnly,
             Some("taken_back") => Answer::TakenBack,
             Some("withdrawn") => Answer::Revoked,
+            // #EXP-2818 (Voice listening): a voice or spoken registration
+            // while a hearing app does not listen.
+            Some("not_listening") => Answer::VoiceOver,
             Some("unstated") => Answer::Unavailable("this app did not say whether the Work screen is Agent space only".to_string()),
             Some("bad_root") => Answer::Unavailable("Exponential Desktop does not know this session's tree".to_string()),
             // `not_allowed`, `not_registrable`, `other_permission`, and a
