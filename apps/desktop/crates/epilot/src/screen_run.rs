@@ -773,6 +773,22 @@ pub(crate) mod tests {
         assert!(!text.contains("asked"), "{text}");
     }
 
+    /// The Work screen choice is named to the person and to the agent by
+    /// work-screen.json's `space.onlyShort`, never by the picker's long
+    /// label (`space.only`, shown only where the choice is an option):
+    /// screen memory's capture line and the refusals that name it.
+    #[test]
+    fn sentences_name_the_work_screen_choice_by_its_short_form() {
+        let work: serde_json::Value = serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/work-screen.json")).unwrap();
+        let memory: serde_json::Value = serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/screen-memory.json")).unwrap();
+        let (short, long) = (work["space"]["onlyShort"].as_str().unwrap(), work["space"]["only"].as_str().unwrap());
+        assert!(!short.is_empty() && short != long);
+        let capture = memory["copy"]["captureState"]["spaceOnly"].as_str().unwrap();
+        for line in [capture, MEMORY_SPACE_ONLY, SPACE_ONLY, WITHDRAWN] {
+            assert!(line.contains(short) && !line.contains(long), "{line}");
+        }
+    }
+
     /// The capturer's id is the protocol's (this crate links it on Linux only).
     #[cfg(target_os = "linux")]
     #[test]
