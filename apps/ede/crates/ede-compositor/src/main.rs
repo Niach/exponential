@@ -54,6 +54,7 @@ fn main() {
     refuse_ptrace_from_exec();
     drop_capabilities();
     ede_compositor::person_env::take();
+    ede_compositor::own_env::confine();
     // #EDE-138: a launch into a space (it becomes the program, or ends),
     // and the end of a compositor's spaces.
     let mut args = std::env::args().skip(1);

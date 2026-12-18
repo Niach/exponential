@@ -489,6 +489,9 @@ impl Ede {
         let (program, args) = argv.split_first()?;
         let mut cmd = std::process::Command::new(program);
         // #EDE-327 (M1): what AT_SECURE kept from the compositor, the person's.
+        for (name, _) in crate::own_env::FORCED {
+            cmd.env_remove(name);
+        }
         cmd.envs(crate::person_env::restored().iter().cloned());
         cmd.args(args).env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY").env_remove("XAUTHORITY");
         if let Some(socket) = &self.socket_name {

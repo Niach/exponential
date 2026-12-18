@@ -10,6 +10,15 @@
 use std::{ffi::OsString, sync::OnceLock};
 
 static HANDED: OnceLock<Vec<(OsString, OsString)>> = OnceLock::new();
+/// What [`crate::own_env::confine`] took out of the compositor's own
+/// environment: the person's, for its children too.
+static ASIDE: OnceLock<Vec<(OsString, OsString)>> = OnceLock::new();
+static ALL: OnceLock<Vec<(OsString, OsString)>> = OnceLock::new();
+
+/// [`crate::own_env::confine`]'s removed variables (once, at start).
+pub fn keep_aside(aside: Vec<(OsString, OsString)>) {
+    let _ = ASIDE.set(aside);
+}
 
 /// At the start of `main`, on its one thread: the handover leaves the
 /// compositor's environment; its values are kept for its children.
@@ -19,15 +28,25 @@ pub fn take() {
     let _ = HANDED.set(value.as_deref().map(ede_protocol::process::read_stripped_handoff).unwrap_or_default());
 }
 
-/// The handed-over variables, for a child.
+/// The handed-over variables and those the compositor set aside, for a
+/// child.
 pub fn restored() -> &'static [(OsString, OsString)] {
-    HANDED.get().map(Vec::as_slice).unwrap_or_default()
+    ALL.get_or_init(|| {
+        let handed = HANDED.get().map(Vec::as_slice).unwrap_or_default();
+        merged(handed.to_vec(), ASIDE.get().map(Vec::as_slice).unwrap_or_default())
+    })
 }
 
-/// The environment a child starts from: the compositor's own, and the
-/// handed-over variables it lacks.
+/// The environment a child starts from: the compositor's own (without
+/// what it forces on itself, [`crate::own_env::FORCED`]), and the person's
+/// variables it lacks.
 pub fn base() -> Vec<(OsString, OsString)> {
-    merged(std::env::vars_os().collect(), restored())
+    merged(without_forced(std::env::vars_os().collect()), restored())
+}
+
+/// `own` without the compositor's forced variables.
+pub fn without_forced(own: Vec<(OsString, OsString)>) -> Vec<(OsString, OsString)> {
+    own.into_iter().filter(|(name, _)| !crate::own_env::FORCED.iter().any(|(f, _)| name == f)).collect()
 }
 
 /// `own` with each of `handed` that `own` lacks.

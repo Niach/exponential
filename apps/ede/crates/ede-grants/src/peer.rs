@@ -139,6 +139,10 @@ fn checked(pidfd: &OwnedFd, uid: u32, trusted: &Path, owner: u32) -> Result<Peer
     if !all_ids(&status, "Uid:", uid) || !all_ids(&status, "Gid:", gid_of(&status).unwrap_or(u32::MAX)) {
         return Err("it changed its ids".into());
     }
+    // Non-dumpable keeps no tracer out that attached before (reader).
+    if status.lines().find_map(|l| l.strip_prefix("TracerPid:")).map(str::trim) != Some("0") {
+        return Err("it is being traced".into());
+    }
     if !non_dumpable(Path::new(&proc))? {
         return Err("it is dumpable".into());
     }
@@ -220,7 +224,8 @@ fn checked(pidfd: &OwnedFd, uid: u32, trusted: &Path, owner: u32) -> Result<Peer
             };
             alive(pidfd)?;
             write_record(trusted, owner, &fresh)?;
-            eprintln!("checked in full: compositor {pid} of login {login}, started by exponential-session {parent}, {}", chain.join(" <- "));
+            let (regions, bytes) = anonymous_code(&maps);
+            eprintln!("checked in full: compositor {pid} of login {login}, started by exponential-session {parent}, {}; anonymous code: {regions} regions, {} KiB", chain.join(" <- "), bytes / 1024);
         }
     }
     // Everything above was the process the pidfd names, still running.
@@ -319,15 +324,34 @@ pub fn session_base(session: &str, uid: u32) -> Result<(), String> {
     Ok(())
 }
 
+/// How much anonymous code `maps` holds (regions, bytes), for the log.
+pub fn anonymous_code(maps: &str) -> (usize, u64) {
+    maps.lines()
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            (fields.len() == 5 && fields[1].contains('x') && fields[3] == "00:00" && fields[4] == "0").then_some(fields[0])
+        })
+        .filter_map(|range| range.split_once('-').and_then(|(a, b)| Some(u64::from_str_radix(b, 16).ok()?.saturating_sub(u64::from_str_radix(a, 16).ok()?))))
+        .fold((0, 0), |(n, total), size| (n + 1, total + size))
+}
+
 /// Every executable mapping of `maps`: a root file on disk now, or (with
 /// `recorded`) a deleted file whose (device, inode) the full check
 /// recorded. Anonymous code (no file: device 00:00, inode 0, no name) is
-/// the process's own making, e.g. Mesa's llvmpipe JIT: nothing else can
-/// write into or map into a non-dumpable AT_SECURE process whose every
-/// file-backed code is root's, so it passes and is not part of the set;
-/// a memfd or any other named non-file mapping does not. Returns the set.
+/// the process's own making, Mesa's llvmpipe JIT: nothing else can write
+/// into or map into a non-dumpable AT_SECURE process whose every
+/// file-backed code is root's, and the compositor turns Mesa's disk cache
+/// (code the person could write) off. It passes (outside the set) only
+/// private and not writable, and only while a root `libLLVM*` is mapped
+/// executable (the JIT this service sees, never what the compositor says);
+/// a memfd, `[stack]`, `[heap]` or any other named or file mapping does
+/// not. Returns the set.
 pub fn exec_maps(maps: &str, recorded: Option<&[(String, u64)]>, root_file: impl Fn(&Path) -> Result<(), String>) -> Result<Vec<(String, u64)>, String> {
     let mut set = Vec::new();
+    let jit = maps.lines().any(|line| {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        fields.get(1).is_some_and(|p| p.contains('x')) && fields.get(5).and_then(|p| Path::new(p).file_name()).and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("libLLVM"))
+    });
     for line in maps.lines() {
         let fields: Vec<&str> = line.splitn(6, char::is_whitespace).collect();
         let (Some(perms), path) = (fields.get(1), fields.get(5).map(|p| p.trim())) else { continue };
@@ -337,7 +361,18 @@ pub fn exec_maps(maps: &str, recorded: Option<&[(String, u64)]>, root_file: impl
         let id = (fields.get(3).unwrap_or(&"").to_string(), fields.get(4).and_then(|i| i.parse::<u64>().ok()).unwrap_or(0));
         match path {
             Some("[vdso]") | Some("[vsyscall]") => continue,
-            None | Some("") if id == ("00:00".to_string(), 0) => continue,
+            None | Some("") if id == ("00:00".to_string(), 0) => {
+                if perms.contains('w') {
+                    return Err("it has memory that is writable and executable at once".into());
+                }
+                if !perms.ends_with('p') {
+                    return Err("it runs code from shared anonymous memory".into());
+                }
+                if !jit {
+                    return Err("it runs code from anonymous memory with no JIT (libLLVM) loaded".into());
+                }
+                continue;
+            }
             Some(p) if p.starts_with('/') && p.ends_with(" (deleted)") => {
                 if !recorded.is_some_and(|r| r.contains(&id)) {
                     return Err(format!("it runs code from a deleted file it was not checked with ({p})"));
@@ -658,10 +693,17 @@ mod tests {
         let good = "55d0-55d1 r-xp 0 08:01 1 /usr/bin/exponential-compositor\n7f00-7f01 r-xp 0 08:01 2 /usr/lib/x86_64-linux-gnu/libc.so.6\n7ffd-7ffe r-xp 0 00:00 0 [vdso]\n7f02-7f03 rw-p 0 00:00 0 \n";
         assert_eq!(exec_maps(good, None, root_ok).unwrap(), vec![("08:01".to_string(), 1), ("08:01".to_string(), 2)]);
         assert!(exec_maps("7f00-7f01 r-xp 0 08:01 2 /home/n/evil.so\n", None, root_ok).is_err());
-        assert_eq!(exec_maps("7f00-7f01 r-xp 0 00:00 0 \n7f02-7f03 rwxp 0 00:00 0\n", None, root_ok).unwrap(), vec![], "anonymous code: its own (a JIT)");
-        assert!(exec_maps("7f00-7f01 r-xp 0 00:01 7 /memfd:x (deleted)\n", None, root_ok).is_err(), "a memfd is no anonymous code");
-        assert!(exec_maps("7f00-7f01 r-xp 0 00:00 0 [anon:jit]\n", None, root_ok).is_err(), "a named mapping is not let through");
-        assert!(exec_maps("7f00-7f01 r-xp 0 00:05 3 \n", None, root_ok).is_err(), "a nameless mapping of a file is not anonymous");
+        let llvm = "7e00-7e01 r-xp 0 08:01 5 /usr/lib/x86_64-linux-gnu/libLLVM.so.20.1\n";
+        assert_eq!(exec_maps(&format!("{llvm}7f00-7f01 r-xp 0 00:00 0 \n7f02-7f03 r-xp 0 00:00 0\n"), None, root_ok).unwrap(), vec![("08:01".to_string(), 5)], "anonymous code: its own JIT's");
+        assert!(exec_maps("7f00-7f01 r-xp 0 00:00 0 \n", None, root_ok).is_err(), "anonymous code with no JIT mapped");
+        assert!(exec_maps(&format!("{llvm}7f02-7f03 rwxp 0 00:00 0\n"), None, root_ok).is_err(), "writable and executable");
+        assert!(exec_maps(&format!("{llvm}7f02-7f03 r-xs 0 00:00 0\n"), None, root_ok).is_err(), "shared");
+        assert!(exec_maps(&format!("{llvm}7ffd-7ffe r-xp 0 00:00 0 [stack]\n"), None, root_ok).is_err(), "an executable stack");
+        assert!(exec_maps(&format!("{llvm}5600-5601 r-xp 0 00:00 0 [heap]\n"), None, root_ok).is_err(), "an executable heap");
+        assert_eq!(anonymous_code(&format!("{llvm}7f00-7f10 r-xp 0 00:00 0 \n7f20-7f30 r-xp 0 00:00 0\n")), (2, 0x20));
+        assert!(exec_maps(&format!("{llvm}7f00-7f01 r-xp 0 00:01 7 /memfd:x (deleted)\n"), None, root_ok).is_err(), "a memfd is no anonymous code");
+        assert!(exec_maps(&format!("{llvm}7f00-7f01 r-xp 0 00:00 0 [anon:jit]\n"), None, root_ok).is_err(), "a named mapping is not let through");
+        assert!(exec_maps(&format!("{llvm}7f00-7f01 r-xp 0 00:05 3 \n"), None, root_ok).is_err(), "a nameless mapping of a file is not anonymous");
         let deleted = "7f00-7f01 r-xp 0 08:01 2 /usr/lib/x.so (deleted)\n";
         assert!(exec_maps(deleted, None, root_ok).is_err(), "a full check takes no deleted file");
         assert!(exec_maps(deleted, Some(&[("08:01".to_string(), 2)]), root_ok).is_ok(), "the re-check: the file it was checked with, deleted by an upgrade");

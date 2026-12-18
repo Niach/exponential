@@ -16,6 +16,7 @@ pub mod backend;
 pub mod clipboard;
 pub mod config;
 pub mod consent;
+pub mod own_env;
 pub mod person_env;
 pub mod desk;
 pub mod doctor;
