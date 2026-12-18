@@ -844,7 +844,16 @@ fn consent(args: &[String]) {
 }
 
 /// A press prompt of `doc` (consent's layout): its answer on `socket`, the
-/// exit code 0 (allow) or 1.
+/// exit code 0 (allow), [`ede_protocol::prompt::EXIT_DECLINED`] (the
+/// person's no), [`ede_protocol::prompt::EXIT_DISMISSED`] (Escape) or 1
+/// (no answer).
+///
+/// #EDE-327 (piece B): three outcomes. Allow and Don't allow are answers
+/// only from the person's armed click or their own Tab and Enter (the same
+/// gate for both); Escape dismisses ([`ede_protocol::prompt::DISMISS`]),
+/// which the compositor never keeps. Its only caller is consent (also
+/// Settings' switch-on); polkit, share and the secret prompts have their
+/// own and keep Escape's meaning.
 fn ask_press(doc: &'static str, mut socket: std::os::unix::net::UnixStream, title: String, body: String, warning: String) {
     let question = ede_protocol::prompt::Consent::new(title, body);
     run_app(move |cx| {
@@ -852,7 +861,13 @@ fn ask_press(doc: &'static str, mut socket: std::os::unix::net::UnixStream, titl
         // #EDE-322: as the secret prompt's Approve ([`secret::guard_keys`]):
         // the person's click, or once armed their own Tab then Enter;
         // Escape denies.
-        secret::guard_keys(cx, acts_tx.clone(), || Act::Call { name: "sealed_answer".into(), args: json!({"answer": "deny"}) }, true);
+        secret::guard_keys_with(
+            cx,
+            acts_tx.clone(),
+            || Act::Call { name: "sealed_answer".into(), args: json!({"answer": "dismiss"}) },
+            || Act::Call { name: "sealed_answer".into(), args: json!({"answer": "deny", "keyed": true}) },
+            true,
+        );
         // Review hardening: the secret prompt's display rule; the labels are
         // the document's own, never the asker's.
         let title = ede_secrets::policy::shown_text(&question.title).0;
@@ -866,13 +881,30 @@ fn ask_press(doc: &'static str, mut socket: std::os::unix::net::UnixStream, titl
                 while let Ok(act) = acts_rx.try_recv() {
                     if let Act::Call { name, args } = act {
                         if name == "sealed_answer" {
-                            let answer = if args.get("answer").and_then(Value::as_str) == Some("allow") { "allow" } else { "deny" };
+                            let answer = match args.get("answer").and_then(Value::as_str) {
+                                Some("allow") => "allow",
+                                Some("deny") => "deny",
+                                _ => "dismiss",
+                            };
                             if answer == "allow" && !secret::answered_by_person() {
                                 tracing::warn!("an allowing press without the person's click or keys was ignored");
                                 continue;
                             }
+                            // A kept no as well (the reader): the person's
+                            // own Enter on Don't allow (the key gate's
+                            // decline) or their armed click on it.
+                            let keyed = args.get("keyed").and_then(Value::as_bool) == Some(true);
+                            if answer == "deny" && !keyed && !secret::clicked_by_person() {
+                                tracing::warn!("a declining press without the person's click or keys was ignored");
+                                continue;
+                            }
                             let written = ede_protocol::prompt::answer(&mut socket, answer.as_bytes());
-                            secret::leave(if written.is_ok() && answer == "allow" { 0 } else { 1 });
+                            secret::leave(match (written.is_ok(), answer) {
+                                (true, "allow") => 0,
+                                (true, "deny") => ede_protocol::prompt::EXIT_DECLINED,
+                                (true, _) => ede_protocol::prompt::EXIT_DISMISSED,
+                                (false, _) => 1,
+                            });
                         }
                     }
                 }
@@ -958,7 +990,11 @@ fn share() {
                                 let lines = share_answer(&args, &picks);
                                 let shared = args["answer"].as_str() == Some("share");
                                 let written = ede_protocol::prompt::answer(&mut socket, lines.join("\n").as_bytes());
-                                secret::leave(if written.is_ok() && shared { 0 } else { 1 });
+                                secret::leave(match (written.is_ok(), shared) {
+                                    (true, true) => 0,
+                                    (true, false) => ede_protocol::prompt::EXIT_DECLINED,
+                                    (false, _) => 1,
+                                });
                             }
                             _ => {}
                         },

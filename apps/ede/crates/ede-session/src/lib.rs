@@ -9,6 +9,11 @@
 //! never locks the person out. A compositor that stopped itself because it
 //! cannot drive the display (exit code [`FATAL_EXIT`], the reason in
 //! [`failure_file`]) gets one try in safe mode, then the login screen.
+//! One whose login is not the active one ([`NOT_ACTIVE_EXIT`]: a text
+//! console in front during the start, #EDE-370) is no fault: it starts
+//! again as it was, uncounted, and a login that still is not active after
+//! [`NOT_ACTIVE_RESTARTS`] tries ends with one line in the journal, never
+//! through safe mode.
 //! Before every fallback the reason shows on the displays
 //! (`exponential-compositor recovery`, no GPU needed), never plain black (#EDE-40).
 //! SIGTERM (the login manager ending the session) stops the compositor and
@@ -78,6 +83,13 @@ pub const MAX_RESTARTS: usize = 6;
 /// display, and the same start would fail the same way (exponential-compositor's
 /// `FATAL_EXIT`).
 pub const FATAL_EXIT: i32 = 3;
+/// The compositor's exit code when its login is not the active one
+/// (exponential-compositor's `NOT_ACTIVE_EXIT`).
+pub const NOT_ACTIVE_EXIT: i32 = 4;
+/// How often a not-active start is started again in one login. Each start
+/// waits for the displays as long as the login lives, so this ends only a
+/// login whose displays keep being taken away in the middle of its start.
+pub const NOT_ACTIVE_RESTARTS: usize = 5;
 /// How long the reason shows before a restart, and before the login screen
 /// (a key ends either wait).
 pub const SHOW_BEFORE_RESTART: Duration = Duration::from_secs(8);
@@ -92,6 +104,8 @@ pub enum Exit {
     Crashed { ran: Duration },
     /// Stopped itself ([`FATAL_EXIT`]): no display could be driven.
     Fatal { ran: Duration },
+    /// Stopped itself ([`NOT_ACTIVE_EXIT`]): its login is not the active one.
+    NotActive,
 }
 
 /// The next step after a run ended.
@@ -109,6 +123,8 @@ pub struct Policy {
     pub quick_crashes_in_a_row: usize,
     pub restarts: usize,
     pub safe_mode: bool,
+    /// Not-active starts in this login (never carried, never a crash).
+    pub not_active: usize,
 }
 
 impl Policy {
@@ -144,6 +160,15 @@ impl Policy {
                 }
                 self.safe_mode = true;
                 Next::Restart { safe_mode: true }
+            }
+            // #EDE-370: no fault of the start; the next one waits for the
+            // displays. Safe mode stays what it was.
+            Exit::NotActive => {
+                self.not_active += 1;
+                if self.not_active > NOT_ACTIVE_RESTARTS {
+                    return Next::Logout;
+                }
+                Next::Restart { safe_mode: self.safe_mode }
             }
         }
     }
@@ -504,6 +529,29 @@ mod tests {
         assert_eq!(safe.after(FATAL), Next::Logout, "already in safe mode: nothing left to try");
     }
 
+    /// #EDE-370: a login with a text console in front during its start is
+    /// not a crash: no safe mode, no count carried to the next login, and
+    /// one that never becomes active ends at the login screen, not in
+    /// safe mode.
+    #[test]
+    fn a_start_while_not_active_is_no_fault() {
+        let mut p = Policy::default();
+        for _ in 0..NOT_ACTIVE_RESTARTS {
+            assert_eq!(p.after(Exit::NotActive), Next::Restart { safe_mode: false });
+        }
+        assert_eq!((p.quick_crashes_in_a_row, p.restarts, p.safe_mode), (0, 0, false));
+        assert_eq!(p.after(Exit::NotActive), Next::Logout);
+        assert_eq!(p.quick_crashes_in_a_row, 0, "nothing carried to the next login");
+        // Then active, and fine: the run that follows counts as before.
+        let mut p = Policy::default();
+        assert_eq!(p.after(Exit::NotActive), Next::Restart { safe_mode: false });
+        assert_eq!(p.after(FATAL), Next::Restart { safe_mode: true }, "a failure while active still gets safe mode");
+        // A safe-mode login stays in safe mode, nothing more.
+        let mut safe = Policy { safe_mode: true, ..Default::default() };
+        assert_eq!(safe.after(Exit::NotActive), Next::Restart { safe_mode: true });
+        assert_eq!(NOT_ACTIVE_EXIT, 4);
+    }
+
     #[test]
     fn crashes_carry_across_logins() {
         let dir = tempfile::tempdir().unwrap();
@@ -691,7 +739,9 @@ mod tests {
             assert!(starts.is_none_or(|at| dispatch < at), "{bin}: the crash monitor's dispatch comes before diagnostics and the program start");
             assert!(source.contains(&format!("ede_observability::{init}({tag},")), "{bin} starts diagnostics as {tag}");
             assert_eq!(init == "init_with", source.contains("ede_observability::Trail::Places)"), "{bin}: where a line was logged, never its text, exactly where the person's content passes through");
-            assert!(source.contains(&format!("ede_observability::watch_native_crashes({tag})")), "{bin} reports its native crashes as {tag}");
+            // The session keeps itself non-dumpable (#EDE-327): the in-process report.
+            let watch = if bin == "exponential-session" { "watch_native_crashes_inside" } else { "watch_native_crashes" };
+            assert!(source.contains(&format!("ede_observability::{watch}({tag})")), "{bin} reports its native crashes as {tag}");
             for component in components {
                 assert!(source.contains(&format!("\"{component}\"")), "{bin}: tagged {component}");
             }

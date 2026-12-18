@@ -14,7 +14,7 @@ use std::{
 
 use ede_session::{
     application_dirs, compositor_args, device_start, failure_file, load_crashes, migrate_legacy_dirs, recovery_args, state_file, store_crashes, take_failure, xdg_homes, DeviceStart, Exit, Next, Policy, DAEMON_UNIT, DEVICE_ENV, DEVICE_DESKTOP_ENTRIES,
-    EXPORTED_ENV, FATAL_EXIT, PORTAL_UNITS, SESSION_ENV,
+    EXPORTED_ENV, FATAL_EXIT, NOT_ACTIVE_EXIT, PORTAL_UNITS, SESSION_ENV,
 };
 
 /// SIGTERM/SIGHUP/SIGINT arrived: the login manager ends the session.
@@ -44,6 +44,17 @@ fn channel_variable(name: &str) -> bool {
 }
 
 fn main() -> ExitCode {
+    // #EDE-327 (the reader, the grants service's EACCES): the session is
+    // never dumpable, so its /proc files are root's and the grants service
+    // (CAP_SYS_PTRACE alone, no DAC capability) reads its environment and
+    // maps; a same-uid program can no longer read or attach to it. The
+    // first thing, as the compositor; the window before it is the
+    // starter's, which the grants service checks.
+    // Safety: a plain prctl on this process.
+    if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 {
+        eprintln!("exponential-session: PR_SET_DUMPABLE 0: {}", std::io::Error::last_os_error());
+        return ExitCode::FAILURE;
+    }
     // #ERR-12: the crash monitor (this binary) runs and exits here.
     ede_observability::run_crash_monitor_if_requested();
     // #EDE-327 (the reader's condition on the Leader rule): the session
@@ -58,7 +69,9 @@ fn main() -> ExitCode {
         Some("--ready") => ready(),
         Some("--device") => device(),
         None | Some("--safe-mode") => {
-            ede_observability::watch_native_crashes("session");
+            // No core and no monitor (it would make it dumpable at a crash): the
+            // compositor's in-process report, code-only frames.
+            ede_observability::watch_native_crashes_inside("session");
             run(!args.is_empty())
         }
         Some(other) => {
@@ -240,6 +253,10 @@ fn run(mut safe_mode: bool) -> ExitCode {
                 tracing::error!("exponential-compositor stopped: {reason}");
                 (Exit::Fatal { ran }, reason)
             }
+            Ok(s) if s.code() == Some(NOT_ACTIVE_EXIT) => {
+                let reason = failure.as_deref().and_then(take_failure).unwrap_or_else(|| "this login is not the active one".into());
+                (Exit::NotActive, reason)
+            }
             Ok(s) => {
                 tracing::error!("exponential-compositor ended: {s}");
                 (Exit::Crashed { ran }, format!("exponential-compositor ended: {s}"))
@@ -251,6 +268,16 @@ fn run(mut safe_mode: bool) -> ExitCode {
         };
         stop_session_units();
         let next = policy.after(exit);
+        // #EDE-370: one line, no recovery screen (there are no displays to
+        // show it on), the crash count untouched.
+        if exit == Exit::NotActive {
+            if next == Next::Logout {
+                tracing::info!("this login never became the active one ({detail}); ending it");
+                return ExitCode::SUCCESS;
+            }
+            tracing::info!("this login is not the active one ({detail}); exponential-compositor starts again and waits for the displays");
+            continue;
+        }
         if let Some(path) = &crashes_path {
             store_crashes(path, policy.quick_crashes_in_a_row);
         }

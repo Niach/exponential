@@ -193,7 +193,7 @@ impl Ede {
             tracing::info!(%status, "the secret prompt ended");
         }
         if open.kind == PromptKind::Approve {
-            if !open.killed && status.is_some() {
+            if !open.killed && status.is_some_and(|s| ede_protocol::prompt::persons_answer(s.code())) {
                 self.prompts.answered(&crate::prompts::Asker::Secrets);
             }
             self.prompts.ended(crate::prompts::Asker::Secrets, status.is_some_and(|s| s.success()), std::time::Instant::now());

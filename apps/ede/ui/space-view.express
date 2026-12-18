@@ -3,11 +3,14 @@
 # time, by session: it follows a session whose space is made anew): this on-demand top layer at the
 # bottom right of the first display, above the taskbar, that never takes the keyboard (no `keyboard`
 # key: none) when it maps, is pressed, resized or closed. The header: the session's title (`Agent
-# space n` without one), the size button (only where twice the size fits: ede_space {session, size:
-# large | default}) and Close (ede_space {session: null}); under it the space as the shell's capture
+# space n` without one), the full-screen button (#EDE-353: ede_space {session, size: fullscreen |
+# default}) and Close (ede_space {session: null}); under it the space as the shell's capture
 # loop pictures it (/spaceView/picture, at the display's scale; Image's fallback after 5 s of failed
 # captures). The shell sizes the layer from packages/uicore/fixtures/spaces.json (640 or a third of
-# the display wide, the space's aspect). View only: a click reaches the view's buttons, never the
+# the display wide, the space's aspect). #EDE-353: full screen = the shell reopens it as an overlay
+# layer on all four edges of that display, over the taskbar; Escape (the compositor keeps it while the
+# view is full screen and the person's keys do not go into the space) and the button bring it back to
+# its corner. View only: a click reaches the view's buttons, never the
 # space; it shows no pointer; it covers its corner and takes its clicks until it is closed; captures
 # of the person's screen show it black.
 # #EDE-310: /spaceView/state = `starting` (no frame yet: Starting…), `live` (the picture; an empty space's
@@ -16,6 +19,7 @@
 # buttons carry tooltips.
 surface("space-view", extensions={ede: {layer: "top", anchor: ["bottom", "right"], size: {width: 642, height: 442}, margin: {right: 10, bottom: 10}, onDemand: true, functions: ["ede_space"]}})
 $/spaceView/canGrow = false
+$/spaceView/fullscreen = false
 $/spaceView/large = false
 $/spaceView/open = false
 $/spaceView/picture = ""
@@ -26,8 +30,8 @@ root = Box(style={display: "flex", flexDirection: "column", backgroundColor: "$c
 space_view_head = Stack(direction="horizontal", gap="xs", align="center", style={height: 40, paddingLeft: "$spacing.sm", paddingRight: "$spacing.xs", flexShrink: 0}, children=[space_view_icon, space_view_title, space_view_size_tip, space_view_close_tip])
 space_view_icon = Icon(name="nav-computer", size="sm", style={color: "$color.mutedForeground"})
 space_view_title = Text(text=$/spaceView/title, lines=1, style={flexGrow: 1, minWidth: 0})
-space_view_size_tip = Tooltip(content=cond(if=$/spaceView/large, then="Smaller", else="Larger"), children=[space_view_size], visible=and(values=[cond(if=$/spaceView/canGrow, then=true, else=false), not(value=eq(a=$/spaceView/state, b="closed"))]))
-space_view_size = Button(label=cond(if=$/spaceView/large, then="Smaller", else="Larger"), icon=cond(if=$/spaceView/large, then="ui-fullscreen-exit", else="ui-fullscreen"), variant="ghost", size="icon", on={press: ede_space(session=$/spaceView/session, size=cond(if=$/spaceView/large, then="default", else="large"))})
+space_view_size_tip = Tooltip(content=cond(if=$/spaceView/fullscreen, then="Exit full screen", else="Full screen"), children=[space_view_size], visible=not(value=eq(a=$/spaceView/state, b="closed")))
+space_view_size = Button(label=cond(if=$/spaceView/fullscreen, then="Exit full screen", else="Full screen"), icon=cond(if=$/spaceView/fullscreen, then="ui-fullscreen-exit", else="ui-fullscreen"), variant="ghost", size="icon", on={press: ede_space(session=$/spaceView/session, size=cond(if=$/spaceView/fullscreen, then="default", else="fullscreen"))})
 space_view_close_tip = Tooltip(content="Close", children=[space_view_close])
 space_view_close = Button(label="Close", icon="ui-close", variant="ghost", size="icon", on={press: ede_space()})
 space_view_picture = Image(src=$/spaceView/picture, alt=$/spaceView/title, fit="contain", fallback="nav-computer", style={flexGrow: 1, flexShrink: 1, flexBasis: 0, minHeight: 0, width: "100%"}, visible=eq(a=$/spaceView/state, b="live"))

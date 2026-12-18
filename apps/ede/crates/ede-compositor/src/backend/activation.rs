@@ -20,9 +20,12 @@
 //! person sees. While nobody has them (the display manager let go of its
 //! greeter and has not switched yet, a text console), logind is asked for
 //! them every [`ASK_EVERY`] (`loginctl activate`, which a session may ask
-//! for itself; libseat 0.8 asks once at its open, 0.9 never), and after
-//! [`GIVE_UP`] the start fails with the reason, which ends at the login
-//! screen instead of a black one.
+//! for itself; libseat 0.8 asks once at its open, 0.9 never), for as long as
+//! this login is alive (#EDE-370: a text console in front for 25 s ended the
+//! start after 10 s, and the session in safe mode, then at the login
+//! screen). Only a login that logind no longer knows or is closing gives up,
+//! after [`GIVE_UP`], with [`NotActive`]: exponential-session ends it with
+//! one line in the journal, never through safe mode.
 
 use std::time::{Duration, Instant};
 
@@ -31,8 +34,23 @@ pub const POLL: Duration = Duration::from_millis(250);
 /// While nobody has the displays: how often logind is asked to activate
 /// this session.
 pub const ASK_EVERY: Duration = Duration::from_secs(1);
-/// While nobody has the displays: how long until the start fails.
+/// While this login is gone or closing (or logind does not answer): how
+/// long until the start ends.
 pub const GIVE_UP: Duration = Duration::from_secs(10);
+
+/// A start that ended because its login is not the active one: it never
+/// got the displays, or lost them before it could drive one. Not a fault of
+/// the start: exponential-session does not count it toward safe mode.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotActive(pub String);
+
+impl std::fmt::Display for NotActive {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for NotActive {}
 
 /// Who has the seat's displays, as logind tells it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,8 +59,12 @@ pub enum Holder {
     Ours,
     /// Another session that is alive: a login screen, another VT.
     Other,
-    /// No session, one that is closing, or logind does not answer.
+    /// This login is alive and nobody has the displays: no session, or one
+    /// that is closing, is the seat's active one (a text console, a display
+    /// manager between its greeter and the switch).
     Nobody,
+    /// This login is closing, or logind does not know it or does not answer.
+    Gone,
 }
 
 /// The value of `key` in `loginctl show-…` output (`Key=value` lines).
@@ -52,12 +74,15 @@ fn property<'a>(output: &'a str, key: &str) -> Option<&'a str> {
 
 /// Who has `seat`'s displays. `loginctl` runs `loginctl` with these
 /// arguments (`None` = it failed: no logind, an unknown session).
-/// `session` is ours: `$XDG_SESSION_ID`, else `auto` (logind picks the
-/// caller's).
+/// `session` is ours: the login of the compositor's cgroup, else `auto`
+/// (logind picks the caller's).
 pub fn holder(seat: &str, session: &str, mut loginctl: impl FnMut(&[&str]) -> Option<String>) -> Holder {
-    let Some(ours) = loginctl(&["show-session", session, "-p", "Id", "-p", "Active"]) else { return Holder::Nobody };
+    let Some(ours) = loginctl(&["show-session", session, "-p", "Id", "-p", "Active", "-p", "State"]) else { return Holder::Gone };
     if property(&ours, "Active") == Some("yes") {
         return Holder::Ours;
+    }
+    if property(&ours, "State") == Some("closing") {
+        return Holder::Gone;
     }
     let active = loginctl(&["show-seat", seat, "-p", "ActiveSession"]);
     let Some(active) = active.as_deref().and_then(|o| property(o, "ActiveSession")).filter(|id| !id.is_empty()) else { return Holder::Nobody };
@@ -76,7 +101,10 @@ pub fn holder(seat: &str, session: &str, mut loginctl: impl FnMut(&[&str]) -> Op
 /// `loginctl` for [`holder`].
 #[cfg_attr(not(feature = "udev"), allow(dead_code))]
 pub fn loginctl(args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new("loginctl").args(args).stderr(std::process::Stdio::null()).output().ok()?;
+    // The reader on #468: root's `loginctl` by its absolute path (root's
+    // directories, a root file), never whatever a PATH names.
+    let tool = crate::own_env::ROOT_PATH.split(':').map(|dir| std::path::Path::new(dir).join("loginctl")).find(|path| crate::own_env::root_tool(path))?;
+    let out = std::process::Command::new(tool).args(args).stderr(std::process::Stdio::null()).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
@@ -99,15 +127,15 @@ pub enum Step {
     Wait,
     /// Nobody has the displays: ask logind for them.
     Ask,
-    /// Nobody took the displays in [`GIVE_UP`]: the start fails.
+    /// This login has been gone for [`GIVE_UP`]: the start ends.
     GiveUp,
 }
 
-/// The wait's memory: since when nobody has had the displays, and when the
+/// The wait's memory: since when this login has been gone, and when the
 /// seat was last asked for.
 #[derive(Debug, Default)]
 pub struct Wait {
-    nobody_since: Option<Instant>,
+    gone_since: Option<Instant>,
     asked: Option<Instant>,
 }
 
@@ -119,13 +147,21 @@ impl Wait {
                 *self = Self::default();
                 Step::Wait
             }
+            // However long: only logind ends this login.
             Holder::Nobody => {
-                let since = *self.nobody_since.get_or_insert(now);
-                if now.duration_since(since) >= GIVE_UP {
-                    Step::GiveUp
-                } else if now.duration_since(self.asked.unwrap_or(since)) >= ASK_EVERY {
+                self.gone_since = None;
+                let since = *self.asked.get_or_insert(now);
+                if now.duration_since(since) >= ASK_EVERY {
                     self.asked = Some(now);
                     Step::Ask
+                } else {
+                    Step::Wait
+                }
+            }
+            Holder::Gone => {
+                let since = *self.gone_since.get_or_insert(now);
+                if now.duration_since(since) >= GIVE_UP {
+                    Step::GiveUp
                 } else {
                     Step::Wait
                 }
@@ -134,19 +170,37 @@ impl Wait {
     }
 }
 
-/// Why a start that gave up failed, for the recovery screen and the journal.
+/// Why a start that gave up ended, for the journal.
 pub fn gave_up_message(seat: &str) -> String {
     format!(
-        "this session never got {seat}'s displays: nobody had them for {} s after the start and logind did not make this session the active one (`loginctl session-status` names its state)",
+        "this login never got {seat}'s displays: logind has not known it, or it has been closing, for {} s (`loginctl session-status` names its state)",
         GIVE_UP.as_secs()
     )
+}
+
+/// After a start could not drive any display: whether this login has the
+/// seat, asked of logind `checks` times [`POLL`] apart (a login that was
+/// active for a moment, while a text console was being switched in front,
+/// lost its DRM devices in the middle of the start: #EDE-370). A start that
+/// fails while ours is a real fault; one that fails while not is
+/// [`NotActive`].
+pub fn still_ours(mut holder: impl FnMut() -> Holder, mut sleep: impl FnMut(Duration), checks: usize) -> bool {
+    for i in 0..checks {
+        if i > 0 {
+            sleep(POLL);
+        }
+        if holder() != Holder::Ours {
+            return false;
+        }
+    }
+    true
 }
 
 /// Waits until `seat` (an open seat session that said it is not active) is
 /// one that is. `reopen` closes the session it is given and opens a new
 /// one; `holder` asks logind who has the displays and `ask` asks it for
 /// them; `sleep` waits and `now` tells the time. The active session, or why
-/// the start fails.
+/// the start fails ([`NotActive`] when this login is gone).
 pub fn wait_for_seat<S>(
     mut seat: S,
     is_active: impl Fn(&S) -> bool,
@@ -156,7 +210,7 @@ pub fn wait_for_seat<S>(
     mut sleep: impl FnMut(Duration),
     mut now: impl FnMut() -> Instant,
     gave_up: impl FnOnce() -> String,
-) -> Result<S, String> {
+) -> Result<S, Box<dyn std::error::Error>> {
     let mut wait = Wait::default();
     let mut last = None;
     while !is_active(&seat) {
@@ -165,7 +219,8 @@ pub fn wait_for_seat<S>(
             match holder {
                 Holder::Ours => tracing::info!("logind made this session the active one"),
                 Holder::Other => tracing::info!("another session has the displays; waiting for it, however long"),
-                Holder::Nobody => tracing::warn!("no session has the displays; asking logind for them every {ASK_EVERY:?}, for {GIVE_UP:?}"),
+                Holder::Nobody => tracing::warn!("no session has the displays; asking logind for them every {ASK_EVERY:?}, for as long as this login lasts"),
+                Holder::Gone => tracing::warn!("logind does not know this login, or it is closing; ending the start if that lasts {GIVE_UP:?}"),
             }
             last = Some(holder);
         }
@@ -173,7 +228,7 @@ pub fn wait_for_seat<S>(
             Step::Go => seat = reopen(seat)?,
             Step::Ask => ask(),
             Step::Wait => {}
-            Step::GiveUp => return Err(gave_up()),
+            Step::GiveUp => return Err(Box::new(NotActive(gave_up()))),
         }
         if !is_active(&seat) {
             sleep(POLL);
@@ -193,7 +248,8 @@ mod tests {
         move |args| match args {
             ["show-session", id, rest @ ..] => {
                 let (id, active, state) = sessions.iter().find(|s| s.0 == *id)?;
-                Some(if rest.contains(&"State") { format!("State={state}\n") } else { format!("Id={id}\nActive={}\n", if *active { "yes" } else { "no" }) })
+                let _ = rest;
+                Some(format!("Id={id}\nActive={}\nState={state}\n", if *active { "yes" } else { "no" }))
             }
             ["show-seat", "seat0", ..] => Some(format!("ActiveSession={active_on_seat}\n")),
             _ => None,
@@ -213,8 +269,14 @@ mod tests {
         assert_eq!(holder("seat0", "c6", logind(&[("c6", false, "online")], "")), Holder::Nobody);
         // Logind names us on the seat before the session says so itself.
         assert_eq!(holder("seat0", "c6", logind(&[("c6", false, "online")], "c6")), Holder::Nobody);
+        // #EDE-370: a text console in front of a login that is alive.
+        assert_eq!(holder("seat0", "c6", logind(&[("c6", false, "online"), ("1", true, "active")], "")), Holder::Nobody);
+        // This login is closing (logged out before it got the displays).
+        assert_eq!(holder("seat0", "c6", logind(&[("c6", false, "closing")], "")), Holder::Gone);
+        assert_eq!(holder("seat0", "c6", logind(&[("c6", false, "closing"), ("c7", true, "active")], "c7")), Holder::Gone);
         // No logind, or a session it does not know.
-        assert_eq!(holder("seat0", "auto", |_| None), Holder::Nobody);
+        assert_eq!(holder("seat0", "auto", |_| None), Holder::Gone);
+        assert_eq!(holder("seat0", "c9", logind(&[("c6", true, "active")], "c6")), Holder::Gone);
     }
 
     /// A seat library like libseat on logind: what a session says about
@@ -227,6 +289,8 @@ mod tests {
         active_at: Option<Duration>,
         /// Another live session has the displays until then.
         other_until: Duration,
+        /// When this login starts closing, if ever.
+        gone_at: Option<Duration>,
         opens: Cell<usize>,
         asks: Cell<usize>,
         holders: RefCell<Vec<Holder>>,
@@ -234,7 +298,7 @@ mod tests {
 
     impl Rig {
         fn new(active_at: Option<Duration>, other_until: Duration) -> Self {
-            Self { clock: Cell::new(Duration::ZERO), start: Instant::now(), active_at, other_until, opens: Cell::new(1), asks: Cell::new(0), holders: RefCell::default() }
+            Self { clock: Cell::new(Duration::ZERO), start: Instant::now(), active_at, other_until, gone_at: None, opens: Cell::new(1), asks: Cell::new(0), holders: RefCell::default() }
         }
         fn logind_active(&self) -> bool {
             self.active_at.is_some_and(|at| self.clock.get() >= at)
@@ -242,6 +306,9 @@ mod tests {
         /// The wait, from a session opened inactive; the session it ends
         /// with (`true` = active) or the failure.
         fn wait(&self) -> Result<bool, String> {
+            self.wait_for().map_err(|e| e.to_string())
+        }
+        fn wait_for(&self) -> Result<bool, Box<dyn std::error::Error>> {
             wait_for_seat(
                 false,
                 |active| *active,
@@ -252,6 +319,8 @@ mod tests {
                 || {
                     let holder = if self.logind_active() {
                         Holder::Ours
+                    } else if self.gone_at.is_some_and(|at| self.clock.get() >= at) {
+                        Holder::Gone
                     } else if self.clock.get() < self.other_until {
                         Holder::Other
                     } else {
@@ -290,19 +359,62 @@ mod tests {
     }
 
     #[test]
-    fn a_seat_nobody_has_is_asked_for_and_then_given_up() {
-        // Nobody ever activates the session: logind is asked every second,
-        // and the start fails after ten, with a reason, instead of a black
-        // screen for good.
+    fn a_text_console_in_front_is_asked_past_and_never_given_up() {
+        // #EDE-370: gdm starts the login while a text console (tty3) is in
+        // front for 25 s. Logind is asked every second for as long as it
+        // takes, and the start goes on when it is ours: no failure, no safe
+        // mode.
+        let rig = Rig::new(Some(Duration::from_secs(25)), Duration::ZERO);
+        assert_eq!(rig.wait(), Ok(true));
+        assert_eq!(rig.clock.get(), Duration::from_secs(25));
+        assert_eq!((rig.opens.get(), rig.asks.get()), (2, 24), "asked at 1 s … 24 s");
+        // An hour of a text console: still waiting, still asking.
+        let hour = Duration::from_secs(3600);
+        let rig = Rig::new(Some(hour), Duration::ZERO);
+        assert_eq!(rig.wait(), Ok(true));
+        assert_eq!(rig.asks.get(), 3599);
+        assert!(rig.holders.borrow().iter().all(|h| matches!(h, Holder::Nobody | Holder::Ours)));
+    }
+
+    #[test]
+    fn a_login_that_is_gone_ends_the_start_as_not_active() {
+        // The login was closed before it ever got the displays: after ten
+        // seconds of that the start ends, as not active (no safe mode).
+        let mut rig = Rig::new(None, Duration::ZERO);
+        rig.gone_at = Some(Duration::from_secs(5));
+        let ended = rig.wait_for().unwrap_err();
+        let not_active = ended.downcast_ref::<NotActive>().expect("a gone login ends as not active");
+        assert!(not_active.0.contains("never got seat0's displays"), "{not_active}");
+        assert_eq!(rig.clock.get(), Duration::from_secs(5) + GIVE_UP);
+        assert_eq!((rig.opens.get(), rig.asks.get()), (1, 4), "asked at 1 s … 4 s, never once gone");
+        // No logind at all: the same ten seconds, then not active.
         let rig = Rig::new(None, Duration::ZERO);
-        let failed = rig.wait().unwrap_err();
-        assert!(failed.contains("never got seat0's displays"), "{failed}");
+        let ended = wait_for_seat(
+            false,
+            |a| *a,
+            |_| Ok(true),
+            || holder("seat0", "auto", |_| None),
+            || {},
+            |d| rig.clock.set(rig.clock.get() + d),
+            || rig.start + rig.clock.get(),
+            || gave_up_message("seat0"),
+        );
+        assert!(ended.is_err_and(|e| e.is::<NotActive>()));
         assert_eq!(rig.clock.get(), GIVE_UP);
-        assert_eq!((rig.opens.get(), rig.asks.get()), (1, 9), "asked at 1 s … 9 s");
-        // The ten seconds count from when the displays were let go.
-        let rig = Rig::new(None, Duration::from_secs(60));
-        assert!(rig.wait().is_err());
-        assert_eq!(rig.clock.get(), Duration::from_secs(60) + GIVE_UP);
+    }
+
+    #[test]
+    fn a_start_that_fails_is_a_fault_only_while_the_login_stays_active() {
+        // #EDE-370 at run61: active for a moment, then tty3 again, and the
+        // displays failed with "DRM access error". Logind is asked again,
+        // four times over a second; any answer but ours = not active.
+        let slept = Cell::new(0);
+        assert!(still_ours(|| Holder::Ours, |_| slept.set(slept.get() + 1), 4));
+        assert_eq!(slept.get(), 3);
+        let answers = RefCell::new(vec![Holder::Nobody, Holder::Ours, Holder::Ours]);
+        assert!(!still_ours(|| answers.borrow_mut().pop().unwrap(), |_| {}, 4));
+        assert!(!still_ours(|| Holder::Other, |_| {}, 4));
+        assert!(!still_ours(|| Holder::Gone, |_| {}, 4));
     }
 
     #[test]
@@ -322,12 +434,14 @@ mod tests {
             || rig.start + rig.clock.get(),
             || unreachable!("the seat came"),
         );
-        assert_eq!((seat, rig.clock.get()), (Ok(true), Duration::from_millis(2250)));
+        assert_eq!((seat.map_err(|e| e.to_string()), rig.clock.get()), (Ok(true), Duration::from_millis(2250)));
     }
 
     #[test]
     fn a_seat_that_cannot_be_opened_anew_fails_the_start() {
         let seat = wait_for_seat(false, |a| *a, |_| Err("no seat session: EBUSY".into()), || Holder::Ours, || {}, |_| {}, Instant::now, || unreachable!());
-        assert_eq!(seat, Err("no seat session: EBUSY".to_string()));
+        let failed = seat.unwrap_err();
+        assert!(!failed.is::<NotActive>(), "a seat that cannot be opened is a fault");
+        assert_eq!(failed.to_string(), "no seat session: EBUSY");
     }
 }

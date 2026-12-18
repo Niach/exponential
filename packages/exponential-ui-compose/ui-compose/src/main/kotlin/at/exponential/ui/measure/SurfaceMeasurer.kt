@@ -295,6 +295,32 @@ class SurfaceMeasurer(
                     val l = at.exponential.ui.primitives.JobGraph.layout(props["jobs"]?.let { at.exponential.ui.compose.plainJson(it) }, compact)
                     plain(if (compact) inner?.let { max(it, 0f) } ?: 320f else l.width.toFloat(), l.height.toFloat())
                 }
+                // #EDE-358: the core sizes both (a style height); without one a
+                // Diff fills the width, its header + (ready and open) the
+                // header's hairline + the body; a Graph is its layout's box.
+                "Diff" -> {
+                    val model = at.exponential.ui.primitives.Diff.model(props["patch"]?.string)
+                    val phase = props.str("phase").ifEmpty { "ready" }
+                    val g = at.exponential.ui.primitives.Diff.GEOMETRY
+                    val body = if (phase == "ready" && props["open"]?.bool != false) {
+                        val note = part("Diff", "note", props).style
+                        val noteHeight = 2f * (note.paddingVertical.takeIf { it > 0f } ?: spacing("sm")) + 16f
+                        val content = if (model.rows.isEmpty()) noteHeight else model.rows.size * g.lineHeight.toFloat()
+                        val cap = props.num("maxLines")?.takeIf { it.isFinite() && it >= 1.0 }?.let { kotlin.math.floor(it).toFloat() * g.lineHeight.toFloat() }
+                        val hairline = part("Diff", "header", props).style.borderWidth.takeIf { it > 0f } ?: 1f
+                        hairline + 4f + (cap?.let { min(content, it) } ?: content)
+                    } else 0f
+                    plain(inner?.let { max(it, 0f) } ?: 320f, g.headerHeight.toFloat() + body)
+                }
+                "Graph" -> {
+                    val l = at.exponential.ui.primitives.Graph.layout(
+                        props["nodes"]?.let { at.exponential.ui.compose.plainJson(it) },
+                        props["edges"]?.let { at.exponential.ui.compose.plainJson(it) },
+                        props.str("orientation"),
+                        props.flag("compact"),
+                    )
+                    plain(l.width.toFloat(), l.height.toFloat())
+                }
                 "Composer" -> composer(leaf, inner).let { plain(it.width, it.height) }
                 // depth × `treeGuideColumn` wide; no height of its own (it
                 // stretches to its row, round 2 §7).

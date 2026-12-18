@@ -317,6 +317,23 @@ impl Consent {
     }
 }
 
+/// The sealed prompt's exit status when the person said no (refused,
+/// shared nothing, declined; Escape is theirs too). 0 is their yes; every
+/// other code (1 = it failed or its asker went, 3 = it refused to start,
+/// 4 = an unreadable request) and a signal are no answer of theirs.
+pub const EXIT_DECLINED: i32 = 10;
+
+/// #EDE-327 (piece B): the consent prompt's exit status when the person
+/// closed it with Escape: theirs, but no answer ([`ConsentAnswer::Dismissed`]).
+pub const EXIT_DISMISSED: i32 = 11;
+
+/// Whether a press prompt's exit `code` is the person's own doing, yes, no
+/// or (consent) dismissed (#EDE-322: only that ends its asker's run of
+/// display ends).
+pub fn persons_answer(code: Option<i32>) -> bool {
+    matches!(code, Some(0) | Some(EXIT_DECLINED) | Some(EXIT_DISMISSED))
+}
+
 /// Why the compositor ended a press prompt whose output changed under it
 /// (it moved, changed size or scale, turned or went away): nobody answered.
 pub const DISPLAY_CHANGED: &str = "ended: the display changed";
@@ -356,8 +373,33 @@ pub fn ask(fd: OwnedFd, request: &[u8]) -> std::io::Result<Option<Vec<u8>>> {
 /// is [`ask`]'s error, and no yes either.
 #[cfg(unix)]
 pub fn ask_consent(fd: OwnedFd, consent: &Consent) -> std::io::Result<bool> {
+    Ok(ask_consent_answer(fd, consent)? == ConsentAnswer::Allow)
+}
+
+/// #EDE-327 (piece B): a consent's three outcomes. Only the person's gated
+/// Allow and Don't allow are answers; Escape, a prompt that could not show,
+/// died or was killed: [`ConsentAnswer::Dismissed`], never a no and never
+/// a yes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConsentAnswer {
+    Allow,
+    Deny,
+    Dismissed,
+}
+
+/// The prompt's word for [`ConsentAnswer::Dismissed`] (Escape).
+pub const DISMISS: &[u8] = b"dismiss";
+
+/// [`ask`] for a [`Consent`], with its three outcomes; an end by the
+/// compositor is [`ask`]'s error.
+#[cfg(unix)]
+pub fn ask_consent_answer(fd: OwnedFd, consent: &Consent) -> std::io::Result<ConsentAnswer> {
     let request = serde_json::to_vec(consent).map_err(std::io::Error::other)?;
-    Ok(ask(fd, &request)?.is_some_and(|answer| answer == b"allow"))
+    Ok(match ask(fd, &request)?.as_deref() {
+        Some(b"allow") => ConsentAnswer::Allow,
+        Some(b"deny") => ConsentAnswer::Deny,
+        _ => ConsentAnswer::Dismissed,
+    })
 }
 
 /// The prompt's side: the one request on its end.
@@ -453,6 +495,28 @@ mod tests {
         answer(&mut prompt, b"deny").unwrap();
         ended(&mut prompt, DISPLAY_CHANGED).unwrap();
         assert!(!ask_consent(asker.into(), &consent).unwrap());
+    }
+
+    /// #EDE-327 (piece B): three outcomes; only `allow` and `deny` are the
+    /// person's answers, everything else (Escape's word, garbage, a prompt
+    /// that ended or died with none) is dismissed.
+    #[cfg(unix)]
+    #[test]
+    fn a_consent_has_three_outcomes_and_no_answer_is_dismissed() {
+        let consent = Consent::new("T", "B");
+        for (said, outcome) in [(Some(&b"allow"[..]), ConsentAnswer::Allow), (Some(b"deny"), ConsentAnswer::Deny), (Some(DISMISS), ConsentAnswer::Dismissed), (Some(b"Deny"), ConsentAnswer::Dismissed), (Some(b""), ConsentAnswer::Dismissed), (None, ConsentAnswer::Dismissed)] {
+            let (asker, mut prompt) = UnixStream::pair().unwrap();
+            let said = said.map(<[u8]>::to_vec);
+            let t = std::thread::spawn(move || {
+                let _ = request(&mut prompt);
+                if let Some(said) = said {
+                    answer(&mut prompt, &said).unwrap();
+                }
+            });
+            assert_eq!(ask_consent_answer(asker.into(), &consent).unwrap(), outcome);
+            t.join().unwrap();
+        }
+        assert!(persons_answer(Some(EXIT_DISMISSED)) && !persons_answer(Some(1)) && !persons_answer(None));
     }
 
     #[test]

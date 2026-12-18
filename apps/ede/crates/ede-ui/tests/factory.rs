@@ -148,6 +148,19 @@ fn the_space_view_and_the_trays_tile_show_one_state_at_a_time() {
         _ => None,
     }).collect();
     assert_eq!(calls, vec![("ede_space".to_string(), serde_json::json!({}))]);
+    // #EDE-353: the full-screen button goes full screen, and back.
+    s.set_data("/spaceView/session", Some(serde_json::json!("s1"))).unwrap();
+    s.set_data("/spaceView/state", Some(serde_json::json!("live"))).unwrap();
+    for (fullscreen, size) in [(false, "fullscreen"), (true, "default")] {
+        s.set_data("/spaceView/fullscreen", Some(serde_json::json!(fullscreen))).unwrap();
+        s.layout(&mut m);
+        let button = s.index_of("space_view_size").expect("the view's full-screen button");
+        let calls: Vec<(String, Value)> = s.event(button, "press", None).into_iter().filter_map(|e| match e {
+            eui_core::surface::OutEvent::FunctionCall { name, args, .. } => Some((name, args)),
+            _ => None,
+        }).collect();
+        assert_eq!(calls, vec![("ede_space".to_string(), serde_json::json!({"session": "s1", "size": size}))], "fullscreen {fullscreen}");
+    }
 
     let (_, doc) = factory_documents().into_iter().find(|(n, _)| n == "cu-tray.express").expect("cu-tray.express");
     let document = ede_ui::validate_document("cu-tray", &doc).expect("valid");

@@ -848,20 +848,20 @@ mod tests {
         assert!(with("WAYLAND_DISPLAY=wayland-9").is_err());
         assert!(with("XDG_RUNTIME_DIR=/tmp").is_err());
         assert!(with("XDG_CONFIG_HOME=/tmp").is_err());
-        assert_eq!(with("XDG_DATA_DIRS=/home/p/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/local/share/:/usr/share/"), Ok(()), "Flatpak's generator");
+        assert_eq!(with("XDG_DATA_DIRS=/home/niach/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/local/share/:/usr/share/"), Ok(()), "Flatpak's generator");
     }
 
-    /// The VM's eDE login (2026-12-18): the NAMES its user manager gave the
-    /// daemon; the values are a stock Ubuntu login's until the second VM
-    /// turn records the VM's own (home /home/p for /home/niach).
+    /// The eDE VM's real login (Ubuntu 26.04, de_DE, captured in #489's
+    /// second VM turn from `systemctl --user show-environment`); systemd's
+    /// own per-start names keep stand-in values.
     fn vm_login() -> Vec<&'static str> {
         vec![
-            "HOME=/home/p", "LANG=en_US.UTF-8", "LOGNAME=p", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "SHELL=/bin/bash", "USER=p",
-            "XDG_RUNTIME_DIR=/run/user/1000", "XCURSOR_THEME=Adwaita", "XCURSOR_SIZE=24", "EDE_ICON_THEME=Yaru", "QT_QPA_PLATFORMTHEME=gtk3", "GTK_MODULES=gail:atk-bridge", "QT_ACCESSIBILITY=1",
-            "XDG_DATA_DIRS=/usr/share/ubuntu:/usr/local/share/:/usr/share/:/var/lib/snapd/desktop", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus", "DISPLAY=:0", "EDE_HELPERS_SPAWNED=1",
-            "GNOME_DESKTOP_SESSION_ID=this-is-deprecated", "GPG_AGENT_INFO=/run/user/1000/gnupg/S.gpg-agent:0:1", "SSH_AUTH_SOCK=/run/user/1000/keyring/ssh", "WAYLAND_DISPLAY=wayland-1",
-            "XAUTHORITY=/run/user/1000/.mutter-Xwaylandauth.X", "XDG_CURRENT_DESKTOP=Exponential", "XDG_SESSION_DESKTOP=exponential", "XDG_SESSION_TYPE=wayland",
-            "MANAGERPID=2799", "MANAGERPIDFDID=4097", "INVOCATION_ID=e1385aa8de7d42dca3aaead1b45df709", "SYSTEMD_EXEC_PID=10997", "MEMORY_PRESSURE_WATCH=/sys/fs/cgroup/x/memory.pressure", "MEMORY_PRESSURE_WRITE=c29tZQ==",
+            "HOME=/home/niach", "LANG=de_DE.UTF-8", "LOGNAME=niach", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/snap/bin", "SHELL=/bin/bash", "USER=niach",
+            "XDG_RUNTIME_DIR=/run/user/1000", "XCURSOR_THEME=Adwaita", "XCURSOR_SIZE=24", "EDE_ICON_THEME=Yaru-dark", "QT_QPA_PLATFORMTHEME=gtk3", "GTK_MODULES=gail:atk-bridge", "QT_ACCESSIBILITY=1",
+            "XDG_DATA_DIRS=/usr/local/share/:/usr/share/:/var/lib/snapd/desktop", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus", "DISPLAY=:0", "EDE_HELPERS_SPAWNED=1",
+            "GNOME_DESKTOP_SESSION_ID=this-is-deprecated", "GPG_AGENT_INFO=/run/user/1000/gnupg/S.gpg-agent:0:1", "SSH_AUTH_SOCK=/run/user/1000/gcr/ssh", "WAYLAND_DISPLAY=wayland-1",
+            "XAUTHORITY=/run/user/1000/xauth_wayland-1", "XDG_CURRENT_DESKTOP=Exponential", "XDG_SESSION_DESKTOP=exponential", "XDG_SESSION_TYPE=wayland",
+            "MANAGERPID=2807", "MANAGERPIDFDID=4097", "INVOCATION_ID=e1385aa8de7d42dca3aaead1b45df709", "SYSTEMD_EXEC_PID=10997", "MEMORY_PRESSURE_WATCH=/sys/fs/cgroup/x/memory.pressure", "MEMORY_PRESSURE_WRITE=c29tZQ==",
         ]
     }
 
@@ -872,7 +872,7 @@ mod tests {
             display: Some(":0".into()),
             bus: Some("unix:path=/run/user/1000/bus".into()),
             desktop: Some("Exponential".into()),
-            home: Some("/home/p".into()),
+            home: Some("/home/niach".into()),
         }
     }
 

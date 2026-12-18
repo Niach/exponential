@@ -67,6 +67,22 @@ pub struct Setup {
 
 static INSTALLED: OnceLock<()> = OnceLock::new();
 
+/// #EDE-327: the in-process report ([`inside`]) whatever the process was
+/// started with: for one that keeps itself non-dumpable on purpose (eDE's
+/// session), which [`install`]'s monitor would make dumpable at a crash.
+/// Elsewhere than Linux: nothing.
+pub fn install_inside(setup: Setup) {
+    if INSTALLED.set(()).is_err() {
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    if let Err(error) = inside::install(&setup) {
+        log::warn!(target: "observability", "native crash reports off: {error}");
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = setup;
+}
+
 /// Spawn the monitor and attach the handler, on a background thread (the
 /// monitor's socket takes a few ms to come up; startup does not wait). Once
 /// per process; a failure logs and leaves the process without native crash

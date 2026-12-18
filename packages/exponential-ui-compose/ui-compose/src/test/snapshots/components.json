@@ -15111,6 +15111,778 @@
       }
     ]
   },
+  "Diff\/example" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/flush=false" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/flush=true" : {
+    "height" : 177,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          177
+        ],
+        "id" : "diff"
+      }
+    ]
+  },
+  "Diff\/language=ansi" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=bash" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=c" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=cpp" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=csharp" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=css" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=diff" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=dockerfile" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=go" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=html" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=java" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=js" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=json" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=kotlin" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=lua" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=markdown" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=php" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=plain" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=python" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=ruby" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=rust" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=scss" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=sql" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=swift" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=toml" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=ts" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=tsx" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=xml" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/language=yaml" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/open=false" : {
+    "height" : 30,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          30
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/open=true" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/phase=done" : {
+    "height" : 30,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          30
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/phase=failed" : {
+    "height" : 30,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          30
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/phase=pending" : {
+    "height" : 30,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          30
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/phase=ready" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/status=added" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/status=copied" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/status=modified" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/status=removed" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
+  "Diff\/status=renamed" : {
+    "height" : 179,
+    "nodes" : [
+      {
+        "bg" : "#00000000",
+        "border" : 1,
+        "component" : "Diff",
+        "frame" : [
+          0,
+          0,
+          390,
+          179
+        ],
+        "id" : "diff",
+        "radius" : 10
+      }
+    ]
+  },
   "DockCard\/example" : {
     "height" : 68,
     "nodes" : [
@@ -17709,6 +18481,81 @@
         ],
         "id" : "form_actions.submit",
         "radius" : 10
+      }
+    ]
+  },
+  "Graph\/compact=false" : {
+    "height" : 88,
+    "nodes" : [
+      {
+        "component" : "Graph",
+        "frame" : [
+          0,
+          0,
+          390,
+          88
+        ],
+        "id" : "graph"
+      }
+    ]
+  },
+  "Graph\/compact=true" : {
+    "height" : 88,
+    "nodes" : [
+      {
+        "component" : "Graph",
+        "frame" : [
+          0,
+          0,
+          390,
+          88
+        ],
+        "id" : "graph"
+      }
+    ]
+  },
+  "Graph\/example" : {
+    "height" : 88,
+    "nodes" : [
+      {
+        "component" : "Graph",
+        "frame" : [
+          0,
+          0,
+          390,
+          88
+        ],
+        "id" : "graph"
+      }
+    ]
+  },
+  "Graph\/orientation=horizontal" : {
+    "height" : 76,
+    "nodes" : [
+      {
+        "component" : "Graph",
+        "frame" : [
+          0,
+          0,
+          390,
+          76
+        ],
+        "id" : "graph"
+      }
+    ]
+  },
+  "Graph\/orientation=vertical" : {
+    "height" : 88,
+    "nodes" : [
+      {
+        "component" : "Graph",
+        "frame" : [
+          0,
+          0,
+          390,
+          88
+        ],
+        "id" : "graph"
       }
     ]
   },

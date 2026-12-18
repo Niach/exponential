@@ -478,6 +478,23 @@
     "codeBlockGutter": [
       "numbers",
       "blame"
+    ],
+    "diffStatus": [
+      "added",
+      "removed",
+      "modified",
+      "renamed",
+      "copied"
+    ],
+    "diffPhase": [
+      "ready",
+      "pending",
+      "done",
+      "failed"
+    ],
+    "graphRing": [
+      "primary",
+      "destructive"
     ]
   },
   "defs": {
@@ -1237,6 +1254,71 @@
         "matrix": {
           "type": "string",
           "description": "Matrix key: jobs sharing it draw as one node (`3/5`)."
+        }
+      }
+    },
+    "graphNode": {
+      "description": "One Graph node.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "required": true,
+          "description": "Reported by `select`; edges name it."
+        },
+        "title": {
+          "type": "string",
+          "description": "Node text (default: the id)."
+        },
+        "identifier": {
+          "type": "string",
+          "description": "Mono id before the title (`EXP-12`)."
+        },
+        "icon": {
+          "type": "icon",
+          "description": "Lead glyph (a status)."
+        },
+        "iconColor": {
+          "type": "color",
+          "description": "Tints the icon."
+        },
+        "wave": {
+          "type": "number",
+          "required": true,
+          "description": "Row (vertical) or column, 0 first."
+        },
+        "lane": {
+          "type": "number",
+          "required": true,
+          "description": "Place across the waves, 0 first."
+        },
+        "ring": {
+          "type": "enum",
+          "enum": "graphRing",
+          "description": "Outline: the subject, a cycle."
+        }
+      }
+    },
+    "graphEdge": {
+      "description": "One Graph edge.",
+      "properties": {
+        "from": {
+          "type": "string",
+          "required": true,
+          "description": "Upstream node id."
+        },
+        "to": {
+          "type": "string",
+          "required": true,
+          "description": "Downstream node id."
+        },
+        "tone": {
+          "type": "enum",
+          "enum": "tone",
+          "description": "Stroke colour (default neutral)."
+        },
+        "dashed": {
+          "type": "boolean",
+          "description": "Dashed stroke."
         }
       }
     },
@@ -5162,6 +5244,160 @@
           }
         ],
         "value": "test"
+      }
+    },
+    "Diff": {
+      "kind": "native",
+      "group": "data",
+      "lite": false,
+      "children": "none",
+      "description": "One file's unified diff: header, numbered lines, folds.",
+      "props": {
+        "patch": {
+          "type": "string",
+          "required": true,
+          "bindable": true,
+          "description": "Hunks: `@@` lines + signed lines (GitHub's `patch`)."
+        },
+        "path": {
+          "type": "string",
+          "required": true,
+          "bindable": true,
+          "description": "File path; picks the language."
+        },
+        "previousPath": {
+          "type": "string",
+          "bindable": true,
+          "description": "Renamed from."
+        },
+        "status": {
+          "type": "enum",
+          "enum": "diffStatus",
+          "default": "modified",
+          "bindable": true,
+          "description": "Header letter (A, D, M, R, C)."
+        },
+        "language": {
+          "type": "enum",
+          "enum": "codeLanguage",
+          "description": "Syntax colouring; unset = from `path`."
+        },
+        "phase": {
+          "type": "enum",
+          "enum": "diffPhase",
+          "default": "ready",
+          "bindable": true,
+          "description": "Not ready = header only."
+        },
+        "open": {
+          "type": "boolean",
+          "default": true,
+          "bindable": true,
+          "description": "Lines show; the header toggles it."
+        },
+        "flush": {
+          "type": "boolean",
+          "default": false,
+          "description": "No border or radius (a card's row)."
+        },
+        "maxLines": {
+          "type": "number",
+          "description": "Lines before it scrolls."
+        }
+      },
+      "events": [
+        "change"
+      ],
+      "example": {
+        "path": "src/cache/ttl.ts",
+        "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n "
+      }
+    },
+    "Graph": {
+      "kind": "native",
+      "group": "data",
+      "lite": false,
+      "children": "none",
+      "description": "Nodes in waves and lanes, edges between them (blockers).",
+      "props": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "shape": "graphNode"
+          },
+          "required": true,
+          "bindable": true,
+          "description": "Placed by wave and lane."
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "shape": "graphEdge"
+          },
+          "bindable": true,
+          "description": "Upstream → downstream."
+        },
+        "orientation": {
+          "type": "enum",
+          "enum": "orientation",
+          "default": "vertical",
+          "description": "vertical = waves are rows."
+        },
+        "compact": {
+          "type": "boolean",
+          "default": false,
+          "description": "Narrow nodes: icon + identifier."
+        },
+        "value": {
+          "type": "string",
+          "bindable": true,
+          "description": "Selected node id."
+        }
+      },
+      "events": [
+        "select"
+      ],
+      "example": {
+        "nodes": [
+          {
+            "id": "a",
+            "identifier": "EXP-12",
+            "title": "Ship the parser",
+            "icon": "status-done",
+            "wave": 0,
+            "lane": 0
+          },
+          {
+            "id": "b",
+            "identifier": "EXP-15",
+            "title": "Wire the view",
+            "icon": "status-in-progress",
+            "wave": 0,
+            "lane": 1
+          },
+          {
+            "id": "c",
+            "identifier": "EXP-20",
+            "title": "Release",
+            "icon": "status-backlog",
+            "wave": 1,
+            "lane": 0,
+            "ring": "primary"
+          }
+        ],
+        "edges": [
+          {
+            "from": "a",
+            "to": "c"
+          },
+          {
+            "from": "b",
+            "to": "c"
+          }
+        ],
+        "value": "c"
       }
     },
     "Button": {

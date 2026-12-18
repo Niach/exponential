@@ -944,5 +944,22 @@
     "blameWidth": 320,
     "blameCompactWidth": 72,
     "blameAvatar": 20
+  },
+  "diff": {
+    "headerHeight": 28,
+    "lineHeight": 18,
+    "gutterWidth": 40,
+    "signWidth": 16,
+    "paddingX": 12
+  },
+  "graph": {
+    "nodeWidth": 176,
+    "compactNodeWidth": 112,
+    "nodeHeight": 28,
+    "waveGap": 24,
+    "laneGap": 12,
+    "inset": 4,
+    "edgeWidth": 1.25,
+    "ringWidth": 1
   }
 }

@@ -43,6 +43,7 @@ export interface SpaceView {
   pixels: Extent
   large: boolean
   canGrow: boolean
+  fullscreen: boolean
 }
 
 /** A space's number: the `n` of `space-<n>`, 1 to 15 digits (exact as a number). */
@@ -79,8 +80,8 @@ export function spaceRows(spaces: SpaceInput[], sessions: SpaceSession[]): Space
   })
 }
 
-/** The pinned view's box for a space of `space` on `display`. */
-export function spaceView(space: Extent, display: SpaceDisplay, large: boolean): SpaceView {
+/** The pinned view's box for a space of `space` on `display`; #EDE-353: `fullscreen` = the whole display. */
+export function spaceView(space: Extent, display: SpaceDisplay, large: boolean, fullscreen = false): SpaceView {
   const { header, maxWidth, border } = fixture.constants
   const aspect = space.width > 0 && space.height > 0 ? space.height / space.width : 10 / 16
   const roomW = Math.max(display.width - 2 * LAYOUT.panelMargin, 0)
@@ -90,14 +91,15 @@ export function spaceView(space: Extent, display: SpaceDisplay, large: boolean):
   let base = Math.min(maxWidth, Math.floor(display.width / 3))
   if (!fits(base)) base = Math.floor(Math.max(roomH - header - 2 * border, 0) / aspect)
   const canGrow = 2 * base + 2 * border <= roomW && fits(2 * base)
-  const big = large && canGrow
+  const big = large && canGrow && !fullscreen
   const width = big ? 2 * base : base
-  const picture = { width, height: pictureH(width) }
   const device = (v: number, cap: number) => {
     const px = Math.round(v * display.scale)
     return cap > 0 ? Math.min(px, cap) : px
   }
-  return { width: width + 2 * border, height: header + picture.height + 2 * border, picture, pixels: { width: device(picture.width, space.width), height: device(picture.height, space.height) }, large: big, canGrow }
+  const box = fullscreen ? { width: display.width, height: display.height } : { width: width + 2 * border, height: header + pictureH(width) + 2 * border }
+  const picture = { width: Math.max(box.width - 2 * border, 0), height: Math.max(box.height - header - 2 * border, 0) }
+  return { ...box, picture, pixels: { width: device(picture.width, space.width), height: device(picture.height, space.height) }, large: big, canGrow, fullscreen }
 }
 
 /** #EDE-266: who drives a space (the compositor's `control`). */

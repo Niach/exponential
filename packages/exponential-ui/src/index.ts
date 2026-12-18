@@ -229,3 +229,7 @@ export { CI_STATUSES, CI_STATUS_SPIN_MS, CI_STATUS_TABLE, blameBlocks, ciStatusE
 export type { BlameLine, CiStatus, CiStatusEntry, LineRange, LogLine, LogMatch, LogModel, LogRow, LogSection, LogSectionMeta } from "./ci-log"
 export { JOB_GRAPH, jobGraphLayout, jobGraphUpstream } from "./job-graph"
 export type { JobGraphEdge, JobGraphGeometry, JobGraphJob, JobGraphLayout, JobGraphNode } from "./job-graph"
+export { DIFF_LINE_MAX, DIFF_STATUSES, DIFF_STATUS_LETTER, DIFF_VIEW, diffCountLabels, diffModel, diffNote, diffPathParts, diffStatusOf } from "./diff"
+export type { DiffGeometry, DiffModel, DiffNote, DiffRow, DiffRowKind, DiffStatus } from "./diff"
+export { GRAPH, graphLayout, graphOrientationOf } from "./graph"
+export type { GraphGeometry, GraphLayout, GraphLayoutEdge, GraphLayoutNode, GraphOrientation, GraphRing, GraphTone } from "./graph"
