@@ -51,7 +51,7 @@ fn unstated_app(h: &Harness) -> Client {
     client
 }
 
-fn code<T: std::fmt::Debug>(r: Result<T, Error>) -> Option<ErrorCode> {
+fn code<T>(r: Result<T, Error>) -> Option<ErrorCode> {
     match r {
         Ok(_) => None,
         Err(Error::Failed(f)) => Some(f.code),

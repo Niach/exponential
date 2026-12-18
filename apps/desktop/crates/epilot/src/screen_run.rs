@@ -46,14 +46,60 @@ pub(crate) enum Answer {
     Withdrawn,
 }
 
+/// #EXP-2818: what the person allows the app once, for its lifetime, and
+/// withdraws in Settings (the desktop's grant store, #EDE-327). The names
+/// are the wire's (`computerUse`, `screenMemoryRead`, `voiceScreenRead`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Permission {
+    /// Seeing and controlling the live screen.
+    ComputerUse,
+    /// Sessions may read what was on the screen in the last 10 minutes.
+    ScreenMemoryRead,
+    /// What a spoken turn or a call starts may read the screen.
+    VoiceScreenRead,
+}
+
+/// #EXP-2818: who the app's own capture for Screen memory asks as (session
+/// and root; `ede_protocol::CAPTURER`): the desktop answers it `taken_back`
+/// while ANY tree of this app is taken back for the permission.
+pub(crate) const CAPTURER: &str = "capturer";
+
+/// #EXP-2818: the desktop's answer to one check ([`Confirm::permits`]; the
+/// wire's `allowed`, `not_allowed`, `withdrawn`, `locked`, `space_only`,
+/// `taken_back`). Everything but [`Verdict::Allowed`] is a no.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Allowed,
+    /// The person never allowed it.
+    NotAllowed,
+    /// They allowed it and withdrew it in Settings.
+    Withdrawn,
+    /// Their session is locked.
+    Locked,
+    /// The device's Work screen is Agent space only.
+    SpaceOnly,
+    /// They stopped it in the tray, for this session's tree.
+    TakenBack,
+}
+
 /// Who registers a run with the desktop ([`Desktop`]; a stand-in in tests).
 pub(crate) trait Confirm: Send + Sync {
     /// Whether a run registers before it reaches the person's screen here
     /// (Exponential Desktop).
     fn needed(&self) -> bool;
     /// Register `session`'s run `run` (a fresh, unguessable id per turn) on
-    /// the person's screen; answered at once, never a prompt.
-    fn register(&self, session: &str, run: &str) -> Answer;
+    /// the person's screen under `permission` (computer use: it sees and
+    /// controls; voice: it only sees); answered at once, never a prompt.
+    fn register(&self, session: &str, run: &str, permission: Permission) -> Answer;
+    /// #EXP-2818: does the app hold `permission` for `session` right now?
+    /// Never a prompt, never cached: the desktop decides at this very call
+    /// (the permission the person gave the app once, the lock, "Agent space
+    /// only", a take-back of the session's tree). `root` = the root session
+    /// of the tree `session` belongs to, as its launch row says it; the
+    /// desktop pins it at the session's first check, and a take-back is kept
+    /// per tree. Only [`Verdict::Allowed`] allows; `Err` = the desktop
+    /// cannot say (no connection, one older than the check): why.
+    fn permits(&self, session: &str, root: &str, permission: Permission) -> Result<Verdict, String>;
     /// The registration ends (the turn's or the run's end, Esc, Stop, the
     /// switch going off): the desktop ends its grants too.
     fn end(&self, session: &str, run: &str);
@@ -67,8 +113,12 @@ impl Confirm for Desktop {
         crate::backend::confirms_screen_runs()
     }
 
-    fn register(&self, session: &str, run: &str) -> Answer {
-        crate::backend::confirm_screen_run(session, run, root_of(session).as_deref())
+    fn register(&self, session: &str, run: &str, permission: Permission) -> Answer {
+        crate::backend::confirm_screen_run(session, run, root_of(session).as_deref(), permission)
+    }
+
+    fn permits(&self, session: &str, root: &str, permission: Permission) -> Result<Verdict, String> {
+        crate::backend::screen_run_permits(session, root, permission)
     }
 
     fn end(&self, session: &str, run: &str) {
@@ -89,6 +139,91 @@ pub(crate) fn set_root(session: &str, root: &str) {
 /// The session's root; `None` = never told (the desktop refuses it).
 pub(crate) fn root_of(session: &str) -> Option<String> {
     ROOTS.lock().unwrap_or_else(|p| p.into_inner()).get(session).cloned()
+}
+
+/// #EXP-2804: who wrote what a turn reads: this device's signed-in
+/// member, another member (a teammate in a shared session), or nobody
+/// (a child's report, a CI wake, a trigger, another session, the agent or
+/// the host itself). Recorded per turn; no permission depends on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opener {
+    Own,
+    Member,
+    Other,
+}
+
+impl Opener {
+    /// A turn that read prompts of several: the one furthest from the
+    /// person's own counts.
+    pub(crate) fn and(self, other: Opener) -> Opener {
+        let rank = |opener: Opener| match opener {
+            Opener::Own => 0,
+            Opener::Member => 1,
+            Opener::Other => 2,
+        };
+        if rank(other) > rank(self) { other } else { self }
+    }
+}
+
+/// #EXP-2818: the `messages` rows this device's microphone stored
+/// utterances as, per session (the newest [`UTTERANCES_KEPT`]). A turn is a
+/// spoken one only when the row that opened it is one of them: a typed
+/// message, a steer, an answered card or a message a program sent with the
+/// person's key right after an utterance is another row, and an utterance
+/// nothing was sent for leaves nothing. The marks are forgotten when
+/// listening ends or changes here, a call takes the microphone, the
+/// session's run ends, Computer use is switched off or the app quits
+/// ([`voice_ended`]).
+static VOICES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, std::collections::VecDeque<String>>>> = std::sync::LazyLock::new(Default::default);
+
+/// How many of a session's utterances are remembered.
+const UTTERANCES_KEPT: usize = 32;
+
+/// #EXP-2818: the call sessions whose call THIS process's own microphone
+/// holds now ([`crate::voice_call_began`]): only such a call's session
+/// reads the stored screen. A call streamed in from a phone, the web or
+/// another desktop, and one dialled to another desktop, are never here.
+static CALLS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::LazyLock::new(Default::default);
+
+/// [`crate::voice_call_began`] (`true`) and [`crate::voice_call_ended`].
+pub(crate) fn call_here(session: &str, on: bool) {
+    let mut calls = CALLS.lock().unwrap_or_else(|p| p.into_inner());
+    if on {
+        calls.insert(session.to_string());
+    } else {
+        calls.remove(session);
+    }
+}
+
+/// This process's own microphone holds `session`'s call now.
+pub(crate) fn call_is_here(session: &str) -> bool {
+    CALLS.lock().unwrap_or_else(|p| p.into_inner()).contains(session)
+}
+
+/// [`crate::voice_said`].
+pub(crate) fn voice_said(session: &str, message: &str) {
+    let mut voices = VOICES.lock().unwrap_or_else(|p| p.into_inner());
+    let said = voices.entry(session.to_string()).or_default();
+    said.push_back(message.to_string());
+    if said.len() > UTTERANCES_KEPT {
+        said.pop_front();
+    }
+}
+
+/// The `messages` row `message` is an utterance this device's microphone
+/// sent to `session`.
+pub(crate) fn voice_spoke(session: &str, message: &str) -> bool {
+    VOICES.lock().unwrap_or_else(|p| p.into_inner()).get(session).is_some_and(|said| said.iter().any(|id| id == message))
+}
+
+/// Forget `session`'s utterance marks (`None` = every session's): the
+/// sessions that had some.
+pub(crate) fn voice_ended(session: Option<&str>) -> Vec<String> {
+    let mut voices = VOICES.lock().unwrap_or_else(|p| p.into_inner());
+    match session {
+        Some(session) => voices.remove(session).map(|_| session.to_string()).into_iter().collect(),
+        None => voices.drain().map(|(session, _)| session).collect(),
+    }
 }
 
 /// A fresh, unguessable id for one turn on the person's screen.
@@ -126,6 +261,39 @@ pub(crate) const TAKEN_BACK: &str = "The person took their screen back from this
 /// "Agent space only": the person's one standing no.
 pub(crate) const SPACE_ONLY: &str = "This device's Work screen is set to Agent space only: no run works on the person's screen here. Nothing was done; keep working in your agent space; only the person can change that setting.";
 
+/// #EXP-2818: screen memory under "Agent space only": refused, nothing asked.
+pub(crate) const MEMORY_SPACE_ONLY: &str = "This device's Work screen is set to Agent space only: no run sees the person's screen here, its last ten minutes included, and nothing was asked. Only the person can change that setting.";
+
+/// #EXP-2818: a call's session whose call this desk's microphone does not
+/// hold (streamed in from a phone, the web or another desktop, or over).
+pub(crate) const MEMORY_CALL_ELSEWHERE: &str = "This call's microphone is not this computer's (or the call is over): the person is not at this screen, so its last ten minutes are closed to this call and nothing was asked. No stored screenshot was read.";
+
+/// #EXP-2818: a session screen memory was never handed to.
+pub(crate) const MEMORY_NOT_READER: &str = "This session was not handed the person's screen memory. No stored screenshot was read, and nothing was asked.";
+
+/// #EXP-2818: a reader whose tree this host cannot name (its launch gave no
+/// root, or it now names another one than at its launch).
+pub(crate) const MEMORY_NO_ROOT: &str = "This computer cannot say which conversation this session belongs to, so the last ten minutes of the person's screen stay closed to it. No stored screenshot was read, and nothing was asked.";
+
+/// #EXP-2818: what `get_screenshots` answers for `verdict` (never
+/// [`Verdict::Allowed`]). Nothing was asked: only the person changes it.
+pub(crate) fn memory_refusal(verdict: Verdict) -> &'static str {
+    match verdict {
+        Verdict::Allowed => "",
+        Verdict::NotAllowed => "The person has not allowed sessions to read what was on their screen earlier (Screen memory's reading is off on this computer). No stored screenshot was read, and nothing was asked: only the person can allow it, in Settings. Tell them if you need it.",
+        Verdict::Withdrawn => "The person withdrew the permission to read what was on their screen earlier. No stored screenshot was read, and nothing was asked: only the person can allow it again, in Settings.",
+        Verdict::Locked => "The person's screen is locked, so what was on it is closed. No stored screenshot was read; try again once they are back.",
+        Verdict::SpaceOnly => MEMORY_SPACE_ONLY,
+        Verdict::TakenBack => "The person stopped this conversation's reading of their screen in the tray. No stored screenshot was read, and nothing was asked: only the person can let it read again.",
+    }
+}
+
+/// #EXP-2818: the desktop could not say whether the permission holds.
+pub(crate) fn memory_unknown(why: &str) -> String {
+    format!("This computer's desktop could not say whether the person allows reading what was on their screen ({why}). No stored screenshot was read.")
+}
+
+
 /// What a space run reads once allowed.
 pub(crate) const ON_PERSON: &str = "You now work on the person's own screen, for this turn only. Every coordinate is in your next screenshot's pixels, so take one first. Their keyboard and pointer are held only while you act; Esc gives them back and ends your access to their screen. Call use_screen with screen \"space\" to go back to your agent space; launch_app works only there.";
 
@@ -156,11 +324,32 @@ pub(crate) mod tests {
         pub answers: Mutex<Vec<Answer>>,
         pub registered: Mutex<Vec<(String, String)>>,
         pub ended: Mutex<Vec<(String, String)>>,
+        /// The permission of each registration, in order.
+        pub permissions: Mutex<Vec<Permission>>,
+        /// #EXP-2818: what the desktop answers a check for each
+        /// permission now (none = [`Verdict::NotAllowed`]); a test changes
+        /// it as the person would (Settings, the lock, the tray).
+        pub permitted: Mutex<std::collections::HashMap<Permission, Verdict>>,
+        /// #EXP-2818: the trees the person stopped in the tray.
+        pub taken_back: Mutex<std::collections::HashSet<String>>,
+        /// #EXP-2818: the root the desktop pinned for each session at its
+        /// first check.
+        pub pinned: Mutex<std::collections::HashMap<String, String>>,
+        /// #EXP-2818: every check, in order: (session, root, permission).
+        pub checked: Mutex<Vec<(String, String, Permission)>>,
+        /// #EXP-2818: a desktop that cannot say (older than the check).
+        pub mute: bool,
     }
 
     impl FakeConfirm {
         pub(crate) fn answering(answers: Vec<Answer>) -> Self {
             FakeConfirm { needed: true, answers: Mutex::new(answers), ..Default::default() }
+        }
+
+        /// The desktop answers `verdict` for `permission` from here on (the
+        /// person allowed or withdrew it, locked, chose Agent space only).
+        pub(crate) fn permit(&self, permission: Permission, verdict: Verdict) {
+            self.permitted.lock().unwrap().insert(permission, verdict);
         }
     }
 
@@ -169,15 +358,62 @@ pub(crate) mod tests {
             self.needed
         }
 
-        fn register(&self, session: &str, run: &str) -> Answer {
+        fn register(&self, session: &str, run: &str, permission: Permission) -> Answer {
             self.registered.lock().unwrap().push((session.to_string(), run.to_string()));
+            self.permissions.lock().unwrap().push(permission);
             let mut answers = self.answers.lock().unwrap();
             if answers.is_empty() { Answer::Allowed } else { answers.remove(0) }
+        }
+
+        /// The desktop's chain, in its order: the root pinned at the
+        /// session's first check, the lock and Agent space only (both in
+        /// `permitted`, as the test set them), the tree's take-back, the grant.
+        fn permits(&self, session: &str, root: &str, permission: Permission) -> Result<Verdict, String> {
+            self.checked.lock().unwrap().push((session.to_string(), root.to_string(), permission));
+            if self.mute {
+                return Err("update Exponential Desktop".to_string());
+            }
+            if root.is_empty() {
+                return Err("no root".to_string());
+            }
+            let pinned = self.pinned.lock().unwrap().entry(session.to_string()).or_insert_with(|| root.to_string()).clone();
+            if pinned != root {
+                return Err("another root".to_string());
+            }
+            let granted = self.permitted.lock().unwrap().get(&permission).copied().unwrap_or(Verdict::NotAllowed);
+            if matches!(granted, Verdict::Locked | Verdict::SpaceOnly) {
+                return Ok(granted);
+            }
+            if self.taken_back.lock().unwrap().contains(root) {
+                return Ok(Verdict::TakenBack);
+            }
+            Ok(granted)
         }
 
         fn end(&self, session: &str, run: &str) {
             self.ended.lock().unwrap().push((session.to_string(), run.to_string()));
         }
+    }
+
+    /// #EXP-2818: only the rows utterances were stored as are spoken; the
+    /// oldest marks are forgotten, and all of a session's on its end.
+    #[test]
+    fn only_the_utterances_rows_are_spoken() {
+        voice_said("voices-a", "m1");
+        assert!(voice_spoke("voices-a", "m1") && !voice_spoke("voices-a", "m2") && !voice_spoke("voices-b", "m1"), "only the row the utterance was stored as");
+        for n in 0..UTTERANCES_KEPT {
+            voice_said("voices-a", &format!("n{n}"));
+        }
+        assert!(!voice_spoke("voices-a", "m1") && voice_spoke("voices-a", "n0"), "the oldest are forgotten");
+        assert_eq!(voice_ended(Some("voices-a")), ["voices-a"]);
+        assert!(!voice_spoke("voices-a", "n0"), "nothing of an ended session's marks is a spoken turn");
+    }
+
+    /// The capturer's id is the protocol's (this crate links it on Linux only).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_capturers_id_is_the_protocols() {
+        assert_eq!(CAPTURER, ede_protocol::CAPTURER);
     }
 
     #[test]

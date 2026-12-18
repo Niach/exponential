@@ -25,6 +25,17 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-18-screen-memory-read-permission`,
+    date: `2026-12-18`,
+    title: `Exponential Desktop: Screen memory is read with a permission you give once`,
+    summary: `Exponential Desktop: your Assistant reads Screen memory only if you allowed it once for the app, and nothing is kept while reading isn't allowed.`,
+    body: `- **Asked once**: on Exponential Desktop, reading Screen memory is a permission you give the app once and can take back in Settings: "Sessions may read what was on your screen in the last 10 minutes, without asking each time". No reply asks again.
+- **Only your Assistant**: only your private conversation with your Assistant gets Screen memory, and a call with it on this computer's microphone.
+- **Nothing kept that nobody may read**: while reading isn't allowed, or the Work screen is set to Agent space only, Screen memory keeps nothing and forgets what it had. The tray item says why.
+- **Lock and Stop**: while the screen is locked or you stopped it in the tray, nothing new is kept and nothing is read.
+- **macOS, Windows, X11**: unchanged, the Screen memory switch decides.`,
+  },
+  {
     id: `2026-12-18-screen-permission`,
     date: `2026-12-18`,
     title: `Exponential Desktop says why it asks for your screen`,

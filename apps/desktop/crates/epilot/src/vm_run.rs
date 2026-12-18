@@ -123,7 +123,7 @@ fn vm_a_space_run_on_both_targets() {
     crate::set_work_display(Some(crate::work_screen::SPACE_PICK.to_string()));
     std::thread::sleep(Duration::from_secs(1));
     let (reply, took) = timed(&hosts, k, "use_screen", person());
-    let direct = crate::backend::confirm_screen_run(k, &screen_run::run_id(), Some(k));
+    let direct = crate::backend::confirm_screen_run(k, &screen_run::run_id(), Some(k), screen_run::Permission::ComputerUse);
     crate::set_work_display(None);
     std::thread::sleep(Duration::from_secs(1));
     run.result("9 Agent space only: refused at once, the compositor refuses too, still in its space", text(&reply) == screen_run::SPACE_ONLY && took < fast && direct == Answer::SpaceOnly && hosts.home_of(k) == Some(space_k), &format!("{} after {took:?}; compositor {direct:?}", text(&reply)));
@@ -228,6 +228,106 @@ fn vm_a_space_run_on_both_targets() {
 
     run.line("END");
     assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a case failed: see RESULT lines");
+}
+
+/// #EXP-2818, the real run in the eDE VM: the stored screen opens by the
+/// app's permission (`screenMemoryRead`) and never by a question
+/// ([`Hosts::memory_gate`], [`Hosts::capture_verdict`]) on the real desktop.
+/// The frames themselves: `epilot-screen`'s `vm_screen_memory_frames`. Same
+/// rig as [`vm_a_space_run_on_both_targets`] (`E2804_DIR`). `PROMPTS 0`: no
+/// row raises a prompt, whatever the person has allowed.
+///
+/// `E2818_PERMISSION` = what the VM's desktop holds for this app when the
+/// run starts: unset or `off` (never allowed: the state of a desktop whose
+/// grants store is not in yet), `on`, `withdrawn`. With `on` the run asks
+/// the host for the lock and for the tray's Stop, each undone after its row.
+#[test]
+#[ignore = "the eDE VM only: E2804_DIR, a seated eDE session"]
+fn vm_screen_memory_permission() {
+    use screen_run::Verdict;
+    let dir = PathBuf::from(std::env::var("E2804_DIR").expect("E2804_DIR"));
+    let run = Arc::new(Run { dir, step: Default::default(), failed: Default::default() });
+    let hosts = Arc::new(Hosts::default());
+    let fast = Duration::from_secs(2);
+    let state = std::env::var("E2818_PERMISSION").unwrap_or_else(|_| "off".to_string());
+    run.line("PROMPTS 0");
+    let gate = |session: &str| {
+        let started = Instant::now();
+        let refused = hosts.memory_gate(session).map(|reply| text(&reply));
+        (refused, started.elapsed())
+    };
+    let (reader, root) = ("e2818-vm-reader", "e2818-vm-root");
+    hosts.set_remembers(reader, Some(root));
+
+    // p1: a session that is not the reader, whatever the desktop holds.
+    let (refused, took) = gate("e2818-vm-stranger");
+    run.result("p1 a session that was not handed screen memory: refused, the desktop not asked", refused.as_deref() == Some(screen_run::MEMORY_NOT_READER) && took < fast, &format!("{refused:?} after {took:?}"));
+
+    // p2: the reader and the capturer, by what the desktop holds.
+    let (refused, took) = gate(reader);
+    let capture = hosts.capture_verdict();
+    let (want_read, want_capture) = match state.as_str() {
+        "on" => (None, Some(Verdict::Allowed)),
+        "withdrawn" => (Some(screen_run::memory_refusal(Verdict::Withdrawn)), Some(Verdict::Withdrawn)),
+        _ => (Some(screen_run::memory_refusal(Verdict::NotAllowed)), Some(Verdict::NotAllowed)),
+    };
+    run.result(&format!("p2 permission {state}: the reader's read and the capture get the desktop's verdict, no prompt"), refused.as_deref() == want_read && capture == want_capture && took < fast, &format!("read {refused:?} after {took:?}, capture {capture:?}"));
+
+    // p3: only the app's own root connection asks.
+    let space = "e2818-vm-space";
+    space_run(&hosts, space, false);
+    let _ = timed(&hosts, space, "screenshot", json!({}));
+    let from_space = crate::backend::vm_holds_refused(Some(space), reader, root);
+    let anonymous = crate::backend::vm_holds_refused(None, reader, root);
+    run.result("p3 the check from a space grant and from an anonymous connection: Forbidden", from_space == "Forbidden" && anonymous == "Forbidden", &format!("space {from_space}, anonymous {anonymous}"));
+    hosts.end(space);
+
+    // p4: a session the desktop pinned to one root names another: refused.
+    hosts.set_remembers("e2818-vm-moved", Some(root));
+    let first = gate("e2818-vm-moved").0;
+    hosts.set_remembers("e2818-vm-moved", None);
+    hosts.set_remembers("e2818-vm-moved", Some("e2818-vm-other-root"));
+    let (moved, took) = gate("e2818-vm-moved");
+    run.result("p4 a session checked under one root, then under another: refused by the desktop", moved.is_some() && (state != "on" || (first.is_none() && moved.as_deref().is_some_and(|said| said.contains("another conversation")))) && took < fast, &format!("first {first:?}, then {moved:?}"));
+    hosts.set_remembers("e2818-vm-moved", None);
+
+    // p5: Agent space only refuses here, before the desktop is asked.
+    crate::set_work_display(Some(crate::work_screen::SPACE_PICK.to_string()));
+    let (refused, _) = gate(reader);
+    let capture = hosts.capture_verdict();
+    crate::set_work_display(None);
+    run.result("p5 Agent space only: no read, nothing kept", refused.as_deref() == Some(screen_run::MEMORY_SPACE_ONLY) && capture == Some(Verdict::SpaceOnly), &format!("read {refused:?}, capture {capture:?}"));
+
+    if state == "on" {
+        // p6: the lock ends the reading and the keeping; the unlock gives both back.
+        run.want("lock", true);
+        let (refused, took) = gate(reader);
+        let capture = hosts.capture_verdict();
+        run.result("p6 the screen locked: no read, nothing new kept, no prompt", refused.as_deref() == Some(screen_run::memory_refusal(Verdict::Locked)) && capture == Some(Verdict::Locked) && took < fast, &format!("read {refused:?}, capture {capture:?}"));
+        run.want("unlock", true);
+        let (refused, _) = gate(reader);
+        run.result("p7 unlocked: read again, not asked", refused.is_none() && hosts.capture_verdict() == Some(Verdict::Allowed), &format!("{refused:?}"));
+
+        // p8: the tray's Stop for the reader's tree stops a session the
+        // tree starts afterwards (its call) and the capture.
+        run.want(&format!("take-back {root}"), true);
+        let (refused, _) = gate(reader);
+        let call = "e2818-vm-call";
+        hosts.set_remembers(call, Some(root));
+        hosts.set_call_reader(call);
+        screen_run::call_here(call, true);
+        let (child, _) = gate(call);
+        screen_run::call_here(call, false);
+        let capture = hosts.capture_verdict();
+        let stopped = Some(screen_run::memory_refusal(Verdict::TakenBack));
+        run.result("p8 the tree stopped in the tray: the reader, a call it starts afterwards and the capture all stop", refused.as_deref() == stopped && child.as_deref() == stopped && capture == Some(Verdict::TakenBack), &format!("reader {refused:?}, call {child:?}, capture {capture:?}"));
+        hosts.set_remembers(call, None);
+        run.want(&format!("give-back {root}"), true);
+        let (refused, _) = gate(reader);
+        run.result("p9 allowed again by the person: read again", refused.is_none(), &format!("{refused:?}"));
+    }
+    hosts.set_remembers(reader, None);
+    assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a row failed: see the RESULT lines");
 }
 
 /// The tray's Stop for `E2804_PARK` (`true`/`false` in `E2804_PARKED`), as

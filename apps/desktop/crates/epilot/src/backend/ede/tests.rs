@@ -2249,8 +2249,8 @@ fn headless_ede_drives_and_captures() {
 fn headless_ede_registers_a_run_at_once() {
     let Some((_compositor, session)) = headless_compositor() else { return };
     let started = std::time::Instant::now();
-    assert!(matches!(confirm_screen_run(&session, "epilot-test-screen-run", "q0", None), Answer::Unavailable(_)), "no tree, no registration");
-    let answer = confirm_screen_run(&session, "epilot-test-screen-run", "q1", Some("epilot-test-chat"));
+    assert!(matches!(confirm_screen_run(&session, "epilot-test-screen-run", "q0", None, crate::screen_run::Permission::ComputerUse), Answer::Unavailable(_)), "no tree, no registration");
+    let answer = confirm_screen_run(&session, "epilot-test-screen-run", "q1", Some("epilot-test-chat"), crate::screen_run::Permission::ComputerUse);
     assert!(started.elapsed() < Duration::from_secs(2), "answered at once, never a prompt");
     assert!(matches!(answer, Answer::Allowed | Answer::NotAllowed), "{answer:?}");
     assert_eq!(lock(&YES_CONNECTIONS).contains_key("epilot-test-screen-run"), answer == Answer::Allowed);
@@ -2258,7 +2258,7 @@ fn headless_ede_registers_a_run_at_once() {
     assert!(lock(&YES_CONNECTIONS).is_empty(), "the registration's connection closes with it");
     set_space_only(&session, true).unwrap();
     crate::set_work_display(Some(crate::work_screen::SPACE_PICK.to_string()));
-    assert!(matches!(confirm_screen_run(&session, "epilot-test-screen-run-2", "q2", Some("epilot-test-chat")), Answer::SpaceOnly | Answer::NotAllowed));
+    assert!(matches!(confirm_screen_run(&session, "epilot-test-screen-run-2", "q2", Some("epilot-test-chat"), crate::screen_run::Permission::ComputerUse), Answer::SpaceOnly | Answer::NotAllowed));
     crate::set_work_display(None);
     set_space_only(&session, false).unwrap();
     end_screen_run(&session, "epilot-test-screen-run-2");
@@ -2278,5 +2278,7 @@ fn the_compositors_reasons_read_as_their_answers() {
     assert_eq!(said("taken_back"), Answer::TakenBack);
     assert!(matches!(said("unstated"), Answer::Unavailable(_)));
     assert!(matches!(said("bad_root"), Answer::Unavailable(_)));
+    assert_eq!(said("not_registrable"), Answer::NotAllowed);
+    assert_eq!(said("other_permission"), Answer::NotAllowed);
     assert_eq!(said("something new"), Answer::NotAllowed, "fail closed");
 }

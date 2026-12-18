@@ -290,7 +290,8 @@ pub struct ScreenState {
 /// #EXP-1514: `Some("space")` (Agent space only) restricts DRIVING: a
 /// person run's hold is released at once (on a thread of its own, after
 /// the driving call in flight) and every later seat call is refused
-/// `spaceOnly`; screen memory and the voice overlay read it as Auto.
+/// `spaceOnly`; the voice overlay reads it as Auto. #EXP-2818: screen
+/// memory keeps nothing and reads nothing under it ([`screen_capture`]).
 pub fn set_work_display(id: Option<String>) {
     let space_only = id.as_deref() == Some(work_screen::SPACE_PICK);
     let was = work_screen::picked(backend::Target::Person).as_deref() == Some(work_screen::SPACE_PICK);
@@ -563,6 +564,137 @@ pub fn grant_space_from_person(session_id: &str, label: &str, had_space: bool) -
 /// person's Stop takes the screen back from that whole tree.
 pub fn set_run_root(session_id: &str, root_id: &str) {
     screen_run::set_root(session_id, root_id);
+}
+
+pub use screen_run::Opener;
+
+/// #EXP-2818: `session_id` lost the app's screen memory (`epilot-screen`'s
+/// revoke): it reads no more, and its voice conversation is over.
+pub fn end_screen_memory_reader(session_id: &str) {
+    if let Some(Ok(live)) = LIVE.get() {
+        live.host.set_remembers(session_id, None);
+    }
+}
+
+/// #EXP-2818: this device's microphone sent an utterance to `session_id`
+/// (push to talk, the wake word) and the server stored it as the
+/// `messages` row `message_id`: only the turn THAT row opens is a spoken
+/// one.
+pub fn voice_said(session_id: &str, message_id: &str) {
+    screen_run::voice_said(session_id, message_id);
+}
+
+/// #EXP-2818: `session_id` was handed the app's screen memory
+/// (`epilot-screen`'s grant). `root_id` = the root session of its tree, from
+/// its launch row: every read is checked for that tree
+/// ([`screen_memory_gate`]), so a take-back of the tree stops each session
+/// in it. `call` = a CALL's own session: it reads only while this process's
+/// own microphone holds its call ([`voice_call_began`]); a call streamed in
+/// or dialled out, a daemon's and one that is over read nothing, on every
+/// desktop.
+pub fn set_screen_memory_reader(session_id: &str, root_id: &str, call: bool) {
+    // The hub comes up for it: a hub that cannot start reads nothing.
+    let Ok(live) = live() else { return };
+    live.host.set_remembers(session_id, Some(root_id));
+    if call {
+        live.host.set_call_reader(session_id);
+    }
+}
+
+/// #EXP-2818: a call whose microphone is THIS device's own (never one
+/// streamed in or dialled out) runs in `session_id`, its own session.
+pub fn voice_call_began(session_id: &str) {
+    screen_run::call_here(session_id, true);
+}
+
+/// #EXP-2818: this process's own microphone holds `session_id`'s call now.
+pub fn voice_call_here(session_id: &str) -> bool {
+    screen_run::call_is_here(session_id)
+}
+
+/// #EXP-2818: that call is over (hung up, failed, the app's end): its
+/// session reads no more, and its utterance marks are forgotten.
+pub fn voice_call_ended(session_id: &str) {
+    screen_run::voice_ended(Some(session_id));
+    screen_run::call_here(session_id, false);
+}
+
+/// #EXP-2818: listening on this device's microphone ended or changed
+/// (Mute, a call took the microphone, sign-out): every session's utterance
+/// marks are forgotten, so no later turn reads as a spoken one.
+pub fn voice_over() {
+    screen_run::voice_ended(None);
+}
+
+/// #EXP-2818: may `session_id` read the STORED screen (screen memory's
+/// last ten minutes) now? `Err` = the refusal the agent reads; nothing was
+/// read. Never a question to the person: on Exponential Desktop the
+/// permission they gave the app once (`screenMemoryRead`), checked at the
+/// desktop at this read for the session and its tree (the lock, "Agent
+/// space only", a take-back in the tray and a withdrawal in Settings end
+/// the reading at the next call); elsewhere the Screen memory switch is the
+/// consent. A hub that cannot start = no.
+pub fn screen_memory_gate(session_id: &str) -> Result<(), String> {
+    let live = live()?;
+    match live.host.memory_gate(session_id) {
+        None => Ok(()),
+        Some(refused) => Err(refused["content"][0]["text"].as_str().unwrap_or("The person's stored screen is closed to this session.").to_string()),
+    }
+}
+
+/// #EXP-2818: what the app's own capture for Screen memory does now
+/// ([`screen_capture`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScreenCapture {
+    /// It keeps what is on the screen.
+    Keep,
+    /// Reading is not allowed (never, or withdrawn): nothing is kept, and
+    /// what was kept goes.
+    NoPermission,
+    /// The Work screen is Agent space only: nothing is kept, and what was
+    /// kept goes.
+    SpaceOnly,
+    /// The person stopped the reading in the tray: nothing NEW is kept.
+    Stopped,
+    /// The screen is locked: nothing NEW is kept.
+    Locked,
+    /// Nobody could say (the desktop gave no answer, the hub did not
+    /// start): nothing NEW is kept, and nothing is forgotten for it.
+    Unknown,
+}
+
+/// #EXP-2818: may the app's capture for Screen memory keep what is on the
+/// screen now? The same verdict as a session's read: where nothing may be
+/// read, nothing new is kept. What was kept is forgotten only on an ANSWER
+/// that says so (never allowed, withdrawn, Agent space only): a desktop that
+/// could not say and a hub that cannot start keep nothing new and forget
+/// nothing ([`ScreenCapture::Unknown`]), so a restart of the desktop never
+/// wipes what the person wanted kept. Reads stay closed meanwhile.
+pub fn screen_capture() -> ScreenCapture {
+    let Ok(live) = live() else { return ScreenCapture::Unknown };
+    match live.host.capture_verdict() {
+        Some(screen_run::Verdict::Allowed) => ScreenCapture::Keep,
+        Some(screen_run::Verdict::NotAllowed | screen_run::Verdict::Withdrawn) => ScreenCapture::NoPermission,
+        Some(screen_run::Verdict::SpaceOnly) => ScreenCapture::SpaceOnly,
+        Some(screen_run::Verdict::TakenBack) => ScreenCapture::Stopped,
+        Some(screen_run::Verdict::Locked) => ScreenCapture::Locked,
+        None => ScreenCapture::Unknown,
+    }
+}
+
+/// #EXP-2804: a prompt went into `session_id`'s turn, written by `opener`
+/// (recorded with the turn; no permission depends on it).
+pub fn turn_prompt(session_id: &str, opener: Opener) {
+    turn_prompt_of(session_id, opener, None);
+}
+
+/// #EXP-2818: [`turn_prompt`] with the id of the `messages` row the prompt
+/// is (`None` = no row: a run's seed, a steer): only the turn of a row
+/// this device's microphone sent ([`voice_said`]) is a spoken turn.
+pub fn turn_prompt_of(session_id: &str, opener: Opener, message_id: Option<&str>) {
+    if let Some(Ok(live)) = LIVE.get() {
+        live.host.turn_prompt_of(session_id, opener, message_id);
+    }
 }
 
 /// The run ended: its token is dead, its call in flight stopped (this waits

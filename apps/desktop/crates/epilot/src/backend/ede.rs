@@ -454,7 +454,7 @@ static ALLOWED_TURNS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(D
 /// (none: refused). The connection says Agent space only first: the
 /// desktop never assumes it off. An eDE without the op is
 /// [`Answer::Unavailable`], never a yes.
-pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str, tree: Option<&str>) -> Answer {
+pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str, tree: Option<&str>, permission: crate::screen_run::Permission) -> Answer {
     let Some(tree) = tree else {
         return Answer::Unavailable("this run's session tree is not known here".to_string());
     };
@@ -473,7 +473,7 @@ pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str, t
         Err(ede_protocol::Error::Unsupported(_)) => return Answer::Unavailable(NO_SCREEN_PROMPT.to_string()),
         Err(err) => return Answer::Unavailable(format!("eDE ({}): {err}", session.socket.display())),
     }
-    let answer = answer_of(root.confirm_screen_run(id, turn, tree), &session.socket);
+    let answer = answer_of(root.confirm_screen_run_as(id, turn, tree, wire_permission(permission)), &session.socket);
     if answer == Answer::Allowed {
         // Grants of an earlier turn are not this turn's.
         end_run(run);
@@ -481,6 +481,55 @@ pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str, t
         lock(&YES_CONNECTIONS).insert(run.to_string(), (session.socket.clone(), root));
     }
     answer
+}
+
+/// #EXP-2818: does the app hold `permission` for `run` (a session of the
+/// tree `root`) at the compositor now (`screen_run_holds`: never a prompt,
+/// decided at this call)? Asked on a root connection: the compositor takes
+/// the asking process from it, never from what is sent. `Err` = it cannot
+/// say; an eDE older than the op is one of those, never a yes.
+pub(crate) fn screen_run_permits(session: &Session, run: &str, root: &str, permission: crate::screen_run::Permission) -> Result<crate::screen_run::Verdict, String> {
+    use crate::screen_run::Verdict;
+    use ede_protocol::HoldReason;
+    let id = SessionId::new(run).map_err(|err| err.to_string())?;
+    let tree = SessionId::new(root).map_err(|err| err.to_string())?;
+    let permission = wire_permission(permission);
+    let mut client = session.connect_token(session.root_token()?)?;
+    // The connection says Agent space only first, as a registration's does:
+    // the desktop never assumes it off (`unstated`).
+    let space_only = crate::work_display().as_deref().map(str::trim) == Some(crate::work_screen::SPACE_PICK);
+    client.set_space_only(space_only).map_err(|err| match err {
+        ede_protocol::Error::Unsupported(_) => "update Exponential Desktop".to_string(),
+        err => format!("eDE ({}): {err}", session.socket.display()),
+    })?;
+    let holds = client.screen_run_holds(&id, &tree, permission).map_err(|err| match err {
+        ede_protocol::Error::Unsupported(_) => "update Exponential Desktop".to_string(),
+        err => format!("eDE ({}): {err}", session.socket.display()),
+    })?;
+    Ok(match holds.reason {
+        // Both must say yes: a reply that contradicts itself is a no.
+        HoldReason::Allowed if holds.allowed => Verdict::Allowed,
+        HoldReason::Allowed | HoldReason::NotAllowed => Verdict::NotAllowed,
+        HoldReason::Withdrawn => Verdict::Withdrawn,
+        HoldReason::Locked => Verdict::Locked,
+        HoldReason::SpaceOnly => Verdict::SpaceOnly,
+        HoldReason::TakenBack => Verdict::TakenBack,
+        // This host names the launch row's root and nothing else: a root
+        // the desktop refuses, and a connection it knows too little of,
+        // are answers it cannot give, never a yes.
+        HoldReason::BadRoot => return Err("their desktop knows this session under another conversation".to_string()),
+        HoldReason::Unstated => return Err("their desktop was not told this computer's Work screen setting".to_string()),
+    })
+}
+
+/// ePilot's permission as the wire names it.
+fn wire_permission(permission: crate::screen_run::Permission) -> ede_protocol::Permission {
+    use crate::screen_run::Permission;
+    match permission {
+        Permission::ComputerUse => ede_protocol::Permission::ComputerUse,
+        Permission::ScreenMemoryRead => ede_protocol::Permission::ScreenMemoryRead,
+        Permission::VoiceScreenRead => ede_protocol::Permission::VoiceScreenRead,
+    }
 }
 
 /// The compositor's reply to `confirm_screen_run`, as ePilot reads it.
@@ -494,7 +543,8 @@ fn answer_of(said: Result<ede_protocol::prompt::screen_run::Answer, ede_protocol
             Some("withdrawn") => Answer::Revoked,
             Some("unstated") => Answer::Unavailable("this app did not say whether the Work screen is Agent space only".to_string()),
             Some("bad_root") => Answer::Unavailable("Exponential Desktop does not know this session's tree".to_string()),
-            // `not_allowed`, and a reason this build does not know: a no.
+            // `not_allowed`, `not_registrable`, `other_permission`, and a
+            // reason this build does not know: a no.
             _ => Answer::NotAllowed,
         },
         Err(ede_protocol::Error::Unsupported(_)) => Answer::Unavailable(NO_SCREEN_PROMPT.to_string()),
@@ -717,6 +767,28 @@ impl Session {
         let mut root = self.connect_token(self.root_token()?)?;
         let session = SessionId::new(run).map_err(|err| err.to_string())?;
         root.park_session(Some((session, parked))).map(|_| ()).map_err(|err| err.to_string())
+    }
+
+    /// #EXP-2818, the VM check: what the screen-memory read check
+    /// (`screen_run_holds`) answers on `space_run`'s space grant (`Some`) or
+    /// on an anonymous connection (`None`): the refusal's code, or what went
+    /// through.
+    #[cfg(test)]
+    pub(crate) fn vm_holds_refused(&self, space_run: Option<&str>, run: &str, root: &str) -> String {
+        let client = match space_run {
+            Some(space_run) => self.connect_space(space_run, SPACE_TIMING),
+            None => Client::anonymous_at(&self.socket).map_err(|err| self.said(err)),
+        };
+        let mut client = match client {
+            Ok(client) => client,
+            Err(err) => return format!("no connection: {err}"),
+        };
+        let (Ok(session), Ok(root)) = (SessionId::new(run), SessionId::new(root)) else { return "bad ids".to_string() };
+        match client.screen_run_holds(&session, &root, ede_protocol::Permission::ScreenMemoryRead) {
+            Err(ede_protocol::Error::Failed(failure)) => format!("{:?}", failure.code),
+            Err(err) => format!("error: {err}"),
+            Ok(holds) => format!("went through: {holds:?}"),
+        }
     }
 
     fn connect_as(&self, run: Option<&str>) -> Result<Client, String> {

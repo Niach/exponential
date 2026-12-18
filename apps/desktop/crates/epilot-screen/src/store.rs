@@ -175,6 +175,9 @@ pub(crate) struct Store {
     /// What `kept` holds: app + title + WebP of every frame.
     bytes: usize,
     max_bytes: usize,
+    /// #EXP-2818: no frame captured at or before this is kept
+    /// ([`Store::clear`]).
+    floor: Option<i64>,
 }
 
 impl Store {
@@ -184,13 +187,18 @@ impl Store {
 
     /// A store of at most `max_bytes`.
     pub(crate) fn holding(max_bytes: usize) -> Store {
-        Store { kept: VecDeque::new(), bytes: 0, max_bytes }
+        Store { kept: VecDeque::new(), bytes: 0, max_bytes, floor: None }
     }
 
     /// Keep the frame (one per `at` + display: a second replaces the
     /// first). CAP: while the store holds more than `store.maxBytes` the
     /// oldest frame goes; a frame over the cap by itself is not kept.
     pub(crate) fn insert(&mut self, row: &Row, webp: &[u8]) -> Result<(), String> {
+        // Captured before the store was cleared (the encode worker was
+        // still on it): it was forgotten with the rest.
+        if self.floor.is_some_and(|floor| row.at <= floor) {
+            return Ok(());
+        }
         self.remove(|kept| kept.at == row.at && kept.display == row.display);
         let sealed = Sealed::new(&[row.app.as_bytes(), row.title.as_bytes(), webp])?;
         let kept = Kept {
@@ -239,6 +247,14 @@ impl Store {
     #[cfg(test)]
     pub(crate) fn bytes(&self) -> usize {
         self.bytes
+    }
+
+    /// #EXP-2818: forget every frame, and every one captured up to `now`
+    /// that arrives later (reading was withdrawn or never allowed, or the
+    /// Work screen became Agent space only).
+    pub(crate) fn clear(&mut self, now: i64) {
+        self.remove(|_| true);
+        self.floor = Some(self.floor.map_or(now, |floor| floor.max(now)));
     }
 
     /// RETENTION: frames with at < now - `retentionMs` go. Returns how many
