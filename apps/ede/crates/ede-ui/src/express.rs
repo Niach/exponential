@@ -42,6 +42,7 @@ pub const HOST_FUNCTIONS: &[(&str, &[&str])] = &[
     ("ede_account", &["action"]),
     ("ede_alt_tab_select", &["window"]),
     ("ede_chat", &["action", "agentId", "answer", "insert", "key", "messageId", "prompt", "query", "replyId", "sessionId", "step", "text"]),
+    ("ede_clipboard", &["action", "id", "query", "value"]),
     ("ede_close", &["window"]),
     ("ede_close_document", &["name"]),
     ("ede_config", &["diagnostics", "display", "theme"]),
@@ -89,6 +90,7 @@ pub const HOST_FUNCTIONS: &[(&str, &[&str])] = &[
     ("ede_tray_menu", &["id", "service"]),
     ("ede_unpin", &["app"]),
     ("ede_voice", &["action", "item"]),
+    ("ede_widgets", &["action", "id", "index", "kind", "query", "value", "zone"]),
     ("ede_window_menu", &["value"]),
     ("ede_workspace", &["index"]),
 ];

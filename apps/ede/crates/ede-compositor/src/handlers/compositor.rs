@@ -64,7 +64,13 @@ impl CompositorHandler for Ede {
 
         xdg_shell::handle_commit(self, surface);
         layer_shell::handle_commit(self, surface);
+        let resized = resize::finishing(surface);
         resize::handle_commit(&mut self.desk.space, surface);
+        // #EDE-352: a move's or resize's end is told: the shell's space view
+        // follows its window's box.
+        if let Some(window) = resized.then(|| self.window_for_surface(surface)).flatten() {
+            self.window_event(ede_protocol::events::WINDOW_CHANGED, &window);
+        }
     }
 }
 
