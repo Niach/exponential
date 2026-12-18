@@ -248,6 +248,9 @@ pub mod screen_run {
     /// The session's live registration is under another permission: a
     /// run's permission is fixed until its registration ends.
     pub const OTHER_PERMISSION: &str = "other_permission";
+    /// #459: a spoken or voice registration while a declared hearing app
+    /// is not listening (Mute, voice off, a call's end).
+    pub const NOT_LISTENING: &str = "not_listening";
 
     /// [`crate::Request::ConfirmScreenRun`]'s reply.
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -255,7 +258,7 @@ pub mod screen_run {
         pub allowed: bool,
         /// Why not: [`NOT_ALLOWED`], [`WITHDRAWN`], [`LOCKED`],
         /// [`SPACE_ONLY`], [`UNSTATED`], [`TAKEN_BACK`], [`BAD_ROOT`],
-        /// [`NOT_REGISTRABLE`] or [`OTHER_PERMISSION`] (an older compositor
+        /// [`NOT_REGISTRABLE`], [`OTHER_PERMISSION`] or [`NOT_LISTENING`] (an older compositor
         /// may say others).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub reason: Option<String>,

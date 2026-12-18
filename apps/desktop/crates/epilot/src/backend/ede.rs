@@ -519,6 +519,8 @@ pub(crate) fn screen_run_permits(session: &Session, run: &str, root: &str, permi
         // are answers it cannot give, never a yes.
         HoldReason::BadRoot => return Err("their desktop knows this session under another conversation".to_string()),
         HoldReason::Unstated => return Err("their desktop was not told this computer's Work screen setting".to_string()),
+        // #459: the spoken turn is over (the host's own verdict comes with #474); never a yes.
+        HoldReason::NotListening => return Err("the person's Exponential app is not listening".to_string()),
     })
 }
 

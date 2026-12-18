@@ -1681,6 +1681,7 @@ itself, never from the app's word (`screen_use_verdict`, one chain in
 | `bad_root` | no `root` named, or another than the one pinned at the session's first registration (logged); a check without a root is refused, never keyed by the session's own id |
 | `unstated` | this connection has not said whether the Work screen is Agent space only (`set_space_only`): a restart never reads as "off" |
 | `space_only` | the app said its Work screen is Agent space only (`set_space_only {on: true}`) |
+| `not_listening` | a voice registration, or one made for a spoken or ARC turn (`spoken`), while a declared hearing app is not listening (Voice listening, below) |
 | `taken_back` | the person took the screen back (Escape during a hold, the tray's Stop on any row) from the session's tree: its pinned root, every session pinned to it and the session itself. No timer and no op undoes it; the way back ("Allow again", a sealed tray element) and surviving a restart come with the tray row and the grants service, so until then it lasts for the compositor's life |
 
 Else `{allowed: true}`. A run registered under `computerUse` sees and
@@ -1698,6 +1699,26 @@ chat's tree (its lineage root, so also the chats it started), never app-wide.
 What the person reads (tray, Settings, the exposure text): "Stop takes the
 screen back from this chat. Another Exponential chat, including one this chat
 wrote to, can still use the screen until you stop it too."
+Voice listening (#459, `voice_listening {listening}`): the hearing app says
+whether it listens. One state per declared hearing app, in the compositor's
+memory for the login (the app says it again after every reconnect), and ONE
+generation for the login, moved on at every closing event: `false` (Mute,
+voice off or moved, sign-out, a call's end, a call taking the microphone),
+a declaring app's disconnect (it stays not listening until it says so again)
+and the lock. No hearing app declared = listening. While any declared app is
+not listening, a `voiceScreenRead` hold check carries no generation
+(`listening` absent) and a voice or spoken registration is refused
+`not_listening`; a closing event ends every voice registration and every
+spoken one at once, with held input let go in the same call. The host
+records the generation at a spoken turn's first check and ends the turn on
+any other: `true` never reopens a running turn. `true` only from the signed
+app (examined, checked again; a process never examined is refused); `false`
+from any process outside an agent space, so Mute never fails. Muting this
+desktop's app also stops turns heard on a phone that would see or act on
+THIS desktop; a call's end closes every running spoken turn here; a turn
+hosted on another machine is not reached. Exposure: "A program running as
+you outside an agent space can start the Exponential app under its control
+and speak for it to the desktop."
 Both are registrations alike: a tray row with Stop, and Stop, Escape, the
 lock and Agent space only end them the same way. `set_space_only {on}` (root-grant holders; not
 stored, the app says it on the registering connection first and at every

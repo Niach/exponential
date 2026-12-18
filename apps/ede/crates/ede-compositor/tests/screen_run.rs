@@ -463,7 +463,7 @@ fn the_root_is_pinned_and_required() {
     assert!(under(&mut cu, "child", "r1", "chat").allowed);
     assert_eq!(under(&mut cu, "child", "r2", "other"), Answer::no("bad_root"), "another root than the pin");
     assert!(allows(&h, "child", "r1"), "the refused registration changed nothing");
-    let none = cu.call(Request::ConfirmScreenRun { session: s("lone"), run: r("r1"), root: None, summary: String::new(), continues: None, permission: None }).unwrap();
+    let none = cu.call(Request::ConfirmScreenRun { session: s("lone"), run: r("r1"), root: None, summary: String::new(), continues: None, permission: None, spoken: false }).unwrap();
     assert_eq!(serde_json::from_value::<Answer>(none).unwrap(), Answer::no("bad_root"), "a registration names its root");
     let conn = h.with(|ede| ede.newest_conn_id());
     assert_eq!(h.with(move |ede| ede.screen_use_verdict(conn, &s("lone"), None, ede_compositor::consent::Permission::ScreenMemoryRead)), Err("bad_root"), "a read without a root: fail closed");
@@ -547,6 +547,11 @@ fn a_voice_run_only_sees() {
     assert_eq!(code(h.ipc_with(sees.token.clone()).unwrap().open_channel(Some(s("call")), vec![Capability::Ui], None)), Some(ErrorCode::Forbidden), "nor a channel wider than capture");
 
     for request in requests(&window) {
+        // Voice listening is by the process, not the grant (and a declaring
+        // connection's end is a closing event): its own tests below.
+        if matches!(request, Request::VoiceListening { .. }) {
+            continue;
+        }
         let (voice, unregistered) = (outcome(h.ipc_with(sees.token.clone()).unwrap().call(request.clone())), outcome(h.ipc_with(plain.token.clone()).unwrap().call(request.clone())));
         match &request {
             Request::Capture { target: CaptureTarget::Output { .. } | CaptureTarget::Window { .. }, .. } => {
@@ -560,4 +565,126 @@ fn a_voice_run_only_sees() {
     let _ = h.ipc().park_session(Some((s("call"), true)));
     assert!(!h.with(|ede| ede.screen_run.sees(&s("call"), Some(&r("r1")))) && !alive(&h, &sees.token));
     drop(notes);
+}
+
+/// #459 (Voice listening): a spoken turn's registration of root `chat`.
+fn spoken(cu: &mut Client, session: &str, run: &str, permission: Permission) -> Answer {
+    cu.confirm_screen_run_spoken(s(session), r(run), s("chat"), permission, true).unwrap()
+}
+
+fn generation(h: &Harness) -> Option<u64> {
+    h.with(|ede| ede.screen_run.listening())
+}
+
+/// No hearing app declared: listening. A `false` ends, at once and with
+/// held input let go, every voice run and every spoken Computer use run;
+/// a plain run stays. A later `true` reopens nothing already running: the
+/// generation moved on.
+#[test]
+fn voice_listening_false_ends_spoken_runs_at_once() {
+    const KEY_A: u32 = 30;
+    let h = harness();
+    let mut cu = app(&h);
+    let start = generation(&h).expect("no hearing app declared: listening");
+    assert!(spoken(&mut cu, "said", "r1", Permission::ComputerUse).allowed);
+    assert!(spoken(&mut cu, "call", "r1", Permission::VoiceScreenRead).allowed);
+    assert!(register(&mut cu, "typed", "r1").allowed);
+    let hands = mint(&mut cu, "said", Some("r1"), vec![Capability::InputPerson]).unwrap();
+    let mut run = h.ipc_with(hands.token.clone()).unwrap();
+    run.hold_input().unwrap();
+    run.input(InputEvent::Key { key: KEY_A, pressed: true }).unwrap();
+    assert_eq!(h.with(|ede| pressed(ede)), vec![KEY_A]);
+
+    let mut hearing = h.ipc();
+    let after = hearing.voice_listening(false).unwrap();
+    assert!(after > start, "a closing event moves the generation on");
+    assert_eq!(h.with(|ede| (pressed(ede), ede.desk.hold.holders.len())), (vec![], 0), "the spoken run's key is up and its hold over");
+    assert!(!allows(&h, "said", "r1") && !h.with(|ede| ede.screen_run.sees(&s("call"), Some(&r("r1")))), "both spoken registrations ended");
+    assert!(allows(&h, "typed", "r1"), "a typed turn's run stays");
+    assert!(!alive(&h, &hands.token));
+
+    // This app is the signed one here (the harness's process): its own
+    // `false` declared it, so it is not listening until it says so.
+    assert_eq!(generation(&h), None);
+    let refused = spoken(&mut cu, "said", "r2", Permission::ComputerUse);
+    assert_eq!((refused.allowed, refused.reason.as_deref()), (false, Some("not_listening")));
+    assert_eq!(cu.confirm_screen_run_as(s("call"), r("r2"), s("chat"), Permission::VoiceScreenRead).unwrap().reason.as_deref(), Some("not_listening"), "a voice run is spoken by its nature");
+    assert!(register(&mut cu, "typed2", "r1").allowed, "a typed turn is not the hearing app's");
+    // `true` before any call: listening again, at a generation no running turn recorded.
+    let again = hearing.voice_listening(true).unwrap();
+    assert_eq!(generation(&h), Some(again));
+    assert_ne!(again, start, "false then true never reopens a turn that recorded the old generation");
+}
+
+/// The hearing app's connection ends: not listening (never toward
+/// listening) until the app says so again; the lock: the same.
+#[test]
+fn a_gone_app_and_the_lock_are_not_listening() {
+    let h = harness();
+    let mut cu = app(&h);
+    let mut hearing = h.ipc();
+    let start = hearing.voice_listening(true).unwrap();
+    assert!(spoken(&mut cu, "call", "r1", Permission::VoiceScreenRead).allowed);
+    drop(hearing);
+    wait("the app's end is a closing event", || generation(&h).is_none());
+    assert!(!h.with(|ede| ede.screen_run.sees(&s("call"), Some(&r("r1")))));
+    let mut back = h.ipc();
+    let now = back.voice_listening(true).unwrap();
+    assert!(now > start && generation(&h) == Some(now), "the app says it again after its reconnect");
+
+    let mut locker = Session::connect(h.connect());
+    let _lock = locker.lock();
+    assert!(h.with(|ede| ede.is_locked()));
+    assert_eq!(generation(&h), None, "the lock: not listening until the app says so");
+}
+
+/// Two hearing apps (an update): one not listening = not listening.
+#[test]
+fn two_apps_one_muted_is_not_listening() {
+    let h = harness();
+    let _cu = app(&h);
+    let (mut one, mut two) = (h.ipc(), h.ipc());
+    one.voice_listening(true).unwrap();
+    two.voice_listening(true).unwrap();
+    assert!(generation(&h).is_some());
+    two.voice_listening(false).unwrap();
+    assert_eq!(generation(&h), None);
+    one.voice_listening(true).unwrap();
+    assert_eq!(generation(&h), None, "the other one still is not");
+}
+
+/// Who may say it: `true` never from a process the compositor did not
+/// examine as the signed app; `false` from any process outside a space.
+#[test]
+fn only_the_signed_app_says_it_listens() {
+    let h = harness();
+    let mut other = h.ipc();
+    assert_eq!(code(other.voice_listening(true)), Some(ErrorCode::Forbidden), "an unexamined peer's true");
+    let start = generation(&h).unwrap();
+    assert!(other.voice_listening(false).unwrap() > start, "anyone outside a space may close");
+    assert!(generation(&h).is_some(), "but only a declared hearing app stays not listening");
+}
+
+/// The app says its state again every few seconds on the same connection:
+/// the same state is no event (no generation, nothing ended); `false` then
+/// `true` (a call's end) is one.
+#[test]
+fn the_same_state_again_is_no_event() {
+    let h = harness();
+    let mut cu = app(&h);
+    let mut hearing = h.ipc();
+    let on = hearing.voice_listening(true).unwrap();
+    assert_eq!(hearing.voice_listening(true).unwrap(), on);
+    let off = hearing.voice_listening(false).unwrap();
+    assert_eq!(hearing.voice_listening(false).unwrap(), off, "muted again: nothing new");
+    let back = hearing.voice_listening(true).unwrap();
+    assert!(spoken(&mut cu, "call", "r1", Permission::VoiceScreenRead).allowed);
+    assert_eq!(hearing.voice_listening(true).unwrap(), back);
+    assert!(h.with(|ede| ede.screen_run.sees(&s("call"), Some(&r("r1")))), "a restated true ends nothing");
+    // A call's end: false then true, one event, listening after it.
+    let ended = hearing.voice_listening(false).unwrap();
+    assert_eq!(ended, back + 1);
+    assert_eq!(hearing.voice_listening(true).unwrap(), ended);
+    assert!(!h.with(|ede| ede.screen_run.sees(&s("call"), Some(&r("r1")))));
+    assert_eq!(generation(&h), Some(ended));
 }

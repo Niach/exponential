@@ -402,6 +402,13 @@ pub enum Request {
         continues: Option<RunId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         permission: Option<Permission>,
+        /// #459 (Voice listening): made FOR a spoken or ARC turn, under
+        /// either permission. While a hearing app is not listening such a
+        /// registration is refused (`not_listening`), and a closing event
+        /// ([`Request::VoiceListening`] `false`, the app's disconnect, the
+        /// lock) ends it at once.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        spoken: bool,
     },
     /// #EXP-2804: the run is over: session `session`'s registration ends
     /// and its per-run grants with it. `run` and `keep` are read and
@@ -422,6 +429,22 @@ pub enum Request {
     /// holders.
     SetSpaceOnly {
         on: bool,
+    },
+    /// #459 (Voice listening): whether the asking hearing app (the identity
+    /// the compositor examined) listens now. Answers
+    /// [`VoiceListeningReply`]. One state per declared hearing app; ONE
+    /// generation per login, bumped at every closing event: `false` (Mute,
+    /// voice off or moved, sign-out, a call's end, a call taking the
+    /// microphone), the declaring app's disconnect and the lock. No app
+    /// declared = listening. While any declared app is not listening, a
+    /// `voiceScreenRead` hold check and a spoken registration answer
+    /// `not_listening`; a closing event ends every `voiceScreenRead` and
+    /// every spoken registration at once. `true` only from the signed app
+    /// (examined, rechecked); `false` from any client outside an agent
+    /// space. Kept in the compositor's memory: the app says it again after
+    /// every reconnect.
+    VoiceListening {
+        listening: bool,
     },
     /// #EDE-316 (review S5): on the open secret prompt's own channel only,
     /// what the compositor knows of agent space `space` a fill would type
@@ -775,6 +798,20 @@ pub const CAPTURER: &str = "capturer";
 pub struct RunHolds {
     pub allowed: bool,
     pub reason: HoldReason,
+    /// #459 (Voice listening), for `voiceScreenRead` only: the login's
+    /// listening generation while every declared hearing app listens (or
+    /// none declared); absent when one does not (`reason` =
+    /// `not_listening`) and from an older desktop. A host latches its
+    /// spoken turn over on any other generation than its first check's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listening: Option<u64>,
+}
+
+/// #459: the [`Request::VoiceListening`] reply: the login's listening
+/// generation after the call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VoiceListeningReply {
+    pub generation: u64,
 }
 
 /// Why [`RunHolds::allowed`] is what it is.
@@ -796,6 +833,9 @@ pub enum HoldReason {
     BadRoot,
     /// The connection has not stated its space-only setting.
     Unstated,
+    /// #459: a declared hearing app is not listening (Mute, voice off, a
+    /// call's end): the spoken turn is over, the permission still holds.
+    NotListening,
 }
 
 /// #EDE-327: event `permissions_changed` to an app's own connections (the
@@ -1091,6 +1131,8 @@ impl Request {
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => None,
             // #EXP-2804: by the grant held (the arms check).
             Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::SetSpaceOnly { .. } => None,
+            // #459: by the connection's examined app or its place (the arm checks).
+            Request::VoiceListening { .. } => None,
             Request::FocusWindow { .. } | Request::CloseWindow { .. } | Request::MoveWindow { .. } | Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::WindowAction { .. } | Request::SetKeyboardLayout { .. } | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => Some(Capability::Ui),
             Request::SetOutput { .. } => Some(Capability::System),
             Request::Capture { .. } | Request::PickRegion { .. } => Some(Capability::Capture),
@@ -1115,7 +1157,7 @@ impl Request {
 
     /// #EDE-172: may an anonymous connection (a hello without a token on
     /// the socket: it holds no grant) ask this? An allowlist with no
-    /// wildcard arm: the outputs' sizes and whether a space is ready.
+    /// wildcard arm: the outputs' sizes, whether a space is ready, and (#459) a hearing app saying whether it listens (the arm checks its peer).
     /// Everything else is refused.
     pub fn anonymous(&self) -> bool {
         match self {
@@ -1128,6 +1170,8 @@ impl Request {
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => false,
             Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::SetSpaceOnly { .. } => false,
+            // #459: the hearing app holds no grant (M6); the arm checks its peer.
+            Request::VoiceListening { .. } => true,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
             Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy | Request::SpaceAccessibility => false,
             Request::ScreenPermission { .. } | Request::ScreenRunHolds { .. } => false,
@@ -1156,6 +1200,8 @@ impl Request {
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => false,
             Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::SetSpaceOnly { .. } => false,
+            // #459: whether the person's hearing app listens, never a space's say.
+            Request::VoiceListening { .. } => false,
             // #EDE-266: the person's hand on a space, never the space's own.
             Request::ControlSpace { .. } | Request::ParkSession { .. } => false,
             // #EDE-327: the person's screen permission, never a space's.
@@ -1987,9 +2033,21 @@ impl Client {
     /// [`Client::confirm_screen_run`] under `permission` (a spoken turn's
     /// [`Permission::VoiceScreenRead`]: it only sees).
     pub fn confirm_screen_run_as(&mut self, session: SessionId, run: RunId, root: SessionId, permission: Permission) -> Result<prompt::screen_run::Answer, Error> {
+        self.confirm_screen_run_spoken(session, run, root, permission, false)
+    }
+
+    /// #459 ([`Request::ConfirmScreenRun`] `spoken`): a registration made
+    /// for a spoken or ARC turn (`spoken`), which Voice listening ends.
+    pub fn confirm_screen_run_spoken(&mut self, session: SessionId, run: RunId, root: SessionId, permission: Permission, spoken: bool) -> Result<prompt::screen_run::Answer, Error> {
         let permission = (permission != Permission::ComputerUse).then_some(permission);
-        let reply = self.call(Request::ConfirmScreenRun { session, run, root: Some(root), summary: String::new(), continues: None, permission });
+        let reply = self.call(Request::ConfirmScreenRun { session, run, root: Some(root), summary: String::new(), continues: None, permission, spoken });
         serde_json::from_value(reply?).map_err(|e| Error::Protocol(e.to_string()))
+    }
+
+    /// #459 ([`Request::VoiceListening`]): the login's listening generation
+    /// after the call. An older compositor answers [`Error::Unsupported`].
+    pub fn voice_listening(&mut self, listening: bool) -> Result<u64, Error> {
+        self.call_as::<VoiceListeningReply>(Request::VoiceListening { listening }).map(|r| r.generation)
     }
 
     /// #EXP-2804 ([`Request::EndScreenRun`]).
@@ -2999,9 +3057,10 @@ mod tests {
             (Request::TakeSealedRequest, false),
             (Request::SealedArmed, false),
             (Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: None }, false),
-            (Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), root: None, summary: "s".into(), continues: None, permission: None }, false),
+            (Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), root: None, summary: "s".into(), continues: None, permission: None, spoken: false }, false),
             (Request::EndScreenRun { session: SessionId::new("run").unwrap(), run: None, keep: false }, false),
             (Request::SetSpaceOnly { on: true }, false),
+            (Request::VoiceListening { listening: false }, false),
             (Request::SecretFillTarget { space: 1 }, false),
         ];
         let mut seen = std::collections::BTreeSet::new();
@@ -3009,7 +3068,7 @@ mod tests {
             assert_eq!(request.in_space(), *allowed, "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 63, "one row per variant at least");
+        assert_eq!(seen.len(), 64, "one row per variant at least");
         // The new ops name `space`, or `system` where the person's side may ask.
         assert_eq!(Request::CreateSpace { width: 1, height: 1 }.capability(), Some(Capability::Space));
         assert_eq!(Request::Launch { argv: vec![], env: Default::default(), cwd: None }.capability(), Some(Capability::Space));
@@ -3092,6 +3151,7 @@ mod tests {
             Request::ConfirmScreenRun { .. } => "confirm_screen_run",
             Request::EndScreenRun { .. } => "end_screen_run",
             Request::SetSpaceOnly { .. } => "set_space_only",
+            Request::VoiceListening { .. } => "voice_listening",
             Request::SecretFillTarget { .. } => "secret_fill_target",
         }
     }
@@ -3235,14 +3295,16 @@ mod tests {
             (Request::HelperHello, serde_json::json!({"id": 1, "op": "helper_hello"})),
             (Request::SealedArmed, serde_json::json!({"id": 1, "op": "sealed_armed"})),
             (Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: Some("t".into()) }, serde_json::json!({"id": 1, "op": "launch_entry", "entry": "/usr/share/applications/a.desktop", "token": "t"})),
-            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-7").unwrap(), root: None, summary: "Book a table".into(), continues: None, permission: None }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-7", "summary": "Book a table"})),
-            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-9").unwrap(), root: Some(SessionId::new("chat-1").unwrap()), summary: String::new(), continues: None, permission: None }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-9", "root": "chat-1", "summary": ""})),
-            (Request::ConfirmScreenRun { session: SessionId::new("call-1").unwrap(), run: RunId::new("turn-2").unwrap(), root: Some(SessionId::new("chat-1").unwrap()), summary: String::new(), continues: None, permission: Some(Permission::VoiceScreenRead) }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "call-1", "run": "turn-2", "root": "chat-1", "summary": "", "permission": "voiceScreenRead"})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-7").unwrap(), root: None, summary: "Book a table".into(), continues: None, permission: None, spoken: false }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-7", "summary": "Book a table"})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-9").unwrap(), root: Some(SessionId::new("chat-1").unwrap()), summary: String::new(), continues: None, permission: None, spoken: false }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-9", "root": "chat-1", "summary": ""})),
+            (Request::ConfirmScreenRun { session: SessionId::new("call-1").unwrap(), run: RunId::new("turn-2").unwrap(), root: Some(SessionId::new("chat-1").unwrap()), summary: String::new(), continues: None, permission: Some(Permission::VoiceScreenRead), spoken: false }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "call-1", "run": "turn-2", "root": "chat-1", "summary": "", "permission": "voiceScreenRead"})),
             (Request::EndScreenRun { session: SessionId::new("run-1").unwrap(), run: None, keep: false }, serde_json::json!({"id": 1, "op": "end_screen_run", "session": "run-1"})),
             (Request::EndScreenRun { session: SessionId::new("run-1").unwrap(), run: Some(RunId::new("turn-7").unwrap()), keep: true }, serde_json::json!({"id": 1, "op": "end_screen_run", "session": "run-1", "run": "turn-7", "keep": true})),
-            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-8").unwrap(), root: None, summary: "Book a table".into(), continues: Some(RunId::new("turn-7").unwrap()), permission: None }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-8", "summary": "Book a table", "continues": "turn-7"})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-8").unwrap(), root: None, summary: "Book a table".into(), continues: Some(RunId::new("turn-7").unwrap()), permission: None, spoken: false }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-8", "summary": "Book a table", "continues": "turn-7"})),
             (Request::SetSpaceOnly { on: true }, serde_json::json!({"id": 1, "op": "set_space_only", "on": true})),
             (Request::SetSpaceOnly { on: false }, serde_json::json!({"id": 1, "op": "set_space_only", "on": false})),
+            (Request::VoiceListening { listening: false }, serde_json::json!({"id": 1, "op": "voice_listening", "listening": false})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-3").unwrap(), root: Some(SessionId::new("chat-1").unwrap()), summary: String::new(), continues: None, permission: None, spoken: true }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-3", "root": "chat-1", "summary": "", "spoken": true})),
         ] {
             let call = Call { id: 1, request };
             assert_eq!(serde_json::to_value(&call).unwrap(), json);
@@ -3337,7 +3399,8 @@ mod tests {
         let w = || WindowId::new("w1").unwrap();
         let space = || SpaceId::new("space-1").unwrap();
         let token = || Token::new("0".repeat(64)).unwrap();
-        let allowed = [Request::Hello { version: 1, token: None, runs_on: None }, Request::ListOutputs, Request::SpaceReadiness];
+        // #459: the hearing app holds no grant; the arm checks its peer.
+        let allowed = [Request::Hello { version: 1, token: None, runs_on: None }, Request::ListOutputs, Request::SpaceReadiness, Request::VoiceListening { listening: false }];
         let refused = [
             Request::ListWindows,
             Request::FocusWindow { window: w() },
@@ -3376,7 +3439,7 @@ mod tests {
             Request::TakeSealedRequest,
             Request::SealedArmed,
             Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: None },
-            Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), root: None, summary: "s".into(), continues: None, permission: None },
+            Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), root: None, summary: "s".into(), continues: None, permission: None, spoken: false },
             Request::EndScreenRun { session: SessionId::new("run").unwrap(), run: None, keep: false },
             Request::SetSpaceOnly { on: true },
             Request::SecretFillTarget { space: 1 },
@@ -3409,7 +3472,7 @@ mod tests {
             assert!(!request.anonymous(), "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 63, "every op has a row");
+        assert_eq!(seen.len(), 64, "every op has a row");
     }
 
     /// #EDE-172: only a socket is taken as the inherited control connection.
