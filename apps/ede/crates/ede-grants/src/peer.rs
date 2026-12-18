@@ -342,15 +342,16 @@ pub fn anonymous_code(maps: &str) -> (usize, u64) {
 /// into or map into a non-dumpable AT_SECURE process whose every
 /// file-backed code is root's, and the compositor turns Mesa's disk cache
 /// (code the person could write) off. It passes (outside the set) only
-/// private and not writable, and only while a root `libLLVM*` is mapped
-/// executable (the JIT this service sees, never what the compositor says);
+/// private and not writable, and only while a root `libLLVM*`,
+/// `libgallium*`, `*_dri.so` or swrast is mapped executable (the JIT or
+/// Mesa this service sees, never what the compositor says);
 /// a memfd, `[stack]`, `[heap]` or any other named or file mapping does
 /// not. Returns the set.
 pub fn exec_maps(maps: &str, recorded: Option<&[(String, u64)]>, root_file: impl Fn(&Path) -> Result<(), String>) -> Result<Vec<(String, u64)>, String> {
     let mut set = Vec::new();
     let jit = maps.lines().any(|line| {
         let fields: Vec<&str> = line.split_whitespace().collect();
-        fields.get(1).is_some_and(|p| p.contains('x')) && fields.get(5).and_then(|p| Path::new(p).file_name()).and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("libLLVM"))
+        fields.get(1).is_some_and(|p| p.contains('x')) && fields.get(5).and_then(|p| Path::new(p).file_name()).and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("libLLVM") || n.starts_with("libgallium") || n.ends_with("_dri.so") || n.contains("swrast"))
     });
     for line in maps.lines() {
         let fields: Vec<&str> = line.splitn(6, char::is_whitespace).collect();
@@ -369,7 +370,7 @@ pub fn exec_maps(maps: &str, recorded: Option<&[(String, u64)]>, root_file: impl
                     return Err("it runs code from shared anonymous memory".into());
                 }
                 if !jit {
-                    return Err("it runs code from anonymous memory with no JIT (libLLVM) loaded".into());
+                    return Err("it runs code from anonymous memory with no Mesa or LLVM loaded".into());
                 }
                 continue;
             }
