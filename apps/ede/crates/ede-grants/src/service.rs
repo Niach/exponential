@@ -51,8 +51,8 @@ impl Service {
             }
             Request::Deny { app, permission } => set(app, permission, State::Denied, None, None),
             Request::Withdraw { app, permission } => set(app, permission, State::Withdrawn, None, None),
-            Request::Hold { root, permission } => holds::set(&self.holds, self.owner, peer.uid, &peer.login, &root, permission, true).map(|()| None),
-            Request::ReleaseHold { root, permission } => holds::set(&self.holds, self.owner, peer.uid, &peer.login, &root, permission, false).map(|()| None),
+            Request::Hold { scope, permission } => holds::set(&self.holds, self.owner, peer.uid, &peer.login, &scope, permission, true).map(|()| None),
+            Request::ReleaseHold { scope, permission } => holds::set(&self.holds, self.owner, peer.uid, &peer.login, &scope, permission, false).map(|()| None),
             Request::Holds {} => {
                 holds::sweep(&self.holds, self.owner, holds::login_alive);
                 holds::list(&self.holds, self.owner, peer.uid, &peer.login).map(Some)
@@ -126,14 +126,14 @@ mod tests {
         let dir = Dir::new();
         let s = service(&dir, compositor());
         let peer = compositor().unwrap();
-        let root = crate::Root::new("tree-a").unwrap();
-        s.handle(&peer, Request::Hold { root: root.clone(), permission: Permission::ScreenMemoryRead }).unwrap();
+        let root = holds::Scope::Root(crate::Root::new("tree-a").unwrap());
+        s.handle(&peer, Request::Hold { scope: root.clone(), permission: Permission::ScreenMemoryRead }).unwrap();
         let other = Peer { login: "c9".into(), ..peer.clone() };
         assert_eq!(s.handle(&other, Request::Holds {}).unwrap(), Some(vec![]), "another login sees none");
         // The test's login is no logind session: the sweep at `holds` takes it.
         let held = holds::list(&s.holds, me(), 1000, "c2").unwrap();
         assert_eq!(held.len(), 1);
-        s.handle(&peer, Request::ReleaseHold { root, permission: Permission::ScreenMemoryRead }).unwrap();
+        s.handle(&peer, Request::ReleaseHold { scope: root, permission: Permission::ScreenMemoryRead }).unwrap();
         assert!(holds::list(&s.holds, me(), 1000, "c2").unwrap().is_empty());
     }
 }

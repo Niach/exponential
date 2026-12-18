@@ -4,7 +4,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{holds::Hold, App, Permission, Root};
+use crate::{
+    holds::{Hold, Scope},
+    App, Permission,
+};
 
 /// A request is never longer.
 pub const MAX_LINE: usize = 4096;
@@ -35,10 +38,10 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         floor: Option<String>,
     },
-    /// A Stop: `permission` held for the tree `root` in this login.
-    Hold { root: Root, permission: Permission },
-    /// The person allowed it again in the tray (Tier A).
-    ReleaseHold { root: Root, permission: Permission },
+    /// A Stop: `permission` held for `scope` in this login.
+    Hold { scope: Scope, permission: Permission },
+    /// The person allowed it again (the sealed button).
+    ReleaseHold { scope: Scope, permission: Permission },
     /// Every hold of this login.
     Holds {},
 }
@@ -86,8 +89,9 @@ mod tests {
             r#"{"op":"deny","app":"exponential-app","permission":"screenMemoryRead"}"#,
             r#"{"op":"withdraw","app":"exponential-cli","permission":"voiceScreenRead"}"#,
             r#"{"op":"restore","app":"exponential-cli","permission":"computerUse"}"#,
-            r#"{"op":"hold","root":"tree-a","permission":"screenMemoryRead"}"#,
-            r#"{"op":"release_hold","root":"tree-a","permission":"screenMemoryRead"}"#,
+            r#"{"op":"hold","scope":{"root":"tree-a"},"permission":"screenMemoryRead"}"#,
+            r#"{"op":"hold","scope":{"app":"exponential-cli"},"permission":"computerUse"}"#,
+            r#"{"op":"release_hold","scope":{"app":"exponential-app"},"permission":"screenMemoryRead"}"#,
             r#"{"op":"holds"}"#,
         ] {
             assert!(Request::parse(ok).is_ok(), "{ok}");
@@ -97,7 +101,9 @@ mod tests {
             r#"{"op":"grant","app":"exponential-cli","permission":"everything"}"#,
             r#"{"op":"grant","app":"exponential-cli","permission":"computerUse","uid":0}"#,
             r#"{"op":"read","path":"/etc/shadow"}"#,
-            r#"{"op":"hold","root":"../x","permission":"computerUse"}"#,
+            r#"{"op":"hold","scope":{"root":"../x"},"permission":"computerUse"}"#,
+            r#"{"op":"hold","scope":{"app":"exponential-cli","root":"tree-a"},"permission":"computerUse"}"#,
+            r#"{"op":"hold","scope":{"app":"evil"},"permission":"computerUse"}"#,
             r#"{"op":"holds","login":"c2"}"#,
             "not json",
         ] {

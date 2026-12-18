@@ -1,6 +1,8 @@
-//! The holds: a Stop on a reader or a run, per login and per root session
-//! (the whole tree), kept until the person allows again (#EDE-340, v4.1
-//! item 6). `<dir>/<uid>/<login>`: one JSON [`Holds`] per logind session,
+//! The holds: a Stop, per login, kept until the person allows again
+//! (#EDE-340, v4.1 item 6). What a hold covers is its [`Scope`]: an app
+//! identity (every session of that app on this device) or a root id the
+//! compositor pinned (pending the Assistant's decision between the two;
+//! the format carries both). `<dir>/<uid>/<login>`: one JSON [`Holds`] per logind session,
 //! root's, under `/run`, so a hold outlives the app's connection and a
 //! compositor restart and goes with the login ([`sweep`]).
 
@@ -8,7 +10,7 @@ use std::{ffi::CString, os::fd::AsRawFd, path::Path};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{store, Permission, Root};
+use crate::{store, App, Permission, Root};
 
 pub const VERSION: u32 = 1;
 /// At most this many holds per login.
@@ -21,11 +23,22 @@ pub struct Holds {
     pub holds: Vec<Hold>,
 }
 
-/// One hold: `permission` is held for every session of the tree `root`.
+/// What one hold covers: `{"app": "<app id>"}` or `{"root": "<root id>"}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Scope {
+    /// Every session of the app on this device.
+    App(App),
+    /// What the compositor pinned as one root (never assumed to be a
+    /// session tree's root).
+    Root(Root),
+}
+
+/// One hold: `permission` is held for `scope`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Hold {
-    pub root: Root,
+    pub scope: Scope,
     pub permission: Permission,
     /// When (Unix seconds).
     pub at: u64,
@@ -64,9 +77,9 @@ pub fn list(dir: &Path, owner: u32, uid: u32, login: &str) -> Result<Vec<Hold>, 
     Ok(holds.holds)
 }
 
-/// Holds (`held` true) or releases `permission` for tree `root` in `uid`'s
+/// Holds (`held` true) or releases `permission` for `scope` in `uid`'s
 /// login `login`.
-pub fn set(dir: &Path, owner: u32, uid: u32, login: &str, root: &Root, permission: Permission, held: bool) -> Result<(), String> {
+pub fn set(dir: &Path, owner: u32, uid: u32, login: &str, scope: &Scope, permission: Permission, held: bool) -> Result<(), String> {
     let mut holds = list(dir, owner, uid, login)?;
     let fd = user_dir(dir, owner, uid)?;
     // Safety: our open directory; the per-user lock.
@@ -75,12 +88,12 @@ pub fn set(dir: &Path, owner: u32, uid: u32, login: &str, root: &Root, permissio
     }
     // Read again under the lock (another request may have written).
     holds = store::read_named::<Holds>(&fd, owner, login)?.map_or(holds, |h| h.holds);
-    holds.retain(|h| !(&h.root == root && h.permission == permission));
+    holds.retain(|h| !(&h.scope == scope && h.permission == permission));
     if held {
         if holds.len() >= MAX_HOLDS {
             return Err("too many holds".into());
         }
-        holds.push(Hold { root: root.clone(), permission, at: store::now() });
+        holds.push(Hold { scope: scope.clone(), permission, at: store::now() });
     }
     store::write_named(&fd, login, &Holds { version: VERSION, holds })
 }
@@ -115,8 +128,8 @@ mod tests {
     use super::*;
     use crate::store::tests::{me, Dir};
 
-    fn root(id: &str) -> Root {
-        Root::new(id).unwrap()
+    fn root(id: &str) -> Scope {
+        Scope::Root(Root::new(id).unwrap())
     }
 
     #[test]
@@ -127,7 +140,11 @@ mod tests {
         set(dir.path(), me(), 1000, "c2", &root("tree-a"), Permission::VoiceScreenRead, true).unwrap();
         set(dir.path(), me(), 1000, "c2", &root("tree-a"), Permission::ScreenMemoryRead, true).unwrap();
         let held = list(dir.path(), me(), 1000, "c2").unwrap();
-        assert_eq!(held.len(), 2, "one hold per root and permission: {held:?}");
+        assert_eq!(held.len(), 2, "one hold per scope and permission: {held:?}");
+        let cli = Scope::App(App::new(App::CLI).unwrap());
+        set(dir.path(), me(), 1000, "c2", &cli, Permission::ScreenMemoryRead, true).unwrap();
+        assert_eq!(list(dir.path(), me(), 1000, "c2").unwrap().len(), 3, "an app's hold beside a root's");
+        set(dir.path(), me(), 1000, "c2", &cli, Permission::ScreenMemoryRead, false).unwrap();
         assert!(list(dir.path(), me(), 1000, "c3").unwrap().is_empty(), "another login's");
         assert!(list(dir.path(), me(), 1001, "c2").unwrap().is_empty(), "another person's");
         set(dir.path(), me(), 1000, "c2", &root("tree-a"), Permission::ScreenMemoryRead, false).unwrap();

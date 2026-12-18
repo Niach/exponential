@@ -11,8 +11,8 @@
 //!   ([`State`]), the signing key's id and release floor it was given
 //!   under, and when. The compositor reads it directly and watches its
 //!   directory (M8); only this service writes it.
-//! - **The holds** ([`holds`]): a reader's or a run's Stop, per login and
-//!   per root session, under `/run/exponential-grants/holds/<uid>/<login>`:
+//! - **The holds** ([`holds`]): a Stop, per login, for an app identity or
+//!   a pinned root, under `/run/exponential-grants/holds/<uid>/<login>`:
 //!   they outlive the app's connection and a compositor restart, and go
 //!   with the login.
 //! - **The verbs** ([`wire`]): `grant`, `deny`, `withdraw`, `restore`
