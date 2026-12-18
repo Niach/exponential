@@ -76,6 +76,8 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::ClipboardSet { items: vec![], sensitive: false, transient: false },
         Request::ClipboardTaken { serial: 1 },
         Request::ClipboardText,
+        Request::ClipboardHistory { space: None },
+        Request::ClipboardClear { space: None },
         Request::LaunchToken,
         Request::CreateSpace { width: 640, height: 480 },
         Request::DestroySpace { space: space() },
@@ -109,7 +111,7 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::SecretFillTarget { space: 1 },
     ];
     let ops: std::collections::HashSet<std::mem::Discriminant<Request>> = all.iter().map(every).collect();
-    assert_eq!(ops.len(), 65, "one request per op at least");
+    assert_eq!(ops.len(), 67, "one request per op at least");
     all
 }
 
@@ -122,6 +124,7 @@ fn every(request: &Request) -> std::mem::Discriminant<Request> {
         Request::UnbindShortcuts { .. } | Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText => {}
         Request::LaunchToken | Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ScreenPermission { .. } | Request::ScreenRunHolds { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::SpaceBusy | Request::SpaceAccessibility => {}
         Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello | Request::PickRegion { .. } => {}
+        Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => {}
         Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => {}
         Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::SetSpaceOnly { .. } | Request::VoiceListening { .. } | Request::ListScreenRuns | Request::TakeBackScreen { .. } => {}

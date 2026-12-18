@@ -28,6 +28,8 @@ cp "$here/repo/exponential.asc" "$top/repo/etc/pki/rpm-gpg/RPM-GPG-KEY-exponenti
 # Files, plus the directories that are ours alone.
 files() { (cd "$1" && find . -mindepth 1 -type d -path '*exponential*' | sed 's|^\.|%dir |' | sort
   find . -mindepth 1 \( -type f -o -type l \) | sed 's|^\.||' | sort | while read -r f; do
+    # #EDE-315: a systemd unit name's `\x2d` is a literal backslash, which %files reads as an escape.
+    f=$(printf '%s' "$f" | sed 's/\\/\\\\/g')
     case "$f" in /etc/pam.d/*) echo "%config(noreplace) $f" ;; /usr/bin/exponential-sealed) echo "%attr(0711,root,root) $f" ;; *) echo "$f" ;; esac
   done); }
 files "$top/root" > "$top/desktop.files"
