@@ -781,7 +781,7 @@ mod tests {
 
     #[test]
     fn an_unsigned_or_unknown_kind_package_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_home::tempdir().unwrap();
         let rt = Runtime::new(dir.path().to_path_buf(), PortRegistry::new(), Vec::new());
         assert!(rt.check("{}").is_err());
         let env = json!({"format": "exponential-app", "version": 7, "kind": "app", "id": "notes", "packageVersion": "1.0.0", "engine": 1, "name": "Notes", "body": {}});
@@ -827,7 +827,7 @@ mod tests {
     /// secret fires its `on webhook` and commits; the URL survives a restart.
     #[test]
     fn a_signed_post_to_the_install_url_fires_the_webhook_trigger() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_home::tempdir().unwrap();
         let mut registry = PortRegistry::new();
         registry.register(Arc::new(eengine::ports::builtin::WebhookPort)).unwrap();
         let mut rt = Runtime::new(dir.path().to_path_buf(), registry, Vec::new());

@@ -1,6 +1,6 @@
 // #EXP-2857: checks GitHub's runners report for a HOSTED PR. The PR lives on
 // exp://, its branch reaches the repo's public GitHub mirror as a plain push,
-// and a workflow there (`rust-compiles.yml`) checks it without costing a
+// and workflows there (`rust-compiles.yml`, `ede-tests.yml`) check it without costing a
 // runner device a slot. Only check names with this prefix count for a PR: any
 // other workflow on a mirrored branch (a release-suite somebody dispatched)
 // says nothing about it.

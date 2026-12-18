@@ -240,3 +240,49 @@ fn a_running_app_activates_its_window_with_the_launch_token_only() {
     wait_for(&mut browser, |_| stack(&h)[1] == ("browser".to_string(), true));
     assert!(urgent(&h).iter().all(|(_, u)| !u), "the focus answered it");
 }
+
+/// #EDE-355: a launch token activates a window the person cannot see too:
+/// a minimized one comes back, one on another workspace brings its
+/// workspace along, and either takes the keyboard (the taskbar's focus).
+/// Before, only an on-screen window took it: the panel's Assistant did
+/// nothing while the Assistant's window was minimized.
+#[test]
+fn a_launch_token_brings_back_a_minimized_or_parked_window() {
+    let h = harness();
+    let (mut app, _t) = focused_app(&h);
+    let mut browser = Session::connect(h.connect());
+    let b = browser.toplevel("browser");
+    browser.draw(&b, 300, 200, BLUE);
+    wait_for(&mut browser, |_| stack(&h).len() == 2);
+
+    let mut queue = browser.conn.new_event_queue::<Activation>();
+    let qh = queue.handle();
+    let mut act = Activation::default();
+    browser.conn.display().get_registry(&qh, ());
+    queue.roundtrip(&mut act).unwrap();
+    let global = act.global.clone().expect("xdg_activation_v1 advertised");
+    let browser_id = |h: &Harness| h.ipc().windows().unwrap().into_iter().find(|w| w.title.as_deref() == Some("browser")).expect("the browser").id;
+    let browser_info = |h: &Harness| h.ipc().windows().unwrap().into_iter().find(|w| w.title.as_deref() == Some("browser")).expect("the browser");
+
+    // Minimized: restored and focused.
+    h.ipc().minimize(browser_id(&h)).unwrap();
+    app.roundtrip();
+    until("minimized", || browser_info(&h).minimized);
+    global.activate(h.ipc().launch_token().unwrap(), &b.surface);
+    queue.roundtrip(&mut act).unwrap();
+    until("the minimized browser came back focused", || {
+        let w = browser_info(&h);
+        !w.minimized && w.focused
+    });
+
+    // Parked on another workspace: its workspace shows, it has the keyboard.
+    h.ipc().move_to_workspace(browser_id(&h), 1).unwrap();
+    app.roundtrip();
+    until("parked", || browser_info(&h).workspace == 1 && !browser_info(&h).focused);
+    global.activate(h.ipc().launch_token().unwrap(), &b.surface);
+    queue.roundtrip(&mut act).unwrap();
+    until("the parked browser's workspace showed", || {
+        let active = h.ipc().workspaces().unwrap().into_iter().position(|w| w.active);
+        active == Some(1) && browser_info(&h).focused
+    });
+}

@@ -31,7 +31,20 @@ fn seq32(start: u8) -> [u8; 32] {
 }
 
 fn refresh(input: Option<u32>, screen: Option<Screen>) -> Local {
-    Local::DisplayRefresh { input, screen }
+    Local::DisplayRefresh {
+        input,
+        screen,
+        icons: None,
+    }
+}
+
+/// Amendments 22: an ARC that says how many icons it has.
+fn refresh_icons() -> Local {
+    Local::DisplayRefresh {
+        input: Some(1),
+        screen: Some(STOPWATCH),
+        icons: Some(354),
+    }
 }
 
 const STOPWATCH: Screen = Screen {
@@ -822,6 +835,12 @@ fn cbor() -> Value {
             json!({"t": "display.refresh", "input": 1, "w": 368, "h": 448, "round": false}),
             refresh(Some(1), Some(RECT)),
         ),
+        // Amendments 22: how many icons the ARC has.
+        local(
+            "display_refresh_icons",
+            json!({"t": "display.refresh", "input": 1, "w": 466, "h": 466, "round": true, "icons": 354}),
+            refresh_icons(),
+        ),
         local(
             "battery",
             json!({"t": "battery", "pct": 87, "charging": false}),
@@ -990,6 +1009,12 @@ fn cbor() -> Value {
             Direction::ToEndpoint,
             Kind::Local,
             lb(refresh(Some(1), Some(RECT))),
+        ),
+        plain(
+            "display_refresh_icons",
+            Direction::ToEndpoint,
+            Kind::Local,
+            lb(refresh_icons()),
         ),
         // The phone judges nothing: also this body goes on unchanged.
         plain(
