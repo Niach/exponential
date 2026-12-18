@@ -92,6 +92,15 @@ pub fn refusal_notification(refused: &ScreenRefused) -> (String, String) {
     (notification["title"].as_str().unwrap_or_default().to_string(), body)
 }
 
+/// `screen_permission_not_kept`'s notification: the fixture's `notKept`
+/// (`{permission}` = the permission's title); `None` until the fixture
+/// words it (the shell adds no copy of its own).
+pub fn not_kept_notification(wire: &str) -> Option<(String, String)> {
+    let words = copy().get("notKept")?;
+    let title = copy()["permissions"].as_array()?.iter().find(|p| p["wire"] == wire).and_then(|p| p["title"].as_str()).unwrap_or(wire).to_string();
+    Some((words["title"].as_str()?.replace("{permission}", &title), words["body"].as_str()?.replace("{permission}", &title)))
+}
+
 /// Settings › Computer Use's groups: one per app, its rows in the
 /// fixture's permission order (`{id, name, account, rows: [{id, app,
 /// permission, title, line, on}]}`), the apps as the reply lists them.

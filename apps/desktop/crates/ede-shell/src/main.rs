@@ -4733,6 +4733,9 @@ fn panel_menu(shell: &SharedShell, value: &str, cx: &mut App) {
 /// permissions changed (Settings' rows read again).
 const SCREEN_REFUSED: &str = "screen_refused";
 const PERMISSIONS_CHANGED: &str = "permissions_changed";
+/// #EDE-327: a switch-off is in force but the grants service did not keep
+/// it yet (retried): a notification in the fixture's words, rows re-read.
+const PERMISSION_NOT_KEPT: &str = "screen_permission_not_kept";
 
 fn menu_event(shell: &SharedShell, kind: &str, data: Value, cx: &mut App) {
     if kind == SCREEN_REFUSED {
@@ -4742,7 +4745,14 @@ fn menu_event(shell: &SharedShell, kind: &str, data: Value, cx: &mut App) {
         }
         return;
     }
-    if kind == PERMISSIONS_CHANGED {
+    if kind == PERMISSION_NOT_KEPT {
+        let permission = data.get("permission").and_then(Value::as_str).unwrap_or_default();
+        match screen_permission::not_kept_notification(permission) {
+            Some((title, body)) => toast(shell, &title, &body, cx),
+            None => tracing::warn!(permission, "a switch-off is not kept yet (the fixture words no notification for it)"),
+        }
+    }
+    if kind == PERMISSIONS_CHANGED || kind == PERMISSION_NOT_KEPT {
         privacy_read(shell);
         refresh(shell, cx);
         return;
@@ -4967,7 +4977,7 @@ fn main() {
                                 return false;
                             }
                         }
-                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::ARM_NOTICE || event.kind == SCREEN_REFUSED || event.kind == PERMISSIONS_CHANGED {
+                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::ARM_NOTICE || event.kind == SCREEN_REFUSED || event.kind == PERMISSIONS_CHANGED || event.kind == PERMISSION_NOT_KEPT {
                         if menus_tx.send((event.kind.clone(), event.data.clone())).is_err() {
                             return false;
                         }
