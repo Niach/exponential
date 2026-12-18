@@ -51,8 +51,9 @@ pub fn run(args: &[String]) -> CommandResult {
         // It logs its one line (stderr + exponential-cli.log).
         cargo_target_gc::sweep_now(target, &data_dir, dry_flag || config.dry_run);
     }
-    // It logs its one line too.
-    if if_low {
+    // It logs its one line too. #FEED-387: `--if-low --dry-run` is a dry
+    // pass now (keep_if_due has no dry run: it would delete).
+    if if_low && !dry_flag {
         coding::disk_keeper::keep_if_due(&targets, &data_dir);
     } else {
         coding::disk_keeper::keep_now(&targets, &data_dir, dry_flag);

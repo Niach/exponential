@@ -49,6 +49,48 @@ pub fn charset() -> Vec<char> {
     out
 }
 
+/// The pack every DISPLAY frame names, whatever pack the sender has (#ARC-3
+/// amendments 22): the first one the ARC shipped with. Fonts and icon numbers
+/// never change after it, new icons only follow at the end, so a frame that
+/// names it paints the same on every later pack.
+pub const WIRE_ID: u32 = 0x78fb_9321;
+
+/// The icons of that first pack: what a screen that reports no `icons` can draw.
+pub const FIRST_ICONS: u16 = 329;
+
+/// What a screen without a newer icon shows in its place (lucide names; both
+/// the ARC's phone and arcd send through this, so there is one table). An
+/// icon that isn't here falls back to [`NEUTRAL`], never to nothing.
+pub const STAND_INS: &[(&str, &str)] = &[
+    ("cloud-rain", "droplet"),
+    ("snowflake", "cloud"),
+    ("cloud-lightning", "zap"),
+    ("wind", "cloud"),
+    ("cloud-fog", "cloud"),
+    ("cloud-sun", "cloud"),
+    ("umbrella", "droplet"),
+    ("alarm-clock", "clock"),
+    ("train-front", "map-pin"),
+    ("bus", "map-pin"),
+    ("bike", "map-pin"),
+    ("utensils", "coffee"),
+    ("pill", "heart"),
+    ("battery-full", "check"),
+    ("battery-low", "triangle-alert"),
+    ("corner-up-left", "arrow-left"),
+    ("corner-up-right", "arrow-right"),
+    ("thumbs-up", "check"),
+    ("thumbs-down", "x"),
+    ("message-square-text", "message-circle"),
+    ("move-up-right", "arrow-up-right"),
+    ("pen-line", "pencil"),
+    ("pencil-line", "pencil"),
+    ("redo-2", "arrow-right"),
+];
+
+/// The neutral dot: a first-pack icon, see [`STAND_INS`].
+pub const NEUTRAL: &str = "circle-dot";
+
 pub const MAGIC: &[u8; 4] = b"EUIM";
 pub const VERSION: u16 = 1;
 pub const HEADER: usize = 24;
@@ -95,6 +137,8 @@ pub struct Assets {
     pub bytes: Vec<u8>,
     /// The manifest's eUI icon name → icon id (assets.json `names`).
     pub names: std::collections::HashMap<String, u16>,
+    /// The glyph (lucide name) per icon id (assets.json `icons`).
+    pub glyphs: Vec<String>,
 }
 
 fn u16_at(b: &[u8], at: usize) -> Result<u16, String> {
@@ -118,7 +162,7 @@ pub fn crc32(bytes: &[u8]) -> u32 {
 }
 
 impl Assets {
-    /// Parse a pack and its manifest (`assets.json`; only `names` is read).
+    /// Parse a pack and its manifest (`assets.json`; `names` and `icons` are read).
     pub fn parse(bytes: Vec<u8>, manifest: &str) -> Result<Assets, String> {
         if bytes.get(..4) != Some(MAGIC.as_slice()) {
             return Err("not an eUI micro asset pack".into());
@@ -161,7 +205,12 @@ impl Assets {
             .and_then(|n| n.as_object())
             .map(|m| m.iter().filter_map(|(k, v)| v.as_u64().map(|v| (k.clone(), v as u16))).collect())
             .unwrap_or_default();
-        Ok(Assets { id, fonts, icon_sizes, icons, bytes, names })
+        let glyphs = manifest
+            .get("icons")
+            .and_then(|n| n.as_array())
+            .map(|a| a.iter().map(|v| v.as_str().unwrap_or_default().to_string()).collect())
+            .unwrap_or_default();
+        Ok(Assets { id, fonts, icon_sizes, icons, bytes, names, glyphs })
     }
 
     /// The pack committed in packages/exponential-ui/micro.
@@ -194,6 +243,40 @@ impl Assets {
     /// The icon id for an eUI icon name.
     pub fn icon_id(&self, name: &str) -> Option<u16> {
         self.names.get(name).copied()
+    }
+
+    /// The icon id for an eUI icon name on a screen that has the pack's first
+    /// `icons` icons: the icon itself, else its stand-in ([`STAND_INS`]).
+    pub fn icon_for(&self, name: &str, icons: u16) -> Option<u16> {
+        let id = self.icon_id(name)?;
+        if id < icons {
+            return Some(id);
+        }
+        let glyph = self.glyphs.get(id as usize).map(String::as_str).unwrap_or_default();
+        let stand_in = STAND_INS.iter().find(|(new, _)| *new == glyph).map_or(NEUTRAL, |(_, old)| *old);
+        self.glyphs.iter().position(|g| g == stand_in).map(|i| i as u16)
+    }
+
+    /// CRC-32 of everything a frame relies on in the fonts and the first
+    /// `icons` icons: metrics and decoded masks, not offsets. It must never
+    /// change (#ARC-3 amendments 22).
+    pub fn fingerprint(&self, icons: u16) -> u32 {
+        let mut out = Vec::new();
+        for f in &self.fonts {
+            out.extend([f.size_px, f.ascent, f.descent]);
+            out.extend(f.weight.to_le_bytes());
+            for g in &f.glyphs {
+                out.extend(g.codepoint.to_le_bytes());
+                out.extend([g.advance, g.left as u8, g.top as u8, g.w, g.h]);
+                out.extend(self.mask(g.bitmap, g.w as usize * g.h as usize));
+            }
+        }
+        for icon in 0..icons {
+            for size in &self.icon_sizes {
+                out.extend(self.icon_mask(icon, *size).unwrap_or_default());
+            }
+        }
+        crc32(&out)
     }
 
     /// The baked size to draw a `px` icon at: the largest ≤ px, else the smallest.

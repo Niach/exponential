@@ -544,7 +544,29 @@ async function noChecksHold(
   return verdict === `wait` ? (expected ? null : `wait`) : verdict
 }
 
+/** #FEED-401: when each draft PR was last re-read on its forge. */
+const draftReads = new Map<string, number>()
+const DRAFT_REREAD_MS = 5 * 60_000
+
+/** #FEED-401: a draft readied on the forge whose delivery never reached us
+ *  (a lost webhook, a polling instance) is ready here too: our row follows
+ *  the forge, read at most every few minutes per PR. → still a draft. */
+async function stillDraft(repo: RepoRow, pr: PrRow, forge: Forge, now: Date): Promise<boolean> {
+  const last = draftReads.get(pr.id)
+  if (last !== undefined && now.getTime() - last < DRAFT_REREAD_MS) return true
+  draftReads.set(pr.id, now.getTime())
+  const live = await forge.readPullRequest(forgeRepo(repo), pr.number).catch(() => null)
+  if (!live || live.state !== `open` || live.merged || live.draft) return true
+  const { applyPullRequestDraft } = await import(`@/lib/integrations/pr-sync`)
+  await applyPullRequestDraft({ pullRequestId: pr.id, draft: false })
+  draftReads.delete(pr.id)
+  return false
+}
+
 async function readiness(repo: RepoRow, prs: PrRow[], forge: Forge, now: Date): Promise<void> {
+  for (const pr of prs) {
+    if (pr.state === `draft` && !(await stillDraft(repo, pr, forge, now))) pr.state = `open`
+  }
   const inputs = await readinessInputs(prs, repo, forge)
   const at = now.toISOString()
   for (const pr of prs) {

@@ -63,7 +63,7 @@ fn approve_choices() {
                 let mut req = req.clone();
                 if !consumer.is_person() && which == "reveal" {
                     // Never asked at all: decide denies it.
-                    assert!(matches!(rig.policy.decide(&consumer, &own(), req, t), Decision::Deny { reason: DenyReason::RevealPersonOnly }));
+                    assert!(matches!(rig.policy.decide(&consumer, &own(), &clean(), req, t), Decision::Deny { reason: DenyReason::RevealPersonOnly }));
                     assert!(offered.is_empty());
                     continue;
                 }
@@ -125,7 +125,7 @@ fn grant_from(rig: &mut Rig, g: &Value, t: Now, last: &mut Option<Now>) {
     };
     let allowance = rig.grant(&consumer, request(item, operation, destination), choice, at);
     if g["spent"] == true {
-        rig.policy.confirm_use(allowance, &own(), at).unwrap();
+        rig.policy.confirm_use(allowance, &own(), &clean(), at).unwrap();
     }
 }
 
@@ -201,14 +201,14 @@ fn decision_table() {
         let decision = match (&consumer, request) {
             (Err(reason), _) => rig.policy.deny_unparsed(None, *reason, t),
             (Ok(c), Err(reason)) => rig.policy.deny_unparsed(Some(c), reason, t),
-            (Ok(c), Ok(r)) => rig.policy.decide(c, &spaces_of(case), r, t),
+            (Ok(c), Ok(r)) => rig.policy.decide(c, &spaces_of(case), &clean(), r, t),
         };
         let expected = &case["expected"];
         match (expected["decision"].as_str().unwrap(), decision) {
             ("allow", Decision::Allow { grant }) => {
                 let lifetime: Lifetime = serde_json::from_value(expected["lifetime"].clone()).unwrap();
                 assert_eq!(grant.lifetime(), lifetime, "{name}");
-                rig.policy.confirm_use(grant, &spaces_of(case), t).unwrap_or_else(|e| panic!("{name}: confirm_use {e}"));
+                rig.policy.confirm_use(grant, &spaces_of(case), &clean(), t).unwrap_or_else(|e| panic!("{name}: confirm_use {e}"));
             }
             ("ask", Decision::Ask { ticket }) => {
                 assert_eq!(ticket.expires, t.plus(TICKET_TTL).wall, "{name}");

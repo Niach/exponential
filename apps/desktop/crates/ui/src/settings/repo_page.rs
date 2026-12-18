@@ -1335,6 +1335,10 @@ impl RepoPage {
             let _ = this.update(cx, |this, cx| {
                 if let Err(err) = &result {
                     crate::action_error::failed_action_err(verb, thing, err, cx);
+                    // The document anew: a picker goes back to the kept value.
+                    this.built = None;
+                    this.built_from = None;
+                    cx.notify();
                 }
                 this.reload(cx);
             });

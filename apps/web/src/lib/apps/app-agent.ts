@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm"
-import { agents, apps, devices, teamMembers, type App } from "@/db/schema"
+import { agents, apps, devices, sessions, teamMembers, type App } from "@/db/schema"
 import { agentDefaultsWrite } from "@/lib/agents/runner"
 import { db } from "@/db/connection"
 import type { Tx } from "@/lib/sessions/tx"
@@ -41,6 +41,14 @@ export async function createAppAgentInTx(tx: Tx, app: App, userId: string): Prom
     })
     .returning({ id: agents.id })
   await tx.update(apps).set({ agentId: agent!.id }).where(eq(apps.id, app.id))
+  // #FEED-409: the agent's OWNER's editor root made before the app had an
+  // agent is its conversation from now on (createEditorSessionInTx stamps new
+  // ones). Never another member's root, a private one least of all: their
+  // sends still reach it (findConversation finds an app agent's root by the app).
+  await tx
+    .update(sessions)
+    .set({ agentId: agent!.id })
+    .where(and(eq(sessions.appId, app.id), eq(sessions.userId, userId), isNull(sessions.parentId), isNull(sessions.agentId)))
   return agent!.id
 }
 
