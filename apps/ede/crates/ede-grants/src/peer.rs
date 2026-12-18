@@ -11,9 +11,11 @@
 //! - none of its environment starts with `LD_`;
 //! - every file it maps executable is root's, in a directory only root
 //!   may write, and still on disk;
-//! - its parent is `/usr/bin/exponential-session` and that one's parent
-//!   the display manager's session child (`lightdm --session-child`, the
-//!   logind session's leader);
+//! - its parent is `/usr/bin/exponential-session`, below the logind
+//!   session's leader (the display manager's session process: lightdm's
+//!   `--session-child`, gdm's session worker) within [`MAX_HOPS`]: the
+//!   leader runs as root from a root file, every process between them as
+//!   the person from a root file (gdm's `gdm-wayland-session`);
 //! - its logind session (from its cgroup) is the person's, active, local,
 //!   on `seat0`, of type wayland;
 //! - DECISIVE: it holds the seat's DRM master (a `/dev/dri/card*` it has
@@ -29,8 +31,9 @@ use std::{
     path::Path,
 };
 
-/// The display manager's session child.
-pub const LIGHTDM: &str = "/usr/sbin/lightdm";
+/// The most processes between `exponential-session` and the session's
+/// leader (gdm: `gdm-wayland-session`; lightdm: none).
+pub const MAX_HOPS: usize = 2;
 /// What starts the compositor in the session.
 pub const SESSION: &str = "/usr/bin/exponential-session";
 /// `SO_PEERPIDFD` (Linux 6.5); not in the libc crate everywhere.
@@ -92,14 +95,11 @@ pub fn compositor(socket: BorrowedFd<'_>) -> Result<Peer, String> {
     if std::fs::read_link(format!("/proc/{parent}/exe")).ok().as_deref() != Some(Path::new(SESSION)) {
         return Err("it was not started by exponential-session".into());
     }
-    let leader = ppid(parent)?;
-    let cmdline = std::fs::read(format!("/proc/{leader}/cmdline")).unwrap_or_default();
-    if std::fs::read_link(format!("/proc/{leader}/exe")).ok().as_deref() != Some(Path::new(LIGHTDM)) || !session_child(&cmdline) {
-        return Err("its session was not started by the display manager".into());
-    }
     let login = login_of(&std::fs::read_to_string(format!("{proc}/cgroup")).unwrap_or_default()).ok_or("it is in no login session")?;
     let session = std::fs::read_to_string(format!("/run/systemd/sessions/{login}")).map_err(|e| format!("its login: {e}"))?;
+    let leader = leader_of(&session).ok_or("its login names no leader")?;
     session_ok(&session, uid, leader)?;
+    led_by(parent, leader, uid)?;
     drm_master(&pidfd, pid)?;
     // Everything above was the process the pidfd names, still running.
     // Safety: our pidfd; signal 0 only checks.
@@ -215,10 +215,32 @@ pub fn root_file(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// `lightdm --session-child …`'s command line.
-pub fn session_child(cmdline: &[u8]) -> bool {
-    let args: Vec<&[u8]> = cmdline.split(|b| *b == 0).collect();
-    args.get(1) == Some(&&b"--session-child"[..])
+/// The `LEADER=` of logind's `/run/systemd/sessions/<id>`.
+pub fn leader_of(session: &str) -> Option<u32> {
+    session.lines().find_map(|l| l.strip_prefix("LEADER=")).and_then(|p| p.parse().ok()).filter(|p| *p > 1)
+}
+
+/// `session` (exponential-session) runs below `leader` within
+/// [`MAX_HOPS`]: the leader as root, from a root file; each process between
+/// them as `uid`, from a root file.
+fn led_by(session: u32, leader: u32, uid: u32) -> Result<(), String> {
+    let mut at = ppid(session)?;
+    for _ in 0..=MAX_HOPS {
+        let status = std::fs::read_to_string(format!("/proc/{at}/status")).map_err(|e| e.to_string())?;
+        let exe = std::fs::read_link(format!("/proc/{at}/exe")).map_err(|_| "its session's starter cannot be read".to_string())?;
+        if at == leader {
+            if !all_ids(&status, "Uid:", 0) {
+                return Err("its session's leader does not run as root".into());
+            }
+            return root_file(&exe).map_err(|_| "its session's leader runs from a file others may write".into());
+        }
+        if !all_ids(&status, "Uid:", uid) {
+            return Err("its session was started through another user's process".into());
+        }
+        root_file(&exe).map_err(|_| "its session was started through a file others may write".to_string())?;
+        at = ppid(at)?;
+    }
+    Err("its session was not started by the display manager".into())
 }
 
 /// The logind session of a `/proc/<pid>/cgroup` (`…/session-<id>.scope`).
@@ -302,9 +324,9 @@ mod tests {
         assert!(clean_environ(b"HOME=/root\0PATH=/usr/bin\0"));
         assert!(!clean_environ(b"HOME=/root\0LD_PRELOAD=/tmp/x.so\0"));
         assert!(!clean_environ(b"LD_AUDIT=x"));
-        assert!(session_child(b"/usr/sbin/lightdm\0--session-child\x0012\x0019\0"));
-        assert!(!session_child(b"/usr/sbin/lightdm\0"));
-        assert!(!session_child(b"/usr/sbin/lightdm\0--greeter\0--session-child\0"));
+        assert_eq!(leader_of("UID=1000\nLEADER=1234\nSEAT=seat0\n"), Some(1234));
+        assert_eq!(leader_of("UID=1000\nLEADER=1\n"), None, "never init");
+        assert_eq!(leader_of("UID=1000\n"), None);
     }
 
     #[test]
