@@ -16,9 +16,9 @@
 # #EDE-310: a row's right click opens its menu (Open = Watch, Take over, Close = ends that space alone,
 # never its session: ede_cu {action, space}); the icon-only Stop and Pause carry tooltips; an empty
 # space's tile is the compositor's dimmed ground with Idle, a tile before its first frame Starting….
-# #EDE-340: a row per screen permission in force (a run's yes to the sealed screen prompt, also of a run
-# without a space and between two turns): the prompt's label, Screen allowed or Screen allowed until HH:MM,
-# and Stop, which ends that permission at once (ede_cu {action: takeBack, session}).
+# #EDE-340: a row per chat whose screen permission is in force (also a run without a space): the chat's
+# own title, Screen allowed, and Stop, which takes the screen back from that chat's whole tree as Escape
+# does, until the person allows it again (ede_cu {action: takeBack, session}).
 # #EDE-305: no space, no permission and nothing stopped = a compact No agent spaces.
 surface("cu-tray", extensions={ede: {popup: {parent: "taskbar", anchor: "cu_tray", placement: "top-end", size: {width: 480, height: 628}}, functions: ["ede_cu"]}})
 $/cuTray/badge = ""
