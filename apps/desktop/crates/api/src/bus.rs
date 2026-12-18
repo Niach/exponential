@@ -47,6 +47,18 @@
 //!   [`Request::VoiceAct`] calls the Assistant, mutes or ends the call, or
 //!   clicks a tray row. A holder before [`VERSION`] 5 answers both
 //!   [`Reply::Unsupported`].
+//!
+//! - **Documents (#EDE-359):** a page of the holder the shell draws in a
+//!   window of its own (System Settings' Exponential modules; #EDE-360 the
+//!   Assistant's chat): [`Request::Doc`] long-polls the page `key`'s
+//!   document, `{root, data, go}` (`root` = the app's own genUI tree, `null`
+//!   when the shell draws the page from a document of its own; `data` = its
+//!   data model; `go` = `{key, seq}`, a page the holder asks the shell to
+//!   open next, a new `seq` each time), on a [`DocBoard`] that holds ONE
+//!   page at a time (asking for another switches it). [`Request::DocEvent`]
+//!   hands the page an event its surface fired ([`DocEvent`]: an action, or
+//!   a host-owned text edit), which the holder runs as its own window would.
+//!   A holder before [`VERSION`] 6 answers both [`Reply::Unsupported`].
 
 use std::{
     io::{self, BufRead, BufReader, Read as _, Write},
@@ -65,7 +77,7 @@ use serde::{Deserialize, Serialize};
 pub const SOCKET: &str = "exp-desktop.bus";
 
 /// This end's version of the bus (in [`Reply::Hello`]).
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 /// The longest request line the holder reads (a link, a command, a token).
 pub const MAX_LINE: usize = 64 * 1024;
@@ -95,6 +107,12 @@ pub const VOICE_WAIT: Duration = Duration::from_secs(25);
 
 /// A [`Request::Voice`] client's read timeout.
 pub const VOICE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// #EDE-359: [`WINDOWS_WAIT`] for [`Request::Doc`].
+pub const DOC_WAIT: Duration = Duration::from_secs(25);
+
+/// A [`Request::Doc`] client's read timeout.
+pub const DOC_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// #EDE-267: the [`Request::VoiceAct`] actions.
 pub const VOICE_ACTIONS: [&str; 4] = ["call", "mute", "end", "menu"];
@@ -189,6 +207,51 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         item: Option<String>,
     },
+    /// #EDE-359: the page `key`'s document ([`Reply::Doc`]), long-polled
+    /// like [`Request::Feeds`] ([`DOC_WAIT`]). Keys: `settings:<module>`
+    /// (`settings:agents`, `settings:agent:<id>`, …), #EDE-360 `assistant`,
+    /// `chat:<root>`.
+    Doc {
+        key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<u64>,
+    },
+    /// #EDE-359: an event of the page `key`'s surface. [`Reply::Done`] once
+    /// handed to the page (its write runs on the holder's time), or
+    /// [`Reply::Refused`] (no such page shown).
+    DocEvent { key: String, event: DocEvent },
+}
+
+/// #EDE-359: what a page's surface fired, as the holder's binding takes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum DocEvent {
+    /// A server event (A2UI `action`): its `name`, the interaction that
+    /// fired it (`press`, `change`, …), the component, the resolved
+    /// `context` and the component's payload (a Select's `{value}`).
+    Action {
+        name: String,
+        #[serde(default)]
+        event: String,
+        #[serde(default, rename = "componentId")]
+        component_id: String,
+        #[serde(default)]
+        context: serde_json::Value,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        payload: Option<serde_json::Value>,
+    },
+    /// A host-owned text edit of the field `name` (its `name` prop):
+    /// `commit` = blur / Enter, else typing; `revision` grows per field.
+    Input {
+        name: String,
+        #[serde(default, rename = "componentId")]
+        component_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+        value: serde_json::Value,
+        revision: u64,
+        commit: bool,
+    },
 }
 
 /// #EDE-237: what one window of the holder is. Its toplevel's title is
@@ -245,6 +308,9 @@ pub enum Reply {
     /// #EDE-267: the voice tray object at `generation` (`null` until the
     /// holder published one: not eDE's component).
     Voice { generation: u64, voice: serde_json::Value },
+    /// #EDE-359: the page `key`'s document at `generation` (`null` while
+    /// the holder has none for it: an unknown key, signed out).
+    Doc { generation: u64, key: String, doc: serde_json::Value },
 }
 
 /// #EDE-237: the holder's windows as the bus hands them out: the
@@ -328,6 +394,61 @@ impl FeedBoard {
 /// own ([`FeedBoard`]'s twin), so the call's level tick never wakes the
 /// feeds' waits.
 pub type VoiceBoard = FeedBoard;
+
+/// #EDE-359: the ONE page the shell shows, as the bus hands it out: the
+/// foreground [`DocBoard::set`]s the shown page's document; a
+/// [`Request::Doc`] for another key asks the foreground to show that one
+/// ([`DocBoard::wants`]) and waits for it.
+pub struct DocBoard {
+    /// (generation, key, document)
+    state: std::sync::Mutex<(u64, String, serde_json::Value)>,
+    changed: std::sync::Condvar,
+}
+
+impl Default for DocBoard {
+    fn default() -> Self {
+        DocBoard { state: std::sync::Mutex::new((0, String::new(), serde_json::Value::Null)), changed: std::sync::Condvar::new() }
+    }
+}
+
+impl DocBoard {
+    /// The page `key`'s document now; a change bumps the generation and
+    /// wakes the waits.
+    pub fn set(&self, key: &str, doc: serde_json::Value) {
+        let Ok(mut state) = self.state.lock() else { return };
+        if state.1 == key && state.2 == doc {
+            return;
+        }
+        state.0 += 1;
+        state.1 = key.to_string();
+        state.2 = doc;
+        self.changed.notify_all();
+    }
+
+    /// The page shown now.
+    pub fn key(&self) -> String {
+        self.state.lock().map(|s| s.1.clone()).unwrap_or_default()
+    }
+
+    /// `key` is not the page shown: the foreground must switch to it.
+    pub fn wants(&self, key: &str) -> bool {
+        self.key() != key
+    }
+
+    /// The generation and `key`'s document, once the board shows `key` past
+    /// `after` (`None` = as soon as it shows `key`) or `wait` ran out
+    /// (another page = `null`).
+    pub fn wait(&self, key: &str, after: Option<u64>, wait: Duration) -> (u64, serde_json::Value) {
+        let Ok(state) = self.state.lock() else { return (0, serde_json::Value::Null) };
+        let pending = |state: &mut (u64, String, serde_json::Value)| state.1 != key || after.is_some_and(|after| state.0 <= after);
+        let state = match self.changed.wait_timeout_while(state, wait, pending) {
+            Ok((state, _)) => state,
+            Err(poisoned) => poisoned.into_inner().0,
+        };
+        let doc = if state.1 == key { state.2.clone() } else { serde_json::Value::Null };
+        (state.0, doc)
+    }
+}
 
 /// The other end of a bus connection, as the kernel says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -499,9 +620,67 @@ pub fn voice_act(path: &Path, action: &str, item: Option<&str>) -> io::Result<Re
     })
 }
 
+impl Client {
+    /// #EDE-359: the page `key`'s document past `after` (connect with
+    /// [`DOC_TIMEOUT`]); `None` = the holder does not serve documents (an
+    /// older one, or a refusal).
+    pub fn doc(&mut self, key: &str, after: Option<u64>) -> io::Result<Option<(u64, serde_json::Value)>> {
+        Ok(match self.call(&Request::Doc { key: key.to_string(), after })? {
+            Reply::Doc { generation, key: got, doc } if got == key => Some((generation, doc)),
+            _ => None,
+        })
+    }
+}
+
+/// #EDE-359: one page event on a connection of its own: `Ok(Ok(()))`
+/// handed over, `Ok(Err(reason))` refused (an older holder: `unsupported`).
+pub fn doc_event(path: &Path, key: &str, event: DocEvent) -> io::Result<Result<(), String>> {
+    Ok(match call(path, &Request::DocEvent { key: key.to_string(), event })? {
+        Reply::Done => Ok(()),
+        Reply::Refused { message } => Err(message),
+        Reply::Unsupported => Err("unsupported".into()),
+        other => Err(format!("unexpected reply {other:?}")),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn doc_and_doc_event_keep_their_wire_shape() {
+        let doc = Request::Doc { key: "settings:agents".into(), after: Some(3) };
+        assert_eq!(serde_json::to_value(&doc).unwrap(), serde_json::json!({"op": "doc", "key": "settings:agents", "after": 3}));
+        let action = Request::DocEvent { key: "settings:agents".into(), event: DocEvent::Action { name: "lead".into(), event: "change".into(), component_id: "lead".into(), context: serde_json::json!({}), payload: Some(serde_json::json!({"value": "u1"})) } };
+        assert_eq!(
+            serde_json::to_value(&action).unwrap(),
+            serde_json::json!({"op": "doc-event", "key": "settings:agents", "event": {"kind": "action", "name": "lead", "event": "change", "componentId": "lead", "context": {}, "payload": {"value": "u1"}}})
+        );
+        let input = DocEvent::Input { name: "path".into(), component_id: "p".into(), path: None, value: serde_json::json!("/usr/bin/claude"), revision: 2, commit: true };
+        assert_eq!(serde_json::to_value(&input).unwrap(), serde_json::json!({"kind": "input", "name": "path", "componentId": "p", "value": "/usr/bin/claude", "revision": 2, "commit": true}));
+        let reply = Reply::Doc { generation: 1, key: "assistant".into(), doc: serde_json::json!({"root": null, "data": {}}) };
+        assert_eq!(serde_json::to_value(&reply).unwrap(), serde_json::json!({"reply": "doc", "generation": 1, "key": "assistant", "doc": {"root": null, "data": {}}}));
+    }
+
+    #[test]
+    fn a_doc_wait_answers_for_its_page_only() {
+        let board = Arc::new(DocBoard::default());
+        assert!(board.wants("settings:agents"));
+        assert_eq!(board.wait("settings:agents", None, Duration::from_millis(10)), (0, serde_json::Value::Null), "another page: null once it runs out");
+        board.set("settings:agents", serde_json::json!({"data": 1}));
+        assert!(!board.wants("settings:agents"));
+        assert_eq!(board.wait("settings:agents", None, Duration::from_millis(10)), (1, serde_json::json!({"data": 1})));
+        let waiting = {
+            let board = board.clone();
+            std::thread::spawn(move || board.wait("settings:agents", Some(1), Duration::from_secs(5)))
+        };
+        std::thread::sleep(Duration::from_millis(20));
+        board.set("settings:agents", serde_json::json!({"data": 1}));
+        board.set("settings:agents", serde_json::json!({"data": 2}));
+        assert_eq!(waiting.join().unwrap(), (2, serde_json::json!({"data": 2})));
+        board.set("assistant", serde_json::json!({"data": 3}));
+        assert_eq!(board.wait("settings:agents", Some(2), Duration::from_millis(10)).1, serde_json::Value::Null);
+    }
 
     fn dir() -> PathBuf {
         let dir = std::env::temp_dir().join(format!("exp-bus-{}", uuid::Uuid::new_v4()));
