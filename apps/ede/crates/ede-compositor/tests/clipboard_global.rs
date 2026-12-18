@@ -292,12 +292,19 @@ fn wayland_and_x11_copy_and_paste_both_ways() {
     let (old_copy, old_select) = (wl.state.selection.clone(), wl.state.primary.clone());
     focus_wayland(&h, "wayland-app");
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !(wl.state.selection != old_copy && wl.state.primary != old_select && wl.selection_types().is_some_and(|t| t.iter().any(|m| m == UTF8)) && wl.primary_types().is_some_and(|t| t.iter().any(|m| m == UTF8)) && h.with(|ede| matches!(ede.desk.clipboard.owner, ede_compositor::clipboard::Owner::X11(_)))) {
+    while !(wl.state.selection != old_copy && wl.state.primary != old_select && wl.selection_types().is_some_and(|t| t.iter().any(|m| m == UTF8)) && wl.primary_types().is_some_and(|t| t.iter().any(|m| m == UTF8)) && h.with(|ede| {
+        // Both selections are the X11 app's on eDE's side (the focus moving
+        // to the Wayland app re-offers its own old selection first).
+        let primary_x11 = matches!(smithay::wayland::selection::primary_selection::current_primary_selection_userdata(&ede.desk.seat).as_deref(), Some(ede_compositor::clipboard::Selection::X11));
+        primary_x11 && matches!(ede.desk.clipboard.owner, ede_compositor::clipboard::Owner::X11(_))
+    })) {
         assert!(Instant::now() < deadline, "the X11 copy and selection never reached the Wayland app");
         serve_x11(&conn, b"x11 text");
         std::thread::sleep(Duration::from_millis(10));
         wl.roundtrip();
     }
+    // eDE's X11 selections are offered: one more round trip receives them.
+    wl.roundtrip();
     let (tx, rx) = std::sync::mpsc::channel();
     let reader = std::thread::spawn(move || {
         let clipboard = wl.read_selection(UTF8);
@@ -406,4 +413,63 @@ fn a_copy_survives_a_background_clipboard_manager() {
     };
     let _editor = reader.join().unwrap();
     assert_eq!(pasted, b"the person's copy");
+}
+
+/// Waits until an X11 paste of `selection` gets nothing at all.
+fn x11_gets_nothing(conn: &impl Connection, win: u32, selection: &str, pump: &mut dyn FnMut()) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let got = qt_paste(conn, win, selection, pump);
+        if got.is_none() {
+            return;
+        }
+        assert!(Instant::now() < deadline, "the X11 client still pastes {:?} from {selection}", got.map(|g| String::from_utf8_lossy(&g).into_owned()));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// A text selection marked secret, or made in a protected app (a password
+/// manager), never crosses to X11: a selection is made without asking.
+/// The protected app's Ctrl+C copy (CLIPBOARD) still pastes in X11.
+#[test]
+fn a_secret_or_protected_selection_stays_off_x11() {
+    let h = harness();
+    let Some(conn) = xwayland(&h) else { return };
+    let x = x11_window(&conn, false);
+
+    // An ordinary selection crosses.
+    let (mut editor, _device, primary) = app(&h, "editor");
+    let _plain = editor.set_primary(&primary, &[(UTF8, b"plain selection")], 0);
+    x11_pastes(&conn, x, "PRIMARY", b"plain selection", &mut || editor.roundtrip());
+    // One marked secret does not, and the old one is gone from X11 too.
+    let _secret = editor.set_primary(&primary, &[(UTF8, b"hunter2"), (ede_protocol::CLIPBOARD_SECRET_HINT, b"secret")], 0);
+    x11_gets_nothing(&conn, x, "PRIMARY", &mut || editor.roundtrip());
+
+    // Positive control: a plain selection owns X11's PRIMARY again, so the
+    // vault's step below starts from a PRIMARY that has text in it.
+    let _plain_again = editor.set_primary(&primary, &[(UTF8, b"before the vault")], 0);
+    x11_pastes(&conn, x, "PRIMARY", b"before the vault", &mut || editor.roundtrip());
+
+    // A protected app (KeePassXC) selects: nothing crosses; its copy does.
+    let mut vault = Session::connect(h.connect());
+    vault.keyboard();
+    let device = vault.data_device();
+    let vault_primary = vault.primary_device();
+    let t = vault.toplevel("vault");
+    t.toplevel.set_app_id("org.keepassxc.KeePassXC".into());
+    vault.draw(&t, 300, 200, BLUE);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while vault.state.keyboard_focus.is_none() || !h.with(|ede| ede.keyboard_focus_protected(DeskId::PERSON)) {
+        assert!(Instant::now() < deadline, "the vault never took the keyboard");
+        focus_wayland(&h, "vault");
+        std::thread::sleep(Duration::from_millis(20));
+        vault.roundtrip();
+    }
+    let _selected = vault.set_primary(&vault_primary, &[(UTF8, b"correct horse")], 0);
+    // The compositor has handled the vault's selection before X11 is asked.
+    vault.roundtrip();
+    h.with(|_| ());
+    x11_gets_nothing(&conn, x, "PRIMARY", &mut || vault.roundtrip());
+    let _copied = vault.set_selection(&device, &[(UTF8, Some(b"copied on purpose"))]);
+    x11_pastes(&conn, x, "CLIPBOARD", b"copied on purpose", &mut || vault.roundtrip());
 }

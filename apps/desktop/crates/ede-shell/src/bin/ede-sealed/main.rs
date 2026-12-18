@@ -40,6 +40,9 @@
 //!   line (`output:NAME`, `window:ID`, and `allow` for remote control).
 //!   Share counts as consent's Allow does; Escape cancels.
 //!
+//! None of them reads or writes the primary selection (#EDE-365: the
+//! person's X11 apps read it freely); `tests/sealed_no_primary.rs` keeps it so.
+//!
 //! Drawn with the same gpui + eui-gpui the shell uses, the same tokens. A
 //! surface is protected (black in captures, never driven, no input method)
 //! only on the Wayland connection the compositor made for a process it

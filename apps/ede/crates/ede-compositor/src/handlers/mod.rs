@@ -80,6 +80,14 @@ impl SelectionHandler for Ede {
         if ty == SelectionTarget::Primary {
             let desk = crate::spaces::space_of_seat(&seat).unwrap_or(crate::desk::DeskId::PERSON);
             if self.try_desk(desk).is_some() {
+                // A selection marked secret, or made while a protected
+                // surface (a password manager, a prompt, the lock) holds the
+                // keyboard, never crosses to X11: a text selection is made
+                // without asking, so a selected password is not handed to
+                // every X11 client. Xwayland's PRIMARY is cleared instead.
+                // CLIPBOARD (a copy the person asks for) still crosses.
+                let secret = mimes.as_ref().is_some_and(|m| m.iter().any(|m| m == ede_protocol::CLIPBOARD_SECRET_HINT));
+                let mimes = if secret || self.keyboard_focus_protected(desk) { None } else { mimes };
                 self.xwm_selection_of(desk, SelectionTarget::Primary, mimes);
             }
             return;
