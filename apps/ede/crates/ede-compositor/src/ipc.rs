@@ -1031,7 +1031,7 @@ impl Ede {
             Request::Capture { ref target, .. }
                 if matches!(target, CaptureTarget::Output { .. } | CaptureTarget::Window { .. })
                     && self.ipc.cu_minted(&grant.token)
-                    && !self.screen_run_allows(&grant.session_id, grant.run_id.as_ref()) =>
+                    && !self.screen_run_sees(&grant.session_id, grant.run_id.as_ref()) =>
             {
                 Err(fail(ErrorCode::Forbidden, "this run is not registered to see the person's screen (confirm_screen_run)"))
             }
@@ -1201,6 +1201,10 @@ impl Ede {
                 if principal == Principal::ComputerUse && capabilities.contains(&Capability::InputPerson) && !self.screen_run_allows(&session_id, run_id.as_ref()) {
                     return Err(fail(ErrorCode::Forbidden, "this run is not registered for the person's screen (confirm_screen_run)"));
                 }
+                // #459 (voice): a run that only sees holds capture, nothing else.
+                if principal == Principal::ComputerUse && self.screen_run_only_sees(&session_id, run_id.as_ref()) && capabilities != [Capability::Capture] {
+                    return Err(fail(ErrorCode::Forbidden, "this run only sees the person's screen: capture, nothing else"));
+                }
                 let minted = Grant { token: new_token(), session_id, run_id, capabilities, expires_at };
                 if principal == Principal::ComputerUse {
                     self.ipc.cu_grants.insert(minted.token.clone());
@@ -1321,6 +1325,10 @@ impl Ede {
                         return Err(fail(ErrorCode::Forbidden, "this run is not registered for the person's screen (confirm_screen_run)"));
                     }
                 }
+                // #459 (voice): a channel of a run that only sees holds capture, nothing else.
+                if self.ipc.cu_minted(&grant.token) && self.screen_run_only_sees(&grant.session_id, grant.run_id.as_ref()) && !capabilities.iter().all(|c| *c == Capability::Capture) {
+                    return Err(fail(ErrorCode::Forbidden, "this run only sees the person's screen: capture, nothing else"));
+                }
                 let opened = self.ipc_open_channel(&grant, session_id, capabilities, expires_at, now)?;
                 if principal == Principal::ComputerUse {
                     self.ipc.cu_grants.insert(opened.token.clone());
@@ -1408,11 +1416,11 @@ impl Ede {
             Request::SealedArmed => json(serde_json::json!({ "armed": self.sealed_armed(id)? })),
             // #EXP-2804, #EDE-327: the root grant's holders register a run
             // of theirs; nothing is asked.
-            Request::ConfirmScreenRun { session, run, root, .. } => {
+            Request::ConfirmScreenRun { session, run, root, permission, .. } => {
                 if grant.session_id.as_str() != ROOT_SESSION {
                     return Err(fail(ErrorCode::Forbidden, "only the root grant's holders register a run for the person's screen"));
                 }
-                json(serde_json::to_value(self.register_screen_run(id, session, run, root)).unwrap())
+                json(serde_json::to_value(self.register_screen_run(id, session, run, root, permission)).unwrap())
             }
             Request::EndScreenRun { session, .. } => {
                 if grant.session_id.as_str() != ROOT_SESSION {

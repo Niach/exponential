@@ -66,6 +66,10 @@ pub struct Registration {
     pub conn: u64,
     /// Who registered it, for the log.
     pub app: String,
+    /// What it registered under, fixed until it ends:
+    /// [`Permission::ComputerUse`] (sees and controls) or
+    /// [`Permission::VoiceScreenRead`] (only sees).
+    pub permission: Permission,
 }
 
 #[derive(Debug, Default)]
@@ -91,8 +95,23 @@ pub struct ScreenRuns {
 impl ScreenRuns {
     /// Run `run` of `session` is registered (`None` = no run named:
     /// never).
+    /// Under computer use: every gate of the person's desk but capture
+    /// asks this, so what a voice run may do is an allow list (capture,
+    /// [`ScreenRuns::sees`]) and a new op is closed to it by default.
     pub fn allows(&self, session: &SessionId, run: Option<&RunId>) -> bool {
-        run.is_some_and(|run| self.registered.iter().any(|y| &y.session == session && &y.run == run))
+        self.permission_of(session, run) == Some(Permission::ComputerUse)
+    }
+
+    /// Run `run` of `session` is registered under any permission: it may
+    /// capture the person's desk.
+    pub fn sees(&self, session: &SessionId, run: Option<&RunId>) -> bool {
+        self.permission_of(session, run).is_some()
+    }
+
+    /// What run `run` of `session` is registered under.
+    pub fn permission_of(&self, session: &SessionId, run: Option<&RunId>) -> Option<Permission> {
+        let run = run?;
+        self.registered.iter().find(|y| &y.session == session && &y.run == run).map(|y| y.permission)
     }
 
     /// The person's earlier Escape or Stop covers `session` (its tree,
@@ -157,16 +176,26 @@ impl Ede {
 
     /// `confirm_screen_run` on connection `conn`: registered, or refused
     /// with why. Nothing is asked.
-    pub(crate) fn register_screen_run(&mut self, conn: u64, session: SessionId, run: RunId, root: Option<SessionId>) -> screen_run::Answer {
+    pub(crate) fn register_screen_run(&mut self, conn: u64, session: SessionId, run: RunId, root: Option<SessionId>, permission: Option<Permission>) -> screen_run::Answer {
         let app = self.screen_run_app(conn);
         let root_said = root.as_ref().map(|r| r.as_str().to_string()).unwrap_or_else(|| "none".into());
-        // A registration names its root: never keyed by the session's own id.
-        let verdict = match root.as_ref() {
-            None => Err(screen_run::BAD_ROOT),
-            Some(root) => self.screen_use_verdict(conn, &session, Some(root), Permission::ComputerUse),
+        let permission = permission.unwrap_or(Permission::ComputerUse);
+        let verdict = if permission == Permission::ScreenMemoryRead {
+            // Screen memory reads its store, never the live screen.
+            Err(screen_run::NOT_REGISTRABLE)
+        } else if self.screen_run.registered.iter().any(|y| y.session == session && y.permission != permission) {
+            // A run's permission is fixed: a seeing run never becomes a
+            // controlling one (nor back) without ending first.
+            Err(screen_run::OTHER_PERMISSION)
+        } else {
+            // A registration names its root: never keyed by the session's own id.
+            match root.as_ref() {
+                None => Err(screen_run::BAD_ROOT),
+                Some(root) => self.screen_use_verdict(conn, &session, Some(root), permission),
+            }
         };
         if let Err(reason) = verdict {
-            tracing::info!(session = %session, run = %run.as_str(), root = %root_said, app = %app, reason, "a run's registration for the person's screen was refused");
+            tracing::info!(session = %session, run = %run.as_str(), root = %root_said, app = %app, permission = ?permission, reason, "a run's registration for the person's screen was refused");
             return screen_run::Answer::no(reason);
         }
         if let Some(root) = root {
@@ -181,16 +210,16 @@ impl Ede {
         if self.screen_run.registered.iter().any(|y| y.session == session) {
             self.end_screen_run(&session, "another run of the session registered");
         }
-        tracing::info!(session = %session, run = %run.as_str(), app = %app, "a run registered for the person's screen");
-        self.screen_run.registered.push(Registration { session, run, conn, app });
+        tracing::info!(session = %session, run = %run.as_str(), app = %app, permission = ?permission, "a run registered for the person's screen");
+        self.screen_run.registered.push(Registration { session, run, conn, app, permission });
         screen_run::Answer::yes()
     }
 
-    /// Tests only (feature `testing`): the harness's process holds
-    /// computer use. Without the feature: never.
+    /// Tests only (feature `testing`): the harness's process holds the
+    /// two registrable permissions. Without the feature: never.
     #[cfg(feature = "testing")]
     fn held_for_tests(&self, pid: u32, start: u64, permission: Permission) -> bool {
-        permission == Permission::ComputerUse && self.screen_run.held_for_tests.contains(&(pid, start))
+        matches!(permission, Permission::ComputerUse | Permission::VoiceScreenRead) && self.screen_run.held_for_tests.contains(&(pid, start))
     }
 
     #[cfg(not(feature = "testing"))]
@@ -279,5 +308,16 @@ impl Ede {
     /// May run `run` of `session` use the person's screen?
     pub(crate) fn screen_run_allows(&self, session: &SessionId, run: Option<&RunId>) -> bool {
         self.screen_run.allows(session, run)
+    }
+
+    /// May run `run` of `session` see the person's desk (any registration)?
+    pub(crate) fn screen_run_sees(&self, session: &SessionId, run: Option<&RunId>) -> bool {
+        self.screen_run.sees(session, run)
+    }
+
+    /// #459 (voice): run `run` of `session` only sees: its grants hold
+    /// capture and nothing else.
+    pub(crate) fn screen_run_only_sees(&self, session: &SessionId, run: Option<&RunId>) -> bool {
+        self.screen_run.permission_of(session, run) == Some(Permission::VoiceScreenRead)
     }
 }

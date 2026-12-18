@@ -1666,13 +1666,16 @@ sees the person's own desk, the app registers it with `confirm_screen_run
 {session, run, root}` on a root-grant connection (`run` = an opaque id the
 app chooses per run or turn; `root` = the session's root session, pinned at
 the session's first registration; an older app's `summary` and `continues`
-are read and ignored), and the compositor answers at once from what it knows
+are read and ignored; `permission`, absent = `computerUse`, is the run's,
+fixed until its registration ends), and the compositor answers at once from what it knows
 itself, never from the app's word (`screen_use_verdict`, one chain in
 `crates/ede-compositor/src/screen_run.rs`, in this order):
 
 | reason | when |
 |---|---|
-| `not_allowed` | the registering connection has no process the compositor read, or that process does not hold the Computer use permission (`consent::Gate::holds`; until the permission's store exists: a process bound to the root grant by its hello) |
+| `not_registrable` | `permission` is `screenMemoryRead`: Screen memory reads its store, never the live screen, and never registers a run |
+| `other_permission` | the session's live registration is under the other permission: a run that only sees never becomes one that controls (nor back) without ending first (logged) |
+| `not_allowed` | the registering connection has no process the compositor read, or that process does not hold the run's permission (`consent::Gate::holds`, by the app the compositor examined; until the grants store: the signed app, the signed CLI daemon, a developer build the person allowed, for computer use only; voice for nobody) |
 | `withdrawn` | the person took the app's permission back in Settings (said once the permission's store exists; until then `not_allowed`) |
 | `locked` | the session is locked |
 | `bad_root` | no `root` named, or another than the one pinned at the session's first registration (logged); a check without a root is refused, never keyed by the session's own id |
@@ -1680,12 +1683,17 @@ itself, never from the app's word (`screen_use_verdict`, one chain in
 | `space_only` | the app said its Work screen is Agent space only (`set_space_only {on: true}`) |
 | `taken_back` | the person took the screen back (Escape during a hold, the tray's Stop on any row) from the session's tree: its pinned root, every session pinned to it and the session itself. No timer and no op undoes it; the way back ("Allow again", a sealed tray element) and surviving a restart come with the tray row and the grants service, so until then it lasts for the compositor's life |
 
-Else `{allowed: true}`. `set_space_only {on}` (root-grant holders; not
+Else `{allowed: true}`. A run registered under `computerUse` sees and
+controls the person's desk; one under `voiceScreenRead` (a spoken turn or a
+call) only sees it: its grants hold `capture` alone and it may capture the
+person's outputs and windows, and every other op answers it as it answers a
+run that never registered (an allow list: an op added later is closed to it).
+Both are registrations alike: a tray row with Stop, and Stop, Escape, the
+lock and Agent space only end them the same way. `set_space_only {on}` (root-grant holders; not
 stored, the app says it on the registering connection first and at every
-change of its pick) ends every registration at once when on. In this
-version Agent space only refuses computer use only; the two screen reads
-(Screen memory, voice) go through the same `screen_use_verdict` in their own
-changes. Every registration (allowed or
+change of its pick) ends every registration at once when on. Agent space
+only refuses both registrations (computer use and voice's seeing run); Screen
+memory's reads go through the same `screen_use_verdict` in their own change. Every registration (allowed or
 refused, and why), every end and every take-back is logged with the
 session, the run and the registering process and executable, so which
 session used the screen can be told afterwards.

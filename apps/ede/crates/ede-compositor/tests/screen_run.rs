@@ -16,9 +16,9 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use common::Session;
+use common::{ops::requests, Session};
 use ede_compositor::{backend::headless::Harness, Config};
-use ede_protocol::{prompt::screen_run::Answer, CaptureTarget, Capability, Client, Error, ErrorCode, InputEvent, Request, RunId, SessionId, Token, WindowId};
+use ede_protocol::{prompt::screen_run::Answer, Permission, CaptureTarget, Capability, Client, Error, ErrorCode, InputEvent, Request, RunId, SessionId, Token, WindowId};
 use smithay::backend::input::KeyState;
 
 const KEY_ESC: u32 = 1;
@@ -463,7 +463,7 @@ fn the_root_is_pinned_and_required() {
     assert!(under(&mut cu, "child", "r1", "chat").allowed);
     assert_eq!(under(&mut cu, "child", "r2", "other"), Answer::no("bad_root"), "another root than the pin");
     assert!(allows(&h, "child", "r1"), "the refused registration changed nothing");
-    let none = cu.call(Request::ConfirmScreenRun { session: s("lone"), run: r("r1"), root: None, summary: String::new(), continues: None }).unwrap();
+    let none = cu.call(Request::ConfirmScreenRun { session: s("lone"), run: r("r1"), root: None, summary: String::new(), continues: None, permission: None }).unwrap();
     assert_eq!(serde_json::from_value::<Answer>(none).unwrap(), Answer::no("bad_root"), "a registration names its root");
     let conn = h.with(|ede| ede.newest_conn_id());
     assert_eq!(h.with(move |ede| ede.screen_use_verdict(conn, &s("lone"), None, ede_compositor::consent::Permission::ScreenMemoryRead)), Err("bad_root"), "a read without a root: fail closed");
@@ -482,4 +482,82 @@ fn a_connection_that_has_not_said_agent_space_only_is_refused() {
     // Another connection of the same app has its own say.
     let mut second = unstated_app(&h);
     assert_eq!(register(&mut second, "run-b", "r1"), Answer::no("unstated"));
+}
+
+/// #459 (voice): `confirm_screen_run` under `voiceScreenRead` registers a
+/// run that only SEES the person's desk: through the same chain (here: the
+/// permission held), fixed until it ends; screen memory's permission never
+/// registers.
+#[test]
+fn a_voice_run_registers_under_its_own_permission() {
+    let h = harness();
+    let mut cu = app(&h);
+    let voice = |cu: &mut Client, session: &str, run: &str| cu.confirm_screen_run_as(s(session), r(run), s("chat"), Permission::VoiceScreenRead).unwrap();
+    assert_eq!(cu.confirm_screen_run_as(s("mem"), r("r1"), s("chat"), Permission::ScreenMemoryRead).unwrap(), Answer::no("not_registrable"));
+
+    assert_eq!(voice(&mut cu, "call", "r1"), Answer::yes());
+    assert!(!allows(&h, "call", "r1"), "it does not control");
+    assert!(h.with(|ede| ede.screen_run.sees(&s("call"), Some(&r("r1")))), "it sees");
+    assert_eq!(under(&mut cu, "call", "r1", "chat"), Answer::no("other_permission"), "the same run never becomes computer use");
+    assert_eq!(under(&mut cu, "call", "r2", "chat"), Answer::no("other_permission"), "nor another run of the session while it lives");
+    assert_eq!(voice(&mut cu, "call", "r2"), Answer::yes(), "another run under the same permission replaces it");
+    cu.end_screen_run(s("call")).unwrap();
+    assert_eq!(under(&mut cu, "call", "r3", "chat"), Answer::yes(), "after its end, another permission");
+    assert_eq!(voice(&mut cu, "call", "r4"), Answer::no("other_permission"), "and the other way round");
+    cu.end_screen_run(s("call")).unwrap();
+
+    // The same chain: Agent space only, and nothing held without B.
+    cu.set_space_only(true).unwrap();
+    assert_eq!(voice(&mut cu, "call", "r5"), Answer::no("space_only"));
+    cu.set_space_only(false).unwrap();
+    let held = h.with(|ede| std::mem::take(&mut ede.screen_run.held_for_tests));
+    assert_eq!(voice(&mut cu, "call", "r6"), Answer::no("not_allowed"), "the placeholder holds voice for nobody");
+    h.with(move |ede| ede.screen_run.held_for_tests = held);
+    assert_eq!(prompts(&h), 0);
+}
+
+fn outcome(reply: Result<serde_json::Value, Error>) -> String {
+    match reply {
+        Ok(_) => "ok".into(),
+        Err(Error::Failed(f)) => format!("{:?}", f.code),
+        Err(e) => format!("{e}"),
+    }
+}
+
+/// #459 (voice): what a run that only sees may do is an allow list:
+/// capture of the person's desk. Its grants hold capture alone (a mint or
+/// channel of anything else is refused), and every op answers it as it
+/// answers an unregistered run's grant but the captures, so an op added
+/// later is closed to it by default. Stop ends it like any run.
+#[test]
+fn a_voice_run_only_sees() {
+    let h = harness();
+    let mut notes = Session::connect(h.connect());
+    notes.keyboard();
+    let t = notes.toplevel("notes");
+    notes.draw(&t, 300, 200, 0xff00_00ff);
+    let window = h.ipc().windows().unwrap()[0].id.clone();
+    let mut cu = app(&h);
+    assert!(cu.confirm_screen_run_as(s("call"), r("r1"), s("chat"), Permission::VoiceScreenRead).unwrap().allowed);
+    for wider in [vec![Capability::Capture, Capability::Ui], vec![Capability::InputPerson], vec![Capability::Ui], vec![Capability::Capture, Capability::InputPerson]] {
+        assert_eq!(code(mint(&mut cu, "call", Some("r1"), wider.clone())), Some(ErrorCode::Forbidden), "{wider:?}");
+    }
+    let sees = mint(&mut cu, "call", Some("r1"), vec![Capability::Capture]).unwrap();
+    let plain = mint(&mut cu, "plain", Some("r1"), vec![Capability::Capture]).unwrap();
+    assert_eq!(code(h.ipc_with(sees.token.clone()).unwrap().open_channel(Some(s("call")), vec![Capability::Ui], None)), Some(ErrorCode::Forbidden), "nor a channel wider than capture");
+
+    for request in requests(&window) {
+        let (voice, unregistered) = (outcome(h.ipc_with(sees.token.clone()).unwrap().call(request.clone())), outcome(h.ipc_with(plain.token.clone()).unwrap().call(request.clone())));
+        match &request {
+            Request::Capture { target: CaptureTarget::Output { .. } | CaptureTarget::Window { .. }, .. } => {
+                assert_eq!((voice.as_str(), unregistered.as_str()), ("ok", "Forbidden"), "{request:?}");
+            }
+            _ => assert_eq!(voice, unregistered, "{request:?}: a run that only sees may do no more than an unregistered one"),
+        }
+    }
+
+    // Stop ends it like any run.
+    let _ = h.ipc().park_session(Some((s("call"), true)));
+    assert!(!h.with(|ede| ede.screen_run.sees(&s("call"), Some(&r("r1")))) && !alive(&h, &sees.token));
+    drop(notes);
 }

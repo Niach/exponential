@@ -242,14 +242,21 @@ pub mod screen_run {
     /// No root session named, or another than the one pinned at the
     /// session's first registration.
     pub const BAD_ROOT: &str = "bad_root";
+    /// A permission no run registers under (screen memory's reads the
+    /// store, never the live screen).
+    pub const NOT_REGISTRABLE: &str = "not_registrable";
+    /// The session's live registration is under another permission: a
+    /// run's permission is fixed until its registration ends.
+    pub const OTHER_PERMISSION: &str = "other_permission";
 
     /// [`crate::Request::ConfirmScreenRun`]'s reply.
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
     pub struct Answer {
         pub allowed: bool,
         /// Why not: [`NOT_ALLOWED`], [`WITHDRAWN`], [`LOCKED`],
-        /// [`SPACE_ONLY`], [`UNSTATED`], [`TAKEN_BACK`] or [`BAD_ROOT`] (an
-        /// older compositor may say others).
+        /// [`SPACE_ONLY`], [`UNSTATED`], [`TAKEN_BACK`], [`BAD_ROOT`],
+        /// [`NOT_REGISTRABLE`] or [`OTHER_PERMISSION`] (an older compositor
+        /// may say others).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub reason: Option<String>,
     }
