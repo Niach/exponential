@@ -826,6 +826,8 @@ export const sessionsColumns = {
   endedAt: z.date().nullable(),
   promptId: z.string().uuid().nullable(),
   endReason: z.string().max(16).nullable(),
+  startedBySessionId: z.string().uuid().nullable(),
+  startDigest: z.string().max(64).nullable(),
   shared: z.boolean(),
   sandboxed: z.boolean(),
   title: z.string().max(255).nullable(),

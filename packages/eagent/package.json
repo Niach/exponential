@@ -18,6 +18,7 @@
     "./reduce": "./src/reduce.ts",
     "./copy": "./src/copy.ts",
     "./overlap": "./src/overlap.ts",
+    "./start-replay": "./src/start-replay.ts",
     "./spare": "./src/spare.ts",
     "./end-reason": "./src/end-reason.ts",
     "./lanes": "./src/lanes.ts",

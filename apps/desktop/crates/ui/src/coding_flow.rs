@@ -2057,7 +2057,7 @@ mod tests {
         std::fs::write(&blocker, "x").unwrap();
         let writer = SettingsWriter::new();
         writer.save(&blocker.join("settings.json"), Settings::default());
-        let err = writer.failures().recv_timeout(std::time::Duration::from_secs(5)).expect("the failure is reported");
+        let err = writer.failures().recv_timeout(HANG_GUARD).expect("the failure is reported");
         wait_current(&writer);
         assert!(writer.failures().try_recv().is_err(), "once");
         let toast = settings_save_failed(&err);
@@ -2068,6 +2068,13 @@ mod tests {
     /// #EXP-2659: a save (here an emoji pick's `save_ui_prefs`) never
     /// waits on `settings.json.lock` on the main thread, however long
     /// another holder (the CLI daemon, the beat) keeps it.
+    ///
+    /// #EXP-2876: no wall-clock budget (it failed on a loaded CI runner).
+    /// The holder keeps the lock until the test releases it AFTER the save
+    /// returned; a save that waited on the lock would only return once the
+    /// holder gave up, which the holder reports. And the test waits for ITS
+    /// save to land, not for the process-wide writer to be idle: parallel
+    /// tests keep queuing saves on the global writer.
     #[gpui::test]
     fn a_save_never_waits_on_the_settings_lock(cx: &mut gpui::TestAppContext) {
         let dir = std::env::temp_dir().join(format!("exp-settings-main-{}", std::process::id()));
@@ -2075,26 +2082,28 @@ mod tests {
         let settings_path = dir.join("settings.json");
         Settings::default().save(&settings_path).unwrap();
         let (held, holding) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
         let holder = std::thread::spawn({
             let dir = dir.clone();
             move || {
                 let _lock = api::settings_lock::locked(&dir);
                 held.send(()).unwrap();
-                std::thread::sleep(std::time::Duration::from_millis(1500));
+                // true = released by the test, false = gave up waiting.
+                released.recv_timeout(HANG_GUARD).is_ok()
             }
         });
         holding.recv().unwrap();
-        let waited = cx.update(|cx| {
+        let generation = cx.update(|cx| {
             let hub = cx.new(|_| CodingHub { settings: Settings::default(), settings_path: settings_path.clone(), doctor: DoctorState::default(), agent_status: None });
             let settings = Settings { repos_root: "~/picked".into(), ..Settings::default() };
-            let started = std::time::Instant::now();
             CodingHub::save_ui_prefs(&hub, settings, cx);
-            started.elapsed()
+            SettingsWriter::global().inner.queued.load(Ordering::SeqCst)
         });
-        holder.join().unwrap();
-        assert!(waited < std::time::Duration::from_millis(500), "the save waited {waited:?} on the lock");
+        let _ = release.send(());
+        assert!(holder.join().unwrap(), "the save returned only once the lock holder gave up: it waited on the lock");
         // The queued write lands before its directory goes.
-        wait_current(&SettingsWriter::global());
+        wait_landed(&SettingsWriter::global(), generation);
+        assert_eq!(Settings::load(&settings_path).repos_root, "~/picked");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2117,12 +2126,28 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Only against a hang, never a timing check (#EXP-2876: a loaded CI
+    /// runner took more than the old 5 s).
+    const HANG_GUARD: std::time::Duration = std::time::Duration::from_secs(120);
+
+    /// A test's OWN writer has nothing queued any more.
     fn wait_current(writer: &SettingsWriter) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = std::time::Instant::now() + HANG_GUARD;
         while !writer.is_current() && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(writer.is_current(), "the queued save landed");
+    }
+
+    /// Save `generation` (and every earlier one: the writer works in order)
+    /// landed, whatever other tests queued on the same writer since.
+    fn wait_landed(writer: &SettingsWriter, generation: u64) {
+        let landed = || writer.inner.written.load(Ordering::SeqCst) >= generation;
+        let deadline = std::time::Instant::now() + HANG_GUARD;
+        while !landed() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(landed(), "save {generation} landed");
     }
 
     /// EXP-758: ⌘Q waits for the ACP engines it just killed, on ONE shared

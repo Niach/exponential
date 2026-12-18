@@ -17,7 +17,7 @@ use arc_proto::local::{Local, Screen, Settings};
 use arc_proto::noise::{HandshakePayload, Initiator, Responder, PATTERN, PROLOGUE};
 use arc_proto::pairing::{self, QrLink};
 use arc_proto::relay::{forwards, kind_forwards, Direction, Envelope};
-use arc_proto::sealed::{AgentOption, Command, Event, GlanceItem, Priority, Sealed, State, VoiceItem};
+use arc_proto::sealed::{AgentOption, AppItem, Command, Event, GlanceItem, Priority, Sealed, State, VoiceItem};
 use arc_proto::transport::{Receiver, Sender};
 use arc_proto::Error;
 use serde_json::{json, Value};
@@ -1268,6 +1268,23 @@ fn voice_wire() -> Value {
                 json!({"t": "agent.use", "who": "exponential"}),
                 Sealed::Command(Command::AgentUse { who: "exponential".into() }),
             ),
+            v("apps.get", json!({"t": "apps.get"}), Sealed::Command(Command::AppsGet)),
+            v(
+                "apps.show",
+                json!({"t": "apps.show", "id": "exponential-time-tracker", "arc": hex::encode(ARC_KEY)}),
+                Sealed::Command(Command::AppsShow {
+                    id: "exponential-time-tracker".into(),
+                    arc: ARC_KEY,
+                }),
+            ),
+            v(
+                "apps.hide",
+                json!({"t": "apps.hide", "id": "exponential-time-tracker", "arc": hex::encode(ARC_KEY)}),
+                Sealed::Command(Command::AppsHide {
+                    id: "exponential-time-tracker".into(),
+                    arc: ARC_KEY,
+                }),
+            ),
         ],
         "endpoint_to_phone": [
             v(
@@ -1325,6 +1342,9 @@ fn voice_wire() -> Value {
             agent_info("the service starts", "exponential", "ready", None, &[("exponential", "starting", None)]),
             agent_info("the voice downloads", "exponential", "loading", Some(42), &[("exponential", "ready", None)]),
             agent_info("ready", "exponential", "ready", None, &[("exponential", "ready", None), ("claude", "ready", None), ("codex", "sign_in", None)]),
+            apps_info("not signed in", false, None),
+            apps_info("available", true, None),
+            apps_info("showing on an ARC", true, Some(ARC_KEY)),
         ],
     })
 }
@@ -1336,6 +1356,34 @@ fn voice_vector(name: &str, fields: Value, s: Sealed) -> Value {
 }
 
 /// An `agent.info` of amendments 21.
+/// An ARC's ed25519 key in the `apps.*` vectors.
+const ARC_KEY: [u8; 32] = [0xa7; 32];
+
+fn apps_info(name: &str, signed_in: bool, arc: Option<[u8; 32]>) -> serde_json::Value {
+    let item = AppItem {
+        id: "exponential-time-tracker".into(),
+        name: "Time tracker".into(),
+        about: Some("Log your hours per day.".into()),
+        team: "Exponential".into(),
+        state: if arc.is_some() { "showing" } else { "available" }.into(),
+        arc,
+    };
+    let apps = if signed_in { vec![item] } else { Vec::new() };
+    let fields = json!({
+        "t": "apps.info",
+        "signedIn": signed_in,
+        "apps": apps.iter().map(|a| {
+            let mut m = json!({"id": a.id, "name": a.name, "about": a.about, "team": a.team, "state": a.state});
+            if let Some(arc) = a.arc {
+                m["arc"] = json!(hex::encode(arc));
+            }
+            m
+        }).collect::<Vec<_>>(),
+    });
+    let message = Sealed::Event(Event::AppsInfo { signed_in, apps });
+    voice_vector(&format!("apps.info: {name}"), fields, message)
+}
+
 fn agent_info(
     name: &str,
     who: &str,
