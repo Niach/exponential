@@ -226,6 +226,6 @@ mod tests {
     fn copy_reads_the_fixture() {
         assert_eq!(WORK_SCREEN.copy.row, "Work screen");
         assert_eq!(WORK_SCREEN.test_ids.row, "device-settings-work-screen");
-        assert_eq!(WORK_SCREEN.space.only, "Agent space only");
+        assert_eq!(WORK_SCREEN.space.only, "Agent space · separate desktop, not a barrier");
     }
 }

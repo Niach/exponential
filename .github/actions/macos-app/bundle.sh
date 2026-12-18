@@ -21,18 +21,22 @@
 #                                                   designated requirement (codesign -r); empty → codesign's default
 #             [--helper <dir.app>] …                an already SIGNED app bundle → Contents/Helpers, kept as signed
 #                                                   (sealed by the outer signature, never re-signed here)
+#             [--program <path>] …                  #EXP-2808: another executable (already universal when it should be)
+#                                                   → Contents/MacOS/<its name>, signed like the main one, before it
+#             [--program-entitlements <file>]       the programs' entitlements (signed builds)
 #             MACOS_SIGN_TIMESTAMP=none             no secure timestamp (stand-in identities in tests only)
 #
 # Signed (identity set) = hardened runtime + secure timestamp, inner code first
 # (the notarization prerequisite); ad-hoc = launches locally, not Gatekeeper-clean.
 set -euo pipefail
 
-BINARIES=(); RESOURCES=(); HELPERS=()
+BINARIES=(); RESOURCES=(); HELPERS=(); PROGRAMS=()
 APP_NAME=""; BUNDLE_ID=""; EXECUTABLE=""; PLIST_SRC=""; OUT_DIR=""
 VERSION="${VERSION:-0.0.0}"; BUILD="${BUILD:-0}"
 ENTITLEMENTS=""; ICON=""; FRAMEWORKS_DIR=""; LSUIELEMENT=""
 IDENTITY="${MACOS_SIGN_IDENTITY:-}"
 REQUIREMENT=""
+PROGRAM_ENTITLEMENTS=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -52,6 +56,8 @@ while [ $# -gt 0 ]; do
     --identity) IDENTITY="$2"; shift 2 ;;
     --requirement) REQUIREMENT="$2"; shift 2 ;;
     --helper) HELPERS+=("$2"); shift 2 ;;
+    --program) PROGRAMS+=("$2"); shift 2 ;;
+    --program-entitlements) PROGRAM_ENTITLEMENTS="$2"; shift 2 ;;
     *) echo "bundle.sh: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -60,7 +66,7 @@ for req in APP_NAME BUNDLE_ID EXECUTABLE PLIST_SRC OUT_DIR; do
   [ -n "${!req}" ] || { echo "bundle.sh: missing --$(echo "$req" | tr 'A-Z_' 'a-z-')" >&2; exit 2; }
 done
 [ ${#BINARIES[@]} -gt 0 ] || { echo "bundle.sh: missing --binary" >&2; exit 2; }
-for b in "${BINARIES[@]}"; do
+for b in "${BINARIES[@]}" ${PROGRAMS[@]+"${PROGRAMS[@]}"}; do
   [ -x "$b" ] || { echo "bundle.sh: executable not found at $b — build it first" >&2; exit 1; }
 done
 [ -f "$PLIST_SRC" ] || { echo "bundle.sh: no Info.plist template at $PLIST_SRC" >&2; exit 1; }
@@ -80,6 +86,15 @@ else
 fi
 chmod +x "$EXE"
 echo "executable: $(lipo -archs "$EXE" 2>/dev/null || echo '?') → $EXE" >&2
+programs=()
+for p in ${PROGRAMS[@]+"${PROGRAMS[@]}"}; do
+  dest="$APP_DIR/Contents/MacOS/$(basename "$p")"
+  [ "$dest" != "$EXE" ] || { echo "bundle.sh: --program $p has the main executable's name" >&2; exit 2; }
+  cp "$p" "$dest"
+  chmod +x "$dest"
+  programs+=("$dest")
+  echo "program: $(lipo -archs "$dest" 2>/dev/null || echo '?') → $dest" >&2
+done
 
 # --- Resources + Frameworks (BEFORE signing: files added after break the seal)
 # #EXP-2827: nested helper apps, signed by their own build, before the outer
@@ -177,6 +192,10 @@ if [ -n "$IDENTITY" ]; then
   for f in ${inner[@]+"${inner[@]}"}; do
     codesign --force --options runtime "${stamp[@]}" --sign "$IDENTITY" "$f"
   done
+  pent=(); [ -n "$PROGRAM_ENTITLEMENTS" ] && pent=(--entitlements "$PROGRAM_ENTITLEMENTS")
+  for f in ${programs[@]+"${programs[@]}"}; do
+    codesign --force --options runtime "${stamp[@]}" ${pent[@]+"${pent[@]}"} --sign "$IDENTITY" "$f"
+  done
   codesign --force --options runtime "${stamp[@]}" ${ent[@]+"${ent[@]}"} ${req[@]+"${req[@]}"} --sign "$IDENTITY" "$EXE"
   # The bundle's signature re-signs its main executable: same entitlements.
   codesign --force --options runtime "${stamp[@]}" ${ent[@]+"${ent[@]}"} ${req[@]+"${req[@]}"} --sign "$IDENTITY" "$APP_DIR"
@@ -187,7 +206,7 @@ if [ -n "$IDENTITY" ]; then
     rm -rf "$reqdir"
   fi
 else
-  for f in ${inner[@]+"${inner[@]}"}; do
+  for f in ${inner[@]+"${inner[@]}"} ${programs[@]+"${programs[@]}"}; do
     codesign --force --sign - "$f" 2>/dev/null || true
   done
   codesign --force --sign - "$EXE" 2>/dev/null || true

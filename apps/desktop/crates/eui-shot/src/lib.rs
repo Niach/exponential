@@ -83,12 +83,11 @@ pub fn surface_messages(bundle: &Bundle) -> Result<Vec<Value>, String> {
     Ok(messages.into_iter().filter(|m| m.get("bindDataModel").is_none()).collect())
 }
 
-/// The package's own theme (`theme`, a built-in id), else Exponential's.
+/// The package's own theme (`theme`: a built-in id or a theme document), else Exponential's.
 pub fn package_theme(package: &Value) -> Arc<ResolvedTheme> {
     package
         .get("theme")
-        .and_then(Value::as_str)
-        .and_then(eui_core::themes::builtin_theme)
+        .and_then(|theme| eui_gpui::runtime::resolve_surface_theme(theme).ok())
         .unwrap_or_else(|| eui_core::themes::builtin_theme("exponential").unwrap_or_else(eui_core::themes::default_theme))
 }
 
