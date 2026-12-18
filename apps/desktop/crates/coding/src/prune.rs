@@ -208,10 +208,14 @@ pub fn worktree_dirty_state(worktree: &Path) -> DirtyState {
 /// asked) and it has pull requests, every one merged: its worktree may go,
 /// but only when clean (never parked, never with uncommitted changes).
 /// `keep` = every other open session's branch: never touched.
+/// `ended` = #FEED-387: the branches of ENDED sessions (none of `keep` or
+/// `settled`): their worktrees go through the finish soon after the end
+/// ([`ENDED_MAX_AGE`], [`ENDED_SWEEP_INTERVAL`]), not a day or two later.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OpenBranches {
     pub keep: HashSet<String>,
     pub settled: HashSet<String>,
+    pub ended: HashSet<String>,
 }
 
 /// [`OpenBranches`] over the synced `sessions` and `pull_requests` rows.
@@ -239,12 +243,13 @@ pub fn open_branches<'a>(
     }
     let mut open = OpenBranches::default();
     for session in sessions {
-        if session.is_ended() {
-            continue;
-        }
         let Some(branch) = session.branch.clone().filter(|branch| !branch.is_empty()) else {
             continue;
         };
+        if session.is_ended() {
+            open.ended.insert(branch);
+            continue;
+        }
         let root = session.root_id_or_self();
         let settled = !busy_roots.contains(root) && prs.get(root).is_some_and(|&(any, merged)| any && merged);
         if settled {
@@ -255,6 +260,8 @@ pub fn open_branches<'a>(
     }
     // A branch two open sessions share is kept if either needs it.
     open.settled.retain(|branch| !open.keep.contains(branch));
+    // A branch an open session still uses is not an ended one's.
+    open.ended.retain(|branch| !open.keep.contains(branch) && !open.settled.contains(branch));
     open
 }
 
@@ -658,6 +665,48 @@ fn prune_landed_locked(clone: &Path, policy: &PrunePolicy) -> PruneReport {
 /// nightly sweep finishes it.
 pub const SWEEP_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// #FEED-387: how long an ENDED session's worktree (its row says so,
+/// [`OpenBranches::ended`]) may sit idle before the sweep finishes it. On
+/// 2026-12-13 the MacBook's lanes all refused under the 30 GB floor while
+/// `exp-session-215a8b8e` (8.8 GB, clean, pushed) sat there a day after its
+/// session ended: it had ended while no run of it was live here (the idle
+/// release keeps the workspace), so no run's end finished it, and the
+/// nightly sweep waits a day after the last activity, then up to a day for
+/// its next pass. Neither disk keeper removes a worktree.
+pub const ENDED_MAX_AGE: Duration = LAUNCH_GRACE;
+
+/// #FEED-387: the ignored dirs an early removal of an ended session's
+/// worktree may take with it: build output any build makes again.
+const REGENERABLE_DIRS: [&str; 7] = ["target", "node_modules", ".turbo", "dist", "build", ".next", "DerivedData"];
+
+/// Whether `worktree` has no change at all and no ignored path but whole
+/// [`REGENERABLE_DIRS`] dirs (`.env`, a local config, a scratch file, also
+/// inside a `dist/` that is not itself ignored, all block). A git failure
+/// reads as "no".
+fn only_regenerable_ignored(worktree: &Path) -> bool {
+    let Ok(output) = run_git(
+        Some(worktree),
+        &["status", "--porcelain", "--ignored=matching", "--untracked-files=all"],
+        None,
+        "git status --ignored",
+    ) else {
+        return false;
+    };
+    output.lines().filter(|line| !line.trim().is_empty()).all(|line| {
+        let Some(path) = line.strip_prefix("!! ") else {
+            return false;
+        };
+        // Only a whole ignored build DIR (`--ignored=matching` lists it as
+        // one `dir/` line and never recurses into it). A FILE line inside a
+        // dir named like one (`dist/.env`) means that dir is not ignored and
+        // the file matched its own pattern: exactly what must stay.
+        let Some(dir) = path.strip_suffix('/') else {
+            return false;
+        };
+        dir.rsplit('/').next().is_some_and(|last| REGENERABLE_DIRS.contains(&last))
+    })
+}
+
 /// What [`sweep_stale_worktrees`] may touch.
 #[derive(Clone, Debug)]
 pub struct SweepPolicy {
@@ -702,6 +751,10 @@ pub struct SweptWorktree {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SweepReport {
     pub finished: Vec<SweptWorktree>,
+    /// #FEED-387: ended sessions' worktrees kept because removing them
+    /// would lose something (changes, unpushed commits, ignored files
+    /// beyond build output).
+    pub kept_ended: Vec<std::path::PathBuf>,
 }
 
 impl SweepReport {
@@ -749,6 +802,28 @@ pub fn sweep_stale_worktrees(
     now: SystemTime,
     policy: &SweepPolicy,
 ) -> SweepReport {
+    sweep_worktrees(clone, data_dir, now, policy, false)
+}
+
+/// #FEED-387: [`sweep_stale_worktrees`] over the worktrees of ENDED
+/// sessions only ([`OpenBranches::ended`]), the hourly pass between two
+/// nightly ones.
+pub fn sweep_ended_worktrees(
+    clone: &Path,
+    data_dir: &Path,
+    now: SystemTime,
+    policy: &SweepPolicy,
+) -> SweepReport {
+    sweep_worktrees(clone, data_dir, now, policy, true)
+}
+
+fn sweep_worktrees(
+    clone: &Path,
+    data_dir: &Path,
+    now: SystemTime,
+    policy: &SweepPolicy,
+    only_ended: bool,
+) -> SweepReport {
     use crate::run_cleanup::{finish_worktree, FinishOutcome, RunCleanup, SkipReason as FinishSkip};
     let mut report = SweepReport::default();
     let Ok(entries) = list_worktrees(clone) else {
@@ -773,6 +848,12 @@ pub fn sweep_stale_worktrees(
         if policy.open.keep.contains(&branch) {
             continue;
         }
+        // #FEED-387: an ended session's worktree is stale soon after its end.
+        let ended = policy.open.ended.contains(&branch);
+        if only_ended && !ended {
+            continue;
+        }
+        let max_age = if ended { policy.max_age.min(ENDED_MAX_AGE) } else { policy.max_age };
         let open_chat = policy.open.settled.contains(&branch);
         let mut mine: Vec<&crate::run_registry::RunRecord> = records
             .iter()
@@ -798,7 +879,7 @@ pub fn sweep_stale_worktrees(
         let last_activity = link_mtime.into_iter().chain(recorded).max();
         // Unreadable activity reads as fresh: never sweep what we cannot date.
         let stale = last_activity.is_some_and(|last| {
-            now.duration_since(last).is_ok_and(|age| age >= policy.max_age)
+            now.duration_since(last).is_ok_and(|age| age >= max_age)
         });
         if !stale {
             continue;
@@ -819,6 +900,28 @@ pub fn sweep_stale_worktrees(
                 })
             })
         {
+            continue;
+        }
+        // #FEED-387: an ended session's worktree goes, in every pass and at
+        // any age, only when the finish loses nothing: nothing to park
+        // (`refs/exp-wip` is no push) and no ignored file but regenerable
+        // build output (a `.env` stays). Anything else is kept and reported
+        // (`kept_ended`), never parked or deleted.
+        if ended
+            && !(base_branch.as_ref().is_some_and(|base_branch| {
+                crate::run_cleanup::nothing_to_park(&RunCleanup {
+                    clone: clone.to_path_buf(),
+                    worktree: entry.path.clone(),
+                    branch: branch.clone(),
+                    base_branch: base_branch.clone(),
+                })
+            }) && only_regenerable_ignored(&entry.path))
+        {
+            log::warn!(
+                "stale-worktree sweep: kept {} ({branch}): its session ended, but it holds changes, unpushed commits or ignored files beyond build output; never removed automatically",
+                entry.path.display()
+            );
+            report.kept_ended.push(entry.path.clone());
             continue;
         }
         // #EXP-1796: a dir in use right now stays, whatever its records say.
@@ -868,6 +971,10 @@ pub fn sweep_stale_worktrees(
 /// clone's sweep at most once per this in one process.
 pub const SWEEP_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// #FEED-387: between two nightly sweeps, the ended sessions' worktrees
+/// ([`sweep_ended_worktrees`]) are swept at most once per this per clone.
+pub const ENDED_SWEEP_INTERVAL: Duration = Duration::from_secs(60 * 60);
+
 /// Whether `clone` is due for its nightly sweep at `now` (`last` = the
 /// clone → last pass map); a due clone is stamped. Pure.
 fn sweep_due(
@@ -875,9 +982,19 @@ fn sweep_due(
     clone: &Path,
     now: std::time::Instant,
 ) -> bool {
+    due_every(last, clone, now, SWEEP_INTERVAL)
+}
+
+/// [`sweep_due`] for any `interval`.
+fn due_every(
+    last: &mut std::collections::HashMap<std::path::PathBuf, std::time::Instant>,
+    clone: &Path,
+    now: std::time::Instant,
+    interval: Duration,
+) -> bool {
     if last
         .get(clone)
-        .is_some_and(|at| now.saturating_duration_since(*at) < SWEEP_INTERVAL)
+        .is_some_and(|at| now.saturating_duration_since(*at) < interval)
     {
         return false;
     }
@@ -888,21 +1005,34 @@ fn sweep_due(
 /// [`sweep_stale_worktrees`] at most once per [`SWEEP_INTERVAL`] per clone
 /// in this process (`None` = not due) — the desktop's AutoSync pass and the
 /// CLI daemon's loop both call it on their own cadence; the first call after
-/// a start sweeps. Blocking: run it off any UI thread.
+/// a start sweeps. Between two, #FEED-387: [`sweep_ended_worktrees`] at most
+/// once per [`ENDED_SWEEP_INTERVAL`] while any session has ended. Blocking:
+/// run it off any UI thread.
 pub fn sweep_stale_worktrees_if_due(
     clone: &Path,
     data_dir: &Path,
     now: SystemTime,
     policy: &SweepPolicy,
 ) -> Option<SweepReport> {
-    static LAST: std::sync::Mutex<
-        Option<std::collections::HashMap<std::path::PathBuf, std::time::Instant>>,
-    > = std::sync::Mutex::new(None);
-    {
+    type Stamps = std::sync::Mutex<Option<std::collections::HashMap<std::path::PathBuf, std::time::Instant>>>;
+    static LAST: Stamps = std::sync::Mutex::new(None);
+    static LAST_ENDED: Stamps = std::sync::Mutex::new(None);
+    let instant = std::time::Instant::now();
+    let full = {
         let mut guard = LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !sweep_due(guard.get_or_insert_with(Default::default), clone, std::time::Instant::now()) {
+        sweep_due(guard.get_or_insert_with(Default::default), clone, instant)
+    };
+    if !full {
+        if policy.open.ended.is_empty() {
             return None;
         }
+        let mut guard = LAST_ENDED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !due_every(guard.get_or_insert_with(Default::default), clone, instant, ENDED_SWEEP_INTERVAL) {
+            return None;
+        }
+        drop(guard);
+        // The doctor's kept list stays the nightly pass's.
+        return Some(sweep_ended_worktrees(clone, data_dir, now, policy));
     }
     let report = sweep_stale_worktrees(clone, data_dir, now, policy);
     // EXP-1375: what stayed is listed in the doctor; `git worktree prune` and
@@ -921,6 +1051,13 @@ pub fn settle_sweep_report(
     label: &str,
     report: &SweepReport,
 ) {
+    if !report.kept_ended.is_empty() {
+        log::warn!(
+            "stale-worktree sweep {label}: kept {} ended session worktree(s) holding work or ignored files: {:?}",
+            report.kept_ended.len(),
+            report.kept_ended
+        );
+    }
     if report.finished.is_empty() {
         return;
     }
@@ -1657,6 +1794,7 @@ mod tests {
                     "exp/session-open4".to_string(),
                     "exp/session-open5".to_string(),
                 ]),
+                ..OpenBranches::default()
             },
             ..SweepPolicy::default()
         };
@@ -1708,6 +1846,9 @@ mod tests {
             row("c", None, "idle", "exp/c"),
             row("d", None, "idle", "exp/d"),
             row("e", None, "ended", "exp/e"),
+            // #FEED-387: an ended session sharing an open one's branch
+            // leaves it to the open one.
+            row("f", None, "ended", "exp/d"),
         ];
         let pulls = vec![pr("a", "merged"), pr("b", "merged"), pr("c", "merged"), pr("c", "open")];
         let open = open_branches(&sessions, &pulls);
@@ -1716,6 +1857,160 @@ mod tests {
             open.keep,
             HashSet::from(["exp/b".to_string(), "exp/b1".to_string(), "exp/c".to_string(), "exp/d".to_string()])
         );
+        assert_eq!(open.ended, HashSet::from(["exp/e".to_string()]));
+    }
+
+    /// #FEED-387: an ENDED session's clean, pushed worktree goes within
+    /// [`ENDED_MAX_AGE`] of its last activity, not a day later, and the
+    /// ended-only pass leaves every other session's worktree alone.
+    #[test]
+    fn an_ended_sessions_worktree_goes_soon_after_the_end() {
+        let dir = temp_dir("sweep-ended");
+        let (origin, clone) = seed(&dir.0);
+        let data_dir = dir.0.join("data");
+        fs::create_dir_all(&data_dir).unwrap();
+        let record_of = |id: &str, path: &Path, age: Duration| {
+            let mut record = crate::run_registry::sample_record(id);
+            record.cwd = path.to_path_buf();
+            record.host_pid = None;
+            record.recorded_at = crate::run_registry::now_secs() - age.as_secs();
+            crate::run_registry::record(&data_dir, record);
+        };
+        let hour = Duration::from_secs(60 * 60);
+
+        // Ended an hour ago, its work pushed to its own branch.
+        let ended = worktree(&clone, "exp/session-215a8b8e");
+        commit_file(&ended, "work.txt", "pushed work\n", "work");
+        git(&ended, &["push", "-q", "-u", "origin", "exp/session-215a8b8e"]);
+        age_by(&ended, hour);
+        record_of("215a8b8e-0000-0000-0000-000000000000", &ended, hour);
+        // Ended five minutes ago: still in the grace.
+        let just = worktree(&clone, "exp/session-11112222");
+        let five = Duration::from_secs(5 * 60);
+        age_by(&just, five);
+        record_of("11112222-0000-0000-0000-000000000000", &just, five);
+        // Finished an hour ago, its row not ended: the nightly rule.
+        let other = worktree(&clone, "exp/session-33334444");
+        age_by(&other, hour);
+        record_of("33334444-0000-0000-0000-000000000000", &other, hour);
+
+        let policy = SweepPolicy {
+            open: OpenBranches {
+                ended: HashSet::from(["exp/session-215a8b8e".to_string(), "exp/session-11112222".to_string()]),
+                ..OpenBranches::default()
+            },
+            ..SweepPolicy::default()
+        };
+        let report = sweep_ended_worktrees(&clone, &data_dir, SystemTime::now(), &policy);
+        let branches: Vec<&str> = report.finished.iter().map(|swept| swept.branch.as_str()).collect();
+        assert_eq!(branches, vec!["exp/session-215a8b8e"], "{report:?}");
+        assert!(report.leftovers().is_empty(), "{report:?}");
+        assert!(!ended.exists() && just.exists() && other.exists());
+        assert!(origin_branch_exists(&origin, "exp/session-215a8b8e"));
+        // The full sweep applies the same grace to it, the day to the rest.
+        let report = sweep_stale_worktrees(&clone, &data_dir, SystemTime::now(), &policy);
+        assert!(report.finished.is_empty(), "{report:?}");
+        assert!(just.exists() && other.exists());
+    }
+
+    /// #FEED-387: removing an ended session's worktree loses nothing: an
+    /// ignored `.env` or an untracked file keeps it (reported), only an
+    /// ignored build dir like `target/` may go with it.
+    #[test]
+    fn an_ended_worktree_with_files_to_lose_is_kept_and_reported() {
+        let dir = temp_dir("sweep-ended-files");
+        let (_origin, clone) = seed(&dir.0);
+        let data_dir = dir.0.join("data");
+        fs::create_dir_all(&data_dir).unwrap();
+        let hour = Duration::from_secs(60 * 60);
+        let mut ended = HashSet::new();
+        let mut make = |id8: &str, extra: &dyn Fn(&Path)| {
+            let branch = format!("exp/session-{id8}");
+            let path = worktree(&clone, &branch);
+            commit_file(&path, ".gitignore", "target/\n.env\n", "ignore");
+            git(&path, &["push", "-q", "-u", "origin", &branch]);
+            age_by(&path, hour);
+            let mut record = crate::run_registry::sample_record(&format!("{id8}-0000-0000-0000-000000000000"));
+            record.cwd = path.clone();
+            record.host_pid = None;
+            record.recorded_at = crate::run_registry::now_secs() - hour.as_secs();
+            crate::run_registry::record(&data_dir, record);
+            extra(&path);
+            ended.insert(branch);
+            path
+        };
+        let env = make("aaaa0001", &|path| fs::write(path.join(".env"), "SECRET=1\n").unwrap());
+        let untracked = make("aaaa0002", &|path| fs::write(path.join("notes.txt"), "mine\n").unwrap());
+        let built = make("aaaa0003", &|path| {
+            fs::create_dir_all(path.join("target/debug")).unwrap();
+            fs::write(path.join("target/debug/app"), "bin").unwrap();
+        });
+        // An ignored file inside a dir only NAMED like build output (`dist`
+        // itself is not ignored): it matched its own pattern, it stays.
+        let nested = make("aaaa0004", &|path| {
+            fs::create_dir_all(path.join("dist")).unwrap();
+            fs::write(path.join("dist/.env"), "SECRET=2\n").unwrap();
+        });
+        let policy = SweepPolicy {
+            open: OpenBranches { ended, ..OpenBranches::default() },
+            ..SweepPolicy::default()
+        };
+        let report = sweep_ended_worktrees(&clone, &data_dir, SystemTime::now(), &policy);
+        let branches: Vec<&str> = report.finished.iter().map(|swept| swept.branch.as_str()).collect();
+        assert_eq!(branches, vec!["exp/session-aaaa0003"], "{report:?}");
+        assert!(!built.exists());
+        assert!(env.join(".env").exists() && untracked.join("notes.txt").exists());
+        assert!(nested.join("dist/.env").exists());
+        assert_eq!(report.kept_ended.len(), 3, "{report:?}");
+        // The full pass keeps and reports them too.
+        let report = sweep_stale_worktrees(&clone, &data_dir, SystemTime::now(), &policy);
+        assert!(report.finished.is_empty(), "{report:?}");
+        assert_eq!(report.kept_ended.len(), 3, "{report:?}");
+        assert!(env.join(".env").exists() && untracked.join("notes.txt").exists());
+        assert!(nested.join("dist/.env").exists());
+    }
+
+    /// #FEED-387: whatever its age, the nightly pass never parks or deletes
+    /// an ended session's worktree holding an ignored `.env` or an untracked
+    /// file: kept and counted.
+    #[test]
+    fn the_nightly_pass_keeps_an_old_ended_worktree_with_files_to_lose() {
+        let dir = temp_dir("sweep-ended-old");
+        let (_origin, clone) = seed(&dir.0);
+        let data_dir = dir.0.join("data");
+        fs::create_dir_all(&data_dir).unwrap();
+        let two_days = Duration::from_secs(2 * 24 * 60 * 60);
+        let mut ended = HashSet::new();
+        let mut make = |id8: &str, file: &str| {
+            let branch = format!("exp/session-{id8}");
+            let path = worktree(&clone, &branch);
+            commit_file(&path, ".gitignore", ".env\n", "ignore");
+            git(&path, &["push", "-q", "-u", "origin", &branch]);
+            age_by(&path, two_days);
+            let mut record = crate::run_registry::sample_record(&format!("{id8}-0000-0000-0000-000000000000"));
+            record.cwd = path.clone();
+            record.host_pid = None;
+            record.recorded_at = crate::run_registry::now_secs() - two_days.as_secs();
+            crate::run_registry::record(&data_dir, record);
+            fs::write(path.join(file), "keep me\n").unwrap();
+            ended.insert(branch);
+            path
+        };
+        let env = make("bbbb0001", ".env");
+        let untracked = make("bbbb0002", "notes.txt");
+        let policy = SweepPolicy {
+            open: OpenBranches { ended, ..OpenBranches::default() },
+            ..SweepPolicy::default()
+        };
+        let report = sweep_stale_worktrees(&clone, &data_dir, SystemTime::now(), &policy);
+        assert!(report.finished.is_empty(), "{report:?}");
+        let real = |path: &PathBuf| path.canonicalize().unwrap();
+        let mut kept: Vec<PathBuf> = report.kept_ended.iter().map(real).collect();
+        kept.sort();
+        let mut want = vec![real(&env), real(&untracked)];
+        want.sort();
+        assert_eq!(kept, want);
+        assert!(env.join(".env").exists() && untracked.join("notes.txt").exists());
     }
 
     /// A live run's worktree is never swept, however old — by its record's

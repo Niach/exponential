@@ -19,6 +19,7 @@ pub struct GitCommand {
     cwd: Option<PathBuf>,
     args: Vec<OsString>,
     env: Vec<(OsString, OsString)>,
+    unset: Vec<OsString>,
     scrub: Vec<String>,
 }
 
@@ -31,7 +32,7 @@ pub(crate) struct GitOutput {
 
 impl GitCommand {
     pub fn new(cwd: Option<&Path>) -> Self {
-        Self { cwd: cwd.map(Path::to_path_buf), args: vec![], env: vec![], scrub: vec![] }
+        Self { cwd: cwd.map(Path::to_path_buf), args: vec![], env: vec![], unset: vec![], scrub: vec![] }
     }
 
     pub fn arg(mut self, arg: impl Into<OsString>) -> Self {
@@ -46,6 +47,12 @@ impl GitCommand {
 
     pub fn env(mut self, key: impl Into<OsString>, value: impl Into<OsString>) -> Self {
         self.env.push((key.into(), value.into()));
+        self
+    }
+
+    /// A variable the child does not inherit.
+    pub fn env_remove(mut self, key: impl Into<OsString>) -> Self {
+        self.unset.push(key.into());
         self
     }
 
@@ -73,6 +80,9 @@ impl GitCommand {
             .args(["-c", "core.hooksPath=/dev/null"])
             .args(&self.args)
             .stdin(Stdio::null());
+        for key in &self.unset {
+            command.env_remove(key);
+        }
         for (key, value) in &self.env {
             command.env(key, value);
         }
