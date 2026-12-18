@@ -23,6 +23,7 @@
 pub mod accounts;
 pub mod agent;
 pub mod answers;
+pub mod apps;
 pub mod audio;
 pub mod backend;
 pub mod doctor;

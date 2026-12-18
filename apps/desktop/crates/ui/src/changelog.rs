@@ -50,8 +50,8 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-16-screen-memory-yes",
-    date: "2026-12-16",
+    id: "2026-12-18-screen-memory-yes",
+    date: "2026-12-18",
     title: "Exponential Desktop: your Assistant asks before it looks at screen memory",
     summary: "Exponential Desktop: your Assistant reads Screen memory only after your yes on the desktop's own prompt, which now says that it includes the last 10 minutes.",
     body: r##"- **Screen memory on Exponential Desktop**: your Assistant gets the stored pictures of your screen only after your yes on the desktop's own prompt for that reply. The prompt says "This includes what was on your screen in the last 10 minutes (Screen memory)."

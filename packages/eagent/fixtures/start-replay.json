@@ -1,0 +1,800 @@
+{
+  "$comment": "#FEED-386 START REPLAY (lib/sessions/send.ts startRoot + lib/sessions/start-replay.ts; server only: the hub knows no issues and no tool retries, so eagent-hub-core does not replay this file). A NEW ROOT that a calling SESSION starts (no sessionId, agentId, appId, designSystemId or parentId) is stamped at creation with the session that STARTED it (`sessions.started_by_session_id`, server-only) and the digest of its normalised start (`sessions.start_digest` = sha256 hex of `startReplayKey(input)`, server-only). A later start is a REPLAY of such a root when: the caller is the same session that STARTED it (a root it only messaged, reported into, added an issue to, or its own root never counts), the root is not the caller itself, the requesting user (the root's `user_id`, the effective starter) is the same, its key is equal, it is not ended and it started less than `windowMinutes` ago (a retried tool call whose first answer never reached the agent: a client timeout, an aborted script). `startReplayKey` normalises the WHOLE start: the resolved team and device, cli, account, model, effort, subagentModel, computerUse, the sets mcpServerIds, skillIds, issueIds, attachmentIds, mentionUserIds, refIssueIds, scopeTeamIds and wakeOn (order and repeats ignored), promptId, repositoryId, designSystemPick, name and the text (trimmed; blank = none); a different choice is a different start. A SEALED start (a sealed `text` or `sealedName`, or a `seal`) cannot compare its envelopes (each start seals with its own fresh tree key), so its brief is the device gateway's `seal.startDigest` (HMAC-SHA256 under a key that never leaves the device process, over the caller session id, the plaintext text and name; mcp_gateway.rs) in place of text and sealedName; a sealed start WITHOUT one has no key and is NEVER replayed (nor stamped). A plain start ignores a `startDigest`. A replay runs after every check of the start (team, device, issues, repository, MCP servers, skills: a start a narrower key may not make is refused, never answered with the old root) and starts nothing: no row, no message, no issue link, no watch, no card, no nudge, no notification; the result names the EARLIER root (the newest of several, ties by the greater id) with its status, `messageId` = its starting message, `reused: true` and warning copy.replayed (`{id}` = its id, `{minutes}` = whole minutes since it started, at least 1), plus copy.sealed for a sealed start; a device gateway never adopts the new tree key it sent for a reused root. A person's start (no calling session) is never a replay. A device host acting AS a teammate's session (its MCP key) can replay that session's roots: within what acting as it already allows (it could message them). `keyCases` replay `startReplayKey(a) === startReplayKey(b)` (`same`), `nullKeyCases` `startReplayKey(input) === null`; `cases` replay `startReplayOf(start, candidates, now)` → the reused root's id or null (unix ms; `createdAt` = the candidate root's start; keys are opaque).",
+  "windowMinutes": 10,
+  "copy": {
+    "replayed": "You started {id} {minutes} min ago with the same brief, so it was returned instead of starting a second session.",
+    "sealed": "Its brief stays sealed to the first try's key."
+  },
+  "keyCases": [
+    {
+      "name": "a retried start is the same start",
+      "a": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it"
+      },
+      "b": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it"
+      },
+      "same": true
+    },
+    {
+      "name": "issue order and repeats do not matter",
+      "a": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i2",
+          "i1",
+          "i2"
+        ],
+        "text": "Fix it"
+      },
+      "b": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1",
+          "i2"
+        ],
+        "text": "Fix it"
+      },
+      "same": true
+    },
+    {
+      "name": "surrounding blanks in the text do not matter",
+      "a": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "  Fix it\n"
+      },
+      "b": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it"
+      },
+      "same": true
+    },
+    {
+      "name": "a blank text and none are the same",
+      "a": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "  "
+      },
+      "b": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ]
+      },
+      "same": true
+    },
+    {
+      "name": "another text is another start",
+      "a": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it, then review"
+      },
+      "b": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it"
+      },
+      "same": false
+    },
+    {
+      "name": "another issue set is another start",
+      "a": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1",
+          "i2"
+        ],
+        "text": "Fix it"
+      },
+      "b": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it"
+      },
+      "same": false
+    },
+    {
+      "name": "another team is another start",
+      "a": {
+        "teamId": "t2",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it"
+      },
+      "b": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it"
+      },
+      "same": false
+    },
+    {
+      "name": "another device is another start",
+      "a": {
+        "teamId": "t1",
+        "deviceId": "pc",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it"
+      },
+      "b": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it"
+      },
+      "same": false
+    },
+    {
+      "name": "another repository is another start",
+      "a": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it",
+        "repositoryId": "g1"
+      },
+      "b": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it"
+      },
+      "same": false
+    },
+    {
+      "name": "another model is another start",
+      "a": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it",
+        "model": "opus"
+      },
+      "b": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it",
+        "model": "sonnet"
+      },
+      "same": false
+    },
+    {
+      "name": "another effort is another start",
+      "a": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it",
+        "effort": "high"
+      },
+      "b": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it"
+      },
+      "same": false
+    },
+    {
+      "name": "another account is another start",
+      "a": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it",
+        "account": "work"
+      },
+      "b": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it",
+        "account": "home"
+      },
+      "same": false
+    },
+    {
+      "name": "computer use on is another start",
+      "a": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it",
+        "computerUse": true
+      },
+      "b": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it"
+      },
+      "same": false
+    },
+    {
+      "name": "another MCP server set is another start",
+      "a": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it",
+        "mcpServerIds": [
+          "m1"
+        ]
+      },
+      "b": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it",
+        "mcpServerIds": [
+          "m1",
+          "m2"
+        ]
+      },
+      "same": false
+    },
+    {
+      "name": "MCP server order does not matter",
+      "a": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it",
+        "mcpServerIds": [
+          "m2",
+          "m1"
+        ]
+      },
+      "b": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it",
+        "mcpServerIds": [
+          "m1",
+          "m2"
+        ]
+      },
+      "same": true
+    },
+    {
+      "name": "another prompt is another start",
+      "a": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it",
+        "promptId": "p1"
+      },
+      "b": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it"
+      },
+      "same": false
+    },
+    {
+      "name": "another name is another start",
+      "a": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it",
+        "name": "Fix login"
+      },
+      "b": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it"
+      },
+      "same": false
+    },
+    {
+      "name": "another Teams scope is another start",
+      "a": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it",
+        "scopeTeamIds": [
+          "t1"
+        ]
+      },
+      "b": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it"
+      },
+      "same": false
+    },
+    {
+      "name": "sealed starts with the same startDigest are the same start (envelopes and seals differ)",
+      "a": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "exp-sealed:v1:AAAA",
+        "seal": {
+          "publicKey": "pkA"
+        },
+        "startDigest": "d1"
+      },
+      "b": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "exp-sealed:v1:BBBB",
+        "seal": {
+          "publicKey": "pkB"
+        },
+        "startDigest": "d1"
+      },
+      "same": true
+    },
+    {
+      "name": "sealed starts with another startDigest are another start",
+      "a": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "exp-sealed:v1:AAAA",
+        "seal": {
+          "publicKey": "pkA"
+        },
+        "startDigest": "d1"
+      },
+      "b": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "exp-sealed:v1:BBBB",
+        "seal": {
+          "publicKey": "pkB"
+        },
+        "startDigest": "d2"
+      },
+      "same": false
+    },
+    {
+      "name": "a plain start ignores a startDigest",
+      "a": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it",
+        "startDigest": "d1"
+      },
+      "b": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "Fix it"
+      },
+      "same": true
+    }
+  ],
+  "nullKeyCases": [
+    {
+      "name": "a sealed start without a startDigest has no key",
+      "input": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "text": "exp-sealed:v1:AAAA",
+        "seal": {
+          "publicKey": "pkA"
+        }
+      }
+    },
+    {
+      "name": "a sealed name alone without a startDigest has no key",
+      "input": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "sealedName": "exp-sealed:v1:NNNN"
+      }
+    },
+    {
+      "name": "a seal without a text and without a startDigest has no key",
+      "input": {
+        "teamId": "t1",
+        "deviceId": "mac",
+        "issueIds": [
+          "i1"
+        ],
+        "seal": {
+          "publicKey": "pkA"
+        }
+      }
+    }
+  ],
+  "cases": [
+    {
+      "name": "a person's start is never a replay",
+      "start": {
+        "callerId": null,
+        "userId": "u1",
+        "key": "K"
+      },
+      "candidates": [
+        {
+          "id": "r1",
+          "startedBySessionId": "a1",
+          "userId": "u1",
+          "key": "K",
+          "status": "queued",
+          "createdAt": 359700000
+        }
+      ],
+      "expected": null,
+      "now": 360000000
+    },
+    {
+      "name": "a retried call: the root the same caller started with the same key within the window",
+      "start": {
+        "callerId": "a1",
+        "userId": "u1",
+        "key": "K"
+      },
+      "candidates": [
+        {
+          "id": "r1",
+          "startedBySessionId": "a1",
+          "userId": "u1",
+          "key": "K",
+          "status": "running",
+          "createdAt": 359700000
+        }
+      ],
+      "expected": "r1",
+      "now": 360000000
+    },
+    {
+      "name": "a root the caller only messaged is no replay",
+      "start": {
+        "callerId": "a1",
+        "userId": "u1",
+        "key": "K"
+      },
+      "candidates": [
+        {
+          "id": "r1",
+          "startedBySessionId": "b7",
+          "userId": "u1",
+          "key": "K",
+          "status": "queued",
+          "createdAt": 359700000
+        }
+      ],
+      "expected": null,
+      "now": 360000000
+    },
+    {
+      "name": "a root nobody's session started (a person's) is no replay",
+      "start": {
+        "callerId": "a1",
+        "userId": "u1",
+        "key": "K"
+      },
+      "candidates": [
+        {
+          "id": "r1",
+          "startedBySessionId": null,
+          "userId": "u1",
+          "key": "K",
+          "status": "queued",
+          "createdAt": 359700000
+        }
+      ],
+      "expected": null,
+      "now": 360000000
+    },
+    {
+      "name": "the caller's own root is no replay",
+      "start": {
+        "callerId": "a1",
+        "userId": "u1",
+        "key": "K"
+      },
+      "candidates": [
+        {
+          "id": "a1",
+          "startedBySessionId": "a1",
+          "userId": "u1",
+          "key": "K",
+          "status": "queued",
+          "createdAt": 359700000
+        }
+      ],
+      "expected": null,
+      "now": 360000000
+    },
+    {
+      "name": "another requesting user is no replay",
+      "start": {
+        "callerId": "a1",
+        "userId": "u1",
+        "key": "K"
+      },
+      "candidates": [
+        {
+          "id": "r1",
+          "startedBySessionId": "a1",
+          "userId": "u2",
+          "key": "K",
+          "status": "queued",
+          "createdAt": 359700000
+        }
+      ],
+      "expected": null,
+      "now": 360000000
+    },
+    {
+      "name": "another key is no replay",
+      "start": {
+        "callerId": "a1",
+        "userId": "u1",
+        "key": "K"
+      },
+      "candidates": [
+        {
+          "id": "r1",
+          "startedBySessionId": "a1",
+          "userId": "u1",
+          "key": "K2",
+          "status": "queued",
+          "createdAt": 359700000
+        }
+      ],
+      "expected": null,
+      "now": 360000000
+    },
+    {
+      "name": "a start without a key (sealed, no startDigest) is never a replay",
+      "start": {
+        "callerId": "a1",
+        "userId": "u1",
+        "key": null
+      },
+      "candidates": [
+        {
+          "id": "r1",
+          "startedBySessionId": "a1",
+          "userId": "u1",
+          "key": null,
+          "status": "queued",
+          "createdAt": 359700000
+        }
+      ],
+      "expected": null,
+      "now": 360000000
+    },
+    {
+      "name": "an ended root is no replay",
+      "start": {
+        "callerId": "a1",
+        "userId": "u1",
+        "key": "K"
+      },
+      "candidates": [
+        {
+          "id": "r1",
+          "startedBySessionId": "a1",
+          "userId": "u1",
+          "key": "K",
+          "status": "ended",
+          "createdAt": 359700000
+        }
+      ],
+      "expected": null,
+      "now": 360000000
+    },
+    {
+      "name": "windowMinutes after its start it is no replay",
+      "start": {
+        "callerId": "a1",
+        "userId": "u1",
+        "key": "K"
+      },
+      "candidates": [
+        {
+          "id": "r1",
+          "startedBySessionId": "a1",
+          "userId": "u1",
+          "key": "K",
+          "status": "idle",
+          "createdAt": 359400000
+        }
+      ],
+      "expected": null,
+      "now": 360000000
+    },
+    {
+      "name": "just inside the window it is",
+      "start": {
+        "callerId": "a1",
+        "userId": "u1",
+        "key": "K"
+      },
+      "candidates": [
+        {
+          "id": "r1",
+          "startedBySessionId": "a1",
+          "userId": "u1",
+          "key": "K",
+          "status": "idle",
+          "createdAt": 359400001
+        }
+      ],
+      "expected": "r1",
+      "now": 360000000
+    },
+    {
+      "name": "several matches: the newest root",
+      "start": {
+        "callerId": "a1",
+        "userId": "u1",
+        "key": "K"
+      },
+      "candidates": [
+        {
+          "id": "r1",
+          "startedBySessionId": "a1",
+          "userId": "u1",
+          "key": "K",
+          "status": "running",
+          "createdAt": 359600000
+        },
+        {
+          "id": "r2",
+          "startedBySessionId": "a1",
+          "userId": "u1",
+          "key": "K",
+          "status": "queued",
+          "createdAt": 359800000
+        }
+      ],
+      "expected": "r2",
+      "now": 360000000
+    },
+    {
+      "name": "several at the same instant: the greater id",
+      "start": {
+        "callerId": "a1",
+        "userId": "u1",
+        "key": "K"
+      },
+      "candidates": [
+        {
+          "id": "r2",
+          "startedBySessionId": "a1",
+          "userId": "u1",
+          "key": "K",
+          "status": "queued",
+          "createdAt": 359700000
+        },
+        {
+          "id": "r3",
+          "startedBySessionId": "a1",
+          "userId": "u1",
+          "key": "K",
+          "status": "queued",
+          "createdAt": 359700000
+        },
+        {
+          "id": "r1",
+          "startedBySessionId": "a1",
+          "userId": "u1",
+          "key": "K",
+          "status": "queued",
+          "createdAt": 359700000
+        }
+      ],
+      "expected": "r3",
+      "now": 360000000
+    }
+  ]
+}
