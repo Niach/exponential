@@ -960,6 +960,18 @@ impl HostPlugin for Host {
                     privacy_switch(&shell, trusted, cx);
                 }
             }
+            // #EDE-359: Settings › Computer Use's switch of one app's
+            // permission, from the factory System Settings alone (On asks
+            // the person through the compositor's sealed prompt).
+            "ede_screen_permission_switch" => {
+                let source = self.shell.borrow().ui.lock().unwrap_or_else(|p| p.into_inner()).document(&event.surface_id).map(|d| d.source.clone());
+                if !screen_permission::may_set_factory(&event.surface_id, source.as_ref()) {
+                    return;
+                }
+                if let Some((app, permission, on)) = screen_permission::switch_args(args) {
+                    permission_switch(&shell, app, permission, on, cx);
+                }
+            }
             "ede_service" => {
                 let (domain, action) = (args.get("domain").and_then(Value::as_str).map(String::from), args.get("action").and_then(Value::as_str).map(String::from));
                 if let (Some(domain), Some(action)) = (domain, action) {
@@ -1639,6 +1651,29 @@ fn privacy_switch(shell: &SharedShell, trusted: bool, cx: &mut App) {
     .detach();
 }
 
+/// #EDE-359: one app's permission switched in Settings › Computer Use. The
+/// compositor answers only once the person did (On raises its sealed
+/// prompt), so the call runs on a connection of its own off the UI
+/// thread; the rows are read again either way.
+fn permission_switch(shell: &SharedShell, app: String, permission: ede_protocol::Permission, on: bool, cx: &mut App) {
+    if shell.borrow().workspaces.demo() {
+        return;
+    }
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        let answer = cx.background_executor().spawn(async move { control::connect().and_then(|mut ede| ede.screen_permission_switch(&app, permission, on)).map_err(|e| e.to_string()) }).await;
+        match answer {
+            Ok(answer) => tracing::info!(on, allowed = answer.allowed, "the person switched a screen permission"),
+            Err(e) => tracing::warn!(on, "the screen permission is unchanged: {e}"),
+        }
+        let _ = cx.update(|cx| {
+            privacy_read(&shell);
+            refresh(&shell, cx);
+        });
+    })
+    .detach();
+}
+
 /// #EDE-273: one step of the window (a tile, back, the search, Enter, a
 /// link): a Mint tool launches; `show` = the window comes up (a link).
 fn settings_step(shell: &SharedShell, event: uicore_model::settings::SettingsEvent, show: bool, cx: &mut App) {
@@ -1648,22 +1683,13 @@ fn settings_step(shell: &SharedShell, event: uicore_model::settings::SettingsEve
     if let Some(command) = next.launch.as_deref() {
         person_launch(shell, command);
     }
-    // #EDE-275: an Exponential module is the holder's own page, its window
-    // coming forward with this press's token.
-    if let Some(page) = next.page.clone() {
-        let request = system_settings::holder_request(&page, start_menu_token(shell));
-        std::thread::spawn(move || {
-            if let Err(e) = api::bus::call(&api::bus::socket_path(&api::default_data_dir()), &request) {
-                tracing::warn!(%page, "holder settings page: {e}");
-            }
-        });
-    }
     settings_feed(shell);
-    // #EDE-327: Privacy reads the screen permission as it opens.
-    if next.state.module == "privacy" {
+    // #EDE-327: Privacy (and #EDE-359 Computer Use) read the screen
+    // permission as they open.
+    if next.state.module == "privacy" || next.state.module == "computer-use" {
         privacy_read(shell);
     }
-    if show && next.launch.is_none() && next.page.is_none() {
+    if show && next.launch.is_none() {
         settings_show(shell, cx);
     }
     shell.borrow().surfaces.set_title(system_settings::DOCUMENT, &next.title, cx);
@@ -4702,7 +4728,25 @@ fn panel_menu(shell: &SharedShell, value: &str, cx: &mut App) {
 /// #EDE-253: the compositor's `window.menu` (the window menu opens at its
 /// point, placed again when it was open) and `keyboard.layout` (the
 /// keyboard applet).
+/// #EDE-327: the compositor refused a program claiming to be Exponential
+/// (a notification, once per program per login), and the screen
+/// permissions changed (Settings' rows read again).
+const SCREEN_REFUSED: &str = "screen_refused";
+const PERMISSIONS_CHANGED: &str = "permissions_changed";
+
 fn menu_event(shell: &SharedShell, kind: &str, data: Value, cx: &mut App) {
+    if kind == SCREEN_REFUSED {
+        if let Ok(refused) = serde_json::from_value::<ede_protocol::ScreenRefused>(data) {
+            let (title, body) = screen_permission::refusal_notification(&refused);
+            toast(shell, &title, &body, cx);
+        }
+        return;
+    }
+    if kind == PERMISSIONS_CHANGED {
+        privacy_read(shell);
+        refresh(shell, cx);
+        return;
+    }
     // #EDE-322 (PR C): the compositor draws its Ctrl+Alt+Delete line itself;
     // a screen reader hears it from the taskbar's live region.
     if kind == ede_protocol::events::ARM_NOTICE {
@@ -4923,7 +4967,7 @@ fn main() {
                                 return false;
                             }
                         }
-                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::ARM_NOTICE {
+                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::ARM_NOTICE || event.kind == SCREEN_REFUSED || event.kind == PERMISSIONS_CHANGED {
                         if menus_tx.send((event.kind.clone(), event.data.clone())).is_err() {
                             return false;
                         }

@@ -21,9 +21,13 @@
 # session bus and drawn in `mod_holder` (a host leaf: the app's genUI document, its writes the app's);
 # /holderDoc {key, ready, teams, team, multiTeam} feeds its loading rows and the header's team Select
 # (ede_doc {action: team, value}, shown with two or more teams) and the page's confirm (a Dialog with the AlertDialog's look,
-# ede_doc {action: dialog, ok, seq}). A setting
+# ede_doc {action: dialog, ok, seq}). Computer Use is a holder module too (the app's Computer use section), with
+# the screen permissions below it (/privacy/screen {apps, refused, any, stopScope, hasStopScope}, every word from
+# packages/ede/fixtures/screen-permissions.json: an app's rows switch through ede_screen_permission_switch {app,
+# permission, on}, the compositor's sealed prompt asks on; a refused program's row has no button; the per-chat
+# Stop scope line heads the group). A setting
 # the machine cannot apply yet is a read-only value row, never a dead control.
-surface("settings", extensions={ede: {window: {title: "System Settings", appId: "at.exponential.settings", size: {width: 1040, height: 700}}, functions: ["set", "ede_account", "ede_service", "ede_output", "ede_display", "ede_config", "ede_settings", "ede_settings_nav", "ede_doc", "ede_launch", "ede_connect", "ede_workspace", "ede_notify_clear", "ede_share", "ede_lock", "ede_screen_permission"]}})
+surface("settings", extensions={ede: {window: {title: "System Settings", appId: "at.exponential.settings", size: {width: 1040, height: 700}}, functions: ["set", "ede_account", "ede_service", "ede_output", "ede_display", "ede_config", "ede_settings", "ede_settings_nav", "ede_doc", "ede_launch", "ede_connect", "ede_workspace", "ede_notify_clear", "ede_share", "ede_lock", "ede_screen_permission", "ede_screen_permission_switch"]}})
 $/accounts = []
 $/account/signingOut = false
 $/config/diagnostics/send = true
@@ -202,7 +206,7 @@ tile_administration_m = Text(text=$match, variant="caption", truncate="end", sty
 tile_administration_e = Icon(name="ui-external-link", size="sm", label="Opens its own tool", style={color: "$color.mutedForeground"}, visible=eq(a=$kind, b="launch"))
 no_results = EmptyState(icon="search-x", title="No results", size="list", visible=$/settings/empty)
 modules = Box(style={display: "flex", flexDirection: "row", justifyContent: "center", padding: "$spacing.xl"}, children=[module_column], visible=$/settings/inModule)
-module_column = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xl", width: 640}, children=[mod_themes, mod_font_selection, mod_backgrounds, mod_date_and_time, mod_general, mod_hot_corners, mod_panel, mod_privacy, mod_screensaver, mod_notifications, mod_preferred_applications, mod_startup_applications, mod_window_tiling, mod_windows, mod_workspaces, mod_bluetooth, mod_display, mod_keyboard, mod_mouse_and_touchpad, mod_network, mod_power_management, mod_sound, mod_system_info, mod_account, mod_share_desktop, mod_holder, mod_holder_loading, holder_dialog, mod_connect, mod_later, mod_missing, mod_users])
+module_column = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xl", width: 640}, children=[mod_themes, mod_font_selection, mod_backgrounds, mod_date_and_time, mod_general, mod_hot_corners, mod_panel, mod_privacy, mod_screensaver, mod_notifications, mod_preferred_applications, mod_startup_applications, mod_window_tiling, mod_windows, mod_workspaces, mod_bluetooth, mod_display, mod_keyboard, mod_mouse_and_touchpad, mod_network, mod_power_management, mod_sound, mod_system_info, mod_account, mod_share_desktop, mod_holder, mod_holder_loading, mod_cu_permissions, holder_dialog, mod_connect, mod_later, mod_missing, mod_users])
 themes_preview = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden", alignItems: "center", padding: "$spacing.lg"}, children=[th_sample])
 th_sample = Box(style={display: "flex", flexDirection: "column", width: 320, height: 200, borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.md", backgroundColor: "$color.background", overflow: "hidden"}, children=[th_sample_ground, th_sample_panel])
 th_sample_ground = Box(style={display: "flex", flexGrow: 1, alignItems: "center", justifyContent: "center"}, children=[th_sample_window])
@@ -849,6 +853,18 @@ holder_dialog_cancel = Button(label="Cancel", variant="outline", on={press: ede_
 holder_dialog_ok = Button(label=$/holderDoc/dialog/ok, variant="default", visible=not(value=$/holderDoc/dialog/danger), on={press: ede_doc(action="dialog", ok=true, seq=$/holderDoc/dialog/seq)})
 holder_dialog_danger = Button(label=$/holderDoc/dialog/ok, variant="destructive", visible=$/holderDoc/dialog/danger, on={press: ede_doc(action="dialog", ok=true, seq=$/holderDoc/dialog/seq)})
 mod_holder_loading = Skeleton(rows=6, rowHeight=46, visible=and(values=[eq(a=$/settings/kind, b="holder"), not(value=$/holderDoc/ready)]))
+mod_cu_permissions = Stack(direction="vertical", gap="xl", children=[cu_scope, cu_apps, cu_refused_f], visible=and(values=[eq(a=$/settings/module, b="computer-use"), $/privacy/screen/any]))
+cu_scope = Text(text=$/privacy/screen/stopScope, variant="caption", style={color: "$color.mutedForeground"}, visible=$/privacy/screen/hasStopScope)
+cu_apps = Stack(direction="vertical", gap="xl", children=_template($/privacy/screen/apps, cu_app, key="id"))
+cu_app = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[cu_app_h, cu_app_f])
+cu_app_h = Box(style={display: "flex", flexDirection: "column"}, children=[cu_app_t, cu_app_a])
+cu_app_t = Text(text=$name, variant="title")
+cu_app_a = Text(text=$account, variant="caption", style={color: "$color.mutedForeground"}, visible=$hasAccount)
+cu_app_f = List(gap="none", divided=true, style={borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=_template($rows, cu_permission, key="id"))
+cu_permission = SettingsRow(label=$title, description=$line, stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", paddingTop: 4, paddingBottom: 4, minHeight: 46}, children=[cu_permission_c])
+cu_permission_c = Switch(label="", name="on", checked=$on, on={change: ede_screen_permission_switch(app=$app, permission=$permission, on=$on)})
+cu_refused_f = List(gap="none", divided=true, style={borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=_template($/privacy/screen/refused, cu_refused, key="id"), visible=not(value=eq(a=len(value=$/privacy/screen/refused), b=0)))
+cu_refused = Row(title=$name, subtitle=$path, value=$value, style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 46})
 mod_connect = Box(style={display: "flex", flexDirection: "column", alignItems: "center", gap: "$spacing.sm", paddingTop: "$spacing.xl"}, children=[connect_icon, connect_title, connect_text, connect_button], visible=and(values=[eq(a=$/settings/kind, b="signedOut"), not(value=eq(a=$/settings/module, b="account"))]))
 connect_icon = Icon(name="brand-exponential", size="xl", tone="neutral")
 connect_title = Text(text=$/settings/title, variant="title")

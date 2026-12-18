@@ -8,7 +8,7 @@
 //! team's agents, Events), `agent:<id>` (an agent's page: identity, Runs on,
 //! model, voice, instructions, Delete; its confirms are the shell's; no
 //! trigger list, whose editors are the app's dialogs), `coding-clis` (the
-//! Coding CLIs: path, model, effort per CLI), `this-device` / `ci-runner`
+//! Coding CLIs: path, model, effort per CLI), `this-device` / `ci-runner` / `computer-use` (its Computer use section alone)
 //! (This Device's General and CI runner: the IDE's device page). A row's
 //! press opens another page (`go`).
 //!
@@ -102,9 +102,13 @@ pub(crate) fn open(page: &str, go: crate::ede_docs::Go, changed: Changed, cx: &m
             let pane = cx.new(super::agents::AgentsPane::build);
             Some(Box::new(clis_page(&pane, changed, cx)))
         }
-        "this-device" | "ci-runner" => {
+        "this-device" | "ci-runner" | "computer-use" => {
             let row_id = crate::device_page::this_device_row_id(cx)?;
-            let part = if page == "ci-runner" { crate::device_settings::DevicePart::Runner } else { crate::device_settings::DevicePart::General };
+            let part = match page {
+                "ci-runner" => crate::device_settings::DevicePart::Runner,
+                "computer-use" => crate::device_settings::DevicePart::ComputerUse,
+                _ => crate::device_settings::DevicePart::General,
+            };
             let back: Rc<dyn Fn(&mut App)> = Rc::new(move |cx| go(GoTo::Back, cx));
             let view = cx.new(|cx| crate::device_settings::DeviceSettingsView::headless(row_id, part, back, cx));
             Some(Box::new(DevicePage::new(view, changed, cx)))

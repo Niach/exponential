@@ -43,7 +43,7 @@ fn docs() -> Value {
         docs.insert("settings:agent:a1".into(), ede::agent_page(&page, changed, cx).doc(cx));
 
         super::device::seeded(super::device::desktop_row(), cx);
-        for (key, part) in [("settings:this-device", crate::device_settings::DevicePart::General), ("settings:ci-runner", crate::device_settings::DevicePart::Runner)] {
+        for (key, part) in [("settings:this-device", crate::device_settings::DevicePart::General), ("settings:ci-runner", crate::device_settings::DevicePart::Runner), ("settings:computer-use", crate::device_settings::DevicePart::ComputerUse)] {
             let view = cx.new(|cx| crate::device_settings::DeviceSettingsView::headless("row-1".into(), part, std::rc::Rc::new(|_| {}), cx));
             docs.insert(key.into(), view.read(cx).document());
         }
@@ -59,7 +59,7 @@ fn docs() -> Value {
 #[ignore]
 fn ede_demo_docs() {
     let docs = docs();
-    for key in ["settings:agents", "settings:coding-clis", "settings:agent:a1", "settings:account", "settings:voice", "settings:this-device", "settings:ci-runner"] {
+    for key in ["settings:agents", "settings:coding-clis", "settings:agent:a1", "settings:account", "settings:voice", "settings:this-device", "settings:ci-runner", "settings:computer-use"] {
         let doc = &docs[key];
         assert!(doc["root"].is_object() && doc["data"]["pane"].is_object(), "{key} has a document and its data: {doc}");
     }

@@ -240,6 +240,7 @@
     { "id": "ede-settings-account", "class": "expressible", "with": "already genUI documents: settings.express's Account group, then an Embed host leaf drawing the app's own Account document (settings/account.rs + sign_in_methods.rs) served over the holder bus" },
     { "id": "ede-settings-voice", "class": "expressible", "with": "already genUI documents: an Embed host leaf drawing the app's own Voice document (settings/voice_prefs.rs) served over the holder bus" },
     { "id": "ede-settings-this-device", "class": "expressible", "with": "already genUI documents: an Embed host leaf drawing the app's own device page (device_settings.rs + settings/device_doc.rs, the document the IDE draws too) served over the holder bus" },
+    { "id": "ede-settings-computer-use", "class": "expressible", "with": "already genUI documents: the holder's Computer use section in an Embed host leaf plus the factory settings.express permission rows" },
     { "id": "settings-design-systems", "class": "expressible", "with": "Section + Row (Chip Default, meta version) + the New Menu Button" },
     { "id": "settings-design-system", "class": "native", "with": "the specimen surfaces are nested genUI surfaces rendered with the version's theme; the toolbar is Select + Segmented, sources and extensions are Section + Row" },
     { "id": "design-system-editor", "class": "native", "with": "the editor chat's conversation feed native (the app editor's); the preview is nested genUI surfaces with the edited theme, the token editor Group + SettingsRow + Input/Select" }

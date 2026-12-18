@@ -14,8 +14,120 @@
 //! reference, never a file or a flag the person's directory could carry
 //! (#EDE-316's `person_only`).
 
-use ede_protocol::{ScreenHolder, ScreenHow, ScreenPermission};
+use ede_protocol::{Permission, ScreenGrant, ScreenHolder, ScreenHow, ScreenPermission, ScreenRefused};
 use serde_json::{json, Value};
+
+/// #EDE-359: the copy Settings › Computer Use renders, and nothing else
+/// (`packages/ede/fixtures/screen-permissions.json`).
+fn copy() -> &'static Value {
+    static COPY: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    COPY.get_or_init(|| serde_json::from_str(include_str!("../../../../../packages/ede/fixtures/screen-permissions.json")).expect("screen-permissions.json"))
+}
+
+/// #EDE-359: `copy.stopScope` of `packages/uicore/fixtures/spaces.json`
+/// (#EDE-340): the line at the head of the permissions group; none while
+/// the fixture does not carry it.
+pub fn stop_scope() -> Option<String> {
+    static SPACES: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    let spaces = SPACES.get_or_init(|| serde_json::from_str(include_str!("../../../../../packages/uicore/fixtures/spaces.json")).unwrap_or(Value::Null));
+    spaces["copy"]["stopScope"].as_str().map(String::from)
+}
+
+/// The server whose CLI is named "Exponential" alone (M5).
+const DEFAULT_HOST: &str = "app.exponential.at";
+
+/// The app's name as the prompt named it: "Exponential" on the default
+/// server, else `prompt.appWithHost` with its host.
+pub fn app_name(host: Option<&str>) -> String {
+    match host {
+        Some(host) if host != DEFAULT_HOST => copy()["prompt"]["appWithHost"].as_str().unwrap_or_default().replace("{host}", host),
+        _ => "Exponential".to_string(),
+    }
+}
+
+/// The line under the app's name: `prompt.account` with its address, else
+/// `prompt.accountUnknown` while another CLI identity holds a grant, else
+/// none.
+pub fn account_line(email: Option<&str>, others_granted: bool) -> Option<String> {
+    match email {
+        Some(email) => Some(copy()["prompt"]["account"].as_str().unwrap_or_default().replace("{email}", email)),
+        None if others_granted => copy()["prompt"]["accountUnknown"].as_str().map(String::from),
+        None => None,
+    }
+}
+
+/// A permission's wire name (`computerUse`, …).
+pub fn wire(permission: Permission) -> String {
+    serde_json::to_value(permission).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default()
+}
+
+/// `{app, permission, on}` of `ede_screen_permission_switch`.
+pub fn switch_args(args: &Value) -> Option<(String, Permission, bool)> {
+    let app = args.get("app").and_then(Value::as_str).filter(|a| !a.is_empty())?.to_string();
+    let permission = serde_json::from_value(args.get("permission")?.clone()).ok()?;
+    Some((app, permission, args.get("on").and_then(Value::as_bool)?))
+}
+
+/// A refusal's sentence (`refusals[reason]`, its placeholders filled).
+pub fn refusal_sentence(refused: &ScreenRefused) -> String {
+    let refusals = copy()["refusals"].as_array().cloned().unwrap_or_default();
+    let Some(entry) = refusals.iter().find(|r| r["code"] == refused.reason.as_str()) else {
+        return String::new();
+    };
+    let value = |key: &str| refused.values.get(key).cloned().unwrap_or_default();
+    let preload = refused.reason == "injected" && refused.values.contains_key("preload");
+    let mut sentence = entry[if preload { "sentencePreload" } else { "sentence" }].as_str().unwrap_or_default().to_string();
+    if preload {
+        let source = entry["sources"][value("source")].as_str().unwrap_or_default().to_string();
+        sentence = sentence.replace("{preload}", &value("preload")).replace("{source}", &source);
+    }
+    sentence.replace("{variable}", &value("variable"))
+}
+
+/// The compositor's `screen_refused`: the notification's title and body.
+pub fn refusal_notification(refused: &ScreenRefused) -> (String, String) {
+    let notification = &copy()["notification"];
+    let name = if refused.name.is_empty() { refused.path.clone() } else { refused.name.clone() };
+    let body = notification["body"].as_str().unwrap_or_default().replace("{name}", &name).replace("{reason}", &refusal_sentence(refused));
+    (notification["title"].as_str().unwrap_or_default().to_string(), body)
+}
+
+/// Settings › Computer Use's groups: one per app, its rows in the
+/// fixture's permission order (`{id, name, account, rows: [{id, app,
+/// permission, title, line, on}]}`), the apps as the reply lists them.
+fn apps(grants: &[ScreenGrant]) -> Vec<Value> {
+    let permissions = copy()["permissions"].as_array().cloned().unwrap_or_default();
+    let states = copy()["states"].as_array().cloned().unwrap_or_default();
+    let mut order: Vec<&str> = Vec::new();
+    for grant in grants {
+        if !order.contains(&grant.app.as_str()) {
+            order.push(&grant.app);
+        }
+    }
+    order
+        .iter()
+        .map(|app| {
+            let mine: Vec<&ScreenGrant> = grants.iter().filter(|g| g.app == *app).collect();
+            let label = |f: fn(&ScreenGrant) -> Option<&String>| mine.iter().find_map(|g| f(g).cloned());
+            let others = grants.iter().any(|g| g.app != *app && g.state == "granted");
+            let account = account_line(label(|g| g.email.as_ref()).as_deref(), others);
+            let rows: Vec<Value> = permissions
+                .iter()
+                .filter_map(|p| {
+                    let grant = mine.iter().find(|g| p["wire"] == wire(g.permission).as_str())?;
+                    let line = states.iter().find(|s| s["code"] == grant.state.as_str()).and_then(|s| s["line"].as_str()).unwrap_or_default();
+                    Some(json!({"id": format!("{app}:{}", wire(grant.permission)), "app": app, "permission": wire(grant.permission), "title": p["title"], "line": line, "on": grant.state == "granted"}))
+                })
+                .collect();
+            json!({"id": app, "name": app_name(label(|g| g.host.as_ref()).as_deref()), "account": account.clone().unwrap_or_default(), "hasAccount": account.is_some(), "rows": rows})
+        })
+        .collect()
+}
+
+/// The refused programs: `{id, name, path, value}`, no button.
+fn refused(refused: &[ScreenRefused]) -> Vec<Value> {
+    refused.iter().map(|r| json!({"id": r.path, "name": if r.name.is_empty() { &r.path } else { &r.name }, "path": r.path, "value": refusal_sentence(r)})).collect()
+}
 
 /// The feed root the Privacy page binds (`/privacy/screen`); its own root,
 /// so a wholesale `/pages` write never drops it.
@@ -54,10 +166,15 @@ fn how(holder: &ScreenHolder) -> String {
     }
 }
 
-/// `/privacy`: `{screen: {trusted, holders: [{id, path, value}]}}`.
+/// `/privacy`: `{screen: {trusted, holders: [{id, path, value}], apps,
+/// refused, any, stopScope, hasStopScope}}` (#EDE-359: `apps` and
+/// `refused` are Settings › Computer Use's rows, `any` = either has one).
 pub fn feed(permission: &ScreenPermission) -> Value {
     let holders: Vec<Value> = permission.holders.iter().map(|h| json!({"id": h.pid.to_string(), "path": h.path, "value": how(h)})).collect();
-    json!({"screen": {"trusted": permission.trusted, "holders": holders}})
+    let (apps, refused) = (apps(&permission.grants), refused(&permission.refused));
+    let any = !apps.is_empty() || !refused.is_empty();
+    let stop = stop_scope();
+    json!({"screen": {"trusted": permission.trusted, "holders": holders, "apps": apps, "refused": refused, "any": any, "stopScope": stop.clone().unwrap_or_default(), "hasStopScope": any && stop.is_some()}})
 }
 
 /// Before the first read: off, nothing listed.
@@ -67,7 +184,13 @@ pub fn unread() -> Value {
 
 /// The goldens' (`EDE_SHELL_DEMO`): trusted, the signed CLI daemon holding it.
 pub fn demo() -> Value {
-    feed(&ScreenPermission { trusted: true, holders: vec![ScreenHolder { path: "/usr/bin/exponential".into(), pid: 2417, how: ScreenHow::SignedDaemon, version: Some("0.14.210".into()) }], ..Default::default() })
+    let grant = |permission, state: &str| ScreenGrant { app: "cli:demo".into(), permission, state: state.into(), host: Some(DEFAULT_HOST.into()), email: Some("demo@exponential.at".into()) };
+    feed(&ScreenPermission {
+        trusted: true,
+        holders: vec![ScreenHolder { path: "/usr/bin/exponential".into(), pid: 2417, how: ScreenHow::SignedDaemon, version: Some("0.14.210".into()) }],
+        grants: vec![grant(Permission::ComputerUse, "granted"), grant(Permission::ScreenMemoryRead, "withdrawn"), grant(Permission::VoiceScreenRead, "denied")],
+        refused: vec![ScreenRefused { name: "exponential".into(), path: "/home/demo/.local/bin/exponential".into(), reason: "not_signed".into(), values: Default::default() }],
+    })
 }
 
 #[cfg(test)]
@@ -113,9 +236,60 @@ mod tests {
         assert_eq!(values, ["Signed release 0.14.210", "Exponential app", "Allowed until you log out", "Signed release"]);
         assert_eq!(f["screen"]["holders"][0]["id"], "7");
         assert_eq!(f["screen"]["trusted"], false);
-        assert_eq!(unread(), json!({"screen": {"trusted": false, "holders": []}}));
+        assert_eq!(unread()["screen"]["holders"], json!([]));
+        assert_eq!((unread()["screen"]["any"].as_bool(), unread()["screen"]["hasStopScope"].as_bool()), (Some(false), Some(false)), "nothing to list: no group, no line");
         assert_eq!(demo()["screen"]["trusted"], true);
         assert_eq!(trusted_arg(&json!({"trusted": true})), Some(true));
         assert_eq!(trusted_arg(&json!({"trusted": "yes"})), None);
+    }
+
+    /// #EDE-359: Settings › Computer Use's rows say what the fixture says:
+    /// the app by its server, the account line, each permission's title and
+    /// state line, in the fixture's order; the switch is on while granted.
+    #[test]
+    fn the_grants_read_as_the_fixture_words_them() {
+        let grant = |app: &str, permission, state: &str, host: Option<&str>, email: Option<&str>| ScreenGrant { app: app.into(), permission, state: state.into(), host: host.map(String::from), email: email.map(String::from) };
+        let p = ScreenPermission {
+            grants: vec![
+                grant("cli:a", Permission::VoiceScreenRead, "denied", Some("app.exponential.at"), Some("a@x.at")),
+                grant("cli:a", Permission::ComputerUse, "granted", Some("app.exponential.at"), Some("a@x.at")),
+                grant("cli:b", Permission::ComputerUse, "withdrawn", Some("http://exp.lan:3000"), None),
+            ],
+            ..Default::default()
+        };
+        let f = feed(&p);
+        let apps = f["screen"]["apps"].as_array().unwrap();
+        assert_eq!((apps[0]["name"].as_str(), apps[0]["account"].as_str()), (Some("Exponential"), Some("Signed in as a@x.at")));
+        let rows: Vec<(&str, &str, bool)> = apps[0]["rows"].as_array().unwrap().iter().map(|r| (r["title"].as_str().unwrap(), r["line"].as_str().unwrap(), r["on"].as_bool().unwrap())).collect();
+        assert_eq!(rows, [("Use your computer", "Allowed", true), ("See your screen in voice", "Not allowed", false)]);
+        assert_eq!(apps[0]["rows"][0]["permission"], "computerUse");
+        assert_eq!(apps[1]["name"], "Exponential, connected to http://exp.lan:3000");
+        assert_eq!((apps[1]["account"].as_str(), apps[1]["hasAccount"].as_bool()), (Some("Signed in to a different account than the one you allowed"), Some(true)), "no address while another identity is allowed");
+        assert_eq!(account_line(None, false), None);
+        assert_eq!(f["screen"]["any"], true);
+        assert_eq!(switch_args(&json!({"app": "cli:a", "permission": "screenMemoryRead", "on": true})), Some(("cli:a".into(), Permission::ScreenMemoryRead, true)));
+        assert_eq!(switch_args(&json!({"app": "cli:a", "permission": "nope", "on": true})), None);
+        assert_eq!(switch_args(&json!({"app": "", "permission": "computerUse", "on": true})), None);
+    }
+
+    /// A refused program: its row (no button) and its one notification,
+    /// every class's sentence from the fixture.
+    #[test]
+    fn a_refused_program_reads_as_the_fixture_words_it() {
+        let r = |reason: &str, values: &[(&str, &str)]| ScreenRefused { name: "exponential".into(), path: "/opt/x/exponential".into(), reason: reason.into(), values: values.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect() };
+        assert_eq!(refusal_sentence(&r("not_signed", &[])), "Refused: not signed by Exponential");
+        assert_eq!(refusal_sentence(&r("injected", &[("preload", "/lib/libx.so"), ("source", "system")])), "Refused: /lib/libx.so is loaded into every program by /etc/ld.so.preload");
+        assert_eq!(refusal_sentence(&r("injected", &[])), "Refused: another program's code is running inside it");
+        assert_eq!(refusal_sentence(&r("not_defaults", &[("variable", "EXP_SERVER")])), "Refused: started with EXP_SERVER set. Remove it to let Exponential use your screen.");
+        for class in ["not_signed", "not_daemon_service", "release_list_missing", "needs_update", "ptrace_open", "injected", "not_defaults"] {
+            assert!(!refusal_sentence(&r(class, &[])).is_empty(), "{class}");
+        }
+        let (title, body) = refusal_notification(&r("needs_update", &[]));
+        assert_eq!((title.as_str(), body.as_str()), ("Screen access refused", "exponential \u{2014} Refused: Exponential needs an update"));
+        let mut nameless = r("not_signed", &[]);
+        nameless.name.clear();
+        assert!(refusal_notification(&nameless).1.starts_with("/opt/x/exponential"));
+        let f = feed(&ScreenPermission { refused: vec![r("not_signed", &[])], ..Default::default() });
+        assert_eq!(f["screen"]["refused"][0], json!({"id": "/opt/x/exponential", "name": "exponential", "path": "/opt/x/exponential", "value": "Refused: not signed by Exponential"}));
     }
 }

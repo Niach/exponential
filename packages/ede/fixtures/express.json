@@ -130,6 +130,11 @@
     "ede_screen_permission": [
       "trusted"
     ],
+    "ede_screen_permission_switch": [
+      "app",
+      "on",
+      "permission"
+    ],
     "ede_select": [
       "window"
     ],
