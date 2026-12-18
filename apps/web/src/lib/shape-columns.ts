@@ -573,6 +573,8 @@ export const MESSAGE_COLUMNS = [
   `attachment_ids`,
   // #EXP-1584: the forwarded issues' section the device hands the agent.
   `issue_brief`,
+  // #ARC-66: where a person's message was spoken (`arc`).
+  `via`,
   `answered_at`,
   `consumed_at`,
   `delivered_at`,
