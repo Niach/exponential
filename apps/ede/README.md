@@ -1325,8 +1325,8 @@ where the previous session is still in the menu. Any key skips the wait.
 A compositor started while its session is not the seat's active one waits
 for its seat before it opens a GPU: an inactive session's DRM device has
 no DRM master, and the start used to end as "no GPU could be driven"
-(#EDE-218). Logind is asked who has the displays (`loginctl`), not the
-seat library: libseat before 0.9 (Ubuntu 24.04, Mint 22) never hears that
+(#EDE-218). Logind is asked who has the displays (root's `loginctl` by its absolute
+path, for the login the compositor's cgroup names), not the seat library: libseat before 0.9 (Ubuntu 24.04, Mint 22) never hears that
 its session became active while no DRM device is open, which was a black
 screen at every login from lightdm, the one login manager that starts a
 Wayland session before it switches to its VT (#EDE-219). While another

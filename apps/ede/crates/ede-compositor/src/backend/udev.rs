@@ -152,7 +152,9 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
     let open_seat = || LibSeatSession::new().map_err(|e| format!("no seat session (run it from a TTY or a login manager): {e}"));
     let (session, notifier) = open_seat()?;
     let seat_name = session.seat();
-    let ours = std::env::var("XDG_SESSION_ID").ok().filter(|id| !id.is_empty()).unwrap_or_else(|| "auto".into());
+    // The reader on #468: the login this process runs in, from its cgroup
+    // (as `own_env::confine`), never a variable it was given.
+    let ours = std::fs::read_to_string("/proc/self/cgroup").ok().as_deref().and_then(crate::own_env::session_id).unwrap_or_else(|| "auto".into());
     // #EDE-370: a start that could not drive a display while logind does not
     // call this login active (a text console switched in front during the
     // start) is not a fault: exponential-session starts it again, and the

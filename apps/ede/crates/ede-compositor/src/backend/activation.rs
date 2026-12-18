@@ -74,8 +74,8 @@ fn property<'a>(output: &'a str, key: &str) -> Option<&'a str> {
 
 /// Who has `seat`'s displays. `loginctl` runs `loginctl` with these
 /// arguments (`None` = it failed: no logind, an unknown session).
-/// `session` is ours: `$XDG_SESSION_ID`, else `auto` (logind picks the
-/// caller's).
+/// `session` is ours: the login of the compositor's cgroup, else `auto`
+/// (logind picks the caller's).
 pub fn holder(seat: &str, session: &str, mut loginctl: impl FnMut(&[&str]) -> Option<String>) -> Holder {
     let Some(ours) = loginctl(&["show-session", session, "-p", "Id", "-p", "Active", "-p", "State"]) else { return Holder::Gone };
     if property(&ours, "Active") == Some("yes") {
@@ -101,7 +101,10 @@ pub fn holder(seat: &str, session: &str, mut loginctl: impl FnMut(&[&str]) -> Op
 /// `loginctl` for [`holder`].
 #[cfg_attr(not(feature = "udev"), allow(dead_code))]
 pub fn loginctl(args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new("loginctl").args(args).stderr(std::process::Stdio::null()).output().ok()?;
+    // The reader on #468: root's `loginctl` by its absolute path (root's
+    // directories, a root file), never whatever a PATH names.
+    let tool = crate::own_env::ROOT_PATH.split(':').map(|dir| std::path::Path::new(dir).join("loginctl")).find(|path| crate::own_env::root_tool(path))?;
+    let out = std::process::Command::new(tool).args(args).stderr(std::process::Stdio::null()).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
