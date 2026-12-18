@@ -2424,7 +2424,7 @@ impl Ede {
             tracing::info!("the person closed the consent prompt without an answer: nothing kept");
             match &asking.app {
                 Some(on) => {
-                    self.ipc.consent.dismissed.insert(on.app.clone(), on.clone());
+                    self.ipc.consent.dismiss(on.clone());
                 }
                 None => self.ipc.consent.asker_left(&asking),
             }
