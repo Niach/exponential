@@ -33,7 +33,8 @@ fn every_view_case_replays() {
         let space: Extent = serde_json::from_value(case["space"].clone()).unwrap_or_else(|e| panic!("{name}: space: {e}"));
         let display: Display = serde_json::from_value(case["display"].clone()).unwrap_or_else(|e| panic!("{name}: display: {e}"));
         let large = case["large"].as_bool().unwrap_or(false);
-        assert_eq!(json!(space_view(space, display, large)), case["expected"], "{name}");
+        let fullscreen = case["fullscreen"].as_bool().unwrap_or(false);
+        assert_eq!(json!(space_view(space, display, large, fullscreen)), case["expected"], "{name}");
     }
 }
 

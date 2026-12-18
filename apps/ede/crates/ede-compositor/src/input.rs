@@ -277,7 +277,8 @@ impl Ede {
         // #EDE-213: Escape also closes a shell popup that never took the
         // keyboard (the Agent spaces list), as a click outside it does.
         let popup_focused = keyboard.current_focus().is_some_and(|f| self.popups.find_popup(&f).is_some()) || self.shell_popups_open();
-        let overlay_open = self.escape_closing_overlay_open();
+        // #EDE-353: and the full-screen agent space view.
+        let overlay_open = self.escape_closing_overlay_open() || self.space_view_fullscreen_escapes();
         let mut chord = false;
         let action = keyboard.input::<Action, _>(self, keycode, state, serial, smithay::backend::input::InputTime::from_millis(time), |ede, mods, handle| {
             // #EDE-366 / #EDE-316: Ctrl+Alt+Delete lets go of the pointer,
