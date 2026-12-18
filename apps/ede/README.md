@@ -1725,8 +1725,9 @@ program running as you can make the daemon work for an account or server it
 chooses (you are asked once, the prompt naming it), can use your screen
 through anything the signed-in account's server sends — including work it
 queues itself with your saved sign-in — through the agent program your
-settings name and programs it starts through your PATH, and through a
-repository's agent hooks while a run works in it."
+settings name and programs it starts through your PATH and the environment
+it passes on to them, and through a repository's agent hooks while a run
+works in it."
 
 Known limits: two or more backends run as separate processes that are not
 the unit's main process and never state `runs_on`, so they are refused

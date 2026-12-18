@@ -479,7 +479,8 @@ pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::uni
                 });
                 // The reader's A2: its start environment on the list
                 // ([`crate::signed::DAEMON_ENV`]), else `not_defaults`.
-                let environ = crate::signed::daemon_environ(input.pid, &input.env_extra);
+                // The reader on #489: by name and by value (this session's).
+                let environ = std::fs::read(format!("/proc/{}/environ", input.pid)).map_err(|e| format!("its environment: {e}")).and_then(|environ| crate::signed::daemon_environment(&environ, &input.env_extra, &input.session));
                 match (&yama, judged(true)) {
                     (None, Ok(())) if environ.is_err() => {
                         let e = environ.unwrap_err();
