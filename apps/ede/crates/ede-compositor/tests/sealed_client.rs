@@ -76,6 +76,46 @@ fn the_lock_client_covers_every_output_and_follows_them() {
     assert!(h.with(|ede| ede.is_locked()));
 }
 
+/// #EDE-312: the lock screen's states, as the person sees them: the prompt
+/// as it opens (the field focused and empty), with a password typed, while
+/// it is checked and after a wrong one (the inline error). The password is
+/// a wrong one, so PAM refuses it and nothing unlocks. With
+/// `EDE_PICTURES=<dir>` each state is pictured as `<dir>/lock-<state>.png`.
+#[test]
+#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+fn the_lock_screen_s_states() {
+    const KEY_ENTER: u32 = 28;
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
+    let bin = std::env::var("EDE_SEALED_BIN").expect("EDE_SEALED_BIN");
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = dir.path().join("run");
+    std::fs::DirBuilder::new().mode(0o700).create(&runtime).unwrap();
+    // Under ENV: no other test reads the environment meanwhile.
+    unsafe { std::env::set_var("XDG_RUNTIME_DIR", &runtime) };
+    let mut config = Config::default();
+    config.keyboard.layout = "us".into();
+    let h = Harness::start(config, &[(1280, 800)]);
+    h.with(|ede| ede.listen().map(|_| ())).unwrap();
+    h.with(move |ede| ede.begin_sealed_lock_with(vec![bin, "lock".into()]));
+    wait("the lock never showed", || shows(&h, 0));
+    std::thread::sleep(Duration::from_millis(1500));
+    picture_as(&h, "lock-focused-empty");
+    for _ in 0..8 {
+        common::space::person_key(&h, KEY_A);
+    }
+    std::thread::sleep(Duration::from_millis(1500));
+    picture_as(&h, "lock-typed");
+    let before = h.capture(0).pixels;
+    common::space::person_key(&h, KEY_ENTER);
+    wait("the lock never checked the password", || h.capture(0).pixels != before);
+    picture_as(&h, "lock-checking");
+    // pam_unix waits about two seconds after a wrong password.
+    std::thread::sleep(Duration::from_millis(4500));
+    picture_as(&h, "lock-wrong-password");
+    assert!(h.with(|ede| ede.is_locked()), "a wrong password unlocked the session");
+}
+
 /// #EDE-181: a sealed prompt's card hides the window under it. Over the
 /// person's window, bright and busy, the polkit prompt, a consent and the
 /// share chooser each show the same pixels in their card's padding

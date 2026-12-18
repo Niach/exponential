@@ -354,6 +354,25 @@ fn user_name() -> String {
     })
 }
 
+/// #EDE-312: the date under the lock's clock (`Tuesday, 15 December
+/// 2026`; `EDE_SHELL_DATE` pins it like the shell's).
+fn date_line() -> String {
+    uicore_data::clock::date_text()["long"].as_str().unwrap_or_default().to_string()
+}
+
+/// #EDE-312: who the lock shows: the account's full name (its GECOS
+/// field's first entry) else the login, and the initial in the disc.
+fn shown_person(login: &str) -> (String, String) {
+    // SAFETY: getpwuid returns a static buffer or null; the string is copied out.
+    let gecos = unsafe {
+        let pw = libc::getpwuid(libc::getuid());
+        if pw.is_null() || (*pw).pw_gecos.is_null() { String::new() } else { std::ffi::CStr::from_ptr((*pw).pw_gecos).to_string_lossy().split(',').next().unwrap_or("").trim().to_string() }
+    };
+    let name = if gecos.is_empty() { login.to_string() } else { gecos };
+    let initial = name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_default();
+    (name, initial)
+}
+
 fn usage() -> ! {
     eprintln!("usage: exponential-sealed lock | polkit | consent | share | secret (each started by the compositor only)");
     std::process::exit(2)
@@ -505,11 +524,25 @@ fn lock() {
             let mut seen = Vec::new();
             let mut minute = clock();
             let mut password = String::new();
+            let (name, initial) = shown_person(&user);
             loop {
-                cx.update(|cx| cover_outputs(&mut shown, &mut seen, json!({"time": clock(), "user": user.clone()}), &acts_tx, cx));
+                cx.update(|cx| cover_outputs(&mut shown, &mut seen, json!({"time": clock(), "date": date_line(), "name": name.clone(), "initial": initial.clone()}), &acts_tx, cx));
                 while let Ok(act) = acts_rx.try_recv() {
                     match act {
-                        Act::Input { path, value } if path == "/password" => password = value.as_str().unwrap_or_default().to_string(),
+                        Act::Input { path, value } if path == "/password" => {
+                            let was_empty = password.is_empty();
+                            password = value.as_str().unwrap_or_default().to_string();
+                            // #EDE-312: Unlock waits for a password (the field's
+                            // text stays in the field, so the document is told).
+                            if was_empty != password.is_empty() {
+                                let empty = password.is_empty();
+                                cx.update(|cx| {
+                                    for s in &shown {
+                                        set(&s.open, "/empty", json!(empty), cx);
+                                    }
+                                });
+                            }
+                        }
                         Act::Call { name, args } if name == "sealed_unlock" => {
                             let typed = args.get("password").and_then(Value::as_str).map(String::from).unwrap_or_else(|| password.clone());
                             cx.update(|cx| {
@@ -561,6 +594,7 @@ fn lock() {
                                 for s in &shown {
                                     set(&s.open, "/busy", json!(false), cx);
                                     assign(&s.open, "/password", json!(""), cx);
+                                    set(&s.open, "/empty", json!(true), cx);
                                     set(&s.open, "/error", json!(shown_error), cx);
                                     focus(&s.open, "password", cx);
                                 }
@@ -571,9 +605,11 @@ fn lock() {
                 let now = clock();
                 if now != minute {
                     minute = now.clone();
+                    let date = date_line();
                     cx.update(|cx| {
                         for s in &shown {
                             set(&s.open, "/time", json!(now), cx);
+                            set(&s.open, "/date", json!(date), cx);
                         }
                     });
                 }
@@ -1082,6 +1118,33 @@ mod tests {
                 });
                 assert!(opaque, "{name}'s card lies on nothing opaque in {mode:?}");
             }
+        }
+    }
+
+    /// #EDE-312: the lock's field says Password once (its placeholder; the
+    /// accessible name for assistive tech, no visible label above it), and
+    /// Unlock is disabled only while the field is empty, Checking… while PAM
+    /// runs, else the one button that unlocks.
+    #[test]
+    fn the_lock_says_password_once_and_unlock_waits_for_one() {
+        let parsed: Value = serde_json::from_str(LOCK).unwrap();
+        let field = path_to(&parsed["root"], "password").unwrap().pop().unwrap();
+        assert_eq!(field["props"]["label"], "");
+        assert_eq!(field["props"]["placeholder"], "Password");
+        assert_eq!(field["@accessibility"]["label"], "Password");
+        let button = |id: &str| path_to(&parsed["root"], id).unwrap().pop().unwrap().clone();
+        let (waiting, unlock, checking) = (button("unlock-waiting"), button("unlock"), button("unlock-checking"));
+        assert_eq!(waiting["props"]["disabled"], true);
+        assert!(waiting["on"].is_null() && checking["on"].is_null(), "only the live Unlock unlocks");
+        assert_eq!(unlock["on"]["press"]["functionCall"]["@call"], "sealed_unlock");
+        assert_eq!(checking["props"]["loading"], true);
+        assert_eq!(checking["visible"], json!({"@path": "/busy"}));
+        assert_eq!(unlock["visible"], json!({"@call": "and", "args": {"values": [{"@call": "not", "args": {"value": {"@path": "/empty"}}}, {"@call": "not", "args": {"value": {"@path": "/busy"}}}]}}));
+        assert_eq!(waiting["visible"], json!({"@call": "and", "args": {"values": [{"@path": "/empty"}, {"@call": "not", "args": {"value": {"@path": "/busy"}}}]}}));
+        assert_eq!(parsed["data"]["empty"], true, "Unlock starts disabled");
+        assert!(include_str!("main.rs").contains(r#"set(&s.open, "/empty", json!(empty), cx)"#), "the binary tells the lock when the field fills");
+        for key in ["time", "date", "name", "initial", "password", "empty", "busy", "error"] {
+            assert!(parsed["data"].get(key).is_some(), "the lock's data has no {key}");
         }
     }
 
