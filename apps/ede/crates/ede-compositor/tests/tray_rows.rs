@@ -291,3 +291,50 @@ fn a_motion_routed_over_a_taken_over_view_spoils_the_press() {
     h.with(|ede| ede.process_input_event(InputEvent::<Fake>::PointerButton { event: Button(ButtonState::Released) }));
     assert_eq!(held(&h, "chat"), [true; 3], "a routed motion during the press");
 }
+
+/// #EDE-341's review: a popup shut and opened again (here somewhere else)
+/// shows its buttons anew: the same places sent again do not keep the
+/// half second they stood before it shut.
+#[test]
+fn a_reopened_popup_shows_its_buttons_anew() {
+    let h = harness();
+    let (mut cu, mut tray) = (app(&h), shell(&h));
+    assert_eq!(read(&mut cu, "child", "chat"), HoldReason::Allowed);
+    tray.take_back_screen(s("chat")).unwrap();
+    let mut desk = Session::connect(h.connect());
+    let pid = std::process::id();
+    h.with(move |ede| ede.shell_stand_in = Some(pid));
+    let taskbar = desk.layer("exponential-shell:taskbar", Anchor::Bottom | Anchor::Left | Anchor::Right, (1280, 48), 48);
+    desk.draw_layer(&taskbar, RED);
+    let first = desk.named_layer_popup(&taskbar, (40, -600), (480, 600), false, GREEN, Some(SPACE_TRAY_NAMESPACE));
+    h.with(|ede| ede.shell_stand_in = None);
+    wait("the popup shows", || h.capture(0).at(280, 452) == GREEN);
+    let places = || vec![AllowAgainPlace { session: s("chat"), x: 300, y: 100, width: 140, height: 32 }];
+    tray.place_allow_again(places()).unwrap();
+    steady();
+
+    // Shut, then (well after the half second) open again 200 px to the right.
+    first.popup.destroy();
+    first.surface.destroy();
+    desk.roundtrip();
+    wait("the popup is gone", || h.capture(0).at(280, 452) != GREEN);
+    // The person moves meanwhile (the compositor sees no popup then).
+    real_move(&h, 900.0, 400.0);
+    steady();
+    h.with(move |ede| ede.shell_stand_in = Some(pid));
+    let _again = desk.named_layer_popup(&taskbar, (240, -600), (480, 600), false, GREEN, Some(SPACE_TRAY_NAMESPACE));
+    h.with(|ede| ede.shell_stand_in = None);
+    wait("the popup shows again", || h.capture(0).at(480, 452) == GREEN);
+    tray.place_allow_again(places()).unwrap();
+    let (bx, by) = (240.0 + 300.0 + 70.0, 152.0 + 100.0 + 16.0);
+    wait("the button is drawn", || h.capture(0).at(bx as i32 - 60, by as i32) != GREEN);
+    real_move(&h, bx, by + 100.0);
+    real_move(&h, bx, by);
+    real_click(&h);
+    assert_eq!(held(&h, "chat"), [true; 3], "a button shown 0 ms ago counted");
+    steady();
+    real_move(&h, bx, by + 100.0);
+    real_move(&h, bx, by);
+    real_click(&h);
+    assert_eq!(held(&h, "chat"), [false; 3], "half a second later, the person's own motion in and click");
+}

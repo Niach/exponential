@@ -250,8 +250,15 @@ impl Ede {
             kept.push(Place { root: p.session, rect, since });
         }
         let aa = &mut self.screen_run.allow_again;
-        if aa.popup.is_none() {
+        // The popup as it is now: one not seen like this before (reopened,
+        // moved, resized, or the first) makes every place stand anew.
+        if aa.popup != at {
             aa.popup = at;
+            for k in &mut kept {
+                k.since = now;
+            }
+            aa.armed = None;
+            aa.travel = 0.0;
         }
         if aa.armed.as_ref().is_some_and(|r| !kept.iter().any(|k| &k.root == r && k.since < now)) {
             aa.armed = None;
