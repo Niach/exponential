@@ -11,6 +11,12 @@ Requires=exponential-grants.socket
 
 [Service]
 ExecStart=/usr/libexec/exponential-grants
+# CAP_SYS_PTRACE alone (the reader, #EDE-327 VM pass): no DAC capability
+# (it would open /etc/shadow, gshadow and sudoers to read one process's
+# files: the session keeps itself non-dumpable instead) and no CAP_KILL
+# (liveness is a poll of the pidfd). Never add User=: a non-root service
+# loses CAP_SYS_PTRACE silently and every check fails. Verified on Ubuntu
+# (AppArmor) only; SELinux (Fedora) is not verified.
 CapabilityBoundingSet=CAP_SYS_PTRACE
 NoNewPrivileges=yes
 StateDirectory=exponential-desktop/grants
@@ -38,7 +44,7 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
-SystemCallFilter=@system-service pidfd_getfd pidfd_send_signal
+SystemCallFilter=@system-service pidfd_getfd
 SystemCallFilter=~@chown @keyring @memlock @setuid @resources @mount @module @reboot @swap @raw-io
 SystemCallErrorNumber=EPERM
 UMask=0022

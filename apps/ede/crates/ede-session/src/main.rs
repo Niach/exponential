@@ -44,6 +44,17 @@ fn channel_variable(name: &str) -> bool {
 }
 
 fn main() -> ExitCode {
+    // #EDE-327 (the reader, the grants service's EACCES): the session is
+    // never dumpable, so its /proc files are root's and the grants service
+    // (CAP_SYS_PTRACE alone, no DAC capability) reads its environment and
+    // maps; a same-uid program can no longer read or attach to it. The
+    // first thing, as the compositor; the window before it is the
+    // starter's, which the grants service checks.
+    // Safety: a plain prctl on this process.
+    if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 {
+        eprintln!("exponential-session: PR_SET_DUMPABLE 0: {}", std::io::Error::last_os_error());
+        return ExitCode::FAILURE;
+    }
     // #ERR-12: the crash monitor (this binary) runs and exits here.
     ede_observability::run_crash_monitor_if_requested();
     // #EDE-327 (the reader's condition on the Leader rule): the session
@@ -58,7 +69,9 @@ fn main() -> ExitCode {
         Some("--ready") => ready(),
         Some("--device") => device(),
         None | Some("--safe-mode") => {
-            ede_observability::watch_native_crashes("session");
+            // No core and no monitor (it would make it dumpable at a crash): the
+            // compositor's in-process report, code-only frames.
+            ede_observability::watch_native_crashes_inside("session");
             run(!args.is_empty())
         }
         Some(other) => {

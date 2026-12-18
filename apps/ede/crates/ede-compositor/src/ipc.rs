@@ -1143,9 +1143,12 @@ impl Ede {
             }
             Request::ReloadConfig => {
                 // #EDE-322 (read): nor through the config file (the output
-                // settings it holds); the next reload or a hotplug applies them.
+                // settings it holds). Read 3: the refused reload is kept and
+                // runs once no press prompt is open
+                // ([`Ede::reload_when_answered`]).
                 if self.sealed_prompt_kind() == Some(crate::virtual_input::Prompt::Press) {
-                    return Err(fail(ErrorCode::Conflict, "a sealed prompt is open: the config is reloaded once it is answered"));
+                    self.prompts.reload_pending = true;
+                    return Err(fail(ErrorCode::Conflict, "a sealed prompt is open: the config is reloaded once it ends"));
                 }
                 self.reload_config().map_err(|e| fail(ErrorCode::Invalid, &e))?;
                 json(serde_json::Value::Null)
@@ -2611,6 +2614,8 @@ impl Ede {
     /// Re-reads the config file and applies what can change live (all but
     /// `xwayland`).
     pub fn reload_config(&mut self) -> Result<(), String> {
+        // Any reload is the one a press prompt held back.
+        self.prompts.reload_pending = false;
         let Some(path) = self.config_path.clone() else { return Err("started without a config file (safe mode)".into()) };
         let text = match std::fs::read_to_string(&path) {
             Ok(t) => t,

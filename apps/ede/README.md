@@ -882,14 +882,20 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
   prompts the display ends twice or more in a row (each within 60 s of the
   last) waits 3 s, 10 s, 30 s, 2 min, then 10 min before its next (a change
   that ends several of its prompts, and changes within 2 s of each other,
-  count once; the person's answer to one of its prompts ends the run). polkit and
+  count once; the person's answer to one of its prompts ends the run, yes or
+  no: a prompt that fails, refuses to start or dies does not; the portal is
+  one asker for every app behind it, so one app's display-ended prompts back
+  the others off too). polkit and
   the secret password prompt stay, on an output that is left (or, with none
   left, keeping the keyboard until the next one comes: no window takes it),
   and wait for the next Ctrl+Alt+Delete. Any other output change while a
   prompt is up ends nothing but disarms every prompt (the pointer may be
   somewhere else now). While a press prompt is open, `set_output` and
-  `reload_config` over the socket answer `conflict`; a hotplug, and the
-  config the next reload reads, still change the outputs. A typed prompt
+  `reload_config` over the socket answer `conflict`; a refused reload runs
+  by itself once no press prompt is open, even under a typed prompt
+  (polkit, the secret password), which it may move and disarm like any
+  output change (the setting is the person's own), and a hotplug still
+  changes the outputs. A typed prompt
   waiting for an output stays protected: no driven key, no input method's
   grab, no hold reaches it, and an unlock gives it the keyboard back. The secret approval also disarms itself when its own surface
   changes size: keep both, an output change ends it before that matters, and
@@ -1319,8 +1325,8 @@ where the previous session is still in the menu. Any key skips the wait.
 A compositor started while its session is not the seat's active one waits
 for its seat before it opens a GPU: an inactive session's DRM device has
 no DRM master, and the start used to end as "no GPU could be driven"
-(#EDE-218). Logind is asked who has the displays (`loginctl`), not the
-seat library: libseat before 0.9 (Ubuntu 24.04, Mint 22) never hears that
+(#EDE-218). Logind is asked who has the displays (root's `loginctl` by its absolute
+path, for the login the compositor's cgroup names), not the seat library: libseat before 0.9 (Ubuntu 24.04, Mint 22) never hears that
 its session became active while no DRM device is open, which was a black
 screen at every login from lightdm, the one login manager that starts a
 Wayland session before it switches to its VT (#EDE-219). While another
