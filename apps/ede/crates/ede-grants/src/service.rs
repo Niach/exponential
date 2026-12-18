@@ -42,11 +42,15 @@ impl Service {
 
     /// `request` from the checked `peer`: about its own person and login only.
     pub fn handle(&self, peer: &Peer, request: Request) -> Result<Option<Answer>, String> {
-        let set = |app: App, permission: Permission, state: State, key: Option<String>, floor: Option<String>| {
-            store::update(&self.store, self.owner, peer.uid, |doc| doc.set(Entry { app, permission, state, key, floor, at: store::now() })).map(|()| None)
+        let set = |app: App, permission: Permission, state: State, key: Option<String>, floor: Option<String>, host: Option<String>| {
+            // #EDE-327 (M5): only the CLI's entries name a server, a host's.
+            if host.as_deref().is_some_and(|h| !app.signed() || !crate::valid_host(h)) {
+                return Err("a host is a server's, the CLI's alone".into());
+            }
+            store::update(&self.store, self.owner, peer.uid, |doc| doc.set(Entry { app, permission, state, key, floor, host, at: store::now() })).map(|()| None)
         };
         match request {
-            Request::Grant { app, permission, key, floor } => {
+            Request::Grant { app, permission, key, floor, host } => {
                 // A signed app's grant names the key and floor it was examined
                 // under; an unsigned one's names neither (its id is its hash).
                 match (app.signed(), &key, &floor) {
@@ -54,10 +58,10 @@ impl Service {
                     (false, None, None) => {}
                     _ => return Err("a signed app's grant names its key and floor, an unsigned one's neither".into()),
                 }
-                set(app, permission, State::Granted, key, floor)
+                set(app, permission, State::Granted, key, floor, host)
             }
-            Request::Deny { app, permission } => set(app, permission, State::Denied, None, None),
-            Request::Withdraw { app, permission } => set(app, permission, State::Withdrawn, None, None),
+            Request::Deny { app, permission, host } => set(app, permission, State::Denied, None, None, host),
+            Request::Withdraw { app, permission } => set(app, permission, State::Withdrawn, None, None, None),
             Request::Hold { scope, permission } => holds::set(&self.holds, self.owner, peer.uid, &peer.login, &scope, permission, true).map(|()| None),
             Request::ReleaseHold { scope, permission } => holds::set(&self.holds, self.owner, peer.uid, &peer.login, &scope, permission, false).map(|()| None),
             Request::Holds {} => {
@@ -109,18 +113,18 @@ mod tests {
         let s = service(&dir, compositor());
         let (a, _b) = std::os::unix::net::UnixStream::pair().unwrap();
         let fd = a.as_fd();
-        s.answer(fd, || Ok(r#"{"op":"grant","app":"exponential-cli","permission":"computerUse","key":"0123456789abcdef","floor":"0.14.211"}"#.to_string())).unwrap();
+        s.answer(fd, || Ok(r#"{"op":"grant","app":"exponential-cli:0123456789abcdef","permission":"computerUse","key":"0123456789abcdef","floor":"0.14.211"}"#.to_string())).unwrap();
         let doc = store::read(&s.store, me(), 1000).unwrap();
-        let entry = doc.state(&App::new(App::CLI).unwrap(), Permission::ComputerUse).unwrap();
+        let entry = doc.state(&App::cli("0123456789abcdef").unwrap(), Permission::ComputerUse).unwrap();
         assert_eq!((entry.state, entry.key.as_deref(), entry.floor.as_deref()), (State::Granted, Some("0123456789abcdef"), Some("0.14.211")));
-        s.answer(fd, || Ok(r#"{"op":"withdraw","app":"exponential-cli","permission":"computerUse"}"#.to_string())).unwrap();
+        s.answer(fd, || Ok(r#"{"op":"withdraw","app":"exponential-cli:0123456789abcdef","permission":"computerUse"}"#.to_string())).unwrap();
         assert_eq!(store::read(&s.store, me(), 1000).unwrap().entries[0].state, State::Withdrawn);
         // A signed grant without its key, an unsigned one with one: refused.
-        assert!(s.answer(fd, || Ok(r#"{"op":"grant","app":"exponential-cli","permission":"computerUse"}"#.to_string())).is_err());
+        assert!(s.answer(fd, || Ok(r#"{"op":"grant","app":"exponential-cli:0123456789abcdef","permission":"computerUse"}"#.to_string())).is_err());
         let unsigned = format!("sha256:{}", "a".repeat(64));
         assert!(s.answer(fd, || Ok(format!(r#"{{"op":"grant","app":"{unsigned}","permission":"computerUse","key":"0123456789abcdef","floor":"0.1.0"}}"#))).is_err());
         s.answer(fd, || Ok(format!(r#"{{"op":"grant","app":"{unsigned}","permission":"computerUse"}}"#))).unwrap();
-        s.answer(fd, || Ok(r#"{"op":"deny","app":"exponential-cli","permission":"voiceScreenRead"}"#.to_string())).unwrap();
+        s.answer(fd, || Ok(r#"{"op":"deny","app":"exponential-cli:0123456789abcdef","permission":"voiceScreenRead"}"#.to_string())).unwrap();
         assert_eq!(store::read(&s.store, me(), 1000).unwrap().entries.len(), 3);
         assert!(store::read(&s.store, me(), 1001).unwrap().entries.is_empty(), "never another person's");
     }
@@ -130,7 +134,7 @@ mod tests {
         let dir = Dir::new();
         let s = service(&dir, None);
         let (a, _b) = std::os::unix::net::UnixStream::pair().unwrap();
-        for line in [r#"{"op":"grant","app":"exponential-cli","permission":"computerUse","key":"0123456789abcdef","floor":"0.14.211"}"#, r#"{"op":"withdraw","app":"exponential-cli","permission":"computerUse"}"#, r#"{"op":"holds"}"#, "garbage"] {
+        for line in [r#"{"op":"grant","app":"exponential-cli:0123456789abcdef","permission":"computerUse","key":"0123456789abcdef","floor":"0.14.211"}"#, r#"{"op":"withdraw","app":"exponential-cli:0123456789abcdef","permission":"computerUse"}"#, r#"{"op":"holds"}"#, "garbage"] {
             assert_eq!(s.answer(a.as_fd(), || Ok(line.to_string())), Err("not the compositor".into()), "{line}");
         }
         assert_eq!(std::fs::read_dir(&s.store).unwrap().count(), 0, "nothing written");
@@ -154,10 +158,10 @@ mod tests {
         let s = Service { checker: Box::new(Away), ..service(&dir, None) };
         let (a, _b) = std::os::unix::net::UnixStream::pair().unwrap();
         let fd = a.as_fd();
-        for line in [r#"{"op":"withdraw","app":"exponential-cli","permission":"computerUse"}"#, r#"{"op":"hold","scope":{"root":"tree-a"},"permission":"computerUse"}"#, r#"{"op":"entries"}"#, r#"{"op":"holds"}"#] {
+        for line in [r#"{"op":"withdraw","app":"exponential-cli:0123456789abcdef","permission":"computerUse"}"#, r#"{"op":"hold","scope":{"root":"tree-a"},"permission":"computerUse"}"#, r#"{"op":"entries"}"#, r#"{"op":"holds"}"#] {
             assert!(s.answer(fd, || Ok(line.to_string())).is_ok(), "{line}");
         }
-        for line in [r#"{"op":"grant","app":"sha256:0000000000000000000000000000000000000000000000000000000000000000","permission":"computerUse"}"#, r#"{"op":"deny","app":"exponential-cli","permission":"computerUse"}"#, r#"{"op":"release_hold","scope":{"root":"tree-a"},"permission":"computerUse"}"#] {
+        for line in [r#"{"op":"grant","app":"sha256:0000000000000000000000000000000000000000000000000000000000000000","permission":"computerUse"}"#, r#"{"op":"deny","app":"exponential-cli:0123456789abcdef","permission":"computerUse"}"#, r#"{"op":"release_hold","scope":{"root":"tree-a"},"permission":"computerUse"}"#] {
             assert_eq!(s.answer(fd, || Ok(line.to_string())), Err("its login is not active".into()), "{line}");
         }
     }

@@ -105,7 +105,7 @@ fn spawn(command: &mut Command) -> std::process::Child {
 }
 
 fn harness() -> Harness {
-    let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
+    let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter(std::env::var("RUST_LOG").unwrap_or_else(|_| "warn".into())).try_init();
     Harness::start(Config::default(), &[(800, 600)])
 }
 
@@ -304,6 +304,12 @@ fn role_ask() {
     ede_protocol::runs_on::started();
     let data = std::env::var_os("EXP_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap()).join(".local/share/exponential"));
     ede_protocol::runs_on::uses(&data);
+    // #EDE-327 (M5): the server and account it works for (a test's own;
+    // empty = a CLI older than M5, which says neither).
+    let server = std::env::var("E327_SERVER").unwrap_or_else(|_| "https://app.exponential.at".into());
+    if !server.is_empty() {
+        ede_protocol::runs_on::on(&server, &std::env::var("E327_ACCOUNT").unwrap_or_else(|_| "app.exponential.at-test".into()));
+    }
     let started = Instant::now();
     let first = Client::over_waiting(UnixStream::connect(&sock).unwrap(), token, HELLO_WITHIN);
     let mut client = match first {
@@ -1212,6 +1218,56 @@ fn as_daemon(h: &Harness, signer: &Signer, releases: &Path) -> UserManager {
     manager
 }
 
+/// #EDE-327 (piece B, M5): with the grants service, the CLI's genuine
+/// daemon is asked once per server and account, for its lifetime: the
+/// default server's prompt says "Exponential", another's names its host;
+/// a restart is not asked again; a CLI that names neither (older than M5)
+/// is refused as `needs_update`; a no is kept and never asked again.
+#[test]
+fn the_cli_is_asked_once_per_server_and_account() {
+    use ede_compositor::signed::Refusal;
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let asks = gated(&h, dir.path().join("no-policy.toml"));
+    let signer = signer();
+    let releases = dir.path().join("cli-release");
+    let manager = as_daemon(&h, &signer, &releases);
+    let cli = copy_as(&dir.path().join("bin"), "exponential", b"release 300");
+    manager.serve(&cli);
+    release(&releases, &signer, "0.14.300", &cli, None, None);
+    h.with(|ede| {
+        ede.ipc.consent.grants.service = true;
+        ede.ipc.consent.grants.entries(Vec::new());
+    });
+    let first = run(&h, &asks, &cli, "", &[], Some((true, Duration::ZERO)));
+    assert!(said(&first, "hello").starts_with("ok"), "{:?}", first.lines);
+    let asking = first.asked.unwrap().asking;
+    assert_eq!(asking.title, "Allow Exponential to use your screen?");
+    let home = asking.app.clone().expect("kept for the app's lifetime");
+    assert_eq!(home.host, "app.exponential.at");
+    let kept = move |h: &Harness, app: ede_grants::App| h.with(move |ede| ede.ipc.consent.grants.state(&app, ede_compositor::consent::Permission::ComputerUse));
+    assert_eq!(kept(&h, home.app.clone()), Some(ede_grants::State::Granted));
+    assert!(said(&run(&h, &asks, &cli, "", &[], None), "hello").starts_with("ok"), "a restart: not asked again");
+    // Another server: another app, asked once, by its host.
+    let elsewhere = [("E327_SERVER", "https://exp.example.org:8443".to_string())];
+    let other = run(&h, &asks, &cli, "", &elsewhere, Some((false, Duration::ZERO)));
+    assert_eq!(said(&other, "hello"), "Unauthorized");
+    let asking = other.asked.unwrap().asking;
+    assert_eq!(asking.title, "Allow Exponential, connected to exp.example.org:8443, to use your screen?");
+    let other_app = asking.app.unwrap().app;
+    assert_ne!(other_app, home.app);
+    assert_eq!(kept(&h, other_app), Some(ede_grants::State::Denied), "its no is kept");
+    let again = run(&h, &asks, &cli, "", &elsewhere, None);
+    assert_eq!(said(&again, "hello"), "Unauthorized", "never asked again");
+    // Another account on the default server: another app.
+    let account = run(&h, &asks, &cli, "", &[("E327_ACCOUNT", "app.exponential.at-u2".to_string())], Some((true, Duration::ZERO)));
+    assert_ne!(account.asked.unwrap().asking.app.unwrap().app, home.app);
+    // A CLI older than M5.
+    let old = run(&h, &asks, &cli, "", &[("E327_SERVER", String::new())], None);
+    assert_eq!(said(&old, "hello"), "Unauthorized");
+    assert_eq!(refused_as(&h, &old), Some(Refusal::NeedsUpdate));
+}
+
 /// `exe` replaced the way an update does: another file renamed over it.
 fn update(exe: &Path, extra: &[u8]) {
     let staged = copy_as(&exe.parent().unwrap().join(".staging"), "exponential", extra);
@@ -1758,8 +1814,10 @@ fn holds_is_the_grants_stores_answer() {
     let me = (std::process::id(), start);
     gate.checked(me.0, me.1, Examined::SignedDaemon(ede_compositor::signed::CLI_FLOOR), None, None);
     assert!(!gate.holds(me.0, me.1, Permission::ComputerUse), "never asked");
-    let cli = App::new(App::CLI).unwrap();
-    let entry = |permission, state| Entry { app: cli.clone(), permission, state, key: None, floor: None, at: 1 };
+    let cli = App::cli("0123456789abcdef").unwrap();
+    assert!(!gate.holds(me.0, me.1, Permission::ComputerUse), "M5: on no server, nothing");
+    gate.stated(me.0, me.1, Ok(ede_compositor::grants::On { app: cli.clone(), host: "app.exponential.at".into() }));
+    let entry = |permission, state| Entry { app: cli.clone(), permission, state, key: None, floor: None, host: None, at: 1 };
     gate.grants.entries(vec![entry(ede_grants::Permission::ComputerUse, State::Granted), entry(ede_grants::Permission::VoiceScreenRead, State::Denied)]);
     assert!(gate.holds(me.0, me.1, Permission::ComputerUse));
     assert!(!gate.holds(me.0, me.1, Permission::VoiceScreenRead) && !gate.holds(me.0, me.1, Permission::ScreenMemoryRead), "per permission");

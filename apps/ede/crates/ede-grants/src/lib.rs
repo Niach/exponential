@@ -6,8 +6,9 @@
 //!
 //! - **The store** ([`store`]): `/var/lib/exponential-desktop/grants/<uid>`,
 //!   root's (file 0600, directory 0755), one JSON document per person:
-//!   per app ([`App`]: `exponential-cli`, `exponential-app`, an unsigned
-//!   program's `sha256:<hex>`) and permission ([`Permission`]) a state
+//!   per app ([`App`]: the CLI on one server and account,
+//!   `exponential-cli:<binding>`, or an unsigned program's
+//!   `sha256:<hex>`) and permission ([`Permission`]) a state
 //!   ([`State`]), the signing key's id and release floor it was given
 //!   under, and when. The compositor reads it through `entries` and
 //!   watches its directory (M8); only this service and the helper write it.
@@ -81,14 +82,27 @@ pub enum State {
 #[serde(try_from = "String", into = "String")]
 pub struct App(String);
 
+fn lower_hex(hex: &str, len: usize) -> bool {
+    hex.len() == len && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
 impl App {
+    /// The CLI's ids begin with this and a colon.
     pub const CLI: &'static str = "exponential-cli";
 
-    /// `exponential-cli` or `sha256:` and 64 lowercase
-    /// hex digits; nothing else.
+    /// #EDE-327 (piece B, M5): the CLI's id on one server and account: its
+    /// `binding`, 16 lowercase hex digits the compositor derives from both
+    /// (another server or account is another app, asked once).
+    pub fn cli(binding: &str) -> Result<App, String> {
+        App::new(&format!("{}:{binding}", App::CLI))
+    }
+
+    /// `exponential-cli:` and 16, or `sha256:` and 64, lowercase hex
+    /// digits; nothing else.
     pub fn new(id: &str) -> Result<App, String> {
-        let unsigned = id.strip_prefix("sha256:").is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
-        if id == App::CLI || unsigned {
+        let unsigned = id.strip_prefix("sha256:").is_some_and(|hex| lower_hex(hex, 64));
+        let cli = id.strip_prefix(App::CLI).and_then(|rest| rest.strip_prefix(':')).is_some_and(|hex| lower_hex(hex, 16));
+        if cli || unsigned {
             Ok(App(id.to_string()))
         } else {
             Err("not an app id".into())
@@ -101,8 +115,15 @@ impl App {
 
     /// Signed by Exponential (its key and floor are kept with a grant).
     pub fn signed(&self) -> bool {
-        self.0 == App::CLI
+        self.0.starts_with(App::CLI)
     }
+}
+
+/// #EDE-327 (piece B, M5): a server's host as Settings and the prompt show
+/// it (`app.exponential.at`, `exp.example.org:8443`): at most 253 of
+/// letters, digits, `.`, `-`, `:`, `[` and `]`.
+pub fn valid_host(host: &str) -> bool {
+    !host.is_empty() && host.len() <= 253 && host.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b))
 }
 
 impl TryFrom<String> for App {
@@ -154,16 +175,29 @@ mod tests {
 
     #[test]
     fn app_ids_are_the_two_kinds_and_nothing_else() {
-        assert!(App::new("exponential-cli").unwrap().signed());
+        let binding = "0123456789abcdef";
+        assert!(App::cli(binding).unwrap().signed());
+        assert_eq!(App::cli(binding).unwrap().as_str(), "exponential-cli:0123456789abcdef");
+        assert!(App::new("exponential-cli").is_err(), "the CLI always on a server and account (M5)");
         // M6: the desktop app is let in by its examination and holds no
         // grant on eDE: the store never names it.
         assert!(App::new("exponential-app").is_err());
         let hex = "ab".repeat(32);
         assert!(!App::new(&format!("sha256:{hex}")).unwrap().signed());
-        for bad in ["", "exponential", "Exponential-cli", "sha256:", &format!("sha256:{}", "AB".repeat(32)), &format!("sha256:{hex}0"), "../etc", "exponential-cli\n"] {
+        for bad in ["", "exponential", "Exponential-cli", "exponential-cli:", "exponential-cli:0123456789ABCDEF", "exponential-cli:0123456789abcdef0", "exponential-cli0123456789abcdef", "sha256:", &format!("sha256:{}", "AB".repeat(32)), &format!("sha256:{hex}0"), "../etc", "exponential-cli\n"] {
             assert!(App::new(bad).is_err(), "{bad:?}");
         }
         assert!(serde_json::from_str::<App>("\"evil\"").is_err(), "checked when read, too");
+    }
+
+    #[test]
+    fn a_host_is_a_host() {
+        for good in ["app.exponential.at", "exp.example.org:8443", "[::1]:3000", "localhost"] {
+            assert!(valid_host(good), "{good}");
+        }
+        for bad in ["", "a b", "evil\nline", "https://x", "a/b", &"x".repeat(254)] {
+            assert!(!valid_host(bad), "{bad:?}");
+        }
     }
 
     #[test]

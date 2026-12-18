@@ -853,7 +853,11 @@ impl Ede {
             // connection, goes through the gate: by who presents it.
             let principal = if named.is_some() && !channel && grant.session_id.as_str() == ROOT_SESSION && self.ipc.consent.on {
                 if let Some((pid, start, uid)) = self.ipc.clients.iter().find(|c| c.id == id).and_then(|c| c.peer.as_ref()).map(|p| (p.pid, p.start, p.uid)) {
-                    let said = crate::consent::runs_on_defaults(runs_on.as_ref(), crate::user_manager::home_of(uid).as_deref());
+                    // #EDE-327 (M5): on its defaults, then bound to the server
+                    // and account it reports.
+                    let said = crate::consent::runs_on_defaults(runs_on.as_ref(), crate::user_manager::home_of(uid).as_deref())
+                        .map_err(|why| crate::signed::CliRefused::new(crate::signed::Refusal::NotDefaults, why))
+                        .and_then(|()| crate::grants::bound(runs_on.as_ref().expect("judged above")));
                     self.ipc.consent.stated(pid, start, said);
                 }
                 match self.ipc_gate(id, call_id, None)? {

@@ -33,16 +33,66 @@ pub fn to_grants(permission: Permission) -> ede_grants::Permission {
     }
 }
 
+/// #EDE-327 (piece B, M5): the CLI on one server and account, as its
+/// daemon reported them in its hello: the app id the person's answer is
+/// kept for, and the host the prompt and Settings name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct On {
+    pub app: App,
+    pub host: String,
+}
+
+/// The default server: its grant is named "Exponential" alone.
+pub const DEFAULT_HOST: &str = "app.exponential.at";
+
+/// What [`On`] the daemon's report binds it to. `None` = a CLI that does
+/// not say (older than M5): it needs an update.
+pub fn bound(said: &ede_protocol::RunsOn) -> Result<On, crate::signed::CliRefused> {
+    use crate::signed::{CliRefused, Refusal};
+    use sha2::{Digest, Sha256};
+    let (Some(server), Some(account)) = (said.server.as_deref(), said.account.as_deref()) else {
+        return Err(CliRefused::new(Refusal::NeedsUpdate, "it did not say which server and account it uses"));
+    };
+    let host = server.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/');
+    if !ede_grants::valid_host(host) || account.is_empty() || account.len() > 512 {
+        return Err(CliRefused::new(Refusal::NotDefaults, "it runs on a server that is no host's"));
+    }
+    // The whole server as it said it (the scheme too: plain http is
+    // another server) and the account, each ended by a NUL.
+    let digest = Sha256::new().chain_update(b"exponential-cli\0").chain_update(server.as_bytes()).chain_update(b"\0").chain_update(account.as_bytes()).finalize();
+    let binding: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
+    let app = App::cli(&binding).map_err(|e| CliRefused::new(Refusal::NotDefaults, e))?;
+    Ok(On { app, host: host.to_string() })
+}
+
+/// The app's name where the prompt or a Settings row names it: the
+/// default server's is "Exponential"; another's names its host
+/// (`screen-permissions.json` `prompt.appWithHost`).
+pub fn app_name(host: Option<&str>) -> String {
+    match host {
+        Some(host) if host != DEFAULT_HOST => {
+            static WITH_HOST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+            let with_host = WITH_HOST.get_or_init(|| {
+                let v: serde_json::Value = serde_json::from_str(include_str!("../../../../../packages/ede/fixtures/screen-permissions.json")).expect("screen-permissions.json");
+                v["prompt"]["appWithHost"].as_str().unwrap_or("Exponential, connected to {host}").to_string()
+            });
+            with_host.replace("{host}", host)
+        }
+        _ => "Exponential".to_string(),
+    }
+}
+
 /// The app identity of a process the compositor examined, as the grants
-/// service keeps it: the signed CLI's daemon. The desktop app is let in by
+/// service keeps it: the signed CLI's daemon, on the server and account it
+/// reported ([`On`], M5). The desktop app is let in by
 /// its examination alone and holds no grant on eDE (M6). A program
 /// not signed by Exponential (developer builds) has none: its Allow stays
 /// its service's or its process's for this login (route D: the same file
 /// started by hand, preloaded or traced is asked again), so nothing of it is
 /// kept for a lifetime. An injected process is nobody.
-pub fn app_of(examined: &Examined) -> Option<App> {
+pub fn app_of(examined: &Examined, on: Option<&On>) -> Option<App> {
     match examined {
-        Examined::SignedDaemon(_) => App::new(App::CLI).ok(),
+        Examined::SignedDaemon(_) => on.map(|on| on.app.clone()),
         Examined::SignedApp | Examined::Clean { .. } | Examined::Injected(_) | Examined::Unproven(_) => None,
     }
 }
@@ -266,30 +316,63 @@ impl Client {
 mod tests {
     use super::*;
 
+    const CLI: &str = "exponential-cli:0123456789abcdef";
+
     fn app(id: &str) -> App {
         App::new(id).unwrap()
     }
 
     fn entry(id: &str, permission: ede_grants::Permission, state: State) -> Entry {
-        Entry { app: app(id), permission, state, key: None, floor: None, at: 1 }
+        Entry { app: app(id), permission, state, key: None, floor: None, host: None, at: 1 }
     }
 
     #[test]
     fn an_app_is_who_the_compositor_examined_never_who_it_says() {
-        assert_eq!(app_of(&Examined::SignedApp), None, "M6: the app holds no grant");
-        assert_eq!(app_of(&Examined::SignedDaemon(crate::signed::CLI_FLOOR)), Some(app(App::CLI)));
-        assert_eq!(app_of(&Examined::Clean { unit: Some("exponential-daemon.service".into()) }), None, "a developer build's Allow is its service's, this login");
-        assert_eq!(app_of(&Examined::Injected("LD_PRELOAD".into())), None, "an injected process is nobody");
+        let on = On { app: app(CLI), host: DEFAULT_HOST.into() };
+        assert_eq!(app_of(&Examined::SignedApp, Some(&on)), None, "M6: the app holds no grant");
+        assert_eq!(app_of(&Examined::SignedDaemon(crate::signed::CLI_FLOOR), Some(&on)), Some(app(CLI)));
+        assert_eq!(app_of(&Examined::SignedDaemon(crate::signed::CLI_FLOOR), None), None, "M5: on no server, no app");
+        assert_eq!(app_of(&Examined::Clean { unit: Some("exponential-daemon.service".into()) }, Some(&on)), None, "a developer build's Allow is its service's, this login");
+        assert_eq!(app_of(&Examined::Injected("LD_PRELOAD".into()), Some(&on)), None, "an injected process is nobody");
+    }
+
+    fn said(server: Option<&str>, account: Option<&str>) -> ede_protocol::RunsOn {
+        ede_protocol::RunsOn { data_dir: "/home/p/.local/share/exponential".into(), exp_env: Vec::new(), dirs: Vec::new(), server: server.map(str::to_string), account: account.map(str::to_string) }
+    }
+
+    /// #EDE-327 (M5): the server and the account are the CLI's identity:
+    /// another of either is another app, asked once; the prompt names a
+    /// server that is not the default.
+    #[test]
+    fn the_cli_is_one_app_per_server_and_account() {
+        let home = bound(&said(Some("https://app.exponential.at"), Some("app.exponential.at-u1"))).unwrap();
+        assert_eq!(home, bound(&said(Some("https://app.exponential.at"), Some("app.exponential.at-u1"))).unwrap(), "the same, again");
+        assert!(home.app.signed() && home.app.as_str().starts_with("exponential-cli:"));
+        assert_eq!(home.host, "app.exponential.at");
+        let other_account = bound(&said(Some("https://app.exponential.at"), Some("app.exponential.at-u2"))).unwrap();
+        let other_server = bound(&said(Some("https://exp.example.org:8443/"), Some("app.exponential.at-u1"))).unwrap();
+        let plain = bound(&said(Some("http://app.exponential.at"), Some("app.exponential.at-u1"))).unwrap();
+        for other in [&other_account, &other_server, &plain] {
+            assert_ne!(other.app, home.app, "{other:?}");
+        }
+        assert_eq!(other_server.host, "exp.example.org:8443");
+        assert_eq!(app_name(Some(&home.host)), "Exponential");
+        assert_eq!(app_name(Some(&other_server.host)), "Exponential, connected to exp.example.org:8443");
+        assert_eq!(app_name(None), "Exponential");
+        use crate::signed::Refusal;
+        assert_eq!(bound(&said(None, None)).unwrap_err().class, Refusal::NeedsUpdate, "a CLI older than M5");
+        assert_eq!(bound(&said(Some("https://app.exponential.at"), None)).unwrap_err().class, Refusal::NeedsUpdate);
+        assert_eq!(bound(&said(Some("https://evil host/"), Some("a"))).unwrap_err().class, Refusal::NotDefaults);
     }
 
     #[test]
     fn granted_once_is_never_asked_again_and_a_stop_holds_one_chat() {
         let mut cache = Cache::default();
-        let cli = app(App::CLI);
+        let cli = app(CLI);
         let (a, b) = (Root::new("chat-a").unwrap(), Root::new("chat-b").unwrap());
         assert_eq!(cache.ask(&cli, Permission::ComputerUse), Ask::Yes, "never asked");
         assert_eq!(cache.verdict(Some(&cli), &a, Permission::ComputerUse), HoldReason::NotAllowed);
-        cache.entries(vec![entry(App::CLI, ede_grants::Permission::ComputerUse, State::Granted), entry(App::CLI, ede_grants::Permission::VoiceScreenRead, State::Denied)]);
+        cache.entries(vec![entry(CLI, ede_grants::Permission::ComputerUse, State::Granted), entry(CLI, ede_grants::Permission::VoiceScreenRead, State::Denied)]);
         assert!(cache.loaded);
         assert_eq!(cache.ask(&cli, Permission::ComputerUse), Ask::No, "#EDE-327: once per app");
         assert_eq!(cache.ask(&cli, Permission::VoiceScreenRead), Ask::Refused);

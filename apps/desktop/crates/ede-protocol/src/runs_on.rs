@@ -22,6 +22,13 @@ pub struct RunsOn {
     /// `NAME=value`: they move its data, config and state elsewhere.
     #[serde(default)]
     pub dirs: Vec<String>,
+    /// #EDE-327 (M5): the server it is signed in to (its account's
+    /// instance URL) and the account's id: the CLI's identity on eDE,
+    /// granted once each. None = it has no account yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
 /// The variables that choose the daemon's home and base directories.
@@ -49,6 +56,7 @@ pub fn unset_environment_line() -> String {
 
 static STARTED: OnceLock<(Vec<String>, Vec<String>)> = OnceLock::new();
 static USES: OnceLock<String> = OnceLock::new();
+static ON: OnceLock<(String, String)> = OnceLock::new();
 
 /// First thing in `main`: the `EXP_*` names and the directory variables of
 /// the environment now.
@@ -64,11 +72,18 @@ pub fn uses(data_dir: &std::path::Path) {
     let _ = USES.set(data_dir.to_string_lossy().into_owned());
 }
 
+/// #EDE-327 (M5): the server and account the daemon works for, once it
+/// has its account.
+pub fn on(server: &str, account: &str) {
+    let _ = ON.set((server.to_string(), account.to_string()));
+}
+
 /// What this process states, if it is a daemon that said [`uses`].
 pub fn stated() -> Option<RunsOn> {
     let data_dir = USES.get()?.clone();
     let (exp_env, dirs) = STARTED.get().cloned().unwrap_or_else(|| (vec!["(not read at start)".into()], Vec::new()));
-    Some(RunsOn { data_dir, exp_env, dirs })
+    let (server, account) = ON.get().cloned().map_or((None, None), |(s, a)| (Some(s), Some(a)));
+    Some(RunsOn { data_dir, exp_env, dirs, server, account })
 }
 
 /// The `EXP_*` names among `names`, sorted.
@@ -91,6 +106,11 @@ mod tests {
         uses(std::path::Path::new("/home/p/.local/share/exponential"));
         let said = stated().unwrap();
         assert_eq!(said.data_dir, "/home/p/.local/share/exponential");
+        assert_eq!((said.server.as_deref(), said.account.as_deref()), (None, None), "no account yet");
+        on("https://app.exponential.at", "app.exponential.at-u1");
+        let said = stated().unwrap();
+        assert_eq!(said.server.as_deref(), Some("https://app.exponential.at"));
+        assert_eq!(said.account.as_deref(), Some("app.exponential.at-u1"));
         assert!(said.dirs.iter().any(|d| d.starts_with("HOME=")), "{:?}", said.dirs);
         assert!(unset_environment_line().starts_with("UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT "));
         let wire = serde_json::to_value(crate::Request::Hello { version: 1, token: None, runs_on: Some(said.clone()) }).unwrap();

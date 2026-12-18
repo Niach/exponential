@@ -25,9 +25,17 @@ pub enum Request {
         key: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         floor: Option<String>,
+        /// #EDE-327 (M5): the CLI's server as the prompt showed it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<String>,
     },
     /// The person said no when asked: not asked again until restored.
-    Deny { app: App, permission: Permission },
+    Deny {
+        app: App,
+        permission: Permission,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<String>,
+    },
     /// The person took it back (Settings, through the compositor first).
     Withdraw { app: App, permission: Permission },
     /// A Stop: `permission` held for `scope` in this login.
@@ -108,11 +116,11 @@ mod tests {
 
     #[test]
     fn the_seven_verbs_and_nothing_else() {
-        let grant = Request::parse(r#"{"op":"grant","app":"exponential-cli","permission":"computerUse","key":"0123456789abcdef","floor":"0.14.211"}"#).unwrap();
+        let grant = Request::parse(r#"{"op":"grant","app":"exponential-cli:0123456789abcdef","permission":"computerUse","key":"0123456789abcdef","floor":"0.14.211"}"#).unwrap();
         assert!(matches!(grant, Request::Grant { permission: Permission::ComputerUse, .. }));
         for ok in [
-            r#"{"op":"deny","app":"exponential-cli","permission":"screenMemoryRead"}"#,
-            r#"{"op":"withdraw","app":"exponential-cli","permission":"voiceScreenRead"}"#,
+            r#"{"op":"deny","app":"exponential-cli:0123456789abcdef","permission":"screenMemoryRead"}"#,
+            r#"{"op":"withdraw","app":"exponential-cli:0123456789abcdef","permission":"voiceScreenRead"}"#,
             r#"{"op":"entries"}"#,
             r#"{"op":"hold","scope":{"root":"tree-a"},"permission":"screenMemoryRead"}"#,
             r#"{"op":"release_hold","scope":{"root":"tree-a"},"permission":"screenMemoryRead"}"#,
@@ -122,17 +130,17 @@ mod tests {
         }
         for bad in [
             r#"{"op":"grant","app":"evil","permission":"computerUse"}"#,
-            r#"{"op":"grant","app":"exponential-cli","permission":"everything"}"#,
-            r#"{"op":"grant","app":"exponential-cli","permission":"computerUse","uid":0}"#,
+            r#"{"op":"grant","app":"exponential-cli:0123456789abcdef","permission":"everything"}"#,
+            r#"{"op":"grant","app":"exponential-cli:0123456789abcdef","permission":"computerUse","uid":0}"#,
             r#"{"op":"read","path":"/etc/shadow"}"#,
             r#"{"op":"hold","scope":{"root":"../x"},"permission":"computerUse"}"#,
-            r#"{"op":"hold","scope":{"app":"exponential-cli","root":"tree-a"},"permission":"computerUse"}"#,
+            r#"{"op":"hold","scope":{"app":"exponential-cli:0123456789abcdef","root":"tree-a"},"permission":"computerUse"}"#,
             r#"{"op":"hold","scope":{"app":"evil"},"permission":"computerUse"}"#,
-            r#"{"op":"hold","scope":{"app":"exponential-cli"},"permission":"computerUse"}"#,
-            r#"{"op":"release_hold","scope":{"app":"exponential-cli"},"permission":"screenMemoryRead"}"#,
+            r#"{"op":"hold","scope":{"app":"exponential-cli:0123456789abcdef"},"permission":"computerUse"}"#,
+            r#"{"op":"release_hold","scope":{"app":"exponential-cli:0123456789abcdef"},"permission":"screenMemoryRead"}"#,
             r#"{"op":"deny","app":"exponential-app","permission":"screenMemoryRead"}"#,
             r#"{"op":"holds","login":"c2"}"#,
-            r#"{"op":"restore","app":"exponential-cli","permission":"computerUse"}"#,
+            r#"{"op":"restore","app":"exponential-cli:0123456789abcdef","permission":"computerUse"}"#,
             r#"{"op":"entries","uid":0}"#,
             "not json",
         ] {

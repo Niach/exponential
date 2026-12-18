@@ -370,6 +370,10 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     // its hello to eDE.
     #[cfg(target_os = "linux")]
     ede_protocol::runs_on::uses(worker.map_or(&ctx.data_dir, |worker| &worker.data_dir));
+    // #EDE-327 (M5): the server and account it works for: its identity on
+    // eDE, granted once each.
+    #[cfg(target_os = "linux")]
+    ede_protocol::runs_on::on(&ctx.account.instance_url, &ctx.account.id);
     // #EXP-2751: a backend's worker under a host keeps its own pidfile; the
     // machine's is the host's.
     let pid_path = worker.map_or_else(|| pidfile(&ctx.data_dir), Worker::pidfile);

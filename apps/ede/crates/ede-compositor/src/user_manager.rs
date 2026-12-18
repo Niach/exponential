@@ -652,7 +652,7 @@ mod tests {
             let data_dir = value("EXP_DATA_DIR").or_else(|| value("XDG_DATA_HOME").map(|d| format!("{d}/exponential"))).or_else(|| value("HOME").map(|h| format!("{h}/.local/share/exponential"))).unwrap_or_default();
             let exp_env = lines.iter().filter(|l| l.starts_with("EXP_")).map(|l| l.split('=').next().unwrap().to_string()).collect();
             let dirs = lines.iter().filter(|l| ede_protocol::runs_on::DIRS.iter().any(|d| l.starts_with(&format!("{d}=")))).map(|l| l.to_string()).collect();
-            let said = ede_protocol::RunsOn { data_dir, exp_env, dirs };
+            let said = ede_protocol::RunsOn { data_dir, exp_env, dirs, server: None, account: None };
             println!("@@ runs_on {:?}", crate::consent::runs_on_defaults(Some(&said), home_of(uid).as_deref()));
         }
         println!("@@ injected {:?}", crate::signed::injected(unit.main_pid));

@@ -229,8 +229,8 @@ pub struct Asking {
     /// #EDE-327 (piece B): the app identity the answer is kept for, for the
     /// app's lifetime ([`crate::grants`]): only the question Settings raises
     /// when the person switches the app on; none = this process (or its
-    /// service) only, this login.
-    pub app: Option<ede_grants::App>,
+    /// service) only, this login. With the host it names (M5).
+    pub app: Option<crate::grants::On>,
 }
 
 /// A path for the sealed prompt, as it is but for what could write its own
@@ -535,10 +535,17 @@ pub fn recheck(pid: u32, start: u64, unit: Option<&str>, uid: u32, cgroup: Optio
 /// (`~/.local/share/exponential`, as the unit's environment holds the XDG
 /// directories at their defaults) and no `EXP_*` variable at its start.
 /// A CLI that says nothing (before this check) is asked.
+/// #EDE-327 (M5): the variables that choose the CLI's server and account:
+/// what they chose is reported and is part of its identity.
+pub const SERVER_AND_ACCOUNT: &[&str] = &["EXP_ACCOUNT", "EXP_INSTANCE"];
+
 pub fn runs_on_defaults(said: Option<&ede_protocol::RunsOn>, home: Option<&str>) -> Result<(), String> {
     let said = said.ok_or("it did not say what it runs on")?;
-    if !said.exp_env.is_empty() {
-        return Err(format!("it started with {}", said.exp_env.join(", ")));
+    // M5: the server and account it reports are its identity, granted
+    // once each; any other `EXP_*` is refused, by name.
+    let others: Vec<&str> = said.exp_env.iter().map(String::as_str).filter(|name| !SERVER_AND_ACCOUNT.contains(name)).collect();
+    if !others.is_empty() {
+        return Err(format!("it started with {}", others.join(", ")));
     }
     let home = home.ok_or("the person's home is unknown")?;
     let default = format!("{}/.local/share/exponential", home.trim_end_matches('/'));
@@ -852,8 +859,9 @@ pub struct Gate {
     /// the second, a no ([`BACKOFF`]).
     pub left: HashMap<[u8; 32], u32>,
     /// #EDE-327 (review V8): what each process's hello said it runs on,
-    /// judged by [`runs_on_defaults`].
-    runs_on: HashMap<(u32, u64), Result<(), String>>,
+    /// judged by [`runs_on_defaults`], and the server and account it is
+    /// bound to ([`crate::grants::bound`], M5).
+    runs_on: HashMap<(u32, u64), Result<crate::grants::On, crate::signed::CliRefused>>,
     /// #EDE-327 (N1): the watch on the CLI daemon's unit files (a real
     /// session's; none = a daemon is trusted only with no reload since it
     /// started).
@@ -967,7 +975,7 @@ impl Gate {
     }
 
     /// #EDE-327 (review V8): what the hello of `(pid, start)` said it runs on.
-    pub fn stated(&mut self, pid: u32, start: u64, said: Result<(), String>) {
+    pub fn stated(&mut self, pid: u32, start: u64, said: Result<crate::grants::On, crate::signed::CliRefused>) {
         self.runs_on.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
         self.runs_on.insert((pid, start), said);
     }
@@ -992,7 +1000,7 @@ impl Gate {
                 if !self.grants.service {
                     return permission == Permission::ComputerUse;
                 }
-                crate::grants::app_of(examined).is_some_and(|cli| self.grants.state(&cli, permission) == Some(ede_grants::State::Granted))
+                crate::grants::app_of(examined, self.on(pid, start)).is_some_and(|cli| self.grants.state(&cli, permission) == Some(ede_grants::State::Granted))
             }
             // M6: the desktop app holds no grant on eDE.
             Some(Examined::SignedApp) | Some(Examined::Injected(_)) => false,
@@ -1025,11 +1033,10 @@ impl Gate {
         // #EDE-327 (piece B): the CLI's genuine daemon off its defaults is
         // refused as `not_defaults` (what it said comes with its hello,
         // before or after its examination).
-        let off_defaults = matches!(self.examined.get(&key), Some(Examined::SignedDaemon(_))) && matches!(self.runs_on.get(&key), Some(Err(_)));
-        let class = match self.refusals.get(&key) {
-            Some(class) => *class,
-            None if off_defaults => crate::signed::Refusal::NotDefaults,
-            None => return None,
+        let class = match (self.refusals.get(&key), self.stated_refusal(key)) {
+            (Some(class), _) => *class,
+            (None, Some(class)) => class,
+            (None, None) => return None,
         };
         // Developer builds on: a program not signed by Exponential is asked
         // (M7), not refused; a genuine one not proven, or one with another
@@ -1057,7 +1064,7 @@ impl Gate {
             }
             crate::signed::Refusal::NotDefaults => {
                 if let Some(Err(why)) = self.runs_on.get(&(peer.pid, peer.start)) {
-                    values.insert("variable".to_string(), not_default_variable(why));
+                    values.insert("variable".to_string(), not_default_variable(&why.detail));
                 }
             }
             _ => {}
@@ -1073,8 +1080,23 @@ impl Gate {
         if let Some((_, class)) = self.refusals.iter().find(|((p, _), _)| *p == pid) {
             return Some(*class);
         }
-        let off_defaults = self.examined.iter().any(|(k, e)| k.0 == pid && matches!(e, Examined::SignedDaemon(_)) && matches!(self.runs_on.get(k), Some(Err(_))));
-        off_defaults.then_some(crate::signed::Refusal::NotDefaults)
+        self.examined.keys().filter(|k| k.0 == pid).find_map(|k| self.stated_refusal(*k))
+    }
+
+    /// #EDE-327 (piece B): the CLI's genuine daemon refused by what it
+    /// reported in its hello (before or after its examination): off its
+    /// defaults (`not_defaults`), or too old to name its server and
+    /// account (`needs_update`, M5).
+    fn stated_refusal(&self, key: (u32, u64)) -> Option<crate::signed::Refusal> {
+        match (self.examined.get(&key), self.runs_on.get(&key)) {
+            (Some(Examined::SignedDaemon(_)), Some(Err(why))) => Some(why.class),
+            _ => None,
+        }
+    }
+
+    /// The server and account process `(pid, start)` reported (M5).
+    pub fn on(&self, pid: u32, start: u64) -> Option<&crate::grants::On> {
+        self.runs_on.get(&(pid, start)).and_then(|said| said.as_ref().ok())
     }
 
     /// The programs refused as not recognised this login (Settings' rows).
@@ -1194,7 +1216,8 @@ impl Gate {
         // the grants service. Said no, or withdrew it in Settings: refused
         // without a prompt (Settings switches it on again, through the
         // sealed prompt).
-        let app = crate::grants::app_of(examined);
+        let on = self.on(peer.pid, peer.start).cloned();
+        let app = crate::grants::app_of(examined, on.as_ref());
         if app.as_ref().is_some_and(|app| self.grants.ask(app, Permission::ComputerUse) == crate::grants::Ask::Refused) {
             return Verdict::Refuse("the person did not allow this app to use the screen; Settings can switch it on".into());
         }
@@ -1211,7 +1234,7 @@ impl Gate {
                 // On the defaults it states (#EDE-327 review V8); else
                 // refused as `not_defaults` ([`Gate::stated`]), never asked.
                 match self.runs_on.get(&(peer.pid, peer.start)) {
-                    Some(Ok(())) => {}
+                    Some(Ok(_)) => {}
                     Some(Err(why)) => return Verdict::Refuse(format!("the CLI's signed daemon {version} does not run on its defaults: {why}")),
                     None => return Verdict::Refuse(format!("the CLI's signed daemon {version} did not say what it runs on")),
                 }
@@ -1225,7 +1248,7 @@ impl Gate {
                 }
                 match app.as_ref().map(|app| self.grants.ask(app, Permission::ComputerUse)) {
                     Some(crate::grants::Ask::No) => return Verdict::Grant(Principal::ComputerUse),
-                    Some(crate::grants::Ask::Yes) => lifetime = app.clone(),
+                    Some(crate::grants::Ask::Yes) => lifetime = on.clone(),
                     _ => return Verdict::Refuse("the person did not allow this app to use the screen; Settings can switch it on".into()),
                 }
             }
@@ -1272,7 +1295,10 @@ impl Gate {
             body.push(' ');
             body.push_str(reason.sentence());
         }
-        Verdict::Ask(Asking { key, title: "Allow Exponential to use your screen?".into(), body, grants: Principal::ComputerUse, file, hash: Some(*hash), unsigned, app: lifetime })
+        // "Allow Exponential, connected to {host}, to use your screen?"
+        let name = crate::grants::app_name(lifetime.as_ref().map(|on| on.host.as_str()));
+        let comma = if name.contains(',') { "," } else { "" };
+        Verdict::Ask(Asking { key, title: format!("Allow {name}{comma} to use your screen?"), body, grants: Principal::ComputerUse, file, hash: Some(*hash), unsigned, app: lifetime })
     }
 
     /// #EDE-327 (piece B): the key id and release floor the CLI's grant is
@@ -1303,25 +1329,35 @@ impl Gate {
             self.unsigned_asked = Some(Instant::now());
         }
         // #EDE-327 (piece B): kept for the app's lifetime by the service.
-        if let Some(app) = &asking.app {
+        if let Some(crate::grants::On { app, host }) = &asking.app {
             let state = if allowed { ede_grants::State::Granted } else { ede_grants::State::Denied };
             self.grants.set(app, Permission::ComputerUse, state);
             let permission = crate::grants::to_grants(Permission::ComputerUse);
+            let host = Some(host.clone());
             self.outbox.push(if allowed {
                 let (key, floor) = self.signed_by(app);
-                ede_grants::wire::Request::Grant { app: app.clone(), permission, key, floor }
+                ede_grants::wire::Request::Grant { app: app.clone(), permission, key, floor, host }
             } else {
-                ede_grants::wire::Request::Deny { app: app.clone(), permission }
+                ede_grants::wire::Request::Deny { app: app.clone(), permission, host }
             });
         }
         if allowed {
-            self.allowed.insert(asking.key.clone(), asking.grants);
+            // A lifetime answer is the app's (its server and account), kept
+            // above: never this unit's content for whatever it runs on.
+            if asking.app.is_none() {
+                self.allowed.insert(asking.key.clone(), asking.grants);
+            }
             for &(pid, start) in askers {
                 self.granted(pid, start, asking.grants);
             }
             return;
         }
         self.refused.extend(askers.iter().copied());
+        // A lifetime no is the app's, kept above; the same file on another
+        // server or account is another app, asked once.
+        if asking.app.is_some() {
+            return;
+        }
         if let Some(hash) = asking.hash {
             self.backoff.insert(hash, Instant::now() + BACKOFF);
         }
@@ -1388,7 +1424,7 @@ mod tests {
 
     #[test]
     fn the_daemon_runs_on_the_logins_defaults_only() {
-        let said = |dirs: &[&str]| ede_protocol::RunsOn { data_dir: "/home/p/.local/share/exponential".into(), exp_env: Vec::new(), dirs: dirs.iter().map(|d| d.to_string()).collect() };
+        let said = |dirs: &[&str]| ede_protocol::RunsOn { data_dir: "/home/p/.local/share/exponential".into(), exp_env: Vec::new(), dirs: dirs.iter().map(|d| d.to_string()).collect(), server: None, account: None };
         let home = Some("/home/p");
         assert_eq!(runs_on_defaults(Some(&said(&[])), home), Ok(()));
         assert_eq!(runs_on_defaults(Some(&said(&["HOME=/home/p", "XDG_CONFIG_HOME=/home/p/.config/", "XDG_DATA_HOME=/home/p/.local/share", "XDG_STATE_HOME=/home/p/.local/state", "XDG_CACHE_HOME=/home/p/.cache"])), home), Ok(()));
@@ -1399,5 +1435,11 @@ mod tests {
         other.data_dir = "/tmp/d".into();
         assert!(runs_on_defaults(Some(&other), home).is_err());
         assert!(runs_on_defaults(None, home).is_err());
+        // M5: the server and account are its identity; anything else is not.
+        let mut account = said(&[]);
+        account.exp_env = vec!["EXP_ACCOUNT".into(), "EXP_INSTANCE".into()];
+        assert_eq!(runs_on_defaults(Some(&account), home), Ok(()));
+        account.exp_env.push("EXP_TOKEN".into());
+        assert_eq!(runs_on_defaults(Some(&account), home), Err("it started with EXP_TOKEN".into()));
     }
 }

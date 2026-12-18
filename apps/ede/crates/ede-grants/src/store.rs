@@ -51,6 +51,10 @@ pub struct Entry {
     /// The release floor the grant was given under (a signed app's only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub floor: Option<String>,
+    /// #EDE-327 (M5): the server the CLI was connected to when asked, as
+    /// Settings shows it (never part of the identity: the app id is).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
     /// When (Unix seconds).
     pub at: u64,
 }
@@ -61,10 +65,16 @@ impl Document {
         self.entries.iter().find(|e| &e.app == app && e.permission == permission)
     }
 
-    /// Sets `entry`, replacing `app`'s for that permission.
-    pub fn set(&mut self, entry: Entry) -> Result<(), String> {
+    /// Sets `entry`, replacing `app`'s for that permission (a withdraw
+    /// keeps the host it was shown with).
+    pub fn set(&mut self, mut entry: Entry) -> Result<(), String> {
         match self.entries.iter().position(|e| e.app == entry.app && e.permission == entry.permission) {
-            Some(at) => self.entries[at] = entry,
+            Some(at) => {
+                if entry.host.is_none() {
+                    entry.host = self.entries[at].host.take();
+                }
+                self.entries[at] = entry
+            }
             None if self.entries.len() >= MAX_ENTRIES => return Err("too many apps are kept".into()),
             None => self.entries.push(entry),
         }
@@ -263,11 +273,11 @@ pub(crate) mod tests {
     }
 
     fn cli() -> App {
-        App::new(App::CLI).unwrap()
+        App::cli("0123456789abcdef").unwrap()
     }
 
     fn granted(app: App, permission: Permission) -> Entry {
-        Entry { app, permission, state: State::Granted, key: Some("0123456789ABCDEF".into()), floor: Some("0.14.211".into()), at: 1 }
+        Entry { app, permission, state: State::Granted, key: Some("0123456789ABCDEF".into()), floor: Some("0.14.211".into()), host: None, at: 1 }
     }
 
     #[test]

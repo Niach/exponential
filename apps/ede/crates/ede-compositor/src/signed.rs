@@ -217,7 +217,7 @@ pub struct CliRefused {
 }
 
 impl CliRefused {
-    fn new(class: Refusal, detail: impl Into<String>) -> CliRefused {
+    pub fn new(class: Refusal, detail: impl Into<String>) -> CliRefused {
         CliRefused { class, detail: detail.into() }
     }
 }
