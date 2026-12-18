@@ -50,8 +50,8 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-16-screen-permission",
-    date: "2026-12-16",
+    id: "2026-12-18-screen-permission",
+    date: "2026-12-18",
     title: "Exponential Desktop says why it asks for your screen",
     summary: "Exponential Desktop asks once at every start of the Exponential CLI's daemon (at login, and after it updates or restarts) and says why, and System Settings shows what uses your screen.",
     body: r##"- **Screen permission**: "Allow Exponential to use your screen?" still comes for now, once at every start of the Exponential CLI's daemon: at login, and after it updates or restarts. The prompt says why it asks. Your Allow counts until the daemon restarts.

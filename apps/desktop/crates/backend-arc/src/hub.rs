@@ -99,6 +99,8 @@ pub enum Input {
     /// The voices here changed (a copy arrived, one was deleted or renamed
     /// elsewhere): the ARCs get the new list.
     VoicesChanged,
+    /// The apps thread ([`crate::apps::watch`], #ARC-67).
+    Apps(crate::apps::Told),
     /// Timers (TTS pacing, the transcript's wait, animations).
     Tick,
 }
@@ -279,6 +281,10 @@ pub struct Hub {
     moved: Option<Moved>,
     /// Who answers the phones' `agent.*` (amendments 21).
     answers: Option<flume::Sender<crate::answers::Ask>>,
+    /// Who runs the phones' `apps.*` and the shown app (amendments 23).
+    apps: Option<flume::Sender<crate::apps::Ask>>,
+    /// The ARCs an app shows on: their taps, orange and blue keys go to it.
+    app_on: std::collections::HashSet<[u8; 32]>,
 }
 
 impl Hub {
@@ -312,6 +318,8 @@ impl Hub {
             voice_waiting: None,
             moved: None,
             answers: None,
+            apps: None,
+            app_on: Default::default(),
         }
     }
 
@@ -320,6 +328,19 @@ impl Hub {
     pub fn with_answers(mut self, answers: flume::Sender<crate::answers::Ask>) -> Self {
         self.answers = Some(answers);
         self
+    }
+
+    /// The phones' `apps.*` and the shown app (#ARC-67) go to `apps`; it
+    /// answers with [`Input::Apps`].
+    pub fn with_apps(mut self, apps: flume::Sender<crate::apps::Ask>) -> Self {
+        self.apps = Some(apps);
+        self
+    }
+
+    fn ask_apps(&self, ask: crate::apps::Ask) {
+        if let Some(apps) = &self.apps {
+            let _ = apps.send(ask);
+        }
     }
 
     fn ask_answers(&self, ask: crate::answers::Ask) {
@@ -421,6 +442,7 @@ impl Hub {
                 self.voice_phones.remove(&from);
                 self.listen_peer_gone(&from);
                 self.ask_answers(crate::answers::Ask::Gone { phone: from.clone() });
+                self.ask_apps(crate::apps::Ask::Gone { phone: from.clone() });
                 let me = Asker::Phone(from.clone());
                 if self.wizard.take_if(|w| w.owner == me).is_some() {
                     log::info!("arc: the phone running the voice wizard left; its takes are gone");
@@ -458,6 +480,7 @@ impl Hub {
                 }
             }
             Input::VoicesChanged => self.voices_changed(),
+            Input::Apps(told) => self.on_apps(told),
             Input::Tick => self.on_tick(now),
         }
         self.feed_agent(now);
@@ -718,6 +741,9 @@ impl Hub {
                 }
             }
             Sealed::Command(Command::AgentGet) => self.ask_answers(crate::answers::Ask::Get { phone: from }),
+            Sealed::Command(Command::AppsGet) => self.ask_apps(crate::apps::Ask::Get { phone: from }),
+            Sealed::Command(Command::AppsShow { id, arc }) => self.ask_apps(crate::apps::Ask::Show { phone: from, id, arc }),
+            Sealed::Command(Command::AppsHide { id, arc }) => self.ask_apps(crate::apps::Ask::Hide { phone: from, id, arc }),
             Sealed::Command(Command::AgentUse { who }) => {
                 self.ask_answers(crate::answers::Ask::Use { phone: from, who })
             }
@@ -1029,6 +1055,12 @@ impl Hub {
     fn on_sealed(&mut self, arc: [u8; 32], msg: Sealed, now: Instant) {
         match msg {
             Sealed::Command(Command::Ping) => self.event(arc, Event::Pong),
+            Sealed::Command(Command::TalkStart { turn }) if self.app_on.contains(&arc) => {
+                // The orange key saves the app's screen; nothing is heard.
+                log::debug!("arc: turn {turn}: the orange key on an app");
+                self.ask_apps(crate::apps::Ask::Key { arc });
+                self.state(arc, State::Idle);
+            }
             Sealed::Command(Command::TalkStart { turn }) => {
                 if self.turn.is_some() {
                     // Barge-in: the ARC already stopped playing.
@@ -1127,7 +1159,12 @@ impl Hub {
                 self.agent.answer(&ask, option);
             }
             Sealed::Command(Command::DisplayTap { surface, frame, el }) => self.on_tap(arc, surface, frame, el),
-            Sealed::Command(Command::DisplayClose { surface }) => self.display.close(&arc, surface),
+            Sealed::Command(Command::DisplayClose { surface }) => {
+                self.display.close(&arc, surface);
+                if self.app_on.contains(&arc) {
+                    self.ask_apps(crate::apps::Ask::Back { arc });
+                }
+            }
             // AUDIO_END from the ARC: talk.end follows and closes the turn.
             _ => {}
         }
@@ -1191,6 +1228,14 @@ impl Hub {
         let Some(events) = fired else { return };
         let messages = self.display.after_tap(&arc);
         self.send_display(arc, messages);
+        if self.app_on.contains(&arc) {
+            for e in events {
+                if let OutEvent::Action { name, .. } = e {
+                    self.ask_apps(crate::apps::Ask::Tap { arc, name });
+                }
+            }
+            return;
+        }
         for e in events {
             match e {
                 OutEvent::Action {
@@ -1599,6 +1644,11 @@ impl Hub {
     }
 
     fn on_show(&mut self, surface: Option<Surface>) -> Result<String, String> {
+        if !self.app_on.is_empty() {
+            // The agent's screen replaces the app's.
+            self.app_on.clear();
+            self.ask_apps(crate::apps::Ask::Displaced);
+        }
         match surface {
             Some(surface) => {
                 let arcs = self.sealed_arcs();
@@ -1622,6 +1672,55 @@ impl Hub {
                 }
                 self.publish("surface", json!({ "cleared": true }));
                 Ok("Cleared the ARC's screen.".into())
+            }
+        }
+    }
+
+    /// What the apps thread says (#ARC-67).
+    fn on_apps(&mut self, told: crate::apps::Told) {
+        use crate::apps::Told;
+        match told {
+            Told::Info { to, event } => {
+                for phone in to {
+                    self.voice_event(&Asker::Phone(phone), event.clone());
+                }
+            }
+            Told::Screen { arc, messages, fresh } => {
+                let surface = match arc_core::a2ui::surface_from_messages(&messages) {
+                    Ok(Some(surface)) => surface,
+                    Ok(None) => return,
+                    Err(e) => return log::warn!("arc: an app's screen: {e}"),
+                };
+                let shown = self.app_on.contains(&arc);
+                self.app_on.insert(arc);
+                if shown && !fresh {
+                    match self.display.update(&surface) {
+                        Ok(Some(diffs)) => {
+                            for (to, messages) in diffs {
+                                self.send_display(to, messages);
+                            }
+                            return;
+                        }
+                        Ok(None) => {}
+                        Err(e) => log::warn!("arc: an app's screen: {e}"),
+                    }
+                }
+                match self.display.show(surface, &self.sealed_arcs()) {
+                    Ok(frames) => {
+                        for (to, messages) in frames {
+                            self.send_display(to, messages);
+                        }
+                    }
+                    Err(e) => log::warn!("arc: an app's screen doesn't draw: {e}"),
+                }
+            }
+            Told::Off { arc } => {
+                if self.app_on.remove(&arc) {
+                    self.display.clear();
+                    for arc in self.sealed_arcs() {
+                        self.send_clear(arc);
+                    }
+                }
             }
         }
     }

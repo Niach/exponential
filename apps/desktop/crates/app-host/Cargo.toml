@@ -1,0 +1,22 @@
+[package]
+name = "app-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Runs one of the user's Exponential apps for a small screen (#ARC-67): reads its records, works out what its face shows, runs its save action with the format 7 engine (eengine-express) and draws the screen as A2UI messages. Generic: what an app shows comes from its face (JSON), not from code. Usable by arcd now and the phone later."
+
+[dependencies]
+eui-core = { path = "../eui-core", default-features = false, features = ["express"] }
+eengine = { path = "../eengine" }
+eengine-core = { path = "../eengine-core" }
+eengine-express = { path = "../eengine-express" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { version = "0.4.38", default-features = false, features = ["std", "clock"] }
+uuid = { workspace = true }
+log = "0.4"
+
+[dev-dependencies]
+eui-micro = { path = "../eui-micro", features = ["raster"] }
+image = { version = "0.25", default-features = false, features = ["png"] }

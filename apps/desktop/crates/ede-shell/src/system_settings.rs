@@ -15,6 +15,9 @@ pub const DOCUMENT: &str = "settings";
 /// taskbar names the window's button.
 pub const APP_ID: &str = "at.exponential.settings";
 
+/// The grid's categories, in `settings.express`'s `grid` List order.
+pub const GRID_CATEGORIES: [&str; 5] = ["appearance", "preferences", "hardware", "exponential", "administration"];
+
 /// The window's place and the tools found on this machine.
 #[derive(Debug, Clone, Default)]
 pub struct Nav {
@@ -54,6 +57,12 @@ impl Nav {
         }
     }
 
+    /// #EDE-301: the picked category's row in the grid's List (its five
+    /// categories in order, a hidden one still counted), `None` for All.
+    pub fn grid_index(&self) -> Option<usize> {
+        GRID_CATEGORIES.iter().position(|c| *c == self.state.category)
+    }
+
     /// The window starts again on the grid (it was closed).
     pub fn reset(&mut self) {
         self.state = SettingsState::default();
@@ -71,17 +80,27 @@ impl Nav {
             SettingsKind::Page => "signedOut",
         });
         let mut grid = serde_json::Map::new();
-        for c in ["appearance", "preferences", "hardware", "exponential", "administration"] {
+        for c in GRID_CATEGORIES {
             grid.insert(c.into(), json!({"modules": []}));
         }
+        // #EDE-301: the jump list (All, then each category with its hits;
+        // the pick is marked, the grid scrolls to it: `grid_index`).
+        let picked = &self.state.category;
+        let mut jump = vec![json!({"key": "all", "id": "", "title": "All", "count": "0", "selected": picked.is_empty()})];
+        let mut total = 0;
         for category in settings_grid(&self.state.query, &self.installed) {
+            total += category.modules.len();
+            jump.push(json!({"key": category.id, "id": category.id, "title": category.title, "count": category.modules.len().to_string(), "selected": *picked == category.id}));
             grid.insert(category.id.clone(), json!({"title": category.title, "modules": category.modules}));
         }
+        jump[0]["count"] = json!(total.to_string());
         let command = open.and_then(|m| m.command.clone()).unwrap_or_default();
         json!({
             "module": self.state.module,
             "query": self.state.query,
             "tab": self.state.tab,
+            "category": self.state.category,
+            "jump": jump,
             "title": nav.title,
             "inModule": !self.state.module.is_empty(),
             "kind": kind.unwrap_or(""),
@@ -96,7 +115,7 @@ fn on_path(bin: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(bin).is_file()))
 }
 
-/// `ede_settings_nav {action: open|back|query|submit|link|tab, module?, query?, target?, tab?}`.
+/// `ede_settings_nav {action: open|back|query|submit|link|tab|category, module?, query?, target?, tab?, category?}`.
 pub fn event_of(args: &Value) -> Option<SettingsEvent> {
     let text = |k: &str| args.get(k).and_then(Value::as_str).map(String::from);
     Some(match args.get("action").and_then(Value::as_str)? {
@@ -106,6 +125,7 @@ pub fn event_of(args: &Value) -> Option<SettingsEvent> {
         "submit" => SettingsEvent::Submit,
         "link" => SettingsEvent::Link { target: text("target").unwrap_or_default() },
         "tab" => SettingsEvent::Tab { value: text("tab")? },
+        "category" => SettingsEvent::Category { id: text("category").unwrap_or_default() },
         _ => return None,
     })
 }
@@ -155,12 +175,36 @@ mod tests {
         assert!(!nav.installed.iter().any(|id| id == "account"));
     }
 
+    /// #EDE-301: the jump list (All + each category with its hits) and the
+    /// grid's row the window scrolls to.
+    #[test]
+    fn the_jump_list_counts_and_picks() {
+        let mut nav = Nav::default();
+        let feed = nav.feed();
+        let jump = feed["jump"].as_array().unwrap();
+        assert_eq!((jump[0]["key"].as_str(), jump[0]["selected"].as_bool()), (Some("all"), Some(true)));
+        assert_eq!(jump.len(), 6, "All, then the five categories");
+        nav.step(&SettingsEvent::Category { id: "hardware".into() });
+        let feed = nav.feed();
+        assert!(feed["grid"]["appearance"]["modules"].as_array().is_some_and(|m| !m.is_empty()), "the grid keeps every category");
+        assert_eq!(feed["jump"][3]["selected"], true);
+        assert_eq!(nav.grid_index(), Some(2));
+        nav.step(&SettingsEvent::Query { text: "wallpaper".into() });
+        let feed = nav.feed();
+        assert_eq!(feed["category"], "", "a query searches every category");
+        assert_eq!(nav.grid_index(), None);
+        assert_eq!(feed["jump"][0]["count"], "1");
+        assert_eq!(feed["grid"]["appearance"]["modules"][0]["match"], "wallpaper");
+    }
+
     #[test]
     fn the_host_function_reads_its_actions() {
         assert_eq!(event_of(&json!({"action": "open", "module": "sound"})), Some(SettingsEvent::Open { id: "sound".into() }));
         assert_eq!(event_of(&json!({"action": "query", "query": "blu"})), Some(SettingsEvent::Query { text: "blu".into() }));
         assert_eq!(event_of(&json!({"action": "open"})), None);
         assert_eq!(event_of(&json!({"action": "tab", "tab": "input"})), Some(SettingsEvent::Tab { value: "input".into() }));
+        assert_eq!(event_of(&json!({"action": "category", "category": "hardware"})), Some(SettingsEvent::Category { id: "hardware".into() }));
+        assert_eq!(event_of(&json!({"action": "category"})), Some(SettingsEvent::Category { id: String::new() }));
         assert_eq!(event_of(&json!({"action": "nope"})), None);
         assert_eq!(holder_request("~/settings/voice", None), api::bus::Request::Open { link: Some("~/settings/voice".into()), activation_token: None });
         assert_eq!(holder_request("device:", Some("t".into())), api::bus::Request::Page { key: "device:".into(), activation_token: Some("t".into()) });

@@ -28,6 +28,8 @@ export interface SettingsTile {
   kind: SettingsKind
   later: boolean
   installed: boolean
+  /** #EDE-301: the keyword the query found when the name does not hold it (`` otherwise). */
+  match: string
 }
 
 export interface SettingsCategory {
@@ -40,9 +42,11 @@ export interface SettingsState {
   module: string
   query: string
   tab: string
+  /** #EDE-301: the jump list's category (`` = every category). */
+  category: string
 }
 
-export type SettingsEvent = { kind: `open`; id: string } | { kind: `back` } | { kind: `query`; text: string } | { kind: `submit` } | { kind: `link`; target: string } | { kind: `tab`; value: string } | { kind: string }
+export type SettingsEvent = { kind: `open`; id: string } | { kind: `back` } | { kind: `query`; text: string } | { kind: `submit` } | { kind: `link`; target: string } | { kind: `tab`; value: string } | { kind: `category`; id: string } | { kind: string }
 
 export interface SettingsNavigation {
   state: SettingsState
@@ -58,13 +62,17 @@ export const SETTINGS_ALIASES = fixture.aliases as Record<string, string>
 
 const matches = (m: SettingsModule, q: string): boolean => m.name.toLowerCase().includes(q) || m.keywords.toLowerCase().includes(q)
 
+/** #EDE-301: the keyword `q` found, when the name does not hold it. */
+const matchOf = (m: SettingsModule, q: string): string =>
+  q === `` || m.name.toLowerCase().includes(q) ? `` : (m.keywords.split(`,`).map((k) => k.trim()).find((k) => k.toLowerCase().includes(q)) ?? ``)
+
 /** The grid's categories and tiles for `query` (`installed` = the launch modules whose tool the host finds). */
 export function settingsGrid(query: string, installed: string[]): SettingsCategory[] {
   const q = query.trim().toLowerCase()
   return SETTINGS_CATEGORIES.map((c) => ({
     id: c.id,
     title: c.title,
-    modules: SETTINGS_MODULES.filter((m) => m.category === c.id && (q === `` || matches(m, q))).map((m) => ({ id: m.id, name: m.name, icon: m.icon, kind: m.kind, later: m.kind === `later`, installed: m.kind === `launch` || m.kind === `page` ? installed.includes(m.id) : true })),
+    modules: SETTINGS_MODULES.filter((m) => m.category === c.id && (q === `` || matches(m, q))).map((m) => ({ id: m.id, name: m.name, icon: m.icon, kind: m.kind, later: m.kind === `later`, installed: m.kind === `launch` || m.kind === `page` ? installed.includes(m.id) : true, match: matchOf(m, q) })),
   })).filter((c) => c.modules.length > 0)
 }
 
@@ -82,7 +90,7 @@ function open(state: SettingsState, id: string, installed: string[]): SettingsNa
   if (!m) return result(state)
   if (m.kind === `launch` && installed.includes(m.id)) return result(state, m.command ?? null)
   if (m.kind === `page` && installed.includes(m.id)) return result(state, null, m.page ?? null)
-  return result({ module: m.id, query: state.query, tab: firstTab(m) })
+  return result({ module: m.id, query: state.query, tab: firstTab(m), category: state.category })
 }
 
 const firstTab = (m: SettingsModule): string => m.tabs?.[0]?.value ?? ``
@@ -96,7 +104,9 @@ export function settingsNavigate(state: SettingsState, event: SettingsEvent, ins
     case `back`:
       return result({ ...s, module: ``, tab: `` })
     case `query`:
-      return result(s.module ? s : { ...s, query: (event as { text: string }).text })
+      if (s.module) return result(s)
+      const text = (event as { text: string }).text
+      return result({ ...s, query: text, category: text.trim() ? `` : s.category })
     case `submit`: {
       if (s.module || !s.query.trim()) return result(s)
       // Enter opens the best match (a name starting with the query, then a
@@ -112,17 +122,21 @@ export function settingsNavigate(state: SettingsState, event: SettingsEvent, ins
       if (t.startsWith(`~/settings`)) t = t.slice(`~/settings`.length)
       t = t.replace(/^\/+|\/+$/g, ``)
       t = SETTINGS_ALIASES[t] ?? t
-      const grid = { module: ``, query: ``, tab: `` }
+      const grid = { module: ``, query: ``, tab: ``, category: `` }
       const m = t ? resolve(t) : undefined
       if (!m) return result(grid)
       if (m.kind === `launch` && installed.includes(m.id)) return result(grid, m.command ?? null)
       if (m.kind === `page` && installed.includes(m.id)) return result(grid, null, m.page ?? null)
-      return result({ module: m.id, query: ``, tab: firstTab(m) })
+      return result({ module: m.id, query: ``, tab: firstTab(m), category: `` })
     }
     case `tab`: {
       const value = (event as { value: string }).value
       const m = SETTINGS_MODULES.find((x) => x.id === s.module)
       return result(m?.tabs?.some((t) => t.value === value) ? { ...s, tab: value } : s)
+    }
+    case `category`: {
+      const id = (event as { id: string }).id
+      return result(!s.module && (id === `` || SETTINGS_CATEGORIES.some((c) => c.id === id)) ? { ...s, category: id } : s)
     }
     default:
       return result(s)
