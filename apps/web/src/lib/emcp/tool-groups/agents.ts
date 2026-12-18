@@ -5,6 +5,7 @@ import { AGENT_MCP_ROW, ASSISTANT_COPY } from "@exp/domain-contract/agent-settin
 import { TRPCError } from "@trpc/server"
 import { z } from "zod"
 import { AGENT_INSTRUCTIONS_MAX_BYTES, agentFacetsSchema, agentTriggerKindValues, agentTriggersSchema, boardIconSchema, eventNameSchema, eventPayloadSchema, hexColorSchema, SKILLS_PER_SESSION_MAX } from "@exp/db-schema/domain"
+import { PROTECTION_EVENTS } from "@/lib/ecode/protected-branch"
 import { and, desc, eq, isNull } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { apps, events } from "@/db/schema"
@@ -195,6 +196,8 @@ export function registerAgentTools(scope: ToolScope) {
         await assertTeamMember(user.id, teamId)
         if (!access.full) assertTeamFullyGranted(access, teamId)
         let parsedName = eventNameSchema.parse(name)
+        // #EXP-2860: a protection change is reported by the change itself.
+        if (PROTECTION_EVENTS.includes(parsedName)) throw new Error(`${parsedName} is the server's own event`)
         const parsedPayload = eventPayloadSchema.parse(payload ?? {})
         // #VAPP-347 (express-events.json `emitName`): an app that declares
         // `events` emits only those, as `app.<slug>.<name>`.

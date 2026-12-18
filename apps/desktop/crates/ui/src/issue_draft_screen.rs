@@ -1939,7 +1939,7 @@ mod tests {
     fn another_teams_board_moves_the_draft_there(cx: &mut gpui::TestAppContext) {
         use serde_json::json;
         const DRAFT: &str = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_home::tempdir().unwrap();
         std::fs::write(
             dir.path().join("accounts.json"),
             // A closed port: a write fails at once and never leaves the machine.

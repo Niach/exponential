@@ -30,7 +30,7 @@ struct Harness<'a> {
 /// The viewer (`u1`, teams One / Three / Two) on the session `row` (merged
 /// over a plain root they started in team One).
 fn harness(row: serde_json::Value, cx: &mut gpui::TestAppContext) -> Harness<'_> {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_home::tempdir().unwrap();
     std::fs::write(
         dir.path().join("accounts.json"),
         // A closed port: a send fails at once and never leaves the machine.

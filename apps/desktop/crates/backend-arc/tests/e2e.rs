@@ -601,6 +601,7 @@ fn voice_turn_and_display_through_a_simulated_phone() {
         &Local::DisplayRefresh {
             input: None,
             screen: None,
+            icons: None,
         }
         .encode()
         .unwrap(),
@@ -622,6 +623,7 @@ fn voice_turn_and_display_through_a_simulated_phone() {
         &Local::DisplayRefresh {
             input: Some(1),
             screen: None,
+            icons: None,
         }
         .encode()
         .unwrap(),
@@ -663,7 +665,13 @@ fn reconnect(r: &mut Rig, chain: &Value) -> Got {
 fn refresh(r: &mut Rig, input: Option<u32>) -> Got {
     r.uplink(
         Kind::Local,
-        &Local::DisplayRefresh { input, screen: None }.encode().unwrap(),
+        &Local::DisplayRefresh {
+            input,
+            screen: None,
+            icons: None,
+        }
+        .encode()
+        .unwrap(),
     )
 }
 
@@ -827,7 +835,11 @@ fn the_arc_reports_its_screen() {
     let (mut r, init, msg1) = rig(&chain, Arc::clone(&prompts), &script(), false);
     handshake(&mut r, &chain, init, &msg1);
     let sized = |r: &mut Rig, screen: Option<Screen>| {
-        let l = Local::DisplayRefresh { input: Some(1), screen };
+        let l = Local::DisplayRefresh {
+            input: Some(1),
+            screen,
+            icons: None,
+        };
         r.uplink(Kind::Local, &l.encode().unwrap())
     };
     let rect = Screen {
