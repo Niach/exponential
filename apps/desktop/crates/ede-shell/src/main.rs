@@ -83,8 +83,9 @@
 //! `EDE_SHELL_DEMO=1` feeds fixed sample data (apps, windows) instead
 //! of the machine's, so a golden never depends on what is installed. Since
 //! #EDE-238 the sidebar is never drawn (the start menu's tree is the
-//! navigation); the taskbar holds the start, Assistant and new-issue
-//! buttons, `ede_launch {new: issue}` hands off (`exponential://new-issue`);
+//! navigation); the taskbar holds the start button and the `+` (#EDE-355:
+//! `ede_launch {new: composer}` hands off `exponential://new`, the New
+//! composer); `ede_launch {new: issue}` hands off (`exponential://new-issue`);
 //! `EDE_SHELL_DEMO_TRAY=1` adds the demo's inbox entries and Needs you;
 //! `EDE_SHELL_DEMO_KEYBOARD=1|open` two keyboard layouts (#EDE-253: the
 //! keyboard applet, `open` with its menu open); the demo's window menu
@@ -692,7 +693,9 @@ impl HostPlugin for Host {
         let shell = self.shell.clone();
         match name {
             "ede_launch" => {
-                if args.get("new").and_then(Value::as_str) == Some("issue") {
+                if args.get("new").and_then(Value::as_str) == Some("composer") {
+                    new_composer(&self.shell);
+                } else if args.get("new").and_then(Value::as_str) == Some("issue") {
                     new_issue(&self.shell);
                 } else if let Some(command) = args.get("command").and_then(Value::as_str) {
                     person_launch(&self.shell, command);
@@ -3207,6 +3210,13 @@ fn new_issue(shell: &SharedShell) {
     // #EDE-65 J3: a Local desktop's team id IS its desktop id, so the app opens the new issue there.
     let link = accounts::new_issue_deep_link(shell.borrow().model.local.open.as_deref());
     hand_off(shell, &link);
+}
+
+/// #EDE-355: the panel's `+`: THE New composer (new-composer.json), floating
+/// in the Exponential app's window, which comes forward with the press's
+/// token (a minimized one too: the compositor restores it).
+fn new_composer(shell: &SharedShell) {
+    hand_off(shell, &accounts::new_composer_deep_link());
 }
 
 /// A deep link to the Exponential app: the running one, else a new one

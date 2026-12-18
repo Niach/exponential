@@ -295,7 +295,7 @@ fn journal() -> (String, usize) {
 #[ignore = "a release bench: run with --ignored --nocapture"]
 fn big_journal_bench_ended(cx: &mut gpui::TestAppContext) {
     let (text, lines) = journal();
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_home::tempdir().unwrap();
     seed(cx, dir.path(), &text, "ended");
     // The read alone (what the open did ON the main thread before; off it
     // now), and the read + REPLAY TAIL cut + fold the view runs off it.
@@ -313,7 +313,7 @@ fn big_journal_bench_ended(cx: &mut gpui::TestAppContext) {
 #[ignore = "a release bench: run with --ignored --nocapture"]
 fn big_journal_bench_seeded(cx: &mut gpui::TestAppContext) {
     let (text, lines) = journal();
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_home::tempdir().unwrap();
     seed(cx, dir.path(), &text, "idle");
     report("idle row on this device (journal seed)", &open_and_scroll(cx, lines, 60, 400, false));
     std::mem::forget(dir);
@@ -325,7 +325,7 @@ fn big_journal_bench_seeded(cx: &mut gpui::TestAppContext) {
 #[ignore = "a release bench: run with --ignored --nocapture"]
 fn big_journal_bench_relay(cx: &mut gpui::TestAppContext) {
     let (text, _) = journal();
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_home::tempdir().unwrap();
     let path = steer::journal_path(dir.path(), "x").unwrap();
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, &text).unwrap();
@@ -379,7 +379,7 @@ fn big_journal_bench_relay(cx: &mut gpui::TestAppContext) {
 #[gpui::test]
 fn a_large_journal_opens_on_a_window(cx: &mut gpui::TestAppContext) {
     let text = synthetic_journal(20_000);
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_home::tempdir().unwrap();
     seed(cx, dir.path(), &text, "ended");
     let open = open_and_scroll(cx, 20_000, 12, 200, true);
     // The newest REPLAY_TAIL log events at most, never the whole run.
@@ -403,7 +403,7 @@ fn a_large_journal_opens_on_a_window(cx: &mut gpui::TestAppContext) {
 #[gpui::test]
 fn an_unchanged_chat_frame_rebuilds_no_document(cx: &mut gpui::TestAppContext) {
     use crate::steer_viewer::chat_tab_composer::COMPOSER_VIEWS;
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_home::tempdir().unwrap();
     seed(cx, dir.path(), &synthetic_journal(400), "idle");
     // Zeroed before the window: its first draw may already mount it all.
     COMPOSER_VIEWS.with(|n| n.set(0));

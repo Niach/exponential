@@ -33,6 +33,7 @@ import {
   SelectTrigger,
   SelectValue,
   SkeletonRows,
+  Switch,
   conceptIcon,
   useIsMobile,
 } from "@exp/ui"
@@ -50,6 +51,7 @@ import { RepoCiSection, RepoRunsTab } from "@/components/repo/repo-ci"
 import { RepoCodeTab, RepoCommitsTab, codeRouteOf, useCodeRefs, useCodeSplat } from "@/components/repo/repo-code"
 import type { CodeRouteKind } from "@/lib/code-view"
 import { useSession } from "@/hooks/use-session"
+import { useTeamInvites } from "@/hooks/use-team-data"
 import { compactRelativeTime } from "@/lib/relative-time"
 import { PageHeading, pageFrameClass } from "@/components/page-frame"
 import { PushedTitle } from "@/components/team/mobile-page-header"
@@ -58,11 +60,15 @@ const RepositoriesIcon = conceptIcon(`settings-repositories`)
 /** The danger row's pill: the prompt's own destructive action label. */
 const REMOVE_LABEL = removeRepositoryPrompt(``).actions.find((action) => action.role === `destructive`)?.label ?? `Remove`
 
+/** #EXP-2860: the web-only row (no other platform draws it). */
+const PROTECT_DEFAULT_BRANCH = `Default branch only changes through pull requests`
+
 type RepoList = Awaited<ReturnType<typeof trpc.repositories.list.query>>
 /** What the page reads of a repository: the synced row's fields, plus the
  *  list's `remoteUrl` (behind the shape's allowlist) once it answered. */
 interface Repo {
   id: string
+  teamId: string
   slug: string
   fullName: string
   provider: string | null
@@ -129,6 +135,7 @@ export function useRepo(teamId: string, teamSlug: string, name: string): { repo:
       synced
         ? {
             id: synced.id,
+            teamId: synced.teamId,
             slug: synced.slug,
             fullName: synced.fullName,
             provider: synced.provider,
@@ -475,6 +482,11 @@ function SettingsTab({ repo, isOwner, onRemoved }: { repo: Repo; isOwner: boolea
   const [restoreId, setRestoreId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const ecode = repo.provider === `ecode`
+  // #EXP-2860: owner invites still open, shown when the protection goes on.
+  const [protectOpen, setProtectOpen] = useState(false)
+  const ownerInvites = useTeamInvites(isOwner && ecode ? repo.teamId : undefined).filter(
+    (invite) => invite.role === `owner` && !invite.acceptedAt && new Date(invite.expiresAt).getTime() > Date.now()
+  )
 
   const load = useCallback(async () => {
     if (!ecode) return
@@ -504,6 +516,12 @@ function SettingsTab({ repo, isOwner, onRemoved }: { repo: Repo; isOwner: boolea
       setBusy(false)
     }
   }
+
+  const protect = (on: boolean, withdraw: readonly string[] = []) =>
+    act(`save`, `the repository settings`, async () => {
+      for (const id of withdraw) await trpc.teamInvites.revoke.mutate({ id }, SKIP_ERROR_TOAST)
+      await trpc.repositories.setDefaultBranchProtection.mutate({ repositoryId: repo.id, protected: on }, SKIP_ERROR_TOAST)
+    })
 
   if (ecode && !settings) return <SkeletonRows rowHeight={52} />
   const options = branches.length > 0 ? branches : [repo.defaultBranch]
@@ -538,6 +556,23 @@ function SettingsTab({ repo, isOwner, onRemoved }: { repo: Repo; isOwner: boolea
             </SelectContent>
           </Select>
         </ListRow>
+        {/* #EXP-2860: web only, and an owner's. */}
+        {settings && (
+          <ListRow className="gap-3 px-4 py-3">
+            <label htmlFor="repo-protect-default-branch" className="flex-1 text-sm">
+              {PROTECT_DEFAULT_BRANCH}
+            </label>
+            <Switch
+              id="repo-protect-default-branch"
+              data-testid="repo-protect-default-branch"
+              checked={settings.defaultBranchProtected}
+              disabled={!isOwner || busy}
+              onCheckedChange={(on) =>
+                on && ownerInvites.length > 0 ? setProtectOpen(true) : void protect(on)
+              }
+            />
+          </ListRow>
+        )}
         {settings?.remoteUrl && (
           <ListRow className="gap-3 px-4 py-3">
             <span className="flex-1 text-sm">{COPY.settings.cloneUrl}</span>
@@ -606,6 +641,32 @@ function SettingsTab({ repo, isOwner, onRemoved }: { repo: Repo; isOwner: boolea
             },
           },
         })}
+      />
+
+      <Prompt
+        open={protectOpen}
+        onOpenChange={setProtectOpen}
+        title="Withdraw open owner invites?"
+        body={`Whoever accepts an owner invite can switch this setting off. Still open: ${ownerInvites.map((invite) => invite.email ?? `an invite link`).join(`, `)}.`}
+        busy={busy}
+        actions={[
+          { label: `Cancel`, role: `cancel` },
+          {
+            label: `Keep`,
+            onSelect: () => {
+              setProtectOpen(false)
+              void protect(true)
+            },
+          },
+          {
+            label: `Withdraw`,
+            role: `destructive`,
+            onSelect: () => {
+              setProtectOpen(false)
+              void protect(true, ownerInvites.map((invite) => invite.id))
+            },
+          },
+        ]}
       />
 
       <Prompt

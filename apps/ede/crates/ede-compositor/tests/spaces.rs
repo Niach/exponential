@@ -15,7 +15,7 @@ use smithay::backend::input::{ButtonState, KeyState};
 
 /// Every global a client of the person's desk is told about, in order (an
 /// input method also sees its two managers, #EDE-172, `tests/filter.rs`).
-const PERSONS_GLOBALS: [&str; 22] = [
+const PERSONS_GLOBALS: [&str; 23] = [
     "wl_compositor",
     "wl_subcompositor",
     "xdg_wm_base",
@@ -23,6 +23,7 @@ const PERSONS_GLOBALS: [&str; 22] = [
     "wl_shm",
     "zxdg_output_manager_v1",
     "wl_data_device_manager",
+    "zwp_primary_selection_device_manager_v1",
     "wl_seat",
     "exponential_popup_namespace_v1",
     "ext_idle_notifier_v1",
@@ -42,13 +43,14 @@ const PERSONS_GLOBALS: [&str; 22] = [
 
 /// Every global a client of a space is told about, in order: one seat,
 /// one output and what works on any desk.
-const SPACE_GLOBALS: [&str; 15] = [
+const SPACE_GLOBALS: [&str; 16] = [
     "wl_compositor",
     "wl_subcompositor",
     "xdg_wm_base",
     "wl_shm",
     "zxdg_output_manager_v1",
     "wl_data_device_manager",
+    "zwp_primary_selection_device_manager_v1",
     "ext_idle_notifier_v1",
     "zwp_idle_inhibit_manager_v1",
     "zwp_text_input_manager_v3",

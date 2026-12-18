@@ -16,9 +16,11 @@
 //! ([`Ede::clipboard_closed`]). #EDE-138: each desk's Xwayland (the
 //! person's, a space's own) shares that desk's CLIPBOARD and no other.
 //!
-//! eDE has no wlr/ext data-control global, so no clipboard manager sees a
-//! selection: only the keyboard-focused client (Wayland's rule, and the
-//! XWM's `allow_selection_access`) can read a sensitive one.
+//! eDE has no wlr/ext data-control global: a Wayland client reads the
+//! selection while it holds the keyboard (Wayland's rule). #EDE-365: the X11
+//! apps on the person's Xwayland read it freely, focused or not, as on any
+//! desktop (a clipboard manager, xclip); a space's X11 client only while it
+//! holds its space's keyboard, and only its space's (`allow_selection_access`).
 //!
 //! The compositor is the clipboard manager instead: every copy a client
 //! (Wayland or X11) makes is read into memory as it is set ([`Want::Keep`]:
@@ -348,11 +350,17 @@ impl Ede {
 
     /// The CLIPBOARD of `desk`'s Xwayland follows the desk's (`None` = it
     /// was cleared).
-    #[allow(unused_variables)]
     pub(crate) fn xwm_selection(&mut self, desk: DeskId, mimes: Option<Vec<String>>) {
+        self.xwm_selection_of(desk, smithay::wayland::selection::SelectionTarget::Clipboard, mimes);
+    }
+
+    /// The `target` selection (CLIPBOARD or PRIMARY, #EDE-365) of `desk`'s
+    /// Xwayland follows the desk's Wayland one (`None` = it was cleared).
+    #[allow(unused_variables)]
+    pub(crate) fn xwm_selection_of(&mut self, desk: DeskId, target: smithay::wayland::selection::SelectionTarget, mimes: Option<Vec<String>>) {
         #[cfg(feature = "xwayland")]
         if let Some(xwm) = self.desk_xwm(desk) {
-            if let Err(e) = xwm.new_selection(smithay::wayland::selection::SelectionTarget::Clipboard, mimes) {
+            if let Err(e) = xwm.new_selection(target, mimes) {
                 tracing::warn!("clipboard to X11: {e:?}");
             }
             // smithay's `new_selection` leaves the SetSelectionOwner in the

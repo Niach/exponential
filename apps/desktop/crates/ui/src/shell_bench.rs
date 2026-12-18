@@ -20,7 +20,7 @@ const SIDEBAR: (f32, f32) = (272., 900.);
 fn shell_local_desktop() {
     let Some(dir) = std::env::var_os("EXP_SHELL_SHOTS") else { return };
     let mut cx = headless();
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_home::tempdir().unwrap();
     let path = root.path().to_path_buf();
     cx.update(|cx| {
         crate::init(cx);
@@ -75,7 +75,7 @@ fn shell_header() {
 fn shell_local_repositories() {
     let Some(dir) = std::env::var_os("EXP_SHELL_SHOTS") else { return };
     let mut cx = headless();
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_home::tempdir().unwrap();
     let path = root.path().join("desktops");
     let folder = root.path().join("my-app");
     std::fs::create_dir_all(folder.join(".git")).unwrap();
@@ -574,7 +574,7 @@ fn shell_sidebar_frames() {
 fn shell_tab_placement() {
     let Some(dir) = std::env::var_os("EXP_SHELL_SHOTS") else { return };
     let mut cx = headless();
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_home::tempdir().unwrap();
     let data = root.path().to_path_buf();
     std::fs::write(data.join("accounts.json"), json!({"accounts": [{"id": "acc", "instanceUrl": "https://app.exponential.at", "userId": "u1", "email": "demo@exponential.at", "name": "Demo", "onboardingCompletedAt": "2026-01-01T00:00:00Z"}]}).to_string()).unwrap();
     let (_changes, rx) = flume::unbounded::<(String, Vec<String>)>();
@@ -631,7 +631,7 @@ fn shell_tab_placement() {
 fn shell_toast_above_fab() {
     let Some(dir) = std::env::var_os("EXP_SHELL_SHOTS") else { return };
     let mut cx = headless();
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_home::tempdir().unwrap();
     let data = root.path().to_path_buf();
     std::fs::write(data.join("accounts.json"), json!({"accounts": [{"id": "acc", "instanceUrl": "https://app.exponential.at", "userId": "u1", "email": "demo@exponential.at", "name": "Demo", "onboardingCompletedAt": "2026-01-01T00:00:00Z"}]}).to_string()).unwrap();
     let (_changes, rx) = flume::unbounded::<(String, Vec<String>)>();
@@ -1005,7 +1005,7 @@ fn shell_sidebar_tree_pages() {
     let Some(dir) = std::env::var_os("EXP_SHELL_SHOTS") else { return };
     let dir = PathBuf::from(dir);
     let mut cx = headless();
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_home::tempdir().unwrap();
     let data = root.path().to_path_buf();
     std::fs::write(data.join("accounts.json"), json!({"accounts": [{"id": "acc", "instanceUrl": "https://app.exponential.at", "userId": "u1", "email": "demo@exponential.at", "name": "Alex Carter", "onboardingCompletedAt": "2026-01-01T00:00:00Z"}]}).to_string()).unwrap();
     let (_changes, rx) = flume::unbounded::<(String, Vec<String>)>();
@@ -1152,7 +1152,7 @@ fn shell_sidebar_repositories() {
     let Some(dir) = std::env::var_os("EXP_SHELL_SHOTS") else { return };
     let dir = PathBuf::from(dir);
     let mut cx = headless();
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_home::tempdir().unwrap();
     let data = root.path().to_path_buf();
     std::fs::write(data.join("accounts.json"), json!({"accounts": [{"id": "acc", "instanceUrl": "http://127.0.0.1:9", "userId": "u1", "email": "demo@exponential.at", "name": "Alex Carter", "onboardingCompletedAt": "2026-01-01T00:00:00Z"}]}).to_string()).unwrap();
     let (_changes, rx) = flume::unbounded::<(String, Vec<String>)>();
@@ -1280,7 +1280,7 @@ fn shell_member_spaces() {
     std::env::set_var("EXP_SKIP_ONBOARDING", "1");
     let dir = PathBuf::from(dir);
     let mut cx = headless();
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_home::tempdir().unwrap();
     let data = root.path().to_path_buf();
     std::fs::write(data.join("accounts.json"), json!({"accounts": [{"id": "acc", "instanceUrl": "http://127.0.0.1:9", "userId": "u1", "email": "demo@exponential.at", "name": "Alex Carter", "onboardingCompletedAt": "2026-01-01T00:00:00Z"}]}).to_string()).unwrap();
     let (_changes, rx) = flume::unbounded::<(String, Vec<String>)>();

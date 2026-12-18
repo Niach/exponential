@@ -94,13 +94,13 @@
     "messages": {
       "struct": "MessageEntity",
       "doc": "The Conversation: one row per person message, per agent turn reply (the turn's FINAL text) and per card (`root_id` names its chat/agent). #EXP-1730: the row names its session (`messages.session_id`, server-kept beside the legacy `conversation_id`; NULL only on a dm/channel row), read through `SessionMessage`. `card` = the raw jsonb TEXT of a `MessageCard` (`{kind, …}`, contract `messageCardKind`; an unknown kind renders as nothing); `consumed_at` nil on a person's message = still queued for the device. The local `conversation_id` column stays, neither written nor read.",
-      "skip": ["conversation_id", "issue_brief"],
+      "skip": ["conversation_id", "issue_brief", "via"],
       "columns": {
         "body": "strOr",
         "attachment_ids": {"init": "[]", "sql": "TEXT"}
       },
       "order": ["id", "rootId", "teamId", "authorKind", "authorId", "body", "card", "answeredAt", "consumedAt", "createdAt", "updatedAt", "authorSessionId", "attachmentIds", "sessionId", "deliveredAt"],
-      "store": {"drop": ["issue_brief"], "add": {"conversation_id": "TEXT"}}
+      "store": {"drop": ["issue_brief", "via"], "add": {"conversation_id": "TEXT"}}
     },
     "session_reads": {
       "struct": "SessionReadEntity",

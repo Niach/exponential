@@ -573,7 +573,7 @@ pub(crate) fn derive_getting_started(
 // ---------------------------------------------------------------------------
 
 /// The one-shot answers for one team.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct TeamAnswers {
     github_installed: Option<bool>,
     /// #EXP-2175: `repositories.hasCode` (re-asked every poll round).
@@ -646,6 +646,13 @@ impl GettingStartedProgress {
         });
         cx.set_global(GettingStartedProgressGlobal(entity.clone()));
         entity
+    }
+
+    /// #EXP-2801: the next `ensure` refetches as if the 3 s throttle ran out.
+    #[cfg(test)]
+    pub(crate) fn expire_fetch_throttle(cx: &mut App) {
+        let progress = Self::global(cx);
+        progress.update(cx, |this, _| this.last_fetch_at = None);
     }
 
     /// Ask for `team_id`'s signals: fetches right away on a team change and
@@ -753,6 +760,12 @@ impl GettingStartedProgress {
                     return;
                 }
                 this.inflight = false;
+                // #EXP-2801: a round that answers what the last one did draws
+                // nothing. While a source keeps failing (the block stays
+                // loading) every render older than 3 s refetches, and each
+                // notify redrew the whole rail on top of the frame that
+                // render was already in.
+                let before = (this.mcp_connected, this.teams.get(&team_id).cloned());
                 let (github, has_code, widgets, grants, keys) = result;
                 // Both halves best-effort, a failure counts as "no" for that
                 // half (a setup hint, not access control).
@@ -768,7 +781,7 @@ impl GettingStartedProgress {
                     });
                 this.mcp_connected = Some(has_grant || has_key);
 
-                let answers = this.teams.entry(team_id).or_default();
+                let answers = this.teams.entry(team_id.clone()).or_default();
                 match github {
                     Ok(status) => answers.github_installed = Some(status.installed),
                     Err(err) => log::warn!("[ui] getting-started github.status failed: {err}"),
@@ -785,7 +798,9 @@ impl GettingStartedProgress {
                     }
                     None => {}
                 }
-                cx.notify();
+                if before != (this.mcp_connected, this.teams.get(&team_id).cloned()) {
+                    cx.notify();
+                }
             });
         })
         .detach();

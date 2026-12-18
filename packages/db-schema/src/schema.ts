@@ -1369,6 +1369,9 @@ export interface RepositoryCiConfig {
   /** #EXP-2180: pull request runs get the repository's secrets too (owner
    *  only; unset = off: only default-branch, tag and merge-train runs). */
   pullRequestSecrets?: boolean
+  /** #EXP-2860: hosted repos: the default branch changes only through a pull
+   *  request (unset = off). Written only by `setDefaultBranchProtection`. */
+  protectedDefaultBranch?: boolean
   /** #EXP-2377: at most this many of the repository's jobs run at once over
    *  every runner (unset = no cap), so one repo never takes every slot. */
   maxRunning?: number
@@ -3860,6 +3863,11 @@ export const messages = pgTable(
     // (fixtures/session-brief.json `issueBriefCases`): clear even when the
     // body is sealed; the device appends it to what the agent reads. SYNCED.
     issueBrief: text(`issue_brief`),
+    // #ARC-66: where the person's message was spoken (`sessions.send {via}`,
+    // `messageVia`: `arc` = said on an ARC): clear even when the body is
+    // sealed; the device hands the agent that surface's skill with this one
+    // input. NULL = typed as ever. SYNCED.
+    via: text(),
     // #EXP-1720: the Teams pick this turn was sent with (a message into the
     // Assistant's conversation; it also became the root's scope_team_ids).
     // SERVER-ONLY (audit).

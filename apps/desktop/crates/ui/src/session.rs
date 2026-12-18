@@ -586,7 +586,7 @@ mod tests {
     #[gpui::test]
     fn a_local_start_opens_the_desktop_ede_made_current(cx: &mut gpui::TestAppContext) {
         cx.executor().allow_parking();
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_home::tempdir().unwrap();
         let path = dir.path().to_path_buf();
         let mut ede = elocal::Desktops::open(&path).unwrap();
         let first = ede.current().unwrap().to_string();

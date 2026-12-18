@@ -1488,7 +1488,7 @@ mod tests {
     fn the_login_is_planned_while_a_local_desktop_is_open(cx: &mut gpui::TestAppContext) {
         use sync::protocol::{RowKey, ShapeMessage};
         cx.executor().allow_parking();
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_home::tempdir().unwrap();
         let data_dir = dir.path().to_path_buf();
         let auth = api::AuthStore::load(data_dir.clone());
         let user: api::AuthUser = serde_json::from_value(serde_json::json!({"id": "u1", "email": "u1@example.com"})).unwrap();
@@ -1684,7 +1684,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         use sync::protocol::{RowKey, ShapeMessage};
         cx.executor().allow_parking();
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_home::tempdir().unwrap();
         let data_dir = dir.path().to_path_buf();
         let (base, calls) = login_server();
         let auth = api::AuthStore::load(data_dir.clone());
