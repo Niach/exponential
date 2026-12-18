@@ -7,7 +7,12 @@
 #   apps/ede/scripts/ede-dev.sh                 # nested: a window on the desktop around it
 #   apps/ede/scripts/ede-dev.sh --headless 1280x720
 #   apps/ede/scripts/ede-dev.sh --dir ~/.config/exponential-desktop/ui   # your own documents, not a scratch dir
-#   WAYLAND_DISPLAY=wayland-1 target/debug/exponential-ctl capture --png /tmp/panel.png
+#   WAYLAND_DISPLAY=<the socket it prints> target/debug/exponential-ctl capture --png /tmp/panel.png
+#
+# Never point exponential-ctl at a person's live desktop: on a dev box the
+# socket you inherited (often wayland-1 too) is THEIR compositor, and every
+# ctl process asks them. Agents drive a person's desktop through the daemon
+# they already allowed (Computer Use), never through exponential-ctl.
 #
 # QEMU/KVM (the `ede vm` of the plan) is not what runs here: inside the
 # VirtualBox VM there is no /dev/kvm, so the harness is this nested or

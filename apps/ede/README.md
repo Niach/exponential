@@ -171,9 +171,18 @@ them.
 ```bash
 apps/ede/scripts/ede-dev.sh                   # nested in the desktop around it: compositor + supervisor + shell
 apps/ede/scripts/ede-dev.sh --headless 1280x720
-WAYLAND_DISPLAY=wayland-1 target/debug/exponential-ctl capture --png /tmp/panel.png --expect-drawn
-WAYLAND_DISPLAY=wayland-1 target/debug/exponential-ctl pointer 40 20 --click   # the menu
+S=<the socket ede-dev.sh printed>             # never the one you inherited
+WAYLAND_DISPLAY=$S target/debug/exponential-ctl capture --png /tmp/panel.png --expect-drawn
+WAYLAND_DISPLAY=$S target/debug/exponential-ctl pointer 40 20 --click   # the menu
 ```
+
+**`exponential-ctl` is for your own nested or headless compositor, the VM
+and CI, never a person's live desktop.** On a dev box the `$WAYLAND_DISPLAY`
+you inherited is the person's compositor (often `wayland-1` as well), and
+every ctl process puts "Allow?" on their screen. An agent drives a person's
+desktop and its agent spaces through the daemon they already allowed
+(Computer Use); a test or lane job runs without the inherited display
+variables.
 
 The M0 demo (#EDE-1), in the `ubuntu-wayland` VM: edit the scratch
 directory's `taskbar.express` and the taskbar redraws within the watcher's
