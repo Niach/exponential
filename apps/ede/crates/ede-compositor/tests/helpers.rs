@@ -477,6 +477,49 @@ fn role_space_view() {
     }
 }
 
+/// #EDE-340: the way the real shell reads the screen permissions, through
+/// processes the compositor starts and no stand-in: the supervisor's
+/// channel, the shell's opened on it (`ede-ui` supervise), the capture
+/// loop's and the events' opened on that (`ede-shell` control). Each is the
+/// shell's; a helper of another name with the same root channel is not.
+#[test]
+fn the_shells_own_connections_read_the_screen_permissions() {
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let (out, other) = (dir.path().join("report"), dir.path().join("other"));
+    let specs = vec![spec("exponential-shell", "screen_runs", &out, Some(Channel::Root), None), spec("test-other", "screen_runs", &other, Some(Channel::Root), None)];
+    h.with(move |ede| {
+        ede.helpers.base_env = Some(base_env());
+        ede.start_helpers_with(specs);
+    });
+    assert_eq!(report(&out, "third").lines().collect::<Vec<_>>(), ["first Ok(0)", "second Ok(0)", "third Ok(0)"]);
+    assert_eq!(report(&other, "third").lines().collect::<Vec<_>>(), ["first Forbidden", "second Forbidden", "third Forbidden"]);
+}
+
+#[test]
+#[ignore = "#EDE-172: a role of the helper tests"]
+fn role_screen_runs() {
+    if std::env::var(ROLE).as_deref() != Ok("screen_runs") {
+        return;
+    }
+    let read = |name: &str, client: &mut Client| {
+        let said = match client.screen_runs() {
+            Ok(list) => format!("Ok({})", list.len()),
+            Err(Error::Failed(f)) => format!("{:?}", f.code),
+            Err(e) => e.to_string(),
+        };
+        say(&format!("{name} {said}"));
+    };
+    let mut supervisor = Client::inherited().expect("a channel").expect("hello");
+    read("first", &mut supervisor);
+    let (fd, _) = supervisor.open_channel_fd(None, supervisor.hello.capabilities.clone(), None).unwrap();
+    let mut shell = Client::from_fd(fd).unwrap();
+    read("second", &mut shell);
+    let (mut captures, _) = shell.open_channel(None, shell.hello.capabilities.clone(), None).unwrap();
+    read("third", &mut captures);
+    stay();
+}
+
 /// The environment a helper gets, on its own: what loads code from the
 /// person's paths goes, the pinned Vulkan settings come.
 #[test]

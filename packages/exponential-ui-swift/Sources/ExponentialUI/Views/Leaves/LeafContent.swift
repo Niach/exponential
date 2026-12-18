@@ -82,6 +82,11 @@ struct LeafContent: View {
             LogLinesLeaf(cx: cx)
         case ("JobGraph", _):
             JobGraphLeaf(cx: cx)
+        // #EDE-358: Diff and Graph (DiffGraphLeaves.swift).
+        case ("Diff", _):
+            DiffLeaf(cx: cx)
+        case ("Graph", _):
+            GraphLeaf(cx: cx)
         case ("TreeGuides", _):
             TreeGuidesLeaf(cx: cx)
         case ("Unknown", _):

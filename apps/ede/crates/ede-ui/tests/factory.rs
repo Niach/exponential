@@ -148,6 +148,19 @@ fn the_space_view_and_the_trays_tile_show_one_state_at_a_time() {
         _ => None,
     }).collect();
     assert_eq!(calls, vec![("ede_space".to_string(), serde_json::json!({}))]);
+    // #EDE-353: the full-screen button goes full screen, and back.
+    s.set_data("/spaceView/session", Some(serde_json::json!("s1"))).unwrap();
+    s.set_data("/spaceView/state", Some(serde_json::json!("live"))).unwrap();
+    for (fullscreen, size) in [(false, "fullscreen"), (true, "default")] {
+        s.set_data("/spaceView/fullscreen", Some(serde_json::json!(fullscreen))).unwrap();
+        s.layout(&mut m);
+        let button = s.index_of("space_view_size").expect("the view's full-screen button");
+        let calls: Vec<(String, Value)> = s.event(button, "press", None).into_iter().filter_map(|e| match e {
+            eui_core::surface::OutEvent::FunctionCall { name, args, .. } => Some((name, args)),
+            _ => None,
+        }).collect();
+        assert_eq!(calls, vec![("ede_space".to_string(), serde_json::json!({"session": "s1", "size": size}))], "fullscreen {fullscreen}");
+    }
 
     let (_, doc) = factory_documents().into_iter().find(|(n, _)| n == "cu-tray.express").expect("cu-tray.express");
     let document = ede_ui::validate_document("cu-tray", &doc).expect("valid");
@@ -158,5 +171,23 @@ fn the_space_view_and_the_trays_tile_show_one_state_at_a_time() {
         t.layout(&mut m);
         let shown = |id: &str| t.index_of(id).and_then(|i| t.layout_node(i)).is_some();
         assert_eq!((shown("tile_starting"), shown("tile")), (starting, !starting), "{state}");
+    }
+    // #EDE-340: screen rows with no space (`selected` null, as the shell
+    // feeds it, or never fed): no tile, no space line, no space buttons.
+    for selected in [Some(serde_json::Value::Null), None] {
+        let mut t = document.surface(theme());
+        t.set_data("/cuTray/screens", Some(serde_json::json!([{"session": "s1", "title": "Your Assistant", "subtitle": "Screen allowed", "stop": {"label": "Stop", "icon": "ui-stop", "value": "takeBack"}}]))).unwrap();
+        if selected.is_some() {
+            t.set_data("/cuTray/selected", selected.clone()).unwrap();
+        }
+        t.layout(&mut m);
+        let shown = |id: &str| t.index_of(id).and_then(|i| t.layout_node(i)).is_some();
+        assert_eq!(["tile_box", "body", "foot", "cu_empty"].map(|id| shown(id)), [false; 4], "{selected:?}: nothing of a space, and the tray is not empty");
+        assert!(shown("screens_list") && shown("spaces_scroll"), "{selected:?}: the screen rows");
+        // The last one gone while the popup is open: #EDE-305's empty state.
+        t.set_data("/cuTray/screens", Some(serde_json::json!([]))).unwrap();
+        t.layout(&mut m);
+        let shown = |id: &str| t.index_of(id).and_then(|i| t.layout_node(i)).is_some();
+        assert!(shown("cu_empty") && !shown("spaces_scroll"), "{selected:?}: No agent spaces");
     }
 }

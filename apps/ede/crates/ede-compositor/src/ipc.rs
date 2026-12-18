@@ -1437,6 +1437,20 @@ impl Ede {
             }
             // #459 (Voice listening): by the connection's process, never a grant.
             Request::VoiceListening { listening } => self.ipc_voice_listening(id, listening).map(|v| Some((v, None))),
+            // #EDE-340: the computer-use tray's rows and their Stop: the
+            // shell the compositor started, by connection. No other holder
+            // of the root grant learns which trees are registered.
+            Request::ListScreenRuns | Request::TakeBackScreen { .. } if principal != Principal::Root || !self.ipc_is_shell(id) => Err(fail(ErrorCode::Forbidden, "only the shell the compositor started reads the screen permissions in force or takes one back")),
+            Request::ListScreenRuns => json(serde_json::to_value(self.screen_run_infos()).unwrap()),
+            Request::TakeBackScreen { session } => {
+                // A row's Stop: the row names the pinned root; the whole
+                // tree is taken back (as Escape). An id the compositor
+                // never pinned or registered takes nothing back.
+                if self.screen_run_known(&session) {
+                    self.screen_run_taken_back(&session, "the tray's Stop");
+                }
+                json(serde_json::to_value(self.screen_run_infos()).unwrap())
+            }
             Request::EndScreenRun { session, .. } => {
                 if grant.session_id.as_str() != ROOT_SESSION {
                     return Err(fail(ErrorCode::Forbidden, "only the root grant's holders end a run's use of the screen"));
@@ -1716,6 +1730,8 @@ impl Ede {
             Request::ParkSession { session, parked } => session.is_some() || parked.is_some(),
             // #EDE-327: its own permission is the person's say.
             Request::ScreenPermission { .. } => true,
+            // #EDE-340: the shell's tray alone.
+            Request::ListScreenRuns | Request::TakeBackScreen { .. } => true,
             Request::Input { bindings, person, .. } => *bindings || *person,
             _ => false,
         };

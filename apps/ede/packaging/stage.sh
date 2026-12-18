@@ -69,10 +69,13 @@ for lib in libseat.so libinput.so; do
 done
 install -Dm755 "$shell_target/$profile/exponential-shell" "$stage/usr/bin/exponential-shell"
 # Tier B (#EDE-17): the lock screen, the polkit agent and consent.
-# #EDE-316 (review S9): 0711, never readable by others, so the kernel never
-# makes a sealed prompt dumpable at exec (its /proc files closed from the
-# first instruction, before its own PR_SET_DUMPABLE 0).
-install -Dm711 "$shell_target/$profile/exponential-sealed" "$stage/usr/bin/exponential-sealed"
+# #EDE-316 (review S9): the INSTALLED file is 0711, never readable by others,
+# so the kernel never makes a sealed prompt dumpable at exec (its /proc files
+# closed from the first instruction, before its own PR_SET_DUMPABLE 0). Each
+# packer sets that mode on the packaged file (pack-deb.sh, pack-rpm.sh,
+# pack-arch.sh); the stage keeps it readable, because packers run as other
+# users than the one that staged it (build-ede's arch job packs as `builder`).
+install -Dm755 "$shell_target/$profile/exponential-sealed" "$stage/usr/bin/exponential-sealed"
 # The portal backend (#EDE-15): ScreenCast, Screenshot, RemoteDesktop,
 # GlobalShortcuts, Settings; the frontend routes them here (exponential-portals.conf).
 install -Dm755 "$target/$profile/xdg-desktop-portal-exponential" "$stage/usr/libexec/xdg-desktop-portal-exponential"

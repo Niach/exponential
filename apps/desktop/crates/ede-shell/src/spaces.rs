@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use ede_protocol::SpaceInfo;
 use serde_json::{json, Value};
-use uicore_model::spaces::{cu_tray, space_rows, space_view, Display, Extent, SpaceControl, SpaceInput, SpaceRow, SpaceSession, SpaceView, StoppedInput, Tray, TrayInput, TraySession};
+use uicore_model::spaces::{cu_tray, space_rows, space_view, Display, Extent, SpaceControl, SpaceInput, SpaceRow, SpaceSession, SpaceView, ScreenInput, StoppedInput, Tray, TrayInput, TraySession};
 
 use crate::captures::{Plan, Shot};
 
@@ -34,6 +34,9 @@ pub const TILE: (u32, u32) = (446, 250);
 pub struct Pinned {
     pub session: String,
     pub large: bool,
+    /// #EDE-353: the view fills the first display (an overlay layer on all
+    /// four edges); leaving it returns it to its corner at `large`.
+    pub fullscreen: bool,
     /// A capture found its space gone: the next list says whether the
     /// session has another one (followed) or none (Space closed).
     pub checking: bool,
@@ -67,6 +70,9 @@ pub struct Spaces {
     pub pinned: Option<Pinned>,
     /// The view's layer size as last opened or resized.
     pub shown_size: Option<(u32, u32)>,
+    /// #EDE-353: whether the open view's layer is the full-screen one (a
+    /// layer's anchor and layer are set when it opens: a change reopens it).
+    pub shown_fullscreen: bool,
     /// `EDE_SHELL_DEMO_SPACES` (the goldens): sample spaces nothing lists or captures.
     pub demo: bool,
     /// #EDE-266: the space the person picked in the tray's popup.
@@ -81,7 +87,21 @@ pub struct Spaces {
     /// #EDE-272: the sessions whose computer use the person stopped
     /// (the compositor's `park_session`), oldest first.
     pub stopped: Vec<String>,
+    /// #EDE-340: the screen permissions in force, as the compositor last
+    /// said them, ready for the tray's rows.
+    pub screens: Vec<ScreenInput>,
 }
+
+/// #EDE-340: the compositor's list as the tray's rows read it: one per
+/// tree (its root) and permission, the end time as the taskbar's clock
+/// writes it, cut to its minute. The label is the root's title, read when
+/// the tray folds ([`Spaces::screen_rows`]); the compositor names none.
+pub fn screen_inputs(list: &[ede_protocol::ScreenRunInfo]) -> Vec<ScreenInput> {
+    list.iter().map(|s| ScreenInput { session: s.session.to_string(), label: String::new(), until: s.until.map(|ms| uicore_data::clock::time_at(ms.div_euclid(1000))) }).collect()
+}
+
+/// #EDE-340: a screen row whose root's title is not known (yet).
+pub const SCREEN_ROW_UNTITLED: &str = "A session";
 
 /// The compositor's word for who drives a space, as the fold reads it.
 pub fn control_of(control: ede_protocol::SpaceControl) -> SpaceControl {
@@ -115,6 +135,8 @@ pub enum TrayPress {
     Close(String),
     /// #EDE-272: Allow computer use again, for this session.
     Allow(String),
+    /// #EDE-340: a screen permission's Stop: this session's ends at once.
+    TakeBack(String),
 }
 
 pub fn tray_press(args: &Value) -> Option<(TrayPress, Option<String>)> {
@@ -132,9 +154,11 @@ pub fn tray_press(args: &Value) -> Option<(TrayPress, Option<String>)> {
         // The popup's button names the session; the applet menu's item
         // carries it in its value.
         "allow" => TrayPress::Allow(text("session")?),
-        other => match other.strip_prefix("allow:").map(str::trim).filter(|s| !s.is_empty()) {
-            Some(session) => TrayPress::Allow(session.to_string()),
-            None => return None,
+        "takeBack" => TrayPress::TakeBack(text("session")?),
+        other => match other.split_once(':').map(|(action, session)| (action, session.trim())).filter(|(_, s)| !s.is_empty()) {
+            Some(("allow", session)) => TrayPress::Allow(session.to_string()),
+            Some(("takeBack", session)) => TrayPress::TakeBack(session.to_string()),
+            _ => return None,
         },
     };
     Some((press, space))
@@ -176,11 +200,18 @@ impl Spaces {
     /// #EDE-266: the tray's fold over the holder's `sessions` feed.
     pub fn tray(&self, sessions: &[TraySession]) -> Tray {
         let watching = self.pinned.as_ref().map(|p| p.session.clone());
-        cu_tray(&TrayInput { rows: self.rows(), selected: self.selected.clone(), controls: self.controls(), sessions: sessions.to_vec(), watching, stopped: self.stopped_inputs() })
+        cu_tray(&TrayInput { rows: self.rows(), selected: self.selected.clone(), controls: self.controls(), sessions: sessions.to_vec(), watching, stopped: self.stopped_inputs(), screens: self.screen_rows() })
     }
 
     /// #EDE-272: the parked sessions with their titles, as a row reads them
     /// (its session's title; a child's chat).
+    /// #EDE-340: the screen rows, each named by its root's title (a label
+    /// the demo set stays).
+    fn screen_rows(&self) -> Vec<ScreenInput> {
+        let title = |session: &str| self.sessions.iter().find(|s| s.id == session).and_then(|s| s.title.clone()).filter(|t| !t.is_empty());
+        self.screens.iter().map(|s| ScreenInput { label: if s.label.is_empty() { title(&s.session).unwrap_or_else(|| SCREEN_ROW_UNTITLED.into()) } else { s.label.clone() }, ..s.clone() }).collect()
+    }
+
     fn stopped_inputs(&self) -> Vec<StoppedInput> {
         self.stopped
             .iter()
@@ -230,7 +261,7 @@ impl Spaces {
 
     /// The session ids whose rows the titles need: the spaces' sessions.
     pub fn wanted_sessions(&self) -> Vec<String> {
-        self.list.iter().map(|s| s.session_id.to_string()).chain(self.stopped.iter().cloned()).collect()
+        self.list.iter().map(|s| s.session_id.to_string()).chain(self.stopped.iter().cloned()).chain(self.screens.iter().map(|s| s.session.clone())).collect()
     }
 
     /// `/spaces`: the count (the button) and the rows with their pictures.
@@ -254,13 +285,18 @@ impl Spaces {
         self.list.iter().find(|s| s.id.as_str() == id)
     }
 
+    /// #EDE-353: the pinned view fills the display (Escape and its button leave).
+    pub fn fullscreen(&self) -> bool {
+        self.pinned.as_ref().is_some_and(|p| p.fullscreen)
+    }
+
     /// The pinned view's box on `display` (`None` = nothing pinned, or its
     /// session has no space now).
     pub fn view(&self, display: Display) -> Option<(&SpaceInfo, SpaceView)> {
         let pinned = self.pinned.as_ref()?;
         let space = self.pinned_space()?;
         let size = Extent { width: space.width.max(0) as u32, height: space.height.max(0) as u32 };
-        Some((space, space_view(size, display, pinned.large)))
+        Some((space, space_view(size, display, pinned.large, pinned.fullscreen)))
     }
 
     /// Whether the view's layer should be open: pinned, and its session has
@@ -293,6 +329,7 @@ impl Spaces {
             "picture": picture,
             "large": view.large,
             "canGrow": view.can_grow,
+            "fullscreen": view.fullscreen,
             "size": {"width": view.width, "height": view.height},
             "pictureSize": view.picture,
         })
@@ -322,6 +359,18 @@ impl Spaces {
         }
     }
 
+    /// #EDE-340: the compositor's screen permissions (the demo keeps its own).
+    pub fn held(&mut self, list: &[ede_protocol::ScreenRunInfo]) {
+        if !self.demo {
+            self.screens = screen_inputs(list);
+        }
+    }
+
+    /// The status icon shows: a space, a stopped session or a screen permission.
+    pub fn tray_shown(&self) -> bool {
+        self.tray(&[]).shown
+    }
+
     /// #EDE-272: the compositor's parked sessions (the demo keeps its own).
     pub fn parked(&mut self, list: Vec<String>) {
         if !self.demo {
@@ -342,13 +391,20 @@ impl Spaces {
     }
 
     /// `ede_space {session | null, size?}`: pins a session's view (one at a
-    /// time: another session replaces it), sets its size, or unpins.
-    pub fn pin(&mut self, session: Option<&str>, large: Option<bool>) {
+    /// time: another session replaces it), sets its size (`large`,
+    /// `default`; #EDE-353 `fullscreen`, left by `default` for the corner
+    /// it came from), or unpins.
+    pub fn pin(&mut self, session: Option<&str>, size: Option<&str>) {
         self.pinned = match session {
             None => None,
             Some(s) => match self.pinned.take() {
-                Some(p) if p.session == s => Some(Pinned { large: large.unwrap_or(p.large), ..p }),
-                _ => Some(Pinned { session: s.to_string(), large: large.unwrap_or(false), checking: false, closed: false }),
+                Some(p) if p.session == s => Some(match size {
+                    Some("fullscreen") => Pinned { fullscreen: true, ..p },
+                    Some("default") if p.fullscreen => Pinned { fullscreen: false, ..p },
+                    Some(size) => Pinned { large: size == "large", fullscreen: false, ..p },
+                    None => p,
+                }),
+                _ => Some(Pinned { session: s.to_string(), large: size == Some("large"), fullscreen: size == Some("fullscreen"), checking: false, closed: false }),
             },
         };
         if self.pinned.is_some() && !self.view_wanted() {
@@ -388,13 +444,13 @@ impl Spaces {
     }
 }
 
-/// `EDE_SHELL_DEMO_SPACES=list|view|starting|closed` (the goldens, with
+/// `EDE_SHELL_DEMO_SPACES=list|view|fullscreen|starting|closed` (the goldens, with
 /// `EDE_SHELL_DEMO`): three sample spaces (a chat's, a child's under its
 /// chat, one no account holds) with drawn pictures; `view` pins the first,
-/// `starting` pins it before its first picture, `closed` after its space
-/// ended (#EDE-310).
+/// `fullscreen` pins it full screen (#EDE-353), `starting` pins it before
+/// its first picture, `closed` after its space ended (#EDE-310).
 pub fn demo_mode() -> Option<String> {
-    std::env::var("EDE_SHELL_DEMO_SPACES").ok().filter(|v| matches!(v.as_str(), "list" | "view" | "starting" | "closed"))
+    std::env::var("EDE_SHELL_DEMO_SPACES").ok().filter(|v| matches!(v.as_str(), "list" | "view" | "fullscreen" | "starting" | "closed"))
 }
 
 impl Spaces {
@@ -411,6 +467,8 @@ impl Spaces {
             ],
             // #EDE-272: a session the person stopped, waiting for Allow computer use again.
             stopped: vec!["demo-stopped".into()],
+            // #EDE-340: the Assistant's voice conversation may use the screen.
+            screens: vec![ScreenInput { session: "demo-assistant".into(), label: "Your Assistant".into(), until: Some("14:32".into()) }],
             demo: true,
             ..Default::default()
         };
@@ -424,6 +482,10 @@ impl Spaces {
             "view" => {
                 s.pin(Some("demo-chat"), None);
                 s.pictures.insert(("space-1".to_string(), true), demo_picture(640, 400, 0).unwrap_or_default());
+            }
+            "fullscreen" => {
+                s.pin(Some("demo-chat"), Some("fullscreen"));
+                s.pictures.insert(("space-1".to_string(), true), demo_picture(1280, 800, 0).unwrap_or_default());
             }
             // #EDE-310: no frame yet, then a space that ended.
             "starting" | "closed" => {
@@ -528,6 +590,28 @@ mod tests {
         assert_eq!(rows, [("kid".into(), "Check the store".into(), Some("Release round".into())), ("gone".into(), "Stopped session".into(), None)]);
         assert_eq!(tray.menu[0]["value"], "allow:kid");
         assert!(s.wanted_sessions().contains(&"gone".to_string()), "its title is read");
+    }
+
+    /// #EDE-340: a screen permission without any space shows the icon and
+    /// its row: one per tree, named by its root's title once known, the
+    /// minute it ends in (never a later one), no time without one.
+    #[test]
+    fn a_screen_permission_has_its_row_named_by_its_root_and_its_minute() {
+        let info = |session: &str, until: Option<i64>| ede_protocol::ScreenRunInfo { session: SessionId::new(session).unwrap(), permission: ede_protocol::Permission::ComputerUse, spoken: false, until };
+        let mut s = Spaces::default();
+        assert!(!s.tray_shown());
+        // 59 s into a minute: that minute, not the next.
+        let end = 1_781_620_379_000;
+        s.held(&[info("talk", Some(end)), info("s7", None)]);
+        let tray = s.tray(&[]);
+        assert!(s.tray_shown() && tray.count == 0 && tray.selected.is_none());
+        let minute = uicore_data::clock::time_at(end / 1000 - 59);
+        assert_eq!((tray.screens[0].title.as_str(), tray.screens[0].subtitle.clone()), (SCREEN_ROW_UNTITLED, format!("Screen allowed until {minute}")));
+        assert_eq!((tray.screens[1].title.as_str(), tray.screens[1].subtitle.as_str()), (SCREEN_ROW_UNTITLED, "Screen allowed"));
+        assert!(s.wanted_sessions().contains(&"talk".to_string()), "its root's title is read");
+        assert_eq!(tray.menu[0]["value"], "takeBack:talk");
+        s.held(&[]);
+        assert!(!s.tray_shown() && s.tray(&[]).screens.is_empty(), "gone with the permission");
     }
 
     fn open_everything() -> Spaces {
@@ -637,20 +721,40 @@ mod tests {
     fn one_pinned_view_by_session() {
         let mut s = spaces();
         s.pin(Some("s1"), None);
-        s.pin(Some("s1"), Some(true));
-        assert_eq!(s.pinned, Some(Pinned { session: "s1".into(), large: true, checking: false, closed: false }));
+        s.pin(Some("s1"), Some("large"));
+        assert_eq!(s.pinned, Some(Pinned { session: "s1".into(), large: true, fullscreen: false, checking: false, closed: false }));
         s.pin(Some("s2"), None);
-        assert_eq!(s.pinned, Some(Pinned { session: "s2".into(), large: false, checking: false, closed: false }), "replaced");
+        assert_eq!(s.pinned, Some(Pinned { session: "s2".into(), large: false, fullscreen: false, checking: false, closed: false }), "replaced");
         s.pin(Some("nobody"), None);
         assert_eq!(s.pinned, None);
         let mut big = Spaces { list: vec![space("space-1", "s1")], ..Default::default() };
-        big.pin(Some("s1"), Some(true));
+        big.pin(Some("s1"), Some("large"));
         let wide = Display { width: 2560, height: 1440, scale: 2.0 };
         let feed = big.view_feed(wide);
         assert_eq!((feed["size"].clone(), feed["pictureSize"].clone(), feed["large"].clone()), (json!({"width": 1282, "height": 842}), json!({"width": 1280, "height": 800}), json!(true)));
         let (view, thumbs) = big.targets(true, true, false, Pause::default(), wide);
         assert_eq!(view.map(|v| v.pixels), Some((1280, 800)), "at scale 2, never above the space");
         assert_eq!(thumbs[0].pixels, (192, 120), "the thumbnails at the display's scale");
+    }
+
+    /// #EDE-353: Full screen fills the display, its capture the space's
+    /// whole output; Exit full screen returns the corner it came from.
+    #[test]
+    fn full_screen_fills_the_display_and_returns_to_its_corner() {
+        let mut s = Spaces { list: vec![space("space-1", "s1")], ..Default::default() };
+        s.pin(Some("s1"), Some("large"));
+        s.pin(Some("s1"), Some("fullscreen"));
+        assert!(s.fullscreen());
+        let wide = Display { width: 2560, height: 1440, scale: 1.0 };
+        let feed = s.view_feed(wide);
+        assert_eq!((feed["size"].clone(), feed["pictureSize"].clone(), feed["fullscreen"].clone()), (json!({"width": 2560, "height": 1440}), json!({"width": 2558, "height": 1398}), json!(true)));
+        assert_eq!(s.targets(true, false, false, Pause::default(), wide).0.map(|v| v.pixels), Some((1280, 800)), "the space's whole output");
+        s.pin(Some("s1"), Some("default"));
+        assert!(!s.fullscreen());
+        assert_eq!(s.view_feed(wide)["size"], json!({"width": 1282, "height": 842}), "back in its corner, large as it was");
+        s.pin(Some("s1"), Some("fullscreen"));
+        s.pin(Some("s2"), None);
+        assert!(!s.fullscreen(), "another session's view starts in the corner");
     }
 
     /// #EXP-2024 (6c): the view's layer carries the namespace the compositor

@@ -9976,6 +9976,760 @@
       }
     },
     {
+      "name": "Diff/example",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n "
+        }
+      }
+    },
+    {
+      "name": "Diff/status=added",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "status": "added"
+        }
+      }
+    },
+    {
+      "name": "Diff/status=removed",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "status": "removed"
+        }
+      }
+    },
+    {
+      "name": "Diff/status=modified",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "status": "modified"
+        }
+      }
+    },
+    {
+      "name": "Diff/status=renamed",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "status": "renamed"
+        }
+      }
+    },
+    {
+      "name": "Diff/status=copied",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "status": "copied"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=plain",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "plain"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=json",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "json"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=js",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "js"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=ts",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "ts"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=tsx",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "tsx"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=rust",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "rust"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=swift",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "swift"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=kotlin",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "kotlin"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=python",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "python"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=bash",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "bash"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=html",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "html"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=css",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "css"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=sql",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "sql"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=yaml",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "yaml"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=markdown",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "markdown"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=ansi",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "ansi"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=go",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "go"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=java",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "java"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=c",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "c"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=cpp",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "cpp"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=csharp",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "csharp"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=ruby",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "ruby"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=php",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "php"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=lua",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "lua"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=scss",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "scss"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=xml",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "xml"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=toml",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "toml"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=dockerfile",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "dockerfile"
+        }
+      }
+    },
+    {
+      "name": "Diff/language=diff",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "language": "diff"
+        }
+      }
+    },
+    {
+      "name": "Diff/phase=ready",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "phase": "ready"
+        }
+      }
+    },
+    {
+      "name": "Diff/phase=pending",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "phase": "pending"
+        }
+      }
+    },
+    {
+      "name": "Diff/phase=done",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "phase": "done"
+        }
+      }
+    },
+    {
+      "name": "Diff/phase=failed",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "phase": "failed"
+        }
+      }
+    },
+    {
+      "name": "Diff/open=true",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "open": true
+        }
+      }
+    },
+    {
+      "name": "Diff/open=false",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "open": false
+        }
+      }
+    },
+    {
+      "name": "Diff/flush=true",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "flush": true
+        }
+      }
+    },
+    {
+      "name": "Diff/flush=false",
+      "node": {
+        "id": "diff",
+        "component": "Diff",
+        "props": {
+          "path": "src/cache/ttl.ts",
+          "patch": "@@ -4,4 +4,5 @@ import { db } from \"./db\"\n export function ttl(key: string) {\n-  return 60\n+  const row = db.get(key)\n+  return row?.ttl ?? 300\n }\n ",
+          "flush": false
+        }
+      }
+    },
+    {
+      "name": "Graph/example",
+      "node": {
+        "id": "graph",
+        "component": "Graph",
+        "props": {
+          "nodes": [
+            {
+              "id": "a",
+              "identifier": "EXP-12",
+              "title": "Ship the parser",
+              "icon": "status-done",
+              "wave": 0,
+              "lane": 0
+            },
+            {
+              "id": "b",
+              "identifier": "EXP-15",
+              "title": "Wire the view",
+              "icon": "status-in-progress",
+              "wave": 0,
+              "lane": 1
+            },
+            {
+              "id": "c",
+              "identifier": "EXP-20",
+              "title": "Release",
+              "icon": "status-backlog",
+              "wave": 1,
+              "lane": 0,
+              "ring": "primary"
+            }
+          ],
+          "edges": [
+            {
+              "from": "a",
+              "to": "c"
+            },
+            {
+              "from": "b",
+              "to": "c"
+            }
+          ],
+          "value": "c"
+        }
+      }
+    },
+    {
+      "name": "Graph/orientation=horizontal",
+      "node": {
+        "id": "graph",
+        "component": "Graph",
+        "props": {
+          "nodes": [
+            {
+              "id": "a",
+              "identifier": "EXP-12",
+              "title": "Ship the parser",
+              "icon": "status-done",
+              "wave": 0,
+              "lane": 0
+            },
+            {
+              "id": "b",
+              "identifier": "EXP-15",
+              "title": "Wire the view",
+              "icon": "status-in-progress",
+              "wave": 0,
+              "lane": 1
+            },
+            {
+              "id": "c",
+              "identifier": "EXP-20",
+              "title": "Release",
+              "icon": "status-backlog",
+              "wave": 1,
+              "lane": 0,
+              "ring": "primary"
+            }
+          ],
+          "edges": [
+            {
+              "from": "a",
+              "to": "c"
+            },
+            {
+              "from": "b",
+              "to": "c"
+            }
+          ],
+          "value": "c",
+          "orientation": "horizontal"
+        }
+      }
+    },
+    {
+      "name": "Graph/orientation=vertical",
+      "node": {
+        "id": "graph",
+        "component": "Graph",
+        "props": {
+          "nodes": [
+            {
+              "id": "a",
+              "identifier": "EXP-12",
+              "title": "Ship the parser",
+              "icon": "status-done",
+              "wave": 0,
+              "lane": 0
+            },
+            {
+              "id": "b",
+              "identifier": "EXP-15",
+              "title": "Wire the view",
+              "icon": "status-in-progress",
+              "wave": 0,
+              "lane": 1
+            },
+            {
+              "id": "c",
+              "identifier": "EXP-20",
+              "title": "Release",
+              "icon": "status-backlog",
+              "wave": 1,
+              "lane": 0,
+              "ring": "primary"
+            }
+          ],
+          "edges": [
+            {
+              "from": "a",
+              "to": "c"
+            },
+            {
+              "from": "b",
+              "to": "c"
+            }
+          ],
+          "value": "c",
+          "orientation": "vertical"
+        }
+      }
+    },
+    {
+      "name": "Graph/compact=true",
+      "node": {
+        "id": "graph",
+        "component": "Graph",
+        "props": {
+          "nodes": [
+            {
+              "id": "a",
+              "identifier": "EXP-12",
+              "title": "Ship the parser",
+              "icon": "status-done",
+              "wave": 0,
+              "lane": 0
+            },
+            {
+              "id": "b",
+              "identifier": "EXP-15",
+              "title": "Wire the view",
+              "icon": "status-in-progress",
+              "wave": 0,
+              "lane": 1
+            },
+            {
+              "id": "c",
+              "identifier": "EXP-20",
+              "title": "Release",
+              "icon": "status-backlog",
+              "wave": 1,
+              "lane": 0,
+              "ring": "primary"
+            }
+          ],
+          "edges": [
+            {
+              "from": "a",
+              "to": "c"
+            },
+            {
+              "from": "b",
+              "to": "c"
+            }
+          ],
+          "value": "c",
+          "compact": true
+        }
+      }
+    },
+    {
+      "name": "Graph/compact=false",
+      "node": {
+        "id": "graph",
+        "component": "Graph",
+        "props": {
+          "nodes": [
+            {
+              "id": "a",
+              "identifier": "EXP-12",
+              "title": "Ship the parser",
+              "icon": "status-done",
+              "wave": 0,
+              "lane": 0
+            },
+            {
+              "id": "b",
+              "identifier": "EXP-15",
+              "title": "Wire the view",
+              "icon": "status-in-progress",
+              "wave": 0,
+              "lane": 1
+            },
+            {
+              "id": "c",
+              "identifier": "EXP-20",
+              "title": "Release",
+              "icon": "status-backlog",
+              "wave": 1,
+              "lane": 0,
+              "ring": "primary"
+            }
+          ],
+          "edges": [
+            {
+              "from": "a",
+              "to": "c"
+            },
+            {
+              "from": "b",
+              "to": "c"
+            }
+          ],
+          "value": "c",
+          "compact": false
+        }
+      }
+    },
+    {
       "name": "Button/example",
       "node": {
         "id": "button",

@@ -1,5 +1,5 @@
 {
-  "$comment": "VAPP-85: the Exponential APP's extension catalog for Exponential UI — the first extension, living with the app (not in the SDK). Every component here is one the app already draws on all four clients (docs/shared-ui-inventory.md): the natives are painted by the app's own components (web: @exp/ui; iOS ExpUI; Android ui/components; desktop crates/ui), the macros expand through the core table. Validated by src/exponential-ui-extension.test.ts via @exponential_app/eui defineExtension; VAPP-83 extends it as the dogfood screens turn up more. VAPP-102 (round 3): the list rows sit on the catalog's Row/Section/Chip vocabulary. MOVED: IssueRow and IssueChip are MACROS now (IssueRow = a Row with a StatusGlyph lead and label Chips + the assignee Avatar trailing; IssueChip = a rect Chip with a StatusGlyph lead); LabelChip expands to Chip (was Pill), ResultGroup's band is a Section (was Band); RunRow SPLIT into RunStatusRow (the Run face's status row) and SessionRow (a run in a list). NEW: IssueGroupBand (a Section headed by a status glyph), PrRow + StackRail (the PR row and the linear stack rail), DiffCounts + DiffFileRow (the +N −M atoms and a changed-file row), GuideSection (a Guide card: its text, the author's rows and ONE Changes row). #FEED-325: every native but LiveDot and IconDisc is a MACRO over the core now (StatusGlyph = Icon with `color`, the rows = Row, StackRail = a tree Section, Diff = Collapsible + CodeBlock diff, ChoiceDialog = Dialog, ResultTile = Markdown / MediaCard / Rows), so each draws on all four clients; ComposerHeadline and DecisionCard are gone (the core Plan, Radio and exponential_show cover them).",
+  "$comment": "VAPP-85: the Exponential APP's extension catalog for Exponential UI — the first extension, living with the app (not in the SDK). Every component here is one the app already draws on all four clients (docs/shared-ui-inventory.md): the natives are painted by the app's own components (web: @exp/ui; iOS ExpUI; Android ui/components; desktop crates/ui), the macros expand through the core table. Validated by src/exponential-ui-extension.test.ts via @exponential_app/eui defineExtension; VAPP-83 extends it as the dogfood screens turn up more. VAPP-102 (round 3): the list rows sit on the catalog's Row/Section/Chip vocabulary. MOVED: IssueRow and IssueChip are MACROS now (IssueRow = a Row with a StatusGlyph lead and label Chips + the assignee Avatar trailing; IssueChip = a rect Chip with a StatusGlyph lead); LabelChip expands to Chip (was Pill), ResultGroup's band is a Section (was Band); RunRow SPLIT into RunStatusRow (the Run face's status row) and SessionRow (a run in a list). NEW: IssueGroupBand (a Section headed by a status glyph), PrRow + StackRail (the PR row and the linear stack rail), DiffCounts + DiffFileRow (the +N −M atoms and a changed-file row), GuideSection (a Guide card: its text, the author's rows and ONE Changes row). #FEED-325: every native but LiveDot and IconDisc is a MACRO over the core now (StatusGlyph = Icon with `color`, the rows = Row, StackRail = a tree Section, Diff = Collapsible + CodeBlock diff, ChoiceDialog = Dialog, ResultTile = Markdown / MediaCard / Rows), so each draws on all four clients; ComposerHeadline and DecisionCard are gone (the core Plan, Radio and exponential_show cover them). #EDE-358: the one-file `Diff` moved into the core catalog (a native, the app's FileDiffCard look); this extension's file-status enum is `diffFileStatus` (the core's is `diffStatus`).",
   "id": "https://ui.exponential.at/catalogs/exponential-app/v1",
   "name": "Exponential app",
   "extends": "https://ui.exponential.at/catalogs/core/v1",
@@ -15,7 +15,7 @@
     "runMarkState": ["needs_input", "working", "review", "done", "ended"],
     "sessionRowSize": ["small", "big"],
     "prNodeState": ["open", "current", "base"],
-    "diffStatus": ["added", "modified", "deleted", "renamed"],
+    "diffFileStatus": ["added", "modified", "deleted", "renamed"],
     "resultKind": ["text", "picture", "files"]
   },
   "defs": {
@@ -212,18 +212,6 @@
       },
       "example": { "topic": "Summary" }
     },
-    "Diff": {
-      "kind": "macro", "group": "data", "lite": false, "children": "none",
-      "description": "A unified diff of one file: a Collapsible titled by the path over its +N −M counts and the diff CodeBlock.",
-      "props": {
-        "path": { "type": "string", "required": true, "description": "The file path." },
-        "patch": { "type": "string", "required": true, "bindable": true, "description": "The unified diff text." },
-        "additions": { "type": "number", "description": "Added line count for the header." },
-        "deletions": { "type": "number", "description": "Removed line count for the header." },
-        "collapsed": { "type": "boolean", "default": false, "description": "Starts folded." }
-      },
-      "example": { "path": "src/reducer.ts", "patch": "@@ -1,2 +1,2 @@\n-a\n+b", "additions": 1, "deletions": 1 }
-    },
     "DiffCounts": {
       "kind": "macro", "group": "data", "lite": true, "children": "none",
       "description": "The +N −M line counts in the diff colours.",
@@ -240,7 +228,7 @@
         "path": { "type": "string", "required": true, "bindable": true, "description": "The file path." },
         "additions": { "type": "number", "default": 0, "description": "Added lines." },
         "deletions": { "type": "number", "default": 0, "description": "Removed lines." },
-        "status": { "type": "enum", "enum": "diffStatus", "default": "modified", "description": "What happened to the file." }
+        "status": { "type": "enum", "enum": "diffFileStatus", "default": "modified", "description": "What happened to the file." }
       },
       "events": ["press"],
       "example": { "path": "src/reducer.ts", "additions": 12, "deletions": 2, "status": "modified" }
@@ -484,19 +472,6 @@
           {
             "part": "file", "component": "Row", "$if": { "$eq": ["{props.kind}", "files"] }, "$each": "props.files", "$as": "item", "props": { "title": "{item}", "icon": "file", "density": "compact" }
           }
-        ]
-      }
-    },
-    "Diff": {
-      "recipeProps": [],
-      "root": {
-        "part": "root", "component": "Collapsible", "props": { "title": "{props.path}", "open": { "$cond": ["props.collapsed", false, true] } },
-        "children": [
-          {
-            "part": "counts", "component": "Text",
-            "props": { "variant": "code", "runs": [{ "text": "+{props.additions|0}", "tone": "success" }, { "text": " −{props.deletions|0}", "tone": "danger" }] }
-          },
-          { "part": "patch", "component": "CodeBlock", "props": { "code": "{props.patch}", "language": "diff" } }
         ]
       }
     }

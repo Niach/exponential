@@ -7,7 +7,7 @@
 
 use std::{
     io::Write,
-    os::{fd::FromRawFd, unix::{fs::PermissionsExt, net::UnixStream}},
+    os::{fd::FromRawFd, unix::net::UnixStream},
     path::{Path, PathBuf},
 };
 
@@ -31,8 +31,7 @@ pub fn script(dir: &Path, role: &str, out: &Path) -> String {
         out.display(),
         exe.display()
     );
-    std::fs::write(&path, text).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    super::exec::write_exec(&path, text);
     path.to_string_lossy().into_owned()
 }
 

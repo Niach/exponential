@@ -1098,13 +1098,14 @@ impl HostPlugin for Host {
                 }
             }
             // #EXP-2024: a row of the Agent spaces list pins its session's view
-            // (null unpins; `size` = "large" | "default", the view's size button).
+            // (null unpins; `size` = "large" | "default" | #EDE-353 "fullscreen",
+            // the view's full-screen button).
             "ede_space" => {
                 let session = args.get("session").and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from);
-                let large = args.get("size").and_then(Value::as_str).map(|s| s == "large");
+                let size = args.get("size").and_then(Value::as_str).filter(|s| matches!(*s, "large" | "default" | "fullscreen")).map(String::from);
                 cx.defer(move |cx| {
-                    let picked = session.is_some() && large.is_none();
-                    shell.borrow_mut().spaces.pin(session.as_deref(), large);
+                    let picked = session.is_some() && size.is_none();
+                    shell.borrow_mut().spaces.pin(session.as_deref(), size.as_deref());
                     // A row's press: the list makes way for the view it pinned
                     // (as the switcher's pick closes its menu, #EDE-65).
                     if picked {
@@ -2583,10 +2584,19 @@ fn header_for(shell: &Shell, doc: &Document) -> SurfaceHeader {
         size.width = Some(switcher_width(uicore_model::alt_tab_order(&shell.model).len(), focused_output_size(shell).0));
     }
     // #EXP-2024: the pinned view is sized by the display and its space (spaces.json).
-    if let (true, SurfaceHeader::Layer { size, .. }) = (doc.name == spaces::VIEW, &mut header) {
+    if let (true, SurfaceHeader::Layer { size, layer, anchor, margin, exclusive_zone, .. }) = (doc.name == spaces::VIEW, &mut header) {
         if let Some((_, view)) = shell.spaces.view(first_display(shell)) {
             size.width = Some(view.width);
             size.height = Some(view.height);
+            // #EDE-353: full screen = an overlay on all four edges of the
+            // display, over the taskbar (no exclusive zone moves it).
+            if view.fullscreen {
+                use ede_ui::surface::Edge;
+                *layer = ede_ui::surface::Layer::Overlay;
+                *anchor = vec![Edge::Top, Edge::Bottom, Edge::Left, Edge::Right];
+                *margin = Default::default();
+                *exclusive_zone = -1;
+            }
         }
     }
     // #EDE-253: the window menu's one-pixel layer stands at its point.
@@ -3713,11 +3723,20 @@ fn hotkey(shell: &SharedShell, name: &str, at: i64, cx: &mut App) {
         "expo.toggle" => overlay_toggle(shell, "expo", cx),
         "scale.toggle" => overlay_toggle(shell, "scale", cx),
         // #EDE-263: Escape (the compositor keeps it while one is open) closes Expo and Scale, as on Cinnamon.
+        // #EDE-353: and leaves the full-screen agent space view (the compositor
+        // keeps it while that view is up, unless the person's keys go into the space).
         "overlay.close" => {
+            let mut closed = false;
             for name in ["expo", "scale"] {
                 if shell.borrow().surfaces.is_open(name) {
                     overlay_close(shell, name, cx);
+                    closed = true;
                 }
+            }
+            let session = shell.borrow().spaces.pinned.as_ref().filter(|p| p.fullscreen).map(|p| p.session.clone());
+            if let (false, Some(session)) = (closed, session) {
+                shell.borrow_mut().spaces.pin(Some(&session), Some("default"));
+                spaces_changed(shell, cx);
             }
         }
         "volume.up" | "volume.down" => osd_show(shell, system::volume_step(name == "volume.up"), cx),
@@ -4003,6 +4022,21 @@ fn capture_out(shell: &SharedShell, out: captures::Out, cx: &mut App) {
             }
             spaces_feed(shell);
         }
+        // #EDE-340: the computer-use tray's rows for the screen permissions;
+        // its popup closes with the last thing it shows.
+        captures::Out::Screens(list) => {
+            let (was, shown) = {
+                let mut s = shell.borrow_mut();
+                let was = s.spaces.tray_shown();
+                s.spaces.held(&list);
+                (was, s.spaces.tray_shown())
+            };
+            spaces_feed(shell);
+            if was && !shown && shell.borrow().surfaces.is_open(spaces::TRAY) {
+                close(shell, spaces::TRAY, cx);
+            }
+            refresh(shell, cx);
+        }
         captures::Out::Gone { space } => {
             shell.borrow_mut().spaces.gone(&space);
             shell.borrow().captures.ask(captures::Ask::List);
@@ -4065,6 +4099,11 @@ fn cu_press(shell: &SharedShell, press: spaces::TrayPress, space: Option<String>
         }
         spaces::TrayPress::Allow(session) => {
             shell.borrow().captures.ask(captures::Ask::Park { session, parked: false });
+        }
+        // #EDE-340: the row goes when the compositor says the permission ended.
+        spaces::TrayPress::TakeBack(session) => {
+            shell.borrow().captures.ask(captures::Ask::TakeBack { session });
+            return;
         }
         spaces::TrayPress::Control(control) => {
             let Some((id, session)) = target else { return };
@@ -4138,10 +4177,21 @@ fn spaces_changed(shell: &SharedShell, cx: &mut App) {
         let s = shell.borrow();
         s.spaces.view(first_display(&s)).map(|(_, v)| (v.width, v.height))
     };
+    let fullscreen = shell.borrow().spaces.fullscreen();
+    // #EDE-353: into or out of full screen: a layer's layer and anchor are
+    // set when it opens, so the view's layer opens anew.
+    let open = if open && fullscreen != shell.borrow().spaces.shown_fullscreen {
+        close(shell, spaces::VIEW, cx);
+        false
+    } else {
+        open
+    };
     match (wanted, open) {
         (true, false) => {
             open_on_demand(shell, spaces::VIEW, cx);
-            shell.borrow_mut().spaces.shown_size = size;
+            let mut s = shell.borrow_mut();
+            s.spaces.shown_size = size;
+            s.spaces.shown_fullscreen = fullscreen;
         }
         (false, true) => {
             close(shell, spaces::VIEW, cx);
@@ -4163,7 +4213,8 @@ fn spaces_changed(shell: &SharedShell, cx: &mut App) {
     cu_control_sync(shell);
     spaces_feed(shell);
     // The last space ended: the list (and #EDE-266's tray popup) closes with its button.
-    if none && shell.borrow().surfaces.is_open(spaces::TRAY) {
+    // #EDE-340: not while a screen permission's row is in it.
+    if none && shell.borrow().spaces.screens.is_empty() && shell.borrow().surfaces.is_open(spaces::TRAY) {
         close(shell, spaces::TRAY, cx);
     }
     if none {
@@ -4624,6 +4675,11 @@ fn menu_event(shell: &SharedShell, kind: &str, data: Value, cx: &mut App) {
         shell.borrow().surfaces.command("taskbar", eui_core::surface::SurfaceCommand::Announce { text, live: Some("assertive".into()) }, cx);
         return;
     }
+    // #EDE-340: the capture loop reads them on its own connection.
+    if kind == ede_protocol::events::SCREEN_RUNS {
+        shell.borrow().captures.ask(captures::Ask::Screens);
+        return;
+    }
     if kind == ede_protocol::events::KEYBOARD_LAYOUT {
         let Ok(layouts) = serde_json::from_value::<ede_protocol::KeyboardLayouts>(data) else { return };
         shell.borrow_mut().feed.set("/keyboard", window_menu::keyboard_feed(&layouts));
@@ -4837,7 +4893,7 @@ fn main() {
                                 return false;
                             }
                         }
-                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::ARM_NOTICE {
+                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::ARM_NOTICE || event.kind == ede_protocol::events::SCREEN_RUNS {
                         if menus_tx.send((event.kind.clone(), event.data.clone())).is_err() {
                             return false;
                         }
@@ -6250,6 +6306,11 @@ mod layer_sizes {
         assert_eq!(press(json!({"action": "allow:s2"})), Some((TrayPress::Allow("s2".into()), None)));
         assert_eq!(press(json!({"action": "allow"})), None, "Allow names its session");
         assert_eq!(press(json!({"action": "allow:"})), None);
+        // #EDE-340: a screen permission's Stop, from its row and from the menu.
+        assert_eq!(press(json!({"action": "takeBack", "session": "s1"})), Some((TrayPress::TakeBack("s1".into()), None)));
+        assert_eq!(press(json!({"action": "takeBack:s2"})), Some((TrayPress::TakeBack("s2".into()), None)));
+        assert_eq!(press(json!({"action": "takeBack"})), None, "it names its session");
+        assert_eq!(press(json!({"action": "stop:s2"})), None);
     }
 
     /// #EDE-273: System Settings is one normal window of the shell

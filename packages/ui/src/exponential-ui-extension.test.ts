@@ -65,7 +65,6 @@ describe(`Exponential app extension (VAPP-85)`, () => {
       `ChoiceDialog`,
       `ResultTile`,
       `ResultGroup`,
-      `Diff`,
       `DiffCounts`,
       `DiffFileRow`,
       `GuideSection`,

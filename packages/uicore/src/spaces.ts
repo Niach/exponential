@@ -43,6 +43,7 @@ export interface SpaceView {
   pixels: Extent
   large: boolean
   canGrow: boolean
+  fullscreen: boolean
 }
 
 /** A space's number: the `n` of `space-<n>`, 1 to 15 digits (exact as a number). */
@@ -79,8 +80,8 @@ export function spaceRows(spaces: SpaceInput[], sessions: SpaceSession[]): Space
   })
 }
 
-/** The pinned view's box for a space of `space` on `display`. */
-export function spaceView(space: Extent, display: SpaceDisplay, large: boolean): SpaceView {
+/** The pinned view's box for a space of `space` on `display`; #EDE-353: `fullscreen` = the whole display. */
+export function spaceView(space: Extent, display: SpaceDisplay, large: boolean, fullscreen = false): SpaceView {
   const { header, maxWidth, border } = fixture.constants
   const aspect = space.width > 0 && space.height > 0 ? space.height / space.width : 10 / 16
   const roomW = Math.max(display.width - 2 * LAYOUT.panelMargin, 0)
@@ -90,14 +91,15 @@ export function spaceView(space: Extent, display: SpaceDisplay, large: boolean):
   let base = Math.min(maxWidth, Math.floor(display.width / 3))
   if (!fits(base)) base = Math.floor(Math.max(roomH - header - 2 * border, 0) / aspect)
   const canGrow = 2 * base + 2 * border <= roomW && fits(2 * base)
-  const big = large && canGrow
+  const big = large && canGrow && !fullscreen
   const width = big ? 2 * base : base
-  const picture = { width, height: pictureH(width) }
   const device = (v: number, cap: number) => {
     const px = Math.round(v * display.scale)
     return cap > 0 ? Math.min(px, cap) : px
   }
-  return { width: width + 2 * border, height: header + picture.height + 2 * border, picture, pixels: { width: device(picture.width, space.width), height: device(picture.height, space.height) }, large: big, canGrow }
+  const box = fullscreen ? { width: display.width, height: display.height } : { width: width + 2 * border, height: header + pictureH(width) + 2 * border }
+  const picture = { width: Math.max(box.width - 2 * border, 0), height: Math.max(box.height - header - 2 * border, 0) }
+  return { ...box, picture, pixels: { width: device(picture.width, space.width), height: device(picture.height, space.height) }, large: big, canGrow, fullscreen }
 }
 
 /** #EDE-266: who drives a space (the compositor's `control`). */
@@ -127,6 +129,22 @@ export interface TrayInput {
   watching?: string | null
   /** #EDE-272: the sessions the person stopped (parked), oldest first. */
   stopped?: StoppedInput[]
+  /** #EDE-340: the screen permissions in force, in the compositor's order. */
+  screens?: ScreenInput[]
+}
+
+/** A screen permission in force: the label the prompt showed, its end time (`HH:MM`). */
+export interface ScreenInput {
+  session: string
+  label: string
+  until?: string | null
+}
+
+export interface TrayScreen {
+  session: string
+  title: string
+  subtitle: string
+  stop: TrayAction
 }
 
 /** A parked session as the shell resolved it (a row's title and chat). */
@@ -182,6 +200,7 @@ export interface Tray {
   selected: TraySelected | null
   menu: TrayMenuItem[]
   stopped: TrayStopped[]
+  screens: TrayScreen[]
 }
 
 /** #EDE-266: the computer-use tray's popup and applet menu. */
@@ -219,9 +238,13 @@ export function cuTray(input: TrayInput): Tray {
   const menu: TrayMenuItem[] = selected
     ? [item(selected.watch), ...(selected.pause ? [item(selected.pause)] : []), item(selected.take), { kind: `separator` }, { ...item(action(`stop`)), destructive: true }]
     : []
+  // #EDE-340: the screen permissions in force, each with Stop.
+  const screens: TrayScreen[] = (input.screens ?? []).map((s) => ({ session: s.session, title: s.label, subtitle: s.until ? copy.screenUntil.replaceAll(`{time}`, () => s.until ?? ``) : copy.screenAllowed, stop: { ...action(`stop`), value: `takeBack` } }))
+  if (screens.length > 0 && menu.length > 0) menu.push({ kind: `separator` })
+  for (const s of screens) menu.push({ label: s.stop.label, value: `takeBack:${s.session}`, icon: s.stop.icon, destructive: true, detail: s.title })
   // #EDE-272: the parked sessions, each with Allow computer use again.
   const stopped: TrayStopped[] = (input.stopped ?? []).map((s) => ({ session: s.session, title: trimmed(s.title ?? ``) || copy.stoppedUntitled, subtitle: s.subtitle ?? null, allow: action(`allow`) }))
   if (stopped.length > 0 && menu.length > 0) menu.push({ kind: `separator` })
   for (const s of stopped) menu.push({ label: s.allow.label, value: `allow:${s.session}`, icon: s.allow.icon, detail: s.title })
-  return { count, shown: count > 0 || stopped.length > 0, badge, list: count > 1, rows: rows.map((r) => ({ ...r, selected: r.id === selected?.id })), selected, menu, stopped }
+  return { count, shown: count > 0 || stopped.length > 0 || screens.length > 0, badge, list: count > 1, rows: rows.map((r) => ({ ...r, selected: r.id === selected?.id })), selected, menu, stopped, screens }
 }

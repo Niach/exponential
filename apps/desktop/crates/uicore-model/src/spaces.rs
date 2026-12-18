@@ -131,10 +131,13 @@ pub struct SpaceView {
     pub pixels: Extent,
     pub large: bool,
     pub can_grow: bool,
+    /// #EDE-353: the whole display.
+    pub fullscreen: bool,
 }
 
-/// The pinned view's box for a space of `space` on `display`.
-pub fn space_view(space: Extent, display: Display, large: bool) -> SpaceView {
+/// The pinned view's box for a space of `space` on `display`; #EDE-353:
+/// `fullscreen` = the whole display, the picture all of it under the header.
+pub fn space_view(space: Extent, display: Display, large: bool, fullscreen: bool) -> SpaceView {
     let layout = shell_layout();
     let (header, border) = (constant("header"), constant("border"));
     let aspect = if space.width > 0 && space.height > 0 { space.height as f64 / space.width as f64 } else { 10.0 / 16.0 };
@@ -147,15 +150,16 @@ pub fn space_view(space: Extent, display: Display, large: bool) -> SpaceView {
         base = ((room_h.saturating_sub(header + 2 * border)) as f64 / aspect).floor() as u32;
     }
     let can_grow = 2 * base + 2 * border <= room_w && fits(2 * base);
-    let large = large && can_grow;
+    let large = large && can_grow && !fullscreen;
     let width = if large { 2 * base } else { base };
-    let picture = Extent { width, height: picture_h(width) };
     let device = |v: u32, cap: u32| {
         let px = (v as f64 * display.scale).round() as u32;
         if cap > 0 { px.min(cap) } else { px }
     };
+    let (box_w, box_h) = if fullscreen { (display.width, display.height) } else { (width + 2 * border, header + picture_h(width) + 2 * border) };
+    let picture = Extent { width: box_w.saturating_sub(2 * border), height: box_h.saturating_sub(header + 2 * border) };
     let pixels = Extent { width: device(picture.width, space.width), height: device(picture.height, space.height) };
-    SpaceView { width: width + 2 * border, height: header + picture.height + 2 * border, picture, pixels, large, can_grow }
+    SpaceView { width: box_w, height: box_h, picture, pixels, large, can_grow, fullscreen }
 }
 
 /// #EDE-266: who drives a space (the compositor's `control`).
@@ -212,6 +216,28 @@ pub struct TrayInput {
     /// #EDE-272: the sessions the person stopped (parked), oldest first.
     #[serde(default)]
     pub stopped: Vec<StoppedInput>,
+    /// #EDE-340: the screen permissions in force, in the compositor's order.
+    #[serde(default)]
+    pub screens: Vec<ScreenInput>,
+}
+
+/// #EDE-340: a screen permission in force: the label the prompt showed and
+/// its end time (`HH:MM`; `None` = it has none).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenInput {
+    pub session: String,
+    pub label: String,
+    #[serde(default)]
+    pub until: Option<String>,
+}
+
+/// #EDE-340: a screen permission's row in the tray, with Stop.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrayScreen {
+    pub session: String,
+    pub title: String,
+    pub subtitle: String,
+    pub stop: TrayAction,
 }
 
 /// A parked session as the shell resolved it (a row's title and chat).
@@ -281,6 +307,7 @@ pub struct Tray {
     pub selected: Option<TraySelected>,
     pub menu: Vec<Value>,
     pub stopped: Vec<TrayStopped>,
+    pub screens: Vec<TrayScreen>,
 }
 
 fn copy(key: &str) -> String {
@@ -349,6 +376,22 @@ pub fn cu_tray(input: &TrayInput) -> Tray {
             menu
         }
     };
+    // #EDE-340: the screen permissions in force, each with Stop.
+    let screens: Vec<TrayScreen> = input
+        .screens
+        .iter()
+        .map(|s| {
+            let until = s.until.as_deref().filter(|t| !t.is_empty());
+            let subtitle = until.map_or_else(|| copy("screenAllowed"), |time| copy("screenUntil").replace("{time}", time));
+            TrayScreen { session: s.session.clone(), title: s.label.clone(), subtitle, stop: TrayAction { value: "takeBack".into(), ..tray_action("stop") } }
+        })
+        .collect();
+    if !screens.is_empty() && !menu.is_empty() {
+        menu.push(serde_json::json!({"kind": "separator"}));
+    }
+    for s in &screens {
+        menu.push(serde_json::json!({"label": s.stop.label, "value": format!("takeBack:{}", s.session), "icon": s.stop.icon, "destructive": true, "detail": s.title}));
+    }
     // #EDE-272: the parked sessions, each with Allow computer use again.
     let stopped: Vec<TrayStopped> = input
         .stopped
@@ -365,5 +408,5 @@ pub fn cu_tray(input: &TrayInput) -> Tray {
         menu.push(serde_json::json!({"label": s.allow.label, "value": format!("allow:{}", s.session), "icon": s.allow.icon, "detail": s.title}));
     }
     let rows = rows.iter().map(|r| TrayRow { row: r.clone(), selected: selected.as_ref().is_some_and(|s| s.id == r.id) }).collect();
-    Tray { count, shown: count > 0 || !stopped.is_empty(), badge, list: count > 1, rows, selected, menu, stopped }
+    Tray { count, shown: count > 0 || !stopped.is_empty() || !screens.is_empty(), badge, list: count > 1, rows, selected, menu, stopped, screens }
 }
