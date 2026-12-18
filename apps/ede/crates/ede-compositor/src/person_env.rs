@@ -57,6 +57,37 @@ mod tests {
         assert!(!code.contains("set_var"), "the compositor never sets a handed-over variable on itself");
     }
 
+    /// The architect's condition on M1: the compositor never reads a
+    /// handed-over variable. No source file asks for one by name, and the
+    /// handed values reach only the code that builds a child's command.
+    #[test]
+    fn the_compositor_never_reads_a_handed_over_variable() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = vec![src];
+        let mut callers = std::collections::BTreeSet::new();
+        while let Some(path) = files.pop() {
+            if path.is_dir() {
+                files.extend(std::fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+                continue;
+            }
+            if path.extension().is_none_or(|e| e != "rs") || path.ends_with("person_env.rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for call in ["var(\"", "var_os(\""] {
+                for (at, _) in text.match_indices(call) {
+                    let name: String = text[at + call.len()..].chars().take_while(|c| *c != '"').collect();
+                    assert!(!ede_protocol::process::at_secure_strips(&name), "{}: reads {name}", path.display());
+                }
+            }
+            if text.contains("person_env::restored") || text.contains("person_env::base") {
+                callers.insert(path.file_name().unwrap().to_string_lossy().into_owned());
+            }
+        }
+        // Each builds a child's environment (helpers, launches, clients).
+        assert_eq!(callers.into_iter().collect::<Vec<_>>(), ["helpers.rs", "launch.rs", "state.rs"]);
+    }
+
     #[test]
     fn take_is_the_first_thing_main_does() {
         let main = include_str!("main.rs");
