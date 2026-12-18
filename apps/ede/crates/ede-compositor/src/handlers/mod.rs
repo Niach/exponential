@@ -21,6 +21,7 @@ use smithay::{
         output::OutputHandler,
         selection::{
             data_device::{set_data_device_focus, DataDeviceHandler, DataDeviceState, WaylandDndGrabHandler},
+            primary_selection::{set_primary_focus, PrimarySelectionHandler, PrimarySelectionState},
             SelectionHandler, SelectionSource, SelectionTarget,
         },
     },
@@ -47,7 +48,9 @@ impl SeatHandler for Ede {
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let dh = &self.display_handle;
         let client = focused.and_then(|s| dh.get_client(s.id()).ok());
-        set_data_device_focus(dh, seat, client);
+        set_data_device_focus(dh, seat, client.clone());
+        // #EDE-365: the primary selection goes to the same client.
+        set_primary_focus(dh, seat, client);
         // A space's seat: the person's text input and X11 focus stay; the
         // space's own X11 focus follows its keyboard (#EDE-138).
         if let Some(_desk) = crate::spaces::space_of_seat(seat) {
@@ -70,10 +73,17 @@ impl SelectionHandler for Ede {
     /// A Wayland client set (or cleared) the clipboard: the serial moves
     /// and Xwayland's CLIPBOARD follows.
     fn new_selection(&mut self, ty: SelectionTarget, source: Option<SelectionSource>, seat: Seat<Self>) {
-        if ty != SelectionTarget::Clipboard {
+        let mimes = source.map(|s| s.mime_types());
+        // #EDE-365: a primary selection (a text selection) only follows to
+        // its desk's Xwayland (a space's seat its own, never the person's):
+        // no serial, no kept copy, no history.
+        if ty == SelectionTarget::Primary {
+            let desk = crate::spaces::space_of_seat(&seat).unwrap_or(crate::desk::DeskId::PERSON);
+            if self.try_desk(desk).is_some() {
+                self.xwm_selection_of(desk, SelectionTarget::Primary, mimes);
+            }
             return;
         }
-        let mimes = source.map(|s| s.mime_types());
         // #EDE-126: a space's copy is the space's: the person's serial,
         // owner and Xwayland stay (nobody's once its space is gone).
         // #EDE-138: the space's own Xwayland follows it.
@@ -93,12 +103,11 @@ impl SelectionHandler for Ede {
 
     /// A Wayland client reads a compositor-side selection.
     fn send_selection(&mut self, ty: SelectionTarget, mime_type: String, fd: std::os::fd::OwnedFd, seat: Seat<Self>, user_data: &Self::SelectionUserData) {
-        if ty != SelectionTarget::Clipboard {
-            return;
-        }
         let space = crate::spaces::space_of_seat(&seat);
         match user_data {
-            crate::clipboard::Selection::Ours(owned) => self.serve_owned(space.unwrap_or(crate::desk::DeskId::PERSON), owned, &mime_type, fd),
+            // Ours is only ever CLIPBOARD.
+            crate::clipboard::Selection::Ours(owned) if ty == SelectionTarget::Clipboard => self.serve_owned(space.unwrap_or(crate::desk::DeskId::PERSON), owned, &mime_type, fd),
+            crate::clipboard::Selection::Ours(_) => drop(fd),
             // #EDE-138: the seat's desk's own Xwayland holds it (a space's
             // seat a space's, gone with a closed space).
             #[cfg(feature = "xwayland")]
@@ -112,6 +121,12 @@ impl SelectionHandler for Ede {
             #[cfg(not(feature = "xwayland"))]
             crate::clipboard::Selection::X11 => drop(fd),
         }
+    }
+}
+
+impl PrimarySelectionHandler for Ede {
+    fn primary_selection_state(&mut self) -> &mut PrimarySelectionState {
+        &mut self.primary_selection_state
     }
 }
 
