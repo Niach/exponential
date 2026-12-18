@@ -522,6 +522,8 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
         // #EDE-162: a space's capture never runs between a vblank and the
         // person's frame: only after the outputs of this turn were drawn.
         state.spaces_after_frames();
+        // #EDE-315: every desk's new selection, to the clipboard manager.
+        state.clipboard_announce();
         let _ = state.display_handle.flush_clients();
     })?;
     match state.fatal.take() {

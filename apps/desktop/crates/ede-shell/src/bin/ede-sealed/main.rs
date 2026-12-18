@@ -862,7 +862,8 @@ fn screen_run() {
 }
 
 /// A press prompt of `doc` (consent's layout): its answer on `socket`, the
-/// exit code 0 (allow) or 1.
+/// exit code 0 (allow), [`ede_protocol::prompt::EXIT_DECLINED`] (the
+/// person's no) or 1 (no answer).
 fn ask_press(doc: &'static str, mut socket: std::os::unix::net::UnixStream, title: String, body: String, warning: String) {
     let question = ede_protocol::prompt::Consent::new(title, body);
     run_app(move |cx| {
@@ -890,7 +891,11 @@ fn ask_press(doc: &'static str, mut socket: std::os::unix::net::UnixStream, titl
                                 continue;
                             }
                             let written = ede_protocol::prompt::answer(&mut socket, answer.as_bytes());
-                            secret::leave(if written.is_ok() && answer == "allow" { 0 } else { 1 });
+                            secret::leave(match (written.is_ok(), answer) {
+                                (true, "allow") => 0,
+                                (true, _) => ede_protocol::prompt::EXIT_DECLINED,
+                                (false, _) => 1,
+                            });
                         }
                     }
                 }
@@ -976,7 +981,11 @@ fn share() {
                                 let lines = share_answer(&args, &picks);
                                 let shared = args["answer"].as_str() == Some("share");
                                 let written = ede_protocol::prompt::answer(&mut socket, lines.join("\n").as_bytes());
-                                secret::leave(if written.is_ok() && shared { 0 } else { 1 });
+                                secret::leave(match (written.is_ok(), shared) {
+                                    (true, true) => 0,
+                                    (true, false) => ede_protocol::prompt::EXIT_DECLINED,
+                                    (false, _) => 1,
+                                });
                             }
                             _ => {}
                         },

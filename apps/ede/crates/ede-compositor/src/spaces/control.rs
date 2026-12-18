@@ -8,7 +8,9 @@
 //! switch away from the agent lets go of what it had down (L-01/L-02).
 //!
 //! [`SpaceControl::Person`] names a rect of one of the shell's layer
-//! surfaces (the pinned view). The person's pointer over the space's
+//! surfaces (the pinned view), or (#EDE-352) of the shell's space view
+//! window ([`ede_protocol::SPACE_VIEW_APP_ID`]) for the namespace
+//! [`ede_protocol::SPACE_VIEW_NAMESPACE`], wherever it was moved. The person's pointer over the space's
 //! picture in that rect (fit = contain, the letterbox does nothing) drives
 //! the space's pointer through the `*_on` twins; their own cursor keeps
 //! showing and the layer under it sees nothing. What the pointer is over
@@ -24,12 +26,13 @@
 use ede_protocol::{ErrorCode, Failure, SessionId, SpaceControl, SpaceId, SpaceViewRect};
 use smithay::{
     backend::input::{ButtonState, KeyState},
-    desktop::{layer_map_for_output, WindowSurfaceType},
+    desktop::{layer_map_for_output, Window, WindowSurfaceType},
     input::{
         keyboard::Keycode,
         pointer::{AxisFrame, CursorImageStatus, MotionEvent},
     },
     utils::{Logical, Point, SERIAL_COUNTER},
+    wayland::seat::WaylandFocus,
 };
 
 use crate::{desk::DeskId, state::Ede};
@@ -169,13 +172,20 @@ impl Ede {
         let output_geo = self.desk.space.output_geometry(output)?;
         let map = layer_map_for_output(output);
         // The layer's own surface (or a subsurface of it), never a popup over it.
-        let layer = map.layer_for_surface(&surface, WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE)?;
-        if !crate::sealed::layer_origin(layer).shell {
-            return None;
-        }
-        let at = map.layer_geometry(layer)?.loc + output_geo.loc;
-        let namespace = layer.namespace().to_string();
-        drop(map);
+        let (at, namespace) = match map.layer_for_surface(&surface, WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE) {
+            Some(layer) => {
+                if !crate::sealed::layer_origin(layer).shell {
+                    return None;
+                }
+                (map.layer_geometry(layer)?.loc + output_geo.loc, layer.namespace().to_string())
+            }
+            // #EDE-352: the shell's space view window (its own surface).
+            None => {
+                drop(map);
+                let window = self.window_for_surface(&surface).filter(|w| w.wl_surface().is_some_and(|s| *s == surface) && self.is_space_view_window(w))?;
+                (self.space_view_window_origin(&window)?, ede_protocol::SPACE_VIEW_NAMESPACE.to_string())
+            }
+        };
         self.spaces.iter().filter(|s| s.control == SpaceControl::Person).find_map(|s| {
             let view = s.view.as_ref().filter(|v| v.namespace == namespace)?;
             let rect = ((at.x + view.x) as f64, (at.y + view.y) as f64, view.width as f64, view.height as f64);
@@ -191,13 +201,42 @@ impl Ede {
         let space = self.spaces.get(desk).filter(|s| s.control == SpaceControl::Person)?;
         let view = space.view.as_ref()?;
         let size = space.output.current_mode().map(|m| (m.size.w, m.size.h))?;
-        self.desk.space.outputs().find_map(|output| {
+        let layer = self.desk.space.outputs().find_map(|output| {
             let output_geo = self.desk.space.output_geometry(output)?;
             let map = layer_map_for_output(output);
             let layer = map.layers().find(|l| l.namespace() == view.namespace && crate::sealed::layer_origin(l).shell)?;
-            let at = map.layer_geometry(layer)?.loc + output_geo.loc;
-            Some((((at.x + view.x) as f64, (at.y + view.y) as f64, view.width as f64, view.height as f64), size))
-        })
+            Some(map.layer_geometry(layer)?.loc + output_geo.loc)
+        });
+        // #EDE-352: or the shell's space view window.
+        let at = layer.or_else(|| {
+            (view.namespace == ede_protocol::SPACE_VIEW_NAMESPACE).then(|| self.desk.space.elements().find(|w| self.is_space_view_window(w)).and_then(|w| self.space_view_window_origin(w))).flatten()
+        })?;
+        Some((((at.x + view.x) as f64, (at.y + view.y) as f64, view.width as f64, view.height as f64), size))
+    }
+
+    /// #EDE-352: the shell's pinned view of a space as a normal window: its
+    /// app id [`ede_protocol::SPACE_VIEW_APP_ID`] from the shell's own
+    /// process (another client naming it is no view: never black in
+    /// captures, never a way into a space).
+    pub(crate) fn is_space_view_window(&self, window: &Window) -> bool {
+        use smithay::reexports::wayland_server::Resource;
+        let Some(toplevel) = window.toplevel() else { return false };
+        let app_id = smithay::wayland::compositor::with_states(toplevel.wl_surface(), |s| {
+            s.data_map.get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>().and_then(|d| d.lock().unwrap().app_id.clone())
+        });
+        app_id.as_deref() == Some(ede_protocol::SPACE_VIEW_APP_ID) && self.display_handle.get_client(toplevel.wl_surface().id()).is_ok_and(|c| crate::sealed::is_shell(self, &c))
+    }
+
+    /// Where a mapped window's own surface starts, in global logical px.
+    fn space_view_window_origin(&self, window: &Window) -> Option<Point<i32, Logical>> {
+        Some(self.desk.space.element_location(window)? - window.geometry().loc)
+    }
+
+    /// #EDE-352: is the shell's space view window full screen? Escape
+    /// leaves it, unless the person's keys go into the space they took over
+    /// through it (then the space gets Escape).
+    pub fn space_view_fullscreen_escapes(&self) -> bool {
+        self.space_keyed().is_none() && self.desk.space.outputs().any(|o| self.fullscreen_on(o).is_some_and(|w| self.is_space_view_window(&w)))
     }
 
     /// The person's pointer moved to `pos` (on the outputs): `true` = it

@@ -153,9 +153,10 @@ impl Ede {
         self.desk_locked(desk) || self.desk(desk).seat.get_keyboard().and_then(|k| k.current_focus()).is_some_and(|s| self.is_protected_surface(&s))
     }
 
-    /// May `window` be lent to another seat (an agent's space)?
+    /// May `window` be lent to another seat (an agent's space)? #EDE-352:
+    /// never the shell's space view window (a space's pixels).
     pub fn may_lend(&self, window: &Window) -> bool {
-        !self.is_locked() && !self.is_protected_window(window)
+        !self.is_locked() && !self.is_protected_window(window) && !self.is_space_view_window(window)
     }
 
     /// May a capture show `window`? (Protected ones are drawn black.)

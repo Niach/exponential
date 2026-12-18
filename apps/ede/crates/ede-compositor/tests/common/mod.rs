@@ -138,6 +138,8 @@ pub struct Client {
     /// answered (a hung client: its fd is kept open in `held`).
     pub source_data: Vec<(String, Vec<u8>)>,
     pub held: Vec<std::os::fd::OwnedFd>,
+    /// #EDE-315: every type the compositor asked this client's source for.
+    pub sent: Vec<String>,
     pub source_cancelled: bool,
     /// #EDE-365: the primary selection's manager, its offers, the offer it
     /// names now, and what our own primary source serves.
@@ -980,7 +982,10 @@ impl Dispatch<wl_data_offer::WlDataOffer, ()> for Client {
 impl Dispatch<wl_data_source::WlDataSource, ()> for Client {
     fn event(state: &mut Self, _: &wl_data_source::WlDataSource, event: wl_data_source::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         match event {
-            wl_data_source::Event::Send { mime_type, fd } => match state.source_data.iter().find(|(m, _)| *m == mime_type) {
+            wl_data_source::Event::Send { mime_type, fd } => match {
+                state.sent.push(mime_type.clone());
+                state.source_data.iter().find(|(m, _)| *m == mime_type)
+            } {
                 Some((_, data)) => {
                     let _ = std::fs::File::from(fd).write_all(data);
                 }
