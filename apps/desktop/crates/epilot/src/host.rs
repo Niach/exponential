@@ -711,9 +711,8 @@ struct ScreenRun {
 /// listening generation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ear {
-    /// The permission did not hold when the turn was classified: no
-    /// generation yet (the desktop named none with its refusal, or could
-    /// not be asked); the first check that allows names it.
+    /// The desktop could not be asked when the turn was classified: no
+    /// generation yet; the first check that allows names it.
     Unset,
     /// The generation at the turn's first check: any other one, or "not
     /// listening", ends the turn's use of the screen for good.
@@ -1146,7 +1145,14 @@ impl Hosts {
             // turn runs. The generation the refusal names is the turn's all
             // the same, so a Mute and unmute before that is not missed.
             Ok(screen_run::Heard::Refused(_, Some(generation))) => Ear::Since(generation),
-            Ok(screen_run::Heard::Refused(_, None)) | Err(_) => Ear::Unset,
+            // A refusal that names no generation: nobody listens (the
+            // desktop names one with every refusal while somebody does).
+            // Muted AND the permission off: switching both on while the
+            // turn runs must not give it the screen.
+            Ok(screen_run::Heard::Refused(_, None)) => Ear::Over,
+            // The desktop could not be asked: the first check that allows
+            // names the generation.
+            Err(_) => Ear::Unset,
         };
         self.heard.lock().unwrap().entry(session_id.to_string()).or_insert(ear);
     }
@@ -2841,6 +2847,7 @@ mod tests {
                 // The NEXT turn is its own.
                 hosts.turn_ended(&session);
                 fake.unsaid.store(false, Ordering::SeqCst);
+                fake.permit(Permission::VoiceScreenRead, Verdict::Allowed);
                 crate::prompt_row(&session, "next", Some("voice"), true);
                 hosts.turn_started(&session);
                 hosts.turn_prompt_of(&session, Opener::Own, Some("next"));
@@ -2875,6 +2882,11 @@ mod tests {
         crate::prompt_row("ear-a", "said", Some("voice"), true);
         hosts.turn_started("ear-a");
         hosts.turn_prompt_of("ear-a", Opener::Own, Some("said"));
+        // Classified, and the desktop asked once about listening: a bare
+        // check, nothing registered. A spoken turn that calls no screen
+        // tool registers nothing, so the desktop has no read to show.
+        assert_eq!(fake.registered.lock().unwrap().len(), 1, "only the typed turn's");
+        assert_eq!(fake.checked.lock().unwrap().iter().filter(|(_, _, permission)| *permission == Permission::VoiceScreenRead).count(), 1);
         assert!(hosts.person_gate("ear-a", "screenshot").is_none() && hosts.person_gate("ear-a", "left_click").is_none());
         assert_eq!(*fake.spoken.lock().unwrap(), [false, true, true]);
         assert_eq!(permissions(&fake)[1..], [Permission::VoiceScreenRead, Permission::ComputerUse]);
