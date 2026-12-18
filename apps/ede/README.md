@@ -1698,7 +1698,10 @@ nothing, and the person withdraws it in Settings.
   including one this chat wrote to, can still use the screen until you stop
   it too." `screen_run_holds` answers per chat (a computer-use registration
   counts for its process on any connection); the capturer fails closed
-  while any root holds that permission, and under Agent space only.
+  while any root holds that permission, and under Agent space only. The
+  one way back is the tray's sealed "Allow again" element (#EDE-340, not
+  built yet), which releases the root's holds; until it lands only a
+  logout clears them.
 
 Exposure, as the person reads it: "Until the system-owned daemon (C), a
 program running as you can make the daemon work for an account or server it
@@ -1765,7 +1768,7 @@ itself, never from the app's word (`screen_use_verdict`, one chain in
 | `unstated` | this connection has not said whether the Work screen is Agent space only (`set_space_only`): a restart never reads as "off" |
 | `space_only` | the app said its Work screen is Agent space only (`set_space_only {on: true}`) |
 | `not_listening` | a voice registration, or one made for a spoken or ARC turn (`spoken`), while a declared hearing app is not listening (Voice listening, below) |
-| `taken_back` | the person took the screen back (Escape during a hold, the tray's Stop on any row) from the session's tree: its pinned root, every session pinned to it and the session itself. No timer undoes it; it is a hold on that root in the grants service for the login (every permission), so it outlives a compositor restart. The way back is the person's "Allow again" (`screen_allow_again {root}`, a sealed prompt from the shell) |
+| `taken_back` | the person took the screen back (Escape during a hold, the tray's Stop on any row) from the session's tree: its pinned root, every session pinned to it and the session itself. No timer undoes it; it is a hold on that root in the grants service for the login (every permission), so it outlives a compositor restart. The one way back is the tray's sealed "Allow again" element (#EDE-340, not built yet; its press calls the compositor's `screen_allow_again(root)`, no op reaches it); until it lands, only a logout clears the login's holds |
 
 Else `{allowed: true}`. A run registered under `computerUse` sees and
 controls the person's desk; one under `voiceScreenRead` (a spoken turn or a

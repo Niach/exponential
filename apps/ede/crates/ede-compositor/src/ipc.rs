@@ -1356,26 +1356,6 @@ impl Ede {
                 self.consent_ask_next();
                 Ok(None)
             }
-            // #EDE-327 (piece B): "Allow again" after a Stop, sealed.
-            Request::ScreenAllowAgain { root } => {
-                if principal != Principal::Root || grant.session_id.as_str() != ROOT_SESSION || !self.ipc_is_shell(id) {
-                    return Err(fail(ErrorCode::Forbidden, "the screen permission is the person's, in the shell's Settings"));
-                }
-                ede_grants::Root::new(root.as_str()).map_err(|_| fail(ErrorCode::Invalid, "not a root"))?;
-                let asking = crate::consent::Asking {
-                    key: Key::AllowAgain(root.as_str().to_string()),
-                    title: "Allow this chat to use your screen again?".into(),
-                    body: "You stopped it. It can see and control your screen again until you stop it.".into(),
-                    grants: Principal::ComputerUse,
-                    file: None,
-                    hash: None,
-                    unsigned: false,
-                    app: None,
-                };
-                self.ipc.consent.waiting.push_back(Waiter { conn: id, call: call_id, pid: 0, start: 0, asking });
-                self.consent_ask_next();
-                Ok(None)
-            }
             // Only a space grant has a space to make or to launch into.
             Request::CreateSpace { .. } | Request::Launch { .. } | Request::SpaceBusy | Request::SpaceAccessibility => Err(fail(ErrorCode::Forbidden, "a space grant only")),
             // #EDE-127: the polkit agent asks before it shows the person a prompt.
@@ -1637,10 +1617,13 @@ impl Ede {
 
     /// #EDE-327 (piece B): the person allowed the chat with root `root`
     /// again after a Stop: its holds released, its tree no longer taken
-    /// back.
+    /// back. The one way back is the tray's sealed "Allow again" element
+    /// (e17b299a, #EDE-340), whose press on the real seat calls this; no op
+    /// reaches it. Until that lands, a logout clears the login's holds.
     pub fn screen_allow_again(&mut self, root: &str) {
         let Ok(held) = ede_grants::Root::new(root) else { return };
         self.ipc.consent.allow_again(&held);
+        self.grants_flush();
         let Ok(root) = SessionId::new(root) else { return };
         let tree: Vec<SessionId> = self.screen_run.roots.iter().filter(|(_, r)| **r == root).map(|(s, _)| s.clone()).collect();
         self.screen_run.taken_back.remove(&root);
@@ -1806,7 +1789,7 @@ impl Ede {
             // #EDE-272: the park is the person's say too; reading it is not.
             Request::ParkSession { session, parked } => session.is_some() || parked.is_some(),
             // #EDE-327: its own permission is the person's say.
-            Request::ScreenPermission { .. } | Request::ScreenPermissionSwitch { .. } | Request::ScreenAllowAgain { .. } => true,
+            Request::ScreenPermission { .. } | Request::ScreenPermissionSwitch { .. } => true,
             Request::Input { bindings, person, .. } => *bindings || *person,
             _ => false,
         };
@@ -2165,15 +2148,11 @@ impl Ede {
         let waiting = std::mem::take(&mut self.ipc.consent.waiting);
         let (mine, rest): (Vec<Waiter>, Vec<Waiter>) = waiting.into_iter().partition(|w| w.asking.key == key);
         self.ipc.consent.waiting = rest.into();
-        // #EDE-327 (piece B): Settings' switch and "Allow again" let no
-        // process in: the answer is the service's, the reply the switch's.
-        if matches!(key, Key::Switch(..) | Key::AllowAgain(_)) {
+        // #EDE-327 (piece B): Settings' switch lets no process in: the
+        // answer is the service's, the reply the switch's.
+        if let Key::Switch(_, permission) = &key {
             if let Some(first) = mine.first() {
-                match &key {
-                    Key::Switch(_, permission) => self.ipc.consent.switch_answered(&first.asking, *permission, allowed),
-                    Key::AllowAgain(root) if allowed => self.screen_allow_again(root),
-                    _ => {}
-                }
+                self.ipc.consent.switch_answered(&first.asking, *permission, allowed);
             }
             self.grants_flush();
             tracing::info!(allowed, "the person answered Settings' screen permission prompt");

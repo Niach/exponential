@@ -1886,9 +1886,8 @@ fn an_allowed_developer_build_holds_computer_use() {
 /// #EDE-327 (piece B): Settings' switch for an app's permission. On raises
 /// the sealed consent, named by the host and account the app was asked
 /// under; only the person's Allow there grants it, kept by the grants
-/// service; a no leaves it as it was. Off withdraws at once. "Allow again"
-/// after a Stop is sealed too and releases that chat's holds. Without a
-/// grants service nothing is switched on.
+/// service; a no leaves it as it was. Off withdraws at once. Without a grants
+/// service nothing is switched on.
 #[test]
 fn settings_switches_an_apps_permission_through_the_sealed_prompt() {
     use ede_compositor::consent::Permission;
@@ -1939,22 +1938,4 @@ fn settings_switches_an_apps_permission_through_the_sealed_prompt() {
     assert_eq!(state(&h, Permission::ComputerUse), Some(State::Withdrawn));
     assert!(asks.try_recv().is_err(), "a switch off asks nothing");
     assert_eq!(code(h.ipc().screen_permission_switch("evil", Permission::ComputerUse, false)), Some(ErrorCode::Invalid), "an app id only");
-    // "Allow again" after a Stop on one chat.
-    let chat = SessionId::new("chat-a").unwrap();
-    let root = ede_grants::Root::new("chat-a").unwrap();
-    h.with({
-        let chat = chat.clone();
-        move |ede| ede.screen_run_taken_back(&chat, "the tray's Stop")
-    });
-    let held = |h: &Harness| {
-        let root = ede_grants::Root::new("chat-a").unwrap();
-        h.with(move |ede| ede.ipc.consent.grants.held(&root, Permission::ComputerUse))
-    };
-    assert!(held(&h));
-    let mut shell = h.ipc();
-    let again = std::thread::spawn(move || shell.screen_allow_again(&chat));
-    let ask = asks.recv_timeout(Duration::from_secs(10)).expect("the sealed consent");
-    ask.answer.send(true).unwrap();
-    assert!(again.join().unwrap().unwrap().allowed);
-    assert!(!held(&h), "released: {root:?}");
 }

@@ -296,8 +296,6 @@ pub enum Key {
     /// ([`Gate::switch_asking`]): the answer is the grants service's, for
     /// the app's lifetime; no process is let in by it.
     Switch(String, Permission),
-    /// #EDE-327 (piece B): "Allow again" for the chat with this root.
-    AllowAgain(String),
 }
 
 /// #EDE-327: what a process of the app's or the CLI's name is, examined
