@@ -88,6 +88,30 @@ mod tests {
         assert_eq!(callers.into_iter().collect::<Vec<_>>(), ["helpers.rs", "launch.rs", "state.rs"]);
     }
 
+    /// #EDE-327 (the reader's item 5): the grants service trusts a code
+    /// mapping that is "recorded, or a root file now"; that holds only if
+    /// the compositor itself loads no code by a name from its config or
+    /// environment (the GPU and Vulkan loaders' fixed names in its
+    /// dependencies aside).
+    #[test]
+    fn the_compositor_loads_no_code_by_name() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = vec![src];
+        while let Some(path) = files.pop() {
+            if path.is_dir() {
+                files.extend(std::fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+                continue;
+            }
+            if path.extension().is_none_or(|e| e != "rs") || path.ends_with("person_env.rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for word in ["dlopen", "libloading", "Library::new", "dlmopen"] {
+                assert!(!text.contains(word), "{}: {word}", path.display());
+            }
+        }
+    }
+
     #[test]
     fn take_is_the_first_thing_main_does() {
         let main = include_str!("main.rs");

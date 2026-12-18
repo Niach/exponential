@@ -49,6 +49,12 @@ pub enum Answer {
 }
 
 impl Request {
+    /// The granting direction: `grant`, `deny` (the person's stored
+    /// answer) and `release_hold` ("Allow again").
+    pub fn grants(&self) -> bool {
+        matches!(self, Request::Grant { .. } | Request::Deny { .. } | Request::ReleaseHold { .. })
+    }
+
     pub fn parse(line: &str) -> Result<Request, String> {
         if line.len() > MAX_LINE {
             return Err("the request is too long".into());

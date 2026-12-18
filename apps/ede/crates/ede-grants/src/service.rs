@@ -30,6 +30,13 @@ impl Service {
     pub fn answer(&self, socket: BorrowedFd<'_>, read: impl FnOnce() -> Result<String, String>) -> Result<Option<Answer>, String> {
         let peer = self.checker.check(socket)?;
         let request = Request::parse(&read()?)?;
+        // The granting direction (the reader's strict tier): grant, deny and
+        // release_hold also need DRM master and an active seat0 login.
+        // withdraw, hold and the reads never do: they work while locked,
+        // switched away or mid-upgrade.
+        if request.grants() {
+            self.checker.strict(socket, &peer)?;
+        }
         self.handle(&peer, request)
     }
 
@@ -70,6 +77,9 @@ pub(crate) struct StandIn(pub Option<Peer>);
 impl Checker for StandIn {
     fn check(&self, _: BorrowedFd<'_>) -> Result<Peer, String> {
         self.0.clone().ok_or_else(|| "not the compositor".into())
+    }
+    fn strict(&self, _: BorrowedFd<'_>, _: &Peer) -> Result<(), String> {
+        Ok(())
     }
 }
 
@@ -124,6 +134,32 @@ mod tests {
             assert_eq!(s.answer(a.as_fd(), || Ok(line.to_string())), Err("not the compositor".into()), "{line}");
         }
         assert_eq!(std::fs::read_dir(&s.store).unwrap().count(), 0, "nothing written");
+    }
+
+    /// The compositor is locked away or switched off the seat: no DRM
+    /// master, no active login.
+    struct Away;
+    impl Checker for Away {
+        fn check(&self, _: BorrowedFd<'_>) -> Result<Peer, String> {
+            Ok(compositor().unwrap())
+        }
+        fn strict(&self, _: BorrowedFd<'_>, _: &Peer) -> Result<(), String> {
+            Err("its login is not active".into())
+        }
+    }
+
+    #[test]
+    fn a_withdraw_and_a_stop_work_while_away_a_grant_does_not() {
+        let dir = Dir::new();
+        let s = Service { checker: Box::new(Away), ..service(&dir, None) };
+        let (a, _b) = std::os::unix::net::UnixStream::pair().unwrap();
+        let fd = a.as_fd();
+        for line in [r#"{"op":"withdraw","app":"exponential-cli","permission":"computerUse"}"#, r#"{"op":"hold","scope":{"app":"exponential-cli"},"permission":"computerUse"}"#, r#"{"op":"entries"}"#, r#"{"op":"holds"}"#] {
+            assert!(s.answer(fd, || Ok(line.to_string())).is_ok(), "{line}");
+        }
+        for line in [r#"{"op":"grant","app":"sha256:0000000000000000000000000000000000000000000000000000000000000000","permission":"computerUse"}"#, r#"{"op":"deny","app":"exponential-app","permission":"computerUse"}"#, r#"{"op":"release_hold","scope":{"app":"exponential-cli"},"permission":"computerUse"}"#] {
+            assert_eq!(s.answer(fd, || Ok(line.to_string())), Err("its login is not active".into()), "{line}");
+        }
     }
 
     #[test]

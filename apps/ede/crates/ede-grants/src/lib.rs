@@ -37,6 +37,14 @@ use serde::{Deserialize, Serialize};
 pub const STORE_DIR: &str = "/var/lib/exponential-desktop/grants";
 /// Where the holds live (`RuntimeDirectory=exponential-grants`, preserved).
 pub const HOLDS_DIR: &str = "/run/exponential-grants/holds";
+/// The per-login records of the checked compositor (root's, 0700; never a
+/// grant by itself: "this process is the one we checked").
+pub const TRUSTED_DIR: &str = "/run/exponential-grants/trusted";
+/// The installed eDE release (the package's), read at a full check.
+pub const RELEASE_FILE: &str = "/usr/lib/exponential-desktop/version";
+/// Optional: a release that fixes the gate itself raises this; a compositor
+/// checked under an older release grants nothing new until the next login.
+pub const MIN_FOR_GRANTS_FILE: &str = "/usr/lib/exponential-desktop/min-version-for-grants";
 /// The service's socket (`exponential-grants.socket`).
 pub const SOCKET: &str = "/run/exponential-grants.sock";
 /// The one program whose requests count.

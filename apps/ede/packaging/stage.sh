@@ -100,4 +100,7 @@ install -Dm644 "$here/polkit/at.exponential.desktop.screen-permission.policy" "$
 install -dm755 "$stage/var/lib/exponential-desktop/screen"
 install -Dm644 "$ede/../../LICENSE" "$stage/usr/share/licenses/exponential-desktop/LICENSE"
 sed -n 's/^version = "\(.*\)"/\1/p' "$ede/Cargo.toml" | head -1 > "$stage/.version"
+# #EDE-327: the release the grants service records at a compositor's full
+# check (min-version-for-grants beside it, when a release raises it).
+install -Dm644 "$stage/.version" "$stage/usr/lib/exponential-desktop/version"
 echo "$stage"

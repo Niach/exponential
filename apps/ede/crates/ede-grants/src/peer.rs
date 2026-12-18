@@ -51,13 +51,18 @@ const DRM_IOCTL_AUTH_MAGIC: libc::c_ulong = 0x4004_6411;
 pub struct Peer {
     pub pid: u32,
     pub uid: u32,
-    /// Its logind session id.
+    /// Its logind session id (from its cgroup, cross-checked with logind).
     pub login: String,
 }
 
-/// The check every request passes first.
+/// The check every request passes first ([`Checker::check`]), and the one
+/// the granting verbs pass on top ([`Checker::strict`]).
 pub trait Checker: Send + Sync {
+    /// The full check once per login, then the re-check of that process.
     fn check(&self, socket: BorrowedFd<'_>) -> Result<Peer, String>;
+    /// `grant`, `deny`, `release_hold`: still DRM master, the login active
+    /// on seat0, and its release not below [`crate::MIN_FOR_GRANTS_FILE`].
+    fn strict(&self, socket: BorrowedFd<'_>, peer: &Peer) -> Result<(), String>;
 }
 
 /// The real one.
@@ -67,23 +72,57 @@ impl Checker for System {
     fn check(&self, socket: BorrowedFd<'_>) -> Result<Peer, String> {
         compositor(socket)
     }
+    fn strict(&self, socket: BorrowedFd<'_>, peer: &Peer) -> Result<(), String> {
+        let pidfd = peer_pidfd(socket)?;
+        strict_at(&pidfd, peer, Path::new(crate::TRUSTED_DIR), 0, Path::new(crate::MIN_FOR_GRANTS_FILE))
+    }
 }
 
-/// The whole check of the process at the other end of `socket`.
+/// The plain reason when the compositor was replaced by an upgrade before
+/// it was ever checked in this login.
+pub const LOG_IN_AGAIN: &str = "Exponential Desktop was updated before this login's screen permissions could be checked: log out and in again";
+
+/// The record of the compositor checked in full in one login: root's,
+/// `TRUSTED_DIR/<uid>/<login>`, written only after a full check, gone with
+/// the login. Never a grant by itself: it only says "this process is the
+/// one we checked", so an upgrade (its files deleted, still mapped) keeps
+/// it trusted and a crash's restart is checked against its parent.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Record {
+    pub version: u32,
+    pub uid: u32,
+    pub login: String,
+    pub boot_id: String,
+    pub pid: u32,
+    pub start: u64,
+    /// The executable's (st_dev, st_ino).
+    pub exe: (u64, u64),
+    /// Every executable mapping's (maps device, inode).
+    pub maps: Vec<(String, u64)>,
+    pub parent_pid: u32,
+    pub parent_start: u64,
+    pub parent_exe: (u64, u64),
+    pub parent_maps: Vec<(String, u64)>,
+    /// The installed release at the full check ([`crate::RELEASE_FILE`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release: Option<String>,
+}
+
+/// The check of the process at the other end of `socket`.
 pub fn compositor(socket: BorrowedFd<'_>) -> Result<Peer, String> {
     let pidfd = peer_pidfd(socket)?;
     let uid = peer_uid(socket)?;
-    checked(&pidfd, uid)
+    checked(&pidfd, uid, Path::new(crate::TRUSTED_DIR), 0)
 }
 
-/// The check of the process `pidfd` names, running as `uid`.
-fn checked(pidfd: &OwnedFd, uid: u32) -> Result<Peer, String> {
+/// The process `pidfd` names, running as `uid`: re-checked when `trusted`
+/// holds its login's record of this very process, else checked in full
+/// (and recorded).
+fn checked(pidfd: &OwnedFd, uid: u32, trusted: &Path, owner: u32) -> Result<Peer, String> {
     let pid = pidfd_pid(pidfd)?;
+    let start = start_time(pid)?;
     let proc = format!("/proc/{pid}");
-    let exe = std::fs::read_link(format!("{proc}/exe")).map_err(|e| format!("its executable: {e}"))?;
-    if exe != Path::new(crate::COMPOSITOR) {
-        return Err(format!("{} is not the compositor", exe.display()));
-    }
     let status = std::fs::read_to_string(format!("{proc}/status")).map_err(|e| e.to_string())?;
     if !all_ids(&status, "Uid:", uid) || !all_ids(&status, "Gid:", gid_of(&status).unwrap_or(u32::MAX)) {
         return Err("it changed its ids".into());
@@ -98,35 +137,204 @@ fn checked(pidfd: &OwnedFd, uid: u32) -> Result<Peer, String> {
     if !clean_environ(&std::fs::read(format!("{proc}/environ")).map_err(|e| format!("its environment: {e}"))?) {
         return Err("it was started with LD_ variables".into());
     }
-    maps_roots(&std::fs::read_to_string(format!("{proc}/maps")).map_err(|e| format!("its maps: {e}"))?, root_file)?;
+    // The login, from its cgroup, every time; the record is named by it.
+    let login = login_of(&std::fs::read_to_string(format!("{proc}/cgroup")).unwrap_or_default()).ok_or("it is in no login session")?;
+    let session = std::fs::read_to_string(format!("/run/systemd/sessions/{login}")).map_err(|e| format!("its login: {e}"))?;
+    let boot = boot_id()?;
+    let record = read_record(trusted, owner, uid, &login, &boot);
     let parent = ppid(pid)?;
-    if std::fs::read_link(format!("/proc/{parent}/exe")).ok().as_deref() != Some(Path::new(SESSION)) {
-        return Err("it was not started by exponential-session".into());
-    }
-    // The reader's SHOULD: exponential-session is not AT_SECURE, and it
-    // chooses the compositor's argv, descriptors and environment. A
-    // preload (`~/.profile`) or code from a place others may write in it
-    // refuses every grant; the person is told why in plain words.
+    let maps = std::fs::read_to_string(format!("{proc}/maps")).map_err(|e| format!("its maps: {e}"))?;
+    let parent_maps = std::fs::read_to_string(format!("/proc/{parent}/maps")).map_err(|e| format!("its session's maps: {e}"))?;
     if !no_preload(&std::fs::read(format!("/proc/{parent}/environ")).map_err(|e| format!("its session's environment: {e}"))?) {
         return Err(PRELOADED.into());
     }
-    maps_roots(&std::fs::read_to_string(format!("/proc/{parent}/maps")).map_err(|e| format!("its session's maps: {e}"))?, root_file)
-        .map_err(|why| format!("your session loads code from a place your programs can change ({}), so screen permissions cannot be kept safe: remove that from your login files and log in again", why.trim_start_matches("it maps ")))?;
-    let login = login_of(&std::fs::read_to_string(format!("{proc}/cgroup")).unwrap_or_default()).ok_or("it is in no login session")?;
-    let session = std::fs::read_to_string(format!("/run/systemd/sessions/{login}")).map_err(|e| format!("its login: {e}"))?;
-    let leader = leader_of(&session).ok_or("its login names no leader")?;
-    session_ok(&session, uid, leader)?;
-    led_by(parent, leader, uid)?;
-    drm_master(pidfd, pid)?;
-    // Everything above was the process the pidfd names, still running.
-    // Safety: our pidfd; signal 0 only checks.
-    if unsafe { libc::syscall(libc::SYS_pidfd_send_signal, pidfd.as_raw_fd(), 0, std::ptr::null::<libc::siginfo_t>(), 0) } != 0 {
-        return Err("it ended while it was checked".into());
+    let foreign = |why: String| format!("your session loads code from a place your programs can change ({}), so screen permissions cannot be kept safe: remove that from your login files and log in again", why.trim_start_matches("it maps "));
+    match record.as_ref().filter(|r| r.pid == pid && r.start == start) {
+        Some(r) => {
+            // The re-check: the process the full check recorded, by what
+            // an upgrade cannot change (its inodes stay while mapped).
+            session_base(&session, uid)?;
+            if exe_id(pid)? != r.exe {
+                return Err("its executable is not the one checked".into());
+            }
+            exec_maps(&maps, Some(&r.maps), root_file)?;
+            if parent != r.parent_pid || start_time(parent)? != r.parent_start || exe_id(parent)? != r.parent_exe {
+                return Err("its session is not the one checked".into());
+            }
+            exec_maps(&parent_maps, Some(&r.parent_maps), root_file).map_err(foreign)?;
+        }
+        None => {
+            // The full check: once per login (and at each new compositor).
+            let exe = std::fs::read_link(format!("{proc}/exe")).map_err(|e| format!("its executable: {e}"))?;
+            if exe != Path::new(crate::COMPOSITOR) {
+                if exe.to_str().is_some_and(|e| e == format!("{} (deleted)", crate::COMPOSITOR)) {
+                    return Err(LOG_IN_AGAIN.into());
+                }
+                return Err(format!("{} is not the compositor", exe.display()));
+            }
+            let maps_set = exec_maps(&maps, None, root_file)?;
+            let parent_exe = std::fs::read_link(format!("/proc/{parent}/exe")).map_err(|_| "its starter cannot be read".to_string())?;
+            let parent_start = start_time(parent)?;
+            let parent_set = if parent_exe == Path::new(SESSION) {
+                exec_maps(&parent_maps, None, root_file).map_err(foreign)?
+            } else if parent_exe.to_str().is_some_and(|e| e == format!("{SESSION} (deleted)")) {
+                // A crash's restart after an upgrade: the old session starts
+                // the new compositor; the session is the one this login
+                // recorded (reader's item 2).
+                match record.as_ref().filter(|r| r.parent_pid == parent && r.parent_start == parent_start) {
+                    Some(r) if exe_id(parent)? == r.parent_exe => exec_maps(&parent_maps, Some(&r.parent_maps), root_file).map_err(foreign)?,
+                    _ => return Err(LOG_IN_AGAIN.into()),
+                }
+            } else {
+                return Err("it was not started by exponential-session".into());
+            };
+            let leader = leader_of(&session).ok_or("its login names no leader")?;
+            session_ok(&session, uid, leader)?;
+            let chain = led_by(parent, leader, uid)?;
+            drm_master(pidfd, pid)?;
+            let fresh = Record {
+                version: 1,
+                uid,
+                login: login.clone(),
+                boot_id: boot,
+                pid,
+                start,
+                exe: exe_id(pid)?,
+                maps: maps_set,
+                parent_pid: parent,
+                parent_start,
+                parent_exe: exe_id(parent)?,
+                parent_maps: parent_set,
+                release: std::fs::read_to_string(crate::RELEASE_FILE).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()),
+            };
+            alive(pidfd)?;
+            write_record(trusted, owner, &fresh)?;
+            eprintln!("checked in full: compositor {pid} of login {login}, started by exponential-session {parent}, {}", chain.join(" <- "));
+        }
     }
+    // Everything above was the process the pidfd names, still running.
+    alive(pidfd)?;
     if ppid(pid)? != parent {
         return Err("its parent changed while it was checked".into());
     }
     Ok(Peer { pid, uid, login })
+}
+
+/// The granting verbs' check on top: the recorded process still holds the
+/// seat's DRM master in an active login, and its release is not below the
+/// package's minimum for grants (`min_file`, if any).
+fn strict_at(pidfd: &OwnedFd, peer: &Peer, trusted: &Path, owner: u32, min_file: &Path) -> Result<(), String> {
+    if pidfd_pid(pidfd)? != peer.pid {
+        return Err("not the checked process".into());
+    }
+    let session = std::fs::read_to_string(format!("/run/systemd/sessions/{}", peer.login)).map_err(|e| format!("its login: {e}"))?;
+    session_ok(&session, peer.uid, leader_of(&session).ok_or("its login names no leader")?)?;
+    drm_master(pidfd, peer.pid)?;
+    if let Ok(min) = std::fs::read_to_string(min_file) {
+        let record = read_record(trusted, owner, peer.uid, &peer.login, &boot_id()?).ok_or("its login has no record")?;
+        if !release_at_least(record.release.as_deref(), min.trim()) {
+            return Err("Exponential Desktop was updated: log out and in again to finish the update before you allow anything new".into());
+        }
+    }
+    alive(pidfd)
+}
+
+/// `release` (a.b.c) is at least `min`; an unknown one is not.
+pub fn release_at_least(release: Option<&str>, min: &str) -> bool {
+    let parse = |v: &str| v.split('.').map(|p| p.parse::<u64>().ok()).collect::<Option<Vec<u64>>>();
+    match (release.and_then(parse), parse(min)) {
+        (Some(have), Some(want)) => have >= want,
+        _ => false,
+    }
+}
+
+fn alive(pidfd: &OwnedFd) -> Result<(), String> {
+    // Safety: our pidfd; signal 0 only checks.
+    if unsafe { libc::syscall(libc::SYS_pidfd_send_signal, pidfd.as_raw_fd(), 0, std::ptr::null::<libc::siginfo_t>(), 0) } != 0 {
+        return Err("it ended while it was checked".into());
+    }
+    Ok(())
+}
+
+/// The login's record of `uid`'s compositor under `trusted` (`owner`'s,
+/// root's in the service): none when missing, foreign (another uid, login
+/// or boot) or unparsable.
+pub fn read_record(trusted: &Path, owner: u32, uid: u32, login: &str, boot: &str) -> Option<Record> {
+    if !crate::holds::valid_login(login) {
+        return None;
+    }
+    let dir = crate::store::open_store(&trusted.join(uid.to_string()), owner).ok()?;
+    let record: Record = crate::store::read_named(&dir, owner, login).ok()??;
+    (record.version == 1 && record.uid == uid && record.login == login && record.boot_id == boot).then_some(record)
+}
+
+/// Written only after a full check: `trusted/<uid>/` made 0700 and
+/// checked, the file 0600 through a new file renamed over.
+fn write_record(trusted: &Path, owner: u32, record: &Record) -> Result<(), String> {
+    let dir = crate::holds::user_dir(trusted, owner, record.uid)?;
+    crate::store::write_named(&dir, &record.login, record)
+}
+
+fn boot_id() -> Result<String, String> {
+    std::fs::read_to_string("/proc/sys/kernel/random/boot_id").map(|b| b.trim().to_string()).map_err(|e| format!("the boot id: {e}"))
+}
+
+/// `(st_dev, st_ino)` of the process's executable (deleted or not).
+fn exe_id(pid: u32) -> Result<(u64, u64), String> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(format!("/proc/{pid}/exe")).map(|m| (m.dev(), m.ino())).map_err(|e| format!("its executable: {e}"))
+}
+
+/// The process's start time (`stat` field 22).
+fn start_time(pid: u32) -> Result<u64, String> {
+    stat_start(&std::fs::read_to_string(format!("/proc/{pid}/stat")).map_err(|e| e.to_string())?)
+}
+
+/// Field 22 of a `stat` line.
+pub fn stat_start(stat: &str) -> Result<u64, String> {
+    let rest = stat.rsplit_once(')').map(|(_, r)| r).ok_or("no stat")?;
+    rest.split_whitespace().nth(19).and_then(|s| s.parse().ok()).ok_or_else(|| "no start time".into())
+}
+
+/// logind's session, for every request: the person's, local, on seat0,
+/// wayland (active or not: a withdraw works while locked or away).
+pub fn session_base(session: &str, uid: u32) -> Result<(), String> {
+    let get = |key: &str| session.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('='));
+    for (key, want) in [("UID", uid.to_string()), ("REMOTE", "0".into()), ("SEAT", "seat0".into()), ("TYPE", "wayland".into())] {
+        if get(key) != Some(want.as_str()) {
+            return Err(format!("its login's {key} is not {want}"));
+        }
+    }
+    Ok(())
+}
+
+/// Every executable mapping of `maps`: a root file on disk now, or (with
+/// `recorded`) a deleted file whose (device, inode) the full check
+/// recorded. Anonymous code, the vdso aside, never. Returns the set.
+pub fn exec_maps(maps: &str, recorded: Option<&[(String, u64)]>, root_file: impl Fn(&Path) -> Result<(), String>) -> Result<Vec<(String, u64)>, String> {
+    let mut set = Vec::new();
+    for line in maps.lines() {
+        let fields: Vec<&str> = line.splitn(6, char::is_whitespace).collect();
+        let (Some(perms), path) = (fields.get(1), fields.get(5).map(|p| p.trim())) else { continue };
+        if !perms.contains('x') {
+            continue;
+        }
+        let id = (fields.get(3).unwrap_or(&"").to_string(), fields.get(4).and_then(|i| i.parse::<u64>().ok()).unwrap_or(0));
+        match path {
+            Some("[vdso]") | Some("[vsyscall]") => continue,
+            Some(p) if p.starts_with('/') && p.ends_with(" (deleted)") => {
+                if !recorded.is_some_and(|r| r.contains(&id)) {
+                    return Err(format!("it runs code from a deleted file it was not checked with ({p})"));
+                }
+            }
+            Some(p) if p.starts_with('/') => root_file(Path::new(p))?,
+            _ => return Err(format!("it runs code that is no root file's ({})", path.unwrap_or("anonymous"))),
+        }
+        if !set.contains(&id) {
+            set.push(id);
+        }
+    }
+    Ok(set)
 }
 
 fn peer_pidfd(socket: BorrowedFd<'_>) -> Result<OwnedFd, String> {
@@ -207,24 +415,6 @@ pub fn no_preload(environ: &[u8]) -> bool {
     environ.split(|b| *b == 0).all(|v| !set(v, b"LD_PRELOAD=") && !set(v, b"LD_AUDIT="))
 }
 
-/// Every executable file mapping in `maps` passes `root_file`; anonymous
-/// executable memory, the vdso and a deleted file do not.
-pub fn maps_roots(maps: &str, root_file: impl Fn(&Path) -> Result<(), String>) -> Result<(), String> {
-    for line in maps.lines() {
-        let fields: Vec<&str> = line.splitn(6, char::is_whitespace).collect();
-        let (Some(perms), path) = (fields.get(1), fields.get(5).map(|p| p.trim())) else { continue };
-        if !perms.contains('x') {
-            continue;
-        }
-        match path {
-            Some("[vdso]") | Some("[vsyscall]") => continue,
-            Some(p) if p.starts_with('/') && !p.ends_with(" (deleted)") => root_file(Path::new(p))?,
-            _ => return Err(format!("it runs code that is no root file's ({})", path.unwrap_or("anonymous"))),
-        }
-    }
-    Ok(())
-}
-
 /// `path` and every directory above it are root's, and none of them may
 /// be written by anyone else.
 pub fn root_file(path: &Path) -> Result<(), String> {
@@ -248,7 +438,8 @@ pub fn leader_of(session: &str) -> Option<u32> {
 /// `session` (exponential-session) runs below `leader` within
 /// [`MAX_HOPS`]: the leader as root, from a root file; each process between
 /// them as `uid`, from a root file.
-fn led_by(session: u32, leader: u32, uid: u32) -> Result<(), String> {
+fn led_by(session: u32, leader: u32, uid: u32) -> Result<Vec<String>, String> {
+    let mut chain = Vec::new();
     let mut at = ppid(session)?;
     for _ in 0..=MAX_HOPS {
         let status = std::fs::read_to_string(format!("/proc/{at}/status")).map_err(|e| e.to_string())?;
@@ -257,12 +448,15 @@ fn led_by(session: u32, leader: u32, uid: u32) -> Result<(), String> {
             if !all_ids(&status, "Uid:", 0) {
                 return Err("its session's leader does not run as root".into());
             }
-            return root_file(&exe).map_err(|_| "its session's leader runs from a file others may write".into());
+            root_file(&exe).map_err(|_| "its session's leader runs from a file others may write".to_string())?;
+            chain.push(format!("leader {}", exe.display()));
+            return Ok(chain);
         }
         if !all_ids(&status, "Uid:", uid) {
             return Err("its session was started through another user's process".into());
         }
         root_file(&exe).map_err(|_| "its session was started through a file others may write".to_string())?;
+        chain.push(exe.display().to_string());
         at = ppid(at)?;
     }
     Err("its session was not started by the display manager".into())
@@ -358,6 +552,28 @@ mod tests {
     }
 
     #[test]
+    fn start_times_releases_and_records() {
+        let stat = "4242 (exponential-co) S 4200 4242 4242 0 -1 4194560 1 0 0 0 5 3 0 0 20 0 9 0 777123 1000 50";
+        assert_eq!(stat_start(stat), Ok(777123));
+        assert_eq!(stat_start("1 (a) b) S 0 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 42 1 1"), Ok(42), "a ')' in the name");
+        assert!(release_at_least(Some("0.2.60"), "0.2.60") && release_at_least(Some("0.3.0"), "0.2.60"));
+        assert!(!release_at_least(Some("0.2.59"), "0.2.60") && !release_at_least(None, "0.2.60"));
+        let dir = crate::store::tests::Dir::new();
+        let me = crate::store::tests::me();
+        let record = Record { version: 1, uid: 1000, login: "c2".into(), boot_id: "b".into(), pid: 9, start: 7, exe: (1, 2), maps: vec![("08:01".into(), 2)], parent_pid: 8, parent_start: 6, parent_exe: (1, 3), parent_maps: vec![], release: Some("0.2.60".into()) };
+        write_record(dir.path(), me, &record).unwrap();
+        assert_eq!(read_record(dir.path(), me, 1000, "c2", "b"), Some(record.clone()));
+        assert_eq!(read_record(dir.path(), me, 1000, "c2", "another boot"), None);
+        assert_eq!(read_record(dir.path(), me, 1001, "c2", "b"), None, "another person's");
+        assert_eq!(read_record(dir.path(), me, 1000, "../c2", "b"), None);
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(std::fs::metadata(dir.path().join("1000/c2")).unwrap().mode() & 0o7777, 0o600);
+        assert_eq!(std::fs::metadata(dir.path().join("1000")).unwrap().mode() & 0o7777, 0o700);
+        std::fs::write(dir.path().join("1000/c3"), "{not a record").unwrap();
+        assert_eq!(read_record(dir.path(), me, 1000, "c3", "b"), None, "unparsable: no record");
+    }
+
+    #[test]
     fn ids_and_logins() {
         let status = "Name:\tx\nUid:\t1000\t1000\t1000\t1000\nGid:\t1000\t1000\t1000\t1000\n";
         assert!(all_ids(status, "Uid:", 1000) && !all_ids(status, "Uid:", 0));
@@ -377,16 +593,22 @@ mod tests {
     fn executable_maps_are_root_files_only() {
         let root_ok = |p: &Path| if p.starts_with("/usr") { Ok(()) } else { Err(format!("{} not root's", p.display())) };
         let good = "55d0-55d1 r-xp 0 08:01 1 /usr/bin/exponential-compositor\n7f00-7f01 r-xp 0 08:01 2 /usr/lib/x86_64-linux-gnu/libc.so.6\n7ffd-7ffe r-xp 0 00:00 0 [vdso]\n7f02-7f03 rw-p 0 00:00 0 \n";
-        assert!(maps_roots(good, root_ok).is_ok());
-        assert!(maps_roots("7f00-7f01 r-xp 0 08:01 2 /home/n/evil.so\n", root_ok).is_err());
-        assert!(maps_roots("7f00-7f01 rwxp 0 00:00 0 \n", root_ok).is_err(), "anonymous code");
-        assert!(maps_roots("7f00-7f01 r-xp 0 08:01 2 /usr/lib/x.so (deleted)\n", root_ok).is_err());
+        assert_eq!(exec_maps(good, None, root_ok).unwrap(), vec![("08:01".to_string(), 1), ("08:01".to_string(), 2)]);
+        assert!(exec_maps("7f00-7f01 r-xp 0 08:01 2 /home/n/evil.so\n", None, root_ok).is_err());
+        assert!(exec_maps("7f00-7f01 rwxp 0 00:00 0 \n", None, root_ok).is_err(), "anonymous code");
+        let deleted = "7f00-7f01 r-xp 0 08:01 2 /usr/lib/x.so (deleted)\n";
+        assert!(exec_maps(deleted, None, root_ok).is_err(), "a full check takes no deleted file");
+        assert!(exec_maps(deleted, Some(&[("08:01".to_string(), 2)]), root_ok).is_ok(), "the re-check: the file it was checked with, deleted by an upgrade");
+        assert!(exec_maps(deleted, Some(&[("08:01".to_string(), 3)]), root_ok).is_err(), "another inode");
+        assert!(exec_maps("7f00-7f01 r-xp 0 08:01 9 /home/n/new.so\n", Some(&[("08:01".to_string(), 9)]), root_ok).is_err(), "a new mapping is a root file on disk");
         assert!(root_file(Path::new("/usr/bin")).is_ok());
         assert!(root_file(&std::env::temp_dir()).is_err(), "a sticky directory others write");
     }
 
     /// The eDE VM, as root: `EDE_GRANTS_PID` (the session's compositor)
-    /// passes the whole check; each of `EDE_GRANTS_OTHERS` (pids) fails it.
+    /// passes the check (full, or the re-check when `EDE_GRANTS_TRUSTED`
+    /// holds its record; `EDE_GRANTS_EXPECT=log_in_again`: refused so);
+    /// each of `EDE_GRANTS_OTHERS` (pids) fails it.
     #[test]
     #[ignore = "as root in the eDE VM"]
     fn the_session_compositor_passes() {
@@ -398,13 +620,19 @@ mod tests {
         };
         let uid = |pid: u32| std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap().lines().find_map(|l| l.strip_prefix("Uid:")).and_then(|i| i.split_whitespace().next()?.parse::<u32>().ok()).unwrap();
         let pid: u32 = std::env::var("EDE_GRANTS_PID").unwrap().parse().unwrap();
-        let ours = checked(&open(pid), uid(pid));
+        // The service's own directory is not touched: a test's, root's 0700.
+        let trusted = std::path::PathBuf::from(std::env::var("EDE_GRANTS_TRUSTED").unwrap());
+        let ours = checked(&open(pid), uid(pid), &trusted, 0);
         println!("@@ compositor {pid}: {ours:?}");
         for other in std::env::var("EDE_GRANTS_OTHERS").unwrap_or_default().split_whitespace().filter_map(|p| p.parse::<u32>().ok()) {
-            let theirs = checked(&open(other), uid(other));
+            let theirs = checked(&open(other), uid(other), &trusted, 0);
             println!("@@ other {other}: {theirs:?}");
             assert!(theirs.is_err(), "{other} passed");
         }
-        assert!(ours.is_ok());
+        match std::env::var("EDE_GRANTS_EXPECT").as_deref() {
+            Ok("log_in_again") => assert_eq!(ours, Err(LOG_IN_AGAIN.to_string())),
+            _ => assert!(ours.is_ok()),
+        }
+        println!("@@ records: {:?}", std::fs::read_dir(trusted.join(uid(pid).to_string())).map(|d| d.flatten().map(|e| e.file_name()).collect::<Vec<_>>()));
     }
 }

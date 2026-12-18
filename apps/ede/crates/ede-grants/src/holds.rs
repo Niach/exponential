@@ -51,7 +51,7 @@ pub fn valid_login(login: &str) -> bool {
 }
 
 /// `uid`'s directory under `dir` (made, `owner`'s, 0700, when missing).
-fn user_dir(dir: &Path, owner: u32, uid: u32) -> Result<std::os::fd::OwnedFd, String> {
+pub(crate) fn user_dir(dir: &Path, owner: u32, uid: u32) -> Result<std::os::fd::OwnedFd, String> {
     let base = store::open_store(dir, owner)?;
     let name = CString::new(uid.to_string()).expect("digits");
     // Safety: our open directory, a C string; EEXIST is fine.
