@@ -91,6 +91,7 @@ fn vm_a_runs_own_tree_asks_through_the_local_endpoint() {
     let fast = Duration::from_secs(2);
 
     let (a, b) = (session(1), session(2));
+    epilot::set_run_root(&a, &a);
     let grant = epilot::grant_space(&a, "VM local", false).expect("a space grant");
     epilot::turn_started(&a);
     let mut wired = crate::mcp_servers::ResolvedMcp::default();
@@ -114,6 +115,7 @@ fn vm_a_runs_own_tree_asks_through_the_local_endpoint() {
     steps.result("L2 a process outside the run's tree on the run's URL: refused", refused == "401", &format!("{refused} after {:?}", at.elapsed()));
 
     // L3: a second run's grant: an outsider is refused at once.
+    epilot::set_run_root(&b, &b);
     let grant_b = epilot::grant_space(&b, "VM local B", false).expect("a space grant");
     epilot::turn_started(&b);
     let mut wired_b = crate::mcp_servers::ResolvedMcp::default();

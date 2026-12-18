@@ -557,6 +557,14 @@ pub fn grant_space_from_person(session_id: &str, label: &str, had_space: bool) -
     Ok(Grant { url, token: mint(&live.server, &id, label).into() })
 }
 
+/// #EXP-2804: `session_id`'s root session (its chat or agent
+/// conversation; itself for a root), from its row: Exponential Desktop
+/// pins it at the session's first run on the person's screen, and the
+/// person's Stop takes the screen back from that whole tree.
+pub fn set_run_root(session_id: &str, root_id: &str) {
+    screen_run::set_root(session_id, root_id);
+}
+
 /// The run ended: its token is dead, its call in flight stopped (this waits
 /// for it to return, [`host::Host::end`]), its abort state gone, the lock
 /// released when it was the last user. A person run's desktop grant is

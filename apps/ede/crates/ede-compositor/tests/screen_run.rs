@@ -8,15 +8,16 @@
 //! memory) and controls nothing. A registration ends, with its grants at
 //! once, on `end_screen_run`, the tray's Stop, the person's Escape during a
 //! hold, the lock, Agent space only, the registering connection's end and
-//! another run's registration; Escape or Stop refuses that run for good
-//! and the session for 30 s.
+//! another run's registration. Each registration names its session's root
+//! (pinned at the first); Escape or Stop takes the screen back from the
+//! whole tree, with no timer and no op that undoes it here.
 
 mod common;
 
 use std::time::{Duration, Instant};
 
 use common::Session;
-use ede_compositor::{backend::headless::Harness, screen_run::TAKEN_BACK_SESSION, Config};
+use ede_compositor::{backend::headless::Harness, Config};
 use ede_protocol::{prompt::screen_run::Answer, CaptureTarget, Capability, Client, Error, ErrorCode, InputEvent, Request, RunId, SessionId, Token, WindowId};
 use smithay::backend::input::KeyState;
 
@@ -35,8 +36,16 @@ fn r(id: &str) -> RunId {
     RunId::new(id).unwrap()
 }
 
-/// The app the person allowed: a root connection speaking as computer use.
+/// The app the person allowed: a root connection speaking as computer use,
+/// which said its Agent space only (off).
 fn app(h: &Harness) -> Client {
+    let mut client = unstated_app(h);
+    client.set_space_only(false).unwrap();
+    client
+}
+
+/// [`app`] before it said its Agent space only.
+fn unstated_app(h: &Harness) -> Client {
     let client = h.ipc();
     h.with(|ede| ede.newest_conn_as_computer_use());
     client
@@ -80,8 +89,14 @@ fn mint(cu: &mut Client, session: &str, run: Option<&str>, capabilities: Vec<Cap
     cu.mint_for_run(s(session), run.map(r), capabilities, None)
 }
 
+/// A registration of a root session (its own root).
 fn register(cu: &mut Client, session: &str, run: &str) -> Answer {
-    cu.confirm_screen_run(s(session), r(run), "Book the train").unwrap()
+    under(cu, session, run, session)
+}
+
+/// A registration of `session` in the tree of `root`.
+fn under(cu: &mut Client, session: &str, run: &str, root: &str) -> Answer {
+    cu.confirm_screen_run(s(session), r(run), s(root)).unwrap()
 }
 
 fn prompts(h: &Harness) -> usize {
@@ -161,7 +176,7 @@ fn control_of_the_persons_desk_is_a_registered_run() {
     person_app.draw(&t, 300, 200, 0xff33_55aa);
     let window = h.ipc().windows().unwrap()[0].id.clone();
     let mut cu = app(&h);
-    assert!(cu.confirm_screen_run(s("run-a"), r("r1"), "x").unwrap().allowed);
+    assert!(register(&mut cu, "run-a", "r1").allowed);
     let refused = |client: &mut Client, window: &WindowId, what: &str| {
         let calls: Vec<(&str, Result<serde_json::Value, Error>)> = vec![
             ("input", client.call(Request::Input { event: InputEvent::Key { key: 30, pressed: true }, bindings: false, person: false })),
@@ -224,29 +239,37 @@ fn a_registration_is_one_runs() {
     assert_eq!(screen(&h, &second.token), None);
 }
 
-/// Review P5: the person's Escape and the tray's Stop take the screen back:
-/// that run for good, the session for 30 s; the registering connection's
-/// end ends it (not taken back).
+/// Review P5, #459 read: the person's Escape and the tray's Stop take the
+/// screen back from the session's whole tree (its pinned root), with no
+/// timer: a stopped session never gets the desk back by waiting and
+/// registering a new run. The registering connection's end ends a
+/// registration (not taken back).
 #[test]
 fn the_persons_escape_and_stop_take_the_screen_back() {
     let h = harness();
     let mut cu = app(&h);
 
-    // The tray's Stop (the shell's park_session).
-    assert!(register(&mut cu, "run-stop", "r1").allowed);
-    let hands = mint(&mut cu, "run-stop", Some("r1"), vec![Capability::InputPerson]).unwrap();
-    let _ = h.ipc().park_session(Some((s("run-stop"), true)));
-    assert!(!allows(&h, "run-stop", "r1") && !alive(&h, &hands.token), "Stop ends the run's use of the screen");
-    assert_eq!(register(&mut cu, "run-stop", "r1"), Answer::no("taken_back"), "that run, for good");
-    assert_eq!(register(&mut cu, "run-stop", "r2"), Answer::no("taken_back"), "the session's next run, for 30 s");
-    assert_eq!(h.with(|ede| ede.screen_use_verdict(u64::MAX, &s("run-stop"), None, ede_compositor::consent::Permission::ComputerUse)), Err("not_allowed"), "no peer comes first");
-    h.with(|ede| {
-        for t in ede.screen_run.taken_back.iter_mut() {
-            t.2 = Instant::now() - TAKEN_BACK_SESSION - Duration::from_secs(1);
-        }
-    });
-    assert_eq!(register(&mut cu, "run-stop", "r1"), Answer::no("taken_back"), "that run still");
-    assert!(register(&mut cu, "run-stop", "r2").allowed, "a new run after 30 s");
+    // The tray's Stop (the shell's park_session) on a child's row.
+    assert!(under(&mut cu, "chat", "r0", "chat").allowed);
+    assert!(under(&mut cu, "child", "r1", "chat").allowed);
+    let hands = mint(&mut cu, "child", Some("r1"), vec![Capability::InputPerson]).unwrap();
+    let root_hands = mint(&mut cu, "chat", Some("r0"), vec![Capability::InputPerson]).unwrap();
+    let _ = h.ipc().park_session(Some((s("child"), true)));
+    assert!(!allows(&h, "child", "r1") && !alive(&h, &hands.token), "Stop ends the run's use of the screen");
+    assert!(!allows(&h, "chat", "r0") && !alive(&h, &root_hands.token), "and its whole tree's");
+    assert_eq!(under(&mut cu, "child", "r2", "chat"), Answer::no("taken_back"), "a new run of the session");
+    assert_eq!(under(&mut cu, "chat", "r3", "chat"), Answer::no("taken_back"), "its root");
+    assert_eq!(under(&mut cu, "sibling", "r1", "chat"), Answer::no("taken_back"), "a session of the tree it never saw");
+    assert_eq!(h.with(|ede| ede.screen_use_verdict(u64::MAX, &s("child"), None, ede_compositor::consent::Permission::ComputerUse)), Err("not_allowed"), "no peer comes first");
+    // No timer: what was taken back stays so (there is no tick to wait for).
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(under(&mut cu, "child", "r4", "chat"), Answer::no("taken_back"), "no wait gives it back");
+    // Another tree is not touched.
+    assert!(under(&mut cu, "other", "r1", "other").allowed);
+
+    // A Stop on a session that never registered covers it by its own id.
+    let _ = h.ipc().park_session(Some((s("fresh"), true)));
+    assert_eq!(under(&mut cu, "fresh", "r1", "elsewhere"), Answer::no("taken_back"), "naming a root later does not escape it");
 
     // The person's Escape during the run's hold.
     assert!(register(&mut cu, "run-esc", "r1").allowed);
@@ -262,7 +285,7 @@ fn the_persons_escape_and_stop_take_the_screen_back() {
     assert!(run.input(InputEvent::Key { key: 30, pressed: true }).is_err(), "the run's hands are gone");
     drop(run);
     assert_eq!(register(&mut cu, "run-esc", "r1"), Answer::no("taken_back"));
-    assert_eq!(register(&mut cu, "run-esc", "r2"), Answer::no("taken_back"));
+    assert_eq!(register(&mut cu, "run-esc", "r2"), Answer::no("taken_back"), "the session's next run too");
 
     // The registering connection's end.
     let mut other = app(&h);
@@ -282,7 +305,7 @@ fn only_a_root_grant_registers_and_the_lock_ends_every_registration() {
     let h = harness();
     let run = h.ipc().mint(s("run-a"), vec![Capability::Ui], None).unwrap();
     let mut run = h.ipc_with(run.token).unwrap();
-    assert_eq!(code(run.confirm_screen_run(s("run-a"), r("r1"), "x")), Some(ErrorCode::Forbidden));
+    assert_eq!(code(run.confirm_screen_run(s("run-a"), r("r1"), s("run-a"))), Some(ErrorCode::Forbidden));
     assert_eq!(code(run.end_screen_run(s("run-a"))), Some(ErrorCode::Forbidden));
     assert_eq!(code(run.set_space_only(true)), Some(ErrorCode::Forbidden));
     assert!(!allows(&h, "run-a", "r1"));
@@ -338,7 +361,7 @@ fn an_unregistered_grant_still_reads_the_lists() {
     assert_eq!(listed_app_id(&h).as_deref(), Some("org.example.Notes"));
     assert!(cu.call(Request::ListWorkspaces).is_ok());
     assert_eq!(h.ipc().windows().unwrap()[0].title.as_deref(), Some("notes"), "the person's shell reads them");
-    assert!(cu.confirm_screen_run(s("run-a"), r("r1"), "x").unwrap().allowed);
+    assert!(register(&mut cu, "run-a", "r1").allowed);
     let run = mint(&mut cu, "run-a", Some("r1"), vec![Capability::Ui]).unwrap();
     assert_eq!(h.ipc_with(run.token.clone()).unwrap().windows().unwrap()[0].title.as_deref(), Some("notes"), "a registered run reads the titles");
     let other = mint(&mut cu, "run-a", Some("r2"), vec![Capability::Ui]).unwrap();
@@ -373,7 +396,7 @@ fn events_picks_and_services_wait_for_the_registration() {
     wait("the window maps", || h.ipc().windows().unwrap().len() == 1);
     assert!(quiet.next_event().is_err(), "an event of the person's desk reached an unregistered run");
 
-    assert!(cu.confirm_screen_run(s("run-a"), r("r1"), "x").unwrap().allowed);
+    assert!(register(&mut cu, "run-a", "r1").allowed);
     assert_ne!(code(quiet.call(Request::OpenServices { capabilities: vec![Capability::Ui] })), Some(ErrorCode::Forbidden), "the services, registered (none run here)");
     let t2 = person_app.toplevel("mail");
     person_app.draw(&t2, 200, 100, 0xff33_55aa);
@@ -383,4 +406,36 @@ fn events_picks_and_services_wait_for_the_registration() {
 
 fn listed_app_id(h: &Harness) -> Option<String> {
     h.ipc().windows().unwrap()[0].app_id.clone()
+}
+
+/// #459 read: the root is pinned at a session's first registration; a
+/// registration naming another, or none, is refused `bad_root` (logged),
+/// and a check without a root is refused, never keyed by the session's own
+/// id.
+#[test]
+fn the_root_is_pinned_and_required() {
+    let h = harness();
+    let mut cu = app(&h);
+    assert!(under(&mut cu, "child", "r1", "chat").allowed);
+    assert_eq!(under(&mut cu, "child", "r2", "other"), Answer::no("bad_root"), "another root than the pin");
+    assert!(allows(&h, "child", "r1"), "the refused registration changed nothing");
+    let none = cu.call(Request::ConfirmScreenRun { session: s("lone"), run: r("r1"), root: None, summary: String::new(), continues: None }).unwrap();
+    assert_eq!(serde_json::from_value::<Answer>(none).unwrap(), Answer::no("bad_root"), "a registration names its root");
+    let conn = h.with(|ede| ede.newest_conn_id());
+    assert_eq!(h.with(move |ede| ede.screen_use_verdict(conn, &s("lone"), None, ede_compositor::consent::Permission::ScreenMemoryRead)), Err("bad_root"), "a read without a root: fail closed");
+    assert_eq!(h.with(move |ede| ede.screen_use_verdict(conn, &s("child"), None, ede_compositor::consent::Permission::ComputerUse)), Ok(()), "a pinned session's own root answers");
+}
+
+/// #459 read: Agent space only never silently reads as off: a connection
+/// that has not said it is refused `unstated`.
+#[test]
+fn a_connection_that_has_not_said_agent_space_only_is_refused() {
+    let h = harness();
+    let mut cu = unstated_app(&h);
+    assert_eq!(register(&mut cu, "run-a", "r1"), Answer::no("unstated"));
+    cu.set_space_only(false).unwrap();
+    assert!(register(&mut cu, "run-a", "r1").allowed);
+    // Another connection of the same app has its own say.
+    let mut second = unstated_app(&h);
+    assert_eq!(register(&mut second, "run-b", "r1"), Answer::no("unstated"));
 }

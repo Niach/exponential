@@ -363,10 +363,15 @@ pub enum Request {
     /// ([`prompt::screen_run::Answer`]): allowed only if the registering
     /// connection's process (its peer, never a value the app sends) holds
     /// the Computer use permission, the screen is not locked, the app's Work
-    /// screen is not Agent space only ([`Request::SetSpaceOnly`]) and the
-    /// person did not take the screen back from this run (for good) or its
-    /// session (for 30 s); else `{allowed: false, reason}` (`not_allowed`, `withdrawn`,
-    /// `locked`, `space_only`, `taken_back`). Only grants minted with that
+    /// screen is not Agent space only ([`Request::SetSpaceOnly`], stated on
+    /// this connection first) and the person did not take the screen back
+    /// from the session's tree (its pinned `root`; no timer: until they
+    /// allow it again); else `{allowed: false, reason}` (`not_allowed`,
+    /// `withdrawn`, `locked`, `space_only`, `unstated`, `taken_back`,
+    /// `bad_root`). `root` = the session's root session (the app's own
+    /// chat or agent conversation; the session itself for a root): pinned
+    /// at the session's first registration, a registration without one or
+    /// naming another is refused `bad_root`. Only grants minted with that
     /// `run_id` (and channels opened on them) control the person's desk or
     /// capture it; a registration of another run of the session replaces
     /// it. It ends on [`Request::EndScreenRun`], the person's Escape during
@@ -377,6 +382,8 @@ pub enum Request {
     ConfirmScreenRun {
         session: SessionId,
         run: RunId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        root: Option<SessionId>,
         summary: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         continues: Option<RunId>,
@@ -394,8 +401,10 @@ pub enum Request {
     /// #EDE-327: the app's Work screen is Agent space only (`on`), or no
     /// longer. While on, [`Request::ConfirmScreenRun`] is refused
     /// `space_only`, and turning it on ends every registration for the
-    /// person's screen at once. Not stored: the app says it after each
-    /// hello and at every change of its pick. Only the root grant's holders.
+    /// person's screen at once. Not stored: a connection that has not said
+    /// it is refused `unstated` (a restart never reads as off); the app
+    /// says it on the registering connection first. Only the root grant's
+    /// holders.
     SetSpaceOnly {
         on: bool,
     },
@@ -1819,14 +1828,8 @@ impl Client {
 
     /// #EXP-2804 ([`Request::ConfirmScreenRun`]): the run's registration,
     /// answered at once.
-    pub fn confirm_screen_run(&mut self, session: SessionId, run: RunId, summary: &str) -> Result<prompt::screen_run::Answer, Error> {
-        self.continue_screen_run(session, run, None, summary)
-    }
-
-    /// [`Client::confirm_screen_run`] with an older app's `continues`
-    /// (read and ignored by the compositor).
-    pub fn continue_screen_run(&mut self, session: SessionId, run: RunId, continues: Option<RunId>, summary: &str) -> Result<prompt::screen_run::Answer, Error> {
-        let reply = self.call(Request::ConfirmScreenRun { session, run, summary: summary.to_string(), continues });
+    pub fn confirm_screen_run(&mut self, session: SessionId, run: RunId, root: SessionId) -> Result<prompt::screen_run::Answer, Error> {
+        let reply = self.call(Request::ConfirmScreenRun { session, run, root: Some(root), summary: String::new(), continues: None });
         serde_json::from_value(reply?).map_err(|e| Error::Protocol(e.to_string()))
     }
 
@@ -2818,7 +2821,7 @@ mod tests {
             (Request::TakeSealedRequest, false),
             (Request::SealedArmed, false),
             (Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: None }, false),
-            (Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), summary: "s".into(), continues: None }, false),
+            (Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), root: None, summary: "s".into(), continues: None }, false),
             (Request::EndScreenRun { session: SessionId::new("run").unwrap(), run: None, keep: false }, false),
             (Request::SetSpaceOnly { on: true }, false),
             (Request::SecretFillTarget { space: 1 }, false),
@@ -3052,10 +3055,11 @@ mod tests {
             (Request::HelperHello, serde_json::json!({"id": 1, "op": "helper_hello"})),
             (Request::SealedArmed, serde_json::json!({"id": 1, "op": "sealed_armed"})),
             (Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: Some("t".into()) }, serde_json::json!({"id": 1, "op": "launch_entry", "entry": "/usr/share/applications/a.desktop", "token": "t"})),
-            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-7").unwrap(), summary: "Book a table".into(), continues: None }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-7", "summary": "Book a table"})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-7").unwrap(), root: None, summary: "Book a table".into(), continues: None }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-7", "summary": "Book a table"})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-9").unwrap(), root: Some(SessionId::new("chat-1").unwrap()), summary: String::new(), continues: None }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-9", "root": "chat-1", "summary": ""})),
             (Request::EndScreenRun { session: SessionId::new("run-1").unwrap(), run: None, keep: false }, serde_json::json!({"id": 1, "op": "end_screen_run", "session": "run-1"})),
             (Request::EndScreenRun { session: SessionId::new("run-1").unwrap(), run: Some(RunId::new("turn-7").unwrap()), keep: true }, serde_json::json!({"id": 1, "op": "end_screen_run", "session": "run-1", "run": "turn-7", "keep": true})),
-            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-8").unwrap(), summary: "Book a table".into(), continues: Some(RunId::new("turn-7").unwrap()) }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-8", "summary": "Book a table", "continues": "turn-7"})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-8").unwrap(), root: None, summary: "Book a table".into(), continues: Some(RunId::new("turn-7").unwrap()) }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-8", "summary": "Book a table", "continues": "turn-7"})),
             (Request::SetSpaceOnly { on: true }, serde_json::json!({"id": 1, "op": "set_space_only", "on": true})),
             (Request::SetSpaceOnly { on: false }, serde_json::json!({"id": 1, "op": "set_space_only", "on": false})),
         ] {
@@ -3191,7 +3195,7 @@ mod tests {
             Request::TakeSealedRequest,
             Request::SealedArmed,
             Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: None },
-            Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), summary: "s".into(), continues: None },
+            Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), root: None, summary: "s".into(), continues: None },
             Request::EndScreenRun { session: SessionId::new("run").unwrap(), run: None, keep: false },
             Request::SetSpaceOnly { on: true },
             Request::SecretFillTarget { space: 1 },

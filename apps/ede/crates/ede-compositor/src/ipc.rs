@@ -488,6 +488,12 @@ impl Ede {
         }
     }
 
+    /// Tests: the newest connection's id.
+    #[doc(hidden)]
+    pub fn newest_conn_id(&self) -> u64 {
+        self.ipc.clients.iter().map(|c| c.id).max().unwrap_or_default()
+    }
+
     /// #EDE-322 (PR C, review): `kind` with `data` to the shell's own
     /// subscribed connections alone ([`Ede::ipc_is_shell`]).
     pub fn emit_to_shell(&mut self, kind: &str, data: serde_json::Value) {
@@ -1307,11 +1313,11 @@ impl Ede {
             Request::SealedArmed => json(serde_json::json!({ "armed": self.sealed_armed(id)? })),
             // #EXP-2804, #EDE-327: the root grant's holders register a run
             // of theirs; nothing is asked.
-            Request::ConfirmScreenRun { session, run, .. } => {
+            Request::ConfirmScreenRun { session, run, root, .. } => {
                 if grant.session_id.as_str() != ROOT_SESSION {
                     return Err(fail(ErrorCode::Forbidden, "only the root grant's holders register a run for the person's screen"));
                 }
-                json(serde_json::to_value(self.register_screen_run(id, session, run)).unwrap())
+                json(serde_json::to_value(self.register_screen_run(id, session, run, root)).unwrap())
             }
             Request::EndScreenRun { session, .. } => {
                 if grant.session_id.as_str() != ROOT_SESSION {

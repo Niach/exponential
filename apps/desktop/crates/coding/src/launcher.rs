@@ -1794,9 +1794,12 @@ fn attach_computer_use(
     team_mcp: &mut ResolvedMcp,
     session_id: &str,
     label: &str,
+    root: &str,
     had_space: bool,
 ) -> crate::computer_place::Placed {
     use crate::computer_place::{Inputs, Pick, Place, Placed};
+    // #EXP-2804: the desktop pins the session's tree; a Stop covers it.
+    epilot::set_run_root(session_id, root);
     let inputs = Inputs {
         // #EXP-2805 (c): the switch as it works here (held on macOS).
         switch: crate::computer_switch::effective(deps.settings.computer_use),
@@ -2596,7 +2599,7 @@ fn prepare_session(
     // the clipboard in the sandbox.
     let computer_use = match &sandbox {
         Some(_) => crate::computer_place::Placed::None(None),
-        None => attach_computer_use(deps, options, &mut team_mcp, &session_id, &label, had_space),
+        None => attach_computer_use(deps, options, &mut team_mcp, &session_id, &label, row.root_id_or_self(), had_space),
     };
     // #EXP-2524: before code mode, so its scripts may call `generate_ui`.
     let genui = attach_genui(deps, &report, &mut team_mcp, &session_id, &label);
@@ -3470,7 +3473,7 @@ fn prepare_resume(
     let computer_use = if aside || sandbox.is_some() {
         crate::computer_place::Placed::None(None)
     } else {
-        attach_computer_use(deps, &options, &mut team_mcp, &session_id, &label, had_space)
+        attach_computer_use(deps, &options, &mut team_mcp, &session_id, &label, row.root_id_or_self(), had_space)
     };
     // #EXP-2524: before code mode (its scripts may call it); an aside gets
     // no MCP servers at all.

@@ -33,8 +33,8 @@ pub(crate) enum Answer {
     Locked,
     /// The Work screen is "Agent space only".
     SpaceOnly,
-    /// The person took the screen back from this run (or, just now, from
-    /// its session).
+    /// The person took the screen back from the session's tree (Esc,
+    /// Stop): until they allow it again.
     TakenBack,
     /// No registration could be made (an older eDE, no connection): why.
     Unavailable(String),
@@ -68,12 +68,27 @@ impl Confirm for Desktop {
     }
 
     fn register(&self, session: &str, run: &str) -> Answer {
-        crate::backend::confirm_screen_run(session, run)
+        crate::backend::confirm_screen_run(session, run, root_of(session).as_deref())
     }
 
     fn end(&self, session: &str, run: &str) {
         crate::backend::end_screen_run(session, run);
     }
+}
+
+/// Each session's root session (its chat or agent conversation), as the
+/// launcher knows it from the session's row: the desktop pins it at the
+/// session's first registration, and the person's Stop covers that tree.
+static ROOTS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, String>>> = std::sync::LazyLock::new(Default::default);
+
+/// [`crate::set_run_root`].
+pub(crate) fn set_root(session: &str, root: &str) {
+    ROOTS.lock().unwrap_or_else(|p| p.into_inner()).insert(session.to_string(), root.to_string());
+}
+
+/// The session's root; `None` = never told (the desktop refuses it).
+pub(crate) fn root_of(session: &str) -> Option<String> {
+    ROOTS.lock().unwrap_or_else(|p| p.into_inner()).get(session).cloned()
 }
 
 /// A fresh, unguessable id for one turn on the person's screen.
@@ -90,7 +105,7 @@ pub(crate) fn refusal(answer: &Answer) -> String {
         Answer::Revoked => REVOKED.to_string(),
         Answer::Locked => "The person's screen is locked. Nothing was done; tell them.".to_string(),
         Answer::SpaceOnly => SPACE_ONLY.to_string(),
-        Answer::TakenBack | Answer::Closed => ENDED_THIS_TURN.to_string(),
+        Answer::TakenBack | Answer::Closed => TAKEN_BACK.to_string(),
         Answer::Unavailable(why) => format!("The person's screen could not be used: {why}. Nothing was done."),
         Answer::Withdrawn => WITHDRAWN.to_string(),
     }
@@ -104,8 +119,9 @@ pub(crate) const REVOKED: &str = "The person withdrew Exponential's permission t
 
 /// The desktop ended the run's registration (the screen locked, Agent space only).
 pub(crate) const WITHDRAWN: &str = "The person's screen is closed to this run for the rest of this turn: their desktop ended its use (the screen locked, or the Work screen became Agent space only). Nothing was done; tell them what you need.";
-/// After the person's Esc or the tray's Stop.
-pub(crate) const ENDED_THIS_TURN: &str = "The person took their screen back from this run (Esc or Stop): it is closed to this run for the rest of this turn. Nothing was done; tell them what you need.";
+/// After the person's Esc or the tray's Stop: their desktop keeps the
+/// screen closed to the whole session tree until they allow it again.
+pub(crate) const TAKEN_BACK: &str = "The person took their screen back from this session (Esc or Stop): it stays closed to it until they allow it again in the computer-use tray. Nothing was done; tell them what you need.";
 
 /// "Agent space only": the person's one standing no.
 pub(crate) const SPACE_ONLY: &str = "This device's Work screen is set to Agent space only: no run works on the person's screen here. Nothing was done; keep working in your agent space; only the person can change that setting.";

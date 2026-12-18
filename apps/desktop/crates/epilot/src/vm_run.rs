@@ -88,6 +88,7 @@ fn space() -> Value {
 /// A space run, its turn started; `from_person` = its turns start on the
 /// person's screen (a display pick).
 fn space_run(hosts: &Hosts, session: &str, from_person: bool) -> Target {
+    crate::set_run_root(session, session);
     crate::backend::admit_space(session, false);
     let space = hosts.admit_space(session, from_person);
     hosts.turn_started(session);
@@ -122,7 +123,7 @@ fn vm_a_space_run_on_both_targets() {
     crate::set_work_display(Some(crate::work_screen::SPACE_PICK.to_string()));
     std::thread::sleep(Duration::from_secs(1));
     let (reply, took) = timed(&hosts, k, "use_screen", person());
-    let direct = crate::backend::confirm_screen_run(k, &screen_run::run_id());
+    let direct = crate::backend::confirm_screen_run(k, &screen_run::run_id(), Some(k));
     crate::set_work_display(None);
     std::thread::sleep(Duration::from_secs(1));
     run.result("9 Agent space only: refused at once, the compositor refuses too, still in its space", text(&reply) == screen_run::SPACE_ONLY && took < fast && direct == Answer::SpaceOnly && hosts.home_of(k) == Some(space_k), &format!("{} after {took:?}; compositor {direct:?}", text(&reply)));
@@ -175,17 +176,17 @@ fn vm_a_space_run_on_both_targets() {
     run.want("escape", true);
     let typed = typing.join().unwrap();
     let (after, _) = timed(&hosts, c, "use_screen", person());
-    run.result("4a Esc while the run types: aborted, back in its space, closed for the turn", allowed && !ok(&typed) && text(&after) == screen_run::ENDED_THIS_TURN && hosts.home_of(c) == Some(space_c), &format!("typing: {}; then {}", text(&typed), text(&after)));
+    run.result("4a Esc while the run types: aborted, back in its space, closed for the turn", allowed && !ok(&typed) && text(&after) == screen_run::TAKEN_BACK && hosts.home_of(c) == Some(space_c), &format!("typing: {}; then {}", text(&typed), text(&after)));
     let own = person_shot(Some(c));
     let memory = person_shot(None);
     run.result("10 taken back, the run's own capture is refused; screen memory's still captures", before.is_ok() && own.is_err() && memory.is_ok(), &format!("before {before:?}; run {own:?}; memory {memory:?}"));
     next_turn(&hosts, c);
     let (reply, took) = timed(&hosts, c, "use_screen", person());
-    run.result("4b the next turn within 30 s: the compositor still refuses the session", text(&reply) == screen_run::ENDED_THIS_TURN && took < fast, &format!("{} after {took:?}", text(&reply)));
+    run.result("4b the next turn: the compositor still refuses the session (its tree)", text(&reply) == screen_run::TAKEN_BACK && took < fast, &format!("{} after {took:?}", text(&reply)));
     std::thread::sleep(Duration::from_secs(31));
     next_turn(&hosts, c);
     let (reply, took) = timed(&hosts, c, "use_screen", person());
-    run.result("4c after 30 s a new turn may use it again, no prompt", text(&reply) == screen_run::ON_PERSON && took < fast, &format!("{} after {took:?}", text(&reply)));
+    run.result("4c 31 s later still taken back: no timer gives it back", text(&reply) == screen_run::TAKEN_BACK && took < fast, &format!("{} after {took:?}", text(&reply)));
     ToolHost::end(&*hosts, c);
 
     // D: the tray's Stop (park_session, as the shell sends it).
@@ -196,7 +197,7 @@ fn vm_a_space_run_on_both_targets() {
     run.want(&format!("stop {d}"), true);
     let (moved, _) = timed(&hosts, d, "mouse_move", json!({ "x": 80, "y": 80 }));
     let (after, _) = timed(&hosts, d, "use_screen", person());
-    let closed = |reply: &Value| [screen_run::ENDED_THIS_TURN, screen_run::WITHDRAWN].contains(&text(reply).as_str());
+    let closed = |reply: &Value| [screen_run::TAKEN_BACK, screen_run::WITHDRAWN].contains(&text(reply).as_str());
     run.result("4d the tray's Stop: the next call refused, closed for the turn", allowed && !ok(&moved) && closed(&after), &format!("{} / {}", text(&moved), text(&after)));
     run.want(&format!("unstop {d}"), true);
     ToolHost::end(&*hosts, d);

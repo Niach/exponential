@@ -450,10 +450,16 @@ static ALLOWED_TURNS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(D
 /// take-back itself, logs the use, and refuses the run's `input:person`
 /// mints and person captures without a registration. The registration is
 /// tied to its connection: it stays open for the turn ([`end_screen_run`]
-/// closes it). An eDE without the op is [`Answer::Unavailable`], never a yes.
-pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str) -> Answer {
-    let ids = SessionId::new(run).map_err(|err| err.to_string()).and_then(|id| Ok((id, RunId::new(question).map_err(|err| err.to_string())?)));
-    let (id, turn) = match ids {
+/// closes it). `tree` = the session's root session, which the desktop pins
+/// (none: refused). The connection says Agent space only first: the
+/// desktop never assumes it off. An eDE without the op is
+/// [`Answer::Unavailable`], never a yes.
+pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str, tree: Option<&str>) -> Answer {
+    let Some(tree) = tree else {
+        return Answer::Unavailable("this run's session tree is not known here".to_string());
+    };
+    let ids = SessionId::new(run).map_err(|err| err.to_string()).and_then(|id| Ok((id, RunId::new(question).map_err(|err| err.to_string())?, SessionId::new(tree).map_err(|err| err.to_string())?)));
+    let (id, turn, tree) = match ids {
         Ok(ids) => ids,
         Err(reason) => return Answer::Unavailable(reason),
     };
@@ -461,7 +467,13 @@ pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str) -
         Ok(root) => root,
         Err(reason) => return Answer::Unavailable(reason),
     };
-    let answer = answer_of(root.continue_screen_run(id, turn, None, ""), &session.socket);
+    let space_only = crate::work_display().as_deref().map(str::trim) == Some(crate::work_screen::SPACE_PICK);
+    match root.set_space_only(space_only) {
+        Ok(()) => {}
+        Err(ede_protocol::Error::Unsupported(_)) => return Answer::Unavailable(NO_SCREEN_PROMPT.to_string()),
+        Err(err) => return Answer::Unavailable(format!("eDE ({}): {err}", session.socket.display())),
+    }
+    let answer = answer_of(root.confirm_screen_run(id, turn, tree), &session.socket);
     if answer == Answer::Allowed {
         // Grants of an earlier turn are not this turn's.
         end_run(run);
@@ -480,6 +492,8 @@ fn answer_of(said: Result<ede_protocol::prompt::screen_run::Answer, ede_protocol
             Some("space_only") => Answer::SpaceOnly,
             Some("taken_back") => Answer::TakenBack,
             Some("withdrawn") => Answer::Revoked,
+            Some("unstated") => Answer::Unavailable("this app did not say whether the Work screen is Agent space only".to_string()),
+            Some("bad_root") => Answer::Unavailable("Exponential Desktop does not know this session's tree".to_string()),
             // `not_allowed`, and a reason this build does not know: a no.
             _ => Answer::NotAllowed,
         },

@@ -1048,7 +1048,7 @@ impl Hosts {
                 };
                 // The turn ended, or its registration went, meanwhile.
                 if !switched {
-                    return tools::error(screen_run::ENDED_THIS_TURN);
+                    return tools::error(screen_run::WITHDRAWN);
                 }
                 log::info!("[computer] session {session_id} works on the person's screen");
                 said(screen_run::ON_PERSON, "person")
@@ -1954,7 +1954,7 @@ mod tests {
         hosts.settle_escapes();
         assert_eq!(hosts.of("s1").unwrap().target, space);
         assert_eq!(fake.ended.lock().unwrap().len(), 1);
-        assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), screen_run::ENDED_THIS_TURN);
+        assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), screen_run::TAKEN_BACK);
         assert_eq!(registered(&fake), 1, "not registered again in the turn");
         hosts.turn_started("s1");
         assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), screen_run::ON_PERSON);
@@ -1964,14 +1964,14 @@ mod tests {
         hosts.drop_screen("s1");
         assert_eq!(hosts.of("s1").unwrap().target, space);
         assert_eq!(fake.ended.lock().unwrap().len(), 2);
-        assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), screen_run::ENDED_THIS_TURN);
+        assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), screen_run::TAKEN_BACK);
 
         // A run whose turns start on the person's screen: Esc moves it to its space for the turn.
         let space = hosts.admit_space("f1", true);
         assert!(hosts.person_gate("f1").is_none());
         hosts.drop_screen("f1");
         assert_eq!(hosts.of("f1").unwrap().target, space);
-        assert_eq!(text(&hosts.call("f1", "EXP-1", "use_screen", to_person())), screen_run::ENDED_THIS_TURN);
+        assert_eq!(text(&hosts.call("f1", "EXP-1", "use_screen", to_person())), screen_run::TAKEN_BACK);
     }
 
     /// #EXP-2804: the compositor's own refusals: a taken-back run is closed
@@ -1983,8 +1983,8 @@ mod tests {
         let space = hosts.admit_space("s1", false);
         assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), screen_run::NOT_ALLOWED);
         assert!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())).contains("locked"));
-        assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), screen_run::ENDED_THIS_TURN);
-        assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), screen_run::ENDED_THIS_TURN);
+        assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), screen_run::TAKEN_BACK);
+        assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), screen_run::TAKEN_BACK);
         assert_eq!(registered(&fake), 3, "closed for the turn after the take-back");
         assert_eq!(hosts.of("s1").unwrap().target, space);
         assert!(!hosts.host(Target::Person).admitted("s1"), "no grant on the person's screen");

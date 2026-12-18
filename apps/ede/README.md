@@ -1421,9 +1421,10 @@ let mut agent = ede_protocol::Client::connect_as(SessionId::new("my-agent")?, ve
 Computer use is asked once per app, for its lifetime (Danny: never once
 per run, per login or per turn). Nothing here asks: before a run drives or
 sees the person's own desk, the app registers it with `confirm_screen_run
-{session, run}` on a root-grant connection (`run` = an opaque id the app
-chooses per run or turn; an older app's `summary` and `continues` are read
-and ignored), and the compositor answers at once from what it knows
+{session, run, root}` on a root-grant connection (`run` = an opaque id the
+app chooses per run or turn; `root` = the session's root session, pinned at
+the session's first registration; an older app's `summary` and `continues`
+are read and ignored), and the compositor answers at once from what it knows
 itself, never from the app's word (`screen_use_verdict`, one chain in
 `crates/ede-compositor/src/screen_run.rs`, in this order):
 
@@ -1432,12 +1433,17 @@ itself, never from the app's word (`screen_use_verdict`, one chain in
 | `not_allowed` | the registering connection has no process the compositor read, or that process does not hold the Computer use permission (`consent::Gate::holds`; until the permission's store exists: a process bound to the root grant by its hello) |
 | `withdrawn` | the person took the app's permission back in Settings (said once the permission's store exists; until then `not_allowed`) |
 | `locked` | the session is locked |
+| `bad_root` | no `root` named, or another than the one pinned at the session's first registration (logged); a check without a root is refused, never keyed by the session's own id |
+| `unstated` | this connection has not said whether the Work screen is Agent space only (`set_space_only`): a restart never reads as "off" |
 | `space_only` | the app said its Work screen is Agent space only (`set_space_only {on: true}`) |
-| `taken_back` | the person took the screen back (Escape during a hold, the tray's Stop) from this run (for good) or from this session less than 30 s ago |
+| `taken_back` | the person took the screen back (Escape during a hold, the tray's Stop on any row) from the session's tree: its pinned root, every session pinned to it and the session itself. No timer and no op undoes it; the way back ("Allow again", a sealed tray element) and surviving a restart come with the tray row and the grants service, so until then it lasts for the compositor's life |
 
 Else `{allowed: true}`. `set_space_only {on}` (root-grant holders; not
-stored, the app says it after each hello and at every change of its pick)
-ends every registration at once when on. Every registration (allowed or
+stored, the app says it on the registering connection first and at every
+change of its pick) ends every registration at once when on. In this
+version Agent space only refuses computer use only; the two screen reads
+(Screen memory, voice) go through the same `screen_use_verdict` in their own
+changes. Every registration (allowed or
 refused, and why), every end and every take-back is logged with the
 session, the run and the registering process and executable, so which
 session used the screen can be told afterwards.
@@ -1447,7 +1453,7 @@ of it, also one misled by something it read, can see and control the
 screen without a further question. The person's signals and ways back are
 the banner, the computer-use tray's row with Stop, Escape while a run holds
 the keyboard and pointer, and the lock; Agent space only is their standing
-no, refused by the compositor as well as by the app.
+no for computer use, refused by the compositor as well as by the app.
 
 **Whoever holds the `computer-use` principal can always SEE the person's
 screen**: its own root connection captures the person's outputs and windows,

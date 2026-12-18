@@ -233,17 +233,23 @@ pub mod screen_run {
     pub const LOCKED: &str = "locked";
     /// The app's Work screen is Agent space only ([`crate::Request::SetSpaceOnly`]).
     pub const SPACE_ONLY: &str = "space_only";
-    /// The person took the screen back from this run (for good) or from
-    /// its session (for 30 s): Escape during a hold, the tray's Stop.
+    /// The person took the screen back from the session's tree (Escape
+    /// during a hold, the tray's Stop): until they allow it again.
     pub const TAKEN_BACK: &str = "taken_back";
+    /// This connection has not said whether the Work screen is Agent space
+    /// only ([`crate::Request::SetSpaceOnly`]).
+    pub const UNSTATED: &str = "unstated";
+    /// No root session named, or another than the one pinned at the
+    /// session's first registration.
+    pub const BAD_ROOT: &str = "bad_root";
 
     /// [`crate::Request::ConfirmScreenRun`]'s reply.
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
     pub struct Answer {
         pub allowed: bool,
         /// Why not: [`NOT_ALLOWED`], [`WITHDRAWN`], [`LOCKED`],
-        /// [`SPACE_ONLY`] or [`TAKEN_BACK`] (an older compositor may say
-        /// others).
+        /// [`SPACE_ONLY`], [`UNSTATED`], [`TAKEN_BACK`] or [`BAD_ROOT`] (an
+        /// older compositor may say others).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub reason: Option<String>,
     }

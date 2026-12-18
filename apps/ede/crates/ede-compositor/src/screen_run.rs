@@ -14,7 +14,9 @@
 //! their screen without a further question. Their signals and ways back are
 //! the banner, the computer-use tray's row with Stop, Escape during a hold
 //! and the lock; Agent space only ([`ede_protocol::Request::SetSpaceOnly`])
-//! is their standing no, refused here as well as in the app.
+//! is their standing no for computer use, refused here as well as in the
+//! app (the two screen reads go through [`Ede::screen_use_verdict`] in
+//! their own PRs).
 //!
 //! - The registration is for (session, run). Without it, on the person's
 //!   desk, a computer-use grant (minted, or a channel on one) neither
@@ -29,26 +31,31 @@
 //!   logout, Agent space only, the registering connection's end, and a
 //!   restart (it is never stored); the session's per-run grants (all but
 //!   its space grant) end with it at once.
-//! - After the person took the screen back (Escape, Stop), that run is
-//!   refused `taken_back` for good, and the session's other runs for
-//!   [`TAKEN_BACK_SESSION`].
+//! - The ROOT: each registration names its session's root session (the
+//!   app's chat or agent conversation the session belongs to). It is
+//!   pinned at the session's first registration; a registration without a
+//!   root, or naming another, is refused `bad_root` and logged. Only the
+//!   root grant's holders register, never a run's own grant.
+//! - After the person took the screen back (Escape, Stop on any row), the
+//!   session's whole tree (every session pinned to its root, and the
+//!   session itself) is refused `taken_back`: no timer and no op here
+//!   undoes it. The way back ("Allow again", a sealed tray element, the
+//!   person's own input only) and surviving a restart come with the tray
+//!   row and the grants service; until then a take-back lasts for the
+//!   compositor's life.
+//! - Agent space only is never assumed off: a connection that has not
+//!   said it ([`ede_protocol::Request::SetSpaceOnly`]) is refused
+//!   `unstated`, so a restart never reads as "off".
 //! - Every registration (allowed or refused, and why), every end and every
 //!   take-back is logged with the session, the run and the registering app
 //!   (its process and executable), so which session used the screen can be
 //!   told afterwards.
 
-use std::time::{Duration, Instant};
+use std::collections::{HashMap, HashSet};
 
 use ede_protocol::{prompt::screen_run, RunId, SessionId};
 
 use crate::{consent::Permission, state::Ede};
-
-/// After the person took the screen back from a session, its other runs
-/// are refused this long.
-pub const TAKEN_BACK_SESSION: Duration = Duration::from_secs(30);
-
-/// How many taken-back runs are remembered (the oldest go first).
-const TAKEN_BACK_KEPT: usize = 1024;
 
 /// A run registered for the person's screen.
 #[derive(Debug)]
@@ -64,11 +71,15 @@ pub struct Registration {
 #[derive(Debug, Default)]
 pub struct ScreenRuns {
     pub registered: Vec<Registration>,
-    /// Runs the person took the screen back from (`None` = the session
-    /// had no registration then), and when.
-    pub taken_back: Vec<(SessionId, Option<RunId>, Instant)>,
+    /// Each session's root, pinned at its first registration.
+    pub roots: HashMap<SessionId, SessionId>,
+    /// The roots (trees) and sessions the person took the screen back
+    /// from: refused for the compositor's life.
+    pub taken_back: HashSet<SessionId>,
     /// The app's Work screen is Agent space only (`set_space_only`).
     pub space_only: bool,
+    /// The connections that said whether it is (`set_space_only`).
+    pub stated: HashSet<u64>,
 }
 
 impl ScreenRuns {
@@ -78,32 +89,49 @@ impl ScreenRuns {
         run.is_some_and(|run| self.registered.iter().any(|y| &y.session == session && &y.run == run))
     }
 
-    /// The person's earlier Escape or Stop refuses `run` of `session` now:
-    /// that run for good, the session within [`TAKEN_BACK_SESSION`]
-    /// (`None` = the session only).
-    fn taken_back(&self, session: &SessionId, run: Option<&RunId>, now: Instant) -> bool {
-        self.taken_back.iter().any(|(s, r, at)| s == session && ((run.is_some() && r.as_ref() == run) || now.duration_since(*at) < TAKEN_BACK_SESSION))
+    /// The person's earlier Escape or Stop covers `session` (its tree,
+    /// `root`).
+    fn taken_back(&self, session: &SessionId, root: &SessionId) -> bool {
+        self.taken_back.contains(root) || self.taken_back.contains(session)
+    }
+
+    /// The root `session` is pinned to, else `named` (a first
+    /// registration); `None` = none named, or another than the pin.
+    fn root_of(&self, session: &SessionId, named: Option<&SessionId>) -> Option<SessionId> {
+        match (self.roots.get(session), named) {
+            (Some(pinned), Some(named)) if pinned != named => None,
+            (Some(pinned), _) => Some(pinned.clone()),
+            (None, named) => named.cloned(),
+        }
     }
 }
 
 impl Ede {
     /// #EDE-327: may connection `conn`'s app use the person's screen with
-    /// `permission` for `run` of `session` now? One chain, in this order:
-    /// the connection's peer (its process, never a value the app sends; none
-    /// = `not_allowed`), the lock, Agent space only, the person's take-back
-    /// (`run` for good, the session within [`TAKEN_BACK_SESSION`]; `None` =
-    /// the session only), then [`crate::consent::Gate::holds`]. Never asks.
-    pub fn screen_use_verdict(&self, conn: u64, session: &SessionId, run: Option<&RunId>, permission: Permission) -> Result<(), &'static str> {
+    /// `permission` for `session` (its tree: `root`, or the root pinned
+    /// for it) now? One chain, in this order: the connection's peer (its
+    /// process, never a value the app sends; none = `not_allowed`), the
+    /// lock, the root (none known, or another than the pin = `bad_root`:
+    /// fail closed, never keyed by the session's own id), Agent space only
+    /// (unsaid on this connection = `unstated`), the person's take-back of
+    /// the tree, then [`crate::consent::Gate::holds`]. Never asks.
+    pub fn screen_use_verdict(&self, conn: u64, session: &SessionId, root: Option<&SessionId>, permission: Permission) -> Result<(), &'static str> {
         let Some((pid, start)) = self.ipc.conn_peer(conn).map(|p| (p.pid, p.start)) else {
             return Err(screen_run::NOT_ALLOWED);
         };
         if self.is_locked() {
             return Err(screen_run::LOCKED);
         }
+        let Some(root) = self.screen_run.root_of(session, root) else {
+            return Err(screen_run::BAD_ROOT);
+        };
+        if !self.screen_run.stated.contains(&conn) {
+            return Err(screen_run::UNSTATED);
+        }
         if self.screen_run.space_only {
             return Err(screen_run::SPACE_ONLY);
         }
-        if self.screen_run.taken_back(session, run, Instant::now()) {
+        if self.screen_run.taken_back(session, &root) {
             return Err(screen_run::TAKEN_BACK);
         }
         if !self.ipc.consent.holds(pid, start, permission) {
@@ -123,11 +151,22 @@ impl Ede {
 
     /// `confirm_screen_run` on connection `conn`: registered, or refused
     /// with why. Nothing is asked.
-    pub(crate) fn register_screen_run(&mut self, conn: u64, session: SessionId, run: RunId) -> screen_run::Answer {
+    pub(crate) fn register_screen_run(&mut self, conn: u64, session: SessionId, run: RunId, root: Option<SessionId>) -> screen_run::Answer {
         let app = self.screen_run_app(conn);
-        if let Err(reason) = self.screen_use_verdict(conn, &session, Some(&run), Permission::ComputerUse) {
-            tracing::info!(session = %session, run = %run.as_str(), app = %app, reason, "a run's registration for the person's screen was refused");
+        let root_said = root.as_ref().map(|r| r.as_str().to_string()).unwrap_or_else(|| "none".into());
+        // A registration names its root: never keyed by the session's own id.
+        let verdict = match root.as_ref() {
+            None => Err(screen_run::BAD_ROOT),
+            Some(root) => self.screen_use_verdict(conn, &session, Some(root), Permission::ComputerUse),
+        };
+        if let Err(reason) = verdict {
+            tracing::info!(session = %session, run = %run.as_str(), root = %root_said, app = %app, reason, "a run's registration for the person's screen was refused");
             return screen_run::Answer::no(reason);
+        }
+        if let Some(root) = root {
+            if self.screen_run.roots.insert(session.clone(), root.clone()).is_none() {
+                tracing::info!(session = %session, root = %root, app = %app, "a session's root is pinned");
+            }
         }
         if self.screen_run.allows(&session, Some(&run)) {
             return screen_run::Answer::yes();
@@ -165,8 +204,10 @@ impl Ede {
     }
 
     /// `set_space_only {on}` from connection `conn`: on = every
-    /// registration ends, and none is made until it is off.
+    /// registration ends, and none is made until it is off. The connection
+    /// has said it from now on.
     pub(crate) fn set_space_only(&mut self, conn: u64, on: bool) {
+        self.screen_run.stated.insert(conn);
         let was = std::mem::replace(&mut self.screen_run.space_only, on);
         if was != on {
             tracing::info!(app = %self.screen_run_app(conn), on, "Agent space only");
@@ -176,28 +217,30 @@ impl Ede {
         }
     }
 
-    /// The person took the screen back from `session` (Escape, Stop): its
-    /// run is refused for good, the session's others for a while.
+    /// The person took the screen back from `session` (Escape, Stop on
+    /// any row): its whole tree (its pinned root, every session pinned to
+    /// it, and the session itself) is refused from now on, and every
+    /// registration in it ends. Nothing here undoes it.
     pub(crate) fn screen_run_taken_back(&mut self, session: &SessionId, why: &str) {
-        let (run, app) = match self.screen_run.registered.iter().find(|y| &y.session == session) {
-            Some(y) => (Some(y.run.clone()), y.app.clone()),
-            None => (None, "none registered".to_string()),
-        };
-        tracing::info!(session = %session, run = %run.as_ref().map(|r| r.as_str()).unwrap_or("none"), app = %app, "the person took their screen back: {why}");
-        let taken = &mut self.screen_run.taken_back;
-        let now = Instant::now();
-        // What no longer refuses anything (a session's wait passed and no
-        // run named) goes.
-        taken.retain(|(_, r, at)| r.is_some() || now.duration_since(*at) < TAKEN_BACK_SESSION);
-        taken.push((session.clone(), run, now));
-        if taken.len() > TAKEN_BACK_KEPT {
-            taken.remove(0);
+        let root = self.screen_run.roots.get(session).cloned().unwrap_or_else(|| session.clone());
+        let tree: Vec<SessionId> = self.screen_run.roots.iter().filter(|(_, r)| **r == root).map(|(s, _)| s.clone()).chain([session.clone(), root.clone()]).collect();
+        for s in &tree {
+            let (run, app) = match self.screen_run.registered.iter().find(|y| &y.session == s) {
+                Some(y) => (y.run.as_str().to_string(), y.app.clone()),
+                None => ("none".to_string(), "none registered".to_string()),
+            };
+            tracing::info!(session = %s, root = %root, stopped = %session, run = %run, app = %app, "the person took their screen back: {why}");
         }
-        self.end_screen_run(session, why);
+        self.screen_run.taken_back.insert(root);
+        self.screen_run.taken_back.insert(session.clone());
+        for s in tree {
+            self.end_screen_run(&s, why);
+        }
     }
 
     /// Connection `id` dropped: its registrations end.
     pub(crate) fn screen_run_conn_dropped(&mut self, id: u64) {
+        self.screen_run.stated.remove(&id);
         let sessions: Vec<SessionId> = self.screen_run.registered.iter().filter(|y| y.conn == id).map(|y| y.session.clone()).collect();
         for session in sessions {
             self.end_screen_run(&session, "the registering connection ended");

@@ -722,15 +722,15 @@ pub(crate) fn confirms_screen_runs() -> bool {
 
 /// #EXP-2804: register `run` on the person's screen; answered at once
 /// ([`crate::screen_run::Desktop`]).
-pub(crate) fn confirm_screen_run(run: &str, question: &str) -> crate::screen_run::Answer {
+pub(crate) fn confirm_screen_run(run: &str, question: &str, root: Option<&str>) -> crate::screen_run::Answer {
     #[cfg(target_os = "linux")]
     if let Some(session) = ede::session() {
         return match session {
-            Ok(session) => ede::confirm_screen_run(&session, run, question),
+            Ok(session) => ede::confirm_screen_run(&session, run, question, root),
             Err(reason) => crate::screen_run::Answer::Unavailable(reason),
         };
     }
-    let _ = (run, question);
+    let _ = (run, question, root);
     crate::screen_run::Answer::Unavailable("this desktop registers no runs".to_string())
 }
 
