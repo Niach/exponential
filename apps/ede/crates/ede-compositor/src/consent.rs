@@ -1112,7 +1112,10 @@ impl Gate {
             }
         }
         // The reader's A2, at every hello: the daemon's start environment
-        // on the list.
+        // on the list. Names only here: its values were checked at the
+        // examination ([`crate::signed::daemon_environment`]), and a
+        // process's start environment (/proc/<pid>/environ) is fixed at
+        // its exec, so only a name could tell another start apart.
         if matches!(self.examined.get(&(pid, start)), Some(Examined::SignedDaemon(_))) {
             crate::signed::daemon_environ(pid, &self.env_extra_stand_in).inspect_err(|why| {
                 tracing::warn!(pid, "the CLI's daemon is not on its defaults: {why}");
@@ -1231,6 +1234,9 @@ impl Gate {
                 }
             }
             crate::signed::Refusal::NotDefaults => {
+                // The variable named for the person: by name (the
+                // examination refused values already, and named them in
+                // its log; the start environment is fixed after exec).
                 if let Some(Err(why)) = self.runs_on.get(&(peer.pid, peer.start)) {
                     values.insert("variable".to_string(), not_default_variable(&why.detail));
                 } else if let Err(why) = crate::signed::daemon_environ(peer.pid, &self.env_extra_stand_in) {
