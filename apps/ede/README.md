@@ -1801,6 +1801,33 @@ registration governs CONTROL and its own captures:
   per-run grants (all but its space grant), with what was opened on them,
   end with it at once, not at their expiry.
 
+**The registrations in force (#EDE-340).** The computer-use tray has a row
+for every tree with a registration for the person's screen, also for a run
+without an agent space: one per (pinned root, permission), in the order
+they were made. `list_screen_runs` answers them: `[{session, permission,
+spoken, until}]`, `session` = the tree's pinned root (never a run's own
+session; the shell names the row by the root's title), `permission`
+`computerUse` or `voiceScreenRead` (absent = `computerUse`), `spoken` = one
+of them was made for a spoken turn, `until` (epoch ms) = no registration has
+one today (absent). `screen_runs.changed` (no data) tells the shell to read
+again, at every change of the rows (a registration, its end, a take-back,
+the lock, Agent space only, a closing event); it also reads with every list
+of the spaces (2 s with a space, 10 s without), which heals a word lost
+with a connection. `take_back_screen {session}` is the row's Stop:
+`screen_run_taken_back` on the tree that root names, as the person's Escape
+(every registration in it ends at once with its grants, and it is refused
+`taken_back`); nothing is parked: the tree's agent spaces go on. A Stop on
+an id the compositor never pinned or registered does nothing. Both ops and
+the event are the shell's alone, by connection (the shell the compositor
+started): the app, any other holder of the root grant, a run, a space grant
+and an anonymous connection are refused. The rows need a new shell and a
+new compositor, which ship in one package: an older shell never asks, an
+older compositor does not know the op and the shell stops asking. Any other
+failure of the read is an error in the shell's log, keeps the rows last
+told and is tried again (0.5 s doubling to 10 s). With root's `[session]
+helpers = "units"` the compositor does not start the shell, so it refuses
+the read and the tray has no such rows.
+
 ### ePilot on eDE (#EDE-23)
 
 ePilot (`apps/desktop/crates/epilot`) drives an eDE session through this

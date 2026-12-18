@@ -50,15 +50,13 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-18-screen-memory-read-permission",
+    id: "2026-12-18-screen-permission-rows",
     date: "2026-12-18",
-    title: "Exponential Desktop: Screen memory is read with a permission you give once",
-    summary: "Exponential Desktop: your Assistant reads Screen memory only if you allowed it once for the app, and nothing is kept while reading isn't allowed.",
-    body: r##"- **Asked once**: on Exponential Desktop, reading Screen memory is a permission you give the app once and can take back in Settings: "Sessions may read what was on your screen in the last 10 minutes, without asking each time". No reply asks again.
-- **Only your Assistant**: only your private conversation with your Assistant gets Screen memory, and a call with it on this computer's microphone.
-- **Nothing kept that nobody may read**: while reading isn't allowed, or the Work screen is set to Agent space only, Screen memory keeps nothing and forgets what it had. The tray item says why.
-- **Lock and Stop**: while the screen is locked or you stopped it in the tray, nothing new is kept and nothing is read.
-- **macOS, Windows, X11**: unchanged, the Screen memory switch decides."##,
+    title: "Exponential Desktop: see and stop every screen permission in the computer-use tray",
+    summary: "Exponential Desktop: the computer-use icon in the taskbar has a row for every chat that may use your screen right now, with Stop.",
+    body: r##"- **A row per chat**: while a session may use your screen, the computer-use icon in the taskbar lists its chat, also when it has no agent space (your Assistant, a session placed on your screen).
+- **Stop** takes the screen back from that chat at once. Another Exponential chat, including one this chat wrote to, can still use the screen until you stop it too. Agent spaces go on.
+- **It goes by itself** when nothing of the chat uses your screen any more: the reply is over, you press Esc while it types or clicks, lock the screen, switch Computer use off or set the Work screen to Agent space only."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored
