@@ -2044,11 +2044,11 @@ Applies to the following 11 components:
   agent-client-protocol 5.0.0
   agent-client-protocol-derive 5.0.0
   agent-client-protocol-schema 1.15.1
-  ede-observability 0.2.32
-  ede-secrets 0.2.32
-  ede-services 0.2.32
-  ede-theme 0.2.32
-  ede-ui 0.2.32
+  ede-observability 0.2.58
+  ede-secrets 0.2.58
+  ede-services 0.2.58
+  ede-theme 0.2.58
+  ede-ui 0.2.58
   spirv 0.4.0+sdk-1.4.341.0  [x86_64-unknown-linux-gnu]
   stacksafe 1.0.3
   stacksafe-macro 1.0.3
