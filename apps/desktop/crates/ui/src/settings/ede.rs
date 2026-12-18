@@ -202,6 +202,7 @@ pub(crate) fn agent_page(pane: &Entity<super::agent_detail::AgentDetailPane>, ch
     }, changed, cx)
 }
 
+#[cfg(target_os = "linux")]
 /// #EDE-359: This Device's General and CI runner tabs over the IDE's own
 /// device page, headless ([`crate::device_settings`]).
 struct DevicePage {
@@ -209,6 +210,7 @@ struct DevicePage {
     _subscriptions: Vec<Subscription>,
 }
 
+#[cfg(target_os = "linux")]
 impl DevicePage {
     fn new(view: Entity<crate::device_settings::DeviceSettingsView>, changed: Changed, cx: &mut App) -> Self {
         // The page notifies itself on every change (a row delta, a write
@@ -221,6 +223,7 @@ impl DevicePage {
     }
 }
 
+#[cfg(target_os = "linux")]
 impl DocPage for DevicePage {
     fn doc(&self, cx: &mut App) -> Value {
         self.view.read(cx).document()

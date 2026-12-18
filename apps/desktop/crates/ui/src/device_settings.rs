@@ -2088,6 +2088,7 @@ impl eui_gpui::host::HostPlugin for PageHost {
 }
 
 /// #EDE-359: a headless page's events (eDE's This Device module).
+#[cfg(target_os = "linux")]
 pub(crate) fn headless_event(page: &Entity<DeviceSettingsView>, event: api::bus::DocEvent, cx: &mut App) {
     match crate::ede_docs::action_event(SURFACE_ID, event) {
         Ok(action) => page.update(cx, |page, cx| {

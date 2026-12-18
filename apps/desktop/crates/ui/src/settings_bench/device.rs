@@ -100,6 +100,7 @@ pub(super) fn desktop_row() -> Value {
 /// device's sections, a typed name lands in its `/pane/name`, an agent tab
 /// switches the defaults' rows.
 #[test]
+#[cfg(target_os = "linux")]
 fn a_headless_device_page_takes_its_events() {
     let mut cx = headless();
     let view = cx.update(|cx| {
