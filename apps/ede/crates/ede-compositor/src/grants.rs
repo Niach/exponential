@@ -7,8 +7,9 @@
 //!
 //! Nothing on the start path waits for the service: requests go to a
 //! worker thread ([`Client`]), answers come back to the event loop, and
-//! until the first `entries` answer arrives every check answers as if the
-//! app had never been asked ([`Cache::loaded`]). The eager `entries` call
+//! until both the first `entries` and the first `holds` answer arrived
+//! every check refuses ([`Cache::loaded`]): nothing is granted, and no
+//! Stop is forgotten, on a read that failed. The eager `entries` call
 //! waits for DRM master and an active login and is made again at every
 //! activation until one answer came ([`Loader`]).
 
@@ -127,8 +128,16 @@ pub struct Cache {
     /// Per app, the host and address it was asked under (Settings' rows).
     labels: HashMap<App, (Option<String>, Option<String>)>,
     holds: HashSet<(Root, ede_grants::Permission)>,
-    /// An `entries` answer came this login.
+    /// Both an `entries` and a `holds` answer came this login (the
+    /// reader: a failed `holds` read must not forget this login's Stops).
     pub loaded: bool,
+    entries_in: bool,
+    holds_in: bool,
+    /// Changes kept here that the service has not confirmed yet: a read it
+    /// answers is taken with these on top, so neither a read asked before
+    /// a change nor one after a failed write brings an old answer back.
+    pending_entries: HashMap<(App, ede_grants::Permission), State>,
+    pending_holds: HashMap<(Root, ede_grants::Permission), bool>,
     /// A real seat's compositor talks to the grants service; a nested or
     /// headless one has none (its gate decides by examination alone).
     pub service: bool,
@@ -152,7 +161,11 @@ impl Cache {
     pub fn entries(&mut self, entries: Vec<Entry>) {
         self.labels = entries.iter().filter(|e| e.host.is_some() || e.email.is_some()).map(|e| (e.app.clone(), (e.host.clone(), e.email.clone()))).collect();
         self.entries = entries.into_iter().map(|e| ((e.app, e.permission), e.state)).collect();
-        self.loaded = true;
+        for (key, state) in &self.pending_entries {
+            self.entries.insert(key.clone(), *state);
+        }
+        self.entries_in = true;
+        self.loaded = self.entries_in && self.holds_in;
     }
 
     /// The service's `holds` answer.
@@ -160,16 +173,60 @@ impl Cache {
         self.holds = holds.into_iter().map(|h| match h.scope {
             Scope::Root(root) => (root, h.permission),
         }).collect();
+        for (key, held) in &self.pending_holds {
+            if *held {
+                self.holds.insert(key.clone());
+            } else {
+                self.holds.remove(key);
+            }
+        }
+        self.holds_in = true;
+        self.loaded = self.entries_in && self.holds_in;
+    }
+
+    /// The service kept `request`: its change no longer needs laying over
+    /// what the service answers.
+    pub fn kept(&mut self, request: &Request) {
+        match request {
+            Request::Grant { app, permission, .. } => self.settled(app, *permission, State::Granted),
+            Request::Deny { app, permission, .. } => self.settled(app, *permission, State::Denied),
+            Request::Withdraw { app, permission } => self.settled(app, *permission, State::Withdrawn),
+            Request::Hold { scope: Scope::Root(root), permission } => self.settled_hold(root, *permission, true),
+            Request::ReleaseHold { scope: Scope::Root(root), permission } => self.settled_hold(root, *permission, false),
+            _ => {}
+        }
+    }
+
+    /// The service refused or never answered `request`, which will not be
+    /// sent again (a grant, a no, a release): the next read decides.
+    pub fn dropped(&mut self, request: &Request) {
+        self.kept(request);
+    }
+
+    fn settled(&mut self, app: &App, permission: ede_grants::Permission, state: State) {
+        let key = (app.clone(), permission);
+        if self.pending_entries.get(&key) == Some(&state) {
+            self.pending_entries.remove(&key);
+        }
+    }
+
+    fn settled_hold(&mut self, root: &Root, permission: ede_grants::Permission, held: bool) {
+        let key = (root.clone(), permission);
+        if self.pending_holds.get(&key) == Some(&held) {
+            self.pending_holds.remove(&key);
+        }
     }
 
     /// A change the service accepted, kept at once (the next `entries`
     /// answer says the same).
     pub fn set(&mut self, app: &App, permission: Permission, state: State) {
         self.entries.insert((app.clone(), to_grants(permission)), state);
+        self.pending_entries.insert((app.clone(), to_grants(permission)), state);
     }
 
     pub fn hold(&mut self, root: &Root, permission: Permission, held: bool) {
         let key = (root.clone(), to_grants(permission));
+        self.pending_holds.insert(key.clone(), held);
         if held {
             self.holds.insert(key);
         } else {
@@ -215,6 +272,15 @@ impl Cache {
             .collect();
         rows.sort_by(|a, b| (&a.app, a.permission as u8).cmp(&(&b.app, b.permission as u8)));
         rows
+    }
+
+    /// Everything kept, in a stable order (tests compare it).
+    pub fn snapshot(&self) -> String {
+        let mut entries: Vec<String> = self.entries.iter().map(|((a, p), s)| format!("{}/{p:?}={s:?}", a.as_str())).collect();
+        entries.sort();
+        let mut holds: Vec<String> = self.holds.iter().map(|(r, p)| format!("{}/{p:?}", r.as_str())).collect();
+        holds.sort();
+        format!("{entries:?} {holds:?} {:?}", self.rows())
     }
 
     pub fn state(&self, app: &App, permission: Permission) -> Option<State> {
@@ -452,6 +518,8 @@ mod tests {
         assert_eq!(cache.ask(&cli, Permission::ComputerUse), Ask::Yes, "never asked");
         assert_eq!(cache.verdict(Some(&cli), &a, Permission::ComputerUse), HoldReason::NotAllowed);
         cache.entries(vec![entry(CLI, ede_grants::Permission::ComputerUse, State::Granted), entry(CLI, ede_grants::Permission::VoiceScreenRead, State::Denied)]);
+        assert!(!cache.loaded, "the reader: entries without this login's holds is not loaded");
+        cache.holds(vec![]);
         assert!(cache.loaded);
         assert_eq!(cache.ask(&cli, Permission::ComputerUse), Ask::No, "#EDE-327: once per app");
         assert_eq!(cache.ask(&cli, Permission::VoiceScreenRead), Ask::Refused);
@@ -469,6 +537,18 @@ mod tests {
         assert_eq!(cache.verdict(None, &a, Permission::ComputerUse), HoldReason::NotAllowed);
         cache.holds(vec![Hold { scope: Scope::Root(b.clone()), permission: ede_grants::Permission::VoiceScreenRead, at: 1 }]);
         assert!(cache.held(&b, Permission::VoiceScreenRead) && !cache.held(&a, Permission::ComputerUse));
+        // The reader: a read answered before the service kept a change (or
+        // after it failed to) brings nothing old back.
+        cache.hold(&a, Permission::ComputerUse, true);
+        cache.holds(vec![]);
+        cache.entries(vec![entry(CLI, ede_grants::Permission::ComputerUse, State::Granted)]);
+        assert!(cache.held(&a, Permission::ComputerUse), "a Stop not yet kept stays");
+        assert_eq!(cache.state(&cli, Permission::ComputerUse), Some(State::Withdrawn), "a withdraw not yet kept stays");
+        cache.kept(&Request::Withdraw { app: cli.clone(), permission: ede_grants::Permission::ComputerUse });
+        cache.kept(&Request::Hold { scope: Scope::Root(a.clone()), permission: ede_grants::Permission::ComputerUse });
+        cache.holds(vec![]);
+        cache.entries(vec![entry(CLI, ede_grants::Permission::ComputerUse, State::Granted)]);
+        assert!(!cache.held(&a, Permission::ComputerUse) && cache.state(&cli, Permission::ComputerUse) == Some(State::Granted), "kept: the service's word again");
     }
 
     #[test]

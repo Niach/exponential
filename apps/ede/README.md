@@ -1685,14 +1685,31 @@ nothing, and the person withdraws it in Settings.
   `ptrace_open` (Yama 0), `not_defaults` (another `EXP_*`, moved
   directories, any name outside the list: `SSL_CERT_*`, proxies). A lost
   watch writes `watch_lost`: one restart through the manager gives a proven
-  start.
+  start. At every `hello` and call, and right before any question is shown,
+  a trusted process is checked again: no tracer, no code written over, no
+  executable mapping its examination did not see (a file that is neither
+  its executable, root's nor one it mapped then), no writable and
+  executable mapping, Yama above 0.
+- **Read before trusted**: on a real seat the compositor always talks to
+  the grants service. Until both its `entries` and this login's `holds`
+  were read, everything is refused (a socket that is missing, masked or
+  failed refuses, never falls back to the examination alone; a failed read
+  is asked again, sooner each time up to a minute). A change kept here and
+  not yet by the service (a withdraw, a Stop) stays laid over every later
+  read; a withdraw or Stop the service did not keep is sent again until it
+  is, and Settings is told (`screen_permission_not_kept`). The helper marks
+  every change it makes (`/var/lib/exponential-desktop/screen/<uid>.changed`)
+  and the compositor reads the answers again then and at every
+  examination.
 - **Settings** (the shell's root connection only): `screen_permission`
   carries `grants` (app, permission, `granted|denied|withdrawn`, host,
   email); `screen_permission_switch {app, permission, on}` raises the
   sealed prompt for on ("Settings asks for it, for as long as this app is
   installed.") and answers `{allowed}` after the person; off withdraws at
-  once, ends that app's computer use and sends `permissions_changed` to its
-  connections. Without a grants service (nested) it answers `unavailable`.
+  once, ends that app's computer use, sends `permissions_changed` to its
+  connections and answers once the service kept it. Only for an app the
+  person was asked about, named by the host it was asked under (else
+  `invalid`); without a grants service (nested) it answers `unavailable`.
 - **Stop** is a hold on that chat's root, every permission, for the login:
   "Stop takes the screen back from this chat. Another Exponential chat,
   including one this chat wrote to, can still use the screen until you stop
@@ -1708,8 +1725,8 @@ program running as you can make the daemon work for an account or server it
 chooses (you are asked once, the prompt naming it), can use your screen
 through anything the signed-in account's server sends — including work it
 queues itself with your saved sign-in — through the agent program your
-settings name, and through a repository's agent hooks while a run works in
-it."
+settings name and programs it starts through your PATH, and through a
+repository's agent hooks while a run works in it."
 
 Known limits: two or more backends run as separate processes that are not
 the unit's main process and never state `runs_on`, so they are refused

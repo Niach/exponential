@@ -131,6 +131,62 @@ fn gated(h: &Harness, policy: PathBuf) -> mpsc::Receiver<StandIn> {
     rx
 }
 
+/// #EDE-327 (piece B): a grants service stands in (never the machine's
+/// socket): it holds `entries` and `holds`, answers every read with them,
+/// keeps every write it is sent unless `fail` is set, and records each
+/// request's op. The compositor has read the person's answers.
+struct Service {
+    sent: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    fail: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Service {
+    fn sent(&self) -> Vec<String> {
+        self.sent.lock().unwrap().clone()
+    }
+}
+
+fn service(h: &Harness, entries: Vec<ede_grants::store::Entry>, holds: Vec<ede_grants::holds::Hold>) -> Service {
+    use ede_grants::wire::{Reply, Request};
+    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let fail = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (log, failing) = (sent.clone(), fail.clone());
+    let store = std::sync::Mutex::new((entries.clone(), holds.clone()));
+    let answer = move |request: &Request| {
+        use ede_grants::{holds::{Hold, Scope}, store::Entry, State};
+        log.lock().unwrap().push(request.op().to_string());
+        let mut store = store.lock().unwrap();
+        let (all, held) = &mut *store;
+        let mut set = |app: &ede_grants::App, permission: ede_grants::Permission, state: State, host: Option<String>, email: Option<String>| {
+            let old = all.iter().position(|e| &e.app == app && e.permission == permission);
+            let (host, email) = match old.map(|i| all.remove(i)) {
+                Some(e) => (host.or(e.host), email.or(e.email)),
+                None => (host, email),
+            };
+            all.push(Entry { app: app.clone(), permission, state, key: None, floor: None, host, email, at: 1 });
+        };
+        match request {
+            Request::Entries {} => return Ok(Reply { ok: true, error: None, holds: None, entries: Some(all.clone()) }),
+            Request::Holds {} => return Ok(Reply { ok: true, error: None, holds: Some(held.clone()), entries: None }),
+            _ if failing.load(std::sync::atomic::Ordering::SeqCst) => return Err("the stand-in fails".to_string()),
+            Request::Grant { app, permission, host, email, .. } => set(app, *permission, State::Granted, host.clone(), email.clone()),
+            Request::Deny { app, permission, host, email } => set(app, *permission, State::Denied, host.clone(), email.clone()),
+            Request::Withdraw { app, permission } => set(app, *permission, State::Withdrawn, None, None),
+            Request::Hold { scope, permission } => held.push(Hold { scope: scope.clone(), permission: *permission, at: 1 }),
+            Request::ReleaseHold { scope: Scope::Root(root), permission } => held.retain(|h| !(matches!(&h.scope, Scope::Root(r) if r == root) && h.permission == *permission)),
+            _ => {}
+        }
+        Ok(Reply { ok: true, error: None, holds: None, entries: None })
+    };
+    h.with(move |ede| {
+        ede.ipc.consent.grants.service = true;
+        ede.ipc.consent.service_stand_in = Some(std::sync::Arc::new(answer));
+        ede.ipc.consent.grants.entries(entries);
+        ede.ipc.consent.grants.holds(holds);
+    });
+    Service { sent, fail }
+}
+
 /// The asking executable ([`loader`], else this test binary) under `name`
 /// in a directory of its own; `extra` bytes appended make it another file
 /// with another hash (it still runs).
@@ -1247,10 +1303,7 @@ fn the_cli_is_asked_once_per_server_and_account() {
     let cli = copy_as(&dir.path().join("bin"), "exponential", b"release 300");
     manager.serve(&cli);
     release(&releases, &signer, "0.14.300", &cli, None, None);
-    h.with(|ede| {
-        ede.ipc.consent.grants.service = true;
-        ede.ipc.consent.grants.entries(Vec::new());
-    });
+    let _service = service(&h, Vec::new(), Vec::new());
     let first = run(&h, &asks, &cli, "", &[("E327_EMAIL", "p@example.org".to_string())], Some((true, Duration::ZERO)));
     assert!(said(&first, "hello").starts_with("ok"), "{:?}", first.lines);
     let asking = first.asked.unwrap().asking;
@@ -1846,6 +1899,7 @@ fn holds_is_the_grants_stores_answer() {
     gate.stated(me.0, me.1, Ok(ede_compositor::grants::On { app: cli.clone(), host: "app.exponential.at".into(), email: None }));
     let entry = |permission, state| Entry { app: cli.clone(), permission, state, key: None, floor: None, host: None, email: None, at: 1 };
     gate.grants.entries(vec![entry(ede_grants::Permission::ComputerUse, State::Granted), entry(ede_grants::Permission::VoiceScreenRead, State::Denied)]);
+    gate.grants.holds(Vec::new());
     assert!(gate.holds(me.0, me.1, Permission::ComputerUse));
     assert!(!gate.holds(me.0, me.1, Permission::VoiceScreenRead) && !gate.holds(me.0, me.1, Permission::ScreenMemoryRead), "per permission");
     // The reader (M5): the daemon signs in to another account without
@@ -1911,10 +1965,16 @@ fn settings_switches_an_apps_permission_through_the_sealed_prompt() {
     // No grants service (a nested compositor): nothing to switch on.
     assert_eq!(code(h.ipc().screen_permission_switch(&id, Permission::ComputerUse, true)), Some(ErrorCode::Unavailable));
     let withdrawn = Entry { app: cli.clone(), permission: ede_grants::Permission::ComputerUse, state: State::Withdrawn, key: None, floor: None, host: Some("exp.example.org".into()), email: Some("p@example.org".into()), at: 1 };
-    h.with(move |ede| {
-        ede.ipc.consent.grants.service = true;
-        ede.ipc.consent.grants.entries(vec![withdrawn]);
-    });
+    // The reader's 5: an app asked about without its host (a hand-made
+    // entry) is not switched on: no prompt that names nobody.
+    let nameless = App::cli("fedcba9876543210fedcba9876543210").unwrap();
+    let unnamed = Entry { app: nameless.clone(), permission: ede_grants::Permission::ComputerUse, state: State::Withdrawn, key: None, floor: None, host: None, email: None, at: 1 };
+    let service = service(&h, vec![withdrawn, unnamed], Vec::new());
+    for (app, on) in [("exponential-cli:00000000000000000000000000000000", true), ("exponential-cli:00000000000000000000000000000000", false), (nameless.as_str(), true)] {
+        assert_eq!(code(h.ipc().screen_permission_switch(app, Permission::ComputerUse, on)), Some(ErrorCode::Invalid), "{app} {on}: never asked about, or nameless");
+    }
+    assert!(asks.try_recv().is_err());
+    h.with(move |ede| ede.ipc.consent.grants.entries(vec![Entry { app: cli.clone(), permission: ede_grants::Permission::ComputerUse, state: State::Withdrawn, key: None, floor: None, host: Some("exp.example.org".into()), email: Some("p@example.org".into()), at: 1 }]));
     let rows = h.ipc().screen_permission().unwrap().grants;
     assert_eq!((rows.len(), rows[0].state.as_str(), rows[0].host.as_deref(), rows[0].email.as_deref()), (1, "withdrawn", Some("exp.example.org"), Some("p@example.org")), "Settings' row");
     // On, answered no, then yes.
@@ -1933,9 +1993,87 @@ fn settings_switches_an_apps_permission_through_the_sealed_prompt() {
     }
     // Another permission of the same app is its own question.
     assert_eq!(state(&h, Permission::VoiceScreenRead), None);
-    // Off: at once, no prompt.
+    // Off: at once, no prompt; answered once the service kept it.
     assert!(!h.ipc().screen_permission_switch(&id, Permission::ComputerUse, false).unwrap().allowed);
     assert_eq!(state(&h, Permission::ComputerUse), Some(State::Withdrawn));
     assert!(asks.try_recv().is_err(), "a switch off asks nothing");
+    assert!(service.sent().iter().any(|op| op == "grant") && service.sent().iter().any(|op| op == "withdraw"));
+    // The reader's 4: a withdraw the service did not keep is said, stays
+    // in force here, and is sent again until kept.
+    let mut on = h.ipc();
+    let again = std::thread::spawn({
+        let id = id.clone();
+        move || on.screen_permission_switch(&id, Permission::ComputerUse, true)
+    });
+    asks.recv_timeout(Duration::from_secs(10)).expect("the sealed consent").answer.send(true).unwrap();
+    assert!(again.join().unwrap().unwrap().allowed);
+    service.fail.store(true, std::sync::atomic::Ordering::SeqCst);
+    let withdraws = |s: &Service| s.sent().iter().filter(|op| *op == "withdraw").count();
+    let before = withdraws(&service);
+    assert_eq!(code(h.ipc().screen_permission_switch(&id, Permission::ComputerUse, false)), Some(ErrorCode::Unavailable), "not kept: the shell is told");
+    assert_eq!(state(&h, Permission::ComputerUse), Some(State::Withdrawn), "in force here all the same");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while withdraws(&service) < before + 2 {
+        assert!(Instant::now() < deadline, "sent again: {:?}", service.sent());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    service.fail.store(false, std::sync::atomic::Ordering::SeqCst);
+    // A read the service answers with the old Granted brings it not back.
+    h.with(|ede| ede.grants_refresh());
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(state(&h, Permission::ComputerUse), Some(State::Withdrawn));
     assert_eq!(code(h.ipc().screen_permission_switch("evil", Permission::ComputerUse, false)), Some(ErrorCode::Invalid), "an app id only");
+}
+
+/// #EDE-327 (the reader's 6, M4): no op reaches a grant without the
+/// person. Every op, from the shell's root connection, from a connection
+/// holding computer use and from a plain one, with the person saying no to
+/// any question: nothing that grants, denies or releases a Stop reaches the
+/// grants service, and what the compositor keeps of the person's answers
+/// and this login's Stops is as it was. (`logout` aside: it only ends the
+/// compositor.)
+#[test]
+fn no_op_reaches_a_grant_without_the_person() {
+    use ede_compositor::consent::Permission;
+    use ede_grants::{holds::{Hold, Scope}, store::Entry, App, Root, State};
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let asks = gated(&h, dir.path().join("no-policy.toml"));
+    let entry = |app: &str, state| Entry { app: App::new(app).unwrap(), permission: ede_grants::Permission::ComputerUse, state, key: None, floor: None, host: Some("exp.example.org".into()), email: None, at: 1 };
+    let (granted, withdrawn, denied) = ("exponential-cli:11111111111111111111111111111111", "exponential-cli:22222222222222222222222222222222", "exponential-cli:33333333333333333333333333333333");
+    let entries = vec![entry(granted, State::Granted), entry(withdrawn, State::Withdrawn), entry(denied, State::Denied)];
+    let holds = vec![Hold { scope: Scope::Root(Root::new("chat-held").unwrap()), permission: ede_grants::Permission::ComputerUse, at: 1 }];
+    let service = service(&h, entries, holds);
+    // The person says no to everything.
+    let nobody = std::thread::spawn(move || {
+        while let Ok(ask) = asks.recv_timeout(Duration::from_secs(30)) {
+            let _ = ask.answer.send(false);
+        }
+    });
+    let kept = |h: &Harness| h.with(|ede| ede.ipc.consent.grants.snapshot());
+    let before = kept(&h);
+    let plain = h.ipc();
+    let cu = h.ipc();
+    h.with(|ede| ede.newest_conn_as_computer_use());
+    h.with(|ede| ede.shell_stand_in = Some(std::process::id()));
+    let shell = h.ipc();
+    let window = ede_protocol::WindowId::new("w-none").unwrap();
+    let mut ops = common::ops::requests(&window);
+    for app in [granted, withdrawn, denied] {
+        for permission in [ede_protocol::Permission::ComputerUse, ede_protocol::Permission::VoiceScreenRead] {
+            ops.push(Request::ScreenPermissionSwitch { app: app.into(), permission, on: true });
+        }
+    }
+    for mut client in [shell, cu, plain] {
+        client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        for request in ops.iter().filter(|r| !matches!(r, Request::Logout)) {
+            let _ = client.call(request.clone());
+        }
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let sent = service.sent();
+    assert!(!sent.iter().any(|op| matches!(op.as_str(), "grant" | "deny" | "release_hold")), "{sent:?}");
+    assert_eq!(kept(&h), before, "the person's answers and this login's Stops as they were");
+    let _ = Permission::ComputerUse;
+    drop(nobody);
 }

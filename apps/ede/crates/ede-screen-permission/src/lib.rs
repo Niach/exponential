@@ -106,18 +106,10 @@ pub fn user_exists(uid: u32) -> bool {
 /// directory owned by `owner` (root; a test's own runner) that nobody else
 /// may write, reached without following a link.
 pub fn apply(dir: &Path, owner: u32, uid: u32, verb: Verb) -> Result<(), String> {
-    let fd = open_dir(dir)?;
-    let mut st: libc::stat = unsafe { std::mem::zeroed() };
-    // Safety: fd is ours and open; st is a valid buffer.
-    if unsafe { libc::fstat(fd.0, &mut st) } != 0 {
-        return Err(format!("{}: {}", dir.display(), std::io::Error::last_os_error()));
-    }
-    if st.st_mode & libc::S_IFMT != libc::S_IFDIR || st.st_uid != owner || st.st_mode & 0o022 != 0 {
-        return Err(format!("{} is not root's alone", dir.display()));
-    }
+    let fd = roots_dir(dir, owner)?;
     let name = CString::new(uid.to_string()).expect("digits");
     match verb {
-        Verb::Withdraw => withdraw(&fd, &name),
+        Verb::Withdraw => write_record(&fd, &name, b"withdrawn\n"),
         Verb::Restore => {
             // Safety: fd is a directory we opened; name is a C string.
             if unsafe { libc::unlinkat(fd.0, name.as_ptr(), 0) } != 0 {
@@ -132,7 +124,33 @@ pub fn apply(dir: &Path, owner: u32, uid: u32, verb: Verb) -> Result<(), String>
     }
 }
 
-fn withdraw(dir: &Fd, name: &CStr) -> Result<(), String> {
+/// `dir`, a directory owned by `owner` that nobody else may write.
+fn roots_dir(dir: &Path, owner: u32) -> Result<Fd, String> {
+    let fd = open_dir(dir)?;
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    // Safety: fd is ours and open; st is a valid buffer.
+    if unsafe { libc::fstat(fd.0, &mut st) } != 0 {
+        return Err(format!("{}: {}", dir.display(), std::io::Error::last_os_error()));
+    }
+    if st.st_mode & libc::S_IFMT != libc::S_IFDIR || st.st_uid != owner || st.st_mode & 0o022 != 0 {
+        return Err(format!("{} is not root's alone", dir.display()));
+    }
+    Ok(fd)
+}
+
+/// #EDE-327 (the reader's 3): after every change it made to user `uid`'s
+/// answers, the helper rewrites `<uid>.changed` in `dir` (the record's
+/// directory, which the person's compositor watches): the compositor then
+/// reads the person's answers from the grants service again. Its content
+/// is only the time; nothing reads it.
+pub fn mark_changed(dir: &Path, owner: u32, uid: u32) -> Result<(), String> {
+    let fd = roots_dir(dir, owner)?;
+    let name = CString::new(format!("{uid}.changed")).expect("digits");
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
+    write_record(&fd, &name, format!("{now}\n").as_bytes())
+}
+
+fn write_record(dir: &Fd, name: &CStr, content: &[u8]) -> Result<(), String> {
     let tmp = CString::new(format!(".{}.{}.tmp", name.to_str().unwrap_or_default(), std::process::id())).expect("no NUL");
     // A stale one of ours (a crash) goes; anything else at that name too.
     // Safety: as above.
@@ -150,7 +168,7 @@ fn withdraw(dir: &Fd, name: &CStr) -> Result<(), String> {
         if unsafe { libc::fchmod(raw, 0o644) } != 0 {
             return Err(std::io::Error::last_os_error());
         }
-        file.write_all(b"withdrawn\n")?;
+        file.write_all(content)?;
         file.sync_all()
     })();
     drop(file);
@@ -277,6 +295,18 @@ mod tests {
         }
         assert!(target((0, 0), Some(OsStr::new("1000")), |_| false).is_err(), "no such user");
         assert!(user_exists(0) && !user_exists(u32::MAX - 7));
+    }
+
+    #[test]
+    fn every_change_marks_the_watched_directory() {
+        let dir = store();
+        mark_changed(dir.path(), me(), 1000).unwrap();
+        let first = std::fs::read_to_string(dir.path().join("1000.changed")).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        mark_changed(dir.path(), me(), 1000).unwrap();
+        assert_ne!(std::fs::read_to_string(dir.path().join("1000.changed")).unwrap(), first, "rewritten each time");
+        assert!(!dir.path().join("1000").exists(), "never the record (a withdraw)");
+        assert!(mark_changed(dir.path(), me() + 1, 1000).is_err(), "only in a directory root keeps alone");
     }
 
     #[test]

@@ -16,6 +16,10 @@ fn main() {
                 eprintln!("exponential-screen-permission: the grants store: {e}");
                 std::process::exit(1);
             }
+            // The person's compositor reads their answers again.
+            if let Err(e) = ede_screen_permission::mark_changed(dir, 0, uid) {
+                eprintln!("exponential-screen-permission: telling the compositor: {e}");
+            }
             eprintln!("exponential-screen-permission: {verb:?} for user {uid}");
         }
         Err(e) => {

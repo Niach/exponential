@@ -203,7 +203,8 @@ impl Ede {
         // connections (the app checks on a fresh one).
         let peer = |c: u64| self.ipc.conn_peer(c).map(|p| (p.pid, p.start));
         let same_process = |a: u64, b: u64| a == b || matches!((peer(a), peer(b)), (Some(x), Some(y)) if x == y);
-        let capturer = session.as_str() == ede_protocol::CAPTURER && root.as_str() == ede_protocol::CAPTURER;
+        // The app's own capturer: the two reads only (the reader).
+        let capturer = session.as_str() == ede_protocol::CAPTURER && root.as_str() == ede_protocol::CAPTURER && permission != Permission::ComputerUse;
         let verdict = if capturer {
             match self.ipc.conn_peer(conn).map(|p| (p.pid, p.start)) {
                 None => Err(screen_run::NOT_ALLOWED),
@@ -260,6 +261,9 @@ impl Ede {
         let verdict = if permission == Permission::ScreenMemoryRead {
             // Screen memory reads its store, never the live screen.
             Err(screen_run::NOT_REGISTRABLE)
+        } else if session.as_str() == ede_protocol::CAPTURER || root.as_ref().is_some_and(|r| r.as_str() == ede_protocol::CAPTURER) {
+            // The reader: the app's own capturer is no chat and no run.
+            Err(screen_run::BAD_ROOT)
         } else if self.screen_run.registered.iter().any(|y| y.session == session && y.permission != permission) {
             // A run's permission is fixed: a seeing run never becomes a
             // controlling one (nor back) without ending first.

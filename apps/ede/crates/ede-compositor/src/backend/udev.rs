@@ -381,8 +381,11 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
     }
     // #EDE-327 (piece B): a real seat's compositor keeps the person's
     // answers with the grants service; the first call waits for DRM master
-    // and an active login, off the loop.
-    state.ipc.consent.grants.service = std::path::Path::new(ede_grants::SOCKET).exists();
+    // and an active login, off the loop. Always: a socket that is missing
+    // (disabled, masked, failed) leaves nothing read, and nothing read
+    // refuses (the reader's 1); only a nested or headless compositor
+    // decides by examination alone.
+    state.ipc.consent.grants.service = true;
     state.grants_activated(!udev.borrow().devices.is_empty(), active);
     {
         let mut u = udev.borrow_mut();

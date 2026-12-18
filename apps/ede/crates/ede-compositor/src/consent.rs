@@ -840,6 +840,9 @@ pub struct Gate {
     /// daemon's `exec_self` after an update or a new sign-in): another
     /// file is examined anew, never taken for the one examined.
     examined_exe: HashMap<(u32, u64), (u64, u64)>,
+    /// #EDE-327 (the reader's 6): the executable mappings each examined
+    /// process had when its examination ended ([`Gate::recheck`]).
+    mapped_at_exam: HashMap<(u32, u64), std::collections::HashSet<(PathBuf, u64)>>,
     /// #EDE-327 (condition 2): why each examined process that claims to be
     /// Exponential is not recognised as it, for its life.
     refusals: HashMap<(u32, u64), crate::signed::Refusal>,
@@ -896,6 +899,8 @@ pub struct Gate {
     /// Requests for the grants service, in order; the loop hands them to
     /// [`crate::grants::Client`] (never waits on them).
     pub outbox: Vec<ede_grants::wire::Request>,
+    /// Tests: what answers for the grants service (else its socket).
+    pub service_stand_in: Option<std::sync::Arc<dyn Fn(&ede_grants::wire::Request) -> Result<ede_grants::wire::Reply, String> + Send + Sync>>,
 }
 
 impl std::fmt::Debug for Gate {
@@ -980,19 +985,38 @@ impl Gate {
     /// CLI's signed daemon, a service an Allow is keyed by): what fails
     /// makes it examined as injected from now (its next `hello` is asked).
     pub fn recheck(&mut self, pid: u32, start: u64, uid: u32) -> Result<(), String> {
+        let signed = matches!(self.examined.get(&(pid, start)), Some(Examined::SignedApp | Examined::SignedDaemon(_)));
         let unit = match self.examined.get(&(pid, start)) {
-            Some(Examined::SignedApp) => None,
+            Some(Examined::SignedApp) | Some(Examined::Clean { unit: None }) => None,
             Some(Examined::SignedDaemon(_)) => Some(crate::signed::CLI_UNIT.to_string()),
             Some(Examined::Clean { unit: Some(unit) }) => Some(unit.clone()),
             _ => return Ok(()),
         };
         let cgroup = self.unit_stand_in.as_ref().map(|s| s.cgroup.clone());
-        recheck(pid, start, unit.as_deref(), uid, cgroup.as_deref()).inspect_err(|why| {
-            tracing::warn!(pid, "a process trusted for the screen is no longer as it was examined: {why}");
-            self.examined.insert((pid, start), Examined::Injected(why.clone()));
-            // Piece B: refused as `injected` from now on, never asked.
-            self.refusals.insert((pid, start), crate::signed::Refusal::Injected);
-        })?;
+        // The reader's 6: at every hello and call also what it maps (a
+        // library it loaded since, a writable and executable region), and
+        // Yama as it is now.
+        let none = std::collections::HashSet::new();
+        let known = self.mapped_at_exam.get(&(pid, start)).unwrap_or(&none);
+        let exe_inode = self.examined_exe.get(&(pid, start)).map(|(_, ino)| *ino);
+        recheck(pid, start, unit.as_deref(), uid, cgroup.as_deref())
+            .and_then(|()| crate::signed::mapped_since(pid, exe_inode, known).map_or(Ok(()), Err))
+            .inspect_err(|why| {
+                tracing::warn!(pid, "a process trusted for the screen is no longer as it was examined: {why}");
+                self.examined.insert((pid, start), Examined::Injected(why.clone()));
+                // Piece B: refused as `injected` from now on, never asked.
+                self.refusals.insert((pid, start), crate::signed::Refusal::Injected);
+            })?;
+        if signed {
+            let scope = crate::signed::ptrace_scope(self.ptrace_scope_path.as_deref().unwrap_or(Path::new(crate::signed::PTRACE_SCOPE)));
+            if scope < 1 {
+                let why = format!("kernel.yama.ptrace_scope is {scope} now: any program of the person's may attach to it");
+                tracing::warn!(pid, "a process trusted for the screen is no longer proven: {why}");
+                self.examined.insert((pid, start), Examined::Unproven(why.clone()));
+                self.refusals.insert((pid, start), crate::signed::Refusal::PtraceOpen);
+                return Err(why);
+            }
+        }
         // The reader's A2, at every hello: the daemon's start environment
         // on the list.
         if matches!(self.examined.get(&(pid, start)), Some(Examined::SignedDaemon(_))) {
@@ -1009,6 +1033,10 @@ impl Gate {
     /// left goes.
     pub fn checked(&mut self, pid: u32, start: u64, examined: Examined, reason: Option<crate::unit_watch::Reason>, refusal: Option<crate::signed::Refusal>) {
         self.examined.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
+        self.mapped_at_exam.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
+        if matches!(examined, Examined::SignedApp | Examined::SignedDaemon(_) | Examined::Clean { .. }) {
+            self.mapped_at_exam.insert((pid, start), crate::signed::exec_mappings_of(pid));
+        }
         self.examined.insert((pid, start), examined);
         self.refusals.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
         if let Some(refusal) = refusal {
@@ -1150,13 +1178,16 @@ impl Gate {
 
     /// #EDE-327 (piece B): the sealed question Settings' switch raises for
     /// `app`'s `permission`, kept for its lifetime by the grants service;
-    /// `None` = no such app known, or no service to keep it.
+    /// `None` = no service to keep it, the person was never asked about
+    /// the app, or it was asked without the host it runs on.
     pub fn switch_asking(&self, app: &ede_grants::App, permission: Permission) -> Option<Asking> {
-        if !self.grants.service || !self.grants.loaded {
+        if !self.grants.service || !self.grants.loaded || self.grants.state(app, permission).is_none() {
             return None;
         }
-        let (host, email) = self.grants.label(app);
-        let host = host.unwrap_or_else(|| crate::grants::DEFAULT_HOST.to_string());
+        // The reader's 5: named as the person was asked then, never by a
+        // default: an app without the host it was asked under is not
+        // switched on here (it is asked at its next start instead).
+        let (Some(host), email) = self.grants.label(app) else { return None };
         let on = crate::grants::On { app: app.clone(), host, email };
         let name = crate::grants::app_name(Some(&on.host));
         let comma = if name.contains(',') { "," } else { "" };
