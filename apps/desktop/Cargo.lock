@@ -400,6 +400,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-host"
+version = "0.14.210"
+dependencies = [
+ "chrono",
+ "eengine",
+ "eengine-core",
+ "eengine-express",
+ "eui-core",
+ "eui-micro",
+ "image",
+ "log",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "app-painters"
 version = "0.14.210"
 dependencies = [
@@ -926,6 +943,7 @@ name = "backend-arc"
 version = "0.14.210"
 dependencies = [
  "api",
+ "app-host",
  "arc-audio",
  "arc-core",
  "arc-display",

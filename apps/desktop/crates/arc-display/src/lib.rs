@@ -352,6 +352,44 @@ impl Display {
         }
     }
 
+    /// `surface` again where only its data may differ from the latest show
+    /// (an app's screen after a tap or a save, #ARC-67): the same surface
+    /// stays and only the changed values go out, as diffs to each ARC that
+    /// shows it. `Ok(None)` = its components differ: [`Self::show`] it.
+    #[allow(clippy::type_complexity)]
+    pub fn update(&mut self, surface: &Surface) -> Result<Option<Vec<([u8; 32], Vec<Vec<u8>>)>>, String> {
+        let Some(latest) = self.latest.as_mut() else {
+            return Ok(None);
+        };
+        if latest.root != surface.root || latest.version != surface.version {
+            return Ok(None);
+        }
+        let (old, new) = (latest.data.clone().unwrap_or_default(), surface.data.clone().unwrap_or_default());
+        let mut writes: Vec<(String, serde_json::Value)> = new
+            .iter()
+            .filter(|(k, v)| old.get(*k) != Some(*v))
+            .map(|(k, v)| (format!("/{}", escape(k)), v.clone()))
+            .collect();
+        writes.extend(old.keys().filter(|k| !new.contains_key(*k)).map(|k| (format!("/{}", escape(k)), serde_json::Value::Null)));
+        if writes.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        latest.data = surface.data.clone();
+        self.persist();
+        let t = self.t_ms();
+        let mut out = Vec::new();
+        for (arc, screen) in self.screens.iter_mut() {
+            screen.micro.surface_mut().set_data_all(writes.clone())?;
+            if screen.shown {
+                let messages = screen.paint(t);
+                if !messages.is_empty() {
+                    out.push((*arc, messages));
+                }
+            }
+        }
+        Ok(Some(out))
+    }
+
     /// The diffs of animating screens (call ≈ 15 times a second).
     pub fn tick(&mut self) -> Vec<([u8; 32], Vec<Vec<u8>>)> {
         let t = self.t_ms();
@@ -471,6 +509,21 @@ mod tests {
         assert!(d.keyframe(arc).is_empty());
         assert!(!file.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_update_sends_only_what_changed() {
+        let arc = [4u8; 32];
+        let mut d = Display::new(None);
+        assert_eq!(d.show(sample(), &[arc]).unwrap().len(), 1);
+        let mut changed = sample();
+        changed.data.as_mut().unwrap().insert("title".into(), json!("Hello again"));
+        let diffs = d.update(&changed).unwrap().expect("same components");
+        assert_eq!(diffs.len(), 1);
+        assert!(!diffs[0].1.is_empty());
+        assert_eq!(d.latest(), Some(&changed));
+        assert_eq!(d.update(&changed).unwrap(), Some(Vec::new()), "nothing changed");
+        assert_eq!(d.update(&spinner()).unwrap(), None, "other components: a new show");
     }
 
     fn spinner() -> Surface {
