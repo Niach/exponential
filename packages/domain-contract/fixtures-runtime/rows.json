@@ -1816,6 +1816,10 @@
           "type": "text",
           "nullable": true
         },
+        "via": {
+          "type": "text",
+          "nullable": true
+        },
         "answered_at": {
           "type": "timestamp with time zone",
           "nullable": true

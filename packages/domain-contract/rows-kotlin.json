@@ -788,7 +788,8 @@
         "attachment_ids"
       ],
       "skip": [
-        "issue_brief"
+        "issue_brief",
+        "via"
       ],
       "columns": {
         "author_kind": {

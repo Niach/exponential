@@ -1,5 +1,5 @@
 {
-  "id": "fba05113-f11c-48b3-942e-bb8ad8461d82",
+  "id": "fce76b09-1c86-477c-b47c-effc7be0e4ad",
   "prevId": "a846aef8-62b0-43c5-9f98-d55b2b38d58e",
   "version": "7",
   "dialect": "postgresql",
@@ -14040,6 +14040,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "via": {
+          "name": "via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "scope_team_ids": {
           "name": "scope_team_ids",
           "type": "uuid[]",
@@ -17113,12 +17119,6 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
-        },
-        "lineage_root_id": {
-          "name": "lineage_root_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
         },
         "depth": {
           "name": "depth",

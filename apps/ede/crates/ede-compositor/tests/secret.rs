@@ -23,7 +23,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use common::Session;
+use common::{
+    a11y::{focused, nodes, with_role, A11y},
+    Session,
+};
 use ede_compositor::{
     backend::headless::{Frame, Harness},
     helpers::{Channel, Spec},
@@ -113,7 +116,7 @@ fn asker() {
             let kept = first.as_ref().ok().map(|fd| fd.try_clone().unwrap());
             say(format!("open {}", outcome(first)));
             say(format!("again {}", outcome(channel.open_secret_prompt(PromptKind::Password))));
-            say(format!("take {}", outcome(channel.take_secret_request().map(|(_, fd)| fd))));
+            say(format!("take {}", outcome(channel.take_secret_request().map(|(_, fd, _)| fd))));
             say(format!("fill {}", match channel.secret_fill_target(1) {
                 Ok(_) => "ok".to_string(),
                 Err(e) => format!("{:?}", code(e)).to_lowercase(),
@@ -262,11 +265,22 @@ impl Rig {
 }
 
 fn rig() -> Rig {
-    rig_at((1280, 800))
+    rig_on_at(None, (1280, 800))
+}
+
+/// [`rig`], the compositor's environment naming the session bus at
+/// `a11y_address` (#EDE-322: the prompt's read-only tree is announced there).
+fn rig_on(a11y_address: Option<&str>) -> Rig {
+    rig_on_at(a11y_address, (1280, 800))
 }
 
 /// [`rig`] on one output of `size`.
 fn rig_at(size: (i32, i32)) -> Rig {
+    rig_on_at(None, size)
+}
+
+/// [`rig_on`] on one output of `size`.
+fn rig_on_at(a11y_address: Option<&str>, size: (i32, i32)) -> Rig {
     let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
     let bin = std::env::var("EDE_SEALED_BIN").expect("EDE_SEALED_BIN");
     let dir = tempfile::tempdir().unwrap();
@@ -293,6 +307,7 @@ fn rig_at(size: (i32, i32)) -> Rig {
         ("FONTCONFIG_FILE", "/nonexistent/fake-fonts.conf"),
     ]
     .into_iter()
+    .chain(a11y_address.map(|a| ("DBUS_SESSION_BUS_ADDRESS", a)))
     .map(|(k, v)| (k.into(), v.into()))
     .collect();
     let (b, log, env) = (bin.clone(), dir.path().join("log"), dir.path().join("env"));
@@ -497,7 +512,9 @@ fn nothing_else_reaches(r: &mut Rig, bounds: (i32, i32, i32, i32), out: &Path, a
     }
     typist.roundtrip();
 
-    for key in [KEY_ENTER, KEY_SPACE, KEY_TAB, KEY_ENTER] {
+    // #EDE-322: Enter and Space on a focus nobody moved (the person's own
+    // Tab then Enter is an answer, as their click is).
+    for key in [KEY_ENTER, KEY_SPACE, KEY_ENTER] {
         tap(&r.h, key);
     }
     std::thread::sleep(Duration::from_millis(800));
@@ -614,8 +631,11 @@ fn the_approval_prompt_takes_only_the_persons_click() {
     assert_eq!(wait_lines(&out, 5)[4], r#"{"choice":"deny","n":5,"valid":true,"window":""}"#);
 
     // 6: a change taller than the screen: its header and actions stay.
+    // Review K2 rule 4: after that Deny the service's next approval is
+    // busy for 3 s (the asker retries); the click comes once it is armed.
     next(&r);
     let now = settled(&r);
+    std::thread::sleep(Duration::from_millis(800));
     picture(&r.h, "secret-change-long");
     let bounds = card(&r.before, &now);
     assert!(bounds.1 > 8 && bounds.3 < 800 - 8, "the card runs off the screen: {bounds:?}");
@@ -637,6 +657,128 @@ fn the_approval_prompt_takes_only_the_persons_click() {
         })
     });
     environment_and_journal(&r, &[]);
+}
+
+/// #EDE-322: the approval for a person with a screen reader and a
+/// keyboard. Its tree reads (who asks, the item, where it goes; never a
+/// value); nothing is focused when it appears, an AT-SPI client's
+/// `GrabFocus` and `DoAction` on Allow do nothing, the person's Enter on
+/// a focus nobody moved answers nothing; their own Tab reaches Deny first,
+/// then Allow once (the tree says which), and their Enter answers it.
+#[test]
+#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed, dbus-daemon, at-spi2 and python3-gi"]
+fn the_approval_reads_to_a_screen_reader_and_answers_the_persons_tab_and_enter() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let bus_dir = tempfile::tempdir().unwrap();
+    let Some(a11y) = A11y::start(bus_dir.path()) else {
+        eprintln!("skipped: no accessibility bus here (at-spi-bus-launcher, python3-gi)");
+        return;
+    };
+    let r = rig_on(Some(&a11y.address));
+    let out = r.dir.path().join("answers");
+    start_asker(&r.h, &Plan { mode: "approve".into(), requests: vec![frame(agent_fill(), 1, 1)], out: out.clone() });
+    settled(&r);
+    let tree = a11y.probe(&["dump"]);
+    assert!(tree["error"].is_null(), "{tree}");
+    eprintln!("the approval's tree: {tree}");
+    for name in ["Deny", "Allow once"] {
+        assert!(!nodes(&tree, name).is_empty(), "the tree reads {name}: {tree}");
+    }
+    assert!(tree.to_string().contains("Hetzner"), "the tree reads the item's name: {tree}");
+    assert!(tree["nodes"].as_array().unwrap().iter().all(|n| !focused(n) || n["role"] != "push button"), "a button is focused before the person moved the focus: {tree}");
+    tap(&r.h, KEY_ENTER);
+    let grabbed = a11y.probe(&["grab", "Allow once"]);
+    assert!(nodes(&grabbed, "Allow once").iter().all(|n| !focused(n)), "GrabFocus moved the focus onto Allow once: {grabbed}");
+    tap(&r.h, KEY_ENTER);
+    let pressed = a11y.probe(&["press", "Allow once"]);
+    eprintln!("DoAction on Allow once: {}", pressed["result"]);
+    std::thread::sleep(Duration::from_millis(800));
+    assert!(lines(&out).is_empty(), "Enter on a focus nobody moved, GrabFocus or DoAction answered: {:?}", lines(&out));
+    // Re-check K2: a reading pause, Tab Tab Tab (each resting), two
+    // letters, Enter: the letters disarm it and clear the focus.
+    std::thread::sleep(Duration::from_millis(1200));
+    for key in [KEY_TAB, KEY_TAB, KEY_TAB] {
+        tap(&r.h, key);
+        std::thread::sleep(Duration::from_millis(600));
+    }
+    for key in [KEY_K, KEY_E] {
+        tap(&r.h, key);
+        std::thread::sleep(Duration::from_millis(125));
+    }
+    tap(&r.h, KEY_ENTER);
+    std::thread::sleep(Duration::from_millis(800));
+    assert!(lines(&out).is_empty(), "a pause, Tab Tab Tab, two letters, Enter answered: {:?}", lines(&out));
+    let tree = a11y.probe(&["dump"]);
+    assert!(tree["nodes"].as_array().unwrap().iter().all(|n| !focused(n) || n["role"] != "push button"), "a stray key leaves no button focused: {tree}");
+    // Review K2: the first Tab after a quiet keyboard (a second), Enter half
+    // a second after the Tab that focused Allow once, which came half a
+    // second after the one on Deny.
+    std::thread::sleep(Duration::from_millis(1200));
+    let first_tab = Instant::now();
+    tap(&r.h, KEY_TAB);
+    std::thread::sleep(Duration::from_millis(300));
+    picture(&r.h, "secret-approve-tab-on-deny");
+    let tree = a11y.probe(&["dump"]);
+    assert!(nodes(&tree, "Deny").iter().any(|n| focused(n)), "the first Tab reaches Deny, and the tree says so: {tree}");
+    std::thread::sleep((first_tab + Duration::from_millis(700)).saturating_duration_since(Instant::now()));
+    tap(&r.h, KEY_TAB);
+    std::thread::sleep(Duration::from_millis(300));
+    picture(&r.h, "secret-approve-tab-on-allow");
+    let tree = a11y.probe(&["dump"]);
+    assert!(nodes(&tree, "Allow once").iter().any(|n| focused(n)), "the second Tab reaches Allow once, and the tree says so: {tree}");
+    std::thread::sleep(Duration::from_millis(600));
+    tap(&r.h, KEY_ENTER);
+    let space_window = r.h.with(|ede| ede.spaces.iter().flat_map(|s| s.desk.space.elements().map(|w| ede_compositor::ipc::window_id(w).to_string()).collect::<Vec<_>>()).next().expect("the space's window"));
+    assert_eq!(wait_lines(&out, 2), [format!(r#"{{"choice":"once","n":1,"valid":true,"window":"{space_window}"}}"#), "done".to_string()]);
+    environment_and_journal(&r, &[]);
+}
+
+/// #EDE-322 (the reviewer's probe): the password prompt's field reads as a
+/// "password text" with no Text or EditableText interface; an AT-SPI
+/// client's `set_text_contents` puts nothing into it; while the person
+/// types, the tree sends no text event and no event names a character;
+/// Merge hands over what the person typed alone.
+#[test]
+#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed, dbus-daemon, at-spi2 and python3-gi"]
+fn the_password_field_reads_to_a_screen_reader_and_gives_it_no_text() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let bus_dir = tempfile::tempdir().unwrap();
+    let Some(a11y) = A11y::start(bus_dir.path()) else {
+        eprintln!("skipped: no accessibility bus here (at-spi-bus-launcher, python3-gi)");
+        return;
+    };
+    let r = rig_on(Some(&a11y.address));
+    let out = r.dir.path().join("password");
+    start_asker(&r.h, &Plan { mode: "password".into(), requests: vec![password_frame(1)], out: out.clone() });
+    let empty = settled(&r);
+    let bounds = card(&r.before, &empty);
+    let tree = a11y.probe(&["dump"]);
+    assert!(tree["error"].is_null(), "{tree}");
+    eprintln!("the password prompt's tree: {tree}");
+    let field = with_role(&tree, "password text");
+    assert_eq!(field.len(), 1, "the tree reads the password field: {tree}");
+    assert!(focused(field[0]), "the password field is focused, so what the person types goes there: {tree}");
+    assert!(!field[0]["interfaces"].as_array().unwrap().iter().any(|i| i == "Text" || i == "EditableText"), "the password's text is exported: {tree}");
+    assert!(tree.to_string().contains("Passwords.kdbx"), "the tree reads the file it is for: {tree}");
+    let set = a11y.probe(&["settext", "password text", "planted"]);
+    assert_ne!(set["result"], true, "set_text_contents took: {set}");
+    let listening = a11y.listen(3);
+    for key in [KEY_F, KEY_A, KEY_K, KEY_E, KEY_MINUS, KEY_1] {
+        tap(&r.h, key);
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    let heard = listening.heard();
+    eprintln!("while the person typed: {heard}");
+    for event in heard["events"].as_array().unwrap() {
+        let kind = event["type"].as_str().unwrap_or("");
+        assert!(!kind.starts_with("object:text-") && kind != "error", "the tree sent {event}");
+        let data = event["data"].as_str().unwrap_or("");
+        assert!(!event.to_string().contains("fake") && !["f", "a", "k", "e", "-", "1", "\u{2022}"].contains(&data), "an event names what was typed: {event}");
+    }
+    let typed = settled(&r);
+    click(&r.h, inside(bounds), last_button(&typed, bounds));
+    assert_eq!(wait_lines(&out, 2), ["merge:fake-1", "done"]);
+    environment_and_journal(&r, &["fake-1", "planted"]);
 }
 
 /// #EDE-316 re-check: at 1024×600 an app's fill with every line it has
@@ -893,7 +1035,7 @@ fn environment_and_journal(r: &Rig, secrets: &[&str]) {
     let env = r.env();
     assert!(!env.is_empty(), "the prompt's environment was not written");
     for name in &env {
-        assert!(["LANG", "LC_ALL", "LC_CTYPE", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "EDE_CONTROL_FD", "VK_LOADER_LAYERS_DISABLE", "VK_LOADER_LAYERS_ALLOW", "VK_IMPLICIT_LAYER_PATH", "PWD", "SHLVL", "_"].contains(&name.as_str()), "the prompt got {name}");
+        assert!(["LANG", "LC_ALL", "LC_CTYPE", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "EDE_CONTROL_FD", "VK_LOADER_LAYERS_DISABLE", "VK_LOADER_LAYERS_ALLOW", "VK_IMPLICIT_LAYER_PATH", "DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS", "PWD", "SHLVL", "_"].contains(&name.as_str()), "the prompt got {name}");
     }
     let log = r.log();
     assert!(!log.contains("TRACE") && !log.contains("DEBUG"), "a trace or debug line in the journal");
@@ -1075,4 +1217,23 @@ fn a_secret_prompt_gets_only_the_allowed_environment() {
     let env = ede_compositor::helpers::sealed_env(base, Some(std::ffi::OsStr::new("wayland-9")));
     let names: Vec<String> = env.iter().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
     assert_eq!(names, ["LANG", "XDG_RUNTIME_DIR", "VK_LOADER_LAYERS_DISABLE", "VK_LOADER_LAYERS_ALLOW", "VK_IMPLICIT_LAYER_PATH", "WAYLAND_DISPLAY"]);
+}
+
+/// #EDE-322: the lock and the polkit agent get the same allow list, and
+/// only what each needs besides: the session bus (its read-only tree),
+/// the lock its pinned clock, polkit its logind session. Never a log
+/// filter, crash reporting, the library path, `USER` (the lock asks the
+/// system who it runs as) or the person's configuration.
+#[test]
+fn the_lock_and_polkit_get_only_the_allowed_environment() {
+    use ede_compositor::helpers::{sealed_env_also, SEALED_A11Y, SEALED_LOCK_ALSO, SEALED_POLKIT_ALSO};
+    use std::ffi::OsString;
+    let base: Vec<(OsString, OsString)> = ["RUST_LOG", "EXP_SENTRY_DSN", "EXP_DIAGNOSTICS", "LD_LIBRARY_PATH", "LD_PRELOAD", "USER", "HOME", "XDG_CONFIG_HOME", "PATH", "DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS", "XDG_SESSION_ID", "EDE_SHELL_CLOCK", "LANG", "XDG_RUNTIME_DIR"]
+        .into_iter()
+        .map(|k| (OsString::from(k), OsString::from("fake")))
+        .collect();
+    let names = |also: &[&str]| -> Vec<String> { sealed_env_also(base.clone(), None, also).iter().map(|(k, _)| k.to_string_lossy().into_owned()).filter(|k| !k.starts_with("VK_")).collect() };
+    assert_eq!(names(&SEALED_A11Y), ["DBUS_SESSION_BUS_ADDRESS", "LANG", "XDG_RUNTIME_DIR"]);
+    assert_eq!(names(&SEALED_LOCK_ALSO), ["DBUS_SESSION_BUS_ADDRESS", "EDE_SHELL_CLOCK", "LANG", "XDG_RUNTIME_DIR"]);
+    assert_eq!(names(&SEALED_POLKIT_ALSO), ["DBUS_SESSION_BUS_ADDRESS", "XDG_SESSION_ID", "LANG", "XDG_RUNTIME_DIR"]);
 }

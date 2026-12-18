@@ -1,5 +1,5 @@
 {
-  "$comment": "Exponential Desktop's sealed consent dialog (#EDE-17, Tier B): compiled into exponential-sealed. An agent's privileged action is put to the person here, never in an editable document: the title, the body, Allow and Deny. `exponential-sealed consent` prints the answer. #EDE-181: the card lies on `backing`, the theme's background (what a card lies on in the app): the dark theme's card is translucent, and nothing under the prompt may show through it.",
+  "$comment": "Exponential Desktop's sealed consent dialog (#EDE-17, Tier B): compiled into exponential-sealed. An agent's privileged action is put to the person here, never in an editable document: the title, the body, Allow and Deny. `exponential-sealed consent` prints the answer. #EDE-181: the card lies on `backing`, the theme's background (what a card lies on in the app): the dark theme's card is translucent, and nothing under the prompt may show through it. Review hardening: the title and the body pass the secret prompt's display rule (`ede_secrets::policy::shown_text`: unsafe characters such as U+2028 and the bidi overrides shown as codes; the title cut at 128 characters, the body at 600); the buttons' labels are fixed here, never the asker's; the header and the footer (`warning`, the actions) stay while the body scrolls inside a card no taller than the output. Review K4: `warning` = one plain line while any keyboard or mouse present is one other programs of the person's can control (its device file is writable by the person's user; re-check K4: present, not in use), in the pinned footer in the warning style, apart from the scrolling body.",
   "root": {
     "id": "consent",
     "component": "Box",
@@ -9,13 +9,18 @@
       "alignItems": "center",
       "justifyContent": "center",
       "width": "100%",
-      "height": "100%"
+      "height": "100%",
+      "padding": "$spacing.xl"
     },
     "children": [
       {
         "id": "backing",
         "component": "Box",
         "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "maxHeight": "100%",
+          "minHeight": 0,
           "backgroundColor": "$color.background",
           "borderRadius": "$radius.lg"
         },
@@ -29,6 +34,9 @@
               "gap": "$spacing.md",
               "padding": "$spacing.xl",
               "width": 420,
+              "maxWidth": "100%",
+              "maxHeight": "100%",
+              "minHeight": 0,
               "backgroundColor": "$color.card",
               "borderWidth": 1,
               "borderColor": "$color.border",
@@ -36,72 +44,129 @@
             },
             "children": [
               {
-                "id": "title",
-                "component": "Heading",
-                "props": {
-                  "text": {
-                    "@path": "/title"
-                  },
-                  "level": "h3"
-                }
-              },
-              {
-                "id": "body",
-                "component": "Text",
-                "props": {
-                  "text": {
-                    "@path": "/body"
-                  },
-                  "variant": "body"
-                }
-              },
-              {
-                "id": "actions",
-                "component": "Stack",
-                "props": {
-                  "direction": "horizontal",
-                  "gap": "sm",
-                  "justify": "end"
+                "id": "header",
+                "component": "Box",
+                "style": {
+                  "display": "flex",
+                  "flexDirection": "column",
+                  "flexShrink": 0
                 },
                 "children": [
                   {
-                    "id": "deny",
-                    "component": "Button",
+                    "id": "title",
+                    "component": "Heading",
                     "props": {
-                      "label": {
-                        "@path": "/deny"
+                      "text": {
+                        "@path": "/title"
                       },
-                      "variant": "ghost"
+                      "level": "h3"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "main",
+                "component": "Box",
+                "style": {
+                  "display": "flex",
+                  "flexDirection": "column",
+                  "flexShrink": 1,
+                  "minHeight": 0,
+                  "overflowY": "auto"
+                },
+                "children": [
+                  {
+                    "id": "body",
+                    "component": "Text",
+                    "props": {
+                      "text": {
+                        "@path": "/body"
+                      },
+                      "variant": "body"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "footer",
+                "component": "Box",
+                "style": {
+                  "display": "flex",
+                  "flexDirection": "column",
+                  "flexShrink": 0,
+                  "gap": "$spacing.md"
+                },
+                "children": [
+                  {
+                    "id": "warning",
+                    "component": "Text",
+                    "props": {
+                      "text": {
+                        "@path": "/warning"
+                      },
+                      "variant": "caption",
+                      "tone": "danger"
                     },
-                    "on": {
-                      "press": {
-                        "functionCall": {
-                          "@call": "sealed_answer",
+                    "visible": {
+                      "@call": "not",
+                      "args": {
+                        "value": {
+                          "@call": "eq",
                           "args": {
-                            "answer": "deny"
+                            "a": {
+                              "@path": "/warning"
+                            },
+                            "b": ""
                           }
                         }
                       }
                     }
                   },
                   {
-                    "id": "allow",
-                    "component": "Button",
+                    "id": "actions",
+                    "component": "Stack",
                     "props": {
-                      "label": {
-                        "@path": "/allow"
-                      }
+                      "direction": "horizontal",
+                      "gap": "sm",
+                      "justify": "end"
                     },
-                    "on": {
-                      "press": {
-                        "functionCall": {
-                          "@call": "sealed_answer",
-                          "args": {
-                            "answer": "allow"
+                    "children": [
+                      {
+                        "id": "deny",
+                        "component": "Button",
+                        "props": {
+                          "label": "Don't allow",
+                          "variant": "ghost"
+                        },
+                        "on": {
+                          "press": {
+                            "functionCall": {
+                              "@call": "sealed_answer",
+                              "args": {
+                                "answer": "deny"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "id": "allow",
+                        "component": "Button",
+                        "props": {
+                          "label": "Allow"
+                        },
+                        "on": {
+                          "press": {
+                            "functionCall": {
+                              "@call": "sealed_answer",
+                              "args": {
+                                "answer": "allow"
+                              }
+                            }
                           }
                         }
                       }
-                    }
+                    ]
                   }
                 ]
               }
@@ -114,7 +179,6 @@
   "data": {
     "title": "",
     "body": "",
-    "allow": "Allow",
-    "deny": "Deny"
+    "warning": ""
   }
 }

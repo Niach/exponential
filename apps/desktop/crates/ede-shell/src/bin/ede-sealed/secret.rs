@@ -25,15 +25,23 @@
 //!   first thing `main` does in this mode; the installed binary is mode
 //!   0711, so the kernel never makes it dumpable at exec (S9); no crash
 //!   monitor, no Sentry (S8); a log filter fixed in code (S1);
-//! - its widgets: no AccessKit adapter (`Application::new_inaccessible`);
-//! - an allowing press by keyboard: Enter, Space and Tab never reach the
-//!   prompt (an app-wide keystroke interceptor, ahead of every binding),
-//!   Escape denies or cancels;
-//! - a press it did not mean (S6): no allowing press counts until
-//!   [`ARMED_AFTER`] after the prompt showed AND the pointer moved inside
-//!   the card after that, and only within [`CLICK_COUNTS`] of a click into it
-//!   (the compositor refuses driven input on it and drops virtual devices'
-//!   events while it is up).
+//! - its widgets: a screen reader reads them (#EDE-322: who asks, the
+//!   operation, the item's name, the destination; the password field as a
+//!   "password text" with no text, never a value), but nothing on the
+//!   accessibility bus acts on them (`gpui_linux::refuse_accessibility_actions`,
+//!   every mode);
+//! - a press it did not mean (S6) or nobody's hands made (#EDE-322): no
+//!   allowing press counts before the prompt is [`armed`] ([`ARMED_AFTER`]
+//!   after it showed). Then it counts as the person's
+//!   ([`answered_by_person`]) after their click into the card (the
+//!   pointer moved inside it once armed, the click within
+//!   [`CLICK_COUNTS`]), or, on the approval (as on consent and the share
+//!   chooser), after their Enter on a focus they moved with their own Tab:
+//!   an app-wide keystroke interceptor ([`guard_keys`], ahead of every
+//!   binding) lets Tab, Shift+Tab and Enter through only then, nothing is
+//!   focused when it appears, Space never; Escape declines or cancels. The
+//!   compositor refuses driven input on it and drops virtual devices'
+//!   events while it is up, so both come from the person's hardware.
 //!
 //! A provider action confirmed per call (#EXP-2791) also allows nothing
 //! before its whole body was shown ([`Gate`]): it fits the card, or the
@@ -45,11 +53,12 @@
 //! says "1 of 3"); once shown, nothing the asker sends changes it (more
 //! bytes on the socket end the prompt unanswered).
 //!
-//! Exit codes: 0 answered (or the asker went away), 1 cancelled, 3 not
+//! Exit codes: 0 allowed (the password prompt: answered, or the asker went
+//! away), 1 declined, cancelled or unanswered (the asker went away), 3 not
 //! started by the compositor, 4 a request it must not show.
 
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     os::unix::net::UnixStream,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -64,10 +73,11 @@ use ede_secrets::{
     policy::{shown_text, Change, Destination, DestinationKind, Operation, Readable, Scope, Setting, ShownItem},
     sealed::{self, AnswerChoice, PasswordFrame, Position, PromptAnswer, ShownConsumer, ShownPrompt, ShownSubject},
 };
-use gpui::App;
+use eui_gpui::view::SurfaceView;
+use gpui::{App, Entity};
 use serde_json::{json, Value};
 
-use super::{control, open, run_on, Act, Open, SECRET, SECRET_PASSWORD};
+use super::{control, keys, open, run_on, Act, Open, SECRET, SECRET_PASSWORD};
 
 thread_local! {
     static SHOWN: Cell<Option<Instant>> = const { Cell::new(None) };
@@ -75,7 +85,29 @@ thread_local! {
     static CLICKED: Cell<Option<Instant>> = const { Cell::new(None) };
     static FIRST_AT: Cell<Option<(f32, f32)>> = const { Cell::new(None) };
     static MOVED: Cell<bool> = const { Cell::new(false) };
+    /// #EDE-322: the person's Enter on the focus they moved, once armed.
+    static KEYED: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// #EDE-322 (review K2): the keyboard path's state ([`super::keys`]).
+    static GATE: RefCell<keys::Gate> = RefCell::new(keys::Gate::default());
+    /// The prompt's surface, for the keyboard path's focus moves.
+    static VIEW: RefCell<Option<Entity<SurfaceView>>> = const { RefCell::new(None) };
     static PUSHED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// #EDE-322: the prompt's surface (the keyboard path moves its focus).
+pub fn set_view(view: Entity<SurfaceView>) {
+    VIEW.with(|v| *v.borrow_mut() = Some(view));
+}
+
+/// #EDE-322 (review K2): a key went up: the keyboard's quiet second
+/// restarts.
+pub fn note_key_up(key: &str) {
+    GATE.with(|g| g.borrow_mut().up(key, Instant::now()));
+}
+
+/// #EDE-322 (review K2): a modifier changed (`held`: one is down now).
+pub fn note_modifiers(held: bool) {
+    GATE.with(|g| g.borrow_mut().modifiers(held, Instant::now()));
 }
 
 /// How long a paste waits for the clipboard's owner.
@@ -94,7 +126,11 @@ pub const ARMED_AFTER: Duration = Duration::from_millis(700);
 /// frame callback), not when it is laid out.
 pub fn note_drawn(window: &mut gpui::Window) {
     if !ASKED.with(|a| a.replace(true)) {
-        window.on_next_frame(|_, _| SHOWN.with(|s| s.set(Some(Instant::now()))));
+        window.on_next_frame(|_, _| {
+            let now = Instant::now();
+            SHOWN.with(|s| s.set(Some(now)));
+            GATE.with(|g| g.borrow_mut().shown(now));
+        });
     }
 }
 
@@ -122,16 +158,52 @@ pub fn note_move(at: (f32, f32), inside: bool) {
     }
 }
 
-/// Whether an allowing press now is the person's: armed, moved, clicked.
-fn armed() -> bool {
+/// #EDE-322: is this prompt armed, for `hand`? The pointer: [`ARMED_AFTER`]
+/// has passed since it showed. The keyboard: it was quiet for
+/// [`keys::QUIET`] once the prompt showed ([`keys::Gate::armed`]). The one
+/// place a reserved "arm" key would be required too, if that is decided.
+pub fn armed_for(hand: Hand) -> bool {
+    let shown = SHOWN.with(Cell::get).is_some_and(|shown| shown.elapsed() >= ARMED_AFTER);
+    match hand {
+        Hand::Pointer => shown,
+        Hand::Keyboard => shown && GATE.with(|g| g.borrow_mut().armed(Instant::now())),
+    }
+}
+
+/// What answers a prompt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hand {
+    Pointer,
+    Keyboard,
+}
+
+/// The pointer's arming ([`armed_for`]).
+pub fn armed() -> bool {
+    armed_for(Hand::Pointer)
+}
+
+/// Whether a click now is the person's: armed, moved, clicked after it.
+fn clicked_by_person() -> bool {
     let shown = SHOWN.with(Cell::get);
-    let ready = shown.is_some_and(|shown| shown.elapsed() >= ARMED_AFTER);
+    let ready = armed();
     let moved = MOVED.with(Cell::get);
     let clicked = shown.is_some_and(|shown| CLICKED.with(Cell::get).is_some_and(|at| at.elapsed() < CLICK_COUNTS && at >= shown + ARMED_AFTER));
     if !(ready && moved && clicked) {
-        tracing::warn!(shown = shown.is_some(), ready, moved, clicked, "the prompt is not armed for an allowing press");
+        tracing::warn!(shown = shown.is_some(), ready, moved, clicked, "the prompt is not armed for an allowing click");
     }
     ready && moved && clicked
+}
+
+/// #EDE-322: whether an allowing press now is the person's: their click
+/// ([`clicked_by_person`]) or their Enter on a focus they moved with their
+/// own Tab, both once armed ([`guard_keys`]).
+pub fn answered_by_person() -> bool {
+    keyed_by_person() || clicked_by_person()
+}
+
+/// The person's own Enter on an allowing button, a moment ago.
+fn keyed_by_person() -> bool {
+    KEYED.with(Cell::get).is_some_and(|at| at.elapsed() < CLICK_COUNTS)
 }
 
 /// The card was laid out again at a new size: its buttons moved. Every
@@ -146,6 +218,7 @@ fn rearm() {
     MOVED.with(|m| m.set(false));
     FIRST_AT.with(|f| f.set(None));
     CLICKED.with(|c| c.set(None));
+    KEYED.with(|k| k.set(None));
 }
 
 /// The person's wheel went down over a body that had nowhere left to go.
@@ -272,7 +345,12 @@ fn whole_body_first(prompt: &ShownPrompt) -> bool {
 /// answer goes through): declining always, allowing only [`armed`] and
 /// past the [`Gate`].
 fn counts(choice: AnswerChoice, gate: &Gate) -> bool {
-    choice.declines() || (armed() && gate.passes(CLICKED.with(Cell::get)))
+    // #EDE-322: the person's click or their own keys, after the body,
+    // each hand on its own time: a refused Enter never stands in for a
+    // click the pointer did not move for (the reader on 673cfe2c8aea).
+    choice.declines()
+        || (keyed_by_person() && gate.passes(KEYED.with(Cell::get)))
+        || (clicked_by_person() && gate.passes(CLICKED.with(Cell::get)))
 }
 
 /// The body in the open prompt's window (`None`: not laid out yet, or a
@@ -326,7 +404,7 @@ fn look_again(open: &Open, gate: &mut Gate, cx: &mut App) {
 /// Ends the prompt at once: `_exit` (no exit handlers or thread-local
 /// destructors run under gpui's borrowed state; a plain `exit` from inside
 /// it aborted on one). Nothing is reported anywhere.
-fn leave(code: i32) -> ! {
+pub fn leave(code: i32) -> ! {
     // Safety: ends this process; nothing after it runs.
     unsafe { libc::_exit(code) }
 }
@@ -364,7 +442,7 @@ pub fn run() {
         leave(3);
     }
     let taken = control::with(|c| c.take_secret_request(), || Err(ede_protocol::Error::Protocol("no channel".into())));
-    let (kind, fd) = match taken {
+    let (kind, fd, controllable) = match taken {
         Ok(taken) => taken,
         Err(e) => {
             eprintln!("exponential-sealed secret: the compositor did not start it for a secret prompt ({e}); nothing is shown");
@@ -373,24 +451,81 @@ pub fn run() {
     };
     tracing::info!(?kind, "the compositor's secret prompt took its request");
     let stream = UnixStream::from(fd);
-    let app = gpui::Application::new_inaccessible(gpui_platform::current_platform(false));
+    // #EDE-322: read by a screen reader, acted on by nothing on the bus.
+    let app = gpui_platform::application();
     match kind {
-        PromptKind::Approve => approve(stream, app),
+        PromptKind::Approve => approve(stream, app, ede_protocol::prompt::warning_line(&controllable)),
         PromptKind::Password => password(stream, app),
     }
 }
 
-/// Enter, Space (`space` = false: typed into a password) and Tab reach
-/// nothing; Escape sends `escape()`.
-fn guard_keys(cx: &mut App, acts: mpsc::Sender<Act>, escape: fn() -> Act, space: bool) {
-    cx.intercept_keystrokes(move |event, _, cx| match event.keystroke.key.as_str() {
-        "escape" => {
-            let _ = acts.send(escape());
-            cx.stop_propagation();
+/// The prompt's keys. Escape sends `escape()`. A press-kind prompt
+/// (`press`: consent, the share chooser, the approval; #EDE-322, review
+/// K2): [`keys::Gate`] decides every key: nothing until the keyboard was
+/// quiet for a second, then the person's Tab and Shift+Tab move the focus
+/// without wrapping (Shift+Tab from nothing onto the declining button),
+/// a fresh plain Enter half a second after the Tab that reached an
+/// allowing button presses it, Enter on the declining button declines;
+/// Space and every other key reach nothing. A password prompt (`press` =
+/// false): Space is typed; Enter and Tab reach nothing.
+pub fn guard_keys(cx: &mut App, acts: mpsc::Sender<Act>, escape: fn() -> Act, press: bool) {
+    cx.intercept_keystrokes(move |event, window, cx| {
+        let key = event.keystroke.key.as_str();
+        if !press {
+            match key {
+                "escape" => {
+                    let _ = acts.send(escape());
+                    cx.stop_propagation();
+                }
+                "enter" | "tab" => cx.stop_propagation(),
+                _ => {}
+            }
+            return;
         }
-        "enter" | "tab" => cx.stop_propagation(),
-        "space" if space => cx.stop_propagation(),
-        _ => {}
+        let m = &event.keystroke.modifiers;
+        let mods = keys::Mods { shift: m.shift, other: m.control || m.alt || m.platform || m.function };
+        let view = VIEW.with(|v| v.borrow().clone());
+        let focused = view.as_ref().and_then(|v| v.read(cx).focused_id());
+        let focus = keys::Focus::of(focused.as_deref());
+        // The pointer's arming counts too: no key before it.
+        let verdict = if SHOWN.with(Cell::get).is_some() || key == "escape" { GATE.with(|g| g.borrow_mut().down(key, mods, focus, Instant::now())) } else {
+            GATE.with(|g| g.borrow_mut().event(Instant::now()));
+            keys::Verdict::Stop
+        };
+        match verdict {
+            keys::Verdict::Pass => {}
+            keys::Verdict::Allow => KEYED.with(|k| k.set(Some(Instant::now()))),
+            keys::Verdict::Decline => {
+                let _ = acts.send(escape());
+                cx.stop_propagation();
+            }
+            keys::Verdict::Stop => cx.stop_propagation(),
+            // Re-check K2 a: any other key clears the focus.
+            keys::Verdict::Disarm => {
+                cx.stop_propagation();
+                if let Some(view) = view {
+                    view.update(cx, |v, cx| v.clear_focus(window, cx));
+                }
+            }
+            keys::Verdict::FocusDeclining => {
+                cx.stop_propagation();
+                if let Some(view) = view {
+                    view.update(cx, |v, cx| {
+                        for id in keys::DECLINING {
+                            if v.focus_id_by_key(id, window, cx).is_some() {
+                                break;
+                            }
+                        }
+                    });
+                }
+            }
+            keys::Verdict::Step { back } => {
+                cx.stop_propagation();
+                if let Some(view) = view {
+                    view.update(cx, |v, cx| v.focus_step_no_wrap(back, window, cx));
+                }
+            }
+        }
     })
     .detach();
 }
@@ -432,7 +567,7 @@ fn refused(why: sealed::Refusal) -> ! {
     leave(4);
 }
 
-fn approve(mut stream: UnixStream, app: gpui::Application) {
+fn approve(mut stream: UnixStream, app: gpui::Application, warning: String) {
     let (prompt, position) = ShownPrompt::from_frame(&request(&mut stream)).unwrap_or_else(|why| refused(why));
     let target = match &prompt.subject {
         ShownSubject::Use { destination: Destination::Fill { space, .. }, .. } => match control::with(|c| c.secret_fill_target(*space), || Err(ede_protocol::Error::Protocol("no channel".into()))) {
@@ -443,7 +578,9 @@ fn approve(mut stream: UnixStream, app: gpui::Application) {
         _ => None,
     };
     let offered = prompt.offered();
-    let data = approve_data(&prompt, position, target.as_ref());
+    let mut data = approve_data(&prompt, position, target.as_ref());
+    // Review K4: the line about a keyboard or mouse other programs control.
+    data["warning"] = Value::String(warning);
     // Review W2: a fill's answer names the window the prompt showed.
     let window = target.and_then(|t| t.window).map(|w| w.id);
     let gone = Arc::new(AtomicBool::new(false));
@@ -460,8 +597,9 @@ fn approve(mut stream: UnixStream, app: gpui::Application) {
         tracing::info!("a secret request shows");
         cx.spawn(async move |cx| loop {
             if gone.load(Ordering::SeqCst) {
-                // The asker stopped waiting: nobody to answer.
-                leave(0);
+                // The asker stopped waiting (its timeout): nobody to
+                // answer; #EDE-322 (K2 rule 4): an unanswered approval.
+                leave(1);
             }
             // Before any answer: a press made before a resize that took
             // the end away counts for nothing.
@@ -487,7 +625,9 @@ fn approve(mut stream: UnixStream, app: gpui::Application) {
                 }
                 let answer = PromptAnswer { ticket: prompt.ticket, digest: prompt.compute_digest(), choice, window: window.clone() };
                 let written = serde_json::to_vec(&answer).map_err(std::io::Error::other).and_then(|bytes| sealed::write_frame(&mut writer, &bytes));
-                leave(if written.is_ok() { 0 } else { 1 });
+                // #EDE-322 (K2 rule 4): a decline ends 1, so the compositor
+                // holds the asker's next approval back a moment.
+                leave(if written.is_ok() && !choice.declines() { 0 } else { 1 });
             }
             cx.background_executor().timer(Duration::from_millis(50)).await;
         })
@@ -519,7 +659,7 @@ fn password(mut stream: UnixStream, app: gpui::Application) {
                     Act::Call { name, mut args } if name == "sealed_merge" => {
                         let typed = args["password"].take();
                         wipe(args);
-                        if !armed() {
+                        if !clicked_by_person() {
                             wipe(typed);
                             tracing::warn!("a merge press before the prompt was armed, or without the person's click, was ignored");
                             continue;
@@ -1305,6 +1445,41 @@ mod tests {
         assert!(!gate.passes(None));
         assert!(!gate.passes(Some(t + Duration::from_millis(49))));
         assert!(gate.passes(Some(t + Duration::from_millis(50))));
+    }
+
+    /// The reader on 673cfe2c8aea: an Enter refused while the body was
+    /// unread, then the end scrolled into view, then a click within
+    /// [`CLICK_COUNTS`] with no pointer move: the Enter's person-check does
+    /// not stand in for the move, nor its time for the click's.
+    #[test]
+    fn a_refused_enter_never_lets_an_unmoved_click_through() {
+        rearm();
+        let mut gate = Gate::new(&act_prompt("x", true));
+        let look = |offset| Some(Look { window: LAPTOP, width: 392.0, viewport: 400.0, content: 1000.0, offset });
+        ASKED.with(|a| a.set(true));
+        SHOWN.with(|s| s.set(Some(Instant::now() - ARMED_AFTER * 2)));
+        gate.look(look(0.0), false, Instant::now());
+        // The person's Enter on Allow once, the end unread: refused.
+        KEYED.with(|k| k.set(Some(Instant::now())));
+        assert!(!counts(AnswerChoice::Once, &gate), "an Enter before the end counted");
+        std::thread::sleep(Duration::from_millis(5));
+        gate.look(look(600.0), false, Instant::now());
+        assert!(!gate.held());
+        std::thread::sleep(Duration::from_millis(5));
+        // A click where the pointer already rested: no move.
+        note_click();
+        assert!(!MOVED.with(Cell::get));
+        for choice in [AnswerChoice::Once, AnswerChoice::Session, AnswerChoice::Standing, AnswerChoice::Accept] {
+            assert!(!counts(choice, &gate), "{choice:?}: an unmoved click counted on a refused Enter");
+        }
+        // Each hand still answers on its own: a moved click, a fresh Enter.
+        MOVED.with(|m| m.set(true));
+        note_click();
+        assert!(counts(AnswerChoice::Once, &gate), "the person's click after the end");
+        MOVED.with(|m| m.set(false));
+        CLICKED.with(|c| c.set(None));
+        KEYED.with(|k| k.set(Some(Instant::now())));
+        assert!(counts(AnswerChoice::Once, &gate), "the person's Enter after the end");
     }
 
     /// 2: the gate is on the answer, not on the button: every allowing

@@ -1,6 +1,6 @@
 /**
  * #EXP-2804: the one-time backfill of `sessions.lineage_root_id` for rows
- * inserted before migration 0355 (the server writes it at insert since).
+ * inserted before migration 0356 (the server writes it at insert since).
  * NOT part of any deploy: run it once after the migration, any time; a NULL
  * meanwhile reads as `root_id` on every client.
  *

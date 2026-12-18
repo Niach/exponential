@@ -12,6 +12,7 @@
 
 pub mod a2ui;
 pub mod bridge;
+pub mod skill;
 
 use std::collections::BTreeMap;
 use std::fmt;

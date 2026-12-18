@@ -2170,6 +2170,10 @@ struct TrivialActionHandler(Box<dyn Fn(accesskit::ActionRequest) + Send + 'stati
 
 impl accesskit::ActionHandler for TrivialActionHandler {
     fn do_action(&mut self, request: accesskit::ActionRequest) {
+        // Exponential patch (#EDE-322): a read-only tree drops every action.
+        if !crate::linux::read_only_a11y::admits(&request) {
+            return;
+        }
         (self.0)(request);
     }
 }

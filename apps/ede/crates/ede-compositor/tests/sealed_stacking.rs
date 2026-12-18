@@ -144,25 +144,25 @@ fn the_consent_prompt_is_drawn_and_clicked_above_the_agent_spaces_list_opened_be
     assert_prompt_on_top(&h, &mut shell, &mut sealed);
     let _ = hotkeys(&mut ipc);
 
-    // The keys are the prompt's; Escape is the shell's, to close its list
-    // with, though the list never had the keyboard. (The click on the list
-    // above gave it the keyboard, as a menu over a prompt takes it,
-    // #EDE-86: the prompt takes it back first.)
+    // The keys are the prompt's, Escape too: while a sealed prompt is up
+    // no binding of the compositor's runs (#EDE-322 review hardening), so
+    // Escape no longer dismisses the shell's list over it; it answers the
+    // prompt. (The click on the list above gave it the keyboard, as a menu
+    // over a prompt takes it, #EDE-86: the prompt takes it back first.)
     click(&h, 640.0, 376.0);
     wait_for(&mut sealed, |c| c.state.keyboard_focus.as_ref() == Some(&l.surface));
     let _ = hotkeys(&mut ipc);
     press(&h, KEY_A);
     wait_for(&mut sealed, |c| c.state.keys == [KEY_A]);
     press(&h, KEY_ESC);
-    assert_eq!(hotkeys(&mut ipc), ["popups.dismiss"]);
-    sealed.roundtrip();
-    assert_eq!(sealed.state.keys, [KEY_A], "Escape went to the prompt, not to the list");
+    wait_for(&mut sealed, |c| c.state.keys == [KEY_A, KEY_ESC]);
+    assert!(hotkeys(&mut ipc).is_empty(), "Escape went to the prompt alone, no binding ran");
 
-    // Closed: Escape is the prompt's again.
+    // Closed by the person's click: Escape is still the prompt's.
     shell.close_popup(list);
     wait_for(&mut shell, |_| h.capture(0).at(460, 300) != GREEN);
     press(&h, KEY_ESC);
-    wait_for(&mut sealed, |c| c.state.keys == [KEY_A, KEY_ESC]);
+    wait_for(&mut sealed, |c| c.state.keys == [KEY_A, KEY_ESC, KEY_ESC]);
     assert!(hotkeys(&mut ipc).is_empty(), "no shell popup open: nothing to dismiss");
 }
 

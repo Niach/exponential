@@ -1058,6 +1058,11 @@ fn one_frame_per_session_write() {
         spans.reset();
         let at_frames = frames(&spans);
         let views = crate::session_data::ROOT_CHAT_VIEWS_NEW.with(std::cell::Cell::get);
+        // #EXP-2801: the Getting-started block refetches on a render more
+        // than 3 s of wall clock after its last round (here every round
+        // fails: the block stays loading); a slow run reached that in some
+        // write's render, a fast one did not. Every write reaches it now.
+        cx.update(crate::getting_started::GettingStartedProgress::expire_fetch_throttle);
         write(&mut cx, r, k + 1);
         drain(&mut cx);
         per_write.push((

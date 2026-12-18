@@ -165,7 +165,7 @@ pub fn start(ctx: &Arc<Ctx>, path: &str, remote_control: bool) -> Result<Option<
         }
         pick::choose(&[], &ask, &outputs, &windows)?.map(|c| c.picks).unwrap_or_default()
     } else {
-        match pick::choose(&config.screencast.chooser, &ask, &outputs, &windows)? {
+        match pick::choose_with(&config.screencast.chooser, &ask, &outputs, &windows, |chooser, input| sealed_or_run(ctx, chooser, input))? {
             Some(chosen) if !remote_control || chosen.allow || allowed => chosen.picks,
             _ => return Ok(None),
         }
@@ -275,5 +275,21 @@ mod tests {
         assert_eq!(take_handoff(&ctx, &restoring("com.discordapp.Discord", &screen), now), None, "used up");
         assert_eq!(take_handoff(&ctx, &restoring("", &screen), now), None, "older than HANDOFF");
         assert!(ctx.handoffs.lock().unwrap().is_empty());
+    }
+}
+
+/// #EDE-322: eDE's sealed chooser is started by the compositor for the
+/// portal (`open_sealed_prompt`), the ask and the picks over the socket it
+/// hands back, on a connection of its own (it waits on the person); a
+/// chooser of the person's own runs as a command. A compositor that does
+/// not start it refuses the share (nothing unsealed is shown instead).
+fn sealed_or_run(ctx: &Ctx, chooser: &[String], input: &str) -> Result<String, String> {
+    if !pick::is_sealed_chooser(chooser) {
+        return pick::run(chooser, input);
+    }
+    let fd = ctx.connect_new().and_then(|mut c| c.open_sealed_prompt(ede_protocol::prompt::SealedPrompt::Share)).map_err(|e| format!("the sealed chooser: {e}"))?;
+    match ede_protocol::prompt::ask(fd, input.as_bytes()).map_err(|e| format!("the sealed chooser: {e}"))? {
+        Some(answer) => Ok(String::from_utf8_lossy(&answer).into_owned()),
+        None => Ok(String::new()),
     }
 }

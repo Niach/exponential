@@ -706,6 +706,12 @@ impl SurfaceView {
         let flags = NodeFlags::of(n);
         el = el.role(role);
         if let Some(label) = info.label {
+            // #EDE-322: AccessKit names a label by its VALUE (AT-SPI,
+            // `label_comes_from_value`): with the label alone every Text
+            // read as an empty label.
+            if role == gpui::Role::Label {
+                el = el.aria_value(label.clone());
+            }
             el = el.aria_label(label);
         }
         if let Some(d) = info.description {

@@ -660,6 +660,8 @@ pub struct MessageRow {
     #[serde(default)]
     pub issue_brief: Option<String>,
     #[serde(default)]
+    pub via: Option<String>,
+    #[serde(default)]
     pub answered_at: Option<String>,
     #[serde(default)]
     pub consumed_at: Option<String>,

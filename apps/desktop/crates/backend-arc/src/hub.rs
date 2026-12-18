@@ -1525,6 +1525,11 @@ impl Hub {
                     );
                 }
             }
+            AgentEvent::Show(surface) => {
+                if let Err(e) = self.on_show(Some(surface)) {
+                    log::warn!("arc: the answer's screen was not shown: {e}");
+                }
+            }
             AgentEvent::Reply { turn: TAP_TURN, text } => self.on_tap_answer(&text),
             AgentEvent::Failed {
                 turn: TAP_TURN,
