@@ -36,6 +36,8 @@ jobs:
     # (the whole point of building here), the same Xcode the MacBook and
     # test-ios use (.github/scripts/select-xcode.sh).
     runs-on: xcode-27
+    # Signs and uploads to TestFlight: nothing to run without the keys (test-ios.yml builds a branch).
+    if: github.ref_type == 'tag' || github.ref == 'refs/heads/master'
     environment: ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/master') && 'release' || '' }}
     # Clean archive + export + TestFlight upload is ~35 min; past this the
     # build is wedged (a provisioning prompt, a stalled ASC upload), and a

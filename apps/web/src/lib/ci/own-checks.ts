@@ -4,7 +4,7 @@
 
 import { and, desc, eq } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { ciJobs, ciRuns, teams } from "@/db/schema"
+import { ciJobs, ciRuns, teams, type CiJob } from "@/db/schema"
 import type { CheckInput } from "@/lib/integrations/pr-checks"
 import { ciRunUrl, OWN_CI } from "@/lib/ci/runs"
 
@@ -29,4 +29,32 @@ export async function ownPullRequestChecks(pullRequestId: string, sha: string): 
     })
   }
   return [...seen.values()]
+}
+
+/** #FEED-407 (emcp pr-get.json): job `jobId` when it is one of this PR's
+ *  own-CI jobs at its head commit (its repository, its pull request, its
+ *  head sha), else null. `pr get` reads a check's log only through this, so
+ *  a details URL naming any other job (another PR's, a push run's, another
+ *  repository's or team's) reads nothing. */
+export async function ownCiJobOfPullRequest(
+  pr: { id: string; repositoryId: string; headSha: string | null },
+  jobId: string
+): Promise<CiJob | null> {
+  if (!pr.headSha) return null
+  const [row] = await db
+    .select({ job: ciJobs })
+    .from(ciJobs)
+    .innerJoin(ciRuns, eq(ciRuns.id, ciJobs.runId))
+    .where(
+      and(
+        eq(ciJobs.id, jobId),
+        eq(ciJobs.teamId, ciRuns.teamId),
+        eq(ciRuns.repositoryId, pr.repositoryId),
+        eq(ciRuns.pullRequestId, pr.id),
+        eq(ciRuns.sha, pr.headSha),
+        eq(ciRuns.provider, OWN_CI)
+      )
+    )
+    .limit(1)
+  return row?.job ?? null
 }

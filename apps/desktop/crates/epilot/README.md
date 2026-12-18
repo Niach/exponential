@@ -126,12 +126,10 @@ run starts. Exponential's launcher (`coding::session_env`) starts a session's
 run without the person's screen addresses (`DISPLAY`, `WAYLAND_DISPLAY`,
 `XAUTHORITY`, and a few compositor sockets), so its shell does not use the
 person's screen by accident or by habit; a hidden display the run brings itself
-(`xvfb-run`, a nested compositor) keeps working. It is not a wall: a program
-can still find the display by itself (`DISPLAY=:0`, the sockets under
-`/tmp/.X11-unix` and `$XDG_RUNTIME_DIR`). On Exponential Desktop the compositor
-refusing a run's processes is a later piece; on plain X11 and Windows nothing
-enforces it, and macOS has no such variables (a run's programs share the app's
-login session).
+(`xvfb-run`, a nested compositor) keeps working. It is not a barrier: a
+program that wants to can still reach the person's screen. On Exponential
+Desktop enforcing it is a later piece; on plain X11, Windows and macOS nothing
+enforces it.
 
 This covers a coding session's run. It does NOT cover an agent shell — the
 interactive agent TUI in the person's own terminal tab: that agent's commands
@@ -150,14 +148,9 @@ run can no longer pop a helper window on the person's screen. In practice:
 - `xclip` / `wl-copy` to the person's clipboard, and a headed browser in a
   test. Do: headless, or an `xvfb-run` / nested display the run brings itself.
 
-**The larger way around is the session bus, which stays.** `DBUS_SESSION_BUS_ADDRESS`
-is kept (agents need it for keyrings and `systemd-run --user`), and through it
-a determined program still reaches the screen: the Screenshot/ScreenCast
-portals, the accessibility bus, and `systemd-run --user` placing a unit in the
-person's graphical session. Removing the display addresses is the habit-and-
-accident fence described above, not that bus. The login-shell limit is pinned
-by a test: a run's own non-interactive commands never re-read an rc that
-exports `DISPLAY`, but an interactive login shell the run opens itself does.
+**A fence, not a barrier.** This stops a run from using your screen by
+accident or habit; it is not a barrier. The sandbox for agent sessions is the
+planned barrier and is not built yet.
 
 ## Exponential couplings
 

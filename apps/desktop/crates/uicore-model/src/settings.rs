@@ -88,6 +88,8 @@ pub struct SettingsTile {
     pub kind: SettingsKind,
     pub later: bool,
     pub installed: bool,
+    /// #EDE-301: the keyword the query found when the name does not hold it (`` otherwise).
+    pub r#match: String,
 }
 
 /// One section of the grid.
@@ -106,6 +108,9 @@ pub struct SettingsState {
     /// #EDE-274: the open module's page of its stack (`` without one).
     #[serde(default)]
     pub tab: String,
+    /// #EDE-301: the jump list's category (`` = every category).
+    #[serde(default)]
+    pub category: String,
 }
 
 /// What the window was asked.
@@ -119,6 +124,8 @@ pub enum SettingsEvent {
     Link { target: String },
     /// #EDE-274: the stack switcher.
     Tab { value: String },
+    /// #EDE-301: the jump list.
+    Category { id: String },
     #[serde(other)]
     Other,
 }
@@ -134,6 +141,14 @@ pub struct SettingsNavigation {
 
 fn matches(m: &SettingsModule, q: &str) -> bool {
     m.name.to_lowercase().contains(q) || m.keywords.to_lowercase().contains(q)
+}
+
+/// #EDE-301: the keyword `q` found, when the name does not hold it.
+fn match_of(m: &SettingsModule, q: &str) -> String {
+    if q.is_empty() || m.name.to_lowercase().contains(q) {
+        return String::new();
+    }
+    m.keywords.split(',').map(str::trim).find(|k| k.to_lowercase().contains(q)).unwrap_or_default().to_string()
 }
 
 /// The grid for `query`; `installed` = the launch modules whose tool the host finds.
@@ -156,6 +171,7 @@ pub fn settings_grid(query: &str, installed: &[String]) -> Vec<SettingsCategory>
                     kind: m.kind,
                     later: m.kind == SettingsKind::Later,
                     installed: !matches!(m.kind, SettingsKind::Launch | SettingsKind::Page) || installed.contains(&m.id),
+                    r#match: match_of(m, &q),
                 })
                 .collect(),
         })
@@ -192,7 +208,7 @@ fn open(state: SettingsState, id: &str, installed: &[String]) -> SettingsNavigat
     if m.kind == SettingsKind::Page && installed.contains(&m.id) {
         return page_result(state, m.page.clone());
     }
-    result(SettingsState { module: m.id.clone(), query: state.query, tab: first_tab(m) }, None)
+    result(SettingsState { module: m.id.clone(), query: state.query, tab: first_tab(m), category: state.category }, None)
 }
 
 fn first_tab(m: &SettingsModule) -> String {
@@ -207,7 +223,8 @@ pub fn settings_navigate(state: &SettingsState, event: &SettingsEvent, installed
         SettingsEvent::Back => result(SettingsState { module: String::new(), tab: String::new(), ..s }, None),
         SettingsEvent::Query { text } => {
             if s.module.is_empty() {
-                result(SettingsState { query: text.clone(), ..s }, None)
+                let category = if text.trim().is_empty() { s.category.clone() } else { String::new() };
+                result(SettingsState { query: text.clone(), category, ..s }, None)
             } else {
                 result(s, None)
             }
@@ -246,12 +263,19 @@ pub fn settings_navigate(state: &SettingsState, event: &SettingsEvent, installed
             if m.kind == SettingsKind::Page && installed.contains(&m.id) {
                 return page_result(grid, m.page.clone());
             }
-            result(SettingsState { module: m.id.clone(), query: String::new(), tab: first_tab(m) }, None)
+            result(SettingsState { module: m.id.clone(), query: String::new(), tab: first_tab(m), category: String::new() }, None)
         }
         SettingsEvent::Tab { value } => match module(&s.module) {
             Some(m) if m.tabs.iter().any(|t| &t.value == value) => result(SettingsState { tab: value.clone(), ..s }, None),
             _ => result(s, None),
         },
+        SettingsEvent::Category { id } => {
+            if s.module.is_empty() && (id.is_empty() || catalogue().categories.iter().any(|c| &c.id == id)) {
+                result(SettingsState { category: id.clone(), ..s }, None)
+            } else {
+                result(s, None)
+            }
+        }
         SettingsEvent::Other => result(s, None),
     }
 }

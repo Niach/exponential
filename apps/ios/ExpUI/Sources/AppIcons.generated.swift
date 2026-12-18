@@ -149,6 +149,7 @@ public enum AppIcons {
     public static let allNames: Set<String> = [
         "a-large-small",
         "activity",
+        "alarm-clock",
         "anchor",
         "archive",
         "archive-restore",
@@ -166,9 +167,12 @@ public enum AppIcons {
         "award",
         "ban",
         "battery-charging",
+        "battery-full",
+        "battery-low",
         "battery-medium",
         "bell",
         "bell-off",
+        "bike",
         "bluetooth",
         "bold",
         "book-open",
@@ -185,6 +189,7 @@ public enum AppIcons {
         "bug",
         "building",
         "building-2",
+        "bus",
         "calculator",
         "calendar",
         "calendar-days",
@@ -213,12 +218,18 @@ public enum AppIcons {
         "clipboard-list",
         "clock",
         "cloud",
+        "cloud-fog",
+        "cloud-lightning",
+        "cloud-rain",
+        "cloud-sun",
         "code",
         "coffee",
         "compass",
         "computer",
         "copy",
         "corner-down-right",
+        "corner-up-left",
+        "corner-up-right",
         "cpu",
         "credit-card",
         "crown",
@@ -351,6 +362,7 @@ public enum AppIcons {
         "phone",
         "phone-incoming",
         "phone-off",
+        "pill",
         "pin",
         "pin-off",
         "plane",
@@ -399,6 +411,7 @@ public enum AppIcons {
         "sliders-horizontal",
         "smartphone",
         "smile",
+        "snowflake",
         "sparkles",
         "square",
         "square-check",
@@ -417,6 +430,11 @@ public enum AppIcons {
         "tag",
         "target",
         "terminal",
+        "thermometer",
+        "thumbs-down",
+        "thumbs-up",
+        "timer",
+        "train-front",
         "trash-2",
         "tree-pine",
         "trending-up",
@@ -424,6 +442,7 @@ public enum AppIcons {
         "trophy",
         "truck",
         "type",
+        "umbrella",
         "undo-2",
         "unlink",
         "upload",
@@ -432,6 +451,7 @@ public enum AppIcons {
         "user-plus",
         "user-x",
         "users",
+        "utensils",
         "video",
         "volume-1",
         "volume-2",
@@ -440,6 +460,7 @@ public enum AppIcons {
         "wallet",
         "wifi",
         "wifi-off",
+        "wind",
         "workflow",
         "wrench",
         "x",
@@ -550,6 +571,28 @@ public enum AppIcons {
         "event-relation-removed": "unlink",
         "event-status-changed": "circle-dot",
         "event-title-changed": "pencil",
+        "everyday-alarm": "alarm-clock",
+        "everyday-battery": "battery-full",
+        "everyday-battery-low": "battery-low",
+        "everyday-bike": "bike",
+        "everyday-bus": "bus",
+        "everyday-fog": "cloud-fog",
+        "everyday-food": "utensils",
+        "everyday-partly-sunny": "cloud-sun",
+        "everyday-pill": "pill",
+        "everyday-rain": "cloud-rain",
+        "everyday-snow": "snowflake",
+        "everyday-storm": "cloud-lightning",
+        "everyday-temperature": "thermometer",
+        "everyday-thumbs-down": "thumbs-down",
+        "everyday-thumbs-up": "thumbs-up",
+        "everyday-timer": "timer",
+        "everyday-train": "train-front",
+        "everyday-turn-left": "corner-up-left",
+        "everyday-turn-right": "corner-up-right",
+        "everyday-u-turn": "undo-2",
+        "everyday-umbrella": "umbrella",
+        "everyday-wind": "wind",
         "guide-changes": "code",
         "media-fast-forward": "fast-forward",
         "media-rewind": "rewind",
@@ -1044,6 +1087,50 @@ public enum AppIcons {
     public static let eventStatusChanged: String = "circle-dot"
     /// Concept `event-title-changed`.
     public static let eventTitleChanged: String = "pencil"
+    /// Concept `everyday-alarm`.
+    public static let everydayAlarm: String = "alarm-clock"
+    /// Concept `everyday-battery`.
+    public static let everydayBattery: String = "battery-full"
+    /// Concept `everyday-battery-low`.
+    public static let everydayBatteryLow: String = "battery-low"
+    /// Concept `everyday-bike`.
+    public static let everydayBike: String = "bike"
+    /// Concept `everyday-bus`.
+    public static let everydayBus: String = "bus"
+    /// Concept `everyday-fog`.
+    public static let everydayFog: String = "cloud-fog"
+    /// Concept `everyday-food`.
+    public static let everydayFood: String = "utensils"
+    /// Concept `everyday-partly-sunny`.
+    public static let everydayPartlySunny: String = "cloud-sun"
+    /// Concept `everyday-pill`.
+    public static let everydayPill: String = "pill"
+    /// Concept `everyday-rain`.
+    public static let everydayRain: String = "cloud-rain"
+    /// Concept `everyday-snow`.
+    public static let everydaySnow: String = "snowflake"
+    /// Concept `everyday-storm`.
+    public static let everydayStorm: String = "cloud-lightning"
+    /// Concept `everyday-temperature`.
+    public static let everydayTemperature: String = "thermometer"
+    /// Concept `everyday-thumbs-down`.
+    public static let everydayThumbsDown: String = "thumbs-down"
+    /// Concept `everyday-thumbs-up`.
+    public static let everydayThumbsUp: String = "thumbs-up"
+    /// Concept `everyday-timer`.
+    public static let everydayTimer: String = "timer"
+    /// Concept `everyday-train`.
+    public static let everydayTrain: String = "train-front"
+    /// Concept `everyday-turn-left`.
+    public static let everydayTurnLeft: String = "corner-up-left"
+    /// Concept `everyday-turn-right`.
+    public static let everydayTurnRight: String = "corner-up-right"
+    /// Concept `everyday-u-turn`.
+    public static let everydayUTurn: String = "undo-2"
+    /// Concept `everyday-umbrella`.
+    public static let everydayUmbrella: String = "umbrella"
+    /// Concept `everyday-wind`.
+    public static let everydayWind: String = "wind"
     /// Concept `guide-changes`.
     public static let guideChanges: String = "code"
     /// Concept `media-fast-forward`.

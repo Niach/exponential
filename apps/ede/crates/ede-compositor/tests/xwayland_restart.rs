@@ -4,7 +4,10 @@
 
 mod common;
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 
 use ede_compositor::{backend::headless::Harness, desk::DeskId, Config};
 
@@ -19,6 +22,11 @@ fn wait<T>(what: &str, secs: u64, mut f: impl FnMut() -> Option<T>) -> T {
     }
 }
 
+/// One test at a time: a restart takes the first free display, so a test
+/// whose server restarts could take the display the other's killed server
+/// just left (#EDE-344).
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
 /// The running server: its display and pid, once its window manager runs.
 fn ready(h: &Harness, not: Option<u32>) -> (u32, u32) {
     wait("Xwayland never became ready", 30, || {
@@ -31,6 +39,7 @@ fn ready(h: &Harness, not: Option<u32>) -> (u32, u32) {
 
 #[test]
 fn a_killed_xwayland_starts_again_on_its_display_and_clients_reach_it() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     if std::process::Command::new("Xwayland").arg("-version").output().is_err() {
         eprintln!("skipped: no Xwayland binary");
         return;
@@ -61,6 +70,7 @@ fn a_killed_xwayland_starts_again_on_its_display_and_clients_reach_it() {
 /// end too: it starts again, where smithay saw only the end of its pipe.
 #[test]
 fn an_xwayland_that_dies_before_it_is_ready_starts_again() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     if std::process::Command::new("Xwayland").arg("-version").output().is_err() {
         eprintln!("skipped: no Xwayland binary");
         return;

@@ -73,6 +73,8 @@ fn prop_px(m: &Map<String, Value>, key: &str) -> Option<f32> {
 
 struct Painter<'a> {
     assets: &'a Assets,
+    /// How many icons of the pack the screen has.
+    icons: u16,
     /// The whole screen: nothing is painted or hit outside it.
     canvas: Rect,
     theme: Option<&'a ResolvedTheme>,
@@ -297,7 +299,7 @@ impl Painter<'_> {
 
     fn icon(&mut self, n: &PlacedNode, rect: Rect, cx: &Cx) {
         let Some(name) = n.props.get("name").and_then(Value::as_str) else { return };
-        let Some(icon) = self.assets.icon_id(name) else { return };
+        let Some(icon) = self.assets.icon_for(name, self.icons) else { return };
         let size = self.assets.icon_size_for(rect.w.min(rect.h));
         let color = n.props.get("color").and_then(Value::as_str).and_then(|c| self.token_color(c)).unwrap_or(cx.ink);
         self.push(Op::Icon { x: rect.x + (rect.w - size as i32).div_euclid(2), y: rect.y + (rect.h - size as i32).div_euclid(2), icon, size, color }, cx);
@@ -405,12 +407,13 @@ pub fn background(s: &Surface) -> Color {
 /// The display list of a surface laid out for `screen` at time `t_ms` (Spinner,
 /// VoiceWave); also whether anything on it animates and, with `input`, what
 /// a tap can hit.
-pub fn display_list(s: &mut Surface, out: &LayoutOutput, assets: &Assets, screen: ScreenSpec, t_ms: f64, input: bool) -> (DisplayList, bool, Vec<Target>) {
+pub fn display_list(s: &mut Surface, out: &LayoutOutput, assets: &Assets, icons: u16, screen: ScreenSpec, t_ms: f64, input: bool) -> (DisplayList, bool, Vec<Target>) {
     let nodes = s.nodes();
     let s: &Surface = s;
     let theme = s.effective_theme().cloned();
     let mut p = Painter {
         assets,
+        icons,
         canvas: screen.rect(),
         theme: theme.as_deref(),
         mode: s.mode(),
