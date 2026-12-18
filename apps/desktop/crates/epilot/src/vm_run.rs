@@ -330,7 +330,8 @@ fn vm_screen_memory_permission() {
     assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a row failed: see the RESULT lines");
 }
 
-/// #EXP-2818 (Voice listening), the real run in the eDE VM: the end of
+/// #EXP-2818 (Voice listening), the real run in the eDE VM, at the HOST
+/// (the compositor's own row is [`vm_voice_listening`], #459): the end of
 /// listening, said to the real desktop, closes a spoken turn that ANOTHER
 /// party than the hearer hosts. This process plays the host (the row's mark
 /// alone makes the turn spoken, as in the background service) and the
@@ -345,7 +346,7 @@ fn vm_screen_memory_permission() {
 /// asked, rows l7 and l8).
 #[test]
 #[ignore = "the eDE VM only: E2804_DIR, a seated eDE session"]
-fn vm_voice_listening() {
+fn vm_voice_listening_host() {
     use screen_run::Opener;
     let dir = PathBuf::from(std::env::var("E2804_DIR").expect("E2804_DIR"));
     let run = Arc::new(Run { dir, step: Default::default(), failed: Default::default() });
