@@ -4056,12 +4056,9 @@ fn allow_again_places(shell: &SharedShell, cx: &mut App) {
                         unplaced = true;
                         continue;
                     };
-                    let whole = clip.is_some_and(|c| c.origin.x <= b.origin.x && c.origin.y <= b.origin.y && b.origin.x + b.size.width <= c.origin.x + c.size.width && b.origin.y + b.size.height <= c.origin.y + c.size.height);
                     let Ok(session) = ede_protocol::SessionId::new(root) else { continue };
-                    if whole {
-                        let n = |p: gpui::Pixels| f32::from(p).round() as i32;
-                        places.push(ede_protocol::AllowAgainPlace { session, x: n(b.origin.x), y: n(b.origin.y), width: n(b.size.width), height: n(b.size.height) });
-                    }
+                    let row = view.painted_bounds(&format!("stopped_row.{segment}"));
+                    places.extend(spaces::allow_again_place(session, b, row, clip));
                 }
                 (places, unplaced)
             }

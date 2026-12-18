@@ -59,13 +59,39 @@ pub struct Read {
     pub wall: i64,
 }
 
-/// The shell's places for "Allow again" and the press under way.
+/// A button counts only after its place and root stood unchanged and
+/// visible this long (the sealed prompts' arming rule) ...
+pub const STEADY: std::time::Duration = std::time::Duration::from_millis(500);
+/// ... and only at most this big (logical px).
+pub const MAX_WIDTH: i32 = 320;
+pub const MAX_HEIGHT: i32 = 48;
+
+/// One stopped chat's button: where the shell put it (popup-local) and
+/// since when it stands there, visible, unchanged.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Place {
+    pub root: SessionId,
+    pub rect: Rectangle<i32, Logical>,
+    pub since: Instant,
+}
+
+/// The shell's places for "Allow again" and what the person's own pointer
+/// did on them (#EDE-341's review: only the person's real device arms a
+/// button; nothing else that moves the pointer does).
 #[derive(Default)]
 pub struct AllowAgain {
-    /// (root, place in the tray popup's surface coordinates).
-    pub places: Vec<(SessionId, Rectangle<i32, Logical>)>,
-    /// The root whose button the person's real button went down on.
-    pub pressed: Option<(SessionId, u32)>,
+    pub places: Vec<Place>,
+    /// The tray popup's global rect when the places were last steady
+    /// (a move or a resize re-arms them all).
+    pub popup: Option<Rectangle<i32, Logical>>,
+    /// The motion under way comes from the person's own device (set only
+    /// around the backend's own motion events).
+    pub real_now: bool,
+    /// The button the person's REAL motion entered after it stood steady,
+    /// and no other motion moved the pointer since.
+    pub armed: Option<SessionId>,
+    /// The press under way on an armed button: (root, button, still good).
+    pub pressed: Option<(SessionId, u32, bool)>,
     pub cache: RefCell<Vec<TextureCache>>,
 }
 
@@ -180,60 +206,131 @@ impl Ede {
     }
 
     /// #EDE-340 (`place_allow_again`): the shell's places for the stopped
-    /// rows' button. Only for a stopped chat, inside the open tray popup.
+    /// rows' button. Only for a stopped chat, inside the open tray popup,
+    /// at most [`MAX_WIDTH`] x [`MAX_HEIGHT`], one per chat (its first). A
+    /// place that changed (or is new) stands anew: it counts only
+    /// [`STEADY`] later, after the person's real motion entered it.
     pub(crate) fn place_allow_again(&mut self, places: Vec<AllowAgainPlace>) {
         let stopped = self.screen_stopped();
         let popup = tray_popup(self).map(|(_, _, r)| r);
-        let kept: Vec<(SessionId, Rectangle<i32, Logical>)> = places
-            .into_iter()
-            .filter(|p| stopped.contains(&p.session) && p.width > 0 && p.height > 0)
-            .map(|p| (p.session, Rectangle::new((p.x, p.y).into(), (p.width, p.height).into())))
-            .filter(|(_, r)| popup.is_some_and(|inside| inside.contains_rect(*r)))
-            .collect();
-        if kept != self.screen_run.allow_again.places {
-            self.screen_run.allow_again.places = kept;
+        let now = Instant::now();
+        let mut kept: Vec<Place> = Vec::new();
+        for p in places {
+            let rect = Rectangle::new((p.x, p.y).into(), (p.width, p.height).into());
+            let fits = p.width > 0 && p.height > 0 && p.width <= MAX_WIDTH && p.height <= MAX_HEIGHT && popup.is_some_and(|inside| inside.contains_rect(rect));
+            if !fits || !stopped.contains(&p.session) || kept.iter().any(|k| k.root == p.session) {
+                continue;
+            }
+            let since = self.screen_run.allow_again.places.iter().find(|o| o.root == p.session && o.rect == rect).map_or(now, |o| o.since);
+            kept.push(Place { root: p.session, rect, since });
+        }
+        let aa = &mut self.screen_run.allow_again;
+        if aa.armed.as_ref().is_some_and(|r| !kept.iter().any(|k| &k.root == r && k.since < now)) {
+            aa.armed = None;
+        }
+        if kept != aa.places {
+            aa.places = kept;
             self.render_hint = true;
         }
     }
 
-    /// The buttons in force now, in global logical coordinates: none
-    /// while the lock is up or the tray popup is shut.
+    /// The buttons drawn now, in global logical coordinates: none while the
+    /// lock is up, the tray popup is shut or a fullscreen window covers it.
     fn allow_again_rects(&self) -> Vec<(SessionId, Rectangle<i32, Logical>)> {
+        self.allow_again_shown().map(|(origin, list)| list.into_iter().map(|p| (p.root, Rectangle::new(origin + p.rect.loc, p.rect.size))).collect()).unwrap_or_default()
+    }
+
+    /// The popup's global origin and the places shown in it now.
+    fn allow_again_shown(&self) -> Option<(Point<i32, Logical>, Vec<Place>)> {
         if self.is_locked() || self.screen_run.allow_again.places.is_empty() {
-            return vec![];
+            return None;
         }
-        let Some((_, origin, inside)) = tray_popup(self) else { return vec![] };
+        let (_, origin, inside) = tray_popup(self)?;
         // Under a fullscreen window the popup is not drawn: nor is this.
-        let covered = self.desk.space.outputs().any(|o| self.fullscreen_on(o).is_some() && self.desk.space.output_geometry(o).is_some_and(|g| g.contains(origin)));
-        if covered {
-            return vec![];
+        if self.desk.space.outputs().any(|o| self.fullscreen_on(o).is_some() && self.desk.space.output_geometry(o).is_some_and(|g| g.contains(origin))) {
+            return None;
         }
         let stopped = self.screen_stopped();
-        self.screen_run.allow_again.places.iter().filter(|(s, r)| stopped.contains(s) && inside.contains_rect(*r)).map(|(s, r)| (s.clone(), Rectangle::new(origin + r.loc, r.size))).collect()
+        Some((origin, self.screen_run.allow_again.places.iter().filter(|p| stopped.contains(&p.root) && inside.contains_rect(p.rect)).cloned().collect()))
+    }
+
+    /// The steadiness of the places: one not shown, or a popup that moved
+    /// or changed its size, stands anew from `now`.
+    fn allow_again_steady(&mut self, now: Instant) {
+        let shown = self.allow_again_shown();
+        let popup = shown.as_ref().and_then(|_| tray_popup(self)).map(|(_, origin, inside)| Rectangle::new(origin, inside.size));
+        let aa = &mut self.screen_run.allow_again;
+        if popup != aa.popup || shown.is_none() {
+            aa.popup = popup;
+            for p in &mut aa.places {
+                p.since = now;
+            }
+            aa.armed = None;
+            return;
+        }
+        let visible: Vec<SessionId> = shown.map(|(_, l)| l.into_iter().map(|p| p.root).collect()).unwrap_or_default();
+        for p in aa.places.iter_mut().filter(|p| !visible.contains(&p.root)) {
+            p.since = now;
+        }
+    }
+
+    /// Every motion of the person's pointer, after it moved from `from`
+    /// (its new place is the seat's): only the person's real device arms
+    /// a button it ENTERS once the button stood steady; anything else that
+    /// moves the pointer (an agent driving the desk, the `input` op's
+    /// person path, a warp) disarms and spoils a press under way.
+    pub(crate) fn allow_again_motion(&mut self, from: Point<f64, Logical>) {
+        if self.screen_run.allow_again.places.is_empty() && self.screen_run.allow_again.pressed.is_none() {
+            return;
+        }
+        let now = Instant::now();
+        self.allow_again_steady(now);
+        let at = self.desk.seat.get_pointer().unwrap().current_location();
+        let real = self.screen_run.allow_again.real_now;
+        let steady: Vec<(SessionId, Rectangle<i32, Logical>)> = self.allow_again_shown().map(|(origin, l)| l.into_iter().filter(|p| now.duration_since(p.since) >= STEADY).map(|p| (p.root, Rectangle::new(origin + p.rect.loc, p.rect.size))).collect()).unwrap_or_default();
+        let aa = &mut self.screen_run.allow_again;
+        if !real {
+            aa.armed = None;
+            if let Some(p) = aa.pressed.as_mut() {
+                p.2 = false;
+            }
+            return;
+        }
+        let entered = steady.iter().find(|(_, r)| r.to_f64().contains(at) && !r.to_f64().contains(from)).map(|(s, _)| s.clone());
+        let still = aa.armed.as_ref().is_some_and(|armed| steady.iter().any(|(s, r)| s == armed && r.to_f64().contains(at)));
+        if entered.is_some() {
+            aa.armed = entered;
+        } else if !still {
+            aa.armed = None;
+        }
     }
 
     /// #EDE-340: a button of the person's REAL seat (the backend's own
     /// event; never the `input` op, virtual input or an agent's seat).
-    /// `true` = it was on "Allow again" and is taken here: a press there
-    /// arms it, the release on the same button allows that chat again.
+    /// `true` = it is taken here: a press on the button the person's real
+    /// motion armed, and its release. The release allows that chat again
+    /// only if nothing but the person moved the pointer in between, it is
+    /// still on that button, and no hold or lock came up.
     pub fn allow_again_button(&mut self, button: u32, pressed: bool) -> bool {
+        let now = Instant::now();
+        self.allow_again_steady(now);
         let at = self.desk.seat.get_pointer().unwrap().current_location();
-        let under = self.allow_again_rects().into_iter().find(|(_, r)| r.to_f64().contains(at)).map(|(s, _)| s);
+        let under = self.allow_again_shown().and_then(|(origin, l)| l.into_iter().find(|p| now.duration_since(p.since) >= STEADY && Rectangle::new(origin + p.rect.loc, p.rect.size).to_f64().contains(at)).map(|p| p.root));
         if pressed {
-            // Held by an agent or locked: the person's press is not taken.
-            if self.person_input_held() || self.is_locked() {
+            if self.person_input_held() || self.is_locked() || self.screen_run.allow_again.pressed.is_some() {
                 return false;
             }
-            let Some(root) = under else { return false };
-            self.screen_run.allow_again.pressed = Some((root, button));
+            let Some(root) = under.filter(|r| self.screen_run.allow_again.armed.as_ref() == Some(r)) else { return false };
+            self.screen_run.allow_again.pressed = Some((root, button, true));
             return true;
         }
-        let Some((root, held)) = self.screen_run.allow_again.pressed.take_if(|(_, b)| *b == button) else { return false };
-        let _ = held;
-        if under.as_ref() == Some(&root) && !self.is_locked() {
+        let Some((root, _, good)) = self.screen_run.allow_again.pressed.take_if(|(_, b, _)| *b == button) else { return false };
+        let armed = self.screen_run.allow_again.armed.as_ref() == Some(&root);
+        if good && armed && under.as_ref() == Some(&root) && !self.is_locked() && !self.person_input_held() {
             tracing::info!(root = %root, "the person allowed the chat again (the tray's Allow again, their own seat)");
             self.screen_allow_again(root.as_str());
-            self.screen_run.allow_again.places.retain(|(s, _)| s != &root);
+            self.screen_run.allow_again.places.retain(|p| p.root != root);
+            self.screen_run.allow_again.armed = None;
             self.screen_runs_changed();
             self.render_hint = true;
         }

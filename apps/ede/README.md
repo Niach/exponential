@@ -1919,11 +1919,22 @@ compositor never pinned, registered or saw read does nothing. **Allow
 again** is no op: the compositor draws it itself (Tier A, black in every
 capture) over each stopped row of the shell's tray popup, at the place the
 shell names (`place_allow_again {places: [{session, x, y, width, height}]}`,
-popup-local; a place outside the popup or for a chat that is not stopped is
-dropped; none while locked or under a fullscreen window), and only a press
-and release of the person's real seat on it counts (never the `input` op,
-bindings, an agent's seat, a held seat, the lock): it releases that chat's
-holds (`Ede::screen_allow_again`). The ops and the event are the shell's alone, by connection (the shell the compositor
+popup-local, at most 320 x 48, one per chat; a place outside the popup or
+for a chat that is not stopped is dropped; none while locked or under a
+fullscreen window), and only a press and release of the person's real seat
+on it counts (never the `input` op, bindings, an agent's seat, a held seat,
+the lock): it releases that chat's holds (`Ede::screen_allow_again`). As
+the sealed prompts' arming, a button counts only once its place and chat
+stood unchanged and visible for 500 ms AND the person's own device (the
+backend's motion events, nothing else) then moved the pointer INTO it; any
+other motion of the person's pointer (an agent driving the desk, the
+`input` op's person path, a warp) disarms it, a driven motion between the
+press and the release spoils the click, and a new place, a moved or resized
+popup re-arms the wait. The shell sends a place only where it is drawn
+whole inside its own row. What stays: the compositor knows only the chat's
+root id, so a COMPROMISED shell could draw one chat's button beside another
+chat's title; an agent merely driving the shell cannot move a button under
+the person's pointer or click it for them. The ops and the event are the shell's alone, by connection (the shell the compositor
 started): the app, any other holder of the root grant, a run, a space grant
 and an anonymous connection are refused. The rows need a new shell and a
 new compositor, which ship in one package: an older shell never asks, an

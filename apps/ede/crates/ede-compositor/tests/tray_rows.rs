@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use common::Session;
 use ede_compositor::{backend::headless::Harness, Config};
 use ede_protocol::{AllowAgainPlace, Client, HoldReason, Permission, SessionId, SPACE_TRAY_NAMESPACE};
-use smithay::backend::input::{self as input, ButtonState, Device, DeviceCapability, InputBackend, InputEvent, InputTime, PointerButtonEvent, UnusedEvent};
+use smithay::backend::input::{self as input, ButtonState, Device, DeviceCapability, InputBackend, InputEvent, InputTime, PointerButtonEvent, PointerMotionEvent, UnusedEvent};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::Anchor;
 
 const RED: u32 = 0xffff_0000;
@@ -169,7 +169,7 @@ impl InputBackend for Fake {
     type KeyboardKeyEvent = UnusedEvent;
     type PointerAxisEvent = UnusedEvent;
     type PointerButtonEvent = Button;
-    type PointerMotionEvent = UnusedEvent;
+    type PointerMotionEvent = Motion;
     type PointerMotionAbsoluteEvent = UnusedEvent;
     type GestureSwipeBeginEvent = UnusedEvent;
     type GestureSwipeUpdateEvent = UnusedEvent;
@@ -192,6 +192,33 @@ impl InputBackend for Fake {
     type SpecialEvent = ();
 }
 
+#[derive(Debug)]
+struct Motion(f64, f64);
+
+impl input::Event<Fake> for Motion {
+    fn time(&self) -> InputTime {
+        InputTime::from_millis(0)
+    }
+    fn device(&self) -> FakeDevice {
+        FakeDevice
+    }
+}
+
+impl PointerMotionEvent<Fake> for Motion {
+    fn delta_x(&self) -> f64 {
+        self.0
+    }
+    fn delta_y(&self) -> f64 {
+        self.1
+    }
+    fn delta_x_unaccel(&self) -> f64 {
+        self.0
+    }
+    fn delta_y_unaccel(&self) -> f64 {
+        self.1
+    }
+}
+
 /// A click of the person's real mouse at the pointer.
 fn real_click(h: &Harness) {
     h.with(|ede| {
@@ -201,15 +228,32 @@ fn real_click(h: &Harness) {
     });
 }
 
+/// The person's real mouse moves the pointer to (x, y).
+fn real_move(h: &Harness, x: f64, y: f64) {
+    h.with(move |ede| {
+        let at = ede.desk.seat.get_pointer().unwrap().current_location();
+        ede.process_input_event(InputEvent::<Fake>::PointerMotion { event: Motion(x - at.x, y - at.y) });
+    });
+}
+
+/// Something else moves the person's pointer (an agent driving the desk,
+/// the `input` op's person path).
 fn point_at(h: &Harness, x: f64, y: f64) {
     h.with(move |ede| ede.pointer_motion_to((x, y).into(), 0));
 }
 
-/// "Allow again": drawn by the compositor over the shell's tray popup, at
-/// the place the shell left, black in a capture; the `input` op's person
-/// path, an agent's driving and a click while locked leave the chat
-/// stopped; the person's real click allows it again (the three holds go,
-/// the stopped row goes, the chat may use the screen again).
+fn steady() {
+    std::thread::sleep(ede_compositor::allow_again::STEADY + Duration::from_millis(100));
+}
+
+/// "Allow again" (#EDE-341's review): drawn by the compositor over the
+/// shell's tray popup, at the place the shell left, black in a capture. It
+/// counts only for the person's real click after their real motion ENTERED
+/// it, once it stood still and visible for half a second: a button placed
+/// under a still pointer, one entered too soon, a pointer another chat (or
+/// the `input` op) moved onto it, a driven motion during the press, the
+/// `input` op's or an agent's click and a click while locked leave the
+/// chat stopped; an oversized place or one outside the popup is none.
 #[test]
 fn allow_again_takes_the_persons_real_click_only() {
     let h = harness();
@@ -229,21 +273,52 @@ fn allow_again_takes_the_persons_real_click_only() {
     h.with(|ede| ede.shell_stand_in = None);
     wait("the popup shows", || h.capture(0).at(280, 452) == GREEN);
 
-    // A place outside the popup, and one for a chat that is not stopped: ignored.
-    let place = |session: &str, x: i32, y: i32| AllowAgainPlace { session: s(session), x, y, width: 140, height: 32 };
-    tray.place_allow_again(vec![place("chat", 400, 590), place("notes", 300, 100)]).unwrap();
-    point_at(&h, 40.0 + 400.0 + 70.0, 152.0 + 590.0 + 16.0);
-    real_click(&h);
-    assert_eq!(held(&h, "chat"), [true; 3], "a place outside the popup is no button");
-
-    // The button, inside: drawn on the person's screen, black in a capture.
-    tray.place_allow_again(vec![place("chat", 300, 100)]).unwrap();
+    let place = |session: &str, x: i32, y: i32, width: i32| AllowAgainPlace { session: s(session), x, y, width, height: 32 };
     let (bx, by) = (40.0 + 300.0 + 70.0, 152.0 + 100.0 + 16.0);
+    let away = (bx, by + 100.0);
+    // Outside the popup, too big, a chat that is not stopped: none.
+    tray.place_allow_again(vec![place("chat", 400, 590, 140), place("notes", 300, 100, 140)]).unwrap();
+    tray.place_allow_again(vec![place("chat", 100, 100, 400)]).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(h.capture(0).at(bx as i32 - 60, by as i32), GREEN, "no button");
+
+    // Placed under the person's still pointer: drawn (black in a capture),
+    // entered too soon, then still under it: no.
+    real_move(&h, bx, by);
+    tray.place_allow_again(vec![place("chat", 300, 100, 140)]).unwrap();
     wait("the button is drawn", || h.capture(0).at(bx as i32 - 60, by as i32) != GREEN);
     assert_eq!(h.capture_shared(0).at(bx as i32 - 60, by as i32), BLACK, "the button leaked into a capture");
-    point_at(&h, bx, by);
+    real_click(&h);
+    real_move(&h, away.0, away.1);
+    real_move(&h, bx, by);
+    real_click(&h);
+    steady();
+    real_click(&h);
+    assert_eq!(held(&h, "chat"), [true; 3], "a button that came under the pointer, or one entered before it stood still");
 
-    // The `input` op's person path (the harness's, the shell's) and an agent's driving: no.
+    // Another chat drives the pointer onto it; the person clicks without moving: no.
+    point_at(&h, away.0, away.1);
+    point_at(&h, bx, by);
+    real_click(&h);
+    assert_eq!(held(&h, "chat"), [true; 3], "a driven pointer arms nothing");
+    // The person entered it, then a driven nudge: disarmed.
+    real_move(&h, away.0, away.1);
+    real_move(&h, bx, by);
+    point_at(&h, bx + 1.0, by);
+    real_click(&h);
+    assert_eq!(held(&h, "chat"), [true; 3], "a driven motion after the person's disarms");
+    // A driven motion between the press and the release: no.
+    real_move(&h, away.0, away.1);
+    real_move(&h, bx, by);
+    h.with(move |ede| {
+        ede.process_input_event(InputEvent::<Fake>::PointerButton { event: Button(ButtonState::Pressed) });
+        ede.pointer_motion_to((bx + 1.0, by).into(), 0);
+        ede.process_input_event(InputEvent::<Fake>::PointerButton { event: Button(ButtonState::Released) });
+    });
+    assert_eq!(held(&h, "chat"), [true; 3], "a driven motion during the press");
+    // The `input` op's person path and an agent's click on an armed button: no.
+    real_move(&h, away.0, away.1);
+    real_move(&h, bx, by);
     h.with(|ede| {
         ede.person_pointer_button(BTN_LEFT, ButtonState::Pressed, 0);
         ede.person_pointer_button(BTN_LEFT, ButtonState::Released, 0);
@@ -259,15 +334,19 @@ fn allow_again_takes_the_persons_real_click_only() {
     let surfaces = locker.lock_surfaces(&lock);
     locker.draw_lock(&surfaces[0], RED);
     wait("locked", || h.with(|ede| ede.is_locked()));
-    point_at(&h, bx, by);
+    real_move(&h, away.0, away.1);
+    real_move(&h, bx, by);
     real_click(&h);
     assert_eq!(held(&h, "chat"), [true; 3], "not while locked");
     lock.unlock_and_destroy();
     locker.roundtrip();
     wait("unlocked", || !h.with(|ede| ede.is_locked()));
-    point_at(&h, bx, by);
 
-    // The person's real click on it.
+    // Shown again after the lock: it stands anew; then the person's own
+    // motion into it and their click.
+    real_move(&h, away.0, away.1);
+    steady();
+    real_move(&h, bx, by);
     real_click(&h);
     assert_eq!(held(&h, "chat"), [false; 3]);
     assert!(tray.screen_rows().unwrap().stopped.is_empty());

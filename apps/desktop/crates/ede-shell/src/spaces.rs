@@ -88,6 +88,18 @@ pub struct Spaces {
     pub reads: Vec<ReadInput>,
 }
 
+/// #EDE-340: one stopped row's place for the compositor's "Allow again"
+/// (popup-local, rounded): only where it is drawn whole inside its OWN row
+/// (the same session's) and inside the group's scroll area, else none.
+pub fn allow_again_place(session: ede_protocol::SessionId, slot: gpui::Bounds<gpui::Pixels>, row: Option<gpui::Bounds<gpui::Pixels>>, clip: Option<gpui::Bounds<gpui::Pixels>>) -> Option<ede_protocol::AllowAgainPlace> {
+    let within = |outer: gpui::Bounds<gpui::Pixels>| outer.origin.x <= slot.origin.x && outer.origin.y <= slot.origin.y && slot.origin.x + slot.size.width <= outer.origin.x + outer.size.width && slot.origin.y + slot.size.height <= outer.origin.y + outer.size.height;
+    if !row.is_some_and(within) || !clip.is_some_and(within) {
+        return None;
+    }
+    let n = |p: gpui::Pixels| f32::from(p).round() as i32;
+    Some(ede_protocol::AllowAgainPlace { session, x: n(slot.origin.x), y: n(slot.origin.y), width: n(slot.size.width), height: n(slot.size.height) })
+}
+
 fn permission_key(p: ede_protocol::Permission) -> String {
     serde_json::to_value(p).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default()
 }
@@ -569,6 +581,19 @@ mod tests {
         }
         s.held(&Default::default());
         assert!(!s.tray_shown() && s.tray(&[]).screens.is_empty(), "gone with the compositor's word");
+    }
+
+    /// #EDE-340: a stopped row's button place is sent only inside that
+    /// row and the group's scroll area.
+    #[test]
+    fn the_allow_again_place_lies_in_its_own_row() {
+        let b = |x: f32, y: f32, w: f32, h: f32| gpui::Bounds { origin: gpui::point(gpui::px(x), gpui::px(y)), size: gpui::size(gpui::px(w), gpui::px(h)) };
+        let (slot, row, clip) = (b(300.0, 100.0, 132.0, 32.0), b(16.0, 92.0, 448.0, 48.0), b(16.0, 40.0, 448.0, 200.0));
+        let place = allow_again_place(SessionId::new("a").unwrap(), slot, Some(row), Some(clip)).expect("in its row");
+        assert_eq!((place.x, place.y, place.width, place.height), (300, 100, 132, 32));
+        assert!(allow_again_place(SessionId::new("a").unwrap(), slot, Some(b(16.0, 150.0, 448.0, 48.0)), Some(clip)).is_none(), "another row's place");
+        assert!(allow_again_place(SessionId::new("a").unwrap(), slot, None, Some(clip)).is_none(), "no row of its own drawn");
+        assert!(allow_again_place(SessionId::new("a").unwrap(), slot, Some(row), Some(b(16.0, 40.0, 448.0, 70.0))).is_none(), "scrolled out of the group");
     }
 
     fn open_everything() -> Spaces {
