@@ -19,7 +19,7 @@ mod containers;
 pub mod fields;
 mod misc;
 mod overlays;
-pub use misc::{log_lines_height, log_toolbar_height};
+pub use misc::{diff_height, diff_note_height, diff_phase_of, log_lines_height, log_toolbar_height};
 pub use overlays::{is_context_menu, MENU_SUBMENU_DEPTH};
 pub mod search;
 mod table;
@@ -1292,6 +1292,8 @@ impl<'a, 'b> Builder<'a, 'b> {
             "Chart" => self.chart(index),
             "LogLines" => self.log_lines(index),
             "JobGraph" => self.job_graph(index),
+            "Diff" => self.diff(index),
+            "Graph" => self.graph(index),
             "Composer" if node.slots.is_some() => self.composer_slots(index, node, layer, scope),
             _ => {
                 if let Some(slots) = &node.slots {
@@ -1350,6 +1352,9 @@ impl<'a, 'b> Builder<'a, 'b> {
             "LogLines" => &["open", "query", "selection", "follow", "timestamps"],
             "JobGraph" => &["value"],
             "CodeBlock" => &["selection"],
+            // #EDE-358: the unbound Diff `open` / Graph `value` a press left.
+            "Diff" => &["open"],
+            "Graph" => &["value"],
             _ => &[],
         };
         for k in kept {

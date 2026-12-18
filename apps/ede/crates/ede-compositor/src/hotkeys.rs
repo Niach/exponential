@@ -380,6 +380,18 @@ impl Ede {
         })
     }
 
+    /// #EDE-353: is the shell's agent space view full screen (its layer an
+    /// overlay)? Escape leaves it, unless the person's keys go into the
+    /// space they took over through it (then the space gets Escape).
+    pub fn space_view_fullscreen_escapes(&self) -> bool {
+        self.space_keyed().is_none()
+            && self.desk.space.outputs().any(|o| {
+                let map = smithay::desktop::layer_map_for_output(o);
+                let any = map.layers().any(|l| crate::sealed::layer_origin(l).space_view && l.layer() == smithay::wayland::shell::wlr_layer::Layer::Overlay);
+                any
+            })
+    }
+
     fn layer_popups_open_where(&self, which: impl Fn(&smithay::desktop::LayerSurface) -> bool) -> bool {
         use smithay::desktop::PopupManager;
         self.desk.space.outputs().any(|o| {

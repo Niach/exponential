@@ -1324,9 +1324,16 @@ its session became active while no DRM device is open, which was a black
 screen at every login from lightdm, the one login manager that starts a
 Wayland session before it switches to its VT (#EDE-219). While another
 session shows (the login screen after logind restarted, another VT) the
-wait has no end; while nobody has the displays logind is asked for them
-every second (`loginctl activate`), and after 10 s the start fails with that reason, which ends at the
-login screen like every fatal start
+wait has no end; while nobody has the displays (a text console in front)
+logind is asked for them every second (`loginctl activate`), for as long as
+the login lasts (#EDE-370). A start whose login is not the active one is no
+fault: when the login is gone or closing for 10 s, or the displays failed
+while logind did not call the login active (a text console switched in
+front during the start), the compositor ends with exit code 4 and one line
+in the journal, and `exponential-session` starts it again as it was (no
+safe mode, no crash counted), then, after 5 such starts in one login, ends
+the login with one line, never through safe mode. Safe mode is only for a
+start that fails while its login is active
 (`crates/ede-compositor/src/backend/activation.rs`). A failed close
 or open in libinput's seat callbacks is a line in the journal, never a
 panic (`crates/ede-compositor/src/backend/seat.rs`).

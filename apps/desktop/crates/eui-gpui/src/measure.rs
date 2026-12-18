@@ -1566,6 +1566,14 @@ impl<'a> GpuiMeasure<'a> {
                 let w = if compact { inner.filter(|w| *w > 0.0).unwrap_or(320.0) } else { l.width as f32 };
                 plain((w, l.height as f32))
             }
+            // #EDE-358: a Diff fills the width it is offered (the core sets
+            // its height: header + rows); a Graph is its layout's box.
+            ("Diff", None) => plain((inner.filter(|w| *w > 0.0).unwrap_or(320.0), 0.0)),
+            ("Graph", None) => {
+                let compact = props.get("compact").and_then(Value::as_bool) == Some(true);
+                let l = eui_core::graph::graph_layout(props.get("nodes"), props.get("edges"), props.get("orientation"), compact, &eui_core::graph::GRAPH);
+                plain((l.width as f32, l.height as f32))
+            }
             ("Composer", _) => plain(self.composer(leaf, inner)),
             // depth × `treeGuideColumn` wide; no height of its own (it
             // stretches to its row, round 2 §7).

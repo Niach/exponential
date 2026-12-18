@@ -820,6 +820,8 @@ impl SurfaceView {
         self.keyboard = true;
         // #EXP-2204: Tab onto a JobGraph lands on its first (last) node.
         self.job_graph_entered(next, backwards);
+        // #EDE-358: and onto a Graph.
+        self.graph_entered(next, backwards);
         let id = self.cache.node(next)?.id.clone();
         self.focus_id(&id, window, cx);
         self.focused = Some(next);
@@ -1077,6 +1079,14 @@ impl SurfaceView {
         // (Tab past its last node leaves it); arrows, Enter and Space too.
         if let Some(n) = focused.as_ref().filter(|n| n.component == "JobGraph" && n.part.is_none()) {
             if self.job_graph_key(n.index, key, shift, cx) {
+                return true;
+            }
+        }
+        // #EDE-358: a focused Graph moves between its nodes the same way; a
+        // focused Diff folds on Enter / Space.
+        if let Some(n) = focused.as_ref().filter(|n| matches!(n.component.as_str(), "Graph" | "Diff") && n.part.is_none()) {
+            let handled = if n.component == "Graph" { self.graph_key(n.index, key, shift, cx) } else { self.diff_key(n.index, key, cx) };
+            if handled {
                 return true;
             }
         }

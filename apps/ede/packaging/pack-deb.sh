@@ -20,7 +20,8 @@ mkdir -p "$out"
 stage="$(mktemp -d)"; chmod 755 "$stage"
 trap 'rm -rf "$stage"' EXIT
 cp -a "$src/." "$stage/"; rm -f "$stage/.version"
-# #EDE-316 (review S9): the sealed prompts unreadable by others (stage.sh).
+# #EDE-316 (review S9): the sealed prompts unreadable by others, set here at
+# pack time (the stage keeps it readable for packers running as other users).
 chmod 0711 "$stage/usr/bin/exponential-sealed"
 install -Dm644 "$src/usr/share/licenses/exponential-desktop/LICENSE" "$stage/usr/share/doc/exponential-desktop/copyright"
 rm -rf "$stage/usr/share/licenses"

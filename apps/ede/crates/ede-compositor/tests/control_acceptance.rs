@@ -143,12 +143,12 @@ fn a_process_of_the_person_without_a_channel_gets_nothing() {
     let named = dir.path().join("named");
     std::fs::create_dir(&named).unwrap();
     let app_copy = named.join("exponential");
-    std::fs::copy(std::env::current_exe().unwrap(), &app_copy).unwrap();
+    common::exec::copy_exec(&std::env::current_exe().unwrap(), &app_copy, b"");
     let mut asking = Command::new(&app_copy);
     asking.args(["--exact", "role_named_like_the_app", "--ignored", "--nocapture", "--test-threads=1"]);
     env(&mut asking);
     asking.env(ROLE, "named").env("WAYLAND_DISPLAY", &display).stdout(Stdio::piped()).stderr(Stdio::inherit());
-    let output = common::spawn_copy(asking.stdin(Stdio::null())).wait_with_output().unwrap();
+    let output = asking.stdin(Stdio::null()).spawn().unwrap().wait_with_output().unwrap();
     let report = String::from_utf8_lossy(&output.stdout);
     failures.extend(report.lines().filter_map(|l| l.split_once("GOT: ").map(|(_, what)| what.to_string())));
     assert!(report.lines().any(|l| l.ends_with("DONE")), "the copy named like the app did not finish: {report}");
