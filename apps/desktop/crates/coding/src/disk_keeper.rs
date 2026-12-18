@@ -898,7 +898,10 @@ fn keep(targets: &[PathBuf], data_dir: &Path, force: bool, dry_flag: bool) -> Op
     let lock = OpenOptions::new().create(true).truncate(false).write(true).open(data_dir.join(LOCK_FILE)).ok()?;
     let _lock = HeldLock::try_take(lock)?;
     let mode = due(free_now()?, floor, if force { None } else { last_pass(data_dir) }, now)?;
-    stamp(data_dir, now);
+    // #FEED-387: a dry run (`--dry-run`) never pushes the next real pass back.
+    if !dry_flag {
+        stamp(data_dir, now);
+    }
     let dry_run = dry_flag || config.dry_run;
     let live = live_ids(data_dir);
     let derived = derived_data_root();

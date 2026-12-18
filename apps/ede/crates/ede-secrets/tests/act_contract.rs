@@ -354,6 +354,7 @@ fn the_prompt_says_it_in_our_words() {
         (&w["classLines"]["undeclared"], a::UNDECLARED),
         (&w["scope"]["label"], a::SCOPE_LABEL),
         (&w["unarmed"], a::UNARMED),
+        (&w["tooSmall"], a::TOO_SMALL),
         (&w["scope"]["perCall"], a::PER_CALL),
         (&w["scope"]["session"], a::FOR_SESSION),
         (&w["scope"]["noDestination"], a::NO_DESTINATION),

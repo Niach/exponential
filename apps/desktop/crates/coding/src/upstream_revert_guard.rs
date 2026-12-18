@@ -14,7 +14,10 @@
 //! `HEAD` reflogs, each met with `origin/<base>`), and refuses a commit
 //! whose staged state of a path equals an earlier base's while upstream
 //! changed that path since (a modified file back to O's text, an upstream
-//! addition deleted, an upstream deletion re-added). Ordinary commits,
+//! addition deleted, an upstream deletion re-added). A path whose staged
+//! state equals upstream's CURRENT one (or the merge's other parent's) is
+//! never a revert (#FEED-408: upstream added a line and removed it again,
+//! so its current text equals the old base's). Ordinary commits,
 //! rebases and merges onto a newer base never match. `EXP_ALLOW_UPSTREAM_REVERT=1`
 //! (or `--no-verify`) lets an intended revert through. A repository hook
 //! of the same name is never replaced.
@@ -39,7 +42,7 @@ fn plain_branch(branch: &str) -> bool {
 pub fn hook_script(default_branch: &str) -> String {
     format!(
         r#"#!/bin/sh
-{HOOK_MARKER} v1 (#FEED-349), installed by the Exponential device.
+{HOOK_MARKER} v2 (#FEED-349, #FEED-408), installed by the Exponential device.
 # Refuses a commit that puts back the version of a file an EARLIER base of
 # this branch had, where upstream changed that file since (the index after
 # `git reset --soft` onto a newer base still holds the old base's files).
@@ -58,6 +61,7 @@ olds=$( {{
 staged=$(git diff --cached --name-only --no-renames "$head" -- 2>/dev/null)
 [ -n "$staged" ] || exit 0
 state() {{ git rev-parse -q --verify "$1" 2>/dev/null || echo absent; }}
+merging=$(git rev-parse -q --verify 'MERGE_HEAD^{{commit}}' 2>/dev/null)
 hits=""
 for old in $olds; do
   [ "$old" = "$mb" ] && continue
@@ -67,7 +71,13 @@ for old in $olds; do
   found=$(printf '%s\n' "$staged" | while IFS= read -r path; do
     [ -n "$path" ] || continue
     printf '%s\n' "$changed" | grep -Fxq -- "$path" || continue
-    [ "$(state ":$path")" = "$(state "$old:$path")" ] && printf '  %s\n' "$path"
+    now=$(state ":$path")
+    [ "$now" = "$(state "$old:$path")" ] || continue
+    # #FEED-408: upstream changed the path and changed it back (a quarantine
+    # added, then removed): its current version IS the old one, nothing reverts.
+    [ "$now" = "$(state "$upstream:$path")" ] && continue
+    [ -n "$merging" ] && [ "$now" = "$(state "$merging:$path")" ] && continue
+    printf '  %s\n' "$path"
   done)
   if [ -n "$found" ]; then
     hits="$found"
@@ -253,6 +263,29 @@ mod tests {
         git(&clone, &["reset", "-q", "--soft", "origin/master"]);
         let out = run(&clone, &["commit", "-q", "-m", "revert"], &[("EXP_ALLOW_UPSTREAM_REVERT", "1")]);
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    /// #FEED-408: upstream changed `shared.txt` (N, a quarantine added) and
+    /// changed it back (a quarantine removed); a hand-concluded merge that
+    /// stages upstream's current text, which equals the old base O's, is no
+    /// revert.
+    #[test]
+    fn a_merge_of_a_change_upstream_undid_passes() {
+        let (root, clone) = incident("undone");
+        git(&clone, &["merge", "-q", "--no-edit", "origin/master"]);
+        let upstream = root.0.join("upstream");
+        write(&upstream, "shared.txt", "old\n");
+        write(&upstream, "other.txt", "another PR\n");
+        git(&upstream, &["add", "-A"]);
+        git(&upstream, &["commit", "-q", "-m", "M"]);
+        git(&clone, &["fetch", "-q", "origin"]);
+        write(&clone, "mine.txt", "mine, more\n");
+        git(&clone, &["commit", "-q", "-am", "more"]);
+        let merge = run(&clone, &["merge", "-q", "--no-commit", "origin/master"], &[]);
+        assert!(merge.status.success(), "{}", String::from_utf8_lossy(&merge.stderr));
+        let out = run(&clone, &["commit", "-q", "--no-edit"], &[]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(git(&clone, &["rev-parse", "HEAD:shared.txt"]), git(&clone, &["rev-parse", "origin/master:shared.txt"]));
     }
 
     #[test]

@@ -679,7 +679,7 @@ mod tests {
             outcome,
         };
         let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
-        let report = |path: &Path, outcome| SweepReport { finished: vec![swept(path, outcome)] };
+        let report = |path: &Path, outcome| SweepReport { finished: vec![swept(path, outcome)], ..SweepReport::default() };
         record_sweep(&data, Path::new("/a"), &report(&a, FinishOutcome::KeptAhead(1)), t0);
         record_sweep(
             &data,
