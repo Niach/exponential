@@ -722,6 +722,9 @@ fn the_holds_check_answers_per_chat() {
     let mut holds = |cu: &mut Client, session: &str| cu.screen_run_holds(&s(session), &s(session), Permission::ComputerUse).unwrap().reason;
     assert_eq!(holds(&mut cu, "chat-a"), HoldReason::Allowed);
     assert_eq!(holds(&mut cu, "never-registered"), HoldReason::NotAllowed);
+    // The same process asks on a fresh connection.
+    let mut fresh = app(&h);
+    assert_eq!(holds(&mut fresh, "chat-a"), HoldReason::Allowed, "any connection of the registering process");
     h.with(|ede| ede.screen_run_taken_back(&s("chat-a"), "the tray's Stop"));
     assert_ne!(holds(&mut cu, "chat-a"), HoldReason::Allowed, "after its Stop");
     assert!(!register(&mut cu, "chat-a", "r2").allowed, "a Stop holds until the person allows again");
@@ -729,4 +732,10 @@ fn the_holds_check_answers_per_chat() {
     h.with(|ede| ede.screen_allow_again("chat-a"));
     assert!(register(&mut cu, "chat-a", "r3").allowed);
     assert_eq!(holds(&mut cu, "chat-a"), HoldReason::Allowed);
+    // The capturer (Screen memory) under Agent space only: nothing read.
+    let capturer = SessionId::new(ede_protocol::CAPTURER).unwrap();
+    let mut capture = |cu: &mut Client| cu.screen_run_holds(&capturer, &capturer, Permission::VoiceScreenRead).unwrap().reason;
+    assert_eq!(capture(&mut cu), HoldReason::Allowed);
+    cu.set_space_only(true).unwrap();
+    assert_eq!(capture(&mut cu), HoldReason::SpaceOnly);
 }
