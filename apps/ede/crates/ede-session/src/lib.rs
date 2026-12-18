@@ -691,7 +691,9 @@ mod tests {
             assert!(starts.is_none_or(|at| dispatch < at), "{bin}: the crash monitor's dispatch comes before diagnostics and the program start");
             assert!(source.contains(&format!("ede_observability::{init}({tag},")), "{bin} starts diagnostics as {tag}");
             assert_eq!(init == "init_with", source.contains("ede_observability::Trail::Places)"), "{bin}: where a line was logged, never its text, exactly where the person's content passes through");
-            assert!(source.contains(&format!("ede_observability::watch_native_crashes({tag})")), "{bin} reports its native crashes as {tag}");
+            // The session keeps itself non-dumpable (#EDE-327): the in-process report.
+            let watch = if bin == "exponential-session" { "watch_native_crashes_inside" } else { "watch_native_crashes" };
+            assert!(source.contains(&format!("ede_observability::{watch}({tag})")), "{bin} reports its native crashes as {tag}");
             for component in components {
                 assert!(source.contains(&format!("\"{component}\"")), "{bin}: tagged {component}");
             }

@@ -183,6 +183,13 @@ fn checked(pidfd: &OwnedFd, uid: u32, trusted: &Path, owner: u32) -> Result<Peer
     let record = read_record(trusted, owner, uid, &login, &boot);
     let parent = ppid(pid)?;
     let maps = std::fs::read_to_string(format!("{proc}/maps")).map_err(|e| format!("its maps: {e}"))?;
+    // The reader: the session is non-dumpable (its /proc root's), a
+    // property checked here, not assumed: one whose files are the person's
+    // could be read and attached to by any program of theirs.
+    let owner = std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(format!("/proc/{parent}/environ")).map_err(|e| format!("its session's environment: {e}"))?);
+    if owner != 0 {
+        return Err("its session is dumpable (an exponential-session from before #EDE-327, or not eDE's): log out and in again after the update".into());
+    }
     let parent_maps = std::fs::read_to_string(format!("/proc/{parent}/maps")).map_err(|e| format!("its session's maps: {e}"))?;
     if !no_preload(&std::fs::read(format!("/proc/{parent}/environ")).map_err(|e| format!("its session's environment: {e}"))?) {
         return Err(PRELOADED.into());
@@ -293,12 +300,18 @@ pub fn release_at_least(release: Option<&str>, min: &str) -> bool {
     }
 }
 
+/// The process the pidfd holds has not ended (the reader on the VM's
+/// EPERM: no signal, which needs CAP_KILL across users and whose errors
+/// would read as an answer; a pidfd is readable once its process exited,
+/// a zombie included). A failed poll is an error, never "alive".
 fn alive(pidfd: &OwnedFd) -> Result<(), String> {
-    // Safety: our pidfd; signal 0 only checks.
-    if unsafe { libc::syscall(libc::SYS_pidfd_send_signal, pidfd.as_raw_fd(), 0, std::ptr::null::<libc::siginfo_t>(), 0) } != 0 {
-        return Err("it ended while it was checked".into());
+    let mut fds = [libc::pollfd { fd: pidfd.as_raw_fd(), events: libc::POLLIN, revents: 0 }];
+    // Safety: one pollfd of ours, no wait.
+    match unsafe { libc::poll(fds.as_mut_ptr(), 1, 0) } {
+        0 => Ok(()),
+        n if n > 0 => Err("it ended while it was checked".into()),
+        _ => Err(format!("its liveness: {}", std::io::Error::last_os_error())),
     }
-    Ok(())
 }
 
 /// The login's record of `uid`'s compositor under `trusted` (`owner`'s,
@@ -598,6 +611,8 @@ pub fn session_ok(session: &str, uid: u32, leader: u32) -> Result<(), String> {
 /// The process holds DRM master on one of its `/dev/dri/card*`.
 fn drm_master(pidfd: &OwnedFd, pid: u32) -> Result<(), String> {
     let fds = std::fs::read_dir(format!("/proc/{pid}/fd")).map_err(|e| format!("its descriptors: {e}"))?;
+    // A copy the kernel refused is said, never read as "no master".
+    let mut refused: Option<std::io::Error> = None;
     for entry in fds.flatten() {
         let Ok(target) = std::fs::read_link(entry.path()) else { continue };
         let Some(name) = target.to_str() else { continue };
@@ -608,6 +623,7 @@ fn drm_master(pidfd: &OwnedFd, pid: u32) -> Result<(), String> {
         // Safety: our pidfd; the kernel checks we may (CAP_SYS_PTRACE).
         let raw = unsafe { libc::syscall(libc::SYS_pidfd_getfd, pidfd.as_raw_fd(), number, 0) };
         if raw < 0 {
+            refused = Some(std::io::Error::last_os_error());
             continue;
         }
         // Safety: a new descriptor, ours.
@@ -616,7 +632,14 @@ fn drm_master(pidfd: &OwnedFd, pid: u32) -> Result<(), String> {
             return Ok(());
         }
     }
-    Err("it holds no DRM master".into())
+    match refused {
+        // Yama 3 refuses every attach, CAP_SYS_PTRACE or not.
+        Some(e) if std::fs::read_to_string("/proc/sys/kernel/yama/ptrace_scope").is_ok_and(|v| v.trim() == "3") => {
+            Err(format!("its display device could not be checked ({e}): kernel.yama.ptrace_scope is 3, which eDE's screen permissions do not support"))
+        }
+        Some(e) => Err(format!("its display device could not be checked: {e}")),
+        None => Err("it holds no DRM master".into()),
+    }
 }
 
 /// libdrm's `drmIsMaster`: AUTH_MAGIC with 0 fails with EACCES only when
@@ -630,6 +653,25 @@ pub fn is_master(card: &OwnedFd) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// The reader on the VM's EPERM: liveness is a poll of the pidfd, no
+    /// signal: a running child is alive, an exited one (a zombie, not yet
+    /// reaped) and a reaped one are not.
+    #[test]
+    fn liveness_is_a_poll_of_the_pidfd() {
+        use std::os::fd::FromRawFd;
+        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        // Safety: pidfd_open with no flags; a new descriptor, ours.
+        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, child.id() as libc::c_int, 0) };
+        assert!(fd >= 0);
+        let pidfd = unsafe { super::OwnedFd::from_raw_fd(fd as libc::c_int) };
+        assert_eq!(super::alive(&pidfd), Ok(()));
+        child.kill().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert_eq!(super::alive(&pidfd).unwrap_err(), "it ended while it was checked", "a zombie");
+        child.wait().unwrap();
+        assert_eq!(super::alive(&pidfd).unwrap_err(), "it ended while it was checked", "reaped");
+    }
+
     #[test]
     fn status_fields_are_read_by_name() {
         let status = "Name:\tx\nTracerPid:\t0\nNoNewPrivs:\t1\nSeccomp:\t2\n";
