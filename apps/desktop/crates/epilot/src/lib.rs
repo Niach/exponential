@@ -506,6 +506,13 @@ pub fn space_offer_settled(within: std::time::Duration) -> SpaceOffer {
     backend::space_offer_settled(within)
 }
 
+/// #EDE-340: whether the desktop's last answer to [`space_offer`] said that
+/// programs in an agent space can signal (end) the person's apps here. Read
+/// from its cache, never asked.
+pub fn space_signals_open() -> bool {
+    backend::space_signals_open()
+}
+
 /// #EDE-126: admit the run `session_id` into an agent space of its own
 /// (eDE): it drives that space and nothing of the person's. No round trip
 /// (#EXP-1514): its first call asks the desktop, and a desktop that does

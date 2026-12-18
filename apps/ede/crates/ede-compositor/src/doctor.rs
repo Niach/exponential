@@ -83,6 +83,10 @@ pub fn check_xwayland(binary: Option<&Path>, version_output: Option<&str>) -> Ch
     }
 }
 
+/// #EDE-340: what an agent space is, in every state (packages/ede
+/// fixtures/space-doctor.json; never isolated, protected or sandboxed).
+pub const SPACES_ARE: &str = "a separate desktop for agents, not a security barrier";
+
 /// #EDE-138: what an agent space starts runs in a systemd slice of its
 /// own when the user manager can be asked; `found` is its systemd's
 /// version, or why it cannot (what the session's start finds: the same
@@ -90,12 +94,12 @@ pub fn check_xwayland(binary: Option<&Path>, version_output: Option<&str>) -> Ch
 pub fn check_spaces(found: Result<(u32, String), String>) -> Check {
     let name = "Agent spaces";
     match found {
-        Ok((version, limits)) => Check { name, level: Level::Ok, detail: format!("systemd {version}: a slice per space; {limits} ([spaces] in compositor.toml)") },
+        Ok((version, limits)) => Check { name, level: Level::Ok, detail: format!("{SPACES_ARE}; systemd {version}: a slice per space; {limits} ([spaces] in compositor.toml)") },
         Err(reason) => Check {
             name,
             level: Level::Warn,
             detail: format!(
-                "{reason}: what an agent space starts runs in your login session, without limits (needs a systemd user manager from {} on, with systemd-run and busctl)",
+                "{SPACES_ARE}; {reason}: what an agent space starts runs in your login session, without limits (needs a systemd user manager from {} on, with systemd-run and busctl)",
                 crate::spaces::slice::SYSTEMD_FLOOR
             ),
         },
@@ -142,7 +146,7 @@ pub const GUARD_CLOSES_WAYLAND: &str = "your Wayland socket (also through a snap
 pub const GUARD_CLOSES_SIGNALS: &str = "signals to your apps (a program there ends only the space's own)";
 /// #EDE-157: the same where the guard cannot refuse them (no BPF LSM, or a
 /// guard from before): `pkill firefox` in a space ends the person's.
-pub const GUARD_LEAVES_SIGNALS: &str = "signals to your apps: programs in a space can end your apps";
+pub const GUARD_LEAVES_SIGNALS: &str = "programs in an agent space can end your apps";
 /// #EDE-341: this build's guard refuses a space's connect to the person's X
 /// display on its filesystem and abstract sockets. True only for spaces
 /// started since this version: a space open during the update keeps its old
@@ -150,68 +154,66 @@ pub const GUARD_LEAVES_SIGNALS: &str = "signals to your apps: programs in a spac
 pub const GUARD_CLOSES_X: &str = "your X display: a space's programs are not given it and are refused it from inside the space, for spaces started from now on (close any space open during the update; a space uses its own)";
 /// #EDE-341: where the running guard is one from before, the person's X
 /// display is left open to a space.
-pub const GUARD_LEAVES_X: &str = "your X display (a program in a space can reach it: the running guard is an older one)";
+pub const GUARD_LEAVES_X: &str = "programs in an agent space can reach your X display (the running guard is an older one: update Exponential Desktop, then sign in again)";
 /// #EDE-145: the person's Wayland socket where the guard that answered is
-/// one from before: a program in a space that names it
-/// (`WAYLAND_DISPLAY=/run/user/<uid>/wayland-1`) opens its windows on the
-/// person's desk.
-pub const GUARD_LEAVES_WAYLAND: &str = "your Wayland socket (a program there that names it opens its windows on your desk: the running guard is an older one)";
+/// one from before.
+pub const GUARD_LEAVES_WAYLAND: &str = "programs in an agent space can open their windows on your desk (the running guard is an older one: update Exponential Desktop, then sign in again)";
 
 /// #EDE-146..148: what the RUNNING compositor decided about the space
 /// guard: `state` = its state file's text (`None` = no Exponential Desktop
-/// session runs here).
-pub fn check_space_guard(state: Option<&str>) -> Check {
+/// session runs here). #EDE-340 (packages/ede fixtures/space-doctor.json):
+/// what the guard leaves open is a warning row of its own, and the guard's
+/// row reads ok only while there is none.
+pub fn check_space_guard(state: Option<&str>) -> Vec<Check> {
     let name = "Space guard";
+    let warn = |detail: String| Check { name, level: Level::Warn, detail };
     let Some(state) = state else {
-        return Check { name, level: Level::Warn, detail: "no Exponential Desktop session runs here: the guard is the session's to ask".into() };
+        return vec![warn("no Exponential Desktop session runs here: the guard is the session's to ask".into())];
     };
     let field = |key: &str| state.lines().find_map(|line| line.strip_prefix(key).map(str::trim)).unwrap_or_default().to_string();
     let (guard, probe, units, polkit) = (field("guard "), field("probe "), field("user-manager "), field("polkit "));
     if guard != "required" {
-        return Check { name, level: Level::Warn, detail: "not installed (exponential-space-guard.socket): programs in an agent space can use your microphone, camera, radio switches and input devices, and open their windows on your desk through your Wayland socket, and reach your X display".into() };
+        return vec![warn("not installed (exponential-space-guard.socket): programs in an agent space can use your microphone, camera, radio switches and input devices, end your apps, open their windows on your desk and reach your X display".into())];
     }
     if units != "yes" {
-        return Check { name, level: Level::Warn, detail: "no systemd user manager: nothing starts in an agent space".into() };
+        return vec![warn("no systemd user manager: nothing starts in an agent space".into())];
     }
     match probe.as_str() {
-        "ok" if polkit == "ok" => {
-            // No such line: a compositor from before, whose guard is not
-            // known to refuse it.
-            let (mut closed, mut open) = (vec![GUARD_CLOSES.to_string()], vec![]);
-            // #EDE-341: no probe for the X refusal yet (an item on the
-            // identity-rule work), so report it with the Wayland signal, the
-            // closest one: a guard that refuses the Wayland socket is this
-            // build's; the GUARD_CLOSES_X text is itself qualified for the
-            // update window. A guard from before refuses neither.
-            if field("wayland ") == "closed" {
-                closed.push(GUARD_CLOSES_WAYLAND.into());
-                closed.push(GUARD_CLOSES_X.into());
-            } else {
-                open.push(GUARD_LEAVES_WAYLAND.to_string());
-                open.push(GUARD_LEAVES_X.to_string());
-            }
-            // #EDE-157: no such line = a compositor from before, whose guard
-            // refuses no signals.
-            match field("signals ").as_str() {
-                "closed" => closed.push(GUARD_CLOSES_SIGNALS.into()),
-                signals => open.push(match signals.strip_prefix("open ") {
-                    Some(why) => format!("{GUARD_LEAVES_SIGNALS} ({why})"),
-                    None => GUARD_LEAVES_SIGNALS.to_string(),
-                }),
-            }
-            let closed = closed.join("; ");
-            let detail = if open.is_empty() {
-                format!("this session asks it before anything runs in an agent space; closed there: {closed}")
-            } else {
-                format!("this session asks it before anything runs in an agent space; closed there: {closed}; open: {}", open.join(", "))
-            };
-            Check { name, level: Level::Ok, detail }
-        }
-        "ok" if polkit == "pending" => Check { name, level: Level::Warn, detail: "this session is still asking polkit".into() },
-        "ok" => Check { name, level: Level::Warn, detail: format!("{polkit}: programs in an agent space may get polkit's yes without a prompt") },
-        "pending" => Check { name, level: Level::Warn, detail: "this session is still asking it".into() },
-        reason => Check { name, level: Level::Warn, detail: format!("{reason}: nothing starts in an agent space until it answers") },
+        "ok" => {}
+        "pending" => return vec![warn("this session is still asking it".into())],
+        reason => return vec![warn(format!("{reason}: nothing starts in an agent space until it answers"))],
     }
+    let (mut closed, mut open) = (vec![GUARD_CLOSES], vec![]);
+    // No such line: a compositor from before, whose guard is not known to
+    // refuse it.
+    if field("wayland ") == "closed" {
+        closed.push(GUARD_CLOSES_WAYLAND);
+        // #EDE-341: no probe of its own yet; a guard that refuses the
+        // Wayland socket is this build's (see GUARD_CLOSES_X).
+        closed.push(GUARD_CLOSES_X);
+    } else {
+        open.push(Check { name: "Space guard: windows", level: Level::Warn, detail: GUARD_LEAVES_WAYLAND.into() });
+        open.push(Check { name: "Space guard: X display", level: Level::Warn, detail: GUARD_LEAVES_X.into() });
+    }
+    match field("signals ").as_str() {
+        "closed" => closed.push(GUARD_CLOSES_SIGNALS),
+        signals => {
+            let detail = match (signals, signals.strip_prefix("open ")) {
+                ("pending", _) => "this session is still asking it".to_string(),
+                (_, Some(why)) => format!("{GUARD_LEAVES_SIGNALS} ({why})"),
+                _ => GUARD_LEAVES_SIGNALS.to_string(),
+            };
+            open.push(Check { name: "Space guard: signals", level: Level::Warn, detail });
+        }
+    }
+    let closed = closed.join("; ");
+    let row = match polkit.as_str() {
+        "ok" if open.is_empty() => Check { name, level: Level::Ok, detail: format!("on, not a security barrier; refused for ordinary programs in an agent space: {closed}") },
+        "ok" => warn(format!("partly on, not a security barrier; refused for ordinary programs in an agent space: {closed}")),
+        "pending" => warn("this session is still asking polkit".into()),
+        _ => warn(format!("{polkit}: programs in an agent space may get polkit's yes without a prompt")),
+    };
+    std::iter::once(row).chain(open).collect()
 }
 
 /// The running compositor's guard state file (`$XDG_RUNTIME_DIR`,
@@ -1155,9 +1157,9 @@ pub fn run_checks() -> Vec<Check> {
         })),
         check_space_rendering(&crate::spaces::render::lavapipe_icds(root, std::env::var_os("XDG_DATA_DIRS").as_deref())),
         check_ptrace_scope(std::fs::read_to_string(crate::signed::PTRACE_SCOPE).ok().and_then(|s| s.trim().parse().ok())),
-        check_space_guard(running_guard_state().as_deref()),
         check_writable_input(&writable_input_devices()),
     ]);
+    checks.extend(check_space_guard(running_guard_state().as_deref()));
     let nvidia = Nvidia::read(root).map(|mut nv| {
         nv.suspend_units = command_output("systemctl", &["is-enabled", "nvidia-suspend.service", "nvidia-resume.service"]);
         nv
@@ -1240,56 +1242,48 @@ mod tests {
         assert!(check_xwayland(None, None).detail.contains("apt install xwayland"));
     }
 
-    /// #EDE-146..148: the doctor says what the running session decided.
-    /// #EDE-145: the person's Wayland socket is open but where this build's
-    /// guard answered.
+    /// #EDE-146..148, #EDE-340: the doctor says what the running session
+    /// decided, every open part as a warning row of its own, and never calls
+    /// a space or its guard a barrier (packages/ede fixtures/space-doctor.json).
     #[test]
     fn doctor_says_what_the_running_session_decided_about_the_space_guard() {
-        use crate::spaces::guard::state_text;
-        use ede_space_guard::client::Probed;
-        let (ok_, yes) = (Ok(Probed::Wayland), Ok(()));
-        let closed = Some(&Ok(()));
-        let ok = check_space_guard(Some(&state_text(true, Some(&ok_), true, Some(&yes), closed)));
-        assert_eq!(ok.level, Level::Ok);
-        assert_eq!(ok.detail, format!("this session asks it before anything runs in an agent space; closed there: {GUARD_CLOSES}; {GUARD_CLOSES_WAYLAND}; {GUARD_CLOSES_X}; {GUARD_CLOSES_SIGNALS}"));
-        assert!(ok.detail.ends_with(&format!("; {GUARD_CLOSES_WAYLAND}; {GUARD_CLOSES_X}; {GUARD_CLOSES_SIGNALS}")), "{}", ok.detail);
-        // #EDE-157: no BPF LSM on this kernel: the row says so, with why.
-        let no_lsm = check_space_guard(Some(&state_text(true, Some(&ok_), true, Some(&yes), Some(&Err("this kernel runs no BPF LSM programs".into())))));
-        assert_eq!(no_lsm.level, Level::Ok);
-        assert_eq!(no_lsm.detail, format!("this session asks it before anything runs in an agent space; closed there: {GUARD_CLOSES}; {GUARD_CLOSES_WAYLAND}; {GUARD_CLOSES_X}; open: {GUARD_LEAVES_SIGNALS} (this kernel runs no BPF LSM programs)"));
-        assert!(no_lsm.detail.contains("programs in a space can end your apps"), "{}", no_lsm.detail);
-        // A guard from before, and the state file of a compositor from before.
-        let older = check_space_guard(Some(&state_text(true, Some(&Ok(Probed::Older)), true, Some(&yes), Some(&Err("the running space guard is an older one".into())))));
-        assert_eq!(older.detail, format!("this session asks it before anything runs in an agent space; closed there: {GUARD_CLOSES}; open: {GUARD_LEAVES_WAYLAND}, {GUARD_LEAVES_X}, {GUARD_LEAVES_SIGNALS} (the running space guard is an older one)"));
-        let before = check_space_guard(Some("guard required\nprobe ok\nuser-manager yes\npolkit ok\n"));
-        for check in [older, before] {
-            assert_eq!(check.level, Level::Ok);
-            assert!(check.detail.starts_with(&format!("this session asks it before anything runs in an agent space; closed there: {GUARD_CLOSES}; open: {GUARD_LEAVES_WAYLAND}, {GUARD_LEAVES_X}, {GUARD_LEAVES_SIGNALS}")), "{}", check.detail);
-            assert!(check.detail.contains("; open: your Wayland socket (a program there that names it opens its windows on your desk"), "{}", check.detail);
-        }
-        for (state, says) in [
-            (None, "no Exponential Desktop session runs here: the guard is the session's to ask".to_string()),
-            (Some(state_text(false, None, true, None, None)), "not installed (exponential-space-guard.socket): programs in an agent space can use your microphone, camera, radio switches and input devices, and open their windows on your desk through your Wayland socket, and reach your X display".into()),
-            (Some(state_text(true, Some(&ok_), false, None, None)), "no systemd user manager: nothing starts in an agent space".into()),
-            (Some(state_text(true, None, true, None, None)), "this session is still asking it".into()),
-            (Some(state_text(true, Some(&Err("the space guard: busy".into())), true, None, None)), "the space guard: busy: nothing starts in an agent space until it answers".into()),
-            (Some(state_text(true, Some(&ok_), true, None, None)), "this session is still asking polkit".into()),
-            (Some(state_text(true, Some(&ok_), true, Some(&Err("polkit authorizes a space's programs".into())), closed)), "polkit authorizes a space's programs: programs in an agent space may get polkit's yes without a prompt".into()),
-        ] {
-            let check = check_space_guard(state.as_deref());
-            assert_eq!((check.level, check.detail), (Level::Warn, says));
+        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../../../../packages/ede/fixtures/space-doctor.json")).unwrap();
+        let refuses = fixture["refuses"].as_object().unwrap();
+        assert_eq!([GUARD_CLOSES, GUARD_CLOSES_WAYLAND, GUARD_CLOSES_X, GUARD_CLOSES_SIGNALS].map(serde_json::Value::from), ["always", "wayland", "x", "signals"].map(|key| refuses[key].clone()));
+        let filled = |detail: &str| refuses.iter().fold(detail.to_string(), |detail, (key, text)| detail.replace(&format!("{{{key}}}"), text.as_str().unwrap()));
+        for case in fixture["guardCases"].as_array().unwrap() {
+            let state = case["state"].as_array().map(|lines| lines.iter().map(|line| format!("{}\n", line.as_str().unwrap())).collect::<String>());
+            let mut rows: serde_json::Value = case["rows"].clone();
+            for row in rows.as_array_mut().unwrap() {
+                row["detail"] = filled(row["detail"].as_str().unwrap()).into();
+            }
+            let checks = check_space_guard(state.as_deref());
+            assert_eq!(serde_json::from_str::<serde_json::Value>(&to_json(&checks)).unwrap(), rows, "{}", case["name"]);
         }
     }
 
+    /// The fixture's state lines are what a session writes.
+    #[test]
+    fn the_guards_state_is_what_the_fixture_replays() {
+        use crate::spaces::guard::state_text;
+        use ede_space_guard::client::Probed;
+        let (ok, yes) = (Ok(Probed::Wayland), Ok(()));
+        let closed = check_space_guard(Some(&state_text(true, Some(&ok), true, Some(&yes), Some(&yes))));
+        assert_eq!((closed.len(), closed[0].level), (1, Level::Ok));
+        let no_lsm = check_space_guard(Some(&state_text(true, Some(&ok), true, Some(&yes), Some(&Err("this kernel runs no BPF LSM programs".into())))));
+        assert_eq!(no_lsm.iter().map(|check| check.name).collect::<Vec<_>>(), ["Space guard", "Space guard: signals"]);
+        assert!(no_lsm.iter().all(|check| check.level == Level::Warn));
+        let older = check_space_guard(Some(&state_text(true, Some(&Ok(Probed::Older)), true, Some(&yes), Some(&Err("the running space guard is an older one".into())))));
+        assert_eq!(older.iter().map(|check| check.name).collect::<Vec<_>>(), ["Space guard", "Space guard: windows", "Space guard: X display", "Space guard: signals"]);
+    }
+
     /// #EDE-138: no user manager (or an old one) is a warning that says
-    /// what the person gets instead.
+    /// what the person gets instead; #EDE-340: what a space is, either way.
     #[test]
     fn doctor_says_where_an_agent_spaces_programs_run() {
-        let ok = check_spaces(Ok((255, "8 spaces at most".into())));
-        assert_eq!((ok.level, ok.detail.as_str()), (Level::Ok, "systemd 255: a slice per space; 8 spaces at most ([spaces] in compositor.toml)"));
-        let old = check_spaces(Err("systemd 249 is older than 252".into()));
-        assert_eq!(old.level, Level::Warn);
-        assert!(old.detail.starts_with("systemd 249 is older than 252: what an agent space starts runs in your login session, without limits"), "{}", old.detail);
+        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../../../../packages/ede/fixtures/space-doctor.json")).unwrap();
+        let rows = [check_spaces(Ok((255, "8 spaces at most".into()))), check_spaces(Err("systemd 249 is older than 252".into()))];
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&to_json(&rows)).unwrap(), fixture["spaces"]);
     }
 
     /// #EDE-138: without lavapipe a space's Vulkan apps do not start: a

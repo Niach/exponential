@@ -265,6 +265,9 @@ struct Said {
     offer: SpaceOffer,
     /// How many spaces it holds at most ([`ede_protocol::SpaceReadiness::max`]).
     max: Option<u32>,
+    /// It says that its space guard cannot refuse a space's signals to the
+    /// person's apps here ([`ede_protocol::SpaceReadiness::signals`]).
+    signals_open: bool,
 }
 
 /// Per compositor socket: its last answer ([`ask`]), and whether a refresh
@@ -279,7 +282,7 @@ static READINESS: LazyLock<Mutex<HashMap<PathBuf, (Option<Said>, bool)>>> = Lazy
 /// desktop (#EXP-2065: eDE's consent question holds the hello).
 fn ask(session: &Session, within: Duration) -> Said {
     let at = Instant::now();
-    let said = |offer, max| Said { at, offer, max };
+    let said = |offer, max| Said { at, offer, max, signals_open: false };
     let Ok(token) = session.root_token() else { return said(SpaceOffer::Unknown, None) };
     let Ok(mut root) = Client::connect_within(&session.socket, token, within) else { return said(SpaceOffer::Unknown, None) };
     if !root.hello.offers_spaces() || !root.hello.says_space_readiness() {
@@ -289,7 +292,7 @@ fn ask(session: &Session, within: Duration) -> Said {
         return said(SpaceOffer::No(SpaceBlock::Unavailable(NO_MINT.to_string())), None);
     }
     match root.space_readiness() {
-        Ok(answer) if answer.ready => said(SpaceOffer::Offered, answer.max),
+        Ok(answer) if answer.ready => Said { signals_open: answer.signals.as_deref() == Some("open"), ..said(SpaceOffer::Offered, answer.max) },
         Ok(answer) => said(SpaceOffer::No(block_of(answer.block.as_deref())), answer.max),
         Err(ede_protocol::Error::Unsupported(_)) => said(SpaceOffer::No(SpaceBlock::OlderDesktop), None),
         Err(_) => said(SpaceOffer::Unknown, None),
@@ -370,6 +373,12 @@ pub(crate) fn space_offer_settled(session: &Session, within: Duration) -> SpaceO
         std::thread::sleep(Duration::from_millis(20));
     }
     space_offer(session)
+}
+
+/// #EDE-340: whether the compositor's last answer ([`space_offer`]'s cache;
+/// nothing is asked here) said that signals are open in its agent spaces.
+pub(crate) fn space_signals_open(session: &Session) -> bool {
+    READINESS.lock().unwrap_or_else(|p| p.into_inner()).get(&session.socket).and_then(|(said, _)| said.as_ref()).is_some_and(|said| said.signals_open)
 }
 
 /// [`space_offer`]'s cache read and refresh.

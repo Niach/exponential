@@ -20,7 +20,7 @@
       "spaceOnly": "This device keeps agents in agent spaces. Nothing is done on its screen."
     }
   },
-  "space": { "value": "space", "label": "Agent space", "only": "Agent space only" },
+  "space": { "value": "space", "label": "Agent space", "only": "Agent space · separate desktop, not a barrier" },
   "testIds": {
     "row": "device-settings-work-screen"
   },
@@ -204,7 +204,7 @@
       "displays": [{ "id": "output:DP-1", "number": 1, "width": 2560, "height": 1440, "primary": true }],
       "stored": null,
       "spaceOffered": true,
-      "expect": [{ "value": null, "label": "Auto · Agent space" }, { "value": "space", "label": "Agent space only" }, { "value": "output:DP-1", "label": "Display 1 · 2560 × 1440 · Primary" }]
+      "expect": [{ "value": null, "label": "Auto · Agent space" }, { "value": "space", "label": "Agent space · separate desktop, not a barrier" }, { "value": "output:DP-1", "label": "Display 1 · 2560 × 1440 · Primary" }]
     },
     {
       "name": "not offered: today's list",
@@ -218,21 +218,21 @@
       "displays": [{ "id": "output:DP-1", "number": 1, "width": 2560, "height": 1440, "primary": true }],
       "stored": "space",
       "spaceOffered": false,
-      "expect": [{ "value": null, "label": "Auto" }, { "value": "space", "label": "Agent space only" }, { "value": "output:DP-1", "label": "Display 1 · 2560 × 1440 · Primary" }]
+      "expect": [{ "value": null, "label": "Auto" }, { "value": "space", "label": "Agent space · separate desktop, not a barrier" }, { "value": "output:DP-1", "label": "Display 1 · 2560 × 1440 · Primary" }]
     },
     {
       "name": "displays not reported, a space offered",
       "displays": null,
       "stored": "space",
       "spaceOffered": true,
-      "expect": [{ "value": null, "label": "Auto · Agent space" }, { "value": "space", "label": "Agent space only" }]
+      "expect": [{ "value": null, "label": "Auto · Agent space" }, { "value": "space", "label": "Agent space · separate desktop, not a barrier" }]
     },
     {
       "name": "a stored display that is gone, a space offered",
       "displays": [{ "id": "output:DP-1", "number": 1, "width": 2560, "height": 1440, "primary": true }],
       "stored": "output:HDMI-A-1",
       "spaceOffered": true,
-      "expect": [{ "value": null, "label": "Auto · Agent space" }, { "value": "space", "label": "Agent space only" }, { "value": "output:DP-1", "label": "Display 1 · 2560 × 1440 · Primary" }, { "value": "output:HDMI-A-1", "label": "Not connected" }]
+      "expect": [{ "value": null, "label": "Auto · Agent space" }, { "value": "space", "label": "Agent space · separate desktop, not a barrier" }, { "value": "output:DP-1", "label": "Display 1 · 2560 × 1440 · Primary" }, { "value": "output:HDMI-A-1", "label": "Not connected" }]
     }
   ],
   "gateCases": [

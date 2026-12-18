@@ -6,16 +6,52 @@
 //! one that came with the pasted ticket, the person compares a code on both
 //! screens and confirms on both.
 
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::Arc;
 use std::time::Duration;
 
 use device_registry::scan::{SCAN_TTL_SECS, SECRET_LEN};
 use device_registry::{Answer, Candidate, CandidateStep, Caps, DeviceKind, ScanLink, ScanWindow};
-use enet_core::{EndpointId, Event, Node};
+use enet_core::{EndpointId, Event, Node, Ticket};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 
 use crate::store::Paired;
+
+/// One: every address makes the code finer. The phone reaches the rest
+/// through the relay, which is in the ticket too.
+const ADDRESSES: usize = 1;
+
+/// The ticket with the addresses a phone can use: this computer's own in its
+/// network, then public ones. One with Docker has an address per bridge,
+/// which no phone reaches and which made the code unreadable. The relay finds
+/// any other way.
+fn short(mut ticket: Ticket, own: Option<IpAddr>) -> Ticket {
+    let public = |ip: IpAddr| match ip {
+        IpAddr::V4(ip) => !(ip.is_private() || ip.is_loopback() || ip.is_link_local() || is_shared(ip)),
+        IpAddr::V6(ip) => ip.segments()[0] & 0xe000 == 0x2000,
+    };
+    let (mut first, mut rest) = (Vec::new(), Vec::new());
+    for addr in ticket.addrs.drain(..) {
+        if Some(addr.ip()) == own { &mut first } else { &mut rest }.push(addr);
+    }
+    let usable: Vec<SocketAddr> = first.iter().chain(rest.iter().filter(|addr| public(addr.ip()))).copied().take(ADDRESSES).collect();
+    // Without a network of its own (a test, a computer offline): whatever there is.
+    ticket.addrs = if usable.is_empty() { rest.into_iter().take(ADDRESSES).collect() } else { usable };
+    ticket
+}
+
+/// 100.64.0.0/10: a provider's or a VPN's.
+fn is_shared(ip: Ipv4Addr) -> bool {
+    ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64
+}
+
+/// The address this computer reaches the internet from. Nothing is sent.
+fn own_address() -> Option<IpAddr> {
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
+    Some(socket.local_addr().ok()?.ip()).filter(|ip| !ip.is_unspecified())
+}
 
 /// Why pairing ended without a certificate.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -102,7 +138,7 @@ pub async fn pair(
         Ok(secret)
     };
     let waiting = |secret| {
-        let ticket = node.ticket();
+        let ticket = short(node.ticket(), own_address());
         Progress::Waiting(Waiting { ticket: ticket.to_string(), link: ScanLink { ticket, secret }.encode() })
     };
     let secret = fresh()?;
@@ -235,5 +271,26 @@ pub fn qr(text: &str) -> String {
             .quiet_zone(true)
             .build(),
         Err(_) => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn left(addrs: &[&str], own: &str) -> Vec<String> {
+        let id = enet_core::Identity::from_bytes([7; 32]).endpoint_id();
+        let ticket = Ticket { addrs: addrs.iter().map(|addr| addr.parse().unwrap()).collect(), ..Ticket::new(id) };
+        short(ticket, own.parse().ok()).addrs.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn the_code_carries_the_addresses_a_phone_reaches() {
+        let docker = ["172.17.0.1:5", "172.18.0.1:5", "10.89.0.1:5", "100.90.1.2:5", "[fd00::1]:5", "[fe80::1]:5"];
+        let all = [&docker[..], &["192.168.1.7:5", "93.184.216.34:5", "[2a02::1]:5", "[2a02::2]:5"]].concat();
+        assert_eq!(left(&all, "192.168.1.7"), ["192.168.1.7:5"]);
+        assert_eq!(left(&all, ""), ["93.184.216.34:5"]);
+        assert_eq!(left(&["127.0.0.1:5"], "192.168.1.7"), ["127.0.0.1:5"]);
+        assert_eq!(left(&docker, "").len(), ADDRESSES);
     }
 }

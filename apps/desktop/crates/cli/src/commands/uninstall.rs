@@ -42,8 +42,14 @@ pub fn run(args: &[String]) -> CommandResult {
     }
     // #EXP-2161: members' Assistants end with the host (saved by this binary).
     crate::members::teardown(&context::data_dir(), None);
-    std::fs::remove_file(&exe).with_context(|| format!("delete {}", exe.display()))?;
+    updater::delete_running_exe(&exe)?;
+    #[cfg(windows)]
+    daemon::remove_beside(&exe);
     println!("Deleted {}.", exe.display());
-    println!("Reinstall any time: curl -fsSL https://exponential.at/install.sh | sh");
+    if cfg!(windows) {
+        println!("Reinstall any time: irm https://exponential.at/install.ps1 | iex");
+    } else {
+        println!("Reinstall any time: curl -fsSL https://exponential.at/install.sh | sh");
+    }
     Ok(ExitCode::SUCCESS)
 }

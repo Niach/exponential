@@ -4,6 +4,14 @@ The Exponential Desktop Environment (#NEW-10): a Wayland compositor plus a
 shell drawn in genUI. This is its own Cargo workspace; it depends on the shared
 libraries, never the other way round.
 
+**Rule for all eDE work (#EDE-298):** new features are integrated into the
+shell and its Settings, never bolted on: no app windows, AppImage launches or
+separate dialogs for something the shell can draw. A view is a shell document
+(a popup, a panel or a shell window) over the holder's data, built from the
+genUI catalogue with the app's look; a missing low-level component goes into
+genUI first. A setting is a System Settings module, and a first-run question is
+a page of the first-run wizard.
+
 | Crate | Role |
 |---|---|
 | `exponential-session` | What the login screen starts: the session environment (`XDG_CURRENT_DESKTOP=Exponential`, Wayland hints for Firefox/Qt/Electron), `exponential-compositor` on the seat, then `exponential-session.target` (XDG autostart via systemd's generator, polkit agent, gnome-keyring, `exponential-device.service` = `exponential-session --device`: eDE's component `exponential-app` (#EDE-227) when the units start the helpers, else the Exponential app from its launcher entry, restarted when it crashes, so the machine stays an online device; nothing when the CLI daemon's own unit runs). Restarts a crashed compositor; three quick crashes in a row (also across logins) bring it back in safe mode. |
@@ -163,9 +171,18 @@ them.
 ```bash
 apps/ede/scripts/ede-dev.sh                   # nested in the desktop around it: compositor + supervisor + shell
 apps/ede/scripts/ede-dev.sh --headless 1280x720
-WAYLAND_DISPLAY=wayland-1 target/debug/exponential-ctl capture --png /tmp/panel.png --expect-drawn
-WAYLAND_DISPLAY=wayland-1 target/debug/exponential-ctl pointer 40 20 --click   # the menu
+S=<the socket ede-dev.sh printed>             # never the one you inherited
+WAYLAND_DISPLAY=$S target/debug/exponential-ctl capture --png /tmp/panel.png --expect-drawn
+WAYLAND_DISPLAY=$S target/debug/exponential-ctl pointer 40 20 --click   # the menu
 ```
+
+**`exponential-ctl` is for your own nested or headless compositor, the VM
+and CI, never a person's live desktop.** On a dev box the `$WAYLAND_DISPLAY`
+you inherited is the person's compositor (often `wayland-1` as well), and
+every ctl process puts "Allow?" on their screen. An agent drives a person's
+desktop and its agent spaces through the daemon they already allowed
+(Computer Use); a test or lane job runs without the inherited display
+variables.
 
 The M0 demo (#EDE-1), in the `ubuntu-wayland` VM: edit the scratch
 directory's `taskbar.express` and the taskbar redraws within the watcher's
@@ -2205,12 +2222,16 @@ app.slice/app-exponential_p<compositor pid>.slice    all spaces: CPU quota, memo
   person's `profiles.ini`), a profile flag that names no directory, and a
   Chromium `--profile-directory=` that is a path, not a name.
   Chromium and Electron apps (VS Code, VSCodium) also always get
-  `--enable-unsafe-swiftshader`, so their WebGL can fall back to software,
+  `--password-store=basic` (the space's bus would activate an empty
+  keyring whose new-password prompt the browser waits on forever,
+  #EDE-350) and `--enable-unsafe-swiftshader`, so their WebGL can fall back to software,
   and `--use-angle=swiftshader` while the space renders in software, with
   their own profile as with the space's. A snap
   of the Chromium family also gets `--ozone-platform=x11`: it exits where
   the space's Wayland socket is refused, rather than falling back. Firefox
-  gets nothing more: it switches to software WebRender by itself. A browser
+  gets no switches (it switches to software WebRender by itself), and the
+  space's own profile a `user.js`: no first-run or privacy-notice tab, no
+  translation popup, no quit confirmation, no tabs restored (#EDE-350). A browser
   of the system that is not on the list runs like any other program and
   keeps its data in the space's own directories. A snap or Flatpak the list
   does not know is refused when its `.desktop` file says it is a browser

@@ -4962,9 +4962,18 @@ impl Render for SessionChatScreenView {
         }
         // #EXP-1545: a Live child's Queue rides the root's Dock.
         let queue_span = tracing::trace_span!("chat.queues").entered();
-        let children = live_children(&model.view, &model.root, cx);
-        self.sync_queue_feeds(children, window, cx);
-        let queue_from = self.chat_queue_from(&model, cx);
+        let children = {
+            let _span = tracing::trace_span!("chat.live_children").entered();
+            live_children(&model.view, &model.root, cx)
+        };
+        {
+            let _span = tracing::trace_span!("chat.queue_feeds").entered();
+            self.sync_queue_feeds(children, window, cx);
+        }
+        let queue_from = {
+            let _span = tracing::trace_span!("chat.queue_from").entered();
+            self.chat_queue_from(&model, cx)
+        };
         drop(queue_span);
         inner.update(cx, |inner, _| inner.set_queue_from(queue_from));
         let chat = session_pane(&self.root_view, cx);

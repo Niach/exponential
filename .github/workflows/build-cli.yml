@@ -41,6 +41,14 @@ jobs:
           # needed its Xcode 26 SDK; EXP-1273 no longer does, the image stays).
           - target: aarch64-apple-darwin
             os: macos-26
+          # #EXP-2808: Intel Macs: ARC.dmg's runner is universal, and the
+          # copy it installs updates itself from this asset.
+          - target: x86_64-apple-darwin
+            os: macos-26
+          # #EXP-2808: the daemon and its launcher (install.ps1 takes both).
+          # Not required below: a red Windows leg never holds the others.
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
     runs-on: ${{ matrix.os }}
     environment: ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/master') && 'release' || '' }}
     steps:
@@ -80,8 +88,14 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then export CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed; fi
+          # A clean Windows has no Visual C++ runtime: it is linked in.
+          if [ "$RUNNER_OS" = "Windows" ]; then export RUSTFLAGS="-C target-feature=+crt-static"; fi
           cargo build --release --locked --manifest-path apps/desktop/Cargo.toml \
             -p exp-cli --target ${{ matrix.target }}
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cargo build --release --locked --manifest-path apps/desktop/Cargo.toml \
+              -p runner-service --target ${{ matrix.target }}
+          fi
       # #FEED-244: the app-screen renderer (`exponential-shot`), its own
       # binary and its OWN cargo invocation: it links gpui with
       # `test-support` (the headless renderer), which must never unify into
@@ -94,27 +108,54 @@ jobs:
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev \
             libfontconfig1-dev libx11-dev libxi-dev libxtst-dev clang
       - name: Build the app-screen renderer
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           cargo build --release --locked --manifest-path apps/desktop/Cargo.toml \
             -p eui-shot --bin exponential-shot --target ${{ matrix.target }}
+      # #EXP-2808: the ARC tray app, gpui too, so also on its own.
+      - name: Build the ARC tray app
+        if: runner.os != 'macOS'
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then export RUSTFLAGS="-C target-feature=+crt-static"; fi
+          cargo build --release --locked --manifest-path apps/desktop/Cargo.toml \
+            -p arc-tray --target ${{ matrix.target }}
       - name: Collect debug files
         id: dif
         shell: bash
         run: |
           dir="apps/desktop/target/${{ matrix.target }}/release"
-          if [ "$RUNNER_OS" = "macOS" ]; then echo "paths=$dir/exponential.dSYM" >> "$GITHUB_OUTPUT"; else echo "paths=$dir/exponential" >> "$GITHUB_OUTPUT"; fi
+          if [ "$RUNNER_OS" = "macOS" ]; then echo "paths=$dir/exponential.dSYM" >> "$GITHUB_OUTPUT"; elif [ "$RUNNER_OS" = "Windows" ]; then echo "paths=$dir/exponential.pdb" >> "$GITHUB_OUTPUT"; else echo "paths=$dir/exponential" >> "$GITHUB_OUTPUT"; fi
       # The CLI shares the desktop project. No token = skipped; a failed
       # upload only warns.
       - name: Upload debug files to GlitchTip
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') && runner.os != 'Windows'
         uses: ./.github/actions/glitchtip-debug-files
         with:
           paths: ${{ steps.dif.outputs.paths }}
           auth-token: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
           cf-access-client-id: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           cf-access-client-secret: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+      - name: Stage assets (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="apps/desktop/target/${{ matrix.target }}/release"
+          mkdir -p dist
+          cp "$out/exponential.exe" "dist/exponential-${{ matrix.target }}.exe"
+          cp "$out/exponential-service.exe" "dist/exponential-service-${{ matrix.target }}.exe"
+          # ARC-Setup.exe: the tray app with both.
+          [ -x "C:/Program Files (x86)/NSIS/makensis.exe" ] || choco install nsis -y --no-progress
+          mkdir -p arc
+          cp "$out/arc-tray.exe" arc/ARC.exe
+          cp "$out/exponential.exe" "$out/exponential-service.exe" arc/
+          "C:/Program Files (x86)/NSIS/makensis.exe" -V2 -DVERSION=${{ steps.ver.outputs.version }} \
+            "-DBIN=$(cygpath -w "$PWD/arc")" "-DOUT=$(cygpath -w "$PWD/dist/ARC-Setup.exe")" \
+            apps/desktop/crates/arc-tray/packaging/arc.nsi
       - name: Stage asset
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
@@ -141,17 +182,147 @@ jobs:
             codesign -s - -f "$shot"
           fi
           cp "$shot" "dist/exponential-shot-${{ matrix.target }}"
+      - name: Package ARC for Linux (.deb, .rpm)
+        if: runner.os == 'Linux'
+        env:
+          REQUIRE_RPM: 1
+        run: |
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y rpm
+          out="apps/desktop/target/${{ matrix.target }}/release"
+          strip "$out/arc-tray"
+          target="${{ matrix.target }}"
+          apps/desktop/crates/arc-tray/packaging/pack-linux.sh "$out" dist "${{ steps.ver.outputs.version }}" "${target%%-*}"
       - uses: actions/upload-artifact@v4
         with:
           name: exp-cli-${{ matrix.target }}
-          path: |
-            dist/exponential-${{ matrix.target }}
-            dist/exponential-shot-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  # #EXP-2808: ARC.dmg, the ARC menu bar app (crates/arc-tray) with the
+  # runner beside it in Contents/MacOS, both universal. The app copies that
+  # runner to ~/.local/bin and runs the copy. Signed, notarized and stapled
+  # like Exponential's own .dmg (desktop-build.yml): the runner gets the
+  # hardened runtime and its microphone entitlement. No signing secrets =
+  # an ad-hoc ARC.zip and a warning.
+  arc-macos:
+    needs: [build]
+    if: ${{ !cancelled() }}
+    runs-on: macos-26
+    environment: ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/master') && 'release' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          targets: aarch64-apple-darwin x86_64-apple-darwin
+      - uses: ./.github/actions/cargo-fetch
+        with:
+          restore: 'false'
+      - name: Derive version
+        id: ver
+        shell: bash
+        run: |
+          ref="${GITHUB_REF_NAME:-}"
+          version="${ref#cli-v}"
+          [ "$version" = "$ref" ] && version="0.0.0"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: The runners this release built
+        uses: actions/download-artifact@v4
+        with:
+          pattern: exp-cli-*-apple-darwin
+          path: runners
+          merge-multiple: true
+      - name: Build the app, universal runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            [ -f "runners/exponential-$t" ] || { echo "::error::no exponential-$t from the build job"; exit 1; }
+            cargo build --release --locked --manifest-path apps/desktop/Cargo.toml -p arc-tray --target "$t"
+          done
+          mkdir -p "$RUNNER_TEMP/arc"
+          lipo -create runners/exponential-aarch64-apple-darwin runners/exponential-x86_64-apple-darwin \
+            -output "$RUNNER_TEMP/arc/exponential"
+          chmod +x "$RUNNER_TEMP/arc/exponential"
+          echo "RUNNER=$RUNNER_TEMP/arc/exponential" >> "$GITHUB_ENV"
+      - name: Package ARC.app + ARC.dmg
+        id: arc
+        uses: ./.github/actions/macos-app
+        with:
+          binaries: |
+            apps/desktop/target/aarch64-apple-darwin/release/arc-tray
+            apps/desktop/target/x86_64-apple-darwin/release/arc-tray
+          programs: ${{ env.RUNNER }}
+          program-entitlements: apps/desktop/crates/arc-tray/packaging/exponential.entitlements
+          app-name: ARC
+          bundle-id: com.agentremotecontrols.arc
+          executable: ARC
+          info-plist: apps/desktop/crates/arc-tray/packaging/Info.plist
+          icon: apps/desktop/crates/arc-tray/packaging/arc-macos.svg
+          lsuielement: "true"
+          version: ${{ steps.ver.outputs.version }}
+          build: ${{ github.run_number }}
+          output-dir: dist
+          dmg-name: ARC.dmg
+          zip-name: ARC.zip
+          cert-p12: ${{ secrets.MACOS_CERT_P12 }}
+          cert-password: ${{ secrets.MACOS_CERT_PASSWORD }}
+          notary-key-id: ${{ secrets.NOTARY_KEY_ID }}
+          notary-issuer-id: ${{ secrets.NOTARY_ISSUER_ID }}
+          notary-key: ${{ secrets.NOTARY_KEY }}
+      - name: Check the runner inside
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=dist/ARC.app
+          lipo -archs "$app/Contents/MacOS/exponential" | grep -q x86_64
+          lipo -archs "$app/Contents/MacOS/exponential" | grep -q arm64
+          codesign --verify --strict --deep "$app"
+          "$app/Contents/MacOS/exponential" version
+      # No signing keys: an unsigned ARC-unsigned.dmg for the smoke test and
+      # an artifact the release never takes (its pattern is exp-cli-*). A
+      # tag without them fails here, and the release does not go out.
+      - name: The dmg to test
+        id: dmg
+        shell: bash
+        env:
+          SIGNED: ${{ steps.arc.outputs.signed }}
+          ARTIFACT: ${{ steps.arc.outputs.artifact }}
+        run: |
+          set -euo pipefail
+          if [ "$SIGNED" = true ]; then
+            echo "path=$ARTIFACT" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "::error::no Developer ID signing keys: no release without a signed ARC.dmg (never an unsigned one)"
+            exit 1
+          else
+            echo "::warning::no Developer ID signing keys: ARC-unsigned.dmg, ad-hoc signed, for this run only (not notarized, never released)"
+            .github/actions/macos-app/dmg.sh --app dist/ARC.app --dmg dist/ARC-unsigned.dmg
+            echo "path=dist/ARC-unsigned.dmg" >> "$GITHUB_OUTPUT"
+          fi
+      # This runner is a clean Mac, thrown away afterwards: install the dmg
+      # as a person does, open it, run the real service, remove it all.
+      - name: Install, open and remove ARC (smoke)
+        run: apps/desktop/crates/arc-tray/packaging/smoke-macos.sh "${{ steps.dmg.outputs.path }}" "${{ steps.arc.outputs.signed }}"
+      # Only a signed ARC.dmg that passed the smoke test (Gatekeeper and the
+      # stapled ticket included) reaches the release.
+      - uses: actions/upload-artifact@v4
+        if: steps.arc.outputs.signed == 'true'
+        with:
+          name: exp-cli-arc-macos
+          path: dist/ARC.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: steps.arc.outputs.signed != 'true'
+        with:
+          name: arc-macos-unsigned
+          path: dist/ARC-unsigned.dmg
           if-no-files-found: error
 
   release:
-    needs: [build]
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/cli-v') }}
+    needs: [build, arc-macos]
+    # Every cli release carries its signed, smoke-tested ARC.dmg: a red or
+    # skipped arc-macos stops the release instead of shipping without it.
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/cli-v') && needs.arc-macos.result == 'success' }}
     runs-on: ubuntu-latest
     environment: ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/master') && 'release' || '' }}
     permissions:
@@ -170,6 +341,13 @@ jobs:
             [ -f "dist/exponential-$target" ] || { echo "missing exponential-$target" >&2; exit 1; }
             [ -f "dist/exponential-shot-$target" ] || { echo "missing exponential-shot-$target" >&2; exit 1; }
           done
+          for file in ARC-x86_64.deb ARC-x86_64.rpm ARC-aarch64.deb ARC-aarch64.rpm; do
+            [ -f "dist/$file" ] || { echo "missing $file" >&2; exit 1; }
+          done
+          [ -f dist/exponential-x86_64-pc-windows-msvc.exe ] || echo "::warning::this release has no Windows build"
+          [ -f dist/exponential-x86_64-apple-darwin ] || echo "::warning::this release has no Intel Mac build"
+          [ -f dist/ARC.dmg ] || { echo "::error::missing ARC.dmg (no signed, smoke-tested one was built)" >&2; exit 1; }
+          if ls dist | grep -i -E '^ARC.*\.(zip|app)$|unsigned'; then echo "::error::an unsigned ARC build is in the release files" >&2; exit 1; fi
       # Apache-2.0 section 4: a bare binary has no bundle to carry the
       # licence text — put LICENSE + NOTICE on the release page (and in the
       # checksums), mirroring the desktop release (EXP-376).

@@ -17,6 +17,7 @@ publish = false
 # #EXP-2750: the runner core (the work vocabulary, the `Backend` facets, the
 # host's pidfile) and the Exponential backend this host runs.
 runner-core = { path = "../runner-core" }
+runner-service = { path = "../runner-service" }
 backend-exponential = { path = "../backend-exponential" }
 api = { path = "../api" }
 domain = { path = "../domain" }
