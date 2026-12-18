@@ -131,10 +131,13 @@ pub struct SpaceView {
     pub pixels: Extent,
     pub large: bool,
     pub can_grow: bool,
+    /// #EDE-353: the whole display.
+    pub fullscreen: bool,
 }
 
-/// The pinned view's box for a space of `space` on `display`.
-pub fn space_view(space: Extent, display: Display, large: bool) -> SpaceView {
+/// The pinned view's box for a space of `space` on `display`; #EDE-353:
+/// `fullscreen` = the whole display, the picture all of it under the header.
+pub fn space_view(space: Extent, display: Display, large: bool, fullscreen: bool) -> SpaceView {
     let layout = shell_layout();
     let (header, border) = (constant("header"), constant("border"));
     let aspect = if space.width > 0 && space.height > 0 { space.height as f64 / space.width as f64 } else { 10.0 / 16.0 };
@@ -147,15 +150,16 @@ pub fn space_view(space: Extent, display: Display, large: bool) -> SpaceView {
         base = ((room_h.saturating_sub(header + 2 * border)) as f64 / aspect).floor() as u32;
     }
     let can_grow = 2 * base + 2 * border <= room_w && fits(2 * base);
-    let large = large && can_grow;
+    let large = large && can_grow && !fullscreen;
     let width = if large { 2 * base } else { base };
-    let picture = Extent { width, height: picture_h(width) };
     let device = |v: u32, cap: u32| {
         let px = (v as f64 * display.scale).round() as u32;
         if cap > 0 { px.min(cap) } else { px }
     };
+    let (box_w, box_h) = if fullscreen { (display.width, display.height) } else { (width + 2 * border, header + picture_h(width) + 2 * border) };
+    let picture = Extent { width: box_w.saturating_sub(2 * border), height: box_h.saturating_sub(header + 2 * border) };
     let pixels = Extent { width: device(picture.width, space.width), height: device(picture.height, space.height) };
-    SpaceView { width: width + 2 * border, height: header + picture.height + 2 * border, picture, pixels, large, can_grow }
+    SpaceView { width: box_w, height: box_h, picture, pixels, large, can_grow, fullscreen }
 }
 
 /// #EDE-266: who drives a space (the compositor's `control`).

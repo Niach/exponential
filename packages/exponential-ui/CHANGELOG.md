@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- Diff and Graph ×5 (#EDE-358, docs/diff-graph-contract.md): `Diff` = one file's unified diff (header letter · path · `+N −M` · chevron, numbered rows, `N unchanged lines` gaps, syntax colours from the path, folds; `phase` pending/done/failed = header only), `Graph` = nodes placed by `wave` and `lane` with cubic edges (vertical or horizontal, `compact`, rings, edge tones, dashed). Pure models `diffModel`/`graphLayout` (`fixtures/diff.json`, `fixtures/graph.json`), the app's look (FileDiffCard, the blocks graph).
 - Canvas `release {x, y}` ×5 (#EDE-313): with `pointer: true` the button going up fires `release` in drawing units (over the Canvas, or anywhere after a press on it), so a drag knows where it ended; while the button is down the Canvas holds the pointer, `move` keeps firing outside the box and `leave` waits for the release. Web: `CanvasView` takes `setPointerCapture`, a click released outside is no `press`, `pointercancel` ends with `release`. Catalog `events` + `pointer` description, `CANVAS_EVENTS`, round-8 contract §1.
 - #EXP-2622: a Row whose `trailing` slot child is hidden by a `visible` lays its meta out flush, as without the slot ×5: the expander hoists a `$wrap` part's children's `visible` onto the wrapper, so no empty centring Box keeps a gap (row-meta.json `sameEnd`).
 - #EXP-2202: a Row's `meta` keeps its natural width (`flexShrink: 0`); a long title or subtitle takes the ellipsis; row-meta.json replayed in Chromium.

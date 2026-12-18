@@ -1,5 +1,5 @@
 // FEED-128: the native component map (React's natives/index.ts): every
-// `kind: native` of the core catalog, the SAME 58 keys in React's order
+// `kind: native` of the core catalog, the SAME 60 keys in React's order
 // (`owners.ts` NATIVE_ORDER). Each natives file exports its own record;
 // a native no file paints yet is painted by `Pending` (natives.test.ts
 // gates the map against the catalog and the owners table).
@@ -14,6 +14,7 @@ import { IconNative, MarkdownNative, TextNative } from "./text"
 import { NATIVES_ACTIONS } from "./actions"
 import { NATIVES_CHART } from "./chart"
 import { NATIVES_CI } from "./ci"
+import { NATIVES_DIFF_GRAPH } from "./diff-graph"
 import { NATIVES_CHIPS } from "./chips"
 import { NATIVES_CHOICE_TILES } from "./choice-tiles"
 import { NATIVES_CODE } from "./code"
@@ -44,6 +45,7 @@ const PROVIDED: Record<string, Component<NativeProps>> = {
   ...NATIVES_ACTIONS,
   ...NATIVES_CHART,
   ...NATIVES_CI,
+  ...NATIVES_DIFF_GRAPH,
   ...NATIVES_CHIPS,
   ...NATIVES_CHOICE_TILES,
   ...NATIVES_CODE,

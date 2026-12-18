@@ -34,6 +34,9 @@ pub const TILE: (u32, u32) = (446, 250);
 pub struct Pinned {
     pub session: String,
     pub large: bool,
+    /// #EDE-353: the view fills the first display (an overlay layer on all
+    /// four edges); leaving it returns it to its corner at `large`.
+    pub fullscreen: bool,
     /// A capture found its space gone: the next list says whether the
     /// session has another one (followed) or none (Space closed).
     pub checking: bool,
@@ -67,6 +70,9 @@ pub struct Spaces {
     pub pinned: Option<Pinned>,
     /// The view's layer size as last opened or resized.
     pub shown_size: Option<(u32, u32)>,
+    /// #EDE-353: whether the open view's layer is the full-screen one (a
+    /// layer's anchor and layer are set when it opens: a change reopens it).
+    pub shown_fullscreen: bool,
     /// `EDE_SHELL_DEMO_SPACES` (the goldens): sample spaces nothing lists or captures.
     pub demo: bool,
     /// #EDE-266: the space the person picked in the tray's popup.
@@ -269,13 +275,18 @@ impl Spaces {
         self.list.iter().find(|s| s.id.as_str() == id)
     }
 
+    /// #EDE-353: the pinned view fills the display (Escape and its button leave).
+    pub fn fullscreen(&self) -> bool {
+        self.pinned.as_ref().is_some_and(|p| p.fullscreen)
+    }
+
     /// The pinned view's box on `display` (`None` = nothing pinned, or its
     /// session has no space now).
     pub fn view(&self, display: Display) -> Option<(&SpaceInfo, SpaceView)> {
         let pinned = self.pinned.as_ref()?;
         let space = self.pinned_space()?;
         let size = Extent { width: space.width.max(0) as u32, height: space.height.max(0) as u32 };
-        Some((space, space_view(size, display, pinned.large)))
+        Some((space, space_view(size, display, pinned.large, pinned.fullscreen)))
     }
 
     /// Whether the view's layer should be open: pinned, and its session has
@@ -308,6 +319,7 @@ impl Spaces {
             "picture": picture,
             "large": view.large,
             "canGrow": view.can_grow,
+            "fullscreen": view.fullscreen,
             "size": {"width": view.width, "height": view.height},
             "pictureSize": view.picture,
         })
@@ -369,13 +381,20 @@ impl Spaces {
     }
 
     /// `ede_space {session | null, size?}`: pins a session's view (one at a
-    /// time: another session replaces it), sets its size, or unpins.
-    pub fn pin(&mut self, session: Option<&str>, large: Option<bool>) {
+    /// time: another session replaces it), sets its size (`large`,
+    /// `default`; #EDE-353 `fullscreen`, left by `default` for the corner
+    /// it came from), or unpins.
+    pub fn pin(&mut self, session: Option<&str>, size: Option<&str>) {
         self.pinned = match session {
             None => None,
             Some(s) => match self.pinned.take() {
-                Some(p) if p.session == s => Some(Pinned { large: large.unwrap_or(p.large), ..p }),
-                _ => Some(Pinned { session: s.to_string(), large: large.unwrap_or(false), checking: false, closed: false }),
+                Some(p) if p.session == s => Some(match size {
+                    Some("fullscreen") => Pinned { fullscreen: true, ..p },
+                    Some("default") if p.fullscreen => Pinned { fullscreen: false, ..p },
+                    Some(size) => Pinned { large: size == "large", fullscreen: false, ..p },
+                    None => p,
+                }),
+                _ => Some(Pinned { session: s.to_string(), large: size == Some("large"), fullscreen: size == Some("fullscreen"), checking: false, closed: false }),
             },
         };
         if self.pinned.is_some() && !self.view_wanted() {
@@ -415,13 +434,13 @@ impl Spaces {
     }
 }
 
-/// `EDE_SHELL_DEMO_SPACES=list|view|starting|closed` (the goldens, with
+/// `EDE_SHELL_DEMO_SPACES=list|view|fullscreen|starting|closed` (the goldens, with
 /// `EDE_SHELL_DEMO`): three sample spaces (a chat's, a child's under its
 /// chat, one no account holds) with drawn pictures; `view` pins the first,
-/// `starting` pins it before its first picture, `closed` after its space
-/// ended (#EDE-310).
+/// `fullscreen` pins it full screen (#EDE-353), `starting` pins it before
+/// its first picture, `closed` after its space ended (#EDE-310).
 pub fn demo_mode() -> Option<String> {
-    std::env::var("EDE_SHELL_DEMO_SPACES").ok().filter(|v| matches!(v.as_str(), "list" | "view" | "starting" | "closed"))
+    std::env::var("EDE_SHELL_DEMO_SPACES").ok().filter(|v| matches!(v.as_str(), "list" | "view" | "fullscreen" | "starting" | "closed"))
 }
 
 impl Spaces {
@@ -453,6 +472,10 @@ impl Spaces {
             "view" => {
                 s.pin(Some("demo-chat"), None);
                 s.pictures.insert(("space-1".to_string(), true), demo_picture(640, 400, 0).unwrap_or_default());
+            }
+            "fullscreen" => {
+                s.pin(Some("demo-chat"), Some("fullscreen"));
+                s.pictures.insert(("space-1".to_string(), true), demo_picture(1280, 800, 0).unwrap_or_default());
             }
             // #EDE-310: no frame yet, then a space that ended.
             "starting" | "closed" => {
@@ -687,20 +710,40 @@ mod tests {
     fn one_pinned_view_by_session() {
         let mut s = spaces();
         s.pin(Some("s1"), None);
-        s.pin(Some("s1"), Some(true));
-        assert_eq!(s.pinned, Some(Pinned { session: "s1".into(), large: true, checking: false, closed: false }));
+        s.pin(Some("s1"), Some("large"));
+        assert_eq!(s.pinned, Some(Pinned { session: "s1".into(), large: true, fullscreen: false, checking: false, closed: false }));
         s.pin(Some("s2"), None);
-        assert_eq!(s.pinned, Some(Pinned { session: "s2".into(), large: false, checking: false, closed: false }), "replaced");
+        assert_eq!(s.pinned, Some(Pinned { session: "s2".into(), large: false, fullscreen: false, checking: false, closed: false }), "replaced");
         s.pin(Some("nobody"), None);
         assert_eq!(s.pinned, None);
         let mut big = Spaces { list: vec![space("space-1", "s1")], ..Default::default() };
-        big.pin(Some("s1"), Some(true));
+        big.pin(Some("s1"), Some("large"));
         let wide = Display { width: 2560, height: 1440, scale: 2.0 };
         let feed = big.view_feed(wide);
         assert_eq!((feed["size"].clone(), feed["pictureSize"].clone(), feed["large"].clone()), (json!({"width": 1282, "height": 842}), json!({"width": 1280, "height": 800}), json!(true)));
         let (view, thumbs) = big.targets(true, true, false, Pause::default(), wide);
         assert_eq!(view.map(|v| v.pixels), Some((1280, 800)), "at scale 2, never above the space");
         assert_eq!(thumbs[0].pixels, (192, 120), "the thumbnails at the display's scale");
+    }
+
+    /// #EDE-353: Full screen fills the display, its capture the space's
+    /// whole output; Exit full screen returns the corner it came from.
+    #[test]
+    fn full_screen_fills_the_display_and_returns_to_its_corner() {
+        let mut s = Spaces { list: vec![space("space-1", "s1")], ..Default::default() };
+        s.pin(Some("s1"), Some("large"));
+        s.pin(Some("s1"), Some("fullscreen"));
+        assert!(s.fullscreen());
+        let wide = Display { width: 2560, height: 1440, scale: 1.0 };
+        let feed = s.view_feed(wide);
+        assert_eq!((feed["size"].clone(), feed["pictureSize"].clone(), feed["fullscreen"].clone()), (json!({"width": 2560, "height": 1440}), json!({"width": 2558, "height": 1398}), json!(true)));
+        assert_eq!(s.targets(true, false, false, Pause::default(), wide).0.map(|v| v.pixels), Some((1280, 800)), "the space's whole output");
+        s.pin(Some("s1"), Some("default"));
+        assert!(!s.fullscreen());
+        assert_eq!(s.view_feed(wide)["size"], json!({"width": 1282, "height": 842}), "back in its corner, large as it was");
+        s.pin(Some("s1"), Some("fullscreen"));
+        s.pin(Some("s2"), None);
+        assert!(!s.fullscreen(), "another session's view starts in the corner");
     }
 
     /// #EXP-2024 (6c): the view's layer carries the namespace the compositor

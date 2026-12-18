@@ -221,31 +221,31 @@ impl CiLeaves {
 }
 
 /// A resolved part look: the painted visual + the flat style.
-struct Look {
-    s: PaintStyle,
-    p: Map<String, Value>,
+pub(super) struct Look {
+    pub(super) s: PaintStyle,
+    pub(super) p: Map<String, Value>,
 }
 
 impl Look {
-    fn px(&self, key: &str) -> Option<f32> {
+    pub(super) fn px(&self, key: &str) -> Option<f32> {
         px_prop(&self.p, key)
     }
-    fn pad_h(&self) -> f32 {
+    pub(super) fn pad_h(&self) -> f32 {
         self.px("paddingHorizontal").or_else(|| self.px("paddingLeft")).or_else(|| self.px("padding")).unwrap_or(0.0)
     }
-    fn pad_v(&self) -> f32 {
+    pub(super) fn pad_v(&self) -> f32 {
         self.px("paddingVertical").or_else(|| self.px("paddingTop")).or_else(|| self.px("padding")).unwrap_or(0.0)
     }
-    fn gap(&self, fallback: f32) -> f32 {
+    pub(super) fn gap(&self, fallback: f32) -> f32 {
         self.px("gap").filter(|g| *g > 0.0).unwrap_or(fallback)
     }
-    fn border(&self) -> f32 {
+    pub(super) fn border(&self) -> f32 {
         self.s.border.iter().copied().fold(0.0, f32::max)
     }
 }
 
 /// The box of a look on any element: fill, corners, hairline, shadow, opacity.
-fn boxed<E: Styled>(mut e: E, s: &PaintStyle) -> E {
+pub(super) fn boxed<E: Styled>(mut e: E, s: &PaintStyle) -> E {
     if let Some(bg) = s.bg {
         e = e.bg(bg);
     }
@@ -266,7 +266,7 @@ fn boxed<E: Styled>(mut e: E, s: &PaintStyle) -> E {
 }
 
 /// `{name}` placeholders of a string-table entry filled.
-fn fill(template: String, pairs: &[(&str, String)]) -> String {
+pub(super) fn fill(template: String, pairs: &[(&str, String)]) -> String {
     pairs.iter().fold(template, |t, (k, v)| t.replace(&format!("{{{k}}}"), v))
 }
 
@@ -287,13 +287,13 @@ pub(crate) fn status_glyph(host: Rc<dyn HostPlugin>, id: SharedString, status: &
 }
 
 /// The painter's view of a theme.
-struct Theme<'a> {
-    theme: Option<&'a ResolvedTheme>,
-    mode: Mode,
+pub(super) struct Theme<'a> {
+    pub(super) theme: Option<&'a ResolvedTheme>,
+    pub(super) mode: Mode,
 }
 
 impl Theme<'_> {
-    fn look(&self, component: &str, part: &str, props: &Map<String, Value>, states: &[&str]) -> Look {
+    pub(super) fn look(&self, component: &str, part: &str, props: &Map<String, Value>, states: &[&str]) -> Look {
         let states: Vec<String> = states.iter().map(|s| s.to_string()).collect();
         let p = part_props(self.theme, self.mode, component, part, props, &states);
         let s = PaintStyle::from_visual(&eui_core::style::visual(&p, eui_core::style::BoxKind::Leaf));
@@ -310,7 +310,7 @@ fn status_props(status: &str) -> Map<String, Value> {
 /// Line `text`'s runs: each token in its `token {kind}` colour (a prefixed
 /// line paints every token with its `kind`), split at the search marks,
 /// which take the `match` fill (`selected` = the current one).
-fn code_runs(tokens: &[CodeToken], marks: &[(usize, usize, bool)], font: &Font, color: &dyn Fn(&str) -> Hsla, fills: (Hsla, Hsla)) -> (String, Vec<TextRun>) {
+pub(super) fn code_runs(tokens: &[CodeToken], marks: &[(usize, usize, bool)], font: &Font, color: &dyn Fn(&str) -> Hsla, fills: (Hsla, Hsla)) -> (String, Vec<TextRun>) {
     let text: String = tokens.iter().map(|t| t.text.as_str()).collect();
     // Code-point offsets → byte offsets.
     let mut bytes: Vec<usize> = text.char_indices().map(|(b, _)| b).collect();
@@ -382,7 +382,7 @@ impl SurfaceView {
         self.log_scroll(id, dx, dy, cx);
     }
 
-    fn probe(&self, key: String) -> Option<AnyElement> {
+    pub(super) fn probe(&self, key: String) -> Option<AnyElement> {
         let map = self.debug_bounds.clone()?;
         Some(canvas(move |b, _, _| {
             map.borrow_mut().insert(key.clone(), b);
@@ -394,7 +394,7 @@ impl SurfaceView {
         .into_any_element())
     }
 
-    fn ci_fire(&mut self, id: &str, event: &str, payload: Value, cx: &mut Context<Self>) {
+    pub(super) fn ci_fire(&mut self, id: &str, event: &str, payload: Value, cx: &mut Context<Self>) {
         if let Some(i) = self.cache.index_of(id) {
             self.fire(i, event, Some(payload), cx);
         }
