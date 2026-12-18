@@ -292,6 +292,69 @@ fn a_motion_routed_over_a_taken_over_view_spoils_the_press() {
     assert_eq!(held(&h, "chat"), [true; 3], "a routed motion during the press");
 }
 
+/// #EDE-340 on #480: the same through the view as the shell's WINDOW
+/// (#EDE-352): a motion routed over its picture is no real motion either:
+/// it spoils the press under way.
+#[test]
+fn a_motion_routed_over_the_views_window_spoils_the_press() {
+    let (h, _dir) = common::space::start_with_spaces(&[(1280, 800)]);
+    let (mut cu, mut tray) = (app(&h), shell(&h));
+    assert_eq!(read(&mut cu, "child", "chat"), HoldReason::Allowed);
+    tray.take_back_screen(s("chat")).unwrap();
+
+    // A space the person took over through the shell's view window (at
+    // 880, 500, 400x300, its picture in the top 200), and the tray popup
+    // (x 40..520, y 60..460) of a bar at the top.
+    let grant = h.ipc().mint(s("run-1"), vec![ede_protocol::Capability::Space], None).unwrap();
+    let mut agent = h.ipc_with(grant.token).unwrap();
+    let space = agent.create_space(640, 480).unwrap();
+    let mut desk = Session::connect(h.connect());
+    let pid = std::process::id();
+    h.with(move |ede| ede.shell_stand_in = Some(pid));
+    let view = desk.toplevel("Agent space");
+    view.toplevel.set_app_id(ede_protocol::SPACE_VIEW_APP_ID.into());
+    desk.draw(&view, 400, 300, RED);
+    common::space::wait_for(&mut desk, |_| h.with(|ede| ede.desk.space.elements().count() == 1));
+    h.with(|ede| {
+        let w = ede.desk.space.elements().next().unwrap().clone();
+        ede.desk.space.map_element(w, (880, 500), true);
+    });
+    let bar = desk.layer("exponential-shell:taskbar", Anchor::Top | Anchor::Left | Anchor::Right, (1280, 48), 0);
+    desk.draw_layer(&bar, RED);
+    let _popup = desk.named_layer_popup(&bar, (40, 60), (480, 400), false, GREEN, Some(SPACE_TRAY_NAMESPACE));
+    h.with(|ede| ede.shell_stand_in = None);
+    wait("the popup shows", || h.capture(0).at(280, 300) == GREEN);
+    let rect = ede_protocol::SpaceViewRect { namespace: ede_protocol::SPACE_VIEW_NAMESPACE.into(), x: 0, y: 0, width: 400, height: 200 };
+    h.ipc().control_space(space.id.clone(), ede_protocol::SpaceControl::Person, Some(rect)).unwrap();
+
+    tray.place_allow_again(vec![AllowAgainPlace { session: s("chat"), x: 300, y: 100, width: 140, height: 32 }]).unwrap();
+    let (bx, by) = (40.0 + 300.0 + 70.0, 60.0 + 100.0 + 16.0);
+    wait("the button is drawn", || h.capture(0).at(bx as i32 - 60, by as i32) != GREEN);
+    steady();
+    real_move(&h, 200.0, 300.0);
+    real_move(&h, bx, by);
+    h.with(move |ede| {
+        ede.process_input_event(InputEvent::<Fake>::PointerButton { event: Button(ButtonState::Pressed) });
+        // Over the view window's picture: routed to the space (the window
+        // is the shell's while its client is: the stand-in is asked live).
+        ede.shell_stand_in = Some(pid);
+        ede.person_pointer_motion_to((1080.0, 600.0).into(), 0);
+        ede.shell_stand_in = None;
+    });
+    let space_at = h.with(|ede| ede.spaces.iter().next().map(|s| s.desk.seat.get_pointer().unwrap().current_location()).unwrap());
+    assert_eq!((space_at.x.round(), space_at.y.round()), (320.0, 240.0), "the motion went over the window, to the space");
+    real_move(&h, bx, by);
+    h.with(|ede| ede.process_input_event(InputEvent::<Fake>::PointerButton { event: Button(ButtonState::Released) }));
+    assert_eq!(held(&h, "chat"), [true; 3], "a routed motion during the press");
+
+    // The person's own steady motion and click afterwards still count.
+    steady();
+    real_move(&h, 200.0, 300.0);
+    real_move(&h, bx, by);
+    real_click(&h);
+    assert_eq!(held(&h, "chat"), [false; 3]);
+}
+
 /// #EDE-341's review: a popup shut and opened again (here somewhere else)
 /// shows its buttons anew: the same places sent again do not keep the
 /// half second they stood before it shut.
