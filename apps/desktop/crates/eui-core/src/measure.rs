@@ -322,6 +322,21 @@ impl FixedMeasure {
                 let l = crate::job_graph::job_graph_layout(leaf.props.get("jobs"), compact, &crate::job_graph::JOB_GRAPH);
                 (l.width as f32, l.height as f32)
             }
+            // #EDE-358: a Diff fills its box (the core sets its height); a
+            // Graph is its layout's box.
+            "Diff" => {
+                let model = crate::diff_view::diff_model(leaf.props.get("patch"));
+                let open = leaf.props.get("open").and_then(Value::as_bool) != Some(false);
+                let ready = crate::layout_tree::diff_phase_of(leaf.props.get("phase")) == "ready";
+                let flush = leaf.props.get("flush").and_then(Value::as_bool) == Some(true);
+                let body = (ready && open).then(|| crate::diff_view::diff_body_height(model.rows.len(), leaf.props.get("maxLines").and_then(Value::as_f64), crate::layout_tree::diff_note_height(8.0), &crate::diff_view::DIFF_VIEW) as f32);
+                (320.0, crate::layout_tree::diff_height(body, if flush { 0.0 } else { 1.0 }, 1.0))
+            }
+            "Graph" => {
+                let compact = leaf.props.get("compact").and_then(Value::as_bool) == Some(true);
+                let l = crate::graph::graph_layout(leaf.props.get("nodes"), leaf.props.get("edges"), leaf.props.get("orientation"), compact, &crate::graph::GRAPH);
+                (l.width as f32, l.height as f32)
+            }
             "Chart" => (320.0, leaf.props.get("height").and_then(Value::as_f64).unwrap_or(200.0) as f32),
             // EXP-1280: an unexpanded ChoiceTiles (geometry mode) = its grid
             // of tiles at 320 px: per row a picture (when any option has
@@ -381,7 +396,7 @@ impl FixedMeasure {
     pub fn baseline(&self, leaf: &LeafRequest, height: f32) -> Option<f32> {
         match leaf.component {
             "Text" | "Link" | "Markdown" | "CodeBlock" => Some(leaf.control.padding[0] + FIXED_ASCENT),
-            "Checkbox" | "Radio" | "Switch" | "Avatar" | "Icon" | "Image" | "Video" | "Slider" | "Spinner" | "Ring" | "Skeleton" | "Chart" | "Motion" | "Canvas" | "LogLines" | "JobGraph" => None,
+            "Checkbox" | "Radio" | "Switch" | "Avatar" | "Icon" | "Image" | "Video" | "Slider" | "Spinner" | "Ring" | "Skeleton" | "Chart" | "Motion" | "Canvas" | "LogLines" | "JobGraph" | "Diff" | "Graph" => None,
             _ if leaf.text().is_empty() => None,
             _ => Some(((height - FIXED_LINE_HEIGHT) / 2.0).max(0.0) + FIXED_ASCENT),
         }

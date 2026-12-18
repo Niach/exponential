@@ -8,7 +8,7 @@ mod common;
 
 use std::{
     io::{BufRead, BufReader},
-    os::unix::{fs::PermissionsExt, net::{UnixListener, UnixStream}},
+    os::unix::net::{UnixListener, UnixStream},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
@@ -45,7 +45,7 @@ fn until(what: &str, mut ok: impl FnMut() -> bool) {
 /// A process of `program`, read as a peer once it runs it (not the
 /// wrapper that started it).
 fn running(command: &mut Command, program: &str) -> (Killed, Option<Peer>) {
-    let child = Killed(common::spawn_copy(command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())));
+    let child = Killed(command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
     let pid = child.0.id();
     let mut peer = None;
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -78,8 +78,7 @@ fn a_real_binary_a_copy_and_a_user_namespace_child() {
 
     let dir = tempfile::tempdir().unwrap();
     let copy = dir.path().join("sleep");
-    std::fs::copy(&sleep, &copy).unwrap();
-    std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::copy_exec(&sleep, &copy, b"");
     let (_copy, peer) = running(Command::new(&copy).arg("30"), "sleep");
     let peer = peer.expect("the copy");
     assert!(!installed.is(&peer, "sleep"), "a copy is another file: {peer:?}");
@@ -150,15 +149,14 @@ fn a_copied_exponential_sealed_gets_no_protected_surface() {
     let h = Harness::start(Config::default(), &[(800, 600)]);
     let dir = tempfile::tempdir().unwrap();
     let copy = dir.path().join("exponential-sealed");
-    std::fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
-    std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::copy_exec(&std::env::current_exe().unwrap(), &copy, b"");
     let path = dir.path().join("wayland-test");
     let listener = UnixListener::bind(&path).unwrap();
 
     let draw = |stand_in: bool| {
         let mut command = Command::new(&copy);
         command.args(["--exact", "role_draw_a_layer", "--ignored", "--nocapture", "--test-threads=1"]).env(ROLE, "layer").env("EDE172_SOCKET", &path).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit());
-        let mut child = Killed(common::spawn_copy(&mut command));
+        let mut child = Killed(command.spawn().unwrap());
         let pid = child.0.id();
         if stand_in {
             h.with(move |ede| ede.sealed_stand_in = Some(pid));

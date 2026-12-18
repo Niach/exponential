@@ -2658,6 +2658,15 @@
         "sha256": "b83fad397acbecfe41758fbe4e8970c2c50e247d91965e95a1a2e501c204a792"
       }
     },
+    "ede-space-view-fullscreen": {
+      "ede": {
+        "file": "shots/ede-space-view-fullscreen/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 5484,
+        "sha256": "00f3bd84869ed336059f6b06548a2a32c05128000c603c60cddf4bba0b976a5c"
+      }
+    },
     "ede-switcher": {
       "ede": {
         "file": "shots/ede-switcher/ede.webp",
