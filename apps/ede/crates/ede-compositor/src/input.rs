@@ -279,7 +279,8 @@ impl Ede {
         let popup_focused = keyboard.current_focus().is_some_and(|f| self.popups.find_popup(&f).is_some()) || self.shell_popups_open();
         let overlay_open = self.escape_closing_overlay_open();
         // #EDE-322 (PR C): Ctrl+Alt+Delete is the compositor's on every
-        // path, before the lock, a hold or a binding, and before the seat's
+        // path that reaches `key()`, before the lock or a binding (an agent
+        // hold drops a person press but Esc earlier), and before the seat's
         // keyboard records it (review: a `wl_keyboard` bound later is told
         // the keys held).
         if self.arm_keeps(DeskId::PERSON, keycode.raw(), &keyboard.modifier_state(), state == KeyState::Pressed) {
