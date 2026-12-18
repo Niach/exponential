@@ -4,11 +4,8 @@
 #![allow(dead_code)]
 
 pub mod a11y;
-<<<<<<< HEAD
-pub mod ops;
-=======
 pub mod exec;
->>>>>>> 0d5dd00ede19595522bdb7ed416695738e100fb4
+pub mod ops;
 pub mod prompt;
 pub mod space;
 pub mod user_manager;
