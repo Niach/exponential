@@ -277,7 +277,7 @@ fn real_data_bench() {
 #[gpui::test]
 fn deltas_read_off_the_main_thread_land_in_order(cx: &mut gpui::TestAppContext) {
     use sync::protocol::{RowKey, ShapeMessage};
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_home::tempdir().unwrap();
     let db = dir.path().join("local.sqlite");
     let store = sync::store::ShapeStore::open(&db).unwrap();
     let spec = sync::shapes::shape_by_name("pull_requests").unwrap();
@@ -314,7 +314,7 @@ fn deltas_read_off_the_main_thread_land_in_order(cx: &mut gpui::TestAppContext) 
 #[gpui::test]
 fn a_heavy_shapes_delta_lands_after_its_off_main_hydrate(cx: &mut gpui::TestAppContext) {
     use sync::protocol::{RowKey, ShapeMessage};
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_home::tempdir().unwrap();
     let db = dir.path().join("local.sqlite");
     let store = sync::store::ShapeStore::open(&db).unwrap();
     let spec = sync::shapes::shape_by_name("messages").unwrap();
@@ -466,7 +466,7 @@ fn real_chat_bench() {
     }
     let steer = cx.update(|cx| chat.read(cx).inner_for_bench(cx));
     let path = std::path::PathBuf::from(journal);
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_home::tempdir().unwrap();
     let copy = steer::journal_path(dir.path(), "bench").expect("a path");
     std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
     std::fs::copy(&path, &copy).unwrap();

@@ -9797,7 +9797,7 @@
       "id": "ede-panel",
       "group": "ede",
       "title": "Exponential Desktop · shell",
-      "blurb": "The IDE look (#EDE-42, #EDE-65): the ground (apps/ede/ui/ground.express, the rounded panel the focused window sits on; no left rail since #EDE-238, the start menu is the navigation) and Mint's taskbar along the whole bottom edge (taskbar.json: the Exponential start button, the chat button and the new-issue button bottom-left, icon-only grouped buttons with the sample windows, the applets, the bell and the clock) on the headless compositor's 1280×720 output.",
+      "blurb": "The IDE look (#EDE-42, #EDE-65): the ground (apps/ede/ui/ground.express, the rounded panel the focused window sits on; no left rail since #EDE-238, the start menu is the navigation) and Mint's taskbar along the whole bottom edge (taskbar.json: the Exponential start button and the + (#EDE-355: the New composer) bottom-left, icon-only grouped buttons with the sample windows, the applets, the bell and the clock) on the headless compositor's 1280×720 output.",
       "order": 1,
       "ede": {
         "size": "1280x720",

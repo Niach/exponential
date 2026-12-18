@@ -1,8 +1,10 @@
 # Exponential Desktop's factory taskbar (#EDE-48): Mint's grouped window list as a 48 px top layer
 # surface along the whole bottom edge (#EDE-65: the shell opens it before the sidebar, so the 56 px
 # rail stands on it). Bottom-left, under the rail: the Exponential start button (the start menu,
-# start-menu.express anchored here), the Assistant button (the Exponential app's Assistant window, ede_chat) and the new-issue button right of it
-# (the Exponential app's new issue, ede_launch {new: issue}), the IDE's ghost icon buttons. Then one
+# start-menu.express anchored here) and the + right of it (#EDE-355: ONE + in place of the
+# Assistant and new-issue buttons; it opens the Exponential app's New composer, new-composer.json,
+# floating over its window, which comes forward: ede_launch {new: composer}), the IDE's ghost icon
+# buttons. Then one
 # icon-only 40 px button per app (/shell/taskbar/buttons: the pinned apps first, then the running
 # ones; #EDE-276: with Panel's Group windows by application off, one button per window in its app's
 # place, each keyed by its window: /shell/taskbar/buttons/*/key, the key every taskbar event carries), a dot under a running app, a wider one under the focused app, dimmed when every window is
@@ -64,11 +66,11 @@
 # (sessions-panel.express anchored here: per session the trace, Stop, the waiting card's answers in place,
 # Open), a right click the applet menu (All chats, Needs you: ede_sessions {menu}).
 # #EDE-297: every icon button wears a Tooltip (the panel's open off its edge, as its popups do): the
-# start, Assistant and new-issue buttons their name; the network, sound and battery icons their status
+# start button and the + their name; the network, sound and battery icons their status
 # (/applets/*/tooltip: "Wired, connected", "Volume 40 %"); a tray item its title; an app button its
 # /shell/taskbar/buttons/*/tooltip (its one window's title, else the app's name) while it runs no
 # window (a running one's hover previews name its windows, so its tooltip stays silent).
-surface("taskbar", extensions={ede: {layer: "top", anchor: ["bottom", "left", "right"], size: {height: 48}, exclusiveZone: 48, functions: ["ede_taskbar", "ede_taskbar_input", "ede_taskbar_menu", "ede_taskbar_move", "ede_previews", "ede_focus", "ede_close", "ede_tray", "ede_tray_input", "ede_tray_menu", "ede_panel_menu", "ede_keyboard_layout", "ede_start_menu", "ede_chat", "ede_launch", "ede_cu", "ede_voice", "ede_show_desktop", "ede_sessions"]}})
+surface("taskbar", extensions={ede: {layer: "top", anchor: ["bottom", "left", "right"], size: {height: 48}, exclusiveZone: 48, functions: ["ede_taskbar", "ede_taskbar_input", "ede_taskbar_menu", "ede_taskbar_move", "ede_previews", "ede_focus", "ede_close", "ede_tray", "ede_tray_input", "ede_tray_menu", "ede_panel_menu", "ede_keyboard_layout", "ede_start_menu", "ede_launch", "ede_cu", "ede_voice", "ede_show_desktop", "ede_sessions"]}})
 $/applets/battery/icon = "ede-battery"
 $/applets/battery/show = false
 $/applets/bluetooth/show = false
@@ -103,14 +105,12 @@ $/time = "00:00"
 $/tray = []
 root = Box(style={display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", height: 48, paddingLeft: "$spacing.sm", backgroundColor: "$color.background"}, children=[left, right])
 left = Stack(direction="horizontal", gap="sm", align="center", children=[corner, buttons])
-corner = Stack(direction="horizontal", gap="xs", align="center", children=[start_menu_tip, chat_tip, new_tip])
+corner = Stack(direction="horizontal", gap="xs", align="center", children=[start_menu_tip, new_tip])
 start_menu_tip = Tooltip(content="Start", children=[start_menu])
 start_menu = Menu(items=[{label: "Settings", value: "settings", icon: "nav-settings"}, {label: "Version history", value: "history", icon: "ui-history"}], openOn="contextmenu", children=[start], on={select: Event("ede_panel_menu")})
 start = Button(label="Start", icon="brand-exponential", variant="ghost", size="icon", on={press: ede_start_menu(toggle=true)}, style={width: 40, height: 40})
-chat_tip = Tooltip(content="Assistant", children=[chat])
-chat = Button(label="Assistant", icon="action-chat", variant="ghost", size="icon", on={press: ede_chat()}, style={width: 40, height: 40})
-new_tip = Tooltip(content="New issue", children=[new])
-new = Button(label="New issue", icon="nav-create-issue", variant="ghost", size="icon", on={press: ede_launch(new="issue")}, style={width: 40, height: 40})
+new_tip = Tooltip(content="New", children=[new])
+new = Button(label="New", icon="ui-add", variant="ghost", size="icon", on={press: ede_launch(new="composer")}, style={width: 40, height: 40})
 buttons = List(direction="horizontal", gap="xs", reorderable=true, children=_template($/shell/taskbar/buttons, group_tip, key="key"), on={move: Event("ede_taskbar_move")})
 group_tip = Tooltip(content=cond(if=$running, then="", else=$tooltip), children=[group])
 group = Menu(items=$menu, open=$menuOpen, side="top", align="start", openOn="contextmenu", children=[previews], on={select: Event("ede_taskbar_menu", {key: $key})})

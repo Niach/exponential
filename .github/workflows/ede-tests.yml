@@ -1,0 +1,75 @@
+name: ede-tests
+
+# #EXP-2831: the merge train's `ede-shell` job (test.yml) runs eDE's shell,
+# protocol and uicore tests; the hosted PR checks did not, so a PR read green
+# and then threw a whole train out (#253 several times, #317's ede-protocol
+# count test). This runs the same `cargo test` for a branch that touches
+# their inputs (test.yml's `ede_shell` filter), on GitHub's runners: no mint
+# slot, no secrets.
+#
+# Like rust-compiles.yml: a hosted PR's branch reaches this public mirror as
+# a push, and the server puts checks named `github …` on the hosted PR
+# (apps/web/src/lib/ci/mirror-checks.ts). The workflow comes from the pushed
+# commit, so these names are an early warning and never gate.
+on:
+  push:
+    branches: ['exp/**', 'exp-train/**']
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ede-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # test.yml's `ede_shell` filter, with this file instead of test.yml.
+  INPUTS: '^(apps/desktop/crates/(ede-shell|ede-protocol|uicore-[a-z]+)/|packages/uicore/|apps/ede/ui/|apps/ede/crates/(ede-ui|ede-services|ede-theme)/|apps/desktop/crates/(eui-core|eui-gpui|eui-motion|ecore)/|apps/desktop/vendor/(gpui-component|gpui-pre-wgpu)/|apps/desktop/Cargo\.(lock|toml)$|\.github/workflows/ede-tests\.yml$)'
+
+jobs:
+  ede-shell:
+    name: github ede-shell tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Does the branch touch the shell, the protocol or uicore?
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The branch against master; the API lists at most 300 files, so a
+          # full list (or an unreadable one) counts as touched.
+          run=true
+          if files="$(gh api "repos/$GITHUB_REPOSITORY/compare/master...$GITHUB_SHA" -q '.files[].filename')"; then
+            n="$(grep -c . <<<"$files" || true)"
+            if [ "$n" -lt 300 ] && ! grep -qE "$INPUTS" <<<"$files"; then run=false; fi
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.scope.outputs.run == 'true'
+        with:
+          persist-credentials: false
+      # test.yml `ede-shell`'s set (the uicore-gpui examples link xkbcommon-x11).
+      - uses: ./.github/actions/apt-mirror
+        if: steps.scope.outputs.run == 'true'
+      - name: Linux system deps (wgpu/gpui, wayland)
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev libssl-dev libfontconfig1-dev \
+            libx11-dev libxi-dev libxtst-dev pkg-config clang
+      - uses: ./.github/actions/rust-toolchain
+        if: steps.scope.outputs.run == 'true'
+      - uses: Swatinem/rust-cache@v2
+        if: steps.scope.outputs.run == 'true'
+        with:
+          save-if: 'false'
+          shared-key: desktop
+          workspaces: apps/desktop
+      - uses: ./.github/actions/cargo-fetch
+        if: steps.scope.outputs.run == 'true'
+      - name: Cargo test (the shell, the protocol, the uicore crates replaying packages/uicore)
+        if: steps.scope.outputs.run == 'true'
+        working-directory: apps/desktop
+        run: cargo test -p ede-shell -p ede-protocol -p uicore-model -p uicore-data -p uicore-docs -p uicore-gpui --locked

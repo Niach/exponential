@@ -267,7 +267,7 @@ mod tests {
     #[gpui::test]
     fn a_desktop_is_the_active_account_and_its_writes_come_back(cx: &mut gpui::TestAppContext) {
         cx.executor().allow_parking();
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_home::tempdir().unwrap();
         let path = dir.path().to_path_buf();
         cx.update(|cx| {
             let store = sync::Store::open(cx, None, None);
@@ -306,7 +306,7 @@ mod tests {
     #[gpui::test]
     fn the_local_link_opens_the_desktop(cx: &mut gpui::TestAppContext) {
         cx.executor().allow_parking();
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_home::tempdir().unwrap();
         let path = dir.path().to_path_buf();
         let (first, work) = {
             let mut desktops = Desktops::open(&path).unwrap();

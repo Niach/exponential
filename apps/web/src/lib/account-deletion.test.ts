@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 // guardAndCleanupTeamsForUserDeletion runs inside the caller's transaction, so
 // a structural fake `tx` is enough: `select()` shifts pre-seeded row batches
@@ -38,9 +38,30 @@ import {
 } from "@/db/schema"
 import {
   classifyTeamsForUserDeletion,
-  guardAndCleanupTeamsForUserDeletion,
+  guardAndCleanupTeamsForUserDeletion as guardAndCleanupImpl,
   type MembershipRow,
 } from "./account-deletion"
+
+// #EXP-2887: a dying team's storage keys come through a dynamic import of
+// `@/lib/ecode/git-store` (collectTeamStorageKeys), whose graph
+// (protected-branch → auth/access, events, …) takes seconds to transform
+// cold: on a loaded GitHub runner the first test that deletes a team ran past
+// vitest's 5 s default. Load it once here, with its own budget.
+beforeAll(async () => {
+  await import(`@/lib/ecode/git-store`)
+}, 60_000)
+
+// A test that times out does not stop its call: it keeps shifting the shared
+// queues after the next test seeded them (`expected [] to deeply equal
+// ['ws-personal']`). Every call is tracked, and beforeEach waits for the last
+// test's calls to settle before it resets, so each test starts from its own
+// seed whatever its predecessor did.
+const inFlight: Promise<unknown>[] = []
+const guardAndCleanupTeamsForUserDeletion: typeof guardAndCleanupImpl = (...args) => {
+  const call = guardAndCleanupImpl(...args)
+  inFlight.push(call)
+  return call
+}
 
 const selectQueue: unknown[][] = []
 const deletes: unknown[] = []
@@ -225,7 +246,8 @@ function seedBaseline({
   selectQueue.push(email === null ? [] : [{ email }])
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await Promise.allSettled(inFlight.splice(0))
   selectQueue.length = 0
   deletes.length = 0
   updates.length = 0
@@ -233,7 +255,7 @@ beforeEach(() => {
   updateReturningQueue.length = 0
   mocks.teamSubscriptions = []
   endLines.length = 0
-})
+}, 30_000)
 
 describe(`guardAndCleanupTeamsForUserDeletion — billing (REV2-55)`, () => {
   it(`only ever hands back subscriptions bound to the solo teams it deletes`, async () => {

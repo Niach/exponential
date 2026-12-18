@@ -1951,6 +1951,109 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect(fake.dispatches).toEqual([])
   })
 
+  it(`#EXP-2860: with a protected default branch a session's force needs every required check green; a person's does not`, async () => {
+    const w = await world()
+    await db.update(repositories).set({ provider: `ecode`, ciConfig: { protectedDefaultBranch: true, requiredChecks: [`build`] } }).where(eq(repositories.id, w.repoId))
+    const a = await w.pr(9641)
+    const head = `head-9641`
+    await w.idle()
+    fake.hold = true
+    const force = () => worker.mergeNowPullRequest(a, { keepPersonHolds: true, by: w.owner })
+    const notGreen = `Can't merge #9641 now: its required checks are not all green. It lands by itself once they are; only a person can merge it before that, in the app.`
+    // `build` has no row yet, then is red, then green at an older commit.
+    expect((await force()).refused).toBe(notGreen)
+    const build = { teamId: w.teamId, pullRequestId: a, name: `build`, status: `completed` as const, required: true }
+    await db.insert(pullRequestChecks).values({ ...build, headSha: head, conclusion: `failure` })
+    expect((await force()).refused).toBe(notGreen)
+    await db.update(pullRequestChecks).set({ conclusion: `success`, headSha: `old` }).where(eq(pullRequestChecks.name, `build`))
+    expect((await force()).refused).toBe(notGreen)
+    expect((await prRow(a)).mergeNow).toBe(false)
+    await db.update(pullRequestChecks).set({ headSha: head }).where(eq(pullRequestChecks.name, `build`))
+    expect((await force()).refused).toBeNull()
+    await worker.drainMergeTrainEdges()
+    expect(fake.dispatches.at(-1)!.inputs.mode).toBe(`untested`)
+
+    // A push between the force and the train: it rides like any other PR.
+    const w2 = await world()
+    await db.update(repositories).set({ provider: `ecode`, ciConfig: { protectedDefaultBranch: true } }).where(eq(repositories.id, w2.repoId))
+    const b = await w2.pr(9642)
+    await w2.idle()
+    const before = fake.dispatches.length
+    expect((await worker.mergeNowPullRequest(b, { keepPersonHolds: true, by: w2.owner })).refused).toBeNull()
+    fake.prs.get(9642)!.headSha = `pushed`
+    await worker.drainMergeTrainEdges()
+    await pass(w2.repoId)
+    expect(fake.dispatches.slice(before).map((d) => d.inputs.mode)).not.toContain(`untested`)
+    expect(await prRow(b)).toMatchObject({ mergeNow: false, state: `open` })
+
+    // An API key's is a session's.
+    expect(await worker.mergeNowPullRequest(b, { viaKey: true, by: w2.owner })).toMatchObject({ refused: expect.any(String) })
+
+    // A person's Merge now in the app goes past it.
+    const w3 = await world()
+    await db.update(repositories).set({ provider: `ecode`, ciConfig: { protectedDefaultBranch: true } }).where(eq(repositories.id, w3.repoId))
+    const c = await w3.pr(9643, { checks: false })
+    await w3.idle()
+    expect((await worker.mergeNowPullRequest(c, { by: w3.owner, stack: true })).refused).toBeNull()
+    await worker.drainMergeTrainEdges()
+    expect(fake.dispatches.at(-1)!.inputs.mode).toBe(`untested`)
+  })
+
+  it(`#EXP-2860: a session's stack is read against the base it lands on; with no required checks set the refusal says so; switching on drops a session's pending force`, async () => {
+    const { setDefaultBranchProtection } = await import(`@/lib/ecode/protected-branch`)
+    const w = await world()
+    await db.update(repositories).set({ provider: `ecode`, ciConfig: { protectedDefaultBranch: true } }).where(eq(repositories.id, w.repoId))
+    const bottom = await w.pr(9651)
+    const top = await w.pr(9652, { base: `exp/9651` })
+    await db.update(pullRequests).set({ basePullRequestId: bottom }).where(eq(pullRequests.id, top))
+    await w.idle()
+    fake.hold = true
+    fake.requiredOn.set(`exp/9651`, [])
+    expect((await worker.mergeNowPullRequest(top, { keepPersonHolds: true, by: w.owner, stack: true })).refused).toBeNull()
+    fake.requiredOn.delete(`exp/9651`)
+
+    const w2 = await world()
+    await db.update(repositories).set({ provider: `ecode`, ciConfig: { protectedDefaultBranch: true } }).where(eq(repositories.id, w2.repoId))
+    const a = await w2.pr(9653)
+    await w2.idle()
+    fake.requiredOn.set((await prRow(a)).base, [])
+    expect((await worker.mergeNowPullRequest(a, { viaKey: true, by: w2.owner })).refused).toMatch(/no required checks set/)
+    fake.requiredOn.delete((await prRow(a)).base)
+
+    const w3 = await world()
+    await db.update(repositories).set({ provider: `ecode`, ciConfig: {} }).where(eq(repositories.id, w3.repoId))
+    const bySession = await w3.pr(9654)
+    const byPerson = await w3.pr(9655)
+    await w3.idle()
+    await worker.mergeNowPullRequest(bySession, { keepPersonHolds: true, by: w3.owner })
+    await worker.mergeNowPullRequest(byPerson, { by: w3.owner })
+    // Not riding yet (the forces' pass may have picked them).
+    await worker.drainMergeTrainEdges()
+    await db.update(pullRequests).set({ mergeState: `queued` }).where(inArray(pullRequests.id, [bySession, byPerson]))
+    const web = { db, session: { user: { id: w3.owner }, session: { id: `s`, token: `t` } }, request: new Request(`http://localhost/`, { headers: { cookie: `session=x` } }) }
+    await setDefaultBranchProtection(web as never, { repositoryId: w3.repoId, protected: true })
+    expect((await prRow(bySession)).mergeNow).toBe(false)
+    expect((await prRow(byPerson)).mergeNow).toBe(true)
+  })
+
+  it(`#EXP-2860: a Merge now is for the head it was asked for: after a push the PR queues like any other`, async () => {
+    for (const ciConfig of [{ protectedDefaultBranch: true }, {}]) {
+      const w = await world()
+      await db.update(repositories).set({ provider: `ecode`, ciConfig }).where(eq(repositories.id, w.repoId))
+      const number = `protectedDefaultBranch` in ciConfig ? 9644 : 9645
+      const a = await w.pr(number)
+      await w.idle()
+      fake.hold = true
+      const before = fake.dispatches.length
+      expect(await worker.mergeNowPullRequest(a, { by: w.owner, stack: true })).toMatchObject({ refused: null })
+      fake.prs.get(number)!.headSha = `pushed-${number}`
+      await worker.drainMergeTrainEdges()
+      await pass(w.repoId)
+      expect(fake.dispatches.slice(before).map((d) => d.inputs.mode)).not.toContain(`untested`)
+      expect((await prRow(a)).mergeNow).toBe(false)
+    }
+  })
+
   it(`#FEED-293: a Merge now past a red gate is next: a red batch's re-run yields to it; the force is recorded`, async () => {
     const w = await world()
     const b = await w.pr(972)
