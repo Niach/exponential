@@ -200,7 +200,11 @@ pub mod arm_chord {
     }
 }
 
-/// Which prompt.
+/// Which prompt: a kind and nothing else (#EDE-327, the reader). The
+/// compositor logs it; the question itself (title, body, facts) goes to the
+/// prompt over its socket and never into this type, so a log line can
+/// never carry it (`a_sealed_prompt_is_a_kind_only` breaks the build if a
+/// variant gains a field).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SealedPrompt {
@@ -332,6 +336,19 @@ mod arm_chord_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_sealed_prompt_is_a_kind_only() {
+        // No `{ .. }` / `( .. )`: a variant that gains a field no longer
+        // compiles here, and its Debug would reach the compositor's logs.
+        for prompt in [SealedPrompt::Consent, SealedPrompt::Share] {
+            let name = match prompt {
+                SealedPrompt::Consent => "Consent",
+                SealedPrompt::Share => "Share",
+            };
+            assert_eq!(format!("{prompt:?}"), name, "Debug is the kind alone");
+        }
+    }
+
     use super::*;
 
     #[cfg(unix)]

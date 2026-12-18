@@ -250,8 +250,14 @@ pub fn walk(pc: u64, sp: u64, mut fp: u64, lr: Option<u64>, ranges: &[(u64, u64)
 pub enum Place<'a> {
     /// Below 64 KiB: a null pointer and a field offset.
     NullPage,
-    /// In a file's mapping, at this offset of the file.
+    /// In a system file's mapping (under `/usr/` or `/lib`), at this
+    /// offset of the file.
     File { path: &'a [u8], offset: u64 },
+    /// In any other file's mapping: a client's shared memory (`/memfd:`
+    /// with a name the client chose, `/dev/shm`), a replaced file, the
+    /// person's file. Neither its name nor the offset (where in someone's
+    /// window it happened) is told.
+    Shared,
     /// In memory without a file (heap, stack, anonymous).
     Mapped,
     Unmapped,
@@ -269,7 +275,16 @@ pub fn fault_place(maps: &[u8], address: u64) -> Place<'_> {
         let Some(dash) = range.iter().position(|b| *b == b'-') else { continue };
         let (Some(start), Some(end), Some(offset)) = (parse_hex(&range[..dash]), parse_hex(&range[dash + 1..]), parse_hex(offset)) else { continue };
         if (start..end).contains(&address) {
-            return if path.first() == Some(&b'/') { Place::File { path, offset: offset + (address - start) } } else { Place::Mapped };
+            let system = (path.starts_with(b"/usr/") || path.starts_with(b"/lib")) && !path.ends_with(DELETED);
+            return if system {
+                Place::File { path, offset: offset + (address - start) }
+            } else if path.first() == Some(&b'/') {
+                Place::Shared
+            } else if path.is_empty() || path.starts_with(b"[") {
+                Place::Mapped
+            } else {
+                Place::Shared
+            };
         }
     }
     Place::Unmapped
@@ -376,6 +391,9 @@ pub fn write_report(out: &mut Buffer<'_>, prepared_id: &str, release: &str, comp
         }
         Some((_, Place::Mapped)) => {
             let _ = out.write_str("mapped memory");
+        }
+        Some((_, Place::Shared)) => {
+            let _ = out.write_str("client or shared file mapping");
         }
         Some((_, Place::Unmapped)) => {
             let _ = out.write_str("unmapped");
@@ -649,10 +667,12 @@ mod tests {
 
     #[test]
     fn a_fault_address_is_a_place_never_a_value() {
-        let maps = "5600000-5700000 r--p 00001000 08:01 10 /usr/bin/exponential-compositor\n7f000000-7f100000 rw-p 00000000 00:00 0 [heap]\n";
+        let maps = "5600000-5700000 r--p 00001000 08:01 10 /usr/bin/exponential-compositor\n7f000000-7f100000 rw-p 00000000 00:00 0 [heap]\n7e000000-7e100000 rw-s 00000000 00:01 9 /memfd:the-clients-own-name (deleted)\n7d000000-7d100000 rw-s 00000000 00:1a 8 /dev/shm/wl_shm-77\n";
         assert_eq!(fault_place(maps.as_bytes(), 0x18), Place::NullPage);
         assert_eq!(fault_place(maps.as_bytes(), 0x5600010), Place::File { path: b"/usr/bin/exponential-compositor", offset: 0x1010 });
         assert_eq!(fault_place(maps.as_bytes(), 0x7f000010), Place::Mapped);
+        assert_eq!(fault_place(maps.as_bytes(), 0x7e000010), Place::Shared, "a client's pool: no name, no offset");
+        assert_eq!(fault_place(maps.as_bytes(), 0x7d000010), Place::Shared);
         assert_eq!(fault_place(maps.as_bytes(), 0x4141_4141_4141), Place::Unmapped);
         let mut bytes = [0u8; 4096];
         let mut out = Buffer { bytes: &mut bytes, len: 0 };

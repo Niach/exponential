@@ -59,11 +59,14 @@ pub fn event(mut e: Event<'static>) -> Event<'static> {
     e
 }
 
-/// #EDE-327 (the reader): a panic of a hardened (AT_SECURE) process, the
-/// real compositor, keeps no text: its message becomes a hash
-/// ([`message_hash`]), and its breadcrumbs keep their category, level and
-/// time but no message text and no data. Other events are untouched.
-pub fn hardened_panic(mut e: Event<'static>) -> Event<'static> {
+/// #EDE-327 (the reader): every event of a hardened (AT_SECURE) process,
+/// the real compositor: its breadcrumbs keep their category, level and
+/// time, a hashed message ([`message_hash`]) and no data; a panic keeps no
+/// text at all (its message a hash, no extra).
+pub fn hardened_event(mut e: Event<'static>) -> Event<'static> {
+    for b in e.breadcrumbs.values.iter_mut() {
+        hardened_breadcrumb_in_place(b);
+    }
     let panic = e.exception.values.iter().any(|ex| ex.mechanism.as_ref().is_some_and(|m| m.ty == "panic") || ex.ty == "panic");
     if !panic {
         return e;
@@ -77,11 +80,20 @@ pub fn hardened_panic(mut e: Event<'static>) -> Event<'static> {
         entry.params.clear();
     }
     e.extra.clear();
-    for b in e.breadcrumbs.values.iter_mut() {
-        b.message = b.message.take().map(|m| message_hash(&m));
-        b.data.clear();
-    }
     e
+}
+
+/// A hardened process's breadcrumb: no text, no values.
+pub fn hardened_breadcrumb(mut b: Breadcrumb) -> Breadcrumb {
+    hardened_breadcrumb_in_place(&mut b);
+    b
+}
+
+fn hardened_breadcrumb_in_place(b: &mut Breadcrumb) {
+    if !b.message.as_deref().is_some_and(|m| m.starts_with("message ") && m.len() == 24) {
+        b.message = b.message.take().map(|m| message_hash(&m));
+    }
+    b.data.clear();
 }
 
 /// `message <16 hex digits>`: the same text gives the same line (FNV-1a),
@@ -269,17 +281,27 @@ mod tests {
         crumb.data.insert("path".into(), "/home/a/secret.txt".into());
         e.breadcrumbs = Values::from(vec![crumb]);
         e.extra.insert("x".into(), "y".into());
-        let e = hardened_panic(e);
+        let e = hardened_event(e);
         let value = e.exception.values[0].value.clone().unwrap();
         assert!(value.starts_with("message ") && value.len() == 24, "{value}");
         assert_eq!(value, message_hash("index 7 out of range for the person's text"));
         let b = &e.breadcrumbs.values[0];
         assert_eq!((b.category.as_deref(), b.data.len(), e.extra.len()), (Some("ede"), 0, 0));
         assert!(!b.message.as_deref().unwrap().contains("secret"));
-        // Not a panic: untouched.
+        // Not a panic: its message stays, its breadcrumbs lose text and values all the same.
         let mut other = Event::default();
         other.message = Some("the output could not be set".into());
-        assert_eq!(hardened_panic(other).message.as_deref(), Some("the output could not be set"));
+        let mut crumb = Breadcrumb::default();
+        crumb.message = Some("open_sealed_prompt from conn 4".into());
+        crumb.data.insert("prompt".into(), "subject".into());
+        other.breadcrumbs = Values::from(vec![crumb]);
+        let other = hardened_event(other);
+        assert_eq!(other.message.as_deref(), Some("the output could not be set"));
+        assert_eq!(other.breadcrumbs.values[0].message, Some(message_hash("open_sealed_prompt from conn 4")));
+        assert!(other.breadcrumbs.values[0].data.is_empty());
+        // Hashed once at record time, not again when the event is sent.
+        let once = hardened_breadcrumb(Breadcrumb { message: Some("x".into()), ..Default::default() });
+        assert_eq!(hardened_breadcrumb(once).message, Some(message_hash("x")));
     }
 
     #[test]

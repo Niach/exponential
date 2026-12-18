@@ -330,6 +330,17 @@ pub fn hardened() -> bool {
     false
 }
 
+/// A caught panic's text for a log line: in a hardened process only the
+/// payload's type and the hash ([`scrub::message_hash`]), as its panics.
+pub fn caught_panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+    let text = payload.downcast_ref::<&str>().copied().or_else(|| payload.downcast_ref::<String>().map(String::as_str));
+    match (hardened(), text) {
+        (_, None) => "no message".into(),
+        (false, Some(text)) => text.to_owned(),
+        (true, Some(text)) => scrub::message_hash(text),
+    }
+}
+
 /// A hardened process's panic line: where, the payload's type and a hash
 /// of its text ([`scrub::message_hash`]), never the text.
 pub fn redacted_panic(location: Option<(&str, u32)>, payload: &(dyn std::any::Any + Send)) -> String {
@@ -357,9 +368,9 @@ fn options(plan: &config::Plan) -> sentry::ClientOptions {
                 return None;
             }
             let event = scrub::event(event);
-            Some(if hardened() { scrub::hardened_panic(event) } else { event })
+            Some(if hardened() { scrub::hardened_event(event) } else { event })
         })
-        .before_breadcrumb(|crumb| Some(scrub::breadcrumb(crumb)))
+        .before_breadcrumb(|crumb| Some(if hardened() { scrub::hardened_breadcrumb(scrub::breadcrumb(crumb)) } else { scrub::breadcrumb(crumb) }))
         .before_send_log(|log| Some(scrub::log(log)))
         .transport(move |_: &sentry::ClientOptions| -> std::sync::Arc<dyn sentry::Transport> { std::sync::Arc::new(transport::Tunnel::new(target.clone())) });
     // Parsed once in `config` (the builder's `dsn()` panics on a bad one).

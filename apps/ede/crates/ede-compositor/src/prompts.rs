@@ -384,7 +384,7 @@ impl Ede {
             return Err(fail(ErrorCode::Unavailable, "no sealed prompt is installed next to the compositor or in /usr/bin"));
         };
         let started = self.spawn_sealed_prompt(PROMPT_SESSION, &[binary, prompt.mode().into()])?;
-        tracing::info!(pid = started.child.id(), ?prompt, "a sealed prompt asks the person");
+        tracing::info!(pid = started.child.id(), prompt = prompt.mode(), "a sealed prompt asks the person");
         self.prompts.open.push(OpenPrompt { prompt, asker, child: Some(started.child), conn: started.conn, grant: started.grant, request: Some(theirs.into()), tell, killed: false, client: Some(started.client) });
         Ok(ours.into())
     }
@@ -413,7 +413,7 @@ impl Ede {
             let mut open = self.prompts.open.remove(i);
             let status = open.child.as_mut().and_then(|c| c.try_wait().ok().flatten());
             if let Some(status) = status {
-                tracing::info!(%status, prompt = ?open.prompt, "a sealed prompt ended");
+                tracing::info!(%status, prompt = open.prompt.mode(), "a sealed prompt ended");
             }
             // Read: it ended by itself: the person's answer.
             if !open.killed && status.is_some() {

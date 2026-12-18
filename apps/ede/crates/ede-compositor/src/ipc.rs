@@ -1216,7 +1216,9 @@ impl Ede {
             Request::OpenSealedPrompt { prompt } => {
                 let peer = self.ipc.clients.iter().find(|c| c.id == id).and_then(|c| c.peer.as_ref());
                 if !self.may_raise(prompt, principal, &grant, peer) {
-                    tracing::warn!(conn = id, ?prompt, session = grant.session_id.as_str(), "open_sealed_prompt from a connection not allowed to raise it");
+                    // The kind alone (the reader): never the request's Debug, which a
+                    // future field could fill with the prompt's subject.
+                    tracing::warn!(conn = id, prompt = prompt.mode(), "open_sealed_prompt from a connection not allowed to raise it");
                     return Err(fail(ErrorCode::Forbidden, "only the shell raises a sealed consent, only the portal the share chooser"));
                 }
                 let fd = self.open_sealed_prompt(prompt, &grant.token)?;

@@ -121,7 +121,7 @@ pub fn kept(name: &OsStr) -> bool {
 /// by nobody else, in directories root owns and nobody else may write,
 /// up to `/` (the reader's belt on top of [`ROOT_PATH`]).
 pub fn root_tool(path: &std::path::Path) -> bool {
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    use std::os::unix::fs::PermissionsExt;
     // Safety: a plain read of the auxiliary vector.
     if unsafe { libc::getauxval(libc::AT_SECURE) } == 0 {
         // A test or nested compositor: its PATH as it is (stand-ins).
