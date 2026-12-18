@@ -1693,6 +1693,11 @@ compositor guarantees is per permission, what the person allowed the APP:
 "voice only sees" holds against the app only where the app lacks Computer
 use, since a session may register under `computerUse` once its voice
 registration ended if the app holds that permission.
+Stop is per chat (Danny, option (b)): it takes the screen back from that
+chat's tree (its lineage root, so also the chats it started), never app-wide.
+What the person reads (tray, Settings, the exposure text): "Stop takes the
+screen back from this chat. Another Exponential chat, including one this chat
+wrote to, can still use the screen until you stop it too."
 Both are registrations alike: a tray row with Stop, and Stop, Escape, the
 lock and Agent space only end them the same way. `set_space_only {on}` (root-grant holders; not
 stored, the app says it on the registering connection first and at every
