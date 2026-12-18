@@ -882,14 +882,20 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
   prompts the display ends twice or more in a row (each within 60 s of the
   last) waits 3 s, 10 s, 30 s, 2 min, then 10 min before its next (a change
   that ends several of its prompts, and changes within 2 s of each other,
-  count once; the person's answer to one of its prompts ends the run). polkit and
+  count once; the person's answer to one of its prompts ends the run, yes or
+  no: a prompt that fails, refuses to start or dies does not; the portal is
+  one asker for every app behind it, so one app's display-ended prompts back
+  the others off too). polkit and
   the secret password prompt stay, on an output that is left (or, with none
   left, keeping the keyboard until the next one comes: no window takes it),
   and wait for the next Ctrl+Alt+Delete. Any other output change while a
   prompt is up ends nothing but disarms every prompt (the pointer may be
   somewhere else now). While a press prompt is open, `set_output` and
-  `reload_config` over the socket answer `conflict`; a hotplug, and the
-  config the next reload reads, still change the outputs. A typed prompt
+  `reload_config` over the socket answer `conflict`; a refused reload runs
+  by itself once no press prompt is open, even under a typed prompt
+  (polkit, the secret password), which it may move and disarm like any
+  output change (the setting is the person's own), and a hotplug still
+  changes the outputs. A typed prompt
   waiting for an output stays protected: no driven key, no input method's
   grab, no hold reaches it, and an unlock gives it the keyboard back. The secret approval also disarms itself when its own surface
   changes size: keep both, an output change ends it before that matters, and
@@ -1319,8 +1325,8 @@ where the previous session is still in the menu. Any key skips the wait.
 A compositor started while its session is not the seat's active one waits
 for its seat before it opens a GPU: an inactive session's DRM device has
 no DRM master, and the start used to end as "no GPU could be driven"
-(#EDE-218). Logind is asked who has the displays (`loginctl`), not the
-seat library: libseat before 0.9 (Ubuntu 24.04, Mint 22) never hears that
+(#EDE-218). Logind is asked who has the displays (root's `loginctl` by its absolute
+path, for the login the compositor's cgroup names), not the seat library: libseat before 0.9 (Ubuntu 24.04, Mint 22) never hears that
 its session became active while no DRM device is open, which was a black
 screen at every login from lightdm, the one login manager that starts a
 Wayland session before it switches to its VT (#EDE-219). While another
@@ -1732,8 +1738,9 @@ program running as you can make the daemon work for an account or server it
 chooses (you are asked once, the prompt naming it), can use your screen
 through anything the signed-in account's server sends — including work it
 queues itself with your saved sign-in — through the agent program your
-settings name and programs it starts through your PATH, and through a
-repository's agent hooks while a run works in it."
+settings name and programs it starts through your PATH and the environment
+it passes on to them, and through a repository's agent hooks while a run
+works in it."
 
 Known limits: two or more backends run as separate processes that are not
 the unit's main process and never state `runs_on`, so they are refused
@@ -1893,6 +1900,33 @@ registration governs CONTROL and its own captures:
   chat's turns), and a restart (it is kept in memory only). The session's
   per-run grants (all but its space grant), with what was opened on them,
   end with it at once, not at their expiry.
+
+**The registrations in force (#EDE-340).** The computer-use tray has a row
+for every tree with a registration for the person's screen, also for a run
+without an agent space: one per (pinned root, permission), in the order
+they were made. `list_screen_runs` answers them: `[{session, permission,
+spoken, until}]`, `session` = the tree's pinned root (never a run's own
+session; the shell names the row by the root's title), `permission`
+`computerUse` or `voiceScreenRead` (absent = `computerUse`), `spoken` = one
+of them was made for a spoken turn, `until` (epoch ms) = no registration has
+one today (absent). `screen_runs.changed` (no data) tells the shell to read
+again, at every change of the rows (a registration, its end, a take-back,
+the lock, Agent space only, a closing event); it also reads with every list
+of the spaces (2 s with a space, 10 s without), which heals a word lost
+with a connection. `take_back_screen {session}` is the row's Stop:
+`screen_run_taken_back` on the tree that root names, as the person's Escape
+(every registration in it ends at once with its grants, and it is refused
+`taken_back`); nothing is parked: the tree's agent spaces go on. A Stop on
+an id the compositor never pinned or registered does nothing. Both ops and
+the event are the shell's alone, by connection (the shell the compositor
+started): the app, any other holder of the root grant, a run, a space grant
+and an anonymous connection are refused. The rows need a new shell and a
+new compositor, which ship in one package: an older shell never asks, an
+older compositor does not know the op and the shell stops asking. Any other
+failure of the read is an error in the shell's log, keeps the rows last
+told and is tried again (0.5 s doubling to 10 s). With root's `[session]
+helpers = "units"` the compositor does not start the shell, so it refuses
+the read and the tray has no such rows.
 
 ### ePilot on eDE (#EDE-23)
 

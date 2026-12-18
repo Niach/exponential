@@ -136,8 +136,10 @@ pub struct Cache {
     /// Changes kept here that the service has not confirmed yet: a read it
     /// answers is taken with these on top, so neither a read asked before
     /// a change nor one after a failed write brings an old answer back.
-    pending_entries: HashMap<(App, ede_grants::Permission), State>,
-    pending_holds: HashMap<(Root, ede_grants::Permission), bool>,
+    /// With the state right before it, and whether that one was still
+    /// unconfirmed too (a grant the service refused goes back to it).
+    pending_entries: HashMap<(App, ede_grants::Permission), (State, Option<State>, bool)>,
+    pending_holds: HashMap<(Root, ede_grants::Permission), (bool, bool, bool)>,
     /// A real seat's compositor talks to the grants service; a nested or
     /// headless one has none (its gate decides by examination alone).
     pub service: bool,
@@ -161,7 +163,7 @@ impl Cache {
     pub fn entries(&mut self, entries: Vec<Entry>) {
         self.labels = entries.iter().filter(|e| e.host.is_some() || e.email.is_some()).map(|e| (e.app.clone(), (e.host.clone(), e.email.clone()))).collect();
         self.entries = entries.into_iter().map(|e| ((e.app, e.permission), e.state)).collect();
-        for (key, state) in &self.pending_entries {
+        for (key, (state, _, _)) in &self.pending_entries {
             self.entries.insert(key.clone(), *state);
         }
         self.entries_in = true;
@@ -173,7 +175,7 @@ impl Cache {
         self.holds = holds.into_iter().map(|h| match h.scope {
             Scope::Root(root) => (root, h.permission),
         }).collect();
-        for (key, held) in &self.pending_holds {
+        for (key, (held, _, _)) in &self.pending_holds {
             if *held {
                 self.holds.insert(key.clone());
             } else {
@@ -197,22 +199,74 @@ impl Cache {
         }
     }
 
+    /// Whether `request` (a write sent again until kept) is still what is
+    /// in force here: a later change makes its retry stale (the reader).
+    pub fn still_pending(&self, request: &Request) -> bool {
+        match request {
+            Request::Withdraw { app, permission } => self.pending_entries.get(&(app.clone(), *permission)).is_some_and(|(s, _, _)| *s == State::Withdrawn),
+            Request::Hold { scope: Scope::Root(root), permission } => self.pending_holds.get(&(root.clone(), *permission)).is_some_and(|(held, _, _)| *held),
+            _ => false,
+        }
+    }
+
     /// The service refused or never answered `request`, which will not be
-    /// sent again (a grant, a no, a release): the next read decides.
-    pub fn dropped(&mut self, request: &Request) {
+    /// sent again (a grant, a no, a release). A grant or a release is not
+    /// in force here either (the architect, the reader): it goes back to
+    /// what it was before (fail closed). A grant returns its app, so what
+    /// the app holds by it can end. A no stays (it only takes away).
+    pub fn dropped(&mut self, request: &Request) -> Option<App> {
+        if let Request::ReleaseHold { scope: Scope::Root(root), permission } = request {
+            let key = (root.clone(), *permission);
+            if self.pending_holds.get(&key).is_some_and(|(held, _, _)| !*held) {
+                let (_, before, unconfirmed) = self.pending_holds.remove(&key).expect("just seen");
+                if before {
+                    self.holds.insert(key.clone());
+                } else {
+                    self.holds.remove(&key);
+                }
+                if unconfirmed {
+                    self.pending_holds.insert(key, (before, before, false));
+                }
+            }
+            return None;
+        }
+        if let Request::Grant { app, permission, .. } = request {
+            let key = (app.clone(), *permission);
+            // Only the grant that was refused: a later change is not undone.
+            if self.pending_entries.get(&key).is_some_and(|(state, _, _)| *state == State::Granted) {
+                let (_, before, unconfirmed) = self.pending_entries.remove(&key).expect("just seen");
+                // Granted before it as well: nothing it gave to end (the
+                // reader's nit).
+                let ends = before != Some(State::Granted);
+                match before {
+                    Some(before) => {
+                        self.entries.insert(key.clone(), before);
+                        if unconfirmed {
+                            self.pending_entries.insert(key, (before, None, false));
+                        }
+                    }
+                    None => {
+                        self.entries.remove(&key);
+                    }
+                }
+                return ends.then(|| app.clone());
+            }
+            return None;
+        }
         self.kept(request);
+        None
     }
 
     fn settled(&mut self, app: &App, permission: ede_grants::Permission, state: State) {
         let key = (app.clone(), permission);
-        if self.pending_entries.get(&key) == Some(&state) {
+        if self.pending_entries.get(&key).map(|(s, _, _)| *s) == Some(state) {
             self.pending_entries.remove(&key);
         }
     }
 
     fn settled_hold(&mut self, root: &Root, permission: ede_grants::Permission, held: bool) {
         let key = (root.clone(), permission);
-        if self.pending_holds.get(&key) == Some(&held) {
+        if self.pending_holds.get(&key).map(|(h, _, _)| *h) == Some(held) {
             self.pending_holds.remove(&key);
         }
     }
@@ -220,13 +274,18 @@ impl Cache {
     /// A change the service accepted, kept at once (the next `entries`
     /// answer says the same).
     pub fn set(&mut self, app: &App, permission: Permission, state: State) {
-        self.entries.insert((app.clone(), to_grants(permission)), state);
-        self.pending_entries.insert((app.clone(), to_grants(permission)), state);
+        let key = (app.clone(), to_grants(permission));
+        let before = self.entries.get(&key).copied();
+        let unconfirmed = self.pending_entries.contains_key(&key);
+        self.entries.insert(key.clone(), state);
+        self.pending_entries.insert(key, (state, before, unconfirmed));
     }
 
     pub fn hold(&mut self, root: &Root, permission: Permission, held: bool) {
         let key = (root.clone(), to_grants(permission));
-        self.pending_holds.insert(key.clone(), held);
+        let before = self.holds.contains(&key);
+        let unconfirmed = self.pending_holds.contains_key(&key);
+        self.pending_holds.insert(key.clone(), (held, before, unconfirmed));
         if held {
             self.holds.insert(key);
         } else {
@@ -549,6 +608,40 @@ mod tests {
         cache.holds(vec![]);
         cache.entries(vec![entry(CLI, ede_grants::Permission::ComputerUse, State::Granted)]);
         assert!(!cache.held(&a, Permission::ComputerUse) && cache.state(&cli, Permission::ComputerUse) == Some(State::Granted), "kept: the service's word again");
+        // The architect: a grant the service refused is not in force here.
+        cache.set(&cli, Permission::ComputerUse, State::Withdrawn);
+        cache.kept(&Request::Withdraw { app: cli.clone(), permission: ede_grants::Permission::ComputerUse });
+        cache.set(&cli, Permission::ComputerUse, State::Granted);
+        let grant = Request::Grant { app: cli.clone(), permission: ede_grants::Permission::ComputerUse, key: None, floor: None, host: None, email: None };
+        assert_eq!(cache.dropped(&grant), Some(cli.clone()));
+        assert_eq!(cache.state(&cli, Permission::ComputerUse), Some(State::Withdrawn), "back to what it was");
+        let new = app("exponential-cli:fedcba9876543210fedcba9876543210");
+        cache.set(&new, Permission::ComputerUse, State::Granted);
+        cache.dropped(&Request::Grant { app: new.clone(), permission: ede_grants::Permission::ComputerUse, key: None, floor: None, host: None, email: None });
+        assert_eq!(cache.state(&new, Permission::ComputerUse), None, "never asked, as before");
+        // A withdraw not kept yet, then a refused grant: withdrawn, and the
+        // withdraw still laid over the service's (old) answer.
+        cache.set(&cli, Permission::ComputerUse, State::Granted);
+        cache.kept(&Request::Grant { app: cli.clone(), permission: ede_grants::Permission::ComputerUse, key: None, floor: None, host: None, email: None });
+        cache.set(&cli, Permission::ComputerUse, State::Withdrawn);
+        cache.set(&cli, Permission::ComputerUse, State::Granted);
+        cache.dropped(&grant);
+        cache.entries(vec![entry(CLI, ede_grants::Permission::ComputerUse, State::Granted)]);
+        assert_eq!(cache.state(&cli, Permission::ComputerUse), Some(State::Withdrawn));
+        let withdraw = Request::Withdraw { app: cli.clone(), permission: ede_grants::Permission::ComputerUse };
+        assert!(cache.still_pending(&withdraw));
+        cache.set(&cli, Permission::ComputerUse, State::Granted);
+        assert!(!cache.still_pending(&withdraw), "a later Allow: the withdraw's retry is stale");
+        // The reader: a release the service refused leaves the Stop held.
+        let c = Root::new("chat-c").unwrap();
+        cache.hold(&c, Permission::ComputerUse, true);
+        cache.kept(&Request::Hold { scope: Scope::Root(c.clone()), permission: ede_grants::Permission::ComputerUse });
+        cache.hold(&c, Permission::ComputerUse, false);
+        assert!(!cache.held(&c, Permission::ComputerUse));
+        cache.dropped(&Request::ReleaseHold { scope: Scope::Root(c.clone()), permission: ede_grants::Permission::ComputerUse });
+        assert!(cache.held(&c, Permission::ComputerUse), "held again");
+        let hold = Request::Hold { scope: Scope::Root(c.clone()), permission: ede_grants::Permission::ComputerUse };
+        assert!(!cache.still_pending(&hold), "kept before: nothing to send again");
     }
 
     #[test]

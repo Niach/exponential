@@ -233,6 +233,21 @@ pub struct Asking {
     pub app: Option<crate::grants::On>,
 }
 
+/// #EDE-327 (piece B): whether `other` waits on the open question `open`:
+/// the same key, or (the daemon's lifetime question) the same app
+/// identity, whatever file asked (another release's daemon included).
+/// Settings' switch-on is its own question.
+pub fn same_question(open: &Asking, other: &Asking) -> bool {
+    if open.key == other.key {
+        return true;
+    }
+    let switch = |a: &Asking| matches!(a.key, Key::Switch(..));
+    match (&open.app, &other.app) {
+        (Some(a), Some(b)) => !switch(open) && !switch(other) && a.app == b.app,
+        _ => false,
+    }
+}
+
 /// A path for the sealed prompt, as it is but for what could write its own
 /// lines into it: control characters and bidi overrides come out escaped
 /// (`\n`, `\u{202e}`).
@@ -479,7 +494,8 @@ pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::uni
                 });
                 // The reader's A2: its start environment on the list
                 // ([`crate::signed::DAEMON_ENV`]), else `not_defaults`.
-                let environ = crate::signed::daemon_environ(input.pid, &input.env_extra);
+                // The reader on #489: by name and by value (this session's).
+                let environ = std::fs::read(format!("/proc/{}/environ", input.pid)).map_err(|e| format!("its environment: {e}")).and_then(|environ| crate::signed::daemon_environment(&environ, &input.env_extra, &input.session));
                 match (&yama, judged(true)) {
                     (None, Ok(())) if environ.is_err() => {
                         let e = environ.unwrap_err();
@@ -542,6 +558,33 @@ pub fn recheck(pid: u32, start: u64, unit: Option<&str>, uid: u32, cgroup: Optio
         }
     }
     Ok(())
+}
+
+/// What a recheck compares of a process's executable (the reader).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExeMeta {
+    pub ctime: (i64, i64),
+    pub mtime: (i64, i64),
+    pub size: u64,
+    pub nlink: u64,
+}
+
+impl ExeMeta {
+    /// Its content may have changed: another change time (the check; the
+    /// owner can set the modification time back, so it and the size only
+    /// add to it), unless the file has no name left (an update renamed a
+    /// new file over it: that unlinks this one, moving its change time but
+    /// not its content; the owner cannot give an unlinked file a name back).
+    pub fn written_since(&self, now: &ExeMeta) -> bool {
+        self.size != now.size || self.mtime != now.mtime || (self.ctime != now.ctime && now.nlink != 0)
+    }
+}
+
+/// Process `pid`'s executable as [`ExeMeta`], through `/proc/<pid>/exe`.
+fn exe_meta(pid: u32) -> Option<ExeMeta> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::metadata(format!("/proc/{pid}/exe")).ok()?;
+    Some(ExeMeta { ctime: (meta.ctime(), meta.ctime_nsec()), mtime: (meta.mtime(), meta.mtime_nsec()), size: meta.size(), nlink: meta.nlink() })
 }
 
 /// #EDE-327 (review V8): the CLI's daemon is trusted without a question
@@ -824,6 +867,20 @@ pub struct Gate {
     pub waiting: VecDeque<Waiter>,
     /// The open question's key.
     pub open: Option<Key>,
+    /// #EDE-327 (piece B): the open question's asking, and the processes
+    /// that waited for it when it was raised: a question for an app
+    /// identity stays up whatever its askers do, and its answer is kept
+    /// for the identity ([`same_question`]).
+    pub open_asking: Option<(Asking, Vec<(u32, u64)>)>,
+    /// #EDE-327 (piece B): apps whose prompt the person dismissed (Escape)
+    /// or that ended without an answer this login: not asked again until
+    /// the next login (a compositor crash-restart forgets it); Settings'
+    /// switch answers at any time: its row ([`Gate::rows`], `dismissed`),
+    /// named as the question named it.
+    pub dismissed: HashMap<ede_grants::App, crate::grants::On>,
+    /// #EDE-327: the last refusal logged per program (its path), and how
+    /// often it repeated since ([`Gate::refusal_logged`]).
+    refusals_logged: HashMap<String, (String, u32)>,
     /// Tests: questions go here instead of to a prompt.
     pub stand_in: Option<std::sync::mpsc::Sender<StandIn>>,
     /// `--consent-answer` (a headless or nested test compositor): the
@@ -843,6 +900,10 @@ pub struct Gate {
     /// #EDE-327 (the reader's 6): the executable mappings each examined
     /// process had when its examination ended ([`Gate::recheck`]).
     mapped_at_exam: HashMap<(u32, u64), std::collections::HashSet<(PathBuf, u64)>>,
+    /// The reader: its executable's change time and size when it was
+    /// examined; a recheck that finds others refuses it (not resting on
+    /// ETXTBSY alone).
+    exe_meta: HashMap<(u32, u64), ExeMeta>,
     /// #EDE-327 (condition 2): why each examined process that claims to be
     /// Exponential is not recognised as it, for its life.
     refusals: HashMap<(u32, u64), crate::signed::Refusal>,
@@ -948,6 +1009,10 @@ impl Gate {
         if let Some(exe) = &peer.exe {
             self.examined_exe.insert((peer.pid, peer.start), (exe.dev, exe.ino));
         }
+        self.exe_meta.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
+        if let Some(meta) = exe_meta(peer.pid) {
+            self.exe_meta.insert((peer.pid, peer.start), meta);
+        }
     }
 
     /// What [`examine`] needs for `peer`, whose executable is `hash`.
@@ -981,6 +1046,30 @@ impl Gate {
         }
     }
 
+    /// #EDE-327: whether `who`'s refusal `why` is logged now: the first,
+    /// and each that differs from the one before (with how often that one
+    /// repeated); a repeat is counted, not logged (`None`).
+    pub fn refusal_logged(&mut self, who: &str, why: &str) -> Option<u32> {
+        if self.refusals_logged.len() > 256 && !self.refusals_logged.contains_key(who) {
+            self.refusals_logged.clear();
+        }
+        match self.refusals_logged.get_mut(who) {
+            Some((last, count)) if last == why => {
+                *count += 1;
+                None
+            }
+            Some((last, count)) => {
+                let repeated = *count;
+                (*last, *count) = (why.to_string(), 0);
+                Some(repeated)
+            }
+            None => {
+                self.refusals_logged.insert(who.to_string(), (why.to_string(), 0));
+                Some(0)
+            }
+        }
+    }
+
     /// [`recheck`] for a process this gate trusted (the signed app, the
     /// CLI's signed daemon, a service an Allow is keyed by): what fails
     /// makes it examined as injected from now (its next `hello` is asked).
@@ -999,7 +1088,13 @@ impl Gate {
         let none = std::collections::HashSet::new();
         let known = self.mapped_at_exam.get(&(pid, start)).unwrap_or(&none);
         let exe_inode = self.examined_exe.get(&(pid, start)).map(|(_, ino)| *ino);
+        let was = self.exe_meta.get(&(pid, start)).copied();
         recheck(pid, start, unit.as_deref(), uid, cgroup.as_deref())
+            .and_then(|()| match (was, exe_meta(pid)) {
+                (Some(was), Some(now)) if was.written_since(&now) => Err("its executable was written since it was examined".to_string()),
+                (Some(_), None) => Err("its executable cannot be read".to_string()),
+                _ => Ok(()),
+            })
             .and_then(|()| crate::signed::mapped_since(pid, exe_inode, known).map_or(Ok(()), Err))
             .inspect_err(|why| {
                 tracing::warn!(pid, "a process trusted for the screen is no longer as it was examined: {why}");
@@ -1018,7 +1113,10 @@ impl Gate {
             }
         }
         // The reader's A2, at every hello: the daemon's start environment
-        // on the list.
+        // on the list. Names only here: its values were checked at the
+        // examination ([`crate::signed::daemon_environment`]), and a
+        // process's start environment (/proc/<pid>/environ) is fixed at
+        // its exec, so only a name could tell another start apart.
         if matches!(self.examined.get(&(pid, start)), Some(Examined::SignedDaemon(_))) {
             crate::signed::daemon_environ(pid, &self.env_extra_stand_in).inspect_err(|why| {
                 tracing::warn!(pid, "the CLI's daemon is not on its defaults: {why}");
@@ -1137,6 +1235,9 @@ impl Gate {
                 }
             }
             crate::signed::Refusal::NotDefaults => {
+                // The variable named for the person: by name (the
+                // examination refused values already, and named them in
+                // its log; the start environment is fixed after exec).
                 if let Some(Err(why)) = self.runs_on.get(&(peer.pid, peer.start)) {
                     values.insert("variable".to_string(), not_default_variable(&why.detail));
                 } else if let Err(why) = crate::signed::daemon_environ(peer.pid, &self.env_extra_stand_in) {
@@ -1181,14 +1282,20 @@ impl Gate {
     /// `None` = no service to keep it, the person was never asked about
     /// the app, or it was asked without the host it runs on.
     pub fn switch_asking(&self, app: &ede_grants::App, permission: Permission) -> Option<Asking> {
-        if !self.grants.service || !self.grants.loaded || self.grants.state(app, permission).is_none() {
+        if !self.grants.service || !self.grants.loaded {
             return None;
         }
-        // The reader's 5: named as the person was asked then, never by a
-        // default: an app without the host it was asked under is not
-        // switched on here (it is asked at its next start instead).
-        let (Some(host), email) = self.grants.label(app) else { return None };
-        let on = crate::grants::On { app: app.clone(), host, email };
+        let on = if self.grants.state(app, permission).is_some() {
+            // The reader's 5: named as the person was asked then, never by
+            // a default: an app without the host it was asked under is not
+            // switched on here (it is asked at its next start instead).
+            let (Some(host), email) = self.grants.label(app) else { return None };
+            crate::grants::On { app: app.clone(), host, email }
+        } else {
+            // Its one prompt dismissed this login: an identity this
+            // compositor examined and asked about, named as it was then.
+            self.dismissed_for(app, permission)?.clone()
+        };
         let name = crate::grants::app_name(Some(&on.host));
         let comma = if name.contains(',') { "," } else { "" };
         let title = match permission {
@@ -1203,13 +1310,42 @@ impl Gate {
         Some(Asking { key: Key::Switch(app.as_str().to_string(), permission), title, body, grants: Principal::ComputerUse, file: None, hash: None, unsigned: false, app: Some(on) })
     }
 
+    /// #EDE-327 (piece B): `app`'s question about `permission` was
+    /// dismissed this login (computer use is the one the daemon asks).
+    pub fn dismissed_for(&self, app: &ede_grants::App, permission: Permission) -> Option<&crate::grants::On> {
+        (permission == Permission::ComputerUse && self.grants.state(app, permission).is_none()).then(|| self.dismissed.get(app)).flatten()
+    }
+
+    /// Settings' rows: the person's answers, and the apps whose one prompt
+    /// was dismissed this login (`dismissed`, switch off, nothing kept).
+    pub fn rows(&self) -> Vec<ede_protocol::ScreenGrant> {
+        let mut rows = self.grants.rows();
+        let mut dismissed: Vec<&crate::grants::On> = self.dismissed.values().filter(|on| self.dismissed_for(&on.app, Permission::ComputerUse).is_some()).collect();
+        dismissed.sort_by(|a, b| a.app.cmp(&b.app));
+        rows.extend(dismissed.into_iter().map(|on| ede_protocol::ScreenGrant { app: on.app.as_str().to_string(), permission: Permission::ComputerUse, state: "dismissed".into(), host: on.app.signed().then(|| on.host.clone()), email: on.email.clone() }));
+        rows
+    }
+
     /// The person answered Settings' switch: kept, and sent to the service.
     pub fn switch_answered(&mut self, asking: &Asking, permission: Permission, allowed: bool) {
+        // A new state: each refusal is logged once again.
+        self.refusals_logged.clear();
         let Some(crate::grants::On { app, host, email }) = &asking.app else { return };
         if !allowed {
-            // No to a switch the person flipped: as it was before.
+            // The architect: a Don't allow to the switch of an app whose
+            // first prompt was dismissed is the person's gated answer, kept
+            // as the first prompt's no would be. Any other no to a switch
+            // the person flipped: as it was before.
+            if self.dismissed_for(app, permission).is_some() {
+                self.dismissed.remove(app);
+                self.grants.set(app, permission, ede_grants::State::Denied);
+                self.grants.set_label(app, app.signed().then(|| host.clone()), email.clone());
+                let host = app.signed().then(|| host.clone());
+                self.outbox.push(ede_grants::wire::Request::Deny { app: app.clone(), permission: crate::grants::to_grants(permission), host, email: email.clone() });
+            }
             return;
         }
+        self.dismissed.remove(app);
         self.grants.set(app, permission, ede_grants::State::Granted);
         self.grants.set_label(app, app.signed().then(|| host.clone()), email.clone());
         let (key, floor) = self.signed_by(app);
@@ -1219,6 +1355,8 @@ impl Gate {
 
     /// Settings switched `app`'s `permission` off: withdrawn at once.
     pub fn switch_off(&mut self, app: &ede_grants::App, permission: Permission) {
+        // A new state: each refusal is logged once again.
+        self.refusals_logged.clear();
         self.grants.set(app, permission, ede_grants::State::Withdrawn);
         self.outbox.push(ede_grants::wire::Request::Withdraw { app: app.clone(), permission: crate::grants::to_grants(permission) });
     }
@@ -1396,6 +1534,9 @@ impl Gate {
                 }
                 match app.as_ref().map(|app| self.grants.ask(app, Permission::ComputerUse)) {
                     Some(crate::grants::Ask::No) => return Verdict::Grant(Principal::ComputerUse),
+                    Some(crate::grants::Ask::Yes) if app.as_ref().is_some_and(|app| self.dismissed.contains_key(app)) => {
+                        return Verdict::Refuse("the person closed this app's prompt without an answer this login; Settings can switch it on".into());
+                    }
                     Some(crate::grants::Ask::Yes) => lifetime = on.clone(),
                     _ => return Verdict::Refuse("the person did not allow this app to use the screen; Settings can switch it on".into()),
                 }
@@ -1486,6 +1627,8 @@ impl Gate {
     /// and the binary backed off (no): by its content, and by the askers'
     /// `files` (so `exponential-ctl` in a loop is not asked again at once).
     pub fn answered(&mut self, asking: &Asking, allowed: bool, askers: &[(u32, u64)], files: &[(u64, u64)]) {
+        // A new state: each refusal is logged once again.
+        self.refusals_logged.clear();
         if asking.unsigned {
             self.unsigned_asked = Some(Instant::now());
         }
@@ -1532,6 +1675,27 @@ impl Gate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The reader on #468: a parent whose executable cannot be read (eDE's
+    /// session, non-dumpable since #EDE-327) is named by its process name
+    /// in the prompt and changes no verdict: the parent's path is a prompt's
+    /// word, never trust.
+    #[test]
+    fn an_unreadable_parent_is_a_name_and_never_more_trusted() {
+        let mut peer = crate::peer::Peer::of_pid(std::process::id()).expect("this process");
+        let (ppid, path) = peer.parent.clone().expect("a parent");
+        assert!(path.is_some(), "a test's parent is readable");
+        let gate = Gate::default();
+        let (installed, own, policy) = (crate::peer::Installed::default(), Own::default(), Policy::default());
+        let read = gate.verdict(Some(&peer), &installed, &own, &policy, None);
+        peer.parent = Some((ppid, None));
+        assert_eq!(gate.verdict(Some(&peer), &installed, &own, &policy, None), read, "the same verdict without the parent's path");
+        let comm = std::fs::read_to_string(format!("/proc/{ppid}/comm")).unwrap();
+        assert_eq!(starter(&peer, None), format!("{} (process {ppid})", shown(comm.trim())));
+        // A child of the compositor counts by pids alone.
+        let mine = Own { children: vec![peer.pid], ..Own::default() };
+        assert!(!mine.holds(&peer, &installed), "its parent is not the compositor, path or none");
+    }
 
     #[test]
     fn the_policy_parses_and_refuses_what_it_does_not_know() {

@@ -543,6 +543,20 @@ pub fn judge(unit: &Unit, pid: u32, exe: (u64, u64), needed: &[String], session:
     if env.keys().any(|k| TOOLKIT.contains(&k.as_str())) && !needed.iter().all(|lib| SYSTEM_LIBRARIES.contains(&lib.as_str())) {
         return Err(format!("it links {} and its environment names a toolkit's modules", needed.join(", ")));
     }
+    environment_values(&env, session)?;
+    Ok(())
+}
+
+/// #EDE-327 (the reader on #489): the VALUE rules for a daemon's
+/// environment, one function for the unit's judge ([`judge`]) and the
+/// daemon's own environ at its examination (`signed::daemon_environment`):
+/// the session's values are this session's, HOME and the base
+/// directories the person's defaults, and `XDG_DATA_DIRS` /
+/// `XDG_CONFIG_DIRS` system directories (or inside the person's own
+/// matching base directory, which comes first in every search anyway:
+/// Flatpak's user-environment generator puts
+/// `~/.local/share/flatpak/exports/share` there on every login).
+pub fn environment_values(env: &BTreeMap<String, String>, session: &Session) -> Result<(), String> {
     let expect = |name: &str| -> Option<String> {
         match name {
             "XDG_RUNTIME_DIR" => session.runtime_dir.clone(),
@@ -574,7 +588,33 @@ pub fn judge(unit: &Unit, pid: u32, exe: (u64, u64), needed: &[String], session:
     } else if ["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"].iter().any(|n| env.contains_key(*n)) {
         return Err("the person's home is unknown".into());
     }
+    for (name, own) in [("XDG_DATA_DIRS", ".local/share"), ("XDG_CONFIG_DIRS", ".config")] {
+        let Some(value) = env.get(name) else { continue };
+        for dir in value.split(':').filter(|d| !d.is_empty()) {
+            let path = Path::new(dir);
+            let plain = path.is_absolute() && path.components().all(|c| !matches!(c, std::path::Component::ParentDir | std::path::Component::CurDir));
+            // The reader on #489: a system directory by its prefix and by
+            // its owner, root, writable by nobody else (the nearest one
+            // that exists, at the examination).
+            let system = ["/usr", "/etc", "/var/lib", "/opt"].iter().any(|root| path.starts_with(root)) && root_owned(path);
+            let persons = session.home.as_ref().is_some_and(|home| path.starts_with(Path::new(home).join(own)));
+            if !(plain && (system || persons)) {
+                return Err(format!("its {name} names {dir}, neither a system directory nor the person's own"));
+            }
+        }
+    }
     Ok(())
+}
+
+/// Whether `path`, or the nearest of its parents that exists, is root's
+/// and writable by nobody else (group and others), and so is every
+/// directory above it up to `/` (the reader: else a parent's owner could
+/// rename it away), symlinks resolved.
+fn root_owned(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let root_only = |p: &Path| std::fs::metadata(p).is_ok_and(|m| m.uid() == 0 && m.mode() & 0o022 == 0);
+    let Some(real) = path.ancestors().find_map(|p| std::fs::canonicalize(p).ok()) else { return false };
+    real.ancestors().all(root_only)
 }
 
 /// The person's home (the password database).
@@ -599,6 +639,16 @@ pub fn needed(bytes: &[u8]) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The reader on #489: a system directory of XDG_DATA_DIRS or
+    /// XDG_CONFIG_DIRS counts by its owner too (the nearest that exists).
+    #[test]
+    fn a_system_directory_is_roots_and_writable_by_nobody_else() {
+        assert!(root_owned(Path::new("/usr/share")));
+        assert!(root_owned(Path::new("/var/lib/exponential-desktop-e489-not-there/share")), "the nearest that exists: /var/lib");
+        let mine = tempfile::tempdir().unwrap();
+        assert!(!root_owned(&mine.path().join("share")), "the person's own directory");
+    }
 
     fn unit_running(exe: &Path, pid: u32, args: &[&str]) -> Unit {
         let path = exe.to_string_lossy().into_owned();

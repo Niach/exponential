@@ -4,8 +4,8 @@
 #![allow(dead_code)]
 
 pub mod a11y;
-pub mod exec;
 pub mod ops;
+pub mod exec;
 pub mod prompt;
 pub mod space;
 pub mod user_manager;

@@ -80,6 +80,15 @@ pub fn watch_native_crashes(component: &'static str) {
     }
 }
 
+/// #EDE-327: [`watch_native_crashes`] for a process that keeps itself
+/// non-dumpable (exponential-session): the in-process report alone
+/// (`crash_monitor::inside`), never a monitor that would lift it.
+pub fn watch_native_crashes_inside(component: &'static str) {
+    if diagnostics_consent() {
+        crash_monitor::install_inside(crash_monitor::Setup { dir: crashes_dir(), release: RELEASE.to_string(), component: component.to_string() });
+    }
+}
+
 /// Keeps the Sentry client and the log's thread alive; dropping it writes
 /// the queued log lines (up to 1 s), then flushes what Sentry has queued.
 pub struct Guard {

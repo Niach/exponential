@@ -226,6 +226,16 @@ mod tests {
         uicore_docs::doc(name).map(|d| d.json())
     }
 
+    /// A first prompt closed this login reads as the fixture's `dismissed`
+    /// line, its switch off (on asks the one prompt again).
+    #[test]
+    fn a_dismissed_prompt_reads_as_the_fixture_words_it() {
+        let grant = ScreenGrant { app: "cli:x".into(), permission: Permission::ComputerUse, state: "dismissed".into(), host: Some(DEFAULT_HOST.into()), email: None };
+        let row = apps(&[grant])[0]["rows"][0].clone();
+        assert_eq!(row["line"], json!("Not answered"));
+        assert_eq!(row["on"], json!(false));
+    }
+
     /// The switch is fed as set, so a refused ask's re-read moves it back.
     #[test]
     fn a_switch_is_fed_as_set_then_as_stored() {

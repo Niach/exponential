@@ -382,6 +382,71 @@ fn one_change_is_one_end_and_the_persons_answer_ends_the_run() {
     assert_eq!(ends(&h), 0, "the person's answer did not end the run");
 }
 
+/// #EDE-322 (read 3): only the person's answer ends an asker's run of
+/// display ends: a prompt that refuses to start (exit 3) does not, their
+/// no ([`prompt::EXIT_DECLINED`]) does.
+#[test]
+fn a_prompt_that_fails_is_nobodys_answer() {
+    let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
+    let h = Harness::start(Config::default(), &[(800, 600)]);
+    let dir = tempfile::tempdir().unwrap();
+    let hold = fake::script(dir.path(), "hold", &dir.path().join("hold"));
+    h.with(move |ede| ede.prompts.binary = Some(hold));
+    let mut root = h.ipc();
+    let ends = |h: &Harness| h.with(|ede| ede.prompts.display_ends.len());
+    let mut asker = UnixStream::from(root.open_sealed_prompt(SealedPrompt::Consent).unwrap());
+    prompt::write_json(&mut asker, &Consent::new("Change your desktop?", "The Assistant wants to write “panel”.")).unwrap();
+    wait("the prompt never drew", || sealed_layers(&h) == 1);
+    change(&h, "HEADLESS-1", OutputChange { scale: Some(1.5), ..Default::default() }).unwrap();
+    assert_eq!(ends(&h), 1);
+    wait("the ended prompt's layer stayed", || layers(&h) == 0);
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+
+    let fail = fake::script(dir.path(), "fail", &dir.path().join("fail"));
+    h.with(move |ede| ede.prompts.binary = Some(fail));
+    let fd = root.open_sealed_prompt(SealedPrompt::Consent).unwrap();
+    assert!(!matches!(prompt::ask(fd, br#"{"title": "t", "body": "b"}"#), Ok(Some(_))), "a failed prompt answered");
+    ended(&h);
+    assert_eq!(ends(&h), 1, "a prompt that refused to start ended the run");
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+
+    let deny = fake::script(dir.path(), "deny", &dir.path().join("deny"));
+    h.with(move |ede| ede.prompts.binary = Some(deny));
+    let fd = root.open_sealed_prompt(SealedPrompt::Consent).unwrap();
+    assert_eq!(prompt::ask(fd, br#"{"title": "t", "body": "b"}"#).unwrap().as_deref(), Some(&b"deny"[..]));
+    ended(&h);
+    assert_eq!(ends(&h), 0, "the person's no did not end the run");
+}
+
+/// #EDE-322 (read 3): a `reload_config` refused while a press prompt is
+/// open is not lost: once the prompt is gone the file's output settings
+/// apply.
+#[test]
+fn a_reload_a_prompt_refused_runs_once_it_is_gone() {
+    let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
+    let h = Harness::start(Config::default(), &[(800, 600)]);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("compositor.toml");
+    std::fs::write(&path, "[[outputs]]\nname = \"HEADLESS-1\"\nscale = 1.5\n").unwrap();
+    let hold = fake::script(dir.path(), "hold", &dir.path().join("hold"));
+    h.with(move |ede| {
+        ede.config_path = Some(path);
+        ede.prompts.binary = Some(hold);
+    });
+    let scale = |h: &Harness| h.with(|ede| ede.output_named("HEADLESS-1").unwrap().current_scale().fractional_scale());
+    let mut root = h.ipc();
+    let mut asker = UnixStream::from(root.open_sealed_prompt(SealedPrompt::Consent).unwrap());
+    prompt::write_json(&mut asker, &Consent::new("Change your desktop?", "The Assistant wants to write “panel”.")).unwrap();
+    wait("the prompt never drew", || sealed_layers(&h) == 1);
+    assert_eq!(code(root.call(ede_protocol::Request::ReloadConfig).unwrap_err()), ErrorCode::Conflict);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(scale(&h), 1.0, "the refused reload ran under the prompt");
+    drop(asker);
+    ended(&h);
+    wait("the held-back reload never ran", || scale(&h) == 1.5);
+    assert!(!h.with(|ede| ede.prompts.reload_pending));
+}
+
 /// #EDE-322: a typed prompt (polkit) outlives its monitor: it shows on the
 /// one that is left, or on the next one plugged in, with the keyboard. Read:
 /// while it waits and after, no window gets a key or the keyboard, not the
@@ -1334,7 +1399,15 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     let line = |h: &Harness| h.with(|ede| ede.arm.notice.as_ref().map(|n| n.text.clone()));
     let answer = ask_consent(&r.h);
     settled(&r.h);
+    // The reader on 3ad6ec339a4e: a capture never shows the positive line:
+    // its top band is the same before and after the chord.
+    let top = |h: &Harness| {
+        let f = h.capture_shared(0);
+        f.pixels[..f.width as usize * 80].to_vec()
+    };
+    let before = top(&r.h);
     assert_eq!(ctrl_alt_delete_from(&r.h, None), ArmedKind::Consent.line());
+    assert!(top(&r.h) == before, "a capture shows the armed line");
     tap(&r.h, KEY_ESC);
     assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("Escape never answered"), false);
     wait("the prompt stayed after its answer", || layers(&r.h) == 0);
