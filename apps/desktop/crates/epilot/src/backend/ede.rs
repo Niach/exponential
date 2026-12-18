@@ -490,7 +490,7 @@ pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str, t
 /// say; an eDE older than the op is one of those, never a yes.
 pub(crate) fn screen_run_permits(session: &Session, run: &str, root: &str, permission: crate::screen_run::Permission) -> Result<crate::screen_run::Verdict, String> {
     match screen_run_holds(session, run, root, permission)? {
-        Held::Verdict(verdict) => Ok(verdict),
+        Held::Verdict(verdict, _) => Ok(verdict),
         // Only a voice check is answered so, and that one asks
         // [`screen_run_hears`]: never a yes here.
         Held::Listening(Some(_)) => Ok(crate::screen_run::Verdict::Allowed),
@@ -508,15 +508,16 @@ pub(crate) fn screen_run_hears(session: &Session, run: &str, root: &str) -> Resu
         Held::Listening(None) => Heard::Unsaid,
         Held::NotListening => Heard::NotListening,
         // Never reached for an allowed answer; a contradiction is a no.
-        Held::Verdict(Verdict::Allowed) => Heard::Unsaid,
-        Held::Verdict(refused) => Heard::Refused(refused),
+        Held::Verdict(Verdict::Allowed, _) => Heard::Unsaid,
+        Held::Verdict(refused, listening) => Heard::Refused(refused, listening),
     })
 }
 
 /// What `screen_run_holds` said.
 enum Held {
-    /// A refusal ([`crate::screen_run::Verdict`], never `Allowed`).
-    Verdict(crate::screen_run::Verdict),
+    /// A refusal ([`crate::screen_run::Verdict`], never `Allowed`), and the
+    /// listening generation the desktop named with it (voice checks).
+    Verdict(crate::screen_run::Verdict, Option<u64>),
     /// Allowed; the listening generation the desktop named (voice checks).
     Listening(Option<u64>),
     NotListening,
@@ -540,6 +541,7 @@ fn screen_run_holds(session: &Session, run: &str, root: &str, permission: crate:
         ede_protocol::Error::Unsupported(_) => "update Exponential Desktop".to_string(),
         err => format!("eDE ({}): {err}", session.socket.display()),
     })?;
+    let listening = holds.listening;
     Ok(Held::Verdict(match holds.reason {
         // Both must say yes: a reply that contradicts itself is a no.
         HoldReason::Allowed if holds.allowed => return Ok(Held::Listening(holds.listening)),
@@ -554,7 +556,7 @@ fn screen_run_holds(session: &Session, run: &str, root: &str, permission: crate:
         // are answers it cannot give, never a yes.
         HoldReason::BadRoot => return Err("their desktop knows this session under another conversation".to_string()),
         HoldReason::Unstated => return Err("their desktop was not told this computer's Work screen setting".to_string()),
-    }))
+    }, listening))
 }
 
 /// #EXP-2818 (Voice listening): what this process, the app that HEARS the

@@ -96,8 +96,10 @@ pub enum Verdict {
 /// the hearer learns of them at its next check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Heard {
-    /// The permission does not hold: why (never [`Verdict::Allowed`]).
-    Refused(Verdict),
+    /// The permission does not hold: why (never [`Verdict::Allowed`]), and
+    /// the listening generation the desktop named all the same (`None` =
+    /// it named none, or nobody listens).
+    Refused(Verdict, Option<u64>),
     /// It holds, and a hearing app said it listens no more.
     NotListening,
     /// It holds and nobody stopped listening: the generation now.
@@ -694,7 +696,7 @@ pub(crate) mod tests {
             Ok(match self.permits(session, root, Permission::VoiceScreenRead)? {
                 Verdict::Allowed if self.unsaid.load(std::sync::atomic::Ordering::SeqCst) => Heard::Unsaid,
                 Verdict::Allowed => self.listening.lock().unwrap().map_or(Heard::NotListening, Heard::Listening),
-                refused => Heard::Refused(refused),
+                refused => Heard::Refused(refused, if self.unsaid.load(std::sync::atomic::Ordering::SeqCst) { None } else { *self.listening.lock().unwrap() }),
             })
         }
 

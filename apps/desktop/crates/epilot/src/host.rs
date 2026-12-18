@@ -712,7 +712,8 @@ struct ScreenRun {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ear {
     /// The permission did not hold when the turn was classified: no
-    /// generation yet; the first check that allows names it.
+    /// generation yet (the desktop named none with its refusal, or could
+    /// not be asked); the first check that allows names it.
     Unset,
     /// The generation at the turn's first check: any other one, or "not
     /// listening", ends the turn's use of the screen for good.
@@ -1141,7 +1142,11 @@ impl Hosts {
         let ear = match self.confirm().hears(session_id, &root) {
             Ok(screen_run::Heard::Listening(generation)) => Ear::Since(generation),
             Ok(screen_run::Heard::NotListening | screen_run::Heard::Unsaid) => Ear::Over,
-            Ok(screen_run::Heard::Refused(_)) | Err(_) => Ear::Unset,
+            // The permission does not hold now; it may be given while the
+            // turn runs. The generation the refusal names is the turn's all
+            // the same, so a Mute and unmute before that is not missed.
+            Ok(screen_run::Heard::Refused(_, Some(generation))) => Ear::Since(generation),
+            Ok(screen_run::Heard::Refused(_, None)) | Err(_) => Ear::Unset,
         };
         self.heard.lock().unwrap().entry(session_id.to_string()).or_insert(ear);
     }
@@ -1177,7 +1182,7 @@ impl Hosts {
                 }
             },
             Ok(screen_run::Heard::NotListening | screen_run::Heard::Unsaid) => over(),
-            Ok(screen_run::Heard::Refused(verdict)) => Answer::Voice(verdict),
+            Ok(screen_run::Heard::Refused(verdict, _)) => Answer::Voice(verdict),
             Err(why) => Answer::Unavailable(why),
         }
     }
@@ -2789,7 +2794,7 @@ mod tests {
         use std::sync::atomic::Ordering;
         let fixture: serde_json::Value = serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/screen-memory.json")).unwrap();
         let cases = fixture["voiceListening"]["cases"].as_array().unwrap();
-        assert!(cases.len() >= 11);
+        assert!(cases.len() >= 14);
         for (n, case) in cases.iter().enumerate() {
             let session = format!("listen-case-{n}");
             let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(Vec::new()));
@@ -2800,7 +2805,15 @@ mod tests {
                 match said.as_str() {
                     Some("notListening") => *fake.listening.lock().unwrap() = None,
                     Some("unsaid") => fake.unsaid.store(true, Ordering::SeqCst),
-                    Some("refused") => fake.permit(Permission::VoiceScreenRead, Verdict::NotAllowed),
+                    // Refused, and the desktop names no generation with it.
+                    Some("refused") => {
+                        fake.permit(Permission::VoiceScreenRead, Verdict::NotAllowed);
+                        fake.unsaid.store(true, Ordering::SeqCst);
+                    }
+                    _ if said.get("refused").is_some() => {
+                        fake.permit(Permission::VoiceScreenRead, Verdict::NotAllowed);
+                        *fake.listening.lock().unwrap() = Some(said["refused"].as_u64().unwrap());
+                    }
                     _ => *fake.listening.lock().unwrap() = Some(said["listening"].as_u64().unwrap()),
                 }
             };
