@@ -3,6 +3,8 @@
 # so when there is none (`bun run test:lanes`). Fake CLIs only: nothing here
 # sweeps a real target.
 set -u
+# The shared-target guard (target-guard.test.sh) stays off the machine's real target.
+export LANE_TARGET_GUARD=0
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(mktemp -d "${TMPDIR:-/tmp}/exp-lane-sweep-test.XXXXXX")
 trap 'rm -rf "$root"' EXIT

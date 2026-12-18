@@ -373,6 +373,11 @@ impl Ede {
             let main = space.desk.seat.clone();
             clear_data_device_selection(&self.display_handle, &main);
         }
+        // #EDE-365: and its primary selection.
+        if matches!(smithay::wayland::selection::primary_selection::current_primary_selection_userdata(&space.desk.seat).as_deref(), Some(crate::clipboard::Selection::X11)) {
+            let main = space.desk.seat.clone();
+            smithay::wayland::selection::primary_selection::clear_primary_selection(&self.display_handle, &main);
+        }
         // The client first: nothing it buffered reaches a handler of a
         // window manager that is gone.
         self.loop_handle.remove(x11.token);

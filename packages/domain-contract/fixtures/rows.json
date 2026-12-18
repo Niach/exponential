@@ -543,6 +543,7 @@
         "card": {"type": "jsonb", "nullable": true},
         "attachment_ids": {"type": "uuid[]", "nullable": true},
         "issue_brief": {"type": "text", "nullable": true},
+        "via": {"type": "text", "nullable": true},
         "answered_at": {"type": "timestamp with time zone", "nullable": true},
         "consumed_at": {"type": "timestamp with time zone", "nullable": true},
         "delivered_at": {"type": "timestamp with time zone", "nullable": true},
