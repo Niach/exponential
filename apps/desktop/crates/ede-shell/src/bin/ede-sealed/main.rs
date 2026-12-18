@@ -858,7 +858,7 @@ fn screen_run() {
     let session = ede_secrets::policy::shown_text_up_to(&question.session, 8).0;
     // #EXP-2818: a question that also covers screen memory says so, in
     // the protocol's fixed words.
-    ask_press(SCREEN_RUN, socket, screen_run::TITLE.to_string(), screen_run::body_for(&summary, &session, question.memory), warning);
+    ask_press(SCREEN_RUN, socket, screen_run::TITLE.to_string(), screen_run::body_for(&summary, &session, question.space, question.memory), warning);
 }
 
 /// A press prompt of `doc` (consent's layout): its answer on `socket`, the

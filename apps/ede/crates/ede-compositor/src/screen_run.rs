@@ -244,7 +244,7 @@ impl Ede {
             self.screen_run_close_prompt();
             return answer(screen_run::Answer::no("unavailable"));
         }
-        let question = screen_run::Question { summary, session: screen_run::short(session.as_str()), memory };
+        let question = screen_run::Question { memory, ..self.screen_run_question(&session, summary) };
         tracing::info!(session = %session, "the screen-use question asks the person");
         self.screen_run.open = Some(Pending { conn, call, asker, session, run, memory, since: now, ended: None });
         let request = serde_json::to_vec(&question).unwrap_or_default();
@@ -409,6 +409,16 @@ impl Ede {
         for session in sessions {
             self.end_screen_run(&session, "the asking connection ended");
         }
+    }
+
+    /// What the sealed prompt is handed for `session`'s question: the
+    /// label, the short id, and whether the session has an agent space
+    /// (a computer-use tray row with Stop), so the prompt names only the
+    /// ways back that work for this run. #EXP-2818: the caller adds
+    /// `memory`.
+    pub fn screen_run_question(&self, session: &SessionId, summary: String) -> screen_run::Question {
+        let space = self.spaces.iter().any(|s| &s.owner == session);
+        screen_run::Question { summary, session: screen_run::short(session.as_str()), memory: false, space }
     }
 
     /// The person's Escape during a hold: the sessions of the connections
