@@ -593,7 +593,10 @@ pub fn environment_values(env: &BTreeMap<String, String>, session: &Session) -> 
         for dir in value.split(':').filter(|d| !d.is_empty()) {
             let path = Path::new(dir);
             let plain = path.is_absolute() && path.components().all(|c| !matches!(c, std::path::Component::ParentDir | std::path::Component::CurDir));
-            let system = ["/usr", "/etc", "/var/lib", "/opt"].iter().any(|root| path.starts_with(root));
+            // The reader on #489: a system directory by its prefix and by
+            // its owner, root, writable by nobody else (the nearest one
+            // that exists, at the examination).
+            let system = ["/usr", "/etc", "/var/lib", "/opt"].iter().any(|root| path.starts_with(root)) && root_owned(path);
             let persons = session.home.as_ref().is_some_and(|home| path.starts_with(Path::new(home).join(own)));
             if !(plain && (system || persons)) {
                 return Err(format!("its {name} names {dir}, neither a system directory nor the person's own"));
@@ -601,6 +604,13 @@ pub fn environment_values(env: &BTreeMap<String, String>, session: &Session) -> 
         }
     }
     Ok(())
+}
+
+/// Whether `path`, or the nearest of its parents that exists, is root's
+/// and writable by nobody else (group and others).
+fn root_owned(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    path.ancestors().find_map(|p| std::fs::metadata(p).ok()).is_some_and(|m| m.uid() == 0 && m.mode() & 0o022 == 0)
 }
 
 /// The person's home (the password database).
@@ -625,6 +635,16 @@ pub fn needed(bytes: &[u8]) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The reader on #489: a system directory of XDG_DATA_DIRS or
+    /// XDG_CONFIG_DIRS counts by its owner too (the nearest that exists).
+    #[test]
+    fn a_system_directory_is_roots_and_writable_by_nobody_else() {
+        assert!(root_owned(Path::new("/usr/share")));
+        assert!(root_owned(Path::new("/var/lib/exponential-desktop-e489-not-there/share")), "the nearest that exists: /var/lib");
+        let mine = tempfile::tempdir().unwrap();
+        assert!(!root_owned(&mine.path().join("share")), "the person's own directory");
+    }
 
     fn unit_running(exe: &Path, pid: u32, args: &[&str]) -> Unit {
         let path = exe.to_string_lossy().into_owned();
