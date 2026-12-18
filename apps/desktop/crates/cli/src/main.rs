@@ -247,8 +247,10 @@ fn main() -> ExitCode {
 
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     // #EXP-2807: `arcd` is this binary under another name.
-    if commands::arc::invoked_as_arcd() {
-        args = commands::arc::as_arcd(args);
+    // Windows' `arcd.cmd` (#EXP-2808, install.ps1) says so with `__arcd`.
+    let arcd_cmd = args.first().is_some_and(|arg| arg == "__arcd");
+    if arcd_cmd || commands::arc::invoked_as_arcd() {
+        args = commands::arc::as_arcd(args.split_off(usize::from(arcd_cmd)));
     }
     let command = args.first().map(String::as_str).unwrap_or("");
     let rest = &args[1.min(args.len())..];
@@ -302,6 +304,7 @@ fn main() -> ExitCode {
         "mcp" => commands::mcp::run(rest),
         "members" => commands::members::run(rest),
         "repo" => commands::repo::run(rest),
+        "__tray" => commands::tray::run(rest),
         "__space-daemon" => space::daemon(),
         "__space-save" => space::save(),
         "motion" => commands::motion::run(rest),

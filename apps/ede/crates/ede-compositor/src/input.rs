@@ -92,20 +92,7 @@ impl Ede {
         }
         match event {
             InputEvent::Keyboard { event, .. } => self.keyboard_key(event.key_code(), event.state(), event.time().millis()),
-            InputEvent::PointerMotion { event, .. } => {
-                let pos = self.desk.seat.get_pointer().unwrap().current_location() + event.delta();
-                if !self.person_pointer_motion_to(pos, event.time().millis()) || self.space_view_routed() {
-                    return;
-                }
-                let pointer = self.desk.seat.get_pointer().unwrap();
-                let under = self.surface_under(pointer.current_location());
-                pointer.relative_motion(
-                    self,
-                    under,
-                    &RelativeMotionEvent { delta: event.delta(), delta_unaccel: event.delta_unaccel(), time: event.time() },
-                );
-                pointer.frame(self);
-            }
+            InputEvent::PointerMotion { event, .. } => self.person_pointer_relative(event.delta(), event.delta_unaccel(), event.time()),
             InputEvent::PointerMotionAbsolute { event, .. } => {
                 // #EDE-318/317: onto the primary output, the device's
                 // corner turned as the output is.
@@ -148,6 +135,21 @@ impl Ede {
             }
             _ => {}
         }
+    }
+
+    /// The person's mouse moved by `delta` (`delta_unaccel` before pointer
+    /// acceleration): the cursor follows unless held (#EDE-366,
+    /// [`crate::pointer_keep`]), and the surface under it hears the
+    /// relative motion either way (a locked game reads only that).
+    pub fn person_pointer_relative(&mut self, delta: Point<f64, Logical>, delta_unaccel: Point<f64, Logical>, time: smithay::backend::input::InputTime) {
+        let pos = self.desk.seat.get_pointer().unwrap().current_location() + delta;
+        if !self.person_pointer_motion_to(pos, time.millis()) || self.space_view_routed() {
+            return;
+        }
+        let pointer = self.desk.seat.get_pointer().unwrap();
+        let under = self.surface_under(pointer.current_location());
+        pointer.relative_motion(self, under, &RelativeMotionEvent { delta, delta_unaccel, time });
+        pointer.frame(self);
     }
 
     /// Moves the pointer to `pos` (clamped onto the outputs) and updates focus.
@@ -285,9 +287,18 @@ impl Ede {
         // keyboard records it (review: a `wl_keyboard` bound later is told
         // the keys held).
         if self.arm_keeps(DeskId::PERSON, keycode.raw(), &keyboard.modifier_state(), state == KeyState::Pressed) {
+            // #EDE-366: the kept chord lets go of the pointer too.
+            if state == KeyState::Pressed {
+                self.pointer_keep_release();
+            }
             return;
         }
+        let mut chord = false;
         let action = keyboard.input::<Action, _>(self, keycode, state, serial, smithay::backend::input::InputTime::from_millis(time), |ede, mods, handle| {
+            // #EDE-366 / #EDE-316: Ctrl+Alt+Delete lets go of the pointer,
+            // whatever holds the keys (PR C keeps it from the app above).
+            let sym = handle.modified_sym().raw();
+            chord = state == KeyState::Pressed && mods.ctrl && mods.alt && (sym == keysyms::KEY_Delete || sym == keysyms::KEY_KP_Delete);
             let decided = (|| {
                 if !bindings {
                     return FilterResult::Forward;
@@ -348,6 +359,9 @@ impl Ede {
             }
             decided
         });
+        if chord {
+            self.pointer_keep_release();
+        }
         // The lock always wins: the keys' way into a space ends with it.
         if locked {
             self.space_keyed_end();
@@ -363,7 +377,14 @@ impl Ede {
         if let Some(action) = action {
             self.run(action);
         }
-        if let Some(hotkey) = self.hotkeys.fired.take() {
+        let hotkey = self.hotkeys.fired.take();
+        // #EDE-366: the keys out of a game let go of the pointer: the
+        // switcher (Alt+Tab, Alt+`) and the menu (Super); the chord above.
+        use crate::hotkeys::Hotkey as H;
+        if matches!(hotkey, Some(H::SwitcherNext | H::SwitcherPrev | H::SwitcherNextApp | H::SwitcherPrevApp | H::MenuToggle)) {
+            self.pointer_keep_release();
+        }
+        if let Some(hotkey) = hotkey {
             self.hotkey(hotkey);
         }
     }

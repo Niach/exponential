@@ -12,6 +12,8 @@ use enet_core::{NetConfig, Node, RelayChoice};
 use runner_core::backends::{Entry, Kind, Worker, EXIT_OK, EXIT_RESTART};
 use serde_json::{json, Value};
 
+use device_registry::Answer;
+
 use crate::pair::{pair, qr, Progress};
 use crate::session::hex;
 use crate::store::Store;
@@ -170,6 +172,27 @@ impl Settings {
 /// Pairs a new runner identity under `data_dir`; prints the QR code and the
 /// pairing code to stderr. Returns the entry's config.
 pub fn add(data_dir: &Path, a: &AddArgs) -> Result<Value, String> {
+    let (config, _) = pair_new(data_dir, a, std::future::pending(), |progress| match progress {
+        Progress::Waiting(w) => {
+            eprintln!("{}", qr(&w.link));
+            eprintln!("Connect this computer in the ARC app: scan the code above, or paste this one.\n");
+            eprintln!("  {}\n", w.ticket);
+            eprintln!("Waiting for the phone…");
+        }
+        Progress::Scanned { phone } => eprintln!("{phone} scanned the code."),
+        Progress::Compare { code, same } => {
+            std::thread::spawn(move || same.send(ask_same(&code)));
+        }
+    })?;
+    let of = |key: &str| config[key].as_str().unwrap_or_default().to_string();
+    eprintln!("Paired with the user {}… as `{}`.", &of("user")[..8], of("name"));
+    Ok(config)
+}
+
+/// Pairs a new runner identity under `data_dir` and keeps who should answer
+/// ([`crate::answers`]). `on_progress` hears what the screen must show;
+/// `stop` ends the wait. Returns the entry's config and the phone's answer.
+pub fn pair_new(data_dir: &Path, a: &AddArgs, stop: impl std::future::Future<Output = ()>, on_progress: impl FnMut(Progress)) -> Result<(Value, Answer), String> {
     let mut seed = [0u8; 32];
     getrandom::fill(&mut seed).map_err(|e| e.to_string())?;
     let device = hex(&arc_proto::identity::ed25519_pk(&seed));
@@ -189,41 +212,26 @@ pub fn add(data_dir: &Path, a: &AddArgs) -> Result<Value, String> {
         if !a.local {
             let _ = node.online(Duration::from_secs(10)).await;
         }
-        let paired = pair(node.clone(), seed, &a.name, a.timeout, |progress| {
-            match progress {
-                Progress::Waiting(w) => {
-                    eprintln!("{}", qr(&w.link));
-                    eprintln!("Connect this computer in the ARC app: scan the code above, or paste this one.\n");
-                    eprintln!("  {}\n", w.ticket);
-                    eprintln!("Waiting for the phone…");
-                }
-                Progress::Scanned { phone } => eprintln!("{phone} scanned the code."),
-                Progress::Compare { code, same } => {
-                    std::thread::spawn(move || same.send(ask_same(&code)));
-                }
-            }
-        })
-        .await;
+        let paired = tokio::select! {
+            paired = pair(node.clone(), seed, &a.name, a.timeout, on_progress) => paired.map_err(|e| e.to_string()),
+            () = stop => Err("stopped".into()),
+        };
         let _ = node.shutdown().await;
-        paired.map(|p| p.paired).map_err(|e| e.to_string())
+        paired
     });
-    let paired = match result {
+    let saved = result.and_then(|p| {
+        store.save_paired(&p.paired).map_err(|e| format!("save the pairing: {e}"))?;
+        crate::answers::from_pairing(&store, p.answer.byte()).map_err(|e| format!("save who answers: {e}"))?;
+        Ok((p.paired, p.answer))
+    });
+    let (paired, answer) = match saved {
         Ok(p) => p,
         Err(e) => {
             let _ = store.remove();
             return Err(e);
         }
     };
-    store
-        .save_paired(&paired)
-        .map_err(|e| format!("save the pairing: {e}"))?;
-    eprintln!(
-        "Paired with the user {}… as `{}` (caps: {}).",
-        &hex(&paired.cert.user.0)[..8],
-        paired.cert.name,
-        paired.cert.caps.names().join(", ")
-    );
-    Ok(json!({
+    let config = json!({
         "device": device,
         "user": hex(&paired.cert.user.0),
         "name": paired.cert.name,
@@ -232,7 +240,8 @@ pub fn add(data_dir: &Path, a: &AddArgs) -> Result<Value, String> {
         "language": a.language,
         "speech": a.speech,
         "local": a.local,
-    }))
+    });
+    Ok((config, answer))
 }
 
 /// Asks at the terminal whether the phone shows `code` too (stdin may be a
