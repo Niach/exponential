@@ -59,6 +59,9 @@ pub struct Ede {
     pub output_manager_state: OutputManagerState,
     pub seat_state: SeatState<Ede>,
     pub data_device_state: DataDeviceState,
+    /// #EDE-365: the primary selection (select to copy, middle-click to
+    /// paste), per seat like CLIPBOARD: each desk has its own.
+    pub primary_selection_state: smithay::wayland::selection::primary_selection::PrimarySelectionState,
     /// The person's desk: seat, windows, clipboard, cursor ([`crate::desk`]).
     pub desk: crate::desk::Desk,
     /// The agent spaces: each a desk of its own beside the person's
@@ -189,6 +192,12 @@ pub struct Ede {
     /// #EDE-316: the secret prompt the compositor runs for the secrets
     /// service ([`crate::secret`]).
     pub secret: crate::secret::SecretPrompts,
+    /// #EDE-323: the virtual input devices and what reaches a sealed prompt
+    /// from them.
+    pub virtual_input: crate::virtual_input::VirtualInput,
+    /// #EDE-322: the consent and share prompts the compositor runs
+    /// ([`crate::prompts`]).
+    pub prompts: crate::prompts::Prompts,
     /// ext-image-copy-capture + wlr-screencopy for the person's own
     /// unsandboxed tools ([`crate::screencopy`]).
     pub screencopy: crate::screencopy::Screencopy,
@@ -248,6 +257,7 @@ impl Ede {
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         let data_device_state = DataDeviceState::new::<Self>(&dh);
+        let primary_selection_state = smithay::wayland::selection::primary_selection::PrimarySelectionState::new::<Self>(&dh);
         let mut seat_state = SeatState::new();
 
         // #EDE-125: the person's seat is announced to the person's clients only.
@@ -284,7 +294,10 @@ impl Ede {
         crate::popup_namespace::create_global(&dh);
         let idle_notifier = smithay::wayland::idle_notify::IdleNotifierState::new(&dh, loop_handle.clone());
         crate::idle::start_timer(&loop_handle);
-        let helpers = crate::helpers::Helpers::new(config.session.helpers() == crate::config::Helpers::Compositor);
+        let mut helpers = crate::helpers::Helpers::new(config.session.helpers() == crate::config::Helpers::Compositor);
+        // #EDE-322: root's `helpers = "units"` still gets the polkit agent
+        // from the compositor (its prompt is sealed only so).
+        helpers.polkit_alone = config.session.helpers == Some(crate::config::Helpers::Units);
 
         Self {
             start_time: Instant::now(),
@@ -302,6 +315,7 @@ impl Ede {
             output_manager_state,
             seat_state,
             data_device_state,
+            primary_selection_state,
             desk: crate::desk::Desk {
                 id: crate::desk::DeskId::PERSON,
                 seat,
@@ -376,6 +390,8 @@ impl Ede {
             helpers,
             services: Default::default(),
             secret: Default::default(),
+            virtual_input: Default::default(),
+            prompts: Default::default(),
             screencopy: crate::screencopy::Screencopy::new(&dh),
             screen_pick: None,
         }

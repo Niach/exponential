@@ -281,6 +281,8 @@ pub struct Hub {
     moved: Option<Moved>,
     /// Who answers the phones' `agent.*` (amendments 21).
     answers: Option<flume::Sender<crate::answers::Ask>>,
+    /// When the agent last answered a turn (unix s), for [`crate::here`].
+    answered: Option<u64>,
     /// Who runs the phones' `apps.*` and the shown app (amendments 23).
     apps: Option<flume::Sender<crate::apps::Ask>>,
     /// The ARCs an app shows on: their taps, orange and blue keys go to it.
@@ -316,6 +318,7 @@ impl Hub {
             taps: VecDeque::new(),
             tap_running: None,
             voice_waiting: None,
+            answered: None,
             moved: None,
             answers: None,
             apps: None,
@@ -423,6 +426,15 @@ impl Hub {
             || self.voice_waiting.is_some()
             || self.wizard.is_some()
             || self.sample.is_some()
+    }
+
+    /// Who is here, for this computer's own screens.
+    pub fn here(&self) -> crate::here::Here {
+        let sealed = self.arcs.iter().filter(|(_, c)| c.session.is_sealed());
+        crate::here::Here {
+            arcs: sealed.map(|(arc, c)| (crate::session::hex(arc), c.via.clone())).collect(),
+            answered: self.answered,
+        }
     }
 
     /// The ARCs with a sealed session now.
@@ -1525,6 +1537,11 @@ impl Hub {
                     );
                 }
             }
+            AgentEvent::Show(surface) => {
+                if let Err(e) = self.on_show(Some(surface)) {
+                    log::warn!("arc: the answer's screen was not shown: {e}");
+                }
+            }
             AgentEvent::Reply { turn: TAP_TURN, text } => self.on_tap_answer(&text),
             AgentEvent::Failed {
                 turn: TAP_TURN,
@@ -1539,6 +1556,7 @@ impl Hub {
                 }
             }
             AgentEvent::Reply { turn, text } => {
+                self.answered = Some(crate::here::unix_now());
                 log::debug!(
                     "arc: turn {turn}: agent replied ({}); current turn {:?}",
                     preview(&text),

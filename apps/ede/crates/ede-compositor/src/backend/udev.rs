@@ -241,21 +241,46 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
     }
     event_loop.handle().insert_source(LibinputInputBackend::new(libinput.clone()), move |event, _, state| {
         match &event {
-            // #EDE-316: which devices are virtual (uinput: any process of
-            // the person's that may open /dev/uinput makes one).
+            // #EDE-316, #EDE-323: which devices are virtual (uinput: any
+            // process of the person's that may open /dev/uinput makes one).
             InputEvent::DeviceAdded { device } => {
                 if crate::secret::virtual_sysname(device.sysname()) {
-                    tracing::info!(device = %device.name(), sysname = device.sysname(), "a virtual input device");
-                    state.secret.virtual_devices.insert(device.sysname().to_string());
+                    let name = device.name();
+                    let listed = state.ipc.consent.policy().input.virtual_devices.iter().any(|n| *n == name);
+                    let person_can_make = crate::virtual_input::person_can_make_devices();
+                    state.virtual_input.added(device.sysname(), &name, listed, person_can_make);
+                } else {
+                    // Review K4: a device on a bus the person's user can write.
+                    use smithay::reexports::input::DeviceCapability;
+                    let devnode = format!("/dev/input/{}", device.sysname());
+                    if crate::virtual_input::person_can_write(std::path::Path::new(&devnode)) {
+                        use crate::virtual_input::Controllable;
+                        let mut kinds = Vec::new();
+                        if device.has_capability(DeviceCapability::Keyboard) {
+                            kinds.push(Controllable::Keyboard);
+                        }
+                        if device.has_capability(DeviceCapability::Pointer) {
+                            kinds.push(Controllable::Mouse);
+                        }
+                        let as_virtual = state.ipc.consent.policy().input.writable_devices_as_virtual;
+                        let name = device.name();
+                        // Re-check K4: a press prompt up decided its
+                        // warning without this one: it ends.
+                        if state.virtual_input.added_writable(device.sysname(), &name, &devnode, &kinds, as_virtual) && state.sealed_prompt_kind() == Some(crate::virtual_input::Prompt::Press) {
+                            state.close_press_prompts_for_device();
+                        }
+                    }
                 }
             }
             InputEvent::DeviceRemoved { device } => {
-                state.secret.virtual_devices.remove(device.sysname());
+                state.virtual_input.removed(device.sysname());
             }
-            // #EDE-316: while a secret prompt is up, a virtual device's
-            // events reach nothing: only the person's own hardware answers it.
-            _ if event_sysname(&event).is_some_and(|sysname| state.refuse_virtual_input(&sysname)) => {
-                tracing::debug!("an event of a virtual input device was dropped: a secret prompt is up");
+            // #EDE-323: while a sealed prompt is up, a virtual device's
+            // events reach it only as far as the prompt takes them
+            // (`crate::virtual_input`): keys for a typed secret, nothing
+            // for a press; the release of what was down before passes.
+            _ if !virtual_admits(state, &event) => {
+                tracing::debug!("an event of a virtual input device was dropped: a sealed prompt is up");
             }
             _ => state.process_input_event(event),
         }
@@ -1169,6 +1194,23 @@ mod tests {
     }
 }
 
+/// #EDE-323: whether `event` reaches the desk ([`crate::virtual_input`]).
+fn virtual_admits(state: &mut Ede, event: &InputEvent<LibinputInputBackend>) -> bool {
+    use crate::virtual_input::Class;
+    use smithay::backend::input::{ButtonState, KeyState, KeyboardKeyEvent, PointerButtonEvent};
+    if state.virtual_input.devices.is_empty() {
+        return true;
+    }
+    let Some(sysname) = event_sysname(event) else { return true };
+    let class = match event {
+        InputEvent::Keyboard { event } => Class::Key { code: event.key_code().raw(), pressed: event.state() == KeyState::Pressed },
+        InputEvent::PointerButton { event } => Class::Button { code: event.button_code(), pressed: event.state() == ButtonState::Pressed },
+        _ => Class::Other,
+    };
+    let prompt = state.sealed_prompt_kind();
+    state.virtual_input.admits(&sysname, prompt, class)
+}
+
 /// #EDE-316: the libinput device an input event came from, by sysname.
 fn event_sysname(event: &InputEvent<LibinputInputBackend>) -> Option<String> {
     use smithay::backend::input::Event;
@@ -1185,6 +1227,17 @@ fn event_sysname(event: &InputEvent<LibinputInputBackend>) -> Option<String> {
         InputEvent::TabletToolTip { event } => event.device(),
         InputEvent::TabletToolButton { event } => event.device(),
         InputEvent::TabletToolProximity { event } => event.device(),
+        InputEvent::TouchCancel { event } => event.device(),
+        InputEvent::TouchFrame { event } => event.device(),
+        InputEvent::GestureSwipeBegin { event } => event.device(),
+        InputEvent::GestureSwipeUpdate { event } => event.device(),
+        InputEvent::GestureSwipeEnd { event } => event.device(),
+        InputEvent::GesturePinchBegin { event } => event.device(),
+        InputEvent::GesturePinchUpdate { event } => event.device(),
+        InputEvent::GesturePinchEnd { event } => event.device(),
+        InputEvent::GestureHoldBegin { event } => event.device(),
+        InputEvent::GestureHoldEnd { event } => event.device(),
+        InputEvent::SwitchToggle { event } => event.device(),
         _ => return None,
     };
     Some(device.sysname().to_string())

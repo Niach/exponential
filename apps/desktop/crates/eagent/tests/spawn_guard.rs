@@ -24,15 +24,15 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ("coding/src/computer_switch.rs", 1, "/usr/bin/osascript: the app's own administrator prompt for the held Computer use switch (keeps the app's identity)"),
     ("coding/src/codemode_local.rs", 1, "Linux sandboxed shell; spawned through emcp's spawn policy"),
     ("crash-monitor/src/lib.rs", 1, "this binary as the crash monitor (keeps the app's identity)"),
-    ("eagent/src/disclaim.rs", 1, "the trampoline itself"),
-    ("eagent/src/process.rs", 1, "the wrapper itself"),
     ("eagent/src/spawn.rs", 2, "login PATH probe and npm prefix, both `disclaim::prepare`d"),
     ("ecode/src/compose.rs", 1, "ecode::spawn_policy"),
     ("ecode/src/git.rs", 2, "ecode::spawn_policy"),
     ("ecode/src/runner.rs", 3, "ecode::spawn_policy (bash probe; steps at their spawn)"),
+    ("disclaim/src/command.rs", 1, "the wrapper itself"),
+    ("disclaim/src/lib.rs", 1, "the trampoline itself"),
     ("ede-shell/src/bin/ede-sealed/polkit.rs", 1, "eDE, Linux only"),
     ("ede-shell/src/connect.rs", 3, "eDE, Linux only"),
-    ("ede-shell/src/engine/shell_edit.rs", 2, "eDE, Linux only"),
+    ("ede-shell/src/engine/shell_edit.rs", 1, "eDE, Linux only"),
     ("ede-shell/src/screenshot.rs", 4, "eDE, Linux only"),
     ("ede-shell/src/settings_pages.rs", 2, "eDE, Linux only"),
     ("ede-shell/src/system.rs", 4, "eDE, Linux only"),
@@ -57,10 +57,11 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ("eui-gpui/src/audio.rs", 1, "Linux audio tools by absolute system path"),
     ("genui-local/src/server.rs", 1, "genui_local::spawn_policy"),
     ("member-space/src/lib.rs", 2, "Linux member spaces"),
-    ("runner-core/src/host.rs", 1, "Windows only (tasklist)"),
+    ("runner-service/src/main.rs", 1, "Windows only: `exponential.exe` beside this program, in the per-user install folder only this person (and what runs as them) can write"),
+    ("runner-service/src/win.rs", 1, "Windows only: `exponential-service.exe` beside the CLI, the same per-user install folder"),
     ("runner/src/actions_runner.rs", 2, "`disclaim::prepare`d (config.sh, run.sh)"),
     ("runner/src/machine.rs", 1, "this binary as a backend's worker"),
-    ("runner/src/self_update.rs", 1, "this binary re-execs itself"),
+    ("runner/src/self_update.rs", 2, "this binary re-execs itself after its own update (Unix exec, Windows spawn of its own path, in the per-user install folder)"),
     ("runner/src/session_env.rs", 1, "Linux only (systemd)"),
     ("ui/src/lag_bench.rs", 1, "a bench, not shipped behaviour"),
     ("ui/src/package_update.rs", 1, "Linux only (package managers)"),
@@ -161,15 +162,20 @@ fn every_plain_spawn_is_listed_with_its_reason() {
     assert!(problems.is_empty(), "#EXP-2820 spawn guard:\n{}", problems.join("\n"));
 }
 
-/// Both hosts install the trampoline, the stranger-mode refusal and the
+/// Every host installs the trampoline, the stranger-mode refusal and the
 /// spawn policies FIRST.
 #[test]
-fn both_hosts_install_the_spawn_policy_first() {
+fn every_host_installs_the_spawn_policy_first() {
     let root = crates_dir();
-    for (file, entry) in [("app/src/lib.rs", "pub fn run(mode: Mode) {"), ("cli/src/main.rs", "fn main() -> ExitCode {")] {
+    for (file, entry, statement) in [
+        ("app/src/lib.rs", "pub fn run(mode: Mode) {", "coding::disclaim_agent_spawns();"),
+        ("cli/src/main.rs", "fn main() -> ExitCode {", "coding::disclaim_agent_spawns();"),
+        // ARC.app starts only its runner: the trampoline is all it needs.
+        ("arc-tray/src/main.rs", "fn main() {", "disclaim::run_trampoline_if_asked();"),
+    ] {
         let source = std::fs::read_to_string(root.join(file)).unwrap();
         let body = &source[source.find(entry).unwrap_or_else(|| panic!("{file}: {entry}")) + entry.len()..];
         let first = body.lines().map(str::trim).find(|line| !line.is_empty() && !line.starts_with("//")).unwrap_or("");
-        assert_eq!(first, "coding::disclaim_agent_spawns();", "{file}: the first statement");
+        assert_eq!(first, statement, "{file}: the first statement");
     }
 }

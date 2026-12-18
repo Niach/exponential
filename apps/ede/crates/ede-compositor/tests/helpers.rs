@@ -175,13 +175,13 @@ fn the_lock_unlocks_over_its_channel_and_no_second_connection_of_its_process_doe
     let h = harness();
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("report");
-    let mut env = base_env();
-    env.push((ROLE.into(), "lock".into()));
-    env.push((OUT.into(), out.clone().into()));
+    // #EDE-322: a lock client gets only the sealed allow list from the
+    // compositor's environment: its role comes in its argv.
+    let argv: Vec<String> = ["/usr/bin/env".to_string(), format!("{ROLE}=lock"), format!("{OUT}={}", out.display())].into_iter().chain(role_argv("role_lock")).collect();
     h.with(move |ede| {
         ede.helpers.on = true;
-        ede.helpers.base_env = Some(env);
-        ede.begin_sealed_lock_with(role_argv("role_lock"));
+        ede.helpers.base_env = Some(base_env());
+        ede.begin_sealed_lock_with(argv);
     });
     assert!(h.with(|ede| ede.is_locked()));
     let (token, conn) = lock_state(&h, |s| (s.token.clone(), s.conn));
@@ -219,7 +219,11 @@ fn a_lock_whose_client_cannot_start_on_its_channel_stays_locked_until_one_does()
     let token = lock_state(&h, |s| s.token.clone());
     assert!(h.ipc_with(token).is_err(), "a lock with no client holds no grant to take");
 
-    lock_state(&h, |s| s.command = role_argv("role_lock"));
+    // #EDE-322: the lock gets an allow-listed environment: the role and
+    // its report go in argv (`env`).
+    let mut argv = vec!["/usr/bin/env".to_string(), format!("{ROLE}=lock"), format!("{OUT}={}", out.display())];
+    argv.extend(role_argv("role_lock"));
+    lock_state(&h, move |s| s.command = argv);
     // Started once it can (it may unlock at once: the lock is then gone).
     let deadline = Instant::now() + Duration::from_secs(5);
     while h.with(|ede| matches!(&ede.lock, LockState::Sealed(s) if s.child.is_none())) {

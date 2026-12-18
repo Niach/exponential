@@ -42,6 +42,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/queue.sh"
 . "$here/own-target.sh"
 . "$here/target-guard.sh"
+. "$here/session-env.sh"
 
 # #EXP-1844: who holds each lane, for how long, and who waits.
 lane_status() {
@@ -143,7 +144,8 @@ lane_end_job() {
 }
 ot_dir=
 tg_target=
-trap '[ -n "$ot_dir" ] && own_target_mark "$ot_dir" "$ot_top" "$owner" - 2>/dev/null; [ -n "$watchdog" ] && kill "$watchdog" 2>/dev/null; [ -n "$orphan_watch" ] && kill "$orphan_watch" 2>/dev/null; lane_end_job; [ -n "$tg_target" ] && target_guard_end "$tg_target"; lane_wait_end; session_manifest_remove lane "$$" 2>/dev/null; [ -n "$queue_cli" ] && "$queue_cli" lane release --job "$queue_job" >/dev/null 2>&1; release_lock "$dir" "$owner" 2>/dev/null' EXIT
+se_run=
+trap '[ -n "$ot_dir" ] && own_target_mark "$ot_dir" "$ot_top" "$owner" - 2>/dev/null; [ -n "$watchdog" ] && kill "$watchdog" 2>/dev/null; [ -n "$orphan_watch" ] && kill "$orphan_watch" 2>/dev/null; lane_end_job; [ -n "$tg_target" ] && target_guard_end "$tg_target"; lane_wait_end; [ -n "$se_run" ] && rm -rf "$se_run"; session_manifest_remove lane "$$" 2>/dev/null; [ -n "$queue_cli" ] && "$queue_cli" lane release --job "$queue_job" >/dev/null 2>&1; release_lock "$dir" "$owner" 2>/dev/null' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
@@ -343,6 +345,19 @@ if [ -z "$lane_mem_max" ]; then
   if [ "$(uname -s)" != Linux ]; then lane_mem_max=0
   elif [ "$lane" = light ]; then lane_mem_max=4G
   else lane_mem_max=16G; fi
+fi
+# 2026-12-18 (session-env.sh): every job starts without the person's display,
+# session bus, audio and eDE variables, with a private XDG_RUNTIME_DIR on
+# Linux; set here, inside the systemd-run below (it needs the bus itself).
+se_unset=
+for n in $(session_env_names | sort -u); do se_unset="$se_unset -u $n"; done
+se_run=$(session_env_runtime_dir) || { echo "lane.sh: no private XDG_RUNTIME_DIR for the job" >&2; exit 1; }
+if [ -n "$se_run" ]; then
+  # shellcheck disable=SC2086
+  set -- env $se_unset XDG_RUNTIME_DIR="$se_run" "$@"
+else
+  # shellcheck disable=SC2086
+  set -- env -u XDG_RUNTIME_DIR $se_unset "$@"
 fi
 if [ "$lane" != ios ] && [ "$lane_mem_max" != 0 ] && command -v systemd-run >/dev/null 2>&1 \
   && systemd-run --user --scope --quiet --collect true >/dev/null 2>&1; then

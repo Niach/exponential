@@ -75,6 +75,8 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::OpenServices { capabilities: vec![Capability::System] },
         Request::OpenSecretPrompt { kind: ede_protocol::secret::PromptKind::Approve },
         Request::TakeSecretRequest,
+        Request::OpenSealedPrompt { prompt: ede_protocol::prompt::SealedPrompt::Consent },
+        Request::TakeSealedRequest,
         Request::SecretFillTarget { space: 1 },
         Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] },
         Request::UnbindShortcuts { owner: "p".into() },
@@ -97,7 +99,7 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::PickRegion { mode: ede_protocol::PickMode::Area },
     ];
     let ops: std::collections::HashSet<std::mem::Discriminant<Request>> = all.iter().map(every).collect();
-    assert_eq!(ops.len(), 53, "one request per op at least");
+    assert_eq!(ops.len(), 55, "one request per op at least");
     all
 }
 
@@ -110,6 +112,8 @@ fn every(request: &Request) -> std::mem::Discriminant<Request> {
         Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } | Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } => {}
         Request::ClipboardText | Request::LaunchToken | Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } => {}
         Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::SpaceBusy | Request::SpaceAccessibility | Request::PickRegion { .. } => {}
+        Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => {}
+        Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => {}
     }
     std::mem::discriminant(request)

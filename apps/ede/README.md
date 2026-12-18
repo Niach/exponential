@@ -621,9 +621,78 @@ anything from this change.
 The surfaces a document on disk must never be: compiled into
 `exponential-sealed` (`apps/ede/sealed/*.json`, a second binary of the shell
 workspace, drawn with the same gpui + eui-gpui and tokens), each a
-full-screen overlay with the keyboard to itself. The compositor marks every
-layer surface of that executable as protected (black in captures, never
-driven, no input method), and trusts the lock client by the pid it spawned:
+full-screen overlay with the keyboard to itself. A surface is protected
+(black in captures, never driven, no input method) only when it comes from
+a Wayland connection the compositor made for a process it started itself
+(#EDE-322); which executable runs gives nothing, and a copy started by hand
+(or under `LD_PRELOAD`) shows nothing and exits 3; the lock client and the
+polkit agent ask the compositor first (`helper_hello`, answered only on
+the channel the compositor started them with, or for the lock started with
+its grant on stdin, on that grant from the lock client's own process) and
+draw nothing and exit 3 when it does not name them (review K3: a forged
+`WAYLAND_SOCKET`, `EDE_TOKEN_FD` or a self-minted grant's channel; the
+session stays locked and the compositor starts its own). While any of them
+is up the bindings path is refused, and the compositor's own key bindings
+(workspaces, Super+L, Alt+Tab, global shortcuts, a space's keys) run for
+no key of any keyboard: VT switching alone, as under the lock. A consent,
+a share chooser or a secret prompt open when the lock begins is closed,
+declined. A screen reader reads every one (AccessKit's
+tree on the session's accessibility bus: roles, labels, the focused field,
+never a password's text) but nothing on that bus acts on one: focus,
+press and set-value requests are dropped (`gpui-pre-linux`'s
+`refuse_accessibility_actions`). A prompt answered by typing a password
+(the lock, polkit, the secret password prompt) works from the keyboard
+alone: type, Enter. A prompt answered by a press alone (consent, the share
+chooser, the secret approval) takes the person's click into the card, or
+their own keyboard (review K2, one guard for the three, `keys.rs`):
+nothing is focused when it appears; the keyboard counts only after it was
+quiet for a second once the prompt showed (no press, release, repeat or
+modifier change; any key restarts the second; a key held as it appeared
+never counts, except one held unchanged for 5 s: a stuck key's repeats
+are ignored, so the keyboard path never goes dead); then their Tab and
+Shift+Tab move the focus without wrapping (the declining button first,
+the widest choice last; Shift+Tab from nothing lands on the declining
+button; the read-only tree says which is focused). Once armed, any key but
+Tab, Shift+Tab and an answering Enter (a letter, a repeat, an Enter too
+soon) clears the focus and disarms: a fresh quiet second is needed. A
+fresh plain Enter (or the keypad's, no modifier, no repeat) presses an
+allowing button only as the NEXT key after the release of the Tab that
+reached it, at least half a second after that Tab; and every Tab since
+arming comes at least half a second after the one before it (the focus
+rests on each stop; a quicker Tab disarms, so a shell's quick Tab Tab never
+reaches an Enter); Enter on the
+declining button declines at once; Space never presses, Escape refuses.
+After any press prompt ended without a yes (declined, timed out, closed)
+EVERY asker's next press prompt on the seat is refused for 3 s (busy;
+two askers alternating would dodge a per-asker wait), and after a yes the
+same asker's next for 1 s. Each asker has at most four open; the
+compositor's own consent always has its place. The share chooser is
+raised by root, the portal the compositor started, or (helpers in units)
+the portal its unit runs: the installed root-owned
+`xdg-desktop-portal-exponential` by its process's file, in the cgroup of
+`xdg-desktop-portal-exponential.service` under the person's user manager
+(a copy started by hand runs in its starter's scope), not traced, not
+started with `LD_PRELOAD`/`LD_AUDIT`, and mapping no code but root-owned
+files; never by the name a grant bears. What this does not stop, as for
+the genuine app: a process of the person's moving another into the unit's
+cgroup (the user manager delegates its subtree to them) together with
+starting the genuine, untampered binary there. The chooser's app name and
+id are the caller's claim, in every mode: the portal backend's interfaces
+are on the person's session bus, so any process of the person's can ask
+for a share under any name. What protects the person is that the chooser
+shows what would be shared, and only their own press shares it. Consent's and the chooser's texts pass the secret prompt's
+display rule (`shown_text`: U+2028, the bidi overrides and the other unsafe
+characters shown as codes; a title cut at 128 characters, a consent's body
+at 600); their buttons' labels are fixed; the header and the actions stay
+on screen while the rest scrolls. Only the
+person's hardware reaches it (never the accessibility bus, the bindings
+path or a virtual device, below): someone whose only keyboard is virtual
+still needs the pointer there. Every one starts with an allow-listed
+environment (`LANG`, `LC_ALL`, `LC_CTYPE`, `XDG_RUNTIME_DIR`, the Vulkan
+pins, the display and the session bus for the read-only tree; the lock
+its pinned clock, polkit its logind session): `RUST_LOG`, crash
+reporting's DSN, `LD_*` and the person's configuration reach none, their
+log filter is fixed in code, and the lock and polkit write no crash dumps:
 
 - **Lock** (`exponential-sealed lock`): with no `[lock] command` the compositor
   starts it on Super+L, idle, suspend, `loginctl lock-session` and the
@@ -637,8 +706,12 @@ driven, no input method), and trusts the lock client by the pid it spawned:
   dies or shows nothing keeps the session locked and is started again;
   when its display goes away the prompt moves to the next one.
   `swaylock` still works through `[lock] command` (ext-session-lock).
-- **polkit** (`exponential-sealed polkit`, `exponential-polkit-agent.service`): the
-  session's authentication agent; polkitd's request opens the prompt, the
+- **polkit** (`exponential-sealed polkit`): the session's authentication
+  agent, always a helper the compositor starts (#EDE-322): in
+  `helpers = "compositor"` (the default) with the others, and in
+  `helpers = "units"` (only where root's policy file selects it) as the one
+  helper the compositor still starts; `exponential-polkit-agent.service`'s
+  copy finds no channel, exits 3 and is not restarted; polkitd's request opens the prompt, the
   password goes to `polkit-agent-helper-1`. A request whose subject or
   caller belongs to an agent space is refused before anything maps (#EDE-127:
   no prompt, the person's keyboard stays where it is, the space's command
@@ -663,9 +736,17 @@ driven, no input method), and trusts the lock client by the pid it spawned:
   is still stopping, or a launch of one is alive): with no space, before
   the first and after the last one closed, every prompt takes the keyboard
   as before #EDE-143.
-- **Consent** (`exponential-sealed consent --title … --body … [--allow …] [--deny
-  …]`): a question to the person for an agent's privileged action; prints
-  `allow` or `deny`, exits 0 or 1 (eMCP/ede-tools call it in M2).
+- **Consent** (`exponential-sealed consent`): a question to the person for
+  an agent's privileged action, Allow or Don't allow. #EDE-322: on the
+  secret prompts' mechanism; the compositor starts it for its own consent
+  (the root token's gate) and on `open_sealed_prompt {"prompt": "consent"}`
+  from a root principal holding the shell's grant (the shell's edits), and
+  hands the asker its end of a socket pair: the request is a
+  `ede_protocol::prompt::Consent` frame, the answer `allow` or `deny`.
+  Allow counts only once armed, and only from the person's click into the
+  card or their Enter on a focus their own Tab moved; Escape denies. The share chooser
+  (`share`) is raised the same way by the portal (`"prompt": "share"`); a
+  `[screencast] chooser` of the person's runs as their command, unsealed.
 - **Secret prompts** (`exponential-sealed secret`, #EDE-316; `sealed/secret.json`,
   `sealed/secret-password.json`): the secret manager's approval and the sync
   keeper's password prompt. Nothing starts them yet.
@@ -714,7 +795,8 @@ driven, no input method), and trusts the lock client by the pid it spawned:
     starts `exponential-sealed secret` itself, from an absolute path only
     (next to the compositor or `/usr/bin`, never `PATH`), with an
     allow-listed environment (`LANG`, `LC_ALL`, `LC_CTYPE`,
-    `XDG_RUNTIME_DIR`, the Vulkan pins, the display), a channel of its own
+    `XDG_RUNTIME_DIR`, the Vulkan pins, the display, the session bus for
+    its read-only tree), a channel of its own
     (fd 3) and a Wayland connection it made (fd 4): its surfaces are sealed
     by construction.
   - **Who reads the answer**: the asker alone. The compositor makes a
@@ -736,17 +818,67 @@ driven, no input method), and trusts the lock client by the pid it spawned:
     Cancel. Never argv, the environment, stdout or a file.
   - **Not drivable, not capturable**: black in every capture, driven input
     refused, no input method or virtual keyboard (as every sealed surface);
-    while one is up the bindings path of `input` is refused and every event
-    of a virtual (uinput) input device is dropped (udev backend); the
-    binary is installed 0711 and the prompt is `PR_SET_DUMPABLE 0` before
-    it reads anything, reports nothing (no crash monitor, no Sentry), logs
-    through a filter fixed in code (never `RUST_LOG`), has no AccessKit
-    adapter (nothing on the accessibility bus reads it or presses its
-    buttons), drops Enter, Space and Tab, and takes an allowing press only
-    700 ms after it showed, once the pointer moved inside its card after
-    that, and right after the person's click into it. A panic prints its
-    place only, never its message; a paste waits 300 ms for the clipboard's
-    owner.
+    while one is up the bindings path of `input` is refused and a virtual
+    (uinput) input device's events are filtered (below); the binary is
+    installed 0711 and the prompt is `PR_SET_DUMPABLE 0` before it reads
+    anything, reports nothing (no crash monitor, no Sentry), logs through a
+    filter fixed in code (never `RUST_LOG`). A screen reader reads it
+    (#EDE-322: who asks, the operation, the item's name, the destination;
+    the password field as "password text" with no text), nothing on the
+    accessibility bus acts on it. An allowing press counts only once the
+    prompt is armed and as the person's: their click into the card after
+    the pointer moved inside it once armed (700 ms after it showed), or
+    (the approval) their Enter on a focus they moved with their own Tab,
+    under the keyboard rules above (a quiet second, half a second from
+    that Tab). A
+    panic prints its place only, never its message; a paste waits 300 ms
+    for the clipboard's owner.
+- **Virtual input devices and sealed prompts** (#EDE-323, udev backend,
+  `crate::virtual_input`): a device under `/sys/devices/virtual` (made
+  through `/dev/uinput`) reaches a sealed prompt only as far as the prompt
+  takes it. A prompt answered by typing a secret (the lock, polkit, the
+  secret password prompt) takes its KEYS (a remapper such as keyd grabs the
+  keyboard: its virtual keyboard is the person's only keys) and nothing
+  else of it. A prompt answered by a press alone (consent, the share
+  chooser, the secret approval) takes nothing of it. The release of a key
+  or button that was down before the prompt opened always passes, so
+  nothing stays stuck. Root's policy file may name devices that pass
+  everything (`[input] virtual_devices = ["…"]` in
+  `/etc/exponential-desktop/control.toml`, for a pointer remapper root
+  runs), honoured only where the person cannot write `/dev/uinput` (else
+  any process could take the name; logged once). On a machine where
+  `/dev/uinput` is user-writable (e.g. Steam's udev rule), a person whose
+  pointer is a virtual device approves with the hardware pointer; one whose
+  only keyboard is virtual (a remapper, an on-screen keyboard) needs the
+  pointer for consent, the chooser and approvals. Bluetooth (BLE)
+  keyboards and mice arrive through `uhid` and are virtual too: they type
+  into the lock and polkit but answer no press prompt (the person clicks or
+  types with a wired or USB-receiver device, or uses the pointer).
+- **Devices other programs can control** (review K4): a keyboard or mouse
+  whose device file the person's user can open for writing (a udev rule's
+  `uaccess` tag, e.g. OpenRGB's `60-openrgb.rules` for RGB keyboards and
+  mice) can be driven by any of their programs. It is not blocked: the
+  compositor logs it once per device, `exponential-compositor doctor` lists
+  it and names the rule, and consent, the share chooser and the secret
+  approval show one plain line in their pinned footer, in the warning
+  style, apart from the scrolling body a requester's text sits in, while
+  ANY such keyboard or mouse is present, used or not ("Other programs can
+  control a keyboard on this computer", "… a mouse …", "… a keyboard and
+  a mouse …"; a screen reader reads it; decided as the prompt
+  starts; a virtual device never counts; one plugged in while a press
+  prompt is up ends that prompt, declined). On a machine where such a
+  rule makes a keyboard or mouse node user-writable (an RGB tool's udev
+  rule, e.g. OpenRGB's), the line is on every press prompt until that rule
+  is fixed. Root may make
+  such devices answer no press prompt (`[input] writable_devices_as_virtual
+  = true` in `/etc/exponential-desktop/control.toml`, off by default).
+  Neither the line nor the setting ever applies to the lock or polkit.
+- **What a screen reader reads on a secret prompt**: an accessibility
+  client of the person's user reads the kind of request, the agent
+  session's id, the item's and the vault's names, the field, the space,
+  the window's title and app id a fill types into, and a file's name; never
+  a value, a password, or anything about what is typed (the field is
+  "password text" with no text and no text events).
 - Not done: a keyring prompt of our own (gnome-keyring unlocks at login
   through PAM and keeps its own prompter), the accent-only theming.
 
@@ -1871,10 +2003,9 @@ the supervisor, the shell, the lock, the polkit agent and the portal refuse
 ptrace (`PR_SET_DUMPABLE 0`) once their first roundtrips are done. The
 portal (#EDE-172 P7) holds its grant (`capture`, `input:person`, `ui`) on
 its channel; one that D-Bus activation starts in such a session finds no
-channel and ends, the compositor's copy owns the bus name. The consent
-prompt and the share chooser take the size they cover from their caller
-(`exponential-sealed consent --size WxH`, the ask's `size`) and ask the
-compositor nothing.
+channel and ends, the compositor's copy owns the bus name. The share
+chooser takes the size it covers from the ask's `size` (else its first
+output).
 
 ## Diagnostics (#LOGS-2)
 

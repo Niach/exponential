@@ -44,6 +44,15 @@ jobs:
       - name: cargo check
         shell: bash
         run: cargo check --locked --manifest-path apps/desktop/Cargo.toml -p app
+      # #EXP-2808: the `exponential` CLI and daemon compile here, and the
+      # launcher that stands in for systemd/launchd runs its tests: stop
+      # requests, exit codes by pid, one launcher at a time.
+      - name: cargo check (CLI)
+        shell: bash
+        run: cargo check --locked --manifest-path apps/desktop/Cargo.toml -p exp-cli
+      - name: The daemon's launcher (runner-service)
+        shell: bash
+        run: cargo test --locked --manifest-path apps/desktop/Cargo.toml -p runner-service
       # #EDE-140: computer use's Windows backend has tests of its own that no
       # Linux job compiles. They run in release-suite's desktop-windows
       # (#EXP-1979); this compiles them on the PR.
