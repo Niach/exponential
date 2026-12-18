@@ -395,11 +395,9 @@ fn the_compositor_knows_which_processes_are_a_spaces() {
 /// A stand-in browser named `name` in `bin`: it writes its arguments to
 /// `args`, one a line, and stays.
 fn stand_in(bin: &Path, name: &str, args: &Path) -> String {
-    use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(bin).unwrap();
     let path = bin.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > {0}.tmp && mv {0}.tmp {0}\nexec sleep 60\n", args.display())).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::write_exec(&path, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > {0}.tmp && mv {0}.tmp {0}\nexec sleep 60\n", args.display()));
     path.to_string_lossy().into_owned()
 }
 
@@ -423,8 +421,10 @@ fn a_browser_in_a_space_gets_the_spaces_profile() {
     agent.launch(vec![chromium.clone(), "https://example.org".into()], Default::default(), None).unwrap();
     let got = args_of(&args);
     let profile = dir.path().join("homes").join(format!("p{}", std::process::id())).join(space.id.as_str()).join("browsers/chromium");
-    assert_eq!(got, [format!("--user-data-dir={}", profile.display()), "--password-store=basic".into(), "--enable-unsafe-swiftshader".into(), "--use-angle=swiftshader".into(), "https://example.org".into()]);
+    assert_eq!(got, [format!("--user-data-dir={}", profile.display()), "--no-first-run".into(), "--no-default-browser-check".into(), "--hide-crash-restore-bubble".into(), "--password-store=basic".into(), "--enable-unsafe-swiftshader".into(), "--use-angle=swiftshader".into(), "https://example.org".into()]);
     assert!(profile.is_dir(), "the profile was not made");
+    // #EDE-368: its preferences, once: no translate bubble, no restored session.
+    assert_eq!(std::fs::read_to_string(profile.join("Default/Preferences")).unwrap(), ede_compositor::spaces::browsers::CHROMIUM_PREFERENCES);
 
     // The person's own profile is not the space's to take (#EDE-186): not
     // by its path, not by a link to it.
@@ -468,11 +468,9 @@ fn playwrights_chrome_keeps_its_own_profile_and_draws_in_software() {
 /// A stand-in program named `name` in `bin`: it writes its environment to
 /// `env`, one variable a line, and its arguments to `env.args`, and stays.
 fn env_stand_in(bin: &Path, name: &str, env: &Path) -> String {
-    use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(bin).unwrap();
     let path = bin.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > {0}.args\nenv > {0}.tmp && mv {0}.tmp {0}\nexec sleep 60\n", env.display())).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::write_exec(&path, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > {0}.args\nenv > {0}.tmp && mv {0}.tmp {0}\nexec sleep 60\n", env.display()));
     path.to_string_lossy().into_owned()
 }
 

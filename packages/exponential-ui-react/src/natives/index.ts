@@ -10,6 +10,7 @@ import type { NativeProps } from "../node-view"
 import { ButtonNative, LinkNative, ToggleNative } from "./actions"
 import { ChartNative } from "./chart"
 import { JobGraphNative, LogLinesNative } from "./ci"
+import { DiffNative, GraphNative } from "./diff-graph"
 import { ChipInputNative, FileUploadNative } from "./chips"
 import { ChoiceTilesNative } from "./choice-tiles"
 import { CodeBlockNative } from "./code"
@@ -68,6 +69,8 @@ export const NATIVES: Record<string, ComponentType<NativeProps>> = {
   Chart: ChartNative,
   LogLines: LogLinesNative,
   JobGraph: JobGraphNative,
+  Diff: DiffNative,
+  Graph: GraphNative,
   Button: ButtonNative,
   Link: LinkNative,
   Toggle: ToggleNative,

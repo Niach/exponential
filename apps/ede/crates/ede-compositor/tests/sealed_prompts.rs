@@ -842,8 +842,7 @@ fn rig(a11y_address: Option<&str>) -> Rig {
     // The prompt's stderr (its journal stream) into `<dir>/log`, shown when
     // a test fails.
     let wrapper = dir.path().join("exponential-sealed");
-    std::fs::write(&wrapper, format!("#!/bin/sh\nexec '{bin}' \"$@\" 2>>'{}'\n", dir.path().join("log").display())).unwrap();
-    std::fs::set_permissions(&wrapper, <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755)).unwrap();
+    common::exec::write_exec(&wrapper, format!("#!/bin/sh\nexec '{bin}' \"$@\" 2>>'{}'\n", dir.path().join("log").display()));
     let b = wrapper.to_string_lossy().into_owned();
     h.with(move |ede| ede.prompts.binary = Some(b));
     let mut app = Session::connect(h.connect());

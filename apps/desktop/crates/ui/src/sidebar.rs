@@ -747,9 +747,20 @@ impl RailInputs {
             board: crate::navigation::active_board_id(nav, cx),
             account: crate::queries::active_account(cx).map(|account| account.id),
             installs: cx.try_global::<crate::install_approval::InstallTrustTick>().map_or(0, |tick| tick.0),
-            minute: crate::session_data::now_ms() / 60_000,
+            minute: rail_minute(),
         }
     }
+}
+
+/// The wall-clock minute the rows' relative times read; a new one derives
+/// them whole. #EXP-2849: a bench pins it ([`RAIL_MINUTE`]), or a run that
+/// crossed a minute boundary between two clicks gathered on the second.
+fn rail_minute() -> i64 {
+    #[cfg(test)]
+    if let Some(minute) = RAIL_MINUTE.with(std::cell::Cell::get) {
+        return minute;
+    }
+    crate::session_data::now_ms() / 60_000
 }
 
 impl RailView {
@@ -960,6 +971,8 @@ pub(crate) fn running_row_state(busy: bool, needs_you: bool) -> domain::session_
 thread_local! {
     pub(crate) static RAIL_RENDERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     pub(crate) static RAIL_DERIVES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// #EXP-2849: the minute [`RailInputs`] reads instead of the wall clock's.
+    pub(crate) static RAIL_MINUTE: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
 }
 
 impl Render for RailView {
