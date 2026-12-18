@@ -11,10 +11,12 @@
 # --own-target: the command builds into a target of THIS checkout's own
 # instead of the machine-wide CARGO_TARGET_DIR. Use it only for what must be
 # this checkout's code: pixel benches, captures, perf runs (cargo check and
-# plain tests stay on the shared target). Cargo leaves a path crate's
-# directory out of its artifact hash, so two worktrees' `ui` crates share one
-# artifact in a shared target, and a build can count the OTHER worktree's
-# artifact as fresh (README.md).
+# plain tests stay on the shared target, under the shared-target guard).
+# Cargo leaves a path crate's directory out of its artifact hash, so two
+# worktrees' `ui` crates share one artifact in a shared target, and a build
+# can count the OTHER worktree's artifact as fresh (README.md); on the shared
+# target the guard (target-guard.sh, #EXP-2883) touches this checkout's
+# files whenever another worktree may have built there since.
 # The target lives OUTSIDE the checkout, under one sweepable root:
 # ${XDG_CACHE_HOME:-~/.cache}/exp-targets/<16 hex of the worktree path>/
 # (EXP_OWN_TARGET_ROOT overrides; `own-target.sh dir` prints it), with a
@@ -39,6 +41,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/sweep.sh"
 . "$here/queue.sh"
 . "$here/own-target.sh"
+. "$here/target-guard.sh"
+. "$here/session-env.sh"
 
 # #EXP-1844: who holds each lane, for how long, and who waits.
 lane_status() {
@@ -139,7 +143,9 @@ lane_end_job() {
   job=
 }
 ot_dir=
-trap '[ -n "$ot_dir" ] && own_target_mark "$ot_dir" "$ot_top" "$owner" - 2>/dev/null; [ -n "$watchdog" ] && kill "$watchdog" 2>/dev/null; [ -n "$orphan_watch" ] && kill "$orphan_watch" 2>/dev/null; lane_end_job; lane_wait_end; session_manifest_remove lane "$$" 2>/dev/null; [ -n "$queue_cli" ] && "$queue_cli" lane release --job "$queue_job" >/dev/null 2>&1; release_lock "$dir" "$owner" 2>/dev/null' EXIT
+tg_target=
+se_run=
+trap '[ -n "$ot_dir" ] && own_target_mark "$ot_dir" "$ot_top" "$owner" - 2>/dev/null; [ -n "$watchdog" ] && kill "$watchdog" 2>/dev/null; [ -n "$orphan_watch" ] && kill "$orphan_watch" 2>/dev/null; lane_end_job; [ -n "$tg_target" ] && target_guard_end "$tg_target"; lane_wait_end; [ -n "$se_run" ] && rm -rf "$se_run"; session_manifest_remove lane "$$" 2>/dev/null; [ -n "$queue_cli" ] && "$queue_cli" lane release --job "$queue_job" >/dev/null 2>&1; release_lock "$dir" "$owner" 2>/dev/null' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
@@ -313,6 +319,14 @@ if [ "$min_free" -gt 0 ] 2>/dev/null; then
     exit 75
   fi
 fi
+# #EXP-2883 (target-guard.sh): on the shared cargo target, this checkout's
+# workspace crates, never another worktree's build of them. Every lane but
+# light (it runs no cargo) and --own-target (a target of this checkout's own).
+if [ "$lane" != light ] && [ -z "$own_target" ] && [ -n "${CARGO_TARGET_DIR:-}" ] && [ "${LANE_TARGET_GUARD:-1}" != 0 ] \
+  && tg_top=$(git rev-parse --show-toplevel 2>/dev/null); then
+  target_guard_begin "$CARGO_TARGET_DIR" "$tg_top"
+  tg_target=$CARGO_TARGET_DIR
+fi
 # PERF-4: a lane's build is the machine's background work: nice 19 and, on
 # Linux, idle IO, so the desktop keeps its cores and disk while it runs
 # (.github/runners/README.md "Desktop first"). Not exec'd: the lock holder
@@ -332,15 +346,28 @@ if [ -z "$lane_mem_max" ]; then
   elif [ "$lane" = light ]; then lane_mem_max=4G
   else lane_mem_max=16G; fi
 fi
+# 2026-12-18 (session-env.sh): every job starts without the person's display,
+# session bus, audio and eDE variables, with a private XDG_RUNTIME_DIR on
+# Linux; set here, inside the systemd-run below (it needs the bus itself).
+se_unset=
+for n in $(session_env_names | sort -u); do se_unset="$se_unset -u $n"; done
+se_run=$(session_env_runtime_dir) || { echo "lane.sh: no private XDG_RUNTIME_DIR for the job" >&2; exit 1; }
+if [ -n "$se_run" ]; then
+  # shellcheck disable=SC2086
+  set -- env $se_unset XDG_RUNTIME_DIR="$se_run" "$@"
+else
+  # shellcheck disable=SC2086
+  set -- env -u XDG_RUNTIME_DIR $se_unset "$@"
+fi
 if [ "$lane" != ios ] && [ "$lane_mem_max" != 0 ] && command -v systemd-run >/dev/null 2>&1 \
   && systemd-run --user --scope --quiet --collect true >/dev/null 2>&1; then
   set -- systemd-run --user --scope --quiet --collect -p "MemoryMax=$lane_mem_max" -- "$@"
 fi
 exec 3<&0
 if command -v ionice >/dev/null 2>&1; then
-  nice -n 19 ionice -c 3 "$@" <&3 3<&- &
+  nice -n 19 ionice -c 3 "$@" <&3 3<&- 8>&- &
 else
-  nice -n 19 "$@" <&3 3<&- &
+  nice -n 19 "$@" <&3 3<&- 8>&- &
 fi
 job=$!
 exec 3<&-
@@ -357,7 +384,7 @@ exec 3<&-
       exit 0
     fi
   done
-) >/dev/null 2>&1 &
+) >/dev/null 2>&1 8>&- &
 orphan_watch=$!
 wait "$job"
 status=$?

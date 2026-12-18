@@ -22,6 +22,7 @@ use wayland_protocols::{
     ext::session_lock::v1::client::{ext_session_lock_manager_v1, ext_session_lock_surface_v1, ext_session_lock_v1},
     wp::fractional_scale::v1::client::{wp_fractional_scale_manager_v1, wp_fractional_scale_v1},
     wp::presentation_time::client::{wp_presentation, wp_presentation_feedback},
+    wp::primary_selection::zv1::client::{zwp_primary_selection_device_manager_v1, zwp_primary_selection_device_v1, zwp_primary_selection_offer_v1, zwp_primary_selection_source_v1},
     wp::idle_inhibit::zv1::client::{zwp_idle_inhibit_manager_v1, zwp_idle_inhibitor_v1},
     xdg::shell::client::{xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base},
 };
@@ -83,6 +84,8 @@ pub struct Client {
     /// The surface our keyboard is on, and the keys it received (evdev codes).
     pub keyboard_focus: Option<wl_surface::WlSurface>,
     pub keys: Vec<u32>,
+    /// The serial of the last key press (what gpui hands `set_selection`).
+    pub key_serial: Option<u32>,
     /// The keys it was told were let go, and how often it was sent a keymap.
     pub key_releases: Vec<u32>,
     pub keymaps: u32,
@@ -136,6 +139,12 @@ pub struct Client {
     pub source_data: Vec<(String, Vec<u8>)>,
     pub held: Vec<std::os::fd::OwnedFd>,
     pub source_cancelled: bool,
+    /// #EDE-365: the primary selection's manager, its offers, the offer it
+    /// names now, and what our own primary source serves.
+    pub primary_manager: Option<zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1>,
+    pub primary_offers: Vec<(zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1, Vec<String>)>,
+    pub primary: Option<zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1>,
+    pub primary_source_data: Vec<(String, Vec<u8>)>,
     pub fractional_scale_manager: Option<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1>,
     /// Every preferred scale a surface of ours was told, in 120ths.
     pub preferred_scales: Vec<u32>,
@@ -573,6 +582,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Client {
                 "exponential_popup_namespace_v1" => state.popup_namespace = Some(registry.bind(name, 1, qh, ())),
                 "wl_output" => state.outputs.push(registry.bind(name, version.min(4), qh, ())),
                 "wl_data_device_manager" => state.data_device_manager = Some(registry.bind(name, version.min(3), qh, ())),
+                "zwp_primary_selection_device_manager_v1" => state.primary_manager = Some(registry.bind(name, 1, qh, ())),
                 "zxdg_decoration_manager_v1" => state.decoration_manager = Some(registry.bind(name, 1, qh, ())),
                 "wp_fractional_scale_manager_v1" => state.fractional_scale_manager = Some(registry.bind(name, 1, qh, ())),
                 "wp_presentation" => state.presentation = Some(registry.bind(name, 1, qh, ())),
@@ -709,7 +719,8 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
                 state.keyboard_focus = Some(surface);
             }
             wl_keyboard::Event::Leave { .. } => state.keyboard_focus = None,
-            wl_keyboard::Event::Key { key, state: WEnum::Value(wl_keyboard::KeyState::Pressed), .. } => {
+            wl_keyboard::Event::Key { key, serial, state: WEnum::Value(wl_keyboard::KeyState::Pressed), .. } => {
+                state.key_serial = Some(serial);
                 state.keys.push(key);
                 let typed = state.keymap_text.as_deref().map_or(0, |text| typed_under(text, state.mods, key));
                 state.typed.push(typed);
@@ -825,6 +836,22 @@ impl Session {
         source
     }
 
+    /// [`Session::set_selection`] as gpui does it (the IDE, #EDE-365):
+    /// only with the serial of the key press that copied (Ctrl+C).
+    pub fn copy_with_key_serial(&mut self, device: &wl_data_device::WlDataDevice, types: &[(&str, &[u8])]) -> wl_data_source::WlDataSource {
+        let serial = self.state.key_serial.expect("a key press (gpui skips the copy without one)");
+        let source = self.state.data_device_manager.as_ref().unwrap().create_data_source(&self.qh, ());
+        self.state.source_data.clear();
+        self.state.source_cancelled = false;
+        for (mime, data) in types {
+            source.offer(mime.to_string());
+            self.state.source_data.push((mime.to_string(), data.to_vec()));
+        }
+        device.set_selection(Some(&source), serial);
+        self.roundtrip();
+        source
+    }
+
     /// The types of the current selection's offer.
     pub fn selection_types(&self) -> Option<Vec<String>> {
         let offer = self.state.selection.as_ref()?;
@@ -845,6 +872,85 @@ impl Session {
         out
     }
 }
+
+impl Session {
+    /// #EDE-365: the seat's primary selection device.
+    pub fn primary_device(&mut self) -> zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1 {
+        let seat = self.state.seat.clone().expect("seat advertised");
+        let device = self.state.primary_manager.as_ref().expect("primary selection manager advertised").get_device(&seat, &self.qh, ());
+        self.roundtrip();
+        device
+    }
+
+    /// Selects text: the primary selection becomes a source offering `types`.
+    pub fn set_primary(&mut self, device: &zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1, types: &[(&str, &[u8])], serial: u32) -> zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1 {
+        let source = self.state.primary_manager.as_ref().unwrap().create_source(&self.qh, ());
+        self.state.primary_source_data.clear();
+        for (mime, data) in types {
+            source.offer(mime.to_string());
+            self.state.primary_source_data.push((mime.to_string(), data.to_vec()));
+        }
+        device.set_selection(Some(&source), serial);
+        self.roundtrip();
+        source
+    }
+
+    /// The types of the current primary selection's offer.
+    pub fn primary_types(&self) -> Option<Vec<String>> {
+        let offer = self.state.primary.as_ref()?;
+        self.state.primary_offers.iter().find(|(o, _)| o == offer).map(|(_, types)| types.clone())
+    }
+
+    /// Reads `mime` of the current primary selection to the end (a
+    /// middle-click paste).
+    pub fn read_primary(&mut self, mime: &str) -> Vec<u8> {
+        use std::io::Read;
+        let offer = self.state.primary.clone().expect("a primary selection");
+        let (mut read, write) = std::io::pipe().expect("pipe");
+        offer.receive(mime.into(), write.as_fd());
+        drop(write);
+        self.roundtrip();
+        let mut out = Vec::new();
+        read.read_to_end(&mut out).expect("read the primary selection");
+        out
+    }
+}
+
+impl Dispatch<zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1, ()> for Client {
+    fn event(state: &mut Self, _: &zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1, event: zwp_primary_selection_device_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match event {
+            zwp_primary_selection_device_v1::Event::DataOffer { offer } => state.primary_offers.push((offer, Vec::new())),
+            zwp_primary_selection_device_v1::Event::Selection { id } => state.primary = id,
+            _ => {}
+        }
+    }
+
+    wayland_client::event_created_child!(Client, zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1, [
+        zwp_primary_selection_device_v1::EVT_DATA_OFFER_OPCODE => (zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1, ()),
+    ]);
+}
+
+impl Dispatch<zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1, ()> for Client {
+    fn event(state: &mut Self, offer: &zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1, event: zwp_primary_selection_offer_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let zwp_primary_selection_offer_v1::Event::Offer { mime_type } = event {
+            if let Some((_, types)) = state.primary_offers.iter_mut().find(|(o, _)| o == offer) {
+                types.push(mime_type);
+            }
+        }
+    }
+}
+
+impl Dispatch<zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1, ()> for Client {
+    fn event(state: &mut Self, _: &zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1, event: zwp_primary_selection_source_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let zwp_primary_selection_source_v1::Event::Send { mime_type, fd } = event {
+            if let Some((_, data)) = state.primary_source_data.iter().find(|(m, _)| *m == mime_type) {
+                let _ = std::fs::File::from(fd).write_all(data);
+            }
+        }
+    }
+}
+
+delegate_noop!(Client: ignore zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1);
 
 impl Dispatch<wl_data_device::WlDataDevice, ()> for Client {
     fn event(state: &mut Self, _: &wl_data_device::WlDataDevice, event: wl_data_device::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {

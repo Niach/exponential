@@ -3,6 +3,8 @@
 # against a stand-in `exponential lane` (the queue's own rules are
 # packages/eagent fixtures/lanes.json, replayed in TS and Rust).
 set -u
+# The shared-target guard (target-guard.test.sh) stays off the machine's real target.
+export LANE_TARGET_GUARD=0
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(mktemp -d "${TMPDIR:-/tmp}/exp-lane-queue-test.XXXXXX")
 trap 'rm -rf "$root"' EXIT

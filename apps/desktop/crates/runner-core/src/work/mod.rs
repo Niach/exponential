@@ -193,6 +193,8 @@ pub struct WorkMessage {
     pub card: Option<serde_json::Value>,
     pub attachment_ids: Vec<String>,
     pub issue_brief: Option<String>,
+    /// #ARC-66: where a person's message was spoken (`arc`).
+    pub via: Option<String>,
     pub answered_at: Option<String>,
     /// Set once the device handed it to its agent.
     pub consumed_at: Option<String>,
@@ -237,6 +239,7 @@ impl From<&domain::rows::MessageRow> for WorkMessage {
             card: row.card.clone(),
             attachment_ids: row.attachment_ids.clone(),
             issue_brief: row.issue_brief.clone(),
+            via: row.via.clone(),
             answered_at: row.answered_at.clone(),
             consumed_at: row.consumed_at.clone(),
             delivered_at: row.delivered_at.clone(),

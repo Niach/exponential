@@ -371,8 +371,20 @@ fn body_look(open: &Open, window: (f32, f32), room: f32, cx: &App) -> Option<Loo
     let frame = v.frame(v.index_of("body")?)?;
     let (offset, viewport, content) = v.scroll_extent("body")?;
     let (h, viewport) = ((frame.h - room).max(0.0), (viewport - room).max(0.0));
-    let inside = frame.x >= -0.5 && frame.y >= -0.5 && frame.x + frame.w <= window.0 + 0.5 && frame.y + h <= window.1 + 0.5;
-    inside.then_some(Look { window, width: frame.w, viewport, content, offset })
+    // The header (who asks, what) and the footer (where it goes, what the
+    // agent can read, the actions) must be wholly shown too (#403's read):
+    // the body giving up its room first is today's layout, not a rule.
+    // #EDE-322: the body as drawn AND as the full layout has it, the
+    // header and the footer as drawn (a reduced footer is judged as drawn).
+    let rect = |id: &str| v.index_of(id).and_then(|i| v.frame(i)).map(|f| (f.x, f.y, f.w, f.h));
+    let parts = [Some((frame.x, frame.y, frame.w, frame.h)), Some((frame.x, frame.y, frame.w, h)), rect("header"), rect("footer")];
+    wholly_shown(window, &parts).then_some(Look { window, width: frame.w, viewport, content, offset })
+}
+
+/// Every part (x, y, w, h) laid out, at least a pixel each way, and wholly
+/// inside `window`; a part not laid out or of no size counts as not shown.
+fn wholly_shown(window: (f32, f32), parts: &[Option<(f32, f32, f32, f32)>]) -> bool {
+    parts.iter().all(|p| p.is_some_and(|(x, y, w, h)| w >= 1.0 && h >= 1.0 && x >= -0.5 && y >= -0.5 && x + w <= window.0 + 0.5 && y + h <= window.1 + 0.5))
 }
 
 /// The room `footer_full` takes in the drawn footer: from its top to the
@@ -1747,8 +1759,9 @@ mod tests {
         // scroll, so it stays held (fails closed).
         let mut none = rig(&p, TOO_SMALL_AT, cx);
         // On the full layout (#EDE-322: the reduced footer's room is not
-        // the body's).
-        assert!(none.gate.last.is_some_and(|l| l.viewport < ONE_LINE), "the body has room for a line at 350: {:?}", none.gate.last);
+        // the body's); with #442 a body of no drawn height is not shown at
+        // all (no look), which holds it the same.
+        assert!(none.gate.reduced && none.gate.last.is_none_or(|l| l.viewport < ONE_LINE), "the body has room for a line at 350: {:?}", none.gate.last);
         none.wheel(100_000.0);
         assert!(none.gate.held());
         assert_eq!(none.click("once"), None, "allowed with no body shown");
@@ -1879,6 +1892,27 @@ mod tests {
                 }
                 assert!(changes <= 1, "{name} {way}: too small changed {changes} times");
             }
+        }
+    }
+
+    /// #EDE-322 (413560c9's rule with #442): a prompt arms only when its
+    /// header, its body as drawn and its footer as drawn each lie wholly
+    /// inside the window: whenever it is not held, all three are.
+    #[gpui::test]
+    fn it_arms_only_with_header_body_and_footer_wholly_shown(cx: &mut TestAppContext) {
+        for (name, p) in [("plain", prompt(session(), Destination::Pipe)), ("act", act_prompt(&long_text(), false))] {
+            let mut armed = 0;
+            for h in (280..=800).step_by(20) {
+                let window = (1280.0, h as f32);
+                let mut r = rig(&p, window, cx);
+                if r.gate.held() {
+                    continue;
+                }
+                armed += 1;
+                let parts = ["header", "body", "footer"].map(|id| Some(r.frame(id)));
+                assert!(wholly_shown(window, &parts), "{name} at {h}: not held with a part cut: {parts:?}");
+            }
+            assert!(armed > 0, "{name}: never armed between 280 and 800");
         }
     }
 
@@ -2029,5 +2063,28 @@ mod tests {
         }
         eprintln!("offered sets: {sets:?}");
         assert!(faults.is_empty(), "{}", faults.join("\n"));
+    }
+
+    /// #403's read: the prompt counts as unseen (held) when its header or its
+    /// footer is cut, not only its body; whatever the layout gives up first.
+    #[test]
+    fn a_cut_header_or_footer_is_unseen() {
+        let window = (1280.0, 600.0);
+        let body = Some((390.0, 200.0, 500.0, 100.0));
+        let header = Some((390.0, 100.0, 500.0, 84.0));
+        let footer = Some((390.0, 312.0, 500.0, 140.0));
+        assert!(wholly_shown(window, &[body, header, footer]));
+        assert!(!wholly_shown(window, &[body, Some((390.0, -10.0, 500.0, 84.0)), footer]), "header above the window");
+        assert!(!wholly_shown(window, &[body, header, Some((390.0, 500.0, 500.0, 140.0))]), "footer below the window");
+        assert!(!wholly_shown(window, &[body, header, Some((1000.0, 312.0, 500.0, 140.0))]), "footer past the right edge");
+        assert!(!wholly_shown(window, &[body, None, footer]), "a header not laid out");
+        assert!(!wholly_shown(window, &[body, Some((390.0, 100.0, 500.0, 0.0)), footer]), "a header of no height");
+        assert!(!wholly_shown(window, &[Some((390.0, 200.0, 500.0, 0.0)), header, footer]), "a body of no height");
+        // And a gate fed such a look (None) holds every prompt.
+        let mut gate = Gate::new(&prompt(session(), Destination::Pipe));
+        gate.look(Some(Look { window, width: 500.0, viewport: 100.0, content: 100.0, offset: 0.0 }), false, Instant::now());
+        assert!(!gate.held(), "all of it shown");
+        gate.unseen = true;
+        assert!(gate.held(), "a part cut: held, whatever the prompt");
     }
 }
