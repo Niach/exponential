@@ -1001,6 +1001,7 @@ name = "ede-compositor"
 version = "0.2.32"
 dependencies = [
  "bitflags 2.13.2",
+ "ede-compositor",
  "ede-observability",
  "ede-protocol",
  "ede-secrets",

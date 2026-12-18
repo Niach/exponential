@@ -512,6 +512,7 @@ impl Ede {
 
     /// Tests: the newest connection speaks as the computer-use principal
     /// (the app the person allowed), as the consent gate's yes makes it.
+    #[cfg(feature = "testing")]
     #[doc(hidden)]
     pub fn newest_conn_as_computer_use(&mut self) {
         if let Some(c) = self.ipc.clients.iter_mut().max_by_key(|c| c.id) {

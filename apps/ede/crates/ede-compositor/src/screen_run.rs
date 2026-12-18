@@ -81,8 +81,9 @@ pub struct ScreenRuns {
     /// The connections that said whether it is (`set_space_only`).
     pub stated: HashSet<u64>,
     /// Tests only (the in-process harness is no examined app): processes
-    /// whose computer use the verdict takes as held. Nothing outside the
-    /// compositor's own process can write it.
+    /// whose computer use the verdict takes as held. Not in a release
+    /// build (feature `testing`, on for `cargo test` only).
+    #[cfg(feature = "testing")]
     #[doc(hidden)]
     pub held_for_tests: HashSet<(u32, u64)>,
 }
@@ -139,7 +140,7 @@ impl Ede {
         if self.screen_run.taken_back(session, &root) {
             return Err(screen_run::TAKEN_BACK);
         }
-        if !self.ipc.consent.holds(pid, start, permission) && !(permission == Permission::ComputerUse && self.screen_run.held_for_tests.contains(&(pid, start))) {
+        if !self.ipc.consent.holds(pid, start, permission) && !self.held_for_tests(pid, start, permission) {
             return Err(screen_run::NOT_ALLOWED);
         }
         Ok(())
@@ -183,6 +184,18 @@ impl Ede {
         tracing::info!(session = %session, run = %run.as_str(), app = %app, "a run registered for the person's screen");
         self.screen_run.registered.push(Registration { session, run, conn, app });
         screen_run::Answer::yes()
+    }
+
+    /// Tests only (feature `testing`): the harness's process holds
+    /// computer use. Without the feature: never.
+    #[cfg(feature = "testing")]
+    fn held_for_tests(&self, pid: u32, start: u64, permission: Permission) -> bool {
+        permission == Permission::ComputerUse && self.screen_run.held_for_tests.contains(&(pid, start))
+    }
+
+    #[cfg(not(feature = "testing"))]
+    fn held_for_tests(&self, _pid: u32, _start: u64, _permission: Permission) -> bool {
+        false
     }
 
     /// `end_screen_run`, the registering connection's end, another run, the

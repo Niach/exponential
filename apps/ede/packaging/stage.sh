@@ -46,6 +46,10 @@ shell_target="${CARGO_TARGET_DIR:-$desktop/target}"
 if [ "$build" = 1 ]; then
   release=(--release); [ "$profile" = debug ] && release=()
   (cd "$ede" && cargo build "${release[@]}" --locked -p ede-compositor -p ede-session -p ede-ui -p ede-services -p ede-secrets-service -p ede-portal -p ede-theme -p ede-ctl -p ede-space-guard -p ede-screen-permission --features ede-compositor/udev)
+  # #459 (reader): the compositor's `testing` hooks never ship.
+  if (cd "$ede" && cargo tree --locked -e features,no-dev -p ede-compositor --features udev) | grep -q 'ede-compositor feature "testing"'; then
+    echo "stage.sh: ede-compositor's testing feature is on in a release build" >&2; exit 1
+  fi
   # The shell builds in the IDE's workspace (gpui never enters the compositor's).
   (cd "$desktop" && cargo build "${release[@]}" --locked -p ede-shell --bins)
 fi
