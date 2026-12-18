@@ -129,7 +129,7 @@
       "steps": [
         {
           "name": "Committed UniFFI bindings match generate-bindings.sh",
-          "run": "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:$HOME/.bun/bin:$PATH\"\n# One warm target for this check across runs, one job at a time, wiped above 20 GB (desktop-touched's pattern).\nexport CARGO_TARGET_DIR=\"${EXP_CI_FFI_BINDINGS_TARGET:-$HOME/.cache/exp-ci/ffi-bindings-target}\" CARGO_INCREMENTAL=0\nmkdir -p \"$CARGO_TARGET_DIR\"\nexec 9>\"$CARGO_TARGET_DIR.lock\"\nflock 9\nif [ \"$(du -s --block-size=1G \"$CARGO_TARGET_DIR\" | cut -f1)\" -gt 20 ]; then echo \"target over 20 GB: starting cold\"; rm -rf \"$CARGO_TARGET_DIR\"; mkdir -p \"$CARGO_TARGET_DIR\"; fi\nbash scripts/ci/ffi-bindings.sh"
+          "run": "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:$HOME/.bun/bin:$PATH\"\n# One warm target for this check across runs, one job at a time, wiped above 20 GB (desktop-touched's pattern).\nexport CARGO_TARGET_DIR=\"${EXP_CI_FFI_BINDINGS_TARGET:-$HOME/.cache/exp-ci/ffi-bindings-target}\" CARGO_INCREMENTAL=0\nmkdir -p \"$CARGO_TARGET_DIR\"\nexec 9>\"$CARGO_TARGET_DIR.lock\"\nflock 9\nif [ \"$(du -s --block-size=1G \"$CARGO_TARGET_DIR\" | cut -f1)\" -gt 20 ]; then echo \"target over 20 GB: starting cold\"; rm -rf \"$CARGO_TARGET_DIR\"; mkdir -p \"$CARGO_TARGET_DIR\"; fi\n# #EXP-2883: a job that built while this one waited for the lock left artifacts newer than this checkout,\n# and cargo would take another branch's workspace crates for ours. Our sources must be the newest.\ngit ls-files -z | xargs -0 touch -c -h --\nbash scripts/ci/ffi-bindings.sh"
         }
       ]
     },
