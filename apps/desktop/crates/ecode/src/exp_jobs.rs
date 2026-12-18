@@ -371,6 +371,12 @@ fn imported_ref(name: &str) -> bool {
 /// The job's other side: its url with the job's credentials, or anonymous.
 fn sync_remote(args: &Value) -> Result<GitRemote<Credentials>> {
     let url = arg(args, "url")?;
+    // #EXP-2863: the other side of a sync is an https URL, nothing else
+    // (the integration tests' builds: or an absolute local path).
+    let https = url.get(..8).is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"));
+    if !https && !(cfg!(feature = "local-sync") && url.starts_with('/')) {
+        return Err(Error::Invalid("a sync's remote is an https URL".into()));
+    }
     match (args["username"].as_str(), args["token"].as_str()) {
         (Some(username), Some(token)) => GitRemote::new(Credentials::new(url, username, token, None)?),
         _ => Ok(GitRemote::anonymous(url)),
@@ -535,5 +541,22 @@ mod author_tests {
         assert!(parse_author("nobody").is_none());
         assert!(parse_author("<a@b>").is_none());
         assert!(parse_author("Name <not-an-email>").is_none());
+    }
+}
+
+#[cfg(test)]
+mod sync_remote_tests {
+    use super::sync_remote;
+    use serde_json::json;
+
+    #[test]
+    fn a_sync_remote_is_https_only() {
+        assert!(sync_remote(&json!({ "url": "https://git.example.com/acme/app" })).is_ok());
+        assert!(sync_remote(&json!({ "url": "HTTPS://git.example.com/acme/app" })).is_ok());
+        for url in ["http://git.example.com/acme/app", "ssh://git@git.example.com/acme/app", "git@git.example.com:acme/app", "file:///srv/app.git", "ext::sh"] {
+            assert!(sync_remote(&json!({ "url": url })).is_err(), "{url}");
+        }
+        // A local path only where the integration tests ask for it.
+        assert_eq!(sync_remote(&json!({ "url": "/srv/app.git" })).is_ok(), cfg!(feature = "local-sync"));
     }
 }
