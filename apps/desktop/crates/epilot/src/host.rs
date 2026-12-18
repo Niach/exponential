@@ -666,9 +666,13 @@ pub(crate) struct Hosts {
     openers: Mutex<HashMap<String, screen_run::Opener>>,
     /// #EXP-2818: per session, the `messages` row the person's own prompt
     /// of its running turn is ([`Hosts::turn_prompt_of`]); gone at the
-    /// turn's end. The turn is a spoken one when that row is an utterance
-    /// of the session's voice conversation ([`screen_run::voice_spoke`]).
+    /// turn's end.
     rows: Mutex<HashMap<String, String>>,
+    /// #EXP-2818: per session, the utterance's row that made its running
+    /// turn a SPOKEN one ([`Hosts::spoken`]). Kept until the turn's end
+    /// whatever comes after it: a turn an utterance opened never turns
+    /// into a typed one.
+    said: Mutex<HashMap<String, String>>,
     /// A test's Work screen pick (`Some(None)` = Auto), instead of the
     /// process's.
     #[cfg(test)]
@@ -690,6 +694,17 @@ struct ScreenRun {
     /// #EXP-2818: the registration is a spoken turn's under "Voice may
     /// read the screen": it only sees ([`screen_run::VOICE_TOOLS`]).
     sees_only: bool,
+}
+
+/// #EXP-2818: [`Hosts::spoken`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Spoken {
+    /// A typed turn (or a session that is not the reader).
+    No,
+    /// A spoken turn, and the person is still talking.
+    Yes,
+    /// A spoken turn, and listening ended since.
+    Over,
 }
 
 /// #EXP-2804: what a run reads when it has no agent space to go back to.
@@ -862,6 +877,7 @@ impl Hosts {
         self.end_turn(session_id);
         self.openers.lock().unwrap().remove(session_id);
         self.rows.lock().unwrap().remove(session_id);
+        self.said.lock().unwrap().remove(session_id);
     }
 
     /// #EXP-2804: a prompt went into the session's turn, written by `opener`.
@@ -879,6 +895,8 @@ impl Hosts {
                 Some(id) => rows.insert(session_id.to_string(), id.to_string()),
                 None => rows.remove(session_id),
             };
+            drop(rows);
+            self.said_now(session_id);
         }
         let mut openers = self.openers.lock().unwrap();
         let now = openers.get(session_id).map_or(opener, |was| was.and(opener));
@@ -915,7 +933,8 @@ impl Hosts {
         }
         self.openers.lock().unwrap().clear();
         self.rows.lock().unwrap().clear();
-        // The readers' spoken marks go with the switch.
+        self.said.lock().unwrap().clear();
+        // The readers' spoken marks close with the switch.
         let readers: Vec<String> = self.remembers.lock().unwrap().keys().cloned().collect();
         for session_id in readers {
             screen_run::voice_ended(Some(&session_id));
@@ -980,17 +999,35 @@ impl Hosts {
         }
     }
 
-    /// #EXP-2818: `session_id`'s running turn is a SPOKEN one: the session
-    /// was handed screen memory (the member's private conversation with
-    /// their Assistant, or its call), the turn was opened by the person's
-    /// own message alone, that message is the row an utterance of this
-    /// desk's microphone was stored as, and a call's session is on this
-    /// desk's microphone now.
-    fn spoken(&self, session_id: &str) -> bool {
+    /// #EXP-2818: note it if the row of `session_id`'s running turn is an
+    /// utterance's: from then on the turn is a spoken one until it ends.
+    fn said_now(&self, session_id: &str) {
+        if !self.remembers.lock().unwrap().contains_key(session_id) {
+            return;
+        }
+        let Some(row) = self.rows.lock().unwrap().get(session_id).cloned() else { return };
+        if screen_run::voice_mark(session_id, &row).is_some() {
+            self.said.lock().unwrap().entry(session_id.to_string()).or_insert(row);
+        }
+    }
+
+    /// #EXP-2818: whether `session_id`'s running turn is a SPOKEN one, and
+    /// whether the person is still talking. A spoken turn = a turn of a
+    /// session that was handed screen memory (the member's private
+    /// conversation with their Assistant, or its call) in which a prompt of
+    /// the person's own is the row an utterance of this desk's microphone
+    /// was stored as. That is fixed once seen ([`Hosts::said_now`]): what
+    /// comes into the turn afterwards (a steer, a typed message, a
+    /// teammate's, a wake) and what ends afterwards (listening, the call,
+    /// the reader's grant) never make it a typed turn.
+    /// [`Spoken::Over`] = listening ended since (Mute, voice off or moved,
+    /// sign-out, the call's end or a call that is not on this desk, the
+    /// mark gone): the turn gets the person's screen no more.
+    fn spoken(&self, session_id: &str) -> Spoken {
+        self.said_now(session_id);
+        let Some(row) = self.said.lock().unwrap().get(session_id).cloned() else { return Spoken::No };
         let reader = self.remembers.lock().unwrap().contains_key(session_id);
-        let own = self.openers.lock().unwrap().get(session_id) == Some(&screen_run::Opener::Own);
-        let row = self.rows.lock().unwrap().get(session_id).is_some_and(|row| screen_run::voice_spoke(session_id, row));
-        reader && own && row && !self.call_elsewhere(session_id)
+        if reader && screen_run::voice_mark(session_id, &row) == Some(true) && !self.call_elsewhere(session_id) { Spoken::Yes } else { Spoken::Over }
     }
 
     /// #EXP-2818: "Voice may read the screen" for a spoken turn, asked of
@@ -1014,18 +1051,23 @@ impl Hosts {
     /// once, never a prompt). A run whose turn ended meanwhile keeps none.
     ///
     /// #EXP-2818: a typed turn, a woken one and every coding run register
-    /// under Computer use. A SPOKEN turn ([`Hosts::spoken`]) first needs
-    /// "Voice may read the screen" ([`Hosts::voice_holds`]); then it
+    /// under Computer use. A SPOKEN turn ([`Hosts::spoken`]) whose
+    /// listening ended gets nothing, and what it held ends; else it first
+    /// needs "Voice may read the screen" ([`Hosts::voice_holds`]); then it
     /// registers under that permission, which only sees
     /// ([`screen_run::VOICE_TOOLS`]), and a tool that is not on that list
     /// takes a registration under Computer use in its place (the desktop
     /// fixes a registration's permission, so the seeing one ends first).
     fn register(&self, session_id: &str, tool: Option<&str>) -> Answer {
-        let spoken = self.spoken(session_id);
+        let spoken = match self.spoken(session_id) {
+            Spoken::No => false,
+            Spoken::Yes => true,
+            Spoken::Over => return self.unregister(session_id, Answer::VoiceOver),
+        };
         if spoken {
             match self.voice_holds(session_id) {
                 Answer::Allowed => {}
-                refused => return refused,
+                refused => return self.unregister(session_id, refused),
             }
         }
         let sees_only = spoken && tool.is_none_or(|tool| screen_run::VOICE_TOOLS.contains(&tool));
@@ -1079,6 +1121,21 @@ impl Hosts {
             }
             None => answer,
         }
+    }
+
+    /// #EXP-2818: a spoken turn lost the person's screen (`why`): the
+    /// registration it holds, seeing or acting, ends at the desktop too.
+    fn unregister(&self, session_id: &str, why: Answer) -> Answer {
+        let held = self.screens.lock().unwrap().get_mut(session_id).and_then(|run| {
+            run.sees_only = false;
+            run.on_person = false;
+            run.registered.take()
+        });
+        if let Some(id) = held {
+            self.confirm().end(session_id, &id);
+            log::info!("[computer] session {session_id}'s spoken turn lost the person's screen");
+        }
+        why
     }
 
     /// #EXP-2804: what stands between a call and the person's screen:
@@ -1139,7 +1196,7 @@ impl Hosts {
             return;
         }
         // The run ended: its spoken marks go with it.
-        screen_run::voice_ended(Some(session_id));
+        screen_run::voice_forget(session_id);
         self.remembers.lock().unwrap().remove(session_id);
         self.call_readers.lock().unwrap().remove(session_id);
     }
@@ -2555,7 +2612,7 @@ mod tests {
         assert!(hosts.person_gate("say-a", "screenshot").is_none());
         assert_eq!(permissions(&fake).last(), Some(&Permission::ComputerUse));
         hosts.turn_ended("say-a");
-        screen_run::voice_ended(Some("say-a"));
+        screen_run::voice_forget("say-a");
     }
 
     /// ATTACK (#EXP-2818): acting in a spoken turn needs Computer use, as
@@ -2572,7 +2629,7 @@ mod tests {
         assert!(hosts.person_gate("say-b", "screenshot").is_none());
         assert_eq!(permissions(&fake), [Permission::VoiceScreenRead, Permission::ComputerUse, Permission::VoiceScreenRead]);
         hosts.turn_ended("say-b");
-        screen_run::voice_ended(Some("say-b"));
+        screen_run::voice_forget("say-b");
     }
 
     /// ATTACK (#EXP-2818): with "Voice may read the screen" off, withdrawn,
@@ -2616,19 +2673,19 @@ mod tests {
         assert_eq!(permissions(&fake).last(), Some(&Permission::ComputerUse), "a typed turn only ever registers under Computer use");
         assert_eq!(fake.checked.lock().unwrap().len(), before);
         hosts.turn_ended("say-c");
-        screen_run::voice_ended(Some("say-c"));
+        screen_run::voice_forget("say-c");
     }
 
-    /// ATTACK (#EXP-2818): only the reader's own spoken turn is one. A
-    /// session that was not handed screen memory (a coding run this
-    /// microphone spoke to), a turn a teammate's message or a wake is in, a
-    /// message typed or sent with the person's key right after an utterance
-    /// (another row), a prompt without a row, a call's session whose call
-    /// is not on this desk, and an utterance whose marks were forgotten
-    /// (Mute, the call's end) all register under Computer use, never under
-    /// the voice permission, and never ask it.
+    /// ATTACK (#EXP-2818): which turn is a spoken one. A session that was
+    /// not handed screen memory (a coding run this microphone spoke to), a
+    /// turn only a wake opened, a message typed or sent with the person's
+    /// key right after an utterance (another row) and a prompt without a
+    /// row are typed turns: Computer use, and the voice permission is never
+    /// asked. A turn an utterance opened is a spoken one WHATEVER else comes
+    /// into it (a teammate's message, a steer, a typed message): nothing
+    /// turns it into a typed turn.
     #[test]
-    fn only_the_readers_own_spoken_turn_falls_under_the_voice_permission() {
+    fn a_turn_an_utterance_opened_is_a_spoken_one_whatever_comes_into_it() {
         use screen_run::Opener;
         let look = |hosts: &Hosts, session: &str| {
             assert!(hosts.person_gate(session, "screenshot").is_none());
@@ -2640,14 +2697,11 @@ mod tests {
         hosts.admit("say-coder", Target::Person);
         voice_turn(&hosts, "say-coder", "coder-1", true, Opener::Own);
         look(&hosts, "say-coder");
-        screen_run::voice_ended(Some("say-coder"));
-        // The reader, but not its own spoken turn.
+        screen_run::voice_forget("say-coder");
+        // The reader's typed turns.
         hosts.admit("say-d", Target::Person);
         hosts.set_remembers("say-d", Some("say-d"));
         voice_turn(&hosts, "say-d", "d-woken", true, Opener::Other);
-        look(&hosts, "say-d");
-        voice_turn(&hosts, "say-d", "d-mixed", true, Opener::Own);
-        hosts.turn_prompt_of("say-d", Opener::Member, Some("d-mate"));
         look(&hosts, "say-d");
         screen_run::voice_said("say-d", "d-said");
         voice_turn(&hosts, "say-d", "d-typed-after", false, Opener::Own);
@@ -2655,26 +2709,105 @@ mod tests {
         hosts.turn_started("say-d");
         hosts.turn_prompt_of("say-d", Opener::Own, None);
         look(&hosts, "say-d");
-        // Its marks were forgotten before the turn looked.
-        voice_turn(&hosts, "say-d", "d-muted", true, Opener::Own);
-        screen_run::voice_ended(Some("say-d"));
-        look(&hosts, "say-d");
-        // A call's session whose call is not on this desk.
+        assert_eq!(permissions(&fake), [Permission::ComputerUse; 4]);
+        assert!(fake.checked.lock().unwrap().is_empty(), "the voice permission was never asked");
+        // The reader's spoken turn, and what comes into it afterwards.
+        voice_turn(&hosts, "say-d", "d-spoken", true, Opener::Own);
+        hosts.turn_prompt_of("say-d", Opener::Member, Some("d-mate"));
+        hosts.turn_prompt_of("say-d", Opener::Own, None);
+        hosts.turn_prompt_of("say-d", Opener::Own, Some("d-typed-into-it"));
+        hosts.turn_prompt_of("say-d", Opener::Other, None);
+        assert!(hosts.person_gate("say-d", "screenshot").is_none());
+        assert_eq!(permissions(&fake).last(), Some(&Permission::VoiceScreenRead), "still a spoken turn: it registers to see");
+        fake.permit(Permission::VoiceScreenRead, Verdict::NotAllowed);
+        assert_eq!(refused(hosts.person_gate("say-d", "left_click")), screen_run::voice_refusal(Verdict::NotAllowed), "and still needs the voice permission to act");
+        assert_eq!(registered(&fake), 5, "nothing was registered under Computer use for it");
+        assert_eq!(fake.ended.lock().unwrap().len(), 5, "and the seeing registration ended with the permission");
+        hosts.turn_ended("say-d");
+        screen_run::voice_forget("say-d");
+    }
+
+    /// ATTACK (#EXP-2818, the architect's read): Mute is a safeguard, never
+    /// an upgrade. A turn an utterance opened stays a spoken turn until it
+    /// ends; once listening ended (Mute, voice off or moved, sign-out, the
+    /// call's end) it gets the person's screen NO MORE: its next look and
+    /// its next acting call are both refused, the registration it held ends
+    /// at the desktop, nothing is registered under Computer use in its
+    /// place, and talking again in the same turn does not open it. The same
+    /// holds when listening ended before the turn's first look, for a
+    /// spoken turn that already acted under Computer use, and for a call's
+    /// session whose call is not (or no longer) on this desk.
+    #[test]
+    fn mute_closes_the_screen_to_a_spoken_turn_and_never_makes_it_a_typed_one() {
+        use screen_run::Opener;
+        let (hosts, fake) = reader_on_the_persons_screen("say-g");
+        fake.permit(Permission::ComputerUse, Verdict::Allowed);
+        voice_turn(&hosts, "say-g", "g-1", true, Opener::Own);
+        assert!(hosts.person_gate("say-g", "screenshot").is_none());
+        assert_eq!(permissions(&fake), [Permission::VoiceScreenRead]);
+        // Mute.
+        screen_run::voice_ended(Some("say-g"));
+        assert_eq!(refused(hosts.person_gate("say-g", "left_click")), screen_run::VOICE_OVER);
+        assert_eq!(refused(hosts.person_gate("say-g", "screenshot")), screen_run::VOICE_OVER);
+        assert_eq!(registered(&fake), 1, "nothing was registered in its place");
+        assert_eq!(fake.ended.lock().unwrap().as_slice(), [fake.registered.lock().unwrap()[0].clone()], "the seeing registration ended at the desktop");
+        // Talking again, a steer, a typed message: the turn stays closed.
+        screen_run::voice_said("say-g", "g-2");
+        hosts.turn_prompt_of("say-g", Opener::Own, Some("g-2"));
+        hosts.turn_prompt_of("say-g", Opener::Own, None);
+        hosts.turn_prompt_of("say-g", Opener::Own, Some("g-typed"));
+        for tool in ["screenshot", "wait", "type", "key"] {
+            assert_eq!(refused(hosts.person_gate("say-g", tool)), screen_run::VOICE_OVER, "{tool}");
+        }
+        assert_eq!(registered(&fake), 1);
+        hosts.turn_ended("say-g");
+        // The next turn is its own: a typed one acts under Computer use, a
+        // spoken one (said after the Mute ended) sees.
+        voice_turn(&hosts, "say-g", "g-typed-2", false, Opener::Own);
+        assert!(hosts.person_gate("say-g", "left_click").is_none());
+        hosts.turn_ended("say-g");
+        voice_turn(&hosts, "say-g", "g-3", true, Opener::Own);
+        assert!(hosts.person_gate("say-g", "screenshot").is_none());
+        assert_eq!(permissions(&fake), [Permission::VoiceScreenRead, Permission::ComputerUse, Permission::VoiceScreenRead]);
+        // A spoken turn that acts under Computer use, then Mute.
+        assert!(hosts.person_gate("say-g", "left_click").is_none());
+        assert_eq!(permissions(&fake).last(), Some(&Permission::ComputerUse));
+        screen_run::voice_ended(Some("say-g"));
+        assert_eq!(refused(hosts.person_gate("say-g", "left_click")), screen_run::VOICE_OVER);
+        assert_eq!(refused(hosts.person_gate("say-g", "screenshot")), screen_run::VOICE_OVER);
+        assert_eq!(fake.ended.lock().unwrap().len(), registered(&fake), "every registration of it ended at the desktop");
+        hosts.turn_ended("say-g");
+        // Listening ended before the turn's first look.
+        let count = registered(&fake);
+        voice_turn(&hosts, "say-g", "g-4", true, Opener::Own);
+        screen_run::voice_ended(Some("say-g"));
+        assert_eq!(refused(hosts.person_gate("say-g", "screenshot")), screen_run::VOICE_OVER);
+        assert_eq!(refused(hosts.person_gate("say-g", "left_click")), screen_run::VOICE_OVER);
+        assert_eq!(registered(&fake), count);
+        hosts.turn_ended("say-g");
+        screen_run::voice_forget("say-g");
+
+        // A call's session: spoken while the call is on this desk; the
+        // hang-up (as `voice_call_ended` does) closes its turn.
         hosts.admit("say-call", Target::Person);
-        hosts.set_remembers("say-call", Some("say-d"));
+        hosts.set_remembers("say-call", Some("say-g"));
         hosts.set_call_reader("say-call");
         voice_turn(&hosts, "say-call", "call-1", true, Opener::Own);
-        look(&hosts, "say-call");
-        assert_eq!(permissions(&fake), [Permission::ComputerUse; 7]);
-        assert!(fake.checked.lock().unwrap().is_empty(), "the voice permission was never asked");
-        // On this desk it is a spoken turn, checked for the conversation's tree.
+        assert_eq!(refused(hosts.person_gate("say-call", "screenshot")), screen_run::VOICE_OVER, "its call is not on this desk");
+        assert_eq!(refused(hosts.person_gate("say-call", "left_click")), screen_run::VOICE_OVER);
+        hosts.turn_ended("say-call");
         screen_run::call_here("say-call", true);
         voice_turn(&hosts, "say-call", "call-2", true, Opener::Own);
-        look(&hosts, "say-call");
+        assert!(hosts.person_gate("say-call", "screenshot").is_none());
         assert_eq!(permissions(&fake).last(), Some(&Permission::VoiceScreenRead));
-        assert_eq!(fake.checked.lock().unwrap().as_slice(), [("say-call".to_string(), "say-d".to_string(), Permission::VoiceScreenRead)]);
-        screen_run::call_here("say-call", false);
+        assert_eq!(fake.checked.lock().unwrap().last().cloned().unwrap(), ("say-call".to_string(), "say-g".to_string(), Permission::VoiceScreenRead), "checked for the conversation's tree");
         screen_run::voice_ended(Some("say-call"));
+        screen_run::call_here("say-call", false);
+        assert_eq!(refused(hosts.person_gate("say-call", "screenshot")), screen_run::VOICE_OVER);
+        assert_eq!(refused(hosts.person_gate("say-call", "left_click")), screen_run::VOICE_OVER);
+        assert_eq!(fake.ended.lock().unwrap().len(), registered(&fake));
+        hosts.turn_ended("say-call");
+        screen_run::voice_forget("say-call");
     }
 
     /// ATTACK (#EXP-2818): what a voice registration may call is an ALLOW
@@ -2693,7 +2826,7 @@ mod tests {
             voice_turn(&hosts, "say-e", "say-e-1", true, Opener::Own);
             assert!(hosts.person_gate("say-e", name).is_none());
             assert_eq!(permissions(&fake), [Permission::ComputerUse], "{name}");
-            screen_run::voice_ended(Some("say-e"));
+            screen_run::voice_forget("say-e");
         }
         // No root: nothing, and nothing registered.
         let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(Vec::new()));
@@ -2703,6 +2836,6 @@ mod tests {
         voice_turn(&hosts, "say-f", "say-f-1", true, Opener::Own);
         assert!(refused(hosts.person_gate("say-f", "screenshot")).contains(screen_run::VOICE_NO_ROOT));
         assert_eq!(registered(&fake), 0);
-        screen_run::voice_ended(Some("say-f"));
+        screen_run::voice_forget("say-f");
     }
 }

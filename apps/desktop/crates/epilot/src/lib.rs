@@ -616,15 +616,18 @@ pub fn voice_call_here(session_id: &str) -> bool {
 }
 
 /// #EXP-2818: that call is over (hung up, failed, the app's end): its
-/// session reads no more, and its utterance marks are forgotten.
+/// session reads no more, and a spoken turn of it that still runs gets the
+/// person's screen no more.
 pub fn voice_call_ended(session_id: &str) {
     screen_run::voice_ended(Some(session_id));
     screen_run::call_here(session_id, false);
 }
 
 /// #EXP-2818: listening on this device's microphone ended or changed
-/// (Mute, a call took the microphone, sign-out): every session's utterance
-/// marks are forgotten, so no later turn reads as a spoken one.
+/// (Mute, voice off or moved, a call took the microphone, sign-out): a
+/// spoken turn that still runs gets the person's screen no more, neither to
+/// see nor to act, until it ends; it never becomes a typed turn. What is
+/// said afterwards opens the NEXT turn as a spoken one again.
 pub fn voice_over() {
     screen_run::voice_ended(None);
 }

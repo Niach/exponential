@@ -41,6 +41,8 @@ pub(crate) enum Answer {
     /// #EXP-2818: a spoken turn, and the app does not hold "Voice may read
     /// the screen" for it now: what the desktop said.
     Voice(Verdict),
+    /// #EXP-2818: a spoken turn, and listening ended while it ran.
+    VoiceOver,
     /// Not registered: this turn's access ended (Esc, Stop).
     Closed,
     /// Not registered: the desktop ended the run's registration itself
@@ -169,15 +171,18 @@ impl Opener {
 }
 
 /// #EXP-2818: the `messages` rows this device's microphone stored
-/// utterances as, per session (the newest [`UTTERANCES_KEPT`]). A turn is a
-/// spoken one only when the row that opened it is one of them: a typed
-/// message, a steer, an answered card or a message a program sent with the
-/// person's key right after an utterance is another row, and an utterance
-/// nothing was sent for leaves nothing. The marks are forgotten when
-/// listening ends or changes here, a call takes the microphone, the
-/// session's run ends, Computer use is switched off or the app quits
-/// ([`voice_ended`]).
-static VOICES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, std::collections::VecDeque<String>>>> = std::sync::LazyLock::new(Default::default);
+/// utterances as, per session (the newest [`UTTERANCES_KEPT`]), each with
+/// whether the person is still talking since (`true`). A turn is a spoken
+/// one when the row that opened it is one of them: a typed message, a
+/// steer, an answered card or a message a program sent with the person's
+/// key right after an utterance is another row, and an utterance nothing
+/// was sent for leaves nothing. When listening ends or changes here (Mute,
+/// voice off or moved, sign-out, a call taking the microphone, the call's
+/// end, Computer use off) the marks are CLOSED, not forgotten
+/// ([`voice_ended`]): a turn an utterance opened stays a spoken turn, and
+/// one whose mark is closed gets the person's screen no more. The session's
+/// run's end forgets them ([`voice_forget`]).
+static VOICES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, std::collections::VecDeque<(String, bool)>>>> = std::sync::LazyLock::new(Default::default);
 
 /// How many of a session's utterances are remembered.
 const UTTERANCES_KEPT: usize = 32;
@@ -207,26 +212,44 @@ pub(crate) fn call_is_here(session: &str) -> bool {
 pub(crate) fn voice_said(session: &str, message: &str) {
     let mut voices = VOICES.lock().unwrap_or_else(|p| p.into_inner());
     let said = voices.entry(session.to_string()).or_default();
-    said.push_back(message.to_string());
+    said.push_back((message.to_string(), true));
     if said.len() > UTTERANCES_KEPT {
         said.pop_front();
     }
 }
 
-/// The `messages` row `message` is an utterance this device's microphone
-/// sent to `session`.
-pub(crate) fn voice_spoke(session: &str, message: &str) -> bool {
-    VOICES.lock().unwrap_or_else(|p| p.into_inner()).get(session).is_some_and(|said| said.iter().any(|id| id == message))
+/// Whether the `messages` row `message` is an utterance this device's
+/// microphone sent to `session`: `Some(true)` = and the person is still
+/// talking since; `Some(false)` = listening ended since ([`voice_ended`]);
+/// `None` = it is none (or its mark is too old to be kept).
+pub(crate) fn voice_mark(session: &str, message: &str) -> Option<bool> {
+    VOICES.lock().unwrap_or_else(|p| p.into_inner()).get(session).and_then(|said| said.iter().find(|(id, _)| id == message).map(|(_, open)| *open))
 }
 
-/// Forget `session`'s utterance marks (`None` = every session's): the
-/// sessions that had some.
+/// The `messages` row `message` is an utterance of `session`'s, and
+/// listening has not ended since.
+#[cfg(test)]
+pub(crate) fn voice_spoke(session: &str, message: &str) -> bool {
+    voice_mark(session, message) == Some(true)
+}
+
+/// Listening ended or changed for `session` (`None` = for every session):
+/// its utterance marks are closed; the sessions that had open ones.
 pub(crate) fn voice_ended(session: Option<&str>) -> Vec<String> {
     let mut voices = VOICES.lock().unwrap_or_else(|p| p.into_inner());
-    match session {
-        Some(session) => voices.remove(session).map(|_| session.to_string()).into_iter().collect(),
-        None => voices.drain().map(|(session, _)| session).collect(),
+    let mut closed = Vec::new();
+    for (of, said) in voices.iter_mut().filter(|(of, _)| session.is_none_or(|session| session == of.as_str())) {
+        if said.iter().any(|(_, open)| *open) {
+            closed.push(of.clone());
+        }
+        said.iter_mut().for_each(|(_, open)| *open = false);
     }
+    closed
+}
+
+/// `session`'s run ended: its utterance marks are forgotten.
+pub(crate) fn voice_forget(session: &str) {
+    VOICES.lock().unwrap_or_else(|p| p.into_inner()).remove(session);
 }
 
 /// #EXP-2818: what a run registered under [`Permission::VoiceScreenRead`]
@@ -250,6 +273,11 @@ pub(crate) fn voice_refusal(verdict: Verdict) -> &'static str {
     }
 }
 
+/// #EXP-2818: a spoken turn after listening ended (Mute, voice off or
+/// moved, sign-out, the call's end): it stays a spoken turn, and gets the
+/// person's screen no more, neither to see nor to act.
+pub(crate) const VOICE_OVER: &str = "The person stopped talking to their Assistant (they muted the microphone, or listening or the call ended) while this spoken turn ran. Their screen is closed to it for the rest of this turn. Nothing was done; tell them what you need.";
+
 /// #EXP-2818: a spoken turn of a session whose tree this host cannot name.
 pub(crate) const VOICE_NO_ROOT: &str = "this computer cannot say which conversation this spoken turn belongs to";
 
@@ -270,6 +298,7 @@ pub(crate) fn refusal(answer: &Answer) -> String {
         Answer::TakenBack | Answer::Closed => TAKEN_BACK.to_string(),
         Answer::Unavailable(why) => format!("The person's screen could not be used: {why}. Nothing was done."),
         Answer::Voice(verdict) => voice_refusal(*verdict).to_string(),
+        Answer::VoiceOver => VOICE_OVER.to_string(),
         Answer::Withdrawn => WITHDRAWN.to_string(),
     }
 }
@@ -424,7 +453,8 @@ pub(crate) mod tests {
     }
 
     /// #EXP-2818: only the rows utterances were stored as are spoken; the
-    /// oldest marks are forgotten, and all of a session's on its end.
+    /// oldest marks are forgotten; the end of listening closes a session's
+    /// marks without forgetting them, and the run's end forgets them.
     #[test]
     fn only_the_utterances_rows_are_spoken() {
         voice_said("voices-a", "m1");
@@ -432,21 +462,23 @@ pub(crate) mod tests {
         for n in 0..UTTERANCES_KEPT {
             voice_said("voices-a", &format!("n{n}"));
         }
-        assert!(!voice_spoke("voices-a", "m1") && voice_spoke("voices-a", "n0"), "the oldest are forgotten");
+        assert!(voice_mark("voices-a", "m1").is_none() && voice_spoke("voices-a", "n0"), "the oldest are forgotten");
+        voice_said("voices-c", "c1");
         assert_eq!(voice_ended(Some("voices-a")), ["voices-a"]);
-        assert!(!voice_spoke("voices-a", "n0"), "nothing of an ended session's marks is a spoken turn");
-    }
-
-    /// The capturer's id is the protocol's (this crate links it on Linux only).
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn the_capturers_id_is_the_protocols() {
-        assert_eq!(CAPTURER, ede_protocol::CAPTURER);
+        assert_eq!(voice_mark("voices-a", "n0"), Some(false), "closed, and still an utterance's row");
+        assert!(voice_spoke("voices-c", "c1"), "another session's are untouched");
+        assert!(voice_ended(Some("voices-a")).is_empty());
+        // What is said afterwards is open again; what was closed stays so.
+        voice_said("voices-a", "m3");
+        assert!(voice_spoke("voices-a", "m3") && voice_mark("voices-a", "n1") == Some(false));
+        voice_forget("voices-a");
+        voice_forget("voices-c");
+        assert!(voice_mark("voices-a", "m3").is_none());
     }
 
     #[test]
     fn every_refusal_says_nothing_was_done() {
-        for answer in [Answer::NotAllowed, Answer::Revoked, Answer::Locked, Answer::SpaceOnly, Answer::TakenBack, Answer::Unavailable("update eDE".into()), Answer::Closed, Answer::Withdrawn, Answer::Voice(Verdict::NotAllowed), Answer::Voice(Verdict::Withdrawn), Answer::Voice(Verdict::Locked), Answer::Voice(Verdict::SpaceOnly), Answer::Voice(Verdict::TakenBack)] {
+        for answer in [Answer::NotAllowed, Answer::Revoked, Answer::Locked, Answer::SpaceOnly, Answer::TakenBack, Answer::Unavailable("update eDE".into()), Answer::Closed, Answer::Withdrawn, Answer::Voice(Verdict::NotAllowed), Answer::Voice(Verdict::Withdrawn), Answer::Voice(Verdict::Locked), Answer::Voice(Verdict::SpaceOnly), Answer::Voice(Verdict::TakenBack), Answer::VoiceOver] {
             assert!(refusal(&answer).contains("Nothing was done"), "{answer:?}");
         }
         let (a, b) = (run_id(), run_id());

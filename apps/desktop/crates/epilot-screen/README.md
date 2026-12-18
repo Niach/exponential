@@ -162,8 +162,10 @@ turn. It lets a spoken turn SEE the screen, never control it.
 
 | Question | Answer |
 | --- | --- |
-| Which turn is a spoken one | A turn of the screen-memory reader (or of its call's session while this desk's microphone holds the call) that the person's own message alone opened, and whose `messages` row is the very row an utterance of this device's microphone was stored as. |
-| Which is not | A typed message, an answered card, a message sent with the person's key (another row), a prompt without a row (a steer, a run's seed), a turn with a teammate's message or a wake in it, an utterance nothing was stored for, and one whose marks were forgotten since (Mute, voice off or moved, sign-out, a call taking the microphone, the call's or the run's end). Such a turn is a typed one. |
+| Which turn is a spoken one | A turn of the screen-memory reader (or of its call's session) in which a prompt of the person's own is the very `messages` row an utterance of this device's microphone was stored as. |
+| Which is a typed one | A turn that only other rows opened: a typed message, an answered card, a message sent with the person's key, a prompt without a row (a steer, a run's seed), a wake, an utterance nothing was stored for. |
+| Once spoken, always spoken | What comes into a spoken turn afterwards (a teammate's message, a steer, a typed message) never makes it a typed turn. |
+| Mute | A safeguard, never an upgrade. When listening ends while a spoken turn runs (Mute, voice off or moved, sign-out, a call taking the microphone, the call's end, a call that is not on this desk) the turn gets the person's screen no more until it ends: every call is refused, the registration it held ends at the desktop, nothing is registered in its place, talking again does not open it. |
 | What a typed turn needs | Computer use. `voiceScreenRead` alone never lets it in. |
 | What a spoken turn needs | `voiceScreenRead` for everything it does on the person's screen, asked of the desktop at every call for the conversation's tree. Off, withdrawn, locked, Agent space only, stopped in the tray or no answer: nothing is done, also in the middle of a turn, whatever Computer use says. |
 | What it may then do | Its run registers under `voiceScreenRead` and only sees: `screenshot` and `wait`, an allow list (`screen_run::VOICE_TOOLS`); the desktop grants such a run capture and nothing else. |

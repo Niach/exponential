@@ -1,7 +1,7 @@
 //! #EXP-2818: what the screen (`epilot`, computer use's host) hears of this
 //! device's microphone: the `messages` row an utterance was stored as marks
 //! the one turn that row opens as a SPOKEN one, and the end of listening
-//! forgets every mark. A spoken turn of the member's private conversation
+//! closes the person's screen to every spoken turn still running. A spoken turn of the member's private conversation
 //! with their Assistant uses the person's screen under "Voice may read the
 //! screen" (it sees, it does not act) instead of Computer use.
 //!
@@ -31,7 +31,8 @@ pub(crate) fn said(session_id: &str, message_id: &str) {
 
 /// Listening ended or changed here (voice off or moved, another agent or
 /// language, sign-out, Mute, the speech worker gone, a call takes the
-/// microphone): every spoken mark is forgotten.
+/// microphone): a spoken turn still running gets the person's screen no
+/// more.
 pub(crate) fn over() {
     #[cfg(test)]
     TOLD.with(|told| told.borrow_mut().push("over".to_string()));
@@ -49,8 +50,8 @@ pub(crate) fn call_began(session_id: &str) {
     epilot::voice_call_began(session_id);
 }
 
-/// That call is over: its session reads no more and its turns are spoken
-/// ones no more.
+/// That call is over: its session reads no more, and a spoken turn of it
+/// still running gets the person's screen no more.
 pub(crate) fn call_ended(session_id: &str) {
     #[cfg(test)]
     TOLD.with(|told| told.borrow_mut().push(format!("call over {session_id}")));
