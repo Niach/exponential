@@ -94,6 +94,10 @@ install -Dm644 "$ede/data/NOTICE-geonames.txt" "$stage/usr/share/licenses/expone
 for f in "$ede"/apps/*.app.json; do install -Dm644 "$f" "$stage/usr/share/exponential-desktop/apps/$(basename "$f")"; done
 for f in "$here"/wayland-sessions/*.desktop; do install -Dm644 "$f" "$stage/usr/share/wayland-sessions/$(basename "$f")"; done
 for f in "$here"/systemd/*; do install -Dm644 "$f" "$stage/usr/lib/systemd/user/$(basename "$f")"; done
+# #EDE-315: drop-ins for other packages' user units (Diodon's autostart stays off under eDE).
+# #EDE-315: the drop-in's unit name holds systemd's `\x2d` escape, a backslash
+# no Windows checkout allows in a path: kept under a plain name, installed here.
+install -Dm644 "$here/systemd-dropins/diodon-autostart.conf" "$stage/usr/lib/systemd/user/"'app-diodon\x2dautostart@autostart.service.d'"/exponential.conf"
 # #EDE-146..148: the space guard, a system service started by its socket
 # (enabled by the package itself: the link in sockets.target.wants).
 install -Dm755 "$target/$profile/exponential-space-guard" "$stage/usr/libexec/exponential-space-guard"

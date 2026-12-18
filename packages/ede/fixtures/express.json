@@ -22,6 +22,12 @@
       "step",
       "text"
     ],
+    "ede_clipboard": [
+      "action",
+      "id",
+      "query",
+      "value"
+    ],
     "ede_close": [
       "window"
     ],
@@ -216,6 +222,15 @@
     "ede_voice": [
       "action",
       "item"
+    ],
+    "ede_widgets": [
+      "action",
+      "id",
+      "index",
+      "kind",
+      "query",
+      "value",
+      "zone"
     ],
     "ede_window_menu": [
       "value"
