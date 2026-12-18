@@ -480,6 +480,18 @@ impl Consent {
     }
 }
 
+/// The sealed prompt's exit status when the person said no (refused,
+/// shared nothing, declined; Escape is theirs too). 0 is their yes; every
+/// other code (1 = it failed or its asker went, 3 = it refused to start,
+/// 4 = an unreadable request) and a signal are no answer of theirs.
+pub const EXIT_DECLINED: i32 = 10;
+
+/// Whether a press prompt's exit `code` is the person's answer, yes or no
+/// (#EDE-322: only that ends its asker's run of display ends).
+pub fn persons_answer(code: Option<i32>) -> bool {
+    matches!(code, Some(0) | Some(EXIT_DECLINED))
+}
+
 /// Why the compositor ended a press prompt whose output changed under it
 /// (it moved, changed size or scale, turned or went away): nobody answered.
 pub const DISPLAY_CHANGED: &str = "ended: the display changed";

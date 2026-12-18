@@ -52,6 +52,7 @@ pub(crate) fn start_timer(loop_handle: &LoopHandle<'static, Ede>) {
             state.helpers_tick();
             state.secret_prompt_tick();
             state.sealed_prompts_tick();
+            state.reload_when_answered();
             state.screen_run_tick();
             state.spaces_tick();
             #[cfg(feature = "xwayland")]

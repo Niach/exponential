@@ -86,7 +86,15 @@ where
 
     let mut elements = Vec::new();
     // The recovery screen (#EDE-16) sits above everything but the cursor.
-    elements.extend(state.arm_notice_elements(renderer, output, false).into_iter().map(OutputElements::Texture));
+    // The arm's line is the person's monitors' only (the reader on
+    // 3ad6ec339a4e): a capture (a screenshot, screen memory, a share)
+    // never tells an agent or a look-alike window that the person
+    // pressed Ctrl+Alt+Delete or what it armed. Its expiry runs anyway.
+    if redact {
+        state.arm_notice_check();
+    } else {
+        elements.extend(state.arm_notice_elements(renderer, output, false).into_iter().map(OutputElements::Texture));
+    }
     elements.extend(state.recovery_elements(renderer, output).into_iter().map(OutputElements::Texture));
     // #EDE-213: a sealed surface that came up takes a shown frame tooltip
     // away (it is drawn below every sealed layer in any case).
@@ -99,7 +107,8 @@ where
     let window = |renderer: &mut R, elements: &mut Vec<_>, w: &smithay::desktop::Window| {
         let Some(loc) = state.desk.space.element_location(w) else { return };
         let loc = loc - w.geometry().loc - out.loc;
-        if redact && state.is_protected_window(w) {
+        // #EDE-352: the shell's space view window is as black as its layer was.
+        if redact && (state.is_protected_window(w) || state.is_space_view_window(w)) {
             let mut bbox = w.bbox();
             bbox.loc += loc;
             bbox.loc.y -= state.frame_height(w);
@@ -126,7 +135,8 @@ where
     // pinned view of an agent space (#EXP-2024: a space's pixels never reach
     // a person-seat screenshot, screen memory or a screen share through it),
     // and the taskbar's Agent spaces list, a popup the shell names
-    // (#EXP-2041: the spaces' thumbnails; the layer's other popups stay).
+    // (#EXP-2041: the spaces' thumbnails; the layer's other popups stay);
+    // #EDE-352: the view as the shell's window too (frame included).
     let draw = |renderer: &mut R, elements: &mut Vec<_>, shown: &dyn Fn(&smithay::desktop::LayerSurface) -> bool| {
         use smithay::desktop::{utils::bbox_from_surface_tree, PopupManager};
         let hidden = |l: &smithay::desktop::LayerSurface| {

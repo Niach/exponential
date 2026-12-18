@@ -21,13 +21,20 @@
 //! apps on the person's Xwayland read it freely, focused or not, as on any
 //! desktop (a clipboard manager, xclip); a space's X11 client only while it
 //! holds its space's keyboard, and only its space's (`allow_selection_access`).
+//! #EDE-315: eDE's own clipboard manager is the shell's, over ede-protocol:
+//! every desk's change is announced to `system` subscribers
+//! ([`Ede::clipboard_announce`], `clipboard.changed`, no types or bytes),
+//! and [`Want::History`] reads what a history keeps. A selection whose
+//! offered types carry a password manager's hint ([`is_secret`]), made in a
+//! protected window, or a sensitive one of ours, is refused from its type
+//! list alone: its source is never asked for a byte.
 //!
 //! The compositor is the clipboard manager instead: every copy a client
 //! (Wayland or X11) makes is read into memory as it is set ([`Want::Keep`]:
 //! its text types and one picture type, [`KEEP_TOTAL`] at most), and when
 //! that client quits with the selection still its own ("Copy error and
 //! quit"), the kept copy becomes our selection ([`Ede::clipboard_source_gone`]).
-//! A copy marked secret ([`CLIPBOARD_SECRET_HINT`]) or made while a
+//! A copy marked secret ([`is_secret`]) or made while a
 //! protected surface ([`crate::protected`]) holds the keyboard is never kept.
 
 use std::{
@@ -40,7 +47,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ede_protocol::{ClipboardItem, ClipboardSnapshot, ClipboardTaken, ClipboardText, ErrorCode, Failure, CLIPBOARD_ITEM_MAX, CLIPBOARD_READ_MS, CLIPBOARD_SECRET_HINT, CLIPBOARD_TEXT_MIMES, CLIPBOARD_TOTAL_MAX};
+use ede_protocol::{is_secret, ClipboardItem, ClipboardSnapshot, ClipboardTaken, ClipboardText, ErrorCode, Failure, CLIPBOARD_ITEM_MAX, CLIPBOARD_READ_MS, CLIPBOARD_SECRET_HINT, CLIPBOARD_TEXT_MIMES, CLIPBOARD_TOTAL_MAX};
 use smithay::{
     reexports::{
         calloop::{
@@ -118,6 +125,9 @@ pub enum Want {
     Text,
     /// The compositor's own copy of a client's selection, nobody's call.
     Keep,
+    /// #EDE-315: the shell's clipboard manager (`clipboard_history`): what
+    /// a history keeps ([`history_types`]), never a secret's.
+    History,
 }
 
 /// A client's selection, read as it was set: it takes the selection's
@@ -143,6 +153,8 @@ pub struct Clipboard {
     gone: bool,
     /// The selection was made while a protected surface had the keyboard.
     protected: bool,
+    /// #EDE-315: the serial last announced to the clipboard manager.
+    announced: u64,
 }
 
 impl Clipboard {
@@ -194,13 +206,40 @@ pub fn wanted(offered: &[String], want: Want) -> Vec<String> {
             out
         }
         Want::Keep => keepable(offered),
+        Want::History => history_types(offered),
     }
+}
+
+/// #EDE-315: what the clipboard manager's history reads of the types a
+/// source offers: its text types, its first picture, a file list (the
+/// standard one and GNOME's) and GTK's colour; nothing of a secret.
+pub fn history_types(offered: &[String]) -> Vec<String> {
+    if is_secret(offered.iter().map(String::as_str)) {
+        return Vec::new();
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut picture = false;
+    for mime in offered {
+        if META_TARGETS.contains(&mime.as_str()) || out.contains(mime) {
+            continue;
+        }
+        let lower = mime.to_ascii_lowercase();
+        if lower.starts_with("image/") {
+            if !picture {
+                picture = true;
+                out.push(mime.clone());
+            }
+        } else if lower.starts_with("text/") || CLIPBOARD_TEXT_MIMES.contains(&mime.as_str()) || lower == "x-special/gnome-copied-files" || lower == "application/x-color" {
+            out.push(mime.clone());
+        }
+    }
+    out
 }
 
 /// What a copy keeps of the types a source offers: its text types and its
 /// first picture type; nothing of a copy marked secret.
 pub fn keepable(offered: &[String]) -> Vec<String> {
-    if offered.iter().any(|mime| mime == CLIPBOARD_SECRET_HINT) {
+    if is_secret(offered.iter().map(String::as_str)) {
         return Vec::new();
     }
     let mut out: Vec<String> = Vec::new();
@@ -309,8 +348,37 @@ impl Ede {
     pub(crate) fn clipboard_secret(&self, desk: DeskId) -> bool {
         let clipboard = &self.desk(desk).clipboard;
         match &clipboard.owner {
-            Owner::Client(mimes) | Owner::X11(mimes) => clipboard.protected || mimes.iter().any(|mime| mime == CLIPBOARD_SECRET_HINT),
+            Owner::Client(mimes) | Owner::X11(mimes) => clipboard.protected || is_secret(mimes.iter().map(String::as_str)),
             Owner::Empty | Owner::Ours(_) => false,
+        }
+    }
+
+    /// #EDE-315: a selection the clipboard manager never reads: a client's
+    /// copy marked secret or made in a protected window, or a sensitive one
+    /// of ours.
+    fn clipboard_history_secret(&self, desk: DeskId) -> bool {
+        match &self.desk(desk).clipboard.owner {
+            Owner::Ours(owned) => owned.sensitive || is_secret(owned.items.iter().map(|item| item.mime.as_str())),
+            _ => self.clipboard_secret(desk),
+        }
+    }
+
+    /// #EDE-315: each desk whose selection moved since the last turn is
+    /// announced (`clipboard.changed`, its space and serial, no types) to
+    /// the `system` subscribers: the shell's clipboard manager. Once per
+    /// turn of the loop, after the frames.
+    pub fn clipboard_announce(&mut self) {
+        let desks: Vec<DeskId> = std::iter::once(DeskId::PERSON).chain(self.spaces.iter().map(|space| space.desk.id)).collect();
+        for desk in desks {
+            let Some(clipboard) = self.try_desk_mut(desk).map(|d| &mut d.clipboard) else { continue };
+            if clipboard.announced == clipboard.serial {
+                continue;
+            }
+            clipboard.announced = clipboard.serial;
+            let serial = clipboard.serial;
+            let space = if desk == DeskId::PERSON { None } else { self.spaces.iter().find(|s| s.desk.id == desk).map(|s| s.id.clone()) };
+            let data = serde_json::to_value(ede_protocol::ClipboardChanged { space, serial }).unwrap();
+            self.emit_system(ede_protocol::events::CLIPBOARD_CHANGED, data);
         }
     }
 
@@ -408,6 +476,11 @@ impl Ede {
     /// or later once the source's pipes are read (`None`).
     pub fn clipboard_read(&mut self, desk: DeskId, conn: u64, call_id: u64, want: Want) -> Option<serde_json::Value> {
         let serial = self.desk(desk).clipboard.serial;
+        // #EDE-315: the manager's read of a secret is answered from the
+        // type list: no pipe, no request to the source, not one byte.
+        if want == Want::History && self.clipboard_history_secret(desk) {
+            return Some(reply(want, serial, Vec::new(), vec![CLIPBOARD_SECRET_HINT.to_string()]));
+        }
         let (from, offered) = match self.desk(desk).clipboard.owner.clone() {
             Owner::Empty => return Some(reply(want, serial, Vec::new(), Vec::new())),
             Owner::Ours(owned) => {
@@ -471,7 +544,7 @@ impl Ede {
             items: Vec::new(),
             unread: Vec::new(),
             total: 0,
-            cap: if want == Want::Keep { KEEP_TOTAL } else { CLIPBOARD_TOTAL_MAX },
+            cap: if matches!(want, Want::Keep | Want::History) { KEEP_TOTAL } else { CLIPBOARD_TOTAL_MAX },
             deadline: Instant::now() + Duration::from_millis(SNAPSHOT_MS),
             attempt: 0,
             reading: None,
@@ -708,7 +781,7 @@ impl Ede {
 
 fn reply(want: Want, serial: u64, items: Vec<ClipboardItem>, unread: Vec<String>) -> serde_json::Value {
     match want {
-        Want::Snapshot => serde_json::to_value(ClipboardSnapshot { serial, items, unread: Some(unread) }).unwrap(),
+        Want::Snapshot | Want::History => serde_json::to_value(ClipboardSnapshot { serial, items, unread: Some(unread) }).unwrap(),
         Want::Text | Want::Keep => serde_json::to_value(ClipboardText { serial, text: text_of(&items) }).unwrap(),
     }
 }
@@ -768,6 +841,17 @@ mod tests {
         assert_eq!(wanted(&offered, Want::Keep), ["text/plain", "UTF8_STRING", "image/png", "text/html"]);
         let secret: Vec<String> = ["text/plain", CLIPBOARD_SECRET_HINT].iter().map(|s| s.to_string()).collect();
         assert!(keepable(&secret).is_empty());
+    }
+
+    #[test]
+    fn a_history_read_takes_what_a_history_shows_and_nothing_secret() {
+        let offered: Vec<String> = ["TARGETS", "text/plain", "x-special/gnome-copied-files", "text/uri-list", "application/x-color", "chromium/x-web-custom-data", "image/png", "image/bmp"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(wanted(&offered, Want::History), ["text/plain", "x-special/gnome-copied-files", "text/uri-list", "application/x-color", "image/png"]);
+        for hint in ["x-kde-passwordManagerHint", "org.nspasteboard.ConcealedType", "application/org.nspasteboard.TransientType"] {
+            let secret: Vec<String> = ["text/plain", hint].iter().map(|s| s.to_string()).collect();
+            assert!(wanted(&secret, Want::History).is_empty(), "{hint}");
+            assert!(keepable(&secret).is_empty(), "{hint}");
+        }
     }
 
     #[test]

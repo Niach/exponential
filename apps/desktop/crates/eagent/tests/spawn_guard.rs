@@ -36,6 +36,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ("ede-shell/src/screenshot.rs", 4, "eDE, Linux only"),
     ("ede-shell/src/settings_pages.rs", 2, "eDE, Linux only"),
     ("ede-shell/src/system.rs", 4, "eDE, Linux only"),
+    ("ede-shell/src/widgets.rs", 1, "eDE, Linux only: /usr/bin/nvidia-smi by absolute path, fixed arguments"),
     ("eengine-bundle/src/kit.rs", 2, "`exponential bundle`, run by the person from their own terminal"),
     ("eengine-bundle/src/targets/android.rs", 8, "`exponential bundle` (person's terminal)"),
     ("eengine-bundle/src/targets/ios.rs", 6, "`exponential bundle` (person's terminal)"),
