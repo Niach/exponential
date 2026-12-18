@@ -1055,6 +1055,8 @@ impl Ede {
                 (None, None) => {}
             }
         }
+        // #EDE-352: in or out of full screen is told (the shell's space view's button and Escape follow it).
+        self.window_event(ede_protocol::events::WINDOW_CHANGED, window);
     }
 
     /// A fullscreen `window` covers `output` as it is now (its mode, scale

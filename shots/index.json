@@ -2600,8 +2600,8 @@
         "file": "shots/ede-space-view/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 6710,
-        "sha256": "b83fad397acbecfe41758fbe4e8970c2c50e247d91965e95a1a2e501c204a792"
+        "bytes": 7920,
+        "sha256": "9e9c3ad6bd38fe4e2991bcb7042f13a7fa638d6ef775d31e5c08d9c2e0a68524"
       }
     },
     "ede-space-view-fullscreen": {
@@ -2609,8 +2609,8 @@
         "file": "shots/ede-space-view-fullscreen/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 5484,
-        "sha256": "00f3bd84869ed336059f6b06548a2a32c05128000c603c60cddf4bba0b976a5c"
+        "bytes": 6150,
+        "sha256": "ab51a321dff4293c28ac1a915ef647135453dd13feadf154f0204ae05deb0b2f"
       }
     },
     "ede-switcher": {

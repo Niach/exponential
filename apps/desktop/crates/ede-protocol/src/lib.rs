@@ -645,6 +645,14 @@ pub struct SpaceReadiness {
 /// screen share through it.
 pub const SPACE_VIEW_NAMESPACE: &str = "exponential-shell:space-view";
 
+/// #EDE-352: the app id of the shell's pinned view of an agent space, a
+/// normal window (moved, resized, sent to another display, full screen):
+/// from the shell's own process it is black in every capture of the
+/// person's output, as the layer of that namespace was, and a person
+/// driving a space reaches it through the view's picture rect
+/// ([`SpaceViewRect`] names [`SPACE_VIEW_NAMESPACE`] for it too).
+pub const SPACE_VIEW_APP_ID: &str = "at.exponential.space-view";
+
 /// #EXP-2041: the namespace of the taskbar's Agent spaces list, a hosted
 /// Popover (an `xdg_popup` of the taskbar layer) that shows each space's
 /// picture: the shell names the popup with it through

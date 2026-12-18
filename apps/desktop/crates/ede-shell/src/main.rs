@@ -1106,6 +1106,11 @@ impl HostPlugin for Host {
                 cx.defer(move |cx| {
                     let picked = session.is_some() && size.is_none();
                     shell.borrow_mut().spaces.pin(session.as_deref(), size.as_deref());
+                    // #EDE-352: full screen is the view window's own (the compositor's).
+                    if size.is_some() {
+                        let on = shell.borrow().spaces.fullscreen();
+                        shell.borrow().surfaces.set_fullscreen(spaces::VIEW, on, cx);
+                    }
                     // A row's press: the list makes way for the view it pinned
                     // (as the switcher's pick closes its menu, #EDE-65).
                     if picked {
@@ -2583,20 +2588,12 @@ fn header_for(shell: &Shell, doc: &Document) -> SurfaceHeader {
     if let (true, SurfaceHeader::Layer { size, .. }) = (doc.name == "switcher", &mut header) {
         size.width = Some(switcher_width(uicore_model::alt_tab_order(&shell.model).len(), focused_output_size(shell).0));
     }
-    // #EXP-2024: the pinned view is sized by the display and its space (spaces.json).
-    if let (true, SurfaceHeader::Layer { size, layer, anchor, margin, exclusive_zone, .. }) = (doc.name == spaces::VIEW, &mut header) {
-        if let Some((_, view)) = shell.spaces.view(first_display(shell)) {
-            size.width = Some(view.width);
-            size.height = Some(view.height);
-            // #EDE-353: full screen = an overlay on all four edges of the
-            // display, over the taskbar (no exclusive zone moves it).
-            if view.fullscreen {
-                use ede_ui::surface::Edge;
-                *layer = ede_ui::surface::Layer::Overlay;
-                *anchor = vec![Edge::Top, Edge::Bottom, Edge::Left, Edge::Right];
-                *margin = Default::default();
-                *exclusive_zone = -1;
-            }
+    // #EXP-2024: the pinned view opens at the size the display and its space
+    // give it (spaces.json); #EDE-352: a window the person moves and resizes from there.
+    if let (true, SurfaceHeader::Window { window, .. }) = (doc.name == spaces::VIEW, &mut header) {
+        if let Some(view) = shell.spaces.opening_size(first_display(shell)) {
+            window.size.width = view.0;
+            window.size.height = view.1;
         }
     }
     // #EDE-253: the window menu's one-pixel layer stands at its point.
@@ -3010,6 +3007,7 @@ fn windows_changed(shell: &SharedShell, list: Vec<ede_protocol::WindowInfo>, wor
     }
     previews_refresh(shell);
     overlays_refresh(shell);
+    space_view_window(shell, cx);
     // A window closed or renamed under the switcher: its tiles follow, and
     // the last one gone closes it.
     if shell.borrow().surfaces.is_open("switcher") {
@@ -3736,6 +3734,7 @@ fn hotkey(shell: &SharedShell, name: &str, at: i64, cx: &mut App) {
             let session = shell.borrow().spaces.pinned.as_ref().filter(|p| p.fullscreen).map(|p| p.session.clone());
             if let (false, Some(session)) = (closed, session) {
                 shell.borrow_mut().spaces.pin(Some(&session), Some("default"));
+                shell.borrow().surfaces.set_fullscreen(spaces::VIEW, false, cx);
                 spaces_changed(shell, cx);
             }
         }
@@ -4177,37 +4176,16 @@ fn spaces_changed(shell: &SharedShell, cx: &mut App) {
         let s = shell.borrow();
         s.spaces.view(first_display(&s)).map(|(_, v)| (v.width, v.height))
     };
-    let fullscreen = shell.borrow().spaces.fullscreen();
-    // #EDE-353: into or out of full screen: a layer's layer and anchor are
-    // set when it opens, so the view's layer opens anew.
-    let open = if open && fullscreen != shell.borrow().spaces.shown_fullscreen {
-        close(shell, spaces::VIEW, cx);
-        false
-    } else {
-        open
-    };
     match (wanted, open) {
         (true, false) => {
-            open_on_demand(shell, spaces::VIEW, cx);
-            let mut s = shell.borrow_mut();
-            s.spaces.shown_size = size;
-            s.spaces.shown_fullscreen = fullscreen;
+            space_view_open(shell, cx);
+            shell.borrow_mut().spaces.shown_size = size;
         }
         (false, true) => {
             close(shell, spaces::VIEW, cx);
             shell.borrow_mut().spaces.shown_size = None;
         }
-        // The size button, another space of another size: resized in place.
-        (true, true) if size.is_some() && size != shell.borrow().spaces.shown_size => {
-            let (doc, feed) = {
-                let s = shell.borrow();
-                (document(&s, spaces::VIEW).map(|d| drawn_now(&s, &d)), s.feed.clone())
-            };
-            if let Some(doc) = doc {
-                shell.borrow_mut().surfaces.resize_layer(&doc, &feed, cx);
-            }
-            shell.borrow_mut().spaces.shown_size = size;
-        }
+        // #EDE-352: an open view is the person's window: its size is theirs.
         _ => {}
     }
     cu_control_sync(shell);
@@ -4223,6 +4201,38 @@ fn spaces_changed(shell: &SharedShell, cx: &mut App) {
     }
     thumbnails_retarget(shell);
     refresh(shell, cx);
+}
+
+/// #EDE-352: the pinned view's window on screen, full screen when it was
+/// pinned so (the goldens' demo).
+fn space_view_open(shell: &SharedShell, cx: &mut App) {
+    open_on_demand(shell, spaces::VIEW, cx);
+    if shell.borrow().spaces.fullscreen() {
+        shell.borrow().surfaces.set_fullscreen(spaces::VIEW, true, cx);
+    }
+}
+
+/// #EDE-352: the view's window as the compositor lists it: its size (the
+/// picture's box and capture follow the person's moves and resizes), its
+/// full screen (however it got there); closed from its frame = unpinned,
+/// as its Close does.
+fn space_view_window(shell: &SharedShell, cx: &mut App) {
+    let (closed, moved) = {
+        let mut s = shell.borrow_mut();
+        let window = s.windows.iter().find(|w| w.app_id.as_deref() == Some(ede_protocol::SPACE_VIEW_APP_ID) && w.is_persons() && !w.minimized).map(|w| ((w.width.max(0) as u32, w.height.max(0) as u32), w.fullscreen));
+        let closed = s.spaces.shown_size.is_some() && !s.surfaces.is_open(spaces::VIEW);
+        let moved = s.spaces.window_seen(window);
+        (closed, moved)
+    };
+    if closed {
+        shell.borrow_mut().surfaces.reap_closed();
+        let mut s = shell.borrow_mut();
+        s.spaces.pin(None, None);
+        s.spaces.shown_size = None;
+    }
+    if closed || moved {
+        spaces_changed(shell, cx);
+    }
 }
 
 /// A thumbnail arrived: the documents that show it.
@@ -5602,6 +5612,8 @@ fn main() {
                 switcher_show(&shell, cx);
             } else if name == system_settings::DOCUMENT {
                 settings_show(&shell, cx);
+            } else if name == spaces::VIEW {
+                space_view_open(&shell, cx);
             } else {
                 open_on_demand(&shell, &name, cx);
             }
@@ -6256,12 +6268,11 @@ mod layer_sizes {
     /// icon is a Menu (the applet menu on a right click) around the button
     /// its popup document anchors at, and the taskbar may call `ede_cu`.
     #[test]
-    fn the_space_view_takes_no_keyboard_and_the_tray_is_an_applet() {
+    fn the_space_view_is_a_window_and_the_tray_is_an_applet() {
         let view = factory(spaces::VIEW);
-        let SurfaceHeader::Layer { layer, anchor, keyboard, on_demand, functions, margin, .. } = &view.surface else { panic!("a layer") };
-        assert_eq!((*layer, *keyboard, *on_demand), (DocLayer::Top, ede_ui::surface::Keyboard::None, true));
-        assert_eq!(anchor, &vec![ede_ui::surface::Edge::Bottom, ede_ui::surface::Edge::Right]);
-        assert_eq!((margin.right, margin.bottom), (shell_layout().panel_margin, shell_layout().panel_margin), "beside the edge, above the taskbar's zone");
+        // #EDE-352: a normal window (eDE's frame: moved, resized, to another display) the compositor knows by its app id.
+        let SurfaceHeader::Window { window, functions } = &view.surface else { panic!("a window") };
+        assert_eq!(window.app_id, ede_protocol::SPACE_VIEW_APP_ID);
         assert_eq!(functions, &vec!["ede_space".to_string()]);
         let taskbar: Value = uicore_docs::doc("taskbar").unwrap().json();
         fn node<'a>(n: &'a Value, id: &str) -> Option<&'a Value> {
