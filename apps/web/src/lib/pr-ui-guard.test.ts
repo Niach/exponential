@@ -6,6 +6,7 @@ import {
   uiPlatformsOfFiles,
   uiPlatformsOfPaths,
   withDecidingPatches,
+  testTailStart,
 } from "./pr-ui-guard"
 
 // EXP-1315: pr_open's UI picture guard, the pure half.
@@ -305,5 +306,69 @@ describe(`uiPlatformsOfFiles: tests, build scripts and plumbing draw nothing`, (
         `apps/desktop/crates/eui-gpui/src/button_tests.rs`,
       ])
     ).toEqual([])
+  })
+})
+
+// #FEED-389 (#413): a desktop file's change only inside its trailing
+// `#[cfg(test)] mod tests` (a flake fix) draws nothing; read from both sides.
+describe(`withDecidingPatches: a desktop change inside the test module only`, () => {
+  const source = (body: string, test: string) =>
+    [`use gpui::div;`, ``, `pub fn view() -> impl IntoElement {`, `    div().child("${body}")`, `}`, ``, `#[cfg(test)]`, `mod tests {`, `    use super::*;`, ``, `    #[test]`, `    fn it_works() {`, `        ${test}`, `    }`, `}`, ``].join(`\n`)
+  const path = `apps/desktop/crates/ui/src/coding_flow.rs`
+  const files = [{ path, patch: `@@ -13 +13 @@\n-        a\n+        b` }]
+  const reading = (base: string, head: string) => async (_path: string, side: `base` | `head`) => (side === `base` ? base : head)
+
+  it(`#413: only test lines changed → no picture; a drawing line changed → desktop`, async () => {
+    expect(uiPlatformsOfFiles(files)).toEqual([`desktop`])
+    expect(uiPlatformsOfFiles(await withDecidingPatches(files, reading(source(`Hi`, `assert!(true);`), source(`Hi`, `assert_eq!(1, 1);`))))).toEqual([])
+    expect(uiPlatformsOfFiles(await withDecidingPatches(files, reading(source(`Hi`, `a();`), source(`Ho`, `b();`))))).toEqual([`desktop`])
+  })
+
+  it(`a module that is not the file's tail, a new file or an unreadable side still draws`, async () => {
+    const notTail = (test: string) => `${source(`Hi`, test)}\npub fn more() {}\n`
+    expect(uiPlatformsOfFiles(await withDecidingPatches(files, reading(notTail(`a();`), notTail(`b();`))))).toEqual([`desktop`])
+    expect(uiPlatformsOfFiles(await withDecidingPatches(files, async (_p, side) => (side === `base` ? null : source(`Hi`, `a();`))))).toEqual([`desktop`])
+    expect(uiPlatformsOfFiles(await withDecidingPatches(files, async () => { throw new Error(`offline`) }))).toEqual([`desktop`])
+  })
+
+  it(`testTailStart finds the trailing module only`, () => {
+    expect(testTailStart(source(`Hi`, `a();`))).toBe(6)
+    expect(testTailStart(`fn a() {}\n`)).toBe(-1)
+    expect(testTailStart(`#[cfg(test)]\nmod tests {\n}\nfn b() {}\n`)).toBe(-1)
+  })
+})
+
+// #438's independent read: the module's end is found by braces, not by
+// indentation, and a module head inside a string literal is no head.
+describe(`testTailStart: braces, not formatting`, () => {
+  it(`a module closed early by an indented brace draws`, () => {
+    const text = [`use gpui::div;`, ``, `#[cfg(test)]`, `mod tests {`, `    #[test] fn t() {}`, `    }`, `    pub fn view() -> impl IntoElement { div().child("changed") }`, `    pub fn other() {`, `}`, ``].join(`\n`)
+    expect(testTailStart(text)).toBe(-1)
+  })
+
+  it(`a module head inside an earlier string literal is not the module`, () => {
+    const text = [`const S: &str = "`, `#[cfg(test)]`, `mod x {`, `";`, `pub fn view() {`, `    let _ = '{';`, `}`, ``].join(`\n`)
+    expect(testTailStart(text)).toBe(-1)
+  })
+
+  it(`strings, chars, lifetimes and comments with braces don't count`, () => {
+    const text = [`fn a<'a>(s: &'a str) -> char { let _ = "}{"; /* { /* } */ */ '}' } // {`, ``, `#[cfg(test)]`, `#[allow(unused)]`, `mod tests {`, `    fn b() { let _ = '\\''; let _ = "\\"{"; }`, `}`, ``].join(`\n`)
+    expect(testTailStart(text)).toBe(2)
+  })
+
+  it(`a raw string or unbalanced braces: unsure, so it draws`, () => {
+    expect(testTailStart([`const S: &str = r#"}"#;`, `#[cfg(test)]`, `mod tests {`, `}`, ``].join(`\n`))).toBe(-1)
+    expect(testTailStart([`fn a() {`, `#[cfg(test)]`, `mod tests {`, `}`, ``].join(`\n`))).toBe(-1)
+  })
+})
+
+describe(`testTailStart: prefixed raw strings and escaped chars`, () => {
+  const tail = [`#[cfg(test)]`, `mod tests {`, `    fn t() {}`, `}`, ``]
+  it(`a byte or C raw string is unsure, so it draws`, () => {
+    expect(testTailStart([`fn a() { let s = br"\\"; {`, `}`, ...tail].join(`\n`))).toBe(-1)
+    expect(testTailStart([`fn a() { let s = cr#"}"#; }`, ...tail].join(`\n`))).toBe(-1)
+  })
+  it(`escaped char literals end where Rust ends them`, () => {
+    expect(testTailStart([`fn a() { let q = '\\''; let b = '{'; let c = '\\\\'; let d = '\\u{7b}'; let e = b'\\''; }`, ...tail].join(`\n`))).toBe(1)
   })
 })

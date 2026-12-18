@@ -79,11 +79,145 @@ const QUIET_LINES: readonly [RegExp, RegExp][] = [
   ],
 ]
 
-/** One changed file: its path, where a rename came from, its unified patch. */
+/** One changed file: its path, where a rename came from, its unified patch;
+ *  `drawsNothing` = read from both sides, its change is test code only. */
 export interface ChangedFile {
   path: string
   previousPath?: string | null
   patch?: string | null
+  drawsNothing?: boolean
+}
+
+// #FEED-389 (#413): a desktop source file carries its unit tests inline, in
+// a trailing `#[cfg(test)] mod tests { … }`. A change only inside that
+// module draws nothing; telling needs both sides' texts.
+const DESKTOP_RUST = /^apps\/desktop\/crates\/(ui|eui-gpui)\/src\/.+\.rs$/
+
+const IDENT = /[A-Za-z0-9_]/
+
+/** The `r` at `i` starts a raw string (or a raw identifier): `r"`, `r#`,
+ *  also prefixed `br"` / `cr"`. */
+function rawStart(chars: readonly string[], i: number): boolean {
+  const before = chars[i - 1] ?? ``
+  if (!IDENT.test(before)) return true
+  return (before === `b` || before === `c`) && !IDENT.test(chars[i - 2] ?? ``)
+}
+
+/** Per line of Rust `text`: the brace depth at its start and whether it
+ *  starts in code (not inside a string or a comment); plus where depth 0
+ *  is reached after the last open brace. null = the lexer cannot be sure
+ *  (a raw string, unbalanced braces, the end inside a string or comment):
+ *  such a file draws. Skips `//` and nested block comments, strings with
+ *  escapes, and char literals (told from lifetimes). */
+function rustLines(text: string): { depth: number[]; code: boolean[]; closes: number[] } | null {
+  const chars = Array.from(text)
+  const depth: number[] = [0]
+  const code: boolean[] = [true]
+  /** Line indices where depth returned to 0. */
+  const closes: number[] = []
+  let line = 0
+  let level = 0
+  let i = 0
+  const newline = (inCode: boolean) => {
+    line++
+    depth[line] = level
+    code[line] = inCode
+  }
+  while (i < chars.length) {
+    const c = chars[i]!
+    const next = chars[i + 1]
+    if (c === `\n`) {
+      newline(true)
+      i++
+    } else if (c === `/` && next === `/`) {
+      while (i < chars.length && chars[i] !== `\n`) i++
+    } else if (c === `/` && next === `*`) {
+      let nest = 1
+      i += 2
+      while (i < chars.length && nest > 0) {
+        if (chars[i] === `/` && chars[i + 1] === `*`) (nest++, (i += 2))
+        else if (chars[i] === `*` && chars[i + 1] === `/`) (nest--, (i += 2))
+        else {
+          if (chars[i] === `\n`) newline(false)
+          i++
+        }
+      }
+      if (nest > 0) return null
+    } else if (c === `r` && (next === `"` || next === `#`) && rawStart(chars, i)) {
+      return null
+    } else if (c === `"`) {
+      i++
+      while (i < chars.length && chars[i] !== `"`) {
+        if (chars[i] === `\\`) i++
+        if (chars[i] === `\n`) newline(false)
+        i++
+      }
+      if (i >= chars.length) return null
+      i++
+    } else if (c === `'`) {
+      if (next === `\\`) {
+        // Past the quote, the backslash and the escaped char (`'\''`).
+        i += 3
+        while (i < chars.length && chars[i] !== `'` && chars[i] !== `\n`) i++
+        if (chars[i] !== `'`) return null
+        i++
+      } else if (chars[i + 2] === `'`) {
+        i += 3
+      } else {
+        i++
+      }
+    } else {
+      if (c === `{`) level++
+      else if (c === `}`) {
+        level--
+        if (level < 0) return null
+        if (level === 0) closes.push(line)
+      }
+      i++
+    }
+  }
+  if (level !== 0) return null
+  return { depth, code, closes }
+}
+
+/** Where Rust `text`'s trailing top-level test module starts (its
+ *  `#[cfg(test)]` line), or -1. By braces, never by indentation: the
+ *  `#[cfg(test)]` line and its `mod x {` start in code at depth 0, and the
+ *  module's brace closes on the file's last line with text, and not before. */
+export function testTailStart(text: string): number {
+  const lines = text.split(`\n`)
+  let last = lines.length - 1
+  while (last >= 0 && lines[last]!.trim() === ``) last--
+  if (last < 0 || lines[last]!.trim() !== `}`) return -1
+  const lexed = rustLines(text)
+  if (!lexed) return -1
+  const top = (index: number) => lexed.depth[index] === 0 && lexed.code[index] === true
+  for (let i = 0; i < last; i++) {
+    if (lines[i]!.trimEnd() !== `#[cfg(test)]` || !top(i)) continue
+    let j = i + 1
+    while (j < last && lines[j]!.startsWith(`#[`) && lines[j]!.trimEnd().endsWith(`]`) && top(j)) j++
+    if (!top(j) || !/^(pub(\([a-z]+\))?\s+)?mod\s+[a-z0-9_]+\s*\{\s*$/.test(lines[j] ?? ``)) continue
+    // The module's brace closes first on the last line: depth stays above 0 till then.
+    const closed = lexed.closes.find((at) => at >= j)
+    return closed === last ? i : -1
+  }
+  return -1
+}
+
+/** Every changed line of `before` → `after` lies inside both sides'
+ *  trailing test module. */
+export function onlyTestTailChanged(before: string, after: string): boolean {
+  const startA = testTailStart(before)
+  const startB = testTailStart(after)
+  if (startA < 0 || startB < 0) return false
+  const a = before.split(`\n`)
+  const b = after.split(`\n`)
+  const matches = lineMatches(a, b)
+  const kept = new Set<number>()
+  for (const index of matches) if (index >= 0) kept.add(index)
+  for (let i = 0; i < a.length; i++) if (!kept.has(i) && i <= startA) return false
+  for (let i = 0; i < b.length; i++) if (matches[i]! < 0 && i <= startB) return false
+  return true
 }
 
 /** The `+`/`-` lines of a unified patch (file headers skipped). */
@@ -126,7 +260,16 @@ export async function withDecidingPatches(
 ): Promise<ChangedFile[]> {
   return Promise.all(
     files.map(async (file) => {
-      if (file.patch || (file.previousPath && file.previousPath !== file.path)) return file
+      if (file.previousPath && file.previousPath !== file.path) return file
+      if (DESKTOP_RUST.test(file.path)) {
+        try {
+          const [before, after] = await Promise.all([read(file.path, `base`), read(file.path, `head`)])
+          if (before !== null && after !== null && onlyTestTailChanged(before, after)) return { ...file, drawsNothing: true }
+        } catch (err) {
+          console.warn(`[pr-ui-guard] ${file.path} unreadable, it counts as drawing`, err)
+        }
+      }
+      if (file.patch) return file
       if (!QUIET_LINES.some(([path]) => path.test(file.path))) return file
       try {
         const [before, after] = await Promise.all([read(file.path, `base`), read(file.path, `head`)])
@@ -145,7 +288,7 @@ export async function withDecidingPatches(
  *  path alone cannot tell (a release's version bump draws nothing). */
 export function uiPlatformsOfFiles(files: readonly ChangedFile[]): UiPlatform[] {
   return uiPlatformsOfPaths(
-    files.flatMap((file) => (quietPatch(file) ? [] : file.previousPath ? [file.path, file.previousPath] : [file.path]))
+    files.flatMap((file) => (file.drawsNothing || quietPatch(file) ? [] : file.previousPath ? [file.path, file.previousPath] : [file.path]))
   )
 }
 
