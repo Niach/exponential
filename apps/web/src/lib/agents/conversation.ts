@@ -155,6 +155,8 @@ function conversationValues(agent: Agent, id: string) {
     teamId: agent.teamId,
     parentId: null,
     rootId: id,
+    // #EXP-2804: a member's conversation starts its own lineage.
+    lineageRootId: id,
     depth: 0,
     agentId: agent.id,
     // #EXP-2715: its device, CLI, login and model (`defaults`).

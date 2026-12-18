@@ -55,7 +55,9 @@ export const DROPPED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   issue_relations: [`board_deleted_at`, `board_archived_at`],
   comments: [`email_delivery_id`, `board_deleted_at`, `board_archived_at`],
   attachments: [`draft_id`, `board_deleted_at`, `board_archived_at`],
-  sessions: [`repository_id`, `mcp_server_ids`, `skill_ids`, `watching`],
+  // #EXP-2804: `lineage_root_id` is the server's own (from the caller's and
+  // the parent's rows), never input: an imported row reads as its root.
+  sessions: [`repository_id`, `mcp_server_ids`, `skill_ids`, `watching`, `lineage_root_id`],
   agents: [`skill_ids`],
 }
 

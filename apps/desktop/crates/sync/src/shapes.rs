@@ -1002,12 +1002,12 @@ mod tests {
         let sessions = shape_by_name("sessions").unwrap();
         assert_eq!(sessions.path, "/api/shapes/sessions");
         // #EXP-2307: `ultracode` left the proxy; #EXP-2411: `background` joined
-        // the store.
-        assert_eq!(sessions.columns.len(), 44);
+        // the store; #EXP-2804: `lineage_root_id` (the Stop's key) joined it.
+        assert_eq!(sessions.columns.len(), 45);
         assert!(!sessions.columns.contains(&"ultracode"));
         // #EXP-1720: the Assistant conversation root's Teams pick; #NEW-49:
         // what it waits on.
-        for column in ["parent_id", "root_id", "agent_id", "status", "busy", "needs_input", "shared", "guide", "seal_public_key", "seal_epoch", "seal_rotate_epoch", "sealed_title", "clear_tree", "scope_team_ids", "watching", "voice_call", "sandboxed", "background"] {
+        for column in ["parent_id", "root_id", "agent_id", "status", "busy", "needs_input", "shared", "guide", "seal_public_key", "seal_epoch", "seal_rotate_epoch", "sealed_title", "clear_tree", "scope_team_ids", "watching", "voice_call", "sandboxed", "background", "lineage_root_id"] {
             assert!(sessions.columns.contains(&column), "sessions needs {column}");
         }
         // NEW-8: the legacy columns are never read (the server drops them).
@@ -1018,7 +1018,7 @@ mod tests {
         ] {
             assert!(!sessions.columns.contains(&legacy), "{legacy} is never read");
         }
-        for server_only in ["host_user_id", "mcp_server_ids", "instructions", "handoff"] {
+        for server_only in ["host_user_id", "mcp_server_ids", "instructions", "handoff", "started_by_session_id"] {
             assert!(!sessions.columns.contains(&server_only), "{server_only} is server-only");
         }
         assert_eq!(

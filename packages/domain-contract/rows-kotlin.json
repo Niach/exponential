@@ -540,7 +540,8 @@
       "skip": [
         "subagent_model",
         "seal_rotate_epoch",
-        "subagent_key"
+        "subagent_key",
+        "lineage_root_id"
       ],
       "columns": {
         "depth": "int0",

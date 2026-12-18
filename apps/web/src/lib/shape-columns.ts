@@ -719,6 +719,9 @@ export const SESSION_COLUMNS = [
   `team_id`,
   `parent_id`,
   `root_id`,
+  // #EXP-2804: the start lineage's root (a bare id; eDE's Stop keys by it).
+  // Its source, `started_by_session_id`, stays server-only.
+  `lineage_root_id`,
   `depth`,
   `agent_id`,
   `app_id`,

@@ -101,6 +101,8 @@ export async function createEditorSessionInTx(
       teamId: app.teamId,
       parentId: null,
       rootId: id,
+      // #EXP-2804: a member's editor session starts its own lineage.
+      lineageRootId: id,
       depth: 0,
       appId: app.id,
       agentId: agent?.id ?? null,

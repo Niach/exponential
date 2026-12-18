@@ -518,6 +518,8 @@ pub struct SessionRow {
     pub parent_id: Option<String>,
     #[serde(default)]
     pub root_id: Option<String>,
+    #[serde(default)]
+    pub lineage_root_id: Option<String>,
     #[serde(default, deserialize_with = "tolerant_opt_i64")]
     pub depth: Option<i64>,
     #[serde(default)]

@@ -2303,6 +2303,10 @@
           "type": "uuid",
           "nullable": false
         },
+        "lineage_root_id": {
+          "type": "uuid",
+          "nullable": true
+        },
         "depth": {
           "type": "integer",
           "nullable": false

@@ -2536,6 +2536,13 @@ export const sessions = pgTable(
     rootId: uuid(`root_id`)
       .notNull()
       .references((): AnyPgColumn => sessions.id, { onDelete: `cascade` }),
+    // #EXP-2804: the root of the session-start lineage (`started_by_session_id`
+    // followed across new-root starts): a person's root = its own id, a root
+    // a session started = that session's lineage, a child = its root's.
+    // Written by the server at insert from the caller's/parent's row only,
+    // never from input. No FK (stays stable if that root goes); NULL = an
+    // older row, read as `root_id`. Synced: eDE's Stop keys by it.
+    lineageRootId: uuid(`lineage_root_id`),
     depth: integer().notNull().default(0),
     // SERVER-ONLY (#EXP-1402): the ENDED row this one continues (written by
     // `sessions.send` when an ended child continues as a sibling, or a moved

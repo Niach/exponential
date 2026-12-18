@@ -288,6 +288,7 @@ pub const SESSIONS: &[&str] = &[
     "team_id",
     "parent_id",
     "root_id",
+    "lineage_root_id",
     "depth",
     "agent_id",
     "app_id",

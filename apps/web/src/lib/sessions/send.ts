@@ -135,6 +135,7 @@ import { designSystemPickPin, findDesignSystemEditorSession, loadDesignSystem } 
 import { DESIGN_SYSTEM_PAGES_COPY, editorTitle as designSystemEditorTitle } from "@exp/domain-contract/design-system-pages"
 import { allOn } from "@/db/all-on"
 import { findStartReplay, startReplayDigest } from "@/lib/sessions/start-replay"
+import { childLineage, newRootLineage } from "@/lib/sessions/lineage"
 import type { StartReplayInput } from "@exp/eagent/start-replay"
 
 // EXP-1291/NEW-1/NEW-2: `sessions.send` — THE entrypoint (tRPC
@@ -2312,6 +2313,8 @@ async function continueSession(
     teamId: root.teamId,
     parentId,
     rootId: root.id,
+    // #EXP-2804: a child's lineage = its root's (server rows only).
+    lineageRootId: childLineage(root),
     depth,
     // #EXP-1402: the lineage a logical session walks (Guide + result ownership).
     continuedFromId: ended.id,
@@ -2463,6 +2466,8 @@ async function startChild(
       teamId,
       parentId: parent.id,
       rootId: parent.rootId,
+      // #EXP-2804: a child's lineage = its parent's (= its root's).
+      lineageRootId: childLineage(parent),
       depth: parent.depth + 1,
       userId,
       deviceId,
@@ -2710,6 +2715,9 @@ async function startRoot(
       teamId,
       parentId: null,
       rootId: id,
+      // #EXP-2804: a root a session starts stays in that session's start
+      // lineage (its own row, never input); a person's = its own id.
+      lineageRootId: newRootLineage(id, caller),
       depth: 0,
       userId,
       deviceId,

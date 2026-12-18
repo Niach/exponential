@@ -49,6 +49,12 @@ describe(`planRow`, () => {
     expect(planned.row.user_id).toBe(`u-caller`)
     expect(planned.row.root_id).toBe(`s1`)
   })
+  it(`#EXP-2804: a session's lineage_root_id is never taken from the import`, () => {
+    const planned = planRow(tableMeta(`sessions`), { id: `s2`, root_id: `s2`, lineage_root_id: `someone-elses-root`, user_id: `u-local`, device_id: `d1`, depth: 0 }, `t-new`, identity, new IdMap())
+    expect(planned.row).not.toHaveProperty(`lineage_root_id`)
+    expect(planned.deferred).not.toHaveProperty(`lineage_root_id`)
+    expect(tableMeta(`sessions`).selfReferences).not.toContain(`lineage_root_id`)
+  })
   it(`arrays of ids follow, user arrays keep the caller`, () => {
     const ids = new IdMap()
     ids.set(`attachments`, `a2`, `a2-new`)

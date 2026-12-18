@@ -6,6 +6,7 @@ import { endRowsInTx } from "@/lib/sessions/lifecycle"
 import { isSealedBody } from "@/lib/sessions/sealed"
 import { treeIsKeyed } from "@/lib/sessions/send"
 import type { Tx } from "@/lib/sessions/tx"
+import { childLineage } from "@/lib/sessions/lineage"
 
 // #EXP-1731 (packages/eagent/fixtures/subagents.json): a CLI subagent
 // (Claude's Task/Agent tool and its workflow agents, Codex's spawned
@@ -123,6 +124,8 @@ export async function subagentEdgeInTx(
       teamId: live.teamId,
       parentId: live.id,
       rootId: live.rootId,
+      // #EXP-2804: its parent's start lineage.
+      lineageRootId: childLineage(live),
       depth: live.depth + 1,
       userId: live.userId,
       shared: live.shared,

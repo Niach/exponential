@@ -201,7 +201,7 @@ async function loadDeviceSession(
 // F21: so does `clientMessageId`, the sender's idempotency key.
 // #EXP-1958: and `cardItem`, a tap on a SEALED replies / suggestions card
 // (sealed-content.json `cardStamps`): the server stamps that item.
-const sessionsSendTrpcInputSchema = z.intersection(
+export const sessionsSendTrpcInputSchema = z.intersection(
   sessionsSendInputSchema,
   z.object({
     meeting: z.literal(true).optional(),

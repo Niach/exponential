@@ -82,6 +82,7 @@ class RowsManifestDriftTest {
     private val notStored = listOf(
         Diff("attachments", "session_id", "#EXP-1730 a result's session; no Android code reads it"),
         Diff("messages", "issue_brief", "#EXP-1584 the forwarded issues' section only the device hands the agent"),
+        Diff("sessions", "lineage_root_id", "#EXP-2804 the start lineage's root; only the desktop daemon reads it (computer-use Stop), phones never do"),
         Diff("sessions", "seal_rotate_epoch", "#FEED-177 a private turn's rotation flag; phones learn due roots from sessionKeys.due, never the row (sealed-content.json rotation, #EXP-2411)"),
         Diff("sessions", "subagent_key", "#EXP-1731 a CLI subagent row the device writes; it lists like any child and the server redirects a send to its parent (subagents.json), no phone reader (#EXP-2411)"),
         Diff("sessions", "subagent_model", "EXP-1583 the daemon reads it at launch"),

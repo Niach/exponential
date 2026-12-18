@@ -160,6 +160,24 @@ describe(`sessions allowlist`, () => {
     expect(SESSION_COLUMNS).not.toContain(`started_by_session_id`)
     expect(SESSION_COLUMNS).not.toContain(`start_digest`)
   })
+  // #EXP-2804: the start lineage's root rides the row as a bare id (eDE's
+  // Stop keys by it). A member's visible row may name a lineage root they
+  // cannot see (another member's private root): the id is all they get,
+  // since the allowlist carries no column OF that root and the starter edge
+  // itself (`started_by_session_id`) stays behind it.
+  it(`delivers lineage_root_id as a bare id, never its source`, () => {
+    expect(SESSION_COLUMNS).toContain(`lineage_root_id`)
+    expect(SESSION_COLUMNS).not.toContain(`started_by_session_id`)
+    expect(SESSION_COLUMNS).not.toContain(`start_digest`)
+    // Nothing else on the row reaches into the lineage root: the only
+    // session-id columns are the row's own tree (and the agent/app refs).
+    const sessionRefs = SESSION_COLUMNS.filter((c) => /(^|_)(session|root|parent)_id$/.test(c))
+    expect(sessionRefs.sort()).toEqual([`lineage_root_id`, `parent_id`, `root_id`])
+    const column = getTableColumns(sessions).lineageRootId
+    expect(column.name).toBe(`lineage_root_id`)
+    expect(column.getSQLType()).toBe(`uuid`)
+    expect(column.notNull).toBe(false)
+  })
   it(`the NEW-8 legacy columns are gone from the tables`, () => {
     const names = (table: Parameters<typeof getTableColumns>[0]) =>
       Object.values(getTableColumns(table)).map((column) => column.name)

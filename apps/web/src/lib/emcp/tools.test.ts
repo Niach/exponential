@@ -3050,6 +3050,17 @@ describe(`exponential_sessions_send`, () => {
     expect(result.isError).toBe(true)
     expect(result.content[0].text).toContain(`teamId`)
   })
+
+  // #EXP-2804: the start lineage is the server's (the caller's own row),
+  // never an argument: the strict input refuses one outright.
+  it(`refuses a lineageRootId argument`, () => {
+    const schema = collectToolDefs().get(`exponential_sessions_send`)!.inputSchema!
+    expect(schema.safeParse({ deviceId: `mac-1`, text: `hi` }).success).toBe(true)
+    for (const key of [`lineageRootId`, `lineage_root_id`]) {
+      expect(schema.safeParse({ deviceId: `mac-1`, text: `hi`, [key]: SESSION }).success).toBe(false)
+      expect(schema.safeParse({ parentId: SESSION, text: `hi`, [key]: SESSION }).success).toBe(false)
+    }
+  })
 })
 
 describe(`exponential_sessions_get / list`, () => {
