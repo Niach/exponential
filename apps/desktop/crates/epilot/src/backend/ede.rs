@@ -763,6 +763,19 @@ impl Session {
     /// first call and again once less than [`RUN_GRANT_RENEW`] is left (or
     /// the compositor no longer knows it); `None`, or a root that cannot
     /// mint, = [`Session::connect`].
+    /// #459, the VM check of Voice listening: the rig's root connection
+    /// and the compositor's socket (a launched sender's anonymous hello).
+    #[cfg(test)]
+    pub(crate) fn vm_root(&self) -> Result<(Client, PathBuf), String> {
+        Ok((self.connect_token(self.root_token()?)?, self.socket.clone()))
+    }
+
+    /// [`Session::vm_root`]: a connection holding `token`.
+    #[cfg(test)]
+    pub(crate) fn vm_with(&self, token: Token) -> Result<Client, String> {
+        self.connect_token(token)
+    }
+
     /// The VM check's tray Stop (`park_session`).
     #[cfg(test)]
     pub(crate) fn vm_park(&self, run: &str, parked: bool) -> Result<(), String> {

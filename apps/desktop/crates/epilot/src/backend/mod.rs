@@ -770,6 +770,13 @@ pub(crate) fn set_space_only(on: bool) {
     let _ = on;
 }
 
+/// #459, the VM check of Voice listening ([`crate::vm_run`]): the eDE
+/// session the rig runs in.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn vm_ede() -> Result<ede::Session, String> {
+    ede::session().ok_or("no eDE session")?
+}
+
 /// The VM check's tray Stop ([`crate::vm_run`]): `park_session` on a
 /// root connection, as the shell sends it.
 #[cfg(all(test, target_os = "linux"))]
