@@ -84,6 +84,9 @@ fn role(exe: &Path, name: &str) -> Command {
             command.env_remove(name);
         }
     }
+    // cargo sets these for what it runs (openssl-probe): never the daemon's
+    // (the reader's A2, [`ede_compositor::signed::DAEMON_ENV`]).
+    command.env_remove("SSL_CERT_FILE").env_remove("SSL_CERT_DIR");
     if loader().is_some() {
         command.arg(std::env::current_exe().unwrap());
     }
@@ -121,6 +124,9 @@ fn gated(h: &Harness, policy: PathBuf) -> mpsc::Receiver<StandIn> {
         // signed by Exponential (M7: refused unless developer builds are on).
         ede.ipc.consent.developer_builds_stand_in = Some(true);
         ede.ipc.consent.unsigned_every_stand_in = Some(Duration::ZERO);
+        // The reader's A2: the askers start with this test's environment
+        // and what the tests set; anything else is outside the daemon's list.
+        ede.ipc.consent.env_extra_stand_in = std::env::vars_os().map(|(k, _)| k.to_string_lossy().into_owned()).chain([ROLE, "EDE172_SOCKET", "EDE172_TOKEN", "E327_SERVER", "E327_ACCOUNT"].map(String::from)).collect();
     });
     rx
 }
@@ -1568,6 +1574,18 @@ fn the_genuine_release_is_trusted_only_as_its_user_manager_started_it() {
         assert_eq!(said(&run, "hello"), "Unauthorized", "{case}");
         assert_eq!(refused_as(&h, &run), Some(Refusal::NotDefaults), "{case}");
     }
+    // The reader's A2: what the manager's environment hands every service
+    // (set-environment, import-environment: no unit changes) is checked
+    // against the daemon's list; a TLS or proxy variable, or any name not
+    // on it, is refused as `not_defaults`, never asked.
+    for name in ["SSL_CERT_FILE", "SSL_CERT_DIR", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "SOMETHING_NEW"] {
+        // Not one of this test's own (a runner may set it).
+        h.with(move |ede| ede.ipc.consent.env_extra_stand_in.retain(|n| n != name));
+        genuine();
+        let run = run(&h, &asks, &cli, "", &[(name, "/home/person/x".to_string())], None);
+        assert_eq!(said(&run, "hello"), "Unauthorized", "{name}");
+        assert_eq!(refused_as(&h, &run), Some(Refusal::NotDefaults), "{name}");
+    }
     // Its manager not root's (the socket served by another process), or
     // not asked at all: trust nothing, refuse.
     genuine();
@@ -1820,7 +1838,7 @@ fn holds_is_the_grants_stores_answer() {
     let me = (std::process::id(), start);
     gate.checked(me.0, me.1, Examined::SignedDaemon(ede_compositor::signed::CLI_FLOOR), None, None);
     assert!(!gate.holds(me.0, me.1, Permission::ComputerUse), "never asked");
-    let cli = App::cli("0123456789abcdef").unwrap();
+    let cli = App::cli("0123456789abcdef0123456789abcdef").unwrap();
     assert!(!gate.holds(me.0, me.1, Permission::ComputerUse), "M5: on no server, nothing");
     gate.stated(me.0, me.1, Ok(ede_compositor::grants::On { app: cli.clone(), host: "app.exponential.at".into() }));
     let entry = |permission, state| Entry { app: cli.clone(), permission, state, key: None, floor: None, host: None, at: 1 };

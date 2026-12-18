@@ -283,8 +283,8 @@ mod tests {
     fn one_argument_and_nothing_else() {
         assert_eq!(verb(&os(&["withdraw"])), Ok(Verb::Withdraw));
         assert_eq!(verb(&os(&["restore"])), Ok(Verb::Restore));
-        assert_eq!(verb(&os(&["restore", "exponential-cli:0123456789abcdef", "screenMemoryRead"])), Ok(Verb::Restore));
-        assert_eq!(subject(&os(&["withdraw", "exponential-cli:0123456789abcdef", "voiceScreenRead"])).unwrap().1, ede_grants::Permission::VoiceScreenRead);
+        assert_eq!(verb(&os(&["restore", "exponential-cli:0123456789abcdef0123456789abcdef", "screenMemoryRead"])), Ok(Verb::Restore));
+        assert_eq!(subject(&os(&["withdraw", "exponential-cli:0123456789abcdef0123456789abcdef", "voiceScreenRead"])).unwrap().1, ede_grants::Permission::VoiceScreenRead);
         for bad in [&[][..], &["withdraw", "1001"], &["restore", "/tmp/x"], &["--dir", "/tmp", "withdraw"], &["Withdraw"], &["restore", "evil", "computerUse"], &["restore", "exponential-cli", "everything"], &["restore", "exponential-cli", "computerUse", "x"], &["restore", "exponential-app", "computerUse"], &["restore", "exponential-cli", "computerUse"]] {
             assert!(verb(&os(bad)).is_err(), "{bad:?}");
         }
@@ -338,7 +338,7 @@ mod tests {
     fn the_grants_store_gets_the_withdraw_and_forgets_on_restore() {
         use ede_grants::{store as grants_store, App, Permission, State};
         let dir = store();
-        let cli = App::cli("0123456789abcdef").unwrap();
+        let cli = App::cli("0123456789abcdef0123456789abcdef").unwrap();
         grants(dir.path(), me(), 1000, Verb::Withdraw, Some(&cli), Permission::ComputerUse).unwrap();
         assert_eq!(grants_store::read(dir.path(), me(), 1000).unwrap().state(&cli, Permission::ComputerUse).map(|e| e.state), Some(State::Withdrawn));
         grants(dir.path(), me(), 1000, Verb::Restore, Some(&cli), Permission::ComputerUse).unwrap();
@@ -349,7 +349,7 @@ mod tests {
         grants(dir.path(), me(), 1000, Verb::Restore, Some(&app), Permission::ScreenMemoryRead).unwrap();
         assert!(grants_store::read(dir.path(), me(), 1000).unwrap().entries.is_empty());
         // #EDE-327 (M5): no app named = the CLI on every server and account.
-        let other = App::cli("fedcba9876543210").unwrap();
+        let other = App::cli("fedcba9876543210fedcba9876543210").unwrap();
         for app in [&cli, &other] {
             grants_store::update(dir.path(), me(), 1000, |d| d.set(grants_store::Entry { app: app.clone(), permission: Permission::ComputerUse, state: State::Granted, key: None, floor: None, host: Some("app.exponential.at".into()), at: 1 })).unwrap();
         }

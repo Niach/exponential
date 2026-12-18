@@ -53,16 +53,23 @@ pub fn bound(said: &ede_protocol::RunsOn) -> Result<On, crate::signed::CliRefuse
     let (Some(server), Some(account)) = (said.server.as_deref(), said.account.as_deref()) else {
         return Err(CliRefused::new(Refusal::NeedsUpdate, "it did not say which server and account it uses"));
     };
-    let host = server.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/');
-    if !ede_grants::valid_host(host) || account.is_empty() || account.len() > 512 {
+    // The host as the person reads it: with `http://` when the daemon
+    // talks to it without TLS (never the default's bare name then).
+    let trimmed = server.strip_suffix('/').unwrap_or(server);
+    let host = match (trimmed.strip_prefix("https://"), trimmed.strip_prefix("http://")) {
+        (Some(host), _) => host.to_string(),
+        (None, Some(host)) => format!("http://{host}"),
+        (None, None) => String::new(),
+    };
+    if !ede_grants::valid_host(&host) || account.is_empty() || account.len() > 512 {
         return Err(CliRefused::new(Refusal::NotDefaults, "it runs on a server that is no host's"));
     }
-    // The whole server as it said it (the scheme too: plain http is
-    // another server) and the account, each ended by a NUL.
-    let digest = Sha256::new().chain_update(b"exponential-cli\0").chain_update(server.as_bytes()).chain_update(b"\0").chain_update(account.as_bytes()).finalize();
-    let binding: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
+    // The server as it said it but for a trailing slash (the scheme too:
+    // plain http is another server) and the account, each ended by a NUL.
+    let digest = Sha256::new().chain_update(b"exponential-cli\0").chain_update(trimmed.as_bytes()).chain_update(b"\0").chain_update(account.as_bytes()).finalize();
+    let binding: String = digest[..16].iter().map(|b| format!("{b:02x}")).collect();
     let app = App::cli(&binding).map_err(|e| CliRefused::new(Refusal::NotDefaults, e))?;
-    Ok(On { app, host: host.to_string() })
+    Ok(On { app, host })
 }
 
 /// The app's name where the prompt or a Settings row names it: the
@@ -316,7 +323,7 @@ impl Client {
 mod tests {
     use super::*;
 
-    const CLI: &str = "exponential-cli:0123456789abcdef";
+    const CLI: &str = "exponential-cli:0123456789abcdef0123456789abcdef";
 
     fn app(id: &str) -> App {
         App::new(id).unwrap()
@@ -359,6 +366,14 @@ mod tests {
         assert_eq!(app_name(Some(&home.host)), "Exponential");
         assert_eq!(app_name(Some(&other_server.host)), "Exponential, connected to exp.example.org:8443");
         assert_eq!(app_name(None), "Exponential");
+        // The reader: bare "Exponential" for exactly https://app.exponential.at.
+        assert_eq!(bound(&said(Some("https://app.exponential.at/"), Some("app.exponential.at-u1"))).unwrap(), home, "a trailing slash is the same server");
+        assert_eq!(plain.host, "http://app.exponential.at");
+        assert_eq!(app_name(Some(&plain.host)), "Exponential, connected to http://app.exponential.at");
+        assert_eq!(home.app.as_str().len(), "exponential-cli:".len() + 32, "128 bits");
+        for bad in ["ftp://x", "app.exponential.at", "https://a/b", "https://", "https://a b"] {
+            assert!(bound(&said(Some(bad), Some("a"))).is_err(), "{bad}");
+        }
         use crate::signed::Refusal;
         assert_eq!(bound(&said(None, None)).unwrap_err().class, Refusal::NeedsUpdate, "a CLI older than M5");
         assert_eq!(bound(&said(Some("https://app.exponential.at"), None)).unwrap_err().class, Refusal::NeedsUpdate);

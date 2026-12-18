@@ -413,6 +413,48 @@ pub fn injected(pid: u32) -> Option<String> {
     preloads(&environ).map(|var| format!("it was started with {var}"))
 }
 
+/// #EDE-327 (piece B, the reader's A2): the names the CLI's daemon may
+/// start with. `systemctl --user set-environment`/`import-environment`
+/// change every service's environment without touching a unit, so the
+/// daemon's own start environment is checked against this list at its
+/// examination and at every hello: a TLS or proxy variable
+/// (`SSL_CERT_FILE`, `SSL_CERT_DIR`, `HTTPS_PROXY`, `ALL_PROXY`,
+/// `http_proxy`, …) would let a program of the person's sit in the middle
+/// of its connection and send screen work as its server; any name not
+/// here is refused (`not_defaults`, by name). What the user manager sets
+/// itself, the login's session values, the base directories (judged by
+/// value in `runs_on_defaults`), the locale (and `LC_*`), and the server
+/// and account (M5).
+pub const DAEMON_ENV: &[&str] = &[
+    // systemd's own for a service.
+    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "INVOCATION_ID", "JOURNAL_STREAM", "MANAGERPID", "SYSTEMD_EXEC_PID", "MEMORY_PRESSURE_WATCH", "MEMORY_PRESSURE_WRITE",
+    "XDG_RUNTIME_DIR", "XDG_DATA_DIRS", "XDG_CONFIG_DIRS", "DBUS_SESSION_BUS_ADDRESS", "LANG", "LANGUAGE",
+    // The login's session values (eDE's session exports, a display manager's).
+    "WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "XDG_SESSION_TYPE", "XDG_SESSION_CLASS", "XDG_SESSION_ID", "XDG_SEAT", "XDG_VTNR",
+    "DESKTOP_SESSION", "GDMSESSION", "GNOME_DESKTOP_SESSION_ID", "EDE_SAFE_MODE", "EDE_HELPERS_SPAWNED", "SSH_AUTH_SOCK",
+    // The base directories (their values: `runs_on_defaults`).
+    "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
+    // M5: the server and account, part of its identity.
+    "EXP_ACCOUNT", "EXP_INSTANCE",
+];
+
+/// The first name in `environ` (a `/proc/<pid>/environ`) that is neither
+/// in [`DAEMON_ENV`], a locale's `LC_*`, nor in `extra` (a test's own).
+pub fn environ_outside(environ: &[u8], extra: &[String]) -> Option<String> {
+    let mut names: Vec<String> = environ.split(|b| *b == 0).filter(|v| !v.is_empty()).map(|v| String::from_utf8_lossy(v.split(|b| *b == b'=').next().unwrap_or(v)).into_owned()).collect();
+    names.sort();
+    names.into_iter().find(|name| !(DAEMON_ENV.contains(&name.as_str()) || name.starts_with("LC_") || extra.iter().any(|e| e == name)))
+}
+
+/// Process `pid` started with no name outside [`DAEMON_ENV`] (and `extra`).
+pub fn daemon_environ(pid: u32, extra: &[String]) -> Result<(), String> {
+    let environ = std::fs::read(format!("/proc/{pid}/environ")).map_err(|e| format!("its environment: {e}"))?;
+    match environ_outside(&environ, extra) {
+        Some(name) => Err(format!("it started with {name}")),
+        None => Ok(()),
+    }
+}
+
 /// The verified list under `root` ([`LIST`], [`SIGNATURE`]).
 pub fn read_list(root: &Path, key: &str) -> Result<List, String> {
     let mut text = Vec::new();
@@ -694,6 +736,18 @@ fn hash_file(path: &Path, inode: u64) -> Result<[u8; 32], String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EDE-327 (the reader's A2): the daemon's start environment.
+    #[test]
+    fn the_daemons_environment_is_its_list_alone() {
+        let env = |vars: &[&str]| vars.iter().flat_map(|v| v.bytes().chain([0])).collect::<Vec<u8>>();
+        assert_eq!(environ_outside(&env(&["PATH=/usr/bin", "HOME=/home/p", "LC_ALL=C", "EXP_ACCOUNT=a", "WAYLAND_DISPLAY=wayland-1"]), &[]), None);
+        for bad in ["SSL_CERT_FILE=/x", "SSL_CERT_DIR=/x", "HTTPS_PROXY=x", "https_proxy=x", "ALL_PROXY=x", "http_proxy=x", "NO_PROXY=x", "EXP_TOKEN=x", "RUST_LOG=x", "GTK_MODULES=x"] {
+            let name = bad.split('=').next().unwrap();
+            assert_eq!(environ_outside(&env(&["PATH=/usr/bin", bad]), &[]).as_deref(), Some(name), "{bad}");
+        }
+        assert_eq!(environ_outside(&env(&["E327_X=1"]), &["E327_X".into()]), None, "a test's own");
+    }
 
     /// #EDE-327 (review V5): this process (PIE, full RELRO, glibc) passes,
     /// and once per pid costs about one `smaps` read.

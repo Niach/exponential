@@ -273,7 +273,7 @@ pub(crate) mod tests {
     }
 
     fn cli() -> App {
-        App::cli("0123456789abcdef").unwrap()
+        App::cli("0123456789abcdef0123456789abcdef").unwrap()
     }
 
     fn granted(app: App, permission: Permission) -> Entry {

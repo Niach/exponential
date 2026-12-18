@@ -91,17 +91,17 @@ impl App {
     pub const CLI: &'static str = "exponential-cli";
 
     /// #EDE-327 (piece B, M5): the CLI's id on one server and account: its
-    /// `binding`, 16 lowercase hex digits the compositor derives from both
+    /// `binding`, 32 lowercase hex digits (128 bits) the compositor derives from both
     /// (another server or account is another app, asked once).
     pub fn cli(binding: &str) -> Result<App, String> {
         App::new(&format!("{}:{binding}", App::CLI))
     }
 
-    /// `exponential-cli:` and 16, or `sha256:` and 64, lowercase hex
+    /// `exponential-cli:` and 32, or `sha256:` and 64, lowercase hex
     /// digits; nothing else.
     pub fn new(id: &str) -> Result<App, String> {
         let unsigned = id.strip_prefix("sha256:").is_some_and(|hex| lower_hex(hex, 64));
-        let cli = id.strip_prefix(App::CLI).and_then(|rest| rest.strip_prefix(':')).is_some_and(|hex| lower_hex(hex, 16));
+        let cli = id.strip_prefix(App::CLI).and_then(|rest| rest.strip_prefix(':')).is_some_and(|hex| lower_hex(hex, 32));
         if cli || unsigned {
             Ok(App(id.to_string()))
         } else {
@@ -120,9 +120,11 @@ impl App {
 }
 
 /// #EDE-327 (piece B, M5): a server's host as Settings and the prompt show
-/// it (`app.exponential.at`, `exp.example.org:8443`): at most 253 of
-/// letters, digits, `.`, `-`, `:`, `[` and `]`.
+/// it (`app.exponential.at`, `exp.example.org:8443`, `http://` before
+/// one reached without TLS): at most 253 of letters, digits, `.`, `-`,
+/// `:`, `[` and `]`.
 pub fn valid_host(host: &str) -> bool {
+    let host = host.strip_prefix("http://").unwrap_or(host);
     !host.is_empty() && host.len() <= 253 && host.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b))
 }
 
@@ -175,16 +177,17 @@ mod tests {
 
     #[test]
     fn app_ids_are_the_two_kinds_and_nothing_else() {
-        let binding = "0123456789abcdef";
+        let binding = "0123456789abcdef0123456789abcdef";
         assert!(App::cli(binding).unwrap().signed());
-        assert_eq!(App::cli(binding).unwrap().as_str(), "exponential-cli:0123456789abcdef");
+        assert_eq!(App::cli(binding).unwrap().as_str(), "exponential-cli:0123456789abcdef0123456789abcdef");
+        assert!(App::cli("0123456789abcdef").is_err(), "128 bits, not 64");
         assert!(App::new("exponential-cli").is_err(), "the CLI always on a server and account (M5)");
         // M6: the desktop app is let in by its examination and holds no
         // grant on eDE: the store never names it.
         assert!(App::new("exponential-app").is_err());
         let hex = "ab".repeat(32);
         assert!(!App::new(&format!("sha256:{hex}")).unwrap().signed());
-        for bad in ["", "exponential", "Exponential-cli", "exponential-cli:", "exponential-cli:0123456789ABCDEF", "exponential-cli:0123456789abcdef0", "exponential-cli0123456789abcdef", "sha256:", &format!("sha256:{}", "AB".repeat(32)), &format!("sha256:{hex}0"), "../etc", "exponential-cli\n"] {
+        for bad in ["", "exponential", "Exponential-cli", "exponential-cli:", "exponential-cli:0123456789ABCDEF0123456789ABCDEF", "exponential-cli:0123456789abcdef", "exponential-cli:0123456789abcdef0123456789abcdef0", "exponential-cli0123456789abcdef", "sha256:", &format!("sha256:{}", "AB".repeat(32)), &format!("sha256:{hex}0"), "../etc", "exponential-cli\n"] {
             assert!(App::new(bad).is_err(), "{bad:?}");
         }
         assert!(serde_json::from_str::<App>("\"evil\"").is_err(), "checked when read, too");
@@ -192,7 +195,7 @@ mod tests {
 
     #[test]
     fn a_host_is_a_host() {
-        for good in ["app.exponential.at", "exp.example.org:8443", "[::1]:3000", "localhost"] {
+        for good in ["app.exponential.at", "exp.example.org:8443", "[::1]:3000", "localhost", "http://app.exponential.at"] {
             assert!(valid_host(good), "{good}");
         }
         for bad in ["", "a b", "evil\nline", "https://x", "a/b", &"x".repeat(254)] {

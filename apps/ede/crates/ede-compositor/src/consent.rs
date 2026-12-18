@@ -346,6 +346,9 @@ pub struct Examine {
     pub watch: Option<crate::unit_watch::Watch>,
     /// [`crate::unit_watch::LASTING`] (a test's own).
     pub lasting: bool,
+    /// Tests: names the daemon may also start with
+    /// ([`crate::signed::DAEMON_ENV`]).
+    pub env_extra: Vec<String>,
 }
 
 /// Off the loop: what process `input` is, and why it is not more (for
@@ -470,7 +473,14 @@ pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::uni
                 } else {
                     Refusal::NotDaemonService
                 });
+                // The reader's A2: its start environment on the list
+                // ([`crate::signed::DAEMON_ENV`]), else `not_defaults`.
+                let environ = crate::signed::daemon_environ(input.pid, &input.env_extra);
                 match (&yama, judged(true)) {
+                    (None, Ok(())) if environ.is_err() => {
+                        let e = environ.unwrap_err();
+                        return (Examined::Unproven(format!("the CLI's signed release {version}, yet not on its defaults: {e}")), why, None, Some(Refusal::NotDefaults));
+                    }
                     (None, Ok(())) => return (Examined::SignedDaemon(version), why, None, None),
                     (Some(yama), _) => return (Examined::Unproven(format!("the CLI's signed release {version}, yet not trusted: {yama}")), why, reason, refusal),
                     (None, Err(e)) => return (Examined::Unproven(format!("the CLI's signed release {version}, not as its unit starts it: {e}")), why, reason, refusal),
@@ -855,6 +865,9 @@ pub struct Gate {
     pub manager: Option<crate::user_manager::Access>,
     /// Tests: where `ptrace_scope` is read (else [`crate::signed::PTRACE_SCOPE`]).
     pub ptrace_scope_path: Option<PathBuf>,
+    /// Tests: names the daemon may also start with (the test's own
+    /// environment; [`crate::signed::DAEMON_ENV`]).
+    pub env_extra_stand_in: Vec<String>,
     /// #EDE-327 (review): askers that left while asked, per content: from
     /// the second, a no ([`BACKOFF`]).
     pub left: HashMap<[u8; 32], u32>,
@@ -924,7 +937,7 @@ impl Gate {
             mapped: mapped.clone(),
         });
         let ptrace_scope = crate::signed::ptrace_scope(self.ptrace_scope_path.as_deref().unwrap_or(Path::new(crate::signed::PTRACE_SCOPE)));
-        Some(Examine { pid: peer.pid, start: peer.start, uid: peer.uid, exe: peer.exe.clone()?, hash, cgroup, app_key: self.signing_key.clone(), cli, mapped, manager: self.manager.clone(), session, ptrace_scope, watch: self.unit_watch.clone(), lasting: self.lasting_stand_in.unwrap_or(crate::unit_watch::LASTING) })
+        Some(Examine { pid: peer.pid, start: peer.start, uid: peer.uid, exe: peer.exe.clone()?, hash, cgroup, app_key: self.signing_key.clone(), cli, mapped, manager: self.manager.clone(), session, ptrace_scope, watch: self.unit_watch.clone(), lasting: self.lasting_stand_in.unwrap_or(crate::unit_watch::LASTING), env_extra: self.env_extra_stand_in.clone() })
     }
 
     /// #EDE-327 (review): the asker of `asking` left while the person was
@@ -956,7 +969,17 @@ impl Gate {
             self.examined.insert((pid, start), Examined::Injected(why.clone()));
             // Piece B: refused as `injected` from now on, never asked.
             self.refusals.insert((pid, start), crate::signed::Refusal::Injected);
-        })
+        })?;
+        // The reader's A2, at every hello: the daemon's start environment
+        // on the list.
+        if matches!(self.examined.get(&(pid, start)), Some(Examined::SignedDaemon(_))) {
+            crate::signed::daemon_environ(pid, &self.env_extra_stand_in).inspect_err(|why| {
+                tracing::warn!(pid, "the CLI's daemon is not on its defaults: {why}");
+                self.examined.insert((pid, start), Examined::Unproven(why.clone()));
+                self.refusals.insert((pid, start), crate::signed::Refusal::NotDefaults);
+            })?;
+        }
+        Ok(())
     }
 
     /// Process `(pid, start)` was examined; what processes that are gone
@@ -1065,6 +1088,8 @@ impl Gate {
             crate::signed::Refusal::NotDefaults => {
                 if let Some(Err(why)) = self.runs_on.get(&(peer.pid, peer.start)) {
                     values.insert("variable".to_string(), not_default_variable(&why.detail));
+                } else if let Err(why) = crate::signed::daemon_environ(peer.pid, &self.env_extra_stand_in) {
+                    values.insert("variable".to_string(), not_default_variable(&why));
                 }
             }
             _ => {}
