@@ -89,6 +89,8 @@ pub struct Client {
     /// The keys it was told were let go, and how often it was sent a keymap.
     pub key_releases: Vec<u32>,
     pub keymaps: u32,
+    /// The keys held of every `enter` (evdev codes).
+    pub enter_keys: Vec<Vec<u32>>,
     /// The depressed modifiers of every `modifiers` event (Shift = 1).
     pub modifiers: Vec<u32>,
     /// What our pointer heard: enters, motions, and each button with its state.
@@ -136,6 +138,8 @@ pub struct Client {
     /// answered (a hung client: its fd is kept open in `held`).
     pub source_data: Vec<(String, Vec<u8>)>,
     pub held: Vec<std::os::fd::OwnedFd>,
+    /// #EDE-315: every type the compositor asked this client's source for.
+    pub sent: Vec<String>,
     pub source_cancelled: bool,
     /// #EDE-365: the primary selection's manager, its offers, the offer it
     /// names now, and what our own primary source serves.
@@ -263,6 +267,21 @@ impl Session {
         let xdg_surface = self.state.wm_base.as_ref().unwrap().get_xdg_surface(&surface, &self.qh, index);
         let toplevel = xdg_surface.get_toplevel(&self.qh, index);
         toplevel.set_title(title.into());
+        surface.commit();
+        self.roundtrip();
+        Toplevel { index, surface, xdg_surface, toplevel }
+    }
+
+    /// A toplevel with an app id, set before its first commit.
+    #[allow(dead_code)]
+    pub fn toplevel_with_app_id(&mut self, title: &str, app_id: &str) -> Toplevel {
+        let surface = self.state.compositor.as_ref().unwrap().create_surface(&self.qh, ());
+        let index = self.state.toplevels.len();
+        self.state.toplevels.push(ToplevelState::default());
+        let xdg_surface = self.state.wm_base.as_ref().unwrap().get_xdg_surface(&surface, &self.qh, index);
+        let toplevel = xdg_surface.get_toplevel(&self.qh, index);
+        toplevel.set_title(title.into());
+        toplevel.set_app_id(app_id.into());
         surface.commit();
         self.roundtrip();
         Toplevel { index, surface, xdg_surface, toplevel }
@@ -697,7 +716,10 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
                 state.keymap = Some((format as u32, fd, size));
             }
             wl_keyboard::Event::Key { key, state: WEnum::Value(wl_keyboard::KeyState::Released), .. } => state.key_releases.push(key),
-            wl_keyboard::Event::Enter { surface, .. } => state.keyboard_focus = Some(surface),
+            wl_keyboard::Event::Enter { surface, keys, .. } => {
+                state.enter_keys.push(keys.chunks_exact(4).map(|k| u32::from_ne_bytes([k[0], k[1], k[2], k[3]])).collect());
+                state.keyboard_focus = Some(surface);
+            }
             wl_keyboard::Event::Leave { .. } => state.keyboard_focus = None,
             wl_keyboard::Event::Key { key, serial, state: WEnum::Value(wl_keyboard::KeyState::Pressed), .. } => {
                 state.key_serial = Some(serial);
@@ -960,7 +982,10 @@ impl Dispatch<wl_data_offer::WlDataOffer, ()> for Client {
 impl Dispatch<wl_data_source::WlDataSource, ()> for Client {
     fn event(state: &mut Self, _: &wl_data_source::WlDataSource, event: wl_data_source::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         match event {
-            wl_data_source::Event::Send { mime_type, fd } => match state.source_data.iter().find(|(m, _)| *m == mime_type) {
+            wl_data_source::Event::Send { mime_type, fd } => match {
+                state.sent.push(mime_type.clone());
+                state.source_data.iter().find(|(m, _)| *m == mime_type)
+            } {
                 Some((_, data)) => {
                     let _ = std::fs::File::from(fd).write_all(data);
                 }

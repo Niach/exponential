@@ -96,6 +96,8 @@ impl Ede {
     fn person_escape(&mut self) {
         let holders = std::mem::take(&mut self.desk.hold.holders);
         tracing::info!("Esc: the person took their input back from {} holder(s)", holders.len());
+        // #EXP-2804: and the screen: those sessions' per-run yes ends.
+        self.screen_run_escape(&holders);
         self.release_driven_of(DeskId::PERSON, None);
         let envelope = Envelope::new(&format!("ev-{}", self.ipc.next_event_id()), events::INPUT_ESCAPE, crate::ipc::now_ms(), EVENT_SOURCE, None, serde_json::Value::Null);
         let message = Message::Event { event: envelope };

@@ -2393,8 +2393,8 @@
         "file": "shots/ede-agent-spaces/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 17834,
-        "sha256": "fdfe442d3242c87d7133463e65b7ddbbc4cfec555e24b3607711693babb48b63"
+        "bytes": 18012,
+        "sha256": "9d332b5dcf2a3737b559347613e594ccb178bb3674d147d5b52d291c665dac5b"
       }
     },
     "ede-applet-battery": {
@@ -2402,8 +2402,8 @@
         "file": "shots/ede-applet-battery/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 8640,
-        "sha256": "9efce75757deac27c8cc46ef826f785af96307aa3ab9cfac5737d0c97b54a637"
+        "bytes": 8744,
+        "sha256": "436009d910264488fbf9603345c0a8d955364aff79b4b5c2b5ae876b5fa76d18"
       }
     },
     "ede-applet-bluetooth": {
@@ -2411,8 +2411,8 @@
         "file": "shots/ede-applet-bluetooth/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 10776,
-        "sha256": "4f03c50be9362fcb3a84bdd06714ebdaebec2352932a082f2028aaff739eb81b"
+        "bytes": 10898,
+        "sha256": "82307916f6e032b045183206ba20bd9f0d080fa4ffa7dde1c55ec8b1362034fe"
       }
     },
     "ede-applet-calendar": {
@@ -2420,8 +2420,17 @@
         "file": "shots/ede-applet-calendar/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 12134,
-        "sha256": "bf8ce663409a900187e78de78bfffdef95a1a629110e1949f771705831658a21"
+        "bytes": 12240,
+        "sha256": "79bdf263853987ea6880def6100eaff7e79cc03654e694dfbdf74f3ddfb15ebc"
+      }
+    },
+    "ede-applet-clipboard": {
+      "ede": {
+        "file": "shots/ede-applet-clipboard/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 19834,
+        "sha256": "00ab6f87de74da2769509e452ebaf79a0c8032b3338a3e4fa35c076a4dfa25a9"
       }
     },
     "ede-applet-device": {
@@ -2429,8 +2438,8 @@
         "file": "shots/ede-applet-device/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 5888,
-        "sha256": "51c5d57ba679eccd660a05931496ffd1ee6fe0a56cae4276b7879e95a18612a0"
+        "bytes": 6028,
+        "sha256": "d8c96c50d47b32f05a20a0f3068c29f4e3b5c0ff8385ba1900bd3d2c0b7ed769"
       }
     },
     "ede-applet-device-offline": {
@@ -2438,8 +2447,8 @@
         "file": "shots/ede-applet-device-offline/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 6290,
-        "sha256": "71728aee1872a7a11813b5fe50a5ec66ccdfa71f6eed410f6d0ef7268594e907"
+        "bytes": 6428,
+        "sha256": "4d819dcf4c70f847ba3ec3c640d40d434cb1ce5e5107cc888092cfa10d584015"
       }
     },
     "ede-applet-drives": {
@@ -2447,8 +2456,8 @@
         "file": "shots/ede-applet-drives/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 6710,
-        "sha256": "f26418f6fe2e094f73a8012754d6c501aed68e13be52c1589dff0a851b2eb40a"
+        "bytes": 6734,
+        "sha256": "3fdb5a91efcaa9d272a021da963b4fc5442f4feb5b2467572518dfd3b4b34eaa"
       }
     },
     "ede-applet-keyboard": {
@@ -2456,8 +2465,8 @@
         "file": "shots/ede-applet-keyboard/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 6474,
-        "sha256": "5a7ace07c0cfa69d227067ff14a1934957d1ed1a21bfac9961bf242d88792ccd"
+        "bytes": 6548,
+        "sha256": "bb05f4c9d1d80583189858c9508046971ffa4720f6826abdb0e58911bd8dc75f"
       }
     },
     "ede-applet-network": {
@@ -2465,8 +2474,8 @@
         "file": "shots/ede-applet-network/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 11846,
-        "sha256": "64b4272913c09a40fac7d432768b5af643a0cd7d284dfd956fed0007abc9bfa3"
+        "bytes": 11942,
+        "sha256": "a89a4dbac3f9160cce68708bf6d016eb44df3392da7322cf9cf589660ca178e0"
       }
     },
     "ede-applet-printers": {
@@ -2474,8 +2483,8 @@
         "file": "shots/ede-applet-printers/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 8840,
-        "sha256": "dca93cdccbc1f11f620f8747bb679f7028dd511afea74404f72c08e916f5e250"
+        "bytes": 8938,
+        "sha256": "174503cca6214b304fc6ec2875ae2cd0362896e679f1b964cc56f9980f0d8020"
       }
     },
     "ede-applet-sound": {
@@ -2483,8 +2492,17 @@
         "file": "shots/ede-applet-sound/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 13214,
-        "sha256": "4ede76c5e09d257745a7b160eceac11fbdd2352f75cd47265143e43a1a71119d"
+        "bytes": 13312,
+        "sha256": "e243d3623fe42f2929c535b2d29615e2eeda90bad0ad2d1283a135e42d6771fe"
+      }
+    },
+    "ede-applet-widget": {
+      "ede": {
+        "file": "shots/ede-applet-widget/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 11574,
+        "sha256": "bff5f8f6671a439ea0fb568629f7d0e67a1b616605f1d87fe2727e377279df15"
       }
     },
     "ede-connect": {
@@ -2492,8 +2510,8 @@
         "file": "shots/ede-connect/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 10638,
-        "sha256": "074be21a2c302a2b263b9dba0418069713e1e89237b26324d7839579d778844a"
+        "bytes": 10710,
+        "sha256": "572768fc15a61336c26faaf988a8553ea55dad5145bd35baea7c18caa9011261"
       }
     },
     "ede-expo": {
@@ -2501,8 +2519,8 @@
         "file": "shots/ede-expo/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 9500,
-        "sha256": "5fb0355dea01e2cf9155206197fa6a53e5457c2a1c7bac2875f7c99473cdc946"
+        "bytes": 9606,
+        "sha256": "2f69f722788f6935114a9bd37c37e60fea793a64926487e17fba1c6b380afac1"
       }
     },
     "ede-history": {
@@ -2510,8 +2528,8 @@
         "file": "shots/ede-history/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 12284,
-        "sha256": "4c1efb09028f46fda47ad51850a1bf34baed9b0c296aaba157d64c5d532a7046"
+        "bytes": 12386,
+        "sha256": "c8dcbc5947105d4329bf17b2e43d9a9669335cffe589d503b5d0729cf7acb540"
       }
     },
     "ede-notification-center": {
@@ -2519,8 +2537,8 @@
         "file": "shots/ede-notification-center/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 15078,
-        "sha256": "ac75c905fecfdae6d32e11f7224ab03544d06cc276373fa5d41bd289197f91b0"
+        "bytes": 15458,
+        "sha256": "84d720d5a6b4808a859e459b6612f2e3bef566d903ea202939effd2f511d943a"
       }
     },
     "ede-notifications": {
@@ -2528,8 +2546,8 @@
         "file": "shots/ede-notifications/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 13430,
-        "sha256": "15dc61a14f3cf2ded9e0dd4588e5fabcf7e86caa5b746424b0e3b662fa38d566"
+        "bytes": 13580,
+        "sha256": "4992876bdccc01232a9fc7d7b0686f828d276071df06296a434d4835e30b0fb3"
       }
     },
     "ede-osd": {
@@ -2537,8 +2555,8 @@
         "file": "shots/ede-osd/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 5224,
-        "sha256": "b504498aca13b4eeec87bf136a26f270bb51216cfc4fb67ef2bfe577bdfeda3a"
+        "bytes": 5350,
+        "sha256": "f2172e14cdf27d27ff22b5f3ada87be08c097940b3b27dd117078569ef4d2298"
       }
     },
     "ede-panel": {
@@ -2546,8 +2564,8 @@
         "file": "shots/ede-panel/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 4650,
-        "sha256": "f18c1443889bfa328385ddf579f99cec23b60978b17213a6734d012baad0ab7f"
+        "bytes": 4756,
+        "sha256": "4988626429bef17f0af868ab5e0fe68008ab190ca5f925cd183450f612394596"
       }
     },
     "ede-panel-menu": {
@@ -2555,8 +2573,8 @@
         "file": "shots/ede-panel-menu/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 19172,
-        "sha256": "a2e24aa917aba9511be69fded7b0fc9a7b5d3abcc151798476dff03fab0ea389"
+        "bytes": 19272,
+        "sha256": "a9c78bc957f4d04a1d0e8bc4986697e74878251f276ea75eef7eb5abbebcdb3b"
       }
     },
     "ede-scale": {
@@ -2564,8 +2582,8 @@
         "file": "shots/ede-scale/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 7756,
-        "sha256": "bc2adf1594dc66b92eecc666ec8fa8fb659cf3d1d910fc308bb5b4f039f29791"
+        "bytes": 7826,
+        "sha256": "48a49d699da4706ca5a94d5650a2163262090e7a3e593971885b950bcfa81726"
       }
     },
     "ede-settings": {
@@ -2573,8 +2591,8 @@
         "file": "shots/ede-settings/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 32340,
-        "sha256": "e2b1c46f51fb13f74cbcd8c9febb69c51bc21083ecda66e8acd5553a714ce867"
+        "bytes": 32438,
+        "sha256": "e003646eee4a4b19a8e4d48a0055ea3cb45ff694a0d4876723e59b22f9d954d3"
       }
     },
     "ede-settings-account": {
@@ -2609,8 +2627,8 @@
         "file": "shots/ede-settings-module/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 11464,
-        "sha256": "7da527bf3e1f35f43d28f7d1e5da72e3ec4f4041c4ba30438043860be929dc27"
+        "bytes": 11606,
+        "sha256": "4855c015c2d3a2e475fc8ce940dd4e74bc216254cf6d2a1e1096f70ac996ef54"
       }
     },
     "ede-settings-share": {
@@ -2618,8 +2636,8 @@
         "file": "shots/ede-settings-share/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 13726,
-        "sha256": "2d61c1aa79649686e3961b5f58829ac1750f71f5342f2a5bf492b19dabd692d8"
+        "bytes": 13834,
+        "sha256": "52259fc35cfffa69df89ee72c2bd83ffb508633ea34971cd1c9785f26bcb32c6"
       }
     },
     "ede-settings-voice": {
@@ -2636,8 +2654,8 @@
         "file": "shots/ede-space-view/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 6710,
-        "sha256": "b83fad397acbecfe41758fbe4e8970c2c50e247d91965e95a1a2e501c204a792"
+        "bytes": 8042,
+        "sha256": "a8da87fdbdea87803db2c8530eb16ca38263920da1061f7cdc79824b24834f9d"
       }
     },
     "ede-space-view-fullscreen": {
@@ -2645,8 +2663,8 @@
         "file": "shots/ede-space-view-fullscreen/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 5484,
-        "sha256": "00f3bd84869ed336059f6b06548a2a32c05128000c603c60cddf4bba0b976a5c"
+        "bytes": 6150,
+        "sha256": "ab51a321dff4293c28ac1a915ef647135453dd13feadf154f0204ae05deb0b2f"
       }
     },
     "ede-switcher": {
@@ -2654,8 +2672,8 @@
         "file": "shots/ede-switcher/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 6468,
-        "sha256": "b8e579c812577af22776f69bc16f7aafc3d20e3c711843ee39dd71fb3fcfae1e"
+        "bytes": 6544,
+        "sha256": "5f26f5cb9f12d7c4cf527471fadac608a1ff168af4916b0a09008ca92c603018"
       }
     },
     "ede-taskbar-menu": {
@@ -2663,8 +2681,17 @@
         "file": "shots/ede-taskbar-menu/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 10448,
-        "sha256": "455b6d07d3aff6a9cfac53d462f7730db6679323536740d31f4af2412d390193"
+        "bytes": 10554,
+        "sha256": "ca0712996f0a3bf51f695fb3914aea1f7bcb708851a92af36ca499d72f8f86b9"
+      }
+    },
+    "ede-widget-picker": {
+      "ede": {
+        "file": "shots/ede-widget-picker/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 15480,
+        "sha256": "5019204ad0d1f306a9cce96f32a1ca2184a644497cd6b5ad9ddce0fab90c98a6"
       }
     },
     "ede-window-menu": {
@@ -2672,8 +2699,8 @@
         "file": "shots/ede-window-menu/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 9374,
-        "sha256": "88b1187430cebd1fbb87fd51c18314b8e186d6e639b07153e36b6d9054e2da25"
+        "bytes": 9462,
+        "sha256": "742213d9e92c77d5dcc784487a0ddea2b4c2e04c2bb38a6095b7cce3018d0bfd"
       }
     },
     "elicitation-card": {

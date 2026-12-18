@@ -74,6 +74,13 @@
 //! #EDE-267: `/voice` (the holder's Voice tray board: the taskbar's Voice
 //! status icon and voice-tray.express) and `ede_voice {action, item?}`
 //! (call, mute, end, menu: the holder's `voice-act`; chat: the Assistant).
+//! #EDE-315: `/clipboard` (the clipboard manager's history, `clipboard.rs`)
+//! and `ede_clipboard {action, id?, value?}` (activate, pin, delete, qr,
+//! qr_close, clear, clear_confirm, clear_cancel, scope); Super+V and the
+//! taskbar's clipboard button open it. #EDE-314: `/widgets` (the strip, a
+//! widget's details, the Add widget picker; `widgets.rs`) and `ede_widgets
+//! {action, id?, kind?, zone?, value?}` (add, zone, move_left, move_right,
+//! remove, undo, place_search, place, refresh, pick, copy_hex, copy_rgb).
 //!
 //! `exponential-shell [--windowed] [--popup] [--open <document>] [--exit-after <ms>]`
 //!   --windowed    normal windows instead of layer surfaces (macOS, any desktop)
@@ -97,6 +104,8 @@
 
 mod accounts;
 mod captures;
+mod clipboard;
+mod nvml;
 mod engine;
 mod holder_windows;
 mod holder_feeds;
@@ -129,6 +138,7 @@ mod thumbs;
 mod tray_icon;
 mod window_icons;
 mod window_menu;
+mod widgets;
 
 use std::{
     cell::RefCell,
@@ -501,6 +511,14 @@ struct Shell {
     /// open): the same change again (the zone picker's close re-fires the
     /// zone it just picked) waits for that one instead of asking twice.
     time_changes: Vec<settings_pages::TimeChange>,
+    /// #EDE-315: the clipboard manager's history and popup.
+    clipboard: clipboard::Manager,
+    /// #EDE-314: the taskbar widgets.
+    widgets: widgets::Widgets,
+    /// #EDE-314: a colour pick's answer, off the main thread.
+    picked_tx: mpsc::Sender<Option<(u8, u8, u8)>>,
+    /// #EDE-314: a weather fetch's answer, off the main thread.
+    weather_tx: mpsc::Sender<Result<ede_widgets::weather::Cached, ede_widgets::weather::WeatherError>>,
     /// #EDE-273: System Settings' place (the grid or a module, the search).
     settings_nav: system_settings::Nav,
     /// #EDE-359: the holder page an Exponential module of System Settings
@@ -565,6 +583,19 @@ fn window_arg(args: &Value) -> Option<ede_protocol::WindowId> {
 fn person_launch(shell: &SharedShell, command: &str) {
     let token = with_ede(shell, |ede| ede.launch_token());
     system::launch_with(command, token.as_deref());
+}
+
+/// #EDE-322 (PR C): the desktop entry the menu's `id` was read from, when
+/// it is a system one (the person's own `~/.local/share/applications`
+/// overrides it otherwise): the compositor still checks it is root's.
+fn system_entry(id: &str) -> Option<String> {
+    let file = format!("{id}.desktop");
+    let found = apps::data_dirs().into_iter().map(|d| d.join("applications").join(&file)).find(|p| p.is_file())?;
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    if home.is_some_and(|h| found.starts_with(h)) {
+        return None;
+    }
+    Some(found.to_string_lossy().into_owned())
 }
 
 fn minimize(ede: &mut ede_protocol::Client, id: ede_protocol::WindowId) -> Result<(), ede_protocol::Error> {
@@ -676,6 +707,14 @@ impl HostPlugin for Host {
             let open = event.context["open"].as_bool().unwrap_or(app.is_some());
             cx.defer(move |cx| previews_changed(&shell, app, open, cx));
             return;
+        }
+        // #EDE-314: a strip widget's press opens its details above it.
+        if event.surface_id == "taskbar" {
+            if let Some(id) = widgets::button_widget(&event.component_id) {
+                let (shell, component) = (self.shell.clone(), event.component_id.clone());
+                cx.defer(move |cx| widget_detail_toggle(&shell, &id, &component, cx));
+                return;
+            }
         }
         let popups = popups_of(&self.shell.borrow(), &event.surface_id, &event.component_id);
         if !popups.is_empty() {
@@ -1123,6 +1162,11 @@ impl HostPlugin for Host {
                 cx.defer(move |cx| {
                     let picked = session.is_some() && size.is_none();
                     shell.borrow_mut().spaces.pin(session.as_deref(), size.as_deref());
+                    // #EDE-352: full screen is the view window's own (the compositor's).
+                    if size.is_some() {
+                        let on = shell.borrow().spaces.fullscreen();
+                        shell.borrow().surfaces.set_fullscreen(spaces::VIEW, on, cx);
+                    }
                     // A row's press: the list makes way for the view it pinned
                     // (as the switcher's pick closes its menu, #EDE-65).
                     if picked {
@@ -1374,6 +1418,16 @@ impl HostPlugin for Host {
                     cx.defer(move |cx| overlay_close(&shell, "expo", cx));
                 }
             }
+            // #EDE-315: the clipboard manager's presses.
+            "ede_clipboard" => {
+                let args = args.clone();
+                cx.defer(move |cx| clipboard_press(&shell, &args, cx));
+            }
+            // #EDE-314: the widgets' presses (the strip's menu, the details, Add widget).
+            "ede_widgets" => {
+                let args = args.clone();
+                cx.defer(move |cx| widgets_press(&shell, &args, cx));
+            }
             other => tracing::warn!(function = other, "unknown host function"),
         }
     }
@@ -1394,6 +1448,24 @@ impl HostPlugin for Host {
                 refresh(&shell, cx);
             }),
             Some("/shell/startMenu/query") => cx.defer(move |cx| start_menu_query(&shell, query, cx)),
+            // #EDE-315: the clipboard's search.
+            Some("/clipboard/query") => cx.defer(move |cx| {
+                {
+                    let mut s = shell.borrow_mut();
+                    let s = &mut *s;
+                    s.clipboard.popup.set_query(&s.clipboard.history, &query);
+                }
+                clipboard_changed(&shell, cx);
+            }),
+            // #EDE-314: Add widget's search and the weather's city.
+            Some("/widgets/picker/query") => cx.defer(move |cx| {
+                shell.borrow_mut().widgets.picker_query = query;
+                widgets_changed(&shell, cx);
+            }),
+            Some("/widgets/detail/city") => cx.defer(move |cx| {
+                shell.borrow_mut().widgets.search_places(&query);
+                widgets_changed(&shell, cx);
+            }),
             // #EDE-302: the Assistant's draft rides every `/shell` rebuild.
             Some("/shell/startMenu/ask") => shell.borrow_mut().start_menu_ask = query,
             _ => {}
@@ -2232,7 +2304,13 @@ fn launch_app(shell: &SharedShell, app: &str) {
         return;
     };
     if shell.borrow_mut().launches.admit(wanted, Instant::now()) {
-        person_launch(shell, &exec);
+        // #EDE-322 (PR C): a root-owned system entry the compositor starts
+        // itself (its launcher or screenshot layer may then hold the
+        // keyboard); anything else as before.
+        let started = system_entry(wanted).is_some_and(|entry| with_ede(shell, |ede| ede.launch_entry(&entry, None)).is_some());
+        if !started {
+            person_launch(shell, &exec);
+        }
     } else {
         tracing::info!(app, "already starting");
     }
@@ -2493,6 +2571,8 @@ fn applets_json(services: &Value) -> Value {
         // removable-drives applet while one is mounted.
         "printers": {"show": services["printers"]["printers"].as_array().is_some_and(|p| !p.is_empty())},
         "drives": {"show": services["disks"]["removable"].as_array().is_some_and(|d| !d.is_empty())},
+        // #EDE-315: the shell's clipboard manager always runs.
+        "clipboard": {"show": true},
     })
 }
 
@@ -2589,20 +2669,12 @@ fn header_for(shell: &Shell, doc: &Document) -> SurfaceHeader {
     if let (true, SurfaceHeader::Layer { size, .. }) = (doc.name == "switcher", &mut header) {
         size.width = Some(switcher_width(uicore_model::alt_tab_order(&shell.model).len(), focused_output_size(shell).0));
     }
-    // #EXP-2024: the pinned view is sized by the display and its space (spaces.json).
-    if let (true, SurfaceHeader::Layer { size, layer, anchor, margin, exclusive_zone, .. }) = (doc.name == spaces::VIEW, &mut header) {
-        if let Some((_, view)) = shell.spaces.view(first_display(shell)) {
-            size.width = Some(view.width);
-            size.height = Some(view.height);
-            // #EDE-353: full screen = an overlay on all four edges of the
-            // display, over the taskbar (no exclusive zone moves it).
-            if view.fullscreen {
-                use ede_ui::surface::Edge;
-                *layer = ede_ui::surface::Layer::Overlay;
-                *anchor = vec![Edge::Top, Edge::Bottom, Edge::Left, Edge::Right];
-                *margin = Default::default();
-                *exclusive_zone = -1;
-            }
+    // #EXP-2024: the pinned view opens at the size the display and its space
+    // give it (spaces.json); #EDE-352: a window the person moves and resizes from there.
+    if let (true, SurfaceHeader::Window { window, .. }) = (doc.name == spaces::VIEW, &mut header) {
+        if let Some(view) = shell.spaces.opening_size(first_display(shell)) {
+            window.size.width = view.0;
+            window.size.height = view.1;
         }
     }
     // #EDE-253: the window menu's one-pixel layer stands at its point.
@@ -2843,6 +2915,34 @@ fn open_layer(shell: &SharedShell, doc: &Document, cx: &mut App) {
 
 fn close(shell: &SharedShell, name: &str, cx: &mut App) {
     shell.borrow_mut().surfaces.close(name, cx);
+    // #EDE-315, #EDE-314: what a popup held goes with it.
+    let changed = {
+        let mut s = shell.borrow_mut();
+        match name {
+            clipboard::POPUP if s.clipboard.target.is_some() || s.clipboard.popup.qr.is_some() || s.clipboard.popup.confirming_clear => {
+                s.clipboard.target = None;
+                s.clipboard.popup.qr = None;
+                s.clipboard.popup.confirming_clear = false;
+                true
+            }
+            widgets::DETAIL if s.widgets.detail.is_some() => {
+                s.widgets.detail = None;
+                s.widgets.city_query.clear();
+                true
+            }
+            widgets::PICKER if s.widgets.picker_open => {
+                s.widgets.picker_open = false;
+                s.widgets.added_now = 0;
+                s.widgets.picker_query.clear();
+                true
+            }
+            _ => false,
+        }
+    };
+    if changed {
+        clipboard_feed(shell);
+        widgets_feed(shell);
+    }
     wake_loop();
 }
 
@@ -2852,6 +2952,9 @@ fn toggle_popup(shell: &SharedShell, name: &str, cx: &mut App) {
         return;
     }
     let Some(doc) = document(&shell.borrow(), name) else { return };
+    if name == clipboard::POPUP {
+        clipboard_opening(shell);
+    }
     // #EDE-168: at the room the output has for it.
     let doc = drawn_now(&shell.borrow(), &doc);
     if let SurfaceHeader::Popup { popup, .. } = &doc.surface {
@@ -2860,6 +2963,9 @@ fn toggle_popup(shell: &SharedShell, name: &str, cx: &mut App) {
     let feed = shell.borrow().feed.clone();
     shell.borrow_mut().popups_opened.insert(name.to_string(), now_ms());
     shell.borrow_mut().surfaces.open_popup(&doc, &feed, cx);
+    if name == clipboard::POPUP {
+        shell.borrow().surfaces.focus_component(name, "find_item", cx);
+    }
     wake_loop();
 }
 
@@ -3016,6 +3122,7 @@ fn windows_changed(shell: &SharedShell, list: Vec<ede_protocol::WindowInfo>, wor
     }
     previews_refresh(shell);
     overlays_refresh(shell);
+    space_view_window(shell, cx);
     // A window closed or renamed under the switcher: its tiles follow, and
     // the last one gone closes it.
     if shell.borrow().surfaces.is_open("switcher") {
@@ -3718,6 +3825,8 @@ fn hotkey(shell: &SharedShell, name: &str, at: i64, cx: &mut App) {
         "switcher.cancel" => switcher_close(shell, cx),
         "menu.toggle" => start_menu_toggle(shell, cx),
         "agent.toggle" => assistant_open(shell, cx),
+        // #EDE-315: Super+V, the clipboard manager.
+        "clipboard.toggle" => toggle_popup(shell, clipboard::POPUP, cx),
         // #EDE-243: Cinnamon's notifications applet keys and the grouped window list's Super+1…9.
         "notifications.open" => toggle_popup(shell, "notification-center", cx),
         "notifications.clear" => notifications_clear(shell, cx),
@@ -3742,6 +3851,7 @@ fn hotkey(shell: &SharedShell, name: &str, at: i64, cx: &mut App) {
             let session = shell.borrow().spaces.pinned.as_ref().filter(|p| p.fullscreen).map(|p| p.session.clone());
             if let (false, Some(session)) = (closed, session) {
                 shell.borrow_mut().spaces.pin(Some(&session), Some("default"));
+                shell.borrow().surfaces.set_fullscreen(spaces::VIEW, false, cx);
                 spaces_changed(shell, cx);
             }
         }
@@ -4163,37 +4273,16 @@ fn spaces_changed(shell: &SharedShell, cx: &mut App) {
         let s = shell.borrow();
         s.spaces.view(first_display(&s)).map(|(_, v)| (v.width, v.height))
     };
-    let fullscreen = shell.borrow().spaces.fullscreen();
-    // #EDE-353: into or out of full screen: a layer's layer and anchor are
-    // set when it opens, so the view's layer opens anew.
-    let open = if open && fullscreen != shell.borrow().spaces.shown_fullscreen {
-        close(shell, spaces::VIEW, cx);
-        false
-    } else {
-        open
-    };
     match (wanted, open) {
         (true, false) => {
-            open_on_demand(shell, spaces::VIEW, cx);
-            let mut s = shell.borrow_mut();
-            s.spaces.shown_size = size;
-            s.spaces.shown_fullscreen = fullscreen;
+            space_view_open(shell, cx);
+            shell.borrow_mut().spaces.shown_size = size;
         }
         (false, true) => {
             close(shell, spaces::VIEW, cx);
             shell.borrow_mut().spaces.shown_size = None;
         }
-        // The size button, another space of another size: resized in place.
-        (true, true) if size.is_some() && size != shell.borrow().spaces.shown_size => {
-            let (doc, feed) = {
-                let s = shell.borrow();
-                (document(&s, spaces::VIEW).map(|d| drawn_now(&s, &d)), s.feed.clone())
-            };
-            if let Some(doc) = doc {
-                shell.borrow_mut().surfaces.resize_layer(&doc, &feed, cx);
-            }
-            shell.borrow_mut().spaces.shown_size = size;
-        }
+        // #EDE-352: an open view is the person's window: its size is theirs.
         _ => {}
     }
     cu_control_sync(shell);
@@ -4208,6 +4297,38 @@ fn spaces_changed(shell: &SharedShell, cx: &mut App) {
     }
     thumbnails_retarget(shell);
     refresh(shell, cx);
+}
+
+/// #EDE-352: the pinned view's window on screen, full screen when it was
+/// pinned so (the goldens' demo).
+fn space_view_open(shell: &SharedShell, cx: &mut App) {
+    open_on_demand(shell, spaces::VIEW, cx);
+    if shell.borrow().spaces.fullscreen() {
+        shell.borrow().surfaces.set_fullscreen(spaces::VIEW, true, cx);
+    }
+}
+
+/// #EDE-352: the view's window as the compositor lists it: its size (the
+/// picture's box and capture follow the person's moves and resizes), its
+/// full screen (however it got there); closed from its frame = unpinned,
+/// as its Close does.
+fn space_view_window(shell: &SharedShell, cx: &mut App) {
+    let (closed, moved) = {
+        let mut s = shell.borrow_mut();
+        let window = s.windows.iter().find(|w| w.app_id.as_deref() == Some(ede_protocol::SPACE_VIEW_APP_ID) && w.is_persons() && !w.minimized).map(|w| ((w.width.max(0) as u32, w.height.max(0) as u32), w.fullscreen));
+        let closed = s.spaces.shown_size.is_some() && !s.surfaces.is_open(spaces::VIEW);
+        let moved = s.spaces.window_seen(window);
+        (closed, moved)
+    };
+    if closed {
+        shell.borrow_mut().surfaces.reap_closed();
+        let mut s = shell.borrow_mut();
+        s.spaces.pin(None, None);
+        s.spaces.shown_size = None;
+    }
+    if closed || moved {
+        spaces_changed(shell, cx);
+    }
 }
 
 /// A thumbnail arrived: the documents that show it.
@@ -4636,6 +4757,9 @@ fn panel_menu(shell: &SharedShell, value: &str, cx: &mut App) {
     match value {
         "settings" => settings_show(shell, cx),
         "datetime" => settings_open_page(shell, "date-and-time", cx),
+        // #EDE-314: the panel's right click.
+        "add-widget" => widget_picker_open(shell, cx),
+        "panel-settings" => settings_open_page(shell, "panel", cx),
         "history" => {
             history_refresh(shell);
             open_on_demand(shell, "history", cx);
@@ -4653,6 +4777,13 @@ fn panel_menu(shell: &SharedShell, value: &str, cx: &mut App) {
 /// point, placed again when it was open) and `keyboard.layout` (the
 /// keyboard applet).
 fn menu_event(shell: &SharedShell, kind: &str, data: Value, cx: &mut App) {
+    // #EDE-322 (PR C): the compositor draws its Ctrl+Alt+Delete line itself;
+    // a screen reader hears it from the taskbar's live region.
+    if kind == ede_protocol::events::ARM_NOTICE {
+        let text = data.get("text").and_then(Value::as_str).unwrap_or(ede_protocol::prompt::arm_chord::NOT_A_PROMPT).to_string();
+        shell.borrow().surfaces.command("taskbar", eui_core::surface::SurfaceCommand::Announce { text, live: Some("assertive".into()) }, cx);
+        return;
+    }
     if kind == ede_protocol::events::KEYBOARD_LAYOUT {
         let Ok(layouts) = serde_json::from_value::<ede_protocol::KeyboardLayouts>(data) else { return };
         shell.borrow_mut().feed.set("/keyboard", window_menu::keyboard_feed(&layouts));
@@ -4781,6 +4912,360 @@ fn fail_start(what: &'static str, detail: String) -> ! {
     std::process::exit(2);
 }
 
+/// #EDE-315: `/clipboard` from the history, the open spaces named.
+fn clipboard_feed(shell: &SharedShell) {
+    let mut s = shell.borrow_mut();
+    let spaces: Vec<(String, String)> = s.spaces.rows().into_iter().map(|r| (r.id, r.title)).collect();
+    let value = s.clipboard.feed(&spaces);
+    s.feed.set("/clipboard", value);
+}
+
+fn clipboard_changed(shell: &SharedShell, cx: &mut App) {
+    clipboard_feed(shell);
+    refresh(shell, cx);
+}
+
+/// #EDE-315: the popup opens: the window that had the keyboard is where
+/// Enter pastes (none: Enter copies), the search starts empty.
+fn clipboard_opening(shell: &SharedShell) {
+    {
+        let mut s = shell.borrow_mut();
+        let s = &mut *s;
+        let target = s.windows.iter().find(|w| w.focused && !w.minimized && !w.protected).map(|w| w.id.clone());
+        s.clipboard.popup.paste_available = target.is_some();
+        s.clipboard.target = target;
+        s.clipboard.popup.announce.clear();
+        s.clipboard.popup.qr = None;
+        s.clipboard.popup.confirming_clear = false;
+        s.clipboard.popup.set_query(&s.clipboard.history, "");
+    }
+    clipboard_feed(shell);
+}
+
+/// #EDE-315: entry `id` becomes the person's clipboard; `paste` = then
+/// into the window that had the keyboard (the popup closes first, the
+/// window takes the keyboard back, Ctrl+V).
+fn clipboard_put(shell: &SharedShell, id: u64, paste: bool, cx: &mut App) {
+    let Some(items) = shell.borrow().clipboard.items(id) else { return };
+    let Some(serial) = with_ede(shell, |ede| ede.clipboard_set(items, false)) else {
+        failed_action(shell, "copy", "the entry", "the compositor did not take it", cx);
+        return;
+    };
+    let target = {
+        let mut s = shell.borrow_mut();
+        s.clipboard.own_serial = Some(serial);
+        s.clipboard.popup.announce = if paste { "Pasted".into() } else { "Copied".into() };
+        s.clipboard.target.clone()
+    };
+    match (paste, target) {
+        (true, Some(target)) => {
+            close(shell, clipboard::POPUP, cx);
+            let shell = shell.clone();
+            cx.spawn(async move |cx| {
+                // The popup's keyboard grab ends with its window.
+                cx.background_executor().timer(Duration::from_millis(120)).await;
+                cx.update(|_| {
+                    with_ede(&shell, |ede| {
+                        use ede_protocol::InputEvent::{Key, Keysym};
+                        ede.focus(target)?;
+                        ede.input(Key { key: 29, pressed: true })?;
+                        ede.input(Keysym { keysym: 0x76, pressed: true })?;
+                        ede.input(Keysym { keysym: 0x76, pressed: false })?;
+                        ede.input(Key { key: 29, pressed: false })
+                    });
+                });
+            })
+            .detach();
+        }
+        _ => clipboard_changed(shell, cx),
+    }
+}
+
+/// #EDE-315: a key in the popup (Up, Down, Enter, Ctrl+C, Delete, Escape).
+fn clipboard_key(shell: &SharedShell, key: ede_clipboard::Key, cx: &mut App) {
+    let command = {
+        let mut s = shell.borrow_mut();
+        let s = &mut *s;
+        let command = s.clipboard.popup.key(&mut s.clipboard.history, key);
+        if key == ede_clipboard::Key::Delete {
+            s.clipboard.sweep_pictures();
+            s.clipboard.save();
+        }
+        command
+    };
+    match command {
+        ede_clipboard::PopupCommand::Paste(id) => clipboard_put(shell, id, true, cx),
+        ede_clipboard::PopupCommand::Copy(id) => clipboard_put(shell, id, false, cx),
+        ede_clipboard::PopupCommand::Close => close(shell, clipboard::POPUP, cx),
+        ede_clipboard::PopupCommand::None => clipboard_changed(shell, cx),
+    }
+}
+
+/// #EDE-315: the popup's keys while it has the keyboard; `true` = the key is the popup's.
+fn clipboard_keystroke(shell: &SharedShell, window: gpui::AnyWindowHandle, key: &str, control: bool, cx: &mut App) -> bool {
+    let Ok(s) = shell.try_borrow() else { return false };
+    if !s.surfaces.region(clipboard::POPUP).is_some_and(|r| gpui::AnyWindowHandle::from(r.handle) == window) {
+        return false;
+    }
+    let query_empty = s.clipboard.popup.query.is_empty();
+    drop(s);
+    let key = match (key, control) {
+        ("up", false) => ede_clipboard::Key::Up,
+        ("down", false) => ede_clipboard::Key::Down,
+        ("enter", false) => ede_clipboard::Key::Enter,
+        ("c", true) => ede_clipboard::Key::Copy,
+        // In the search box Delete is the text's while it holds any.
+        ("delete", false) if query_empty => ede_clipboard::Key::Delete,
+        ("escape", false) => ede_clipboard::Key::Escape,
+        _ => return false,
+    };
+    let shell = shell.clone();
+    cx.defer(move |cx| clipboard_key(&shell, key, cx));
+    true
+}
+
+/// #EDE-315: `ede_clipboard {action, id?, value?}`.
+fn clipboard_press(shell: &SharedShell, args: &Value, cx: &mut App) {
+    let id = args.get("id").and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())));
+    let action = args.get("action").and_then(Value::as_str).unwrap_or("");
+    match action {
+        "activate" => {
+            let (id, paste) = {
+                let s = shell.borrow();
+                (id.or(s.clipboard.popup.selected), s.clipboard.popup.paste_available)
+            };
+            if let Some(id) = id {
+                clipboard_put(shell, id, paste, cx);
+            }
+            return;
+        }
+        "clear_confirm" => {
+            let report = {
+                let mut s = shell.borrow_mut();
+                let s = &mut *s;
+                let mut open: Vec<String> = vec![clipboard::PERSON.to_string()];
+                open.extend(s.spaces.list.iter().map(|sp| sp.id.to_string()));
+                let report = s.clipboard.popup.confirm_clear(&mut s.clipboard.history, &open);
+                s.clipboard.sweep_pictures();
+                s.clipboard.save();
+                report
+            };
+            // Each desk's selection goes too, so nothing comes back.
+            for space in &report.spaces {
+                with_ede(shell, |ede| ede.clipboard_clear(clipboard::space_of(space)));
+            }
+            tracing::info!(entries = report.entries, spaces = report.spaces.len(), "clipboard history cleared");
+        }
+        _ => {
+            let mut s = shell.borrow_mut();
+            let s = &mut *s;
+            let (history, popup) = (&mut s.clipboard.history, &mut s.clipboard.popup);
+            let saved = match (action, id) {
+                ("pin", Some(id)) => popup.toggle_pin(history, id),
+                ("delete", Some(id)) => popup.delete(history, id),
+                ("qr", Some(id)) => {
+                    popup.show_qr(history, Some(id));
+                    false
+                }
+                ("qr_close", _) => {
+                    popup.show_qr(history, None);
+                    false
+                }
+                ("clear", _) => {
+                    popup.ask_clear();
+                    false
+                }
+                ("clear_cancel", _) => {
+                    popup.confirming_clear = false;
+                    false
+                }
+                ("scope", _) => {
+                    let value = args.get("value").and_then(Value::as_str).filter(|v| !v.is_empty() && *v != "all").map(String::from);
+                    popup.set_scope(history, value);
+                    false
+                }
+                (other, _) => {
+                    tracing::warn!(action = other, "unknown clipboard action");
+                    false
+                }
+            };
+            if saved {
+                s.clipboard.sweep_pictures();
+                s.clipboard.save();
+            }
+        }
+    }
+    clipboard_changed(shell, cx);
+}
+
+/// #EDE-314: `/widgets` from the readings and the layout.
+/// `true` when what the widgets draw changed (a tick whose rounded values
+/// and lines stand still redraws nothing).
+fn widgets_feed(shell: &SharedShell) -> bool {
+    let mut s = shell.borrow_mut();
+    let value = s.widgets.feed();
+    s.feed.set("/widgets", value)
+}
+
+fn widgets_changed(shell: &SharedShell, cx: &mut App) {
+    widgets_feed(shell);
+    refresh(shell, cx);
+}
+
+/// #EDE-314: a strip widget's press: its details above it, or closed.
+fn widget_detail_toggle(shell: &SharedShell, id: &str, component: &str, cx: &mut App) {
+    let open = shell.borrow().surfaces.is_open(widgets::DETAIL);
+    let same = shell.borrow().widgets.detail.as_deref() == Some(id);
+    if open {
+        close(shell, widgets::DETAIL, cx);
+        if same {
+            return;
+        }
+    }
+    shell.borrow_mut().widgets.detail = Some(id.to_string());
+    widgets_feed(shell);
+    let Some(mut doc) = document(&shell.borrow(), widgets::DETAIL) else { return };
+    // Anchored at this widget's button, not the template's.
+    if let SurfaceHeader::Popup { popup, .. } = &mut doc.surface {
+        popup.anchor = component.to_string();
+    }
+    let doc = drawn_now(&shell.borrow(), &doc);
+    if let SurfaceHeader::Popup { popup, .. } = &doc.surface {
+        shell.borrow_mut().popup_rooms.insert(widgets::DETAIL.to_string(), (popup.size.width, popup.size.height));
+    }
+    let feed = shell.borrow().feed.clone();
+    shell.borrow_mut().popups_opened.insert(widgets::DETAIL.to_string(), now_ms());
+    shell.borrow_mut().surfaces.open_popup(&doc, &feed, cx);
+    wake_loop();
+}
+
+/// #EDE-314: the panel's Add widget.
+fn widget_picker_open(shell: &SharedShell, cx: &mut App) {
+    {
+        let mut s = shell.borrow_mut();
+        s.widgets.picker_open = true;
+        s.widgets.added_now = 0;
+        s.widgets.picker_query.clear();
+    }
+    widgets_feed(shell);
+    // A popup (#EDE-314): Escape and a press outside close it, as every popup.
+    if !shell.borrow().surfaces.is_open(widgets::PICKER) {
+        toggle_popup(shell, widgets::PICKER, cx);
+    }
+    shell.borrow().surfaces.focus_component(widgets::PICKER, "find_item", cx);
+}
+
+/// #EDE-314: the colour the person clicked (None: they cancelled).
+fn widget_picked(shell: &SharedShell, color: Option<(u8, u8, u8)>, cx: &mut App) {
+    if let Some(color) = color {
+        shell.borrow_mut().widgets.color = Some(color);
+        clipboard_text(shell, &ede_widgets::color::hex(color));
+    }
+    widgets_changed(shell, cx);
+}
+
+/// Plain text onto the person's clipboard.
+fn clipboard_text(shell: &SharedShell, text: &str) {
+    let items = ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "STRING", "TEXT"].iter().map(|m| ede_protocol::ClipboardItem { mime: m.to_string(), data: text.as_bytes().to_vec() }).collect();
+    with_ede(shell, |ede| ede.clipboard_set(items, false));
+}
+
+/// #EDE-314: `ede_widgets {action, …}`.
+fn widgets_press(shell: &SharedShell, args: &Value, cx: &mut App) {
+    let Some(action) = widgets::action_of(args) else { return };
+    let id = args.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+    let value = args.get("value").and_then(Value::as_str).unwrap_or("").to_string();
+    let mut persist = false;
+    match action.as_str() {
+        "add" => {
+            let kind = ede_widgets::WidgetKind::parse(args.get("kind").and_then(Value::as_str).unwrap_or(""));
+            let zone = args.get("zone").cloned().and_then(|z| serde_json::from_value(z).ok()).unwrap_or(shell.borrow().widgets.picker_zone);
+            if kind.is_known() {
+                let added = shell.borrow_mut().widgets.add(kind, zone);
+                tracing::info!(widget = %added, "widget added");
+                persist = true;
+            }
+        }
+        "zone" => {
+            if let Ok(zone) = serde_json::from_value(json!(value)) {
+                shell.borrow_mut().widgets.picker_zone = zone;
+            }
+        }
+        "move_left" | "move_right" => persist = shell.borrow_mut().widgets.layout.move_by(&id, if action == "move_left" { -1 } else { 1 }),
+        "remove" => {
+            persist = shell.borrow_mut().widgets.remove(&id);
+            if persist {
+                close(shell, widgets::DETAIL, cx);
+                let name = shell.borrow().widgets.undo.as_ref().map(|(_, _, w)| w.kind.title().to_string()).unwrap_or_default();
+                toast(shell, &format!("{name} removed"), "", cx);
+            }
+        }
+        "undo" => persist = shell.borrow_mut().widgets.undo_remove(),
+        "place_search" => {
+            let query = shell.borrow().widgets.city_query.clone();
+            shell.borrow_mut().widgets.search_places(&query);
+        }
+        "place" => {
+            let index = value.parse::<usize>().ok().or_else(|| args.get("value").and_then(Value::as_u64).map(|v| v as usize));
+            if let Some(index) = index {
+                persist = shell.borrow_mut().widgets.pick_place(&id, index);
+            }
+        }
+        "refresh" => shell.borrow_mut().widgets.weather_not_before = None,
+        "pick" => {
+            // The crosshair is over everything: the details make way.
+            close(shell, widgets::DETAIL, cx);
+            let tx = shell.borrow().picked_tx.clone();
+            std::thread::spawn(move || {
+                let picked = control::connect().and_then(|mut ede| widgets::pick_color(&mut ede));
+                match picked {
+                    Ok(color) => {
+                        let _ = tx.send(color);
+                    }
+                    Err(e) => tracing::warn!("colour pick: {e}"),
+                }
+            });
+        }
+        "copy_hex" | "copy_rgb" => {
+            let color = shell.borrow().widgets.color;
+            if let Some(color) = color {
+                let text = if action == "copy_hex" { ede_widgets::color::hex(color) } else { ede_widgets::color::rgb(color) };
+                clipboard_text(shell, &text);
+            }
+        }
+        other => tracing::warn!(action = other, "unknown widgets action"),
+    }
+    if persist {
+        shell.borrow().widgets.persist();
+    }
+    widgets_changed(shell, cx);
+}
+
+/// #EDE-314: what the sampler reads follows what is on screen; a weather
+/// fetch starts when one is due.
+fn widgets_tick(shell: &SharedShell) {
+    let shown = {
+        let s = shell.borrow();
+        s.surfaces.is_open("taskbar") && !s.locked
+    };
+    shell.borrow_mut().widgets.follow_visible(shown);
+    let now = now_ms().max(0) as u64;
+    let due = {
+        let s = shell.borrow();
+        if s.demo { None } else { s.widgets.weather_due(now) }
+    };
+    if let Some((place, cached)) = due {
+        let tx = {
+            let mut s = shell.borrow_mut();
+            s.widgets.weather_fetching = true;
+            s.weather_tx.clone()
+        };
+        std::thread::spawn(move || {
+            let _ = tx.send(widgets::fetch(&place, cached.as_ref(), now));
+        });
+    }
+}
+
 fn main() {
     // A crash-monitor process (ede-observability) runs and exits here.
     ede_observability::run_crash_monitor_if_requested();
@@ -4866,7 +5351,7 @@ fn main() {
                                 return false;
                             }
                         }
-                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT {
+                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::ARM_NOTICE {
                         if menus_tx.send((event.kind.clone(), event.data.clone())).is_err() {
                             return false;
                         }
@@ -4886,6 +5371,16 @@ fn main() {
             });
         })
         .expect("the events thread");
+    // #EDE-315: every desk's copies, read as they are made (the goldens' too:
+    // their compositor is a headless one of their own).
+    let (clipboard_tx, clipboard_rx) = mpsc::channel::<clipboard::Read>();
+    clipboard::follow(clipboard_tx);
+    // #EDE-314: THE widgets' sampler, and the answers of a colour pick and a weather fetch.
+    let (visible_tx, visible_rx) = mpsc::channel::<widgets::Visible>();
+    let (samples_tx, samples_rx) = mpsc::channel::<ede_widgets::Snapshot>();
+    widgets::sample(visible_rx, samples_tx);
+    let (picked_tx, picked_rx) = mpsc::channel::<Option<(u8, u8, u8)>>();
+    let (weather_tx, weather_rx) = mpsc::channel::<Result<ede_widgets::weather::Cached, ede_widgets::weather::WeatherError>>();
     // #EDE-227: while eDE's component runs as the session's helper, the
     // person's own app entries (the AppImage's, exp-desktop's) stay out of
     // the start menu, its search, the favourites and the pins: one Exponential.
@@ -5221,6 +5716,22 @@ fn main() {
             time_changes: Vec::new(),
             holder_doc: holder_doc.clone(),
             holder_doc_tx,
+            clipboard: {
+                let mut manager = clipboard::Manager::open(clipboard::data_dir(), saved.get("clipboardRetention").cloned().and_then(|r| serde_json::from_value(r).ok()).unwrap_or_default());
+                if demo && std::env::var("EDE_SHELL_DEMO_CLIPBOARD").is_ok_and(|v| v == "1") {
+                    let space = "space-1";
+                    clipboard::demo_seed(&mut manager, space);
+                }
+                manager
+            },
+            widgets: {
+                // The goldens: `EDE_SHELL_DEMO_WIDGETS=1` = CPU, RAM, temperature and GPU on the panel.
+                let demo_widgets = demo && std::env::var("EDE_SHELL_DEMO_WIDGETS").is_ok_and(|v| v == "1");
+                let layout = if demo_widgets { json!({"widgets": {"zones": [{"id": "right", "widgets": [{"id": "cpu-1", "kind": "cpu"}, {"id": "ram-1", "kind": "ram"}, {"id": "temp-1", "kind": "temp"}, {"id": "gpu-1", "kind": "gpu"}]}]}}) } else { saved.clone() };
+                widgets::Widgets::open(&layout, Some(visible_tx))
+            },
+            picked_tx,
+            weather_tx,
             _watcher: watcher,
         }));
         // #EDE-92, #EDE-258: the arrows in the start menu (Cinnamon's columns).
@@ -5239,6 +5750,11 @@ fn main() {
                         return;
                     }
                 }
+                // #EDE-315: the clipboard popup's keys.
+                if clipboard_keystroke(&s, window.window_handle(), &event.keystroke.key, m.control, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
                 let Some(step) = start_menu::key_of(&event.keystroke.key, event.keystroke.modifiers.modified()) else { return };
                 if start_menu_step(&s, window.window_handle(), step, cx) {
                     cx.stop_propagation();
@@ -5247,6 +5763,8 @@ fn main() {
             .detach();
         }
         *shell_cell.borrow_mut() = Some(shell.clone());
+        clipboard_feed(&shell);
+        widgets_feed(&shell);
         history_refresh(&shell);
         overlays_refresh(&shell);
         exp_tray_refresh(&shell, cx);
@@ -5337,6 +5855,10 @@ fn main() {
         let connect_rx = woken(connect_rx, &wake_tx);
         let account_changes = woken_flume(account_changes, &wake_tx);
         let share_rx = woken(share_rx, &wake_tx);
+        let clipboard_rx = woken(clipboard_rx, &wake_tx);
+        let samples_rx = woken(samples_rx, &wake_tx);
+        let picked_rx = woken(picked_rx, &wake_tx);
+        let weather_rx = woken(weather_rx, &wake_tx);
         let _ = LOOP_WAKE.set(wake_tx);
         let s = shell.clone();
         cx.spawn(async move |cx| {
@@ -5552,6 +6074,29 @@ fn main() {
                     sh.feed.set("/dateText", clock::date_text());
                     dirty = true;
                 }
+                // #EDE-315: a desk's copy.
+                let mut copied = false;
+                while let Ok(read) = clipboard_rx.try_recv() {
+                    copied |= s.borrow_mut().clipboard.ingest(read);
+                }
+                if copied {
+                    clipboard_feed(&s);
+                    dirty = true;
+                }
+                // #EDE-314: the sampler's readings, a picked colour, a forecast.
+                if let Some(snap) = samples_rx.try_iter().last() {
+                    s.borrow_mut().widgets.snap = snap;
+                    dirty |= widgets_feed(&s);
+                }
+                while let Ok(color) = picked_rx.try_recv() {
+                    cx.update(|cx| widget_picked(&s, color, cx));
+                }
+                while let Ok(result) = weather_rx.try_recv() {
+                    s.borrow_mut().widgets.weather_done(result, now_ms().max(0) as u64);
+                    widgets_feed(&s);
+                    dirty = true;
+                }
+                widgets_tick(&s);
                 // #EXP-2024: the capture targets follow what is open (a hosted
                 // list, a layer, the lock); the loop wakes only when they moved.
                 thumbnails_retarget(&s);
@@ -5589,6 +6134,8 @@ fn main() {
                 switcher_show(&shell, cx);
             } else if name == system_settings::DOCUMENT {
                 settings_show(&shell, cx);
+            } else if name == spaces::VIEW {
+                space_view_open(&shell, cx);
             } else {
                 open_on_demand(&shell, &name, cx);
             }
@@ -5604,6 +6151,14 @@ fn main() {
                     for name in names {
                         if name == "start-menu" || name == "menu" {
                             start_menu_toggle(&s, cx);
+                        } else if name == widgets::PICKER {
+                            widget_picker_open(&s, cx);
+                        } else if name == widgets::DETAIL {
+                            // #EDE-314: the first widget's details, at its button.
+                            let first = s.borrow().widgets.ordered().into_iter().next().map(|w| w.id);
+                            if let Some(id) = first {
+                                widget_detail_toggle(&s, &id, &format!("{}.{id}", widgets::BUTTON), cx);
+                            }
                         } else {
                             toggle_popup(&s, &name, cx);
                         }
@@ -5918,7 +6473,7 @@ mod diagnostics {
             "exponential-sealed",
             sealed,
             &["ede_observability::run_crash_monitor_if_requested();"],
-            &["sealed-lock", "sealed-polkit", "sealed-consent", "sealed-share"],
+            &["sealed-lock", "sealed-polkit", "sealed-consent", "sealed-share", "sealed-screen-run"],
         );
         let reporting = sealed.find("ede_observability::init_with(").expect("consent and share report");
         let gate = sealed.find("let _diagnostics = if matches!(mode, \"secret\" | \"lock\" | \"polkit\") {").expect("the password prompts' gate");
@@ -6243,12 +6798,11 @@ mod layer_sizes {
     /// icon is a Menu (the applet menu on a right click) around the button
     /// its popup document anchors at, and the taskbar may call `ede_cu`.
     #[test]
-    fn the_space_view_takes_no_keyboard_and_the_tray_is_an_applet() {
+    fn the_space_view_is_a_window_and_the_tray_is_an_applet() {
         let view = factory(spaces::VIEW);
-        let SurfaceHeader::Layer { layer, anchor, keyboard, on_demand, functions, margin, .. } = &view.surface else { panic!("a layer") };
-        assert_eq!((*layer, *keyboard, *on_demand), (DocLayer::Top, ede_ui::surface::Keyboard::None, true));
-        assert_eq!(anchor, &vec![ede_ui::surface::Edge::Bottom, ede_ui::surface::Edge::Right]);
-        assert_eq!((margin.right, margin.bottom), (shell_layout().panel_margin, shell_layout().panel_margin), "beside the edge, above the taskbar's zone");
+        // #EDE-352: a normal window (eDE's frame: moved, resized, to another display) the compositor knows by its app id.
+        let SurfaceHeader::Window { window, functions } = &view.surface else { panic!("a window") };
+        assert_eq!(window.app_id, ede_protocol::SPACE_VIEW_APP_ID);
         assert_eq!(functions, &vec!["ede_space".to_string()]);
         let taskbar: Value = uicore_docs::doc("taskbar").unwrap().json();
         fn node<'a>(n: &'a Value, id: &str) -> Option<&'a Value> {

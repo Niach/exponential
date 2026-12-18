@@ -209,6 +209,40 @@ fn the_compositors_consent_is_a_sealed_prompt_it_starts() {
     assert!(common::prompt::lines(&denied).contains(&"took consent".to_string()));
 }
 
+/// #EDE-322: the display changed under the compositor's own consent: the app
+/// is refused without the person having said no, so the same build is asked
+/// again once the seat's few seconds are over (a no keeps it out for
+/// [`ede_compositor::consent::BACKOFF`]).
+#[test]
+fn a_consent_the_display_ended_is_not_the_persons_no() {
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let asks = gated(&h, dir.path().join("no-policy.toml"));
+    h.with(|ede| ede.ipc.consent.stand_in = None);
+    let held = dir.path().join("hold.out");
+    let hold = common::prompt::script(dir.path(), "hold", &held);
+    h.with(move |ede| ede.prompts.binary = Some(hold));
+    let app = copy_as(&dir.path().join("a"), "exponential", b"");
+    // The display changes as the person's config changes it (the socket's
+    // `set_output` is refused under a press prompt).
+    let first = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while !common::prompt::lines(&held).iter().any(|l| l == "drawn") && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            h.with(|ede| ede.set_output("HEADLESS-1", &ede_compositor::outputs::OutputChange { scale: Some(1.5), ..Default::default() })).unwrap();
+        });
+        run(&h, &asks, &app, "", &[], None)
+    });
+    assert!(said(&first, "hello").contains("Unavailable"), "not told apart from a no: {:?}", first.lines);
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+    let allow = common::prompt::script(dir.path(), "allow", &dir.path().join("allow.out"));
+    h.with(move |ede| ede.prompts.binary = Some(allow));
+    let again = run(&h, &asks, &app, "", &[], None);
+    assert!(said(&again, "hello").starts_with("ok"), "kept out as if the person had said no: {:?}", again.lines);
+}
+
 /// The role that only runs: until its stdin ends (its parent, or the test).
 #[test]
 #[ignore = "#EDE-220: a role of the consent tests"]
@@ -253,7 +287,9 @@ fn role_ask() {
         r("open_services", client.open_services(vec![Capability::Ui]).map(|_| ()));
         r("mint_system", client.mint(SessionId::new("x").unwrap(), vec![Capability::System], None).map(|_| ()));
         r("mint_mixed", client.mint(SessionId::new("x").unwrap(), vec![Capability::Space, Capability::Capture], None).map(|_| ()));
-        let run = client.mint(SessionId::new("cu-run").unwrap(), vec![Capability::Capture, Capability::InputPerson, Capability::Ui], None);
+        // #EXP-2804: the person's hands only for a run they allowed.
+        r("mint_person", client.mint(SessionId::new("cu-run").unwrap(), vec![Capability::Capture, Capability::InputPerson, Capability::Ui], None).map(|_| ()));
+        let run = client.mint(SessionId::new("cu-run").unwrap(), vec![Capability::Capture, Capability::Ui], None);
         r("mint_run", run.as_ref().map(|_| ()).map_err(|e| Error::Protocol(e.to_string())));
         r("mint_space", client.mint(SessionId::new("cu-space").unwrap(), vec![Capability::Space], None).map(|_| ()));
         println!("\n@@ list_spaces {}", client.spaces().map_or_else(code, |s| s.len().to_string()));
@@ -542,7 +578,7 @@ fn computer_use_is_held_to_what_the_app_does() {
     let foreign_grant = h.ipc().mint(SessionId::new("someone").unwrap(), vec![Capability::Ui], None).unwrap().token;
     let app = copy_as(&dir.path().join("a"), "exp-desktop", b"");
     let cu = run(&h, &asks, &app, "cu", &[("EDE172_FOREIGN_SPACE", foreign_space.clone()), ("EDE172_FOREIGN_GRANT", foreign_grant.as_str().to_string())], Some((true, Duration::ZERO)));
-    for refused in ["lock", "logout", "set_output", "bindings", "subscribe", "launch_token", "open_services", "mint_system", "revoke_foreign"] {
+    for refused in ["lock", "logout", "set_output", "bindings", "subscribe", "launch_token", "open_services", "mint_system", "mint_person", "revoke_foreign"] {
         assert_eq!(said(&cu, refused), "Forbidden", "{refused}: {:?}", cu.lines);
     }
     assert_eq!(said(&cu, "mint_mixed"), "Invalid", "a space grant is [space] alone, for anyone");

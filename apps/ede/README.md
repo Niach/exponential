@@ -871,6 +871,34 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
   keyboards and mice arrive through `uhid` and are virtual too: they type
   into the lock and polkit but answer no press prompt (the person clicks or
   types with a wired or USB-receiver device, or uses the pointer).
+- **A prompt that moves on the screen** takes no answer meant for where it
+  was: when its output changes place, size, scale or rotation, stops being
+  the primary one, starts to be overlapped by another, or goes away
+  (`set_output`, a config reload, a monitor plugged, unplugged or resized),
+  consent, the share chooser, the secret approval and the screen-use question
+  end, unanswered, in the same turn as the change; the log and the asker read
+  `ended: the display changed` (the screen-use reply says `display_changed`). It is nobody's no: the seat's 3 s follow, and an asker whose
+  prompts the display ends twice or more in a row (each within 60 s of the
+  last) waits 3 s, 10 s, 30 s, 2 min, then 10 min before its next (a change
+  that ends several of its prompts, and changes within 2 s of each other,
+  count once; the person's answer to one of its prompts ends the run, yes or
+  no: a prompt that fails, refuses to start or dies does not; the portal is
+  one asker for every app behind it, so one app's display-ended prompts back
+  the others off too). polkit and
+  the secret password prompt stay, on an output that is left (or, with none
+  left, keeping the keyboard until the next one comes: no window takes it),
+  and wait for the next Ctrl+Alt+Delete. Any other output change while a
+  prompt is up ends nothing but disarms every prompt (the pointer may be
+  somewhere else now). While a press prompt is open, `set_output` and
+  `reload_config` over the socket answer `conflict`; a refused reload runs
+  by itself once no press prompt is open, even under a typed prompt
+  (polkit, the secret password), which it may move and disarm like any
+  output change (the setting is the person's own), and a hotplug still
+  changes the outputs. A typed prompt
+  waiting for an output stays protected: no driven key, no input method's
+  grab, no hold reaches it, and an unlock gives it the keyboard back. The secret approval also disarms itself when its own surface
+  changes size: keep both, an output change ends it before that matters, and
+  a size change that is no output change is caught only there.
 - **Devices other programs can control** (review K4): a keyboard or mouse
   whose device file the person's user can open for writing (a udev rule's
   `uaccess` tag, e.g. OpenRGB's `60-openrgb.rules` for RGB keyboards and
@@ -890,6 +918,111 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
   such devices answer no press prompt (`[input] writable_devices_as_virtual
   = true` in `/etc/exponential-desktop/control.toml`, off by default).
   Neither the line nor the setting ever applies to the lock or polkit.
+- **Ctrl+Alt+Delete** (#EDE-322, PR C; `crate::arm`,
+  `ede_protocol::prompt::arm_chord`): the compositor keeps the chord,
+  always. Either Delete key (the keypad's too) with either Ctrl and either
+  Alt, with or without Shift or Super: its press and its release reach no
+  client on any path (the person's keyboard, the bindings path, an agent's
+  driven keys, a space's desk), and it is taken before the seat's keyboard
+  records it, so a keyboard bound while it is held is not told of Delete
+  either. Ctrl and Alt themselves still reach the focused app.
+  **The rule for the person: after Ctrl+Alt+Delete, read the line at the
+  top of the screen.** On every chord from a device (never the bindings
+  path or an agent: those do nothing else) the compositor draws one line
+  itself, above everything at the top of the screen, for 4 s (another
+  chord starts it again), and tells the shell (its own connection, nobody
+  else's), which says it to a screen reader:
+  - a sealed prompt holds the keyboard and the device may arm it:
+    "Exponential Desktop prompt armed: " and what it armed, in fixed words
+    (screen sharing request, agent request, use of a saved secret,
+    password for a password file, administrator password). The prompt
+    asks on its own channel (`sealed_armed`) and, until the compositor
+    says yes, takes no answer of any kind: no click, no Tab or Enter, no
+    typed password (Escape still declines or cancels);
+  - which device arms what: a prompt answered by TYPING a secret the person
+    knows (polkit's, a secret prompt's KeePass password) is armed by any
+    keyboard that may type into it, a virtual one too (a remapper such as
+    keyd grabs the real keyboard: its virtual one is the person's only
+    keys). A prompt answered by a PRESS alone (consent, the share chooser,
+    a secret approval) is armed only by a device on a bus or a virtual one
+    root's policy names where the person cannot make devices; a writable
+    device root's policy treats as virtual (`writable_devices_as_virtual`)
+    counts as virtual. A virtual keyboard's chord there draws "Exponential
+    Desktop prompt not armed: this Ctrl+Alt+Delete came from a virtual
+    keyboard";
+  - no sealed prompt holds the keyboard, or Shift or Super was held too:
+    "This is not an Exponential Desktop prompt. Do not type a password
+    here.";
+  - over the session's lock: "Locked by Exponential Desktop", above the
+    lock (the person's monitors only; a capture of a locked session stays
+    black). A full-screen window that only looks like a lock gets the line
+    above.
+
+  The prompts' own pinned footer says "Press Ctrl+Alt+Delete to continue",
+  then, once armed, "Ready: this is Exponential Desktop's own prompt" (a
+  polite live region), and below it, always, that a virtual machine's or a
+  remote desktop's window takes the chord itself and has its own "Send
+  Ctrl+Alt+Delete" (VirtualBox: Input → Keyboard; VNC and RDP viewers:
+  their menu). Honestly: Ctrl and Alt reach clients, so a look-alike can
+  hide its own "Press Ctrl+Alt+Delete" and show "Ready" when the person
+  presses it; only the compositor's line at the top is proof. The positive
+  line lives only while the prompt it names is up and holds the keyboard:
+  the moment it closes or another takes the keyboard, "The Exponential
+  Desktop prompt closed. Do not type a password here." replaces it (4 s
+  from then). A virtual keyboard's chord never draws the plain positive
+  line ("Exponential Desktop prompt armed by a virtual keyboard: …", in
+  red), and never replaces the negative line a real keyboard's chord put
+  up. A real polkit prompt raised by an attacker's own `pkexec` is a real
+  prompt, and the chord arms it correctly: what it authorises is on the
+  prompt (the action, the command line), not in the line at the top.
+  Limits: on a
+  machine where a keyboard's device file is writable by the person's user
+  (a udev `uaccess` rule, e.g. OpenRGB's), any program of theirs can inject
+  a chord that arms like a real one (the press prompts' warning line says
+  such a device is present). The arming rules above (the quiet second, the
+  rested Tabs, the click after a move) still apply on top. The kernel's own
+  Ctrl+Alt+Delete (`ctrl-alt-del.target`) is a text console's: on the
+  graphical session the compositor reads the keyboard, so the chord never
+  reaches it.
+- **Exclusive keyboard** (#EDE-322, PR C): a top or overlay layer takes the
+  keyboard Exclusive (at once, and holds it) only when the compositor made
+  its client: the shell, a sealed prompt, a helper, or a root-owned system
+  desktop entry the person starts from the shell's menu (`launch_entry`,
+  the shell the compositor started alone, known by its connection: the
+  compositor checks the file and every directory above it is root's and
+  writable by nobody else, under `/usr/share/applications`,
+  `/usr/local/share/applications` or the flatpak and snap exports; looks
+  `Exec`'s program up in the system's directories alone, never the
+  person's `PATH`, and checks it is root's the same way; honours
+  `TryExec`; and starts it with the helpers' environment (no `LD_PRELOAD`
+  or other loader and driver paths of the person's) on a Wayland
+  connection it made, as `WAYLAND_SOCKET`. A terminal entry, a D-Bus
+  activatable one, one whose `Exec` runs a shell or an interpreter with
+  arguments (`sh -c`, `env`, `python3 app.py`), or one overridden in
+  `~/.local/share/applications` starts the ordinary way). The interpreter
+  rule is a deny list by program name: `flatpak run`, `java -jar`, `wine`,
+  `gjs`, `electron` and programs that load the person's plugins or
+  configuration are not on it, so "root-owned entry" means the program
+  started is root's, not that it runs only root-owned code. Any other
+  client's Exclusive layer is taken as OnDemand (a click gives it the
+  keyboard; logged once per client, never an error). What that removes is
+  only "holds every key while the person types elsewhere, without a click":
+  a downgraded overlay still gets the keyboard on a click, and a
+  full-screen window is not restricted at all, so a look-alike prompt can
+  still be drawn and typed into; Ctrl+Alt+Delete and its line are the
+  defence. What a launched app starts in turn connects the public socket
+  like any program. Agent spaces have no layer shell. A launcher or
+  screenshot tool the person starts from a key binding of theirs
+  (Cinnamon's custom keybindings in dconf,
+  `~/.config/exponential-desktop/compositor.toml`) or from autostart is
+  started as the person's launch, never on a connection the compositor
+  made (what the person can edit, any program of theirs can edit too): its
+  Exclusive overlay is OnDemand: it gets the keyboard on a click, not as
+  it maps (a window of it still takes the keyboard as it maps, with the
+  launch's token); such a tool started from the shell's menu keeps
+  Exclusive. Neither path
+  reaches a sealed prompt, and only the compositor's own Ctrl+Alt+Delete
+  arms one.
 - **What a screen reader reads on a secret prompt**: an accessibility
   client of the person's user reads the kind of request, the agent
   session's id, the item's and the vault's names, the field, the space,
@@ -1233,7 +1366,7 @@ first; each op needs the Core capability it names:
 
 | Op | Capability |
 |---|---|
-| `list_windows`, `list_outputs`, `pointer_position`, `subscribe` (events: `window.opened/closed/focused/changed/minimized/restored`, `session.locked/unlocked`, `config.reloaded`; #EDE-91: a window, an output and their events may name a `space`, absent = the person's desk, which is all the shell, ePilot and screen memory read; nothing sets it yet) | any grant |
+| `list_windows`, `list_outputs`, `pointer_position`, `subscribe` (events: `window.opened/closed/focused/changed/minimized/restored`, `session.locked/unlocked`, `config.reloaded`; #EDE-91: a window, an output and their events may name a `space`, absent = the person's desk, which is all the shell, ePilot and screen memory read; nothing sets it yet) | any grant (#EXP-2804: a grant computer use minted, without its run's yes: no titles or app ids, no `pointer_position`, no events of the person's desk; the principal's own connection keeps titles and app ids and gets neither of the others) |
 | `focus_window` (a minimized window comes back first, a parked one brings its workspace along), `close_window`, `move_window`, `minimize_window`, `restore_window` (#EDE-48: into the taskbar and back; a minimized window keeps its geometry and workspace, `WindowInfo.minimized`; `exponential-ctl minimize <id>` / `restore <id>`) | `ui` |
 | `capture` (an output: protected windows black, locked = black; a window: protected ones refused) | `capture` |
 | `pick_region {mode: "area" \| "point"}` (the person picks with a crosshair: a dragged band, a click = the window under it (frame included, `window` = its id) or on bare desktop the output; `point` = one pixel. The reply waits for them: `{x, y, width, height, window?}` in global logical coordinates, `null` = Escape or the right button. The person's desk only (never an agent's grant, computer use or a space), refused while locked, one pick at a time (`conflict`); the band is drawn on their monitors, never into a capture) | `capture` |
@@ -1313,16 +1446,135 @@ for w in ede.windows()? { println!("{} {:?}", w.id, w.title); }
 let mut agent = ede_protocol::Client::connect_as(SessionId::new("my-agent")?, vec![Capability::Capture], None)?;
 ```
 
+### One run's use of the screen: `confirm_screen_run` (#EXP-2804)
+
+The computer-use principal's yes is to the app, not to every run of it.
+Before a run drives or sees the person's own desk, the app asks
+`confirm_screen_run {session, run, summary}` on a root-grant connection
+(`run` = an opaque id the app chooses per run or turn), and the compositor
+asks the person in a sealed prompt of its own (`exponential-sealed
+screen_run`, `apps/ede/sealed/screen-run.json`): the title "Exponential
+wants to see and control your screen", the body "For one run only:
+“<summary>” (as the app names it; session <first 8 characters>). It
+otherwise works in its own agent space. Esc or Stop in the computer-use tray
+takes your screen back.", the buttons "Don't allow" and "Allow for this
+run". Only the summary and the session's short id are the app's; both pass
+the secret prompt's display rule, the summary cut at 200 characters. It is
+a press prompt: armed by the person's Ctrl+Alt+Delete like consent, Escape
+is Don't allow.
+
+The reply waits: `{allowed: true}`, or `{allowed: false, reason}`:
+
+| reason | when |
+|---|---|
+| `declined` | the person's Don't allow; or they took the screen back (Escape during a hold, Stop) from this run (for good) or from this session less than 30 s ago |
+| `busy` | the seat's 3 s pause after a person's no, or this asker's backoff: questions of the same process that ended unanswered wait 3 s, 10 s, 30 s, 2 min, then 10 min each, until one is answered |
+| `locked` | the session is locked |
+| `unavailable` | no prompt installed, or it ended without an answer, or the asking connection closed |
+| `timeout` | 2 minutes without an answer |
+
+One question is open at a time on the seat (`conflict` while it is); the
+asking connection's end closes it. An unanswered question never starts the
+seat's pause that consent, the share chooser and the secret Approve wait
+on; only the person's no does. Asking again for a (session, run) that has
+its yes answers yes at once.
+
+**Whoever holds the `computer-use` principal can always SEE the person's
+screen**: its own root connection captures the person's outputs and windows,
+and reads `list_windows` with titles and app ids (screen memory's
+excluded-apps filter needs the app ids; blanking them would make it fail
+open) and `list_workspaces`, without any per-run yes (the app's screen memory; not per run). The per-run
+yes governs CONTROL and a run's own captures:
+
+- The yes is for (session, run). Only grants computer use minted with
+  `run_id = run` (`mint_grant`, `Client::mint_for_run`) for that session,
+  and channels opened on them (a channel is of its grant's run), use it.
+- On the person's desk, input, the hold and its release, the clipboard,
+  focus, the window ops, the layout and the workspaces exist only through
+  such a grant. The principal's own root connection does none of them, yes
+  or not; any other computer-use grant does them only while its (session,
+  run) has the yes. Agent spaces are not affected.
+- Without the yes, computer use mints and opens no `input:person` for the
+  session, and its grants capture none of the person's outputs or windows.
+- Gated behind a run's yes on the person's desk: `input`, `hold_input`,
+  `release_input`, `pointer_position` (polled, a movement trace),
+  `bind_shortcuts` and `unbind_shortcuts`, `subscribe`'s events of the
+  person's desk (a grant without the yes hears only its own spaces'),
+  `open_services` (media and sound act with `ui` alone), every clipboard op, `focus_window`, `close_window`,
+  `move_window`, `minimize_window`, `restore_window`, `toggle_desktop`,
+  `window_action`, `set_keyboard_layout`, `switch_workspace`,
+  `move_to_workspace`, and capture of the person's outputs and windows.
+  `pick_region` is never a computer-use grant's. Launching on the
+  person's desk is no grant's at all (`launch` is a space
+  grant's, `launch_entry` the shell's). Open without a yes, to every
+  grant: `list_windows` (without the run's yes, a grant computer use
+  minted gets every window with ids, geometry and state but no title or
+  app id: a title is content; a space's own list keeps its titles; the
+  principal's own connection keeps both), `list_outputs`, `list_workspaces`,
+  `list_keyboard_layouts`, `space_readiness`,
+  `space_of_process`. Computer use's banner is the app's own window and
+  needs no op. ePilot's process grant (`epilot`, `{capture, ui}`) is an
+  ordinary grant now: it reads the lists; screen memory captures on the
+  app's root connection only.
+- The lock and logout end every yes at once (an open question is answered
+  `locked`).
+- A chat's next turn: the app ends a turn with `end_screen_run {session,
+  run, keep: true}` (the agent went idle): the run's grants end at once and
+  its yes is parked. The next turn asks `confirm_screen_run {session, run:
+  <new>, summary, continues: <previous run>}`; the compositor answers yes
+  without a prompt only if that yes is parked for less than `PARK` (120 s),
+  the same connection asks, and the person's own keyboard or pointer was
+  used within `PRESENT` (60 s); else it asks as for a first run. Both
+  constants sit together in `crates/ede-compositor/src/screen_run.rs`. The
+  app leaves `continues` out for turns from an app, another agent, a
+  trigger or a parent session; the compositor does not know origins. Escape,
+  Stop, the lock, logout, `end_screen_run` without `keep` and the
+  connection's end leave nothing parked. Known limit: "the person's own"
+  device is a real one as arming tells it, so a user-writable input device
+  that root's policy does not name as virtual counts as the person, exactly
+  as it does for Ctrl+Alt+Delete.
+- The yes ends on `end_screen_run {session}`, the tray's Stop
+  (`park_session`), the person's Escape during a hold (every session whose
+  connection held it), the lock, logout, the asking connection's end (the
+  app keeps it open for the run), ten minutes without input, hold or
+  capture by the run, a question for another run of the same session (a
+  "run" is the app's to define: per turn, or across a chat's turns), and a
+  restart (it is kept
+  in memory only). The session's per-run grants (all but its space grant),
+  with what was opened on them, end with it at once, not at their expiry.
+
 ### ePilot on eDE (#EDE-23)
 
 ePilot (`apps/desktop/crates/epilot`) drives an eDE session through this
 socket instead of XTest: `XDG_CURRENT_DESKTOP=Exponential` and the socket
-present = the eDE backend (`epilot::backend_name()` says `eDE`). On first
-use it mints its own grant (`capture`, `input:person`) from the root token
-and keeps it for the process; a tool call is `input` (keysyms, so the
-compositor's layout decides the key) / `capture` / `list_windows`; its lock
-is `hold_input` on a connection of its own, so the IDE's banner and Esc
-work as on X11. Headless test: `EDE_COMPOSITOR=<target>/debug/exponential-compositor
+present = the eDE backend (`epilot::backend_name()` says `eDE`). A run on
+the person's desk works only through a grant minted for it
+(`mint_for_run`) after that run's `confirm_screen_run` yes, never the
+process's own (`capture`, `ui`) grant; screen memory and the doctor read
+(capture, `list_windows`, `list_workspaces`) on the app's root connection
+and control nothing. A tool call is `input` (keysyms, so the compositor's
+layout decides the key) / `capture` / `list_windows`; its lock is
+`hold_input` on a connection of its own, so the IDE's banner and Esc work
+as on X11.
+
+What this promises, and what not: a run sees and controls your screen
+through ePilot's tools only after you allow that run on Exponential
+Desktop's own prompt (a program the run starts from its shell is not
+held to it yet: #EXP-2843); the
+yes ends with the reply, Esc, Stop, a lock or the run's end. While you
+keep chatting at the computer, the same chat's next reply continues
+without a new question, only when you typed the message that opened it.
+The prompt names who started the session from its record, and what
+opened the turn when it was not your message; a program using your key
+reads as your account. A message sent with your key counts as yours: a
+program holding it, or your other devices, can open such a turn, and
+that buys only a continuation while the yes is under 120 s old, on the
+same connection, with your own keyboard or pointer used within 60 s.
+Screen memory is separate: while it is on, the
+last ten minutes of your screen live only in the app's memory (#EXP-2818);
+a crash dump can hold the newest frame. The Exponential app itself can see
+your screen without a question (screen memory, the banner); it cannot
+control it. On X11, macOS and Windows there is no such prompt. Headless test: `EDE_COMPOSITOR=<target>/debug/exponential-compositor
 cargo test -p epilot headless_ede` (in `apps/desktop`); the gate's `ede` job
 runs it on every PR that touches eDE or ePilot (#EDE-140).
 

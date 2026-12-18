@@ -1,12 +1,15 @@
 //! #EDE-314: ONE shared sampler for every widget. Pure cadence over injected
 //! time (ms): only what visible widgets need, at most once per interval
-//! (≤ 1 Hz), nothing at all while none is visible.
+//! (CPU, RAM, GPU every 2 s, temperatures every 5 s), nothing at all while none is visible.
 
 use crate::feed::WidgetKind;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-pub const DEFAULT_INTERVAL_MS: u64 = 1_000;
+/// CPU, RAM and GPU: a reading every 2 s on a taskbar that is on screen all day.
+pub const DEFAULT_INTERVAL_MS: u64 = 2_000;
+/// Temperatures move slowly (and some sensors block in their drivers).
+pub const TEMP_INTERVAL_MS: u64 = 5_000;
 pub const MIN_INTERVAL_MS: u64 = 1_000;
 /// Points a sparkline keeps.
 pub const HISTORY_CAP: usize = 60;
@@ -73,8 +76,16 @@ impl Sampler {
         self.visible.values().flat_map(sources_for).copied().collect()
     }
 
+    /// The interval of `source`: [`TEMP_INTERVAL_MS`] at least for temperatures.
+    pub fn interval_for(&self, source: Source) -> u64 {
+        match source {
+            Source::Temp => self.interval_ms.max(TEMP_INTERVAL_MS),
+            _ => self.interval_ms,
+        }
+    }
+
     fn due_at(&self, source: Source, now: u64) -> u64 {
-        self.last.get(&source).map_or(now, |l| l.saturating_add(self.interval_ms))
+        self.last.get(&source).map_or(now, |l| l.saturating_add(self.interval_for(source)))
     }
 
     /// When to wake next (≥ now); None = nothing needed, the sampler sleeps.
@@ -86,7 +97,7 @@ impl Sampler {
     pub fn due_sources(&self, now: u64) -> Vec<Source> {
         self.needed()
             .into_iter()
-            .filter(|s| self.last.get(s).map_or(true, |l| now.saturating_sub(*l) >= self.interval_ms))
+            .filter(|s| self.last.get(s).map_or(true, |l| now.saturating_sub(*l) >= self.interval_for(*s)))
             .collect()
     }
 
@@ -188,10 +199,10 @@ mod tests {
         }
         s.set_visible("temp-1", WidgetKind::Temp, true);
         let reads = run(&mut s, 5_000, 14_999);
-        for src in [Source::Cpu, Source::Gpu, Source::Temp] {
+        for (src, count, gap) in [(Source::Cpu, 10, 1_000), (Source::Gpu, 10, 1_000), (Source::Temp, 2, TEMP_INTERVAL_MS)] {
             let at: Vec<u64> = reads.iter().filter(|r| r.1 == src).map(|r| r.0).collect();
-            assert_eq!(at.len(), 10, "{src:?}");
-            assert!(at.windows(2).all(|w| w[1] - w[0] >= 1_000));
+            assert_eq!(at.len(), count, "{src:?}");
+            assert!(at.windows(2).all(|w| w[1] - w[0] >= gap));
         }
         assert!(reads.iter().all(|r| r.1 != Source::Mem));
         // Asking again in the same second yields nothing.
@@ -206,11 +217,11 @@ mod tests {
         assert_eq!(s.due_sources(0), vec![Source::Cpu, Source::Mem]);
         s.mark_sampled(Source::Cpu, 0);
         s.mark_sampled(Source::Mem, 0);
-        assert_eq!(s.next_due(10), Some(1_000));
+        assert_eq!(s.next_due(10), Some(DEFAULT_INTERVAL_MS));
         s.set_visible("ram-1", WidgetKind::Ram, false);
-        assert_eq!(s.due_sources(1_000), vec![Source::Cpu]);
+        assert_eq!(s.due_sources(DEFAULT_INTERVAL_MS), vec![Source::Cpu]);
         s.set_visible("cpu-1", WidgetKind::Cpu, false);
-        assert_eq!(s.next_due(1_000), None);
+        assert_eq!(s.next_due(DEFAULT_INTERVAL_MS), None);
         assert!(s.due_sources(99_000).is_empty());
         // Shown again: due at once, the old sample being stale.
         s.set_visible("cpu-1", WidgetKind::Cpu, true);

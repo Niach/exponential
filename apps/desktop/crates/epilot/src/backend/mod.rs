@@ -711,6 +711,49 @@ pub(crate) fn end_run(target: Target, run: &str) {
     let _ = (target, run);
 }
 
+/// #EXP-2804: whether a run needs the person's yes before it reaches
+/// their own screen here: on Exponential Desktop, whose compositor raises
+/// the sealed prompt ([`crate::screen_run`]).
+pub(crate) fn confirms_screen_runs() -> bool {
+    #[cfg(target_os = "linux")]
+    return ede::session().is_some();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
+/// #EXP-2804: ask the person whether `run` may see and control their
+/// screen ([`crate::screen_run::Desktop`]).
+pub(crate) fn confirm_screen_run(run: &str, question: &str, summary: &str, continues: Option<&str>, cancelled: &dyn Fn() -> bool) -> crate::screen_run::Answer {
+    #[cfg(target_os = "linux")]
+    if let Some(session) = ede::session() {
+        return match session {
+            Ok(session) => ede::confirm_screen_run(&session, run, question, summary, continues, cancelled),
+            Err(reason) => crate::screen_run::Answer::Unavailable(reason),
+        };
+    }
+    let _ = (run, question, summary, continues, cancelled);
+    crate::screen_run::Answer::Unavailable("this desktop cannot ask".to_string())
+}
+
+/// #EXP-2804: `run`'s yes ends; the desktop drops it too.
+pub(crate) fn end_screen_run(run: &str, question: &str, keep: bool) {
+    #[cfg(target_os = "linux")]
+    match ede::session() {
+        Some(Ok(session)) => ede::end_screen_run(&session, run, question, keep),
+        _ => ede::forget_screen_run(run),
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (run, question, keep);
+}
+
+/// The VM check's tray Stop ([`crate::vm_run`]): `park_session` on a
+/// root connection, as the shell sends it.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn vm_park(run: &str, parked: bool) -> Result<(), String> {
+    let session = ede::session().ok_or("no eDE session")??;
+    session.vm_park(run, parked)
+}
+
 /// #EXP-1514: a space run of `run` was admitted ([`crate::grant_space`]).
 pub(crate) fn admit_space(run: &str, had_space: bool) {
     #[cfg(target_os = "linux")]

@@ -52,6 +52,7 @@
 //! and refuses every action from the accessibility bus
 //! (`gpui_linux::refuse_accessibility_actions`); `secret` exports none.
 
+mod arm;
 #[path = "../../assets.rs"]
 mod assets;
 mod control;
@@ -76,6 +77,7 @@ use serde_json::{json, Value};
 const LOCK: &str = include_str!("../../../../../../ede/sealed/lock.json");
 const POLKIT: &str = include_str!("../../../../../../ede/sealed/polkit.json");
 const CONSENT: &str = include_str!("../../../../../../ede/sealed/consent.json");
+const SCREEN_RUN: &str = include_str!("../../../../../../ede/sealed/screen-run.json");
 const SHARE: &str = include_str!("../../../../../../ede/sealed/share.json");
 const SECRET: &str = include_str!("../../../../../../ede/sealed/secret.json");
 const SECRET_PASSWORD: &str = include_str!("../../../../../../ede/sealed/secret-password.json");
@@ -191,6 +193,13 @@ fn open_on(doc: &str, data: Value, acts: mpsc::Sender<Act>, display: Option<Disp
             base.insert(k.clone(), v.clone());
         }
     }
+    // #EDE-322 (PR C): a prompt with the Ctrl+Alt+Delete line is unarmed
+    // until the compositor says the person's chord armed it.
+    let arms = initial.get("arm").is_some();
+    if arms {
+        arm::watch();
+        initial["arm"] = arm::line(false);
+    }
     // #EDE-235: eDE's factory theme as it ships, compiled in: never the
     // person's editable copy (a theme could hide a prompt's words).
     let theme = uicore_docs::factory_theme();
@@ -252,8 +261,40 @@ fn open_on(doc: &str, data: Value, acts: mpsc::Sender<Act>, display: Option<Disp
         let _ = o.handle.update(cx, |_, window, cx| window.focus(&root, cx));
         focus(o, "password", cx);
         secret::set_view(o.view.clone());
+        if arms {
+            follow_arm(o, cx);
+        }
     }
     open
+}
+
+/// #EDE-322 (PR C): the pinned line follows [`arm::armed`] while `open`
+/// shows.
+fn follow_arm(open: &Open, cx: &mut App) {
+    let (handle, view) = (open.handle, open.view.clone());
+    cx.spawn(async move |cx| {
+        let mut shown = false;
+        loop {
+            cx.background_executor().timer(arm::ASK_EVERY).await;
+            let now = arm::armed();
+            if now != shown {
+                shown = now;
+                let view = view.clone();
+                let alive = cx.update(|cx| handle.update(cx, |_, _, cx| view.update(cx, |v, cx| {
+                    let _ = v.set_data("/arm", Some(arm::line(now)), cx);
+                })).is_ok());
+                if !alive {
+                    return;
+                }
+                if now {
+                    tracing::info!("the person's Ctrl+Alt+Delete armed the prompt");
+                }
+            } else if cx.update(|cx| handle.update(cx, |_, _, _| ()).is_err()) {
+                return;
+            }
+        }
+    })
+    .detach();
 }
 
 /// The sealed document `doc`'s tree, its root `w`×`h` in px, and its data.
@@ -311,6 +352,7 @@ fn focus(open: &Open, id: &str, cx: &mut App) {
 }
 
 fn close(open: Open, cx: &mut App) {
+    arm::stop();
     let _ = open.handle.update(cx, |_, window, _| window.remove_window());
 }
 
@@ -656,6 +698,19 @@ fn polkit_agent() {
         cx.set_quit_mode(gpui::QuitMode::Explicit);
         warm(cx);
         let (acts_tx, acts_rx) = mpsc::channel::<Act>();
+        // #EDE-322 (PR C): no password is typed before the person's
+        // Ctrl+Alt+Delete armed the prompt. Escape cancels, armed or not,
+        // as on every other sealed prompt (the document binds no Escape).
+        let escape_tx = acts_tx.clone();
+        cx.intercept_keystrokes(move |event, _, cx| {
+            if event.keystroke.key == "escape" {
+                let _ = escape_tx.send(Act::Call { name: "sealed_cancel".into(), args: json!({}) });
+                cx.stop_propagation();
+            } else if !arm::armed() {
+                cx.stop_propagation();
+            }
+        })
+        .detach();
         // The open prompt and its answer channel.
         let mut current: Option<(String, Open, mpsc::Sender<polkit::Answer>)> = None;
         let mut password = String::new();
@@ -706,6 +761,9 @@ fn polkit_agent() {
                         Act::Call { name, args } => {
                             if let Some((_, open, answer)) = current.as_ref() {
                                 match name.as_str() {
+                                    "sealed_authenticate" if !arm::armed() => {
+                                        tracing::warn!("Authenticate before the person's Ctrl+Alt+Delete armed the prompt was ignored");
+                                    }
                                     "sealed_authenticate" => {
                                         let typed = args.get("password").and_then(Value::as_str).map(String::from).unwrap_or_else(|| password.clone());
                                         cx.update(|cx| set(open, "/busy", json!(true), cx));
@@ -774,7 +832,7 @@ fn consent(args: &[String]) {
     if !args.is_empty() {
         usage();
     }
-    let (mut socket, request, warning) = compositor_request(ede_protocol::prompt::SealedPrompt::Consent);
+    let (socket, request, warning) = compositor_request(ede_protocol::prompt::SealedPrompt::Consent);
     let Ok(question) = serde_json::from_slice::<ede_protocol::prompt::Consent>(&request) else {
         eprintln!("exponential-sealed consent: a request it cannot read; nothing is shown");
         exit(4);
@@ -783,6 +841,29 @@ fn consent(args: &[String]) {
         eprintln!("exponential-sealed consent: a question without a title; nothing is shown");
         exit(4);
     }
+    ask_press(CONSENT, socket, question.title, question.body, warning);
+}
+
+/// #EXP-2804: the compositor's per-run screen question: fixed words
+/// around the run's label (the display rule's), Don't allow or Allow for
+/// this run; answered as consent is.
+fn screen_run() {
+    use ede_protocol::prompt::screen_run;
+    let (socket, request, warning) = compositor_request(ede_protocol::prompt::SealedPrompt::ScreenRun);
+    let Ok(question) = serde_json::from_slice::<screen_run::Question>(&request) else {
+        eprintln!("exponential-sealed screen_run: a request it cannot read; nothing is shown");
+        exit(4);
+    };
+    let summary = ede_secrets::policy::shown_text_up_to(&question.summary, screen_run::SUMMARY_MAX).0;
+    let session = ede_secrets::policy::shown_text_up_to(&question.session, 8).0;
+    ask_press(SCREEN_RUN, socket, screen_run::TITLE.to_string(), screen_run::body(&summary, &session), warning);
+}
+
+/// A press prompt of `doc` (consent's layout): its answer on `socket`, the
+/// exit code 0 (allow), [`ede_protocol::prompt::EXIT_DECLINED`] (the
+/// person's no) or 1 (no answer).
+fn ask_press(doc: &'static str, mut socket: std::os::unix::net::UnixStream, title: String, body: String, warning: String) {
+    let question = ede_protocol::prompt::Consent::new(title, body);
     run_app(move |cx| {
         let (acts_tx, acts_rx) = mpsc::channel::<Act>();
         // #EDE-322: as the secret prompt's Approve ([`secret::guard_keys`]):
@@ -793,7 +874,7 @@ fn consent(args: &[String]) {
         // the document's own, never the asker's.
         let title = ede_secrets::policy::shown_text(&question.title).0;
         let body = if question.body.is_empty() { String::new() } else { ede_secrets::policy::shown_text_up_to(&question.body, CONSENT_BODY_MAX).0 };
-        let open = open(CONSENT, json!({"title": title, "body": body, "warning": warning}), acts_tx, None, cx);
+        let open = open(doc, json!({"title": title, "body": body, "warning": warning}), acts_tx, None, cx);
         if open.is_none() {
             exit(1);
         }
@@ -808,7 +889,11 @@ fn consent(args: &[String]) {
                                 continue;
                             }
                             let written = ede_protocol::prompt::answer(&mut socket, answer.as_bytes());
-                            secret::leave(if written.is_ok() && answer == "allow" { 0 } else { 1 });
+                            secret::leave(match (written.is_ok(), answer) {
+                                (true, "allow") => 0,
+                                (true, _) => ede_protocol::prompt::EXIT_DECLINED,
+                                (false, _) => 1,
+                            });
                         }
                     }
                 }
@@ -894,7 +979,11 @@ fn share() {
                                 let lines = share_answer(&args, &picks);
                                 let shared = args["answer"].as_str() == Some("share");
                                 let written = ede_protocol::prompt::answer(&mut socket, lines.join("\n").as_bytes());
-                                secret::leave(if written.is_ok() && shared { 0 } else { 1 });
+                                secret::leave(match (written.is_ok(), shared) {
+                                    (true, true) => 0,
+                                    (true, false) => ede_protocol::prompt::EXIT_DECLINED,
+                                    (false, _) => 1,
+                                });
                             }
                             _ => {}
                         },
@@ -946,6 +1035,7 @@ fn main() {
         "lock" => "sealed-lock",
         "polkit" => "sealed-polkit",
         "consent" => "sealed-consent",
+        "screen_run" => "sealed-screen-run",
         "share" => "sealed-share",
         "secret" => "sealed-secret",
         _ => usage(),
@@ -993,6 +1083,8 @@ fn main() {
         "lock" => lock(),
         "polkit" => polkit_agent(),
         "consent" => consent(&args[1..]),
+        "screen_run" if args.len() == 1 => screen_run(),
+        "screen_run" => usage(),
         "secret" if args.len() == 1 => secret::run(),
         "secret" => usage(),
         _ => share(),
@@ -1048,7 +1140,8 @@ mod tests {
             let parsed: Value = serde_json::from_str(SHARE).expect("the chooser");
             let tree: NestedNode = serde_json::from_value(parsed["root"].clone()).expect("its tree");
             let mut s = Surface::new("share", SurfaceOptions::default());
-            assert!(s.set_nested(tree).issues.is_empty());
+            let issues = s.set_nested(tree).issues;
+            assert!(issues.is_empty(), "{issues:?}");
             for (path, value) in [("/title", json!("probe wants to control the keyboard and pointer")), ("/body", json!("")), ("/outputs", json!([])), ("/windows", json!([])), ("/remoteControl", json!(true)), ("/allow", json!(false))] {
                 s.set_data(path, Some(value)).unwrap();
             }
@@ -1110,7 +1203,7 @@ mod tests {
     #[test]
     fn every_sealed_card_lies_on_an_opaque_colour() {
         let theme = uicore_docs::factory_theme();
-        for (name, doc) in [("lock", LOCK), ("polkit", POLKIT), ("consent", CONSENT), ("share", SHARE), ("secret", SECRET), ("secret-password", SECRET_PASSWORD)] {
+        for (name, doc) in [("lock", LOCK), ("polkit", POLKIT), ("consent", CONSENT), ("screen-run", SCREEN_RUN), ("share", SHARE), ("secret", SECRET), ("secret-password", SECRET_PASSWORD)] {
             let parsed: Value = serde_json::from_str(doc).expect(name);
             let path = path_to(&parsed["root"], "card").unwrap_or_else(|| panic!("{name} has a card"));
             for mode in [Mode::Light, Mode::Dark] {
@@ -1157,7 +1250,7 @@ mod tests {
     #[test]
     fn the_sealed_documents_call_what_the_binary_answers() {
         let source = [include_str!("main.rs"), include_str!("secret.rs")].concat();
-        for (name, doc) in [("lock", LOCK), ("polkit", POLKIT), ("consent", CONSENT), ("share", SHARE), ("secret", SECRET), ("secret-password", SECRET_PASSWORD)] {
+        for (name, doc) in [("lock", LOCK), ("polkit", POLKIT), ("consent", CONSENT), ("screen-run", SCREEN_RUN), ("share", SHARE), ("secret", SECRET), ("secret-password", SECRET_PASSWORD)] {
             let parsed: Value = serde_json::from_str(doc).expect(name);
             let mut found = Vec::new();
             calls(&parsed, &mut found);
