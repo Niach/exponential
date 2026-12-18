@@ -86,10 +86,12 @@ where
     let mut elements = Vec::new();
     // The recovery screen (#EDE-16) sits above everything but the cursor.
     elements.extend(state.recovery_elements(renderer, output).into_iter().map(OutputElements::Texture));
-    // #EDE-297: a frame button's tooltip, above the windows.
-    if !redact {
-        elements.extend(state.frame_tip_elements(renderer, output).into_iter().map(OutputElements::Texture));
-    }
+    // #EDE-213: a sealed surface that came up takes a shown frame tooltip
+    // away (it is drawn below every sealed layer in any case).
+    state.frame_tip_hide_under_prompt();
+    // Made before the layer map is taken: the tooltip reads it to stay
+    // off a sealed prompt (a second lock on this thread would never return).
+    let tip = if redact { Vec::new() } else { state.frame_tip_elements(renderer, output) };
     let focused = state.focused_window(DeskId::PERSON);
     let state = &*state;
     let window = |renderer: &mut R, elements: &mut Vec<_>, w: &smithay::desktop::Window| {
@@ -172,6 +174,10 @@ where
     let sealed = |l: &smithay::desktop::LayerSurface| upper(l) && crate::sealed::layer_origin(l).sealed;
     draw(renderer, &mut elements, &sealed);
     draw(renderer, &mut elements, &|l| upper(l) && !sealed(l));
+    // #EDE-297: a frame button's tooltip, above the windows and below
+    // every layer above them (#EDE-213: never above a sealed one). Under a
+    // fullscreen window, none.
+    elements.extend(tip.into_iter().map(OutputElements::Texture));
     for w in state.desk.space.elements().rev() {
         let Some(bbox) = state.desk.space.element_bbox(w) else { continue };
         if out.overlaps(bbox) {
