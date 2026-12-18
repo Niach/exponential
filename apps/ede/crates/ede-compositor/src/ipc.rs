@@ -104,7 +104,7 @@ pub struct Ipc {
     grants_read_failures: u32,
     /// Settings' switch-offs waiting for the service to keep them: the
     /// shell's reply goes once it did (or failed to).
-    grants_off_waiting: Vec<(ede_grants::App, ede_grants::Permission, u64, u64)>,
+    grants_off_waiting: Vec<(ede_grants::App, ede_grants::Permission, bool, u64, u64)>,
 }
 
 /// #EDE-172 (P5'): what the gate hears on the loop.
@@ -1365,7 +1365,7 @@ impl Ede {
                 if !on {
                     self.screen_permission_off(&app, permission);
                     // Replied once the service kept it (the reader's 4).
-                    self.ipc.grants_off_waiting.push((app, crate::grants::to_grants(permission), id, call_id));
+                    self.ipc.grants_off_waiting.push((app, crate::grants::to_grants(permission), false, id, call_id));
                     return Ok(None);
                 }
                 let Some(asking) = self.ipc.consent.switch_asking(&app, permission) else {
@@ -2055,7 +2055,8 @@ impl Ede {
         let mut kept = std::collections::VecDeque::new();
         for w in waiting {
             if w.pid != 0 {
-                if let Err(why) = self.ipc.consent.recheck(w.pid, w.start, uid) {
+                let gone = crate::peer::stat_of(w.pid).is_none_or(|(now, _)| now != w.start);
+                if let Err(why) = if gone { Err("the process ended".to_string()) } else { self.ipc.consent.recheck(w.pid, w.start, uid) } {
                     tracing::warn!(pid = w.pid, "not asked about: {why}");
                     self.ipc_reply_later(w.conn, w.call, Err(fail(ErrorCode::Unauthorized, &format!("not asked about: {why}"))));
                     continue;
@@ -2187,6 +2188,9 @@ impl Ede {
         use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
         let inserted = self.loop_handle.insert_source(Timer::from_duration(after), move |_, _, state| {
             match &request {
+                // Only while it is still what is in force here (the
+                // reader): a later switch-on or release makes it stale.
+                Some(request) if !state.ipc.consent.grants.still_pending(request) => {}
                 Some(request) => {
                     state.ipc.consent.outbox.push(request.clone());
                     state.grants_flush();
@@ -2230,8 +2234,10 @@ impl Ede {
             (Request::Holds {}, Err(why)) => read_failed(self, "holds", &why),
             (request, Ok(_)) => {
                 self.ipc.consent.grants.kept(&request);
-                if let Request::Withdraw { app, permission } = &request {
-                    self.grants_off_answered(app, *permission, Ok(()));
+                match &request {
+                    Request::Withdraw { app, permission } => self.grants_off_answered(app, *permission, false, Ok(())),
+                    Request::Grant { app, permission, .. } => self.grants_off_answered(app, *permission, true, Ok(())),
+                    _ => {}
                 }
             }
             (request, Err(why)) => {
@@ -2243,30 +2249,50 @@ impl Ede {
                     // at the next login).
                     Request::Withdraw { app, permission } => {
                         let (app, permission) = (app.clone(), *permission);
-                        self.grants_off_answered(&app, permission, Err(why));
+                        self.grants_off_answered(&app, permission, false, Err(why));
                         self.grants_retry(Some(request), std::time::Duration::from_secs(5));
                     }
                     Request::Hold { .. } => self.grants_retry(Some(request), std::time::Duration::from_secs(5)),
-                    _ => self.ipc.consent.grants.dropped(&request),
+                    // The architect: a grant the service did not keep is
+                    // not in force here either: the answer goes back to
+                    // what it was, what the app holds by it ends, and the
+                    // switch (if it asked) is told.
+                    Request::Grant { app, permission, .. } => {
+                        let (app, permission) = (app.clone(), *permission);
+                        self.ipc.consent.grants.dropped(&request);
+                        if permission == ede_grants::Permission::ComputerUse {
+                            let ends = app.clone();
+                            self.end_computer_use(move |gate, maker| gate.app_of(maker.0, maker.1).as_ref() == Some(&ends), "the grants service did not keep the person's Allow");
+                        }
+                        self.grants_off_answered(&app, permission, true, Err(why));
+                        self.emit_to_shell("permissions_changed", serde_json::json!({}));
+                        self.grants_refresh();
+                    }
+                    _ => {
+                        self.ipc.consent.grants.dropped(&request);
+                        self.grants_refresh();
+                    }
                 }
             }
         }
     }
 
-    /// The service kept (or did not keep) Settings' switch-off of `app`'s
-    /// `permission`: the shell's waiting reply.
-    fn grants_off_answered(&mut self, app: &ede_grants::App, permission: ede_grants::Permission, kept: Result<(), String>) {
+    /// The service kept (or did not keep) Settings' switch of `app`'s
+    /// `permission` (`on`: the person's Allow; else a switch-off): the
+    /// shell's waiting reply.
+    fn grants_off_answered(&mut self, app: &ede_grants::App, permission: ede_grants::Permission, on: bool, kept: Result<(), String>) {
         let waiting = std::mem::take(&mut self.ipc.grants_off_waiting);
-        let (mine, rest): (Vec<_>, Vec<_>) = waiting.into_iter().partition(|(a, p, _, _)| a == app && *p == permission);
+        let (mine, rest): (Vec<_>, Vec<_>) = waiting.into_iter().partition(|(a, p, o, _, _)| a == app && *p == permission && *o == on);
         self.ipc.grants_off_waiting = rest;
         // The shell's toast, once per switch-off (not at each retry).
-        if kept.is_err() && !mine.is_empty() {
+        if !on && kept.is_err() && !mine.is_empty() {
             self.emit_to_shell("screen_permission_not_kept", serde_json::json!({ "app": app.as_str(), "permission": permission }));
         }
-        for (_, _, conn, call) in mine {
-            let reply = match &kept {
-                Ok(()) => Ok(serde_json::to_value(ede_protocol::SwitchAnswer { allowed: false }).unwrap()),
-                Err(why) => Err(fail(ErrorCode::Unavailable, &format!("switched off on this desktop now, but not kept yet ({why}); sent again until it is"))),
+        for (_, _, _, conn, call) in mine {
+            let reply = match (&kept, on) {
+                (Ok(()), _) => Ok(serde_json::to_value(ede_protocol::SwitchAnswer { allowed: on }).unwrap()),
+                (Err(why), false) => Err(fail(ErrorCode::Unavailable, &format!("switched off on this desktop now, but not kept yet ({why}); sent again until it is"))),
+                (Err(why), true) => Err(fail(ErrorCode::Unavailable, &format!("the person allowed it, but it could not be kept ({why}): it stays off"))),
             };
             self.ipc_reply_later(conn, call, reply);
         }
@@ -2293,7 +2319,12 @@ impl Ede {
                 self.emit_to_shell("permissions_changed", serde_json::json!({}));
             }
             for w in mine {
-                self.ipc_reply_later(w.conn, w.call, Ok(serde_json::to_value(ede_protocol::SwitchAnswer { allowed }).unwrap()));
+                // An Allow is answered once the service kept it (the
+                // architect: never in force on a grant it refused).
+                match (&w.asking.app, allowed) {
+                    (Some(on), true) => self.ipc.grants_off_waiting.push((on.app.clone(), crate::grants::to_grants(*permission), true, w.conn, w.call)),
+                    _ => self.ipc_reply_later(w.conn, w.call, Ok(serde_json::to_value(ede_protocol::SwitchAnswer { allowed }).unwrap())),
+                }
             }
             self.consent_ask_next();
             return;

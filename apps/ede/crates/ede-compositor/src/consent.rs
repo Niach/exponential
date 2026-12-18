@@ -544,6 +544,32 @@ pub fn recheck(pid: u32, start: u64, unit: Option<&str>, uid: u32, cgroup: Optio
     Ok(())
 }
 
+/// What a recheck compares of a process's executable (the reader).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExeMeta {
+    pub ctime: (i64, i64),
+    pub mtime: (i64, i64),
+    pub size: u64,
+    pub nlink: u64,
+}
+
+impl ExeMeta {
+    /// Its content may have changed: another size or modification time,
+    /// or another change time with the same link count (an update that
+    /// renames a new file over it only unlinks this one, which moves the
+    /// change time and the link count but not the content).
+    pub fn written_since(&self, now: &ExeMeta) -> bool {
+        self.size != now.size || self.mtime != now.mtime || (self.ctime != now.ctime && self.nlink == now.nlink)
+    }
+}
+
+/// Process `pid`'s executable as [`ExeMeta`], through `/proc/<pid>/exe`.
+fn exe_meta(pid: u32) -> Option<ExeMeta> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::metadata(format!("/proc/{pid}/exe")).ok()?;
+    Some(ExeMeta { ctime: (meta.ctime(), meta.ctime_nsec()), mtime: (meta.mtime(), meta.mtime_nsec()), size: meta.size(), nlink: meta.nlink() })
+}
+
 /// #EDE-327 (review V8): the CLI's daemon is trusted without a question
 /// only on the defaults: its data directory the person's
 /// (`~/.local/share/exponential`, as the unit's environment holds the XDG
@@ -843,6 +869,10 @@ pub struct Gate {
     /// #EDE-327 (the reader's 6): the executable mappings each examined
     /// process had when its examination ended ([`Gate::recheck`]).
     mapped_at_exam: HashMap<(u32, u64), std::collections::HashSet<(PathBuf, u64)>>,
+    /// The reader: its executable's change time and size when it was
+    /// examined; a recheck that finds others refuses it (not resting on
+    /// ETXTBSY alone).
+    exe_meta: HashMap<(u32, u64), ExeMeta>,
     /// #EDE-327 (condition 2): why each examined process that claims to be
     /// Exponential is not recognised as it, for its life.
     refusals: HashMap<(u32, u64), crate::signed::Refusal>,
@@ -948,6 +978,10 @@ impl Gate {
         if let Some(exe) = &peer.exe {
             self.examined_exe.insert((peer.pid, peer.start), (exe.dev, exe.ino));
         }
+        self.exe_meta.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
+        if let Some(meta) = exe_meta(peer.pid) {
+            self.exe_meta.insert((peer.pid, peer.start), meta);
+        }
     }
 
     /// What [`examine`] needs for `peer`, whose executable is `hash`.
@@ -999,7 +1033,13 @@ impl Gate {
         let none = std::collections::HashSet::new();
         let known = self.mapped_at_exam.get(&(pid, start)).unwrap_or(&none);
         let exe_inode = self.examined_exe.get(&(pid, start)).map(|(_, ino)| *ino);
+        let was = self.exe_meta.get(&(pid, start)).copied();
         recheck(pid, start, unit.as_deref(), uid, cgroup.as_deref())
+            .and_then(|()| match (was, exe_meta(pid)) {
+                (Some(was), Some(now)) if was.written_since(&now) => Err("its executable was written since it was examined".to_string()),
+                (Some(_), None) => Err("its executable cannot be read".to_string()),
+                _ => Ok(()),
+            })
             .and_then(|()| crate::signed::mapped_since(pid, exe_inode, known).map_or(Ok(()), Err))
             .inspect_err(|why| {
                 tracing::warn!(pid, "a process trusted for the screen is no longer as it was examined: {why}");

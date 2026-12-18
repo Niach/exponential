@@ -2017,6 +2017,15 @@ fn settings_switches_an_apps_permission_through_the_sealed_prompt() {
         assert!(Instant::now() < deadline, "sent again: {:?}", service.sent());
         std::thread::sleep(Duration::from_millis(100));
     }
+    // The architect: an Allow the service did not keep is not in force.
+    let mut on = h.ipc();
+    let refused = std::thread::spawn({
+        let id = id.clone();
+        move || on.screen_permission_switch(&id, Permission::ComputerUse, true)
+    });
+    asks.recv_timeout(Duration::from_secs(10)).expect("the sealed consent").answer.send(true).unwrap();
+    assert_eq!(code(refused.join().unwrap()), Some(ErrorCode::Unavailable), "not kept: the shell is told");
+    assert_eq!(state(&h, Permission::ComputerUse), Some(State::Withdrawn), "back to what it was");
     service.fail.store(false, std::sync::atomic::Ordering::SeqCst);
     // A read the service answers with the old Granted brings it not back.
     h.with(|ede| ede.grants_refresh());
@@ -2076,4 +2085,83 @@ fn no_op_reaches_a_grant_without_the_person() {
     assert_eq!(kept(&h), before, "the person's answers and this login's Stops as they were");
     let _ = Permission::ComputerUse;
     drop(nobody);
+}
+
+/// #EDE-327 (the reader on 50af4d9843): an "Allow again" the grants
+/// service refused leaves the chat's Stop held here too (fail closed).
+#[test]
+fn a_release_the_service_refused_keeps_the_stop() {
+    use ede_compositor::consent::Permission;
+    let h = harness();
+    let service = service(&h, Vec::new(), Vec::new());
+    let held = |h: &Harness| h.with(|ede| ede.ipc.consent.grants.held(&ede_grants::Root::new("chat-r").unwrap(), Permission::ComputerUse));
+    h.with(|ede| ede.screen_run_taken_back(&SessionId::new("chat-r").unwrap(), "the tray's Stop"));
+    assert!(held(&h));
+    service.fail.store(true, std::sync::atomic::Ordering::SeqCst);
+    h.with(|ede| ede.screen_allow_again("chat-r"));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !service.sent().iter().any(|op| op == "release_hold") || !held(&h) {
+        assert!(Instant::now() < deadline, "held again once refused: {:?}", service.sent());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// #EDE-327 (the reader's M2): a process waiting for the question that
+/// ended before its turn is never asked about.
+#[test]
+fn an_asker_that_ended_is_not_asked_about() {
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let asks = gated(&h, dir.path().join("no-policy.toml"));
+    let tool = copy_as(&dir.path().join("usr/bin"), "exp-desktop", b"m2");
+    let sock = dir.path().join("ede.sock");
+    let listener = UnixListener::bind(&sock).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let root = h.with(|ede| ede.ipc.root_grant().token);
+    let start = |sock: &Path| spawn(asker(&tool).env(ROLE, "").env("EDE172_SOCKET", sock).env("EDE172_TOKEN", root.as_str()).stdout(Stdio::null()).stderr(Stdio::null()));
+    let serve = |h: &Harness| {
+        if let Ok((stream, _)) = listener.accept() {
+            h.with(move |ede| ede.ipc_insert(stream));
+        }
+    };
+    let mut first = start(&sock);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let open = loop {
+        assert!(Instant::now() < deadline, "the first was never asked about");
+        serve(&h);
+        if let Ok(ask) = asks.try_recv() {
+            break ask;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let mut second = start(&sock);
+    while h.with(|ede| ede.ipc.consent.waiting.len()) < 2 {
+        assert!(Instant::now() < deadline, "the second never waited");
+        serve(&h);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    second.kill().unwrap();
+    second.wait().unwrap();
+    open.answer.send(false).unwrap();
+    let quiet = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < quiet {
+        serve(&h);
+        assert!(asks.try_recv().is_err(), "an ended process was asked about");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(h.with(|ede| ede.ipc.consent.waiting.len()), 0);
+    let _ = first.kill();
+    let _ = first.wait();
+}
+
+/// The reader: what a recheck takes as a written executable.
+#[test]
+fn an_executable_written_since_its_examination_is_told() {
+    use ede_compositor::consent::ExeMeta;
+    let was = ExeMeta { ctime: (10, 0), mtime: (5, 0), size: 100, nlink: 1 };
+    assert!(!was.written_since(&was));
+    assert!(was.written_since(&ExeMeta { size: 101, ..was }));
+    assert!(was.written_since(&ExeMeta { mtime: (6, 0), ..was }));
+    assert!(was.written_since(&ExeMeta { ctime: (11, 0), ..was }), "written with its times put back");
+    assert!(!was.written_since(&ExeMeta { ctime: (11, 0), nlink: 0, ..was }), "an update renamed a new file over it");
 }
