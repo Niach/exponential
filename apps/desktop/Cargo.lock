@@ -503,6 +503,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "arc-tray"
+version = "0.14.211"
+dependencies = [
+ "disclaim",
+ "embed-resource",
+ "eui-core",
+ "eui-gpui",
+ "eui-shot",
+ "flume 0.11.1",
+ "gpui-component",
+ "gpui-pre",
+ "gpui-pre-platform",
+ "libc",
+ "log",
+ "objc2 0.6.4",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "resvg 0.45.1",
+ "rust-embed",
+ "serde_json",
+ "tray-icon",
+ "windows-sys 0.59.0",
+ "zbus",
+]
+
+[[package]]
 name = "arc-voice"
 version = "0.14.211"
 dependencies = [
@@ -3057,6 +3083,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "disclaim"
+version = "0.14.211"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "dispatch"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3229,6 +3262,7 @@ dependencies = [
  "bytes",
  "chrono",
  "dirs 6.0.0",
+ "disclaim",
  "ecore",
  "exp-http",
  "flume 0.11.1",
@@ -4325,14 +4359,17 @@ dependencies = [
  "chrono",
  "ci-runner",
  "coding",
+ "device-registry",
  "dirs 6.0.0",
  "domain",
+ "eagent",
  "ecode",
  "eengine-bundle",
  "enet-core",
  "engine",
  "etalk",
  "etalk-engine",
+ "eui-core",
  "eui-motion",
  "flume 0.11.1",
  "genui-local",
@@ -4346,12 +4383,14 @@ dependencies = [
  "open",
  "runner",
  "runner-core",
+ "runner-service",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "steer",
  "sync",
  "terminal",
+ "tokio",
  "updater",
  "uuid",
 ]
@@ -11962,6 +12001,7 @@ dependencies = [
  "observability",
  "open",
  "runner-core",
+ "runner-service",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -11980,8 +12020,16 @@ dependencies = [
  "eagent",
  "libc",
  "log",
+ "runner-service",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "runner-service"
+version = "0.14.211"
+dependencies = [
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

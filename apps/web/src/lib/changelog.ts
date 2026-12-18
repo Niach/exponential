@@ -25,6 +25,17 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-18-arc-tray-app`,
+    date: `2026-12-18`,
+    title: `ARC on your computer: one installer for Mac, Windows and Linux`,
+    summary: `ARC.dmg, ARC-Setup.exe and a .deb or .rpm install ARC with the Exponential runner; Pip sits in the menu bar or tray and shows a code to scan with your phone.`,
+    body: `- **Install**: one file per system installs ARC and the runner it uses, and starts it when you sign in.
+- **First run**: scan the code with the ARC app on your phone, compare the code, then sign in to Claude or ChatGPT.
+- **New phone**: Settings has Connect a new phone; the old phone stops using this computer.
+- **Windows**: the installer is not signed, so Edge asks twice before it opens: Keep, then Keep anyway.
+- **Mac**: the runner ARC starts answers to macOS for its own permissions and never uses ARC's.`,
+  },
+  {
     id: `2026-12-17-desktop-0-14-211`,
     date: `2026-12-17`,
     title: `Faster board switches, worktrees that are never saved and removed at once, and a CI runner that keeps working during updates`,
