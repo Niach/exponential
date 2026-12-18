@@ -33,18 +33,17 @@ pub fn to_grants(permission: Permission) -> ede_grants::Permission {
     }
 }
 
-/// The app identity of a process the compositor examined: the signed app,
-/// the signed CLI's daemon, or an unsigned program by its executable's
-/// SHA-256. An injected process has none: it is never granted anything.
-pub fn app_of(examined: &Examined, hash: &[u8; 32]) -> Option<App> {
+/// The app identity of a process the compositor examined, as the grants
+/// service keeps it: the signed app or the signed CLI's daemon. A program
+/// not signed by Exponential (developer builds) has none: its Allow stays
+/// its service's or its process's for this login (route D: the same file
+/// started by hand, preloaded or traced is asked again), so nothing of it is
+/// kept for a lifetime. An injected process is nobody.
+pub fn app_of(examined: &Examined) -> Option<App> {
     match examined {
         Examined::SignedApp => App::new(App::APP).ok(),
         Examined::SignedDaemon(_) => App::new(App::CLI).ok(),
-        Examined::Clean { .. } => {
-            let hex: String = hash.iter().map(|b| format!("{b:02x}")).collect();
-            App::new(&format!("sha256:{hex}")).ok()
-        }
-        Examined::Injected(_) => None,
+        Examined::Clean { .. } | Examined::Injected(_) => None,
     }
 }
 
@@ -63,10 +62,11 @@ pub struct Cache {
 pub enum Ask {
     /// Granted for the app's lifetime: no prompt.
     No,
-    /// Never asked, or withdrawn in Settings: ask.
+    /// Never asked: ask.
     Yes,
-    /// The person said no when asked: refused without a prompt until they
-    /// switch it on in Settings.
+    /// The person said no when asked, or withdrew it in Settings: refused
+    /// without a prompt until they switch it on in Settings (which raises
+    /// the sealed prompt, never grants by itself).
     Refused,
 }
 
@@ -111,8 +111,8 @@ impl Cache {
     pub fn ask(&self, app: &App, permission: Permission) -> Ask {
         match self.state(app, permission) {
             Some(State::Granted) => Ask::No,
-            Some(State::Denied) => Ask::Refused,
-            Some(State::Withdrawn) | None => Ask::Yes,
+            Some(State::Denied) | Some(State::Withdrawn) => Ask::Refused,
+            None => Ask::Yes,
         }
     }
 
@@ -156,6 +156,48 @@ impl Loader {
     }
 }
 
+/// A minisign public key's id (`RW…` base64: 2 bytes of algorithm, then
+/// the 8-byte key id, little-endian), as 16 hex digits the way minisign
+/// prints it.
+pub fn key_id(public_key: &str) -> Option<String> {
+    let bytes = base64(public_key.trim())?;
+    if bytes.len() != 42 || &bytes[..2] != b"Ed" {
+        return None;
+    }
+    let id = u64::from_le_bytes(bytes[2..10].try_into().ok()?);
+    Some(format!("{id:016X}"))
+}
+
+/// Standard base64 with padding; `None` for anything else.
+fn base64(text: &str) -> Option<Vec<u8>> {
+    let value = |c: u8| match c {
+        b'A'..=b'Z' => Some(c - b'A'),
+        b'a'..=b'z' => Some(c - b'a' + 26),
+        b'0'..=b'9' => Some(c - b'0' + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    };
+    let text = text.as_bytes();
+    if text.len() % 4 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    for chunk in text.chunks(4) {
+        let pad = chunk.iter().rev().take_while(|&&c| c == b'=').count();
+        if pad > 2 {
+            return None;
+        }
+        let mut n = 0u32;
+        for &c in &chunk[..4 - pad] {
+            n = n << 6 | u32::from(value(c)?);
+        }
+        n <<= 6 * pad as u32;
+        out.extend_from_slice(&n.to_be_bytes()[1..4 - pad]);
+    }
+    Some(out)
+}
+
 /// One request's line.
 pub fn line(request: &Request) -> String {
     let mut line = serde_json::to_string(request).unwrap_or_default();
@@ -193,6 +235,7 @@ pub fn ask_service(path: &str, request: &Request) -> Result<Reply, String> {
 /// The worker that talks to the service: requests in order, each answer
 /// handed to `done` (which posts it to the event loop). Never blocks the
 /// caller.
+#[derive(Debug)]
 pub struct Client {
     tx: std::sync::mpsc::Sender<Request>,
 }
@@ -230,10 +273,10 @@ mod tests {
 
     #[test]
     fn an_app_is_who_the_compositor_examined_never_who_it_says() {
-        let hash = [0xab; 32];
-        assert_eq!(app_of(&Examined::SignedApp, &hash), Some(app(App::APP)));
-        assert_eq!(app_of(&Examined::Clean { unit: None }, &hash).unwrap().as_str(), format!("sha256:{}", "ab".repeat(32)));
-        assert_eq!(app_of(&Examined::Injected("LD_PRELOAD".into()), &hash), None, "an injected process is nobody");
+        assert_eq!(app_of(&Examined::SignedApp), Some(app(App::APP)));
+        assert_eq!(app_of(&Examined::SignedDaemon(crate::signed::CLI_FLOOR)), Some(app(App::CLI)));
+        assert_eq!(app_of(&Examined::Clean { unit: Some("exponential-daemon.service".into()) }), None, "a developer build's Allow is its service's, this login");
+        assert_eq!(app_of(&Examined::Injected("LD_PRELOAD".into())), None, "an injected process is nobody");
     }
 
     #[test]
@@ -257,7 +300,7 @@ mod tests {
         assert_eq!(cache.verdict(Some(&cli), &a, Permission::ComputerUse), HoldReason::Allowed);
         cache.set(&cli, Permission::ComputerUse, State::Withdrawn);
         assert_eq!(cache.verdict(Some(&cli), &a, Permission::ComputerUse), HoldReason::Withdrawn);
-        assert_eq!(cache.ask(&cli, Permission::ComputerUse), Ask::Yes, "withdrawn = asked again");
+        assert_eq!(cache.ask(&cli, Permission::ComputerUse), Ask::Refused, "withdrawn = not asked until Settings");
         assert_eq!(cache.verdict(None, &a, Permission::ComputerUse), HoldReason::NotAllowed);
         cache.holds(vec![Hold { scope: Scope::Root(b.clone()), permission: ede_grants::Permission::VoiceScreenRead, at: 1 }]);
         assert!(cache.held(&b, Permission::VoiceScreenRead) && !cache.held(&a, Permission::ComputerUse));
@@ -273,6 +316,14 @@ mod tests {
         loader.failed();
         assert!(loader.activated(true, true, false), "the next activation asks again");
         assert!(!loader.activated(true, true, true), "never again once loaded");
+    }
+
+    #[test]
+    fn a_key_id_is_minisigns() {
+        assert_eq!(key_id("RWTvzauJZ0UjAQABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f").as_deref(), Some("0123456789ABCDEF"));
+        assert!(ede_grants::store::valid_key(&key_id("RWTvzauJZ0UjAQABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f").unwrap()));
+        assert_eq!(key_id("not a key"), None);
+        assert_eq!(key_id("RWTvzauJZ0Uj"), None, "too short");
     }
 
     #[test]

@@ -228,6 +228,11 @@ pub struct Asking {
     /// #EDE-327 (M7): a program not signed by Exponential (developer builds
     /// on): its prompt counts toward [`UNSIGNED_EVERY`].
     pub unsigned: bool,
+    /// #EDE-327 (piece B): the app identity the answer is kept for, for the
+    /// app's lifetime ([`crate::grants`]): only the question Settings raises
+    /// when the person switches the app on; none = this process (or its
+    /// service) only, this login.
+    pub app: Option<ede_grants::App>,
 }
 
 /// A path for the sealed prompt, as it is but for what could write its own
@@ -811,6 +816,12 @@ pub struct Gate {
     pub unit_watch: Option<crate::unit_watch::Watch>,
     /// Why each examined process is asked, when the prompt says so.
     reasons: HashMap<(u32, u64), crate::unit_watch::Reason>,
+    /// #EDE-327 (piece B): the grants service's answers, per app identity
+    /// for its lifetime, and this login's holds.
+    pub grants: crate::grants::Cache,
+    /// Requests for the grants service, in order; the loop hands them to
+    /// [`crate::grants::Client`] (never waits on them).
+    pub outbox: Vec<ede_grants::wire::Request>,
 }
 
 impl std::fmt::Debug for Gate {
@@ -1080,6 +1091,22 @@ impl Gate {
         }
         let Some(hash) = hash else { return Verdict::Refuse("its executable could not be read".into()) };
         let Some(examined) = examined else { return Verdict::Refuse("its process was not examined".into()) };
+        // #EDE-327 (piece B, "once per app, lifetime"): the person's answer
+        // for a signed app identity, kept by the grants service: said no, or
+        // withdrew it in Settings = refused without a prompt (Settings
+        // switches it on again, through the sealed prompt). A grant changes
+        // nothing below: the genuine app and daemon are let in by their
+        // examination, and a reason to ask again (a changed unit, defaults
+        // it did not state) still asks.
+        // This prompt is about this process (a reason to ask again, a
+        // developer build): its answer is not the app's for its lifetime
+        // (`Asking::app` stays none; a "Don't allow" backs this content off
+        // for [`BACKOFF`] only). The lifetime answer is the one Settings
+        // asks for when the person switches the app on.
+        let app = crate::grants::app_of(examined);
+        if app.as_ref().is_some_and(|app| self.grants.ask(app, Permission::ComputerUse) == crate::grants::Ask::Refused) {
+            return Verdict::Refuse("the person did not allow this app to use the screen; Settings can switch it on".into());
+        }
         // First-party: the genuine app by its signed binaries list; the
         // CLI's genuine daemon by its release's signed checksums, unless
         // the person withdrew it (#EDE-327).
@@ -1137,7 +1164,25 @@ impl Gate {
             body.push(' ');
             body.push_str(reason.sentence());
         }
-        Verdict::Ask(Asking { key, title: "Allow Exponential to use your screen?".into(), body, grants: Principal::ComputerUse, file, hash: Some(*hash), unsigned })
+        Verdict::Ask(Asking { key, title: "Allow Exponential to use your screen?".into(), body, grants: Principal::ComputerUse, file, hash: Some(*hash), unsigned, app: None })
+    }
+
+    /// #EDE-327 (piece B): the key id and release floor a signed app's grant
+    /// is kept under (an unsigned one's names neither): the CLI's floor is
+    /// the oldest release this eDE trusts; the app's binaries list has no
+    /// release floor (`0.0.0`).
+    pub fn signed_by(&self, app: &ede_grants::App) -> (Option<String>, Option<String>) {
+        if !app.signed() {
+            return (None, None);
+        }
+        let key = self.signing_key.as_deref().and_then(crate::grants::key_id);
+        let floor = if app.as_str() == ede_grants::App::CLI {
+            let crate::signed::Version(a, b, c) = self.cli_floor.unwrap_or(crate::signed::CLI_FLOOR);
+            format!("{a}.{b}.{c}")
+        } else {
+            "0.0.0".to_string()
+        };
+        (key, Some(floor))
     }
 
     /// Whether the verdict for `peer` needs its executable's hash first.
@@ -1154,6 +1199,18 @@ impl Gate {
     pub fn answered(&mut self, asking: &Asking, allowed: bool, askers: &[(u32, u64)], files: &[(u64, u64)]) {
         if asking.unsigned {
             self.unsigned_asked = Some(Instant::now());
+        }
+        // #EDE-327 (piece B): kept for the app's lifetime by the service.
+        if let Some(app) = &asking.app {
+            let state = if allowed { ede_grants::State::Granted } else { ede_grants::State::Denied };
+            self.grants.set(app, Permission::ComputerUse, state);
+            let permission = crate::grants::to_grants(Permission::ComputerUse);
+            self.outbox.push(if allowed {
+                let (key, floor) = self.signed_by(app);
+                ede_grants::wire::Request::Grant { app: app.clone(), permission, key, floor }
+            } else {
+                ede_grants::wire::Request::Deny { app: app.clone(), permission }
+            });
         }
         if allowed {
             self.allowed.insert(asking.key.clone(), asking.grants);

@@ -93,6 +93,12 @@ pub struct Ipc {
     pub paths: Vec<PathBuf>,
     /// The portal's global shortcuts (#EDE-15).
     pub shortcuts: crate::shortcuts::Shortcuts,
+    /// #EDE-327 (piece B): a real seat's compositor talks to the grants
+    /// service (a nested or headless one has none).
+    pub grants_on: bool,
+    /// Its worker, made on first use.
+    grants_client: Option<crate::grants::Client>,
+    grants_loader: crate::grants::Loader,
 }
 
 /// #EDE-172 (P5'): what the gate hears on the loop.
@@ -110,6 +116,8 @@ pub(crate) enum ConsentEvent {
     /// ([`crate::signed::check`]) off the loop: the hellos waiting for it go
     /// on with its executable's `hash`.
     Checked { pid: u32, start: u64, hash: [u8; 32], examined: crate::consent::Examined, why: Vec<String>, reason: Option<crate::unit_watch::Reason>, refusal: Option<crate::signed::Refusal> },
+    /// #EDE-327 (piece B): the grants service answered `request`.
+    Grants { request: ede_grants::wire::Request, answer: Result<ede_grants::wire::Reply, String> },
 }
 
 /// A bound grant (#EDE-172): never taken by its token, it lives on its
@@ -1897,6 +1905,7 @@ impl Ede {
                 }
             }
             ConsentEvent::Answered { key, allowed } => self.consent_answered(key, allowed),
+            ConsentEvent::Grants { request, answer } => self.grants_answered(request, answer),
             ConsentEvent::Ended { key, why } => {
                 if self.ipc.consent.open.as_ref().is_some_and(|open| *open == key) {
                     self.ipc.consent.open = None;
@@ -1999,6 +2008,66 @@ impl Ede {
         }
     }
 
+    /// #EDE-327 (piece B): hands the gate's requests to the grants worker
+    /// (never waits on them).
+    pub fn grants_flush(&mut self) {
+        let requests = std::mem::take(&mut self.ipc.consent.outbox);
+        if requests.is_empty() || !self.ipc.grants_on {
+            return;
+        }
+        if self.ipc.grants_client.is_none() {
+            let tx = self.consent_events();
+            let spawned = crate::grants::Client::spawn(
+                |request| crate::grants::ask_service(ede_grants::SOCKET, request),
+                move |request, answer| {
+                    let _ = tx.send(ConsentEvent::Grants { request, answer });
+                },
+            );
+            match spawned {
+                Ok(client) => self.ipc.grants_client = Some(client),
+                Err(e) => {
+                    tracing::error!("the grants worker did not start: {e}");
+                    return;
+                }
+            }
+        }
+        if let Some(client) = &self.ipc.grants_client {
+            for request in requests {
+                client.send(request);
+            }
+        }
+    }
+
+    /// #EDE-327 (piece B): at the start and at every activation: the eager
+    /// `entries` (and this login's holds) once the compositor holds DRM
+    /// master and logind calls the login active, until one answer came.
+    pub fn grants_activated(&mut self, master: bool, active: bool) {
+        if !self.ipc.grants_on || !self.ipc.grants_loader.activated(master, active, self.ipc.consent.grants.loaded) {
+            return;
+        }
+        self.ipc.consent.outbox.push(ede_grants::wire::Request::Entries {});
+        self.ipc.consent.outbox.push(ede_grants::wire::Request::Holds {});
+        self.grants_flush();
+    }
+
+    fn grants_answered(&mut self, request: ede_grants::wire::Request, answer: Result<ede_grants::wire::Reply, String>) {
+        use ede_grants::wire::Request;
+        match (request, answer) {
+            (Request::Entries {}, Ok(reply)) => {
+                let entries = reply.entries.unwrap_or_default();
+                tracing::info!(entries = entries.len(), "the grants service's entries");
+                self.ipc.consent.grants.entries(entries);
+            }
+            (Request::Entries {}, Err(why)) => {
+                tracing::warn!("the grants service's entries: {why}; asked again at the next activation");
+                self.ipc.grants_loader.failed();
+            }
+            (Request::Holds {}, Ok(reply)) => self.ipc.consent.grants.holds(reply.holds.unwrap_or_default()),
+            (request, Err(why)) => tracing::warn!(op = request.op(), "the grants service did not keep it: {why}"),
+            (_, Ok(_)) => {}
+        }
+    }
+
     /// The person answered the open question: every hello waiting for the
     /// same key gets it; then the next question.
     fn consent_answered(&mut self, key: Key, allowed: bool) {
@@ -2013,6 +2082,7 @@ impl Ede {
         if let Some(first) = mine.first() {
             self.ipc.consent.answered(&first.asking, allowed, &askers, &files);
         }
+        self.grants_flush();
         tracing::info!(allowed, "the person answered the consent prompt");
         for w in mine {
             if allowed {

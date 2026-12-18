@@ -1756,7 +1756,7 @@ fn an_allowed_developer_build_holds_computer_use() {
     use ede_compositor::consent::{Asking, Gate, Key, Permission, Principal};
     let mut gate = Gate::default();
     let me = (std::process::id(), 7);
-    let asking = Asking { key: Key::Process(me.0, me.1), title: String::new(), body: String::new(), grants: Principal::ComputerUse, file: None, hash: None, unsigned: true };
+    let asking = Asking { key: Key::Process(me.0, me.1), title: String::new(), body: String::new(), grants: Principal::ComputerUse, file: None, hash: None, unsigned: true, app: None };
     gate.answered(&asking, false, &[me], &[]);
     assert!(!gate.holds(me.0, me.1, Permission::ComputerUse), "a no holds nothing");
     gate.answered(&asking, true, &[me], &[]);

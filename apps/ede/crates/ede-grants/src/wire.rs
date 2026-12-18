@@ -55,6 +55,19 @@ impl Request {
         matches!(self, Request::Grant { .. } | Request::Deny { .. } | Request::ReleaseHold { .. })
     }
 
+    /// The op's name, for a log line (nothing the request carries).
+    pub fn op(&self) -> &'static str {
+        match self {
+            Request::Grant { .. } => "grant",
+            Request::Deny { .. } => "deny",
+            Request::Withdraw { .. } => "withdraw",
+            Request::Hold { .. } => "hold",
+            Request::ReleaseHold { .. } => "release_hold",
+            Request::Holds {} => "holds",
+            Request::Entries {} => "entries",
+        }
+    }
+
     pub fn parse(line: &str) -> Result<Request, String> {
         if line.len() > MAX_LINE {
             return Err("the request is too long".into());

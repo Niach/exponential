@@ -331,6 +331,7 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
                 }
                 nodes
             };
+            let activated_any = nodes.iter().any(|(_, activated)| *activated);
             for (node, activated) in nodes {
                 for step in super::on_resume(activated) {
                     match step {
@@ -341,6 +342,9 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
                     }
                 }
             }
+            // #EDE-327 (piece B): the eager entries call, until one answer came.
+            let master = u.borrow().devices.len() > 0 && activated_any;
+            state.grants_activated(master, u.borrow().session.is_active());
         }
     })?;
 
@@ -375,6 +379,11 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
     if let Some(reason) = super::all_dark_message(state.desk.space.outputs().count(), &dark).filter(|_| active) {
         return Err(reason.into());
     }
+    // #EDE-327 (piece B): a real seat's compositor keeps the person's
+    // answers with the grants service; the first call waits for DRM master
+    // and an active login, off the loop.
+    state.ipc.grants_on = std::path::Path::new(ede_grants::SOCKET).exists();
+    state.grants_activated(!udev.borrow().devices.is_empty(), active);
     {
         let mut u = udev.borrow_mut();
         // The primary GPU must be a node a renderer was registered under
