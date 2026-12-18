@@ -110,8 +110,9 @@ export type WorkScreenPick = `auto` | `space` | `display`
  * stable reason; `unknown` = an Exponential Desktop that did not answer. */
 export type WorkScreenSpaceOffer = `offered` | `no` | `unknown`
 
-/** #EXP-1514: where a run's computer use happens. */
-export type WorkScreenPlace = `none` | `person` | `space`
+/** #EXP-1514: where a run's computer use happens. #EXP-2804: `personFirst` =
+ * a space run whose turns start on the person's screen (a display pick). */
+export type WorkScreenPlace = `none` | `person` | `space` | `personFirst`
 
 export interface WorkScreenPlaceInput {
   /** The device's Computer use switch, the gate. */
@@ -136,10 +137,10 @@ const ANYWHERE: Allowed = { space: true, person: true }
 const SPACE_ONLY: Allowed = { space: true, person: false }
 const PERSON_ONLY: Allowed = { space: false, person: true }
 
-/** The device's side, off its Work screen pick. */
+/** The device's side, off its Work screen pick (#EXP-2804: a display is a
+ * preference, so it allows a space too). */
 function pickAllows(pick: WorkScreenPick): Allowed {
   if (pick === `space`) return SPACE_ONLY
-  if (pick === `display`) return PERSON_ONLY
   return ANYWHERE
 }
 
@@ -151,17 +152,25 @@ function sessionAllows(place: string | null | undefined): Allowed {
 }
 
 /** #EXP-1514 (`placeCases`, desktop only): the launcher's answer at every
- * launch. The device allows {space, person} for Auto, {space} for the space
- * pick, {person} for a display; the session likewise. `space` when both allow
- * a space and the offer is not `no` (the offer is asked only then; `unknown`
- * is never the person's screen); else `person` when both allow the screen and
- * it can be driven; else `none`. */
+ * launch. The device allows {space, person} for Auto and a display, {space}
+ * for the space pick; the session likewise. #EXP-2804: a display pick prefers
+ * the person's screen: `personFirst` when both allow both, the screen can be
+ * driven and a space is offered; `person` when the offer is not `offered`
+ * (nothing to move to); `space` when the screen cannot be driven and the offer
+ * is not `no`. Otherwise `space` when both allow a space and the offer is not
+ * `no` (`unknown` is never the person's screen); else `person` when both allow
+ * the screen and it can be driven; else `none`. */
 export function place(input: WorkScreenPlaceInput): WorkScreenPlace {
   if (!input.switch || !input.session.computerUse) return `none`
   const device = pickAllows(input.pick)
   const session = sessionAllows(input.session.place)
-  if (device.space && session.space && input.offer !== `no`) return `space`
-  if (device.person && session.person && input.person) return `person`
+  const space = device.space && session.space && input.offer !== `no`
+  const person = device.person && session.person && input.person
+  if (input.pick === `display` && person) {
+    return space && input.offer === `offered` ? `personFirst` : `person`
+  }
+  if (space) return `space`
+  if (person) return `person`
   return `none`
 }
 

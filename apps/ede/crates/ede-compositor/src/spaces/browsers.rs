@@ -530,7 +530,7 @@ pub fn look_up(program: &str) -> (Option<PathBuf>, Option<PathBuf>, Option<Strin
     let path = if program.contains('/') {
         Some(PathBuf::from(program))
     } else {
-        std::env::var_os("PATH").and_then(|paths| std::env::split_paths(&paths).map(|dir| dir.join(program)).find(|p| p.is_file()))
+        crate::person_env::path().and_then(|paths| std::env::split_paths(&paths).map(|dir| dir.join(program)).find(|p| p.is_file()))
     };
     let canonical = path.as_deref().and_then(|p| std::fs::canonicalize(p).ok());
     // A script that runs a snap: `#!` and `/snap/bin/<name>` in its first 4 KiB.

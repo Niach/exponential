@@ -18,9 +18,9 @@ use std::{
     path::Path,
 };
 
-/// What a caught panic said.
-fn panic_text(panic: &(dyn std::any::Any + Send)) -> &str {
-    panic.downcast_ref::<&str>().copied().or_else(|| panic.downcast_ref::<String>().map(String::as_str)).unwrap_or("no message")
+/// What a caught panic said (only its hash in the real compositor).
+fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
+    ede_observability::caught_panic_text(panic)
 }
 
 /// The errno libinput gets for a failed open: the session's own when it is

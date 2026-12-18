@@ -48,6 +48,13 @@ fn failure_file() -> Option<std::path::PathBuf> {
 }
 
 fn main() {
+    // #EDE-327 (M1): first, before any thread exists, anything read from
+    // the environment or any file opened (but its own /proc file below,
+    // and in the VM's trace prctl(4, 0) is its first system call, then capset).
+    refuse_ptrace_from_exec();
+    drop_capabilities();
+    ede_compositor::person_env::take();
+    ede_compositor::own_env::confine();
     // #EDE-138: a launch into a space (it becomes the program, or ends),
     // and the end of a compositor's spaces.
     let mut args = std::env::args().skip(1);
@@ -63,6 +70,59 @@ fn main() {
     ede_observability::run_crash_monitor_if_requested();
     if let Err(e) = run() {
         eprintln!("exponential-compositor: {e}");
+        std::process::exit(1);
+    }
+}
+
+/// #EDE-327: the real compositor (AT_SECURE: the package's file
+/// capability) turns non-dumpable with its first system call: an exec
+/// with file capabilities alone leaves a process dumpable (the kernel
+/// compares only the ids). Until then it still holds `cap_sys_nice`, which
+/// no process of the person's holds, so none could attach or read it
+/// before either (the capability check); from here on the entries of its
+/// `/proc/<pid>` are root's (the directory always shows its euid), and
+/// [`drop_capabilities`] keeps it so. The loop watchdog's own `/proc`
+/// file is opened just before (it could not be after). A test or nested compositor (no AT_SECURE) is unchanged.
+fn refuse_ptrace_from_exec() {
+    // Safety: a plain read of the auxiliary vector.
+    if unsafe { libc::getauxval(libc::AT_SECURE) } == 0 {
+        return;
+    }
+    ede_observability::blocked::keep_syscall_file();
+    // Safety: a plain prctl on this process.
+    if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 {
+        eprintln!("exponential-compositor: PR_SET_DUMPABLE 0: {}", std::io::Error::last_os_error());
+        std::process::exit(1);
+    }
+    // No core file, no inherited blocked or ignored signal, umask 077.
+    ede_compositor::own_env::harden();
+}
+
+/// #EDE-327 (M1): the package gives this binary `cap_sys_nice` as a FILE
+/// capability only so the loader runs it with AT_SECURE (no `LD_*`
+/// honoured); [`refuse_ptrace_from_exec`] makes it non-dumpable; the grants
+/// service checks both. It needs no capability, so it holds none from here
+/// on: every set emptied, before any thread is started (capabilities are
+/// per thread). A drop keeps it non-dumpable (only a gain resets that).
+fn drop_capabilities() {
+    #[repr(C)]
+    struct Header {
+        version: u32,
+        pid: libc::c_int,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct Data {
+        effective: u32,
+        permitted: u32,
+        inheritable: u32,
+    }
+    const LINUX_CAPABILITY_VERSION_3: u32 = 0x2008_0522;
+    let mut header = Header { version: LINUX_CAPABILITY_VERSION_3, pid: 0 };
+    let data = [Data::default(); 2];
+    // Safety: a v3 header and its two data words, both live for the call.
+    if unsafe { libc::syscall(libc::SYS_capset, &mut header as *mut Header, data.as_ptr()) } != 0 {
+        eprintln!("exponential-compositor: dropping its capabilities: {}", std::io::Error::last_os_error());
         std::process::exit(1);
     }
 }
@@ -183,6 +243,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if no_xwayland {
         config.xwayland = false;
     }
+    // #459 (reader): a binary built with the test hooks (`cargo test
+    // --workspace` unifies `testing` onto the library) never runs a real
+    // session.
+    if cfg!(feature = "testing") && udev && headless.is_none() {
+        return Err("this build has the test hooks (feature `testing`): never a real screen (udev)".into());
+    }
     // #EDE-172 (P14, eDE's flip): a real session starts its helpers itself
     // and gates the root token; only root's policy file weakens that.
     if udev && headless.is_none() {
@@ -195,8 +261,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     // #EDE-172 (P4): a compositor that starts the session's helpers holds
     // every grant they hold: no other process of the person reads its
-    // memory or its descriptors, nor attaches to it.
-    if config.session.helpers() == ede_compositor::config::Helpers::Compositor {
+    // memory or its descriptors, nor attaches to it. #EDE-327: a real
+    // screen's compositor refuses it whoever starts the helpers: the
+    // grants service trusts only a compositor whose `/proc` is root's
+    // (an exec with file capabilities alone leaves it dumpable, the
+    // kernel looks only at the ids), and the crash monitor lets itself
+    // in at crash time.
+    if refuses_ptrace(udev && headless.is_none(), config.session.helpers()) {
         // #PERF-24: the loop watchdog's /proc file, opened while it can
         // be (non-dumpable makes it root's); the loop runs on this thread.
         ede_observability::blocked::keep_syscall_file();
@@ -319,4 +390,23 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let _ = state.display_handle.flush_clients();
     })?;
     Ok(())
+}
+
+/// #EDE-327: whether this compositor turns non-dumpable: a real screen's
+/// always, a test compositor when it starts the helpers.
+fn refuses_ptrace(real_screen: bool, helpers: ede_compositor::config::Helpers) -> bool {
+    real_screen || helpers == ede_compositor::config::Helpers::Compositor
+}
+
+#[cfg(test)]
+mod refuses_ptrace_tests {
+    use ede_compositor::config::Helpers;
+
+    #[test]
+    fn a_real_screen_refuses_ptrace_whoever_starts_the_helpers() {
+        assert!(super::refuses_ptrace(true, Helpers::Units), "root's helpers = units still leaves the compositor root's /proc");
+        assert!(super::refuses_ptrace(true, Helpers::Compositor));
+        assert!(super::refuses_ptrace(false, Helpers::Compositor));
+        assert!(!super::refuses_ptrace(false, Helpers::Units), "a nested test compositor under units stays debuggable");
+    }
 }

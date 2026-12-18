@@ -55,7 +55,7 @@ The work screen decides what the agent sees and drives: every display without a 
 
 ## Screen memory
 
-`epilot-screen` keeps the last 10 minutes of the screen as deduplicated frames, in the desktop app's memory only: no file holds them, so an agent session on the same computer cannot read them from disk. Its one tool, `get_screenshots`, returns up to 4 frames from a moment, each cut to the window the person was in, so a voice agent can see what you are talking about. Off by default; turning it off, quitting the app or restarting it forgets the buffer. On Exponential Desktop the tool answers only after your yes on the desktop's own prompt for that reply, which says that it includes the last 10 minutes; on macOS, Windows and X11 the Screen memory switch is the consent.
+`epilot-screen` keeps the last 10 minutes of the screen as deduplicated frames, in the desktop app's memory only: no file holds them, so an agent session on the same computer cannot read them from disk. Its one tool, `get_screenshots`, returns up to 4 frames from a moment, each cut to the window the person was in, so a voice agent can see what you are talking about. Off by default; turning it off, quitting the app or restarting it forgets the buffer. On Exponential Desktop the tool answers only while the app holds the permission to read it, which you give once and can take back in Settings, and nothing is kept while reading isn't allowed; on macOS, Windows and X11 the Screen memory switch is the consent.
 
 Limits:
 

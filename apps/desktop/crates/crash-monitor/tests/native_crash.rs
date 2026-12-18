@@ -12,11 +12,21 @@ fn main() {
         if std::env::var_os("CRASH_TEST_NOT_DUMPABLE").is_some() && unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 {
             std::process::exit(4);
         }
-        crash_monitor::install(crash_monitor::Setup {
+        let setup = crash_monitor::Setup {
             dir: dir.into(),
             release: "crash-test@1.2.3".into(),
             component: "test".into(),
-        });
+        };
+        // #EDE-327: what an AT_SECURE process gets (no monitor, never
+        // dumpable), crashing on the main thread.
+        #[cfg(target_os = "linux")]
+        if std::env::var_os("CRASH_TEST_INSIDE").is_some() {
+            assert_eq!(unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) }, 0);
+            crash_monitor::inside::install(&setup).unwrap();
+            assert_eq!(unsafe { libc::prctl(libc::PR_GET_DUMPABLE, 0, 0, 0, 0) }, 0);
+            inside_crash();
+        }
+        crash_monitor::install(setup);
         match std::env::var("CRASH_TEST_EXIT").as_deref() {
             // Exit the moment the monitor is forked: before it can read
             // its parent id, as a loaded runner once timed it (release-suite
@@ -69,6 +79,8 @@ fn main() {
         println!("{kind}: {} ({} frames, {} in this binary)", crash.reason, crash.frames.len(), ours);
         let _ = std::fs::remove_dir_all(&dir);
     }
+    #[cfg(target_os = "linux")]
+    inside_report();
     no_monitor_outlives_its_parent();
     println!("native_crash: ok");
 }
@@ -118,5 +130,34 @@ fn no_monitor_outlives(kind: &str, exit: &str) {
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     println!("{kind}: no monitor left");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(target_os = "linux")]
+#[inline(never)]
+fn inside_crash() {
+    // SAFETY: none; a write through a null pointer.
+    unsafe { std::ptr::null_mut::<u32>().write_volatile(0xdead) };
+}
+
+/// #EDE-327: the in-process report of a process that stays non-dumpable.
+#[cfg(target_os = "linux")]
+fn inside_report() {
+    let dir = tempdir("inside");
+    let status = Command::new(std::env::current_exe().unwrap()).env("CRASH_TEST_DIR", &dir).env("CRASH_TEST_INSIDE", "1").status().unwrap();
+    use std::os::unix::process::ExitStatusExt as _;
+    assert_eq!(status.signal(), Some(libc::SIGSEGV), "inside: killed by the signal itself, {status:?}");
+    assert!(!status.core_dumped(), "inside: no core");
+    let pending = crash_monitor::pending(&dir);
+    assert_eq!(pending.len(), 1, "inside: one report");
+    let crash = &pending[0].1;
+    assert_eq!((crash.kind.as_str(), crash.release.as_str()), ("SIGSEGV", "crash-test@1.2.3"));
+    assert_eq!(crash.address, 0);
+    let main = crash.modules.iter().position(|m| m.main).expect("inside: the main module is in the stack");
+    assert!(crash.modules[main].debug_id.is_some(), "inside: the main module has a debug id");
+    assert_eq!(crash.frames[0].module, Some(main), "inside: the crashing pc is in this binary");
+    let ours = crash.frames.iter().filter(|f| f.module == Some(main)).count();
+    let _ = crash.to_event();
+    println!("inside: {} ({} frames, {} in this binary)", crash.reason, crash.frames.len(), ours);
     let _ = std::fs::remove_dir_all(&dir);
 }

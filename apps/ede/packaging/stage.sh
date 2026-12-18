@@ -43,9 +43,15 @@ target="${CARGO_TARGET_DIR:-$ede/target}"
 desktop="$(dirname "$ede")/desktop"
 shell_target="${CARGO_TARGET_DIR:-$desktop/target}"
 
+# #459 (reader): the compositor's `testing` hooks never ship (checked on
+# every stage, built here or not).
+if (cd "$ede" && cargo tree --locked -e features,no-dev -p ede-compositor --features udev) | grep -q 'ede-compositor feature "testing"'; then
+  echo "stage.sh: ede-compositor's testing feature is on in a release build" >&2; exit 1
+fi
+
 if [ "$build" = 1 ]; then
   release=(--release); [ "$profile" = debug ] && release=()
-  (cd "$ede" && cargo build "${release[@]}" --locked -p ede-compositor -p ede-session -p ede-ui -p ede-services -p ede-secrets-service -p ede-portal -p ede-theme -p ede-ctl -p ede-space-guard --features ede-compositor/udev)
+  (cd "$ede" && cargo build "${release[@]}" --locked -p ede-compositor -p ede-session -p ede-ui -p ede-services -p ede-secrets-service -p ede-portal -p ede-theme -p ede-ctl -p ede-space-guard -p ede-screen-permission -p ede-grants --features ede-compositor/udev)
   # The shell builds in the IDE's workspace (gpui never enters the compositor's).
   (cd "$desktop" && cargo build "${release[@]}" --locked -p ede-shell --bins)
 fi
@@ -53,6 +59,13 @@ fi
 rm -rf "$stage"; mkdir -p "$stage"; chmod 755 "$stage"
 for bin in exponential-compositor exponential-session exponential-ui exponential-services exponential-secrets exponential-theme exponential-ctl; do
   install -Dm755 "$target/$profile/$bin" "$stage/usr/bin/$bin"
+done
+# #459: the staged compositor must have the udev backend (a real seat). A
+# cargo flag can miss it silently (`--features ede-compositor/udev` once named a
+# dev-dependency's feature), so ask the binary itself what it links.
+for lib in libseat.so libinput.so; do
+  readelf -d "$stage/usr/bin/exponential-compositor" | grep -q "NEEDED.*\[$lib" || {
+    echo "stage.sh: exponential-compositor does not link $lib: built without the udev backend" >&2; exit 1; }
 done
 install -Dm755 "$shell_target/$profile/exponential-shell" "$stage/usr/bin/exponential-shell"
 # Tier B (#EDE-17): the lock screen, the polkit agent and consent.
@@ -84,9 +97,23 @@ install -Dm755 "$target/$profile/exponential-space-guard" "$stage/usr/libexec/ex
 for f in "$here"/system/*; do install -Dm644 "$f" "$stage/usr/lib/systemd/system/$(basename "$f")"; done
 mkdir -p "$stage/usr/lib/systemd/system/sockets.target.wants"
 ln -sf ../exponential-space-guard.socket "$stage/usr/lib/systemd/system/sockets.target.wants/exponential-space-guard.socket"
+# #EDE-327 (piece A): the grants service, root's, started by its socket; its
+# store's directory ships empty (no entry = never asked).
+install -Dm755 "$target/$profile/exponential-grants" "$stage/usr/libexec/exponential-grants"
+ln -sf ../exponential-grants.socket "$stage/usr/lib/systemd/system/sockets.target.wants/exponential-grants.socket"
+install -dm755 "$stage/var/lib/exponential-desktop/grants"
 # #EDE-146: polkit refuses every action to a process of an agent space.
 install -Dm644 "$here/polkit/00-00-exponential-agent-spaces.rules" "$stage/usr/share/polkit-1/rules.d/00-00-exponential-agent-spaces.rules"
 install -Dm644 "$here/polkit/at.exponential.desktop.space-probe.policy" "$stage/usr/share/polkit-1/actions/at.exponential.desktop.space-probe.policy"
+# #EDE-327: the CLI daemon's screen permission, root-held: the helper pkexec
+# runs, its two actions (withdraw free, restore with a password), and the
+# store's directory, empty (no record = not withdrawn: an upgrade asks nothing).
+install -Dm755 "$target/$profile/exponential-screen-permission" "$stage/usr/libexec/exponential-screen-permission"
+install -Dm644 "$here/polkit/at.exponential.desktop.screen-permission.policy" "$stage/usr/share/polkit-1/actions/at.exponential.desktop.screen-permission.policy"
+install -dm755 "$stage/var/lib/exponential-desktop/screen"
 install -Dm644 "$ede/../../LICENSE" "$stage/usr/share/licenses/exponential-desktop/LICENSE"
 sed -n 's/^version = "\(.*\)"/\1/p' "$ede/Cargo.toml" | head -1 > "$stage/.version"
+# #EDE-327: the release the grants service records at a compositor's full
+# check (min-version-for-grants beside it, when a release raises it).
+install -Dm644 "$stage/.version" "$stage/usr/lib/exponential-desktop/version"
 echo "$stage"

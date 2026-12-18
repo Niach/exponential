@@ -177,6 +177,37 @@ pub const WAYLAND_SOCKET_ENV: &str = "WAYLAND_SOCKET";
 /// environment back ([`as_the_person`]); the helper itself never loads it.
 pub const PERSON_ENV: &str = "EDE_PERSON_ENV";
 
+/// #EDE-327 (M1): the compositor runs with a file capability, so glibc's
+/// loader runs it in AT_SECURE mode and removes these variables from its
+/// environment (glibc's `unsecure-envvars.def`, plus every `LD_` and
+/// `MALLOC_` one and `GLIBC_TUNABLES`). They are the person's (their
+/// `~/.profile`), so `exponential-session` takes them out of the
+/// compositor's own start and hands them over in [`SESSION_STRIPPED_ENV`];
+/// the compositor gives them back only to what it starts, never to itself.
+pub const AT_SECURE_STRIPPED: [&str; 13] = ["GCONV_PATH", "GETCONF_DIR", "HOSTALIASES", "LOCALDOMAIN", "LOCPATH", "NIS_PATH", "NLSPATH", "RESOLV_HOST_CONF", "RES_OPTIONS", "TMPDIR", "TZDIR", "GLIBC_TUNABLES", "MALLOC_ARENA_MAX"];
+
+/// The variable `exponential-session` hands [`AT_SECURE_STRIPPED`]'s
+/// values over in (a JSON object of names and values).
+pub const SESSION_STRIPPED_ENV: &str = "EDE_SESSION_STRIPPED_ENV";
+
+/// Whether AT_SECURE takes `name` out of the compositor's environment.
+pub fn at_secure_strips(name: &str) -> bool {
+    AT_SECURE_STRIPPED.contains(&name) || name.starts_with("LD_") || name.starts_with("MALLOC_")
+}
+
+/// What `exponential-session` hands over from `env`: those that
+/// [`at_secure_strips`], as JSON; `None` when there are none.
+pub fn stripped_handoff(env: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>) -> Option<String> {
+    let kept: std::collections::BTreeMap<String, String> = env.into_iter().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).filter(|(k, _)| at_secure_strips(k)).collect();
+    (!kept.is_empty()).then(|| serde_json::to_string(&kept).unwrap_or_default())
+}
+
+/// The handed-over variables in `value`: only names that
+/// [`at_secure_strips`] (nothing else can be smuggled in this way).
+pub fn read_stripped_handoff(value: &str) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    serde_json::from_str::<std::collections::BTreeMap<String, String>>(value).unwrap_or_default().into_iter().filter(|(k, _)| at_secure_strips(k)).map(|(k, v)| (k.into(), v.into())).collect()
+}
+
 /// The variables the compositor pins in a helper's environment; a launch as
 /// the person goes without them unless the person had them ([`PERSON_ENV`]).
 pub const PINNED_NAMES: [&str; 3] = ["VK_LOADER_LAYERS_DISABLE", "VK_LOADER_LAYERS_ALLOW", "VK_IMPLICIT_LAYER_PATH"];
@@ -281,6 +312,19 @@ pub fn refuse_ptrace() -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_at_secure_variables_are_handed_over_and_nothing_else() {
+        let env = [("TMPDIR", "/tmp/n"), ("LD_LIBRARY_PATH", "/opt/x/lib"), ("MALLOC_CHECK_", "3"), ("HOME", "/home/n"), ("PATH", "/usr/bin")].map(|(k, v)| (std::ffi::OsString::from(k), std::ffi::OsString::from(v)));
+        let handed = stripped_handoff(env).unwrap();
+        let back = read_stripped_handoff(&handed);
+        let names: Vec<_> = back.iter().map(|(k, _)| k.to_str().unwrap()).collect();
+        assert_eq!(names, ["LD_LIBRARY_PATH", "MALLOC_CHECK_", "TMPDIR"]);
+        assert!(read_stripped_handoff(r#"{"HOME":"/evil","PATH":"/evil","TMPDIR":"/t"}"#).iter().all(|(k, _)| k == "TMPDIR"), "nothing else smuggled in");
+        assert_eq!(stripped_handoff([("HOME".into(), "/h".into())]), None);
+        assert!(read_stripped_handoff("garbage").is_empty());
+    }
+
     use super::*;
     #[cfg(target_os = "linux")]
     use std::process::{Command, Stdio};

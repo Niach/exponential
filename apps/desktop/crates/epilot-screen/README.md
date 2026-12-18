@@ -86,44 +86,76 @@ are work displays NOW (evenly picked across the range), each a `{at} Â· {app} â€
   matching window on a captured display is filled black before the hash and in
   the stored picture. No window list = no capture (fail closed).
 
-## The yes (#EXP-2818)
+## The permission to read (#EXP-2818)
+
+Decided 2026-12-18: screen permission is asked once per app, for its
+lifetime. Reading the stored ten minutes is a permission of the APP,
+`screenMemoryRead`, asked once (the Exponential Desktop wizard), off by
+default and withdrawn in Settings. Its words are the fixture's
+`copy.readSwitch`: "Sessions may read what was on your screen in the last 10
+minutes, without asking each time". No read ever asks the person.
 
 Every `get_screenshots` call first passes `epilot::screen_memory_gate` for the
-run that calls: the stored frames are the person's screen, so they go out only
-under the same decision as seeing it live.
+session that calls:
 
 | Where | What opens the stored ten minutes |
 | --- | --- |
-| Exponential Desktop | The turn's yes on the compositor's own per-run prompt. For the one run that holds screen memory the prompt adds, in the desktop's fixed words, "This includes what was on your screen in the last 10 minutes (Screen memory)." One yes covers the live screen and the frames captured before it. The compositor is asked at every call whether that yes still holds (`screen_run_holds`, never a prompt): the lock, its idle end, Esc and the tray's Stop end the reading too. |
-| Exponential Desktop, a yes without those words | Nothing: a yes given before the run held screen memory, or by a desktop older than the words, is for the live screen only. |
-| Work screen = Agent space only | Nothing, and nothing is asked. |
-| X11, macOS, Windows | The Screen memory switch, as before: no prompt exists there that a program could not press. |
+| Any desktop | Only a session the tool was handed to (the member's private conversation with their Assistant, and its call while this desk's microphone holds it). |
+| Work screen = Agent space only | Nothing. |
+| Exponential Desktop | The desktop is asked at this very call, never cached, never with a prompt: `screen_run_holds {session, root, permission: screenMemoryRead}` on the app's root connection. Only `allowed` reads. `not_allowed`, `withdrawn`, `locked`, `space_only`, `taken_back`, an error and a desktop older than the check refuse. |
+| X11, macOS, Windows | The Screen memory switch, as before: no such permission is kept there. |
 
-What the yes does not do, stated plainly:
+`root` is the root session of the calling session's tree, from its launch row
+(the row's `rootId`), never from anything the agent says. The desktop keeps a
+take-back (the tray's Stop) per tree, so a stopped conversation stays stopped
+for a session it starts afterwards. A reader without a root, or launched
+again under another root, reads nothing and the desktop is not asked.
 
-- **Frames from before an earlier no.** The yes opens the whole kept ten
-  minutes, also what was captured before a yes that ended or a question the
-  person declined earlier. That is what the sentence says.
-- **Reading keeps the yes awake.** Each read counts as use of the yes at the
-  desktop, so it does not idle out while the run reads; a turn's yes never outlives
-  the turn, a voice conversation's never its 30 minutes.
+What the permission leaves open, stated plainly:
+
+- **Every turn reads.** With it on, every turn of that conversation can read
+  the last 10 minutes without a question: also a turn opened by a message
+  sent with the member's key from another program, by an answered card or by
+  a child's report.
 - **A lock just before a read.** The desktop is asked, then the store is
   read: a lock that falls between the two lets that one answer through. Its
-  frames are from before the lock (capture shows the lock screen after).
-- **A desktop that cannot say.** Any answer to "does it hold" other than yes
-  (also a connection error) ends the turn's yes for the live screen too. An
-  Exponential Desktop older than the question (0.2.54 and before have no
-  per-run prompt at all) or older than the sentence never opens a stored
-  frame; one with the prompt but without the sentence ignores the request's
-  `memory` field and gives the live screen only.
+  frames are from before the lock.
+- **Other desktops.** On X11, macOS and Windows nothing binds the permission
+  to the app's identity; the switch is the only control.
 
-The frames a yes opens were captured BEFORE it. That is the point of the tool
-("what was I looking at when I said that"), so the prompt says it and the
-person decides with those words in front of them. Only the member's private
-conversation with their Assistant is ever handed the tool; every other run's
-yes is for the live screen.
+### The switch and the permission together
+
+The Screen memory switch says the person WANTS the last 10 minutes kept; the
+permission says sessions may read them. Frames nobody may read are the worse
+state, so the capture passes the same verdict as a read at every look
+(`epilot::screen_capture`, asked as the reserved session and root `capturer`,
+which the desktop answers `taken_back` while any tree of the app is stopped).
+The tray item, Settings and the wizard show one state line, from the fixture's
+`copy.captureState`:
+
+| Switch | Verdict | Kept | State line |
+| --- | --- | --- | --- |
+| off | any | nothing | Off |
+| on | allowed | the last 10 minutes | Keeping the last 10 minutes |
+| on | never allowed, or withdrawn | nothing; what was kept is forgotten at once | Nothing is kept: reading isn't allowed |
+| on | stopped in the tray | nothing new; what was kept stays, unreadable, and ages out | Nothing new is kept: stopped in the tray |
+| on | Agent space only | nothing; what was kept is forgotten | Nothing is kept: Work screen is set to Agent space only |
+| on | screen locked | nothing new; nothing is deleted | Nothing new is kept while the screen is locked |
+
+A look that gets no answer (the desktop restarting, no connection, a desktop
+older than the check) keeps nothing new and forgets nothing: only an answer
+forgets the store, never a failed question. It shows the "reading isn't
+allowed" line, and no session reads meanwhile.
+
+A hold counts as a pause: after it, only frames delivered one interval later
+are taken, so nothing the OS delivered under it is kept. A frame the encode
+worker still held when the store was forgotten is dropped too.
 
 ## One yes for a voice conversation (#EXP-2818)
+
+Superseded by the permission above: this form was the yes that included the
+last 10 minutes. No question names them any more, so the desktop no longer
+raises it; it goes when `voiceScreenRead` takes its place.
 
 A next turn continues a turn's yes only if the keyboard or pointer was used in
 the last 60 s, so someone who only speaks would be asked every turn. For that
@@ -139,7 +171,7 @@ words (30 minutes at most, the last 10 minutes included) and its button reads
 | What ends it at once | Mute, the lock, Computer use off, Esc during a hold, the conversation's end, the run's end, the app quitting. (The tray's Stop would too, but the conversation has no row in the computer-use tray, so the prompt does not name it.) |
 | What does NOT end it | The end of an utterance (the push-to-talk key let go, a wake turn heard) and a pause in speaking, however long: only the 30 minutes end it then. |
 | When the conversation ends | Listening ends or changes on this device (voice switched off or moved to another device, another agent or language, sign-out, Mute, the speech worker gone), a call takes the microphone, or the session's run ends. The next utterance begins another conversation, with a new id, which is asked. |
-| What is still asked every turn | A typed message, a turn a child, an event, a steer or an answered card opened, a call (its own session never holds screen memory), every coding run and every other session. |
+| What is still asked every turn | A typed message, a turn a child, an event, a steer or an answered card opened, every coding run and every other session. |
 | Who enforces it | The compositor: it binds the yes to the conversation id, the session and the asking connection and keeps the 30 minutes. The app only names the conversation (`epilot::voice_said`) and says when it ended (`epilot::voice_over`). |
 
 Its limits:
@@ -168,10 +200,21 @@ Its limits:
   yes, locked or not.
 - **A dialled wake turn** (the wake word heard here, the turn run by another
   desktop) is asked as one turn.
-- **A call is not covered yet.** A call runs in its own session, which holds
-  no screen memory, so in a call nothing reads the stored screen and every
-  turn that wants the live screen asks. A follow-up covers a call whose
-  microphone is this desk's own.
+- **A call** runs in its own session. When that session belongs to the
+  private voice conversation, it is handed the tool too and the call is its
+  voice conversation: one yes for the call, 30 minutes at most. At the
+  hang-up the stored frames close at once and the call's yes ends at the
+  desktop; a new call (also one started again right away) is another
+  conversation and is asked. One exception, #EXP-2804's rule: a turn of the
+  call that holds a ONE-TURN yes for the live screen when the person hangs up
+  (a turn that was not spoken) keeps the live screen until that turn ends. Only a call whose microphone is this device's own: a call streamed
+  in from a phone, the web or another desktop, one dialled out, a wake turn's
+  call and a call that is over are refused and nothing is asked, on every
+  desktop (nobody sits at that screen). It needs a server that says
+  `screenMemory` for a call's session (only while the call runs); an older
+  one never does, and the tool stays away. The server only says "may": a
+  call session a program starts with the member's key while no call is on
+  this desk's microphone reads nothing, and nothing is asked.
 
 ## Who can read it (#EXP-2818)
 

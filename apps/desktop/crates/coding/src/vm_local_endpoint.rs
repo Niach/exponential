@@ -32,7 +32,15 @@ impl Steps {
 
     fn want(&self, action: &str) {
         self.n.set(self.n.get() + 1);
-        self.line(&format!("WANT {} {action}", self.n.get()));
+        let n = self.n.get();
+        let _ = std::fs::remove_file(self.dir.join(format!("done-{n}")));
+        self.line(&format!("WANT {n} {action}"));
+        // The host answers with `done-<n>` (epilot's `vm_run` protocol).
+        let deadline = Instant::now() + T;
+        while !self.dir.join(format!("done-{n}")).exists() {
+            assert!(Instant::now() < deadline, "the host never did step {n}");
+            std::thread::sleep(Duration::from_millis(200));
+        }
     }
 
     fn result(&self, case: &str, ok: bool, said: &str) {
@@ -89,11 +97,14 @@ fn vm_a_runs_own_tree_asks_through_the_local_endpoint() {
     std::fs::write(&client, CLIENT).unwrap();
     crate::mcp_servers::install_peer_resolver();
     let fast = Duration::from_secs(2);
+    // Independent of order: a row set run before this one may leave the
+    // lock up (epilot's `vm_run` ends on the lock), and L1 would then be
+    // refused as locked, rightly. The host unlocks at the VM's keyboard.
+    steps.want("unlock");
 
     let (a, b) = (session(1), session(2));
-    epilot::set_run_origin(&a, "from your account (VM check, local endpoint)", true);
+    epilot::set_run_root(&a, &a);
     let grant = epilot::grant_space(&a, "VM local", false).expect("a space grant");
-    epilot::turn_prompt(&a, epilot::Opener::Own);
     epilot::turn_started(&a);
     let mut wired = crate::mcp_servers::ResolvedMcp::default();
     crate::mcp_servers::attach_computer(&mut wired, &grant);
@@ -102,25 +113,22 @@ fn vm_a_runs_own_tree_asks_through_the_local_endpoint() {
     };
     steps.result("L0 the run is wired to the local endpoint: no token in its env or headers", grant.url.starts_with(emcp::local::URL_PREFIX) && wired.env.is_empty() && wired.servers[0].headers.is_empty(), &format!("grant {} / run url {url}", grant.url));
 
-    // L1: the run's own tool process asks; the person allows at the VM's keyboard.
-    steps.want("allow");
+    // L1: the run's own tool process moves to the person's screen: no question (once per app).
     let at = Instant::now();
     let agent = run(&a, &format!("python3 '{}' '{url}' '{}'; sleep 3", client.display(), dir.join("a-body").display()));
     let status = agent.lines.recv_timeout(T).expect("the run's call returns").trim().to_string();
     let took = at.elapsed();
     let body = std::fs::read_to_string(dir.join("a-body")).unwrap_or_default();
-    steps.result("L1 a process of the run's tree calls use_screen person over the local endpoint: the sealed prompt (label, origin), Allow", status == "200" && body.contains("You now work on the person's own screen") && took > fast, &format!("{status} after {took:?}: {}", body.chars().take(160).collect::<String>()));
+    steps.result("L1 a process of the run's tree calls use_screen person over the local endpoint: on the person's screen at once, no prompt", status == "200" && body.contains("You now work on the person's own screen") && took < fast, &format!("{status} after {took:?}: {}", body.chars().take(160).collect::<String>()));
 
     // L2: a process outside the run's tree, same URL: refused, nothing asked.
     let at = Instant::now();
     let refused = outsider(&format!("python3 '{}' '{url}' '{}'", client.display(), dir.join("o-body").display()), &dir.join("outsider-a"));
     steps.result("L2 a process outside the run's tree on the run's URL: refused", refused == "401", &format!("{refused} after {:?}", at.elapsed()));
 
-    // L3: a second run's grant nobody allowed: an outsider is refused
-    // before anything is asked (no prompt: no WANT, at once).
-    epilot::set_run_origin(&b, "from your account (VM check, local endpoint B)", true);
+    // L3: a second run's grant: an outsider is refused at once.
+    epilot::set_run_root(&b, &b);
     let grant_b = epilot::grant_space(&b, "VM local B", false).expect("a space grant");
-    epilot::turn_prompt(&b, epilot::Opener::Own);
     epilot::turn_started(&b);
     let mut wired_b = crate::mcp_servers::ResolvedMcp::default();
     crate::mcp_servers::attach_computer(&mut wired_b, &grant_b);
@@ -128,7 +136,7 @@ fn vm_a_runs_own_tree_asks_through_the_local_endpoint() {
     let at = Instant::now();
     let refused = outsider(&format!("python3 '{}' '{url_b}' '{}'", client.display(), dir.join("ob-body").display()), &dir.join("outsider-b"));
     let took = at.elapsed();
-    steps.result("L3 an outsider on a run nobody allowed: refused before anything is asked", refused == "401" && took < Duration::from_secs(3), &format!("{refused} after {took:?}"));
+    steps.result("L3 an outsider on another run's URL: refused at once", refused == "401" && took < Duration::from_secs(3), &format!("{refused} after {took:?}"));
 
     // L4: the first run's tree on the second run's URL: never the second run.
     let other = run(&a, &format!("python3 '{}' '{url_b}' '{}'; sleep 3", client.display(), dir.join("ab-body").display()));

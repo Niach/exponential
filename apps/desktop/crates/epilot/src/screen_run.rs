@@ -1,88 +1,108 @@
-//! #EXP-2804: the person's yes for ONE run on their own screen.
+//! #EXP-2804: one run on the person's own screen.
 //!
-//! A run works in its agent space by default. When the task is about the
-//! person's own screen, a space run calls `use_screen` (`screen: "person"`)
-//! and a run placed on the person's screen (a picked display) makes its
-//! first call there: on Exponential Desktop either asks the person first,
-//! on a sealed prompt the compositor raises and answers itself
-//! (`confirm_screen_run`, #EXP-2805 route B): nothing local can press or
-//! fake it, and how the run was started implies nothing. The yes holds for
-//! that run only: its end, the person's Esc on their screen and the tray's
-//! Stop drop it ([`crate::host::Hosts`]). A no holds for the run too: it is
-//! not asked again.
+//! Danny's rule (#EDE-327): Computer use is asked ONCE PER APP, for its
+//! lifetime; nothing is asked per run, turn, login or start. A run's
+//! preference ([`crate::host::Hosts`]) decides where its turns start: in
+//! its agent space, or on the person's screen (a picked display); the run
+//! moves with `use_screen`. On Exponential Desktop each turn on the
+//! person's screen registers with the compositor (`confirm_screen_run`,
+//! answered at once, never a prompt): the compositor checks that this app
+//! holds the Computer use permission, that the screen is not locked, that
+//! the Work screen is not "Agent space only" and that the person did not
+//! take the screen back from the run (Esc, the tray's Stop), and it logs
+//! the use. Its per-run grants are what drive the screen, so the take-back
+//! stays the compositor's. What stays exposed: once Exponential is allowed,
+//! every session of it can see and control the screen without a further
+//! question; the banner, the tray row with Stop and Esc are the person's
+//! signals and ways back.
 //!
-//! "Agent space only" refuses before anything is asked; a missing or broken
-//! space never moves a run to the person's screen.
-//!
-//! Elsewhere (X11, macOS, Windows) no desktop can raise such a prompt and
-//! no space exists: a run there works on the person's screen as before
-//! ([`Confirm::needed`] is false).
+//! Elsewhere (X11, macOS, Windows) no desktop registers runs and no space
+//! exists: a run there works on the person's screen as before
+//! ([`Confirm::needed`] is false; the OS asks for its permission once).
 
-/// The person's answer, as the compositor says it.
+/// The compositor's answer to a run's registration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Answer {
     Allowed,
-    /// The person said no: the run is not asked again.
-    Declined,
-    /// Another sealed prompt is open, or one was just answered.
-    Busy,
+    /// This app does not hold the Computer use permission (never asked, or
+    /// denied).
+    NotAllowed,
+    /// The person withdrew this app's Computer use permission in Settings.
+    Revoked,
     /// The person's session is locked.
     Locked,
-    /// Nobody answered in time.
-    Timeout,
-    /// The run ended, or its turn was stopped, while the prompt waited.
-    Cancelled,
-    /// No prompt could be raised (an older eDE, no connection): why.
+    /// The Work screen is "Agent space only".
+    SpaceOnly,
+    /// The person took the screen back from the session's tree (Esc,
+    /// Stop): until they allow it again.
+    TakenBack,
+    /// No registration could be made (an older eDE, no connection): why.
     Unavailable(String),
-    /// Not asked: the person was asked too recently (seconds to wait).
-    Later(u64),
-    /// Not asked: this turn's access ended (Esc, Stop, no answer).
+    /// Not registered: this turn's access ended (Esc, Stop).
     Closed,
-    /// Not asked: the desktop ended the yes itself (the screen locked, it
-    /// sat idle, another turn of the session asked): ended, never retried.
+    /// Not registered: the desktop ended the run's registration itself
+    /// (the screen locked, Agent space only): ended, never retried in the
+    /// turn.
     Withdrawn,
-    /// #EDE-322: the prompt's display changed under it and the desktop
-    /// ended it unanswered: nobody's no, it may be asked again (once: a
-    /// second in a row counts as [`Answer::Timeout`]).
-    DisplayChanged,
 }
 
-/// Who asks the person ([`Desktop`]; a stand-in in tests).
+/// #EXP-2818: what the person allows the app once, for its lifetime, and
+/// withdraws in Settings (the desktop's grant store, #EDE-327). The names
+/// are the wire's (`computerUse`, `screenMemoryRead`, `voiceScreenRead`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Permission {
+    /// Seeing and controlling the live screen.
+    ComputerUse,
+    /// Sessions may read what was on the screen in the last 10 minutes.
+    ScreenMemoryRead,
+    /// What a spoken turn or a call starts may read the screen.
+    VoiceScreenRead,
+}
+
+/// #EXP-2818: who the app's own capture for Screen memory asks as (session
+/// and root; `ede_protocol::CAPTURER`): the desktop answers it `taken_back`
+/// while ANY tree of this app is taken back for the permission.
+pub(crate) const CAPTURER: &str = "capturer";
+
+/// #EXP-2818: the desktop's answer to one check ([`Confirm::permits`]; the
+/// wire's `allowed`, `not_allowed`, `withdrawn`, `locked`, `space_only`,
+/// `taken_back`). Everything but [`Verdict::Allowed`] is a no.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Allowed,
+    /// The person never allowed it.
+    NotAllowed,
+    /// They allowed it and withdrew it in Settings.
+    Withdrawn,
+    /// Their session is locked.
+    Locked,
+    /// The device's Work screen is Agent space only.
+    SpaceOnly,
+    /// They stopped it in the tray, for this session's tree.
+    TakenBack,
+}
+
+/// Who registers a run with the desktop ([`Desktop`]; a stand-in in tests).
 pub(crate) trait Confirm: Send + Sync {
-    /// Whether a run needs the person's yes before it reaches their screen
-    /// here (Exponential Desktop).
+    /// Whether a run registers before it reaches the person's screen here
+    /// (Exponential Desktop).
     fn needed(&self) -> bool;
-    /// Ask the person whether `session`'s run `run` (a fresh, unguessable
-    /// id per turn; `summary` = what the banner calls it and who started
-    /// it) may see and control their screen; blocks until they answer or
-    /// `cancelled` says so.
-    /// `continues` = the previous turn's id whose yes the desktop parked
-    /// ([`carries_over`]): it may answer yes without a prompt.
-    ///
-    /// #EXP-2818: `memory` = the yes shall also cover the app's screen
-    /// memory (the screen's last ten minutes): the desktop's prompt says so
-    /// in its own words. Whether a yes was given to those words is read
-    /// back with [`Confirm::holds`], never assumed.
-    ///
-    /// `voice` = the turn is a spoken one of this voice conversation
-    /// ([`voice_of`]; only ever with `memory`): the desktop asks for the
-    /// conversation, in its own words, and continues that yes for the
-    /// conversation's next turns until its 30 minutes are over. The time
-    /// and the binding are the desktop's; this side only names the
-    /// conversation and ends the yes when the conversation ends.
-    #[allow(clippy::too_many_arguments)]
-    fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, memory: bool, voice: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer;
-    /// #EXP-2818: does `run`'s yes hold at the desktop right now? Never a
-    /// prompt. `Ok(true)` = it holds and was given in the words that include
-    /// screen memory; `Ok(false)` = it holds for the live screen only (asked
-    /// without them, or by a desktop older than them); `Err` = it does not
-    /// hold (the desktop ended it, or cannot say): why.
-    fn holds(&self, session: &str, run: &str) -> Result<bool, String>;
-    /// The run's yes ends (its turn's or its own end, Esc, Stop, the
-    /// switch going off): the desktop drops it too. `keep` = only the
-    /// turn ended and the chat may go on: the desktop ends the turn's
-    /// grants and parks the yes for a while ([`carries_over`]).
-    fn end(&self, session: &str, run: &str, keep: bool);
+    /// Register `session`'s run `run` (a fresh, unguessable id per turn) on
+    /// the person's screen under `permission` (computer use: it sees and
+    /// controls; voice: it only sees); answered at once, never a prompt.
+    fn register(&self, session: &str, run: &str, permission: Permission) -> Answer;
+    /// #EXP-2818: does the app hold `permission` for `session` right now?
+    /// Never a prompt, never cached: the desktop decides at this very call
+    /// (the permission the person gave the app once, the lock, "Agent space
+    /// only", a take-back of the session's tree). `root` = the root session
+    /// of the tree `session` belongs to, as its launch row says it; the
+    /// desktop pins it at the session's first check, and a take-back is kept
+    /// per tree. Only [`Verdict::Allowed`] allows; `Err` = the desktop
+    /// cannot say (no connection, one older than the check): why.
+    fn permits(&self, session: &str, root: &str, permission: Permission) -> Result<Verdict, String>;
+    /// The registration ends (the turn's or the run's end, Esc, Stop, the
+    /// switch going off): the desktop ends its grants too.
+    fn end(&self, session: &str, run: &str);
 }
 
 /// This machine's desktop.
@@ -93,35 +113,38 @@ impl Confirm for Desktop {
         crate::backend::confirms_screen_runs()
     }
 
-    fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, memory: bool, voice: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer {
-        crate::backend::confirm_screen_run(session, run, summary, continues, memory, voice, cancelled)
+    fn register(&self, session: &str, run: &str, permission: Permission) -> Answer {
+        crate::backend::confirm_screen_run(session, run, root_of(session).as_deref(), permission)
     }
 
-    fn holds(&self, session: &str, run: &str) -> Result<bool, String> {
-        crate::backend::screen_run_holds(session, run)
+    fn permits(&self, session: &str, root: &str, permission: Permission) -> Result<Verdict, String> {
+        crate::backend::screen_run_permits(session, root, permission)
     }
 
-    fn end(&self, session: &str, run: &str, keep: bool) {
-        crate::backend::end_screen_run(session, run, keep);
+    fn end(&self, session: &str, run: &str) {
+        crate::backend::end_screen_run(session, run);
     }
 }
 
-/// Who started each session's run, as the launcher knows it from the
-/// session's own row (never from its text): the prompt says it, so a run
-/// someone else queued never reads as the person's own.
-/// The flag: the person's own account started it (no app, agent, other
-/// session or trigger).
-static ORIGINS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, (String, bool)>>> = std::sync::LazyLock::new(Default::default);
+/// Each session's root session (its chat or agent conversation), as the
+/// launcher knows it from the session's row: the desktop pins it at the
+/// session's first registration, and the person's Stop covers that tree.
+static ROOTS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, String>>> = std::sync::LazyLock::new(Default::default);
 
-/// [`crate::set_run_origin`].
-pub(crate) fn set_origin(session: &str, origin: &str, persons_own: bool) {
-    ORIGINS.lock().unwrap_or_else(|p| p.into_inner()).insert(session.to_string(), (origin.to_string(), persons_own));
+/// [`crate::set_run_root`].
+pub(crate) fn set_root(session: &str, root: &str) {
+    ROOTS.lock().unwrap_or_else(|p| p.into_inner()).insert(session.to_string(), root.to_string());
+}
+
+/// The session's root; `None` = never told (the desktop refuses it).
+pub(crate) fn root_of(session: &str) -> Option<String> {
+    ROOTS.lock().unwrap_or_else(|p| p.into_inner()).get(session).cloned()
 }
 
 /// #EXP-2804: who wrote what a turn reads: this device's signed-in
 /// member, another member (a teammate in a shared session), or nobody
 /// (a child's report, a CI wake, a trigger, another session, the agent or
-/// the host itself).
+/// the host itself). Recorded per turn; no permission depends on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Opener {
     Own,
@@ -142,98 +165,59 @@ impl Opener {
     }
 }
 
-/// What the prompt names the run: its label, what opened its turn (when
-/// not the person's own message; an unknown one is not theirs) and who
-/// started the session.
-pub(crate) fn summary(session: &str, label: &str, opener: Option<Opener>) -> String {
-    let origin = ORIGINS.lock().unwrap_or_else(|p| p.into_inner()).get(session).map(|(origin, _)| origin.clone());
-    let origin = match origin {
-        Some(origin) if !origin.trim().is_empty() => origin,
-        _ => UNKNOWN_ORIGIN.to_string(),
-    };
-    match opener {
-        Some(Opener::Own) => format!("{label} · {origin}"),
-        Some(Opener::Member) => format!("{label} · {MEMBER_OPENED} · {origin}"),
-        Some(Opener::Other) | None => format!("{label} · {WOKEN} · {origin}"),
+/// #EXP-2818: the `messages` rows this device's microphone stored
+/// utterances as, per session (the newest [`UTTERANCES_KEPT`]). A turn is a
+/// spoken one only when the row that opened it is one of them: a typed
+/// message, a steer, an answered card or a message a program sent with the
+/// person's key right after an utterance is another row, and an utterance
+/// nothing was sent for leaves nothing. The marks are forgotten when
+/// listening ends or changes here, a call takes the microphone, the
+/// session's run ends, Computer use is switched off or the app quits
+/// ([`voice_ended`]).
+static VOICES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, std::collections::VecDeque<String>>>> = std::sync::LazyLock::new(Default::default);
+
+/// How many of a session's utterances are remembered.
+const UTTERANCES_KEPT: usize = 32;
+
+/// #EXP-2818: the call sessions whose call THIS process's own microphone
+/// holds now ([`crate::voice_call_began`]): only such a call's session
+/// reads the stored screen. A call streamed in from a phone, the web or
+/// another desktop, and one dialled to another desktop, are never here.
+static CALLS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::LazyLock::new(Default::default);
+
+/// [`crate::voice_call_began`] (`true`) and [`crate::voice_call_ended`].
+pub(crate) fn call_here(session: &str, on: bool) {
+    let mut calls = CALLS.lock().unwrap_or_else(|p| p.into_inner());
+    if on {
+        calls.insert(session.to_string());
+    } else {
+        calls.remove(session);
     }
 }
 
-/// A turn a teammate's message opened.
-pub(crate) const MEMBER_OPENED: &str = "a message from another member of your team";
-
-/// A turn no person's message opened.
-pub(crate) const WOKEN: &str = "woken by another session or an event";
-
-/// A run whose start this host does not know.
-pub(crate) const UNKNOWN_ORIGIN: &str = "started by someone this computer cannot name";
-
-/// #EXP-2804: whether the yes carries over to the chat's next turn: the
-/// desktop parks it and answers the next turn's question without a prompt
-/// only while the parked yes is young and it saw the person's own keyboard
-/// or pointer just now (both windows are eDE's, `confirm_screen_run`'s
-/// `continues`); otherwise it asks. Decided for Danny's chats.
-pub(crate) const CARRY_OVER: bool = true;
-
-/// #EXP-2804: the scope of a yes, the one policy: a turn's yes may be
-/// parked only for a run the person's own account started; an app's, a
-/// team agent's, another session's or a trigger's turn always asks. A
-/// parked yes is continued only by a turn the person's own message opened
-/// ([`Opener::Own`], `Hosts::ask`).
-pub(crate) fn carries_over(session: &str) -> bool {
-    CARRY_OVER && ORIGINS.lock().unwrap_or_else(|p| p.into_inner()).get(session).is_some_and(|(_, own)| *own)
+/// This process's own microphone holds `session`'s call now.
+pub(crate) fn call_is_here(session: &str) -> bool {
+    CALLS.lock().unwrap_or_else(|p| p.into_inner()).contains(session)
 }
-
-/// #EXP-2818: the voice conversations of this device's microphone, per
-/// session: the id the desktop binds the conversation's yes to, and the
-/// `messages` rows its utterances were stored as (the newest
-/// [`UTTERANCES_KEPT`]). A turn is a spoken one only when the row that
-/// opened it is one of them: a typed message, a steer, an answered card or
-/// a message a program sent with the person's key right after an utterance
-/// is another row, and an utterance nothing was sent for leaves nothing.
-///
-/// A voice conversation begins with the first utterance this device's
-/// microphone sends to the session (push to talk, the wake word) and ENDS,
-/// whichever comes first, when: listening ends or changes here (voice
-/// switched off or moved to another device, another agent or language,
-/// sign-out, Mute, the speech worker gone), a call takes the microphone,
-/// the session's run ends (its screen memory is handed back), Computer use
-/// is switched off, the app quits. The next utterance begins another one,
-/// with another id: its turn is asked. The END OF AN UTTERANCE (the push to
-/// talk key let go, the wake turn heard) and a pause in speaking, however
-/// long, end nothing: only the desktop's 30 minutes do then.
-static VOICES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, (String, std::collections::VecDeque<String>)>>> = std::sync::LazyLock::new(Default::default);
-
-/// How many of a conversation's utterances are remembered.
-const UTTERANCES_KEPT: usize = 32;
 
 /// [`crate::voice_said`].
 pub(crate) fn voice_said(session: &str, message: &str) {
     let mut voices = VOICES.lock().unwrap_or_else(|p| p.into_inner());
-    let (_, said) = voices.entry(session.to_string()).or_insert_with(|| (run_id(), Default::default()));
+    let said = voices.entry(session.to_string()).or_default();
     said.push_back(message.to_string());
     if said.len() > UTTERANCES_KEPT {
         said.pop_front();
     }
 }
 
-/// The `messages` row `message` is an utterance of `session`'s voice
-/// conversation.
+/// The `messages` row `message` is an utterance this device's microphone
+/// sent to `session`.
 pub(crate) fn voice_spoke(session: &str, message: &str) -> bool {
-    VOICES.lock().unwrap_or_else(|p| p.into_inner()).get(session).is_some_and(|(_, said)| said.iter().any(|id| id == message))
+    VOICES.lock().unwrap_or_else(|p| p.into_inner()).get(session).is_some_and(|said| said.iter().any(|id| id == message))
 }
 
-/// The sessions that have a voice conversation now.
-pub(crate) fn voice_sessions() -> Vec<String> {
-    VOICES.lock().unwrap_or_else(|p| p.into_inner()).keys().cloned().collect()
-}
-
-/// `session`'s voice conversation, as the desktop is told it.
-pub(crate) fn voice_of(session: &str) -> Option<String> {
-    VOICES.lock().unwrap_or_else(|p| p.into_inner()).get(session).map(|(id, _)| id.clone())
-}
-
-/// `session`'s voice conversation ended (`None` = every session's): the
-/// sessions that had one.
+/// Forget `session`'s utterance marks (`None` = every session's): the
+/// sessions that had some.
 pub(crate) fn voice_ended(session: Option<&str>) -> Vec<String> {
     let mut voices = VOICES.lock().unwrap_or_else(|p| p.into_inner());
     match session {
@@ -242,7 +226,7 @@ pub(crate) fn voice_ended(session: Option<&str>) -> Vec<String> {
     }
 }
 
-/// A fresh, unguessable id for one turn's question.
+/// A fresh, unguessable id for one turn on the person's screen.
 pub(crate) fn run_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
@@ -252,47 +236,63 @@ pub(crate) fn run_id() -> String {
 pub(crate) fn refusal(answer: &Answer) -> String {
     match answer {
         Answer::Allowed => String::new(),
-        Answer::Declined => DECLINED.to_string(),
-        Answer::Busy => "The person's screen could not be asked for now (another Exponential Desktop prompt is open). Nothing was done; try again in a moment.".to_string(),
-        Answer::Locked => "The person's screen is locked, so they could not be asked. Nothing was done; tell them.".to_string(),
-        Answer::Timeout => "The person did not answer the prompt for their screen. Nothing was done; tell them in the chat to look for it, then try again.".to_string(),
-        Answer::Cancelled => crate::host::CANCELLED.to_string(),
-        Answer::Unavailable(why) => format!("The person could not be asked for their screen: {why}. Nothing was done."),
-        Answer::Closed => ENDED_THIS_TURN.to_string(),
+        Answer::NotAllowed => NOT_ALLOWED.to_string(),
+        Answer::Revoked => REVOKED.to_string(),
+        Answer::Locked => "The person's screen is locked. Nothing was done; tell them.".to_string(),
+        Answer::SpaceOnly => SPACE_ONLY.to_string(),
+        Answer::TakenBack | Answer::Closed => TAKEN_BACK.to_string(),
+        Answer::Unavailable(why) => format!("The person's screen could not be used: {why}. Nothing was done."),
         Answer::Withdrawn => WITHDRAWN.to_string(),
-        Answer::DisplayChanged => "The person's screen could not be asked just now: their display changed while the prompt was open, so nobody answered. Nothing was done; you may ask once more.".to_string(),
-        Answer::Later(seconds) => format!("The person was asked for their screen too recently. Nothing was done; ask them in the chat, or try again in {seconds} s."),
     }
 }
 
-/// A no, now or earlier in this run.
-pub(crate) const DECLINED: &str = "The person did not allow this run on their screen. Nothing was done, and they will not be asked again in this turn: keep to your agent space, or tell them what you need.";
+/// The app was never allowed Computer use, or the person withdrew it.
+pub(crate) const NOT_ALLOWED: &str = "Exponential is not allowed to use the person's screen on this computer (Settings, Computer use). Nothing was done; keep to your agent space, or tell them what you need.";
 
-/// After the person's Esc or the tray's Stop, or a prompt nobody answered.
-pub(crate) const WITHDRAWN: &str = "The person's screen is closed to this run for the rest of this turn: their desktop ended the yes (it locked, sat idle, or another turn of this chat asked). Nothing was done; tell them what you need.";
-pub(crate) const ENDED_THIS_TURN: &str = "The person's screen is closed to this run for the rest of this turn (they pressed Esc or Stop, or did not answer). Nothing was done; tell them what you need.";
+/// The person withdrew it in Settings.
+pub(crate) const REVOKED: &str = "The person withdrew Exponential's permission to use their screen (Settings, Computer use). Nothing was done; keep to your agent space, or tell them what you need.";
+
+/// The desktop ended the run's registration (the screen locked, Agent space only).
+pub(crate) const WITHDRAWN: &str = "The person's screen is closed to this run for the rest of this turn: their desktop ended its use (the screen locked, or the Work screen became Agent space only). Nothing was done; tell them what you need.";
+/// After the person's Esc or the tray's Stop: their desktop keeps the
+/// screen closed to the whole session tree until they allow it again.
+pub(crate) const TAKEN_BACK: &str = "The person took their screen back from this session (Esc or Stop): it stays closed to it until they allow it again in the computer-use tray. Nothing was done; tell them what you need.";
+
+/// "Agent space only": the person's one standing no.
+pub(crate) const SPACE_ONLY: &str = "This device's Work screen is set to Agent space only: no run works on the person's screen here. Nothing was done; keep working in your agent space; only the person can change that setting.";
 
 /// #EXP-2818: screen memory under "Agent space only": refused, nothing asked.
 pub(crate) const MEMORY_SPACE_ONLY: &str = "This device's Work screen is set to Agent space only: no run sees the person's screen here, its last ten minutes included, and nothing was asked. Only the person can change that setting.";
 
-/// #EXP-2818: the turn's yes was given without the words that include the
-/// last ten minutes (asked before screen memory was this run's, or by an
-/// Exponential Desktop older than them).
-pub(crate) const MEMORY_NOT_ASKED: &str = "The person's yes for this turn does not cover what was on their screen earlier (they were not asked that, or their Exponential Desktop is too old to ask it). No stored screenshot was read. You may look at their screen as it is now; for the last ten minutes, ask again in your next turn.";
+/// #EXP-2818: a call's session whose call this desk's microphone does not
+/// hold (streamed in from a phone, the web or another desktop, or over).
+pub(crate) const MEMORY_CALL_ELSEWHERE: &str = "This call's microphone is not this computer's (or the call is over): the person is not at this screen, so its last ten minutes are closed to this call and nothing was asked. No stored screenshot was read.";
 
-/// #EDE-340: how the desktop says that the person took their screen back
-/// from the run (its refusals carry the words), and the reason for it
-/// [`memory_ended`] names.
-pub(crate) const TAKEN_BACK_WORDS: &str = "took their screen back";
-pub(crate) const TAKEN_BACK_WHY: &str = "they took their screen back";
+/// #EXP-2818: a session screen memory was never handed to.
+pub(crate) const MEMORY_NOT_READER: &str = "This session was not handed the person's screen memory. No stored screenshot was read, and nothing was asked.";
 
-/// #EXP-2818: the desktop ended the turn's yes (or cannot say that it holds).
-pub(crate) fn memory_ended(why: &str) -> String {
-    format!("The person's yes for their screen no longer holds ({why}). No stored screenshot was read; tell them what you need.")
+/// #EXP-2818: a reader whose tree this host cannot name (its launch gave no
+/// root, or it now names another one than at its launch).
+pub(crate) const MEMORY_NO_ROOT: &str = "This computer cannot say which conversation this session belongs to, so the last ten minutes of the person's screen stay closed to it. No stored screenshot was read, and nothing was asked.";
+
+/// #EXP-2818: what `get_screenshots` answers for `verdict` (never
+/// [`Verdict::Allowed`]). Nothing was asked: only the person changes it.
+pub(crate) fn memory_refusal(verdict: Verdict) -> &'static str {
+    match verdict {
+        Verdict::Allowed => "",
+        Verdict::NotAllowed => "The person has not allowed sessions to read what was on their screen earlier (Screen memory's reading is off on this computer). No stored screenshot was read, and nothing was asked: only the person can allow it, in Settings. Tell them if you need it.",
+        Verdict::Withdrawn => "The person withdrew the permission to read what was on their screen earlier. No stored screenshot was read, and nothing was asked: only the person can allow it again, in Settings.",
+        Verdict::Locked => "The person's screen is locked, so what was on it is closed. No stored screenshot was read; try again once they are back.",
+        Verdict::SpaceOnly => MEMORY_SPACE_ONLY,
+        Verdict::TakenBack => "The person stopped this conversation's reading of their screen in the tray. No stored screenshot was read, and nothing was asked: only the person can let it read again.",
+    }
 }
 
-/// "Agent space only": refused before anything is asked.
-pub(crate) const SPACE_ONLY: &str = "This device's Work screen is set to Agent space only: no run works on the person's screen here, and nothing was asked. Keep working in your agent space; only the person can change that setting.";
+/// #EXP-2818: the desktop could not say whether the permission holds.
+pub(crate) fn memory_unknown(why: &str) -> String {
+    format!("This computer's desktop could not say whether the person allows reading what was on their screen ({why}). No stored screenshot was read.")
+}
+
 
 /// What a space run reads once allowed.
 pub(crate) const ON_PERSON: &str = "You now work on the person's own screen, for this turn only. Every coordinate is in your next screenshot's pixels, so take one first. Their keyboard and pointer are held only while you act; Esc gives them back and ends your access to their screen. Call use_screen with screen \"space\" to go back to your agent space; launch_app works only there.";
@@ -304,7 +304,7 @@ pub(crate) const IN_SPACE: &str = "You work in your agent space again. Take a sc
 pub(crate) fn tool() -> serde_json::Value {
     serde_json::json!({
         "name": "use_screen",
-        "description": "Choose where your next calls work. You start in your agent space. Only when the task is about the person's own screen (they ask you to look at or act on what they see), switch to \"person\": they are asked on their screen and decide; a no holds for this run. \"space\" goes back.",
+        "description": "Choose where your next calls work: \"space\" = your agent space (a desktop of your own, in the background; the person keeps theirs), \"person\" = the person's own screen (in the foreground: they see it and Esc takes it back). Each turn starts where this device's Work screen prefers. Use the person's screen only when the task is about what they see or needs their signed-in apps; else the space.",
         "inputSchema": { "type": "object", "properties": {
             "screen": { "type": "string", "enum": ["person", "space"], "description": "\"person\" = the person's own screen, \"space\" = your agent space" } },
             "required": ["screen"] }
@@ -316,33 +316,40 @@ pub(crate) mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    /// A desktop that answers from a script and records what it was told.
+    /// A desktop that answers registrations from a script and records what
+    /// it was told.
     #[derive(Default)]
     pub(crate) struct FakeConfirm {
         pub needed: bool,
         pub answers: Mutex<Vec<Answer>>,
-        pub asked: Mutex<Vec<(String, String, String)>>,
+        pub registered: Mutex<Vec<(String, String)>>,
         pub ended: Mutex<Vec<(String, String)>>,
-        pub continued: Mutex<Vec<Option<String>>>,
-        pub kept: Mutex<Vec<bool>>,
-        /// Ask waits until `cancelled` says so (a prompt nobody answers).
-        pub hang: bool,
-        /// #EXP-2818: per question, whether it named screen memory.
-        pub memory_asked: Mutex<Vec<bool>>,
-        /// #EXP-2818: a desktop older than the screen-memory words: its
-        /// yes never covers them.
-        pub old_desktop: bool,
-        /// #EXP-2818: the yes the desktop holds now: (session, run, given
-        /// with the screen-memory words). `end` drops it; a test ends it
-        /// as the desktop would (the lock) by clearing it.
-        pub held: Mutex<Vec<(String, String, bool)>>,
-        /// #EXP-2818: per question, the voice conversation it named.
-        pub voiced: Mutex<Vec<Option<String>>>,
+        /// The permission of each registration, in order.
+        pub permissions: Mutex<Vec<Permission>>,
+        /// #EXP-2818: what the desktop answers a check for each
+        /// permission now (none = [`Verdict::NotAllowed`]); a test changes
+        /// it as the person would (Settings, the lock, the tray).
+        pub permitted: Mutex<std::collections::HashMap<Permission, Verdict>>,
+        /// #EXP-2818: the trees the person stopped in the tray.
+        pub taken_back: Mutex<std::collections::HashSet<String>>,
+        /// #EXP-2818: the root the desktop pinned for each session at its
+        /// first check.
+        pub pinned: Mutex<std::collections::HashMap<String, String>>,
+        /// #EXP-2818: every check, in order: (session, root, permission).
+        pub checked: Mutex<Vec<(String, String, Permission)>>,
+        /// #EXP-2818: a desktop that cannot say (older than the check).
+        pub mute: bool,
     }
 
     impl FakeConfirm {
         pub(crate) fn answering(answers: Vec<Answer>) -> Self {
             FakeConfirm { needed: true, answers: Mutex::new(answers), ..Default::default() }
+        }
+
+        /// The desktop answers `verdict` for `permission` from here on (the
+        /// person allowed or withdrew it, locked, chose Agent space only).
+        pub(crate) fn permit(&self, permission: Permission, verdict: Verdict) {
+            self.permitted.lock().unwrap().insert(permission, verdict);
         }
     }
 
@@ -351,84 +358,80 @@ pub(crate) mod tests {
             self.needed
         }
 
-        fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, memory: bool, voice: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer {
-            self.voiced.lock().unwrap().push(voice.map(str::to_string));
-            self.asked.lock().unwrap().push((session.to_string(), run.to_string(), summary.to_string()));
-            self.continued.lock().unwrap().push(continues.map(str::to_string));
-            self.memory_asked.lock().unwrap().push(memory);
-            if self.hang {
-                while !cancelled() {
-                    std::thread::sleep(std::time::Duration::from_millis(5));
-                }
-                return Answer::Cancelled;
-            }
+        fn register(&self, session: &str, run: &str, permission: Permission) -> Answer {
+            self.registered.lock().unwrap().push((session.to_string(), run.to_string()));
+            self.permissions.lock().unwrap().push(permission);
             let mut answers = self.answers.lock().unwrap();
-            let answer = if answers.is_empty() { Answer::Declined } else { answers.remove(0) };
-            if answer == Answer::Allowed {
-                let mut held = self.held.lock().unwrap();
-                held.retain(|(of, _, _)| of != session);
-                held.push((session.to_string(), run.to_string(), memory && !self.old_desktop));
-            }
-            answer
+            if answers.is_empty() { Answer::Allowed } else { answers.remove(0) }
         }
 
-        fn holds(&self, session: &str, run: &str) -> Result<bool, String> {
-            self.held.lock().unwrap().iter().find(|(of, turn, _)| of == session && turn == run).map(|(_, _, memory)| *memory).ok_or_else(|| "it ended".to_string())
+        /// The desktop's chain, in its order: the root pinned at the
+        /// session's first check, the lock and Agent space only (both in
+        /// `permitted`, as the test set them), the tree's take-back, the grant.
+        fn permits(&self, session: &str, root: &str, permission: Permission) -> Result<Verdict, String> {
+            self.checked.lock().unwrap().push((session.to_string(), root.to_string(), permission));
+            if self.mute {
+                return Err("update Exponential Desktop".to_string());
+            }
+            if root.is_empty() {
+                return Err("no root".to_string());
+            }
+            let pinned = self.pinned.lock().unwrap().entry(session.to_string()).or_insert_with(|| root.to_string()).clone();
+            if pinned != root {
+                return Err("another root".to_string());
+            }
+            let granted = self.permitted.lock().unwrap().get(&permission).copied().unwrap_or(Verdict::NotAllowed);
+            if matches!(granted, Verdict::Locked | Verdict::SpaceOnly) {
+                return Ok(granted);
+            }
+            if self.taken_back.lock().unwrap().contains(root) {
+                return Ok(Verdict::TakenBack);
+            }
+            Ok(granted)
         }
 
-        fn end(&self, session: &str, run: &str, keep: bool) {
-            if !keep {
-                self.held.lock().unwrap().retain(|(of, turn, _)| !(of == session && turn == run));
-            }
+        fn end(&self, session: &str, run: &str) {
             self.ended.lock().unwrap().push((session.to_string(), run.to_string()));
-            self.kept.lock().unwrap().push(keep);
         }
     }
 
-    /// #EXP-2818: utterance after utterance is ONE conversation (the same
-    /// id) until it ends; the next one is another.
+    /// #EXP-2818: only the rows utterances were stored as are spoken; the
+    /// oldest marks are forgotten, and all of a session's on its end.
     #[test]
-    fn utterances_are_one_voice_conversation_until_it_ends() {
+    fn only_the_utterances_rows_are_spoken() {
         voice_said("voices-a", "m1");
-        let first = voice_of("voices-a").unwrap();
         assert!(voice_spoke("voices-a", "m1") && !voice_spoke("voices-a", "m2") && !voice_spoke("voices-b", "m1"), "only the row the utterance was stored as");
-        voice_said("voices-a", "m2");
-        assert_eq!(voice_of("voices-a"), Some(first.clone()));
         for n in 0..UTTERANCES_KEPT {
             voice_said("voices-a", &format!("n{n}"));
         }
         assert!(!voice_spoke("voices-a", "m1") && voice_spoke("voices-a", "n0"), "the oldest are forgotten");
         assert_eq!(voice_ended(Some("voices-a")), ["voices-a"]);
-        assert_eq!(voice_of("voices-a"), None);
-        assert!(!voice_spoke("voices-a", "n0"), "nothing of an ended conversation is a spoken turn");
-        voice_said("voices-a", "m3");
-        assert!(voice_of("voices-a").is_some_and(|second| second != first));
-        voice_ended(Some("voices-a"));
+        assert!(!voice_spoke("voices-a", "n0"), "nothing of an ended session's marks is a spoken turn");
+    }
+
+    /// The capturer's id is the protocol's (this crate links it on Linux only).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_capturers_id_is_the_protocols() {
+        assert_eq!(CAPTURER, ede_protocol::CAPTURER);
     }
 
     #[test]
     fn every_refusal_says_nothing_was_done() {
-        for answer in [Answer::Declined, Answer::Busy, Answer::Locked, Answer::Timeout, Answer::Unavailable("update eDE".into()), Answer::Later(9), Answer::DisplayChanged] {
+        for answer in [Answer::NotAllowed, Answer::Revoked, Answer::Locked, Answer::SpaceOnly, Answer::TakenBack, Answer::Unavailable("update eDE".into()), Answer::Closed, Answer::Withdrawn] {
             assert!(refusal(&answer).contains("Nothing was done"), "{answer:?}");
         }
-        assert!(SPACE_ONLY.contains("nothing was asked"));
-    }
-
-    /// #EXP-2804 (review 5): the prompt names who started the run, from
-    /// the row's facts; an unknown start says so, never nothing.
-    #[test]
-    fn the_summary_says_who_started_the_run() {
-        assert_eq!(summary("origin-unknown", "EXP-1", Some(Opener::Own)), format!("EXP-1 · {UNKNOWN_ORIGIN}"));
-        assert_eq!(summary("origin-unknown", "EXP-1", None), format!("EXP-1 · {WOKEN} · {UNKNOWN_ORIGIN}"), "an unknown opener is not the person's");
-        assert_eq!(summary("origin-unknown", "EXP-1", Some(Opener::Member)), format!("EXP-1 · {MEMBER_OPENED} · {UNKNOWN_ORIGIN}"));
-        assert_eq!(Opener::Own.and(Opener::Member).and(Opener::Own), Opener::Member);
-        assert_eq!(Opener::Member.and(Opener::Other), Opener::Other);
-        set_origin("origin-agent", "queued by a team agent", false);
-        assert!(!carries_over("origin-agent") && !carries_over("origin-unknown"), "never for a run the person did not start");
-        set_origin("origin-own", "from your account", true);
-        assert!(carries_over("origin-own"));
-        assert_eq!(summary("origin-agent", "Book a table", Some(Opener::Own)), "Book a table · queued by a team agent");
         let (a, b) = (run_id(), run_id());
         assert!(a != b && a.len() == 32, "{a}");
+    }
+
+    /// #EXP-2804: the tool says both ways and that the turn starts where
+    /// the preference says; nothing in it promises a question.
+    #[test]
+    fn use_screen_tells_both_ways_and_asks_nothing() {
+        let tool = tool();
+        let text = tool["description"].as_str().unwrap();
+        assert!(text.contains("\"space\"") && text.contains("\"person\"") && text.contains("Work screen prefers"));
+        assert!(!text.contains("asked"), "{text}");
     }
 }

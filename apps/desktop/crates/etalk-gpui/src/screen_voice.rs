@@ -14,7 +14,7 @@ thread_local! {
 }
 
 /// What this thread's test told the screen since the last call, in order
-/// (`said <session> <message>`, `over`).
+/// (`said <session> <message>`, `over`, `call <session>`, `call over <session>`).
 #[cfg(test)]
 pub(crate) fn told() -> Vec<String> {
     TOLD.with(|told| std::mem::take(&mut *told.borrow_mut()))
@@ -37,4 +37,23 @@ pub(crate) fn over() {
     TOLD.with(|told| told.borrow_mut().push("over".to_string()));
     #[cfg(not(test))]
     epilot::voice_over();
+}
+
+/// A call whose microphone is THIS device's own (never one streamed in, a
+/// turn call or a dialled one) runs in `session_id`, its own session: only
+/// then does that session read screen memory.
+pub(crate) fn call_began(session_id: &str) {
+    #[cfg(test)]
+    TOLD.with(|told| told.borrow_mut().push(format!("call {session_id}")));
+    #[cfg(not(test))]
+    epilot::voice_call_began(session_id);
+}
+
+/// That call is over: its session reads no more and its yes for the
+/// person's screen ends at once.
+pub(crate) fn call_ended(session_id: &str) {
+    #[cfg(test)]
+    TOLD.with(|told| told.borrow_mut().push(format!("call over {session_id}")));
+    #[cfg(not(test))]
+    epilot::voice_call_ended(session_id);
 }

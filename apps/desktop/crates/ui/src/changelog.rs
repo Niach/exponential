@@ -53,11 +53,10 @@ pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
     id: "2026-12-18-screen-permission-rows",
     date: "2026-12-18",
     title: "Exponential Desktop: see and stop every screen permission in the computer-use tray",
-    summary: "Exponential Desktop: the computer-use icon in the taskbar has a row for every session that may use your screen right now, with Stop and, for a voice conversation, the time it ends.",
-    body: r##"- **A row per permission**: while a session may use your screen, the computer-use icon in the taskbar lists it by the name its prompt showed, also when it has no agent space (your Assistant, a session placed on your screen).
-- **Until when**: a voice conversation's row says "Screen allowed until 14:32". The time comes from the desktop itself, which also ends the permission.
-- **Stop** ends that permission at once. The session is told, and does not ask again in that reply.
-- **It goes by itself** when the permission ends: the reply is over, you press Esc while it types or clicks, lock the screen or switch Computer use off."##,
+    summary: "Exponential Desktop: the computer-use icon in the taskbar has a row for every chat that may use your screen right now, with Stop.",
+    body: r##"- **A row per chat**: while a session may use your screen, the computer-use icon in the taskbar lists its chat, also when it has no agent space (your Assistant, a session placed on your screen).
+- **Stop** takes the screen back from that chat at once. Another Exponential chat, including one this chat wrote to, can still use the screen until you stop it too. Agent spaces go on.
+- **It goes by itself** when nothing of the chat uses your screen any more: the reply is over, you press Esc while it types or clicks, lock the screen, switch Computer use off or set the Work screen to Agent space only."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

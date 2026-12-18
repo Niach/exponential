@@ -9,11 +9,10 @@ use serde_json::Value;
 /// Answers a `tools/call` (name, arguments) as an MCP call result.
 pub(crate) type Call = Arc<dyn Fn(&str, &Value) -> Value + Send + Sync>;
 
-/// #EXP-2818: may this run (session id, label) read the stored screen now?
-/// `Err` = the refusal it reads. Asked before EVERY call: the frames are
-/// the person's screen, so they go out only under the same yes as seeing
-/// it ([`epilot::screen_memory_gate`]).
-pub(crate) type Gate = Arc<dyn Fn(&str, &str) -> Result<(), String> + Send + Sync>;
+/// #EXP-2818: may this session (its id) read the stored screen now? `Err`
+/// = the refusal it reads. Asked before EVERY call
+/// ([`epilot::screen_memory_gate`]).
+pub(crate) type Gate = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
 
 struct Provider {
     call: Call,
@@ -26,7 +25,7 @@ impl emcp::ToolProvider for Provider {
     }
 
     fn call(&self, caller: &emcp::Caller, name: &str, arguments: Value) -> Value {
-        if let Err(refusal) = (self.gate)(caller.session_id.as_str(), &caller.label) {
+        if let Err(refusal) = (self.gate)(caller.session_id.as_str()) {
             return serde_json::json!({ "content": [{ "type": "text", "text": refusal }], "isError": true });
         }
         (self.call)(name, &arguments)
@@ -58,10 +57,10 @@ pub(crate) mod tests {
 
     /// A gate that lets every run read.
     pub(crate) fn open() -> Gate {
-        Arc::new(|_: &str, _: &str| Ok(()))
+        Arc::new(|_: &str| Ok(()))
     }
 
-    /// ATTACK (#EXP-2818): a run whose yes the gate refuses gets no frame
+    /// ATTACK (#EXP-2818): a run the gate refuses gets no frame
     /// through the tool: the call never reaches the store, and the run
     /// reads why. The gate is asked for the run that calls, at every call.
     #[test]
@@ -74,8 +73,8 @@ pub(crate) mod tests {
                 calls.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
                 json!({ "content": [{ "type": "image", "data": "a frame", "mimeType": "image/webp" }] })
             }),
-            Arc::new(move |session: &str, label: &str| {
-                gate_asked.lock().unwrap().push((session.to_string(), label.to_string()));
+            Arc::new(move |session: &str| {
+                gate_asked.lock().unwrap().push(session.to_string());
                 if session == "allowed" { Ok(()) } else { Err("The person did not allow this run on their screen.".to_string()) }
             }),
         )
@@ -93,7 +92,7 @@ pub(crate) mod tests {
         assert_eq!(allowed.call("get_screenshots", json!({}), wait).unwrap()["content"][0]["type"], "image");
         assert_eq!(reached.load(std::sync::atomic::Ordering::Acquire), 1);
         let asked = asked.lock().unwrap().clone();
-        assert_eq!(asked, [("refused".to_string(), "EXP-1".to_string()), ("refused".to_string(), "EXP-1".to_string()), ("allowed".to_string(), "Assistant".to_string())]);
+        assert_eq!(asked, ["refused", "refused", "allowed"]);
     }
 
     fn id(session_id: &str) -> emcp::SessionId {

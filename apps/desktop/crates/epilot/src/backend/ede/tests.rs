@@ -602,14 +602,6 @@ fn a_space_that_ended_is_made_anew_and_told() {
     let _ = std::fs::remove_dir_all(&faked.dir);
 }
 
-/// #EDE-340: the compositor's refusal of a run the person took their screen
-/// back from carries the words the host tells it by.
-#[test]
-fn a_taken_back_refusal_carries_the_hosts_words() {
-    let said = ede_protocol::prompt::screen_run::TAKEN_BACK_REFUSAL;
-    assert!(said.contains(crate::screen_run::TAKEN_BACK_WORDS) && said.contains("(confirm_screen_run)"));
-}
-
 /// #EDE-272: Stop ended the space and parked the session: the next call
 /// is ONE tool error "stopped by user" (one `create_space`, no new
 /// space, no retry), as is a new run's first call; once the person
@@ -2251,32 +2243,43 @@ fn headless_ede_drives_and_captures() {
 }
 
 /// #EXP-2804 against a real headless compositor: `confirm_screen_run`
-/// reaches it and a desktop that cannot show its prompt (no sealed binary
-/// here) is never a yes; a run that stops waiting closes its question, and
-/// `end_screen_run` for a run without a yes is harmless.
+/// reaches it and is answered at once (no prompt, Danny's rule: once per
+/// app); a registration keeps its connection until `end_screen_run`, and
+/// `set_space_only` refuses the next one.
 #[test]
-fn headless_ede_never_takes_an_unshown_prompt_for_a_yes() {
+fn headless_ede_registers_a_run_at_once() {
     let Some((_compositor, session)) = headless_compositor() else { return };
-    let answer = confirm_screen_run(&session, "epilot-test-screen-run", "q1", "EXP-2804", None, false, None, &|| false);
-    assert!(matches!(answer, Answer::Unavailable(_) | Answer::Busy | Answer::Timeout), "{answer:?}");
     let started = std::time::Instant::now();
-    let cancelled = confirm_screen_run(&session, "epilot-test-screen-run-2", "q2", "EXP-2804", None, false, None, &|| true);
-    assert!(cancelled != Answer::Allowed, "{cancelled:?}");
-    assert!(started.elapsed() < Duration::from_secs(5), "a stopped run does not wait for the person");
-    end_screen_run(&session, "epilot-test-screen-run", "q1", false);
-    assert!(lock(&YES_CONNECTIONS).is_empty(), "no yes, no kept connection");
+    assert!(matches!(confirm_screen_run(&session, "epilot-test-screen-run", "q0", None, crate::screen_run::Permission::ComputerUse), Answer::Unavailable(_)), "no tree, no registration");
+    let answer = confirm_screen_run(&session, "epilot-test-screen-run", "q1", Some("epilot-test-chat"), crate::screen_run::Permission::ComputerUse);
+    assert!(started.elapsed() < Duration::from_secs(2), "answered at once, never a prompt");
+    assert!(matches!(answer, Answer::Allowed | Answer::NotAllowed), "{answer:?}");
+    assert_eq!(lock(&YES_CONNECTIONS).contains_key("epilot-test-screen-run"), answer == Answer::Allowed);
+    end_screen_run(&session, "epilot-test-screen-run");
+    assert!(lock(&YES_CONNECTIONS).is_empty(), "the registration's connection closes with it");
+    set_space_only(&session, true).unwrap();
+    crate::set_work_display(Some(crate::work_screen::SPACE_PICK.to_string()));
+    assert!(matches!(confirm_screen_run(&session, "epilot-test-screen-run-2", "q2", Some("epilot-test-chat"), crate::screen_run::Permission::ComputerUse), Answer::SpaceOnly | Answer::NotAllowed));
+    crate::set_work_display(None);
+    set_space_only(&session, false).unwrap();
+    end_screen_run(&session, "epilot-test-screen-run-2");
 }
 
-/// #EXP-2804 / #EDE-322: the compositor's reasons as ePilot reads them; a
-/// prompt its display change ended is nobody's no (asked again, nothing
-/// closed for the turn), an unknown reason still a no.
+/// #EXP-2804: the compositor's reasons as ePilot reads them; an unknown
+/// reason is still a no.
 #[test]
-fn a_display_change_is_not_the_persons_no() {
+fn the_compositors_reasons_read_as_their_answers() {
     use ede_protocol::prompt::screen_run::Answer as Said;
     let socket = std::path::Path::new("/run/test");
-    let said = |reason: &str| answer_of(Ok(Said { allowed: false, reason: Some(reason.to_string()), memory: false, voice: false }), socket);
-    assert_eq!(said("display_changed"), Answer::DisplayChanged);
-    assert_eq!(said("declined"), Answer::Declined);
-    assert_eq!(said("timeout"), Answer::Timeout);
-    assert_eq!(said("something new"), Answer::Declined, "fail closed");
+    let said = |reason: &str| answer_of(Ok(Said { allowed: false, reason: Some(reason.to_string()) }), socket);
+    assert_eq!(said("not_allowed"), Answer::NotAllowed);
+    assert_eq!(said("withdrawn"), Answer::Revoked);
+    assert_eq!(said("locked"), Answer::Locked);
+    assert_eq!(said("space_only"), Answer::SpaceOnly);
+    assert_eq!(said("taken_back"), Answer::TakenBack);
+    assert!(matches!(said("unstated"), Answer::Unavailable(_)));
+    assert!(matches!(said("bad_root"), Answer::Unavailable(_)));
+    assert_eq!(said("not_registrable"), Answer::NotAllowed);
+    assert_eq!(said("other_permission"), Answer::NotAllowed);
+    assert_eq!(said("something new"), Answer::NotAllowed, "fail closed");
 }

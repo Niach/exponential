@@ -97,7 +97,7 @@ fn fixed_bytes(system_append: &str) -> usize {
             for dispatch in [true, false] {
                 for code_mode in [true, false] {
                     for model in crate::settings::MODEL_ALIASES {
-                        for computer_use in [ComputerUse::Screen(model.to_string()), ComputerUse::Space(model.to_string())] {
+                        for computer_use in [ComputerUse::Screen(model.to_string()), ComputerUse::Space(model.to_string()), ComputerUse::ScreenFirst(model.to_string())] {
                             candidates.push(crate::skill::fixed_append(&crate::skill::Extras {
                                 computer_use: Some(computer_use),
                                 code_mode,

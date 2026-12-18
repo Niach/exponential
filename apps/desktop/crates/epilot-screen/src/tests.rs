@@ -99,6 +99,8 @@ struct Rig {
     grabs: Shared<Vec<&'static str>>,
     /// How many window-list reads the loop began.
     looks: Arc<AtomicUsize>,
+    /// #EXP-2818: what the capture's verdict says from the next look on.
+    verdict: Shared<epilot::ScreenCapture>,
 }
 
 impl Rig {
@@ -195,6 +197,8 @@ fn start_epochs(
     let heard = statuses.clone();
     let looks = Arc::new(AtomicUsize::new(0));
     let looked = looks.clone();
+    let allowed = Arc::new(Mutex::new(epilot::ScreenCapture::Keep));
+    let verdict = allowed.clone();
     let memory = Memory::start_clocked(
         capturer,
         Box::new(move || {
@@ -203,13 +207,14 @@ fn start_epochs(
             source.lock().unwrap().clone().map(|view| ScreenLook { view, windows: listed.lock().unwrap().clone(), epoch })
         }),
         Box::new(move || now_epoch.load(Ordering::Acquire)),
+        Box::new(move || *verdict.lock().unwrap()),
         timing(interval_ms),
         hotkey.clone(),
         Arc::new(move |status| heard.lock().unwrap().push(status)),
         Arc::new(move || clock.now()),
     )
     .unwrap();
-    Rig { memory, view, windows, hotkey, statuses, grabs: Default::default(), looks }
+    Rig { memory, view, windows, hotkey, statuses, grabs: Default::default(), looks, verdict: allowed }
 }
 
 fn rig(interval_ms: u64) -> Rig {
@@ -593,7 +598,7 @@ fn a_top_window_denylisted_by_its_app_id_skips_its_display() {
 
 #[test]
 fn a_grant_needs_screen_memory_on() {
-    assert_eq!(crate::grant("s1").unwrap_err(), "Screen memory is off on this device.");
+    assert_eq!(crate::grant("s1", "s1", false).unwrap_err(), "Screen memory is off on this device.");
     let heard = Arc::new(Mutex::new(Vec::new()));
     let sink = heard.clone();
     crate::set_status_observer(move |status| sink.lock().unwrap().push(status));
@@ -755,6 +760,7 @@ fn cpu_budget() {
                     view(Some(focus.clone()), &[1, 2]).map(|view| ScreenLook { view, windows: Vec::new(), epoch: 0 })
                 }),
                 Box::new(|| 0),
+                Box::new(|| epilot::ScreenCapture::Keep),
                 Timing { encode_percent: percent, ..Timing::from_fixture() },
                 Arc::new(AtomicBool::new(false)),
                 Arc::new(|_| {}),
@@ -1013,6 +1019,7 @@ fn a_stop_cancels_a_start_still_waiting_on_its_capturer() {
             },
             Box::new(|| None),
             Box::new(|| 0),
+            Box::new(|| epilot::ScreenCapture::Keep),
         )
     });
     std::thread::sleep(Duration::from_millis(50));
@@ -1025,7 +1032,7 @@ fn a_stop_cancels_a_start_still_waiting_on_its_capturer() {
     assert_eq!(starting.join().unwrap(), Err(crate::CANCELLED.to_string()));
     assert!(dropped.load(Ordering::Acquire), "the late capturer is closed");
     assert!(!crate::leftover(&dir.0), "nothing was stored");
-    assert!(crate::grant("cancelled").is_err(), "screen memory stays off");
+    assert!(crate::grant("cancelled", "cancelled", false).is_err(), "screen memory stays off");
 }
 
 /// The same frame on every grab, captured `lag_ms` before it on `clock`.
@@ -1322,6 +1329,7 @@ fn an_older_builds_store_goes_before_the_capturer_opens() {
         },
         Box::new(|| None),
         Box::new(|| 0),
+        Box::new(|| epilot::ScreenCapture::Keep),
     );
     // Another test's stop cancels a start on the same process-wide ticket.
     assert!(declined == Err("declined".to_string()) || declined == Err(crate::CANCELLED.to_string()), "{declined:?}");
@@ -1408,6 +1416,92 @@ fn nothing_in_this_crate_writes_a_frame_to_disk() {
     }
     let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
     assert!(!manifest.contains("rusqlite") && !manifest.contains("sqlite"), "the crate has no database");
+}
+
+/// The newest status the tray heard.
+fn status_of(rig: &Rig) -> Option<Status> {
+    rig.statuses.lock().unwrap().last().copied()
+}
+
+/// #EXP-2818: the capture passes the verdict a session's read gets. A Stop
+/// in the tray and the lock keep NOTHING NEW (the capturer is not even
+/// asked) and delete nothing: what was kept is unreadable meanwhile and
+/// ages out as ever; once the verdict is yes again the capture goes on.
+#[test]
+fn a_stop_the_lock_and_a_look_without_an_answer_keep_nothing_new_and_delete_nothing() {
+    let rig = rig(40);
+    wait_until(|| count(&rig.memory) >= 4);
+    // ...and so does a look that gets no answer at all (the desktop
+    // restarting, no connection): a failed question never wipes the store.
+    for (verdict, hold) in [(epilot::ScreenCapture::Stopped, crate::Hold::Stopped), (epilot::ScreenCapture::Locked, crate::Hold::Locked), (epilot::ScreenCapture::Unknown, crate::Hold::Unknown)] {
+        *rig.verdict.lock().unwrap() = verdict;
+        wait_until(|| status_of(&rig) == Some(Status::Held(hold)));
+        // The encode worker may still finish what was grabbed before.
+        wait_until(|| !rig.memory.encoding());
+        let (kept, grabs) = (rig.rows(), rig.grabs.lock().unwrap().len());
+        assert!(kept.len() >= 4, "nothing was deleted");
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(rig.rows(), kept, "nothing new is kept under {hold:?}");
+        assert_eq!(rig.grabs.lock().unwrap().len(), grabs, "the screen was not even grabbed");
+        *rig.verdict.lock().unwrap() = epilot::ScreenCapture::Keep;
+        wait_until(|| rig.rows().len() > kept.len());
+        assert_eq!(status_of(&rig), Some(Status::Active));
+    }
+    rig.memory.stop();
+}
+
+/// ATTACK (#EXP-2818): with reading not allowed (never, or withdrawn in
+/// Settings) and under Agent space only nothing is kept at all: what was
+/// kept is forgotten at once, nothing new is grabbed, and a frame the
+/// encode worker still held from before never lands in the store.
+#[test]
+fn no_permission_and_agent_space_only_forget_what_was_kept_and_keep_nothing() {
+    let rig = rig(40);
+    for (verdict, hold) in [(epilot::ScreenCapture::NoPermission, crate::Hold::NoPermission), (epilot::ScreenCapture::SpaceOnly, crate::Hold::SpaceOnly)] {
+        wait_until(|| count(&rig.memory) >= 4);
+        *rig.verdict.lock().unwrap() = verdict;
+        wait_until(|| status_of(&rig) == Some(Status::Held(hold)));
+        wait_until(|| !rig.memory.encoding());
+        rig.settle();
+        let grabs = rig.grabs.lock().unwrap().len();
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(count(&rig.memory), 0, "{hold:?} forgets the store and keeps it empty");
+        assert_eq!(rig.grabs.lock().unwrap().len(), grabs);
+        *rig.verdict.lock().unwrap() = epilot::ScreenCapture::Keep;
+    }
+    // Allowed again: the screen as it is from now on is kept, also a
+    // still one that looks like a frame forgotten before.
+    wait_until(|| count(&rig.memory) >= 2);
+    rig.memory.stop();
+}
+
+/// #EXP-2818: a cleared store takes no frame captured up to the clear (the
+/// encode worker's late one), and every later one.
+#[test]
+fn a_cleared_store_takes_no_frame_captured_before_the_clear() {
+    let mut store = store::Store::new();
+    store.insert(&store::tests::row(100, 1), b"RIFF one").unwrap();
+    store.clear(200);
+    assert!(store.frames(i64::MIN, i64::MAX).is_empty());
+    assert_eq!(store.bytes(), 0);
+    store.insert(&store::tests::row(150, 1), b"RIFF late").unwrap();
+    store.insert(&store::tests::row(200, 1), b"RIFF late").unwrap();
+    assert!(store.frames(i64::MIN, i64::MAX).is_empty(), "captured before the clear");
+    store.insert(&store::tests::row(201, 1), b"RIFF new").unwrap();
+    assert_eq!(store.frames(i64::MIN, i64::MAX).len(), 1);
+    // An earlier clear never lowers the floor.
+    store.clear(50);
+    store.insert(&store::tests::row(180, 1), b"RIFF late").unwrap();
+    assert!(store.frames(i64::MIN, i64::MAX).is_empty());
+}
+
+/// #EXP-2818: every hold has its state line in the fixture.
+#[test]
+fn every_hold_has_its_state_line() {
+    for hold in [crate::Hold::NoPermission, crate::Hold::Stopped, crate::Hold::SpaceOnly, crate::Hold::Locked, crate::Hold::Unknown] {
+        let line = crate::fixture::fixture()["copy"]["captureState"][hold.key()].as_str().unwrap_or_default();
+        assert!(line.starts_with("Nothing"), "{hold:?}: {line}");
+    }
 }
 
 // #EXP-2818: the real run in the eDE VM (ignored).

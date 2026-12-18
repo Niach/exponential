@@ -13,24 +13,22 @@ With **Computer use** on, a session on Exponential Desktop works in an **agent s
 |---|---|
 | **Auto · Agent space** | in an agent space while this desktop offers one. Where none is offered (macOS, Windows, other Linux desktops) Auto stays your screen, as before. |
 | **Agent space · separate desktop, not a barrier** | in an agent space, never on your screen. While none is offered, agents do nothing on this device and the composer offers no Computer use. |
-| **Display n** | on that display of your screen, never in a space. |
+| **Display n** | on that display of your screen first. Where this desktop offers an agent space, an agent may move work you need not watch there, and back. |
 
-A change of the pick applies from a session's next start.
+The pick is your preference: it decides where each turn of an agent starts and what the agent is told. **Agent space only** is the one hard no. A change of the pick applies from a session's next start.
 
-## Your own screen, for one run
+## Your own screen
 
-When you ask an agent about your own screen ("look at what I see", "click this for me"), it can ask to work there too. Exponential Desktop shows its own prompt for that; no program can press it for you, and you confirm it with Ctrl+Alt+Del. **Allow for this run** lets it see and control your screen for that reply. While you keep chatting at the computer, its next reply to a message you typed goes on without asking again; when you have been away for a while, it asks again. A reply to anything else (a teammate's message, another session's report, a CI result, a trigger) asks again, and the prompt says what woke it. **Don't allow** holds for that reply. A session that an app, a team agent, another session or another member started asks every time, and the prompt says who started it.
+Exponential asks for Computer use once, for the app, and never again per run, reply or login. Once it is allowed, every session of Exponential can see and control your screen when its Work screen or its task takes it there, without a further question, also a session misled by something it read. That is what stays exposed; what you have instead:
 
-Screen memory is separate: while it is on, the last ten minutes of your screen are kept only in the app's memory, never in files a run could read.
-
-- A session placed on your screen by **Display n** asks the same way before its first step there.
-- **Agent space only** is a hard no: nothing is asked.
-- With **Screen memory** on, your Assistant's prompt adds "This includes what was on your screen in the last 10 minutes (Screen memory)." Its yes then also lets it look at those stored pictures, for that reply. No other session ever gets them, and without your yes your Assistant does not either.
-- When you talk to your Assistant (push to talk or the wake word), its prompt asks once for the voice conversation instead of every reply: "For this voice conversation, for up to 30 minutes", with the button **Allow for this conversation**. It ends 30 minutes after your yes, or sooner when you mute, lock the screen, switch voice or Computer use off, start a call or sign out, or press Esc while it types or clicks; then it asks again. Typed messages and every other session still ask each time.
+- **You see it.** While an agent works on your screen, a banner says so, and its chat has a row in the computer-use tray with **Stop**, also without an agent space. The row goes when nothing of that chat uses your screen any more.
+- **You take it back.** **Esc** during its step, **Stop** in the computer-use tray, locking the screen, logging out or switching Computer use off ends its access at once. After **Esc** or **Stop**, that session and every session of its chat stay off your screen until you allow them again in the computer-use tray.
+- **Agent space only** is a hard no: Exponential Desktop itself refuses every agent on your screen while it is set.
+- **It is logged.** Exponential Desktop logs every agent run that used your screen and every take-back, with the session and the app.
 - A space that is missing or broken never sends an agent to your screen.
-- This prompt guards Exponential's own screen tools. A program the agent starts from its shell is not held to it yet: it can open windows on your screen without asking.
-- As long as a session may use your screen, the computer-use icon in the taskbar has a row for it: its name, "Screen allowed" (for a voice conversation "Screen allowed until 14:32") and **Stop**, which ends that permission at once. The row stays between two replies while your yes can still carry over, and goes when the permission ends.
-- While it works there, your keyboard and pointer are held only for its steps. **Esc** during such a step, **Stop** in the computer-use tray, locking the screen, logging out or switching Computer use off ends its access at once; the next time, it asks again. The prompt names the ways that work for that agent.
+- This guards Exponential's own screen tools. A program the agent starts from its shell is not held to it yet: it can open windows on your screen.
+
+Screen memory is separate: while it is on, the last ten minutes of your screen are kept only in the app's memory, never in files a run could read. It is read with a permission you give the app once and can take back in Settings: "Sessions may read what was on your screen in the last 10 minutes, without asking each time". With it on, every reply of your Assistant can look at those stored pictures; no other session ever gets them. While reading isn't allowed, the screen is locked, you stopped it in the tray, or the Work screen is set to Agent space only, nothing new is kept and nothing is read; the tray's Screen memory item says which.
 
 ## What a space is
 

@@ -22,6 +22,9 @@ trap 'rm -rf "$stage"' EXIT
 cp -a "$src/." "$stage/"; rm -f "$stage/.version"
 # #EDE-316 (review S9): the sealed prompts unreadable by others (stage.sh).
 chmod 0711 "$stage/usr/bin/exponential-sealed"
+# #EDE-327: the screen permission store, root's alone and empty (no record =
+# not withdrawn); never created or filled by an upgrade's scripts.
+chmod 0755 "$stage/var/lib/exponential-desktop" "$stage/var/lib/exponential-desktop/screen" "$stage/var/lib/exponential-desktop/grants" "$stage/usr/libexec/exponential-screen-permission" "$stage/usr/libexec/exponential-grants"
 install -Dm644 "$src/usr/share/licenses/exponential-desktop/LICENSE" "$stage/usr/share/doc/exponential-desktop/copyright"
 rm -rf "$stage/usr/share/licenses"
 # The lock screen's PAM service (#EDE-17); a conffile, so a local edit survives upgrades.
@@ -53,10 +56,14 @@ echo /etc/pam.d/exponential-desktop > "$stage/DEBIAN/conffiles"
 # directories move at their next login (exponential-session). Nothing here
 # restarts anything: a running session keeps running, the new version
 # starts at the next login.
-cat > "$stage/DEBIAN/postinst" <<'POSTINST'
+{ cat <<'POSTINST'
 #!/bin/sh
 set -e
+POSTINST
+cat "$here/compositor-caps.sh"
+cat <<'POSTINST'
 if [ "$1" = configure ]; then
+  exponential_compositor_caps
   for f in /var/lib/AccountsService/users/* /var/cache/lightdm/dmrc/*.dmrc; do
     [ -f "$f" ] || continue
     sed -i -e 's/^\(X\{0,1\}Session\)=ede$/\1=exponential/' -e 's/^\(X\{0,1\}Session\)=ede-safe$/\1=exponential-safe/' "$f" || true
@@ -68,10 +75,13 @@ if [ "$1" = configure ]; then
     systemctl daemon-reload || true
     systemctl start exponential-space-guard.socket || true
     systemctl try-restart exponential-space-guard.service || true
+    systemctl start exponential-grants.socket || true
+    systemctl try-restart exponential-grants.service || true
   fi
 fi
 exit 0
 POSTINST
+} > "$stage/DEBIAN/postinst"
 chmod 755 "$stage/DEBIAN/postinst"
 # Removal stops the space guard (an upgrade keeps it listening).
 cat > "$stage/DEBIAN/prerm" <<'PRERM'
@@ -79,6 +89,7 @@ cat > "$stage/DEBIAN/prerm" <<'PRERM'
 set -e
 if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
   systemctl stop exponential-space-guard.socket exponential-space-guard.service || true
+  systemctl stop exponential-grants.socket exponential-grants.service || true
 fi
 exit 0
 PRERM
@@ -93,7 +104,7 @@ Maintainer: Exponential <hello@exponential.at>
 Section: x11
 Priority: optional
 Homepage: https://exponential.at/desktop/
-Depends: $depends, exponential-app, dbus-user-session | dbus-x11, dbus-daemon, systemd, libglib2.0-bin, xdg-desktop-portal (>= 1.18), xdg-desktop-portal-gtk, pipewire
+Depends: $depends, libcap2-bin, exponential-app, dbus-user-session | dbus-x11, dbus-daemon, systemd, libglib2.0-bin, xdg-desktop-portal (>= 1.18), xdg-desktop-portal-gtk, pipewire
 Recommends: exponential-repo, mesa-vulkan-drivers, vulkan-tools, gnome-keyring, fonts-inter
 Replaces: ede
 Conflicts: ede

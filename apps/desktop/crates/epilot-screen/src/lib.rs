@@ -46,10 +46,45 @@ pub enum Status {
     Active,
     /// A denylisted window is focused, or the pause hotkey holds it.
     Paused,
+    /// #EXP-2818: on, and nothing new is kept: why.
+    Held(Hold),
     /// The capture ended for good (the person stopped the sharing from the
     /// desktop's own indicator, the portal went away): nothing is captured
     /// until it is started again.
     Ended,
+}
+
+/// #EXP-2818: why the switch is on and nothing new is kept
+/// (`fixtures/screen-memory.json` `copy.captureState`): the capture passes
+/// the same verdict as a session's read (`epilot::screen_capture`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    /// Reading is not allowed (never, or withdrawn in Settings): what was
+    /// kept is forgotten.
+    NoPermission,
+    /// The person stopped the reading in the tray: what was kept stays
+    /// (unreadable meanwhile) and ages out.
+    Stopped,
+    /// The Work screen is Agent space only: what was kept is forgotten.
+    SpaceOnly,
+    /// The screen is locked: what was kept stays.
+    Locked,
+    /// The desktop could not say whether reading is allowed (no answer, a
+    /// restart): what was kept stays; shown as [`Hold::NoPermission`]'s
+    /// line, since nothing is readable meanwhile.
+    Unknown,
+}
+
+impl Hold {
+    /// The key of its state line in `copy.captureState`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Hold::NoPermission | Hold::Unknown => "noPermission",
+            Hold::Stopped => "stopped",
+            Hold::SpaceOnly => "spaceOnly",
+            Hold::Locked => "locked",
+        }
+    }
 }
 
 /// Why the capture is [`Status::Ended`], for the host's notice.
@@ -94,8 +129,8 @@ fn live() -> Result<&'static Live, String> {
             };
             tool::call(store.as_deref(), name, arguments, engine::now_ms(), &work)
         });
-        // #EXP-2818: every call first asks whether THIS run may see the
-        // person's screen now (the same yes as for the live screen).
+        // #EXP-2818: every call first asks whether THIS session may read
+        // the person's stored screen now (never a question to them).
         let server = server::serve(call, Arc::new(epilot::screen_memory_gate))?;
         log::info!("[screen] serving screen memory on {}", server.url());
         Ok(Live { server })
@@ -160,7 +195,7 @@ pub fn start_with(data_dir: PathBuf, ticket: Ticket) -> Result<(), String> {
         std::thread::sleep(std::time::Duration::from_millis(500));
     }
     let state_dir = data_dir.clone();
-    start_inner(data_dir, ticket, move || capture::open(&state_dir), Box::new(epilot::visible::screen_look), Box::new(epilot::visible::display_epoch))
+    start_inner(data_dir, ticket, move || capture::open(&state_dir), Box::new(epilot::visible::screen_look), Box::new(epilot::visible::display_epoch), Box::new(epilot::screen_capture))
 }
 
 pub(crate) fn start_inner(
@@ -169,6 +204,7 @@ pub(crate) fn start_inner(
     open: impl FnOnce() -> Result<Box<dyn capture::Capturer>, String>,
     view: engine::ViewSource,
     epoch: engine::EpochSource,
+    allowed: engine::CaptureSource,
 ) -> Result<(), String> {
     let cancelled = || STOPS.load(Ordering::Acquire) != ticket.0;
     let _opening = OPENING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -193,7 +229,7 @@ pub(crate) fn start_inner(
     if running.is_some() {
         return Ok(());
     }
-    let memory = engine::Memory::start(capturer, view, epoch, engine::Timing::from_fixture(), HOTKEY.clone(), Arc::new(publish))?;
+    let memory = engine::Memory::start(capturer, view, epoch, allowed, engine::Timing::from_fixture(), HOTKEY.clone(), Arc::new(publish))?;
     *LAST_DIR.lock().unwrap() = Some(data_dir);
     *running = Some(memory);
     Ok(())
@@ -260,15 +296,14 @@ pub fn set_hotkey_paused(paused: bool) {
     HOTKEY.store(paused, Ordering::Release);
 }
 
-/// What the desktop's prompt names the one run that reads screen memory
-/// (only the member's private conversation with their Assistant gets a
-/// grant; the host decides that).
+/// The label of the one reader's token (only the member's private
+/// conversation with their Assistant, and its call, get a grant; the host
+/// decides that).
 const READER: &str = "Your Assistant";
 
-/// [`grant`] on `server`. #EXP-2818: `mark` (the run now holds screen
-/// memory: its question for the person's screen names it) is called FIRST,
-/// before either endpoint is chosen: a grant that returned without it would
-/// leave the run never asked in those words, and every call refused.
+/// [`grant`] on `server`. #EXP-2818: `mark` (the session is a reader now,
+/// of this tree) is called FIRST, before either endpoint is chosen: a grant
+/// that returned without it would leave every call refused.
 fn admit(server: &emcp::Server, id: &emcp::SessionId, session_id: &str, mark: &dyn Fn(&str)) -> Result<Grant, String> {
     mark(session_id);
     // #EXP-2805: the LOCAL endpoint where there is one (the run's own
@@ -280,16 +315,21 @@ fn admit(server: &emcp::Server, id: &emcp::SessionId, session_id: &str, mark: &d
     Ok(Grant { url: server.url().to_string(), token: server.grant(id, READER).into() })
 }
 
-/// Admit `session_id` (the voice agent's conversation run) to
-/// `get_screenshots`; `Err` while screen memory is off. A grant held over
-/// a stop answers `copy.off` until screen memory is on again.
-pub fn grant(session_id: &str) -> Result<Grant, String> {
+/// Admit `session_id` (the voice agent's conversation run, or its call's)
+/// to `get_screenshots`; `Err` while screen memory is off. A grant held
+/// over a stop answers `copy.off` until screen memory is on again.
+///
+/// #EXP-2818: `root_id` = the root session of its tree, from its launch
+/// row: every read is checked for it (`epilot::screen_memory_gate`).
+/// `call` = the session is a CALL's own: it reads only while this desk's
+/// own microphone holds that call.
+pub fn grant(session_id: &str, root_id: &str, call: bool) -> Result<Grant, String> {
     if RUNNING.lock().unwrap().is_none() {
         return Err(fixture::copy("off").to_string());
     }
     let id = emcp::SessionId::new(session_id).map_err(|err| err.to_string())?;
     let live = live()?;
-    admit(&live.server, &id, session_id, &|session_id| epilot::set_screen_memory_reader(session_id, true))
+    admit(&live.server, &id, session_id, &|session_id| epilot::set_screen_memory_reader(session_id, root_id, call))
 }
 
 /// The run ended: its token is dead.
@@ -298,7 +338,7 @@ pub fn revoke(session_id: &str) {
     if let (Some(Ok(live)), Ok(id)) = (LIVE.get(), emcp::SessionId::new(session_id)) {
         live.server.revoke(&id);
     }
-    epilot::set_screen_memory_reader(session_id, false);
+    epilot::end_screen_memory_reader(session_id);
 }
 
 #[cfg(test)]

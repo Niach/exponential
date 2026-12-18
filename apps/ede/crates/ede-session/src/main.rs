@@ -24,9 +24,33 @@ extern "C" fn on_terminate(_: libc::c_int) {
     TERMINATED.store(true, Ordering::SeqCst);
 }
 
+/// Every descriptor above stderr, closed (`close_range(3, ~0)`).
+fn close_inherited() {
+    // Safety: close_range only closes descriptors; none is in use yet.
+    unsafe { libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, 0u32) };
+}
+
+/// The person's own `EDE_*` settings the compositor reads (a GPU, a
+/// restore command, the icon theme, the panel's clock, a measuring rig);
+/// every other `EDE_*` is a channel or a hand-over (`EDE_CONTROL_FD`,
+/// `EDE_TOKEN*`, `EDE_SESSION_STRIPPED_ENV`, `EDE_SPACE_GUARD_SOCKET`,
+/// `EDE_SECRETS_LINK_FD`, ...), new ones included.
+const PERSONS_EDE: [&str; 5] = ["EDE_DRM_DEVICE", "EDE_RESTORE_COMMAND", "EDE_ICON_THEME", "EDE_SHELL_CLOCK", "EDE_HEADLESS_GLES"];
+
+/// A variable the compositor reads as a channel or a hand-over: the
+/// session sets its own after removing every one it was started with.
+fn channel_variable(name: &str) -> bool {
+    name == "WAYLAND_SOCKET" || (name.starts_with("EDE_") && !PERSONS_EDE.contains(&name))
+}
+
 fn main() -> ExitCode {
     // #ERR-12: the crash monitor (this binary) runs and exits here.
     ede_observability::run_crash_monitor_if_requested();
+    // #EDE-327 (the reader's condition on the Leader rule): the session
+    // keeps none of what its starter left open; it opens its own.
+    if matches!(std::env::args().nth(1).as_deref(), None | Some("--safe-mode")) {
+        close_inherited();
+    }
     // #LOGS-2: the log as before (stdout), plus Sentry when diagnostics are on.
     let _observability = ede_observability::init("session", "info", ede_observability::Output::Stdout);
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -158,6 +182,26 @@ fn run(mut safe_mode: bool) -> ExitCode {
     loop {
         let mut cmd = Command::new(&compositor);
         cmd.args(compositor_args(policy.safe_mode, &me));
+        // #EDE-327 (M1): the compositor runs with AT_SECURE, which strips
+        // the person's TMPDIR, LD_LIBRARY_PATH and the rest; they leave its
+        // own start and go over in one variable, which it gives back only
+        // to what it starts.
+        for (name, _) in std::env::vars_os() {
+            if name.to_str().is_some_and(ede_protocol::process::at_secure_strips) {
+                cmd.env_remove(name);
+            }
+        }
+        // #EDE-327 (the reader's condition): nothing the compositor would
+        // take as a channel comes from the session's own start.
+        for (name, _) in std::env::vars_os() {
+            if name.to_str().is_some_and(channel_variable) {
+                cmd.env_remove(name);
+            }
+        }
+        match ede_protocol::process::stripped_handoff(std::env::vars_os()) {
+            Some(handed) => cmd.env(ede_protocol::process::SESSION_STRIPPED_ENV, handed),
+            None => cmd.env_remove(ede_protocol::process::SESSION_STRIPPED_ENV),
+        };
         if policy.safe_mode {
             cmd.env("EDE_SAFE_MODE", "1");
         } else {
@@ -281,4 +325,22 @@ fn stop_session_units() {
     let _ = Command::new("systemctl").args(["--user", "stop", "exponential-session.target", "graphical-session.target"]).status();
     let _ = Command::new("systemctl").args(["--user", "stop"]).args(PORTAL_UNITS).status();
     let _ = Command::new("systemctl").args(["--user", "unset-environment"]).args(["WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "EDE_SAFE_MODE", "EDE_HELPERS_SPAWNED"]).status();
+}
+
+#[cfg(test)]
+mod channel_tests {
+    /// #EDE-327 (the reader's condition): what the compositor takes as a
+    /// channel never comes from the session's own start.
+    #[test]
+    fn channels_never_reach_the_compositors_start() {
+        for name in ["WAYLAND_SOCKET", "EDE_CONTROL_FD", "EDE_TOKEN", "EDE_TOKEN_FD", "EDE_SESSION_STRIPPED_ENV", "EDE_SPACE_GUARD_SOCKET", "EDE_SECRETS_LINK_FD", "EDE_SAFE_MODE", "EDE_SOMETHING_NEW"] {
+            assert!(super::channel_variable(name), "{name}");
+        }
+        for name in ["EDE_DRM_DEVICE", "EDE_RESTORE_COMMAND", "WAYLAND_DISPLAY", "HOME"] {
+            assert!(!super::channel_variable(name), "{name}");
+        }
+        let main = include_str!("main.rs");
+        let body = &main[main.find("fn main() -> ExitCode {").unwrap()..];
+        assert!(body.find("close_inherited();").unwrap() < body.find("ede_observability::init(").unwrap(), "before the session opens anything of its own");
+    }
 }
