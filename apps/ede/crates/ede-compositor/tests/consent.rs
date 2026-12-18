@@ -1326,6 +1326,134 @@ fn the_cli_is_asked_once_per_server_and_account() {
     assert_eq!(refused_as(&h, &old), Some(Refusal::NeedsUpdate));
 }
 
+/// A process of `exe` asking for the root token, served until the
+/// stand-in prompt for it arrives (`until` = the question is open) or it
+/// ends; the process, the socket's listener and its directory.
+fn asking_until(h: &Harness, asks: &mpsc::Receiver<StandIn>, exe: &Path, env: &[(&str, String)]) -> (std::process::Child, Option<StandIn>, UnixListener, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let sock = dir.path().join("ede.sock");
+    let listener = UnixListener::bind(&sock).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let root = h.with(|ede| ede.ipc.root_grant().token);
+    let mut command = asker(exe);
+    command.env(ROLE, "").env("EDE172_SOCKET", &sock).env("EDE172_TOKEN", root.as_str()).stdout(Stdio::piped()).stderr(Stdio::null());
+    for (k, v) in env {
+        command.env(k, v);
+    }
+    let mut child = spawn(&mut command);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut asked = None;
+    while asked.is_none() && child.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < deadline, "never asked");
+        if let Ok((stream, _)) = listener.accept() {
+            h.with(move |ede| ede.ipc_insert(stream));
+        }
+        asked = asks.try_recv().ok();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    (child, asked, listener, dir)
+}
+
+/// Serves `child` on `listener` until it ends; what it said.
+fn served(h: &Harness, mut child: std::process::Child, listener: &UnixListener, while_waiting: impl Fn()) -> Vec<String> {
+    use std::io::Read;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while child.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < deadline, "the asking process never ended");
+        if let Ok((stream, _)) = listener.accept() {
+            h.with(move |ede| ede.ipc_insert(stream));
+        }
+        while_waiting();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let mut out = String::new();
+    child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+    out.lines().filter_map(|l| l.split_once("@@ ").map(|(_, r)| r.to_string())).collect()
+}
+
+/// #EDE-327 (piece B, the VM's second turn): the app's one question does
+/// not depend on its asker's connection. The asker goes: the question
+/// stays open; the app's next process (another release's included) waits
+/// on it, no second prompt; the person's Allow is kept for the app. A
+/// dismissed question keeps nothing and is not asked again this login;
+/// the next login asks once. A process of the CLI's binary that is not
+/// the unit's main process (an installer's) raises nothing, keeps nothing.
+#[test]
+fn the_apps_question_outlives_its_asker_and_a_dismissal_is_kept_for_the_login() {
+    use ede_compositor::signed::Refusal;
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let asks = gated(&h, dir.path().join("no-policy.toml"));
+    let signer = signer();
+    let releases = dir.path().join("cli-release");
+    let manager = as_daemon(&h, &signer, &releases);
+    let cli = copy_as(&dir.path().join("bin"), "exponential", b"release 310");
+    manager.serve(&cli);
+    release(&releases, &signer, "0.14.310", &cli, None, None);
+    let service = service(&h, Vec::new(), Vec::new());
+    let kept = |app: ede_grants::App| h.with(move |ede| ede.ipc.consent.grants.state(&app, ede_compositor::consent::Permission::ComputerUse));
+    let writes = || service.sent().into_iter().filter(|op| op != "entries" && op != "holds").collect::<Vec<_>>();
+
+    // An installer's process: refused quietly, nothing asked or kept.
+    manager.set(|u| u.main_pid = Some(1));
+    let installer = run(&h, &asks, &cli, "", &[], None);
+    assert_eq!(said(&installer, "hello"), "Unauthorized");
+    assert_eq!(refused_as(&h, &installer), Some(Refusal::NotDaemonService));
+    manager.set(|u| u.main_pid = None);
+    assert!(writes().is_empty(), "{:?}", writes());
+
+    // The asker goes while asked: the question stays open.
+    let (mut first, asked, _l1, _d1) = asking_until(&h, &asks, &cli, &[]);
+    let asked = asked.expect("asked");
+    let app = asked.asking.app.clone().expect("the app's lifetime question").app;
+    first.kill().unwrap();
+    first.wait().unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(h.with(|ede| ede.ipc.consent.open.is_some()), "the app's question stays up when its asker went");
+    // Its next process (an update's: another file, the same app) waits on
+    // it; the person allows: it is let in and the answer kept.
+    update(&cli, b"release 311");
+    release(&releases, &signer, "0.14.311", &cli, None, None);
+    let d2 = tempfile::tempdir().unwrap();
+    let l2 = UnixListener::bind(d2.path().join("ede.sock")).unwrap();
+    l2.set_nonblocking(true).unwrap();
+    let root = h.with(|ede| ede.ipc.root_grant().token);
+    let second = spawn(asker(&cli).env(ROLE, "").env("EDE172_SOCKET", d2.path().join("ede.sock")).env("EDE172_TOKEN", root.as_str()).stdout(Stdio::piped()).stderr(Stdio::null()));
+    let waited = std::cell::Cell::new(false);
+    let answer = std::cell::RefCell::new(Some(asked));
+    let lines = served(&h, second, &l2, || {
+        assert!(asks.try_recv().is_err(), "a second prompt");
+        // Once its hello waits on the open question, the person answers.
+        if !waited.get() && h.with(|ede| ede.ipc.consent.waiting.len() == 1) {
+            waited.set(true);
+            answer.borrow_mut().take().unwrap().answer.send(true).unwrap();
+        }
+    });
+    assert!(waited.get(), "it waited on the open question: {lines:?}");
+    assert!(lines.iter().any(|l| l.starts_with("hello ok")), "{lines:?}");
+    assert_eq!(kept(app.clone()), Some(ede_grants::State::Granted));
+    assert!(said(&run(&h, &asks, &cli, "", &[], None), "hello").starts_with("ok"), "kept: not asked again");
+
+    // Another server: another app. Dismissed (the stand-in drops its
+    // answer unsaid, as Escape or a dead prompt): nothing kept, its hello
+    // refused, not asked again this login.
+    let elsewhere = [("E327_SERVER", "https://exp.example.org:8443".to_string())];
+    let before = writes().len();
+    let (child, asked, l3, _d3) = asking_until(&h, &asks, &cli, &elsewhere);
+    let other = asked.expect("asked").asking.app.expect("an app").app;
+    let lines = served(&h, child, &l3, || {});
+    assert!(lines.iter().any(|l| l.starts_with("hello Unauthorized")), "{lines:?}");
+    assert_eq!(kept(other.clone()), None, "a dismissal keeps nothing");
+    assert_eq!(writes().len(), before, "nothing sent to the service: {:?}", writes());
+    let refused = run(&h, &asks, &cli, "", &elsewhere, None);
+    assert_eq!(said(&refused, "hello"), "Unauthorized", "not asked again this login");
+    // The next login (a new compositor's memory): asked once.
+    h.with(|ede| ede.ipc.consent.dismissed.clear());
+    let next = run(&h, &asks, &cli, "", &elsewhere, Some((false, Duration::ZERO)));
+    assert_eq!(next.asked.unwrap().asking.app.unwrap().app, other);
+    assert_eq!(kept(other), Some(ede_grants::State::Denied), "the person's own no is kept");
+}
+
 /// `exe` replaced the way an update does: another file renamed over it.
 fn update(exe: &Path, extra: &[u8]) {
     let staged = copy_as(&exe.parent().unwrap().join(".staging"), "exponential", extra);

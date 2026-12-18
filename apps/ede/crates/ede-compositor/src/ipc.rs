@@ -113,8 +113,9 @@ pub(crate) enum ConsentEvent {
     /// An executable's hash, read off the loop: every hello waiting for
     /// that key ([`crate::consent::Gate::hashing`]) goes on with it.
     Hashed { key: crate::consent::HashKey, hash: Result<[u8; 32], String> },
-    /// The person's answer to the question `key`.
-    Answered { key: Key, allowed: bool },
+    /// The person's answer to the question `key`; none = dismissed
+    /// (Escape, or the prompt died or was killed): never kept (#EDE-327).
+    Answered { key: Key, answer: Option<bool> },
     /// The compositor ended the prompt for `key`, the person said nothing
     /// ([`ede_protocol::prompt::ended`]): refused, nothing remembered.
     Ended { key: Key, why: String },
@@ -1922,7 +1923,15 @@ impl Ede {
                 Ok(Some(principal))
             }
             Verdict::Refuse(why) => {
-                tracing::warn!(pid, "the root token was refused: {why}");
+                // #EDE-327: a refused program that retries is logged once
+                // per program and refusal, then with the count when it
+                // changes (no line per retry).
+                let who = peer.map(|p| p.exe_path().unwrap_or_default().display().to_string()).unwrap_or_default();
+                match self.ipc.consent.refusal_logged(&who, &why) {
+                    Some(0) => tracing::warn!(pid, "the root token was refused: {why}"),
+                    Some(repeated) => tracing::warn!(pid, repeated, "the root token was refused: {why} (the refusal before was repeated {repeated} times)"),
+                    None => tracing::debug!(pid, "the root token was refused again: {why}"),
+                }
                 // #EDE-327 (condition 2): a program that claims to be
                 // Exponential and is not recognised as it is never refused
                 // in silence: its Settings row, and once per program per
@@ -2016,11 +2025,12 @@ impl Ede {
                     }
                 }
             }
-            ConsentEvent::Answered { key, allowed } => self.consent_answered(key, allowed),
+            ConsentEvent::Answered { key, answer } => self.consent_answered(key, answer),
             ConsentEvent::Grants { request, answer } => self.grants_answered(request, answer),
             ConsentEvent::Ended { key, why } => {
                 if self.ipc.consent.open.as_ref().is_some_and(|open| *open == key) {
                     self.ipc.consent.open = None;
+                    self.ipc.consent.open_asking = None;
                 }
                 self.consent_failed(&key, &why);
             }
@@ -2086,12 +2096,16 @@ impl Ede {
         self.ipc.consent.waiting = kept;
         let Some(asking) = self.ipc.consent.waiting.front().map(|w| w.asking.clone()) else { return };
         let key = asking.key.clone();
-        let (tx, rx) = smithay::reexports::calloop::channel::channel::<bool>();
+        // #EDE-327 (piece B): what the question is and who asked it when
+        // it was raised: its answer is kept for the app even when they
+        // went ([`Ede::consent_answered`]).
+        let askers: Vec<(u32, u64)> = self.ipc.consent.waiting.iter().filter(|w| w.pid != 0 && crate::consent::same_question(&asking, &w.asking)).map(|w| (w.pid, w.start)).collect();
+        let (tx, rx) = smithay::reexports::calloop::channel::channel::<Option<bool>>();
         let events = self.consent_events();
         let answered = key.clone();
         let inserted = self.loop_handle.insert_source(rx, move |event, _, _| {
-            if let smithay::reexports::calloop::channel::Event::Msg(allowed) = event {
-                let _ = events.send(ConsentEvent::Answered { key: answered.clone(), allowed });
+            if let smithay::reexports::calloop::channel::Event::Msg(answer) = event {
+                let _ = events.send(ConsentEvent::Answered { key: answered.clone(), answer });
             }
         });
         if inserted.is_err() {
@@ -2100,13 +2114,31 @@ impl Ede {
         }
         if let Some(allowed) = self.ipc.consent.answer_with {
             self.ipc.consent.open = Some(key);
-            let _ = tx.send(allowed);
+            self.ipc.consent.open_asking = Some((asking, askers));
+            let _ = tx.send(Some(allowed));
             return;
         }
         if let Some(stand_in) = self.ipc.consent.stand_in.clone() {
             self.ipc.consent.open = Some(key.clone());
-            if stand_in.send(crate::consent::StandIn { asking, answer: tx }).is_err() {
+            self.ipc.consent.open_asking = Some((asking.clone(), askers));
+            // A test's stand-in answers yes or no; one that drops its
+            // sender without a word dismissed the question.
+            let (said_tx, said_rx) = smithay::reexports::calloop::channel::channel::<bool>();
+            let mut said = false;
+            let watched = self.loop_handle.insert_source(said_rx, move |event, _, _| match event {
+                smithay::reexports::calloop::channel::Event::Msg(allowed) => {
+                    said = true;
+                    let _ = tx.send(Some(allowed));
+                }
+                smithay::reexports::calloop::channel::Event::Closed if !said => {
+                    said = true;
+                    let _ = tx.send(None);
+                }
+                smithay::reexports::calloop::channel::Event::Closed => {}
+            });
+            if watched.is_err() || stand_in.send(crate::consent::StandIn { asking, answer: said_tx }).is_err() {
                 self.ipc.consent.open = None;
+                self.ipc.consent.open_asking = None;
                 self.consent_failed(&key, "nobody answers for the person");
             }
             return;
@@ -2123,15 +2155,26 @@ impl Ede {
         };
         tracing::info!("the consent prompt asks the person: {}", asking.body);
         self.ipc.consent.open = Some(key.clone());
-        let events = self.consent_events();
         let question = ede_protocol::prompt::Consent::new(asking.title.clone(), asking.body.clone());
+        self.ipc.consent.open_asking = Some((asking, askers));
+        let events = self.consent_events();
         let spawned = std::thread::Builder::new().name("ede-consent-prompt".into()).spawn(move || {
-            match ede_protocol::prompt::ask_consent(fd, &question) {
+            use ede_protocol::prompt::ConsentAnswer;
+            match ede_protocol::prompt::ask_consent_answer(fd, &question) {
                 Err(e) if e.kind() == std::io::ErrorKind::ConnectionAborted => {
                     let _ = events.send(ConsentEvent::Ended { key, why: e.to_string() });
                 }
-                answer => {
-                    let _ = tx.send(answer.unwrap_or(false));
+                // #EDE-327 (piece B): only the person's gated Allow and
+                // Don't allow are answers; Escape, a prompt that died or
+                // was killed, a read that failed: dismissed.
+                Ok(ConsentAnswer::Allow) => {
+                    let _ = tx.send(Some(true));
+                }
+                Ok(ConsentAnswer::Deny) => {
+                    let _ = tx.send(Some(false));
+                }
+                Ok(ConsentAnswer::Dismissed) | Err(_) => {
+                    let _ = tx.send(None);
                 }
             }
         });
@@ -2319,21 +2362,26 @@ impl Ede {
 
     /// The person answered the open question: every hello waiting for the
     /// same key gets it; then the next question.
-    fn consent_answered(&mut self, key: Key, allowed: bool) {
+    fn consent_answered(&mut self, key: Key, answer: Option<bool>) {
+        let allowed = answer == Some(true);
+        let mut open = None;
         if self.ipc.consent.open.as_ref().is_some_and(|open| *open == key) {
             self.ipc.consent.open = None;
+            open = self.ipc.consent.open_asking.take();
         }
         let waiting = std::mem::take(&mut self.ipc.consent.waiting);
-        let (mine, rest): (Vec<Waiter>, Vec<Waiter>) = waiting.into_iter().partition(|w| w.asking.key == key);
+        let (mine, rest): (Vec<Waiter>, Vec<Waiter>) = waiting.into_iter().partition(|w| w.asking.key == key || open.as_ref().is_some_and(|(asking, _)| crate::consent::same_question(asking, &w.asking)));
         self.ipc.consent.waiting = rest.into();
         // #EDE-327 (piece B): Settings' switch lets no process in: the
         // answer is the service's, the reply the switch's.
         if let Key::Switch(_, permission) = &key {
-            if let Some(first) = mine.first() {
-                self.ipc.consent.switch_answered(&first.asking, *permission, allowed);
+            // Kept also when Settings went meanwhile (the question as it
+            // was raised); dismissed = no, nothing kept.
+            if let Some(asking) = open.as_ref().map(|(asking, _)| asking).or(mine.first().map(|w| &w.asking)) {
+                self.ipc.consent.switch_answered(asking, *permission, allowed);
             }
             self.grants_flush();
-            tracing::info!(allowed, "the person answered Settings' screen permission prompt");
+            tracing::info!(allowed, dismissed = answer.is_none(), "the person answered Settings' screen permission prompt");
             if allowed {
                 self.emit_to_shell("permissions_changed", serde_json::json!({}));
             }
@@ -2348,11 +2396,61 @@ impl Ede {
             self.consent_ask_next();
             return;
         }
-        let askers: Vec<(u32, u64)> = mine.iter().map(|w| (w.pid, w.start)).collect();
-        let files: Vec<(u64, u64)> = mine.iter().filter_map(|w| w.asking.file).collect();
-        if let Some(first) = mine.first() {
-            self.ipc.consent.answered(&first.asking, allowed, &askers, &files);
+        // #EDE-327 (piece B): the question as it was raised, also when
+        // every asker went (an app's question stays up for the person).
+        let (asking, raised_by) = match open {
+            Some((asking, raised_by)) => (Some(asking), raised_by),
+            None => (mine.first().map(|w| w.asking.clone()), Vec::new()),
+        };
+        let Some(asking) = asking else {
+            self.consent_ask_next();
+            return;
+        };
+        let alive = |&(pid, start): &(u32, u64)| crate::peer::stat_of(pid).is_some_and(|(now, _)| now == start);
+        let Some(allowed) = answer else {
+            // Dismissed: nothing kept, nobody refused for good. The app is
+            // not asked again this login (Settings answers any time); a
+            // question with no app identity (a developer build) is backed
+            // off as an asker that left.
+            tracing::info!("the person closed the consent prompt without an answer: nothing kept");
+            match &asking.app {
+                Some(on) => {
+                    self.ipc.consent.dismissed.insert(on.app.clone());
+                }
+                None => self.ipc.consent.asker_left(&asking),
+            }
+            for w in mine {
+                self.ipc_reply_later(w.conn, w.call, Err(fail(ErrorCode::Unauthorized, "the person closed the prompt without an answer; Settings can switch it on")));
+            }
+            self.consent_ask_next();
+            return;
+        };
+        let mut askers: Vec<(u32, u64)> = mine.iter().map(|w| (w.pid, w.start)).collect();
+        for p in raised_by {
+            if !askers.contains(&p) && alive(&p) {
+                askers.push(p);
+            }
         }
+        if allowed {
+            // The reader's 6 (M2) at the answer: every asker still running
+            // is checked again; one that changed since it was asked keeps
+            // nothing for anyone. One that went: its examination at the
+            // question stands for the app.
+            // Safety: getuid has no preconditions.
+            let uid = unsafe { libc::getuid() };
+            let changed = askers.iter().filter(|p| p.0 != 0 && alive(p)).find_map(|&(pid, start)| self.ipc.consent.recheck(pid, start, uid).err().map(|why| (pid, why)));
+            if let Some((pid, why)) = changed {
+                tracing::warn!(pid, "the person allowed it, but its asker changed since it was asked: nothing kept: {why}");
+                for w in mine {
+                    self.ipc_reply_later(w.conn, w.call, Err(fail(ErrorCode::Unauthorized, &format!("the person allowed it, but it changed since it was asked ({why}): nothing kept"))));
+                }
+                self.consent_ask_next();
+                return;
+            }
+            askers.retain(|p| p.0 == 0 || alive(p));
+        }
+        let files: Vec<(u64, u64)> = mine.iter().filter_map(|w| w.asking.file).collect();
+        self.ipc.consent.answered(&asking, allowed, &askers, &files);
         self.grants_flush();
         tracing::info!(allowed, "the person answered the consent prompt");
         for w in mine {
@@ -2378,9 +2476,14 @@ impl Ede {
         if self.ipc.consent.waiting.iter().any(|w| w.asking.key == open) {
             return;
         }
-        if let Some(asking) = gone.iter().find(|a| a.key == open) {
-            self.ipc.consent.asker_left(asking);
+        // #EDE-327 (piece B): a question for an app identity stays up for
+        // the person whatever its askers do (the daemon's next connection
+        // waits on it); only a developer build's closes.
+        if self.ipc.consent.open_asking.as_ref().is_some_and(|(asking, _)| asking.app.is_some()) {
+            return;
         }
+        // Its prompt is killed below: the dismissal that follows counts the
+        // asker as gone ([`crate::consent::Gate::asker_left`], once).
         let asker = crate::prompts::Asker::Consent(open);
         for prompt in self.prompts.open.iter_mut().filter(|o| o.asker == asker) {
             if let Some(child) = prompt.child.as_mut() {
