@@ -28,6 +28,8 @@
 //   fixtures/zoom.json                    EXP-1586: picture × viewport × input → the ZoomableImage view
 //   fixtures/ci-log.json                  #EXP-2204: line anchors, the log model/rows/search/reveal, blame, the status table (scripts/generate-ci.ts)
 //   fixtures/job-graph.json               #EXP-2204: jobs → the JobGraph layout (graph + compact) and upstream sets (scripts/generate-ci.ts)
+//   fixtures/diff.json                    #EDE-358: patch → the Diff rows, counts and note (scripts/generate-diff-graph.ts)
+//   fixtures/graph.json                   #EDE-358: nodes + edges → the Graph layout (scripts/generate-diff-graph.ts)
 //   fixtures/specimens.json               one surface per component + the demo (VAPP-93: the site's shots)
 //   + the theme outputs of scripts/generate-themes.ts (VAPP-92)
 //   + the round-4 fixture of scripts/generate-round4.ts (round4-contract.json)
@@ -67,6 +69,7 @@ import { renderXid } from "./generate-xid"
 import { renderRound2 } from "./generate-round2"
 import { renderRound4 } from "./generate-round4"
 import { CI_CODE_BLOCK_EXTRAS, CI_SPECIMENS, ciLogFixture, jobGraphFixture } from "./generate-ci"
+import { DIFF_GRAPH_SPECIMENS, diffFixture, graphFixture } from "./generate-diff-graph"
 import { ANIMATION_NAMES, EXIT_ANIMATION_NAMES } from "../src/animation"
 import { FORMAT_FUNCTION_NAMES } from "../src/format"
 import { LAYOUT_CONSTANTS } from "../src/layout"
@@ -1001,6 +1004,8 @@ const teamGlyph = (): NestedNode => ({ id: `team`, component: `Icon`, props: { n
 const SPECIMEN_OVERRIDES: Record<string, { label: string; node: NestedNode }[]> = {
   // #EXP-2204: a failed job's log (timestamps, search, the failure Alert) and a live one; the staged and needs-only job graphs.
   ...CI_SPECIMENS,
+  // #EDE-358: the Diff (two hunks, added, closed, renamed, pending, failed) and the Graph (blocks, compact, a cycle, a horizontal workflow).
+  ...DIFF_GRAPH_SPECIMENS,
   // #EXP-1760: the identity pickers of boards, agents and labels: a pick
   // (tinted), none (the dashed placeholder) and the open grid of the board
   // set (with No icon) / the label palette, in a box tall enough for it.
@@ -3190,6 +3195,8 @@ function renderFiles(): Record<string, string> {
     "fixtures/ci-log.json": json(ciLogFixture(HEADER)),
     "fixtures/focus-ring.json": json(focusRingFixture(HEADER)),
     "fixtures/job-graph.json": json(jobGraphFixture(HEADER)),
+    "fixtures/diff.json": json(diffFixture(HEADER)),
+    "fixtures/graph.json": json(graphFixture(HEADER)),
     "fixtures/specimens.json": json(renderSpecimens(cases, readJson<NestedNode>(`fixtures/demo-surface.json`))),
     ...themeOutputs,
     // VAPP-289: the UAX #31 identifier tables (round 9 §4).

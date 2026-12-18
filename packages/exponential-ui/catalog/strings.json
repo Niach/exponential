@@ -139,6 +139,18 @@
     "statusCancelled": "Cancelled",
     "statusSkipped": "Skipped",
     "mediaFailed": "Can't play",
-    "calendarEmpty": "Nothing on this day"
+    "calendarEmpty": "Nothing on this day",
+    "unchangedLines": "{count} unchanged lines",
+    "unchangedLine": "1 unchanged line",
+    "diffFailed": "failed",
+    "diffBinary": "Binary file",
+    "diffEmptyAdded": "Empty file added",
+    "diffRemoved": "File removed",
+    "diffRenamed": "Renamed without content changes",
+    "diffCopied": "Copied without content changes",
+    "diffNoText": "No textual diff (binary or too large)",
+    "graph": "Graph",
+    "diffLineAdded": "added",
+    "diffLineRemoved": "removed"
   }
 }

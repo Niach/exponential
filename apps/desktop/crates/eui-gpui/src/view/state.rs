@@ -165,7 +165,8 @@ impl NodeCache {
         }
         // #EXP-2204: a LogLines / JobGraph leaf takes its pointer inside
         // (rows, numbers, nodes: view/ci_leaf.rs), never as one press.
-        if matches!(n.component.as_str(), "LogLines" | "JobGraph") && n.part.is_none() {
+        // #EDE-358: a Diff (its header) and a Graph (its nodes) too.
+        if matches!(n.component.as_str(), "LogLines" | "JobGraph" | "Diff" | "Graph") && n.part.is_none() {
             n.pressable = false;
         }
         let i = n.index as usize;
@@ -279,6 +280,10 @@ pub fn is_focusable(n: &PlacedNode) -> bool {
         // #EXP-2204: ONE tab stop; Tab and the arrows move between its
         // nodes inside (`SurfaceView::job_graph_key`).
         ("JobGraph", None) => true,
+        // #EDE-358: a Graph as a JobGraph (`SurfaceView::graph_key`); a
+        // ready Diff's header is its one stop (Enter / Space fold it).
+        ("Graph", None) => true,
+        ("Diff", None) => eui_core::layout_tree::diff_phase_of(n.props.get("phase")) == "ready",
         ("Button" | "Link" | "Toggle", _) => true,
         _ => n.pressable,
     }
@@ -554,6 +559,8 @@ pub fn role_of(n: &PlacedNode, parent_component: Option<&str>, macro_root: Optio
         // #EXP-2204: a region named `Log`; a group named `Jobs` (a11y.json).
         ("LogLines", None) => Role::Region,
         ("JobGraph", None) => Role::Group,
+        // #EDE-358: a group named its path / `Graph` (a11y.json).
+        ("Diff" | "Graph", None) => Role::Group,
         ("Canvas", None) if str_of(n, "label").is_some() => Role::Image,
         ("Canvas", None) => return None,
         ("QrCode", None) if str_of(n, "label").is_some() => Role::Image,

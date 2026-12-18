@@ -281,7 +281,8 @@ impl Ede {
         // #EDE-213: Escape also closes a shell popup that never took the
         // keyboard (the Agent spaces list), as a click outside it does.
         let popup_focused = keyboard.current_focus().is_some_and(|f| self.popups.find_popup(&f).is_some()) || self.shell_popups_open();
-        let overlay_open = self.escape_closing_overlay_open();
+        // #EDE-353: and the full-screen agent space view.
+        let overlay_open = self.escape_closing_overlay_open() || self.space_view_fullscreen_escapes();
         // #EDE-322 (PR C): Ctrl+Alt+Delete is the compositor's on every
         // path that reaches `key()`, before the lock or a binding (an agent
         // hold drops a person press but Esc earlier), and before the seat's
