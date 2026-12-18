@@ -870,6 +870,24 @@ export function spokenMarkStep(send: SpokenMarkSend): `stored` | `refused` | `no
   return send.over === `trpc` && !send.callerSession && !send.space ? `stored` : `refused`
 }
 
+export interface SpokenTurn {
+  /** The `via` of the member's own prompt that opened the turn. */
+  via: string | null
+  /** That row's author is a person and it names no author session. */
+  person: boolean
+  /** Voice may read the screen. */
+  voice: boolean
+  computerUse: boolean
+}
+
+/** #EXP-2888 (voice.json THE TURN'S SCREEN): what a turn may do on the
+ *  person's screen. `arc` can be forged over MCP, so it only restricts. */
+export function spokenTurnScreen(turn: SpokenTurn): `none` | `sees` | `acts` {
+  if (turn.via === `arc`) return turn.voice && turn.computerUse ? `acts` : `none`
+  if (turn.via === VOICE_VIA && turn.person) return !turn.voice ? `none` : turn.computerUse ? `acts` : `sees`
+  return turn.computerUse ? `acts` : `none`
+}
+
 /** #NEW-91: the sentences of a spoken text (split after `.` `!` `?` + a space). */
 function spokenSentences(spoken: string): string[] {
   const out: string[] = []

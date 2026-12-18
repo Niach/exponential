@@ -29,6 +29,7 @@ import {
   trayIcon,
   trayMenu,
   spokenMarkStep,
+  spokenTurnScreen,
   utteranceInput,
   voiceDeviceOptions,
   wakePhrasePlaceholder,
@@ -153,6 +154,10 @@ describe(`voice.json`, () => {
   for (const c of fixture.spokenMark.cases) {
     it(`spokenMarkStep: ${c.name}`, () =>
       expect(spokenMarkStep({ via: c.via, over: c.over as `trpc`, callerSession: c.callerSession, space: c.space })).toBe(c.step as `stored`))
+  }
+  for (const c of fixture.spokenMark.screenCases) {
+    it(`spokenTurnScreen: ${c.name}`, () =>
+      expect(spokenTurnScreen({ via: c.via, person: c.person, voice: c.voice, computerUse: c.computerUse })).toBe(c.screen as `none`))
   }
   for (const c of fixture.speechChunkCases) {
     it(`speechChunks: ${c.name}`, () => expect(speechChunks(c.text, c.streaming)).toEqual(c.chunks))
