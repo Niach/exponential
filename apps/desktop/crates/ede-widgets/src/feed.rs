@@ -295,21 +295,28 @@ pub mod series {
 impl Snapshot {
     /// Appends the current readings to their series (call after each sample).
     pub fn record(&mut self) {
+        self.record_sampled(&crate::sampler::Source::ALL);
+    }
+
+    /// [`Snapshot::record`] of the sources read this tick alone: a source on
+    /// a slower cadence (temperatures) gets one point per reading.
+    pub fn record_sampled(&mut self, sampled: &[crate::sampler::Source]) {
+        use crate::sampler::Source;
         let history = &mut self.history;
         let mut push = |key: String, v: f32| history.entry(key).or_default().push(v);
-        if let Some(cpu) = &self.cpu {
+        if let Some(cpu) = self.cpu.as_ref().filter(|_| sampled.contains(&Source::Cpu)) {
             push(series::CPU.into(), cpu.total);
             for (name, v) in &cpu.cores {
                 push(series::core(name), *v);
             }
         }
-        if let Some(mem) = &self.mem {
+        if let Some(mem) = self.mem.as_ref().filter(|_| sampled.contains(&Source::Mem)) {
             push(series::RAM.into(), mem.used_percent());
         }
-        for t in &self.temps {
+        for t in self.temps.iter().filter(|_| sampled.contains(&Source::Temp)) {
             push(series::temp(&t.id), t.celsius);
         }
-        for g in &self.gpus {
+        for g in self.gpus.iter().filter(|_| sampled.contains(&Source::Gpu)) {
             if let Some(load) = g.load {
                 push(series::gpu_load(&g.id), load);
             }
@@ -331,7 +338,9 @@ impl Snapshot {
 
     fn gpu_for(&self, widget: Option<&WidgetInstance>) -> Option<&GpuReading> {
         let chosen = widget.and_then(|w| w.setting("gpu")).and_then(|id| self.gpus.iter().find(|g| g.id == id));
-        chosen.or_else(|| self.gpus.first())
+        // Unchosen: the first GPU with a reading (an Intel iGPU beside an
+        // NVIDIA card reports only its clock).
+        chosen.or_else(|| self.gpus.iter().find(|g| gpu_value(g).is_some())).or_else(|| self.gpus.first())
     }
 
     fn weather_icon(&self) -> &str {
@@ -390,6 +399,9 @@ pub fn strip(widgets: &[WidgetInstance], snap: &Snapshot) -> Value {
                 WidgetKind::Weather => (snap.weather.as_ref().map(|w| format_celsius(w.celsius)), Vec::new(), snap.weather_icon()),
                 WidgetKind::Other(_) => unreachable!("filtered"),
             };
+            // The strip's line in whole units: a steady reading feeds (and
+            // redraws) nothing.
+            let values: Vec<f64> = values.into_iter().map(f64::round).collect();
             json!({
                 "id": w.id,
                 "kind": w.kind.as_str(),
@@ -430,7 +442,12 @@ pub fn detail(kind: &WidgetKind, snap: &Snapshot) -> Value {
             }
         }
         WidgetKind::Temp => {
-            for t in &snap.temps {
+            // The CPU's first (its package, then its cores), then the rest
+            // in the machine's order.
+            let primary = crate::temp::primary_cpu(&snap.temps).map(|t| t.id.as_str());
+            let mut temps: Vec<&crate::temp::Temperature> = snap.temps.iter().collect();
+            temps.sort_by_key(|t| if Some(t.id.as_str()) == primary { 0 } else if t.label.starts_with("CPU") { 1 } else { 2 });
+            for t in temps {
                 rows.push(row(t.id.as_str(), t.label.as_str(), format_celsius(t.celsius), snap.series(&series::temp(&t.id))));
             }
         }
@@ -626,8 +643,8 @@ mod tests {
             strip(&widgets(), &snapshot()),
             json!([
                 {"id": "cpu-1", "kind": "cpu", "label": "Processor", "value": "37%", "values": [37.0], "icon": "cpu"},
-                {"id": "ram-1", "kind": "ram", "label": "Memory", "value": "9.2 GB", "values": [29.6], "icon": "gauge"},
-                {"id": "temp-1", "kind": "temp", "label": "Temperature", "value": "48 °C", "values": [48.3], "icon": "activity"},
+                {"id": "ram-1", "kind": "ram", "label": "Memory", "value": "9.2 GB", "values": [30.0], "icon": "gauge"},
+                {"id": "temp-1", "kind": "temp", "label": "Temperature", "value": "48 °C", "values": [48.0], "icon": "activity"},
                 {"id": "gpu-1", "kind": "gpu", "label": "Graphics", "value": "17%", "values": [17.0], "icon": "activity"},
                 {"id": "color-1", "kind": "color", "label": "Colour picker", "value": "#A9B5FF", "values": [], "icon": "palette"},
                 {"id": "weather-1", "kind": "weather", "label": "Weather", "value": "5 °C", "values": [], "icon": "droplet"},
@@ -650,6 +667,14 @@ mod tests {
         assert_eq!(s[0]["value"], "39 °C");
         // No load, no temperature on the second GPU: never shown as 0.
         assert_eq!(s[1]["value"], "–");
+    }
+
+    #[test]
+    fn an_unchosen_gpu_is_the_first_with_a_reading() {
+        let reading = |id: &str, load: Option<f32>| GpuReading { id: id.into(), name: id.into(), vendor: crate::gpu::GpuVendor::Intel, load, vram_used: None, vram_total: None, celsius: None, freq_mhz: Some(300) };
+        let snap = Snapshot { gpus: vec![reading("card0", None), reading("nvidia0", Some(7.0))], ..Default::default() };
+        let s = strip(&[WidgetInstance::new("gpu-1", WidgetKind::Gpu)], &snap);
+        assert_eq!(s[0]["value"], "7%");
     }
 
     #[test]
@@ -708,7 +733,8 @@ mod tests {
         );
         let temps = detail(&WidgetKind::Temp, &snap);
         assert_eq!(temps["rows"].as_array().unwrap().len(), 9);
-        assert_eq!(temps["rows"][3], json!({"id": "k10temp.temp1", "title": "CPU", "meta": "48 °C", "values": [48.3]}));
+        // The CPU first.
+        assert_eq!(temps["rows"][0], json!({"id": "k10temp.temp1", "title": "CPU", "meta": "48 °C", "values": [48.3]}));
         assert_eq!(
             detail(&WidgetKind::Gpu, &snap),
             json!({"title": "Graphics", "rows": [

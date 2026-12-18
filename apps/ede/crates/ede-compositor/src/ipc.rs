@@ -834,6 +834,29 @@ impl Ede {
         }
     }
 
+    /// #EDE-315: [`Ede::emit`] to the subscribers that hold `system` as
+    /// root (the shell): never computer use, a space's connection or a
+    /// narrower grant. The clipboard manager's `clipboard.changed`.
+    pub fn emit_system(&mut self, kind: &str, data: serde_json::Value) {
+        let now = now_ms();
+        let ids: Vec<u64> = self
+            .ipc
+            .clients
+            .iter()
+            .filter(|c| c.subscribed && !c.dead && c.principal == Principal::Root && !matches!(c.scope, Some(Scope::Space(_))))
+            .filter(|c| c.token.as_ref().and_then(|t| self.ipc.grant(t)).is_some_and(|g| g.admits(Capability::System, now)))
+            .map(|c| c.id)
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        let envelope = Envelope::new(&format!("ev-{}", self.ipc.next_event_id()), kind, now, EVENT_SOURCE, None, data);
+        let message = Message::Event { event: envelope };
+        for id in ids {
+            self.ipc_send(id, &message, None);
+        }
+    }
+
     /// `Ok(None)` = the reply comes later ([`Ede::ipc_reply_later`]).
     fn ipc_call(&mut self, id: u64, call_id: u64, request: Request) -> Result<Option<(serde_json::Value, Option<Vec<u8>>)>, Failure> {
         let now = now_ms();
@@ -1206,6 +1229,19 @@ impl Ede {
             Request::ClipboardText if self.clipboard_secret(desk) => Err(fail(ErrorCode::Forbidden, "the clipboard holds a secret the person copied")),
             Request::ClipboardSnapshot => Ok(self.clipboard_read(desk, id, call_id, crate::clipboard::Want::Snapshot).map(|v| (v, None))),
             Request::ClipboardText => Ok(self.clipboard_read(desk, id, call_id, crate::clipboard::Want::Text).map(|v| (v, None))),
+            // #EDE-315: the shell's clipboard manager, on any desk.
+            Request::ClipboardHistory { space } => {
+                let desk = self.clipboard_desk(space.as_ref())?;
+                if self.desk_locked(desk) {
+                    return Err(fail(ErrorCode::Forbidden, "the session is locked"));
+                }
+                Ok(self.clipboard_read(desk, id, call_id, crate::clipboard::Want::History).map(|v| (v, None)))
+            }
+            Request::ClipboardClear { space } => {
+                let desk = self.clipboard_desk(space.as_ref())?;
+                let serial = self.clipboard_set(desk, Vec::new(), false)?;
+                json(serde_json::to_value(ede_protocol::ClipboardSerial { serial }).unwrap())
+            }
             Request::Unlock => {
                 let conn = self.ipc.clients.iter().find(|c| c.id == id);
                 let token = conn.and_then(|c| c.token.clone()).ok_or_else(|| fail(ErrorCode::Unauthorized, "no token"))?;
@@ -1820,8 +1856,19 @@ impl Ede {
 
     /// #EDE-172 (P5'): what the `computer-use` principal never does (the
     /// app does none of it): `forbidden` before anything else is looked at.
+    /// #EDE-315: the desk a clipboard manager's op names: the person's, or
+    /// a live space's.
+    fn clipboard_desk(&self, space: Option<&ede_protocol::SpaceId>) -> Result<DeskId, Failure> {
+        match space {
+            None => Ok(DeskId::PERSON),
+            Some(space) => self.spaces.iter().find(|s| &s.id == space).map(|s| s.desk.id).ok_or_else(|| fail(ErrorCode::NotFound, "no such space")),
+        }
+    }
+
     fn ipc_computer_use(&self, request: &Request) -> Result<(), Failure> {
         let refused = match request {
+            // #EDE-315: every desk's clipboard is the person's manager's.
+            Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } => true,
             Request::Lock | Request::Logout | Request::Unlock | Request::SetOutput { .. } | Request::ReloadConfig | Request::LaunchToken => true,
             Request::Subscribe | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => true,
             // The person picks with their own hand, not the app.
