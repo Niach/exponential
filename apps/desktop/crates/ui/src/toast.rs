@@ -227,6 +227,7 @@ pub(crate) fn show_dismissible(toast: Toast, window: &mut Window, cx: &mut App) 
 /// Push onto the active (else primary) window — for callers without one.
 pub(crate) fn show_in_active_window(toast: Toast, cx: &mut App) {
     // #EDE-359: a failed write of a page the shell draws: the shell shows it.
+    #[cfg(target_os = "linux")]
     if crate::ede_docs::toast(&toast.title, toast.description.as_deref(), cx) {
         return;
     }

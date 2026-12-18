@@ -1006,6 +1006,7 @@ pub(crate) fn confirm(window: Option<&mut Window>, cx: &mut App, spec: AlertSpec
             ok(cx);
             true
         })),
+        #[cfg(target_os = "linux")]
         None => {
             let title = spec.question.clone().unwrap_or_else(|| spec.title.clone());
             let danger = spec.ok_variant == ButtonVariant::Danger;
@@ -1013,6 +1014,8 @@ pub(crate) fn confirm(window: Option<&mut Window>, cx: &mut App, spec: AlertSpec
                 log::warn!("[ui] a headless page's confirm found no page to ask on");
             }
         }
+        #[cfg(not(target_os = "linux"))]
+        None => log::warn!("[ui] a headless page's confirm found no page to ask on"),
     }
 }
 
