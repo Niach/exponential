@@ -1147,6 +1147,14 @@ impl Ede {
                 self.screen_permission_reread();
                 json(serde_json::to_value(self.screen_permission()).unwrap())
             }
+            // #EDE-327: the app's own question about its run. Until B's
+            // grants store is in, nothing holds a permission this way.
+            Request::ScreenRunHolds { .. } => {
+                if !matches!(principal, Principal::Root | Principal::ComputerUse) {
+                    return Err(fail(ErrorCode::Forbidden, "an app's own root connection only"));
+                }
+                json(serde_json::to_value(ede_protocol::RunHolds { allowed: false, reason: ede_protocol::HoldReason::NotAllowed }).unwrap())
+            }
             // Only a space grant has a space to make or to launch into.
             Request::CreateSpace { .. } | Request::Launch { .. } | Request::SpaceBusy | Request::SpaceAccessibility => Err(fail(ErrorCode::Forbidden, "a space grant only")),
             // #EDE-127: the polkit agent asks before it shows the person a prompt.

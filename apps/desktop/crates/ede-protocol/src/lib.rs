@@ -456,6 +456,12 @@ pub enum Request {
     /// Answers [`ScreenPermission`]. Only read: the withdraw is root's
     /// record, set through [`screen`]'s pkexec helper, never by a request.
     ScreenPermission {},
+    /// #EDE-327 (once per app, for its lifetime): whether the asking
+    /// connection's app (the identity the compositor examined, never what
+    /// it says) holds `permission` for run `session` of tree `root` now.
+    /// Answers [`RunHolds`]; never asks the person. `computerUse` needs a
+    /// registered run; the reads need `root` (none = refused).
+    ScreenRunHolds { session: SessionId, root: SessionId, permission: Permission },
     /// The caller's space, or every space for `system`: `Vec<SpaceInfo>`.
     ListSpaces,
     /// Starts `argv` inside the caller's space: [`Launched`]. The
@@ -682,6 +688,72 @@ pub struct ScreenPermission {
     /// the next login (#EDE-327 condition 2).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refused: Vec<ScreenRefused>,
+}
+
+/// #EDE-327: the screen permissions an app is asked for once, for its
+/// lifetime (`packages/ede/fixtures/screen-permissions.json` = their copy).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Permission {
+    /// See the screen and control it when an agent works on it.
+    ComputerUse,
+    /// Screen memory reads what was on the screen.
+    ScreenMemoryRead,
+    /// A voice conversation sees the screen.
+    VoiceScreenRead,
+}
+
+/// #EDE-327: the reserved session and root of an app's own capturer (it
+/// is no run): [`Request::ScreenRunHolds`] with `session` = `root` = this
+/// answers `taken_back` while ANY tree of the asking app identity is taken
+/// back for that permission (holds are kept by root in the grants service,
+/// so they outlive the app's connection and a restart).
+pub const CAPTURER: &str = "capturer";
+
+/// #EDE-327: the [`Request::ScreenRunHolds`] reply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunHolds {
+    pub allowed: bool,
+    pub reason: HoldReason,
+}
+
+/// Why [`RunHolds::allowed`] is what it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HoldReason {
+    Allowed,
+    /// The app does not hold it (never asked, or the person said no).
+    NotAllowed,
+    /// The person withdrew it in Settings.
+    Withdrawn,
+    /// The screen is locked.
+    Locked,
+    /// The run was set to work in its space only.
+    SpaceOnly,
+    /// The person pressed Stop: held until they allow again.
+    TakenBack,
+    /// No root, or not the root pinned for the session.
+    BadRoot,
+    /// The connection has not stated its space-only setting.
+    Unstated,
+}
+
+/// #EDE-327: event `permissions_changed` to an app's own connections (the
+/// identity's), before anything else is answered: `permission` was
+/// withdrawn or taken back (also the shell's, with an empty payload).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionsChanged {
+    pub permission: Permission,
+    pub state: PermissionState,
+}
+
+/// What [`PermissionsChanged`] says happened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionState {
+    Granted,
+    Withdrawn,
+    TakenBack,
 }
 
 /// One program refused as not recognised as Exponential (also the shell's
@@ -971,6 +1043,8 @@ impl Request {
             Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces => Some(Capability::System),
             // #EDE-327: the person's say, in the shell's Settings.
             Request::ScreenPermission { .. } => Some(Capability::System),
+            // #EDE-327: by the connection's examined app (the arm checks).
+            Request::ScreenRunHolds { .. } => None,
             // #EDE-172: whether a pid is in an agent space tells nothing of
             // the desk: any grant (the polkit agent's holds no capability).
             Request::SpaceOfProcess { .. } => None,
@@ -993,7 +1067,7 @@ impl Request {
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => false,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
             Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy | Request::SpaceAccessibility => false,
-            Request::ScreenPermission { .. } => false,
+            Request::ScreenPermission { .. } | Request::ScreenRunHolds { .. } => false,
         }
     }
 
@@ -1021,7 +1095,7 @@ impl Request {
             // #EDE-266: the person's hand on a space, never the space's own.
             Request::ControlSpace { .. } | Request::ParkSession { .. } => false,
             // #EDE-327: the person's screen permission, never a space's.
-            Request::ScreenPermission { .. } => false,
+            Request::ScreenPermission { .. } | Request::ScreenRunHolds { .. } => false,
         }
     }
 }
@@ -2136,6 +2210,12 @@ impl Client {
         self.call_as(Request::ScreenPermission {})
     }
 
+    /// [`Request::ScreenRunHolds`] (#EDE-327): whether this connection's
+    /// app holds `permission` for run `session` of tree `root` now.
+    pub fn screen_run_holds(&mut self, session: &SessionId, root: &SessionId, permission: Permission) -> Result<RunHolds, Error> {
+        self.call_as(Request::ScreenRunHolds { session: session.clone(), root: root.clone(), permission })
+    }
+
     pub fn spaces(&mut self) -> Result<Vec<SpaceInfo>, Error> {
         self.call_as(Request::ListSpaces)
     }
@@ -2470,6 +2550,10 @@ mod tests {
             (Request::ParkSession { session: Some(SessionId::new("run-1").unwrap()), parked: Some(true) }, serde_json::json!({"id": 1, "op": "park_session", "session": "run-1", "parked": true})),
             (Request::ParkSession { session: None, parked: None }, serde_json::json!({"id": 1, "op": "park_session"})),
             (Request::ScreenPermission {}, serde_json::json!({"id": 1, "op": "screen_permission"})),
+            (
+                Request::ScreenRunHolds { session: SessionId::new("run-1").unwrap(), root: SessionId::new("root-1").unwrap(), permission: Permission::ScreenMemoryRead },
+                serde_json::json!({"id": 1, "op": "screen_run_holds", "session": "run-1", "root": "root-1", "permission": "screenMemoryRead"}),
+            ),
             (Request::ListSpaces, serde_json::json!({"id": 1, "op": "list_spaces"})),
             (Request::Launch { argv: vec!["foot".into()], env: Default::default(), cwd: None }, serde_json::json!({"id": 1, "op": "launch", "argv": ["foot"]})),
             (
@@ -2803,6 +2887,7 @@ mod tests {
             (Request::ControlSpace { space: space(), control: SpaceControl::Paused, view: None }, false),
             (Request::ParkSession { session: None, parked: None }, false),
             (Request::ScreenPermission {}, false),
+            (Request::ScreenRunHolds { session: SessionId::new("run-1").unwrap(), root: SessionId::new("root-1").unwrap(), permission: Permission::ComputerUse }, false),
             (Request::ListSpaces, true),
             (Request::Launch { argv: vec!["foot".into()], env: Default::default(), cwd: None }, true),
             (Request::SpaceOfProcess { pid: 42 }, false),
@@ -2889,6 +2974,7 @@ mod tests {
             Request::ControlSpace { .. } => "control_space",
             Request::ParkSession { .. } => "park_session",
             Request::ScreenPermission { .. } => "screen_permission",
+            Request::ScreenRunHolds { .. } => "screen_run_holds",
             Request::ListSpaces => "list_spaces",
             Request::Launch { .. } => "launch",
             Request::SpaceOfProcess { .. } => "space_of_process",
@@ -3195,6 +3281,7 @@ mod tests {
             Request::ControlSpace { space: space(), control: SpaceControl::Agent, view: None },
             Request::ParkSession { session: None, parked: None },
             Request::ScreenPermission {},
+            Request::ScreenRunHolds { session: SessionId::new("run-1").unwrap(), root: SessionId::new("root-1").unwrap(), permission: Permission::VoiceScreenRead },
             Request::ListSpaces,
             Request::Launch { argv: vec![], env: Default::default(), cwd: None },
             Request::SpaceOfProcess { pid: 1 },

@@ -1733,3 +1733,15 @@ fn a_prompt_whose_asker_went_closes() {
     assert_eq!(said(&third, "hello"), "Unauthorized", "{:?}", third.lines);
     assert_eq!(drawn(), 2, "no third prompt");
 }
+
+/// #EDE-327: `Gate::holds` is the placeholder (a yes the person never
+/// gave) until B's grants store answers it: this fails the moment the store
+/// client is in, so the placeholder cannot outlive it unnoticed.
+#[test]
+fn holds_is_still_the_placeholder() {
+    assert!(!ede_compositor::consent::STORE_CLIENT, "the store client is in: replace this test with the store's, and the placeholder in Gate::holds");
+    let gate = ede_compositor::consent::Gate::default();
+    for permission in [ede_compositor::consent::Permission::ComputerUse, ede_compositor::consent::Permission::ScreenMemoryRead, ede_compositor::consent::Permission::VoiceScreenRead] {
+        assert!(!gate.holds(std::process::id(), 0, permission), "nothing examined holds nothing");
+    }
+}

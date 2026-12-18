@@ -58,6 +58,14 @@ use std::{
 };
 
 use ede_protocol::Capability;
+/// #EDE-327: the screen permissions, defined once in the protocol.
+pub use ede_protocol::Permission;
+
+/// #EDE-327: whether [`Gate::holds`] answers from the root grants store.
+/// False = its answer is the placeholder; B sets it with the store client,
+/// and `holds_is_still_the_placeholder` fails then, to be replaced by the
+/// store's tests.
+pub const STORE_CLIENT: bool = false;
 use serde::Deserialize;
 
 use crate::peer::{Installed, Peer};
@@ -902,6 +910,27 @@ impl Gate {
     pub fn stated(&mut self, pid: u32, start: u64, said: Result<(), String>) {
         self.runs_on.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
         self.runs_on.insert((pid, start), said);
+    }
+
+    /// #EDE-327: whether process `(pid, start)` holds `permission` now,
+    /// by the app identity the compositor examined (never what a
+    /// connection says or which principal it holds). Never asks.
+    ///
+    /// PLACEHOLDER ([`STORE_CLIENT`] false): computer use for the signed
+    /// app and the signed CLI daemon the person has not withdrawn, the
+    /// reads for none. That is a yes the person never gave (nothing is
+    /// pre-granted; M6: the app holds no grant on eDE), so it exists only
+    /// on branches held with B, and nothing that can land before B calls
+    /// it. B replaces it with the grants store's answer.
+    pub fn holds(&self, pid: u32, start: u64, permission: Permission) -> bool {
+        match permission {
+            Permission::ComputerUse => match self.examined.get(&(pid, start)) {
+                Some(Examined::SignedApp) => true,
+                Some(Examined::SignedDaemon(_)) => !self.cli_withdrawn,
+                _ => false,
+            },
+            Permission::ScreenMemoryRead | Permission::VoiceScreenRead => false,
+        }
     }
 
     /// What process `(pid, start)` was examined as.
