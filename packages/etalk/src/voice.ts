@@ -855,36 +855,44 @@ export const SPOKEN_MARK_REFUSED = fixture.spokenMark.refused
 export interface SpokenMarkSend {
   via: string | null
   over: `trpc` | `mcp`
+  /** What the request was signed with: `signIn` = the member's sign-in (no
+   *  API key presented); anything else is a key or the server. */
+  credential: string
   /** The send names a calling session. */
   callerSession: boolean
-  /** It comes through a space's key. */
-  space: boolean
 }
 
-/** #EXP-2888: what the server does with a send's spoken mark: only a
- *  person's own app sets it (a spoken turn sees the screen under a
- *  permission a typed one does not have). */
+/** #EXP-2888: what the server does with a send's spoken mark: only the
+ *  member's sign-in sets it (a spoken turn sees the screen under a
+ *  permission a typed one does not have, and an agent holds only keys). */
 export function spokenMarkStep(send: SpokenMarkSend): `stored` | `refused` | `none` {
   if (send.via === null) return `none`
   if (send.via !== VOICE_VIA) return `stored`
-  return send.over === `trpc` && !send.callerSession && !send.space ? `stored` : `refused`
+  return send.over === `trpc` && send.credential === `signIn` && !send.callerSession ? `stored` : `refused`
+}
+
+export interface SpokenPrompt {
+  via: string | null
+  /** The row's `author_kind` is `user` and its `author_session_id` NULL. */
+  person: boolean
 }
 
 export interface SpokenTurn {
-  /** The `via` of the member's own prompt that opened the turn. */
-  via: string | null
-  /** That row's author is a person and it names no author session. */
-  person: boolean
+  /** Every prompt of the member's own in the turn (opener and steers). */
+  prompts: SpokenPrompt[]
   /** Voice may read the screen. */
   voice: boolean
   computerUse: boolean
 }
 
 /** #EXP-2888 (voice.json THE TURN'S SCREEN): what a turn may do on the
- *  person's screen. `arc` can be forged over MCP, so it only restricts. */
+ *  person's screen: the strictest mark among its own prompts decides.
+ *  `arc` can be forged over MCP, so it only restricts. */
 export function spokenTurnScreen(turn: SpokenTurn): `none` | `sees` | `acts` {
-  if (turn.via === `arc`) return turn.voice && turn.computerUse ? `acts` : `none`
-  if (turn.via === VOICE_VIA && turn.person) return !turn.voice ? `none` : turn.computerUse ? `acts` : `sees`
+  if (turn.prompts.some((prompt) => prompt.via === `arc`)) return turn.voice && turn.computerUse ? `acts` : `none`
+  if (turn.prompts.some((prompt) => prompt.via === VOICE_VIA && prompt.person)) {
+    return !turn.voice ? `none` : turn.computerUse ? `acts` : `sees`
+  }
   return turn.computerUse ? `acts` : `none`
 }
 

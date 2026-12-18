@@ -1130,6 +1130,10 @@ export async function sendSession(args: {
    *  into ANOTHER session be that session's agent-authored input. Over tRPC
    *  the caller session merely stamps `author_session_id` on a person row. */
   viaMcp?: boolean
+  /** #EXP-2888: the request is signed with the member's sign-in, no API
+   *  key (the tRPC HTTP context's `signIn`): only then may it mark its
+   *  message as spoken. Unset = a key or the server. */
+  signIn?: boolean
   extras?: SendExtras
   /** NEW-57: a meeting transcript batch from the voice device (tRPC only,
    *  never on the MCP tool): its message expires after
@@ -1190,13 +1194,13 @@ async function sendSessionAs(
   }
   await assertCallerTreeTeam(input, caller, args.userId)
   if (args.meeting) await assertMeetingSend(args.userId, input, args.viaMcp === true)
-  // #EXP-2888 (etalk voice.json SPOKEN MARK): only a person's own app marks
-  // a message as spoken; an agent's or a space's send naming it is refused.
+  // #EXP-2888 (etalk voice.json SPOKEN MARK): only the member's sign-in
+  // marks a message as spoken; any key, a space and the server are refused.
   const spoken = spokenMarkStep({
     via: input.via ?? null,
     over: args.viaMcp ? `mcp` : `trpc`,
+    credential: deviceRestrictedUser() || currentSpace() ? `space` : args.signIn === true ? `signIn` : `key`,
     callerSession: Boolean(args.callerSessionId),
-    space: Boolean(deviceRestrictedUser() || currentSpace()),
   })
   if (spoken === `refused`) throw new TRPCError({ code: `BAD_REQUEST`, message: SPOKEN_MARK_REFUSED })
 

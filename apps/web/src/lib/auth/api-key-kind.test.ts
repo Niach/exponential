@@ -10,6 +10,7 @@ import {
   assertSignedIn,
   isApiKeySession,
   isApiKeyToken,
+  isSignInCredential,
   presentedApiKey,
   presentsTwoApiKeys,
 } from "@/lib/auth/api-key-kind"
@@ -179,6 +180,19 @@ describe(`#EXP-2864: a key is told from a sign-in`, () => {
     expect(await isApiKeySession(db, session(`other`, `expu_abc`))).toBe(true)
     expect(await isApiKeySession(db, session(`key-1`, `abc`))).toBe(true)
     expect(await isApiKeySession(db, session(`sess-1`, `abc`))).toBe(false)
+  })
+
+  it(`#EXP-2888: a sign-in credential is no key of any kind`, () => {
+    const of = (kind: string | null, headers: Record<string, string>) => isSignInCredential(kind, new Headers(headers))
+    expect(of(null, {})).toBe(true)
+    expect(of(null, { authorization: `Bearer sess_abc` })).toBe(true)
+    // An unscoped personal or agent key reaches tRPC with a session: never a sign-in.
+    expect(of(`personal`, { authorization: `Bearer expu_abc` })).toBe(false)
+    expect(of(`agent`, { "x-api-key": `expu_abc` })).toBe(false)
+    expect(of(`space`, { authorization: `Bearer expu_abc` })).toBe(false)
+    // A key whose row names no kind is still a key.
+    expect(of(null, { authorization: `Bearer expu_abc` })).toBe(false)
+    expect(of(null, { "x-api-key": `anything` })).toBe(false)
   })
 
   it(`presentedApiKey reads both headers, never a session token`, () => {

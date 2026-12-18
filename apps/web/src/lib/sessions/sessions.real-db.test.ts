@@ -592,7 +592,7 @@ describe.skipIf(!ready.ok)(`sessions.send — children, messages, continuation`,
     const count = async () =>
       (await db.select({ id: messages.id }).from(messages).where(eq(messages.sessionId, root.sessionId))).length
 
-    const said = await sendSession({ userId: w.owner, input: { sessionId: root.sessionId, text: `said`, via: `voice` } })
+    const said = await sendSession({ userId: w.owner, signIn: true, input: { sessionId: root.sessionId, text: `said`, via: `voice` } })
     expect(await via(said.messageId)).toBe(`voice`)
     const typed = await sendSession({ userId: w.owner, input: { sessionId: root.sessionId, text: `typed` } })
     expect(await via(typed.messageId)).toBeNull()
@@ -600,7 +600,7 @@ describe.skipIf(!ready.ok)(`sessions.send — children, messages, continuation`,
     const before = await count()
     const refused = { code: `BAD_REQUEST`, message: SPOKEN_MARK_REFUSED }
     // The session's own key over MCP, the member's MCP access without a
-    // session, and a tRPC send that names a calling session.
+    // session, and a sign-in send that names a calling session.
     await expect(
       sendSession({ userId: w.owner, viaMcp: true, callerSessionId: root.sessionId, input: { sessionId: root.sessionId, text: `forged`, via: `voice` } })
     ).rejects.toMatchObject(refused)
@@ -608,7 +608,15 @@ describe.skipIf(!ready.ok)(`sessions.send — children, messages, continuation`,
       sendSession({ userId: w.owner, viaMcp: true, input: { sessionId: root.sessionId, text: `forged`, via: `voice` } })
     ).rejects.toMatchObject(refused)
     await expect(
-      sendSession({ userId: w.owner, callerSessionId: root.sessionId, input: { sessionId: root.sessionId, text: `forged`, via: `voice` } })
+      sendSession({ userId: w.owner, signIn: true, callerSessionId: root.sessionId, input: { sessionId: root.sessionId, text: `forged`, via: `voice` } })
+    ).rejects.toMatchObject(refused)
+    // A key that reaches tRPC with no header (an unscoped personal or agent
+    // key), and the member's sign-in over MCP.
+    await expect(
+      sendSession({ userId: w.owner, input: { sessionId: root.sessionId, text: `forged`, via: `voice` } })
+    ).rejects.toMatchObject(refused)
+    await expect(
+      sendSession({ userId: w.owner, signIn: true, viaMcp: true, input: { sessionId: root.sessionId, text: `forged`, via: `voice` } })
     ).rejects.toMatchObject(refused)
     expect(await count()).toBe(before)
 

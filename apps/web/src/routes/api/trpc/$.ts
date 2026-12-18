@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router"
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch"
 import { router } from "@/lib/trpc"
 import { db } from "@/db/connection"
+import { isSignInCredential } from "@/lib/auth/api-key-kind"
 import { resolveMcpCredential } from "@/lib/auth/resolve-bearer"
 import { checkClientVersion } from "@/lib/client-version"
 import { teamsRouter } from "@/lib/trpc/teams"
@@ -137,7 +138,11 @@ const serve = ({ request }: { request: Request }) => {
         const space = session?.user && keyKind === `space` ? await loadSpaceGrant(db, session.user.id, keySpaceId) : null
         return space ? { db, request, session, space } : { db, request, session: null }
       }
-      return { db, request, session }
+      // #EXP-2888 (etalk voice.json SPOKEN MARK): the member's sign-in, no
+      // API key of any kind: the only credential that marks a message as
+      // spoken. Never widen it to a key: an agent holds keys.
+      const signIn = session?.user && isSignInCredential(keyKind, request.headers)
+      return signIn ? { db, request, session, signIn: true as const } : { db, request, session }
     },
   })
 }

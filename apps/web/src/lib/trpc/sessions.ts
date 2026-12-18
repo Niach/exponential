@@ -271,6 +271,8 @@ export const sessionsRouter = router({
         // so a person's text can never turn into "from session A".
         callerSessionId: ctx.request ? parseMcpSessionHeader(ctx.request) : null,
         viaMcp: ctx.viaMcp === true,
+        // #EXP-2888: only the member's sign-in marks a message as spoken.
+        signIn: ctx.signIn === true,
         // VAPP-229: an app's tool (the broker) = "via <app>".
         ...(ctx.viaAppId ? { viaAppId: ctx.viaAppId } : {}),
       })

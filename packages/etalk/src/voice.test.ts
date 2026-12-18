@@ -153,11 +153,11 @@ describe(`voice.json`, () => {
   }
   for (const c of fixture.spokenMark.cases) {
     it(`spokenMarkStep: ${c.name}`, () =>
-      expect(spokenMarkStep({ via: c.via, over: c.over as `trpc`, callerSession: c.callerSession, space: c.space })).toBe(c.step as `stored`))
+      expect(spokenMarkStep({ via: c.via, over: c.over as `trpc`, credential: c.credential, callerSession: c.callerSession })).toBe(c.step as `stored`))
   }
   for (const c of fixture.spokenMark.screenCases) {
     it(`spokenTurnScreen: ${c.name}`, () =>
-      expect(spokenTurnScreen({ via: c.via, person: c.person, voice: c.voice, computerUse: c.computerUse })).toBe(c.screen as `none`))
+      expect(spokenTurnScreen({ prompts: c.prompts, voice: c.voice, computerUse: c.computerUse })).toBe(c.screen as `none`))
   }
   for (const c of fixture.speechChunkCases) {
     it(`speechChunks: ${c.name}`, () => expect(speechChunks(c.text, c.streaming)).toEqual(c.chunks))

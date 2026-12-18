@@ -97,6 +97,13 @@ export function presentedApiKey(headers: Headers | null | undefined): string | n
   return headers.get(`x-api-key`)?.trim() || bearerApiKey(headers)
 }
 
+/** Pure, #EXP-2888 (etalk voice.json SPOKEN MARK): the request is signed with
+ * the member's SIGN-IN (a cookie or an app's bearer) and no API key of any
+ * kind. An agent holds keys, never this; do not widen it to a key. */
+export function isSignInCredential(keyKind: string | null | undefined, headers: Headers | null | undefined): boolean {
+  return !keyKind && presentedApiKey(headers) === null
+}
+
 /** Pure: does the request carry two different API keys? No route takes that. */
 export function presentsTwoApiKeys(headers: Headers | null | undefined): boolean {
   if (!headers) return false

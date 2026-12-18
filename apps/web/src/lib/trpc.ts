@@ -26,6 +26,9 @@ export type Context = {
   // #VAPP-186: the app whose MCP tool drives this call (the apps broker's
   // in-process run, lib/emcp/via-app.ts); writes attribute "via <app>".
   viaAppId?: string
+  // #EXP-2888: the request is signed with the member's sign-in (a cookie
+  // or an app's bearer; no API key presented). Set by the HTTP context only.
+  signIn?: true
   // FEED-76: the request carried a SCOPED personal `expu_` key — an MCP-only
   // credential, so `session` is null here; set by the HTTP context so the
   // 401 can say why instead of looking like a dead key.
