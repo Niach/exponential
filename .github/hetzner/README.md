@@ -236,7 +236,13 @@ To change it: edit `logs/`, then `python3 .github/hetzner/logs/render-coolify.py
 gives the compose for Coolify (it inlines `vector.yaml` and the `Caddyfile` as
 file `content:`; neither may contain a dollar sign), paste it into the service
 (or `PATCH /api/v1/services/<uuid>` with `docker_compose_raw`, base64) and
-restart. Locally: `docker compose up` in `logs/` with
+restart. Coolify 4.7.12 never updates an EXISTING file mount's content (the
+API calls it read-only; an inline `content:` for a known path is ignored), so
+a changed `vector.yaml` goes in under a NEW file name: on hetzner-1 since #422
+(2026-12-17) the bind is `./vector-422.yaml` → `/etc/vector/vector-422.yaml`
+and vector's `--config` points there (the old `vector.yaml` mount stays
+on the host, unread: never edit it); the next change takes another name.
+Check the host file's sha256 against master after every change. Locally: `docker compose up` in `logs/` with
 `SERVICE_PASSWORD_64_LOGSMCP` and `CF_TUNNEL_TOKEN` set (drop `exclude_from_hc`).
 Vector reads from its own start on (no backfill); a host's logs before that
 exist only in Docker's 3 × 10 MB files.

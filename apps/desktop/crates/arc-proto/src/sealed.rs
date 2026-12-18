@@ -180,6 +180,14 @@ pub enum Command {
     /// `agent.use {who}`: `exponential` | `claude` | `codex` answers from now
     /// on, also while its sign-in is missing. Answered with `agent.info`.
     AgentUse { who: String },
+    /// Amendments 23 (#ARC-67), phone → endpoint only: the user's apps on
+    /// this computer. `apps.get {}`, answered with `apps.info`.
+    AppsGet,
+    /// `apps.show {id, arc}`: the computer shows app `id` on the ARC with
+    /// ed25519 key `arc`. Answered with `apps.info`.
+    AppsShow { id: String, arc: [u8; 32] },
+    /// `apps.hide {id, arc}`: it stops. Answered with `apps.info`.
+    AppsHide { id: String, arc: [u8; 32] },
     /// Amendments 15 `display.tap {surface, frame, el}`: a tap on element
     /// `el` of the surface's input table; `frame` = the last one presented.
     /// Without one (amendments 17) the tap is checked against the current
@@ -198,6 +206,8 @@ pub const MAX_LISTEN_PACKETS: usize = 50;
 pub const MAX_LISTEN_PACKET: usize = 400;
 /// The most options in one `agent.info`.
 pub const MAX_AGENT_OPTIONS: usize = 8;
+/// The most apps in one `apps.info`.
+pub const MAX_APPS: usize = 32;
 /// The most voices a `voices` list carries.
 pub const MAX_VOICES: usize = 16;
 /// The cap on a voice's name and a wizard line (bytes).
@@ -214,6 +224,20 @@ pub struct AgentOption {
     pub who: String,
     pub state: String,
     pub code: Option<String>,
+}
+
+/// One of `apps.info`'s apps: `{id, name, about?, team, state, arc?}`.
+/// `about` = one line on what it does, from the app. `state` =
+/// `available` | `showing`; `arc` = the ed25519 key of the ARC it shows on,
+/// only while `showing`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppItem {
+    pub id: String,
+    pub name: String,
+    pub about: Option<String>,
+    pub team: String,
+    pub state: String,
+    pub arc: Option<[u8; 32]>,
 }
 
 /// One row of `voices`: `{id, name, lang}` (`lang` = the language the
@@ -373,6 +397,11 @@ pub enum Event {
         progress: Option<u8>,
         options: Vec<AgentOption>,
     },
+    /// Amendments 23 (#ARC-67), endpoint → phone only: `apps.info
+    /// {signedIn, apps[]}`, at once for `apps.*` and again when something
+    /// changes. `signedIn: false` = the computer has no Exponential sign-in;
+    /// `apps` is empty then. At most [`MAX_APPS`].
+    AppsInfo { signed_in: bool, apps: Vec<AppItem> },
     /// Amendments 15 `display.ack {surface, frame, el, ok}`: the answer to
     /// `display.tap` with its fields; `ok: false` = dropped as stale.
     DisplayAck {
@@ -457,6 +486,9 @@ impl Command {
             Command::ListenCancel { .. } => "listen.cancel",
             Command::AgentGet => "agent.get",
             Command::AgentUse { .. } => "agent.use",
+            Command::AppsGet => "apps.get",
+            Command::AppsShow { .. } => "apps.show",
+            Command::AppsHide { .. } => "apps.hide",
             Command::DisplayTap { .. } => "display.tap",
             Command::DisplayClose { .. } => "display.close",
             Command::Unknown(t) => t,
@@ -494,7 +526,11 @@ impl Command {
                 m.push(entry("voice", checked(voice)?));
                 m.push(entry("name", capped(name, MAX_VOICE_NAME)?));
             }
-            Command::ListenCheck | Command::AgentGet => {}
+            Command::ListenCheck | Command::AgentGet | Command::AppsGet => {}
+            Command::AppsShow { id, arc } | Command::AppsHide { id, arc } => {
+                m.push(entry("id", checked(id)?));
+                m.push(entry("arc", Value::Bytes(arc.to_vec())));
+            }
             Command::AgentUse { who } => m.push(entry("who", checked(who)?)),
             Command::ListenStart { listen, lang } => {
                 m.push(entry("listen", uint(*listen as u64)));
@@ -607,6 +643,15 @@ impl Command {
             "agent.use" => Command::AgentUse {
                 who: cbor::req_text(m, "who", W)?,
             },
+            "apps.get" => Command::AppsGet,
+            t @ ("apps.show" | "apps.hide") => {
+                let id = cbor::req_text(m, "id", W)?;
+                let arc = cbor::key32(cbor::get(m, "arc").ok_or(Error::Malformed(W))?, W)?;
+                match t {
+                    "apps.show" => Command::AppsShow { id, arc },
+                    _ => Command::AppsHide { id, arc },
+                }
+            }
             "display.tap" => Command::DisplayTap {
                 surface: u32_field(m, "surface", W)?,
                 // Only a missing one is none; a bad one is an error.
@@ -648,6 +693,7 @@ impl Event {
             Event::ListenText { .. } => "listen.text",
             Event::ListenError { .. } => "listen.error",
             Event::AgentInfo { .. } => "agent.info",
+            Event::AppsInfo { .. } => "apps.info",
             Event::DisplayAck { .. } => "display.ack",
             Event::Unknown(t) => t,
         }
@@ -810,6 +856,31 @@ impl Event {
                     m.push(entry("progress", uint(u64::from((*progress).min(100)))));
                 }
                 m.push(entry("options", Value::Array(options)));
+            }
+            Event::AppsInfo { signed_in, apps } => {
+                if apps.len() > MAX_APPS {
+                    return Err(Error::TooLarge(apps.len()));
+                }
+                let apps = apps
+                    .iter()
+                    .map(|a| {
+                        let mut m = vec![
+                            entry("id", checked(&a.id)?),
+                            entry("name", checked(&a.name)?),
+                            entry("team", checked(&a.team)?),
+                            entry("state", checked(&a.state)?),
+                        ];
+                        if let Some(about) = &a.about {
+                            m.push(entry("about", checked(about)?));
+                        }
+                        if let Some(arc) = &a.arc {
+                            m.push(entry("arc", Value::Bytes(arc.to_vec())));
+                        }
+                        Ok(Value::Map(m))
+                    })
+                    .collect::<Result<_>>()?;
+                m.push(entry("signedIn", Value::Bool(*signed_in)));
+                m.push(entry("apps", Value::Array(apps)));
             }
             Event::DisplayAck { surface, frame, el, ok } => {
                 m.push(entry("surface", uint(*surface as u64)));
@@ -986,6 +1057,33 @@ impl Event {
                     voice: cbor::req_text(m, "voice", W)?,
                     progress: cbor::opt_uint(m, "progress", W)?.map(|p| p.min(100) as u8),
                     options,
+                }
+            }
+            "apps.info" => {
+                let apps = match cbor::get(m, "apps") {
+                    Some(Value::Array(a)) if a.len() <= MAX_APPS => a
+                        .iter()
+                        .map(|a| {
+                            let am = cbor::map(a, W)?;
+                            Ok(AppItem {
+                                id: cbor::req_text(am, "id", W)?,
+                                name: cbor::req_text(am, "name", W)?,
+                                about: cbor::opt_text(am, "about", W)?,
+                                team: cbor::req_text(am, "team", W)?,
+                                state: cbor::req_text(am, "state", W)?,
+                                arc: match cbor::get(am, "arc") {
+                                    None | Some(Value::Null) => None,
+                                    Some(v) => Some(cbor::key32(v, W)?),
+                                },
+                            })
+                        })
+                        .collect::<Result<_>>()?,
+                    Some(Value::Array(a)) => return Err(Error::TooLarge(a.len())),
+                    _ => return Err(Error::Malformed(W)),
+                };
+                Event::AppsInfo {
+                    signed_in: cbor::req_bool(m, "signedIn", W)?,
+                    apps,
                 }
             }
             "display.ack" => Event::DisplayAck {
