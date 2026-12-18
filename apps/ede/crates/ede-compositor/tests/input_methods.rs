@@ -307,6 +307,45 @@ fn an_input_methods_key_reaches_the_window_and_its_release_reaches_the_input_met
     assert_eq!(d.keys(), (vec![KEY_A], vec![KEY_A]), "the window got the key once");
 }
 
+/// #EDE-322 (read): a typed prompt that waits for an output (its monitor
+/// unplugged) is still protected: an input method's keyboard grab taken
+/// then hears none of the person's keys.
+#[test]
+fn an_input_method_hears_no_key_of_a_prompt_waiting_for_an_output() {
+    use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1::Layer, zwlr_layer_surface_v1::KeyboardInteractivity};
+    let mut d = desk();
+    let mut sealed = Session::connect(d.h.connect());
+    sealed.keyboard();
+    let pid = std::process::id();
+    d.h.with(move |ede| ede.sealed_stand_in = Some(pid));
+    let layer = sealed.keyboard_layer("polkit", Layer::Overlay, (200, 100), KeyboardInteractivity::Exclusive);
+    d.h.with(|ede| ede.sealed_stand_in = None);
+    sealed.draw_layer(&layer, BLUE);
+    wait_for(&mut sealed, |s| s.state.keyboard_focus.as_ref() == Some(&layer.surface));
+    d.h.with_backend(|ede, backend| backend.remove_output(ede, 0));
+    assert!(d.h.with(|ede| ede.keyboard_focus_protected(ede_compositor::desk::DeskId::PERSON)), "the waiting prompt is not protected");
+
+    let conn = Connection::from_socket(d.h.connect_input_method()).unwrap();
+    let mut queue = conn.new_event_queue();
+    let qh = queue.handle();
+    conn.display().get_registry(&qh, ());
+    let mut ime = Ime::default();
+    queue.roundtrip(&mut ime).unwrap();
+    let seat = ime.seat.clone().expect("the person's seat");
+    let input_method = ime.input_methods.as_ref().expect("the input-method manager").get_input_method(&seat, &qh, ());
+    let _grab = input_method.grab_keyboard(&qh, ());
+    queue.roundtrip(&mut ime).unwrap();
+    for state in [KeyState::Pressed, KeyState::Released] {
+        d.h.with(move |ede| ede.keyboard_key((KEY_A + 8).into(), state, 0));
+    }
+    for _ in 0..10 {
+        std::thread::sleep(Duration::from_millis(20));
+        queue.roundtrip(&mut ime).unwrap();
+    }
+    assert!(ime.keys.is_empty(), "the input method heard the prompt's keys: {:?}", ime.keys);
+    assert!(d.app.state.keys.is_empty(), "the window got the prompt's keys");
+}
+
 /// The role: connect, say which managers it sees, type an `a` with the
 /// virtual keyboard when it got one, then wait for stdin to close.
 #[test]

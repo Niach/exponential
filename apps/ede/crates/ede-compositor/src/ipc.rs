@@ -98,6 +98,9 @@ pub(crate) enum ConsentEvent {
     Hashed { key: crate::consent::HashKey, hash: Result<[u8; 32], String> },
     /// The person's answer to the question `key`.
     Answered { key: Key, allowed: bool },
+    /// The compositor ended the prompt for `key`, the person said nothing
+    /// ([`ede_protocol::prompt::ended`]): refused, nothing remembered.
+    Ended { key: Key, why: String },
     /// Process `(pid, start)` checked against its signed binaries list
     /// ([`crate::signed::check`]) off the loop: the hellos waiting for it go
     /// on with its executable's `hash`.
@@ -316,6 +319,45 @@ impl Ipc {
         }
     }
 
+    /// #EXP-2804: `token` was minted or opened by the computer-use
+    /// principal (itself, or a grant opened on one).
+    pub(crate) fn cu_minted(&self, token: &Token) -> bool {
+        let mut at = token.clone();
+        loop {
+            if self.cu_grants.contains(&at) {
+                return true;
+            }
+            match self.bound.get(&at) {
+                Some(b) => at = b.parent.clone(),
+                None => return false,
+            }
+        }
+    }
+
+    /// #EXP-2804: ends session `session`'s per-run grants the computer-use
+    /// principal made (every one but its space grant), with what was
+    /// opened on them: how many.
+    pub(crate) fn end_run_grants_of(&mut self, session: &SessionId) -> usize {
+        let roots: Vec<Token> = self.grants.iter().filter(|g| &g.session_id == session && !g.capabilities.contains(&Capability::Space) && self.cu_minted(&g.token)).map(|g| g.token.clone()).collect();
+        for root in &roots {
+            let lineage = self.lineage(root);
+            self.end_grants(&lineage);
+        }
+        roots.len()
+    }
+
+    /// The process at the other end of connection `id`, when it has one.
+    pub(crate) fn conn_pid(&self, id: u64) -> Option<u32> {
+        let conn = self.clients.iter().find(|c| c.id == id)?;
+        smithay::reexports::rustix::net::sockopt::socket_peercred(&conn.writer).ok().map(|c| c.pid.as_raw_nonzero().get() as u32)
+    }
+
+    /// The session of the grant connection `id` holds.
+    pub(crate) fn conn_session(&self, id: u64) -> Option<SessionId> {
+        let token = self.clients.iter().find(|c| c.id == id)?.token.clone()?;
+        self.grant(&token).map(|g| g.session_id.clone())
+    }
+
     pub(crate) fn next_event_id(&mut self) -> u64 {
         self.next_event += 1;
         self.next_event
@@ -386,6 +428,11 @@ impl Ede {
     pub fn ipc_insert(&mut self, stream: UnixStream) {
         let peer = crate::peer::Peer::of_socket(std::os::fd::AsFd::as_fd(&stream));
         if let Some(id) = self.ipc_insert_holding(stream, None) {
+            // A headless test's connection from its `shell_stand_in`
+            // process while it is set: the shell's ([`Ede::ipc_is_shell`]).
+            if self.shell_stand_in.is_some() && peer.as_ref().map(|p| p.pid) == self.shell_stand_in {
+                self.ipc.shell_conns.insert(id);
+            }
             if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
                 c.peer = peer;
             }
@@ -415,9 +462,33 @@ impl Ede {
     /// supervisor), or one opened on that channel's own grant (the shell
     /// the supervisor runs). Known by connection, never by a session name:
     /// a consented `exponential-ctl` or a `control.toml` binary holds the
-    /// root grant too, and is not the person's shell.
+    /// root grant too, and is not the person's shell. (A headless test's
+    /// connection made while its `shell_stand_in` is set counts too.)
     pub(crate) fn ipc_is_shell(&self, id: u64) -> bool {
-        self.ipc.shell_conns.contains(&id) || self.helpers.running.iter().any(|r| r.spec.name == crate::helpers::SHELL && r.spec.channel == Some(crate::helpers::Channel::Root) && r.child.is_some() && r.conn == Some(id))
+        self.ipc.shell_conns.contains(&id) || self.helpers.running.iter().any(|r| r.spec.name == crate::peer::SHELL && r.spec.channel == Some(crate::helpers::Channel::Root) && r.child.is_some() && r.conn == Some(id))
+    }
+
+    /// Tests: the newest connection speaks as the computer-use principal
+    /// (the app the person allowed), as the consent gate's yes makes it.
+    #[doc(hidden)]
+    pub fn newest_conn_as_computer_use(&mut self) {
+        if let Some(c) = self.ipc.clients.iter_mut().max_by_key(|c| c.id) {
+            c.principal = Principal::ComputerUse;
+        }
+    }
+
+    /// #EDE-322 (PR C, review): `kind` with `data` to the shell's own
+    /// subscribed connections alone ([`Ede::ipc_is_shell`]).
+    pub fn emit_to_shell(&mut self, kind: &str, data: serde_json::Value) {
+        let ids: Vec<u64> = self.ipc.clients.iter().filter(|c| c.subscribed && !c.dead).map(|c| c.id).filter(|id| self.ipc_is_shell(*id)).collect();
+        if ids.is_empty() {
+            return;
+        }
+        let envelope = Envelope::new(&format!("ev-{}", self.ipc.next_event_id()), kind, now_ms(), EVENT_SOURCE, None, data);
+        let message = Message::Event { event: envelope };
+        for id in ids {
+            self.ipc_send(id, &message, None);
+        }
     }
 
     /// #EDE-172 (`--control-fd`, a test's channel): a connection holding
@@ -468,6 +539,7 @@ impl Ede {
         let held = self.ipc.clients.iter().find(|c| c.id == id && c.channel).and_then(|c| c.token.clone());
         self.ipc.clients.retain(|c| c.id != id);
         self.ipc.shell_conns.remove(&id);
+        self.screen_run_conn_dropped(id);
         // #EDE-172: a bound grant lives on its connections; with the last
         // one it ends, and what was opened on it with it.
         if let Some(token) = held.filter(|t| self.ipc.is_bound(t)) {
@@ -639,21 +711,53 @@ impl Ede {
 
     /// Sends an event to every subscribed connection whose grant is still
     /// valid.
+    /// #EXP-2804: a computer-use grant without its run's yes hears only
+    /// events of its own session's spaces.
+    fn screen_run_hears(&self, grant: &Grant, data: &serde_json::Value) -> bool {
+        if !self.ipc.cu_minted(&grant.token) || self.screen_run_allows(&grant.session_id, grant.run_id.as_ref()) {
+            return true;
+        }
+        data.get("space").and_then(serde_json::Value::as_str).is_some_and(|space| self.spaces.iter().any(|s| s.id.as_str() == space && s.owner == grant.session_id))
+    }
+
     pub fn emit(&mut self, kind: &str, data: serde_json::Value) {
         if !self.ipc.clients.iter().any(|c| c.subscribed) {
             return;
         }
-        let envelope = Envelope::new(&format!("ev-{}", self.ipc.next_event_id()), kind, now_ms(), EVENT_SOURCE, None, data);
-        let message = Message::Event { event: envelope };
         let now = now_ms();
         let ids: Vec<u64> = self
             .ipc
             .clients
             .iter()
             .filter(|c| c.subscribed && !c.dead)
-            .filter(|c| c.token.as_ref().and_then(|t| self.ipc.grant(t)).is_some_and(|g| g.expires_at.is_none_or(|e| now < e)))
+            .filter(|c| c.token.as_ref().and_then(|t| self.ipc.grant(t)).is_some_and(|g| g.expires_at.is_none_or(|e| now < e) && self.screen_run_hears(g, &data)))
             .map(|c| c.id)
             .collect();
+        let envelope = Envelope::new(&format!("ev-{}", self.ipc.next_event_id()), kind, now_ms(), EVENT_SOURCE, None, data);
+        let message = Message::Event { event: envelope };
+        for id in ids {
+            self.ipc_send(id, &message, None);
+        }
+    }
+
+    /// #EDE-315: [`Ede::emit`] to the subscribers that hold `system` as
+    /// root (the shell): never computer use, a space's connection or a
+    /// narrower grant. The clipboard manager's `clipboard.changed`.
+    pub fn emit_system(&mut self, kind: &str, data: serde_json::Value) {
+        let now = now_ms();
+        let ids: Vec<u64> = self
+            .ipc
+            .clients
+            .iter()
+            .filter(|c| c.subscribed && !c.dead && c.principal == Principal::Root && !matches!(c.scope, Some(Scope::Space(_))))
+            .filter(|c| c.token.as_ref().and_then(|t| self.ipc.grant(t)).is_some_and(|g| g.admits(Capability::System, now)))
+            .map(|c| c.id)
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        let envelope = Envelope::new(&format!("ev-{}", self.ipc.next_event_id()), kind, now, EVENT_SOURCE, None, data);
+        let message = Message::Event { event: envelope };
         for id in ids {
             self.ipc_send(id, &message, None);
         }
@@ -736,10 +840,41 @@ impl Ede {
             }
             (self.desk_of_conn(id), request)
         };
+        // #EXP-2804 (review 3a): on the person's desk, computer use's
+        // control (input, the hold, the clipboard, focus and the window
+        // ops) exists only through a per-run grant of a session the person
+        // allowed; its own root connection controls nothing there.
+        if desk == crate::desk::DeskId::PERSON && controls_the_desk(&request) {
+            if principal == Principal::ComputerUse {
+                return Err(fail(ErrorCode::Forbidden, "computer use controls the person's desk only through a run the person allowed (confirm_screen_run)"));
+            }
+            if self.ipc.cu_minted(&grant.token) {
+                if !self.screen_run_allows(&grant.session_id, grant.run_id.as_ref()) {
+                    return Err(fail(ErrorCode::Forbidden, "the person has not allowed this run to use their screen (confirm_screen_run)"));
+                }
+                if matches!(request, Request::Input { .. } | Request::HoldInput) {
+                    self.screen_run_used(&grant.session_id, grant.run_id.as_ref());
+                }
+            }
+        }
         let json = |v: serde_json::Value| Ok(Some((v, None)));
         match request {
             Request::Hello { .. } => unreachable!(),
-            Request::ListWindows => json(serde_json::to_value(self.window_infos()).unwrap()),
+            Request::ListWindows => {
+                let mut windows = self.window_infos();
+                // #EXP-2804: a title is content (the document, the mail's
+                // subject): computer use reads the person's only for a run
+                // they allowed (a space's own list keeps its titles).
+                // The principal's own root connection keeps them: screen
+                // memory's excluded apps are told by their app ids.
+                if self.ipc.cu_minted(&grant.token) && !self.screen_run_allows(&grant.session_id, grant.run_id.as_ref()) {
+                    for w in windows.iter_mut() {
+                        w.title = None;
+                        w.app_id = None;
+                    }
+                }
+                json(serde_json::to_value(windows).unwrap())
+            }
             Request::ListOutputs => json(serde_json::to_value(self.output_infos()).unwrap()),
             Request::Subscribe => {
                 if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
@@ -827,7 +962,20 @@ impl Ede {
                 }
                 json(serde_json::Value::Null)
             }
+            // #EXP-2804: a computer-use grant sees the person's screen only
+            // for a run they allowed; the principal's own root connection
+            // (the app's screen memory) is not one.
+            Request::Capture { ref target, .. }
+                if matches!(target, CaptureTarget::Output { .. } | CaptureTarget::Window { .. })
+                    && self.ipc.cu_minted(&grant.token)
+                    && !self.screen_run_allows(&grant.session_id, grant.run_id.as_ref()) =>
+            {
+                Err(fail(ErrorCode::Forbidden, "the person has not allowed this run to see their screen (confirm_screen_run)"))
+            }
             Request::Capture { target, since } => {
+                if self.ipc.cu_minted(&grant.token) {
+                    self.screen_run_used(&grant.session_id, grant.run_id.as_ref());
+                }
                 // An output's pixels change only with a presented frame; a
                 // window capture is always drawn (a parked window's commits
                 // are never presented, #EDE-100).
@@ -871,7 +1019,7 @@ impl Ede {
             Request::PickRegion { mode } => {
                 // The person's own hand: never an agent's grant (a run's),
                 // computer use ([`Ede::ipc_computer_use`]) or a space.
-                if grant.run_id.is_some() || desk != DeskId::PERSON {
+                if grant.run_id.is_some() || self.ipc.cu_minted(&grant.token) || desk != DeskId::PERSON {
                     return Err(fail(ErrorCode::Forbidden, "only the person picks a part of their screen"));
                 }
                 self.pick_region_start(id, call_id, mode)?;
@@ -896,6 +1044,14 @@ impl Ede {
                 json(serde_json::Value::Null)
             }
             Request::ReloadConfig => {
+                // #EDE-322 (read): nor through the config file (the output
+                // settings it holds). Read 3: the refused reload is kept and
+                // runs once no press prompt is open
+                // ([`Ede::reload_when_answered`]).
+                if self.sealed_prompt_kind() == Some(crate::virtual_input::Prompt::Press) {
+                    self.prompts.reload_pending = true;
+                    return Err(fail(ErrorCode::Conflict, "a sealed prompt is open: the config is reloaded once it ends"));
+                }
                 self.reload_config().map_err(|e| fail(ErrorCode::Invalid, &e))?;
                 json(serde_json::Value::Null)
             }
@@ -924,6 +1080,11 @@ impl Ede {
                     Some(t) => Some(crate::config::parse_transform(&t).ok_or_else(|| fail(ErrorCode::Invalid, &format!("transform is one of {}", crate::config::TRANSFORM_NAMES.join(", "))))?),
                     None => None,
                 };
+                // #EDE-322 (read): no program moves the outputs under a press
+                // prompt (the person's config and a hotplug still do).
+                if self.sealed_prompt_kind() == Some(crate::virtual_input::Prompt::Press) {
+                    return Err(fail(ErrorCode::Conflict, "a sealed prompt is open: the outputs change once it is answered"));
+                }
                 self.set_output(&name, &crate::outputs::OutputChange { mode, scale, position, transform, primary }).map_err(|e| fail(ErrorCode::Invalid, &e))?;
                 json(serde_json::Value::Null)
             }
@@ -946,6 +1107,19 @@ impl Ede {
             Request::ClipboardText if self.clipboard_secret(desk) => Err(fail(ErrorCode::Forbidden, "the clipboard holds a secret the person copied")),
             Request::ClipboardSnapshot => Ok(self.clipboard_read(desk, id, call_id, crate::clipboard::Want::Snapshot).map(|v| (v, None))),
             Request::ClipboardText => Ok(self.clipboard_read(desk, id, call_id, crate::clipboard::Want::Text).map(|v| (v, None))),
+            // #EDE-315: the shell's clipboard manager, on any desk.
+            Request::ClipboardHistory { space } => {
+                let desk = self.clipboard_desk(space.as_ref())?;
+                if self.desk_locked(desk) {
+                    return Err(fail(ErrorCode::Forbidden, "the session is locked"));
+                }
+                Ok(self.clipboard_read(desk, id, call_id, crate::clipboard::Want::History).map(|v| (v, None)))
+            }
+            Request::ClipboardClear { space } => {
+                let desk = self.clipboard_desk(space.as_ref())?;
+                let serial = self.clipboard_set(desk, Vec::new(), false)?;
+                json(serde_json::to_value(ede_protocol::ClipboardSerial { serial }).unwrap())
+            }
             Request::Unlock => {
                 let conn = self.ipc.clients.iter().find(|c| c.id == id);
                 let token = conn.and_then(|c| c.token.clone()).ok_or_else(|| fail(ErrorCode::Unauthorized, "no token"))?;
@@ -956,6 +1130,7 @@ impl Ede {
             }
             Request::Logout => {
                 tracing::info!("logout requested over ede-protocol");
+                self.screen_run_end_all("logout", Some("unavailable"));
                 self.loop_signal.stop();
                 json(serde_json::Value::Null)
             }
@@ -977,6 +1152,10 @@ impl Ede {
                 }
                 if !principal.may_mint(&capabilities) {
                     return Err(fail(ErrorCode::Forbidden, "computer use mints {capture, input:person, ui} or [space], nothing wider"));
+                }
+                // #EXP-2804: the person's hands only for a run they allowed.
+                if principal == Principal::ComputerUse && capabilities.contains(&Capability::InputPerson) && !self.screen_run_allows(&session_id, run_id.as_ref()) {
+                    return Err(fail(ErrorCode::Forbidden, "the person has not allowed this run to use their screen (confirm_screen_run)"));
                 }
                 let minted = Grant { token: new_token(), session_id, run_id, capabilities, expires_at };
                 if principal == Principal::ComputerUse {
@@ -1050,6 +1229,10 @@ impl Ede {
             // #EDE-272: the tray's Stop and Allow computer use again; computer
             // use reads its own lineage's only.
             Request::ParkSession { session, parked } => {
+                // #EXP-2804: the tray's Stop ends the run's use of the screen.
+                if let (Some(s), Some(true)) = (session.as_ref(), parked) {
+                    self.screen_run_taken_back(s, "the tray's Stop");
+                }
                 let mut list = self.space_park(session, parked);
                 if principal == Principal::ComputerUse {
                     list.retain(|s| self.ipc.cu_sessions.contains(s));
@@ -1065,6 +1248,13 @@ impl Ede {
             Request::OpenChannel { session_id, capabilities, expires_at } => {
                 if principal == Principal::ComputerUse && (session_id.is_none() || capabilities.contains(&Capability::Space) || !principal.may_mint(&capabilities)) {
                     return Err(fail(ErrorCode::Forbidden, "computer use opens children of {capture, input:person, ui}, never root's own"));
+                }
+                // #EXP-2804: a computer-use lineage's channel holds the
+                // person's hands only for a run they allowed.
+                if let Some(s) = session_id.as_ref().filter(|_| capabilities.contains(&Capability::InputPerson) && (principal == Principal::ComputerUse || self.ipc.cu_minted(&grant.token))) {
+                    if !self.screen_run_allows(s, grant.run_id.as_ref()) {
+                        return Err(fail(ErrorCode::Forbidden, "the person has not allowed this run to use their screen (confirm_screen_run)"));
+                    }
                 }
                 let opened = self.ipc_open_channel(&grant, session_id, capabilities, expires_at, now)?;
                 if principal == Principal::ComputerUse {
@@ -1091,6 +1281,11 @@ impl Ede {
             Request::OpenServices { capabilities } => {
                 if let Some(missing) = capabilities.iter().find(|c| !grant.admits(**c, now)) {
                     return Err(fail(ErrorCode::Forbidden, &format!("the grant does not hold {}", missing.as_str())));
+                }
+                // #EXP-2804: media and sound act on the person's machine
+                // with `ui` alone: a computer-use run's with the yes only.
+                if self.ipc.cu_minted(&grant.token) && !self.screen_run_allows(&grant.session_id, grant.run_id.as_ref()) {
+                    return Err(fail(ErrorCode::Forbidden, "the person has not allowed this run to use their screen (confirm_screen_run)"));
                 }
                 let person = self.ipc_is_shell(id);
                 let fd = self.services_open(&grant.session_id, capabilities, person)?;
@@ -1141,6 +1336,36 @@ impl Ede {
                 json(serde_json::json!({ "prompt": prompt, "controllable": self.virtual_input.controllable() }))
             }
             Request::SecretFillTarget { space } => json(self.secret_fill_target(id, space)?),
+            // #EDE-322 (PR C): a sealed prompt asks, on its own channel,
+            // whether the person's Ctrl+Alt+Delete armed it.
+            Request::SealedArmed => json(serde_json::json!({ "armed": self.sealed_armed(id)? })),
+            // #EXP-2804: the root grant's holders (the app the person
+            // allowed, the shell) ask for a run of theirs.
+            Request::ConfirmScreenRun { session, run, summary, continues } => {
+                if grant.session_id.as_str() != ROOT_SESSION {
+                    return Err(fail(ErrorCode::Forbidden, "only the root grant's holders ask the person for a run's use of the screen"));
+                }
+                Ok(self.confirm_screen_run(id, call_id, session, run, summary, continues)?.map(|v| (v, None)))
+            }
+            Request::EndScreenRun { session, run, keep } => {
+                if grant.session_id.as_str() != ROOT_SESSION {
+                    return Err(fail(ErrorCode::Forbidden, "only the root grant's holders end a run's use of the screen"));
+                }
+                match run.filter(|_| keep) {
+                    Some(run) => self.park_screen_run(&session, &run),
+                    None => self.end_screen_run(&session, "end_screen_run"),
+                }
+                json(serde_json::Value::Null)
+            }
+            // #EDE-322 (PR C): the shell's menu starts a root-owned desktop
+            // entry on a connection the compositor makes.
+            Request::LaunchEntry { entry, token } => {
+                // Review C3: the shell the compositor started, by connection.
+                if principal != Principal::Root || !self.ipc_is_shell(id) {
+                    return Err(fail(ErrorCode::Forbidden, "only the shell the compositor started starts a desktop entry"));
+                }
+                json(serde_json::json!({ "pid": self.launch_entry(&entry, token.as_deref())? }))
+            }
             // #EDE-172 (P4): the shell's supervisor, for each shell it starts.
             // #EDE-316: a helper proves the compositor started it. #EDE-322
             // (review K3): the lock client too, on its channel or (its grant
@@ -1240,8 +1465,19 @@ impl Ede {
 
     /// #EDE-172 (P5'): what the `computer-use` principal never does (the
     /// app does none of it): `forbidden` before anything else is looked at.
+    /// #EDE-315: the desk a clipboard manager's op names: the person's, or
+    /// a live space's.
+    fn clipboard_desk(&self, space: Option<&ede_protocol::SpaceId>) -> Result<DeskId, Failure> {
+        match space {
+            None => Ok(DeskId::PERSON),
+            Some(space) => self.spaces.iter().find(|s| &s.id == space).map(|s| s.desk.id).ok_or_else(|| fail(ErrorCode::NotFound, "no such space")),
+        }
+    }
+
     fn ipc_computer_use(&self, request: &Request) -> Result<(), Failure> {
         let refused = match request {
+            // #EDE-315: every desk's clipboard is the person's manager's.
+            Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } => true,
             Request::Lock | Request::Logout | Request::Unlock | Request::SetOutput { .. } | Request::ReloadConfig | Request::LaunchToken => true,
             Request::Subscribe | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => true,
             // The person picks with their own hand, not the app.
@@ -1251,7 +1487,7 @@ impl Ede {
             // #EDE-316: the secrets service's and its prompt's alone.
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => true,
             // #EDE-322: the shell's and the portal's.
-            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => true,
+            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => true,
             // #EDE-266: who drives a space is the person's say, in the shell's tray.
             Request::ControlSpace { .. } => true,
             // #EDE-272: the park is the person's say too; reading it is not.
@@ -1392,6 +1628,12 @@ impl Ede {
                 }
             }
             ConsentEvent::Answered { key, allowed } => self.consent_answered(key, allowed),
+            ConsentEvent::Ended { key, why } => {
+                if self.ipc.consent.open.as_ref().is_some_and(|open| *open == key) {
+                    self.ipc.consent.open = None;
+                }
+                self.consent_failed(&key, &why);
+            }
             ConsentEvent::Checked { pid, start, hash, passed } => {
                 match &passed {
                     Ok(()) => tracing::info!(pid, "a signed Exponential binary: computer use without asking"),
@@ -1462,11 +1704,18 @@ impl Ede {
             }
         };
         tracing::info!("the consent prompt asks the person: {}", asking.body);
-        self.ipc.consent.open = Some(key);
+        self.ipc.consent.open = Some(key.clone());
+        let events = self.consent_events();
         let question = ede_protocol::prompt::Consent::new(asking.title.clone(), asking.body.clone());
         let spawned = std::thread::Builder::new().name("ede-consent-prompt".into()).spawn(move || {
-            let allowed = ede_protocol::prompt::ask_consent(fd, &question).unwrap_or(false);
-            let _ = tx.send(allowed);
+            match ede_protocol::prompt::ask_consent(fd, &question) {
+                Err(e) if e.kind() == std::io::ErrorKind::ConnectionAborted => {
+                    let _ = events.send(ConsentEvent::Ended { key, why: e.to_string() });
+                }
+                answer => {
+                    let _ = tx.send(answer.unwrap_or(false));
+                }
+            }
         });
         if spawned.is_err() {
             tracing::error!("the consent prompt's watcher did not start");
@@ -1557,7 +1806,8 @@ impl Ede {
         if expires_at.is_some_and(|e| e <= now) {
             return Err(fail(ErrorCode::Invalid, "expired already"));
         }
-        let child = Grant { token: new_token(), session_id, run_id: None, capabilities: wanted, expires_at };
+        // #EXP-2804: a channel is of its grant's run.
+        let child = Grant { token: new_token(), session_id, run_id: grant.run_id.clone(), capabilities: wanted, expires_at };
         self.ipc.grants.push(child.clone());
         self.ipc.bound.insert(child.token.clone(), Bound { parent: grant.token.clone() });
         Ok(child)
@@ -1592,7 +1842,9 @@ impl Ede {
         let before = (!bindings).then(|| self.desk(desk).seat.get_keyboard().unwrap().pressed_keys());
         let refused = match (event, bindings) {
             (InputEvent::Key { key, pressed }, true) => {
+                self.arm.driven = true;
                 self.keyboard_key((key + 8).into(), if pressed { KeyState::Pressed } else { KeyState::Released }, now as u32);
+                self.arm.driven = false;
                 Ok(())
             }
             (InputEvent::PointerMotion { x, y }, true) => {
@@ -1717,6 +1969,8 @@ impl Ede {
     /// Re-reads the config file and applies what can change live (all but
     /// `xwayland`).
     pub fn reload_config(&mut self) -> Result<(), String> {
+        // Any reload is the one a press prompt held back.
+        self.prompts.reload_pending = false;
         let Some(path) = self.config_path.clone() else { return Err("started without a config file (safe mode)".into()) };
         let text = match std::fs::read_to_string(&path) {
             Ok(t) => t,
@@ -1800,4 +2054,48 @@ pub(crate) fn window_title(window: &Window) -> (Option<String>, Option<String>) 
         return (Some(x.title()), Some(x.class()).filter(|c| !c.is_empty()));
     }
     (None, None)
+}
+
+/// #EXP-2804 (review 3a, P1, P3): what drives the person's desk, a
+/// run's with the person's yes alone (computer use's grants and its own
+/// connection): input, the hold and its release, the pointer's position
+/// (polled, a movement trace), global shortcuts (they take the person's
+/// chords and say when they are pressed), the clipboard (it reads
+/// content), focus, close, move, minimise, restore, show the desktop, the
+/// window menu's actions, the keyboard layout, workspace switches and
+/// moves. Launching on the person's desk is no grant's (`launch` = a space
+/// grant's, `launch_entry` = the shell's). Not here, open to every grant:
+/// the lists (`list_windows`, without titles and app ids for a minted
+/// grant without the yes, with them on the principal's own connection; `list_outputs`, `list_workspaces`,
+/// `list_keyboard_layouts`), `space_readiness`, `space_of_process`.
+/// Elsewhere: `subscribe`'s person-desk events, `pick_region` and
+/// `open_services` (media and sound act with `ui` alone) are a run's with
+/// the yes too. Capture is gated in its arm: a run's needs the
+/// yes; the principal's own root connection (screen memory) captures.
+/// Computer use's banner is the app's own window, no op here.
+fn controls_the_desk(request: &Request) -> bool {
+    matches!(
+        request,
+        Request::Input { .. }
+            | Request::HoldInput
+            | Request::ReleaseInput
+            | Request::PointerPosition
+            | Request::BindShortcuts { .. }
+            | Request::UnbindShortcuts { .. }
+            | Request::ClipboardSerial
+            | Request::ClipboardSnapshot
+            | Request::ClipboardSet { .. }
+            | Request::ClipboardTaken { .. }
+            | Request::ClipboardText
+            | Request::FocusWindow { .. }
+            | Request::CloseWindow { .. }
+            | Request::MoveWindow { .. }
+            | Request::MinimizeWindow { .. }
+            | Request::RestoreWindow { .. }
+            | Request::ToggleDesktop
+            | Request::WindowAction { .. }
+            | Request::SetKeyboardLayout { .. }
+            | Request::SwitchWorkspace { .. }
+            | Request::MoveToWorkspace { .. }
+    )
 }

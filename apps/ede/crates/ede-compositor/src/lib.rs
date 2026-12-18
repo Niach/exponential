@@ -11,6 +11,7 @@
 //! Backends: `winit` (nested, for development), `udev` (the real session:
 //! DRM/KMS + libinput, feature `udev`) and `headless` (CI).
 
+pub mod arm;
 pub mod backend;
 pub mod clipboard;
 pub mod config;
@@ -48,6 +49,7 @@ pub mod scaling;
 pub mod prompts;
 pub mod secret;
 pub mod screen_pick;
+pub mod screen_run;
 pub mod screencopy;
 pub mod sealed;
 pub mod virtual_input;

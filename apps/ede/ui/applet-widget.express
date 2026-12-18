@@ -1,0 +1,32 @@
+# Exponential Desktop's factory widget details (#EDE-314): a press on a taskbar widget opens it above that
+# widget: its readings as rows, each with its value in tabular figures and a history line (ede-widgets'
+# detail, /widgets/detail): Processor = all cores, then one row per core; Memory = used, available, swap;
+# Temperature = one row per sensor; Graphics = load, VRAM and temperature per adapter. A reading the machine
+# does not give is left out, never shown as zero. The colour picker's Pick colour (through the compositor)
+# and Copy hex / Copy RGB are its actions. The weather is off until a place is picked: the city field searches
+# the GeoNames list shipped with eDE (nothing leaves the machine; ede_widgets place_search), a result picks
+# it (place), and the line under it says the forecast is then fetched from MET Norway. Its credit links to
+# MET's licence (CC BY 4.0). Remove takes the widget off the panel (ede_widgets).
+surface("applet-widget", extensions={ede: {popup: {parent: "taskbar", anchor: "widget_button", placement: "top-start", size: {width: 380, height: 420}}, functions: ["ede_widgets", "ede_launch"]}})
+$/widgets/detail = {id: "", kind: "", title: "", rows: [], actions: [], city: "", places: [], showCity: false, privacy: "", attribution: false, empty: true, emptyText: ""}
+root = Box(style={display: "flex", flexDirection: "column", padding: 16, gap: 10, width: 380, height: 420, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[heading, rows_scroll, city, places, place, privacy, actions, divider, foot])
+heading = Text(text=$/widgets/detail/title, variant="title")
+rows_scroll = ScrollArea(direction="vertical", style={flexGrow: 1, minHeight: 0}, children=[rows, reading, no_rows])
+rows = List(gap="none", children=_template($/widgets/detail/rows, reading, key="id"))
+reading = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: 10, paddingRight: 10, height: 40}, children=[reading_title, reading_fill, reading_line, reading_value])
+reading_title = Text(text=$title, variant="label", truncate="end", style={flexShrink: 1, minWidth: 0})
+reading_fill = Box(style={flexGrow: 1})
+reading_line = Sparkline(values=$values, height=20, tone="primary", style={width: 72, flexShrink: 0}, visible=not(value=eq(a=len(value=$values), b=0)))
+reading_value = Text(text=$meta, variant="label", style={color: "$color.mutedForeground", fontVariantNumeric: "tabular-nums", minWidth: 96, textAlign: "right"})
+no_rows = Text(text=$/widgets/detail/emptyText, variant="muted", style={paddingLeft: 10}, visible=$/widgets/detail/empty)
+city = Input(label="City", name="city", type="search", placeholder="City", variant="box", size="sm", value=$/widgets/detail/city, on={submit: ede_widgets(action="place_search", id=$/widgets/detail/id)}, visible=$/widgets/detail/showCity)
+places = List(gap="none", children=_template($/widgets/detail/places, place, key="index"), visible=$/widgets/detail/showCity)
+place = Row(title=$label, icon="map-pin", density="compact", on={press: ede_widgets(action="place", id=$/widgets/detail/id, value=$index)})
+privacy = Text(text=$/widgets/detail/privacy, variant="caption", style={color: "$color.mutedForeground"}, visible=$/widgets/detail/showCity)
+actions = Stack(direction="horizontal", gap="sm", align="center", children=_template($/widgets/detail/actions, action, key="action"))
+action = Button(label=$label, variant="outline", size="sm", on={press: ede_widgets(action=$action, id=$/widgets/detail/id)})
+divider = Separator()
+foot = Box(style={display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between"}, children=[credit, foot_fill, remove])
+credit = Link(label="Weather data from MET Norway", on={press: ede_launch(command="xdg-open https://api.met.no/doc/License")}, visible=$/widgets/detail/attribution)
+foot_fill = Box(style={flexGrow: 1})
+remove = Button(label="Remove", variant="ghost", size="sm", on={press: ede_widgets(action="remove", id=$/widgets/detail/id)})

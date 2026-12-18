@@ -1106,6 +1106,7 @@ pub(crate) fn coding_deps_of(account: api::Account, cx: &mut App) -> Option<Codi
         tools: backend as Arc<dyn runner_core::backend::Tools>,
         trpc,
         token_store: Arc::new(api::token_store::TokenStore::new(data_dir.clone())),
+        user_id: account.user_id.clone(),
         account_id: account.id,
         settings,
         worktrees: Arc::new(coding::GitWorktrees),
