@@ -5,19 +5,19 @@
 //! person's programs can write decides it:
 //!
 //! - **The store** ([`store`]): `/var/lib/exponential-desktop/grants/<uid>`,
-//!   root's (file 0644, directory 0755), one JSON document per person:
+//!   root's (file 0600, directory 0755), one JSON document per person:
 //!   per app ([`App`]: `exponential-cli`, `exponential-app`, an unsigned
 //!   program's `sha256:<hex>`) and permission ([`Permission`]) a state
 //!   ([`State`]), the signing key's id and release floor it was given
-//!   under, and when. The compositor reads it directly and watches its
-//!   directory (M8); only this service writes it.
+//!   under, and when. The compositor reads it through `entries` and
+//!   watches its directory (M8); only this service and the helper write it.
 //! - **The holds** ([`holds`]): a Stop, per login, for an app identity or
 //!   a pinned root, under `/run/exponential-grants/holds/<uid>/<login>`:
 //!   they outlive the app's connection and a compositor restart, and go
 //!   with the login.
-//! - **The verbs** ([`wire`]): `grant`, `deny`, `withdraw`, `restore`
-//!   (= grant), `hold`, `release_hold`, `holds`. Nothing else, no free
-//!   text; the permission is an enum in every one (M9).
+//! - **The verbs** ([`wire`]): `grant`, `deny`, `withdraw`, `hold`,
+//!   `release_hold`, and the reads `holds` and `entries`. Nothing else, no
+//!   free text; the permission is an enum in every one (M9).
 //! - **The peer** ([`peer`]): every verb is checked against the asking
 //!   process, by root, each time: the session's compositor, started as the
 //!   display manager starts it, holding the seat's DRM master, with no

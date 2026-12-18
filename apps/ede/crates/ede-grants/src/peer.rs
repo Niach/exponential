@@ -31,6 +31,9 @@ use std::{
     path::Path,
 };
 
+/// Why every grant is refused while the session starts with a preload.
+pub const PRELOADED: &str = "your session starts with LD_PRELOAD or LD_AUDIT (set in ~/.profile or a similar login file), so screen permissions cannot be kept safe: remove it and log in again";
+
 /// The most processes between `exponential-session` and the session's
 /// leader (gdm: `gdm-wayland-session`; lightdm: none).
 pub const MAX_HOPS: usize = 2;
@@ -100,6 +103,15 @@ fn checked(pidfd: &OwnedFd, uid: u32) -> Result<Peer, String> {
     if std::fs::read_link(format!("/proc/{parent}/exe")).ok().as_deref() != Some(Path::new(SESSION)) {
         return Err("it was not started by exponential-session".into());
     }
+    // The reader's SHOULD: exponential-session is not AT_SECURE, and it
+    // chooses the compositor's argv, descriptors and environment. A
+    // preload (`~/.profile`) or code from a place others may write in it
+    // refuses every grant; the person is told why in plain words.
+    if !no_preload(&std::fs::read(format!("/proc/{parent}/environ")).map_err(|e| format!("its session's environment: {e}"))?) {
+        return Err(PRELOADED.into());
+    }
+    maps_roots(&std::fs::read_to_string(format!("/proc/{parent}/maps")).map_err(|e| format!("its session's maps: {e}"))?, root_file)
+        .map_err(|why| format!("your session loads code from a place your programs can change ({}), so screen permissions cannot be kept safe: remove that from your login files and log in again", why.trim_start_matches("it maps ")))?;
     let login = login_of(&std::fs::read_to_string(format!("{proc}/cgroup")).unwrap_or_default()).ok_or("it is in no login session")?;
     let session = std::fs::read_to_string(format!("/run/systemd/sessions/{login}")).map_err(|e| format!("its login: {e}"))?;
     let leader = leader_of(&session).ok_or("its login names no leader")?;
@@ -185,6 +197,14 @@ fn read_be(b: &[u8]) -> u64 {
 /// No `LD_` variable in a NUL-separated environment.
 pub fn clean_environ(environ: &[u8]) -> bool {
     environ.split(|b| *b == 0).all(|v| !v.starts_with(b"LD_"))
+}
+
+/// No `LD_PRELOAD` or `LD_AUDIT` in `environ` (the session's starter: a
+/// person's `LD_LIBRARY_PATH=/opt/x/lib` passes; what it loads is checked
+/// by its maps).
+pub fn no_preload(environ: &[u8]) -> bool {
+    let set = |v: &[u8], name: &[u8]| v.strip_prefix(name).is_some_and(|value| !value.is_empty());
+    environ.split(|b| *b == 0).all(|v| !set(v, b"LD_PRELOAD=") && !set(v, b"LD_AUDIT="))
 }
 
 /// Every executable file mapping in `maps` passes `root_file`; anonymous
@@ -329,6 +349,9 @@ mod tests {
         assert!(clean_environ(b"HOME=/root\0PATH=/usr/bin\0"));
         assert!(!clean_environ(b"HOME=/root\0LD_PRELOAD=/tmp/x.so\0"));
         assert!(!clean_environ(b"LD_AUDIT=x"));
+        assert!(no_preload(b"HOME=/h\0LD_LIBRARY_PATH=/opt/x/lib\0"), "a library path passes");
+        assert!(!no_preload(b"HOME=/h\0LD_PRELOAD=/home/p/x.so\0") && !no_preload(b"LD_AUDIT=/home/p/a.so\0"));
+        assert!(no_preload(b"LD_PRELOAD=\0"), "set empty: nothing loads");
         assert_eq!(leader_of("UID=1000\nLEADER=1234\nSEAT=seat0\n"), Some(1234));
         assert_eq!(leader_of("UID=1000\nLEADER=1\n"), None, "never init");
         assert_eq!(leader_of("UID=1000\n"), None);

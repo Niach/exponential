@@ -39,8 +39,15 @@ fn main() {
     // Safety: socket activation hands descriptor 3 to us alone.
     let listener = unsafe { UnixListener::from_raw_fd(3) };
     // The holds' directory under the preserved runtime directory.
-    if let Err(e) = std::fs::create_dir_all(ede_grants::HOLDS_DIR) {
-        fail(&format!("{}: {e}", ede_grants::HOLDS_DIR));
+    // 0700 and checked (root's alone), not left to the unit's UMask.
+    use std::os::unix::fs::DirBuilderExt;
+    match std::fs::DirBuilder::new().mode(0o700).create(ede_grants::HOLDS_DIR) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => fail(&format!("{}: {e}", ede_grants::HOLDS_DIR)),
+    }
+    if let Err(e) = ede_grants::store::open_store(std::path::Path::new(ede_grants::HOLDS_DIR), 0) {
+        fail(&e);
     }
     let service = Arc::new(Service::system());
     ede_grants::holds::sweep(&service.holds, 0, ede_grants::holds::login_alive);

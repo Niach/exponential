@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     holds::{Hold, Scope},
+    store::Entry,
     App, Permission,
 };
 
@@ -29,21 +30,22 @@ pub enum Request {
     Deny { app: App, permission: Permission },
     /// The person took it back (Settings, through the compositor first).
     Withdraw { app: App, permission: Permission },
-    /// The person allowed it again (= grant).
-    Restore {
-        app: App,
-        permission: Permission,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        key: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        floor: Option<String>,
-    },
     /// A Stop: `permission` held for `scope` in this login.
     Hold { scope: Scope, permission: Permission },
     /// The person allowed it again (the sealed button).
     ReleaseHold { scope: Scope, permission: Permission },
     /// Every hold of this login.
     Holds {},
+    /// The person's entries (the compositor reads the store through this:
+    /// the files are root's alone).
+    Entries {},
+}
+
+/// What a read answers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    Holds(Vec<Hold>),
+    Entries(Vec<Entry>),
 }
 
 impl Request {
@@ -63,13 +65,17 @@ pub struct Reply {
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holds: Option<Vec<Hold>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entries: Option<Vec<Entry>>,
 }
 
 impl Reply {
-    pub fn line(result: &Result<Option<Vec<Hold>>, String>) -> String {
+    pub fn line(result: &Result<Option<Answer>, String>) -> String {
         let reply = match result {
-            Ok(holds) => Reply { ok: true, error: None, holds: holds.clone() },
-            Err(e) => Reply { ok: false, error: Some(e.clone()), holds: None },
+            Ok(None) => Reply { ok: true, error: None, holds: None, entries: None },
+            Ok(Some(Answer::Holds(holds))) => Reply { ok: true, error: None, holds: Some(holds.clone()), entries: None },
+            Ok(Some(Answer::Entries(entries))) => Reply { ok: true, error: None, holds: None, entries: Some(entries.clone()) },
+            Err(e) => Reply { ok: false, error: Some(e.clone()), holds: None, entries: None },
         };
         let mut line = serde_json::to_string(&reply).unwrap_or_else(|_| r#"{"ok":false}"#.into());
         line.push('\n');
@@ -88,7 +94,7 @@ mod tests {
         for ok in [
             r#"{"op":"deny","app":"exponential-app","permission":"screenMemoryRead"}"#,
             r#"{"op":"withdraw","app":"exponential-cli","permission":"voiceScreenRead"}"#,
-            r#"{"op":"restore","app":"exponential-cli","permission":"computerUse"}"#,
+            r#"{"op":"entries"}"#,
             r#"{"op":"hold","scope":{"root":"tree-a"},"permission":"screenMemoryRead"}"#,
             r#"{"op":"hold","scope":{"app":"exponential-cli"},"permission":"computerUse"}"#,
             r#"{"op":"release_hold","scope":{"app":"exponential-app"},"permission":"screenMemoryRead"}"#,
@@ -105,6 +111,8 @@ mod tests {
             r#"{"op":"hold","scope":{"app":"exponential-cli","root":"tree-a"},"permission":"computerUse"}"#,
             r#"{"op":"hold","scope":{"app":"evil"},"permission":"computerUse"}"#,
             r#"{"op":"holds","login":"c2"}"#,
+            r#"{"op":"restore","app":"exponential-cli","permission":"computerUse"}"#,
+            r#"{"op":"entries","uid":0}"#,
             "not json",
         ] {
             assert!(Request::parse(bad).is_err(), "{bad}");

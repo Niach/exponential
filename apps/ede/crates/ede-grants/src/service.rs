@@ -6,7 +6,7 @@ use crate::{
     holds::{self, Hold},
     peer::{Checker, Peer},
     store::{self, Entry},
-    wire::Request,
+    wire::{Answer, Request},
     App, Permission, State,
 };
 
@@ -27,19 +27,19 @@ impl Service {
 
     /// Checks the peer on `socket`, and only then reads its request with
     /// `read` and answers it.
-    pub fn answer(&self, socket: BorrowedFd<'_>, read: impl FnOnce() -> Result<String, String>) -> Result<Option<Vec<Hold>>, String> {
+    pub fn answer(&self, socket: BorrowedFd<'_>, read: impl FnOnce() -> Result<String, String>) -> Result<Option<Answer>, String> {
         let peer = self.checker.check(socket)?;
         let request = Request::parse(&read()?)?;
         self.handle(&peer, request)
     }
 
     /// `request` from the checked `peer`: about its own person and login only.
-    pub fn handle(&self, peer: &Peer, request: Request) -> Result<Option<Vec<Hold>>, String> {
+    pub fn handle(&self, peer: &Peer, request: Request) -> Result<Option<Answer>, String> {
         let set = |app: App, permission: Permission, state: State, key: Option<String>, floor: Option<String>| {
             store::update(&self.store, self.owner, peer.uid, |doc| doc.set(Entry { app, permission, state, key, floor, at: store::now() })).map(|()| None)
         };
         match request {
-            Request::Grant { app, permission, key, floor } | Request::Restore { app, permission, key, floor } => {
+            Request::Grant { app, permission, key, floor } => {
                 // A signed app's grant names the key and floor it was examined
                 // under; an unsigned one's names neither (its id is its hash).
                 match (app.signed(), &key, &floor) {
@@ -55,8 +55,9 @@ impl Service {
             Request::ReleaseHold { scope, permission } => holds::set(&self.holds, self.owner, peer.uid, &peer.login, &scope, permission, false).map(|()| None),
             Request::Holds {} => {
                 holds::sweep(&self.holds, self.owner, holds::login_alive);
-                holds::list(&self.holds, self.owner, peer.uid, &peer.login).map(Some)
+                holds::list(&self.holds, self.owner, peer.uid, &peer.login).map(|h| Some(Answer::Holds(h)))
             }
+            Request::Entries {} => store::read(&self.store, self.owner, peer.uid).map(|doc| Some(Answer::Entries(doc.entries))),
         }
     }
 }
@@ -133,7 +134,7 @@ mod tests {
         let root = holds::Scope::Root(crate::Root::new("tree-a").unwrap());
         s.handle(&peer, Request::Hold { scope: root.clone(), permission: Permission::ScreenMemoryRead }).unwrap();
         let other = Peer { login: "c9".into(), ..peer.clone() };
-        assert_eq!(s.handle(&other, Request::Holds {}).unwrap(), Some(vec![]), "another login sees none");
+        assert_eq!(s.handle(&other, Request::Holds {}).unwrap(), Some(Answer::Holds(vec![])), "another login sees none");
         // The test's login is no logind session: the sweep at `holds` takes it.
         let held = holds::list(&s.holds, me(), 1000, "c2").unwrap();
         assert_eq!(held.len(), 1);

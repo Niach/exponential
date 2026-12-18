@@ -11,7 +11,8 @@ fn main() {
     let dir = std::path::Path::new(ede_screen_permission::DIR);
     match ede_screen_permission::run(&args, ids, pkexec_uid.as_deref(), dir, 0, ede_screen_permission::user_exists) {
         Ok((uid, verb)) => {
-            if let Err(e) = ede_screen_permission::grants(std::path::Path::new(ede_grants::STORE_DIR), 0, uid, verb) {
+            let (app, permission) = ede_screen_permission::subject(&args).expect("checked by run");
+            if let Err(e) = ede_screen_permission::grants(std::path::Path::new(ede_grants::STORE_DIR), 0, uid, verb, &app, permission) {
                 eprintln!("exponential-screen-permission: the grants store: {e}");
                 std::process::exit(1);
             }

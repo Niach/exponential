@@ -153,7 +153,7 @@ pub(crate) fn write_named<T: Serialize>(dir: &OwnedFd, name: &str, doc: &T) -> R
     // Safety: our directory, C strings.
     unsafe { libc::unlinkat(dir.as_raw_fd(), tmp.as_ptr(), 0) };
     // Safety: O_EXCL + O_NOFOLLOW: a new regular file or nothing.
-    let raw = unsafe { libc::openat(dir.as_raw_fd(), tmp.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC, 0o644 as libc::c_uint) };
+    let raw = unsafe { libc::openat(dir.as_raw_fd(), tmp.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC, 0o600 as libc::c_uint) };
     if raw < 0 {
         return Err(format!("writing {}: {}", name.to_string_lossy(), std::io::Error::last_os_error()));
     }
@@ -161,7 +161,7 @@ pub(crate) fn write_named<T: Serialize>(dir: &OwnedFd, name: &str, doc: &T) -> R
     let mut file = unsafe { std::fs::File::from_raw_fd(raw) };
     let written = (|| {
         // Safety: the file's descriptor (the umask may have cut the mode).
-        if unsafe { libc::fchmod(raw, 0o644) } != 0 {
+        if unsafe { libc::fchmod(raw, 0o600) } != 0 {
             return Err(std::io::Error::last_os_error());
         }
         file.write_all(&text)?;
@@ -282,7 +282,7 @@ pub(crate) mod tests {
         assert_eq!(doc.state(&cli(), Permission::VoiceScreenRead), None);
         assert!(read(dir.path(), me(), 1001).unwrap().entries.is_empty(), "another person's is theirs");
         let meta = std::fs::symlink_metadata(dir.path().join("1000")).unwrap();
-        assert!(meta.is_file() && meta.mode() & 0o7777 == 0o644);
+        assert!(meta.is_file() && meta.mode() & 0o7777 == 0o600, "root's alone");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "no temporary file left");
         update(dir.path(), me(), 1000, |d| {
             d.forget(&cli(), Permission::ComputerUse);

@@ -50,12 +50,12 @@ pub fn valid_login(login: &str) -> bool {
     !login.is_empty() && login.len() <= 32 && login.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
-/// `uid`'s directory under `dir` (made, `owner`'s, 0755, when missing).
+/// `uid`'s directory under `dir` (made, `owner`'s, 0700, when missing).
 fn user_dir(dir: &Path, owner: u32, uid: u32) -> Result<std::os::fd::OwnedFd, String> {
     let base = store::open_store(dir, owner)?;
     let name = CString::new(uid.to_string()).expect("digits");
     // Safety: our open directory, a C string; EEXIST is fine.
-    if unsafe { libc::mkdirat(base.as_raw_fd(), name.as_ptr(), 0o755) } != 0 {
+    if unsafe { libc::mkdirat(base.as_raw_fd(), name.as_ptr(), 0o700) } != 0 {
         let e = std::io::Error::last_os_error();
         if e.kind() != std::io::ErrorKind::AlreadyExists {
             return Err(format!("holds of {uid}: {e}"));
