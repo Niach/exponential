@@ -71,6 +71,7 @@ pub fn coding_deps(ctx: &Ctx, runtime: Option<&Arc<steer::SteerRuntime>>) -> Cod
         tools: Arc::clone(&ctx.backend) as Arc<dyn runner_core::backend::Tools>,
         token_store: Arc::clone(&ctx.token_store),
         account_id: ctx.account.id.clone(),
+        user_id: ctx.account.user_id.clone(),
         settings: ctx.settings.clone(),
         worktrees: Arc::new(GitWorktrees),
         codex_sessions_root: None,

@@ -315,6 +315,30 @@ fn unattended(row: &WorkItem, brief: &SessionBrief) -> bool {
     brief.unattended || is_child_session(row)
 }
 
+/// #EXP-2804 (review 5): who started the session's run, from the row's
+/// own facts (never its title or brief, which whoever queued it wrote): the
+/// per-run prompt for the person's screen says it.
+/// The person's own class only for a row this device's signed-in member
+/// (`user_id`) started: another member's session (a shared one) says so.
+pub fn run_origin(row: &WorkItem, unattended: bool, user_id: &str) -> &'static str {
+    if row.app_id.as_deref().is_some_and(|id| !id.trim().is_empty()) {
+        "queued by an app"
+    } else if row.agent_id.as_deref().is_some_and(|id| !id.trim().is_empty()) {
+        "queued by a team agent"
+    } else if is_child_session(row) {
+        "queued by another agent session"
+    } else if unattended {
+        "run for another agent session"
+    } else if !crate::pickup::is_own_member(user_id, row.user_id.as_deref()) {
+        "started by another member of your team"
+    } else {
+        OWN_RUN_ORIGIN
+    }
+}
+
+/// #EXP-2804: [`run_origin`] of a run the person's own account started.
+pub const OWN_RUN_ORIGIN: &str = "from your account: this computer, the web, a phone or a program with your key";
+
 /// EXP-1292 — the session's OWN branch, `exp/session-<id8>`
 /// ([`SESSION_BRANCH_PREFIX`]): nobody else's, so the session owns (and may
 /// reclaim) its worktree.
@@ -810,6 +834,9 @@ pub struct CodingDeps {
     pub token_store: Arc<TokenStore>,
     /// The account the key/session belong to ([`api::accounts`] id form).
     pub account_id: String,
+    /// #EXP-2804: the signed-in member's user id (the account's): a
+    /// message only this member wrote is the person's own.
+    pub user_id: String,
     /// #EXP-2751: the backend's tools: its MCP endpoint and the run's key
     /// (the gateway's upstream), the team MCP servers (the hub's) and the
     /// team skills. The Exponential backend's are
@@ -1790,9 +1817,11 @@ fn attach_computer_use(
     team_mcp: &mut ResolvedMcp,
     session_id: &str,
     label: &str,
+    origin: &str,
     had_space: bool,
 ) -> crate::computer_place::Placed {
     use crate::computer_place::{Inputs, Pick, Place, Placed};
+    epilot::set_run_origin(session_id, origin, origin == OWN_RUN_ORIGIN);
     let inputs = Inputs {
         // #EXP-2805 (c): the switch as it works here (held on macOS).
         switch: crate::computer_switch::effective(deps.settings.computer_use),
@@ -2590,7 +2619,7 @@ fn prepare_session(
     // the clipboard in the sandbox.
     let computer_use = match &sandbox {
         Some(_) => crate::computer_place::Placed::None(None),
-        None => attach_computer_use(deps, options, &mut team_mcp, &session_id, &label, had_space),
+        None => attach_computer_use(deps, options, &mut team_mcp, &session_id, &label, run_origin(row, unattended(row, &req.brief), &deps.user_id), had_space),
     };
     // #EXP-2524: before code mode, so its scripts may call `generate_ui`.
     let genui = attach_genui(deps, &report, &mut team_mcp, &session_id, &label);
@@ -3464,7 +3493,7 @@ fn prepare_resume(
     let computer_use = if aside || sandbox.is_some() {
         crate::computer_place::Placed::None(None)
     } else {
-        attach_computer_use(deps, &options, &mut team_mcp, &session_id, &label, had_space)
+        attach_computer_use(deps, &options, &mut team_mcp, &session_id, &label, run_origin(row, unattended(row, &req.brief), &deps.user_id), had_space)
     };
     // #EXP-2524: before code mode (its scripts may call it); an aside gets
     // no MCP servers at all.

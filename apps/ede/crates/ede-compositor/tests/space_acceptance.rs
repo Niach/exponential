@@ -117,7 +117,10 @@ fn the_person_types_while_an_agent_works_in_its_space() {
             });
             // The person's own click is theirs to hear of.
             let clicked = events_until_mark(&h, &mut root, "test.click");
-            assert!(clicked.iter().all(|kind| kind == ede_protocol::events::WINDOW_FOCUSED), "{clicked:?}");
+            assert!(
+                clicked.iter().all(|kind| kind == ede_protocol::events::WINDOW_FOCUSED || kind == ede_protocol::events::CLIPBOARD_CHANGED),
+                "{clicked:?}"
+            );
         }
         held |= h.with(|state| state.person_input_held());
         // B reads what it is sent, as a client does.
@@ -148,7 +151,12 @@ fn the_person_types_while_an_agent_works_in_its_space() {
     assert_eq!(a.read_selection(TEXT), b"person");
     wait_for(&mut b, |b| b.selection_types().is_some());
     assert_eq!(b.read_selection(TEXT), b"agent");
-    let shell = events_until_mark(&h, &mut root, "test.mark");
+    // The clipboard manager (#EDE-315) hears that a desk copied, never what:
+    // `clipboard.changed` carries no types and no bytes.
+    let shell: Vec<String> = events_until_mark(&h, &mut root, "test.mark")
+        .into_iter()
+        .filter(|kind| kind != ede_protocol::events::CLIPBOARD_CHANGED)
+        .collect();
     assert_eq!(shell, Vec::<String>::new(), "the shell heard of the space");
 
     // Ten more of the agent's keys and moves with the person still: their

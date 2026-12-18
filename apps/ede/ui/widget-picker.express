@@ -1,0 +1,30 @@
+# Exponential Desktop's factory Add widget picker (#EDE-314, design #EDE-301): the panel's right-click Add
+# widget opens it over the panel's right end, 500×600 with the keyboard. Search (/widgets/picker/query) over
+# the widgets that ship with eDE (ede-widgets' picker: Processor, Memory, Temperature, Graphics, Colour
+# picker, Weather), each with a live sample in tabular figures; Add puts one in the chosen panel area (the
+# zone menu: left, centre, right) and the picker stays open, the row saying Added and the footer how many
+# were added (ede_widgets add {kind, zone}). Done closes it, as do Escape and a press outside (a popup). Order, instances and settings are kept in
+# shell.json and imported by the wizard (#EDE-303).
+surface("widget-picker", extensions={ede: {popup: {parent: "taskbar", anchor: "corner_bar", placement: "top-end", size: {width: 500, height: 600}}, functions: ["ede_widgets", "ede_close_document"]}})
+$/widgets/picker/query = ""
+$/widgets/picker/items = []
+$/widgets/picker/zone = "right"
+$/widgets/picker/zoneLabel = "Right panel area"
+$/widgets/picker/zones = [{label: "Left panel area", value: "left"}, {label: "Centre panel area", value: "center"}, {label: "Right panel area", value: "right"}]
+$/widgets/picker/addedText = ""
+$/widgets/picker/empty = false
+root = Box(style={display: "flex", flexDirection: "column", padding: 16, gap: 10, width: 500, height: 600, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[heading, find_item, results, divider, foot])
+heading = Box(style={display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between"}, children=[heading_title, zone])
+heading_title = Text(text="Add widget", variant="title")
+zone = Menu(items=$/widgets/picker/zones, side="bottom", align="end", children=[zone_button], on={select: Event("ede_widgets", {action: "zone"})})
+zone_button = Button(label=$/widgets/picker/zoneLabel, variant="ghost", size="sm")
+find_item = Input(label="Search", name="search", type="search", placeholder="Search", variant="box", size="sm", value=$/widgets/picker/query)
+results = ScrollArea(direction="vertical", style={flexGrow: 1, minHeight: 0}, children=[items, item, no_items])
+items = List(gap="none", children=_template($/widgets/picker/items, item, key="kind"))
+item = Row(title=$title, meta=$sample, icon=$icon, slots={trailing: "item_add"})
+item_add = Button(label=cond(if=$added, then="Added", else="Add"), variant="outline", size="sm", on={press: ede_widgets(action="add", kind=$kind, zone=$/widgets/picker/zone)})
+no_items = EmptyState(icon="ui-empty-search", title="No widgets match", size="list", visible=$/widgets/picker/empty)
+divider = Separator()
+foot = Box(style={display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between"}, children=[hint, finish])
+hint = Text(text=$/widgets/picker/addedText, variant="muted", live="polite")
+finish = Button(label="Done", variant="outline", size="sm", on={press: ede_close_document(name="widget-picker")})

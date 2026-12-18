@@ -1698,8 +1698,14 @@ asks the person in a sealed prompt of its own (`exponential-sealed
 screen_run`, `apps/ede/sealed/screen-run.json`): the title "Exponential
 wants to see and control your screen", the body "For one run only:
 “<summary>” (as the app names it; session <first 8 characters>). It
-otherwise works in its own agent space. Esc or Stop in the computer-use tray
-takes your screen back.", the buttons "Don't allow" and "Allow for this
+otherwise works in its own agent space. Stop in the computer-use tray,
+locking your screen, switching Computer use off or Esc while it types or
+clicks takes your screen back." for a session with an agent space (a tray row with Stop); without
+one (the Assistant, a run placed on a display, a space run that has not
+opened its space yet) neither the space line nor
+Stop: "Locking your screen, switching Computer use off or Esc while it
+types or clicks takes your screen back." (`Question.space`, the
+compositor's own fact; Esc acts only during the run's input hold), the buttons "Don't allow" and "Allow for this
 run". Only the summary and the session's short id are the app's; both pass
 the secret prompt's display rule, the summary cut at 200 characters. It is
 a press prompt: armed by the person's Ctrl+Alt+Delete like consent, Escape
@@ -1789,12 +1795,34 @@ yes governs CONTROL and a run's own captures:
 
 ePilot (`apps/desktop/crates/epilot`) drives an eDE session through this
 socket instead of XTest: `XDG_CURRENT_DESKTOP=Exponential` and the socket
-present = the eDE backend (`epilot::backend_name()` says `eDE`). On first
-use it mints its own grant (`capture`, `input:person`) from the root token
-and keeps it for the process; a tool call is `input` (keysyms, so the
-compositor's layout decides the key) / `capture` / `list_windows`; its lock
-is `hold_input` on a connection of its own, so the IDE's banner and Esc
-work as on X11. Headless test: `EDE_COMPOSITOR=<target>/debug/exponential-compositor
+present = the eDE backend (`epilot::backend_name()` says `eDE`). A run on
+the person's desk works only through a grant minted for it
+(`mint_for_run`) after that run's `confirm_screen_run` yes, never the
+process's own (`capture`, `ui`) grant; screen memory and the doctor read
+(capture, `list_windows`, `list_workspaces`) on the app's root connection
+and control nothing. A tool call is `input` (keysyms, so the compositor's
+layout decides the key) / `capture` / `list_windows`; its lock is
+`hold_input` on a connection of its own, so the IDE's banner and Esc work
+as on X11.
+
+What this promises, and what not: a run sees and controls your screen
+through ePilot's tools only after you allow that run on Exponential
+Desktop's own prompt (a program the run starts from its shell is not
+held to it yet: #EXP-2843); the
+yes ends with the reply, Esc, Stop, a lock or the run's end. While you
+keep chatting at the computer, the same chat's next reply continues
+without a new question, only when you typed the message that opened it.
+The prompt names who started the session from its record, and what
+opened the turn when it was not your message; a program using your key
+reads as your account. A message sent with your key counts as yours: a
+program holding it, or your other devices, can open such a turn, and
+that buys only a continuation while the yes is under 120 s old, on the
+same connection, with your own keyboard or pointer used within 60 s.
+Screen memory is separate: while it is on, the
+last ten minutes of your screen live only in the app's memory (#EXP-2818);
+a crash dump can hold the newest frame. The Exponential app itself can see
+your screen without a question (screen memory, the banner); it cannot
+control it. On X11, macOS and Windows there is no such prompt. Headless test: `EDE_COMPOSITOR=<target>/debug/exponential-compositor
 cargo test -p epilot headless_ede` (in `apps/desktop`); the gate's `ede` job
 runs it on every PR that touches eDE or ePilot (#EDE-140).
 

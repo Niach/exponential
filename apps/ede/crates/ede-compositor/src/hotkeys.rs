@@ -6,7 +6,7 @@
 //! arrow keys move while it is held, releasing Alt commits, Escape cancels; Super alone toggles the menu; Super+A the
 //! agent panel (#EDE-243: Super+Space is Cinnamon's layout switch); Super+1…9 the taskbar's nth app (Cinnamon's
 //! grouped window list: focus or launch, Shift: a new instance); Super+N the notifications, Shift+Super+C clears
-//! them; Alt+F1 Expo as Ctrl+Alt+Up; Ctrl+Alt+Up Expo and Ctrl+Alt+Down Scale (#EDE-49); Print
+//! them; Super+V the clipboard manager (#EDE-315); Alt+F1 Expo as Ctrl+Alt+Up; Ctrl+Alt+Up Expo and Ctrl+Alt+Down Scale (#EDE-49); Print
 //! and its Shift/Alt/Ctrl variants the screenshots (Cinnamon's media keys); Ctrl+Alt+T a terminal; the media keys
 //! (volume, microphone, brightness, play/next/previous) show the OSD.
 //!
@@ -38,6 +38,8 @@ pub mod names {
     /// Super+N / Shift+Super+C: Cinnamon's notifications applet keys.
     pub const NOTIFICATIONS_OPEN: &str = "notifications.open";
     pub const NOTIFICATIONS_CLEAR: &str = "notifications.clear";
+    /// Super+V (#EDE-315): the shell's clipboard manager.
+    pub const CLIPBOARD_TOGGLE: &str = "clipboard.toggle";
     /// Ctrl+Alt+Up: the workspace overview (#EDE-49); Ctrl+Alt+Down: the
     /// current workspace's windows tiled. Both shell overlays, no fallback.
     pub const EXPO_TOGGLE: &str = "expo.toggle";
@@ -82,6 +84,8 @@ pub enum Hotkey {
     Taskbar(usize, bool),
     NotificationsOpen,
     NotificationsClear,
+    /// Super+V: the clipboard manager (#EDE-315).
+    ClipboardToggle,
     ExpoToggle,
     ScaleToggle,
     /// `(what, to the clipboard)`.
@@ -110,6 +114,7 @@ impl Hotkey {
             Hotkey::Taskbar(n, true) => names::TASKBAR_LAUNCH[n.min(8)],
             Hotkey::NotificationsOpen => names::NOTIFICATIONS_OPEN,
             Hotkey::NotificationsClear => names::NOTIFICATIONS_CLEAR,
+            Hotkey::ClipboardToggle => names::CLIPBOARD_TOGGLE,
             Hotkey::ExpoToggle => names::EXPO_TOGGLE,
             Hotkey::ScaleToggle => names::SCALE_TOGGLE,
             Hotkey::Screenshot(Shot::Screen, false) => names::SCREENSHOT,
@@ -242,6 +247,8 @@ pub fn decide(h: &mut Hotkeys, mods: &ModifiersState, sym: u32, state: KeyState,
         _ if mods.logo && !mods.alt && !mods.ctrl && shell_listening && digit(sym).is_some() => (true, Some(Hotkey::Taskbar(digit(sym).unwrap() - 1, mods.shift))),
         KEY_n | KEY_N if mods.logo && !mods.alt && !mods.ctrl && !mods.shift => (shell_listening, Some(Hotkey::NotificationsOpen)),
         KEY_c | KEY_C if mods.logo && mods.shift && !mods.alt && !mods.ctrl => (shell_listening, Some(Hotkey::NotificationsClear)),
+        // #EDE-315: Super+V, the clipboard manager; with no shell the app keeps it.
+        KEY_v | KEY_V if mods.logo && !mods.alt && !mods.ctrl && !mods.shift => (shell_listening, Some(Hotkey::ClipboardToggle)),
         // Alt+F1: Cinnamon's switch-to-workspace-up, Expo.
         KEY_F1 if mods.alt && !mods.ctrl && !mods.logo && !mods.shift => (shell_listening, Some(Hotkey::ExpoToggle)),
         // Expo and Scale are shell overlays (#EDE-49): with no shell the
@@ -506,5 +513,16 @@ mod tests {
         assert_eq!(decide(&mut h, &sup, keysyms::KEY_3, KeyState::Pressed, false), (false, None), "no shell: the app keeps it");
         assert_eq!(decide(&mut h, &sup, keysyms::KEY_n, KeyState::Pressed, true), (true, Some(Hotkey::NotificationsOpen)));
         assert_eq!(decide(&mut h, &sup_shift, keysyms::KEY_C, KeyState::Pressed, true), (true, Some(Hotkey::NotificationsClear)));
+    }
+
+    /// #EDE-315: Super+V opens the clipboard manager; with no shell the app keeps it.
+    #[test]
+    fn super_v_reaches_the_clipboard_manager() {
+        let mut h = Hotkeys::default();
+        let sup = mods(false, true, false, false);
+        assert_eq!(decide(&mut h, &sup, keysyms::KEY_v, KeyState::Pressed, true), (true, Some(Hotkey::ClipboardToggle)));
+        assert_eq!(Hotkey::ClipboardToggle.name(), "clipboard.toggle");
+        assert_eq!(decide(&mut h, &sup, keysyms::KEY_v, KeyState::Pressed, false).0, false, "no shell: the app keeps it");
+        assert_ne!(decide(&mut h, &mods(false, true, true, false), keysyms::KEY_v, KeyState::Pressed, true).1, Some(Hotkey::ClipboardToggle), "Ctrl+Super+V is not it");
     }
 }

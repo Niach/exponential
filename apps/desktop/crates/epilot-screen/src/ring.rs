@@ -50,8 +50,12 @@ pub(crate) fn expired(at: i64, now: i64) -> bool {
 
 /// Whether the focused window holds capture paused (`denylist`): the app
 /// id or name contains a denylisted app, or the title a denylisted title;
-/// case-insensitive.
+/// case-insensitive. A window with neither an app id nor a name is denied
+/// (fail closed, #EXP-2804): whatever withheld them may hide a denylisted app.
 pub(crate) fn denied(app: &str, app_name: &str, title: &str) -> bool {
+    if app.trim().is_empty() && app_name.trim().is_empty() {
+        return true;
+    }
     let (app, app_name, title) = (app.to_lowercase(), app_name.to_lowercase(), title.to_lowercase());
     fixture::denylist("apps").iter().any(|entry| app.contains(entry.as_str()) || app_name.contains(entry.as_str()))
         || fixture::denylist("titles").iter().any(|entry| title.contains(entry.as_str()))
