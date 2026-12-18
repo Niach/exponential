@@ -279,6 +279,7 @@ pub mod ede_feeds;
 pub(crate) mod ede_sessions;
 /// #EDE-267: the voice tray over the session bus (eDE's status icon).
 #[cfg(target_os = "linux")]
+pub(crate) mod ede_docs;
 pub(crate) mod ede_voice;
 #[cfg(target_os = "linux")]
 pub mod session_bus;

@@ -1991,7 +1991,7 @@ impl SurfaceView {
 
     /// The layout gpui asks for: a pass at `width` (the available width),
     /// answering the surface's size.
-    pub(crate) fn measure_at(&mut self, width: Option<f32>, window: &mut Window, cx: &mut Context<Self>) -> Size<Pixels> {
+    pub fn measure_at(&mut self, width: Option<f32>, window: &mut Window, cx: &mut Context<Self>) -> Size<Pixels> {
         // Round 4 motion: exits painted to their end leave; layout closes
         // their gaps in this pass.
         let done = std::mem::take(&mut *self.exits_done.borrow_mut());

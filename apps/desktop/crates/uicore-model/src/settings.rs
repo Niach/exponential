@@ -20,6 +20,8 @@ pub enum SettingsKind {
     Launch,
     /// #EDE-275: the holder's own settings page, opened as its window.
     Page,
+    /// #EDE-359: the holder's settings document drawn in this window.
+    Holder,
 }
 
 /// One module of the catalogue.
@@ -170,7 +172,7 @@ pub fn settings_grid(query: &str, installed: &[String]) -> Vec<SettingsCategory>
                     icon: m.icon.clone(),
                     kind: m.kind,
                     later: m.kind == SettingsKind::Later,
-                    installed: !matches!(m.kind, SettingsKind::Launch | SettingsKind::Page) || installed.contains(&m.id),
+                    installed: !matches!(m.kind, SettingsKind::Launch | SettingsKind::Page | SettingsKind::Holder) || installed.contains(&m.id),
                     r#match: match_of(m, &q),
                 })
                 .collect(),

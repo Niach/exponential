@@ -508,7 +508,8 @@ enum InstructionsLoad {
 /// keeps its state and writes, the document draws it (`/pane`).
 pub struct AgentDetailPane {
     nav: Entity<Navigation>,
-    shared: Entity<RailShared>,
+    /// The window's settings selection (`None` headless: a fixed agent).
+    shared: Option<Entity<RailShared>>,
     /// The name field's live text (the document's); `None` = untouched since
     /// the agent was loaded.
     name_draft: Option<String>,
@@ -573,7 +574,11 @@ pub struct AgentDetailPane {
     space_poll: Option<(String, gpui::Task<()>)>,
     space_waiting: Option<String>,
     binding: Entity<Binding<Value>>,
-    view: Entity<SurfaceView>,
+    /// `None` headless (#EDE-359: eDE's Settings window draws [`Self::root`]).
+    view: Option<Entity<SurfaceView>>,
+    /// The document as last built (a renamed agent, the Assistant's teams
+    /// rebuild it).
+    root: Value,
     /// The bench's owner flag (headless has no signed-in member).
     #[cfg(test)]
     shot_owner: Option<bool>,
@@ -588,14 +593,37 @@ const PATH: &str = "/pane";
 
 impl AgentDetailPane {
     pub fn new(nav: Entity<Navigation>, shared: Entity<RailShared>, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
-        Self::mount(nav, shared, false, window, cx)
+        Self::mount(nav, Some(shared), false, Some(window), cx)
     }
 
-    fn mount(nav: Entity<Navigation>, shared: Entity<RailShared>, slot: bool, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
+    /// #EDE-359: the page of `agent_id` with no window: eDE's Settings
+    /// window draws [`Self::root`], its events come back through
+    /// [`Self::plugin`].
+    pub(crate) fn headless(agent_id: String, nav: Entity<Navigation>, cx: &mut gpui::Context<Self>) -> Self {
+        let mut pane = Self::mount(nav, None, false, None, cx);
+        pane.fixed_agent = Some(agent_id);
+        pane
+    }
+
+    /// The page's plugin under its binding: the IDE's, and the name and
+    /// instructions edits.
+    pub(crate) fn plugin(&self, cx: &mut gpui::Context<Self>) -> Rc<dyn HostPlugin> {
+        Rc::new(PanePlugin { pane: cx.weak_entity(), inner: super::doc::ide_plugin() })
+    }
+
+    pub(crate) fn binding(&self) -> &Entity<Binding<Value>> {
+        &self.binding
+    }
+
+    /// The document now.
+    pub(crate) fn root(&self) -> &Value {
+        &self.root
+    }
+
+    fn mount(nav: Entity<Navigation>, shared: Option<Entity<RailShared>>, slot: bool, window: Option<&mut Window>, cx: &mut gpui::Context<Self>) -> Self {
         let collections = Store::global(cx).collections().clone();
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.observe(&nav, |_, _, cx| cx.notify()),
-            cx.observe(&shared, |_, _, cx| cx.notify()),
             cx.observe(&collections.agents, |_, _, cx| cx.notify()),
             cx.observe(&collections.devices, |_, _, cx| cx.notify()),
             // #EXP-1660: the Skills row names the team's skills.
@@ -603,8 +631,11 @@ impl AgentDetailPane {
             // #FEED-365: the Repository row lists the team's repositories.
             cx.observe(&collections.repositories, |_, _, cx| cx.notify()),
         ];
+        if let Some(shared) = &shared {
+            subscriptions.push(cx.observe(shared, |_, _, cx| cx.notify()));
+        }
         let pane = cx.weak_entity();
-        let handle = window.window_handle();
+        let handle = window.as_ref().map(|window| window.window_handle());
         let binding = cx.new(|_| {
             let mut binding = Binding::new(PATH, Value::Null, |state: &Value, _| state.clone());
             binding.set_toasts(Rc::new(super::doc::IdeToasts));
@@ -615,10 +646,15 @@ impl AgentDetailPane {
                     let payload = event.payload.clone().unwrap_or(Value::Null);
                     let pane = pane.clone();
                     // Deferred: the binding is mid-update and these write it.
-                    cx.defer(move |cx| {
-                        let _ = handle.update(cx, |_, window, cx| {
-                            let _ = pane.update(cx, |pane, cx| pane.action(name, &context, &payload, window, cx));
-                        });
+                    cx.defer(move |cx| match handle {
+                        Some(handle) => {
+                            let _ = handle.update(cx, |_, window, cx| {
+                                let _ = pane.update(cx, |pane, cx| pane.action(name, &context, &payload, Some(window), cx));
+                            });
+                        }
+                        None => {
+                            let _ = pane.update(cx, |pane, cx| pane.action(name, &context, &payload, None, cx));
+                        }
                     });
                     None
                 });
@@ -627,11 +663,12 @@ impl AgentDetailPane {
         });
         let plugin: Rc<dyn HostPlugin> = Rc::new(PanePlugin { pane: cx.weak_entity(), inner: super::doc::ide_plugin() });
         let wake_placeholder = domain::agent_settings::agent_wake_phrase_placeholder("");
-        let view = if slot {
-            super::doc::mount_with("settings-app-agent", slot_document(&Ink::of(cx)), &binding, plugin, true, window, cx)
+        let (surface_id, root) = if slot {
+            ("settings-app-agent", slot_document(&Ink::of(cx)))
         } else {
-            super::doc::mount_with("settings-agent", document(&Ink::of(cx), &Chrome::of(cx), &wake_placeholder, &[]), &binding, plugin, true, window, cx)
+            (SURFACE_ID, document(&Ink::of(cx), &Chrome::of(cx), &wake_placeholder, &[]))
         };
+        let view = window.map(|window| super::doc::mount_with(surface_id, root.clone(), &binding, plugin, true, window, cx));
         Self {
             nav,
             shared,
@@ -663,6 +700,7 @@ impl AgentDetailPane {
             space_waiting: None,
             binding,
             view,
+            root,
             #[cfg(test)]
             shot_owner: None,
             #[cfg(test)]
@@ -684,7 +722,7 @@ impl AgentDetailPane {
     pub(crate) fn for_app_slot(agent_id: String, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
         let nav = crate::navigation::nav_for_window(window, cx);
         let shared = crate::sidebar::rail_shared_for_window(window, cx);
-        let mut pane = Self::mount(nav, shared, true, window, cx);
+        let mut pane = Self::mount(nav, Some(shared), true, Some(window), cx);
         pane.fixed_agent = Some(agent_id);
         pane
     }
@@ -710,7 +748,7 @@ impl AgentDetailPane {
     /// reaches an eUI popup), its popup's enter fade run out.
     #[cfg(test)]
     pub(crate) fn press_for_shots(&mut self, id: &str, window: &mut Window, cx: &mut gpui::Context<Self>) {
-        self.view.update(cx, |view, cx| {
+        self.view.clone().expect("the bench's view").update(cx, |view, cx| {
             // The bench's click (today's pane's) may already have opened it.
             if view.layers().is_empty() {
                 let index = view.index_of(id).expect("the pressed node");
@@ -733,7 +771,7 @@ impl AgentDetailPane {
     /// The page in a pinned state: `owner`, and the instructions read
     /// (`None` = still loading, `Some(Err)` = failed).
     #[cfg(test)]
-    pub(crate) fn show(&mut self, owner: bool, instructions: Option<Result<String, ()>>, _window: &mut Window, cx: &mut gpui::Context<Self>) {
+    pub(crate) fn show(&mut self, owner: bool, instructions: Option<Result<String, ()>>, cx: &mut gpui::Context<Self>) {
         self.shot_owner = Some(owner);
         self.loaded_agent = self.fixed_agent.clone();
         self.load = match instructions {
@@ -764,7 +802,7 @@ impl AgentDetailPane {
         if let Some(agent_id) = &self.fixed_agent {
             return Some(agent_id.clone());
         }
-        match self.shared.read(cx).settings_section() {
+        match self.shared.as_ref()?.read(cx).settings_section() {
             SettingsSection::Agent(id) => Some(id),
             SettingsSection::Voice => settings_team_id(&self.nav, cx)
                 .and_then(|team_id| crate::session_data::my_assistant(&team_id, cx))
@@ -775,7 +813,7 @@ impl AgentDetailPane {
 
     /// Re-seed the fields when the selected agent changes, flushing the
     /// PREVIOUS agent's pending name and instructions first.
-    fn sync_selected_agent(&mut self, agent: &AgentDefRow, window: &mut Window, cx: &mut gpui::Context<Self>) {
+    fn sync_selected_agent(&mut self, agent: &AgentDefRow, cx: &mut gpui::Context<Self>) {
         if self.loaded_agent.as_deref() == Some(agent.id.as_str()) {
             return;
         }
@@ -795,11 +833,11 @@ impl AgentDetailPane {
         // team's MCP servers.
         self.mcp_requested.clear();
         self.wake_word_error = None;
-        self.fetch_instructions(window, cx);
+        self.fetch_instructions(cx);
     }
 
     /// `agents.get` — the ONLY instructions path (never synced).
-    fn fetch_instructions(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+    fn fetch_instructions(&mut self, cx: &mut gpui::Context<Self>) {
         let Some(agent_id) = self.loaded_agent.clone() else {
             return;
         };
@@ -809,9 +847,9 @@ impl AgentDetailPane {
         self.load = InstructionsLoad::Loading;
         self.generation += 1;
         let generation = self.generation;
-        cx.spawn_in(window, async move |this, window| {
-            let result = window.background_executor().spawn(async move { api::agents::get(&trpc, &agent_id) }).await;
-            let _ = this.update_in(window, |this, _, cx| {
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move { api::agents::get(&trpc, &agent_id) }).await;
+            let _ = this.update(cx, |this, cx| {
                 if this.generation != generation {
                     return; // superseded by a newer read
                 }
@@ -958,8 +996,16 @@ impl AgentDetailPane {
 
     /// #EXP-2161: a team device picked on Runs on: the confirm
     /// (`copy.pick*`), then `memberSpaces.request`.
-    fn confirm_space_pick(pick: SpacePick, window: &mut Window, cx: &mut App) {
+    fn confirm_space_pick(pick: SpacePick, window: Option<&mut Window>, cx: &mut App) {
         let owner = user_name(&pick.owner_id, cx);
+        let Some(window) = window else {
+            // #EDE-359: eDE's Settings window asks it.
+            let (title, body) = domain::member_space::pick_prompt(&pick.label, &owner);
+            let ok = domain::member_space::MEMBER_SPACE.copy.pick_confirm.clone();
+            let (host, team) = (pick.host_device_id.clone(), pick.team_id.clone());
+            crate::ede_docs::confirm(&title, &body, &ok, false, Box::new(move |cx| spawn_agent_write(cx, "save", "the device", move |trpc| api::member_spaces::request(trpc, &host, &team))), cx);
+            return;
+        };
         let spec = crate::member_spaces::pick_alert(&pick.label, &owner, move |cx| {
             let (host, team) = (pick.host_device_id.clone(), pick.team_id.clone());
             spawn_agent_write(cx, "save", "the device", move |trpc| api::member_spaces::request(trpc, &host, &team));
@@ -1004,7 +1050,7 @@ impl AgentDetailPane {
 
     /// #EXP-1988: a pick in `team_id`'s section writes that team's new pick
     /// only (`agents.update {id: the section's agent, pickTeamId}`).
-    fn pick_for_team(&mut self, name: &str, page: &AgentDefRow, team_id: &str, value: &str, window: &mut Window, cx: &mut gpui::Context<Self>) {
+    fn pick_for_team(&mut self, name: &str, page: &AgentDefRow, team_id: &str, value: &str, window: Option<&mut Window>, cx: &mut gpui::Context<Self>) {
         let agent = self.section_agent(page, team_id, cx);
         if !self.editor(&agent, team_id, cx) {
             return;
@@ -1023,7 +1069,9 @@ impl AgentDetailPane {
             !agent.mcp_server_ids.contains(id) && entries.iter().any(|entry| &entry.config.id == id && crate::launch_options::mcp_block_reason(&entry.connection).is_some())
         });
         if blocked_new {
-            // THE connect link: that team's Settings › MCP servers.
+            // THE connect link: that team's Settings › MCP servers (the
+            // app's window; eDE's Settings has no MCP page yet).
+            let Some(window) = window else { return };
             crate::navigation::open_settings(window, cx, Some(team_id.to_string()));
             crate::sidebar::select_settings_section(window, cx, SettingsSection::Mcp);
             cx.notify();
@@ -1322,7 +1370,7 @@ impl AgentDetailPane {
 
     /// #EXP-1847: the clip row's press: the host's file picker (one file),
     /// then the upload.
-    fn pick_voice_clip(&mut self, agent_id: String, window: &mut Window, cx: &mut gpui::Context<Self>) {
+    fn pick_voice_clip(&mut self, agent_id: String, cx: &mut gpui::Context<Self>) {
         if self.clip_busy {
             return;
         }
@@ -1332,7 +1380,7 @@ impl AgentDetailPane {
             multiple: false,
             prompt: Some(domain::agent_settings::AGENT_VOICE.copy.clip_upload.clone().into()),
         });
-        cx.spawn_in(window, async move |this, cx| {
+        cx.spawn(async move |this, cx| {
             // Receiver error = dialog dismissed/unsupported; None = cancelled.
             let Ok(Ok(Some(paths))) = receiver.await else {
                 return;
@@ -1340,7 +1388,7 @@ impl AgentDetailPane {
             let Some(path) = paths.into_iter().next() else {
                 return;
             };
-            let _ = this.update_in(cx, |this, _, cx| this.upload_voice_clip(agent_id, path, cx));
+            let _ = this.update(cx, |this, cx| this.upload_voice_clip(agent_id, path, cx));
         })
         .detach();
     }
@@ -1437,7 +1485,13 @@ impl AgentDetailPane {
     /// The Delete confirm: the fixture's `deleteConfirm`, a Danger answer
     /// (Return lands on Cancel). The nav clamps the stale `Agent(id)` away on
     /// the sessions delta.
-    fn open_delete_dialog(agent_id: String, window: &mut Window, cx: &mut App) {
+    fn open_delete_dialog(agent_id: String, window: Option<&mut Window>, cx: &mut App) {
+        let Some(window) = window else {
+            // #EDE-359: eDE's Settings window asks it.
+            let message = AGENT_SETTINGS.copy.delete_confirm.clone();
+            crate::ede_docs::confirm(field_label("delete"), &message, "Delete", true, Box::new(move |cx| spawn_agent_write(cx, "delete", "the agent", move |trpc| api::agents::delete(trpc, &agent_id))), cx);
+            return;
+        };
         let spec = AlertSpec::new(field_label("delete"), AGENT_SETTINGS.copy.delete_confirm.clone(), "Delete").ok_variant(ButtonVariant::Danger).on_ok(move |_, cx| {
             let agent_id = agent_id.clone();
             spawn_agent_write(cx, "delete", "the agent", move |trpc| api::agents::delete(trpc, &agent_id));
@@ -1483,7 +1537,7 @@ impl AgentDetailPane {
     }
 
     /// A document action.
-    fn action(&mut self, name: &str, context: &Value, payload: &Value, window: &mut Window, cx: &mut gpui::Context<Self>) {
+    fn action(&mut self, name: &str, context: &Value, payload: &Value, mut window: Option<&mut Window>, cx: &mut gpui::Context<Self>) {
         let Some(agent) = self.selected_agent_id(cx).and_then(|id| crate::session_data::agent_def(&id, cx)) else {
             return;
         };
@@ -1492,7 +1546,10 @@ impl AgentDetailPane {
         let editor = self.editor(&agent, &team_id, cx);
         // #EXP-1846: THE trigger list's own actions.
         if agent_triggers::ACTIONS.contains(&name) {
-            agent_triggers::handle(self, |pane| &mut pane.triggers, name, agent_triggers::ListTarget::Agent(agent_id), editor, context, payload, window, cx);
+            // #EDE-359: eDE's page draws no trigger list (its dialogs are the app's).
+            if let Some(window) = window {
+                agent_triggers::handle(self, |pane| &mut pane.triggers, name, agent_triggers::ListTarget::Agent(agent_id), editor, context, payload, window, cx);
+            }
             return;
         }
         // #EXP-1859: the Wake word row is the MEMBER's own setting: every
@@ -1518,7 +1575,7 @@ impl AgentDetailPane {
             let spaces = space_rows(agent.device_id.as_deref().filter(|id| !id.is_empty()), cx);
             if let Some(pick) = spaces.picks.iter().find(|pick| pick.value == value).cloned() {
                 if !pick.selected {
-                    Self::confirm_space_pick(pick, window, cx);
+                    Self::confirm_space_pick(pick, window.as_deref_mut(), cx);
                 }
                 return;
             }
@@ -1530,7 +1587,7 @@ impl AgentDetailPane {
             TEAM_SKILLS | TEAM_MCP_SERVERS if picked => {
                 if let Some(team_id) = context.get("teamId").and_then(Value::as_str) {
                     let team_id = team_id.to_string();
-                    self.pick_for_team(name, &agent, &team_id, &value, window, cx);
+                    self.pick_for_team(name, &agent, &team_id, &value, window.as_deref_mut(), cx);
                 }
             }
             "icon" if !value.is_empty() => update_agent(cx, "change", "the agent's icon", api::agents::UpdateInput { icon: Some(Some(value)), ..api::agents::UpdateInput::new(agent_id) }),
@@ -1568,6 +1625,7 @@ impl AgentDetailPane {
                         && entries.iter().any(|entry| &entry.config.id == id && crate::launch_options::mcp_block_reason(&entry.connection).is_some())
                 });
                 if blocked_new {
+                    let Some(window) = window else { return };
                     crate::navigation::navigate(window, cx, crate::navigation::Screen::Settings);
                     crate::sidebar::select_settings_section(window, cx, SettingsSection::Mcp);
                     cx.notify();
@@ -1591,9 +1649,9 @@ impl AgentDetailPane {
                 let patch = api::agents::VoicePatch { language: Some(Some(value)), ..Default::default() };
                 update_agent(cx, "save", "the agent's voice", api::agents::UpdateInput { voice: Some(patch), ..api::agents::UpdateInput::new(agent_id) })
             }
-            "voiceClip" => self.pick_voice_clip(agent_id, window, cx),
+            "voiceClip" => self.pick_voice_clip(agent_id, cx),
             "voiceClipRemove" if agent.voice.clip_id.is_some() => self.remove_voice_clip(agent_id, cx),
-            "retry" => self.fetch_instructions(window, cx),
+            "retry" => self.fetch_instructions(cx),
             "delete" => Self::open_delete_dialog(agent_id, window, cx),
             _ => {}
         }
@@ -1775,18 +1833,50 @@ impl Render for AgentDetailPane {
         #[cfg(test)]
         if self.shot_settle > 0 {
             self.shot_settle -= 1;
-            self.view.update(cx, |view, cx| view.advance_clock(std::time::Duration::from_millis(500), cx));
+            if let Some(view) = self.view.clone() {
+                view.update(cx, |view, cx| view.advance_clock(std::time::Duration::from_millis(500), cx));
+            }
             cx.notify();
         }
-        let agent = self.selected_agent_id(cx).and_then(|id| crate::session_data::agent_def(&id, cx));
         // The nav clamps a stale Agent(id) selection away before this pane
         // shows, so a missing row is only a transient frame.
-        let Some(agent) = agent else {
+        let Some(agent) = self.sync(cx) else {
             return div().into_any_element();
         };
+        let page = div().w_full().min_w_0().children(self.view.clone());
+        if self.slot.is_some() {
+            return gpui::InteractiveElement::id(page, SharedString::from(APPS.agent_slot.test_id.clone())).into_any_element();
+        }
+        if !agent.is_assistant() {
+            return page.into_any_element();
+        }
+        // S-3: the Assistant's member voice block (its own document: push to
+        // talk, wake word, meetings) right under the page's Voice group; the
+        // form's error after it.
+        let voice = self.voice.get_or_insert_with(|| cx.new(|cx| super::voice_prefs::VoicePrefsPane::assistant(window, cx))).clone();
+        // The page's own gap (`gap_4`) above the member block.
+        let gap = gpui::px(Ink::of(cx).r(1.));
+        let mut column = v_flex().w_full().min_w_0().child(page).child(div().w_full().min_w_0().pt(gap).child(voice));
+        if let Some(message) = self.error.clone() {
+            column = column.child(div().pt_4().child(crate::action_error::field_error(message, cx).px_1()));
+        }
+        column.into_any_element()
+    }
+}
+
+/// The document's surface id.
+pub(crate) const SURFACE_ID: &str = "settings-agent";
+
+impl AgentDetailPane {
+    /// The page's state brought up to date: its agent's fields seeded, its
+    /// reads asked, the document rebuilt when it must be, the projection
+    /// written (the window's render; headless, #EDE-359, each change of the
+    /// pane). The agent shown (`None`: none, a transient frame).
+    pub(crate) fn sync(&mut self, cx: &mut gpui::Context<Self>) -> Option<AgentDefRow> {
+        let agent = self.selected_agent_id(cx).and_then(|id| crate::session_data::agent_def(&id, cx))?;
         // #EXP-1849: the slot shows no name or instructions to seed.
         if self.slot.is_none() {
-            self.sync_selected_agent(&agent, window, cx);
+            self.sync_selected_agent(&agent, cx);
         }
         let team_id = agent.team_id.clone().or_else(|| settings_team_id(&self.nav, cx)).unwrap_or_default();
         // #EXP-1988 (`teamPicks`): Settings › Assistant draws one section per
@@ -1810,10 +1900,14 @@ impl Render for AgentDetailPane {
         // static prop): a renamed agent rebuilds the tree.
         let placeholder = domain::agent_settings::agent_wake_phrase_placeholder(agent.name.as_deref().unwrap_or_default());
         if self.slot.is_none() && (placeholder != self.wake_placeholder || teams != self.doc_teams) {
-            let tree: eui_core::NestedNode = serde_json::from_value(document(&Ink::of(cx), &Chrome::of(cx), &placeholder, &teams)).expect("the agent document parses");
-            self.view.update(cx, |view, cx| {
-                view.set_nested(tree, cx);
-            });
+            let root = document(&Ink::of(cx), &Chrome::of(cx), &placeholder, &teams);
+            let tree: eui_core::NestedNode = serde_json::from_value(root.clone()).expect("the agent document parses");
+            if let Some(view) = self.view.clone() {
+                view.update(cx, |view, cx| {
+                    view.set_nested(tree, cx);
+                });
+            }
+            self.root = root;
             self.wake_placeholder = placeholder;
             self.doc_teams = teams;
         }
@@ -1824,24 +1918,7 @@ impl Render for AgentDetailPane {
         self.ensure_space_poll(space_id, cx);
         let projection = self.project(&agent, &team_id, cx);
         self.binding.update(cx, |binding, cx| binding.update_state(|state| *state = projection, cx));
-        let page = div().w_full().min_w_0().child(self.view.clone());
-        if self.slot.is_some() {
-            return gpui::InteractiveElement::id(page, SharedString::from(APPS.agent_slot.test_id.clone())).into_any_element();
-        }
-        if !agent.is_assistant() {
-            return page.into_any_element();
-        }
-        // S-3: the Assistant's member voice block (its own document: push to
-        // talk, wake word, meetings) right under the page's Voice group; the
-        // form's error after it.
-        let voice = self.voice.get_or_insert_with(|| cx.new(|cx| super::voice_prefs::VoicePrefsPane::assistant(window, cx))).clone();
-        // The page's own gap (`gap_4`) above the member block.
-        let gap = gpui::px(Ink::of(cx).r(1.));
-        let mut column = v_flex().w_full().min_w_0().child(page).child(div().w_full().min_w_0().pt(gap).child(voice));
-        if let Some(message) = self.error.clone() {
-            column = column.child(div().pt_4().child(crate::action_error::field_error(message, cx).px_1()));
-        }
-        column.into_any_element()
+        Some(agent)
     }
 }
 

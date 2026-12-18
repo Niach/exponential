@@ -54,8 +54,8 @@
 //!   document, `{root, data, go}` (`root` = the app's own genUI tree, `null`
 //!   when the shell draws the page from a document of its own; `data` = its
 //!   data model; `go` = `{key, seq}`, a page the holder asks the shell to
-//!   open next, a new `seq` each time), on a [`DocBoard`] that holds ONE
-//!   page at a time (asking for another switches it). [`Request::DocEvent`]
+//!   open next, a new `seq` each time), on a [`DocBoard`] (a few pages at
+//!   once: the Settings window and a chat). [`Request::DocEvent`]
 //!   hands the page an event its surface fired ([`DocEvent`]: an action, or
 //!   a host-owned text edit), which the holder runs as its own window would.
 //!   A holder before [`VERSION`] 6 answers both [`Reply::Unsupported`].
@@ -395,58 +395,62 @@ impl FeedBoard {
 /// feeds' waits.
 pub type VoiceBoard = FeedBoard;
 
-/// #EDE-359: the ONE page the shell shows, as the bus hands it out: the
-/// foreground [`DocBoard::set`]s the shown page's document; a
-/// [`Request::Doc`] for another key asks the foreground to show that one
-/// ([`DocBoard::wants`]) and waits for it.
+/// #EDE-359: the pages the shell shows, as the bus hands them out: the
+/// foreground [`DocBoard::set`]s a shown page's document; a [`Request::Doc`]
+/// for a key not on the board asks the foreground to show it
+/// ([`DocBoard::wants`]) and waits for it. The holder keeps a few pages
+/// (the Settings window and a chat at once) and [`DocBoard::remove`]s one
+/// it lets go.
+#[derive(Default)]
 pub struct DocBoard {
-    /// (generation, key, document)
-    state: std::sync::Mutex<(u64, String, serde_json::Value)>,
+    /// (last generation, key → (generation, document))
+    state: std::sync::Mutex<(u64, std::collections::HashMap<String, (u64, serde_json::Value)>)>,
     changed: std::sync::Condvar,
 }
 
-impl Default for DocBoard {
-    fn default() -> Self {
-        DocBoard { state: std::sync::Mutex::new((0, String::new(), serde_json::Value::Null)), changed: std::sync::Condvar::new() }
-    }
-}
-
 impl DocBoard {
-    /// The page `key`'s document now; a change bumps the generation and
+    /// The page `key`'s document now; a change bumps its generation and
     /// wakes the waits.
     pub fn set(&self, key: &str, doc: serde_json::Value) {
         let Ok(mut state) = self.state.lock() else { return };
-        if state.1 == key && state.2 == doc {
+        if state.1.get(key).is_some_and(|(_, now)| *now == doc) {
             return;
         }
         state.0 += 1;
-        state.1 = key.to_string();
-        state.2 = doc;
+        let generation = state.0;
+        state.1.insert(key.to_string(), (generation, doc));
         self.changed.notify_all();
     }
 
-    /// The page shown now.
-    pub fn key(&self) -> String {
-        self.state.lock().map(|s| s.1.clone()).unwrap_or_default()
+    /// The holder let the page go.
+    pub fn remove(&self, key: &str) {
+        if let Ok(mut state) = self.state.lock() {
+            state.1.remove(key);
+        }
     }
 
-    /// `key` is not the page shown: the foreground must switch to it.
+    /// `key` is not on the board: the foreground must show it.
     pub fn wants(&self, key: &str) -> bool {
-        self.key() != key
+        self.state.lock().map(|s| !s.1.contains_key(key)).unwrap_or(true)
     }
 
-    /// The generation and `key`'s document, once the board shows `key` past
-    /// `after` (`None` = as soon as it shows `key`) or `wait` ran out
-    /// (another page = `null`).
+    /// The generation and `key`'s document, once the board has `key` past
+    /// `after` (`None` = as soon as it has it) or `wait` ran out (not on
+    /// the board = `null`).
     pub fn wait(&self, key: &str, after: Option<u64>, wait: Duration) -> (u64, serde_json::Value) {
         let Ok(state) = self.state.lock() else { return (0, serde_json::Value::Null) };
-        let pending = |state: &mut (u64, String, serde_json::Value)| state.1 != key || after.is_some_and(|after| state.0 <= after);
+        let pending = |state: &mut (u64, std::collections::HashMap<String, (u64, serde_json::Value)>)| match state.1.get(key) {
+            None => true,
+            Some((generation, _)) => after.is_some_and(|after| *generation <= after),
+        };
         let state = match self.changed.wait_timeout_while(state, wait, pending) {
             Ok((state, _)) => state,
             Err(poisoned) => poisoned.into_inner().0,
         };
-        let doc = if state.1 == key { state.2.clone() } else { serde_json::Value::Null };
-        (state.0, doc)
+        match state.1.get(key) {
+            Some((generation, doc)) => (*generation, doc.clone()),
+            None => (state.0, serde_json::Value::Null),
+        }
     }
 }
 
@@ -666,7 +670,7 @@ mod tests {
     fn a_doc_wait_answers_for_its_page_only() {
         let board = Arc::new(DocBoard::default());
         assert!(board.wants("settings:agents"));
-        assert_eq!(board.wait("settings:agents", None, Duration::from_millis(10)), (0, serde_json::Value::Null), "another page: null once it runs out");
+        assert_eq!(board.wait("settings:agents", None, Duration::from_millis(10)).1, serde_json::Value::Null, "not shown: null once it runs out");
         board.set("settings:agents", serde_json::json!({"data": 1}));
         assert!(!board.wants("settings:agents"));
         assert_eq!(board.wait("settings:agents", None, Duration::from_millis(10)), (1, serde_json::json!({"data": 1})));
@@ -676,10 +680,12 @@ mod tests {
         };
         std::thread::sleep(Duration::from_millis(20));
         board.set("settings:agents", serde_json::json!({"data": 1}));
+        board.set("assistant", serde_json::json!({"data": 9}));
         board.set("settings:agents", serde_json::json!({"data": 2}));
-        assert_eq!(waiting.join().unwrap(), (2, serde_json::json!({"data": 2})));
-        board.set("assistant", serde_json::json!({"data": 3}));
-        assert_eq!(board.wait("settings:agents", Some(2), Duration::from_millis(10)).1, serde_json::Value::Null);
+        assert_eq!(waiting.join().unwrap(), (3, serde_json::json!({"data": 2})), "another page's change does not answer it");
+        assert_eq!(board.wait("assistant", Some(2), Duration::from_millis(10)), (2, serde_json::json!({"data": 9})), "two pages at once");
+        board.remove("assistant");
+        assert!(board.wants("assistant"));
     }
 
     fn dir() -> PathBuf {
