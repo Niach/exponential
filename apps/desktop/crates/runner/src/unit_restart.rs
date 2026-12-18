@@ -290,6 +290,20 @@ mod tests {
         }
     }
 
+    /// #EDE-327 (piece B, E): eDE's `watch_lost` hint restarts the daemon
+    /// once; the daemon its manager starts after the last load is not
+    /// restarted again by the hint left naming the one before.
+    #[test]
+    fn a_watch_lost_hint_restarts_once() {
+        let min = Duration::from_secs(600);
+        let lost = Manager { main_pid: 4242, started: 300, units_loaded: 400, now: 300 + 601_000_000 };
+        let hint = "4242 300 watch_lost\n";
+        assert!(restart_due(Some(hint), false, 4242, lost, true, min), "the one restart");
+        let after = Manager { main_pid: 4243, started: 500, units_loaded: 400, now: 500 + 601_000_000 };
+        assert!(!restart_due(Some(hint), false, 4243, after, true, min), "not again");
+        assert!(!restart_due(Some("4243 500 watch_lost\n"), false, 4243, after, true, min), "no load since it started");
+    }
+
     #[test]
     fn the_hint_alone_never_restarts() {
         let me = 4242;

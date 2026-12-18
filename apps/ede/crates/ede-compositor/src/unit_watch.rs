@@ -1206,6 +1206,39 @@ mod tests {
         assert!(!hint.exists(), "no load since it started: not asked, no hint");
     }
 
+    /// #EDE-327 (piece B, E): a lost watch refuses the daemon as it runs
+    /// (`not_daemon_service`) and names it in the hint as `watch_lost`; the
+    /// one restart through its manager (the runner's `RESTART_HEALS`) gives
+    /// a start after every load, proven, and the hint goes.
+    #[test]
+    fn a_lost_watch_heals_with_one_restart() {
+        let root = tempfile::tempdir().unwrap();
+        let hint = root.path().join("exponential-desktop/screen-hint");
+        let config = |main_pid: u32, started: u64| Config {
+            home: root.path().to_path_buf(),
+            runtime_dir: root.path().to_path_buf(),
+            facts: Arc::new(move || Ok(Facts { main_pid, started, units_loaded: 400, view: Some(Unit::default()), ..Facts::default() })),
+            loaded: Arc::new(|| Ok(400)),
+            hint: Some(hint.clone()),
+            any_dirs: Some(Vec::new()),
+            feed: None,
+        };
+        let mut s = seen(200, 50);
+        load(&mut s, 400);
+        s.lost = true;
+        let shared = Mutex::new(s);
+        tell(&config(42, 300), &shared, None);
+        if !LASTING {
+            assert!(!hint.exists());
+            return;
+        }
+        assert_eq!(std::fs::read_to_string(&hint).unwrap(), "42 300 watch_lost\n", "the daemon as it runs is named");
+        // Restarted by its manager after the last load: proven, no hint.
+        tell(&config(43, 500), &shared, None);
+        assert!(!hint.exists(), "the restarted daemon is not named");
+        assert_eq!(verdict(Some(&shared.lock().unwrap()), 500, 400, Some(&Unit::default())), Ok(()));
+    }
+
     /// The hint is written for the daemon only: the verdict never reads it,
     /// so a forged one cannot spare a question.
     #[test]
