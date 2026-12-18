@@ -19,7 +19,7 @@
 # holder module (Agents) is the Exponential app's own settings page, served by the holder over the
 # session bus and drawn in `mod_holder` (a host leaf: the app's genUI document, its writes the app's);
 # /holderDoc {key, ready, teams, team, multiTeam} feeds its loading rows and the header's team Select
-# (ede_doc {action: team, value}, shown with two or more teams) and the page's confirm (an AlertDialog,
+# (ede_doc {action: team, value}, shown with two or more teams) and the page's confirm (a Dialog with the AlertDialog's look,
 # ede_doc {action: dialog, ok, seq}). A setting
 # the machine cannot apply yet is a read-only value row, never a dead control.
 surface("settings", extensions={ede: {window: {title: "System Settings", appId: "at.exponential.settings", size: {width: 1040, height: 700}}, functions: ["set", "ede_account", "ede_service", "ede_output", "ede_display", "ede_config", "ede_settings", "ede_settings_nav", "ede_doc", "ede_launch", "ede_connect", "ede_workspace", "ede_notify_clear", "ede_share"]}})
@@ -692,7 +692,14 @@ share_failed = Stack(direction="vertical", gap="sm", children=[share_error, shar
 share_error = Alert(title="Could not share the desktop", message=$/sharing/error, type="error")
 share_retry = Button(label="Try again", variant="outline", on={press: ede_share(action="start")})
 mod_holder = Embed(surface={root: {id: "holder_page", component: "Box"}}, visible=and(values=[eq(a=$/settings/kind, b="holder"), $/holderDoc/ready]))
-holder_dialog = AlertDialog(title=$/holderDoc/dialog/title, description=$/holderDoc/dialog/message, confirmLabel=$/holderDoc/dialog/ok, destructive=$/holderDoc/dialog/danger, open=$/holderDoc/dialog/open, on={confirm: ede_doc(action="dialog", ok=true, seq=$/holderDoc/dialog/seq), cancel: ede_doc(action="dialog", ok=false, seq=$/holderDoc/dialog/seq)})
+holder_dialog = Dialog(open=$/holderDoc/dialog/open, slots={footer: "holder_dialog_actions"}, children=[holder_dialog_body], on={change: ede_doc(action="dialog", ok=false, seq=$/holderDoc/dialog/seq)})
+holder_dialog_body = Stack(direction="vertical", gap="sm", children=[holder_dialog_title, holder_dialog_message])
+holder_dialog_title = Text(text=$/holderDoc/dialog/title, variant="title")
+holder_dialog_message = Text(text=$/holderDoc/dialog/message, variant="muted")
+holder_dialog_actions = Stack(direction="horizontal", gap="sm", justify="end", children=[holder_dialog_cancel, holder_dialog_ok, holder_dialog_danger])
+holder_dialog_cancel = Button(label="Cancel", variant="outline", on={press: ede_doc(action="dialog", ok=false, seq=$/holderDoc/dialog/seq)})
+holder_dialog_ok = Button(label=$/holderDoc/dialog/ok, variant="default", visible=not(value=$/holderDoc/dialog/danger), on={press: ede_doc(action="dialog", ok=true, seq=$/holderDoc/dialog/seq)})
+holder_dialog_danger = Button(label=$/holderDoc/dialog/ok, variant="destructive", visible=$/holderDoc/dialog/danger, on={press: ede_doc(action="dialog", ok=true, seq=$/holderDoc/dialog/seq)})
 mod_holder_loading = Skeleton(rows=6, rowHeight=46, visible=and(values=[eq(a=$/settings/kind, b="holder"), not(value=$/holderDoc/ready)]))
 mod_connect = Box(style={display: "flex", flexDirection: "column", alignItems: "center", gap: "$spacing.sm", paddingTop: "$spacing.xl"}, children=[connect_icon, connect_title, connect_text, connect_button], visible=and(values=[eq(a=$/settings/kind, b="signedOut"), not(value=eq(a=$/settings/module, b="account"))]))
 connect_icon = Icon(name="brand-exponential", size="xl", tone="neutral")

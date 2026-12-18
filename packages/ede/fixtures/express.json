@@ -55,6 +55,12 @@
       "x",
       "y"
     ],
+    "ede_doc": [
+      "action",
+      "ok",
+      "seq",
+      "value"
+    ],
     "ede_focus": [
       "window"
     ],

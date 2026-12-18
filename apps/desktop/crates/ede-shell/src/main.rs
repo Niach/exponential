@@ -5172,6 +5172,9 @@ fn main() {
                 // The goldens: `EDE_SHELL_SETTINGS_PAGE=<module>` opens on that module.
                 if let Some(module) = settings_pages::demo_module() {
                     nav.step(&uicore_model::settings::SettingsEvent::Link { target: module });
+                    if let Some(page) = settings_pages::demo_doc_page() {
+                        nav.go(&page);
+                    }
                 }
                 nav
             },
