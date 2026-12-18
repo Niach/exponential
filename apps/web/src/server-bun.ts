@@ -64,6 +64,7 @@ import { startSessionAttachmentSweepScheduler } from "@/lib/session-attachment-s
 import { startAttachmentSizeBackfillScheduler } from "@/lib/attachment-size-backfill"
 import { startIssueEmbeddingScheduler } from "@/lib/issue-embeddings"
 import { startMemoryWatch } from "@/lib/memory-watch"
+import { startStorageWatch } from "@/lib/storage/watch"
 import { isCloudHostUpgrade, upgradeCloudHost, withCloudHostSockets } from "@/lib/cloud/bun-socket"
 import {
   captureLanding,
@@ -134,6 +135,9 @@ startIssueEmbeddingScheduler()
 // Memory watch (#EXP-2133): alerts before the host or a container runs out of
 // memory. A no-op unless MEMORY_WATCH=on.
 startMemoryWatch()
+// Storage watch (#PERF-33): the object store's latency and our own call rate,
+// one line a minute. Runs with the memory watch.
+startStorageWatch()
 
 // FCM tokens: periodic sweep deleting token rows not re-registered within the
 // staleness window — the server-side backstop for sign-outs whose best-effort

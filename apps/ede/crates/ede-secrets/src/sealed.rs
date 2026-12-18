@@ -35,7 +35,7 @@ use std::{fmt, io};
 use serde::{Deserialize, Serialize};
 
 use crate::policy::{
-    act_choice_offered, arguments_ok, hex64, op_id, per_call, target_ok, ActClass, ArgValue, DataKind, ShownAct, TargetKind, CONFIRM_IRREVERSIBLE_PER_CALL, MAX_FACTS,
+    act_choice_offered, arguments_ok, Facts, hex64, op_id, per_call, target_ok, ActClass, ArgValue, DataKind, ShownAct, TargetKind, CONFIRM_IRREVERSIBLE_PER_CALL, MAX_FACTS,
     choice_offered, display_safe, escaped_text, prompt_digest, shown_text, Change, Choice, Destination, Digest, Nonce, Operation, Prompt, Readable, Scope, ShownItem, TicketId, UnixTime, MAX_TEXT, NO_NAME,
 };
 use crate::grants::Holder;
@@ -105,7 +105,17 @@ pub enum ShownConsumer {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ShownSubject {
-    Use { consumer: ShownConsumer, item: ShownItem, operation: Operation, destination: Destination, readable: Readable, payload_sha256: Option<String> },
+    Use {
+        consumer: ShownConsumer,
+        item: ShownItem,
+        operation: Operation,
+        destination: Destination,
+        readable: Readable,
+        payload_sha256: Option<String>,
+        /// What the agent's tree has read (absent: nothing, as before).
+        #[serde(default, skip_serializing_if = "Facts::is_empty")]
+        facts: Facts,
+    },
     Change { change: Change, item: Option<ShownItem>, readable: Option<Readable> },
     Act { consumer: ShownConsumer, act: ShownAct },
 }
@@ -264,6 +274,19 @@ fn same_item(item: &Option<ShownItem>, backend: &str, id: &str) -> Result<(), Re
     }
 }
 
+/// What a secret use's tree has read: names as the policy shows them, the
+/// mark true exactly when one was escaped or cut.
+fn facts_ok(facts: &Facts) -> Result<(), Refusal> {
+    let mut marked = false;
+    for source in &facts.sources {
+        marked |= shown_valid(source).ok_or(Refusal::Text("an app it has read"))?;
+    }
+    if marked != facts.marked {
+        return Err(Refusal::Text("the mark of what it has read"));
+    }
+    Ok(())
+}
+
 /// An action's texts: ids as the policy takes them, names as it shows
 /// them, the mark true exactly when a name was escaped or cut, the
 /// arguments within the renderer's form and limits.
@@ -327,7 +350,8 @@ impl ShownPrompt {
             }
         }
         match &prompt.subject {
-            ShownSubject::Use { consumer, item, destination, .. } => {
+            ShownSubject::Use { consumer, item, destination, facts, .. } => {
+                facts_ok(facts)?;
                 match consumer {
                     ShownConsumer::Session { id } => safe(id, "the session")?,
                     ShownConsumer::Package { id, hash } => {
@@ -398,7 +422,10 @@ impl ShownPrompt {
     /// most of its uses.
     pub fn well_formed(&self) -> Result<(), Refusal> {
         match &self.subject {
-            ShownSubject::Use { consumer, operation, destination, readable, payload_sha256, .. } => {
+            ShownSubject::Use { consumer, operation, destination, readable, payload_sha256, facts, .. } => {
+                policys(facts.is_empty() || matches!(consumer, ShownConsumer::Session { .. }), "what it has read, for an app or the person")?;
+                policys(facts.sources.len() <= MAX_FACTS && facts.sources.windows(2).all(|w| w[0] < w[1]), "the apps it has read not sorted, repeated or too many")?;
+                policys(facts.more == 0 || facts.sources.len() == MAX_FACTS, "more apps it has read than it names, with room to name them")?;
                 let person = matches!(consumer, ShownConsumer::Person);
                 let package = matches!(consumer, ShownConsumer::Package { .. });
                 let kind = destination.kind();
@@ -511,6 +538,8 @@ pub mod act_words {
     /// Shown by the sealed prompt while Allow once is not armed because the
     /// body has not been shown to its end (a per-call prompt).
     pub const UNARMED: &str = "Scroll to read all of it";
+    /// Instead of [`UNARMED`] when the body has no room for one line.
+    pub const TOO_SMALL: &str = "This screen is too small to show the whole request. You can only deny it here.";
     pub const SHOWN_AS_CODES: &str = "Shown as codes";
     pub const SHORTENED: &str = "Shortened";
     pub const NO_NAME: &str = "No name";

@@ -56,7 +56,8 @@ pub struct GitRemote<C> {
 }
 
 impl GitRemote<Credentials> {
-    /// An anonymous remote (a local path, a public URL).
+    /// An anonymous remote (a local path, a public URL): over http(s) it is
+    /// read with no credential at all, the person's own git login included.
     pub fn anonymous(url: impl Into<String>) -> Self {
         Self { url: url.into(), source: None }
     }
@@ -71,7 +72,7 @@ impl<C: CredentialSource> GitRemote<C> {
 
     fn git(&self, repo: &Path) -> Result<GitCommand> {
         let mut command = GitCommand::new(Some(repo));
-        let Some(credentials) = self.credentials()? else { return Ok(command) };
+        let Some(credentials) = self.credentials()? else { return without_credentials(command, &self.url) };
         if let (Some(helper), Some(use_path)) = (credentials.helper_key(), credentials.use_http_path_key()) {
             command = command
                 .args(["-c", &format!("{use_path}=true")])
@@ -88,6 +89,43 @@ impl<C: CredentialSource> GitRemote<C> {
         }
         Ok(command.scrub(credentials.token()))
     }
+}
+
+/// #EXP-2863: an http(s) remote without credentials is anonymous: no
+/// inherited helper or header (a header set for this URL included), no
+/// user config (stored helpers, `insteadOf`), no config passed in the
+/// environment, no `~/.netrc` (`HOME` is an empty directory of its own).
+/// The system config stays (proxy, CAs).
+fn without_credentials(command: GitCommand, url: &str) -> Result<GitCommand> {
+    let lower = url.to_ascii_lowercase();
+    if !lower.starts_with("https://") && !lower.starts_with("http://") {
+        return Ok(command);
+    }
+    Ok(command
+        .args(["-c", "credential.helper=", "-c", "http.extraHeader="])
+        .arg("-c")
+        .arg(format!("http.{url}.extraHeader="))
+        .env_remove("GIT_CONFIG_PARAMETERS")
+        .env_remove("GIT_CONFIG_COUNT")
+        .env_remove("GIT_CONFIG_SYSTEM")
+        .env("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" })
+        .env("HOME", empty_home()?))
+}
+
+/// A directory of this process's own, created empty and never written.
+fn empty_home() -> Result<&'static Path> {
+    static HOME: std::sync::OnceLock<std::result::Result<std::path::PathBuf, String>> = std::sync::OnceLock::new();
+    HOME.get_or_init(|| {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("ecode-anonymous-{}-{nanos}", std::process::id()));
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        // `create`, never reuse: a directory that already exists is someone else's.
+        builder.create(&dir).map(|()| dir).map_err(|e| format!("an empty HOME for git: {e}"))
+    })
+    .as_deref()
+    .map_err(|e| crate::Error::Invalid(e.clone()))
 }
 
 impl<C: CredentialSource> GitRemote<C> {
@@ -142,5 +180,73 @@ impl<C: CredentialSource> Remote for GitRemote<C> {
         let refspecs: Vec<String> = updates.iter().map(PushSpec::refspec).collect();
         self.git(repo)?.args(["push", "--atomic", "--porcelain", &self.url]).args(refspecs).run()?;
         Ok(())
+    }
+}
+
+#[cfg(all(test, feature = "exponential"))]
+mod tests {
+    use super::*;
+    use crate::http::mock::MockServer;
+    use serde_json::json;
+
+    struct Dir(std::path::PathBuf);
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A repository whose config answers every credential question.
+    fn repo_with_a_login(tag: &str) -> Dir {
+        let path = std::env::temp_dir().join(format!("ecode-remote-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&path).unwrap();
+        let dir = Dir(path);
+        let git = |args: &[&str]| GitCommand::new(Some(&dir.0)).args(args.iter().copied()).run().unwrap();
+        git(&["init", "--quiet"]);
+        git(&["config", "credential.helper", "!f() { echo username=me; echo password=mine; }; f"]);
+        git(&["config", "http.extraHeader", "X-Login: mine"]);
+        dir
+    }
+
+    /// Plus a header for exactly `url` (the most specific match).
+    fn with_a_header_for(dir: &Dir, url: &str) {
+        GitCommand::new(Some(&dir.0)).args(["config", &format!("http.{url}.extraHeader"), "X-Scoped: mine"]).run().unwrap();
+    }
+
+    #[test]
+    fn an_anonymous_http_remote_sends_no_login() {
+        let server = MockServer::start(|_, _, _| (401, json!({})));
+        let repo = repo_with_a_login("http");
+        let url = format!("{}/acme/app.git", server.url());
+        with_a_header_for(&repo, &url);
+        assert!(GitRemote::anonymous(url).head_branch(&repo.0).is_err());
+        let requests = server.requests();
+        assert!(!requests.is_empty());
+        for request in requests {
+            let request = request.to_lowercase();
+            assert!(!request.contains("authorization:") && !request.contains("x-login") && !request.contains("x-scoped"), "{request}");
+        }
+    }
+
+    #[test]
+    fn it_reads_neither_the_users_config_nor_home() {
+        let repo = repo_with_a_login("env");
+        let shown = |url: &str| {
+            GitRemote::anonymous(url)
+                .git(&repo.0)
+                .unwrap()
+                .args(["-c", "alias.shown=!echo \"$HOME|$GIT_CONFIG_GLOBAL\"", "shown"])
+                .run()
+                .unwrap()
+        };
+        let none = if cfg!(windows) { "NUL" } else { "/dev/null" };
+        let anonymous = shown("https://git.example.com/acme/app");
+        let (home, global) = anonymous.trim().split_once('|').unwrap();
+        assert_eq!(global, none);
+        // HOME is an empty directory of its own, not the repository.
+        assert_ne!(Path::new(home), repo.0.as_path());
+        assert_eq!(std::fs::read_dir(home).unwrap().count(), 0);
+        // A local path keeps the person's environment.
+        assert!(!shown("/srv/app.git").contains(&repo.0.display().to_string()));
     }
 }

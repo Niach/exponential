@@ -16,6 +16,7 @@ import {
 } from "@aws-sdk/client-s3"
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner"
 import { StorageThrottledError } from "@/lib/storage/errors"
+import { outcomeOf, recordCall, recordPresign } from "@/lib/storage/call-stats"
 
 const storageBucket = process.env.S3_BUCKET || `exponential-attachments`
 const storageEndpoint = process.env.S3_ENDPOINT || `http://localhost:3900`
@@ -83,6 +84,22 @@ export function storageSendArgs(short: boolean | undefined, limits: StorageReque
 }
 
 const storageClient = createStorageClient()
+// #PERF-33: every call counted for the storage watch (one send = all its
+// SDK attempts; the `initialize` step runs once per send).
+storageClient.middlewareStack?.add(
+  (next, context) => async (args) => {
+    const started = performance.now()
+    try {
+      const out = await next(args)
+      recordCall(context.commandName ?? `unknown`, performance.now() - started, `ok`)
+      return out
+    } catch (error) {
+      recordCall(context.commandName ?? `unknown`, performance.now() - started, outcomeOf(error))
+      throw error
+    }
+  },
+  { step: `initialize`, name: `expStorageCallStats` }
+)
 
 // #EXP-1616: presigned URLs are handed to DEVICES (eCode's packs move
 // device ↔ bucket without this process), so they are signed for the address
@@ -99,6 +116,7 @@ export const PRESIGN_TTL_SECONDS = 15 * 60
 export async function presignPut(key: string, contentLength: number, ttlSeconds = PRESIGN_TTL_SECONDS): Promise<string> {
   await ensureBucketReady()
   presignClient ??= createStorageClient(publicEndpoint, { presign: true })
+  recordPresign(`put`)
   return getSignedUrl(
     presignClient,
     new PutObjectCommand({ Bucket: storageBucket, Key: key, ContentLength: contentLength, ContentType: `application/octet-stream` }),
@@ -109,6 +127,7 @@ export async function presignPut(key: string, contentLength: number, ttlSeconds 
 /** #EXP-1616: a URL a device GETs one stored object from. */
 export async function presignGet(key: string, ttlSeconds = PRESIGN_TTL_SECONDS): Promise<string> {
   presignClient ??= createStorageClient(publicEndpoint, { presign: true })
+  recordPresign(`get`)
   return getSignedUrl(presignClient, new GetObjectCommand({ Bucket: storageBucket, Key: key }), { expiresIn: ttlSeconds })
 }
 
