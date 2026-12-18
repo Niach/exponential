@@ -185,6 +185,7 @@ mod add_repository;
 mod agent_detail;
 mod agents;
 mod agents_index;
+#[cfg(target_os = "linux")]
 mod ede;
 mod all_boards;
 mod api_keys;

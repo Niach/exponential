@@ -1000,10 +1000,13 @@ impl AgentDetailPane {
         let owner = user_name(&pick.owner_id, cx);
         let Some(window) = window else {
             // #EDE-359: eDE's Settings window asks it.
-            let (title, body) = domain::member_space::pick_prompt(&pick.label, &owner);
-            let ok = domain::member_space::MEMBER_SPACE.copy.pick_confirm.clone();
-            let (host, team) = (pick.host_device_id.clone(), pick.team_id.clone());
-            crate::ede_docs::confirm(&title, &body, &ok, false, Box::new(move |cx| spawn_agent_write(cx, "save", "the device", move |trpc| api::member_spaces::request(trpc, &host, &team))), cx);
+            #[cfg(target_os = "linux")]
+            {
+                let (title, body) = domain::member_space::pick_prompt(&pick.label, &owner);
+                let ok = domain::member_space::MEMBER_SPACE.copy.pick_confirm.clone();
+                let (host, team) = (pick.host_device_id.clone(), pick.team_id.clone());
+                crate::ede_docs::confirm(&title, &body, &ok, false, Box::new(move |cx| spawn_agent_write(cx, "save", "the device", move |trpc| api::member_spaces::request(trpc, &host, &team))), cx);
+            }
             return;
         };
         let spec = crate::member_spaces::pick_alert(&pick.label, &owner, move |cx| {
@@ -1488,8 +1491,11 @@ impl AgentDetailPane {
     fn open_delete_dialog(agent_id: String, window: Option<&mut Window>, cx: &mut App) {
         let Some(window) = window else {
             // #EDE-359: eDE's Settings window asks it.
-            let message = AGENT_SETTINGS.copy.delete_confirm.clone();
-            crate::ede_docs::confirm(field_label("delete"), &message, "Delete", true, Box::new(move |cx| spawn_agent_write(cx, "delete", "the agent", move |trpc| api::agents::delete(trpc, &agent_id))), cx);
+            #[cfg(target_os = "linux")]
+            {
+                let message = AGENT_SETTINGS.copy.delete_confirm.clone();
+                crate::ede_docs::confirm(field_label("delete"), &message, "Delete", true, Box::new(move |cx| spawn_agent_write(cx, "delete", "the agent", move |trpc| api::agents::delete(trpc, &agent_id))), cx);
+            }
             return;
         };
         let spec = AlertSpec::new(field_label("delete"), AGENT_SETTINGS.copy.delete_confirm.clone(), "Delete").ok_variant(ButtonVariant::Danger).on_ok(move |_, cx| {
