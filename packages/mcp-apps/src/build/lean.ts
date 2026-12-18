@@ -13,8 +13,10 @@ import interSymbols from "../../../exponential-ui/fonts/inter-symbols.json" with
 export const MCP_APP_MAX_BYTES = {
   // #EDE-301: +10 KB for the focus recipe's CSS (the 1 px ring, the
   // contrast and row-marker rules, the focus-modality watcher).
-  issues: 1_360_000,
-  inbox: 1_360_000,
+  // #EDE-358: +20 KB for genUI's Diff and Graph natives (painters, model,
+  // layout, their CSS).
+  issues: 1_380_000,
+  inbox: 1_380_000,
   devices: 700_000,
   // #EXP-2224: the code view's genUI pieces (+~5 KB with code.json packed).
   genui: 2_020_000,

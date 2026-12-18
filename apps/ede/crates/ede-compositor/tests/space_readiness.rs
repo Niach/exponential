@@ -9,10 +9,7 @@
 
 mod common;
 
-use std::{
-    os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 use common::space::start_with_spaces;
 use ede_compositor::spaces::slice::{Machine, Units};
@@ -36,8 +33,7 @@ impl Faked {
         for tool in Self::TOOLS {
             let path = dir.join("bin").join(tool);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            common::exec::write_exec(&path, "#!/bin/sh\nexit 0\n");
         }
         std::fs::create_dir_all(dir.join("runtime/systemd")).unwrap();
         std::fs::write(dir.join("runtime/systemd/private"), "").unwrap();

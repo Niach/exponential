@@ -155,8 +155,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let tool = |name: &str| {
             let path = dir.path().join(name);
-            std::fs::write(&path, "#!/bin/sh\n").unwrap();
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::spaces::write_exec(&path, "#!/bin/sh\n");
             path
         };
         let runtime = dir.path().join("runtime");
@@ -213,8 +212,7 @@ mod tests {
             assert!(user_manager_now(&fake.units).unwrap_err().contains("is not there"), "{}", path.display());
             std::fs::remove_file(&path).unwrap();
             assert!(user_manager_now(&fake.units).unwrap_err().contains(&path.display().to_string()));
-            std::fs::write(&path, "").unwrap();
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::spaces::write_exec(&path, "");
         }
         assert_eq!(user_manager_now(&fake.units), Ok(()));
         // Its private socket gone: the user manager has ended.
