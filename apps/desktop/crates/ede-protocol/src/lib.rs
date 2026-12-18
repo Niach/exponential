@@ -677,6 +677,24 @@ pub struct ScreenPermission {
     /// The processes holding the `computer-use` principal now.
     #[serde(default)]
     pub holders: Vec<ScreenHolder>,
+    /// The programs refused this login as claiming to be Exponential
+    /// without being recognised as it: a row each with no button, gone at
+    /// the next login (#EDE-327 condition 2).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refused: Vec<ScreenRefused>,
+}
+
+/// One program refused as not recognised as Exponential (also the shell's
+/// `screen_refused` event, shown once per program per login).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenRefused {
+    /// Its executable's file name.
+    pub name: String,
+    /// Its executable, as `/proc/<pid>/exe` names it.
+    pub path: String,
+    /// `not_signed | not_daemon_service | release_list_missing |
+    /// needs_update`: the sentence is `packages/ede/fixtures/screen-permissions.json`'s.
+    pub reason: String,
 }
 
 /// One process holding the `computer-use` principal.

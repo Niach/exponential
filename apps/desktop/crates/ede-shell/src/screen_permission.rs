@@ -67,7 +67,7 @@ pub fn unread() -> Value {
 
 /// The goldens' (`EDE_SHELL_DEMO`): trusted, the signed CLI daemon holding it.
 pub fn demo() -> Value {
-    feed(&ScreenPermission { trusted: true, holders: vec![ScreenHolder { path: "/usr/bin/exponential".into(), pid: 2417, how: ScreenHow::SignedDaemon, version: Some("0.14.210".into()) }] })
+    feed(&ScreenPermission { trusted: true, holders: vec![ScreenHolder { path: "/usr/bin/exponential".into(), pid: 2417, how: ScreenHow::SignedDaemon, version: Some("0.14.210".into()) }], ..Default::default() })
 }
 
 #[cfg(test)]
@@ -107,7 +107,7 @@ mod tests {
     #[test]
     fn the_holders_read_as_the_page_shows_them() {
         let holder = |how, version: Option<&str>| ScreenHolder { path: "/usr/bin/x".into(), pid: 7, how, version: version.map(String::from) };
-        let p = ScreenPermission { trusted: false, holders: vec![holder(ScreenHow::SignedDaemon, Some("0.14.210")), holder(ScreenHow::SignedApp, None), holder(ScreenHow::Allowed, None), holder(ScreenHow::SignedDaemon, None)] };
+        let p = ScreenPermission { trusted: false, holders: vec![holder(ScreenHow::SignedDaemon, Some("0.14.210")), holder(ScreenHow::SignedApp, None), holder(ScreenHow::Allowed, None), holder(ScreenHow::SignedDaemon, None)], ..Default::default() };
         let f = feed(&p);
         let values: Vec<&str> = f["screen"]["holders"].as_array().unwrap().iter().map(|h| h["value"].as_str().unwrap()).collect();
         assert_eq!(values, ["Signed release 0.14.210", "Exponential app", "Allowed until you log out", "Signed release"]);

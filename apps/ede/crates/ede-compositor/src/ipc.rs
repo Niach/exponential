@@ -109,7 +109,7 @@ pub(crate) enum ConsentEvent {
     /// Process `(pid, start)` checked against its signed binaries list
     /// ([`crate::signed::check`]) off the loop: the hellos waiting for it go
     /// on with its executable's `hash`.
-    Checked { pid: u32, start: u64, hash: [u8; 32], examined: crate::consent::Examined, why: Vec<String>, reason: Option<crate::unit_watch::Reason> },
+    Checked { pid: u32, start: u64, hash: [u8; 32], examined: crate::consent::Examined, why: Vec<String>, reason: Option<crate::unit_watch::Reason>, refusal: Option<crate::signed::Refusal> },
 }
 
 /// A bound grant (#EDE-172): never taken by its token, it lives on its
@@ -1354,7 +1354,7 @@ impl Ede {
             let (how, version) = self.ipc.consent.how(peer.pid, peer.start);
             holders.push(ede_protocol::ScreenHolder { path: peer.exe_path().unwrap_or_default().display().to_string(), pid: peer.pid, how, version });
         }
-        ede_protocol::ScreenPermission { trusted: self.ipc.consent.cli_trusted(), holders }
+        ede_protocol::ScreenPermission { trusted: self.ipc.consent.cli_trusted(), holders, refused: self.ipc.consent.told().to_vec() }
     }
 
     /// #EDE-327: the person withdrew it: every connection holding the
@@ -1554,8 +1554,8 @@ impl Ede {
                 self.ipc.consent.checks_started += 1;
                 let tx = self.consent_events();
                 let spawned = std::thread::Builder::new().name("ede-consent-examine".into()).spawn(move || {
-                    let (examined, why, reason) = crate::consent::examine_why(&input);
-                    let _ = tx.send(ConsentEvent::Checked { pid: process.0, start: process.1, hash, examined, why, reason });
+                    let (examined, why, reason, refusal) = crate::consent::examine_why(&input);
+                    let _ = tx.send(ConsentEvent::Checked { pid: process.0, start: process.1, hash, examined, why, reason, refusal });
                 });
                 if let Err(e) = spawned {
                     self.ipc.consent.checking.remove(&process);
@@ -1578,6 +1578,17 @@ impl Ede {
             Verdict::Grant(principal) => Ok(Some(principal)),
             Verdict::Refuse(why) => {
                 tracing::warn!(pid, "the root token was refused: {why}");
+                // #EDE-327 (condition 2): a program that claims to be
+                // Exponential and is not recognised as it is never refused
+                // in silence: its Settings row, and once per program per
+                // login the shell's notification (the copy is
+                // `screen-permissions.json`'s).
+                let peer = self.ipc.clients.iter().find(|c| c.id == id).and_then(|c| c.peer.as_ref());
+                let told = peer.and_then(|peer| self.ipc.consent.refused_unrecognised(peer, &policy));
+                if let Some(told) = told {
+                    self.emit_to_shell("screen_refused", serde_json::to_value(&told).unwrap_or_default());
+                    self.emit_to_shell("permissions_changed", serde_json::json!({}));
+                }
                 Err(fail(ErrorCode::Unauthorized, &why))
             }
             Verdict::Ask(asking) => {
@@ -1667,7 +1678,7 @@ impl Ede {
                 }
                 self.consent_failed(&key, &why);
             }
-            ConsentEvent::Checked { pid, start, hash, examined, why, reason } => {
+            ConsentEvent::Checked { pid, start, hash, examined, why, reason, refusal } => {
                 match &examined {
                     crate::consent::Examined::SignedApp => tracing::info!(pid, "the signed Exponential app: computer use without asking"),
                     crate::consent::Examined::SignedDaemon(version) if self.ipc.consent.cli_trusted() => tracing::info!(pid, %version, "the CLI's signed daemon: computer use without asking"),
@@ -1678,7 +1689,7 @@ impl Ede {
                 if let Some(reason) = reason {
                     tracing::info!(pid, reason = reason.code(), "the CLI's daemon is asked: {}", reason.sentence());
                 }
-                self.ipc.consent.checked(pid, start, examined, reason);
+                self.ipc.consent.checked(pid, start, examined, reason, refusal);
                 // The record is read at each examination too.
                 self.screen_permission_reread();
                 let waiting = self.ipc.consent.checking.remove(&(pid, start)).unwrap_or_default();

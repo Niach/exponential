@@ -1366,6 +1366,39 @@ fn a_refused_cli_is_told_its_class() {
     assert_eq!(class(&[releases.clone()]), Ok(Version(0, 14, 301)));
 }
 
+/// #EDE-327 (condition 2): with developer builds off, a CLI that is not
+/// recognised (here: it keeps no release list, a CLI before the floor) is
+/// refused, never asked, and never in silence: Settings gets one row with
+/// its class, once per program per login, however often it retries; a
+/// recognised one has no row.
+#[test]
+fn a_refused_cli_gets_one_row_with_its_class() {
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let asks = gated(&h, dir.path().join("no-policy.toml"));
+    let signer = signer();
+    let releases = dir.path().join("cli-release");
+    let manager = as_daemon(&h, &signer, &releases);
+    h.with(|ede| {
+        ede.ipc.consent.developer_builds_stand_in = Some(false);
+        ede.shell_stand_in = Some(std::process::id());
+    });
+    let cli = copy_as(&dir.path().join("bin"), "exponential", b"release 300");
+    manager.serve(&cli);
+    for round in ["the first start", "a retry"] {
+        let refused = run(&h, &asks, &cli, "", &[], None);
+        assert_eq!(said(&refused, "hello"), "Unauthorized", "{round}");
+    }
+    assert!(asks.try_recv().is_err(), "refused, never asked");
+    let rows = h.ipc().screen_permission().unwrap().refused;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!((rows[0].name.as_str(), rows[0].path.as_str(), rows[0].reason.as_str()), ("exponential", cli.to_str().unwrap(), "needs_update"));
+    // Its release kept: recognised, in, and still the one row of this login.
+    release(&releases, &signer, "0.14.300", &cli, None, None);
+    assert!(said(&run(&h, &asks, &cli, "", &[], None), "hello").starts_with("ok"));
+    assert_eq!(h.ipc().screen_permission().unwrap().refused.len(), 1);
+}
+
 /// #EDE-327 (review T1-T3): the genuine release is trusted only as its user
 /// manager started it: the plain unit is not asked; code that is no
 /// file's, a page of code written over, a process another program started

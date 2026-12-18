@@ -342,31 +342,40 @@ pub struct Examine {
 /// program of the person's may attach after the check: no signature makes
 /// it trusted then.
 pub fn examine(input: &Examine) -> (Examined, Vec<String>) {
-    let (examined, why, _) = examine_why(input);
+    let (examined, why, _, _) = examine_why(input);
     (examined, why)
 }
 
-/// [`examine`], and why the CLI's signed daemon is asked when it is for a
-/// reason the prompt says ([`crate::unit_watch::Reason`]).
-pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::unit_watch::Reason>) {
+/// [`examine`], why the CLI's signed daemon is asked when it is for a
+/// reason the prompt says ([`crate::unit_watch::Reason`]), and, for a
+/// program that claims to be Exponential's app or CLI and is not
+/// recognised as it, the class the person is told when it is refused
+/// ([`crate::signed::Refusal`], #EDE-327 condition 2).
+pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::unit_watch::Reason>, Option<crate::signed::Refusal>) {
+    use crate::signed::Refusal;
     let mut why = Vec::new();
     let mut reason = None;
+    let mut refusal = None;
     let yama = (input.ptrace_scope < 1).then(|| format!("kernel.yama.ptrace_scope is {}: any program of the person's may attach to it after this check", input.ptrace_scope));
     if let Some(key) = &input.app_key {
         match crate::signed::check(input.pid, input.start, &input.exe, &input.hash, key) {
             Ok(()) => match (&yama, crate::signed::code_written(input.pid)) {
-                (_, Some(written)) => return (Examined::Injected(written), why, None),
-                (None, None) => return (Examined::SignedApp, why, None),
+                (_, Some(written)) => return (Examined::Injected(written), why, None, Some(Refusal::NotSigned)),
+                (None, None) => return (Examined::SignedApp, why, None, None),
                 (Some(yama), None) => why.push(format!("the signed app, yet not trusted: {yama}")),
             },
-            Err(e) => why.push(format!("not the signed app: {e}")),
+            Err(e) => {
+                why.push(format!("not the signed app: {e}"));
+                refusal = Some(Refusal::NotSigned);
+            }
         }
     }
+    let claims = (input.app_key.is_some() || input.cli.is_some()).then_some(Refusal::NotSigned);
     if let Some(injected) = crate::signed::injected(input.pid) {
-        return (Examined::Injected(injected), why, None);
+        return (Examined::Injected(injected), why, None, claims);
     }
     if let Some(written) = crate::signed::code_written(input.pid) {
-        return (Examined::Injected(written), why, None);
+        return (Examined::Injected(written), why, None, claims);
     }
     let unit_name = crate::signed::service_unit(crate::signed::cgroup_path(&input.cgroup), input.uid);
     let mut unit = match (&unit_name, &input.manager) {
@@ -430,12 +439,18 @@ pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::uni
     }
     if let Some(rule) = &input.cli {
         match crate::signed::check_cli(input.pid, input.start, input.uid, &input.exe, &input.hash, &input.cgroup, rule) {
-            Ok(version) => match (&yama, judged(true)) {
-                (None, Ok(())) => return (Examined::SignedDaemon(version), why, None),
-                (Some(yama), _) => why.push(format!("the CLI's signed release {version}, yet not trusted: {yama}")),
-                (None, Err(e)) => why.push(format!("the CLI's signed release {version}, not as its unit starts it: {e}")),
-            },
-            Err(e) => why.push(format!("not the CLI's signed daemon: {e}")),
+            Ok(version) => {
+                refusal = Some(Refusal::NotDaemonService);
+                match (&yama, judged(true)) {
+                    (None, Ok(())) => return (Examined::SignedDaemon(version), why, None, None),
+                    (Some(yama), _) => why.push(format!("the CLI's signed release {version}, yet not trusted: {yama}")),
+                    (None, Err(e)) => why.push(format!("the CLI's signed release {version}, not as its unit starts it: {e}")),
+                }
+            }
+            Err(e) => {
+                why.push(format!("not the CLI's signed daemon: {e}"));
+                refusal = Some(e.class);
+            }
         }
     }
     // The CLI's unit holds a dev build to the CLI's arguments too: an Allow
@@ -454,7 +469,7 @@ pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::uni
             None
         }
     };
-    (Examined::Clean { unit }, why, reason)
+    (Examined::Clean { unit }, why, reason, refusal)
 }
 
 /// #EDE-327 (review): what is checked again at every `hello` and every
@@ -739,6 +754,12 @@ pub struct Gate {
     pub signing_key: Option<String>,
     /// Processes examined ([`examine`]), for their life.
     examined: HashMap<(u32, u64), Examined>,
+    /// #EDE-327 (condition 2): why each examined process that claims to be
+    /// Exponential is not recognised as it, for its life.
+    refusals: HashMap<(u32, u64), crate::signed::Refusal>,
+    /// The programs refused as not recognised this login, each told once:
+    /// Settings' rows (gone at the next login) and one notification each.
+    told: Vec<ede_protocol::ScreenRefused>,
     /// The examinations being run, per process, and the hellos waiting for each.
     pub checking: HashMap<(u32, u64), Vec<(u64, u64)>>,
     /// How many examinations were started (tests).
@@ -864,9 +885,13 @@ impl Gate {
 
     /// Process `(pid, start)` was examined; what processes that are gone
     /// left goes.
-    pub fn checked(&mut self, pid: u32, start: u64, examined: Examined, reason: Option<crate::unit_watch::Reason>) {
+    pub fn checked(&mut self, pid: u32, start: u64, examined: Examined, reason: Option<crate::unit_watch::Reason>, refusal: Option<crate::signed::Refusal>) {
         self.examined.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
         self.examined.insert((pid, start), examined);
+        self.refusals.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
+        if let Some(refusal) = refusal {
+            self.refusals.insert((pid, start), refusal);
+        }
         self.reasons.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
         if let Some(reason) = reason {
             self.reasons.insert((pid, start), reason);
@@ -882,6 +907,35 @@ impl Gate {
     /// What process `(pid, start)` was examined as.
     pub fn examined(&self, pid: u32, start: u64) -> Option<&Examined> {
         self.examined.get(&(pid, start))
+    }
+
+    /// #EDE-327 (condition 2): `peer` was just refused. When it claims to
+    /// be Exponential, is not recognised as it and was refused for that
+    /// (no developer builds, not the person's withdraw): its row, and
+    /// `Some` the first time this login for its program (its path), which
+    /// the caller tells the person once. Never a prompt, never an Allow.
+    pub fn refused_unrecognised(&mut self, peer: &Peer, policy: &Policy) -> Option<ede_protocol::ScreenRefused> {
+        let class = *self.refusals.get(&(peer.pid, peer.start))?;
+        if policy.control.developer_builds || self.developer_builds_stand_in == Some(true) {
+            return None;
+        }
+        if self.cli_withdrawn && matches!(self.examined.get(&(peer.pid, peer.start)), Some(Examined::Clean { unit: Some(unit) }) if unit == crate::signed::CLI_UNIT) {
+            return None;
+        }
+        let path = peer.exe_path().unwrap_or_default();
+        let path = path.display().to_string();
+        if self.told.iter().any(|t| t.path == path) {
+            return None;
+        }
+        let name = path.rsplit('/').next().unwrap_or(&path).to_string();
+        let told = ede_protocol::ScreenRefused { name, path, reason: class.code().to_string() };
+        self.told.push(told.clone());
+        Some(told)
+    }
+
+    /// The programs refused as not recognised this login (Settings' rows).
+    pub fn told(&self) -> &[ede_protocol::ScreenRefused] {
+        &self.told
     }
 
     /// #EDE-327: `withdrawal` is where the person's withdraw is read from;
