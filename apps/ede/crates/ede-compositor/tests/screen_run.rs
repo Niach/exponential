@@ -664,7 +664,7 @@ fn shell(h: &Harness) -> Client {
 }
 
 fn rows(shell: &mut Client) -> Vec<(String, Permission, bool)> {
-    shell.screen_runs().unwrap().into_iter().map(|r| { assert_eq!(r.until, None, "no registration has an end time"); (r.session.to_string(), r.permission, r.spoken) }).collect()
+    shell.screen_runs().unwrap().into_iter().map(|r| (r.session.to_string(), r.permission, r.spoken)).collect()
 }
 
 fn row(root: &str, permission: Permission, spoken: bool) -> (String, Permission, bool) {

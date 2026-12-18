@@ -221,14 +221,13 @@ pub struct TrayInput {
     pub screens: Vec<ScreenInput>,
 }
 
-/// #EDE-340: a screen permission in force: the label the prompt showed and
-/// its end time (`HH:MM`; `None` = it has none).
+/// #EDE-340: a screen permission in force: its chat (the pinned root) and
+/// that chat's title as the shell reads it (`None` = it cannot be read).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScreenInput {
     pub session: String,
-    pub label: String,
     #[serde(default)]
-    pub until: Option<String>,
+    pub title: Option<String>,
 }
 
 /// #EDE-340: a screen permission's row in the tray, with Stop.
@@ -376,16 +375,16 @@ pub fn cu_tray(input: &TrayInput) -> Tray {
             menu
         }
     };
-    // #EDE-340: the screen permissions in force, each with Stop.
-    let screens: Vec<TrayScreen> = input
-        .screens
-        .iter()
-        .map(|s| {
-            let until = s.until.as_deref().filter(|t| !t.is_empty());
-            let subtitle = until.map_or_else(|| copy("screenAllowed"), |time| copy("screenUntil").replace("{time}", time));
-            TrayScreen { session: s.session.clone(), title: s.label.clone(), subtitle, stop: TrayAction { value: "takeBack".into(), ..tray_action("stop") } }
-        })
-        .collect();
+    // #EDE-340: one row per chat with a screen permission in force (its
+    // first entry), each with Stop.
+    let mut screens: Vec<TrayScreen> = Vec::new();
+    for s in &input.screens {
+        if screens.iter().any(|r| r.session == s.session) {
+            continue;
+        }
+        let title = s.title.as_deref().map(trimmed).filter(|t| !t.is_empty()).map_or_else(|| copy("chatUntitled"), str::to_string);
+        screens.push(TrayScreen { session: s.session.clone(), title, subtitle: copy("screenAllowed"), stop: TrayAction { value: "takeBack".into(), ..tray_action("stop") } });
+    }
     if !screens.is_empty() && !menu.is_empty() {
         menu.push(serde_json::json!({"kind": "separator"}));
     }
