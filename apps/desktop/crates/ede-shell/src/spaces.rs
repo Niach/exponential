@@ -70,9 +70,9 @@ pub struct Spaces {
     pub pinned: Option<Pinned>,
     /// The view's layer size as last opened or resized.
     pub shown_size: Option<(u32, u32)>,
-    /// #EDE-353: whether the open view's layer is the full-screen one (a
-    /// layer's anchor and layer are set when it opens: a change reopens it).
-    pub shown_fullscreen: bool,
+    /// #EDE-352: the view's window as the compositor lists it: its size
+    /// (logical px, without the frame) and whether it is full screen.
+    pub window: Option<((u32, u32), bool)>,
     /// `EDE_SHELL_DEMO_SPACES` (the goldens): sample spaces nothing lists or captures.
     pub demo: bool,
     /// #EDE-266: the space the person picked in the tray's popup.
@@ -294,12 +294,43 @@ impl Spaces {
         self.pinned.as_ref().is_some_and(|p| p.fullscreen)
     }
 
+    /// #EDE-352: the size the view's window opens at: the corner's box
+    /// (spaces.json), from where the person moves and resizes it.
+    pub fn opening_size(&self, display: Display) -> Option<(u32, u32)> {
+        let pinned = self.pinned.as_ref()?;
+        let space = self.pinned_space()?;
+        let size = Extent { width: space.width.max(0) as u32, height: space.height.max(0) as u32 };
+        let view = space_view(size, display, pinned.large, false);
+        Some((view.width, view.height))
+    }
+
+    /// #EDE-352: the compositor's word on the view's window (`None` = not
+    /// listed): its size and its full screen, whoever set it (the button,
+    /// Escape, a key binding). `true` = the box, its picture or the full
+    /// screen moved.
+    pub fn window_seen(&mut self, window: Option<((u32, u32), bool)>) -> bool {
+        let moved = self.window != window;
+        self.window = window;
+        if let (Some((_, fullscreen)), Some(p)) = (window, self.pinned.as_mut()) {
+            p.fullscreen = fullscreen;
+        }
+        moved
+    }
+
     /// The pinned view's box on `display` (`None` = nothing pinned, or its
     /// session has no space now).
     pub fn view(&self, display: Display) -> Option<(&SpaceInfo, SpaceView)> {
         let pinned = self.pinned.as_ref()?;
         let space = self.pinned_space()?;
         let size = Extent { width: space.width.max(0) as u32, height: space.height.max(0) as u32 };
+        // #EDE-352: the window the person moved, resized or made full screen:
+        // its box is theirs, the picture all of it under the header
+        // (spaces.json FULL SCREEN's rule on the window's box).
+        if let Some(((width, height), _)) = self.window.filter(|((w, h), _)| *w > 0 && *h > 0) {
+            let fit = space_view(size, Display { width, height, scale: display.scale }, false, true);
+            let corner = space_view(size, display, pinned.large, false);
+            return Some((space, SpaceView { large: corner.large, can_grow: corner.can_grow, fullscreen: pinned.fullscreen, ..fit }));
+        }
         Some((space, space_view(size, display, pinned.large, pinned.fullscreen)))
     }
 
@@ -550,7 +581,8 @@ pub fn plan(windows: Vec<String>, spaces: &Spaces, view_open: bool, list_open: b
 /// on that display is not drawn (the compositor draws no top layer over a
 /// fullscreen window), so it is not captured.
 pub fn fullscreen_over(windows: &[ede_protocol::WindowInfo], active: usize, output: Option<(i32, i32, i32, i32)>) -> bool {
-    windows.iter().filter(|w| w.fullscreen && !w.minimized && w.workspace == active && w.is_persons()).any(|w| match output {
+    // #EDE-352: the view's own window full screen is the view, not over it.
+    windows.iter().filter(|w| w.fullscreen && !w.minimized && w.workspace == active && w.is_persons() && w.app_id.as_deref() != Some(ede_protocol::SPACE_VIEW_APP_ID)).any(|w| match output {
         Some((x, y, width, height)) => w.x < x + width && x < w.x + w.width && w.y < y + height && y < w.y + w.height,
         None => true,
     })
@@ -818,6 +850,26 @@ mod tests {
         assert!(!s.fullscreen(), "another session's view starts in the corner");
     }
 
+    /// #EDE-352: the view's window, moved and resized by the person: the
+    /// picture is its box under the header, the capture that box's pixels
+    /// (never above the space); the compositor's full screen is the view's.
+    #[test]
+    fn the_views_window_sets_its_box_and_its_full_screen() {
+        let mut s = Spaces { list: vec![space("space-1", "s1")], ..Default::default() };
+        s.pin(Some("s1"), None);
+        assert_eq!(s.opening_size(DISPLAY), Some((642, 442)), "opens at the corner's box");
+        assert!(s.window_seen(Some(((900, 600), false))));
+        assert!(!s.window_seen(Some(((900, 600), false))), "nothing moved");
+        let feed = s.view_feed(DISPLAY);
+        assert_eq!((feed["size"].clone(), feed["pictureSize"].clone(), feed["fullscreen"].clone()), (json!({"width": 900, "height": 600}), json!({"width": 898, "height": 558}), json!(false)));
+        assert_eq!(s.targets(true, false, false, Pause::default(), DISPLAY).0.map(|v| v.pixels), Some((898, 558)));
+        s.window_seen(Some(((1920, 1080), true)));
+        assert!(s.fullscreen(), "full screen however it got there");
+        assert_eq!(s.targets(true, false, false, Pause::default(), DISPLAY).0.map(|v| v.pixels), Some((1280, 800)), "the space's whole output");
+        s.window_seen(Some(((900, 600), false)));
+        assert!(!s.fullscreen());
+    }
+
     /// #EXP-2024 (6c): the view's layer carries the namespace the compositor
     /// keeps out of every capture of the person's output.
     #[cfg(target_os = "linux")]
@@ -853,6 +905,8 @@ mod tests {
         assert!(!fullscreen_over(&[window(true, true, 0, 0)], 0, first), "minimised");
         assert!(!fullscreen_over(&[window(true, false, 1, 0)], 0, first), "another workspace");
         assert!(!fullscreen_over(&[window(true, false, 0, 1920)], 0, first), "the second display");
+        let view = WindowInfo { app_id: Some(ede_protocol::SPACE_VIEW_APP_ID.into()), ..window(true, false, 0, 0) };
+        assert!(!fullscreen_over(&[view], 0, first), "#EDE-352: the view's own window full screen");
     }
 
     /// #EDE-266: the open tray's tile takes the view's slot while the view

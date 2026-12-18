@@ -317,3 +317,78 @@ fn a_parked_sessions_live_space_is_not_driven() {
     assert_eq!(code(agent.create_space(640, 480)), ErrorCode::Conflict);
     assert!(agent.capture(CaptureTarget::Space { space: space.id.clone() }).is_ok(), "a look still answers");
 }
+
+/// #EDE-352: the view as the shell's window: the person drives the space
+/// through the window's picture rect wherever the window is, also after a
+/// move; another client's window with the view's app id is no way in.
+#[test]
+fn the_person_drives_a_taken_over_space_through_the_views_window() {
+    let (h, _dir) = start_with_spaces(&[(1280, 800)]);
+    let mut root = h.ipc();
+    let mut agent = space_grant(&h, "run-1");
+    let space = agent.create_space(640, 480).unwrap();
+    let (mut b, _window) = space_app(&space.wayland_display);
+
+    let pid = std::process::id();
+    h.with(move |ede| ede.shell_stand_in = Some(pid));
+    let mut shell = Session::connect(h.connect());
+    shell.pointer();
+    let view = shell.toplevel("Agent space");
+    view.toplevel.set_app_id(ede_protocol::SPACE_VIEW_APP_ID.into());
+    shell.draw(&view, 400, 300, GREEN);
+    wait_for(&mut shell, |_| h.with(|ede| ede.desk.space.elements().count() == 1));
+    h.with(|ede| {
+        let w = ede.desk.space.elements().next().unwrap().clone();
+        ede.desk.space.map_element(w, (100, 100), true);
+    });
+    // The picture in the top 400x200 of the window: 640x480 contained is
+    // 266.67x200 centred, its centre at (300, 200).
+    let rect = SpaceViewRect { namespace: SPACE_VIEW_NAMESPACE.into(), x: 0, y: 0, width: 400, height: 200 };
+    root.control_space(space.id.clone(), SpaceControl::Person, Some(rect)).unwrap();
+    let space_pointer = |h: &Harness| h.with(|ede| ede.spaces.iter().next().map(|s| s.desk.seat.get_pointer().unwrap().current_location()).map(|p| (p.x.round(), p.y.round())).unwrap());
+    h.with(|ede| {
+        ede.person_pointer_motion_to((300.0, 200.0).into(), 1);
+    });
+    assert_eq!(space_pointer(&h), (320.0, 240.0), "through the window's picture");
+    h.with(|ede| {
+        ede.person_pointer_button(BTN_LEFT, ButtonState::Pressed, 2);
+        ede.person_pointer_button(BTN_LEFT, ButtonState::Released, 3);
+    });
+    wait_for(&mut b, |b| b.state.buttons == [(BTN_LEFT, true), (BTN_LEFT, false)]);
+    shell.roundtrip();
+    assert!(shell.state.buttons.is_empty(), "the view's window got no button");
+    person_key(&h, KEY_A);
+    wait_for(&mut b, |b| b.state.keys.contains(&KEY_A));
+
+    // Moved to (600, 400): the picture's centre is (800, 500) now.
+    h.with(|ede| {
+        let w = ede.desk.space.elements().next().unwrap().clone();
+        ede.desk.space.map_element(w, (600, 400), true);
+    });
+    h.with(|ede| {
+        ede.person_pointer_motion_to((800.0, 500.0).into(), 4);
+    });
+    assert_eq!(space_pointer(&h), (320.0, 240.0), "the moved window's picture");
+    h.with(|ede| {
+        ede.person_pointer_motion_to((866.0, 500.0).into(), 5);
+    });
+    assert_eq!(space_pointer(&h).1, 240.0);
+    assert!(space_pointer(&h).0 > 320.0, "the pointer follows on the moved picture");
+
+    // Not the shell's: the app id alone is no way into a space.
+    h.with(|ede| ede.shell_stand_in = None);
+    let mut other = Session::connect(h.connect());
+    let impostor = other.toplevel("impostor");
+    impostor.toplevel.set_app_id(ede_protocol::SPACE_VIEW_APP_ID.into());
+    other.draw(&impostor, 400, 300, BLUE);
+    wait_for(&mut other, |_| h.with(|ede| ede.desk.space.elements().count() == 2));
+    h.with(|ede| {
+        let w = ede.desk.space.elements().find(|w| ede.desk.space.element_location(w) != Some((600, 400).into())).unwrap().clone();
+        ede.desk.space.map_element(w, (0, 0), true);
+    });
+    let before = space_pointer(&h);
+    h.with(|ede| {
+        ede.person_pointer_motion_to((200.0, 100.0).into(), 6);
+    });
+    assert_eq!(space_pointer(&h), before, "another client's window named so is no view");
+}
