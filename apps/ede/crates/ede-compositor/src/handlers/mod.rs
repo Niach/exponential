@@ -168,6 +168,4 @@ impl WaylandDndGrabHandler for Ede {
 
 impl OutputHandler for Ede {}
 
-impl smithay::wayland::pointer_constraints::PointerConstraintsHandler for Ede {}
-
 smithay::delegate_dispatch2!(Ede);
