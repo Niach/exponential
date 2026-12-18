@@ -113,7 +113,11 @@ pub struct ScreenRuns {
     #[doc(hidden)]
     pub held_for_tests: HashSet<(u32, u64)>,
     /// #EDE-340: the rows the shell was last told of (`screen_runs.changed`).
-    told: Vec<ScreenRunInfo>,
+    told: ede_protocol::ScreenRows,
+    /// #EDE-340: the chats that read without a run ([`crate::allow_again`]).
+    pub reads: Vec<crate::allow_again::Read>,
+    /// #EDE-340: the tray's "Allow again", drawn here.
+    pub allow_again: crate::allow_again::AllowAgain,
 }
 
 impl ScreenRuns {
@@ -538,15 +542,14 @@ impl Ede {
 
     /// #EDE-340: the screen permissions in force, for the computer-use
     /// tray: one row per (pinned root, permission) of the registrations, in
-    /// the order they were made. No end time: a registration has none
-    /// (`until` stays for a later one).
+    /// the order they were made. No end time: a registration has none.
     pub fn screen_run_infos(&self) -> Vec<ScreenRunInfo> {
         let mut rows: Vec<ScreenRunInfo> = Vec::new();
         for y in &self.screen_run.registered {
             let root = self.screen_run.roots.get(&y.session).cloned().unwrap_or_else(|| y.session.clone());
             match rows.iter_mut().find(|r| r.session == root && r.permission == y.permission) {
                 Some(row) => row.spoken |= y.spoken,
-                None => rows.push(ScreenRunInfo { session: root, permission: y.permission, spoken: y.spoken, until: None }),
+                None => rows.push(ScreenRunInfo { session: root, permission: y.permission, spoken: y.spoken }),
             }
         }
         // A root's rows stay together in first-seen order, computerUse
@@ -559,13 +562,13 @@ impl Ede {
     /// #EDE-340: the compositor knows `session` as a pinned root or a
     /// registered or pinned session (a row's Stop names one).
     pub(crate) fn screen_run_known(&self, session: &SessionId) -> bool {
-        self.screen_run.roots.iter().any(|(s, r)| s == session || r == session) || self.screen_run.registered.iter().any(|y| &y.session == session)
+        self.screen_run.roots.iter().any(|(s, r)| s == session || r == session) || self.screen_run.registered.iter().any(|y| &y.session == session) || self.screen_read_known(session)
     }
 
     /// #EDE-340: tells the shell when the rows changed (no data: it reads
     /// them, `list_screen_runs`).
-    fn screen_runs_changed(&mut self) {
-        let now = self.screen_run_infos();
+    pub(crate) fn screen_runs_changed(&mut self) {
+        let now = self.screen_rows();
         if now != self.screen_run.told {
             self.screen_run.told = now;
             self.emit_to_shell(ede_protocol::events::SCREEN_RUNS, serde_json::Value::Null);

@@ -209,50 +209,70 @@ pub struct TrayInput {
     pub sessions: Vec<TraySession>,
     #[serde(default)]
     pub watching: Option<String>,
-    /// #EDE-272: the sessions the person stopped (parked), oldest first.
-    #[serde(default)]
-    pub stopped: Vec<StoppedInput>,
-    /// #EDE-340: the screen permissions in force, in the compositor's order.
+    /// #EDE-340: the chats' runs in force (one per root and permission, the
+    /// compositor's order).
     #[serde(default)]
     pub screens: Vec<ScreenInput>,
+    /// #EDE-340: the chats that read without a run, first read first.
+    #[serde(default)]
+    pub reads: Vec<ReadInput>,
+    /// #EDE-340: the stopped chats (the grants service's holds), oldest first.
+    #[serde(default)]
+    pub stopped: Vec<StoppedInput>,
 }
 
-/// #EDE-340: a screen permission in force: the label the prompt showed and
-/// its end time (`HH:MM`; `None` = it has none).
+/// #EDE-340: a chat's run in force, by its pinned root; `title` as the shell
+/// resolved it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScreenInput {
     pub session: String,
-    pub label: String,
     #[serde(default)]
-    pub until: Option<String>,
+    pub title: Option<String>,
+    pub permission: String,
 }
 
-/// #EDE-340: a screen permission's row in the tray, with Stop.
+/// #EDE-340: a chat's newest read without a run (`at` = `HH:MM`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadInput {
+    pub session: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    pub permission: String,
+    pub at: String,
+}
+
+/// #EDE-340: a chat's row in the permissions group, with Stop.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrayScreen {
     pub session: String,
+    pub short: String,
     pub title: String,
     pub subtitle: String,
     pub stop: TrayAction,
 }
 
-/// A parked session as the shell resolved it (a row's title and chat).
+/// #EDE-340: a stopped chat, by its pinned root.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoppedInput {
     pub session: String,
     #[serde(default)]
     pub title: Option<String>,
-    #[serde(default)]
-    pub subtitle: Option<String>,
 }
 
-/// A parked session's row in the tray, with Allow computer use again.
+/// #EDE-340: a stopped chat's row; its Allow again is the compositor's
+/// (Tier A), so the shell leaves the place empty.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrayStopped {
     pub session: String,
+    pub short: String,
     pub title: String,
-    pub subtitle: Option<String>,
-    pub allow: TrayAction,
+    pub subtitle: String,
+    pub allow: Sealed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sealed {
+    pub sealed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -302,8 +322,10 @@ pub struct Tray {
     pub rows: Vec<TrayRow>,
     pub selected: Option<TraySelected>,
     pub menu: Vec<Value>,
-    pub stopped: Vec<TrayStopped>,
     pub screens: Vec<TrayScreen>,
+    pub stopped: Vec<TrayStopped>,
+    /// Danny's Stop sentence at the group's head, while it has a row.
+    pub scope: Option<String>,
 }
 
 fn copy(key: &str) -> String {
@@ -372,37 +394,27 @@ pub fn cu_tray(input: &TrayInput) -> Tray {
             menu
         }
     };
-    // #EDE-340: the screen permissions in force, each with Stop.
-    let screens: Vec<TrayScreen> = input
-        .screens
-        .iter()
-        .map(|s| {
-            let until = s.until.as_deref().filter(|t| !t.is_empty());
-            let subtitle = until.map_or_else(|| copy("screenAllowed"), |time| copy("screenUntil").replace("{time}", time));
-            TrayScreen { session: s.session.clone(), title: s.label.clone(), subtitle, stop: TrayAction { value: "takeBack".into(), ..tray_action("stop") } }
-        })
-        .collect();
+    // #EDE-340: the permissions group, one row per chat (its pinned root):
+    // the runs, then the chats that only read, then the stopped chats.
+    let title = |t: &Option<String>| t.as_deref().map(trimmed).filter(|t| !t.is_empty()).map_or_else(|| copy("chatUntitled"), str::to_string);
+    let short = |s: &str| s.chars().take(8).collect::<String>();
+    let mut screens: Vec<TrayScreen> = Vec::new();
+    let runs = input.screens.iter().map(|s| (&s.session, &s.title, if s.permission == "voiceScreenRead" { copy("screenReads") } else { copy("screenAllowed") }));
+    let reads = input.reads.iter().map(|r| (&r.session, &r.title, copy(if r.permission == "voiceScreenRead" { "readVoice" } else { "readMemory" }).replace("{time}", &r.at)));
+    for (session, t, subtitle) in runs.chain(reads) {
+        if input.stopped.iter().any(|s| &s.session == session) || screens.iter().any(|s| &s.session == session) {
+            continue;
+        }
+        screens.push(TrayScreen { session: session.clone(), short: short(session), title: title(t), subtitle, stop: TrayAction { value: "takeBack".into(), ..tray_action("stop") } });
+    }
     if !screens.is_empty() && !menu.is_empty() {
         menu.push(serde_json::json!({"kind": "separator"}));
     }
     for s in &screens {
         menu.push(serde_json::json!({"label": s.stop.label, "value": format!("takeBack:{}", s.session), "icon": s.stop.icon, "destructive": true, "detail": s.title}));
     }
-    // #EDE-272: the parked sessions, each with Allow computer use again.
-    let stopped: Vec<TrayStopped> = input
-        .stopped
-        .iter()
-        .map(|s| {
-            let title = s.title.as_deref().map(trimmed).filter(|t| !t.is_empty()).map_or_else(|| copy("stoppedUntitled"), str::to_string);
-            TrayStopped { session: s.session.clone(), title, subtitle: s.subtitle.clone(), allow: tray_action("allow") }
-        })
-        .collect();
-    if !stopped.is_empty() && !menu.is_empty() {
-        menu.push(serde_json::json!({"kind": "separator"}));
-    }
-    for s in &stopped {
-        menu.push(serde_json::json!({"label": s.allow.label, "value": format!("allow:{}", s.session), "icon": s.allow.icon, "detail": s.title}));
-    }
+    let stopped: Vec<TrayStopped> = input.stopped.iter().map(|s| TrayStopped { session: s.session.clone(), short: short(&s.session), title: title(&s.title), subtitle: copy("stopped"), allow: Sealed { sealed: true } }).collect();
+    let group = !screens.is_empty() || !stopped.is_empty();
     let rows = rows.iter().map(|r| TrayRow { row: r.clone(), selected: selected.as_ref().is_some_and(|s| s.id == r.id) }).collect();
-    Tray { count, shown: count > 0 || !stopped.is_empty() || !screens.is_empty(), badge, list: count > 1, rows, selected, menu, stopped, screens }
+    Tray { count, shown: count > 0 || group, badge, list: count > 1, rows, selected, menu, screens, stopped, scope: group.then(|| copy("stopScope")) }
 }

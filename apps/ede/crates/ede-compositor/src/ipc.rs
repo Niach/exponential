@@ -1345,7 +1345,13 @@ impl Ede {
                 if !matches!(principal, Principal::Root | Principal::ComputerUse) {
                     return Err(fail(ErrorCode::Forbidden, "an app's own root connection only"));
                 }
-                json(serde_json::to_value(self.screen_run_holds(id, &session, &root, permission)).unwrap())
+                let holds = self.screen_run_holds(id, &session, &root, permission);
+                // #EDE-340: a chat's read (never the app's own capturer):
+                // its row in the tray, with Stop.
+                if holds.allowed && permission != ede_protocol::Permission::ComputerUse && session.as_str() != ede_protocol::CAPTURER {
+                    self.screen_read_seen(&root, permission);
+                }
+                json(serde_json::to_value(holds).unwrap())
             }
             // #EDE-327 (piece B): Settings' switch for an app's permission.
             Request::ScreenPermissionSwitch { app, permission, on } => {
@@ -1496,14 +1502,21 @@ impl Ede {
             // #EDE-340: the computer-use tray's rows and their Stop: the
             // shell the compositor started, by connection. No other holder
             // of the root grant learns which trees are registered.
-            Request::ListScreenRuns | Request::TakeBackScreen { .. } if principal != Principal::Root || !self.ipc_is_shell(id) => Err(fail(ErrorCode::Forbidden, "only the shell the compositor started reads the screen permissions in force or takes one back")),
+            Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ListScreenRows | Request::PlaceAllowAgain { .. } if principal != Principal::Root || !self.ipc_is_shell(id) => Err(fail(ErrorCode::Forbidden, "only the shell the compositor started reads the screen permissions in force or takes one back")),
             Request::ListScreenRuns => json(serde_json::to_value(self.screen_run_infos()).unwrap()),
+            Request::ListScreenRows => json(serde_json::to_value(self.screen_rows()).unwrap()),
+            // #EDE-340: where "Allow again" goes; nothing here allows.
+            Request::PlaceAllowAgain { places } => {
+                self.place_allow_again(places);
+                json(serde_json::Value::Null)
+            }
             Request::TakeBackScreen { session } => {
                 // A row's Stop: the row names the pinned root; the whole
                 // tree is taken back (as Escape). An id the compositor
                 // never pinned or registered takes nothing back.
                 if self.screen_run_known(&session) {
                     self.screen_run_taken_back(&session, "the tray's Stop");
+                    self.screen_runs_changed();
                 }
                 json(serde_json::to_value(self.screen_run_infos()).unwrap())
             }
@@ -1634,6 +1647,7 @@ impl Ede {
     pub fn screen_permission_off(&mut self, app: &ede_grants::App, permission: ede_protocol::Permission) {
         self.ipc.consent.switch_off(app, permission);
         self.grants_flush();
+        self.screen_reads_forget(permission);
         let ids: Vec<u64> = self.ipc.clients.iter().filter(|c| !c.dead && c.subscribed).filter(|c| c.peer.as_ref().is_some_and(|p| self.ipc.consent.app_of(p.pid, p.start).as_ref() == Some(app))).map(|c| c.id).collect();
         let changed = serde_json::to_value(ede_protocol::PermissionsChanged { permission, state: ede_protocol::PermissionState::Withdrawn }).unwrap_or_default();
         let envelope = Envelope::new(&format!("ev-{}", self.ipc.next_event_id()), "permissions_changed", now_ms(), EVENT_SOURCE, None, changed);
@@ -1660,9 +1674,13 @@ impl Ede {
         let Ok(root) = SessionId::new(root) else { return };
         let tree: Vec<SessionId> = self.screen_run.roots.iter().filter(|(_, r)| **r == root).map(|(s, _)| s.clone()).collect();
         self.screen_run.taken_back.remove(&root);
+        // #EDE-340: a space's Stop parked its session (#EDE-272): the same
+        // Allow again lets it make and drive spaces again.
+        self.spaces.parked.retain(|s| *s != root && !tree.contains(s));
         for s in tree {
             self.screen_run.taken_back.remove(&s);
         }
+        self.screen_runs_changed();
     }
 
     pub fn screen_permission(&self) -> ede_protocol::ScreenPermission {
@@ -1828,7 +1846,7 @@ impl Ede {
             // #EDE-327: its own permission is the person's say.
             Request::ScreenPermission { .. } | Request::ScreenPermissionSwitch { .. } => true,
             // #EDE-340: the shell's tray alone.
-            Request::ListScreenRuns | Request::TakeBackScreen { .. } => true,
+            Request::ListScreenRuns | Request::TakeBackScreen { .. } | Request::ListScreenRows | Request::PlaceAllowAgain { .. } => true,
             Request::Input { bindings, person, .. } => *bindings || *person,
             _ => false,
         };

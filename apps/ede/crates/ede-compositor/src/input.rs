@@ -101,7 +101,14 @@ impl Ede {
                 let pos = transform.transform_point_in(event.position_transformed(size), &size.to_f64()) + geo.loc.to_f64();
                 self.person_pointer_motion_to(pos, event.time().millis());
             }
-            InputEvent::PointerButton { event, .. } => self.person_pointer_button(event.button_code(), event.state(), event.time().millis()),
+            InputEvent::PointerButton { event, .. } => {
+                // #EDE-340: the tray's "Allow again" takes the person's
+                // real button only (this event comes from their device).
+                if self.allow_again_button(event.button_code(), event.state() == ButtonState::Pressed) {
+                    return;
+                }
+                self.person_pointer_button(event.button_code(), event.state(), event.time().millis())
+            }
             // Held (#EDE-23): the person's wheel reaches no window.
             InputEvent::PointerAxis { .. } if !self.person_presses() => {}
             InputEvent::PointerAxis { event, .. } => {

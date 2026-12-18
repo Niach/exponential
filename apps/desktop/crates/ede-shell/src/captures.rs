@@ -97,8 +97,9 @@ pub enum Out {
     /// #EDE-272: the sessions whose computer use the person stopped
     /// (`park_session`), when they changed.
     Parked(Vec<String>),
-    /// #EDE-340: the screen permissions in force, when they changed.
-    Screens(Vec<ede_protocol::ScreenRunInfo>),
+    /// #EDE-340: the tray's permissions group (the chats' runs, reads and
+    /// stops), when it changed.
+    Screens(ede_protocol::ScreenRows),
 }
 
 /// What the shell asks the loop to do on its connection.
@@ -119,6 +120,9 @@ pub enum Ask {
     Screens,
     /// #EDE-340: the Stop on a screen permission's row.
     TakeBack { session: String },
+    /// #EDE-340: where the stopped rows' places for the compositor's
+    /// "Allow again" are on the tray popup now (nothing here allows).
+    Place(Vec<ede_protocol::AllowAgainPlace>),
 }
 
 /// What the shell's thread and the loop share.
@@ -424,7 +428,7 @@ pub fn backoff(attempt: u32) -> Duration {
 /// keeps the rows last told and is tried again with a back-off. A failed
 /// read is never told as "no permission".
 struct Permissions {
-    last: Option<Vec<ede_protocol::ScreenRunInfo>>,
+    last: Option<ede_protocol::ScreenRows>,
     known: bool,
     failed: u32,
     retry_at: Option<Instant>,
@@ -444,7 +448,7 @@ impl Permissions {
         Self { last: None, known: true, failed: 0, retry_at: None }
     }
 
-    fn heard(&mut self, said: Result<Vec<ede_protocol::ScreenRunInfo>, ede_protocol::Error>, now: Instant, tx: &mpsc::Sender<Out>) -> Heard {
+    fn heard(&mut self, said: Result<ede_protocol::ScreenRows, ede_protocol::Error>, now: Instant, tx: &mpsc::Sender<Out>) -> Heard {
         match said {
             Ok(list) => {
                 if self.failed > 0 {
@@ -617,9 +621,9 @@ pub fn run(connect: impl Fn() -> Result<Client, ede_protocol::Error>, shared: &S
                         Ask::TakeBack { session } => {
                             let Ok(id) = ede_protocol::SessionId::new(session) else { continue };
                             tracing::info!("the person takes their screen back");
-                            client.take_back_screen(id)
+                            client.take_back_screen(id).and_then(|_| client.screen_rows())
                         }
-                        _ => client.screen_runs(),
+                        _ => client.screen_rows(),
                     };
                     match screens.heard(said, Instant::now(), tx) {
                         Heard::On => {}
@@ -630,6 +634,21 @@ pub fn run(connect: impl Fn() -> Result<Client, ede_protocol::Error>, shared: &S
                             asks.extend(pending.by_ref());
                             break;
                         }
+                    }
+                }
+                Ask::Place(places) => {
+                    if !screens.known {
+                        continue;
+                    }
+                    match client.place_allow_again(places.clone()) {
+                        Ok(_) => {}
+                        Err(ede_protocol::Error::Io(_)) => {
+                            lost = true;
+                            asks.push(Ask::Place(places));
+                            asks.extend(pending.by_ref());
+                            break;
+                        }
+                        Err(e) => tracing::warn!("the Allow again places: {e}"),
                     }
                 }
                 Ask::Control { space, control, view } => {
@@ -685,7 +704,7 @@ pub fn run(connect: impl Fn() -> Result<Client, ede_protocol::Error>, shared: &S
                         }
                         // #EDE-340: and the screen permissions.
                         if screens.known && screens.retry_at.is_none() && !lost {
-                            match screens.heard(client.screen_runs(), Instant::now(), tx) {
+                            match screens.heard(client.screen_rows(), Instant::now(), tx) {
                                 Heard::On => {}
                                 Heard::Closed => return,
                                 Heard::Lost => lost = true,
@@ -907,6 +926,8 @@ mod tests {
         /// #EDE-340: the sessions with a screen permission; `old_desktop` =
         /// a compositor that does not know the ops.
         screens: Mutex<Vec<String>>,
+        /// #EDE-340: the chats a Stop holds.
+        stopped: Mutex<Vec<String>>,
         old_desktop: std::sync::atomic::AtomicBool,
         /// How many more reads of them are refused (`forbidden`).
         refusals: AtomicU64,
@@ -960,26 +981,33 @@ mod tests {
                         }
                         serde_json::to_value(self.parked.lock().unwrap().clone()).unwrap()
                     }
-                    Request::ListScreenRuns | Request::TakeBackScreen { .. } if self.old_desktop.load(Ordering::SeqCst) => {
+                    Request::ListScreenRows | Request::TakeBackScreen { .. } | Request::PlaceAllowAgain { .. } if self.old_desktop.load(Ordering::SeqCst) => {
                         self.ops.lock().unwrap().push("screens refused".into());
                         // As one answers a call it cannot parse: without its id.
                         let _ = reply(&mut theirs, Message::Error { id: 0, error: Failure::new(ErrorCode::Invalid, "unknown op") });
                         continue;
                     }
-                    Request::ListScreenRuns | Request::TakeBackScreen { .. } if self.refusals.load(Ordering::SeqCst) > 0 => {
+                    Request::ListScreenRows | Request::TakeBackScreen { .. } if self.refusals.load(Ordering::SeqCst) > 0 => {
                         self.refusals.fetch_sub(1, Ordering::SeqCst);
                         let _ = reply(&mut theirs, Message::Error { id, error: Failure::new(ErrorCode::Forbidden, "only the shell") });
                         continue;
                     }
-                    request @ (Request::ListScreenRuns | Request::TakeBackScreen { .. }) => {
+                    Request::TakeBackScreen { session } => {
+                        self.ops.lock().unwrap().push(format!("take back {session}"));
                         let mut list = self.screens.lock().unwrap();
-                        if let Request::TakeBackScreen { session } = request {
-                            self.ops.lock().unwrap().push(format!("take back {session}"));
+                        if list.iter().any(|s| *s == session.as_str()) {
                             list.retain(|s| *s != session.as_str());
-                        } else {
-                            self.ops.lock().unwrap().push("screens".into());
+                            self.stopped.lock().unwrap().push(session.to_string());
                         }
                         serde_json::to_value(list.iter().map(|s| held(s)).collect::<Vec<_>>()).unwrap()
+                    }
+                    Request::ListScreenRows => {
+                        self.ops.lock().unwrap().push("screens".into());
+                        serde_json::to_value(rows(&self.screens.lock().unwrap().iter().map(String::as_str).collect::<Vec<_>>(), &self.stopped.lock().unwrap().iter().map(String::as_str).collect::<Vec<_>>())).unwrap()
+                    }
+                    Request::PlaceAllowAgain { places } => {
+                        self.ops.lock().unwrap().push(format!("place {}", places.iter().map(|p| format!("{} {},{} {}x{}", p.session, p.x, p.y, p.width, p.height)).collect::<Vec<_>>().join("; ")));
+                        Value::Null
                     }
                     Request::Capture { target: CaptureTarget::Space { space }, since } => {
                         self.ops.lock().unwrap().push(format!("capture {space}"));
@@ -1143,7 +1171,11 @@ mod tests {
     }
 
     fn held(session: &str) -> ede_protocol::ScreenRunInfo {
-        ede_protocol::ScreenRunInfo { session: SessionId::new(session).unwrap(), permission: ede_protocol::Permission::ComputerUse, spoken: false, until: None }
+        ede_protocol::ScreenRunInfo { session: SessionId::new(session).unwrap(), permission: ede_protocol::Permission::ComputerUse, spoken: false }
+    }
+
+    fn rows(runs: &[&str], stopped: &[&str]) -> ede_protocol::ScreenRows {
+        ede_protocol::ScreenRows { runs: runs.iter().map(|s| held(s)).collect(), reads: vec![], stopped: stopped.iter().map(|s| SessionId::new(*s).unwrap()).collect() }
     }
 
     /// #EDE-340: the screen permissions come at the connection's start and
@@ -1154,13 +1186,13 @@ mod tests {
         let fake = Arc::new(Fake::default());
         fake.screens.lock().unwrap().push("s1".into());
         let (shared, rx, handle) = start(&fake);
-        assert!(until(&rx, Duration::from_secs(2), |o| *o == Out::Screens(vec![held("s1")])).is_some(), "at the start");
+        assert!(until(&rx, Duration::from_secs(2), |o| *o == Out::Screens(rows(&["s1"], &[]))).is_some(), "at the start");
         fake.screens.lock().unwrap().push("s2".into());
         assert!(until(&rx, Duration::from_millis(400), |o| matches!(o, Out::Screens(_))).is_none(), "nobody asks in between");
         shared.ask(Ask::Screens);
-        assert!(until(&rx, Duration::from_secs(1), |o| *o == Out::Screens(vec![held("s1"), held("s2")])).is_some(), "at the compositor's word");
+        assert!(until(&rx, Duration::from_secs(1), |o| *o == Out::Screens(rows(&["s1", "s2"], &[]))).is_some(), "at the compositor's word");
         shared.ask(Ask::TakeBack { session: "s1".into() });
-        assert!(until(&rx, Duration::from_secs(1), |o| *o == Out::Screens(vec![held("s2")])).is_some(), "Stop");
+        assert!(until(&rx, Duration::from_secs(1), |o| *o == Out::Screens(rows(&["s2"], &["s1"]))).is_some(), "Stop");
         assert!(fake.ops.lock().unwrap().contains(&"take back s1".to_string()));
         shared.ask(Ask::Screens);
         assert!(until(&rx, Duration::from_millis(400), |o| matches!(o, Out::Screens(_))).is_none(), "unchanged: nothing is said");
@@ -1197,12 +1229,12 @@ mod tests {
         fake.screens.lock().unwrap().push("s1".into());
         fake.refusals.store(2, Ordering::SeqCst);
         let (shared, rx, handle) = start(&fake);
-        assert!(until(&rx, Duration::from_secs(5), |o| *o == Out::Screens(vec![held("s1")])).is_some(), "refused twice, then read");
+        assert!(until(&rx, Duration::from_secs(5), |o| *o == Out::Screens(rows(&["s1"], &[]))).is_some(), "refused twice, then read");
         fake.refusals.store(1, Ordering::SeqCst);
         shared.ask(Ask::TakeBack { session: "s1".into() });
         assert!(until(&rx, Duration::from_millis(1500), |o| matches!(o, Out::Screens(_))).is_none(), "still in force, still its row");
         shared.ask(Ask::TakeBack { session: "s1".into() });
-        assert!(until(&rx, Duration::from_secs(1), |o| *o == Out::Screens(vec![])).is_some(), "Stop works again");
+        assert!(until(&rx, Duration::from_secs(1), |o| *o == Out::Screens(rows(&[], &["s1"]))).is_some(), "Stop works again");
         assert_eq!(fake.hellos.load(Ordering::SeqCst), 1, "on the one connection");
         shared.stop();
         handle.join().unwrap();
