@@ -49,8 +49,8 @@ fn failure_file() -> Option<std::path::PathBuf> {
 
 fn main() {
     // #EDE-327 (M1): first, before any thread exists, anything read from
-    // the environment or any file opened (but its own /proc file below;
-    // the VM's trace: prctl(4, 0) is its first system call, then capset).
+    // the environment or any file opened (but its own /proc file below,
+    // and in the VM's trace prctl(4, 0) is its first system call, then capset).
     refuse_ptrace_from_exec();
     drop_capabilities();
     ede_compositor::person_env::take();

@@ -117,7 +117,8 @@ mod tests {
         let main = include_str!("main.rs");
         let body = &main[main.find("fn main() {").unwrap()..];
         let take = body.find("person_env::take()").expect("main takes the handover");
+        let refuse = body.find("refuse_ptrace_from_exec();").expect("non-dumpable first (#EDE-327)");
         let first = body.find("drop_capabilities();").unwrap();
-        assert!(first < take && body[..take].matches(';').count() <= 2, "before anything else runs");
+        assert!(refuse < first && first < take && body[..take].matches(';').count() <= 3, "before anything else runs");
     }
 }
