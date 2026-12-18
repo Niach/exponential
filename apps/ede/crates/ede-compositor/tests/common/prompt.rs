@@ -20,7 +20,7 @@ pub const RED: u32 = 0xffff_0000;
 
 /// A script in `dir` the compositor starts as `exponential-sealed`
 /// (`<script> consent|share`): this test binary's `role_prompt` with
-/// `role` (`allow`, `deny` (exit 1), `picks`, `hold`: answer nothing until
+/// `role` (`allow`, `deny` (exit 1), `allow-abort` (Allow, then SIGABRT), `picks`, `hold`: answer nothing until
 /// the asker goes),
 /// what it does written to `out`.
 pub fn script(dir: &Path, role: &str, out: &Path) -> String {
@@ -55,7 +55,17 @@ pub fn role() {
     let fd: i32 = std::env::var("WAYLAND_SOCKET").expect("WAYLAND_SOCKET").parse().unwrap();
     // SAFETY: the compositor handed this descriptor to this process.
     let mut wayland = super::Session::connect(unsafe { UnixStream::from_raw_fd(fd) });
-    let layer = wayland.layer("exponential-sealed", Anchor::Top | Anchor::Left | Anchor::Right, (0, 60), 0);
+    // `<role>+keyboard`: an Exclusive overlay that takes the keyboard (the
+    // person's Ctrl+Alt+Delete arms it), as the real prompt does.
+    let (role, keyboard) = match role.strip_suffix("+keyboard") {
+        Some(r) => (r.to_string(), true),
+        None => (role, false),
+    };
+    let layer = if keyboard {
+        wayland.keyboard_layer("exponential-sealed", wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer::Overlay, (300, 120), wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::KeyboardInteractivity::Exclusive)
+    } else {
+        wayland.layer("exponential-sealed", Anchor::Top | Anchor::Left | Anchor::Right, (0, 60), 0)
+    };
     wayland.draw_layer(&layer, RED);
     wayland.roundtrip();
     let (kind, fd, controllable) = channel.take_sealed_request().expect("the compositor started it for a prompt");
@@ -74,6 +84,8 @@ pub fn role() {
     // said, not a panic in this process's output.
     let answered = match role.as_str() {
         "allow" | "deny" => prompt::answer(&mut socket, role.as_bytes()),
+        // #EDE-327: what a reviewer saw of the real one: Allow, then an abort at exit.
+        "allow-abort" => prompt::answer(&mut socket, b"allow"),
         "picks" => prompt::answer(&mut socket, b"output:HEADLESS-1"),
         // Until the asker goes.
         _ => {
@@ -89,5 +101,8 @@ pub fn role() {
     // (review K2 rule 4 keeps that asker's next press prompt away).
     if role == "deny" {
         std::process::exit(1);
+    }
+    if role == "allow-abort" {
+        std::process::abort();
     }
 }

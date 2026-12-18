@@ -25,6 +25,48 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-18-screen-memory-read-permission`,
+    date: `2026-12-18`,
+    title: `Exponential Desktop: Screen memory is read with a permission you give once`,
+    summary: `Exponential Desktop: your Assistant reads Screen memory only if you allowed it once for the app, and nothing is kept while reading isn't allowed.`,
+    body: `- **Asked once**: on Exponential Desktop, reading Screen memory is a permission you give the app once and can take back in Settings: "Sessions may read what was on your screen in the last 10 minutes, without asking each time". No reply asks again.
+- **Only your Assistant**: only your private conversation with your Assistant gets Screen memory, and a call with it on this computer's microphone.
+- **Nothing kept that nobody may read**: while reading isn't allowed, or the Work screen is set to Agent space only, Screen memory keeps nothing and forgets what it had. The tray item says why.
+- **Lock and Stop**: while the screen is locked or you stopped it in the tray, nothing new is kept and nothing is read.
+- **macOS, Windows, X11**: unchanged, the Screen memory switch decides.`,
+  },
+  {
+    id: `2026-12-18-screen-permission`,
+    date: `2026-12-18`,
+    title: `Exponential Desktop says why it asks for your screen`,
+    summary: `Exponential Desktop asks once at every start of the Exponential CLI's daemon (at login, and after it updates or restarts) and says why, and System Settings shows what uses your screen.`,
+    body: `- **Screen permission**: "Allow Exponential to use your screen?" still comes for now, once at every start of the Exponential CLI's daemon: at login, and after it updates or restarts. The prompt says why it asks. Your Allow counts until the daemon restarts.
+- **Settings**: System Settings, Privacy shows what uses your screen now.
+- **Safer Allow**: an Allow for a development build counts only for the daemon's own service; the same program started by hand or with another program's code inside it is asked again.`,
+  },
+  {
+    id: `2026-12-18-ede-ctrl-alt-delete`,
+    date: `2026-12-18`,
+    title: `Exponential Desktop: Ctrl+Alt+Delete for its own prompts`,
+    summary: `Exponential Desktop's consent, screen-share, secret and password prompts answer only after you press Ctrl+Alt+Delete; then read the line at the top of the screen.`,
+    body: `- **Ctrl+Alt+Delete**: a consent, screen-share, secret or password prompt of Exponential Desktop takes your answer only after you press Ctrl+Alt+Delete. No app ever receives that key.
+- **Read the line at the top**: after Ctrl+Alt+Delete, Exponential Desktop says at the top of the screen what it armed ("Exponential Desktop prompt armed: administrator password"), or "This is not an Exponential Desktop prompt. Do not type a password here.", so a window that only looks like a prompt gives itself away. Over the lock screen it says "Locked by Exponential Desktop".
+- **Virtual machines and remote desktops**: their window keeps Ctrl+Alt+Delete for itself; use its own Send Ctrl+Alt+Delete.
+- **Keyboard grabs**: only the shell, its prompts and system apps you start from the menu can hold the keyboard over other windows; any other overlay takes it on a click.`,
+  },
+  {
+    id: `2026-12-18-desktop-0-14-212`,
+    date: `2026-12-18`,
+    title: `The Mac app catches up, and the update notice on a Mac only holds back the asking`,
+    summary: `Desktop 0.14.212 for macOS, Linux and Windows: Macs get everything from 0.14.211, the update notice on a Mac no longer blocks the rest of the app, and agent runs no longer share the app's macOS permissions.`,
+    body: `- **macOS**: the Mac app gets everything from 0.14.211 (faster board switches, worktrees that are saved or removed but never both, a CI runner that keeps working during updates).
+- **Update notice on a Mac**: while the update's permission notice is open, switching Computer use off and the banner still work; the notice holds back only the asking.
+- **Screen access on a Mac**: agent runs and the commands they start no longer use Exponential's macOS privacy permissions. While Computer use is on, sessions with it see and control your Mac without a question per session.
+- **eDE**: one + in the panel opens the New composer, and activating an app brings back its minimized and parked windows.
+- **Getting started**: a refresh that returns the same answer no longer redraws the window.
+- **Linux and Windows**: installed apps now offer updates automatically again.`,
+  },
+  {
     id: `2026-12-18-arc-tray-app`,
     date: `2026-12-18`,
     title: `ARC on your computer: one installer for Mac, Windows and Linux`,

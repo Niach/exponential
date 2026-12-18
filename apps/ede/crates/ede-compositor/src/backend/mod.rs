@@ -76,15 +76,17 @@ where
         if redact {
             return vec![];
         }
-        let Some(lock) = state.lock_surface_on(output) else { return vec![] };
-        return render_elements_from_surface_tree(renderer, &lock, (0, 0), scale, 1.0, Kind::Unspecified)
-            .into_iter()
-            .map(OutputElements::Surface)
-            .collect();
+        // Review: after Ctrl+Alt+Delete, "Locked by Exponential Desktop"
+        // above the lock surface (the person's monitors only).
+        let mut elements: Vec<OutputElements<R>> = state.arm_notice_elements(renderer, output, true).into_iter().map(OutputElements::Texture).collect();
+        let Some(lock) = state.lock_surface_on(output) else { return elements };
+        elements.extend(render_elements_from_surface_tree(renderer, &lock, (0, 0), scale, 1.0, Kind::Unspecified).into_iter().map(OutputElements::Surface));
+        return elements;
     }
 
     let mut elements = Vec::new();
     // The recovery screen (#EDE-16) sits above everything but the cursor.
+    elements.extend(state.arm_notice_elements(renderer, output, false).into_iter().map(OutputElements::Texture));
     elements.extend(state.recovery_elements(renderer, output).into_iter().map(OutputElements::Texture));
     // #EDE-213: a sealed surface that came up takes a shown frame tooltip
     // away (it is drawn below every sealed layer in any case).
@@ -472,6 +474,9 @@ pub fn frame_done(state: &mut Ede, output: &Output, presented: bool) {
         layer.send_frame(output, now, Some(HIDDEN_FRAME_INTERVAL), |_, _| primary.clone());
     }
     state.lock_frame_done(output, now);
+    // #EDE-366: what holds the pointer follows the frame's state (a prompt
+    // that came up, a window that left fullscreen).
+    state.pointer_keep_refresh();
     state.desk.space.refresh();
     state.popups.cleanup();
     layer_map_for_output(output).cleanup();

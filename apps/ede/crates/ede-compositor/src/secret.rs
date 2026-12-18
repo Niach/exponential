@@ -56,7 +56,11 @@ pub struct SecretPrompt {
     grant: Option<Token>,
     /// The prompt's end of the socket pair, until it takes it.
     request: Option<OwnedFd>,
-    client: Option<Client>,
+    /// The approval's same end again, as [`crate::prompts::OpenPrompt`]'s.
+    pub(crate) tell: Option<UnixStream>,
+    /// The compositor ended it, not the person ([`crate::prompts`]).
+    pub(crate) killed: bool,
+    pub(crate) client: Option<Client>,
 }
 
 impl Drop for SecretPrompt {
@@ -122,6 +126,7 @@ impl Ede {
             return Err(fail(ErrorCode::Conflict, "busy: the last approval was not answered yes"));
         }
         let (asker, prompt) = UnixStream::pair().map_err(|e| fail(ErrorCode::Internal, &e.to_string()))?;
+        let tell = (kind == PromptKind::Approve).then(|| prompt.try_clone().ok()).flatten();
         // Review S7: an absolute path only, never `PATH`.
         let argv = match self.secret.argv.clone() {
             Some(argv) => argv,
@@ -134,7 +139,7 @@ impl Ede {
         // with review S8's allow-listed environment.
         let started = self.spawn_sealed_prompt(PROMPT_SESSION, &argv)?;
         tracing::info!(pid = started.child.id(), ?kind, "a secret prompt asks the person");
-        self.secret.open = Some(SecretPrompt { kind, child: Some(started.child), conn: started.conn, grant: started.grant, request: Some(prompt.into()), client: Some(started.client) });
+        self.secret.open = Some(SecretPrompt { kind, child: Some(started.child), conn: started.conn, grant: started.grant, request: Some(prompt.into()), tell, killed: false, client: Some(started.client) });
         Ok(asker.into())
     }
 
@@ -188,6 +193,9 @@ impl Ede {
             tracing::info!(%status, "the secret prompt ended");
         }
         if open.kind == PromptKind::Approve {
+            if !open.killed && status.is_some() {
+                self.prompts.answered(&crate::prompts::Asker::Secrets);
+            }
             self.prompts.ended(crate::prompts::Asker::Secrets, status.is_some_and(|s| s.success()), std::time::Instant::now());
         }
         open.child = None;

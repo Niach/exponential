@@ -106,6 +106,19 @@ pub fn check_spaces(found: Result<(u32, String), String>) -> Check {
     }
 }
 
+/// #EDE-327 (review T2): `kernel.yama.ptrace_scope` (`None` = no Yama).
+/// Below 1, any program of the person's may attach to the Exponential app
+/// or the CLI's daemon after the compositor checked it, so neither uses the
+/// screen without asking: each login asks once.
+pub fn check_ptrace_scope(scope: Option<u32>) -> Check {
+    let name = "Screen permission";
+    match scope {
+        Some(n) if n >= 1 => Check { name, level: Level::Ok, detail: format!("kernel.yama.ptrace_scope {n}: the signed Exponential app and the CLI's daemon use the screen without asking") },
+        Some(n) => Check { name, level: Level::Warn, detail: format!("kernel.yama.ptrace_scope {n}: any program of yours may attach to another, so the Exponential app and the CLI's daemon are asked once per login (set it to 1)") },
+        None => Check { name, level: Level::Warn, detail: "no Yama (kernel.yama.ptrace_scope): any program of yours may attach to another, so the Exponential app and the CLI's daemon are asked once per login".into() },
+    }
+}
+
 /// #EDE-138: a space's Vulkan apps draw on lavapipe (Mesa's software
 /// Vulkan) while spaces have no GPU path ([`crate::spaces::render`]);
 /// `lavapipe` = its manifests found.
@@ -1143,6 +1156,7 @@ pub fn run_checks() -> Vec<Check> {
             (units.version, crate::spaces::slice::described(&config.spaces, units.machine))
         })),
         check_space_rendering(&crate::spaces::render::lavapipe_icds(root, std::env::var_os("XDG_DATA_DIRS").as_deref())),
+        check_ptrace_scope(std::fs::read_to_string(crate::signed::PTRACE_SCOPE).ok().and_then(|s| s.trim().parse().ok())),
         check_writable_input(&writable_input_devices()),
     ]);
     checks.extend(check_space_guard(running_guard_state().as_deref()));
@@ -1278,6 +1292,9 @@ mod tests {
     fn doctor_says_whether_a_spaces_vulkan_apps_can_draw() {
         let ok = check_space_rendering(&[PathBuf::from("/usr/share/vulkan/icd.d/lvp_icd.x86_64.json")]);
         assert_eq!((ok.level, ok.detail.as_str()), (Level::Ok, "lavapipe (lvp_icd.x86_64.json): Vulkan apps in an agent space draw on the CPU"));
+        assert_eq!(check_ptrace_scope(Some(1)).level, Level::Ok);
+        assert_eq!(check_ptrace_scope(Some(0)).level, Level::Warn);
+        assert_eq!(check_ptrace_scope(None).level, Level::Warn);
         let none = check_space_rendering(&[]);
         assert_eq!(none.level, Level::Warn);
         assert!(none.detail.contains("install mesa-vulkan-drivers"), "{}", none.detail);

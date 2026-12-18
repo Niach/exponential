@@ -559,9 +559,10 @@ fn an_older_compositor_makes_no_space_and_is_asked_nothing() {
     let _ = std::fs::remove_dir_all(&faked.dir);
 }
 
-/// #EDE-126: the two ways a person run ends up on this process's own
-/// grant are errors for a space run: it has no hold, no gate and no
-/// Esc, so a person grant there would type on the person's seat.
+/// #EDE-126: the two ways a run would end up on this process's own grant
+/// are errors for a space run: it has no hold, no gate and no Esc, so a
+/// person grant there would type on the person's seat. #EXP-2804 (review
+/// S4): for a person run too: it works only through a grant minted for it.
 #[test]
 fn a_person_grant_never_stands_in_for_a_space_grant() {
     // `EDE_TOKEN` is a grant handed to this process: it cannot mint.
@@ -573,7 +574,8 @@ fn a_person_grant_never_stands_in_for_a_space_grant() {
         let refused = open_as(&faked.session, Some(admitted("epilot-test-space-p")), Target::Space(1)).err().unwrap();
         assert!(refused.contains("space grant"), "{refused}");
         assert_eq!(logged(faked), Vec::<String>::new(), "nothing was minted, created or driven");
-        assert!(faked.session.connect_as(Some("epilot-test-person-p")).is_ok(), "a person run still falls back");
+        let refused = faked.session.connect_as(Some("epilot-test-person-p")).err().unwrap();
+        assert_eq!(refused, NO_RUN_GRANT, "a person run never falls back to the process's grant");
         let _ = std::fs::remove_dir_all(&faked.dir);
     }
 }
@@ -1708,6 +1710,9 @@ fn parked_windows_are_not_on_screen() {
         Ok(json!([window("w1", 0, false, false, false), window("w2", 0, true, false, false), window("w3", 1, false, true, false), window("w4", 0, false, false, true)])),
         Ok(json!([{"index": 0, "active": true, "windows": ["w1", "w2", "w4"]}, {"index": 1, "active": false, "windows": ["w3"]}])),
     ]);
+    // A run's list (screen memory's goes over the root connection).
+    let mut ede = ede;
+    ede.run = Some("r1".into());
     let listed: Vec<(u64, bool, bool)> = ede.list_windows().unwrap().into_iter().map(|window| (window.id, window.active, window.fullscreen)).collect();
     assert_eq!(listed, [(2, true, false), (1, false, false)], "top first, the active workspace only");
 }
@@ -1731,6 +1736,9 @@ fn a_space_is_not_the_persons_desk() {
         Ok(json!([{"index": 0, "active": true, "windows": ["w1", "w2"]}])),
         Ok(json!([{"name": "SPACE-1", "x": 0, "y": 0, "width": 1024, "height": 768, "scale": 1.0, "space": "sp1"}, {"name": "DP-1", "x": 0, "y": 0, "width": 1280, "height": 800, "scale": 1.0}])),
     ]);
+    // The person's run (screen memory's list goes over the root connection).
+    let mut ede = ede;
+    ede.run = Some("r1".into());
     assert_eq!(ede.list_windows().unwrap().into_iter().map(|window| window.id).collect::<Vec<_>>(), [1]);
     let displays = ede.displays().unwrap();
     assert_eq!(displays.iter().map(|display| (display.name.as_str(), display.primary)).collect::<Vec<_>>(), [("DP-1", true)]);
@@ -2057,8 +2065,9 @@ fn headless_ede_says_why_it_makes_no_space() {
 /// seat, no GPU): `EDE_COMPOSITOR=<path to the binary> cargo test -p
 /// epilot headless_ede`. Skipped without it (the gate's `ede` job builds
 /// the compositor and sets it, #EDE-140; its desktop job builds no
-/// eDE). Checks the grant too: the connection holds `capture`,
-/// `input:person` and `ui` only, never the root's `system`. #EDE-140:
+/// eDE). Checks the grants too: a run's holds `capture`, `input:person`
+/// and `ui`, this process's own `capture` and `ui` (#EXP-2804), never the
+/// root's `system`. #EDE-140:
 /// with windows of its own (listed, activated, typed into, a protected
 /// one refused), the person's Esc during a hold, and a compositor that
 /// restarted.
@@ -2066,9 +2075,12 @@ fn headless_ede_says_why_it_makes_no_space() {
 fn headless_ede_drives_and_captures() {
     let Some((mut compositor, session)) = headless_compositor() else { return };
     assert_eq!(unsupported(&Ok(session.clone())), None);
-    let ede = open(&session).unwrap();
+    // #EXP-2804: the person's seat is driven by a run's own grant; this
+    // process's grant sees and never drives.
+    let ede = open_as(&session, Some("epilot-test-person"), Target::Person).unwrap();
     let held = session.connect().unwrap().hello.capabilities;
-    assert_eq!(held, CAPABILITIES.to_vec(), "a grant of its own, not the root token");
+    assert_eq!(held, PROCESS_CAPABILITIES.to_vec(), "a grant of its own, not the root token, and no input");
+    assert!(open(&session).unwrap().mouse_move(1, 1).is_err(), "the process's own grant never drives");
     // #EXP-1897: focusing is admitted (there is no such window here).
     let refused = ede.activate_window(999).unwrap_err();
     assert!(refused.contains("no such window"), "{refused}");
@@ -2209,7 +2221,7 @@ fn headless_ede_drives_and_captures() {
     session.revoke();
     let gone = session.connect_token(token).err().expect("a revoked grant connects no more");
     assert!(gone.contains("unknown or expired token"), "{gone}");
-    assert_eq!(session.connect().unwrap().hello.capabilities, CAPABILITIES.to_vec());
+    assert_eq!(session.connect().unwrap().hello.capabilities, PROCESS_CAPABILITIES.to_vec());
 
     // #EDE-140: the compositor crashes and comes back on the same
     // runtime directory. It knows nothing of the grant this process
@@ -2221,10 +2233,53 @@ fn headless_ede_drives_and_captures() {
     assert!(gone.contains("unknown or expired token"), "{gone}");
     let ede = open(&session).expect("the grant is minted again after a restart");
     assert!(GRANT.lock().unwrap().clone().unwrap().1 != stale, "the stale grant is not kept");
-    assert_eq!(session.connect().unwrap().hello.capabilities, CAPABILITIES.to_vec());
+    assert_eq!(session.connect().unwrap().hello.capabilities, PROCESS_CAPABILITIES.to_vec());
     let displays = ede.displays().unwrap();
     assert_eq!((displays[0].width, displays[0].height), (640, 480), "the new compositor's own output, at its own scale");
     assert_eq!(ede.screenshot(&displays[0]).unwrap().rgba[..4], [0x10, 0x20, 0x30, 255]);
-    ede.mouse_move(20, 30).unwrap();
-    assert_eq!(ede.cursor_position().unwrap(), (20, 30));
+    let run = open_as(&session, Some("epilot-test-person-2"), Target::Person).unwrap();
+    run.mouse_move(20, 30).unwrap();
+    assert_eq!(run.cursor_position().unwrap(), (20, 30));
+}
+
+/// #EXP-2804 against a real headless compositor: `confirm_screen_run`
+/// reaches it and is answered at once (no prompt, Danny's rule: once per
+/// app); a registration keeps its connection until `end_screen_run`, and
+/// `set_space_only` refuses the next one.
+#[test]
+fn headless_ede_registers_a_run_at_once() {
+    let Some((_compositor, session)) = headless_compositor() else { return };
+    let started = std::time::Instant::now();
+    assert!(matches!(confirm_screen_run(&session, "epilot-test-screen-run", "q0", None, crate::screen_run::Permission::ComputerUse), Answer::Unavailable(_)), "no tree, no registration");
+    let answer = confirm_screen_run(&session, "epilot-test-screen-run", "q1", Some("epilot-test-chat"), crate::screen_run::Permission::ComputerUse);
+    assert!(started.elapsed() < Duration::from_secs(2), "answered at once, never a prompt");
+    assert!(matches!(answer, Answer::Allowed | Answer::NotAllowed), "{answer:?}");
+    assert_eq!(lock(&YES_CONNECTIONS).contains_key("epilot-test-screen-run"), answer == Answer::Allowed);
+    end_screen_run(&session, "epilot-test-screen-run");
+    assert!(lock(&YES_CONNECTIONS).is_empty(), "the registration's connection closes with it");
+    set_space_only(&session, true).unwrap();
+    crate::set_work_display(Some(crate::work_screen::SPACE_PICK.to_string()));
+    assert!(matches!(confirm_screen_run(&session, "epilot-test-screen-run-2", "q2", Some("epilot-test-chat"), crate::screen_run::Permission::ComputerUse), Answer::SpaceOnly | Answer::NotAllowed));
+    crate::set_work_display(None);
+    set_space_only(&session, false).unwrap();
+    end_screen_run(&session, "epilot-test-screen-run-2");
+}
+
+/// #EXP-2804: the compositor's reasons as ePilot reads them; an unknown
+/// reason is still a no.
+#[test]
+fn the_compositors_reasons_read_as_their_answers() {
+    use ede_protocol::prompt::screen_run::Answer as Said;
+    let socket = std::path::Path::new("/run/test");
+    let said = |reason: &str| answer_of(Ok(Said { allowed: false, reason: Some(reason.to_string()) }), socket);
+    assert_eq!(said("not_allowed"), Answer::NotAllowed);
+    assert_eq!(said("withdrawn"), Answer::Revoked);
+    assert_eq!(said("locked"), Answer::Locked);
+    assert_eq!(said("space_only"), Answer::SpaceOnly);
+    assert_eq!(said("taken_back"), Answer::TakenBack);
+    assert!(matches!(said("unstated"), Answer::Unavailable(_)));
+    assert!(matches!(said("bad_root"), Answer::Unavailable(_)));
+    assert_eq!(said("not_registrable"), Answer::NotAllowed);
+    assert_eq!(said("other_permission"), Answer::NotAllowed);
+    assert_eq!(said("something new"), Answer::NotAllowed, "fail closed");
 }

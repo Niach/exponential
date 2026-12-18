@@ -423,7 +423,7 @@ fn a_browser_in_a_space_gets_the_spaces_profile() {
     agent.launch(vec![chromium.clone(), "https://example.org".into()], Default::default(), None).unwrap();
     let got = args_of(&args);
     let profile = dir.path().join("homes").join(format!("p{}", std::process::id())).join(space.id.as_str()).join("browsers/chromium");
-    assert_eq!(got, [format!("--user-data-dir={}", profile.display()), "--enable-unsafe-swiftshader".into(), "--use-angle=swiftshader".into(), "https://example.org".into()]);
+    assert_eq!(got, [format!("--user-data-dir={}", profile.display()), "--password-store=basic".into(), "--enable-unsafe-swiftshader".into(), "--use-angle=swiftshader".into(), "https://example.org".into()]);
     assert!(profile.is_dir(), "the profile was not made");
 
     // The person's own profile is not the space's to take (#EDE-186): not
@@ -458,7 +458,7 @@ fn playwrights_chrome_keeps_its_own_profile_and_draws_in_software() {
     let launch = [format!("--user-data-dir={}", own.display()), "--remote-debugging-pipe".into(), "--no-first-run".into(), "about:blank".into()];
     agent.launch([chrome.clone()].into_iter().chain(launch.iter().cloned()).collect(), Default::default(), None).unwrap();
     let got = args_of(&args);
-    assert_eq!(got, ["--enable-unsafe-swiftshader".to_string(), "--use-angle=swiftshader".into()].into_iter().chain(launch).collect::<Vec<_>>());
+    assert_eq!(got, ["--password-store=basic".to_string(), "--enable-unsafe-swiftshader".into(), "--use-angle=swiftshader".into()].into_iter().chain(launch).collect::<Vec<_>>());
     let spaces = dir.path().join("homes").join(format!("p{}", std::process::id())).join(space.id.as_str()).join("browsers");
     assert!(!spaces.join("chrome").exists(), "the space made a profile the browser does not use");
 
@@ -505,6 +505,10 @@ fn firefoxs_restart_variables_never_reach_a_spaces_browser() {
     let profile = dir.path().join("homes").join(format!("p{}", std::process::id())).join(space.id.as_str()).join("browsers/firefox");
     let args: Vec<String> = std::fs::read_to_string(format!("{}.args", recorded.display())).unwrap().lines().map(str::to_string).collect();
     assert_eq!(args, ["--profile".to_string(), profile.display().to_string(), "--new-instance".into(), "about:blank".into()]);
+    // #EDE-350: the space's profile starts without first-run tabs, popups
+    // or a restore of old tabs.
+    let user_js = std::fs::read_to_string(profile.join("user.js")).unwrap();
+    assert!(user_js.contains(r#"user_pref("browser.sessionstore.resume_from_crash", false);"#), "{user_js}");
 
     agent.destroy_space(space.id.clone()).unwrap();
 }
@@ -542,4 +546,28 @@ fn an_unknown_sandboxed_browser_and_the_persons_own_flatpaks_are_refused() {
     assert!(matches!(refused, Err(Error::Failed(ref f)) if f.code == ErrorCode::NotFound && f.message.contains("installed for the person alone")), "{refused:?}");
 
     agent.destroy_space(space.id.clone()).unwrap();
+}
+
+/// #459 (Voice listening, reader): a process inside an agent space never
+/// says whether the person's app listens, `false` nor `true`, on any
+/// connection (here a person's connection, its process the space's client),
+/// even where its process would pass as the signed app.
+#[test]
+fn a_process_in_a_space_never_says_whether_the_app_listens() {
+    let (h, _dir) = start_with_spaces(&[(800, 600)]);
+    let (_agent, space) = agent(&h, "run-1");
+    let mut person = h.ipc();
+    h.with(|ede| ede.newest_conn_as_computer_use());
+    let before = h.with(|ede| (ede.screen_run.listening(), ede.screen_run.listening_generation));
+    let mut client = Session::connect(UnixStream::connect(&space.wayland_display).unwrap());
+    let t = client.toplevel("in-space");
+    client.draw(&t, 100, 100, BLUE);
+    until("this process is the space's client", || {
+        let _ = client.queue.roundtrip(&mut client.state);
+        h.with(|ede| ede.space_of_process(std::process::id()).is_some())
+    });
+    for listening in [false, true] {
+        assert_eq!(code(person.voice_listening(listening)), ErrorCode::Forbidden, "{listening}");
+    }
+    assert_eq!(h.with(|ede| (ede.screen_run.listening(), ede.screen_run.listening_generation)), before, "nothing moved");
 }

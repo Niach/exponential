@@ -4,8 +4,10 @@
 #![allow(dead_code)]
 
 pub mod a11y;
+pub mod ops;
 pub mod prompt;
 pub mod space;
+pub mod user_manager;
 
 use std::{io::Write, os::fd::AsFd, os::unix::net::UnixStream};
 
@@ -88,6 +90,8 @@ pub struct Client {
     /// The keys it was told were let go, and how often it was sent a keymap.
     pub key_releases: Vec<u32>,
     pub keymaps: u32,
+    /// The keys held of every `enter` (evdev codes).
+    pub enter_keys: Vec<Vec<u32>>,
     /// The depressed modifiers of every `modifiers` event (Shift = 1).
     pub modifiers: Vec<u32>,
     /// What our pointer heard: enters, motions, and each button with its state.
@@ -262,6 +266,21 @@ impl Session {
         let xdg_surface = self.state.wm_base.as_ref().unwrap().get_xdg_surface(&surface, &self.qh, index);
         let toplevel = xdg_surface.get_toplevel(&self.qh, index);
         toplevel.set_title(title.into());
+        surface.commit();
+        self.roundtrip();
+        Toplevel { index, surface, xdg_surface, toplevel }
+    }
+
+    /// A toplevel with an app id, set before its first commit.
+    #[allow(dead_code)]
+    pub fn toplevel_with_app_id(&mut self, title: &str, app_id: &str) -> Toplevel {
+        let surface = self.state.compositor.as_ref().unwrap().create_surface(&self.qh, ());
+        let index = self.state.toplevels.len();
+        self.state.toplevels.push(ToplevelState::default());
+        let xdg_surface = self.state.wm_base.as_ref().unwrap().get_xdg_surface(&surface, &self.qh, index);
+        let toplevel = xdg_surface.get_toplevel(&self.qh, index);
+        toplevel.set_title(title.into());
+        toplevel.set_app_id(app_id.into());
         surface.commit();
         self.roundtrip();
         Toplevel { index, surface, xdg_surface, toplevel }
@@ -696,7 +715,10 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
                 state.keymap = Some((format as u32, fd, size));
             }
             wl_keyboard::Event::Key { key, state: WEnum::Value(wl_keyboard::KeyState::Released), .. } => state.key_releases.push(key),
-            wl_keyboard::Event::Enter { surface, .. } => state.keyboard_focus = Some(surface),
+            wl_keyboard::Event::Enter { surface, keys, .. } => {
+                state.enter_keys.push(keys.chunks_exact(4).map(|k| u32::from_ne_bytes([k[0], k[1], k[2], k[3]])).collect());
+                state.keyboard_focus = Some(surface);
+            }
             wl_keyboard::Event::Leave { .. } => state.keyboard_focus = None,
             wl_keyboard::Event::Key { key, serial, state: WEnum::Value(wl_keyboard::KeyState::Pressed), .. } => {
                 state.key_serial = Some(serial);
@@ -1146,6 +1168,18 @@ impl Session {
         self.roundtrip();
         (surface, sub)
     }
+}
+
+/// #EDE-330: one Xwayland-starting test at a time in this test binary.
+/// Every server takes a one-digit display (`:0`–`:9`, machine-wide), and a
+/// test with a space runs two or more; parallel tests ran out of them, and
+/// a restart took a display a sibling's server had just left. Take it as
+/// the test's FIRST line, so it is held until its harness and servers are
+/// gone. New X11 tests take it too.
+#[cfg(feature = "xwayland")]
+pub fn one_xwayland_test_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// #EDE-138: a connection to the Xwayland on `:display` that shows the

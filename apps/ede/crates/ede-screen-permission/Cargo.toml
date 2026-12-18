@@ -1,0 +1,23 @@
+[package]
+autobins = false
+name = "ede-screen-permission"
+description = "Exponential Desktop's screen permission helper (#EDE-327): run by pkexec as root, it keeps or removes the person's withdraw of the CLI daemon's screen permission under /var/lib/exponential-desktop/screen"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+libc = "0.2"
+# #EDE-327 (piece A): the withdraw goes into the grants store too.
+ede-grants = { path = "../ede-grants" }
+
+# The installed name (Exponential Desktop); the crate keeps its ede- name.
+[[bin]]
+name = "exponential-screen-permission"
+path = "src/main.rs"
+
+[dev-dependencies]
+# The store, the helper's path and the actions are the ones the compositor
+# and the shell use.
+ede-protocol = { path = "../../../desktop/crates/ede-protocol" }

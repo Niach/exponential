@@ -50,15 +50,15 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-18-arc-tray-app",
+    id: "2026-12-18-screen-memory-read-permission",
     date: "2026-12-18",
-    title: "ARC on your computer: one installer for Mac, Windows and Linux",
-    summary: "ARC.dmg, ARC-Setup.exe and a .deb or .rpm install ARC with the Exponential runner; Pip sits in the menu bar or tray and shows a code to scan with your phone.",
-    body: r##"- **Install**: one file per system installs ARC and the runner it uses, and starts it when you sign in.
-- **First run**: scan the code with the ARC app on your phone, compare the code, then sign in to Claude or ChatGPT.
-- **New phone**: Settings has Connect a new phone; the old phone stops using this computer.
-- **Windows**: the installer is not signed, so Edge asks twice before it opens: Keep, then Keep anyway.
-- **Mac**: the runner ARC starts answers to macOS for its own permissions and never uses ARC's."##,
+    title: "Exponential Desktop: Screen memory is read with a permission you give once",
+    summary: "Exponential Desktop: your Assistant reads Screen memory only if you allowed it once for the app, and nothing is kept while reading isn't allowed.",
+    body: r##"- **Asked once**: on Exponential Desktop, reading Screen memory is a permission you give the app once and can take back in Settings: "Sessions may read what was on your screen in the last 10 minutes, without asking each time". No reply asks again.
+- **Only your Assistant**: only your private conversation with your Assistant gets Screen memory, and a call with it on this computer's microphone.
+- **Nothing kept that nobody may read**: while reading isn't allowed, or the Work screen is set to Agent space only, Screen memory keeps nothing and forgets what it had. The tray item says why.
+- **Lock and Stop**: while the screen is locked or you stopped it in the tray, nothing new is kept and nothing is read.
+- **macOS, Windows, X11**: unchanged, the Screen memory switch decides."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

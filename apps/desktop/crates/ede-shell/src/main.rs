@@ -47,7 +47,9 @@
 //! args}`, `ede_output {name, mode?, scale?}`, `ede_config {…}`, `ede_settings
 //! {page, key, value}` (#EDE-47: the pages `/pages` feeds), `ede_settings_nav
 //! {action, module?, query?, target?}` (#EDE-273: System Settings' grid,
-//! search and modules, `system_settings.rs`), and the
+//! search and modules, `system_settings.rs`), `ede_screen_permission {trusted}`
+//! (#EDE-327: Privacy's switch for the CLI's screen permission, `/privacy`;
+//! the factory System Settings alone, `screen_permission.rs`), and the
 //! shell model's: `ede_pin {app}` / `ede_unpin {app}`,
 //! `ede_taskbar {app}` (Mint's click), `ede_taskbar_scroll {app, direction}`,
 //! `ede_previews {app|null}` (the hover previews), `ede_start_menu {open?,
@@ -119,6 +121,7 @@ mod settings_pages;
 mod system_settings;
 mod share;
 mod sealed;
+mod screen_permission;
 mod spaces;
 mod screenshot;
 mod sessions_area;
@@ -567,6 +570,19 @@ fn person_launch(shell: &SharedShell, command: &str) {
     system::launch_with(command, token.as_deref());
 }
 
+/// #EDE-322 (PR C): the desktop entry the menu's `id` was read from, when
+/// it is a system one (the person's own `~/.local/share/applications`
+/// overrides it otherwise): the compositor still checks it is root's.
+fn system_entry(id: &str) -> Option<String> {
+    let file = format!("{id}.desktop");
+    let found = apps::data_dirs().into_iter().map(|d| d.join("applications").join(&file)).find(|p| p.is_file())?;
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    if home.is_some_and(|h| found.starts_with(h)) {
+        return None;
+    }
+    Some(found.to_string_lossy().into_owned())
+}
+
 fn minimize(ede: &mut ede_protocol::Client, id: ede_protocol::WindowId) -> Result<(), ede_protocol::Error> {
     ede.minimize(id)
 }
@@ -932,6 +948,16 @@ impl HostPlugin for Host {
                         holder_docs::send_action(key, "ede-dialog", json!({"ok": ok, "seq": args.get("seq").cloned().unwrap_or(Value::Null)}));
                     }
                     _ => {}
+                }
+            }
+            // #EDE-327: the factory System Settings alone; the reply feeds the page.
+            "ede_screen_permission" => {
+                let source = self.shell.borrow().ui.lock().unwrap_or_else(|p| p.into_inner()).document(&event.surface_id).map(|d| d.source.clone());
+                if !screen_permission::may_set_factory(&event.surface_id, source.as_ref()) {
+                    return;
+                }
+                if let Some(trusted) = screen_permission::trusted_arg(args) {
+                    privacy_switch(&shell, trusted, cx);
                 }
             }
             "ede_service" => {
@@ -1580,6 +1606,39 @@ fn holder_doc_landed(shell: &SharedShell, key: &str, doc: Value, cx: &mut App) {
     refresh(shell, cx);
 }
 
+/// #EDE-327: reads the CLI's screen permission and feeds `/privacy`; the
+/// demo keeps its sample, no compositor = the feed stays.
+fn privacy_read(shell: &SharedShell) {
+    if shell.borrow().workspaces.demo() {
+        return;
+    }
+    if let Some(permission) = with_ede(shell, |ede| ede.screen_permission()) {
+        shell.borrow_mut().feed.set(screen_permission::ROOT, screen_permission::feed(&permission));
+    }
+}
+
+/// #EDE-327: the switch. Root keeps the record: a withdraw is free, Allow
+/// again asks the person's password (pkexec's own dialog), so the helper
+/// runs off the UI loop; the page reads the compositor's answer after.
+fn privacy_switch(shell: &SharedShell, trusted: bool, cx: &mut App) {
+    if shell.borrow().workspaces.demo() {
+        return;
+    }
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        let done = cx.background_executor().spawn(async move { if trusted { ede_protocol::screen::restore() } else { ede_protocol::screen::withdraw() } }).await;
+        match done {
+            Ok(()) => tracing::info!(trusted, "the person set the CLI daemon's screen permission"),
+            Err(e) => tracing::warn!(trusted, "the CLI daemon's screen permission is unchanged: {e}"),
+        }
+        let _ = cx.update(|cx| {
+            privacy_read(&shell);
+            refresh(&shell, cx);
+        });
+    })
+    .detach();
+}
+
 /// #EDE-273: one step of the window (a tile, back, the search, Enter, a
 /// link): a Mint tool launches; `show` = the window comes up (a link).
 fn settings_step(shell: &SharedShell, event: uicore_model::settings::SettingsEvent, show: bool, cx: &mut App) {
@@ -1600,6 +1659,10 @@ fn settings_step(shell: &SharedShell, event: uicore_model::settings::SettingsEve
         });
     }
     settings_feed(shell);
+    // #EDE-327: Privacy reads the screen permission as it opens.
+    if next.state.module == "privacy" {
+        privacy_read(shell);
+    }
     if show && next.launch.is_none() && next.page.is_none() {
         settings_show(shell, cx);
     }
@@ -2242,7 +2305,13 @@ fn launch_app(shell: &SharedShell, app: &str) {
         return;
     };
     if shell.borrow_mut().launches.admit(wanted, Instant::now()) {
-        person_launch(shell, &exec);
+        // #EDE-322 (PR C): a root-owned system entry the compositor starts
+        // itself (its launcher or screenshot layer may then hold the
+        // keyboard); anything else as before.
+        let started = system_entry(wanted).is_some_and(|entry| with_ede(shell, |ede| ede.launch_entry(&entry, None)).is_some());
+        if !started {
+            person_launch(shell, &exec);
+        }
     } else {
         tracing::info!(app, "already starting");
     }
@@ -4634,6 +4703,13 @@ fn panel_menu(shell: &SharedShell, value: &str, cx: &mut App) {
 /// point, placed again when it was open) and `keyboard.layout` (the
 /// keyboard applet).
 fn menu_event(shell: &SharedShell, kind: &str, data: Value, cx: &mut App) {
+    // #EDE-322 (PR C): the compositor draws its Ctrl+Alt+Delete line itself;
+    // a screen reader hears it from the taskbar's live region.
+    if kind == ede_protocol::events::ARM_NOTICE {
+        let text = data.get("text").and_then(Value::as_str).unwrap_or(ede_protocol::prompt::arm_chord::NOT_A_PROMPT).to_string();
+        shell.borrow().surfaces.command("taskbar", eui_core::surface::SurfaceCommand::Announce { text, live: Some("assertive".into()) }, cx);
+        return;
+    }
     if kind == ede_protocol::events::KEYBOARD_LAYOUT {
         let Ok(layouts) = serde_json::from_value::<ede_protocol::KeyboardLayouts>(data) else { return };
         shell.borrow_mut().feed.set("/keyboard", window_menu::keyboard_feed(&layouts));
@@ -4847,7 +4923,7 @@ fn main() {
                                 return false;
                             }
                         }
-                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT {
+                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::ARM_NOTICE {
                         if menus_tx.send((event.kind.clone(), event.data.clone())).is_err() {
                             return false;
                         }
@@ -5016,6 +5092,7 @@ fn main() {
         feed.set("/osd", json!({"icon": "media-volume-up", "level": 0, "label": ""}));
         feed.set("/config", settings::config_json());
         feed.set("/pages", settings_pages::pages_json());
+        feed.set(screen_permission::ROOT, if demo { screen_permission::demo() } else { screen_permission::unread() });
         feed.set("/user", settings::user_json());
         feed.set("/notifications", json!({"toasts": [], "list": [], "count": 0}));
         feed.set("/needsYou", json!({"count": 0, "rows": []}));

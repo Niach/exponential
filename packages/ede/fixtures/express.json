@@ -127,6 +127,9 @@
       "action"
     ],
     "ede_rail": [],
+    "ede_screen_permission": [
+      "trusted"
+    ],
     "ede_select": [
       "window"
     ],

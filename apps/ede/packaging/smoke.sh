@@ -46,6 +46,13 @@ test -f /etc/pam.d/exponential-desktop
 # #EDE-146..148: the space guard's units, enabled by the package's own link.
 test -f /usr/lib/systemd/system/exponential-space-guard.service
 test -L /usr/lib/systemd/system/sockets.target.wants/exponential-space-guard.socket
+# #EDE-327 (piece A): the grants service, its socket, its empty store, and
+# the compositor's file capability (M1).
+test -x /usr/libexec/exponential-grants
+test -f /usr/lib/systemd/system/exponential-grants.service
+test -L /usr/lib/systemd/system/sockets.target.wants/exponential-grants.socket
+test -d /var/lib/exponential-desktop/grants
+getcap /usr/bin/exponential-compositor | grep -q cap_sys_nice
 exponential-compositor doctor || true
 # #EDE-293: the app is its own package, with its upgrade (no arguments).
 test -s /usr/share/exponential-app/version

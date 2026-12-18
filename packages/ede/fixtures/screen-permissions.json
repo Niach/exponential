@@ -1,0 +1,34 @@
+{
+  "$comment": "EDE-327 (asked once per app, for its lifetime): the copy of the screen permissions as Settings' rows, the wizard and the compositor's own notification show them. One source: #EDE-359 (Settings), the wizard and the compositor render what this file says and add no copy of their own. `permissions`: the three named permissions, `code` = the store's and the Rust enum's, `wire` = the IPC's (`permissions`, `permission_ask`, `permission_withdraw`, event `permissions_changed`). `states`: a row's status line per state of the wire. `refused` is no state an app is in for good: the compositor refused a program that claims to be Exponential (its name, or the CLI's daemon unit) and is not recognised as Exponential's signed app or daemon. Its row carries the path as detail, offers no button (no Allow, never a prompt) and is gone at the next login. Each refusal also shows `notification` once per program per login (`{name}` = the program's name, else its path; `{reason}` = the reason's sentence). `refusals`: ONE plain sentence per reason class. `not_signed`: no signed Exponential release names the program, or its signature does not verify. `not_daemon_service`: the CLI's binary runs, but not as the user manager's exponential-daemon.service (started by hand, by another program, or tampered with after start). `release_list_missing`: signed release lists are kept, but none names the binary that runs (its own release's list is gone). `needs_update`: the CLI is older than the oldest release this eDE trusts (`signed::CLI_FLOOR`, the first release that keeps its signed list), or no release list is kept at all (CLIs before the floor keep none). `ptrace_open`: kernel.yama.ptrace_scope is 0, so any program of the person's may attach to the app after it was checked. `injected`: another program's code runs inside it (a tracer, code written over); `sentencePreload` when a preload for every program is the cause, `{preload}` = the library, `{source}` = one of `sources`. `not_defaults`: the daemon started with an `EXP_*` variable other than the server and account it reports (`{variable}` = its name). `prompt.appWithHost`: the app's name wherever the one-per-app prompt or a Settings row names a CLI grant bound to a server other than exactly `https://app.exponential.at` (M5); `{host}` carries `http://` when the server is reached without TLS. `prompt.account`: the line under that name, always, `{email}` = the address the server answered for the daemon's token at this daemon start, as the daemon reports it (its own word, never read from local files). `prompt.accountUnknown`: instead, when the server gave no address and another CLI identity already holds a grant; neither line when it gave none and nothing else is granted. A class missing here fails the compositor's tests.",
+  "permissions": [
+    { "code": "computer_use", "wire": "computerUse", "title": "Use your computer" },
+    { "code": "screen_memory", "wire": "screenMemoryRead", "title": "Read your screen history" },
+    { "code": "voice_screen", "wire": "voiceScreenRead", "title": "See your screen in voice" }
+  ],
+  "states": [
+    { "code": "granted", "line": "Allowed" },
+    { "code": "withdrawn", "line": "Withdrawn" },
+    { "code": "denied", "line": "Not allowed" },
+    { "code": "unasked", "line": "Not asked yet" }
+  ],
+  "refusals": [
+    { "code": "not_signed", "sentence": "Refused: not signed by Exponential" },
+    { "code": "not_daemon_service", "sentence": "Refused: not started by the Exponential service" },
+    { "code": "release_list_missing", "sentence": "Refused: release list not found. Update Exponential." },
+    { "code": "needs_update", "sentence": "Refused: Exponential needs an update" },
+    { "code": "ptrace_open", "sentence": "Refused: any program on this computer can look inside other programs. An administrator can set kernel.yama.ptrace_scope to 1." },
+    {
+      "code": "injected",
+      "sentence": "Refused: another program's code is running inside it",
+      "sentencePreload": "Refused: {preload} is loaded into every program by {source}",
+      "sources": { "system": "/etc/ld.so.preload", "login": "LD_PRELOAD in your login files" }
+    },
+    { "code": "not_defaults", "sentence": "Refused: started with {variable} set. Remove it to let Exponential use your screen." }
+  ],
+  "notification": { "title": "Screen access refused", "body": "{name} — {reason}" },
+  "prompt": {
+    "appWithHost": "Exponential, connected to {host}",
+    "account": "Signed in as {email}",
+    "accountUnknown": "Signed in to a different account than the one you allowed"
+  }
+}

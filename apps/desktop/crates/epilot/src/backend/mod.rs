@@ -711,6 +711,92 @@ pub(crate) fn end_run(target: Target, run: &str) {
     let _ = (target, run);
 }
 
+/// #EXP-2804: whether a run registers before it reaches the person's own
+/// screen here: on Exponential Desktop ([`crate::screen_run`]).
+pub(crate) fn confirms_screen_runs() -> bool {
+    #[cfg(target_os = "linux")]
+    return ede::session().is_some();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
+/// #EXP-2804: register `run` on the person's screen under `permission`;
+/// answered at once ([`crate::screen_run::Desktop`]).
+pub(crate) fn confirm_screen_run(run: &str, question: &str, root: Option<&str>, permission: crate::screen_run::Permission) -> crate::screen_run::Answer {
+    #[cfg(target_os = "linux")]
+    if let Some(session) = ede::session() {
+        return match session {
+            Ok(session) => ede::confirm_screen_run(&session, run, question, root, permission),
+            Err(reason) => crate::screen_run::Answer::Unavailable(reason),
+        };
+    }
+    let _ = (run, question, root, permission);
+    crate::screen_run::Answer::Unavailable("this desktop registers no runs".to_string())
+}
+
+/// #EXP-2818: whether the app holds `permission` for `session` (of the
+/// tree `root`) at the desktop now ([`crate::screen_run::Confirm::permits`]).
+pub(crate) fn screen_run_permits(session: &str, root: &str, permission: crate::screen_run::Permission) -> Result<crate::screen_run::Verdict, String> {
+    #[cfg(target_os = "linux")]
+    if let Some(desktop) = ede::session() {
+        return ede::screen_run_permits(&desktop?, session, root, permission);
+    }
+    let _ = (session, root, permission);
+    Err("this desktop keeps no such permission".to_string())
+}
+
+/// #EXP-2804: `run`'s registration ends; the desktop drops it too.
+pub(crate) fn end_screen_run(run: &str, question: &str) {
+    let _ = question;
+    #[cfg(target_os = "linux")]
+    match ede::session() {
+        Some(Ok(session)) => ede::end_screen_run(&session, run),
+        _ => ede::forget_screen_run(run),
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = run;
+}
+
+/// #EXP-2804: the Work screen is (or is no longer) "Agent space only":
+/// Exponential Desktop's compositor enforces it too. Nothing elsewhere.
+pub(crate) fn set_space_only(on: bool) {
+    #[cfg(target_os = "linux")]
+    if let Some(Ok(session)) = ede::session() {
+        if let Err(err) = ede::set_space_only(&session, on) {
+            log::warn!("computer use: eDE was not told the Work screen's Agent space only ({on}): {err}");
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = on;
+}
+
+/// #459, the VM check of Voice listening ([`crate::vm_run`]): the eDE
+/// session the rig runs in.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn vm_ede() -> Result<ede::Session, String> {
+    ede::session().ok_or("no eDE session")?
+}
+
+/// The VM check's tray Stop ([`crate::vm_run`]): `park_session` on a
+/// root connection, as the shell sends it.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn vm_park(run: &str, parked: bool) -> Result<(), String> {
+    let session = ede::session().ok_or("no eDE session")??;
+    session.vm_park(run, parked)
+}
+
+/// #EXP-2818, the VM check ([`crate::vm_run`]): the screen-memory read
+/// check (`screen_run_holds`) from `space_run`'s space grant (`Some`) or an
+/// anonymous connection (`None`): the refusal's code, or what went through.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn vm_holds_refused(space_run: Option<&str>, session: &str, root: &str) -> String {
+    match ede::session() {
+        Some(Ok(desktop)) => desktop.vm_holds_refused(space_run, session, root),
+        Some(Err(err)) => err,
+        None => "no eDE session".to_string(),
+    }
+}
+
 /// #EXP-1514: a space run of `run` was admitted ([`crate::grant_space`]).
 pub(crate) fn admit_space(run: &str, had_space: bool) {
     #[cfg(target_os = "linux")]

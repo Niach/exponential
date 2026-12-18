@@ -16,21 +16,38 @@
 //!   hold their channel, and a genuine binary that anything else started
 //!   gets nothing by its file ([`Own`]).
 //! - What the root-owned policy file names: its principal, no prompt.
-//! - The root-owned `exponential-ctl`: the sealed consent for every ctl
-//!   process (D3 a); on Allow, root for that process.
+//! - The root-owned `exponential-ctl`: refused, never asked (#EDE-327,
+//!   "once per app, lifetime": it is no app and holds no grant), unless
+//!   the policy file names it.
 //! - The genuine Exponential app, told by its signed binaries list
 //!   ([`crate::signed`]): the `computer-use` principal, no prompt.
+//! - #EDE-327: the CLI's genuine daemon, told by its release's signed
+//!   checksums, run by its unit, uninjected ([`crate::signed::check_cli`]):
+//!   the `computer-use` principal, no prompt, across restarts, logins and
+//!   updates, until the person withdraws it (Settings, root's record:
+//!   [`Withdrawal`]); then refused, and the person is not asked. While
+//!   [`crate::unit_watch::LASTING`] is off (this release) it is asked once
+//!   at every start, an Allow being that process's alone.
 //! - Any other executable named `exp-desktop` or `exponential` (the app's, inside
 //!   its AppImage mount, and the CLI's; both the person's own files): the
-//!   sealed consent at its first `hello` per login and content hash (the
-//!   path is shown, never the key: an AppImage mounts at a new path every
-//!   start). On Allow, the `computer-use` principal ([`Principal`]).
+//!   sealed consent (the path is shown, never the key: an AppImage mounts
+//!   at a new path every start). On Allow, the `computer-use` principal
+//!   ([`Principal`]) for what was asked about ([`Key`]): that content run
+//!   by that service of the user manager, this login, when the process is
+//!   uninjected and maps no code but its own and root's; else that process
+//!   alone (one started by hand, by another program, or injected: #EDE-327,
+//!   an Allow by content alone let any process of the file in, `LD_PRELOAD`
+//!   and all).
 //! - Anything else: refused, no prompt.
 //!
-//! The asking `hello` gets its reply when the person answers; later ones of
-//! the same binary wait for the same answer, one prompt is open at a time.
-//! A no refuses the process that asked for good and the binary for
-//! [`BACKOFF`]. Nothing is written to disk: a new login asks again.
+//! Each process of those names is examined once, at its first `hello`, off
+//! the loop ([`examine`]); the result is that process's (pid and start),
+//! never its file's. The asking `hello` gets its reply when the person
+//! answers; later ones for the same key wait for the same answer, one
+//! prompt is open at a time. A no refuses the process that asked for good
+//! and the content for [`BACKOFF`]. Nothing of an Allow is written to disk:
+//! a new login asks again. Only the person's withdraw is kept, by root
+//! ([`ede_protocol::screen`]).
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -41,6 +58,12 @@ use std::{
 };
 
 use ede_protocol::Capability;
+/// #EDE-327: the screen permissions, defined once in the protocol.
+pub use ede_protocol::Permission;
+
+/// #EDE-327: whether [`Gate::holds`] answers from the root grants store
+/// (piece B: it does, through [`crate::grants::Cache`]).
+pub const STORE_CLIENT: bool = true;
 use serde::Deserialize;
 
 use crate::peer::{Installed, Peer};
@@ -50,6 +73,49 @@ pub const POLICY_PATH: &str = "/etc/exponential-desktop/control.toml";
 
 /// After a "Don't allow", the same binary is not asked again sooner.
 pub const BACKOFF: Duration = Duration::from_secs(60);
+
+/// #EDE-327 (design v4, M7): with developer builds on, at most one prompt
+/// for a program not signed by Exponential this often.
+pub const UNSIGNED_EVERY: Duration = Duration::from_secs(10 * 60);
+
+/// #EDE-327: where the person's withdraw of the CLI daemon's permission
+/// is read from: root's record ([`ede_protocol::screen`]), the one
+/// interface to it. The compositor only reads it; the helper pkexec runs
+/// writes it (`exponential-screen-permission`).
+#[derive(Clone, Debug, Default)]
+pub struct Withdrawal {
+    /// The store and the person's uid; `None` = none (a headless or nested
+    /// compositor without a test's store: never withdrawn, and never the
+    /// person's home instead).
+    store: Option<(PathBuf, u32)>,
+}
+
+impl Withdrawal {
+    /// A real session's: `/var/lib/exponential-desktop/screen/<uid>`.
+    pub fn system(uid: u32) -> Withdrawal {
+        Withdrawal { store: Some((PathBuf::from(ede_protocol::screen::DIR), uid)) }
+    }
+
+    /// A test's own store (a directory its runner owns).
+    pub fn at(dir: PathBuf, uid: u32) -> Withdrawal {
+        Withdrawal { store: Some((dir, uid)) }
+    }
+
+    /// The directory to watch, if any.
+    pub fn dir(&self) -> Option<&std::path::Path> {
+        self.store.as_ref().map(|(dir, _)| dir.as_path())
+    }
+
+    /// The person withdrew it. A store that cannot be trusted counts as a
+    /// withdraw (it fails closed).
+    pub fn withdrawn(&self) -> bool {
+        let Some((dir, uid)) = &self.store else { return false };
+        ede_protocol::screen::withdrawn_in(dir, *uid).unwrap_or_else(|e| {
+            tracing::warn!("the screen permission's store is not trusted, taken as withdrawn: {e}");
+            true
+        })
+    }
+}
 
 /// The executables that may ask (the app's inside its AppImage, the CLI's).
 pub const ASKING_NAMES: [&str; 2] = ["exp-desktop", "exponential"];
@@ -106,6 +172,23 @@ impl Own {
     }
 }
 
+/// #EDE-327: who started `peer`, for the prompt: the user manager's service
+/// it runs as, else its parent's executable, else its parent's name (the
+/// user manager itself is not dumpable: its executable cannot be read).
+fn starter(peer: &Peer, unit: Option<&str>) -> String {
+    if let Some(unit) = unit {
+        return format!("your {} service", shown(unit.trim_end_matches(".service")));
+    }
+    let Some((ppid, path)) = peer.parent.as_ref() else { return "an unknown program".into() };
+    if let Some(path) = path {
+        return shown(&path.display().to_string());
+    }
+    match std::fs::read_to_string(format!("/proc/{ppid}/comm")) {
+        Ok(name) if !name.trim().is_empty() => format!("{} (process {ppid})", shown(name.trim())),
+        _ => "an unknown program".into(),
+    }
+}
+
 /// `peer`'s executable is named as the app's or the CLI's ([`ASKING_NAMES`]).
 fn asking_named(peer: &Peer) -> bool {
     peer.exe_path().and_then(|p| p.file_name().and_then(|n| n.to_str()).map(|n| ASKING_NAMES.contains(&n))).unwrap_or(false)
@@ -138,6 +221,16 @@ pub struct Asking {
     /// The asking executable's `(st_dev, st_ino)`: a "Don't allow" backs it
     /// off ([`BACKOFF`]), also for `exponential-ctl`.
     pub file: Option<(u64, u64)>,
+    /// Its content: a "Don't allow" backs that off too.
+    pub hash: Option<[u8; 32]>,
+    /// #EDE-327 (M7): a program not signed by Exponential (developer builds
+    /// on): its prompt counts toward [`UNSIGNED_EVERY`].
+    pub unsigned: bool,
+    /// #EDE-327 (piece B): the app identity the answer is kept for, for the
+    /// app's lifetime ([`crate::grants`]): only the question Settings raises
+    /// when the person switches the app on; none = this process (or its
+    /// service) only, this login. With the host it names (M5).
+    pub app: Option<crate::grants::On>,
 }
 
 /// A path for the sealed prompt, as it is but for what could write its own
@@ -188,13 +281,339 @@ impl HashKey {
     }
 }
 
-/// What an answer is remembered by.
+/// What an answer is remembered by (this login).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Key {
-    /// The app or the CLI: by the executable's content (SHA-256), per login.
-    Binary([u8; 32]),
-    /// `exponential-ctl`: by the process (pid and start), for its life.
+    /// The app or the CLI run by a service of the person's user manager
+    /// (`exponential-daemon.service`), uninjected and mapping no code but
+    /// its own and root's: by the executable's content (SHA-256) and the
+    /// service, so the service's restarts are not asked again.
+    Unit([u8; 32], String),
+    /// One process (pid and start), for its life: `exponential-ctl`, and
+    /// the app or the CLI started any other way or injected.
     Process(u32, u64),
+    /// #EDE-327 (piece B): Settings switching app `.0`'s permission on
+    /// ([`Gate::switch_asking`]): the answer is the grants service's, for
+    /// the app's lifetime; no process is let in by it.
+    Switch(String, Permission),
+    /// #EDE-327 (piece B): "Allow again" for the chat with this root.
+    AllowAgain(String),
+}
+
+/// #EDE-327: what a process of the app's or the CLI's name is, examined
+/// once at its first `hello` ([`examine`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Examined {
+    /// The genuine app, by its signed binaries list.
+    SignedApp,
+    /// The CLI's genuine daemon of this release ([`crate::signed::check_cli`]).
+    SignedDaemon(crate::signed::Version),
+    /// Nothing injected; `unit` = the user manager's service it runs as,
+    /// when it also maps no code but its own and root's and its user
+    /// manager started it as a trusted service is started
+    /// ([`crate::user_manager::judge`]).
+    Clean { unit: Option<String> },
+    /// Traced, started with `LD_PRELOAD`/`LD_AUDIT`, or running code that
+    /// is no file's: why.
+    Injected(String),
+    /// #EDE-327 (piece B): a genuine signed release whose instance is not
+    /// proven (Yama open, a start not proven to be its manager's from its
+    /// unit, an older CLI's unit): refused with its class, never asked, also
+    /// with developer builds on. Why, for the log.
+    Unproven(String),
+}
+
+/// What [`examine`] looks at, taken on the loop.
+#[derive(Clone, Debug)]
+pub struct Examine {
+    pub pid: u32,
+    pub start: u64,
+    pub uid: u32,
+    pub exe: crate::peer::Exe,
+    pub hash: [u8; 32],
+    /// Its `/proc/<pid>/cgroup` (a test's stand-in).
+    pub cgroup: String,
+    /// The app's signed list's key; none = no app is signed.
+    pub app_key: Option<String>,
+    /// The CLI's rule; none = no CLI release is trusted.
+    pub cli: Option<crate::signed::CliRule>,
+    /// A test's own binary, a mapping that counts ([`crate::prompts::UnitStandIn`]).
+    pub mapped: Option<std::path::PathBuf>,
+    /// #EDE-327 (review): the person's user manager, which says how the
+    /// service was started; none = not asked (a headless or nested
+    /// compositor): nothing is trusted for a unit.
+    pub manager: Option<crate::user_manager::Access>,
+    /// The session's own values a service's environment must hold.
+    pub session: crate::user_manager::Session,
+    /// `kernel.yama.ptrace_scope` ([`crate::signed::ptrace_scope`]).
+    pub ptrace_scope: u32,
+    /// #EDE-327 (N1): what the CLI daemon's unit watch has seen; none = no
+    /// watch (trusted only with no reload since the daemon started).
+    pub watch: Option<crate::unit_watch::Watch>,
+    /// [`crate::unit_watch::LASTING`] (a test's own).
+    pub lasting: bool,
+    /// Tests: names the daemon may also start with
+    /// ([`crate::signed::DAEMON_ENV`]).
+    pub env_extra: Vec<String>,
+}
+
+/// Off the loop: what process `input` is, and why it is not more (for
+/// the log).
+///
+/// #EDE-327 (review T1-T3): the facts about its start come from its user
+/// manager, not from the process ([`crate::user_manager`]); its own memory
+/// counts only against it (a tracer, preloads in its environment, code
+/// that is no file's or code it wrote over). With `ptrace_scope` 0 any
+/// program of the person's may attach after the check: no signature makes
+/// it trusted then.
+pub fn examine(input: &Examine) -> (Examined, Vec<String>) {
+    let (examined, why, _, _) = examine_why(input);
+    (examined, why)
+}
+
+/// [`examine`], why the CLI's signed daemon is asked when it is for a
+/// reason the prompt says ([`crate::unit_watch::Reason`]), and, for a
+/// program that claims to be Exponential's app or CLI and is not
+/// recognised as it, the class the person is told when it is refused
+/// ([`crate::signed::Refusal`], #EDE-327 condition 2).
+pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::unit_watch::Reason>, Option<crate::signed::Refusal>) {
+    use crate::signed::Refusal;
+    let mut why = Vec::new();
+    let mut reason = None;
+    let mut refusal = None;
+    let yama = (input.ptrace_scope < 1).then(|| format!("kernel.yama.ptrace_scope is {}: any program of the person's may attach to it after this check", input.ptrace_scope));
+    if let Some(key) = &input.app_key {
+        match crate::signed::check(input.pid, input.start, &input.exe, &input.hash, key) {
+            Ok(()) => match (&yama, crate::signed::code_written(input.pid)) {
+                (_, Some(written)) => return (Examined::Injected(written), why, None, Some(Refusal::Injected)),
+                (None, None) => return (Examined::SignedApp, why, None, None),
+                (Some(yama), None) => return (Examined::Unproven(format!("the signed app, yet not trusted: {yama}")), why, None, Some(Refusal::PtraceOpen)),
+            },
+            Err(e) => {
+                why.push(format!("not the signed app: {e}"));
+                refusal = Some(Refusal::NotSigned);
+            }
+        }
+    }
+    // #EDE-327 (piece B): a program that claims to be Exponential with
+    // another program's code inside is refused as `injected`, never asked.
+    let claims = (input.app_key.is_some() || input.cli.is_some()).then_some(Refusal::Injected);
+    if let Some(injected) = crate::signed::injected(input.pid) {
+        return (Examined::Injected(injected), why, None, claims);
+    }
+    if let Some(written) = crate::signed::code_written(input.pid) {
+        return (Examined::Injected(written), why, None, claims);
+    }
+    let unit_name = crate::signed::service_unit(crate::signed::cgroup_path(&input.cgroup), input.uid);
+    let mut unit = match (&unit_name, &input.manager) {
+        (Some(name), Some(access)) => crate::user_manager::unit(access, name).map_err(|e| format!("its user manager: {e}")),
+        (Some(_), None) => Err("its user manager is not asked here".to_string()),
+        (None, _) => Err("it is no service of the user manager".to_string()),
+    };
+    // What the watch has seen, once it has read the load the unit was just
+    // read at: a watch behind its manager vouches for nothing. The manager
+    // is asked for its load again after that: one that moved on meanwhile
+    // has the unit read anew, and one that keeps reloading leaves no record
+    // to go by (asked).
+    let mut seen = None;
+    if let (Some(crate::signed::CLI_UNIT), Some(access), Some(watch)) = (unit_name.as_deref(), &input.manager, &input.watch) {
+        for _ in 0..3 {
+            let Ok(u) = &unit else { break };
+            let caught = watch.caught_up(u.started, u.units_loaded);
+            match crate::user_manager::units_loaded(access) {
+                Ok(now) if now == u.units_loaded => {
+                    seen = Some(caught);
+                    break;
+                }
+                Ok(_) => unit = crate::user_manager::unit(access, crate::signed::CLI_UNIT).map_err(|e| format!("its user manager: {e}")),
+                Err(_) => break,
+            }
+        }
+    }
+    let elf = std::fs::read(format!("/proc/{}/exe", input.pid)).map_err(|e| e.to_string()).and_then(|b| crate::elf::parse(&b));
+    let judged = |cli: bool| -> Result<(), String> {
+        let unit = unit.as_ref().map_err(Clone::clone)?;
+        let elf = elf.as_ref().map_err(|e| format!("its binary: {e}"))?;
+        // #EDE-327 (review V5): the daemon is PIE with full RELRO, so its
+        // GOT is read-only once loaded ([`crate::signed::code_written`]).
+        if cli {
+            elf.hardened()?;
+        }
+        crate::user_manager::judge(unit, input.pid, (input.exe.dev, input.exe.ino), &elf.needed, &input.session, cli)?;
+        // #EDE-327 (N1): the unit judged is the one it started from.
+        if cli {
+            if !input.lasting {
+                return Err("every start of the CLI's daemon is asked (the lasting permission is off)".into());
+            }
+            crate::unit_watch::verdict(seen.as_ref(), unit.started, unit.units_loaded, Some(unit)).map_err(|r| format!("its unit may not be the one it started from ({})", r.code()))?;
+        }
+        Ok(())
+    };
+    // Why the prompt says it asks (the CLI's unit only).
+    if unit_name.as_deref() == Some(crate::signed::CLI_UNIT) {
+        if let Ok(u) = &unit {
+            reason = if !input.lasting {
+                Some(crate::unit_watch::Reason::EachStart)
+            } else if !crate::user_manager::not_unset(u).is_empty() {
+                // An older CLI's unit: no `UnsetEnvironment=` at all and no
+                // drop-in (a drop-in that resets it is no older CLI's, and
+                // no restart heals it: no sentence then).
+                (u.unset_environment.is_empty() && u.drop_ins.is_empty()).then_some(crate::unit_watch::Reason::OldUnit)
+            } else {
+                crate::unit_watch::verdict(seen.as_ref(), u.started, u.units_loaded, Some(u)).err()
+            };
+        }
+    }
+    if let Some(rule) = &input.cli {
+        match crate::signed::check_cli(input.pid, input.start, input.uid, &input.exe, &input.hash, &input.cgroup, rule) {
+            Ok(version) => {
+                // #EDE-327 (piece B): why the genuine release is refused,
+                // as the class the person is told: Yama open; an older
+                // CLI's unit (an update rewrites it); else a start not
+                // proven to be its manager's from its unit (the daemon
+                // restarts itself through its manager for that).
+                refusal = Some(if yama.is_some() {
+                    Refusal::PtraceOpen
+                } else if reason == Some(crate::unit_watch::Reason::OldUnit) {
+                    Refusal::NeedsUpdate
+                } else {
+                    Refusal::NotDaemonService
+                });
+                // The reader's A2: its start environment on the list
+                // ([`crate::signed::DAEMON_ENV`]), else `not_defaults`.
+                let environ = crate::signed::daemon_environ(input.pid, &input.env_extra);
+                match (&yama, judged(true)) {
+                    (None, Ok(())) if environ.is_err() => {
+                        let e = environ.unwrap_err();
+                        return (Examined::Unproven(format!("the CLI's signed release {version}, yet not on its defaults: {e}")), why, None, Some(Refusal::NotDefaults));
+                    }
+                    (None, Ok(())) => return (Examined::SignedDaemon(version), why, None, None),
+                    (Some(yama), _) => return (Examined::Unproven(format!("the CLI's signed release {version}, yet not trusted: {yama}")), why, reason, refusal),
+                    (None, Err(e)) => return (Examined::Unproven(format!("the CLI's signed release {version}, not as its unit starts it: {e}")), why, reason, refusal),
+                }
+            }
+            Err(e) => {
+                why.push(format!("not the CLI's signed daemon: {e}"));
+                refusal = Some(e.class);
+            }
+        }
+    }
+    // The CLI's unit holds a dev build to the CLI's arguments too: an Allow
+    // for it must not carry another data directory or server along.
+    let cli_unit = unit_name.as_deref() == Some(crate::signed::CLI_UNIT);
+    let unit = match crate::signed::untampered_system(input.pid, &input.exe, input.mapped.as_deref()) {
+        Ok(()) => match judged(cli_unit) {
+            Ok(()) => unit_name,
+            Err(e) => {
+                why.push(e);
+                None
+            }
+        },
+        Err(e) => {
+            why.push(e);
+            None
+        }
+    };
+    (Examined::Clean { unit }, why, reason, refusal)
+}
+
+/// #EDE-327 (review): what is checked again at every `hello` and every
+/// mint of a process [`examine`] trusted: still that process, untraced,
+/// no code but files' as they are, still in `unit`'s cgroup (`cgroup` =
+/// a test's stand-in). Its user manager is not asked again: with
+/// `NotifyAccess=none` and no `PIDFile` its main process stays it.
+pub fn recheck(pid: u32, start: u64, unit: Option<&str>, uid: u32, cgroup: Option<&str>) -> Result<(), String> {
+    if crate::peer::stat_of(pid).is_none_or(|(now, _)| now != start) {
+        return Err("the process ended".into());
+    }
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).map_err(|e| format!("its status: {e}"))?;
+    let tracer = status.lines().find_map(|l| l.strip_prefix("TracerPid:")).map(str::trim).ok_or("its status has no TracerPid")?;
+    if tracer != "0" {
+        return Err(format!("it is traced (by process {tracer})"));
+    }
+    if let Some(written) = crate::signed::code_written(pid) {
+        return Err(written);
+    }
+    if let Some(unit) = unit {
+        let now = match cgroup {
+            Some(c) => c.to_string(),
+            None => ede_protocol::process::cgroup(pid).unwrap_or_default(),
+        };
+        if crate::signed::service_unit(crate::signed::cgroup_path(&now), uid).as_deref() != Some(unit) {
+            return Err(format!("it left {unit}"));
+        }
+    }
+    Ok(())
+}
+
+/// #EDE-327 (review V8): the CLI's daemon is trusted without a question
+/// only on the defaults: its data directory the person's
+/// (`~/.local/share/exponential`, as the unit's environment holds the XDG
+/// directories at their defaults) and no `EXP_*` variable at its start.
+/// A CLI that says nothing (before this check) is asked.
+/// #EDE-327 (M5): the variables that choose the CLI's server and account:
+/// what they chose is reported and is part of its identity.
+pub const SERVER_AND_ACCOUNT: &[&str] = &["EXP_ACCOUNT", "EXP_INSTANCE"];
+
+pub fn runs_on_defaults(said: Option<&ede_protocol::RunsOn>, home: Option<&str>) -> Result<(), String> {
+    let said = said.ok_or("it did not say what it runs on")?;
+    // M5: the server and account it reports are its identity, granted
+    // once each; any other `EXP_*` is refused, by name.
+    let others: Vec<&str> = said.exp_env.iter().map(String::as_str).filter(|name| !SERVER_AND_ACCOUNT.contains(name)).collect();
+    if !others.is_empty() {
+        return Err(format!("it started with {}", others.join(", ")));
+    }
+    let home = home.ok_or("the person's home is unknown")?;
+    let default = format!("{}/.local/share/exponential", home.trim_end_matches('/'));
+    if said.data_dir != default {
+        return Err(format!("it runs on {}, not {default}", said.data_dir));
+    }
+    // Its home and base directories as the login's defaults: one moved
+    // (set in the manager and taken out again) moves its config and state.
+    let home = home.trim_end_matches('/');
+    for entry in &said.dirs {
+        let (name, value) = entry.split_once('=').unwrap_or((entry, ""));
+        let expected = match name {
+            "HOME" => home.to_string(),
+            "XDG_CACHE_HOME" => format!("{home}/.cache"),
+            "XDG_CONFIG_HOME" => format!("{home}/.config"),
+            "XDG_DATA_HOME" => format!("{home}/.local/share"),
+            "XDG_STATE_HOME" => format!("{home}/.local/state"),
+            _ => return Err(format!("it started with {name}")),
+        };
+        if value.trim_end_matches('/') != expected {
+            return Err(format!("it started with {name}={value}"));
+        }
+    }
+    Ok(())
+}
+
+/// #EDE-327 (piece B): what [`runs_on_defaults`] refused, named for the
+/// person: the variable (`EXP_SERVER`, `XDG_DATA_HOME`), else the data
+/// directory it runs on.
+pub fn not_default_variable(why: &str) -> String {
+    if let Some(rest) = why.strip_prefix("it started with ") {
+        return rest.split([',', '=']).next().unwrap_or(rest).trim().to_string();
+    }
+    if let Some(rest) = why.strip_prefix("it runs on ") {
+        return rest.split(", not ").next().unwrap_or(rest).to_string();
+    }
+    why.to_string()
+}
+
+/// #EDE-327 (piece B): a preload for every program in process `pid`: the
+/// library and where it is set (`login`: `LD_PRELOAD`, from the person's
+/// login files or whatever started it; `system`: `/etc/ld.so.preload`).
+pub fn preload_of(pid: u32) -> Option<(String, &'static str)> {
+    let environ = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+    if let Some(value) = environ.split(|b| *b == 0).find_map(|v| v.strip_prefix(b"LD_PRELOAD=")) {
+        let value = String::from_utf8_lossy(value);
+        let first = value.split([' ', ':']).find(|s| !s.is_empty())?;
+        return Some((shown(first), "login"));
+    }
+    let system = std::fs::read_to_string("/etc/ld.so.preload").ok()?;
+    let first = system.split_whitespace().next()?;
+    Some((shown(first), "system"))
 }
 
 /// The policy file's entries ([`POLICY_PATH`]).
@@ -382,14 +801,20 @@ pub struct Gate {
     pub on: bool,
     /// Where the policy file is ([`POLICY_PATH`]; a test's own).
     pub policy_path: Option<PathBuf>,
-    /// Answers given this login.
-    allowed: HashSet<Key>,
+    /// Allows given this login, and what each gave.
+    allowed: HashMap<Key, Principal>,
+    /// #EDE-327 (placeholder, [`Gate::holds`]): processes granted computer
+    /// use this login (the person's Allow, root's policy).
+    granted_use: HashSet<(u32, u64)>,
     /// Processes the person refused: refused for their life.
     refused: HashSet<(u32, u64)>,
     /// A binary refused lately is not asked again before this: by its
     /// content (the app's, the CLI's) and by its file (`exponential-ctl`).
     backoff: HashMap<[u8; 32], Instant>,
     file_backoff: HashMap<(u64, u64), Instant>,
+    /// #EDE-327 (M7): the last prompt for a program not signed by
+    /// Exponential (developer builds on): at most one per [`UNSIGNED_EVERY`].
+    unsigned_asked: Option<Instant>,
     /// Executables hashed already ([`HashKey`]).
     hashes: HashMap<HashKey, [u8; 32]>,
     /// The hashes being read, one per [`HashKey`], and the hellos waiting
@@ -406,17 +831,73 @@ pub struct Gate {
     /// `--consent-answer` (a headless or nested test compositor): the
     /// person's answer to every question, without a prompt.
     pub answer_with: Option<bool>,
-    /// The key the app's signed binaries list verifies under
-    /// ([`crate::signed`]; the build's pinned one, a test's own): none =
-    /// the app is asked.
+    /// The key the app's signed binaries list and the CLI's release
+    /// checksums verify under ([`crate::signed`]; the build's pinned one,
+    /// a test's own): none = the app and the CLI are asked.
     pub signing_key: Option<String>,
-    /// Processes checked against their signed list ([`crate::signed::check`]):
-    /// passed or not, for their life.
-    signed: HashMap<(u32, u64), bool>,
-    /// The checks being run, per process, and the hellos waiting for each.
+    /// Processes examined ([`examine`]), for their life.
+    examined: HashMap<(u32, u64), Examined>,
+    /// #EDE-327 (piece B): the file each examination was of. A process
+    /// that executes another file keeps its pid and start time (the CLI
+    /// daemon's `exec_self` after an update or a new sign-in): another
+    /// file is examined anew, never taken for the one examined.
+    examined_exe: HashMap<(u32, u64), (u64, u64)>,
+    /// #EDE-327 (condition 2): why each examined process that claims to be
+    /// Exponential is not recognised as it, for its life.
+    refusals: HashMap<(u32, u64), crate::signed::Refusal>,
+    /// The programs refused as not recognised this login, each told once:
+    /// Settings' rows (gone at the next login) and one notification each.
+    told: Vec<ede_protocol::ScreenRefused>,
+    /// The examinations being run, per process, and the hellos waiting for each.
     pub checking: HashMap<(u32, u64), Vec<(u64, u64)>>,
-    /// How many checks were started (tests).
+    /// How many examinations were started (tests).
     pub checks_started: u32,
+    /// #EDE-327: the person withdrew the CLI daemon's permission, as last
+    /// read from [`Gate::withdrawal`] ([`Gate::reread`]).
+    cli_withdrawn: bool,
+    /// Where the withdraw is read from.
+    withdrawal: Withdrawal,
+    /// Tests: the oldest CLI release trusted (else [`crate::signed::CLI_FLOOR`]),
+    /// where kept releases lie, the cgroup every asking process is taken
+    /// to run in and the test's own binary it maps.
+    pub cli_floor: Option<crate::signed::Version>,
+    pub cli_dirs: Option<Vec<PathBuf>>,
+    pub unit_stand_in: Option<crate::prompts::UnitStandIn>,
+    /// Tests: in place of [`crate::unit_watch::LASTING`], so the judge of
+    /// the lasting permission stays tested while it is off.
+    pub lasting_stand_in: Option<bool>,
+    /// Tests: in place of root's `[control] developer_builds` (M7), which
+    /// only a root-owned policy file can say.
+    pub developer_builds_stand_in: Option<bool>,
+    /// Tests: in place of [`UNSIGNED_EVERY`].
+    pub unsigned_every_stand_in: Option<Duration>,
+    /// #EDE-327 (review): the person's user manager ([`crate::user_manager`]):
+    /// a real session's; none = nothing is trusted for a unit.
+    pub manager: Option<crate::user_manager::Access>,
+    /// Tests: where `ptrace_scope` is read (else [`crate::signed::PTRACE_SCOPE`]).
+    pub ptrace_scope_path: Option<PathBuf>,
+    /// Tests: names the daemon may also start with (the test's own
+    /// environment; [`crate::signed::DAEMON_ENV`]).
+    pub env_extra_stand_in: Vec<String>,
+    /// #EDE-327 (review): askers that left while asked, per content: from
+    /// the second, a no ([`BACKOFF`]).
+    pub left: HashMap<[u8; 32], u32>,
+    /// #EDE-327 (review V8): what each process's hello said it runs on,
+    /// judged by [`runs_on_defaults`], and the server and account it is
+    /// bound to ([`crate::grants::bound`], M5).
+    runs_on: HashMap<(u32, u64), Result<crate::grants::On, crate::signed::CliRefused>>,
+    /// #EDE-327 (N1): the watch on the CLI daemon's unit files (a real
+    /// session's; none = a daemon is trusted only with no reload since it
+    /// started).
+    pub unit_watch: Option<crate::unit_watch::Watch>,
+    /// Why each examined process is asked, when the prompt says so.
+    reasons: HashMap<(u32, u64), crate::unit_watch::Reason>,
+    /// #EDE-327 (piece B): the grants service's answers, per app identity
+    /// for its lifetime, and this login's holds.
+    pub grants: crate::grants::Cache,
+    /// Requests for the grants service, in order; the loop hands them to
+    /// [`crate::grants::Client`] (never waits on them).
+    pub outbox: Vec<ede_grants::wire::Request>,
 }
 
 impl std::fmt::Debug for Gate {
@@ -440,23 +921,346 @@ impl Gate {
         }
     }
 
-    /// Whether `peer`'s hello waits for the signed-list check first: a key
-    /// is pinned, the executable is the app's or the CLI's name (hashed
-    /// already) and this process was not checked yet.
-    pub fn needs_signed_check(&self, peer: &Peer, installed: &Installed, hash: Option<&[u8; 32]>) -> bool {
-        self.signing_key.is_some()
-            && hash.is_some()
+    /// Whether `peer`'s hello waits for its process to be examined first
+    /// ([`examine`]): the executable is the app's or the CLI's name (hashed
+    /// already), in this user namespace, and this process was not yet.
+    pub fn needs_examining(&self, peer: &Peer, installed: &Installed, hash: Option<&[u8; 32]>) -> bool {
+        hash.is_some()
             && asking_named(peer)
+            && peer.same_userns
             && !edes_own(peer, installed)
             && !installed.is(peer, crate::peer::CTL)
-            && !self.signed.contains_key(&(peer.pid, peer.start))
+            && (!self.examined.contains_key(&(peer.pid, peer.start)) || self.exe_changed(peer))
     }
 
-    /// Process `(pid, start)` was checked against its signed list; what
-    /// processes that are gone left goes.
-    pub fn checked(&mut self, pid: u32, start: u64, passed: bool) {
-        self.signed.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
-        self.signed.insert((pid, start), passed);
+    /// `peer` runs another file than the one its examination was of.
+    pub fn exe_changed(&self, peer: &Peer) -> bool {
+        let now = peer.exe.as_ref().map(|e| (e.dev, e.ino));
+        self.examined_exe.get(&(peer.pid, peer.start)).is_some_and(|was| Some(*was) != now)
+    }
+
+    /// The examination of `peer` begins: of the file it runs now.
+    pub fn examining(&mut self, peer: &Peer) {
+        self.examined_exe.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
+        if let Some(exe) = &peer.exe {
+            self.examined_exe.insert((peer.pid, peer.start), (exe.dev, exe.ino));
+        }
+    }
+
+    /// What [`examine`] needs for `peer`, whose executable is `hash`.
+    pub fn examine_input(&self, peer: &Peer, hash: [u8; 32], session: crate::user_manager::Session) -> Option<Examine> {
+        let cgroup = match &self.unit_stand_in {
+            Some(stand_in) => stand_in.cgroup.clone(),
+            None => ede_protocol::process::cgroup(peer.pid).unwrap_or_default(),
+        };
+        let mapped = self.unit_stand_in.as_ref().and_then(|u| u.mapped.clone());
+        let cli = self.signing_key.clone().map(|key| crate::signed::CliRule {
+            key,
+            floor: self.cli_floor.unwrap_or(crate::signed::CLI_FLOOR),
+            asset: crate::signed::cli_asset(),
+            dirs: self.cli_dirs.clone(),
+            mapped: mapped.clone(),
+        });
+        let ptrace_scope = crate::signed::ptrace_scope(self.ptrace_scope_path.as_deref().unwrap_or(Path::new(crate::signed::PTRACE_SCOPE)));
+        Some(Examine { pid: peer.pid, start: peer.start, uid: peer.uid, exe: peer.exe.clone()?, hash, cgroup, app_key: self.signing_key.clone(), cli, mapped, manager: self.manager.clone(), session, ptrace_scope, watch: self.unit_watch.clone(), lasting: self.lasting_stand_in.unwrap_or(crate::unit_watch::LASTING), env_extra: self.env_extra_stand_in.clone() })
+    }
+
+    /// #EDE-327 (review): the asker of `asking` left while the person was
+    /// asked, and its prompt closed. Nothing is remembered the first time;
+    /// from the second, the content counts as refused ([`BACKOFF`]), so a
+    /// program cannot show the prompt again and again by leaving.
+    pub fn asker_left(&mut self, asking: &Asking) {
+        let Some(hash) = asking.hash else { return };
+        let count = self.left.entry(hash).or_insert(0);
+        *count += 1;
+        if *count >= 2 {
+            self.backoff.insert(hash, Instant::now() + BACKOFF);
+        }
+    }
+
+    /// [`recheck`] for a process this gate trusted (the signed app, the
+    /// CLI's signed daemon, a service an Allow is keyed by): what fails
+    /// makes it examined as injected from now (its next `hello` is asked).
+    pub fn recheck(&mut self, pid: u32, start: u64, uid: u32) -> Result<(), String> {
+        let unit = match self.examined.get(&(pid, start)) {
+            Some(Examined::SignedApp) => None,
+            Some(Examined::SignedDaemon(_)) => Some(crate::signed::CLI_UNIT.to_string()),
+            Some(Examined::Clean { unit: Some(unit) }) => Some(unit.clone()),
+            _ => return Ok(()),
+        };
+        let cgroup = self.unit_stand_in.as_ref().map(|s| s.cgroup.clone());
+        recheck(pid, start, unit.as_deref(), uid, cgroup.as_deref()).inspect_err(|why| {
+            tracing::warn!(pid, "a process trusted for the screen is no longer as it was examined: {why}");
+            self.examined.insert((pid, start), Examined::Injected(why.clone()));
+            // Piece B: refused as `injected` from now on, never asked.
+            self.refusals.insert((pid, start), crate::signed::Refusal::Injected);
+        })?;
+        // The reader's A2, at every hello: the daemon's start environment
+        // on the list.
+        if matches!(self.examined.get(&(pid, start)), Some(Examined::SignedDaemon(_))) {
+            crate::signed::daemon_environ(pid, &self.env_extra_stand_in).inspect_err(|why| {
+                tracing::warn!(pid, "the CLI's daemon is not on its defaults: {why}");
+                self.examined.insert((pid, start), Examined::Unproven(why.clone()));
+                self.refusals.insert((pid, start), crate::signed::Refusal::NotDefaults);
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Process `(pid, start)` was examined; what processes that are gone
+    /// left goes.
+    pub fn checked(&mut self, pid: u32, start: u64, examined: Examined, reason: Option<crate::unit_watch::Reason>, refusal: Option<crate::signed::Refusal>) {
+        self.examined.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
+        self.examined.insert((pid, start), examined);
+        self.refusals.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
+        if let Some(refusal) = refusal {
+            self.refusals.insert((pid, start), refusal);
+        }
+        self.reasons.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
+        if let Some(reason) = reason {
+            self.reasons.insert((pid, start), reason);
+        }
+    }
+
+    /// #EDE-327 (review V8): what the hello of `(pid, start)` said it runs on.
+    pub fn stated(&mut self, pid: u32, start: u64, said: Result<crate::grants::On, crate::signed::CliRefused>) {
+        self.runs_on.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
+        self.runs_on.insert((pid, start), said);
+    }
+
+    /// #EDE-327: whether process `(pid, start)` holds `permission` now,
+    /// by the app identity the compositor examined (never what a
+    /// connection says or which principal it holds). Never asks.
+    ///
+    /// The CLI's daemon by the grants store's answer for the CLI
+    /// (piece B), a developer build the person allowed this login by its
+    /// process; the desktop app never (M6).
+    pub fn holds(&self, pid: u32, start: u64, permission: Permission) -> bool {
+        match self.examined.get(&(pid, start)) {
+            // The CLI's genuine daemon: the person's answer for the CLI,
+            // per permission, for its lifetime (piece B). Without a grants
+            // service (a nested or headless compositor) computer use by its
+            // examination, the reads never.
+            Some(examined @ Examined::SignedDaemon(_)) => {
+                if self.cli_withdrawn && permission == Permission::ComputerUse {
+                    return false;
+                }
+                if !self.grants.service {
+                    return permission == Permission::ComputerUse;
+                }
+                crate::grants::app_of(examined, self.on(pid, start)).is_some_and(|cli| self.grants.state(&cli, permission) == Some(ede_grants::State::Granted))
+            }
+            // M6: the desktop app holds no grant on eDE.
+            Some(Examined::SignedApp) | Some(Examined::Injected(_)) => false,
+            Some(Examined::Clean { unit: Some(unit) }) if self.cli_withdrawn && unit == crate::signed::CLI_UNIT => false,
+            // A developer build the person allowed this login (M7): computer
+            // use for that process only, never the reads.
+            _ => permission == Permission::ComputerUse && self.granted_use.contains(&(pid, start)),
+        }
+    }
+
+    /// The gate granted process `(pid, start)` `principal` ([`Gate::holds`]).
+    pub fn granted(&mut self, pid: u32, start: u64, principal: Principal) {
+        if principal == Principal::ComputerUse && pid != 0 {
+            self.granted_use.insert((pid, start));
+        }
+    }
+
+    /// What process `(pid, start)` was examined as.
+    pub fn examined(&self, pid: u32, start: u64) -> Option<&Examined> {
+        self.examined.get(&(pid, start))
+    }
+
+    /// #EDE-327 (condition 2): `peer` was just refused. When it claims to
+    /// be Exponential, is not recognised as it and was refused for that
+    /// (no developer builds, not the person's withdraw): its row, and
+    /// `Some` the first time this login for its program (its path), which
+    /// the caller tells the person once. Never a prompt, never an Allow.
+    pub fn refused_unrecognised(&mut self, peer: &Peer, policy: &Policy) -> Option<ede_protocol::ScreenRefused> {
+        let key = (peer.pid, peer.start);
+        // #EDE-327 (piece B): the CLI's genuine daemon off its defaults is
+        // refused as `not_defaults` (what it said comes with its hello,
+        // before or after its examination).
+        let class = match (self.refusals.get(&key), self.stated_refusal(key)) {
+            (Some(class), _) => *class,
+            (None, Some(class)) => class,
+            (None, None) => return None,
+        };
+        // Developer builds on: a program not signed by Exponential is asked
+        // (M7), not refused; a genuine one not proven, or one with another
+        // program's code inside, is refused all the same.
+        let unsigned = matches!(self.examined.get(&(peer.pid, peer.start)), Some(Examined::Clean { .. }) | None);
+        if unsigned && class != crate::signed::Refusal::Injected && (policy.control.developer_builds || self.developer_builds_stand_in == Some(true)) {
+            return None;
+        }
+        if self.cli_withdrawn && matches!(self.examined.get(&(peer.pid, peer.start)), Some(Examined::Clean { unit: Some(unit) }) if unit == crate::signed::CLI_UNIT) {
+            return None;
+        }
+        let path = peer.exe_path().unwrap_or_default();
+        let path = path.display().to_string();
+        if self.told.iter().any(|t| t.path == path) {
+            return None;
+        }
+        let name = path.rsplit('/').next().unwrap_or(&path).to_string();
+        let mut values = std::collections::BTreeMap::new();
+        match class {
+            crate::signed::Refusal::Injected => {
+                if let Some((preload, source)) = preload_of(peer.pid) {
+                    values.insert("preload".to_string(), preload);
+                    values.insert("source".to_string(), source.to_string());
+                }
+            }
+            crate::signed::Refusal::NotDefaults => {
+                if let Some(Err(why)) = self.runs_on.get(&(peer.pid, peer.start)) {
+                    values.insert("variable".to_string(), not_default_variable(&why.detail));
+                } else if let Err(why) = crate::signed::daemon_environ(peer.pid, &self.env_extra_stand_in) {
+                    values.insert("variable".to_string(), not_default_variable(&why));
+                }
+            }
+            _ => {}
+        }
+        let told = ede_protocol::ScreenRefused { name, path, reason: class.code().to_string(), values };
+        self.told.push(told.clone());
+        Some(told)
+    }
+
+    /// The class process `pid` was refused with at its examination (tests,
+    /// the log).
+    pub fn refusal_of(&self, pid: u32) -> Option<crate::signed::Refusal> {
+        if let Some((_, class)) = self.refusals.iter().find(|((p, _), _)| *p == pid) {
+            return Some(*class);
+        }
+        self.examined.keys().filter(|k| k.0 == pid).find_map(|k| self.stated_refusal(*k))
+    }
+
+    /// #EDE-327 (piece B): the CLI's genuine daemon refused by what it
+    /// reported in its hello (before or after its examination): off its
+    /// defaults (`not_defaults`), or too old to name its server and
+    /// account (`needs_update`, M5).
+    fn stated_refusal(&self, key: (u32, u64)) -> Option<crate::signed::Refusal> {
+        match (self.examined.get(&key), self.runs_on.get(&key)) {
+            (Some(Examined::SignedDaemon(_)), Some(Err(why))) => Some(why.class),
+            _ => None,
+        }
+    }
+
+    /// Process `(pid, start)` said nothing of what it runs on in its
+    /// latest hello: what it said before no longer counts.
+    pub fn unstated(&mut self, pid: u32, start: u64) {
+        self.runs_on.remove(&(pid, start));
+    }
+
+    /// #EDE-327 (piece B): the sealed question Settings' switch raises for
+    /// `app`'s `permission`, kept for its lifetime by the grants service;
+    /// `None` = no such app known, or no service to keep it.
+    pub fn switch_asking(&self, app: &ede_grants::App, permission: Permission) -> Option<Asking> {
+        if !self.grants.service || !self.grants.loaded {
+            return None;
+        }
+        let (host, email) = self.grants.label(app);
+        let host = host.unwrap_or_else(|| crate::grants::DEFAULT_HOST.to_string());
+        let on = crate::grants::On { app: app.clone(), host, email };
+        let name = crate::grants::app_name(Some(&on.host));
+        let comma = if name.contains(',') { "," } else { "" };
+        let title = match permission {
+            Permission::ComputerUse => format!("Allow {name}{comma} to use your screen?"),
+            Permission::ScreenMemoryRead => format!("Allow {name}{comma} to read your screen history?"),
+            Permission::VoiceScreenRead => format!("Allow {name}{comma} to see your screen in voice?"),
+        };
+        let mut body = String::from("Settings asks for it, for as long as this app is installed.");
+        if let Some(email) = &on.email {
+            body = format!("{}. {body}", crate::grants::prompt_line("account").replace("{email}", email));
+        }
+        Some(Asking { key: Key::Switch(app.as_str().to_string(), permission), title, body, grants: Principal::ComputerUse, file: None, hash: None, unsigned: false, app: Some(on) })
+    }
+
+    /// The person answered Settings' switch: kept, and sent to the service.
+    pub fn switch_answered(&mut self, asking: &Asking, permission: Permission, allowed: bool) {
+        let Some(crate::grants::On { app, host, email }) = &asking.app else { return };
+        if !allowed {
+            // No to a switch the person flipped: as it was before.
+            return;
+        }
+        self.grants.set(app, permission, ede_grants::State::Granted);
+        self.grants.set_label(app, app.signed().then(|| host.clone()), email.clone());
+        let (key, floor) = self.signed_by(app);
+        let host = app.signed().then(|| host.clone());
+        self.outbox.push(ede_grants::wire::Request::Grant { app: app.clone(), permission: crate::grants::to_grants(permission), key, floor, host, email: email.clone() });
+    }
+
+    /// Settings switched `app`'s `permission` off: withdrawn at once.
+    pub fn switch_off(&mut self, app: &ede_grants::App, permission: Permission) {
+        self.grants.set(app, permission, ede_grants::State::Withdrawn);
+        self.outbox.push(ede_grants::wire::Request::Withdraw { app: app.clone(), permission: crate::grants::to_grants(permission) });
+    }
+
+    /// "Allow again" for the chat with root `root`: every permission's
+    /// hold released.
+    pub fn allow_again(&mut self, root: &ede_grants::Root) {
+        for permission in [Permission::ComputerUse, Permission::ScreenMemoryRead, Permission::VoiceScreenRead] {
+            self.grants.hold(root, permission, false);
+            if self.grants.service {
+                self.outbox.push(ede_grants::wire::Request::ReleaseHold { scope: ede_grants::holds::Scope::Root(root.clone()), permission: crate::grants::to_grants(permission) });
+            }
+        }
+    }
+
+    /// The app identity process `(pid, start)` was examined as (M5).
+    pub fn app_of(&self, pid: u32, start: u64) -> Option<ede_grants::App> {
+        crate::grants::app_of(self.examined.get(&(pid, start))?, self.on(pid, start))
+    }
+
+    /// The server and account process `(pid, start)` reported (M5).
+    pub fn on(&self, pid: u32, start: u64) -> Option<&crate::grants::On> {
+        self.runs_on.get(&(pid, start)).and_then(|said| said.as_ref().ok())
+    }
+
+    /// The programs refused as not recognised this login (Settings' rows).
+    pub fn told(&self) -> &[ede_protocol::ScreenRefused] {
+        &self.told
+    }
+
+    /// #EDE-327: `withdrawal` is where the person's withdraw is read from;
+    /// what it holds counts from now (as [`Gate::reread`]).
+    pub fn keep_withdrawal(&mut self, withdrawal: Withdrawal) -> bool {
+        self.withdrawal = withdrawal;
+        self.reread()
+    }
+
+    /// The store's directory, to watch.
+    pub fn withdrawal_dir(&self) -> Option<PathBuf> {
+        self.withdrawal.dir().map(PathBuf::from)
+    }
+
+    /// The signed CLI daemon uses the screen without asking.
+    pub fn cli_trusted(&self) -> bool {
+        !self.cli_withdrawn
+    }
+
+    /// #EDE-327: reads the record again (at each examination, and when its
+    /// directory changes). True = it was withdrawn since the last read:
+    /// every Allow this login gave the app or the CLI is forgotten, and
+    /// the caller ends what holds `computer-use` now.
+    pub fn reread(&mut self) -> bool {
+        let withdrawn = self.withdrawal.withdrawn();
+        let newly = withdrawn && !self.cli_withdrawn;
+        if withdrawn != self.cli_withdrawn {
+            tracing::info!(withdrawn, "the CLI daemon's screen permission changed");
+        }
+        self.cli_withdrawn = withdrawn;
+        if newly {
+            self.allowed.retain(|_, principal| *principal != Principal::ComputerUse);
+        }
+        newly
+    }
+
+    /// What `(pid, start)` holds the screen as, for Settings.
+    pub fn how(&self, pid: u32, start: u64) -> (ede_protocol::ScreenHow, Option<String>) {
+        match self.examined.get(&(pid, start)) {
+            Some(Examined::SignedApp) => (ede_protocol::ScreenHow::SignedApp, None),
+            Some(Examined::SignedDaemon(v)) if !self.cli_withdrawn => (ede_protocol::ScreenHow::SignedDaemon, Some(v.to_string())),
+            _ => (ede_protocol::ScreenHow::Allowed, None),
+        }
     }
 
     pub fn cached_hash(&self, peer: &Peer) -> Option<[u8; 32]> {
@@ -489,24 +1293,22 @@ impl Gate {
             return Verdict::Refuse("the person did not allow this process".into());
         }
         let path = peer.exe_path().unwrap_or_default();
-        let parent = peer.parent.as_ref().and_then(|(_, p)| p.clone()).map(|p| shown(&p.display().to_string())).unwrap_or_else(|| "an unknown program".into());
+        let examined = self.examined.get(&(peer.pid, peer.start));
+        let unit = match examined {
+            Some(Examined::Clean { unit: Some(unit) }) => Some(unit.clone()),
+            Some(Examined::SignedDaemon(_)) => Some(crate::signed::CLI_UNIT.to_string()),
+            _ => None,
+        };
+        let parent = starter(peer, unit.as_deref());
         let file = peer.exe.as_ref().map(|e| (e.dev, e.ino));
         let backed_off = |until: Option<&Instant>| until.is_some_and(|until| Instant::now() < *until);
+        // #EDE-327 (design v3 §3, "once per app, lifetime"): exponential-ctl
+        // is no app and holds no grant. On a live session it is refused,
+        // never asked; root's policy file can name it (a developer switch,
+        // as a VM or CI machine does), and a nested or headless compositor
+        // has no gate.
         if installed.is(peer, crate::peer::CTL) {
-            let key = Key::Process(peer.pid, peer.start);
-            if self.allowed.contains(&key) {
-                return Verdict::Grant(Principal::Root);
-            }
-            if backed_off(file.and_then(|f| self.file_backoff.get(&f))) {
-                return Verdict::Refuse("the person did not allow exponential-ctl a moment ago".into());
-            }
-            return Verdict::Ask(Asking {
-                key,
-                title: "Allow exponential-ctl to control your desktop?".into(),
-                body: format!("exponential-ctl (process {}, started by {parent}) wants to see your screen and control your windows and your input.", peer.pid),
-                grants: Principal::Root,
-                file,
-            });
+            return Verdict::Refuse(format!("exponential-ctl is refused on this desktop: an administrator can allow it in {POLICY_PATH}"));
         }
         let named = asking_named(peer);
         if edes_own(peer, installed) {
@@ -517,24 +1319,130 @@ impl Gate {
             return Verdict::Refuse(format!("the root token is not honoured from {}", path.display()));
         }
         let Some(hash) = hash else { return Verdict::Refuse("its executable could not be read".into()) };
-        // First-party: the genuine app, by its signed binaries list.
-        if self.signed.get(&(peer.pid, peer.start)) == Some(&true) {
-            return Verdict::Grant(Principal::ComputerUse);
+        let Some(examined) = examined else { return Verdict::Refuse("its process was not examined".into()) };
+        if self.exe_changed(peer) {
+            return Verdict::Refuse("it runs another file than the one examined".into());
         }
-        let key = Key::Binary(*hash);
-        if self.allowed.contains(&key) {
+        // #EDE-327 (piece B): nothing is asked again per process. Another
+        // program's code inside it: refused (its class is told), never
+        // asked, also with developer builds on.
+        match examined {
+            Examined::Injected(why) => return Verdict::Refuse(format!("another program's code runs inside it: {why}")),
+            Examined::Unproven(why) => return Verdict::Refuse(format!("not recognised as Exponential: {why}")),
+            _ => {}
+        }
+        // "Once per app, lifetime": the person's answer for the CLI, kept by
+        // the grants service. Said no, or withdrew it in Settings: refused
+        // without a prompt (Settings switches it on again, through the
+        // sealed prompt).
+        let on = self.on(peer.pid, peer.start).cloned();
+        let app = crate::grants::app_of(examined, on.as_ref());
+        if app.as_ref().is_some_and(|app| self.grants.ask(app, Permission::ComputerUse) == crate::grants::Ask::Refused) {
+            return Verdict::Refuse("the person did not allow this app to use the screen; Settings can switch it on".into());
+        }
+        // The one question about the app, for its lifetime (none = this
+        // process or its service only: a developer build, M7).
+        let mut lifetime = None;
+        // First-party: the genuine app by its signed binaries list (M6: no
+        // grant, its examination); the CLI's genuine daemon by its
+        // release's signed checksums, unless the person withdrew it.
+        match examined {
+            Examined::SignedApp => return Verdict::Grant(Principal::ComputerUse),
+            Examined::SignedDaemon(_) if self.cli_withdrawn => return Verdict::Refuse("the person withdrew the Exponential CLI's screen permission".into()),
+            Examined::SignedDaemon(version) => {
+                // On the defaults it states (#EDE-327 review V8); else
+                // refused as `not_defaults` ([`Gate::stated`]), never asked.
+                match self.runs_on.get(&(peer.pid, peer.start)) {
+                    Some(Ok(_)) => {}
+                    Some(Err(why)) => return Verdict::Refuse(format!("the CLI's signed daemon {version} does not run on its defaults: {why}")),
+                    None => return Verdict::Refuse(format!("the CLI's signed daemon {version} did not say what it runs on")),
+                }
+                // No grants service (a nested or headless compositor): its
+                // examination lets it in, as before.
+                if !self.grants.service {
+                    return Verdict::Grant(Principal::ComputerUse);
+                }
+                if !self.grants.loaded {
+                    return Verdict::Refuse("the person's answers are still being read; ask again in a moment".into());
+                }
+                match app.as_ref().map(|app| self.grants.ask(app, Permission::ComputerUse)) {
+                    Some(crate::grants::Ask::No) => return Verdict::Grant(Principal::ComputerUse),
+                    Some(crate::grants::Ask::Yes) => lifetime = on.clone(),
+                    _ => return Verdict::Refuse("the person did not allow this app to use the screen; Settings can switch it on".into()),
+                }
+            }
+            Examined::Clean { unit: Some(unit) } if self.cli_withdrawn && unit == crate::signed::CLI_UNIT => {
+                return Verdict::Refuse("the person withdrew the Exponential CLI's screen permission".into());
+            }
+            _ => {}
+        }
+        // #EDE-327 (design v4, M7): a program not signed by Exponential is
+        // refused, never asked, unless root's policy turns developer builds
+        // on; then at most one such prompt per UNSIGNED_EVERY, so no program
+        // in the session can make prompts nag.
+        if !matches!(examined, Examined::SignedDaemon(_) | Examined::SignedApp) {
+            if !(policy.control.developer_builds || self.developer_builds_stand_in == Some(true)) {
+                return Verdict::Refuse(format!("{} is not signed by Exponential: refused (an administrator can allow developer builds in {POLICY_PATH})", shown(&path.display().to_string())));
+            }
+            if self.unsigned_asked.is_some_and(|at| at.elapsed() < self.unsigned_every_stand_in.unwrap_or(UNSIGNED_EVERY)) {
+                return Verdict::Refuse("a program not signed by Exponential was asked about a moment ago".into());
+            }
+        }
+        // #EDE-327: an Allow holds for the content run by that service of
+        // the user manager, or for this process alone.
+        let key = match (&unit, examined) {
+            (Some(unit), Examined::Clean { .. } | Examined::SignedDaemon(_)) => Key::Unit(*hash, unit.clone()),
+            _ => Key::Process(peer.pid, peer.start),
+        };
+        if self.allowed.contains_key(&key) {
             return Verdict::Grant(Principal::ComputerUse);
         }
         if backed_off(self.backoff.get(hash)) {
             return Verdict::Refuse("the person did not allow this program a moment ago".into());
         }
-        Verdict::Ask(Asking {
-            key,
-            title: "Allow Exponential to use your screen?".into(),
-            body: format!("{} (process {}, started by {parent}) wants to see your screen and control it when an agent works on your screen.", shown(&path.display().to_string()), peer.pid),
-            grants: Principal::ComputerUse,
-            file,
-        })
+        let mut body = format!("{} (process {}, started by {parent}) wants to see your screen and control it when an agent works on your screen.", shown(&path.display().to_string()), peer.pid);
+        if let Examined::Injected(why) = examined {
+            body.push_str(&format!(" Another program's code may run inside it: {why}."));
+        }
+        let unsigned = !matches!(examined, Examined::SignedDaemon(_) | Examined::SignedApp);
+        if unsigned {
+            body.push_str(" It is not signed by Exponential: the path is the program's own claim.");
+        }
+        // #EDE-327: why the CLI's daemon is asked again, in one sentence,
+        // last (`packages/ede/fixtures/screen-consent.json`).
+        if let Some(reason) = self.reasons.get(&(peer.pid, peer.start)) {
+            body.push(' ');
+            body.push_str(reason.sentence());
+        }
+        // "Allow Exponential, connected to {host}, to use your screen?"
+        // M5, the reader: the account, always, by the address its server
+        // answered (the daemon's own word); none answered and another CLI
+        // identity allowed: a different account than that one.
+        if let Some(on) = &lifetime {
+            let line = match &on.email {
+                Some(email) => Some(crate::grants::prompt_line("account").replace("{email}", email)),
+                None if self.grants.other_cli_granted(&on.app, Permission::ComputerUse) => Some(crate::grants::prompt_line("accountUnknown")),
+                None => None,
+            };
+            if let Some(line) = line {
+                body = format!("{line}. {body}");
+            }
+        }
+        let name = crate::grants::app_name(lifetime.as_ref().map(|on| on.host.as_str()));
+        let comma = if name.contains(',') { "," } else { "" };
+        Verdict::Ask(Asking { key, title: format!("Allow {name}{comma} to use your screen?"), body, grants: Principal::ComputerUse, file, hash: Some(*hash), unsigned, app: lifetime })
+    }
+
+    /// #EDE-327 (piece B): the key id and release floor the CLI's grant is
+    /// kept under: the oldest release this eDE trusts (an unsigned
+    /// program's grant names neither; the app holds none, M6).
+    pub fn signed_by(&self, app: &ede_grants::App) -> (Option<String>, Option<String>) {
+        if !app.signed() {
+            return (None, None);
+        }
+        let key = self.signing_key.as_deref().and_then(crate::grants::key_id);
+        let crate::signed::Version(a, b, c) = self.cli_floor.unwrap_or(crate::signed::CLI_FLOOR);
+        (key, Some(format!("{a}.{b}.{c}")))
     }
 
     /// Whether the verdict for `peer` needs its executable's hash first.
@@ -548,14 +1456,43 @@ impl Gate {
     /// The person answered `key`: remembered (yes), or the askers refused
     /// and the binary backed off (no): by its content, and by the askers'
     /// `files` (so `exponential-ctl` in a loop is not asked again at once).
-    pub fn answered(&mut self, key: &Key, allowed: bool, askers: &[(u32, u64)], files: &[(u64, u64)]) {
+    pub fn answered(&mut self, asking: &Asking, allowed: bool, askers: &[(u32, u64)], files: &[(u64, u64)]) {
+        if asking.unsigned {
+            self.unsigned_asked = Some(Instant::now());
+        }
+        // #EDE-327 (piece B): kept for the app's lifetime by the service.
+        if let Some(crate::grants::On { app, host, email }) = &asking.app {
+            let state = if allowed { ede_grants::State::Granted } else { ede_grants::State::Denied };
+            self.grants.set(app, Permission::ComputerUse, state);
+            self.grants.set_label(app, Some(host.clone()), email.clone());
+            let permission = crate::grants::to_grants(Permission::ComputerUse);
+            let (host, email) = (Some(host.clone()), email.clone());
+            self.outbox.push(if allowed {
+                let (key, floor) = self.signed_by(app);
+                ede_grants::wire::Request::Grant { app: app.clone(), permission, key, floor, host, email }
+            } else {
+                ede_grants::wire::Request::Deny { app: app.clone(), permission, host, email }
+            });
+        }
         if allowed {
-            self.allowed.insert(key.clone());
+            // A lifetime answer is the app's (its server and account), kept
+            // above: never this unit's content for whatever it runs on.
+            if asking.app.is_none() {
+                self.allowed.insert(asking.key.clone(), asking.grants);
+            }
+            for &(pid, start) in askers {
+                self.granted(pid, start, asking.grants);
+            }
             return;
         }
         self.refused.extend(askers.iter().copied());
-        if let Key::Binary(hash) = key {
-            self.backoff.insert(*hash, Instant::now() + BACKOFF);
+        // A lifetime no is the app's, kept above; the same file on another
+        // server or account is another app, asked once.
+        if asking.app.is_some() {
+            return;
+        }
+        if let Some(hash) = asking.hash {
+            self.backoff.insert(hash, Instant::now() + BACKOFF);
         }
         for file in files {
             self.file_backoff.insert(*file, Instant::now() + BACKOFF);
@@ -616,5 +1553,26 @@ mod tests {
         assert!(!cu.may_mint(&[Capability::Capture, Capability::Space]));
         assert!(!cu.may_mint(&[Capability::Lend]));
         assert!(Principal::Root.may_mint(&[Capability::System]));
+    }
+
+    #[test]
+    fn the_daemon_runs_on_the_logins_defaults_only() {
+        let said = |dirs: &[&str]| ede_protocol::RunsOn { data_dir: "/home/p/.local/share/exponential".into(), exp_env: Vec::new(), dirs: dirs.iter().map(|d| d.to_string()).collect(), server: None, account: None, email: None };
+        let home = Some("/home/p");
+        assert_eq!(runs_on_defaults(Some(&said(&[])), home), Ok(()));
+        assert_eq!(runs_on_defaults(Some(&said(&["HOME=/home/p", "XDG_CONFIG_HOME=/home/p/.config/", "XDG_DATA_HOME=/home/p/.local/share", "XDG_STATE_HOME=/home/p/.local/state", "XDG_CACHE_HOME=/home/p/.cache"])), home), Ok(()));
+        for moved in ["HOME=/tmp/h", "XDG_CONFIG_HOME=/tmp/c", "XDG_STATE_HOME=/home/p/s", "XDG_CACHE_HOME=", "SOMETHING=x"] {
+            assert!(runs_on_defaults(Some(&said(&[moved])), home).is_err(), "{moved}");
+        }
+        let mut other = said(&[]);
+        other.data_dir = "/tmp/d".into();
+        assert!(runs_on_defaults(Some(&other), home).is_err());
+        assert!(runs_on_defaults(None, home).is_err());
+        // M5: the server and account are its identity; anything else is not.
+        let mut account = said(&[]);
+        account.exp_env = vec!["EXP_ACCOUNT".into(), "EXP_INSTANCE".into()];
+        assert_eq!(runs_on_defaults(Some(&account), home), Ok(()));
+        account.exp_env.push("EXP_TOKEN".into());
+        assert_eq!(runs_on_defaults(Some(&account), home), Err("it started with EXP_TOKEN".into()));
     }
 }

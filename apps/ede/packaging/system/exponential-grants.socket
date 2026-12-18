@@ -1,0 +1,13 @@
+# Exponential Desktop's grants service (#EDE-327): the socket the session's
+# compositor asks to keep a person's screen permission for an app's
+# lifetime (asked once) and the Stops of this login. Anyone may connect;
+# the service answers only the checked compositor (README.md, "The grants
+# service"). The package links it into sockets.target.wants.
+[Unit]
+Description=Exponential Desktop grants socket
+Documentation=https://exponential.at/desktop/
+
+[Socket]
+ListenStream=/run/exponential-grants.sock
+SocketMode=0666
+Accept=no

@@ -17,6 +17,9 @@ const SCREEN_MEMORY_JSON: &str = include_str!("../../../../../packages/domain-co
 pub struct ScreenMemoryCopy {
     pub tray: String,
     pub paused: String,
+    /// #EXP-2818: the switch's state lines, by key.
+    #[serde(rename = "captureState")]
+    pub capture_state: std::collections::BTreeMap<String, String>,
 }
 
 /// #NEW-58: the Screen memory item's words.
@@ -626,6 +629,15 @@ pub struct ScreenMemoryState {
     pub on: bool,
     /// A denylisted window is focused, or the pause hotkey holds it.
     pub paused: bool,
+    /// #EXP-2818: on, and nothing new is kept: the key of its state line
+    /// (`screen-memory.json` `copy.captureState`: `noPermission`,
+    /// `stopped`, `spaceOnly`, `locked`).
+    pub held: Option<&'static str>,
+}
+
+/// #EXP-2818: the state-line key `held` names, if it is one.
+pub fn screen_memory_hold(held: &str) -> Option<&'static str> {
+    ["noPermission", "stopped", "spaceOnly", "locked"].into_iter().find(|key| *key == held)
 }
 
 /// #NEW-68: the tray's OS-native menu; None = no tray on this device.
@@ -664,7 +676,14 @@ pub fn tray_menu(settings: &VoiceSettings, context: &TrayContext<'_>) -> Option<
     }
     if let Some(screen) = context.screen_memory {
         let words = &*SCREEN_MEMORY_COPY;
-        let label = if screen.on && screen.paused { format!("{} · {}", words.tray, words.paused) } else { words.tray.clone() };
+        // #EXP-2818: a hold's line wins over Paused; a key the fixture
+        // lacks shows the bare item.
+        let state = match (screen.on, screen.held, screen.paused) {
+            (true, Some(held), _) => words.capture_state.get(held).map(String::as_str),
+            (true, None, true) => Some(words.paused.as_str()),
+            _ => None,
+        };
+        let label = state.map_or_else(|| words.tray.clone(), |state| format!("{} · {state}", words.tray));
         menu.push(TrayItem::Check { id: TrayItemId::ScreenMemory, label, checked: screen.on, enabled: true });
     }
     if let Some(paused) = context.pause {
@@ -2110,12 +2129,13 @@ mod tests {
         assert_eq!(first_sentence("Version 1.5 shipped. Next."), "Version 1.5 shipped.");
     }
 
-    /// #NEW-58: `screenMemory` {available, on, paused}; absent or not
+    /// #NEW-58: `screenMemory` {available, on, paused, held}; absent or not
     /// available = no row.
     fn screen_memory_of(value: &Value) -> Option<ScreenMemoryState> {
         value["available"].as_bool().unwrap_or(false).then(|| ScreenMemoryState {
             on: value["on"].as_bool().unwrap(),
             paused: value["paused"].as_bool().unwrap(),
+            held: value["held"].as_str().map(|held| screen_memory_hold(held).expect("a capture state")),
         })
     }
 

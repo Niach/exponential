@@ -64,13 +64,14 @@ use crate::{desk::DeskId, state::Ede};
 /// Which profile flag and switches a browser takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// `--user-data-dir=<dir>`, and the SwiftShader switches; as a snap,
-    /// `--ozone-platform=x11`.
+    /// `--user-data-dir=<dir>`, `--password-store=basic` and the
+    /// SwiftShader switches; as a snap, `--ozone-platform=x11`.
     Chromium,
-    /// `--profile <dir> --new-instance`.
+    /// `--profile <dir> --new-instance`, and the space's profile gets
+    /// [`FIREFOX_USER_JS`].
     Firefox,
-    /// The SwiftShader switches alone (its data is under the space's
-    /// `XDG_CONFIG_HOME` already).
+    /// `--password-store=basic` and the SwiftShader switches (its data is
+    /// under the space's `XDG_CONFIG_HOME` already).
     Electron,
     /// GNOME Web: `--profile=<dir>`, which also makes it an instance of its
     /// own (Epiphany's "standalone" mode is never the unique one).
@@ -472,6 +473,13 @@ pub fn with_profile(argv: &[String], browser: &Browser, dir: Option<&Path>, soft
         _ => {}
     }
     if matches!(browser.kind, Kind::Chromium | Kind::Electron) {
+        // #EDE-350: the space's bus activates a fresh, empty keyring for the
+        // Secret Service, whose gcr-prompter asks for a new keyring's
+        // password (a protected app: the agent sees it black) and the
+        // browser waits on it forever. A space's profile is throwaway: its
+        // passwords and cookies' key stay in the profile. A caller's own
+        // `--password-store=` comes after and wins.
+        flags.push("--password-store=basic".into());
         flags.push("--enable-unsafe-swiftshader".into());
         if software {
             flags.push("--use-angle=swiftshader".into());
@@ -486,13 +494,43 @@ pub fn with_profile(argv: &[String], browser: &Browser, dir: Option<&Path>, soft
     out
 }
 
+/// #EDE-350: the `user.js` of a Firefox in a space's own profile (read at
+/// every start, over `prefs.js`): no first-run or privacy-notice tab, no
+/// translation popup, no quit or close confirmation, no default-browser
+/// question, and no tabs restored from a quit or a kill.
+pub const FIREFOX_USER_JS: &str = r#"user_pref("browser.aboutwelcome.enabled", false);
+user_pref("trailhead.firstrun.didSeeAboutWelcome", true);
+user_pref("datareporting.policy.firstRunURL", "");
+user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("startup.homepage_welcome_url", "");
+user_pref("startup.homepage_welcome_url.additional", "");
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.translations.automaticallyPopup", false);
+user_pref("browser.translations.panelShown", true);
+user_pref("browser.warnOnQuit", false);
+user_pref("browser.warnOnQuitShortcut", false);
+user_pref("browser.tabs.warnOnClose", false);
+user_pref("browser.startup.page", 1);
+user_pref("browser.sessionstore.resume_from_crash", false);
+user_pref("browser.sessionstore.max_resumed_crashes", 0);
+"#;
+
+/// The files a space's own profile of `kind` starts with: name, contents.
+pub fn profile_files(kind: Kind) -> &'static [(&'static str, &'static str)] {
+    match kind {
+        Kind::Firefox => &[("user.js", FIREFOX_USER_JS)],
+        _ => &[],
+    }
+}
+
 /// What [`Found`] needs, from this system: `PATH`, the links, the snap a
 /// script runs.
 pub fn look_up(program: &str) -> (Option<PathBuf>, Option<PathBuf>, Option<String>) {
     let path = if program.contains('/') {
         Some(PathBuf::from(program))
     } else {
-        std::env::var_os("PATH").and_then(|paths| std::env::split_paths(&paths).map(|dir| dir.join(program)).find(|p| p.is_file()))
+        crate::person_env::path().and_then(|paths| std::env::split_paths(&paths).map(|dir| dir.join(program)).find(|p| p.is_file()))
     };
     let canonical = path.as_deref().and_then(|p| std::fs::canonicalize(p).ok());
     // A script that runs a snap: `#!` and `/snap/bin/<name>` in its first 4 KiB.
@@ -584,6 +622,9 @@ impl Ede {
             }
         }
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(|e| Failure::new(ErrorCode::Unavailable, &format!("{}'s profile: {e}", browser.name)))?;
+        for (name, contents) in profile_files(browser.kind) {
+            std::fs::write(dir.join(name), contents).map_err(|e| Failure::new(ErrorCode::Unavailable, &format!("{}'s profile: {e}", browser.name)))?;
+        }
         if browser.packaging != Packaging::System {
             if let Some(space) = self.spaces.get_mut(desk).filter(|space| !space.browser_dirs.contains(&dir)) {
                 space.browser_dirs.push(dir);
@@ -673,24 +714,39 @@ mod tests {
     fn the_flags_go_after_the_browser() {
         let dir = Path::new("/p");
         let chromium = Browser { kind: Kind::Chromium, name: "chromium", packaging: Packaging::System, at: 0 };
-        assert_eq!(with_profile(&argv(&["chromium", "https://x"]), &chromium, Some(dir), true), argv(&["chromium", "--user-data-dir=/p", "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "https://x"]));
-        assert_eq!(with_profile(&argv(&["chromium"]), &chromium, Some(dir), false), argv(&["chromium", "--user-data-dir=/p", "--enable-unsafe-swiftshader"]), "a space with a GPU path: ANGLE may still fall back");
+        assert_eq!(with_profile(&argv(&["chromium", "https://x"]), &chromium, Some(dir), true), argv(&["chromium", "--user-data-dir=/p", "--password-store=basic", "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "https://x"]));
+        assert_eq!(with_profile(&argv(&["chromium"]), &chromium, Some(dir), false), argv(&["chromium", "--user-data-dir=/p", "--password-store=basic", "--enable-unsafe-swiftshader"]), "a space with a GPU path: ANGLE may still fall back");
         let snap = Browser { packaging: Packaging::Snap("chromium"), ..chromium.clone() };
-        assert_eq!(with_profile(&argv(&["chromium", "https://x"]), &snap, Some(dir), true), argv(&["chromium", "--user-data-dir=/p", "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ozone-platform=x11", "https://x"]), "the snap's AppArmor refuses the space's Wayland socket");
+        assert_eq!(with_profile(&argv(&["chromium", "https://x"]), &snap, Some(dir), true), argv(&["chromium", "--user-data-dir=/p", "--password-store=basic", "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ozone-platform=x11", "https://x"]), "the snap's AppArmor refuses the space's Wayland socket");
         let flatpak = Browser { packaging: Packaging::Flatpak("org.chromium.Chromium"), at: 2, ..chromium.clone() };
-        assert_eq!(with_profile(&argv(&["flatpak", "run", "org.chromium.Chromium"]), &flatpak, Some(dir), false), argv(&["flatpak", "run", "org.chromium.Chromium", "--user-data-dir=/p", "--enable-unsafe-swiftshader"]));
+        assert_eq!(with_profile(&argv(&["flatpak", "run", "org.chromium.Chromium"]), &flatpak, Some(dir), false), argv(&["flatpak", "run", "org.chromium.Chromium", "--user-data-dir=/p", "--password-store=basic", "--enable-unsafe-swiftshader"]));
         let firefox = Browser { kind: Kind::Firefox, name: "firefox", packaging: Packaging::Snap("firefox"), at: 2 };
         assert_eq!(with_profile(&argv(&["snap", "run", "firefox", "about:blank"]), &firefox, Some(dir), true), argv(&["snap", "run", "firefox", "--profile", "/p", "--new-instance", "about:blank"]), "GTK falls back to X11 by itself");
         let code = Browser { kind: Kind::Electron, name: "code", packaging: Packaging::System, at: 0 };
-        assert_eq!(with_profile(&argv(&["code", "."]), &code, None, true), argv(&["code", "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "."]));
+        assert_eq!(with_profile(&argv(&["code", "."]), &code, None, true), argv(&["code", "--password-store=basic", "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "."]));
         // #EDE-186: a caller's own profile stays as it is; the switches come
         // all the same (the snap's too).
         let chrome = Browser { name: "chrome", ..chromium.clone() };
         let playwright = argv(&["chrome", "--user-data-dir=/tmp/playwright_chromiumdev_profile-x", "--remote-debugging-pipe", "about:blank"]);
-        assert_eq!(with_profile(&playwright, &chrome, None, true), argv(&["chrome", "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--user-data-dir=/tmp/playwright_chromiumdev_profile-x", "--remote-debugging-pipe", "about:blank"]));
-        assert_eq!(with_profile(&argv(&["chrome", "--user-data-dir=/tmp/x"]), &chrome, None, false), argv(&["chrome", "--enable-unsafe-swiftshader", "--user-data-dir=/tmp/x"]));
-        assert_eq!(with_profile(&argv(&["chromium", "--user-data-dir=/tmp/x"]), &snap, None, true), argv(&["chromium", "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ozone-platform=x11", "--user-data-dir=/tmp/x"]));
+        assert_eq!(with_profile(&playwright, &chrome, None, true), argv(&["chrome", "--password-store=basic", "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--user-data-dir=/tmp/playwright_chromiumdev_profile-x", "--remote-debugging-pipe", "about:blank"]));
+        assert_eq!(with_profile(&argv(&["chrome", "--user-data-dir=/tmp/x"]), &chrome, None, false), argv(&["chrome", "--password-store=basic", "--enable-unsafe-swiftshader", "--user-data-dir=/tmp/x"]));
+        assert_eq!(with_profile(&argv(&["chromium", "--user-data-dir=/tmp/x"]), &snap, None, true), argv(&["chromium", "--password-store=basic", "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ozone-platform=x11", "--user-data-dir=/tmp/x"]));
         assert_eq!(with_profile(&argv(&["firefox", "-profile", "/tmp/x"]), &Browser { at: 0, ..firefox.clone() }, None, true), argv(&["firefox", "-profile", "/tmp/x"]), "Firefox is given nothing");
+    }
+
+    /// #EDE-350: a Firefox in a space's own profile starts quiet; the other
+    /// kinds get no files.
+    #[test]
+    fn a_spaces_firefox_profile_starts_quiet() {
+        let [(name, user_js)] = profile_files(Kind::Firefox) else { panic!("one file") };
+        assert_eq!(*name, "user.js");
+        for pref in ["datareporting.policy.firstRunURL", "browser.translations.automaticallyPopup", "browser.warnOnQuitShortcut", "browser.sessionstore.resume_from_crash"] {
+            assert!(user_js.lines().any(|line| line.starts_with(&format!("user_pref(\"{pref}\", "))), "{pref}");
+        }
+        assert!(user_js.lines().all(|line| line.starts_with("user_pref(\"") && line.ends_with(");")));
+        for kind in [Kind::Chromium, Kind::Electron, Kind::Epiphany] {
+            assert!(profile_files(kind).is_empty());
+        }
     }
 
     /// #EDE-186: which of a caller's profile flags are its own (kept), which

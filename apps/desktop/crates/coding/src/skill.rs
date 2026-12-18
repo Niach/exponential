@@ -159,6 +159,9 @@ pub enum ComputerUse {
     Screen(String),
     /// An agent space of the session's own: [`SPACE_COMPUTER_USE_SECTION`].
     Space(String),
+    /// #EXP-2804: the person's screen first, an agent space of the
+    /// session's own too: [`SCREEN_FIRST_COMPUTER_USE_SECTION`].
+    ScreenFirst(String),
     /// The device's switch is on and nothing can be driven (the state
     /// table's row 5): no `computer` server, ONE line saying why
     /// ([`computer_use_unavailable`]).
@@ -214,9 +217,9 @@ the person at this computer can watch your space.
 
 - Pixels come last. Prefer the Exponential tools, the team's MCP servers, your shell, a CLI or \
 an API; use the space only when the task needs a desktop app.
-- It started empty: start programs with `launch_app`. Apps start signed out. If the task needs \
-the person's signed-in apps, say so: this device's Work screen decides, and a change applies \
-from this session's next start.
+- It started empty: start programs with `launch_app`. Apps start signed out. For the person's \
+screen (what they see), `use_screen` with `person` asks them, while they keep chatting. \
+Else this device's Work screen decides; a change applies from this session's next start.
 - It stays as you left it for as long as this session lives and may hold what earlier turns \
 left: look before you act (`screenshot` first). When a call says the space is new and empty, \
 what ran in it is gone.
@@ -230,6 +233,39 @@ view of your space.
 - Close apps and sign out of what you no longer need.
 - Drive the space from ONE subagent at a time on model `{model}` (the `Agent` tool's `model`); \
 keep the plan and the final check in this conversation.
+";
+
+/// #EXP-2804 — [`COMPUTER_USE_SECTION`] for a run whose turns start on the
+/// person's screen (the device's Work screen is a display) and that has an
+/// agent space of its session's own to move background work to
+/// (`use_screen`). Same byte cap. `{model}` as there
+/// ([`screen_first_computer_use_section`]).
+pub const SCREEN_FIRST_COMPUTER_USE_SECTION: &str = "# Computer use
+
+This device lets you see and drive its desktop through the `computer` MCP server: `screenshot`, \
+`list_windows`, `activate_window`, `left_click`, `double_click`, `right_click`, `drag`, `scroll`, \
+`type`, `paste_text`, `copy_selection`, `read_clipboard`, `key`, `mouse_move`, `cursor_position`, `wait`, \
+`use_screen`, `launch_app`, `ax_snapshot`, `ax_act`; read the tool schemas. Each turn starts on the \
+person's own screen, where this device's Work screen starts your turns: in the foreground, their \
+input held while you act, a banner telling them, their Esc taking it back for the turn. You also \
+have an agent space, a desktop of your own that they can watch: `use_screen` with `space` \
+moves your calls there, `person` back.
+
+- Pixels come last. Prefer the Exponential tools, the team's MCP servers, your shell, a CLI or \
+an API. Use the person's screen when the task is about what they see or needs their signed-in \
+apps; move long or background work to your space.
+- On their screen: say in your reply that you are taking it BEFORE the first action, and stop \
+calling as soon as the step is done.
+- The space started empty: `launch_app`; apps start signed out; `ax_snapshot` and `ax_act` work \
+there. It stays as you left it for as long as this session lives: `screenshot` first.
+- Look, act, look: act on what a `screenshot` shows (every coordinate is in that image's pixels), \
+then `screenshot` again to verify; an unverified effect is not success.
+- Text: `paste_text`, not `type`, past a few characters; a secret is ALWAYS `paste_text` with \
+`sensitive: true` from a private temp `file`.
+- Show the person a frame that matters: `exponential_show` with a `label`ed picture (through its \
+returned upload line).
+- Drive from ONE subagent at a time on model `{model}` (the `Agent` tool's `model`); keep the \
+plan and the final check in this conversation.
 ";
 
 /// #EXP-1514 (row 5): how [`computer_use_unavailable`]'s one line starts:
@@ -261,6 +297,11 @@ pub fn computer_use_section(model: &str) -> String {
     COMPUTER_USE_SECTION.replace("{model}", model)
 }
 
+/// [`SCREEN_FIRST_COMPUTER_USE_SECTION`] with the subagent model alias filled in.
+pub fn screen_first_computer_use_section(model: &str) -> String {
+    SCREEN_FIRST_COMPUTER_USE_SECTION.replace("{model}", model)
+}
+
 /// [`SPACE_COMPUTER_USE_SECTION`] with the subagent model alias filled in.
 pub fn space_computer_use_section(model: &str) -> String {
     SPACE_COMPUTER_USE_SECTION.replace("{model}", model)
@@ -286,6 +327,9 @@ pub fn fixed_append(extras: &Extras) -> String {
         }
         Some(ComputerUse::Space(model)) => {
             text = format!("{}\n\n{}", text.trim_end(), space_computer_use_section(model));
+        }
+        Some(ComputerUse::ScreenFirst(model)) => {
+            text = format!("{}\n\n{}", text.trim_end(), screen_first_computer_use_section(model));
         }
         Some(ComputerUse::Unavailable(reason)) => {
             text = format!("{}\n\n{}\n", text.trim_end(), computer_use_unavailable(reason));
@@ -518,6 +562,24 @@ mod tests {
         assert!(COMPUTER_USE_SECTION.len() < 1900, "{} bytes", COMPUTER_USE_SECTION.len());
     }
 
+    /// #EXP-2804: a run whose turns start on the person's screen gets its
+    /// own section in the same place, under the same cap: both places, the
+    /// person's screen first, nothing asked.
+    #[test]
+    fn a_screen_first_run_gets_its_section_in_the_same_place() {
+        let first = Extras { computer_use: Some(ComputerUse::ScreenFirst("haiku".to_string())), ..Extras::NONE };
+        let alone = system_append_with(None, &first);
+        assert!(alone.starts_with(playbook(false).trim_end()));
+        assert!(alone.ends_with(&screen_first_computer_use_section("haiku")));
+        assert!(alone.contains("subagent at a time on model `haiku`") && !alone.contains("{model}"));
+        assert!(SCREEN_FIRST_COMPUTER_USE_SECTION.len() < 1900, "{} bytes", SCREEN_FIRST_COMPUTER_USE_SECTION.len());
+        assert!(!SCREEN_FIRST_COMPUTER_USE_SECTION.contains('\u{2014}'));
+        for words in ["where this device's Work screen starts your turns", "`use_screen`", "`launch_app`", "Esc", "BEFORE the first action"] {
+            assert!(SCREEN_FIRST_COMPUTER_USE_SECTION.contains(words), "{words}");
+        }
+        assert!(!SCREEN_FIRST_COMPUTER_USE_SECTION.contains("asked"), "nothing is asked per run");
+    }
+
     /// #EXP-1514: a space run's section takes the person section's place:
     /// under the same cap, never "taking the screen", with what a space is
     /// (its own desktop, `launch_app`, signed out, watched, kept), the show
@@ -549,6 +611,8 @@ mod tests {
             "the space is new and empty",
             "a change applies from this session's next start",
             "Close apps and sign out",
+            "`use_screen` with `person`",
+            "while they keep chatting",
         ] {
             assert!(SPACE_COMPUTER_USE_SECTION.contains(words), "the space section never says {words}");
         }

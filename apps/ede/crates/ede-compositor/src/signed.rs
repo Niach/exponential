@@ -30,7 +30,7 @@
 use std::{
     collections::HashMap,
     io::Read,
-    os::unix::fs::MetadataExt,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
 };
 
@@ -112,6 +112,349 @@ pub fn check(pid: u32, start: u64, exe: &Exe, exe_hash: &[u8; 32], key: &str) ->
     Ok(())
 }
 
+/// #EDE-327: the CLI's daemon. Its binary is the person's own file
+/// (`~/.local/bin/exponential`, which any of their programs can replace),
+/// so no path, name or stored grant tells it apart. What does is the
+/// release's own signed checksums: every `cli-v*` release carries
+/// `SHA256SUMS.txt` and its minisign signature under the updater's key
+/// (EXP-1430), the trusted comment naming the repository and the tag. The
+/// CLI keeps the two files of the version it runs under
+/// `<data dir>/cli-release/<version>/` ([`CLI_RELEASES`]); they are signed,
+/// so where they lie and who could write there does not matter: a file put
+/// there blesses only a binary the key signed. A process passes
+/// ([`check_cli`]) when all of these hold:
+///
+/// - it runs in the user manager's `exponential-daemon.service`, its unit
+///   ([`CLI_UNIT`]): a copy started by hand, by another program or a second
+///   time elsewhere is asked as before;
+/// - its executable's content (read through the process, never the path)
+///   is the line of this machine's asset ([`cli_asset`]) in a kept
+///   `SHA256SUMS.txt` whose signature verifies under the pinned key, whose
+///   trusted comment names a repository of [`CLI_REPOS`] and a `cli-v` tag,
+///   at or above eDE's floor ([`CLI_FLOOR`]);
+/// - nothing traces it, it was started without `LD_PRELOAD`/`LD_AUDIT`,
+///   and it maps no code but its executable and root's files
+///   ([`untampered_system`]).
+///
+/// What this does not stop (README, "the CLI's daemon"): the person's own
+/// programs own the user manager's cgroup tree and its units, so one can
+/// move a genuine release it started into the unit's cgroup, or edit the
+/// unit (a drop-in with other arguments, another data directory). Either
+/// buys a genuine, uninjected daemon doing what its configuration says,
+/// which any of their programs can already ask of the real one (#EXP-2805).
+pub const CLI_UNIT: &str = "exponential-daemon.service";
+/// The kept releases' directory under the CLI's data directory.
+pub const CLI_RELEASES: &str = "cli-release";
+/// The kept checksums and their signature in each version's directory.
+pub const CLI_SUMS: &str = "SHA256SUMS.txt";
+pub const CLI_SUMS_SIGNATURE: &str = "SHA256SUMS.txt.minisig";
+/// The repositories whose CLI releases count (the trusted comment's `repo:`).
+pub const CLI_REPOS: &[&str] = &["Niach/exponential"];
+/// The oldest CLI release that counts: raised when a release closes a hole
+/// an older one has (an old release stays signed for good). #EDE-327: at
+/// least the first release that keeps its signed list
+/// (`runner::release_manifest`); an older daemon keeps none and is refused
+/// as [`Refusal::NeedsUpdate`].
+///
+/// PLACEHOLDER: 0.14.211 stands in for the first CLI release carrying
+/// #287; the release shepherd sets the real one before this lands.
+pub const CLI_FLOOR: Version = Version(0, 14, 211);
+
+/// #EDE-327: why a program that claims to be Exponential was refused, as
+/// the person is told (Settings' row, one notification per program per
+/// login); the sentences are `packages/ede/fixtures/screen-permissions.json`'s.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Refusal {
+    NotSigned,
+    NotDaemonService,
+    ReleaseListMissing,
+    NeedsUpdate,
+    /// `kernel.yama.ptrace_scope` is 0: any program of the person's may
+    /// attach to it after the check.
+    PtraceOpen,
+    /// Another program's code runs inside it (a tracer, code written over,
+    /// a preload).
+    Injected,
+    /// The CLI's daemon started with an `EXP_*` variable (or moved
+    /// directories) beyond the server and account it is granted with.
+    NotDefaults,
+}
+
+const PERMISSIONS_FIXTURE: &str = include_str!("../../../../../packages/ede/fixtures/screen-permissions.json");
+
+impl Refusal {
+    pub const ALL: [Refusal; 7] = [Refusal::NotSigned, Refusal::NotDaemonService, Refusal::ReleaseListMissing, Refusal::NeedsUpdate, Refusal::PtraceOpen, Refusal::Injected, Refusal::NotDefaults];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Refusal::NotSigned => "not_signed",
+            Refusal::NotDaemonService => "not_daemon_service",
+            Refusal::ReleaseListMissing => "release_list_missing",
+            Refusal::NeedsUpdate => "needs_update",
+            Refusal::PtraceOpen => "ptrace_open",
+            Refusal::Injected => "injected",
+            Refusal::NotDefaults => "not_defaults",
+        }
+    }
+
+    /// The row's and the notification's one sentence.
+    pub fn sentence(self) -> &'static str {
+        static TABLE: std::sync::OnceLock<std::collections::HashMap<String, String>> = std::sync::OnceLock::new();
+        let table = TABLE.get_or_init(|| {
+            let v: serde_json::Value = serde_json::from_str(PERMISSIONS_FIXTURE).expect("screen-permissions.json");
+            v["refusals"].as_array().into_iter().flatten().filter_map(|r| Some((r["code"].as_str()?.to_string(), r["sentence"].as_str()?.to_string()))).collect()
+        });
+        table.get(self.code()).map(String::as_str).unwrap_or("")
+    }
+}
+
+/// A CLI check that failed: the class the person is told, and the detail
+/// for the log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CliRefused {
+    pub class: Refusal,
+    pub detail: String,
+}
+
+impl CliRefused {
+    pub fn new(class: Refusal, detail: impl Into<String>) -> CliRefused {
+        CliRefused { class, detail: detail.into() }
+    }
+}
+
+impl std::fmt::Display for CliRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} ({})", self.detail, self.class.code())
+    }
+}
+/// At most this many kept releases are looked at, each file this large.
+const MAX_RELEASES: usize = 32;
+const MAX_SUMS: u64 = 64 * 1024;
+
+/// A release's `major.minor.patch`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Version(pub u64, pub u64, pub u64);
+
+impl Version {
+    /// `0.14.210` (digits only, three parts).
+    pub fn parse(text: &str) -> Option<Version> {
+        let mut parts = text.split('.').map(|p| (!p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())).then(|| p.parse::<u64>().ok()).flatten());
+        let v = Version(parts.next()??, parts.next()??, parts.next()??);
+        parts.next().is_none().then_some(v)
+    }
+}
+
+impl std::fmt::Display for Version {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}.{}", self.0, self.1, self.2)
+    }
+}
+
+/// This machine's CLI release asset (`updater::cli_asset_name`).
+pub fn cli_asset() -> String {
+    format!("exponential-{}-unknown-linux-gnu", std::env::consts::ARCH)
+}
+
+/// What a CLI check is held to (the build's; a test's own).
+#[derive(Clone, Debug)]
+pub struct CliRule {
+    pub key: String,
+    pub floor: Version,
+    pub asset: String,
+    /// Where kept releases are looked for; `None` = [`cli_release_dirs`].
+    pub dirs: Option<Vec<PathBuf>>,
+    /// A test's own binary, which the process may map besides root's files.
+    pub mapped: Option<PathBuf>,
+}
+
+/// How [`cli_release`] says a verified list does not name the binary.
+const NOT_NAMED: &str = "its executable is not release";
+
+/// `text` signed by `signature` under `key` is a CLI release's checksums
+/// naming `asset` with the content `hash`, at or above `floor`: its version.
+pub fn cli_release(text: &[u8], signature: &str, key: &str, asset: &str, hash: &[u8; 32], floor: Version) -> Result<Version, String> {
+    let key = minisign_verify::PublicKey::from_base64(key.trim()).map_err(|e| format!("the pinned key is invalid ({e})"))?;
+    let signature = minisign_verify::Signature::decode(signature).map_err(|e| format!("the checksums' signature is malformed ({e})"))?;
+    key.verify(text, &signature, false).map_err(|e| format!("the checksums' signature does not verify ({e})"))?;
+    let comment = signature.trusted_comment();
+    let field = |name: &str| comment.split_whitespace().find_map(|w| w.strip_prefix(name));
+    let repo = field("repo:").ok_or("the signed checksums name no repository")?;
+    if !CLI_REPOS.contains(&repo) {
+        return Err(format!("the signed checksums are {repo}'s"));
+    }
+    let tag = field("ref:").ok_or("the signed checksums name no release")?;
+    let version = tag.strip_prefix("cli-v").and_then(Version::parse).ok_or_else(|| format!("the signed checksums are {tag}'s, no CLI release"))?;
+    if version < floor {
+        return Err(format!("release {version} is older than {floor}, the oldest this eDE trusts"));
+    }
+    let text = std::str::from_utf8(text).map_err(|_| "the checksums are not text".to_string())?;
+    let named = text.lines().any(|line| {
+        line.split_once("  ").is_some_and(|(hex, name)| name.trim_start_matches('*') == asset && crate::consent::hex32(hex).as_ref() == Some(hash))
+    });
+    if !named {
+        return Err(format!("{NOT_NAMED} {version}'s {asset}"));
+    }
+    Ok(version)
+}
+
+/// Where the CLI keeps its releases' checksums: the data directory the
+/// process was started with (`EXP_DATA_DIR` in `environ`), else the
+/// person's (`$XDG_DATA_HOME/exponential`, the staging build's beside it).
+pub fn cli_release_dirs(environ: &[u8]) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(dir) = environ.split(|b| *b == 0).find_map(|v| v.strip_prefix(b"EXP_DATA_DIR=")).filter(|d| !d.is_empty()) {
+        dirs.push(PathBuf::from(std::ffi::OsStr::from_bytes(dir)).join(CLI_RELEASES));
+    }
+    let data = std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()).map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")));
+    if let Some(data) = data {
+        for name in ["exponential", "exponential-staging"] {
+            dirs.push(data.join(name).join(CLI_RELEASES));
+        }
+    }
+    dirs
+}
+
+/// The newest kept release under `dirs` that names `hash` ([`cli_release`]).
+/// Refused as [`Refusal::NeedsUpdate`] when no list is kept at all (a CLI
+/// before [`CLI_FLOOR`] keeps none) or a release naming it is below
+/// `floor`; [`Refusal::ReleaseListMissing`] when valid lists are kept but
+/// none names it; [`Refusal::NotSigned`] when no kept list verifies.
+pub fn find_cli_release(dirs: &[PathBuf], key: &str, asset: &str, hash: &[u8; 32], floor: Version) -> Result<Version, CliRefused> {
+    let mut why = String::from("no signed CLI release is kept");
+    let mut found: Option<Version> = None;
+    let (mut kept, mut valid, mut below) = (false, false, false);
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(dir) else { continue };
+        for entry in entries.flatten().take(MAX_RELEASES) {
+            kept = true;
+            let read = |name: &str| -> Result<Vec<u8>, String> {
+                let mut out = Vec::new();
+                std::fs::File::open(entry.path().join(name)).and_then(|f| f.take(MAX_SUMS).read_to_end(&mut out)).map_err(|e| format!("{}: {e}", entry.path().join(name).display()))?;
+                Ok(out)
+            };
+            let checked = read(CLI_SUMS).and_then(|text| {
+                let signature = String::from_utf8(read(CLI_SUMS_SIGNATURE)?).map_err(|_| "the signature is not text".to_string())?;
+                // Held to no floor here: a release naming it below the floor
+                // is told apart from no release naming it.
+                match cli_release(&text, &signature, key, asset, hash, Version(0, 0, 0)) {
+                    Ok(v) if v < floor => {
+                        below = true;
+                        Err(format!("release {v} is older than {floor}, the oldest this eDE trusts"))
+                    }
+                    Err(e) if e.starts_with(NOT_NAMED) => {
+                        valid = true;
+                        Err(e)
+                    }
+                    other => other,
+                }
+            });
+            match checked {
+                Ok(v) => found = found.max(Some(v)),
+                Err(e) => why = e,
+            }
+        }
+    }
+    let class = if !kept || below {
+        Refusal::NeedsUpdate
+    } else if valid {
+        Refusal::ReleaseListMissing
+    } else {
+        Refusal::NotSigned
+    };
+    found.ok_or(CliRefused::new(class, why))
+}
+
+/// Process `pid` (started at `start`, running `exe` whose content is
+/// `exe_hash`, in cgroup `cgroup`, of `uid`) is the CLI's genuine daemon
+/// under `rule`: its release.
+pub fn check_cli(pid: u32, start: u64, uid: u32, exe: &Exe, exe_hash: &[u8; 32], cgroup: &str, rule: &CliRule) -> Result<Version, CliRefused> {
+    let path = cgroup_path(cgroup);
+    if !crate::prompts::in_unit(path, uid, CLI_UNIT) {
+        return Err(CliRefused::new(Refusal::NotDaemonService, format!("it runs in {path}, not the user manager's {CLI_UNIT}")));
+    }
+    untampered_system(pid, exe, rule.mapped.as_deref()).map_err(|e| CliRefused::new(Refusal::NotDaemonService, e))?;
+    let dirs = match &rule.dirs {
+        Some(dirs) => dirs.clone(),
+        None => cli_release_dirs(&std::fs::read(format!("/proc/{pid}/environ")).unwrap_or_default()),
+    };
+    let version = find_cli_release(&dirs, &rule.key, &rule.asset, exe_hash, rule.floor)?;
+    if crate::peer::stat_of(pid).is_none_or(|(now, _)| now != start) {
+        return Err(CliRefused::new(Refusal::NotDaemonService, "the process ended"));
+    }
+    Ok(version)
+}
+
+/// The cgroup v2 path of a `/proc/<pid>/cgroup` text (its `0::` line), or
+/// the text itself when it is a path already.
+pub fn cgroup_path(cgroup: &str) -> &str {
+    cgroup.lines().find_map(|l| l.strip_prefix("0::")).unwrap_or(cgroup).trim()
+}
+
+/// The user manager's service (`*.service` under `user@<uid>.service`)
+/// a cgroup v2 `path` is, if any: never a scope (a terminal's, a launched
+/// app's) and never the manager itself.
+pub fn service_unit(path: &str, uid: u32) -> Option<String> {
+    let manager = format!("user@{uid}.service");
+    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    let last = *parts.last()?;
+    (parts.contains(&manager.as_str()) && last != manager && last.ends_with(".service")).then(|| last.to_string())
+}
+
+/// #EDE-327: what was injected into process `pid` from its start: a
+/// tracer, or `LD_PRELOAD`/`LD_AUDIT` (the mappings aside).
+/// What cannot be read counts as injected (it fails closed).
+pub fn injected(pid: u32) -> Option<String> {
+    let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status")) else { return Some("its status cannot be read".into()) };
+    let Some(tracer) = status.lines().find_map(|l| l.strip_prefix("TracerPid:")).map(str::trim) else { return Some("its status has no TracerPid".into()) };
+    if tracer != "0" {
+        return Some(format!("it is traced (by process {tracer})"));
+    }
+    let Ok(environ) = std::fs::read(format!("/proc/{pid}/environ")) else { return Some("its environment cannot be read".into()) };
+    preloads(&environ).map(|var| format!("it was started with {var}"))
+}
+
+/// #EDE-327 (piece B, the reader's A2): the names the CLI's daemon may
+/// start with. `systemctl --user set-environment`/`import-environment`
+/// change every service's environment without touching a unit, so the
+/// daemon's own start environment is checked against this list at its
+/// examination and at every hello: a TLS or proxy variable
+/// (`SSL_CERT_FILE`, `SSL_CERT_DIR`, `HTTPS_PROXY`, `ALL_PROXY`,
+/// `http_proxy`, …) would let a program of the person's sit in the middle
+/// of its connection and send screen work as its server; any name not
+/// here is refused (`not_defaults`, by name). What the user manager sets
+/// itself, the login's session values, the base directories (judged by
+/// value in `runs_on_defaults`), the locale (and `LC_*`), and the server
+/// and account (M5).
+pub const DAEMON_ENV: &[&str] = &[
+    // systemd's own for a service.
+    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "INVOCATION_ID", "JOURNAL_STREAM", "MANAGERPID", "SYSTEMD_EXEC_PID", "MEMORY_PRESSURE_WATCH", "MEMORY_PRESSURE_WRITE",
+    "XDG_RUNTIME_DIR", "XDG_DATA_DIRS", "XDG_CONFIG_DIRS", "DBUS_SESSION_BUS_ADDRESS", "LANG", "LANGUAGE",
+    // The login's session values (eDE's session exports, a display manager's).
+    "WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "XDG_SESSION_TYPE", "XDG_SESSION_CLASS", "XDG_SESSION_ID", "XDG_SEAT", "XDG_VTNR",
+    "DESKTOP_SESSION", "GDMSESSION", "GNOME_DESKTOP_SESSION_ID", "EDE_SAFE_MODE", "EDE_HELPERS_SPAWNED", "SSH_AUTH_SOCK",
+    // The base directories (their values: `runs_on_defaults`).
+    "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
+    // M5: the server and account, part of its identity.
+    "EXP_ACCOUNT", "EXP_INSTANCE",
+];
+
+/// The first name in `environ` (a `/proc/<pid>/environ`) that is neither
+/// in [`DAEMON_ENV`], a locale's `LC_*`, nor in `extra` (a test's own).
+pub fn environ_outside(environ: &[u8], extra: &[String]) -> Option<String> {
+    let mut names: Vec<String> = environ.split(|b| *b == 0).filter(|v| !v.is_empty()).map(|v| String::from_utf8_lossy(v.split(|b| *b == b'=').next().unwrap_or(v)).into_owned()).collect();
+    names.sort();
+    names.into_iter().find(|name| !(DAEMON_ENV.contains(&name.as_str()) || name.starts_with("LC_") || extra.iter().any(|e| e == name)))
+}
+
+/// Process `pid` started with no name outside [`DAEMON_ENV`] (and `extra`).
+pub fn daemon_environ(pid: u32, extra: &[String]) -> Result<(), String> {
+    let environ = std::fs::read(format!("/proc/{pid}/environ")).map_err(|e| format!("its environment: {e}"))?;
+    match environ_outside(&environ, extra) {
+        Some(name) => Err(format!("it started with {name}")),
+        None => Ok(()),
+    }
+}
+
 /// The verified list under `root` ([`LIST`], [`SIGNATURE`]).
 pub fn read_list(root: &Path, key: &str) -> Result<List, String> {
     let mut text = Vec::new();
@@ -136,7 +479,9 @@ pub fn untampered(pid: u32, exe: &Exe, list: &List) -> Result<(), String> {
 /// runs): every executable mapping is its executable or a root-owned file
 /// (`also`: a test's own binary, which only code in this process names).
 pub fn untampered_system(pid: u32, exe: &Exe, also: Option<&Path>) -> Result<(), String> {
-    untampered_with(pid, exe, |path, _| also.is_some_and(|a| a == path))
+    // A test binary is mapped by whichever of its hard links it was run as.
+    let also = also.and_then(|a| std::fs::metadata(a).ok().map(|m| (a.to_path_buf(), m.ino())));
+    untampered_with(pid, exe, |path, inode| also.as_ref().is_some_and(|(a, ino)| a == path || *ino == inode))
 }
 
 /// The checks of [`untampered`]; `known` accepts a mapping that is neither
@@ -184,6 +529,154 @@ pub fn preloads(environ: &[u8]) -> Option<&'static str> {
         ["LD_PRELOAD", "LD_AUDIT"].into_iter().find(|name| var.strip_prefix(name.as_bytes()).is_some_and(|rest| rest.first() == Some(&b'=') && rest.len() > 1))
     })
 }
+
+/// #EDE-327 (review T1): what a process's own memory shows of code that is
+/// not a file's: an anonymous executable mapping (code written at run
+/// time; the vDSO and vsyscall pages aside), or file-backed code it wrote
+/// over (`Anonymous` pages in an executable file mapping of
+/// `/proc/<pid>/smaps`: a page written is the process's own copy from
+/// then on; a genuine library's text is never written, and a debugger's
+/// breakpoint or a uprobe is refused alike). Not `Private_Dirty`: a file
+/// written a moment ago (an update) counts as dirty until it is on disk.
+/// #EDE-327 (review V5): and no object's read-only-after-relocation
+/// range (`PT_GNU_RELRO`: its GOT, with full RELRO all of it) is writable
+/// again, where a preload would redirect a call to code it parked as data.
+/// That range's pages are all the process's own copies once relocated, so
+/// what is in them cannot be told from here: only that they stayed
+/// read-only (an attacker who writes them and protects them again is not
+/// seen). Why, if so.
+pub fn code_written(pid: u32) -> Option<String> {
+    let Ok(smaps) = std::fs::read_to_string(format!("/proc/{pid}/smaps")) else { return Some("its mappings cannot be read".into()) };
+    written_code(&smaps).or_else(|| relro_writable(&smaps, cached_relro))
+}
+
+/// One mapping of an `smaps` header line.
+#[derive(Debug)]
+struct Region<'a> {
+    start: u64,
+    end: u64,
+    writable: bool,
+    exec: bool,
+    offset: u64,
+    dev: &'a str,
+    inode: u64,
+    path: &'a str,
+}
+
+fn regions(smaps: &str) -> Vec<Region<'_>> {
+    smaps
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.splitn(6, ' ');
+            let range = fields.next()?;
+            let (start, end) = range.split_once('-')?;
+            let (start, end) = (u64::from_str_radix(start, 16).ok()?, u64::from_str_radix(end, 16).ok()?);
+            let perms = fields.next()?;
+            let offset = u64::from_str_radix(fields.next()?, 16).ok()?;
+            let dev = fields.next()?;
+            let inode = fields.next()?.parse().ok()?;
+            let path = fields.next().unwrap_or("").trim_start();
+            Some(Region { start, end, writable: perms.as_bytes().get(1) == Some(&b'w'), exec: perms.as_bytes().get(2) == Some(&b'x'), offset, dev, inode, path })
+        })
+        .collect()
+}
+
+/// What an object's file says of its RELRO range: `None` = not to be
+/// checked (the file at its path is no longer the one mapped and root
+/// keeps it: a system update; nobody but root can arrange that).
+type RelroOf = fn(dev: &str, inode: u64, path: &str) -> Option<Result<(Option<(u64, u64)>, u64), String>>;
+
+/// [`code_written`]'s RELRO half over an `smaps` text, `relro` reading an
+/// object's file.
+fn relro_writable(smaps: &str, relro: RelroOf) -> Option<String> {
+    let regions = regions(smaps);
+    // The objects that run code: a GOT matters only to them.
+    let code: std::collections::HashSet<(&str, u64)> = regions.iter().filter(|r| r.exec && r.inode != 0).map(|r| (r.dev, r.inode)).collect();
+    let mut seen = std::collections::HashSet::new();
+    for object in regions.iter().filter(|r| r.offset == 0 && code.contains(&(r.dev, r.inode))) {
+        if !seen.insert((object.dev, object.inode)) {
+            continue;
+        }
+        let (range, first_load) = match relro(object.dev, object.inode, object.path) {
+            None => continue,
+            Some(Err(e)) if e.contains("ELF") => continue,
+            Some(Err(e)) => return Some(format!("its mapping of {} cannot be checked: {e}", object.path)),
+            Some(Ok(read)) => read,
+        };
+        let Some((vaddr, size)) = range else { continue };
+        // As the loader protects it: whole pages, the last partial one not.
+        let bias = object.start.wrapping_sub(first_load);
+        let (lo, hi) = (bias.wrapping_add(vaddr) & !0xfff, bias.wrapping_add(vaddr).wrapping_add(size) & !0xfff);
+        if lo >= hi {
+            continue;
+        }
+        if let Some(open) = regions.iter().find(|r| r.writable && r.start < hi && r.end > lo) {
+            return Some(format!("the relocated read-only data of {} is writable again ({:x}-{:x})", object.path, open.start, open.end));
+        }
+    }
+    None
+}
+
+/// The RELRO range of the object `(dev, inode)` at `path`, read once.
+fn cached_relro(dev: &str, inode: u64, path: &str) -> Option<Result<(Option<(u64, u64)>, u64), String>> {
+    use std::os::unix::fs::MetadataExt;
+    type Cache = std::sync::Mutex<std::collections::HashMap<(String, u64), Result<(Option<(u64, u64)>, u64), String>>>;
+    static CACHE: std::sync::OnceLock<Cache> = std::sync::OnceLock::new();
+    let key = (dev.to_string(), inode);
+    if let Some(known) = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|p| p.into_inner()).get(&key) {
+        return Some(known.clone());
+    }
+    // The kernel writes a newline in a path as `\012`; a file that is gone
+    // reads ` (deleted)` and cannot be checked.
+    let path = &path.replace("\\012", "\n");
+    let meta = match std::fs::metadata(path) {
+        Ok(meta) => meta,
+        Err(e) => return Some(Err(format!("{path}: {e}"))),
+    };
+    let (major, minor) = dev.split_once(':').and_then(|(a, b)| Some((u32::from_str_radix(a, 16).ok()?, u32::from_str_radix(b, 16).ok()?)))?;
+    if meta.ino() != inode || meta.dev() != libc::makedev(major, minor) {
+        return if meta.uid() == 0 { None } else { Some(Err(format!("{path} is no longer the file it mapped"))) };
+    }
+    let read = crate::elf::relro_of(std::path::Path::new(path));
+    CACHE.get_or_init(Default::default).lock().unwrap_or_else(|p| p.into_inner()).insert(key, read.clone());
+    Some(read)
+}
+
+/// [`code_written`]'s first half, of an `smaps` text.
+pub fn written_code(smaps: &str) -> Option<String> {
+    let mut current: Option<(bool, String)> = None;
+    for line in smaps.lines() {
+        let mut fields = line.splitn(6, ' ');
+        let first = fields.next().unwrap_or_default();
+        if first.contains('-') && !first.ends_with(':') {
+            // A mapping's header: `address perms offset dev inode path`.
+            let perms = fields.next().unwrap_or_default();
+            let (_, _, inode) = (fields.next(), fields.next(), fields.next().unwrap_or("0"));
+            let path = fields.next().unwrap_or("").trim_start().to_string();
+            let exec = perms.as_bytes().get(2) == Some(&b'x');
+            if exec && inode == "0" && !matches!(path.as_str(), "[vdso]" | "[vsyscall]") {
+                return Some(format!("it runs code from anonymous memory ({first} {})", if path.is_empty() { "anonymous" } else { path.as_str() }));
+            }
+            current = Some((exec, path));
+            continue;
+        }
+        if let (Some((true, path)), Some(kb)) = (&current, line.strip_prefix("Anonymous:")) {
+            if kb.trim().trim_end_matches("kB").trim() != "0" {
+                return Some(format!("it wrote over the code of {path}"));
+            }
+        }
+    }
+    None
+}
+
+/// #EDE-327 (review T2): `kernel.yama.ptrace_scope`, 0 when there is no
+/// Yama (any process of the person may attach to any other of theirs).
+pub fn ptrace_scope(path: &Path) -> u32 {
+    std::fs::read_to_string(path).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
+}
+
+/// Where the kernel says it.
+pub const PTRACE_SCOPE: &str = "/proc/sys/kernel/yama/ptrace_scope";
 
 /// One file-backed executable mapping of `/proc/<pid>/maps`.
 #[derive(Debug, PartialEq, Eq)]
@@ -243,6 +736,46 @@ fn hash_file(path: &Path, inode: u64) -> Result<[u8; 32], String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EDE-327 (the reader's A2): the daemon's start environment.
+    #[test]
+    fn the_daemons_environment_is_its_list_alone() {
+        let env = |vars: &[&str]| vars.iter().flat_map(|v| v.bytes().chain([0])).collect::<Vec<u8>>();
+        assert_eq!(environ_outside(&env(&["PATH=/usr/bin", "HOME=/home/p", "LC_ALL=C", "EXP_ACCOUNT=a", "WAYLAND_DISPLAY=wayland-1"]), &[]), None);
+        for bad in ["SSL_CERT_FILE=/x", "SSL_CERT_DIR=/x", "HTTPS_PROXY=x", "https_proxy=x", "ALL_PROXY=x", "http_proxy=x", "NO_PROXY=x", "EXP_TOKEN=x", "RUST_LOG=x", "GTK_MODULES=x"] {
+            let name = bad.split('=').next().unwrap();
+            assert_eq!(environ_outside(&env(&["PATH=/usr/bin", bad]), &[]).as_deref(), Some(name), "{bad}");
+        }
+        assert_eq!(environ_outside(&env(&["E327_X=1"]), &["E327_X".into()]), None, "a test's own");
+    }
+
+    /// #EDE-327 (review V5): this process (PIE, full RELRO, glibc) passes,
+    /// and once per pid costs about one `smaps` read.
+    #[test]
+    fn a_clean_process_passes_and_a_writable_got_does_not() {
+        assert_eq!(code_written(std::process::id()), None);
+        let started = std::time::Instant::now();
+        for _ in 0..200 {
+            assert_eq!(crate::consent::recheck(std::process::id(), crate::peer::stat_of(std::process::id()).unwrap().0, None, 0, None), Ok(()));
+        }
+        eprintln!("recheck: {:?} each", started.elapsed() / 200);
+        let smaps = "\
+555555554000-555555556000 r--p 00000000 fd:01 42 /usr/bin/x
+555555556000-555555558000 r-xp 00002000 fd:01 42 /usr/bin/x
+555555558000-55555555a000 r--p 00004000 fd:01 42 /usr/bin/x
+55555555a000-55555555b000 rw-p 00006000 fd:01 42 /usr/bin/x
+7f0000000000-7f0000001000 rw-p 00000000 fd:01 43 /var/data.db
+";
+        // RELRO at 0x4000..0x6000 (two pages from the load at 0).
+        let relro: RelroOf = |_, inode, _| (inode == 42).then_some(Ok((Some((0x4000, 0x2000)), 0)));
+        assert_eq!(relro_writable(smaps, relro), None, "read-only, and a data file is no object");
+        let opened = smaps.replace("555555558000-55555555a000 r--p", "555555558000-55555555a000 rw-p");
+        assert!(relro_writable(&opened, relro).unwrap().contains("writable again"));
+        let unreadable: RelroOf = |_, _, _| Some(Err("gone".into()));
+        assert!(relro_writable(smaps, unreadable).unwrap().contains("cannot be checked"));
+        let updated: RelroOf = |_, _, _| None;
+        assert_eq!(relro_writable(&opened, updated), None, "a file root replaced is not read");
+    }
 
     #[test]
     fn executable_file_mappings_only() {

@@ -439,7 +439,12 @@ export interface ScreenMemoryContext {
   on: boolean
   /** A denylisted window is focused, or the pause hotkey holds it. */
   paused: boolean
+  /** #EXP-2818: on, and nothing new is kept: why (screen-memory.json `copy.captureState`). */
+  held?: ScreenMemoryHold
 }
+
+/** #EXP-2818: why Screen memory is on and keeps nothing new. */
+export type ScreenMemoryHold = `noPermission` | `stopped` | `spaceOnly` | `locked`
 
 export type TrayItemId = `open` | `call` | `endCall` | `pushToTalk` | `wakeWord` | `meeting` | `screenMemory` | `pause` | `mute` | `settings` | `quit`
 
@@ -489,7 +494,8 @@ export function trayMenu(settings: TraySettings, context: TrayContext): TrayItem
   const screen = context.screenMemory
   if (screen?.available) {
     const words = screenMemoryFixture.copy
-    const label = screen.on && screen.paused ? `${words.tray} · ${words.paused}` : words.tray
+    const state = screen.on && screen.held ? words.captureState[screen.held] : screen.on && screen.paused ? words.paused : null
+    const label = state === null ? words.tray : `${words.tray} · ${state}`
     menu.push({ kind: `check`, id: `screenMemory`, label, checked: screen.on, enabled: true })
   }
   if (context.pause?.available) {

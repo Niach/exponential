@@ -56,7 +56,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 #[cfg(target_os = "linux")]
 pub mod intake;
 pub mod process;
+pub mod runs_on;
+pub use runs_on::RunsOn;
 pub mod prompt;
+pub mod screen;
 pub mod secret;
 pub mod shot;
 
@@ -102,6 +105,10 @@ pub mod events {
     /// The person pressed Esc during a [`super::Request::HoldInput`]: every
     /// hold is over (#EDE-23). Sent to the holders only, subscribed or not.
     pub const INPUT_ESCAPE: &str = "input.escape";
+    /// #EDE-322 (PR C): the person's Ctrl+Alt+Delete found no sealed
+    /// prompt with the keyboard: `{"text": "No eDE prompt is open"}`, which
+    /// the compositor draws itself; the shell says it to a screen reader.
+    pub const ARM_NOTICE: &str = "prompt.arm_notice";
 }
 
 /// The socket and token file of the compositor serving `wayland_display`.
@@ -145,6 +152,10 @@ pub enum Request {
         version: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         token: Option<Token>,
+        /// #EDE-327 (review V8): what the CLI's daemon runs on, stated by
+        /// the program itself ([`runs_on`]); none from anything else.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        runs_on: Option<RunsOn>,
     },
     ListWindows,
     ListOutputs,
@@ -334,6 +345,107 @@ pub enum Request {
     /// connection [`ErrorCode::Forbidden`]: `exponential-sealed consent`
     /// or `share` started by anything else shows nothing.
     TakeSealedRequest,
+    /// #EDE-322 (PR C): has the person pressed [`prompt::ARM_CHORD`] on a
+    /// real device while this sealed prompt had the keyboard
+    /// (`{"armed": bool}`)? Only on a sealed prompt's own channel (consent,
+    /// the chooser, a secret prompt, the polkit agent's for its prompt up);
+    /// [`ErrorCode::Forbidden`] on any other.
+    SealedArmed,
+    /// #EDE-322 (PR C): the shell's menu launch of the desktop entry at
+    /// `entry`: the compositor starts it with a Wayland connection of its
+    /// own making (`WAYLAND_SOCKET`), which may take the keyboard with an
+    /// exclusive top or overlay layer, when the entry is a root-owned file
+    /// in a root-owned directory; any other entry is refused
+    /// ([`ErrorCode::Forbidden`]) and the shell launches it as before.
+    /// Only on the shell's (the root grant's) connection.
+    LaunchEntry {
+        entry: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        token: Option<String>,
+    },
+    /// #EXP-2804, #EDE-327: registers run `run` (opaque, the daemon's,
+    /// one per run or turn) of agent session `session` for the person's
+    /// screen. Nothing is asked: Computer use is asked once per app, for its
+    /// lifetime (Danny). The compositor answers at once
+    /// ([`prompt::screen_run::Answer`]): allowed only if the registering
+    /// connection's process (its peer, never a value the app sends) holds
+    /// the Computer use permission, the screen is not locked, the app's Work
+    /// screen is not Agent space only ([`Request::SetSpaceOnly`], stated on
+    /// this connection first) and the person did not take the screen back
+    /// from the session's tree (its pinned `root`; no timer: until they
+    /// allow it again); else `{allowed: false, reason}` (`not_allowed`,
+    /// `withdrawn`, `locked`, `space_only`, `unstated`, `taken_back`,
+    /// `bad_root`). `root` = the session's root session (the app's own
+    /// chat or agent conversation; the session itself for a root): pinned
+    /// at the session's first registration, a registration without one or
+    /// naming another is refused `bad_root`. Only grants minted with that
+    /// `run_id` (and channels opened on them) control the person's desk or
+    /// capture it; a registration of another run of the session replaces
+    /// it. It ends on [`Request::EndScreenRun`], the person's Escape during
+    /// a hold, the tray's Stop, the lock, Agent space only, the registering
+    /// connection's end and a restart, its grants at once. Only the root
+    /// grant's holders register. `summary` and `continues` are read and
+    /// ignored (an older app sends them). `permission` (absent =
+    /// [`Permission::ComputerUse`]) is the run's, fixed at its
+    /// registration: [`Permission::VoiceScreenRead`] = a spoken turn or a
+    /// call that only SEES the person's desk (capture, nothing else);
+    /// [`Permission::ScreenMemoryRead`] never registers (`not_registrable`).
+    /// Another permission than the session's live registration's is
+    /// refused (`other_permission`).
+    ConfirmScreenRun {
+        session: SessionId,
+        run: RunId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        root: Option<SessionId>,
+        summary: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        continues: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        permission: Option<Permission>,
+        /// #459 (Voice listening): made FOR a spoken or ARC turn, under
+        /// either permission. While a hearing app is not listening such a
+        /// registration is refused (`not_listening`), and a closing event
+        /// ([`Request::VoiceListening`] `false`, the app's disconnect, the
+        /// lock) ends it at once.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        spoken: bool,
+    },
+    /// #EXP-2804: the run is over: session `session`'s registration ends
+    /// and its per-run grants with it. `run` and `keep` are read and
+    /// ignored (an older app parks a turn with them; nothing is parked).
+    EndScreenRun {
+        session: SessionId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run: Option<RunId>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        keep: bool,
+    },
+    /// #EDE-327: the app's Work screen is Agent space only (`on`), or no
+    /// longer. While on, [`Request::ConfirmScreenRun`] is refused
+    /// `space_only`, and turning it on ends every registration for the
+    /// person's screen at once. Not stored: a connection that has not said
+    /// it is refused `unstated` (a restart never reads as off); the app
+    /// says it on the registering connection first. Only the root grant's
+    /// holders.
+    SetSpaceOnly {
+        on: bool,
+    },
+    /// #459 (Voice listening): whether the asking hearing app (the identity
+    /// the compositor examined) listens now. Answers
+    /// [`VoiceListeningReply`]. One state per declared hearing app; ONE
+    /// generation per login, bumped at every closing event: `false` (Mute,
+    /// voice off or moved, sign-out, a call's end, a call taking the
+    /// microphone), the declaring app's disconnect and the lock. No app
+    /// declared = listening. While any declared app is not listening, a
+    /// `voiceScreenRead` hold check and a spoken registration answer
+    /// `not_listening`; a closing event ends every `voiceScreenRead` and
+    /// every spoken registration at once. `true` only from the signed app
+    /// (examined, rechecked); `false` from any client outside an agent
+    /// space. Kept in the compositor's memory: the app says it again after
+    /// every reconnect.
+    VoiceListening {
+        listening: bool,
+    },
     /// #EDE-316 (review S5): on the open secret prompt's own channel only,
     /// what the compositor knows of agent space `space` a fill would type
     /// into: [`secret::FillTarget`] `{space, session, window}` (`window` =
@@ -422,6 +534,28 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         parked: Option<bool>,
     },
+    /// #EDE-327: the screen permission of the Exponential CLI's daemon
+    /// and what holds the screen now, System Settings' Privacy page.
+    /// Answers [`ScreenPermission`]. Only read: the withdraw is root's
+    /// record, set through [`screen`]'s pkexec helper, never by a request.
+    ScreenPermission {},
+    /// #EDE-327 (once per app, for its lifetime): whether the asking
+    /// connection's app (the identity the compositor examined, never what
+    /// it says) holds `permission` for run `session` of tree `root` now.
+    /// Answers [`RunHolds`]; never asks the person. `computerUse` needs a
+    /// registered run; the reads need `root` (none = refused).
+    ScreenRunHolds { session: SessionId, root: SessionId, permission: Permission },
+    /// #EDE-327 (piece B): Settings switches an app's `permission` on or
+    /// off (`app` = an id of [`ScreenPermission::grants`]). On raises the
+    /// compositor's sealed consent for the app's lifetime and answers
+    /// [`SwitchAnswer`] once the person answered (only their Allow there
+    /// grants it); off withdraws it at once, ends what the app holds and
+    /// tells its connections (`permissions_changed`). The shell's alone.
+    ScreenPermissionSwitch { app: String, permission: Permission, on: bool },
+    /// #EDE-327 (piece B): "Allow again" for the chat with root `root`
+    /// after a Stop: the sealed consent, then the hold is released for
+    /// every permission ([`SwitchAnswer`]). The shell's alone.
+    ScreenAllowAgain { root: SessionId },
     /// The caller's space, or every space for `system`: `Vec<SpaceInfo>`.
     ListSpaces,
     /// Starts `argv` inside the caller's space: [`Launched`]. The
@@ -632,6 +766,178 @@ impl ProcessAnswer {
             other => serde_json::from_value(other),
         }
     }
+}
+
+/// #EDE-327: the [`Request::ScreenPermission`] reply.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenPermission {
+    /// The signed CLI daemon uses the screen without asking (the person
+    /// did not withdraw it).
+    pub trusted: bool,
+    /// The processes holding the `computer-use` principal now.
+    #[serde(default)]
+    pub holders: Vec<ScreenHolder>,
+    /// The programs refused this login as claiming to be Exponential
+    /// without being recognised as it: a row each with no button, gone at
+    /// the next login (#EDE-327 condition 2).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refused: Vec<ScreenRefused>,
+    /// #EDE-327 (piece B): the person's answer per app and permission, as
+    /// the grants service keeps it (Settings' rows and switches).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grants: Vec<ScreenGrant>,
+}
+
+/// #EDE-327 (piece B): one app's answer for one permission.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenGrant {
+    /// The app id ([`Request::ScreenPermissionSwitch`]'s `app`).
+    pub app: String,
+    pub permission: Permission,
+    /// `granted | denied | withdrawn`.
+    pub state: String,
+    /// The CLI's server as the prompt named it (none = the default's name
+    /// alone, "Exponential").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    /// The account's address the server answered when it was asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+}
+
+/// #EDE-327 (piece B): the [`Request::ScreenPermissionSwitch`] and
+/// [`Request::ScreenAllowAgain`] reply: whether the permission is on now
+/// (the person's answer to the sealed consent, or `false` after a switch
+/// off).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SwitchAnswer {
+    pub allowed: bool,
+}
+
+/// #EDE-327: the screen permissions an app is asked for once, for its
+/// lifetime (`packages/ede/fixtures/screen-permissions.json` = their copy).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Permission {
+    /// See the screen and control it when an agent works on it.
+    ComputerUse,
+    /// Screen memory reads what was on the screen.
+    ScreenMemoryRead,
+    /// A voice conversation sees the screen.
+    VoiceScreenRead,
+}
+
+/// #EDE-327: the reserved session and root of an app's own capturer (it
+/// is no run): [`Request::ScreenRunHolds`] with `session` = `root` = this
+/// answers `taken_back` while ANY tree of the asking app identity is taken
+/// back for that permission (holds are kept by root in the grants service,
+/// so they outlive the app's connection and a restart).
+pub const CAPTURER: &str = "capturer";
+
+/// #EDE-327: the [`Request::ScreenRunHolds`] reply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunHolds {
+    pub allowed: bool,
+    pub reason: HoldReason,
+    /// #459 (Voice listening), for `voiceScreenRead` only: the login's
+    /// listening generation while every declared hearing app listens (or
+    /// none declared); absent when one does not (`reason` =
+    /// `not_listening`) and from an older desktop. A host latches its
+    /// spoken turn over on any other generation than its first check's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listening: Option<u64>,
+}
+
+/// #459: the [`Request::VoiceListening`] reply: the login's listening
+/// generation after the call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VoiceListeningReply {
+    pub generation: u64,
+}
+
+/// Why [`RunHolds::allowed`] is what it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HoldReason {
+    Allowed,
+    /// The app does not hold it (never asked, or the person said no).
+    NotAllowed,
+    /// The person withdrew it in Settings.
+    Withdrawn,
+    /// The screen is locked.
+    Locked,
+    /// The run was set to work in its space only.
+    SpaceOnly,
+    /// The person pressed Stop: held until they allow again.
+    TakenBack,
+    /// No root, or not the root pinned for the session.
+    BadRoot,
+    /// The connection has not stated its space-only setting.
+    Unstated,
+    /// #459: a declared hearing app is not listening (Mute, voice off, a
+    /// call's end): the spoken turn is over, the permission still holds.
+    NotListening,
+}
+
+/// #EDE-327: event `permissions_changed` to an app's own connections (the
+/// identity's), before anything else is answered: `permission` was
+/// withdrawn or taken back (also the shell's, with an empty payload).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionsChanged {
+    pub permission: Permission,
+    pub state: PermissionState,
+}
+
+/// What [`PermissionsChanged`] says happened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionState {
+    Granted,
+    Withdrawn,
+    TakenBack,
+}
+
+/// One program refused as not recognised as Exponential (also the shell's
+/// `screen_refused` event, shown once per program per login).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenRefused {
+    /// Its executable's file name.
+    pub name: String,
+    /// Its executable, as `/proc/<pid>/exe` names it.
+    pub path: String,
+    /// `not_signed | not_daemon_service | release_list_missing |
+    /// needs_update | ptrace_open | injected | not_defaults`: the sentence
+    /// is `packages/ede/fixtures/screen-permissions.json`'s.
+    pub reason: String,
+    /// The sentence's placeholders (`injected`: `preload` and `source` =
+    /// `system | login`, then its `sentencePreload`; `not_defaults`:
+    /// `variable`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub values: std::collections::BTreeMap<String, String>,
+}
+
+/// One process holding the `computer-use` principal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenHolder {
+    /// Its executable, as `/proc/<pid>/exe` names it.
+    pub path: String,
+    pub pid: u32,
+    pub how: ScreenHow,
+    /// The release, for a signed CLI daemon (`0.14.210`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
+/// Why a process holds the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreenHow {
+    /// The genuine Exponential app, by its signed binaries list.
+    SignedApp,
+    /// The CLI's daemon, a signed release run by its systemd unit.
+    SignedDaemon,
+    /// The person allowed it on the sealed prompt, until logout.
+    Allowed,
 }
 
 /// A [`Request::Launch`] reply.
@@ -869,7 +1175,11 @@ impl Request {
             // #EDE-316: by the connection, never by a capability (the arms check).
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => None,
             // #EDE-322: by the connection and its principal (the arms check).
-            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => None,
+            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => None,
+            // #EXP-2804: by the grant held (the arms check).
+            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::SetSpaceOnly { .. } => None,
+            // #459: by the connection's examined app or its place (the arm checks).
+            Request::VoiceListening { .. } => None,
             Request::FocusWindow { .. } | Request::CloseWindow { .. } | Request::MoveWindow { .. } | Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::WindowAction { .. } | Request::SetKeyboardLayout { .. } | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => Some(Capability::Ui),
             Request::SetOutput { .. } => Some(Capability::System),
             Request::Capture { .. } | Request::PickRegion { .. } => Some(Capability::Capture),
@@ -882,6 +1192,10 @@ impl Request {
             Request::RevokeGrant { .. } => None,
             Request::CreateSpace { .. } | Request::Launch { .. } | Request::SpaceBusy | Request::SpaceAccessibility => Some(Capability::Space),
             Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces => Some(Capability::System),
+            // #EDE-327: the person's say, in the shell's Settings.
+            Request::ScreenPermission { .. } | Request::ScreenPermissionSwitch { .. } | Request::ScreenAllowAgain { .. } => Some(Capability::System),
+            // #EDE-327: by the connection's examined app (the arm checks).
+            Request::ScreenRunHolds { .. } => None,
             // #EDE-172: whether a pid is in an agent space tells nothing of
             // the desk: any grant (the polkit agent's holds no capability).
             Request::SpaceOfProcess { .. } => None,
@@ -890,7 +1204,7 @@ impl Request {
 
     /// #EDE-172: may an anonymous connection (a hello without a token on
     /// the socket: it holds no grant) ask this? An allowlist with no
-    /// wildcard arm: the outputs' sizes and whether a space is ready.
+    /// wildcard arm: the outputs' sizes, whether a space is ready, and (#459) a hearing app saying whether it listens (the arm checks its peer).
     /// Everything else is refused.
     pub fn anonymous(&self) -> bool {
         match self {
@@ -901,9 +1215,13 @@ impl Request {
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::ListWorkspaces | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::SetOutput { .. } => false,
             Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
-            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => false,
+            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => false,
+            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::SetSpaceOnly { .. } => false,
+            // #459: the hearing app holds no grant (M6); the arm checks its peer.
+            Request::VoiceListening { .. } => true,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
             Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy | Request::SpaceAccessibility => false,
+            Request::ScreenPermission { .. } | Request::ScreenRunHolds { .. } | Request::ScreenPermissionSwitch { .. } | Request::ScreenAllowAgain { .. } => false,
         }
     }
 
@@ -927,9 +1245,14 @@ impl Request {
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::LaunchToken => false,
             Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
-            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => false,
+            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => false,
+            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::SetSpaceOnly { .. } => false,
+            // #459: whether the person's hearing app listens, never a space's say.
+            Request::VoiceListening { .. } => false,
             // #EDE-266: the person's hand on a space, never the space's own.
             Request::ControlSpace { .. } | Request::ParkSession { .. } => false,
+            // #EDE-327: the person's screen permission, never a space's.
+            Request::ScreenPermission { .. } | Request::ScreenRunHolds { .. } | Request::ScreenPermissionSwitch { .. } | Request::ScreenAllowAgain { .. } => false,
         }
     }
 }
@@ -1495,7 +1818,7 @@ impl Client {
     fn handshake(stream: UnixStream, token: Option<Token>, call_timeout: std::time::Duration, deadline: Option<std::time::Instant>) -> Result<Self, Error> {
         stream.set_write_timeout(Some(call_timeout))?;
         let mut client = Self { stream, next_id: 1, events: VecDeque::new(), fds: VecDeque::new(), token: token.clone(), hello: Hello { version: 0, capabilities: vec![], session_id: SessionId::new("pending").unwrap(), features: vec![], unknown_capabilities: vec![] }, call_timeout, deadline };
-        let hello = client.call(Request::Hello { version: PROTOCOL_VERSION, token: token.clone() })?;
+        let hello = client.call(Request::Hello { version: PROTOCOL_VERSION, token: token.clone(), runs_on: runs_on::stated() })?;
         // A channel's reply names its grant; an anonymous one's names none.
         if token.is_none() {
             if let Some(grant) = hello.get("grant").and_then(serde_json::Value::as_str) {
@@ -1734,6 +2057,57 @@ impl Client {
     /// channel, which prompt it is and its end of the socket pair.
     /// #EDE-322 (review K4): with the kinds of device in use that other
     /// programs of the person's can control (the prompt warns).
+    /// #EDE-322 (PR C): has the person armed this sealed prompt with
+    /// [`prompt::ARM_CHORD`] ([`Request::SealedArmed`])?
+    pub fn sealed_armed(&mut self) -> Result<bool, Error> {
+        let reply = self.call(Request::SealedArmed)?;
+        reply.get("armed").and_then(serde_json::Value::as_bool).ok_or_else(|| Error::Protocol("sealed_armed answered without `armed`".into()))
+    }
+
+    /// #EDE-322 (PR C): the shell's launch of a root-owned desktop entry
+    /// ([`Request::LaunchEntry`]): the process's pid.
+    pub fn launch_entry(&mut self, entry: &str, token: Option<String>) -> Result<u32, Error> {
+        let reply = self.call(Request::LaunchEntry { entry: entry.to_string(), token })?;
+        reply.get("pid").and_then(serde_json::Value::as_u64).and_then(|p| u32::try_from(p).ok()).ok_or_else(|| Error::Protocol("launch_entry answered without a pid".into()))
+    }
+
+    /// #EXP-2804 ([`Request::ConfirmScreenRun`]): the run's registration,
+    /// answered at once.
+    pub fn confirm_screen_run(&mut self, session: SessionId, run: RunId, root: SessionId) -> Result<prompt::screen_run::Answer, Error> {
+        self.confirm_screen_run_as(session, run, root, Permission::ComputerUse)
+    }
+
+    /// [`Client::confirm_screen_run`] under `permission` (a spoken turn's
+    /// [`Permission::VoiceScreenRead`]: it only sees).
+    pub fn confirm_screen_run_as(&mut self, session: SessionId, run: RunId, root: SessionId, permission: Permission) -> Result<prompt::screen_run::Answer, Error> {
+        self.confirm_screen_run_spoken(session, run, root, permission, false)
+    }
+
+    /// #459 ([`Request::ConfirmScreenRun`] `spoken`): a registration made
+    /// for a spoken or ARC turn (`spoken`), which Voice listening ends.
+    pub fn confirm_screen_run_spoken(&mut self, session: SessionId, run: RunId, root: SessionId, permission: Permission, spoken: bool) -> Result<prompt::screen_run::Answer, Error> {
+        let permission = (permission != Permission::ComputerUse).then_some(permission);
+        let reply = self.call(Request::ConfirmScreenRun { session, run, root: Some(root), summary: String::new(), continues: None, permission, spoken });
+        serde_json::from_value(reply?).map_err(|e| Error::Protocol(e.to_string()))
+    }
+
+    /// #459 ([`Request::VoiceListening`]): the login's listening generation
+    /// after the call. An older compositor answers [`Error::Unsupported`].
+    pub fn voice_listening(&mut self, listening: bool) -> Result<u64, Error> {
+        self.call_as::<VoiceListeningReply>(Request::VoiceListening { listening }).map(|r| r.generation)
+    }
+
+    /// #EXP-2804 ([`Request::EndScreenRun`]).
+    pub fn end_screen_run(&mut self, session: SessionId) -> Result<(), Error> {
+        self.call(Request::EndScreenRun { session, run: None, keep: false }).map(|_| ())
+    }
+
+    /// #EDE-327 ([`Request::SetSpaceOnly`]). An older compositor answers
+    /// [`Error::Unsupported`].
+    pub fn set_space_only(&mut self, on: bool) -> Result<(), Error> {
+        self.call(Request::SetSpaceOnly { on }).map(|_| ())
+    }
+
     pub fn take_sealed_request(&mut self) -> Result<(prompt::SealedPrompt, OwnedFd, Vec<prompt::Controllable>), Error> {
         self.fds.clear();
         let reply = self.call(Request::TakeSealedRequest)?;
@@ -1901,7 +2275,13 @@ impl Client {
 
     /// The grant reads with the capabilities this build knows (#EXP-1994).
     pub fn mint(&mut self, session_id: SessionId, capabilities: Vec<Capability>, expires_at: Option<i64>) -> Result<Grant, Error> {
-        let mut grant = self.call(Request::MintGrant { session_id, run_id: None, capabilities, expires_at })?;
+        self.mint_for_run(session_id, None, capabilities, expires_at)
+    }
+
+    /// [`Client::mint`] for run `run_id` of the session (#EXP-2804: the
+    /// run the person allowed, [`Client::confirm_screen_run`]).
+    pub fn mint_for_run(&mut self, session_id: SessionId, run_id: Option<RunId>, capabilities: Vec<Capability>, expires_at: Option<i64>) -> Result<Grant, Error> {
+        let mut grant = self.call(Request::MintGrant { session_id, run_id, capabilities, expires_at })?;
         if let Some(serde_json::Value::Array(capabilities)) = grant.get_mut("capabilities") {
             capabilities.retain(|capability| capability.as_str().and_then(Capability::parse).is_some());
         }
@@ -2022,6 +2402,28 @@ impl Client {
     pub fn park_session(&mut self, change: Option<(SessionId, bool)>) -> Result<Vec<SessionId>, Error> {
         let (session, parked) = change.map_or((None, None), |(s, p)| (Some(s), Some(p)));
         self.call_as(Request::ParkSession { session, parked })
+    }
+
+    /// [`Request::ScreenPermission`] (#EDE-327): the CLI daemon's screen
+    /// permission and what holds the screen now.
+    pub fn screen_permission(&mut self) -> Result<ScreenPermission, Error> {
+        self.call_as(Request::ScreenPermission {})
+    }
+
+    /// [`Request::ScreenPermissionSwitch`] (#EDE-327): Settings' switch.
+    pub fn screen_permission_switch(&mut self, app: &str, permission: Permission, on: bool) -> Result<SwitchAnswer, Error> {
+        self.call_as(Request::ScreenPermissionSwitch { app: app.to_string(), permission, on })
+    }
+
+    /// [`Request::ScreenAllowAgain`] (#EDE-327): "Allow again" after a Stop.
+    pub fn screen_allow_again(&mut self, root: &SessionId) -> Result<SwitchAnswer, Error> {
+        self.call_as(Request::ScreenAllowAgain { root: root.clone() })
+    }
+
+    /// [`Request::ScreenRunHolds`] (#EDE-327): whether this connection's
+    /// app holds `permission` for run `session` of tree `root` now.
+    pub fn screen_run_holds(&mut self, session: &SessionId, root: &SessionId, permission: Permission) -> Result<RunHolds, Error> {
+        self.call_as(Request::ScreenRunHolds { session: session.clone(), root: root.clone(), permission })
     }
 
     pub fn spaces(&mut self) -> Result<Vec<SpaceInfo>, Error> {
@@ -2357,6 +2759,16 @@ mod tests {
             (Request::ControlSpace { space: space(), control: SpaceControl::Agent, view: None }, serde_json::json!({"id": 1, "op": "control_space", "space": "space-1", "control": "agent"})),
             (Request::ParkSession { session: Some(SessionId::new("run-1").unwrap()), parked: Some(true) }, serde_json::json!({"id": 1, "op": "park_session", "session": "run-1", "parked": true})),
             (Request::ParkSession { session: None, parked: None }, serde_json::json!({"id": 1, "op": "park_session"})),
+            (Request::ScreenPermission {}, serde_json::json!({"id": 1, "op": "screen_permission"})),
+            (
+                Request::ScreenPermissionSwitch { app: "exponential-cli:0".into(), permission: Permission::VoiceScreenRead, on: true },
+                serde_json::json!({"id": 1, "op": "screen_permission_switch", "app": "exponential-cli:0", "permission": "voiceScreenRead", "on": true}),
+            ),
+            (Request::ScreenAllowAgain { root: SessionId::new("root-1").unwrap() }, serde_json::json!({"id": 1, "op": "screen_allow_again", "root": "root-1"})),
+            (
+                Request::ScreenRunHolds { session: SessionId::new("run-1").unwrap(), root: SessionId::new("root-1").unwrap(), permission: Permission::ScreenMemoryRead },
+                serde_json::json!({"id": 1, "op": "screen_run_holds", "session": "run-1", "root": "root-1", "permission": "screenMemoryRead"}),
+            ),
             (Request::ListSpaces, serde_json::json!({"id": 1, "op": "list_spaces"})),
             (Request::Launch { argv: vec!["foot".into()], env: Default::default(), cwd: None }, serde_json::json!({"id": 1, "op": "launch", "argv": ["foot"]})),
             (
@@ -2644,8 +3056,8 @@ mod tests {
         let space = || SpaceId::new("space-1").unwrap();
         let key = InputEvent::Key { key: 30, pressed: true };
         let table = [
-            (Request::Hello { version: 1, token: Some(Token::new("0".repeat(64)).unwrap()) }, true),
-            (Request::Hello { version: 1, token: None }, true),
+            (Request::Hello { version: 1, token: Some(Token::new("0".repeat(64)).unwrap()), runs_on: None }, true),
+            (Request::Hello { version: 1, token: None, runs_on: None }, true),
             (Request::ListWindows, true),
             (Request::ListOutputs, true),
             (Request::FocusWindow { window: w() }, true),
@@ -2689,6 +3101,10 @@ mod tests {
             (Request::DestroySpace { space: space() }, true),
             (Request::ControlSpace { space: space(), control: SpaceControl::Paused, view: None }, false),
             (Request::ParkSession { session: None, parked: None }, false),
+            (Request::ScreenPermission {}, false),
+            (Request::ScreenPermissionSwitch { app: "exponential-cli:0".into(), permission: Permission::ComputerUse, on: true }, false),
+            (Request::ScreenAllowAgain { root: SessionId::new("root-1").unwrap() }, false),
+            (Request::ScreenRunHolds { session: SessionId::new("run-1").unwrap(), root: SessionId::new("root-1").unwrap(), permission: Permission::ComputerUse }, false),
             (Request::ListSpaces, true),
             (Request::Launch { argv: vec!["foot".into()], env: Default::default(), cwd: None }, true),
             (Request::SpaceOfProcess { pid: 42 }, false),
@@ -2703,6 +3119,12 @@ mod tests {
             (Request::TakeSecretRequest, false),
             (Request::OpenSealedPrompt { prompt: prompt::SealedPrompt::Consent }, false),
             (Request::TakeSealedRequest, false),
+            (Request::SealedArmed, false),
+            (Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: None }, false),
+            (Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), root: None, summary: "s".into(), continues: None, permission: None, spoken: false }, false),
+            (Request::EndScreenRun { session: SessionId::new("run").unwrap(), run: None, keep: false }, false),
+            (Request::SetSpaceOnly { on: true }, false),
+            (Request::VoiceListening { listening: false }, false),
             (Request::SecretFillTarget { space: 1 }, false),
         ];
         let mut seen = std::collections::BTreeSet::new();
@@ -2710,7 +3132,7 @@ mod tests {
             assert_eq!(request.in_space(), *allowed, "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 56, "one row per variant at least");
+        assert_eq!(seen.len(), 66, "one row per variant at least");
         // The new ops name `space`, or `system` where the person's side may ask.
         assert_eq!(Request::CreateSpace { width: 1, height: 1 }.capability(), Some(Capability::Space));
         assert_eq!(Request::Launch { argv: vec![], env: Default::default(), cwd: None }.capability(), Some(Capability::Space));
@@ -2772,6 +3194,10 @@ mod tests {
             Request::DestroySpace { .. } => "destroy_space",
             Request::ControlSpace { .. } => "control_space",
             Request::ParkSession { .. } => "park_session",
+            Request::ScreenPermission { .. } => "screen_permission",
+            Request::ScreenRunHolds { .. } => "screen_run_holds",
+            Request::ScreenPermissionSwitch { .. } => "screen_permission_switch",
+            Request::ScreenAllowAgain { .. } => "screen_allow_again",
             Request::ListSpaces => "list_spaces",
             Request::Launch { .. } => "launch",
             Request::SpaceOfProcess { .. } => "space_of_process",
@@ -2786,6 +3212,12 @@ mod tests {
             Request::TakeSecretRequest => "take_secret_request",
             Request::OpenSealedPrompt { .. } => "open_sealed_prompt",
             Request::TakeSealedRequest => "take_sealed_request",
+            Request::SealedArmed => "sealed_armed",
+            Request::LaunchEntry { .. } => "launch_entry",
+            Request::ConfirmScreenRun { .. } => "confirm_screen_run",
+            Request::EndScreenRun { .. } => "end_screen_run",
+            Request::SetSpaceOnly { .. } => "set_space_only",
+            Request::VoiceListening { .. } => "voice_listening",
             Request::SecretFillTarget { .. } => "secret_fill_target",
         }
     }
@@ -2916,8 +3348,8 @@ mod tests {
     fn channel_ops_are_flat_json_and_round_trip() {
         let token = || Token::new("ab".repeat(32)).unwrap();
         for (request, json) in [
-            (Request::Hello { version: 1, token: None }, serde_json::json!({"id": 1, "op": "hello", "version": 1})),
-            (Request::Hello { version: 1, token: Some(token()) }, serde_json::json!({"id": 1, "op": "hello", "version": 1, "token": "ab".repeat(32)})),
+            (Request::Hello { version: 1, token: None, runs_on: None }, serde_json::json!({"id": 1, "op": "hello", "version": 1})),
+            (Request::Hello { version: 1, token: Some(token()), runs_on: None }, serde_json::json!({"id": 1, "op": "hello", "version": 1, "token": "ab".repeat(32)})),
             (Request::OpenChannel { session_id: None, capabilities: vec![Capability::Ui], expires_at: None }, serde_json::json!({"id": 1, "op": "open_channel", "capabilities": ["ui"]})),
             (
                 Request::OpenChannel { session_id: Some(SessionId::new("run-1").unwrap()), capabilities: vec![Capability::Capture, Capability::InputPerson], expires_at: Some(9) },
@@ -2927,6 +3359,18 @@ mod tests {
             (Request::OpenWayland, serde_json::json!({"id": 1, "op": "open_wayland"})),
             (Request::OpenServices { capabilities: vec![Capability::Ui, Capability::System] }, serde_json::json!({"id": 1, "op": "open_services", "capabilities": ["ui", "system"]})),
             (Request::HelperHello, serde_json::json!({"id": 1, "op": "helper_hello"})),
+            (Request::SealedArmed, serde_json::json!({"id": 1, "op": "sealed_armed"})),
+            (Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: Some("t".into()) }, serde_json::json!({"id": 1, "op": "launch_entry", "entry": "/usr/share/applications/a.desktop", "token": "t"})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-7").unwrap(), root: None, summary: "Book a table".into(), continues: None, permission: None, spoken: false }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-7", "summary": "Book a table"})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-9").unwrap(), root: Some(SessionId::new("chat-1").unwrap()), summary: String::new(), continues: None, permission: None, spoken: false }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-9", "root": "chat-1", "summary": ""})),
+            (Request::ConfirmScreenRun { session: SessionId::new("call-1").unwrap(), run: RunId::new("turn-2").unwrap(), root: Some(SessionId::new("chat-1").unwrap()), summary: String::new(), continues: None, permission: Some(Permission::VoiceScreenRead), spoken: false }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "call-1", "run": "turn-2", "root": "chat-1", "summary": "", "permission": "voiceScreenRead"})),
+            (Request::EndScreenRun { session: SessionId::new("run-1").unwrap(), run: None, keep: false }, serde_json::json!({"id": 1, "op": "end_screen_run", "session": "run-1"})),
+            (Request::EndScreenRun { session: SessionId::new("run-1").unwrap(), run: Some(RunId::new("turn-7").unwrap()), keep: true }, serde_json::json!({"id": 1, "op": "end_screen_run", "session": "run-1", "run": "turn-7", "keep": true})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-8").unwrap(), root: None, summary: "Book a table".into(), continues: Some(RunId::new("turn-7").unwrap()), permission: None, spoken: false }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-8", "summary": "Book a table", "continues": "turn-7"})),
+            (Request::SetSpaceOnly { on: true }, serde_json::json!({"id": 1, "op": "set_space_only", "on": true})),
+            (Request::SetSpaceOnly { on: false }, serde_json::json!({"id": 1, "op": "set_space_only", "on": false})),
+            (Request::VoiceListening { listening: false }, serde_json::json!({"id": 1, "op": "voice_listening", "listening": false})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-3").unwrap(), root: Some(SessionId::new("chat-1").unwrap()), summary: String::new(), continues: None, permission: None, spoken: true }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-3", "root": "chat-1", "summary": "", "spoken": true})),
         ] {
             let call = Call { id: 1, request };
             assert_eq!(serde_json::to_value(&call).unwrap(), json);
@@ -3021,7 +3465,8 @@ mod tests {
         let w = || WindowId::new("w1").unwrap();
         let space = || SpaceId::new("space-1").unwrap();
         let token = || Token::new("0".repeat(64)).unwrap();
-        let allowed = [Request::Hello { version: 1, token: None }, Request::ListOutputs, Request::SpaceReadiness];
+        // #459: the hearing app holds no grant; the arm checks its peer.
+        let allowed = [Request::Hello { version: 1, token: None, runs_on: None }, Request::ListOutputs, Request::SpaceReadiness, Request::VoiceListening { listening: false }];
         let refused = [
             Request::ListWindows,
             Request::FocusWindow { window: w() },
@@ -3058,6 +3503,11 @@ mod tests {
             Request::TakeSecretRequest,
             Request::OpenSealedPrompt { prompt: prompt::SealedPrompt::Share },
             Request::TakeSealedRequest,
+            Request::SealedArmed,
+            Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: None },
+            Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), root: None, summary: "s".into(), continues: None, permission: None, spoken: false },
+            Request::EndScreenRun { session: SessionId::new("run").unwrap(), run: None, keep: false },
+            Request::SetSpaceOnly { on: true },
             Request::SecretFillTarget { space: 1 },
             Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] },
             Request::UnbindShortcuts { owner: "p".into() },
@@ -3071,6 +3521,10 @@ mod tests {
             Request::DestroySpace { space: space() },
             Request::ControlSpace { space: space(), control: SpaceControl::Agent, view: None },
             Request::ParkSession { session: None, parked: None },
+            Request::ScreenPermission {},
+            Request::ScreenRunHolds { session: SessionId::new("run-1").unwrap(), root: SessionId::new("root-1").unwrap(), permission: Permission::VoiceScreenRead },
+            Request::ScreenPermissionSwitch { app: "exponential-cli:0".into(), permission: Permission::ScreenMemoryRead, on: false },
+            Request::ScreenAllowAgain { root: SessionId::new("root-1").unwrap() },
             Request::ListSpaces,
             Request::Launch { argv: vec![], env: Default::default(), cwd: None },
             Request::SpaceOfProcess { pid: 1 },
@@ -3086,7 +3540,7 @@ mod tests {
             assert!(!request.anonymous(), "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 56, "every op has a row");
+        assert_eq!(seen.len(), 66, "every op has a row");
     }
 
     /// #EDE-172: only a socket is taken as the inherited control connection.

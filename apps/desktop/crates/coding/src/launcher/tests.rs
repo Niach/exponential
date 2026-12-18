@@ -709,13 +709,13 @@ fn a_switch_that_is_off_gives_no_grant_whatever_the_session_says() {
     assert_eq!(options.computer_use, Some(true));
     let mut mcp = ResolvedMcp::default();
     use crate::computer_place::Placed;
-    assert_eq!(attach_computer_use(&deps, &options, &mut mcp, "s-1", "EXP-1", false), Placed::None(None));
+    assert_eq!(attach_computer_use(&deps, &options, &mut mcp, "s-1", "EXP-1", "root-1", false), Placed::None(None));
     assert_eq!(mcp, ResolvedMcp::default());
 
     deps.settings.computer_use = true;
     let opted_out = session_launch_options(&row("s-2", None), &base_options(), &deps.settings);
     assert_eq!(opted_out.computer_use, Some(false));
-    assert_eq!(attach_computer_use(&deps, &opted_out, &mut mcp, "s-2", "EXP-2", false), Placed::None(None));
+    assert_eq!(attach_computer_use(&deps, &opted_out, &mut mcp, "s-2", "EXP-2", "root-1", false), Placed::None(None));
     assert_eq!(mcp, ResolvedMcp::default());
 }
 
@@ -779,6 +779,11 @@ impl crate::computer_place::Machine for FakeMachine {
         self.had.borrow_mut().push(had_space);
         self.grant_for("grant_space", session_id)
     }
+
+    fn grant_space_from_person(&self, session_id: &str, _label: &str, had_space: bool) -> Result<epilot::Grant, String> {
+        self.had.borrow_mut().push(had_space);
+        self.grant_for("grant_space_from_person", session_id)
+    }
 }
 
 /// #EXP-1514: the run record names the host keeping the session's space
@@ -820,10 +825,17 @@ fn the_run_record_names_the_space_host_and_keeps_had_space() {
     assert_eq!(*machine.had.borrow(), [true]);
     assert_eq!((record.space_host(), record.had_space()), (Some("dev-here"), true));
 
-    // A display is picked: a person run; no host keeps a space for it.
+    // #EXP-2804: a display is picked and a space offered: the person's
+    // screen first, its space kept.
     let machine = FakeMachine::new(Offer::Offered, Ok(()), &[session]);
     let record = resume(Some("output:DP-1"), machine.clone());
-    assert_eq!(machine.did(), [format!("close {session}"), format!("grant {session}")]);
+    assert_eq!(machine.did(), ["offer".to_string(), format!("grant_space_from_person {session}")]);
+    assert_eq!((record.space_host(), record.had_space()), (Some("dev-here"), true));
+
+    // A display is picked, no space offered: a person run; no host keeps a space for it.
+    let machine = FakeMachine::new(Offer::No, Ok(()), &[session]);
+    let record = resume(Some("output:DP-1"), machine.clone());
+    assert_eq!(machine.did(), ["offer".to_string(), format!("close {session}"), format!("grant {session}")]);
     assert_eq!((record.space_host(), record.had_space()), (None, true));
     assert!(crate::run_registry::space_sessions(&dir.0, "dev-here").is_empty());
 }
@@ -839,6 +851,7 @@ fn the_place_is_asked_at_the_first_start_and_at_every_resume() {
     use crate::computer_place::Offer;
     let space_words = "You have an agent space on this device";
     let person_words = "own screen, pointer and keyboard, in the foreground";
+    let first_words = "where this device's Work screen starts your turns";
     struct Row {
         name: &'static str,
         pick: Option<&'static str>,
@@ -853,11 +866,13 @@ fn the_place_is_asked_at_the_first_start_and_at_every_resume() {
         Row { name: "2: Auto, a space offered", pick: None, offer: Offer::Offered, screen: Ok(()), kept: false, did: &["offer", "grant_space"], section: Some(space_words), line: None },
         Row { name: "2: Auto, the desktop did not answer", pick: None, offer: Offer::Unknown, screen: Ok(()), kept: true, did: &["offer", "grant_space"], section: Some(space_words), line: None },
         Row { name: "2: Agent space only, offered", pick: Some("space"), offer: Offer::Offered, screen: Err("unasked"), kept: false, did: &["offer", "grant_space"], section: Some(space_words), line: None },
-        Row { name: "3: a display is picked, the session had a space", pick: Some("output:DP-1"), offer: Offer::Offered, screen: Ok(()), kept: true, did: &["close", "grant"], section: Some(person_words), line: None },
+        Row { name: "3: a display is picked, a space offered: the screen first", pick: Some("output:DP-1"), offer: Offer::Offered, screen: Ok(()), kept: true, did: &["offer", "grant_space_from_person"], section: Some(first_words), line: None },
+        Row { name: "3: a display is picked, the session had a space, none offered", pick: Some("output:DP-1"), offer: Offer::No, screen: Ok(()), kept: true, did: &["offer", "close", "grant"], section: Some(person_words), line: None },
         Row { name: "3: Auto, no space offered", pick: None, offer: Offer::No, screen: Ok(()), kept: true, did: &["offer", "close", "grant"], section: Some(person_words), line: None },
         Row { name: "4: Agent space only, none offered", pick: Some("space"), offer: Offer::No, screen: Ok(()), kept: true, did: &["offer", "close"], section: None, line: None },
         Row { name: "5: Auto, no space and no screen", pick: None, offer: Offer::No, screen: Err("No display session (DISPLAY is not set)."), kept: false, did: &["offer"], section: None, line: Some("no computer tools: No display session (DISPLAY is not set).") },
-        Row { name: "5: a display is picked, no screen", pick: Some("output:DP-1"), offer: Offer::Offered, screen: Err("No display session (DISPLAY is not set)."), kept: false, did: &[], section: None, line: Some("No display session (DISPLAY is not set). If the task needs the screen, say so.") },
+        Row { name: "5: a display is picked, no screen, a space offered: the space", pick: Some("output:DP-1"), offer: Offer::Offered, screen: Err("No display session (DISPLAY is not set)."), kept: false, did: &["offer", "grant_space"], section: Some(space_words), line: None },
+        Row { name: "5: a display is picked, no screen, no space", pick: Some("output:DP-1"), offer: Offer::No, screen: Err("No display session (DISPLAY is not set)."), kept: false, did: &["offer"], section: None, line: Some("No display session (DISPLAY is not set). If the task needs the screen, say so.") },
     ];
     let dir = temp_dir("computer-place");
     for (n, case) in rows.iter().enumerate() {
@@ -888,6 +903,7 @@ fn the_place_is_asked_at_the_first_start_and_at_every_resume() {
             let append = &prepared.acp.system_append;
             assert_eq!(append.contains(space_words), case.section == Some(space_words), "{name}: {append}");
             assert_eq!(append.contains(person_words), case.section == Some(person_words), "{name}");
+            assert_eq!(append.contains(first_words), case.section == Some(first_words), "{name}");
             assert_eq!(append.contains(crate::skill::COMPUTER_USE_UNAVAILABLE_LEAD), case.line.is_some(), "{name}");
             if let Some(line) = case.line {
                 assert!(append.contains(line), "{name}: {append}");
@@ -921,6 +937,9 @@ fn a_failed_space_grant_is_never_the_screen() {
         fn grant_space(&self, _: &str, _: &str, _: bool) -> Result<epilot::Grant, String> {
             Err("no free port".to_string())
         }
+        fn grant_space_from_person(&self, _: &str, _: &str, _: bool) -> Result<epilot::Grant, String> {
+            panic!("an unanswered offer is no space to move to")
+        }
     }
     let dir = temp_dir("computer-space-refused");
     let mut deps = make_deps("http://127.0.0.1:1", &dir.0, fake_worktrees(&dir.0.join("wt")));
@@ -929,7 +948,7 @@ fn a_failed_space_grant_is_never_the_screen() {
     on.computer_use = true;
     let options = session_launch_options(&on, &base_options(), &deps.settings);
     let mut mcp = ResolvedMcp::default();
-    let placed = crate::computer_place::with_machine(Rc::new(Refusing), || attach_computer_use(&deps, &options, &mut mcp, "s-refused", "EXP-1", false));
+    let placed = crate::computer_place::with_machine(Rc::new(Refusing), || attach_computer_use(&deps, &options, &mut mcp, "s-refused", "EXP-1", "root-1", false));
     // #FEED-313: the run is told why, and its end says it when it says nothing.
     assert_eq!(placed, crate::computer_place::Placed::None(Some("no free port".to_string())));
     assert_eq!(epilot::cannot_run("s-refused").as_deref(), Some("no free port"));
@@ -951,7 +970,7 @@ fn a_launch_leaves_the_work_screen_pick_alone() {
     // Saved while the launch prepared (the hosts' `set_work_display`).
     epilot::set_work_display(Some("display-2".to_string()));
     let mut mcp = ResolvedMcp::default();
-    attach_computer_use(&deps, &options, &mut mcp, "s-pick", "EXP-1", false);
+    attach_computer_use(&deps, &options, &mut mcp, "s-pick", "EXP-1", "root-1", false);
     epilot::revoke("s-pick");
     assert_eq!(epilot::work_display().as_deref(), Some("display-2"));
 }
@@ -1336,7 +1355,15 @@ fn screen_memory_needs_a_private_voice_conversation() {
     req.session.shared = true;
     assert!(!screen_memory_allowed(&req), "a team-visible conversation never gets it");
     let mut mcp = ResolvedMcp::default();
-    assert!(!attach_screen_memory(false, &mut mcp, "sess-s"));
+    // #EXP-2818: a call's own session, only when the server says so.
+    let mut call = session_request(row("sess-call", None), &[]);
+    call.brief.call = true;
+    assert!(!screen_memory_allowed(&call), "an older server: a call never reads");
+    call.brief.screen_memory = true;
+    assert!(screen_memory_allowed(&call));
+    call.session.shared = true;
+    assert!(!screen_memory_allowed(&call));
+    assert!(!attach_screen_memory(false, false, &mut mcp, "sess-s", "sess-s"));
     assert!(mcp.servers.is_empty());
 }
 

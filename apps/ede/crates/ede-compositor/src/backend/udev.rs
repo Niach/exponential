@@ -282,7 +282,14 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
             _ if !virtual_admits(state, &event) => {
                 tracing::debug!("an event of a virtual input device was dropped: a sealed prompt is up");
             }
-            _ => state.process_input_event(event),
+            _ => {
+                // #EDE-322 (PR C): Ctrl+Alt+Delete arms from a real
+                // device; a virtual one's only as far as it is trusted
+                // (`crate::arm`, review C1).
+                state.arm.virtual_event = event_sysname(&event).and_then(|s| state.virtual_input.devices.get(&s).map(|d| d.trusted));
+                state.process_input_event(event);
+                state.arm.virtual_event = None;
+            }
         }
     })?;
 
@@ -324,6 +331,7 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
                 }
                 nodes
             };
+            let activated_any = nodes.iter().any(|(_, activated)| *activated);
             for (node, activated) in nodes {
                 for step in super::on_resume(activated) {
                     match step {
@@ -334,6 +342,9 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
                     }
                 }
             }
+            // #EDE-327 (piece B): the eager entries call, until one answer came.
+            let master = u.borrow().devices.len() > 0 && activated_any;
+            state.grants_activated(master, u.borrow().session.is_active());
         }
     })?;
 
@@ -368,6 +379,11 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
     if let Some(reason) = super::all_dark_message(state.desk.space.outputs().count(), &dark).filter(|_| active) {
         return Err(reason.into());
     }
+    // #EDE-327 (piece B): a real seat's compositor keeps the person's
+    // answers with the grants service; the first call waits for DRM master
+    // and an active login, off the loop.
+    state.ipc.consent.grants.service = std::path::Path::new(ede_grants::SOCKET).exists();
+    state.grants_activated(!udev.borrow().devices.is_empty(), active);
     {
         let mut u = udev.borrow_mut();
         // The primary GPU must be a node a renderer was registered under
@@ -1208,7 +1224,13 @@ fn virtual_admits(state: &mut Ede, event: &InputEvent<LibinputInputBackend>) -> 
         _ => Class::Other,
     };
     let prompt = state.sealed_prompt_kind();
-    state.virtual_input.admits(&sysname, prompt, class)
+    let admits = state.virtual_input.admits(&sysname, prompt, class);
+    // Review C1: a virtual keyboard's Ctrl+Alt+Delete dropped over a press
+    // prompt (it can never arm one) still says so.
+    if !admits && state.virtual_input.is_chord(&sysname, class) {
+        state.arm_chord_dropped();
+    }
+    admits
 }
 
 /// #EDE-316: the libinput device an input event came from, by sysname.

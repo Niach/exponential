@@ -5,7 +5,10 @@
 use smithay::{
     desktop::{layer_map_for_output, LayerSurface, WindowSurfaceType},
     output::Output,
-    reexports::wayland_server::protocol::{wl_output, wl_surface::WlSurface},
+    reexports::wayland_server::{
+        protocol::{wl_output, wl_surface::WlSurface},
+        Resource,
+    },
     utils::{IsAlive, Serial, SERIAL_COUNTER},
     wayland::{
         compositor::{get_parent, with_states},
@@ -30,11 +33,19 @@ fn layer_focus(layer: &LayerSurface) -> &LayerFocus {
     layer.user_data().get::<LayerFocus>().unwrap()
 }
 
+fn asks_exclusive(layer: &LayerSurface) -> bool {
+    layer.cached_state().keyboard_interactivity == KeyboardInteractivity::Exclusive && matches!(layer.layer(), Layer::Top | Layer::Overlay)
+}
+
 /// An Exclusive top or overlay layer (a polkit, consent or share prompt)
-/// that drew.
+/// that drew. #EDE-322 (PR C): only a client the compositor made (a
+/// helper, a sealed prompt, a launch from the shell's menu) or the shell's
+/// takes the keyboard so; anyone else's is OnDemand (a click gives it the
+/// keyboard), so no program of the person's session can hold every key a
+/// sealed prompt or the person types elsewhere.
 fn shows_exclusive(layer: &LayerSurface) -> bool {
-    layer.cached_state().keyboard_interactivity == KeyboardInteractivity::Exclusive
-        && matches!(layer.layer(), Layer::Top | Layer::Overlay)
+    asks_exclusive(layer)
+        && crate::sealed::layer_origin(layer).made
         && smithay::backend::renderer::utils::with_renderer_surface_state(layer.wl_surface(), |s| s.buffer().is_some()).unwrap_or(false)
 }
 
@@ -79,6 +90,9 @@ impl Ede {
             let layer = map.layer_for_surface(&root, WindowSurfaceType::TOPLEVEL).cloned();
             layer
         })
+        // #EDE-322 (read): a sealed prompt whose output went away keeps the
+        // keyboard and stays a prompt while it waits for another.
+        .or_else(|| self.prompts.homeless.iter().find(|l| l.alive() && *l.wl_surface() == root).cloned())
     }
 
     /// The Exclusive prompt that holds the keyboard, if one does (#EDE-82:
@@ -87,6 +101,14 @@ impl Ede {
         let focus = self.desk.seat.get_keyboard()?.current_focus().filter(|f| f.alive())?;
         let root = self.popups.find_popup(&focus).and_then(|p| smithay::desktop::find_popup_root_surface(&p).ok()).unwrap_or(focus);
         self.layer_for(&root).filter(shows_exclusive)
+    }
+
+    /// #EDE-322 (PR C): the sealed prompt that holds the keyboard (taken at
+    /// once, or on the person's click), if one does.
+    pub fn sealed_prompt_with_keyboard(&self) -> Option<LayerSurface> {
+        let focus = self.desk.seat.get_keyboard()?.current_focus().filter(|f| f.alive())?;
+        let root = self.popups.find_popup(&focus).and_then(|p| smithay::desktop::find_popup_root_surface(&p).ok()).unwrap_or(focus);
+        self.layer_for(&root).filter(is_sealed_prompt)
     }
 
     /// The window that gets the keyboard back when that prompt closes.
@@ -121,6 +143,8 @@ impl Ede {
             let found = [Layer::Overlay, Layer::Top].into_iter().find_map(|on| map.layers_on(on).rev().find(|l| Some(crate::sealed::layer_origin(l).pid) != lock_pid && shows_exclusive(l)).cloned());
             found
         });
+        // #EDE-322 (read): or one that waits for an output.
+        let prompt = prompt.or_else(|| self.prompts.homeless.iter().find(|l| l.alive() && Some(crate::sealed::layer_origin(l).pid) != lock_pid && shows_exclusive(l)).cloned());
         if let Some(layer) = prompt {
             layer_focus(&layer).taken.store(true, std::sync::atomic::Ordering::Relaxed);
             self.focus_layer(layer.wl_surface().clone(), SERIAL_COUNTER.next_serial());
@@ -214,6 +238,10 @@ impl WlrLayerShellHandler for Ede {
             self.restore_focus_after_layer(&layer);
             // #EDE-266: a space driven through this layer lets the person's hand go.
             self.space_view_layer_gone();
+        } else if let Some(i) = self.prompts.homeless.iter().position(|l| l.layer_surface() == &surface) {
+            // #EDE-322: a prompt that waited for an output closed.
+            let layer = self.prompts.homeless.remove(i);
+            self.restore_focus_after_layer(&layer);
         }
     }
 }
@@ -252,6 +280,18 @@ pub fn handle_commit(state: &mut Ede, surface: &WlSurface) {
         state.refit_tiles(&output);
     }
     let Some(layer) = layer else { return };
+    if asks_exclusive(&layer) && !crate::sealed::layer_origin(&layer).made {
+        if let Ok(client) = state.display_handle.get_client(surface.id()) {
+            if client.get_data::<crate::state::ClientState>().is_some_and(|c| c.exclusive_downgraded.set(()).is_ok()) {
+                tracing::info!(pid = crate::sealed::layer_origin(&layer).pid, namespace = layer.namespace(), "an Exclusive layer of a client the compositor did not make: it takes the keyboard on a click (OnDemand)");
+            }
+        }
+    }
+    // #EDE-316 / #EDE-366: a sealed prompt drops what holds the pointer
+    // (a game's lock or confinement, the fullscreen rule), keyboard or not.
+    if crate::sealed::layer_origin(&layer).sealed {
+        state.pointer_keep_refresh();
+    }
     if !shows_exclusive(&layer) {
         return;
     }

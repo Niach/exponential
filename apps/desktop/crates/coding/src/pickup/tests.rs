@@ -42,6 +42,11 @@ fn message(id: &str, session_id: &str, created_at: &str) -> WorkMessage {
     }
 }
 
+/// #EXP-2804: a row the tests' signed-in member (`u-own`) wrote.
+fn own(message: WorkMessage) -> WorkMessage {
+    WorkMessage { author_id: Some("u-own".to_string()), ..message }
+}
+
 fn card(id: &str, session_id: &str, answered: bool) -> WorkMessage {
     WorkMessage {
         author_kind: Some("agent".to_string()),
@@ -2950,11 +2955,29 @@ fn only_a_persons_row_is_handed_as_the_persons() {
         report("r1", "s1", "child-1", "done"),
         wake,
         tick,
-        message("m1", "s1", "2026-10-02T00:00:09Z"),
+        own(message("m1", "s1", "2026-10-02T00:00:09Z")),
     ];
     assert_eq!(deliver_messages("s1", &rows, &host.deps).unwrap(), vec!["w1", "r1", "t1", "m1"]);
     assert_eq!(host.engine.delivered_ids(), vec!["w1", "r1", "t1", "m1"]);
     assert_eq!(*host.engine.wakes.lock().unwrap(), vec!["w1", "r1", "t1"]);
+}
+
+/// #EXP-2804: a teammate's message in a shared session is answered, but
+/// it is not this device's person's: no Esc answer, no carried yes.
+#[test]
+fn a_teammates_row_is_not_handed_as_the_persons() {
+    let dir = temp_dir("pickup-deliver-teammate");
+    let host = host(&canned_server(vec![]), &dir.0, |_| {});
+    host.deps.live.insert("s1", host.engine.clone(), None);
+    let teammate = WorkMessage { author_id: Some("u-mira".to_string()), ..message("m1", "s1", "2026-10-02T00:00:02Z") };
+    let nobody = WorkMessage { author_id: None, ..message("m2", "s1", "2026-10-02T00:00:03Z") };
+    let own = own(message("m3", "s1", "2026-10-02T00:00:04Z"));
+    assert_eq!(deliver_messages("s1", &[teammate, nobody, own], &host.deps).unwrap(), vec!["m1", "m2", "m3"]);
+    assert_eq!(*host.engine.wakes.lock().unwrap(), vec!["m1", "m2"], "only the device's own member's row is the person's");
+    assert!(is_own_member("u-own", Some("u-own")));
+    assert!(!is_own_member("u-own", Some("u-mira")));
+    assert!(!is_own_member("", Some("")));
+    assert!(!is_own_member("u-own", None));
 }
 
 /// #FEED-237: the pickup acks each person message it RECEIVED once
