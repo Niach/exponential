@@ -15,6 +15,7 @@ import { SYNC_NOT_CONNECTED_MESSAGE, setRepositorySync, syncNotConnected, syncVi
 import { mintRepoToken } from "@/lib/ecode/repo-token"
 import { formerNamesOf, nextFormerNames, repositorySlugFor } from "@/lib/ecode/repo-names"
 import { emitEventInTx } from "@/lib/events"
+import { defaultBranchProtected } from "@/lib/ecode/protected-branch"
 
 export const REPOSITORY_RENAMED_EVENT = `repository.renamed`
 
@@ -43,6 +44,7 @@ async function loadEcodeRepo(repositoryId: string) {
       defaultBranch: repositories.defaultBranch,
       defaultBranchOverride: repositories.defaultBranchOverride,
       providerConfig: repositories.providerConfig,
+      ciConfig: repositories.ciConfig,
       sync: repositories.sync,
       syncTokenCiphertext: repositories.syncTokenCiphertext,
       archivedAt: repositories.archivedAt,
@@ -226,6 +228,7 @@ export async function ecodeRepositorySettings(userId: string, repositoryId: stri
     fullName: repo.fullName,
     remoteUrl: repo.remoteUrl,
     defaultBranch: repo.defaultBranchOverride ?? repo.defaultBranch,
+    defaultBranchProtected: defaultBranchProtected(repo),
     mirrorUrl: repo.sync.url ?? null,
     mirrorEnabled: repo.sync.mode === `mirror` && Boolean(repo.sync.url),
     // #EXP-2176: the sync status (mode, the other side, its last outcome).

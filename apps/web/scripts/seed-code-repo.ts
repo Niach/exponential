@@ -218,7 +218,7 @@ export async function seedCodeRepository(teamId: string, repositoryId: string): 
       pack: { key, bytes: pack.length },
       updates: Object.entries(history.refs).map(([ref, sha]) => ({ ref, old: null, new: sha })),
     })
-    if (!pushed.ok) throw new Error(`seed push rejected: ${pushed.rejected}`)
+    if (!pushed.ok) throw new Error(`seed push rejected: ${`rejected` in pushed ? pushed.rejected : `protected`}`)
     await indexAfterPush(repositoryId)
   } finally {
     history.cleanup()

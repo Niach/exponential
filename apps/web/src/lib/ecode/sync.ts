@@ -27,7 +27,7 @@ import { TRPCError } from "@trpc/server"
 import { and, eq, isNull, sql } from "drizzle-orm"
 import { parseRemote } from "@exp/ecode"
 import { db } from "@/db/connection"
-import { deviceCommands, devices, repositories, type RepositorySync } from "@/db/schema"
+import { deviceCommands, devices, repoRefs, repositories, type RepositorySync } from "@/db/schema"
 import { resolveTeamAccess } from "@/lib/auth/access"
 import { emitEventInTx } from "@/lib/events"
 import { HEADS, listRefs } from "@/lib/ecode/git-store"
@@ -295,9 +295,17 @@ export async function recordSyncOutcome(command: SyncCommand, now = new Date()):
     // The settings changed since the job was queued: its outcome is stale.
     if (!current || current.sync.mode !== op) return null
     const { next, requeue } = syncAfterOutcome(current.sync, { op, ok, error, queuedAt: command.createdAt.toISOString(), at })
+    // The branch it names is one the import brought.
+    const [arrived] = head
+      ? await tx
+          .select({ ref: repoRefs.ref })
+          .from(repoRefs)
+          .where(and(eq(repoRefs.repositoryId, repositoryId), eq(repoRefs.ref, `refs/heads/${head}`)))
+          .limit(1)
+      : []
     await tx
       .update(repositories)
-      .set({ sync: next, ...(head ? { defaultBranch: head, defaultBranchOverride: null } : {}) })
+      .set({ sync: next, ...(head && arrived ? { defaultBranch: head, defaultBranchOverride: null } : {}) })
       .where(eq(repositories.id, repositoryId))
     if (!ok && current.sync.lastError !== error) await emitSyncFailed(tx, current, error)
     return requeue ? { ...current, sync: next } : null
@@ -355,6 +363,37 @@ async function withdrawPending(repositoryId: string): Promise<void> {
       .update(deviceCommands)
       .set({ payload: strippedPayload(row.payload as Record<string, unknown>) })
       .where(eq(deviceCommands.id, row.id))
+  }
+}
+
+/** #EXP-2860: an import or a restore that has not finished ends, its job's
+ *  token with it. Call what it returns once `tx` committed: an import's
+ *  failure is the sync's outcome. */
+export async function withdrawRefJobsInTx(tx: Tx, repositoryId: string): Promise<() => Promise<void>> {
+  const rows = await tx
+    .update(deviceCommands)
+    .set({ status: `failed`, result: `Stopped: the default branch is protected now`, completedAt: new Date() })
+    .where(
+      and(
+        eq(deviceCommands.kind, ECODE_JOB_KIND),
+        eq(deviceCommands.status, `pending`),
+        sql`${deviceCommands.payload}->>'repositoryId' = ${repositoryId}`,
+        sql`${deviceCommands.payload}->>'op' in ('import', 'restore')`
+      )
+    )
+    .returning({
+      id: deviceCommands.id,
+      kind: deviceCommands.kind,
+      status: deviceCommands.status,
+      result: deviceCommands.result,
+      payload: deviceCommands.payload,
+      createdAt: deviceCommands.createdAt,
+    })
+  return async () => {
+    for (const row of rows) {
+      const payload = row.payload as Record<string, unknown>
+      if (payload.op === `import`) await recordSyncOutcome({ ...row, payload })
+    }
   }
 }
 

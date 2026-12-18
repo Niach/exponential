@@ -1868,6 +1868,10 @@ export const SKILLS_PER_SESSION_MAX = 20
 /** #EXP-1720: at most this many teams in one Assistant turn's pick. */
 export const SESSIONS_SEND_MAX_SCOPE_TEAMS = 100
 
+/** #ARC-66: the surfaces a person's message can be spoken on (`messages.via`). */
+export const MESSAGE_VIA = [`arc`] as const
+export type MessageVia = (typeof MESSAGE_VIA)[number]
+
 export const sessionsSendInputSchema = z
   .object({
     teamId: sendUuid.optional(),
@@ -1988,6 +1992,9 @@ export const sessionsSendInputSchema = z
     // the others). Never a child or a team agent's tree (the server's
     // copy.scopeNotPickable). tRPC only, never on the MCP tool.
     scopeTeamIds: z.array(sendUuid).max(SESSIONS_SEND_MAX_SCOPE_TEAMS).nullable().optional(),
+    // #ARC-66: where the message was spoken (`messages.via`): `arc` = on an
+    // ARC, whose device hands the agent the ARC skill for that turn.
+    via: z.enum(MESSAGE_VIA).optional(),
   })
   .superRefine((input, ctx) => {
     const issue = (message: string) =>

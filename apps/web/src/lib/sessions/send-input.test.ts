@@ -177,3 +177,12 @@ describe(`skillIds (#EXP-1656)`, () => {
     expect(sessionsConfigureInputSchema.safeParse({ sessionId: SESSION, skillIds: ids(21) }).success).toBe(false)
   })
 })
+
+describe(`via (#ARC-66)`, () => {
+  const AGENT = `00000000-0000-4000-8000-000000000001`
+  it(`marks a message spoken on an ARC; nothing else`, () => {
+    expect(sessionsSendInputSchema.parse({ agentId: AGENT, text: `What's next?`, via: `arc` }).via).toBe(`arc`)
+    expect(sessionsSendInputSchema.parse({ agentId: AGENT, text: `What's next?` }).via).toBeUndefined()
+    expect(sessionsSendInputSchema.safeParse({ agentId: AGENT, text: `What's next?`, via: `phone` }).success).toBe(false)
+  })
+})

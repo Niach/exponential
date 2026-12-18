@@ -499,8 +499,7 @@ impl Runner {
         if !self.live() {
             return Ok(());
         }
-        let args = json!({ "agentId": assistant, "text": words });
-        let sent = self.desk.call("exponential_sessions_send", &args);
+        let sent = self.send_spoken(&assistant, &words);
         let now = Instant::now();
         let mut waiting = Waiting {
             turn,
@@ -545,6 +544,22 @@ impl Runner {
         }
         self.waiting = Some(waiting);
         Ok(())
+    }
+
+    /// Sends the person's words marked as spoken on an ARC (#ARC-66: the
+    /// Assistant gets the ARC skill for the turn). A server from before the
+    /// mark refuses the field before it posts anything: then the words go
+    /// once more without it, so speaking never breaks over the mark.
+    fn send_spoken(&self, assistant: &str, words: &str) -> Result<Value, CallError> {
+        let args = json!({ "agentId": assistant, "text": words, "via": domain::arc_skill::VIA_ARC });
+        match self.desk.call("exponential_sessions_send", &args) {
+            Err(e) if refuses_via(&e) => {
+                log::info!("arc: the server doesn't take the ARC mark yet; sent without it");
+                let args = json!({ "agentId": assistant, "text": words });
+                self.desk.call("exponential_sessions_send", &args)
+            }
+            sent => sent,
+        }
     }
 
     /// Reads the chat for a message whose send had an unclear end.
@@ -674,9 +689,9 @@ impl Runner {
         let is_aside = |m: &&&Message| w.aside.get(&m.id) == Some(&(m.body.clone(), m.card.is_some()));
         // Its answer can land just before the mark that it took the message.
         let only_asides = new.iter().all(|m| is_aside(&m));
-        let text = new
+        let answer: Vec<&Message> = new.iter().copied().filter(|m| only_asides || !is_aside(&m)).collect();
+        let text = answer
             .iter()
-            .filter(|m| only_asides || !is_aside(m))
             .map(|m| match (&m.card, m.body.trim()) {
                 (Some(card), "") => card["title"].as_str().unwrap_or_default().trim(),
                 (_, body) => body,
@@ -715,6 +730,10 @@ impl Runner {
             ms(w.first),
             ms(Some(done)),
         );
+        // #ARC-66: the answer's screen, when it fits the round ARC.
+        if let Some(surface) = drawing(&answer) {
+            self.emit(AgentEvent::Show(surface));
+        }
         self.emit(AgentEvent::Reply {
             turn: w.turn,
             text: plain(&text),
@@ -765,6 +784,36 @@ impl Runner {
         let args = json!({ "sessionId": w.session, "stop": true });
         if let Err(e) = self.desk.call("exponential_sessions_send", &args) {
             log::debug!("arc: stop the Assistant: {e:?}");
+        }
+    }
+}
+
+/// Whether a send was refused for its `via` alone: a server from before
+/// #ARC-66 checks its input strictly, before anything is posted.
+fn refuses_via(e: &CallError) -> bool {
+    let (CallError::NotSent { error: text, .. } | CallError::Unclear(text)) = e;
+    text.contains("via") && ["nrecognized", "unknown", "Unknown"].iter().any(|s| text.contains(s))
+}
+
+/// #ARC-66: the newest `exponential_show` surface of the answer that the
+/// round ARC can show (`Display::check_drawing`); a misfit is only spoken.
+fn drawing(answer: &[&Message]) -> Option<arc_core::bridge::Surface> {
+    let card = answer.iter().rev().find_map(|m| {
+        let card = m.card.as_ref()?;
+        (card["kind"] == "surface" && card["surface"].is_object()).then_some(card)
+    })?;
+    let surface = match serde_json::from_value::<arc_core::bridge::Surface>(card["surface"].clone()) {
+        Ok(surface) => surface,
+        Err(e) => {
+            log::info!("arc: the answer's card is no surface for the ARC: {e}");
+            return None;
+        }
+    };
+    match arc_display::Display::check_drawing(&surface) {
+        Ok(()) => Some(surface),
+        Err(e) => {
+            log::info!("arc: the answer's card doesn't fit the ARC, only its words go out: {e}");
+            None
         }
     }
 }
@@ -820,6 +869,8 @@ mod tests {
         /// Never lands.
         Gone,
         Refused,
+        /// A server from before the ARC mark: refuses `via`.
+        NoVia,
     }
 
     #[derive(Clone, Default)]
@@ -882,7 +933,10 @@ mod tests {
                     }
                     let text = args["text"].as_str().unwrap().to_string();
                     match w.send {
-                        Send_::Works => {
+                        Send_::NoVia if !args["via"].is_null() => Err(refusal(
+                            "MCP error -32602: Input validation error: Unrecognized key: \"via\"".into(),
+                        )),
+                        Send_::Works | Send_::NoVia => {
                             let id = w.user(&text);
                             Ok(json!({ "sessionId": "s", "messageId": id }))
                         }
@@ -1070,6 +1124,65 @@ mod tests {
             panic!()
         };
         assert_eq!(trouble, Trouble::AssistantAsks);
+    }
+
+    /// #ARC-66: what the person said goes out marked as spoken on an ARC; a
+    /// server from before the mark gets it once more without, and the turn
+    /// goes on as ever.
+    #[test]
+    fn a_spoken_turn_is_marked() {
+        for send in [Send_::Works, Send_::NoVia] {
+            let (fake, mut agent, rx) = start(send);
+            agent.prompt(1, "What's next?");
+            wait("sent", || fake.0.lock().unwrap().messages.len() == 1);
+            {
+                let mut w = fake.0.lock().unwrap();
+                let tried: Vec<&Value> = w.sends.iter().map(|s| &s["via"]).collect();
+                match send {
+                    Send_::Works => assert_eq!(tried, [&json!("arc")]),
+                    _ => assert_eq!(tried, [&json!("arc"), &Value::Null]),
+                }
+                w.take();
+                w.agent("The dentist at half past four.", Value::Null);
+                w.rest();
+            }
+            let text = "The dentist at half past four.".to_string();
+            assert_eq!(next(&rx), AgentEvent::Reply { turn: 1, text });
+            assert_eq!(fake.0.lock().unwrap().messages.len(), 2, "posted once");
+        }
+    }
+
+    /// #ARC-66: an answer's `exponential_show` surface that fits the round
+    /// ARC is shown before the words; one that doesn't is only spoken.
+    #[test]
+    fn a_fitting_card_is_shown_and_a_misfit_only_spoken() {
+        let fits = json!({ "version": "1.0", "root": { "id": "s", "component": "Stack", "props": { "gap": "sm", "align": "center" }, "children": [
+            { "id": "i", "component": "Icon", "props": { "name": "droplet", "size": "xl", "tone": "info" } },
+            { "id": "t", "component": "Heading", "props": { "text": "12°", "level": "h1" } },
+            { "id": "n", "component": "Text", "props": { "text": "Rain from 3 pm", "variant": "muted" } }] } });
+        let rows: Vec<Value> = (0..8)
+            .map(|i| json!({ "id": format!("t{i}"), "component": "Text", "props": { "text": format!("Line {i}") } }))
+            .collect();
+        let misfit = json!({ "version": "1.0", "root": { "id": "s", "component": "Stack", "props": { "align": "center" }, "children": rows } });
+        for (surface, shown) in [(fits, true), (misfit, false)] {
+            let (fake, mut agent, rx) = start(Send_::Works);
+            agent.prompt(1, "Weather?");
+            wait("sent", || sends(&fake) == 1);
+            {
+                let mut w = fake.0.lock().unwrap();
+                w.take();
+                w.agent("", json!({ "kind": "surface", "title": "Weather", "surface": surface }));
+                w.agent("Twelve degrees, rain from three.", Value::Null);
+                w.rest();
+            }
+            if shown {
+                let AgentEvent::Show(s) = next(&rx) else { panic!("a screen first") };
+                assert_eq!(serde_json::to_value(&s).unwrap(), surface);
+            }
+            let AgentEvent::Reply { turn: 1, text } = next(&rx) else { panic!("the words") };
+            assert_eq!(text, "Weather Twelve degrees, rain from three.");
+            assert!(rx.try_recv().is_err());
+        }
     }
 
     #[test]

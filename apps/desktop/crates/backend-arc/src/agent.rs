@@ -48,6 +48,10 @@ pub enum AgentEvent {
     /// The run spends another login than the chosen one: said once, with the
     /// next answer.
     Moved(Moved),
+    /// #ARC-66: a screen the answer drew, already checked for the round ARC
+    /// (`arc_display::Display::check_drawing`): shown as the `show` tool does,
+    /// before the turn's [`AgentEvent::Reply`].
+    Show(arc_core::bridge::Surface),
     /// `turn`'s answer, whole.
     Reply { turn: u32, text: String },
     /// `turn` could not run; `error` is for the log.

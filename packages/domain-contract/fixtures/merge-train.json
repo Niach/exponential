@@ -6239,7 +6239,9 @@
       {"name": "a draft never lands", "input": {"number": 12, "draft": true, "personHold": false}, "expected": "Can't merge #12 now: it is a draft. Mark it ready for review first."},
       {"name": "a person's Hold stays theirs", "input": {"number": 12, "draft": false, "personHold": true}, "expected": "Can't merge #12 now: a person put it on hold. Only their Resume lifts it."},
       {"name": "draft first", "input": {"number": 12, "draft": true, "personHold": true}, "expected": "Can't merge #12 now: it is a draft. Mark it ready for review first."},
-      {"name": "#FEED-307: a stacked PR never lands its parent unasked", "input": {"number": 12, "draft": false, "personHold": false, "stackedOn": 11}, "expected": "Can't merge #12 now: it is stacked on #11. Merge #11 first, or pass stack: true to land the whole stack."}
+      {"name": "#FEED-307: a stacked PR never lands its parent unasked", "input": {"number": 12, "draft": false, "personHold": false, "stackedOn": 11}, "expected": "Can't merge #12 now: it is stacked on #11. Merge #11 first, or pass stack: true to land the whole stack."},
+      {"name": "#EXP-2860: in a repository with a protected default branch a session's force waits for the required checks", "input": {"number": 12, "draft": false, "personHold": false, "notGreen": true}, "expected": "Can't merge #12 now: its required checks are not all green. It lands by itself once they are; only a person can merge it before that, in the app."},
+      {"name": "#EXP-2860: with no required checks set, nothing proves a session's force green", "input": {"number": 12, "draft": false, "personHold": false, "noRequired": true, "notGreen": true}, "expected": "Can't merge #12 now: this repository has no required checks set, so nothing proves it green. An owner sets them in the web app; until then it lands with the queue, or a person merges it in the app."}
     ],
     "followUps": [
       {"name": "a red batch's re-run yields to a queued Merge now and goes on right after it", "input": {"followUp": true, "mergeNowQueued": true, "runIsMergeNow": false}, "expected": "merge_now"},

@@ -111,10 +111,26 @@ impl XdgActivationHandler for Ede {
             }
             return;
         }
-        let mapped = self.desk.space.elements().find(|w| w.wl_surface().is_some_and(|s| *s == surface)).cloned();
+        let of_surface = |w: &Window| w.wl_surface().is_some_and(|s| *s == surface);
+        let mapped = self.desk.space.elements().find(|w| of_surface(w)).cloned();
+        // #EDE-355: a minimized window, or one parked on another workspace,
+        // comes back as the taskbar's focus brings it (FocusWindow): before,
+        // only an on-screen window took the activation and these two did
+        // nothing at all (the panel's Assistant on a minimized Assistant).
+        let hidden = || self.desk.minimized.iter().chain(&self.desk.workspaces.parked).find(|w| of_surface(w)).cloned();
         if let Some(window) = mapped {
             self.focus(DeskId::PERSON, Some(window));
-        } else if let Some(window) = self.desk.unmapped.iter().find(|w| w.wl_surface().is_some_and(|s| *s == surface)) {
+        } else if let Some(window) = hidden() {
+            if self.is_locked() {
+                return;
+            }
+            self.restore_window(&window);
+            let workspace = crate::state::window_state(&window).workspace;
+            if workspace != self.active_workspace() {
+                self.switch_workspace(workspace);
+            }
+            self.focus(DeskId::PERSON, Some(window));
+        } else if let Some(window) = self.desk.unmapped.iter().find(|w| of_surface(w)) {
             window.user_data().insert_if_missing(|| Activated);
         }
     }

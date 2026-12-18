@@ -1119,3 +1119,66 @@ fn a_persons_xwayland_that_stops_answering_never_stops_the_compositor() {
     assert_eq!(h.with(|state| state.xwm.as_ref().map(|wm| wm.id())), id, "the window manager was replaced");
     assert!(h.with(|state| state.xwm.as_ref().and_then(|wm| wm.unanswered_since())).is_none(), "the window manager still waits");
 }
+
+/// #EDE-365: the person's X11 apps read the person's clipboard and primary
+/// selection freely, focused or not; an agent space's X11 client still
+/// reads nothing of them. The space's Xwayland is a server of its own
+/// (`:10` and up, its own cookie): it only ever holds its own desk's
+/// selections, and only the X11 client with the space's keyboard reads
+/// them.
+#[test]
+fn a_spaces_x11_client_reads_nothing_of_the_persons_clipboard() {
+    let (h, dir) = start_with_spaces(&[(800, 600)]);
+    let Some(person_x) = xwayland(&h) else { return };
+    // The person copies and selects text in a Wayland app.
+    let mut a = Session::connect(h.connect());
+    let person = a.toplevel("a");
+    a.draw(&person, 100, 80, BLUE);
+    a.keyboard();
+    wait_for(&mut a, |a| a.state.keyboard_focus.is_some());
+    let device_a = a.data_device();
+    let primary_a = a.primary_device();
+    let _copied = a.set_selection(&device_a, &[(UTF8, Some(b"person secret"))]);
+    let _selected = a.set_primary(&primary_a, &[(UTF8, b"person selection")], 0);
+    // The person's Xwayland follows both (a background X11 client of the
+    // person's sees their owners).
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while x11_clipboard_owner(&person_x) == x11rb::NONE || person_x.get_selection_owner(atom(&person_x, "PRIMARY")).unwrap().reply().unwrap().owner == x11rb::NONE {
+        assert!(Instant::now() < deadline, "the person's Xwayland never took the person's copy and selection");
+        a.roundtrip();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    let (_agent, space, display) = space_with_x11(&h, dir.path(), "run-1");
+    let desk = space_desk(&space);
+    let conn = common::x11_connect(display, h.with(move |state| state.xauthority(desk)).as_deref()).expect("the space's display");
+    let win = x11_window(&conn, RED);
+    wait_for_space_keyboard(&h, desk, win);
+    // Nothing of the person's is on the space's server: no owner at all.
+    for name in ["CLIPBOARD", "PRIMARY"] {
+        let owner = conn.get_selection_owner(atom(&conn, name)).unwrap().reply().unwrap().owner;
+        assert_eq!(owner, x11rb::NONE, "the space's {name} has an owner");
+    }
+    // And a paste there gets nothing, focused in the space as it is.
+    use x11rb::protocol::Event;
+    let prop = atom(&conn, "EDE_TEST");
+    for name in ["CLIPBOARD", "PRIMARY"] {
+        conn.convert_selection(win, atom(&conn, name), atom(&conn, "UTF8_STRING"), prop, x11rb::CURRENT_TIME).unwrap();
+        conn.flush().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            match conn.poll_for_event().unwrap() {
+                Some(Event::SelectionNotify(n)) => {
+                    assert_eq!(n.property, x11rb::NONE, "the space's X11 client pasted something from {name}");
+                    break;
+                }
+                Some(_) => {}
+                None => {
+                    assert!(Instant::now() < deadline, "no answer to the space's paste");
+                    a.roundtrip();
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+        }
+    }
+}
