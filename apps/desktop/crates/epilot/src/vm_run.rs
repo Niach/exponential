@@ -330,6 +330,120 @@ fn vm_screen_memory_permission() {
     assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a row failed: see the RESULT lines");
 }
 
+/// #EXP-2818 (Voice listening), the real run in the eDE VM: the end of
+/// listening, said to the real desktop, closes a spoken turn that ANOTHER
+/// party than the hearer hosts. This process plays the host (the row's mark
+/// alone makes the turn spoken, as in the background service) and the
+/// closing events are said on connections of their own. Same rig as
+/// [`vm_a_space_run_on_both_targets`] (`E2804_DIR`); `PROMPTS 0`.
+///
+/// `E2818_VOICE=on` = the VM's desktop holds `voiceScreenRead` AND computer
+/// use for this app (else the rows that need the screen open are skipped
+/// and said so). This binary is not the signed app: its "listening" must be
+/// refused, which row l4 checks; the signed app's own Mute is the tray's
+/// (`E2818_APP_MUTE=1`: the host mutes and unmutes the running app when
+/// asked, rows l7 and l8).
+#[test]
+#[ignore = "the eDE VM only: E2804_DIR, a seated eDE session"]
+fn vm_voice_listening() {
+    use screen_run::Opener;
+    let dir = PathBuf::from(std::env::var("E2804_DIR").expect("E2804_DIR"));
+    let run = Arc::new(Run { dir, step: Default::default(), failed: Default::default() });
+    let hosts = Arc::new(Hosts::default());
+    let fast = Duration::from_secs(2);
+    let on = std::env::var("E2818_VOICE").is_ok_and(|state| state == "on");
+    run.line("PROMPTS 0");
+    let (s, root) = ("e2818-vm-ear", "e2818-vm-ear-root");
+    hosts.admit(s, Target::Person);
+    screen_run::set_root(s, root);
+    let spoken_turn = |row: &str| {
+        hosts.turn_ended(s);
+        crate::prompt_row(s, row, Some("voice"), true);
+        hosts.turn_started(s);
+        hosts.turn_prompt_of(s, Opener::Own, Some(row));
+    };
+    let call = |tool: &str| {
+        let started = Instant::now();
+        let refused = hosts.person_gate(s, tool).map(|reply| text(&reply));
+        (refused, started.elapsed())
+    };
+    if !on {
+        spoken_turn("l0");
+        let (refused, took) = call("screenshot");
+        run.result("l0 the voice permission is not held: a spoken turn reads its refusal, never the listening text", refused.as_deref().is_some_and(|said| said != screen_run::VOICE_OVER) && took < fast, &format!("{refused:?}"));
+        hosts.turn_ended(s);
+        run.line("SKIPPED l1-l8: E2818_VOICE is not on");
+        assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a row failed: see the RESULT lines");
+        return;
+    }
+
+    // l1: listening: the spoken turn sees, and acts under Computer use.
+    spoken_turn("l1");
+    let (sees, _) = call("screenshot");
+    let (acts, _) = call("left_click");
+    let shot = person_shot(Some(s));
+    run.result("l1 listening: a spoken turn hosted here sees and acts", sees.is_none() && acts.is_none() && shot.is_ok(), &format!("sees {sees:?}, acts {acts:?}, capture {shot:?}"));
+
+    // l2: "not listening" said on another connection while the turn holds
+    // its Computer use registration: the desktop ends it, the next call is
+    // refused with the listening text, fast, nothing is registered.
+    let said = crate::backend::vm_voice_listening(None, false);
+    let shot = person_shot(Some(s));
+    let (refused, took) = call("left_click");
+    let (seeing, _) = call("screenshot");
+    run.result("l2 not listening: the registration is ended at the desktop and every call reads the listening text", said.starts_with("ok ") && shot.is_err() && refused.as_deref() == Some(screen_run::VOICE_OVER) && seeing.as_deref() == Some(screen_run::VOICE_OVER) && took < fast, &format!("said {said}; capture {shot:?}; act {refused:?} after {took:?}; see {seeing:?}"));
+
+    // l3: the generation moved though nobody is left not listening (the
+    // sender is no declared hearing app): the SAME turn stays closed.
+    let (again, _) = call("screenshot");
+    run.result("l3 the same turn stays closed afterwards", again.as_deref() == Some(screen_run::VOICE_OVER), &format!("{again:?}"));
+
+    // l4: "listening" from a peer that is not the signed app, and anything
+    // from an agent space: refused.
+    let unsigned = crate::backend::vm_voice_listening(None, true);
+    let space = "e2818-vm-ear-space";
+    space_run(&hosts, space, false);
+    let _ = timed(&hosts, space, "screenshot", json!({}));
+    let (space_false, space_true) = (crate::backend::vm_voice_listening(Some(space), false), crate::backend::vm_voice_listening(Some(space), true));
+    hosts.end(space);
+    run.result("l4 listening from an unsigned peer, and either value from an agent space: refused", !unsigned.starts_with("ok ") && !space_false.starts_with("ok ") && !space_true.starts_with("ok "), &format!("unsigned true: {unsigned}; space false: {space_false}; space true: {space_true}"));
+
+    // l5: the NEXT turn is its own.
+    spoken_turn("l5");
+    let (sees, _) = call("screenshot");
+    run.result("l5 the next spoken turn sees again", sees.is_none(), &format!("{sees:?}"));
+
+    // l6: the lock moves the generation: the turn is closed, also after
+    // the unlock.
+    run.want("lock", true);
+    run.want("unlock", true);
+    let (refused, _) = call("screenshot");
+    run.result("l6 locked and unlocked while it ran: closed for the rest of the turn", refused.as_deref() == Some(screen_run::VOICE_OVER), &format!("{refused:?}"));
+
+    if std::env::var("E2818_APP_MUTE").is_ok() {
+        // l7, l8: the signed app's own Mute (its tray), then its unmute.
+        spoken_turn("l7");
+        let (sees, _) = call("screenshot");
+        run.want("app-mute", true);
+        let (muted, took) = call("screenshot");
+        run.result("l7 Mute in the app's tray closes the spoken turn hosted here", sees.is_none() && muted.as_deref() == Some(screen_run::VOICE_OVER) && took < fast, &format!("before {sees:?}, muted {muted:?}"));
+        spoken_turn("l8a");
+        let (while_muted, _) = call("screenshot");
+        run.want("app-unmute", true);
+        let (same_turn, _) = call("screenshot");
+        spoken_turn("l8b");
+        let (next, _) = call("screenshot");
+        run.result("l8 while muted a new spoken turn gets nothing; unmute does not reopen it; the turn after it sees", while_muted.as_deref() == Some(screen_run::VOICE_OVER) && same_turn.as_deref() == Some(screen_run::VOICE_OVER) && next.is_none(), &format!("muted {while_muted:?}, same turn after unmute {same_turn:?}, next {next:?}"));
+    } else {
+        run.line("SKIPPED l7-l8: E2818_APP_MUTE is not set (the signed app's own Mute)");
+    }
+    hosts.turn_ended(s);
+    hosts.end(s);
+    screen_run::voice_forget(s);
+    run.line("END");
+    assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a row failed: see the RESULT lines");
+}
+
 /// The tray's Stop for `E2804_PARK` (`true`/`false` in `E2804_PARKED`), as
 /// the shell sends it (`park_session`); run by a binary root's policy names.
 #[test]

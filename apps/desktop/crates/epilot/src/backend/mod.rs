@@ -817,6 +817,18 @@ pub(crate) fn vm_holds_refused(space_run: Option<&str>, session: &str, root: &st
     }
 }
 
+/// #EXP-2818, the VM check ([`crate::vm_run`]): `voice_listening` said once
+/// from `space_run`'s space grant (`Some`) or an anonymous connection of
+/// this process (`None`): `ok <generation>`, or the refusal's code.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn vm_voice_listening(space_run: Option<&str>, listening: bool) -> String {
+    match ede::session() {
+        Some(Ok(desktop)) => desktop.vm_voice_listening(space_run, listening),
+        Some(Err(err)) => err,
+        None => "no eDE session".to_string(),
+    }
+}
+
 /// #EXP-1514: a space run of `run` was admitted ([`crate::grant_space`]).
 pub(crate) fn admit_space(run: &str, had_space: bool) {
     #[cfg(target_os = "linux")]

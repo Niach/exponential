@@ -617,11 +617,19 @@ pub(crate) fn voice_listening(session: &Session, listening: bool) -> Result<(), 
 /// The desktop restarted, or the connection broke: the state is said again
 /// (the same state twice changes nothing there).
 fn restate_listening() {
+    let mut failed: Option<String> = None;
     loop {
         std::thread::sleep(HEARING_RESTATED);
         let Some(Ok(desktop)) = session() else { continue };
-        if let Err(why) = lock(&HEARING).tell(&desktop) {
-            log::warn!("[voice] the desktop was not told whether this app listens: {why}");
+        let told = lock(&HEARING).tell(&desktop);
+        // Said once per failure, not every five seconds.
+        match told {
+            Err(why) if failed.as_deref() != Some(why.as_str()) => {
+                log::warn!("[voice] the desktop was not told whether this app listens: {why}");
+                failed = Some(why);
+            }
+            Err(_) => {}
+            Ok(()) => failed = None,
         }
     }
 }
@@ -874,6 +882,24 @@ impl Session {
         let mut root = self.connect_token(self.root_token()?)?;
         let session = SessionId::new(run).map_err(|err| err.to_string())?;
         root.park_session(Some((session, parked))).map(|_| ()).map_err(|err| err.to_string())
+    }
+
+    /// #EXP-2818, the VM check: `voice_listening` said once on `space_run`'s
+    /// space grant (`Some`) or on an anonymous connection (`None`): `ok` and
+    /// the generation, or the refusal's code.
+    #[cfg(test)]
+    pub(crate) fn vm_voice_listening(&self, space_run: Option<&str>, listening: bool) -> String {
+        let client = match space_run {
+            Some(space_run) => self.connect_space(space_run, SPACE_TIMING),
+            None => Client::anonymous_at(&self.socket).map_err(|err| self.said(err)),
+        };
+        match client.and_then(|mut client| client.voice_listening(listening).map_err(|err| match err {
+            ede_protocol::Error::Failed(failure) => format!("{:?}", failure.code),
+            err => format!("error: {err}"),
+        })) {
+            Ok(generation) => format!("ok {generation}"),
+            Err(said) => said,
+        }
     }
 
     /// #EXP-2818, the VM check: what the screen-memory read check
