@@ -413,3 +413,91 @@ fn vm_voice_listening_sender() {
     std::fs::write(format!("{out}.tmp"), said).unwrap();
     std::fs::rename(format!("{out}.tmp"), out).unwrap();
 }
+
+/// #EDE-340, the tray's permissions group on the real desktop (the eDE VM,
+/// a root policy naming this binary for computer use; never a person's
+/// live session). Same rig as [`vm_a_space_run_on_both_targets`]
+/// (`E2804_DIR`, `WANT` lines the host answers at the VM's own seat):
+/// Stop on a chat's row holds its root (refused, also after a compositor
+/// restart: the grants service keeps the hold); another chat driving the
+/// pointer onto Allow again plus a person's click without moving releases
+/// nothing; the person's real move in after the wait plus a click releases.
+/// For the driven move the host writes the button's centre (global, logical
+/// pixels) as `x y` into `$E2804_DIR/aim`.
+#[test]
+#[ignore = "the eDE VM only: E2804_DIR, a seated eDE session, a root policy naming this binary"]
+fn vm_tray_rows() {
+    use ede_protocol::{prompt::screen_run::Answer, Capability, InputEvent, Permission, RunId, SessionId};
+    let dir = PathBuf::from(std::env::var("E2804_DIR").expect("E2804_DIR"));
+    let run = Run { dir: dir.clone(), step: Default::default(), failed: Default::default() };
+    let id = |s: &str| SessionId::new(s).unwrap();
+    let turn = |s: &str| RunId::new(format!("{s}-turn")).unwrap();
+    let (a, c) = ("e340a001-stopped-chat", "e340c002-driving-chat");
+    // A fresh root connection that states Agent space only off (as the app
+    // does on each), then registers `s`'s run on it.
+    let confirm = |s: &str| -> Result<(ede_protocol::Client, Answer), String> {
+        let ede = crate::backend::vm_ede()?;
+        let (mut root, _) = ede.vm_root()?;
+        root.set_space_only(false).map_err(|e| e.to_string())?;
+        let answer = root.confirm_screen_run_as(id(s), turn(s), id(s), Permission::ComputerUse).map_err(|e| e.to_string())?;
+        Ok((root, answer))
+    };
+    let stopped = |s: &str| matches!(confirm(s), Ok((_, Answer { allowed: false, reason: Some(ref r) })) if r == ede_protocol::prompt::screen_run::TAKEN_BACK);
+    let said = |s: &str| format!("{:?}", confirm(s).map(|(_, a)| a));
+
+    // R1: a chat's run registers: its row shows.
+    // Its connection stays open: the row goes with the registration.
+    let first = confirm(a);
+    run.want("shot run-row", true);
+    run.result("R1 a chat's Computer use run registers, its row shows (picture)", matches!(first, Ok((_, Answer { allowed: true, .. }))), &format!("{:?}", first.as_ref().map(|(_, a)| a)));
+
+    // R2: the person's Stop on that row (the tray, the person's click).
+    run.want(&format!("stoprow {a}"), true);
+    run.result("R2 Stop on the run row: its next registration is refused, taken back", stopped(a), &said(a));
+    drop(first);
+
+    // R3: a compositor restart: the grants service keeps the hold.
+    run.want("restart", true);
+    let deadline = Instant::now() + Duration::from_secs(90);
+    while crate::backend::vm_ede().and_then(|e| e.vm_root().map(|_| ())).is_err() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    run.want("shot after-restart", true);
+    run.result("R3 after a compositor restart still refused (and still a stopped row, picture)", stopped(a), &said(a));
+
+    // R4: another chat drives the pointer onto Allow again; the person
+    // clicks without moving: nothing is released.
+    let other = confirm(c);
+    let allowed = matches!(other, Ok((_, Answer { allowed: true, .. })));
+    run.want("aim", true);
+    let aim = std::fs::read_to_string(dir.join("aim")).unwrap_or_default();
+    let xy: Vec<f64> = aim.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+    let drove = (|| -> Result<(), String> {
+        let (mut root, _) = other.map_err(|e| e)?;
+        let grant = root.mint_for_run(id(c), Some(turn(c)), vec![Capability::InputPerson], None).map_err(|e| e.to_string())?;
+        let mut hands = crate::backend::vm_ede()?.vm_with(grant.token)?;
+        let [x, y] = xy[..] else { return Err(format!("no aim: {aim:?}")) };
+        hands.hold_input().map_err(|e| e.to_string())?;
+        for k in 0..=10 {
+            let f = f64::from(k) / 10.0;
+            hands.input(InputEvent::PointerMotion { x: x - 120.0 * (1.0 - f), y }).map_err(|e| e.to_string())?;
+            std::thread::sleep(Duration::from_millis(60));
+        }
+        hands.release_input().map_err(|e| e.to_string())?;
+        Ok(())
+    })();
+    std::thread::sleep(Duration::from_secs(1));
+    run.want("shot driven-onto", true);
+    run.want("still-click", true);
+    std::thread::sleep(Duration::from_secs(1));
+    run.result("R4 another chat drove the pointer onto Allow again, the person clicked without moving: the Stop holds", allowed && drove.is_ok() && stopped(a), &format!("other run allowed {allowed}, drove {drove:?}; {}", said(a)));
+
+    // R5: the person's real move in after the wait, and a click.
+    run.want("real-click", true);
+    std::thread::sleep(Duration::from_secs(1));
+    let back = confirm(a);
+    run.want("shot released", true);
+    run.result("R5 the person's real move in after the wait plus a click: released, the chat registers again", matches!(back, Ok((_, Answer { allowed: true, .. }))), &format!("{:?}", back.as_ref().map(|(_, a)| a)));
+    run.line("END");
+    assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a row failed: see the RESULT lines");
+}
