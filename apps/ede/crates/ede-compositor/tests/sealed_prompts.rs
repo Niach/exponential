@@ -1400,7 +1400,15 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     let line = |h: &Harness| h.with(|ede| ede.arm.notice.as_ref().map(|n| n.text.clone()));
     let answer = ask_consent(&r.h);
     settled(&r.h);
+    // The reader on 3ad6ec339a4e: a capture never shows the positive line:
+    // its top band is the same before and after the chord.
+    let top = |h: &Harness| {
+        let f = h.capture_shared(0);
+        f.pixels[..f.width as usize * 80].to_vec()
+    };
+    let before = top(&r.h);
     assert_eq!(ctrl_alt_delete_from(&r.h, None), ArmedKind::Consent.line());
+    assert!(top(&r.h) == before, "a capture shows the armed line");
     tap(&r.h, KEY_ESC);
     assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("Escape never answered"), false);
     wait("the prompt stayed after its answer", || layers(&r.h) == 0);
