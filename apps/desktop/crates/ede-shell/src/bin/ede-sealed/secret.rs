@@ -297,11 +297,16 @@ struct Gate {
     /// measured while it was drawn: too small is decided on the FULL
     /// layout, so the decision cannot flip once the footer is reduced.
     full_room: Option<(f32, f32)>,
+    /// #EDE-322 (3f53d17b's re-measure): the FULL layout has no room for
+    /// one line of the body in this window ([`full_body_room`]), worked
+    /// out from this window's frames on every look, whatever was drawn
+    /// before: a function of the window's size alone.
+    small: bool,
 }
 
 impl Gate {
     fn new(prompt: &ShownPrompt) -> Self {
-        Self { waits: whole_body_first(prompt), last: None, shown: None, unseen: false, reduced: false, full_room: None }
+        Self { waits: whole_body_first(prompt), last: None, shown: None, unseen: false, reduced: false, full_room: None, small: false }
     }
 
     /// The body is now as `look` says (`None` = not laid out, or not all
@@ -328,7 +333,7 @@ impl Gate {
     /// The body was last laid out with no room for one line, or not
     /// wholly inside the window.
     fn too_small(&self) -> bool {
-        self.unseen || self.last.is_some_and(|look| look.too_small())
+        self.unseen || self.small || self.last.is_some_and(|look| look.too_small())
     }
 
     /// An allowing press is held back: every prompt while its body has no
@@ -379,13 +384,41 @@ fn counts(choice: AnswerChoice, gate: &Gate) -> bool {
 /// part of it outside the window, as while it takes a new size), as the
 /// FULL layout has it: `room` = what the reduced footer gave the body
 /// (0 with the full footer drawn), taken back from its frame and view.
-fn body_look(open: &Open, window: (f32, f32), room: f32, cx: &App) -> Option<Look> {
+fn body_look(open: &Open, window: (f32, f32), cx: &App) -> Option<Look> {
     let v = open.view.read(cx);
     let frame = v.frame(v.index_of("body")?)?;
     let (offset, viewport, content) = v.scroll_extent("body")?;
-    let (h, viewport) = ((frame.h - room).max(0.0), (viewport - room).max(0.0));
-    let inside = frame.x >= -0.5 && frame.y >= -0.5 && frame.x + frame.w <= window.0 + 0.5 && frame.y + h <= window.1 + 0.5;
+    let inside = frame.x >= -0.5 && frame.y >= -0.5 && frame.x + frame.w <= window.0 + 0.5 && frame.y + frame.h <= window.1 + 0.5;
     inside.then_some(Look { window, width: frame.w, viewport, content, offset })
+}
+
+/// `secret`'s padding around the card, top and bottom (`$spacing.xl`):
+/// the card is never taller than the window less twice this.
+const WINDOW_PAD: f32 = 24.0;
+/// The card's own padding (`$spacing.xl`) and border under its footer.
+const CARD_BOTTOM: f32 = 25.0;
+/// The scroll cue's room in the footer when it says [`sealed::act_words::UNARMED`]:
+/// one muted line and the footer's gap (checked against the drawn cue).
+const CUE_ROOM: f32 = 30.0;
+
+/// #EDE-322 (3f53d17b's re-measure, 413560c9's rule): the body's room in
+/// the FULL layout of this window, and the body's content, from this
+/// window's frames whatever is drawn: what the card holds besides the
+/// body as drawn (the footer's end counted even past the card), less the
+/// cue drawn now, plus `footer_full`'s `room` when the footer is drawn
+/// reduced, plus the scroll cue a waiting prompt shows in the full layout
+/// when its body does not fit. A card content-sized or capped, reduced or
+/// full: the same answer for the same window.
+fn full_body_room(open: &Open, window: (f32, f32), room: f32, cue: bool, waits: bool, cx: &App) -> Option<(f32, f32)> {
+    let v = open.view.read(cx);
+    let frame = |id: &str| v.index_of(id).and_then(|i| v.frame(i));
+    let (card, body, footer, actions) = (frame("card")?, frame("body")?, frame("footer")?, frame("actions")?);
+    let (_, _, content) = v.scroll_extent("body")?;
+    let cue_now = if cue { frame("unread").filter(|u| u.h > 0.5).map_or(0.0, |u| actions.y - u.y) } else { 0.0 };
+    let besides = footer.y + footer.h + CARD_BOTTOM - card.y - body.h - cue_now + room;
+    let free = window.1 - 2.0 * WINDOW_PAD - besides;
+    let free = if waits && content > free + 0.5 { free - CUE_ROOM } else { free };
+    Some((free.max(0.0), content))
 }
 
 /// The room `footer_full` takes in the drawn footer: from its top to the
@@ -432,7 +465,8 @@ fn look_again(open: &Open, gate: &mut Gate, cx: &mut App) {
             return;
         }
     };
-    let look = body_look(open, window, room, cx);
+    gate.small = full_body_room(open, window, room, !cue.is_empty(), gate.waits, cx).is_some_and(|(free, content)| free < ONE_LINE && content > free + 0.5);
+    let look = body_look(open, window, cx);
     let v = open.view.read(cx);
     gate.unseen = look.is_none() && v.index_of("body").and_then(|i| v.frame(i)).is_some();
     gate.look(look, PUSHED.with(|p| p.replace(false)), Instant::now());
@@ -1809,7 +1843,7 @@ mod tests {
         let mut none = rig(&p, TOO_SMALL_AT, cx);
         // On the full layout (#EDE-322: the reduced footer's room is not
         // the body's).
-        assert!(none.gate.last.is_some_and(|l| l.viewport < ONE_LINE), "the body has room for a line at 350: {:?}", none.gate.last);
+        assert!(none.gate.small, "the body has room for a line at 350: {:?}", none.gate.last);
         none.wheel(100_000.0);
         assert!(none.gate.held());
         assert_eq!(none.click("once"), None, "allowed with no body shown");
@@ -1912,35 +1946,52 @@ mod tests {
         assert_eq!(plain.click("once"), Some(AnswerChoice::Once));
     }
 
-    /// #EDE-322 (413560c9's rule): too small is decided on the FULL layout,
-    /// the arm's two lines counted, so drawing the reduced footer never
-    /// flips it back: across a sweep of heights, up and down, the decision
-    /// settles in one look and stays; it changes once on the way up and
-    /// once on the way down; the footer is reduced exactly while too small.
+    /// #EDE-322 (413560c9's rule, 3f53d17b's re-measure): too small is a
+    /// function of the window's size alone, worked out on the FULL layout
+    /// (the arm's two lines counted) whatever was drawn before: a prompt
+    /// opened fresh at a height, one swept down from 800 and one swept up
+    /// from 280 decide the same at every height, and the footer is drawn
+    /// reduced exactly while too small, steady over more looks. Prints the
+    /// limits (the first height up from 280 that is not too small).
     #[gpui::test]
-    fn the_reduced_footer_never_flips_the_too_small_decision(cx: &mut TestAppContext) {
+    fn too_small_depends_on_the_window_alone(cx: &mut TestAppContext) {
+        let heights: Vec<u32> = (280..=440).step_by(5).collect();
         for (name, p) in [("plain", prompt(session(), Destination::Pipe)), ("reask", reask())] {
-            let mut r = rig(&p, LAPTOP, cx);
-            let heights: Vec<u32> = (300..=440).step_by(2).collect();
-            for (way, sweep) in [("up", heights.clone()), ("down", heights.iter().rev().copied().collect())] {
-                let mut changes = 0;
-                let mut was = None;
+            let mut fresh = Vec::new();
+            for &h in &heights {
+                let r = rig(&p, (1280.0, h as f32), cx);
+                fresh.push(r.gate.too_small());
+            }
+            for (way, sweep) in [("down", heights.iter().rev().copied().collect::<Vec<_>>()), ("up", heights.clone())] {
+                let mut r = rig(&p, if way == "down" { LAPTOP } else { (1280.0, 280.0) }, cx);
                 for h in sweep {
                     r.resize((1280.0, h as f32));
                     let now = (r.gate.too_small(), r.gate.reduced);
                     assert_eq!(now.0, now.1, "{name} {way} at {h}: reduced={} while too small={}", now.1, now.0);
+                    let i = heights.iter().position(|x| *x == h).unwrap();
+                    assert_eq!(now.0, fresh[i], "{name} {way} at {h}: too small={} but {} opened fresh", now.0, fresh[i]);
                     for _ in 0..3 {
                         r.settle();
                         assert_eq!((r.gate.too_small(), r.gate.reduced), now, "{name} {way} at {h}: flipped between full and reduced");
                     }
-                    if was.is_some_and(|was| was != now.0) {
-                        changes += 1;
-                    }
-                    was = Some(now.0);
                 }
-                assert!(changes <= 1, "{name} {way}: too small changed {changes} times");
             }
+            let limit = heights.iter().zip(&fresh).find(|(_, small)| !**small).map(|(h, _)| *h);
+            eprintln!("{name}: too small below {limit:?} (5 px steps)");
+            assert!(fresh.windows(2).all(|w| w[0] || !w[1]), "{name}: too small again above a height that was not: {fresh:?}");
         }
+    }
+
+    /// The constants [`full_body_room`] counts with are the drawn ones: the
+    /// card's padding and border under the footer, and the scroll cue's room.
+    #[gpui::test]
+    fn the_full_layouts_numbers_are_the_drawn_ones(cx: &mut TestAppContext) {
+        let mut r = rig(&act_prompt(&long_text(), true), LAPTOP, cx);
+        assert_eq!(r.gate.cue(), sealed::act_words::UNARMED);
+        let (card, footer, unread, actions) = (r.frame("card"), r.frame("footer"), r.frame("unread"), r.frame("actions"));
+        assert!((card.1 + card.3 - (footer.1 + footer.3) - CARD_BOTTOM).abs() < 0.5, "the card under its footer: {card:?} {footer:?}");
+        assert!((actions.1 - unread.1 - CUE_ROOM).abs() < 0.5, "the scroll cue's room: {unread:?} {actions:?}");
+        assert!((card.3 - (LAPTOP.1 - 2.0 * WINDOW_PAD)).abs() < 0.5, "the card at its cap: {card:?}");
     }
 
     /// The lead's fail-closed check: at 1280x300 header, gaps and footer no
