@@ -427,7 +427,7 @@ pub fn injected(pid: u32) -> Option<String> {
 /// and account (M5).
 pub const DAEMON_ENV: &[&str] = &[
     // systemd's own for a service.
-    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "INVOCATION_ID", "JOURNAL_STREAM", "MANAGERPID", "SYSTEMD_EXEC_PID", "MEMORY_PRESSURE_WATCH", "MEMORY_PRESSURE_WRITE",
+    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "INVOCATION_ID", "JOURNAL_STREAM", "MANAGERPID", "MANAGERPIDFDID", "SYSTEMD_EXEC_PID", "MEMORY_PRESSURE_WATCH", "MEMORY_PRESSURE_WRITE",
     "XDG_RUNTIME_DIR", "XDG_DATA_DIRS", "XDG_CONFIG_DIRS", "DBUS_SESSION_BUS_ADDRESS", "LANG", "LANGUAGE",
     // The login's session values (eDE's session exports, a display manager's).
     "WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "XDG_SESSION_TYPE", "XDG_SESSION_CLASS", "XDG_SESSION_ID", "XDG_SEAT", "XDG_VTNR",
@@ -439,11 +439,17 @@ pub const DAEMON_ENV: &[&str] = &[
 ];
 
 /// The first name in `environ` (a `/proc/<pid>/environ`) that is neither
-/// in [`DAEMON_ENV`], a locale's `LC_*`, nor in `extra` (a test's own).
+/// in [`DAEMON_ENV`], a locale's `LC_*`, nor in `extra` (a test's own),
+/// nor one the unit's judge lets through ([`crate::user_manager::allowed`]:
+/// the session's names an eDE login puts in the user manager, such as
+/// `EDE_ICON_THEME` and the cursor and toolkit hints, the toolkit ones only
+/// for a daemon that links no toolkit, which the judge checks). The VM: a
+/// real eDE login refused every daemon for `EDE_ICON_THEME` and systemd's
+/// `MANAGERPIDFDID` with this list alone.
 pub fn environ_outside(environ: &[u8], extra: &[String]) -> Option<String> {
     let mut names: Vec<String> = environ.split(|b| *b == 0).filter(|v| !v.is_empty()).map(|v| String::from_utf8_lossy(v.split(|b| *b == b'=').next().unwrap_or(v)).into_owned()).collect();
     names.sort();
-    names.into_iter().find(|name| !(DAEMON_ENV.contains(&name.as_str()) || name.starts_with("LC_") || extra.iter().any(|e| e == name)))
+    names.into_iter().find(|name| !(DAEMON_ENV.contains(&name.as_str()) || crate::user_manager::allowed(name) || name.starts_with("LC_") || extra.iter().any(|e| e == name)))
 }
 
 /// Process `pid` started with no name outside [`DAEMON_ENV`] (and `extra`).
@@ -787,11 +793,14 @@ mod tests {
     fn the_daemons_environment_is_its_list_alone() {
         let env = |vars: &[&str]| vars.iter().flat_map(|v| v.bytes().chain([0])).collect::<Vec<u8>>();
         assert_eq!(environ_outside(&env(&["PATH=/usr/bin", "HOME=/home/p", "LC_ALL=C", "EXP_ACCOUNT=a", "WAYLAND_DISPLAY=wayland-1"]), &[]), None);
-        for bad in ["SSL_CERT_FILE=/x", "SSL_CERT_DIR=/x", "HTTPS_PROXY=x", "https_proxy=x", "ALL_PROXY=x", "http_proxy=x", "NO_PROXY=x", "EXP_TOKEN=x", "RUST_LOG=x", "GTK_MODULES=x"] {
+        for bad in ["SSL_CERT_FILE=/x", "SSL_CERT_DIR=/x", "HTTPS_PROXY=x", "https_proxy=x", "ALL_PROXY=x", "http_proxy=x", "NO_PROXY=x", "EXP_TOKEN=x", "RUST_LOG=x", "LD_PRELOAD=x", "GCONV_PATH=x", "LOCPATH=x", "EXP_DATA_DIR=x"] {
             let name = bad.split('=').next().unwrap();
             assert_eq!(environ_outside(&env(&["PATH=/usr/bin", bad]), &[]).as_deref(), Some(name), "{bad}");
         }
         assert_eq!(environ_outside(&env(&["E327_X=1"]), &["E327_X".into()]), None, "a test's own");
+        // The VM's eDE login: the user manager's environment as a daemon gets it.
+        let vm = ["HOME=/h", "LANG=C", "LOGNAME=p", "PATH=/usr/bin", "SHELL=/bin/sh", "USER=p", "XDG_RUNTIME_DIR=/run/user/1000", "XCURSOR_THEME=Adwaita", "XCURSOR_SIZE=24", "EDE_ICON_THEME=Yaru", "QT_QPA_PLATFORMTHEME=gtk3", "GTK_MODULES=x", "QT_ACCESSIBILITY=1", "XDG_DATA_DIRS=/usr/share", "DBUS_SESSION_BUS_ADDRESS=x", "DISPLAY=:0", "EDE_HELPERS_SPAWNED=1", "GNOME_DESKTOP_SESSION_ID=x", "GPG_AGENT_INFO=x", "SSH_AUTH_SOCK=x", "WAYLAND_DISPLAY=wayland-1", "XAUTHORITY=x", "XDG_CURRENT_DESKTOP=EDE", "XDG_SESSION_DESKTOP=ede", "XDG_SESSION_TYPE=wayland", "MANAGERPID=1", "MANAGERPIDFDID=2", "INVOCATION_ID=x", "SYSTEMD_EXEC_PID=3", "MEMORY_PRESSURE_WATCH=x", "MEMORY_PRESSURE_WRITE=x"];
+        assert_eq!(environ_outside(&env(&vm), &[]), None, "a real eDE login's daemon");
     }
 
     /// #EDE-327 (review V5): this process (PIE, full RELRO, glibc) passes,
