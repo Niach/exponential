@@ -1766,7 +1766,10 @@ impl Ede {
         let verdict = self.ipc.consent.verdict(peer, &self.installed, &own, &policy, hash.as_ref());
         let (pid, start) = peer.map_or((0, 0), |p| (p.pid, p.start));
         match verdict {
-            Verdict::Grant(principal) => Ok(Some(principal)),
+            Verdict::Grant(principal) => {
+                self.ipc.consent.granted(pid, start, principal);
+                Ok(Some(principal))
+            }
             Verdict::Refuse(why) => {
                 tracing::warn!(pid, "the root token was refused: {why}");
                 // #EDE-327 (condition 2): a program that claims to be

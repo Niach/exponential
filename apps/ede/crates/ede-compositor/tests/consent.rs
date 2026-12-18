@@ -1747,3 +1747,20 @@ fn holds_is_still_the_placeholder() {
         assert!(!gate.holds(std::process::id(), 0, permission), "nothing examined holds nothing");
     }
 }
+
+/// #EDE-327 (36907e9e's VM rows): with root's developer builds on, an
+/// unsigned build the person allowed holds computer use, through the
+/// placeholder too; never the reads, never another process.
+#[test]
+fn an_allowed_developer_build_holds_computer_use() {
+    use ede_compositor::consent::{Asking, Gate, Key, Permission, Principal};
+    let mut gate = Gate::default();
+    let me = (std::process::id(), 7);
+    let asking = Asking { key: Key::Process(me.0, me.1), title: String::new(), body: String::new(), grants: Principal::ComputerUse, file: None, hash: None, unsigned: true };
+    gate.answered(&asking, false, &[me], &[]);
+    assert!(!gate.holds(me.0, me.1, Permission::ComputerUse), "a no holds nothing");
+    gate.answered(&asking, true, &[me], &[]);
+    assert!(gate.holds(me.0, me.1, Permission::ComputerUse));
+    assert!(!gate.holds(me.0, me.1, Permission::ScreenMemoryRead) && !gate.holds(me.0, me.1, Permission::VoiceScreenRead));
+    assert!(!gate.holds(me.0, me.1 + 1, Permission::ComputerUse), "not another process");
+}

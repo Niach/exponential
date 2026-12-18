@@ -731,6 +731,9 @@ pub struct Gate {
     pub policy_path: Option<PathBuf>,
     /// Allows given this login, and what each gave.
     allowed: HashMap<Key, Principal>,
+    /// #EDE-327 (placeholder, [`Gate::holds`]): processes granted computer
+    /// use this login (the person's Allow, root's policy).
+    granted_use: HashSet<(u32, u64)>,
     /// Processes the person refused: refused for their life.
     refused: HashSet<(u32, u64)>,
     /// A binary refused lately is not asked again before this: by its
@@ -917,8 +920,10 @@ impl Gate {
     /// connection says or which principal it holds). Never asks.
     ///
     /// PLACEHOLDER ([`STORE_CLIENT`] false): computer use for the signed
-    /// app and the signed CLI daemon the person has not withdrawn, the
-    /// reads for none. That is a yes the person never gave (nothing is
+    /// app and the signed CLI daemon the person has not withdrawn, and for
+    /// a process the gate granted it this login (an unsigned build the
+    /// person allowed with root's `developer_builds` on, a program root's
+    /// policy names); the reads for none. That is a yes the person never gave (nothing is
     /// pre-granted; M6: the app holds no grant on eDE), so it exists only
     /// on branches held with B, and nothing that can land before B calls
     /// it. B replaces it with the grants store's answer.
@@ -927,9 +932,17 @@ impl Gate {
             Permission::ComputerUse => match self.examined.get(&(pid, start)) {
                 Some(Examined::SignedApp) => true,
                 Some(Examined::SignedDaemon(_)) => !self.cli_withdrawn,
-                _ => false,
+                Some(Examined::Clean { unit: Some(unit) }) if self.cli_withdrawn && unit == crate::signed::CLI_UNIT => false,
+                _ => self.granted_use.contains(&(pid, start)),
             },
             Permission::ScreenMemoryRead | Permission::VoiceScreenRead => false,
+        }
+    }
+
+    /// The gate granted process `(pid, start)` `principal` ([`Gate::holds`]).
+    pub fn granted(&mut self, pid: u32, start: u64, principal: Principal) {
+        if principal == Principal::ComputerUse && pid != 0 {
+            self.granted_use.insert((pid, start));
         }
     }
 
@@ -1144,6 +1157,9 @@ impl Gate {
         }
         if allowed {
             self.allowed.insert(asking.key.clone(), asking.grants);
+            for &(pid, start) in askers {
+                self.granted(pid, start, asking.grants);
+            }
             return;
         }
         self.refused.extend(askers.iter().copied());
