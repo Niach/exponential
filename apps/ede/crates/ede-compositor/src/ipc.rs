@@ -2294,7 +2294,9 @@ impl Ede {
         }
     }
 
-    fn grants_answered(&mut self, request: ede_grants::wire::Request, answer: Result<ede_grants::wire::Reply, String>) {
+    /// The grants service answered `request` (tests: a service's answer
+    /// without the service).
+    pub fn grants_answered(&mut self, request: ede_grants::wire::Request, answer: Result<ede_grants::wire::Reply, String>) {
         use ede_grants::wire::Request;
         let read_failed = |state: &mut Self, what: &str, why: &str| {
             // The reader's 2: nothing counts as read until both reads came;
@@ -2317,10 +2319,15 @@ impl Ede {
             (Request::Entries {}, Err(why)) => read_failed(self, "entries", &why),
             (Request::Holds {}, Ok(reply)) => {
                 self.ipc.consent.grants.holds(reply.holds.unwrap_or_default());
+                // #EDE-340 (the VM rows): the stopped chats are the
+                // service's holds, read after a restart or a login, often
+                // after the shell first asked: it hears they changed.
+                self.screen_runs_changed();
             }
             (Request::Holds {}, Err(why)) => read_failed(self, "holds", &why),
             (request, Ok(_)) => {
                 self.ipc.consent.grants.kept(&request);
+                self.screen_runs_changed();
                 match &request {
                     Request::Withdraw { app, permission } => self.grants_off_answered(app, *permission, false, Ok(())),
                     Request::Grant { app, permission, .. } => self.grants_off_answered(app, *permission, true, Ok(())),

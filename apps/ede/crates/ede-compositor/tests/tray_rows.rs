@@ -338,3 +338,26 @@ fn a_reopened_popup_shows_its_buttons_anew() {
     real_click(&h);
     assert_eq!(held(&h, "chat"), [false; 3], "half a second later, the person's own motion in and click");
 }
+
+/// #EDE-340 (the VM rows): after a compositor restart the stopped chats
+/// come back from the grants service's `holds` answer, which arrives after
+/// the shell first asked: the shell hears they changed and the stopped row
+/// is there again (seen in the VM: refused, but no row until this).
+#[test]
+fn the_services_holds_after_a_restart_bring_the_stopped_rows_back() {
+    use ede_grants::{holds::{Hold, Scope}, wire::{Reply, Request}, Root};
+    let h = harness();
+    let mut tray = shell(&h);
+    tray.subscribe().unwrap();
+    assert!(tray.screen_rows().unwrap().stopped.is_empty());
+    let reply = Reply { ok: true, error: None, holds: Some(vec![Hold { scope: Scope::Root(Root::new("e340a001-restarted").unwrap()), permission: ede_grants::Permission::ComputerUse, at: 1 }]), entries: None };
+    h.with(move |ede| ede.grants_answered(Request::Holds {}, Ok(reply)));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        assert!(Instant::now() < deadline, "the shell never heard");
+        if tray.next_event().is_ok_and(|e| e.kind == ede_protocol::events::SCREEN_RUNS) {
+            break;
+        }
+    }
+    assert_eq!(tray.screen_rows().unwrap().stopped, [s("e340a001-restarted")]);
+}
