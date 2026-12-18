@@ -1114,15 +1114,15 @@ impl Gate {
         if let Examined::Injected(why) = examined {
             body.push_str(&format!(" Another program's code may run inside it: {why}."));
         }
-        // #EDE-327: why the CLI's daemon is asked again, in one sentence
-        // (`packages/ede/fixtures/screen-consent.json`).
-        if let Some(reason) = self.reasons.get(&(peer.pid, peer.start)) {
-            body.push(' ');
-            body.push_str(reason.sentence());
-        }
         let unsigned = !matches!(examined, Examined::SignedDaemon(_) | Examined::SignedApp);
         if unsigned {
             body.push_str(" It is not signed by Exponential: the path is the program's own claim.");
+        }
+        // #EDE-327: why the CLI's daemon is asked again, in one sentence,
+        // last (`packages/ede/fixtures/screen-consent.json`).
+        if let Some(reason) = self.reasons.get(&(peer.pid, peer.start)) {
+            body.push(' ');
+            body.push_str(reason.sentence());
         }
         Verdict::Ask(Asking { key, title: "Allow Exponential to use your screen?".into(), body, grants: Principal::ComputerUse, file, hash: Some(*hash), unsigned })
     }
