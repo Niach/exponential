@@ -418,11 +418,10 @@ mod tests {
     fn a_sealed_prompt_is_a_kind_only() {
         // No `{ .. }` / `( .. )`: a variant that gains a field no longer
         // compiles here, and its Debug would reach the compositor's logs.
-        for prompt in [SealedPrompt::Consent, SealedPrompt::Share, SealedPrompt::ScreenRun] {
+        for prompt in [SealedPrompt::Consent, SealedPrompt::Share] {
             let name = match prompt {
                 SealedPrompt::Consent => "Consent",
                 SealedPrompt::Share => "Share",
-                SealedPrompt::ScreenRun => "ScreenRun",
             };
             assert_eq!(format!("{prompt:?}"), name, "Debug is the kind alone");
         }
