@@ -619,3 +619,59 @@ fn a_let_go_drops_a_lock_without_honouring_its_hint() {
         assert_eq!(pointer_at(&h), before, "a let-go ({keys:?}) moved the cursor to the lock's hint");
     }
 }
+
+/// #EDE-340 (#EDE-341's review): an unlock's hint onto the tray's "Allow
+/// again" moves nothing (#EDE-316: only onto the app's own surface with
+/// nothing drawn above it; any warp is no motion of the person's either),
+/// so the click leaves the chat stopped; the person's own motion into the
+/// button afterwards does count.
+#[test]
+fn an_unlock_hint_onto_allow_again_arms_nothing() {
+    use common::real_seat::{real_click, real_move};
+    use ede_protocol::{AllowAgainPlace, HoldReason, Permission, SessionId, SPACE_TRAY_NAMESPACE};
+    let h = harness();
+    let s = |id: &str| SessionId::new(id).unwrap();
+    let mut cu = h.ipc();
+    h.with(|ede| ede.newest_conn_as_computer_use());
+    cu.set_space_only(false).unwrap();
+    let pid = std::process::id();
+    h.with(move |ede| ede.shell_stand_in = Some(pid));
+    let mut tray = h.ipc();
+    h.with(|ede| ede.shell_stand_in = None);
+    assert_eq!(cu.screen_run_holds(&s("child"), &s("chat"), Permission::VoiceScreenRead).unwrap().reason, HoldReason::Allowed);
+    tray.take_back_screen(s("chat")).unwrap();
+    let root = ede_grants::Root::new("chat").unwrap();
+    let held = move |h: &Harness| {
+        let root = root.clone();
+        h.with(move |ede| ede.ipc.consent.grants.held(&root, Permission::ComputerUse))
+    };
+    assert!(held(&h));
+
+    let mut g = game(&h, false);
+    let l = g.e.lock(&g.t.surface, &g.pointer);
+    g.e.wait("locked", |s| s.events == ["locked"]);
+    let (ox, oy) = game_origin(&h);
+    // The tray popup over the top of the game, not under the locked cursor
+    // (its button at the game's 100..240 x 100..132).
+    let mut desk = Session::connect(h.connect());
+    h.with(move |ede| ede.shell_stand_in = Some(pid));
+    let bar = desk.layer("exponential-shell:taskbar", Anchor::Bottom | Anchor::Left | Anchor::Right, (1280, 48), 0);
+    desk.draw_layer(&bar, RED);
+    let _popup = desk.named_layer_popup(&bar, (ox as i32, oy as i32 - 752), (400, 140), false, BLUE, Some(SPACE_TRAY_NAMESPACE));
+    h.with(|ede| ede.shell_stand_in = None);
+    wait_for(&mut desk, |_| h.capture(0).at(ox as i32 + 50, oy as i32 + 50) == BLUE);
+    tray.place_allow_again(vec![AllowAgainPlace { session: s("chat"), x: 100, y: 100, width: 140, height: 32 }]).unwrap();
+    std::thread::sleep(ede_compositor::allow_again::STEADY + Duration::from_millis(100));
+
+    l.set_cursor_position_hint(170.0, 116.0);
+    g.t.surface.commit();
+    l.destroy();
+    g.e.roundtrip();
+    assert_ne!(pointer_at(&h), (ox + 170.0, oy + 116.0), "the hint put the cursor on the button");
+    real_click(&h);
+    assert!(held(&h), "an unlock armed the button");
+    real_move(&h, ox + 170.0, oy + 216.0);
+    real_move(&h, ox + 170.0, oy + 116.0);
+    real_click(&h);
+    assert!(!held(&h), "the person's own motion into it and their click");
+}

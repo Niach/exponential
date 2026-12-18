@@ -1934,7 +1934,11 @@ popup re-arms the wait. The shell sends a place only where it is drawn
 whole inside its own row. What stays: the compositor knows only the chat's
 root id, so a COMPROMISED shell could draw one chat's button beside another
 chat's title; an agent merely driving the shell cannot move a button under
-the person's pointer or click it for them. The ops and the event are the shell's alone, by connection (the shell the compositor
+the person's pointer or click it for them. Only the person's own MOUSE (or touchpad) arms and presses it: touch and
+tablet input do not reach it (the compositor's input handles neither yet),
+so a person with only a touch screen clears a Stop by logging out (real
+touch under the same rules is on #EDE-340's list). A VT switch away or
+back makes every button stand anew; eDE does not blank outputs (no DPMS). The ops and the event are the shell's alone, by connection (the shell the compositor
 started): the app, any other holder of the root grant, a run, a space grant
 and an anonymous connection are refused. The rows need a new shell and a
 new compositor, which ship in one package: an older shell never asks, an

@@ -292,8 +292,13 @@ fn a_stopped_session_makes_no_space_until_it_is_allowed_again() {
     assert_eq!(root.park_session(Some((run.clone(), true))).unwrap(), vec![run.clone()]);
     assert_eq!(root.park_session(None).unwrap(), vec![run.clone()]);
 
-    // Allow computer use again: a new space, driven as before.
+    // #EDE-340: the Stop also held the chat (the grants service's hold), and
+    // no op lets that go: unparked, it still makes no space.
     assert_eq!(root.park_session(Some((run.clone(), false))).unwrap(), Vec::<SessionId>::new());
+    assert!(message(agent.create_space(640, 480)).starts_with("stopped by user"), "an op allowed a stopped chat again");
+    // Allow again (the tray's own element, the person's real click): a new
+    // space, driven as before.
+    h.with(|ede| ede.screen_allow_again("run-1"));
     let again = agent.create_space(640, 480).unwrap();
     assert_ne!(again.id, space.id, "a new space");
     agent.input(InputEvent::Key { key: KEY_A, pressed: false }).unwrap();

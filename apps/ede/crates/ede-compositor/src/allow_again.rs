@@ -62,6 +62,10 @@ pub struct Read {
 /// A button counts only after its place and root stood unchanged and
 /// visible this long (the sealed prompts' arming rule) ...
 pub const STEADY: std::time::Duration = std::time::Duration::from_millis(500);
+/// ... and only after the person's own device carried the pointer this
+/// far (logical px) since anything else last moved it or the button
+/// stood anew (a hand resting on the mouse is no aim) ...
+pub const TRAVEL: f64 = 32.0;
 /// ... and only at most this big (logical px).
 pub const MAX_WIDTH: i32 = 320;
 pub const MAX_HEIGHT: i32 = 48;
@@ -90,6 +94,9 @@ pub struct AllowAgain {
     /// The button the person's REAL motion entered after it stood steady,
     /// and no other motion moved the pointer since.
     pub armed: Option<SessionId>,
+    /// How far the person's own device carried the pointer since anything
+    /// else moved it or the places stood anew ([`TRAVEL`]).
+    pub travel: f64,
     /// The press under way on an armed button: (root, button, still good).
     pub pressed: Option<(SessionId, u32, bool)>,
     pub cache: RefCell<Vec<TextureCache>>,
@@ -181,6 +188,21 @@ impl Ede {
         self.screen_runs_changed();
     }
 
+    /// #EDE-340: the screen could not be seen (a VT switch away or back,
+    /// a suspend): every button stands anew and nothing stays armed.
+    pub fn allow_again_unseen(&mut self) {
+        let aa = &mut self.screen_run.allow_again;
+        let now = Instant::now();
+        for p in &mut aa.places {
+            p.since = now;
+        }
+        aa.armed = None;
+        aa.travel = 0.0;
+        if let Some(p) = aa.pressed.as_mut() {
+            p.2 = false;
+        }
+    }
+
     /// The stopped chats' roots (this login's holds, any permission).
     pub(crate) fn screen_stopped(&self) -> Vec<SessionId> {
         self.ipc.consent.grants.held_roots().into_iter().filter_map(|r| SessionId::new(r.as_str()).ok()).collect()
@@ -212,7 +234,10 @@ impl Ede {
     /// [`STEADY`] later, after the person's real motion entered it.
     pub(crate) fn place_allow_again(&mut self, places: Vec<AllowAgainPlace>) {
         let stopped = self.screen_stopped();
-        let popup = tray_popup(self).map(|(_, _, r)| r);
+        let found = tray_popup(self);
+        let popup = found.as_ref().map(|(_, _, r)| *r);
+        // The popup as the shell measured it: a later move or resize re-arms.
+        let at = found.map(|(_, origin, r)| Rectangle::new(origin, r.size));
         let now = Instant::now();
         let mut kept: Vec<Place> = Vec::new();
         for p in places {
@@ -225,6 +250,9 @@ impl Ede {
             kept.push(Place { root: p.session, rect, since });
         }
         let aa = &mut self.screen_run.allow_again;
+        if aa.popup.is_none() {
+            aa.popup = at;
+        }
         if aa.armed.as_ref().is_some_and(|r| !kept.iter().any(|k| &k.root == r && k.since < now)) {
             aa.armed = None;
         }
@@ -266,6 +294,7 @@ impl Ede {
                 p.since = now;
             }
             aa.armed = None;
+            aa.travel = 0.0;
             return;
         }
         let visible: Vec<SessionId> = shown.map(|(_, l)| l.into_iter().map(|p| p.root).collect()).unwrap_or_default();
@@ -291,12 +320,15 @@ impl Ede {
         let aa = &mut self.screen_run.allow_again;
         if !real {
             aa.armed = None;
+            aa.travel = 0.0;
             if let Some(p) = aa.pressed.as_mut() {
                 p.2 = false;
             }
             return;
         }
-        let entered = steady.iter().find(|(_, r)| r.to_f64().contains(at) && !r.to_f64().contains(from)).map(|(s, _)| s.clone());
+        aa.travel += ((at.x - from.x).powi(2) + (at.y - from.y).powi(2)).sqrt();
+        let far = aa.travel >= TRAVEL;
+        let entered = steady.iter().find(|(_, r)| far && r.to_f64().contains(at) && !r.to_f64().contains(from)).map(|(s, _)| s.clone());
         let still = aa.armed.as_ref().is_some_and(|armed| steady.iter().any(|(s, r)| s == armed && r.to_f64().contains(at)));
         if entered.is_some() {
             aa.armed = entered;

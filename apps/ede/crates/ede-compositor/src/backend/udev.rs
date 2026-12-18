@@ -298,6 +298,7 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
     event_loop.handle().insert_source(notifier, move |event, _, state| match event {
         SessionEvent::PauseSession => {
             tracing::info!("session paused");
+            state.allow_again_unseen();
             libinput.suspend();
             for device in u.borrow_mut().devices.values_mut() {
                 device.manager.pause();
@@ -305,6 +306,7 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
         }
         SessionEvent::ActivateSession => {
             tracing::info!("session resumed");
+            state.allow_again_unseen();
             if let Err(e) = libinput.resume() {
                 tracing::error!("libinput resume failed: {e:?}");
             }

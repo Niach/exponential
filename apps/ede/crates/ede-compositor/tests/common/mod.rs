@@ -6,6 +6,7 @@
 pub mod a11y;
 pub mod ops;
 pub mod prompt;
+pub mod real_seat;
 pub mod space;
 pub mod user_manager;
 

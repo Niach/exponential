@@ -236,8 +236,11 @@ impl Ede {
             self.desk.cursor_status = CursorImageStatus::default_named();
         }
         self.spaces.person.routed = true;
+        let from = pointer.current_location();
         pointer.motion(self, None, &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time: smithay::backend::input::InputTime::from_millis(time) });
         pointer.frame(self);
+        // #EDE-340: this moves the person's pointer too (real or not).
+        self.allow_again_motion(from);
         if let Some(at) = at {
             self.pointer_motion_on(desk, at, time);
         }

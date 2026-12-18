@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 use common::Session;
 use ede_compositor::{backend::headless::Harness, Config};
 use ede_protocol::{AllowAgainPlace, Client, HoldReason, Permission, SessionId, SPACE_TRAY_NAMESPACE};
-use smithay::backend::input::{self as input, ButtonState, Device, DeviceCapability, InputBackend, InputEvent, InputTime, PointerButtonEvent, PointerMotionEvent, UnusedEvent};
+use common::real_seat::{real_click, real_move, Button, Fake};
+use smithay::backend::input::{ButtonState, InputEvent};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::Anchor;
 
 const RED: u32 = 0xffff_0000;
@@ -118,124 +119,6 @@ fn only_the_shell_lists_the_rows_or_places_the_button() {
     }
 }
 
-/// A backend that only presses buttons: what libinput's pointer button says.
-#[derive(Debug)]
-struct Fake;
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct FakeDevice;
-
-impl Device for FakeDevice {
-    fn id(&self) -> String {
-        "fake".into()
-    }
-    fn name(&self) -> String {
-        "fake mouse".into()
-    }
-    fn has_capability(&self, capability: DeviceCapability) -> bool {
-        capability == DeviceCapability::Pointer
-    }
-    fn usb_id(&self) -> Option<(u32, u32)> {
-        None
-    }
-    fn syspath(&self) -> Option<std::path::PathBuf> {
-        None
-    }
-}
-
-#[derive(Debug)]
-struct Button(ButtonState);
-
-impl input::Event<Fake> for Button {
-    fn time(&self) -> InputTime {
-        InputTime::from_millis(0)
-    }
-    fn device(&self) -> FakeDevice {
-        FakeDevice
-    }
-}
-
-impl PointerButtonEvent<Fake> for Button {
-    fn button_code(&self) -> u32 {
-        BTN_LEFT
-    }
-    fn state(&self) -> ButtonState {
-        self.0
-    }
-}
-
-impl InputBackend for Fake {
-    type Device = FakeDevice;
-    type KeyboardKeyEvent = UnusedEvent;
-    type PointerAxisEvent = UnusedEvent;
-    type PointerButtonEvent = Button;
-    type PointerMotionEvent = Motion;
-    type PointerMotionAbsoluteEvent = UnusedEvent;
-    type GestureSwipeBeginEvent = UnusedEvent;
-    type GestureSwipeUpdateEvent = UnusedEvent;
-    type GestureSwipeEndEvent = UnusedEvent;
-    type GesturePinchBeginEvent = UnusedEvent;
-    type GesturePinchUpdateEvent = UnusedEvent;
-    type GesturePinchEndEvent = UnusedEvent;
-    type GestureHoldBeginEvent = UnusedEvent;
-    type GestureHoldEndEvent = UnusedEvent;
-    type TouchDownEvent = UnusedEvent;
-    type TouchUpEvent = UnusedEvent;
-    type TouchMotionEvent = UnusedEvent;
-    type TouchCancelEvent = UnusedEvent;
-    type TouchFrameEvent = UnusedEvent;
-    type TabletToolAxisEvent = UnusedEvent;
-    type TabletToolProximityEvent = UnusedEvent;
-    type TabletToolTipEvent = UnusedEvent;
-    type TabletToolButtonEvent = UnusedEvent;
-    type SwitchToggleEvent = UnusedEvent;
-    type SpecialEvent = ();
-}
-
-#[derive(Debug)]
-struct Motion(f64, f64);
-
-impl input::Event<Fake> for Motion {
-    fn time(&self) -> InputTime {
-        InputTime::from_millis(0)
-    }
-    fn device(&self) -> FakeDevice {
-        FakeDevice
-    }
-}
-
-impl PointerMotionEvent<Fake> for Motion {
-    fn delta_x(&self) -> f64 {
-        self.0
-    }
-    fn delta_y(&self) -> f64 {
-        self.1
-    }
-    fn delta_x_unaccel(&self) -> f64 {
-        self.0
-    }
-    fn delta_y_unaccel(&self) -> f64 {
-        self.1
-    }
-}
-
-/// A click of the person's real mouse at the pointer.
-fn real_click(h: &Harness) {
-    h.with(|ede| {
-        for state in [ButtonState::Pressed, ButtonState::Released] {
-            ede.process_input_event(InputEvent::<Fake>::PointerButton { event: Button(state) });
-        }
-    });
-}
-
-/// The person's real mouse moves the pointer to (x, y).
-fn real_move(h: &Harness, x: f64, y: f64) {
-    h.with(move |ede| {
-        let at = ede.desk.seat.get_pointer().unwrap().current_location();
-        ede.process_input_event(InputEvent::<Fake>::PointerMotion { event: Motion(x - at.x, y - at.y) });
-    });
-}
-
 /// Something else moves the person's pointer (an agent driving the desk,
 /// the `input` op's person path).
 fn point_at(h: &Harness, x: f64, y: f64) {
@@ -328,6 +211,13 @@ fn allow_again_takes_the_persons_real_click_only() {
     assert_eq!(held(&h, "chat"), [true; 3], "only the person's real seat allows again");
     assert_eq!(read(&mut cu, "child", "chat"), HoldReason::TakenBack);
 
+    // Driven to 1 px outside it, then a hand resting on the mouse (2 px
+    // in): no aim, not armed.
+    point_at(&h, bx, 251.0);
+    real_move(&h, bx, 253.0);
+    real_click(&h);
+    assert_eq!(held(&h, "chat"), [true; 3], "a 2 px real nudge after a driven move");
+
     // Locked: the real click is not taken.
     let mut locker = Session::connect(h.connect());
     let lock = locker.lock();
@@ -352,4 +242,52 @@ fn allow_again_takes_the_persons_real_click_only() {
     assert!(tray.screen_rows().unwrap().stopped.is_empty());
     assert_eq!(read(&mut cu, "child", "chat"), HoldReason::Allowed, "the chat may read again");
     wait("the button goes", || h.capture(0).at(bx as i32 - 60, by as i32) == GREEN);
+}
+
+/// #EDE-341's review: a motion of the person's pointer routed over a
+/// taken-over space's view (the `input` op's person path here) is no real
+/// motion either: it spoils the press under way, and the person's motion
+/// back onto the button does not make it count.
+#[test]
+fn a_motion_routed_over_a_taken_over_view_spoils_the_press() {
+    let (h, _dir) = common::space::start_with_spaces(&[(1280, 800)]);
+    let (mut cu, mut tray) = (app(&h), shell(&h));
+    assert_eq!(read(&mut cu, "child", "chat"), HoldReason::Allowed);
+    tray.take_back_screen(s("chat")).unwrap();
+
+    // A space the person took over through the shell's view (x 880..1280,
+    // y 500..800, its picture in the top 200), and the tray popup (x 40..520,
+    // y 60..460) of a bar at the top.
+    let grant = h.ipc().mint(s("run-1"), vec![ede_protocol::Capability::Space], None).unwrap();
+    let mut agent = h.ipc_with(grant.token).unwrap();
+    let space = agent.create_space(640, 480).unwrap();
+    let mut desk = Session::connect(h.connect());
+    let pid = std::process::id();
+    h.with(move |ede| ede.shell_stand_in = Some(pid));
+    let view = desk.layer(ede_protocol::SPACE_VIEW_NAMESPACE, Anchor::Bottom | Anchor::Right, (400, 300), 0);
+    desk.draw_layer(&view, RED);
+    let bar = desk.layer("exponential-shell:taskbar", Anchor::Top | Anchor::Left | Anchor::Right, (1280, 48), 0);
+    desk.draw_layer(&bar, RED);
+    let _popup = desk.named_layer_popup(&bar, (40, 60), (480, 400), false, GREEN, Some(SPACE_TRAY_NAMESPACE));
+    h.with(|ede| ede.shell_stand_in = None);
+    wait("the popup shows", || h.capture(0).at(280, 300) == GREEN);
+    let rect = ede_protocol::SpaceViewRect { namespace: ede_protocol::SPACE_VIEW_NAMESPACE.into(), x: 0, y: 0, width: 400, height: 200 };
+    h.ipc().control_space(space.id.clone(), ede_protocol::SpaceControl::Person, Some(rect)).unwrap();
+
+    tray.place_allow_again(vec![AllowAgainPlace { session: s("chat"), x: 300, y: 100, width: 140, height: 32 }]).unwrap();
+    let (bx, by) = (40.0 + 300.0 + 70.0, 60.0 + 100.0 + 16.0);
+    wait("the button is drawn", || h.capture(0).at(bx as i32 - 60, by as i32) != GREEN);
+    steady();
+    real_move(&h, 200.0, 300.0);
+    real_move(&h, bx, by);
+    h.with(move |ede| {
+        ede.process_input_event(InputEvent::<Fake>::PointerButton { event: Button(ButtonState::Pressed) });
+        // Over the taken-over view's picture: routed to the space.
+        ede.person_pointer_motion_to((1080.0, 600.0).into(), 0);
+    });
+    let space_at = h.with(|ede| ede.spaces.iter().next().map(|s| s.desk.seat.get_pointer().unwrap().current_location()).unwrap());
+    assert_eq!((space_at.x.round(), space_at.y.round()), (320.0, 240.0), "the motion went over the view, to the space");
+    real_move(&h, bx, by);
+    h.with(|ede| ede.process_input_event(InputEvent::<Fake>::PointerButton { event: Button(ButtonState::Released) }));
+    assert_eq!(held(&h, "chat"), [true; 3], "a routed motion during the press");
 }
