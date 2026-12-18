@@ -79,8 +79,12 @@ mod tests {
     use std::os::fd::AsFd;
 
     fn service(dir: &Dir, peer: Option<Peer>) -> Service {
-        std::fs::create_dir_all(dir.path().join("store")).unwrap();
-        std::fs::create_dir_all(dir.path().join("holds")).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        // 0755 whatever the runner's umask (mint's 002 made them group-writable).
+        for sub in ["store", "holds"] {
+            std::fs::create_dir_all(dir.path().join(sub)).unwrap();
+            std::fs::set_permissions(dir.path().join(sub), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
         Service { store: dir.path().join("store"), holds: dir.path().join("holds"), owner: me(), checker: Box::new(StandIn(peer)) }
     }
 
