@@ -1394,7 +1394,7 @@ at a `hello` with the root token:
 | A binary `/etc/exponential-desktop/control.toml` names (root-owned, writable by root only, or it is ignored) | Its principal, no prompt |
 | The root-owned `exponential-ctl` | Refused, never asked (#EDE-327), unless root's policy file names it |
 | The genuine Exponential app: `exp-desktop` whose AppImage carries `usr/share/exponential/binaries.sha256` signed with the updater's minisign key (the build pins it, `EXP_UPDATE_PUBKEY`), its executable and every file it maps executable either root's or in that list, not traced, not started with `LD_PRELOAD`/`LD_AUDIT` (`crate::signed`, checked once per process) | The `computer-use` principal, no prompt |
-| #EDE-327: the CLI's genuine daemon: `exponential` started by the user manager as the main process of `exponential-daemon.service` (its answers, not the process's: below), not traced, running no code but its own and root's files as they are, whose content (read through the process) is this machine's asset line (`exponential-<arch>-unknown-linux-gnu`) of a CLI release's `SHA256SUMS.txt` kept under `<data dir>/cli-release/<version>/` with its minisign signature under the pinned key, trusted comment `repo:Niach/exponential ref:cli-v<version>`, the version at or above eDE's floor (`signed::CLI_FLOOR`, raised when a CLI release closes a hole) | Asked once per start of the daemon in this release (`unit_watch::LASTING = false`, below), with its own sentence; Allow = the `computer-use` principal for that process. With the switch on: no prompt, across restarts, logins and updates, unless the person withdrew it in System Settings → Privacy |
+| #EDE-327: the CLI's genuine daemon: `exponential` started by the user manager as the main process of `exponential-daemon.service` (its answers, not the process's: below), not traced, running no code but its own and root's files as they are, whose content (read through the process) is this machine's asset line (`exponential-<arch>-unknown-linux-gnu`) of a CLI release's `SHA256SUMS.txt` kept under `<data dir>/cli-release/<version>/` with its minisign signature under the pinned key, trusted comment `repo:Niach/exponential ref:cli-v<version>`, the version at or above eDE's floor (`signed::CLI_FLOOR`, raised when a CLI release closes a hole) | Asked once per app for the app's lifetime (piece B, below): the CLI's server and account are its identity, and the grants service keeps the answer across restarts, logins and updates. A proven start of a granted identity gets the `computer-use` principal without a prompt; a signed start that is not proven is refused with its class, never asked |
 | An executable named `exp-desktop` or `exponential` (the app inside its AppImage, the CLI) that is not that | The sealed consent, naming its path, pid and who started it (its service, else its parent). Allow = the `computer-use` principal until logout for that content run by that service of the user manager when the process is uninjected and maps no code but its own and root's (a dev daemon's restarts are not asked again); else for that process alone (started by hand, by another program, traced or preloaded: the prompt says so). Never by content alone (before #EDE-327 an Allow let any process of the same file in, preloaded or not) |
 | Anything else | `unauthorized`, logged with its path, no prompt |
 
@@ -1589,7 +1589,7 @@ costs about 20 calls on the private socket, once per load; the verdict
 compares in memory. `unit_watch::LASTING` is the one switch for all of this:
 off, every start of the daemon is asked once, with its own sentence.
 
-**In this release the switch is off.** In it: the signed CLI daemon is told
+**Until piece B the switch was off** (`LASTING = true` since; below). Then: the signed CLI daemon is told
 from a copy, an injected or a hand-started one, each start is asked once and
 says why, an Allow is that process's alone, and Settings shows who holds the
 screen. Not in it: an answer that outlives the daemon's process, so the
@@ -1600,8 +1600,10 @@ written through a mapping for that moment raises no event either, so the
 record above never sees it. #EDE-338 holds the two ways to close it. Turn the
 switch on only with one of them in, and with that VM row asked.
 
-Each such question says why in one sentence, from one table
-(`packages/ede/fixtures/screen-consent.json`): the login gap, an older
+Each such start was asked with one sentence from
+`packages/ede/fixtures/screen-consent.json`; since piece B it is refused
+instead, in its class (`needs_update` for an older CLI's unit,
+`not_daemon_service` for the rest): the login gap, an older
 CLI's unit (no `UnsetEnvironment=`), a watched name changed, the watch
 lost. All but a hand-edited unit heal themselves: the daemon rewrites an
 older CLI's unit that is byte for byte what that CLI wrote (one edited by
@@ -1648,6 +1650,70 @@ agents' tokens in their environment, the account key it reads, its
 wholesale, and it is judged by the same properties, never by where it lies.
 Anyone who can become root (a member of the `docker` group can, without a
 password) is past all of it, the root-held withdraw included. An old signed release still counts down to the floor.
+
+**Once per app (#EDE-327 piece B).** Computer use, Screen memory and Voice's
+screen reads are asked once per app, for the app's lifetime; the grants
+service keeps the answer (above), so restarts, logins and updates ask
+nothing, and the person withdraws it in Settings.
+
+- **The CLI's identity** is its server and account: `exponential-cli:` and the
+  first 16 bytes of `sha256("exponential-cli\0" + server without a trailing
+  slash + "\0" + account)` in hex. The daemon states both in its `hello`
+  (`runs_on`, set once at `run_host`, with the address the server answered
+  for its token at that start, `get-session`); a new `hello` after an
+  account switch (`exec_self`: same pid, new examination) binds again. A
+  CLI that names neither is refused `needs_update`; a `hello` that states
+  nothing is refused silently.
+- **The prompt** names the app "Exponential" only for exactly
+  `https://app.exponential.at`, else "Exponential, connected to {host}"
+  (`http://` shown when the server is not TLS). Its body starts "Signed in
+  as {email}." with the server's answer, else "Signed in to a different
+  account than the one you allowed." when another CLI identity is granted
+  (`screen-permissions.json` `prompt`). A lifetime answer never becomes this
+  unit's Allow or the backoff of a hash.
+- **Proven start**: the unit as the manager loaded it, byte-checked, its
+  main process started by the person's manager, uninjected, the release
+  list verified, Yama above 0, and its start environment inside
+  `signed::DAEMON_ENV` (systemd's own service names, the login's session
+  values, the XDG base directories at their defaults, `EXP_ACCOUNT` and
+  `EXP_INSTANCE`, `LC_*`), read from `/proc/<pid>/environ` at the
+  examination and again at every `hello`. Anything else is refused, never
+  asked, with its class (a Settings row and one shell notice per program per
+  login): `injected` (a preload, code written over or anonymous code; dev
+  builds too), `not_daemon_service` (moved main pid, a drop-in, a reload, a
+  manager that is not root's record, a lost watch), `needs_update`,
+  `ptrace_open` (Yama 0), `not_defaults` (another `EXP_*`, moved
+  directories, any name outside the list: `SSL_CERT_*`, proxies). A lost
+  watch writes `watch_lost`: one restart through the manager gives a proven
+  start.
+- **Settings** (the shell's root connection only): `screen_permission`
+  carries `grants` (app, permission, `granted|denied|withdrawn`, host,
+  email); `screen_permission_switch {app, permission, on}` raises the
+  sealed prompt for on ("Settings asks for it, for as long as this app is
+  installed.") and answers `{allowed}` after the person; off withdraws at
+  once, ends that app's computer use and sends `permissions_changed` to its
+  connections. Without a grants service (nested) it answers `unavailable`.
+- **Stop** is a hold on that chat's root, every permission, for the login:
+  "Stop takes the screen back from this chat. Another Exponential chat,
+  including one this chat wrote to, can still use the screen until you stop
+  it too." `screen_run_holds` answers per chat (a computer-use registration
+  counts for its process on any connection); the capturer fails closed
+  while any root holds that permission, and under Agent space only.
+
+Exposure, as the person reads it: "Until the system-owned daemon (C), a
+program running as you can make the daemon work for an account or server it
+chooses (you are asked once, the prompt naming it), can use your screen
+through anything the signed-in account's server sends — including work it
+queues itself with your saved sign-in — through the agent program your
+settings name, and through a repository's agent hooks while a run works in
+it."
+
+Known limits: two or more backends run as separate processes that are not
+the unit's main process and never state `runs_on`, so they are refused
+`not_daemon_service`; a `hello` before `run_host` (the start's race) is
+refused silently and the next one is bound; a unit loaded on demand
+(#EDE-338) is still trusted on the manager's view, a same-user program's
+way in that the exposure sentence covers until C.
 
 ```toml
 # /etc/exponential-desktop/control.toml (sudo; a VM or CI machine, or a yes that outlasts the login)
@@ -1699,7 +1765,7 @@ itself, never from the app's word (`screen_use_verdict`, one chain in
 | `unstated` | this connection has not said whether the Work screen is Agent space only (`set_space_only`): a restart never reads as "off" |
 | `space_only` | the app said its Work screen is Agent space only (`set_space_only {on: true}`) |
 | `not_listening` | a voice registration, or one made for a spoken or ARC turn (`spoken`), while a declared hearing app is not listening (Voice listening, below) |
-| `taken_back` | the person took the screen back (Escape during a hold, the tray's Stop on any row) from the session's tree: its pinned root, every session pinned to it and the session itself. No timer and no op undoes it; the way back ("Allow again", a sealed tray element) and surviving a restart come with the tray row and the grants service, so until then it lasts for the compositor's life |
+| `taken_back` | the person took the screen back (Escape during a hold, the tray's Stop on any row) from the session's tree: its pinned root, every session pinned to it and the session itself. No timer undoes it; it is a hold on that root in the grants service for the login (every permission), so it outlives a compositor restart. The way back is the person's "Allow again" (`screen_allow_again {root}`, a sealed prompt from the shell) |
 
 Else `{allowed: true}`. A run registered under `computerUse` sees and
 controls the person's desk; one under `voiceScreenRead` (a spoken turn or a
@@ -2364,7 +2430,7 @@ answers with a challenge; readiness and the doctor's line need it.
 
 Computer use and the screen reads (Screen memory, Voice) are asked ONCE PER APP, for the app's lifetime. Root keeps the answer, so nothing the person's programs can write decides it:
 
-- **Store:** `/var/lib/exponential-desktop/grants/<uid>`, one JSON document per person, root's alone: the file is 0600 and the directory 0755 (so the compositor can watch it for changes; a listing shows only uids). Per app (`exponential-cli`, `exponential-app`, an unsigned program's `sha256:<hex>`) and permission (`computerUse`, `screenMemoryRead`, `voiceScreenRead`) it holds a state (`granted`, `denied`, `withdrawn`). A signed app's grant also keeps the key id and release floor it was given under. No entry = never asked. The compositor reads the person's entries through the service (`entries`), never the file; a read that fails counts as no grant.
+- **Store:** `/var/lib/exponential-desktop/grants/<uid>`, one JSON document per person, root's alone: the file is 0600 and the directory 0755 (so the compositor can watch it for changes; a listing shows only uids). Per app (a CLI identity `exponential-cli:<32 hex>`, below; an unsigned program's `sha256:<64 hex>`; the signed app holds none, it is let in by its examination) and permission (`computerUse`, `screenMemoryRead`, `voiceScreenRead`) it holds a state (`granted`, `denied`, `withdrawn`). A signed app's grant also keeps the key id and release floor it was given under. No entry = never asked. The compositor reads the person's entries through the service (`entries`), never the file; a read that fails counts as no grant.
 - **Holds:** a Stop on a reader or a run is kept per login and per root session (the whole tree; one chat, never the whole app: "Stop takes the screen back from this chat. Another Exponential chat, including one this chat wrote to, can still use the screen until you stop it too."; a hold names `{"root": …}`, an `{"app": …}` scope is refused) under `/run/exponential-grants/holds/<uid>/<login>` (directories 0700, files 0600, made and checked by the service, not left to a umask). It outlives the app's connection and a compositor restart, and it goes with the login. The compositor reads them through the service (`holds`).
 - **The record of the checked compositor:** `/run/exponential-grants/trusted/<uid>/<login>` (root's: directories 0700, file 0600, written only after a full check, gone with the login). It names the process (pid, start time, boot id), its executable's and every code mapping's device and inode, its parent's the same, and the installed release. It is never a grant by itself: it only says "this process is the one we checked". The compositor is checked in full at its first request of a login: it asks `entries` once it holds DRM master and logind has marked its session active, and again each time the session becomes active (a VT switch back included) until a record exists, because the full check needs both and a login that only checked while inactive would later fall to "log out and in again"; later requests from that same process get the re-check: same pid, start time, uid and login (from its cgroup, every time); still non-dumpable, AT_SECURE, no `LD_*`; its executable the recorded inode; every code mapping a root file on disk or a deleted file it was checked with (an upgrade); its parent the recorded one, still without a preload. So an eDE upgrade on a running desktop takes nothing away, and a crash's restart after an upgrade is checked in full against the parent this login recorded. With no record and a deleted executable the answer is "log out and in again".
 - **Tiers:** `grant`, `deny` and `release_hold` (the granting direction) also need the seat's DRM master and an active seat0 login, and a release at least `/usr/lib/exponential-desktop/min-version-for-grants` (a package raises it for a release that fixes the gate itself; until the next login nothing new is allowed). `withdraw`, `hold`, `entries` and `holds` need the re-check alone, so they work while locked, switched away or mid-upgrade. Independent of the service, the compositor applies a Stop and a withdraw at once in its own memory and only persists them here, retrying while the service is unreachable.
