@@ -1294,7 +1294,7 @@ impl Hosts {
     /// #EXP-2804: what stands between a call and the person's screen:
     /// `None` = the person's host takes it (its own gate still refuses
     /// Agent space only, an Esc, a locked screen).
-    fn person_gate(&self, session_id: &str, tool: &str) -> Option<Value> {
+    pub(crate) fn person_gate(&self, session_id: &str, tool: &str) -> Option<Value> {
         if !self.confirm().needed() {
             return None;
         }
