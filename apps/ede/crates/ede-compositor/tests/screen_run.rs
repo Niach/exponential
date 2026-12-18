@@ -688,3 +688,18 @@ fn the_same_state_again_is_no_event() {
     assert!(!h.with(|ede| ede.screen_run.sees(&s("call"), Some(&r("r1")))));
     assert_eq!(generation(&h), Some(ended));
 }
+
+/// #459 (reader): after an update the old app's executable reads
+/// "… (deleted)": any signed app's say clears every gone one.
+#[test]
+fn any_signed_apps_say_clears_a_gone_app() {
+    let h = harness();
+    let _cu = app(&h);
+    h.with(|ede| {
+        ede.screen_run.hearing_gone.insert("/usr/lib/exponential/exponential (deleted)".into());
+    });
+    assert_eq!(generation(&h), None);
+    let mut hearing = h.ipc();
+    hearing.voice_listening(true).unwrap();
+    assert!(generation(&h).is_some());
+}
