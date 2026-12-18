@@ -79,7 +79,7 @@ pub const FORCED: [(&str, &str); 2] = [("MESA_SHADER_CACHE_DISABLE", "true"), ("
 /// set to [`ROOT_PATH`]; XDG_RUNTIME_DIR and XDG_SESSION_ID are derived,
 /// not taken; RUST_LOG is not kept: the real compositor logs at its
 /// default level).
-const KEPT: [&str; 46] = [
+const KEPT: [&str; 49] = [
     "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TZ",
     "DBUS_SESSION_BUS_ADDRESS", "XDG_SESSION_TYPE", "XDG_SESSION_CLASS",
     "XDG_SESSION_DESKTOP", "XDG_CURRENT_DESKTOP", "XDG_SEAT", "XDG_VTNR", "XDG_CONFIG_HOME", "XDG_CONFIG_DIRS",
@@ -91,10 +91,13 @@ const KEPT: [&str; 46] = [
     // eDE's: the person's own five (`exponential-session`'s PERSONS_EDE)
     // and the session's safe mode.
     "EDE_DRM_DEVICE", "EDE_RESTORE_COMMAND", "EDE_ICON_THEME", "EDE_SHELL_CLOCK", "EDE_HEADLESS_GLES", "EDE_SAFE_MODE",
+    // Exponential's three it reads (the reader: never a prefix, which kept
+    // EXP_SENTRY_DSN, a server for its reports, and EXP_FORCE_CRASH).
+    "EXP_DIAGNOSTICS", "EXP_FRAME_STATS", "EXP_UI_PRIORITY",
 ];
 
-/// ... and by prefix: the locale and Exponential's own.
-const KEPT_PREFIXES: [&str; 2] = ["LC_", "EXP_"];
+/// ... and by prefix: the locale.
+const KEPT_PREFIXES: [&str; 1] = ["LC_"];
 
 /// Kept only with one of these values.
 const KEPT_IF: [(&str, &[&str]); 1] = [("LIBSEAT_BACKEND", &["logind", "seatd", "builtin"])];
@@ -209,10 +212,10 @@ mod tests {
         ] {
             assert!(!kept(OsStr::new(name)), "{name}");
         }
-        for name in ["PATH", "RUST_LOG", "XDG_RUNTIME_DIR", "XDG_SESSION_ID", "EDE_TOKEN", "EDE_SOMETHING_NEW", "EDE_SPACE_GUARD_SOCKET"] {
+        for name in ["PATH", "RUST_LOG", "XDG_RUNTIME_DIR", "XDG_SESSION_ID", "EDE_TOKEN", "EDE_SOMETHING_NEW", "EDE_SPACE_GUARD_SOCKET", "EXP_SENTRY_DSN", "EXP_FORCE_CRASH", "EXP_DATA_DIR", "EXP_DEV_SERVER", "EXP_SERVER"] {
             assert!(!kept(OsStr::new(name)), "{name}: set, derived or never taken");
         }
-        for name in ["HOME", "LANG", "LC_ALL", "EDE_DRM_DEVICE", "EDE_SAFE_MODE", "EXP_DIAGNOSTICS", "XKB_DEFAULT_LAYOUT"] {
+        for name in ["HOME", "LANG", "LC_ALL", "EDE_DRM_DEVICE", "EDE_SAFE_MODE", "EXP_DIAGNOSTICS", "EXP_FRAME_STATS", "EXP_UI_PRIORITY", "XKB_DEFAULT_LAYOUT"] {
             assert!(kept(OsStr::new(name)), "{name}");
         }
         assert!(kept_value(OsStr::new("LIBSEAT_BACKEND"), OsStr::new("logind")));

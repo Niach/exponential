@@ -59,6 +59,38 @@ pub fn event(mut e: Event<'static>) -> Event<'static> {
     e
 }
 
+/// #EDE-327 (the reader): a panic of a hardened (AT_SECURE) process, the
+/// real compositor, keeps no text: its message becomes a hash
+/// ([`message_hash`]), and its breadcrumbs keep their category, level and
+/// time but no message text and no data. Other events are untouched.
+pub fn hardened_panic(mut e: Event<'static>) -> Event<'static> {
+    let panic = e.exception.values.iter().any(|ex| ex.mechanism.as_ref().is_some_and(|m| m.ty == "panic") || ex.ty == "panic");
+    if !panic {
+        return e;
+    }
+    for ex in e.exception.values.iter_mut() {
+        ex.value = ex.value.take().map(|v| message_hash(&v));
+    }
+    e.message = e.message.take().map(|m| message_hash(&m));
+    if let Some(entry) = e.logentry.as_mut() {
+        entry.message = message_hash(&entry.message);
+        entry.params.clear();
+    }
+    e.extra.clear();
+    for b in e.breadcrumbs.values.iter_mut() {
+        b.message = b.message.take().map(|m| message_hash(&m));
+        b.data.clear();
+    }
+    e
+}
+
+/// `message <16 hex digits>`: the same text gives the same line (FNV-1a),
+/// so reports still group, and no text leaves.
+pub fn message_hash(text: &str) -> String {
+    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3));
+    format!("message {hash:016x}")
+}
+
 pub fn breadcrumb(mut b: Breadcrumb) -> Breadcrumb {
     breadcrumb_in_place(&mut b);
     b
@@ -224,6 +256,30 @@ mod tests {
         assert_eq!(text("plain words, ünïcödé = fine"), "plain words, ünïcödé = fine");
         assert_eq!(text("session=ü1"), "session=[Filtered]");
         assert_eq!(text(""), "");
+    }
+
+    #[test]
+    fn a_hardened_panic_keeps_no_text() {
+        use sentry::protocol::{Exception, Mechanism, Values};
+        let mut e = Event::default();
+        e.exception = Values::from(vec![Exception { ty: "panic".into(), value: Some("index 7 out of range for the person's text".into()), mechanism: Some(Mechanism { ty: "panic".into(), ..Default::default() }), ..Default::default() }]);
+        let mut crumb = Breadcrumb::default();
+        crumb.category = Some("ede".into());
+        crumb.message = Some("opened /home/a/secret.txt".into());
+        crumb.data.insert("path".into(), "/home/a/secret.txt".into());
+        e.breadcrumbs = Values::from(vec![crumb]);
+        e.extra.insert("x".into(), "y".into());
+        let e = hardened_panic(e);
+        let value = e.exception.values[0].value.clone().unwrap();
+        assert!(value.starts_with("message ") && value.len() == 24, "{value}");
+        assert_eq!(value, message_hash("index 7 out of range for the person's text"));
+        let b = &e.breadcrumbs.values[0];
+        assert_eq!((b.category.as_deref(), b.data.len(), e.extra.len()), (Some("ede"), 0, 0));
+        assert!(!b.message.as_deref().unwrap().contains("secret"));
+        // Not a panic: untouched.
+        let mut other = Event::default();
+        other.message = Some("the output could not be set".into());
+        assert_eq!(hardened_panic(other).message.as_deref(), Some("the output could not be set"));
     }
 
     #[test]

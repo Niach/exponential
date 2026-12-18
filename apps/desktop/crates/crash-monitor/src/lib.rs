@@ -80,8 +80,10 @@ pub fn install(setup: Setup) {
     // own handler writes a thinner report from inside ([`inside`]).
     #[cfg(target_os = "linux")]
     if at_secure() {
+        // No EXP_FORCE_CRASH here: a login file must not crash it at will
+        // (into safe mode); the proof is a signal from outside.
         match inside::install(&setup) {
-            Ok(()) => force_crash_from_env(),
+            Ok(()) => {}
             Err(error) => log::warn!(target: "observability", "native crash reports off: {error}"),
         }
         return;

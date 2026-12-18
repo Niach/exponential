@@ -211,8 +211,12 @@ fn read_pair(at: u64) -> Option<(u64, u64)> {
 /// The frames: the program counter, the link register (aarch64), then the
 /// return addresses a frame-pointer walk finds (the first frame within
 /// 8 MiB above the stack pointer, each next one above the last and at most
-/// 1 MiB apart).
-pub fn walk(pc: u64, sp: u64, mut fp: u64, lr: Option<u64>, read: impl Fn(u64) -> Option<(u64, u64)>, frames: &mut [(u64, Trust)]) -> usize {
+/// 1 MiB apart). Release builds keep no frame pointers, so a "return
+/// address" may be any word (the reader): but for the pc, only an address
+/// inside a file's code (`ranges`) is kept; the walk ends at the first
+/// that is not.
+pub fn walk(pc: u64, sp: u64, mut fp: u64, lr: Option<u64>, ranges: &[(u64, u64)], read: impl Fn(u64) -> Option<(u64, u64)>, frames: &mut [(u64, Trust)]) -> usize {
+    let code = |address: u64| ranges.iter().any(|(start, end)| (*start..*end).contains(&address));
     fn push(frames: &mut [(u64, Trust)], n: &mut usize, address: u64, trust: Trust) {
         if *n < frames.len() && address != 0 {
             frames[*n] = (address, trust);
@@ -221,7 +225,7 @@ pub fn walk(pc: u64, sp: u64, mut fp: u64, lr: Option<u64>, read: impl Fn(u64) -
     }
     let mut n = 0;
     push(frames, &mut n, pc, Trust::Context);
-    if let Some(lr) = lr {
+    if let Some(lr) = lr.filter(|lr| code(*lr)) {
         push(frames, &mut n, lr, Trust::Context);
     }
     if fp < sp || fp - sp > 8 << 20 {
@@ -229,7 +233,7 @@ pub fn walk(pc: u64, sp: u64, mut fp: u64, lr: Option<u64>, read: impl Fn(u64) -
     }
     while n < frames.len() && fp != 0 && fp % 8 == 0 {
         let Some((next, ret)) = read(fp) else { break };
-        if ret == 0 {
+        if !code(ret) {
             break;
         }
         push(frames, &mut n, ret, Trust::FramePointer);
@@ -239,6 +243,36 @@ pub fn walk(pc: u64, sp: u64, mut fp: u64, lr: Option<u64>, read: impl Fn(u64) -
         fp = next;
     }
     n
+}
+
+/// Where a fault address lies.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Place<'a> {
+    /// Below 64 KiB: a null pointer and a field offset.
+    NullPage,
+    /// In a file's mapping, at this offset of the file.
+    File { path: &'a [u8], offset: u64 },
+    /// In memory without a file (heap, stack, anonymous).
+    Mapped,
+    Unmapped,
+}
+
+/// [`Place`] of `address` in `maps`.
+pub fn fault_place(maps: &[u8], address: u64) -> Place<'_> {
+    if address < 64 * 1024 {
+        return Place::NullPage;
+    }
+    for line in maps.split(|b| *b == b'\n') {
+        let mut fields = line.splitn(6, |b| *b == b' ');
+        let (Some(range), _, Some(offset)) = (fields.next(), fields.next(), fields.next()) else { continue };
+        let path = fields.nth(2).map(|p| p.trim_ascii_start()).unwrap_or_default();
+        let Some(dash) = range.iter().position(|b| *b == b'-') else { continue };
+        let (Some(start), Some(end), Some(offset)) = (parse_hex(&range[..dash]), parse_hex(&range[dash + 1..]), parse_hex(offset)) else { continue };
+        if (start..end).contains(&address) {
+            return if path.first() == Some(&b'/') { Place::File { path, offset: offset + (address - start) } } else { Place::Mapped };
+        }
+    }
+    Place::Unmapped
 }
 
 /// The executable mapping of `maps` that holds `address`: its module's
@@ -319,14 +353,35 @@ fn signal_name(signal: c_int) -> &'static str {
 
 /// The report (`report::Crash` as JSON) into `out`.
 #[allow(clippy::too_many_arguments)]
-pub fn write_report(out: &mut Buffer<'_>, prepared_id: &str, release: &str, component: &str, main: &str, debug_id: Option<&str>, code_id: Option<&str>, timestamp: u64, signal: c_int, code: c_int, address: u64, tid: u32, frames: &[(u64, Trust)], maps: &[u8]) {
+pub fn write_report(out: &mut Buffer<'_>, prepared_id: &str, release: &str, component: &str, main: &str, debug_id: Option<&str>, code_id: Option<&str>, timestamp: u64, signal: c_int, code: c_int, address: Option<u64>, tid: u32, frames: &[(u64, Trust)], maps: &[u8]) {
     let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x86_64" };
     let kind = signal_name(signal);
     let _ = write!(out, "{{\"id\":\"{prepared_id}\",\"release\":\"");
     json_str(out, release.as_bytes());
     let _ = out.write_str("\",\"component\":\"");
     json_str(out, component.as_bytes());
-    let _ = write!(out, "\",\"timestamp\":{timestamp},\"os\":\"Linux\",\"os_version\":null,\"arch\":\"{arch}\",\"kind\":\"{kind}\",\"reason\":\"{kind} / code {code}\",\"address\":{address},\"thread_id\":{tid},\"thread_name\":null,\"frames\":[");
+    let _ = write!(out, "\",\"timestamp\":{timestamp},\"os\":\"Linux\",\"os_version\":null,\"arch\":\"{arch}\",\"kind\":\"{kind}\",\"reason\":\"{kind} / code {code} / ");
+    // Never the raw fault address (the reader: a pointer overwritten with
+    // data would put that data here): where it lies, or its class.
+    match address.map(|a| (a, fault_place(maps, a))) {
+        None => {
+            let _ = out.write_str("sent by a process");
+        }
+        Some((_, Place::NullPage)) => {
+            let _ = out.write_str("null page");
+        }
+        Some((_, Place::File { path, offset })) => {
+            json_str(out, path);
+            let _ = write!(out, "+0x{offset:x}");
+        }
+        Some((_, Place::Mapped)) => {
+            let _ = out.write_str("mapped memory");
+        }
+        Some((_, Place::Unmapped)) => {
+            let _ = out.write_str("unmapped");
+        }
+    }
+    let _ = write!(out, "\",\"address\":0,\"thread_id\":{tid},\"thread_name\":null,\"frames\":[");
     // The modules the frames point into (at most 32), by base.
     let mut bases = [(0u64, 0u64, 0usize, 0usize); 32];
     let mut modules = 0;
@@ -343,6 +398,12 @@ pub fn write_report(out: &mut Buffer<'_>, prepared_id: &str, release: &str, comp
                 None => usize::MAX,
             }
         });
+        // Only the pc may lie outside a file's code (a JIT): any other
+        // frame there is not written at all (the walk and the scan keep
+        // none; this is the belt).
+        if i > 0 && module.is_none() {
+            continue;
+        }
         let _ = write!(out, "{}{{\"address\":{frame},\"module\":", if i == 0 { "" } else { "," });
         let _ = match module {
             Some(m) if m != usize::MAX => write!(out, "{m}"),
@@ -398,15 +459,17 @@ unsafe fn report(signal: c_int, info: *mut libc::siginfo_t, context: *mut c_void
             }
             libc::close(fd);
         }
-        let mut frames = [(0u64, Trust::Context); MAX_WALK];
-        let n = walk(pc, sp, fp, lr, read_pair, &mut frames);
         let ranges = &mut *std::ptr::addr_of_mut!(RANGES);
         let count = code_ranges(&maps[..len], ranges);
+        let mut frames = [(0u64, Trust::Context); MAX_WALK];
+        let n = walk(pc, sp, fp, lr, &ranges[..count], read_pair, &mut frames);
         let n = scan(sp, &ranges[..count], read_page, &mut frames, n);
         let mut now: libc::timespec = std::mem::zeroed();
         libc::clock_gettime(libc::CLOCK_REALTIME, &mut now);
-        let address = (*info).si_addr() as u64;
         let code = (*info).si_code;
+        // The kernel's fault (si_code > 0) has an address; a signal sent by
+        // a process (kill, tgkill, abort) has a pid in that place.
+        let address = (code > 0).then(|| (*info).si_addr() as u64);
         let tid = libc::syscall(libc::SYS_gettid) as u32;
         let out = &mut *std::ptr::addr_of_mut!(OUT);
         let mut buffer = Buffer { bytes: out, len: 0 };
@@ -518,12 +581,23 @@ mod tests {
             _ => None,
         };
         let mut frames = [(0, Trust::Context); MAX_WALK];
-        let n = walk(0x5710, 0xff0, 0x1000, None, read, &mut frames);
+        let code = [(0xa00, 0xc00)];
+        let n = walk(0x5710, 0xff0, 0x1000, None, &code, read, &mut frames);
         assert_eq!(&frames[..n], &[(0x5710, Trust::Context), (0xaaa, Trust::FramePointer), (0xbbb, Trust::FramePointer)]);
-        let n = walk(0x5710, 0xff0, 0x1003, None, read, &mut frames);
+        let n = walk(0x5710, 0xff0, 0x1003, None, &code, read, &mut frames);
         assert_eq!(n, 1, "a misaligned frame pointer is not followed");
-        let n = walk(0x5710, 0x2000, 0x1000, None, read, &mut frames);
+        let n = walk(0x5710, 0x2000, 0x1000, None, &code, read, &mut frames);
         assert_eq!(n, 1, "a frame pointer below the stack is no frame pointer");
+        // The reader: a word that is not code (perhaps the person's data)
+        // ends the walk and is never kept, nor a link register that is not.
+        let secret = |at: u64| match at {
+            0x1000 => Some((0x1100, 0xaaa)),
+            0x1100 => Some((0x1200, 0x5ec2e7)),
+            0x1200 => Some((0x1300, 0xbbb)),
+            _ => None,
+        };
+        let n = walk(0x5710, 0xff0, 0x1000, Some(0x7e57), &code, secret, &mut frames);
+        assert_eq!(&frames[..n], &[(0x5710, Trust::Context), (0xaaa, Trust::FramePointer)]);
     }
 
     #[test]
@@ -555,11 +629,11 @@ mod tests {
         let build = [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11];
         let id = debug_id(&build);
         assert_eq!(id, "04030201-0605-0807-090a-0b0c0d0e0f10");
-        write_report(&mut out, "6c1f0e8e-0000-4000-8000-000000000000", "exponential-desktop@0.2.60", "compositor", "/usr/bin/exponential-compositor", Some(&id), Some(&hex(&build)), 1_800_000_000, libc::SIGSEGV, 1, 8, 4242, &[(0x5710, Trust::Context), (0x7f10, Trust::FramePointer), (0x9999, Trust::Scan)], MAPS.as_bytes());
+        write_report(&mut out, "6c1f0e8e-0000-4000-8000-000000000000", "exponential-desktop@0.2.60", "compositor", "/usr/bin/exponential-compositor", Some(&id), Some(&hex(&build)), 1_800_000_000, libc::SIGSEGV, 1, Some(8), 4242, &[(0x5710, Trust::Context), (0x7f10, Trust::FramePointer), (0x9999, Trust::Scan)], MAPS.as_bytes());
         let crash: crate::report::Crash = serde_json::from_slice(&out.bytes[..out.len]).unwrap();
-        assert_eq!((crash.kind.as_str(), crash.address, crash.thread_id, crash.frames.len()), ("SIGSEGV", 8, Some(4242), 3));
+        assert_eq!((crash.kind.as_str(), crash.address, crash.thread_id, crash.frames.len()), ("SIGSEGV", 0, Some(4242), 2), "0x9999 is no code: not written");
+        assert_eq!(crash.reason, "SIGSEGV / code 1 / null page");
         assert_eq!(crash.frames[0].module, Some(0));
-        assert_eq!(crash.frames[2].module, None);
         assert!(crash.modules[0].main && crash.modules[0].debug_id.as_deref() == Some(id.as_str()));
         assert!(!crash.modules[1].main && crash.modules[1].debug_id.is_none());
         let _ = crash.to_event();
@@ -567,9 +641,26 @@ mod tests {
         let deleted = MAPS.replace("exponential-compositor\n", "exponential-compositor (deleted)\n");
         let mut bytes = [0u8; 8192];
         let mut out = Buffer { bytes: &mut bytes, len: 0 };
-        write_report(&mut out, "6c1f0e8e-0000-4000-8000-000000000000", "r", "compositor", "/usr/bin/exponential-compositor", Some(&id), None, 0, libc::SIGSEGV, 0, 0, 1, &[(0x5710, Trust::Context)], deleted.as_bytes());
+        write_report(&mut out, "6c1f0e8e-0000-4000-8000-000000000000", "r", "compositor", "/usr/bin/exponential-compositor", Some(&id), None, 0, libc::SIGSEGV, 0, None, 1, &[(0x5710, Trust::Context)], deleted.as_bytes());
         let crash: crate::report::Crash = serde_json::from_slice(&out.bytes[..out.len]).unwrap();
         assert!(crash.modules[0].main && crash.modules[0].code_file.ends_with("(deleted)"));
+        assert_eq!(crash.reason, "SIGSEGV / code 0 / sent by a process");
+    }
+
+    #[test]
+    fn a_fault_address_is_a_place_never_a_value() {
+        let maps = "5600000-5700000 r--p 00001000 08:01 10 /usr/bin/exponential-compositor\n7f000000-7f100000 rw-p 00000000 00:00 0 [heap]\n";
+        assert_eq!(fault_place(maps.as_bytes(), 0x18), Place::NullPage);
+        assert_eq!(fault_place(maps.as_bytes(), 0x5600010), Place::File { path: b"/usr/bin/exponential-compositor", offset: 0x1010 });
+        assert_eq!(fault_place(maps.as_bytes(), 0x7f000010), Place::Mapped);
+        assert_eq!(fault_place(maps.as_bytes(), 0x4141_4141_4141), Place::Unmapped);
+        let mut bytes = [0u8; 4096];
+        let mut out = Buffer { bytes: &mut bytes, len: 0 };
+        write_report(&mut out, "6c1f0e8e-0000-4000-8000-000000000000", "r", "compositor", "/x", None, None, 0, libc::SIGSEGV, 1, Some(0x4141_4141_4141), 1, &[(0x10, Trust::Context)], maps.as_bytes());
+        let text = std::str::from_utf8(&out.bytes[..out.len]).unwrap();
+        assert!(!text.contains(&0x4141_4141_4141u64.to_string()) && !text.contains("414141"), "{text}");
+        let crash: crate::report::Crash = serde_json::from_str(text).unwrap();
+        assert_eq!(crash.reason, "SIGSEGV / code 1 / unmapped");
     }
 
     #[test]
