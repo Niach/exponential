@@ -1447,11 +1447,55 @@ fn the_apps_question_outlives_its_asker_and_a_dismissal_is_kept_for_the_login() 
     assert_eq!(writes().len(), before, "nothing sent to the service: {:?}", writes());
     let refused = run(&h, &asks, &cli, "", &elsewhere, None);
     assert_eq!(said(&refused, "hello"), "Unauthorized", "not asked again this login");
-    // The next login (a new compositor's memory): asked once.
+
+    // Settings shows it this login (the architect): a "dismissed" row,
+    // switch off, whose switch raises the one sealed prompt. Escape there
+    // keeps nothing; Don't allow is kept; Allow is kept.
+    use ede_compositor::consent::Permission;
+    h.with(|ede| ede.shell_stand_in = Some(std::process::id()));
+    let row = |app: &ede_grants::App| {
+        let id = app.as_str().to_string();
+        h.ipc().screen_permission().unwrap().grants.into_iter().find(|r| r.app == id).map(|r| (r.state, r.email))
+    };
+    let switch_on = |app: &ede_grants::App, answer: Option<bool>| {
+        let mut shell = h.ipc();
+        let id = app.as_str().to_string();
+        let t = std::thread::spawn(move || shell.screen_permission_switch(&id, Permission::ComputerUse, true));
+        let ask = asks.recv_timeout(Duration::from_secs(10)).expect("the sealed consent");
+        assert!(ask.asking.title.contains("exp.example.org:8443"), "named as it was asked: {}", ask.asking.title);
+        match answer {
+            Some(allowed) => ask.answer.send(allowed).unwrap(),
+            None => drop(ask),
+        }
+        t.join().unwrap().unwrap().allowed
+    };
+    assert_eq!(row(&other), Some(("dismissed".to_string(), None)));
+    assert!(!h.ipc().screen_permission_switch(other.as_str(), Permission::ComputerUse, false).unwrap().allowed, "off already");
+    assert!(!switch_on(&other, None), "Escape at the switch");
+    assert_eq!((row(&other).unwrap().0.as_str(), kept(other.clone())), ("dismissed", None), "keeps nothing");
+    assert!(!switch_on(&other, Some(false)));
+    assert_eq!((row(&other).unwrap().0.as_str(), kept(other.clone())), ("denied", Some(ede_grants::State::Denied)), "Don't allow is kept");
+    let third = [("E327_SERVER", "https://exp.example.org:8443".to_string()), ("E327_ACCOUNT", "exp.example.org-u3".to_string())];
+    let (child, asked, l4, _d4) = asking_until(&h, &asks, &cli, &third);
+    let allowed = asked.expect("asked").asking.app.expect("an app").app;
+    assert_ne!(allowed, other);
+    let _ = served(&h, child, &l4, || {});
+    assert_eq!(row(&allowed).map(|r| r.0), Some("dismissed".to_string()));
+    assert!(switch_on(&allowed, Some(true)));
+    assert_eq!((row(&allowed).unwrap().0.as_str(), kept(allowed.clone())), ("granted", Some(ede_grants::State::Granted)), "Allow is kept");
+    assert!(said(&run(&h, &asks, &cli, "", &third, None), "hello").starts_with("ok"), "and lets it in, unasked");
+    // An id the shell names that was never asked about: no switch.
+    assert!(h.ipc().screen_permission_switch("exponential-cli:00000000000000000000000000000000", Permission::ComputerUse, true).is_err());
+    // The next login (a new compositor's memory): a dismissed app is asked once.
+    let fourth = [("E327_SERVER", "https://exp.example.org:8443".to_string()), ("E327_ACCOUNT", "exp.example.org-u4".to_string())];
+    let (child, asked, l5, _d5) = asking_until(&h, &asks, &cli, &fourth);
+    let later = asked.expect("asked").asking.app.expect("an app").app;
+    let _ = served(&h, child, &l5, || {});
     h.with(|ede| ede.ipc.consent.dismissed.clear());
-    let next = run(&h, &asks, &cli, "", &elsewhere, Some((false, Duration::ZERO)));
-    assert_eq!(next.asked.unwrap().asking.app.unwrap().app, other);
-    assert_eq!(kept(other), Some(ede_grants::State::Denied), "the person's own no is kept");
+    assert_eq!(row(&later), None, "no row once forgotten");
+    let next = run(&h, &asks, &cli, "", &fourth, Some((false, Duration::ZERO)));
+    assert_eq!(next.asked.unwrap().asking.app.unwrap().app, later);
+    assert_eq!(kept(later), Some(ede_grants::State::Denied), "the person's own no is kept");
 }
 
 /// `exe` replaced the way an update does: another file renamed over it.

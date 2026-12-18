@@ -1369,8 +1369,15 @@ impl Ede {
                 }
                 // The reader's 5: the switch is only for an app the person
                 // was asked about, named as it was then.
-                if grants.state(&app, permission).is_none() {
+                // #EDE-327 (piece B): or one whose prompt was dismissed this
+                // login (only an identity the compositor asked about).
+                let dismissed = self.ipc.consent.dismissed_for(&app, permission).is_some();
+                if grants.state(&app, permission).is_none() && !dismissed {
                     return Err(fail(ErrorCode::Invalid, "the person was never asked about this app"));
+                }
+                if !on && dismissed {
+                    // Off already: nothing is kept for it.
+                    return json(serde_json::to_value(ede_protocol::SwitchAnswer { allowed: false }).unwrap());
                 }
                 if !on {
                     self.screen_permission_off(&app, permission);
@@ -1697,7 +1704,7 @@ impl Ede {
             let (how, version) = self.ipc.consent.how(peer.pid, peer.start);
             holders.push(ede_protocol::ScreenHolder { path: peer.exe_path().unwrap_or_default().display().to_string(), pid: peer.pid, how, version });
         }
-        ede_protocol::ScreenPermission { trusted: self.ipc.consent.cli_trusted(), holders, refused: self.ipc.consent.told().to_vec(), grants: self.ipc.consent.grants.rows() }
+        ede_protocol::ScreenPermission { trusted: self.ipc.consent.cli_trusted(), holders, refused: self.ipc.consent.told().to_vec(), grants: self.ipc.consent.rows() }
     }
 
     /// #EDE-327: the person withdrew it: every connection holding the
@@ -2395,7 +2402,9 @@ impl Ede {
         if let Key::Switch(_, permission) = &key {
             // Kept also when Settings went meanwhile (the question as it
             // was raised); dismissed = no, nothing kept.
-            if let Some(asking) = open.as_ref().map(|(asking, _)| asking).or(mine.first().map(|w| &w.asking)) {
+            // (Escape keeps nothing: a dismissed app's row stays "Not
+            // answered", any other as it was.)
+            if let (Some(asking), Some(allowed)) = (open.as_ref().map(|(asking, _)| asking).or(mine.first().map(|w| &w.asking)), answer) {
                 self.ipc.consent.switch_answered(asking, *permission, allowed);
             }
             self.grants_flush();
@@ -2433,7 +2442,7 @@ impl Ede {
             tracing::info!("the person closed the consent prompt without an answer: nothing kept");
             match &asking.app {
                 Some(on) => {
-                    self.ipc.consent.dismissed.insert(on.app.clone());
+                    self.ipc.consent.dismissed.insert(on.app.clone(), on.clone());
                 }
                 None => self.ipc.consent.asker_left(&asking),
             }

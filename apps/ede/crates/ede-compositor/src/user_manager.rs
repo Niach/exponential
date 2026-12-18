@@ -607,10 +607,14 @@ pub fn environment_values(env: &BTreeMap<String, String>, session: &Session) -> 
 }
 
 /// Whether `path`, or the nearest of its parents that exists, is root's
-/// and writable by nobody else (group and others).
+/// and writable by nobody else (group and others), and so is every
+/// directory above it up to `/` (the reader: else a parent's owner could
+/// rename it away), symlinks resolved.
 fn root_owned(path: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
-    path.ancestors().find_map(|p| std::fs::metadata(p).ok()).is_some_and(|m| m.uid() == 0 && m.mode() & 0o022 == 0)
+    let root_only = |p: &Path| std::fs::metadata(p).is_ok_and(|m| m.uid() == 0 && m.mode() & 0o022 == 0);
+    let Some(real) = path.ancestors().find_map(|p| std::fs::canonicalize(p).ok()) else { return false };
+    real.ancestors().all(root_only)
 }
 
 /// The person's home (the password database).

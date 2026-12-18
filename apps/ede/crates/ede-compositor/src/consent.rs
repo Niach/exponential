@@ -875,8 +875,9 @@ pub struct Gate {
     /// #EDE-327 (piece B): apps whose prompt the person dismissed (Escape)
     /// or that ended without an answer this login: not asked again until
     /// the next login (a compositor crash-restart forgets it); Settings'
-    /// switch answers at any time.
-    pub dismissed: HashSet<ede_grants::App>,
+    /// switch answers at any time: its row ([`Gate::rows`], `dismissed`),
+    /// named as the question named it.
+    pub dismissed: HashMap<ede_grants::App, crate::grants::On>,
     /// #EDE-327: the last refusal logged per program (its path), and how
     /// often it repeated since ([`Gate::refusal_logged`]).
     refusals_logged: HashMap<String, (String, u32)>,
@@ -1281,14 +1282,20 @@ impl Gate {
     /// `None` = no service to keep it, the person was never asked about
     /// the app, or it was asked without the host it runs on.
     pub fn switch_asking(&self, app: &ede_grants::App, permission: Permission) -> Option<Asking> {
-        if !self.grants.service || !self.grants.loaded || self.grants.state(app, permission).is_none() {
+        if !self.grants.service || !self.grants.loaded {
             return None;
         }
-        // The reader's 5: named as the person was asked then, never by a
-        // default: an app without the host it was asked under is not
-        // switched on here (it is asked at its next start instead).
-        let (Some(host), email) = self.grants.label(app) else { return None };
-        let on = crate::grants::On { app: app.clone(), host, email };
+        let on = if self.grants.state(app, permission).is_some() {
+            // The reader's 5: named as the person was asked then, never by
+            // a default: an app without the host it was asked under is not
+            // switched on here (it is asked at its next start instead).
+            let (Some(host), email) = self.grants.label(app) else { return None };
+            crate::grants::On { app: app.clone(), host, email }
+        } else {
+            // Its one prompt dismissed this login: an identity this
+            // compositor examined and asked about, named as it was then.
+            self.dismissed_for(app, permission)?.clone()
+        };
         let name = crate::grants::app_name(Some(&on.host));
         let comma = if name.contains(',') { "," } else { "" };
         let title = match permission {
@@ -1303,15 +1310,42 @@ impl Gate {
         Some(Asking { key: Key::Switch(app.as_str().to_string(), permission), title, body, grants: Principal::ComputerUse, file: None, hash: None, unsigned: false, app: Some(on) })
     }
 
+    /// #EDE-327 (piece B): `app`'s question about `permission` was
+    /// dismissed this login (computer use is the one the daemon asks).
+    pub fn dismissed_for(&self, app: &ede_grants::App, permission: Permission) -> Option<&crate::grants::On> {
+        (permission == Permission::ComputerUse && self.grants.state(app, permission).is_none()).then(|| self.dismissed.get(app)).flatten()
+    }
+
+    /// Settings' rows: the person's answers, and the apps whose one prompt
+    /// was dismissed this login (`dismissed`, switch off, nothing kept).
+    pub fn rows(&self) -> Vec<ede_protocol::ScreenGrant> {
+        let mut rows = self.grants.rows();
+        let mut dismissed: Vec<&crate::grants::On> = self.dismissed.values().filter(|on| self.dismissed_for(&on.app, Permission::ComputerUse).is_some()).collect();
+        dismissed.sort_by(|a, b| a.app.cmp(&b.app));
+        rows.extend(dismissed.into_iter().map(|on| ede_protocol::ScreenGrant { app: on.app.as_str().to_string(), permission: Permission::ComputerUse, state: "dismissed".into(), host: on.app.signed().then(|| on.host.clone()), email: on.email.clone() }));
+        rows
+    }
+
     /// The person answered Settings' switch: kept, and sent to the service.
     pub fn switch_answered(&mut self, asking: &Asking, permission: Permission, allowed: bool) {
         // A new state: each refusal is logged once again.
         self.refusals_logged.clear();
         let Some(crate::grants::On { app, host, email }) = &asking.app else { return };
         if !allowed {
-            // No to a switch the person flipped: as it was before.
+            // The architect: a Don't allow to the switch of an app whose
+            // first prompt was dismissed is the person's gated answer, kept
+            // as the first prompt's no would be. Any other no to a switch
+            // the person flipped: as it was before.
+            if self.dismissed_for(app, permission).is_some() {
+                self.dismissed.remove(app);
+                self.grants.set(app, permission, ede_grants::State::Denied);
+                self.grants.set_label(app, app.signed().then(|| host.clone()), email.clone());
+                let host = app.signed().then(|| host.clone());
+                self.outbox.push(ede_grants::wire::Request::Deny { app: app.clone(), permission: crate::grants::to_grants(permission), host, email: email.clone() });
+            }
             return;
         }
+        self.dismissed.remove(app);
         self.grants.set(app, permission, ede_grants::State::Granted);
         self.grants.set_label(app, app.signed().then(|| host.clone()), email.clone());
         let (key, floor) = self.signed_by(app);
@@ -1500,7 +1534,7 @@ impl Gate {
                 }
                 match app.as_ref().map(|app| self.grants.ask(app, Permission::ComputerUse)) {
                     Some(crate::grants::Ask::No) => return Verdict::Grant(Principal::ComputerUse),
-                    Some(crate::grants::Ask::Yes) if app.as_ref().is_some_and(|app| self.dismissed.contains(app)) => {
+                    Some(crate::grants::Ask::Yes) if app.as_ref().is_some_and(|app| self.dismissed.contains_key(app)) => {
                         return Verdict::Refuse("the person closed this app's prompt without an answer this login; Settings can switch it on".into());
                     }
                     Some(crate::grants::Ask::Yes) => lifetime = on.clone(),
