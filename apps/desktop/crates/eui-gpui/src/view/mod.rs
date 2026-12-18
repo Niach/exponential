@@ -23,6 +23,7 @@ mod motion;
 mod motion_leaf;
 mod canvas_leaf;
 mod ci_leaf;
+mod diff_graph_leaf;
 mod paint;
 mod pinned;
 mod scrollbar;
@@ -39,6 +40,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 pub use ci_leaf::{JobGraphState, LogLinesState};
+pub use diff_graph_leaf::{DiffState, GraphState};
 use eui_core::layout_tree::ToastSpec;
 use eui_core::measure::{FixedMeasure, Measure, TextStyle};
 use eui_core::surface::{ApplyOutcome, Frame, Layer, ListOutput, PlacedNode, ScrollOutput, Surface, SurfaceOptions, SurfaceSettings};
@@ -450,6 +452,9 @@ pub struct SurfaceView {
     /// hover, the current match, the search field) and the CodeBlock
     /// selections seen.
     ci_leaves: ci_leaf::CiLeaves,
+    /// #EDE-358: the Diff / Graph leaves by node id (scroll, hover, the
+    /// keyboard's node, the tokenized rows).
+    diff_graph_leaves: diff_graph_leaf::DiffGraphLeaves,
     /// EXP-1604: Motions show their posters while the window is inactive.
     motion_background_pause: bool,
     revisions: HashMap<String, u64>,
@@ -770,6 +775,7 @@ impl SurfaceView {
             motion_leaves: Default::default(),
             canvas_leaves: Default::default(),
             ci_leaves: Default::default(),
+            diff_graph_leaves: Default::default(),
             motion_background_pause: true,
             revisions: HashMap::new(),
             hover_timers: HashMap::new(),

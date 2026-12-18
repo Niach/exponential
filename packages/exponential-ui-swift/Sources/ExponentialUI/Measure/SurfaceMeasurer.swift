@@ -409,6 +409,17 @@ final class SurfaceMeasurer: Measurer, @unchecked Sendable {
             g.rowHeight = Double(control("row", 40))
             let l = JobGraph.layout(props["jobs"]?.any, compact: props.flag("compact"), geometry: g)
             content = MeasuredContent(props.flag("compact") ? (inner.map { max($0, 0) } ?? 320) : l.width, l.height)
+        // #EDE-358: the core sizes both (a style height); without one a Diff
+        // fills its width, the header + (ready, open) the body; a Graph is
+        // its layout's box.
+        case ("Diff", _):
+            let rows = DiffModel.model(props["patch"]?.any).rows.count
+            let note = part("Diff", "note", props)
+            let noteHeight = (note.px("lineHeight") ?? 16) + 2 * note.style.paddingVertical
+            content = MeasuredContent(inner.map { max($0, 0) } ?? 320, DiffLook.height(props, rows: rows, noteHeight: noteHeight))
+        case ("Graph", _):
+            let l = GraphLayout.layout(props["nodes"]?.any, props["edges"]?.any, orientation: props["orientation"]?.string, compact: props.flag("compact"))
+            content = MeasuredContent(l.width, l.height)
         // #EDE-65: the nested surface at the content width, as tall as it lays out.
         case ("Embed", _): content = MeasuredContent(embedSize?(leaf.id, props, inner) ?? .zero)
         case ("Composer", _): content = MeasuredContent(composer(leaf, wrap: inner))

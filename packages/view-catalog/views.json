@@ -10081,7 +10081,7 @@
       "group": "ede",
       "title": "Exponential Desktop · Agents settings",
       "blurb": "#EDE-359: System Settings › Exponential › Agents is the Exponential app's own Agents page (the Lead Assistant, rotation accounts, the team's agents, Events), served by the holder over the session bus and drawn in the Settings window (no app dialog); its stack switcher picks Coding CLIs, its team Select shows with two or more teams. The golden draws the app's bench page (ede-shell/src/demo/holder-docs.json).",
-      "order": 31,
+      "order": 32,
       "ede": {
         "size": "1280x720",
         "open": [
@@ -10105,7 +10105,7 @@
       "group": "ede",
       "title": "Exponential Desktop · An agent's settings",
       "blurb": "#EDE-359: an agent's page inside System Settings › Agents (a row's press opens it, Back returns): the app's own page (identity, Runs on, model, voice, instructions, Delete), its writes the app's, its confirms the Settings window's AlertDialog; its trigger list stays in the app. The golden draws the app's bench page.",
-      "order": 32,
+      "order": 33,
       "ede": {
         "size": "1280x720",
         "open": [
@@ -10129,7 +10129,7 @@
       "group": "ede",
       "title": "Exponential Desktop · Account settings",
       "blurb": "#EDE-359 / #EDE-328: System Settings › Exponential › Account (also Account Details and Online Accounts) in the Settings window: eDE's own Exponential group (this desktop's sign-in, Connect, Sign out), then the app's own Account page (identity, timezone, sign-in methods and passkeys, privacy, Danger zone) served by the holder; Change email is a page of the module, its confirms the window's. Never the app's Settings behind the window.",
-      "order": 33,
+      "order": 34,
       "ede": {
         "size": "1280x720",
         "open": [
@@ -10153,7 +10153,7 @@
       "group": "ede",
       "title": "Exponential Desktop · Voice settings",
       "blurb": "#EDE-359: System Settings › Exponential › Voice in the Settings window: the app's own Voice page (voice device, agent, push-to-talk shortcut recorder, wake word, language, the voice clip), served by the holder, its writes the app's.",
-      "order": 34,
+      "order": 35,
       "ede": {
         "size": "1280x720",
         "open": [
@@ -10225,7 +10225,7 @@
       "id": "ede-space-view",
       "group": "ede",
       "title": "Exponential Desktop · a pinned space view",
-      "blurb": "#EXP-2024: the pinned live view of an agent's space (apps/ede/ui/space-view.express): an on-demand top layer at the bottom right above the taskbar that never takes the keyboard, sized by the display (640 or a third of its width, the space's aspect), the session's title with the size and the close button over the space as the shell's capture loop pictures it (a sample picture in the golden; captures of the person's screen show it black, so the golden captures unredacted).",
+      "blurb": "#EXP-2024: the pinned live view of an agent's space (apps/ede/ui/space-view.express): an on-demand top layer at the bottom right above the taskbar that never takes the keyboard, sized by the display (640 or a third of its width, the space's aspect), the session's title with the full-screen and the close button over the space as the shell's capture loop pictures it (a sample picture in the golden; captures of the person's screen show it black, so the golden captures unredacted).",
       "order": 23,
       "ede": {
         "size": "1280x720",
@@ -10234,6 +10234,31 @@
         ],
         "env": {
           "EDE_SHELL_DEMO_SPACES": "view",
+          "EDE_SHELL_SHOT_UNREDACTED": "1"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-space-view-fullscreen",
+      "group": "ede",
+      "title": "Exponential Desktop · a space view full screen",
+      "blurb": "#EDE-353: the pinned space view after its full-screen button: an overlay layer on all four edges of the display, over the taskbar, the session's title with Exit full screen and Close over the space's picture fitted to the rest (Escape or the button bring it back to its corner; captures of the person's screen show it black, so the golden captures unredacted).",
+      "order": 31,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "space-view"
+        ],
+        "env": {
+          "EDE_SHELL_DEMO_SPACES": "fullscreen",
           "EDE_SHELL_SHOT_UNREDACTED": "1"
         },
         "settleMs": 2500

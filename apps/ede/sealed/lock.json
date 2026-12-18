@@ -1,5 +1,5 @@
 {
-  "$comment": "Exponential Desktop's sealed lock screen (#EDE-17, Tier B): compiled into exponential-sealed, never on disk, never agent-editable. A full-screen overlay with the clock, the person's name and the password; `sealed_unlock` runs PAM in the binary and, when it passes, the compositor's unlock op with the grant minted for this process. Only the accent follows the theme.",
+  "$comment": "Exponential Desktop's sealed lock screen (#EDE-17, Tier B): compiled into exponential-sealed, never on disk, never agent-editable. A full-screen overlay on the theme's opaque background (no card): the clock and the date above, then the person (a neutral initial disc and their name), the password field (its placeholder is the only visible label, the accessible name says Password), the wrong-password line under it and Unlock. #EDE-312: one accent, the theme's, on the field's focus stroke and the primary button alone; Unlock is one of three static buttons shown by state (a bound `disabled` repaints late and `loading` is not bindable): disabled while the field is empty (`/empty`, which the binary keeps, since a focused field keeps its text to itself), the live Unlock once it holds a password, Checking… while PAM runs (`/busy`). `sealed_unlock` runs PAM in the binary and, when it passes, the compositor's unlock op with the grant minted for this process.",
   "root": {
     "id": "lock",
     "component": "Box",
@@ -8,11 +8,54 @@
       "flexDirection": "column",
       "alignItems": "center",
       "justifyContent": "center",
+      "gap": "$spacing.xl3",
       "width": "100%",
       "height": "100%",
       "backgroundColor": "$color.background"
     },
     "children": [
+      {
+        "id": "when",
+        "component": "Box",
+        "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "alignItems": "center",
+          "gap": "$spacing.xs"
+        },
+        "children": [
+          {
+            "id": "clock",
+            "component": "Text",
+            "props": {
+              "text": {
+                "@path": "/time"
+              },
+              "style": {
+                "fontSize": 80,
+                "lineHeight": 88,
+                "fontWeight": "$type.weight.semibold",
+                "fontVariantNumeric": "tabular-nums",
+                "color": "$color.foreground"
+              }
+            }
+          },
+          {
+            "id": "date",
+            "component": "Text",
+            "props": {
+              "text": {
+                "@path": "/date"
+              },
+              "variant": "muted",
+              "style": {
+                "fontSize": "$type.size.lg",
+                "lineHeight": "$type.lineHeight.lg"
+              }
+            }
+          }
+        ]
+      },
       {
         "id": "card",
         "component": "Box",
@@ -21,109 +64,209 @@
           "flexDirection": "column",
           "alignItems": "center",
           "gap": "$spacing.md",
-          "padding": "$spacing.xl",
-          "width": 360,
-          "backgroundColor": "$color.card",
-          "borderWidth": 1,
-          "borderColor": "$color.border",
-          "borderRadius": "$radius.lg"
+          "width": 320
         },
         "children": [
           {
-            "id": "clock",
-            "component": "Heading",
-            "props": {
-              "text": {
-                "@path": "/time"
-              },
-              "level": "h1"
-            }
+            "id": "avatar",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "alignItems": "center",
+              "justifyContent": "center",
+              "width": 72,
+              "height": 72,
+              "borderRadius": "$radius.full",
+              "backgroundColor": "$color.secondary"
+            },
+            "children": [
+              {
+                "id": "initial",
+                "component": "Text",
+                "props": {
+                  "text": {
+                    "@path": "/initial"
+                  },
+                  "style": {
+                    "fontSize": "$type.size.xl2",
+                    "lineHeight": "$type.lineHeight.xl2",
+                    "fontWeight": "$type.weight.semibold",
+                    "color": "$color.secondaryForeground"
+                  }
+                }
+              }
+            ]
           },
           {
             "id": "user",
             "component": "Text",
             "props": {
               "text": {
-                "@path": "/user"
+                "@path": "/name"
               },
-              "variant": "muted"
+              "style": {
+                "fontSize": "$type.size.lg",
+                "lineHeight": "$type.lineHeight.lg",
+                "fontWeight": "$type.weight.medium",
+                "color": "$color.foreground"
+              }
             }
           },
           {
-            "id": "password",
-            "component": "Input",
-            "props": {
-              "type": "password",
-              "name": "password",
-              "label": "Password",
-              "placeholder": "Password",
-              "value": {
-                "@path": "/password"
-              },
-              "disabled": {
-                "@path": "/busy"
-              }
+            "id": "form",
+            "component": "Box",
+            "style": {
+              "display": "flex",
+              "flexDirection": "column",
+              "alignItems": "stretch",
+              "gap": "$spacing.sm",
+              "width": "100%",
+              "marginTop": "$spacing.sm"
             },
-            "on": {
-              "submit": {
-                "functionCall": {
-                  "@call": "sealed_unlock",
-                  "args": {
-                    "password": {
-                      "@path": "/password"
+            "children": [
+              {
+                "id": "password",
+                "component": "Input",
+                "@accessibility": {
+                  "label": "Password"
+                },
+                "props": {
+                  "type": "password",
+                  "name": "password",
+                  "label": "",
+                  "placeholder": "Password",
+                  "value": {
+                    "@path": "/password"
+                  },
+                  "disabled": {
+                    "@path": "/busy"
+                  }
+                },
+                "on": {
+                  "submit": {
+                    "functionCall": {
+                      "@call": "sealed_unlock",
+                      "args": {
+                        "password": {
+                          "@path": "/password"
+                        }
+                      }
                     }
                   }
                 }
-              }
-            }
-          },
-          {
-            "id": "unlock",
-            "component": "Button",
-            "props": {
-              "label": "Unlock",
-              "loading": {
-                "@path": "/busy"
               },
-              "pendingLabel": "Checking…"
-            },
-            "on": {
-              "press": {
-                "functionCall": {
-                  "@call": "sealed_unlock",
+              {
+                "id": "error",
+                "component": "Text",
+                "props": {
+                  "text": {
+                    "@path": "/error"
+                  },
+                  "variant": "caption",
+                  "tone": "danger",
+                  "style": {
+                    "animation": "slide-in-right"
+                  }
+                },
+                "visible": {
+                  "@call": "not",
                   "args": {
-                    "password": {
-                      "@path": "/password"
+                    "value": {
+                      "@call": "eq",
+                      "args": {
+                        "a": {
+                          "@path": "/error"
+                        },
+                        "b": ""
+                      }
                     }
                   }
                 }
-              }
-            }
-          },
-          {
-            "id": "error",
-            "component": "Text",
-            "props": {
-              "text": {
-                "@path": "/error"
               },
-              "variant": "caption",
-              "tone": "danger"
-            },
-            "visible": {
-              "@call": "not",
-              "args": {
-                "value": {
-                  "@call": "eq",
+              {
+                "id": "unlock-waiting",
+                "component": "Button",
+                "props": {
+                  "label": "Unlock",
+                  "variant": "default",
+                  "disabled": true
+                },
+                "visible": {
+                  "@call": "and",
                   "args": {
-                    "a": {
-                      "@path": "/error"
-                    },
-                    "b": ""
+                    "values": [
+                      {
+                        "@path": "/empty"
+                      },
+                      {
+                        "@call": "not",
+                        "args": {
+                          "value": {
+                            "@path": "/busy"
+                          }
+                        }
+                      }
+                    ]
                   }
                 }
+              },
+              {
+                "id": "unlock",
+                "component": "Button",
+                "props": {
+                  "label": "Unlock",
+                  "variant": "default"
+                },
+                "visible": {
+                  "@call": "and",
+                  "args": {
+                    "values": [
+                      {
+                        "@call": "not",
+                        "args": {
+                          "value": {
+                            "@path": "/empty"
+                          }
+                        }
+                      },
+                      {
+                        "@call": "not",
+                        "args": {
+                          "value": {
+                            "@path": "/busy"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                "on": {
+                  "press": {
+                    "functionCall": {
+                      "@call": "sealed_unlock",
+                      "args": {
+                        "password": {
+                          "@path": "/password"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "id": "unlock-checking",
+                "component": "Button",
+                "props": {
+                  "label": "Unlock",
+                  "variant": "default",
+                  "loading": true,
+                  "pendingLabel": "Checking…"
+                },
+                "visible": {
+                  "@path": "/busy"
+                }
               }
-            }
+            ]
           }
         ]
       }
@@ -131,8 +274,11 @@
   },
   "data": {
     "time": "",
-    "user": "",
+    "date": "",
+    "name": "",
+    "initial": "",
     "password": "",
+    "empty": true,
     "busy": false,
     "error": ""
   }

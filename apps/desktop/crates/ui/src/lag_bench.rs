@@ -1772,6 +1772,11 @@ fn board_switch_reselects_the_rail_without_a_gather() {
         return;
     }
     WIDGET_CLOSED.with(|c| c.set(true));
+    // #EXP-2849: a new wall-clock minute derives the rows whole (their
+    // relative times); a run that crossed one between two switches
+    // gathered on the second ("1 rail gathers, 0 re-selects").
+    let minute = crate::session_data::now_ms() / 60_000;
+    crate::sidebar::RAIL_MINUTE.with(|m| m.set(Some(minute)));
     let (spans, _spans) = crate::span_clock::SpanClock::install();
     let (mut cx, window, _dir) = open_shell(seed_shapes_of(120, 20));
     for _ in 0..40 {
