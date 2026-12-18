@@ -338,6 +338,11 @@ pub fn new_issue_deep_link(team_id: Option<&str>) -> String {
     }
 }
 
+/// #EDE-355: the panel's `+`: the Exponential app's New composer.
+pub fn new_composer_deep_link() -> String {
+    format!("{}://new", api::login::OAUTH_CALLBACK_SCHEME)
+}
+
 /// #EDE-65: the deep link that brings the Exponential app onto a Local
 /// desktop (the machine's one index, so the app knows the id).
 pub fn local_deep_link(desktop_id: &str) -> String {
@@ -489,6 +494,7 @@ mod tests {
     fn the_hand_off_links_are_the_ones_the_app_parses() {
         assert_eq!(new_issue_deep_link(Some("t1")), "exponential://new-issue/t1");
         assert_eq!(new_issue_deep_link(None), "exponential://new-issue");
+        assert_eq!(new_composer_deep_link(), "exponential://new");
     }
 
     #[test]
