@@ -22,6 +22,9 @@
 pub mod report;
 pub mod wire;
 
+#[cfg(target_os = "linux")]
+pub mod inside;
+
 mod monitor;
 
 use std::ffi::OsString;
@@ -70,6 +73,17 @@ static INSTALLED: OnceLock<()> = OnceLock::new();
 /// reports.
 pub fn install(setup: Setup) {
     if INSTALLED.set(()).is_err() {
+        return;
+    }
+    // #EDE-327: an AT_SECURE process (eDE's real compositor) never becomes
+    // dumpable, not even at a crash, so no monitor and no minidump: its
+    // own handler writes a thinner report from inside ([`inside`]).
+    #[cfg(target_os = "linux")]
+    if at_secure() {
+        match inside::install(&setup) {
+            Ok(()) => force_crash_from_env(),
+            Err(error) => log::warn!(target: "observability", "native crash reports off: {error}"),
+        }
         return;
     }
     let spawned = std::thread::Builder::new().name("exp-crash-monitor".into()).spawn(move || {
@@ -124,28 +138,15 @@ fn monitor_program() -> std::io::Result<PathBuf> {
     std::env::current_exe()
 }
 
-/// #EDE-327: whether a crash may make this process dumpable for its
-/// monitor. A process started with AT_SECURE (eDE's real compositor, a
-/// file-capability binary the grants service trusts) is let in only where
-/// Yama limits ptrace to ancestors and the named tracer (`ptrace_scope`
-/// 1 or more): between the crash and its end the monitor (the named
-/// tracer) is then the only process of the person's that can attach or
-/// read its memory. Without Yama it gets no native crash reports at all.
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn crash_may_lift_dumpable(at_secure: bool, ptrace_scope: Option<&str>) -> bool {
-    !at_secure || ptrace_scope.and_then(|scope| scope.trim().parse::<u8>().ok()).is_some_and(|scope| scope >= 1)
+/// Whether this process was started with AT_SECURE (set-id or file
+/// capabilities).
+#[cfg(target_os = "linux")]
+pub fn at_secure() -> bool {
+    // Safety: a plain read of the auxiliary vector.
+    unsafe { libc::getauxval(libc::AT_SECURE) != 0 }
 }
 
 fn attach(setup: &Setup) -> Result<std::process::Child, String> {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        // Safety: a plain read of the auxiliary vector.
-        let at_secure = unsafe { libc::getauxval(libc::AT_SECURE) } != 0;
-        let scope = std::fs::read_to_string("/proc/sys/kernel/yama/ptrace_scope").ok();
-        if !crash_may_lift_dumpable(at_secure, scope.as_deref()) {
-            return Err("an AT_SECURE process without Yama ptrace_scope >= 1 is never made dumpable for a dump".into());
-        }
-    }
     std::fs::create_dir_all(&setup.dir).map_err(|e| format!("{}: {e}", setup.dir.display()))?;
     let name = socket_path(&socket_name());
     let mut command = std::process::Command::new(monitor_program().map_err(|e| e.to_string())?);
@@ -192,7 +193,8 @@ fn attach(setup: &Setup) -> Result<std::process::Child, String> {
             // which the monitor's ptrace and /proc/<pid>/mem need whatever
             // PR_SET_PTRACER says. The process is ending: let it in (one
             // async-signal-safe prctl; crash-handler 0.8 does it too, this
-            // does not rest on that).
+            // does not rest on that). Never an AT_SECURE process (#EDE-327):
+            // `install` gives it [`inside`] instead.
             #[cfg(any(target_os = "linux", target_os = "android"))]
             libc::prctl(libc::PR_SET_DUMPABLE, 1, 0, 0, 0);
             crash_handler::CrashEventResult::Handled(client.request_dump(context).is_ok())
@@ -220,17 +222,4 @@ fn force_crash_from_env() {
 fn force_segv() {
     // SAFETY: none; this is the point (a write through a null pointer).
     unsafe { std::ptr::null_mut::<u32>().write_volatile(0xdead) };
-}
-
-#[cfg(all(test, any(target_os = "linux", target_os = "android")))]
-mod lift_tests {
-    #[test]
-    fn an_at_secure_process_is_let_in_only_under_yama() {
-        assert!(super::crash_may_lift_dumpable(false, None), "an ordinary process keeps its reports");
-        assert!(super::crash_may_lift_dumpable(true, Some("1\n")));
-        assert!(super::crash_may_lift_dumpable(true, Some("3\n")));
-        assert!(!super::crash_may_lift_dumpable(true, Some("0\n")), "any process of the person's could attach in the crash window");
-        assert!(!super::crash_may_lift_dumpable(true, None), "no Yama: the same");
-        assert!(!super::crash_may_lift_dumpable(true, Some("junk")));
-    }
 }

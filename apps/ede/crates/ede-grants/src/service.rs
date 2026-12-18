@@ -3,7 +3,7 @@
 use std::{os::fd::BorrowedFd, path::PathBuf};
 
 use crate::{
-    holds::{self, Hold},
+    holds,
     peer::{Checker, Peer},
     store::{self, Entry},
     wire::{Answer, Request},

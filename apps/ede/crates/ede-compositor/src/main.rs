@@ -94,6 +94,8 @@ fn refuse_ptrace_from_exec() {
         eprintln!("exponential-compositor: PR_SET_DUMPABLE 0: {}", std::io::Error::last_os_error());
         std::process::exit(1);
     }
+    // No core file, no inherited blocked or ignored signal, umask 077.
+    ede_compositor::own_env::harden();
 }
 
 /// #EDE-327 (M1): the package gives this binary `cap_sys_nice` as a FILE

@@ -38,15 +38,23 @@ pub fn restored() -> &'static [(OsString, OsString)] {
 }
 
 /// The environment a child starts from: the compositor's own (without
-/// what it forces on itself, [`crate::own_env::FORCED`]), and the person's
-/// variables it lacks.
+/// what it forces on itself, [`crate::own_env::FORCED`], and with the
+/// person's PATH rather than its own), and the person's variables it lacks.
 pub fn base() -> Vec<(OsString, OsString)> {
     merged(without_forced(std::env::vars_os().collect()), restored())
 }
 
-/// `own` without the compositor's forced variables.
+/// `own` without the compositor's forced variables, and without its own
+/// PATH where the person's is aside.
 pub fn without_forced(own: Vec<(OsString, OsString)>) -> Vec<(OsString, OsString)> {
-    own.into_iter().filter(|(name, _)| !crate::own_env::FORCED.iter().any(|(f, _)| name == f)).collect()
+    let persons_path = restored().iter().any(|(name, _)| name == "PATH");
+    own.into_iter().filter(|(name, _)| !crate::own_env::FORCED.iter().any(|(f, _)| name == f) && !(persons_path && name == "PATH")).collect()
+}
+
+/// The person's PATH (what the programs it starts for the person search),
+/// not the compositor's own ([`crate::own_env::ROOT_PATH`]).
+pub fn path() -> Option<OsString> {
+    restored().iter().find(|(name, _)| name == "PATH").map(|(_, value)| value.clone()).or_else(|| std::env::var_os("PATH"))
 }
 
 /// `own` with each of `handed` that `own` lacks.

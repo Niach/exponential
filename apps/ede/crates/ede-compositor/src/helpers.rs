@@ -640,6 +640,7 @@ impl Ede {
                 cmd
             }
         };
+        crate::own_env::person_umask_on(&mut cmd);
         let base = self.helpers.base_env.clone().unwrap_or_else(crate::person_env::base);
         // #EDE-316: the secret manager gets an allow list, not the person's
         // environment, and the folders the compositor resolved.

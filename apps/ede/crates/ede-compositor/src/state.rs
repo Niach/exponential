@@ -488,6 +488,7 @@ impl Ede {
     pub fn client_command(&self, argv: &[String]) -> Option<std::process::Command> {
         let (program, args) = argv.split_first()?;
         let mut cmd = std::process::Command::new(program);
+        crate::own_env::person_umask_on(&mut cmd);
         // #EDE-327 (M1): what AT_SECURE kept from the compositor, the person's.
         for (name, _) in crate::own_env::FORCED {
             cmd.env_remove(name);

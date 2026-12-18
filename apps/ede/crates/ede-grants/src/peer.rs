@@ -32,6 +32,24 @@ use std::{
     path::Path,
 };
 
+/// A `/proc/<pid>/status` field's value.
+pub fn status_field<'a>(status: &'a str, field: &str) -> Option<&'a str> {
+    status.lines().find_map(|l| l.strip_prefix(field)?.strip_prefix(':')).map(str::trim)
+}
+
+/// Process `pid` is in the host's user and pid namespaces (this service's)
+/// and the host's mount namespace (init's: the service has a mount
+/// namespace of its own, `ProtectSystem`).
+fn same_namespaces(pid: u32) -> Result<(), String> {
+    let ns = |of: &str, kind: &str| std::fs::read_link(format!("/proc/{of}/ns/{kind}")).map_err(|e| format!("its {kind} namespace: {e}"));
+    for (kind, host) in [("user", "self"), ("pid", "self"), ("mnt", "1")] {
+        if ns(&pid.to_string(), kind)? != ns(host, kind)? {
+            return Err(format!("it runs in a {kind} namespace of its own"));
+        }
+    }
+    Ok(())
+}
+
 /// Whether the process at `proc` (`/proc/<pid>`) is non-dumpable: the
 /// kernel then gives the entries in it root as owner. Never the directory
 /// itself: `/proc/<pid>` always shows the task's euid, dumpable or not
@@ -140,9 +158,15 @@ fn checked(pidfd: &OwnedFd, uid: u32, trusted: &Path, owner: u32) -> Result<Peer
         return Err("it changed its ids".into());
     }
     // Non-dumpable keeps no tracer out that attached before (reader).
-    if status.lines().find_map(|l| l.strip_prefix("TracerPid:")).map(str::trim) != Some("0") {
+    if status_field(&status, "TracerPid") != Some("0") {
         return Err("it is being traced".into());
     }
+    // Belts (reader): nothing filters its calls or stops it gaining what
+    // its executable gives, and it shares the host's namespaces.
+    if status_field(&status, "NoNewPrivs") != Some("0") || status_field(&status, "Seccomp") != Some("0") {
+        return Err("it runs under a seccomp filter or no_new_privs".into());
+    }
+    same_namespaces(pid)?;
     if !non_dumpable(Path::new(&proc))? {
         return Err("it is dumpable".into());
     }
@@ -606,6 +630,15 @@ pub fn is_master(card: &OwnedFd) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn status_fields_are_read_by_name() {
+        let status = "Name:\tx\nTracerPid:\t0\nNoNewPrivs:\t1\nSeccomp:\t2\n";
+        assert_eq!(super::status_field(status, "TracerPid"), Some("0"));
+        assert_eq!(super::status_field(status, "NoNewPrivs"), Some("1"));
+        assert_eq!(super::status_field(status, "Seccomp"), Some("2"));
+        assert_eq!(super::status_field(status, "Tracer"), None, "a field is named in full");
+    }
+
     /// #EDE-327: the directory of a non-dumpable process stays the
     /// person's; [`super::non_dumpable`] looks at the entries inside.
     #[test]
