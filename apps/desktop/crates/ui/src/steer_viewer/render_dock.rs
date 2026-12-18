@@ -538,6 +538,7 @@ impl SteerSessionView {
     pub(crate) fn session_dock_sources(&self, cx: &App) -> Vec<domain::dock::DockSource> {
         use domain::dock::DockSource;
         // #EXP-1545: a root's Dock shows its picked Live child's Queue.
+        let queue_span = tracing::trace_span!("dock.queue").entered();
         let tasks = match &self.queue_from {
             Some((child, name)) => DockSource::Tasks { session_name: Some(name.clone()), queue: child.read(cx).dock_queue() },
             None => DockSource::Tasks { session_name: None, queue: self.dock_queue() },
@@ -551,6 +552,7 @@ impl SteerSessionView {
         // #FEED-237 (dock.json): no `queued` source any more: a sent message
         // is the viewer's own bubble at the transcript's bottom.
         out.push(tasks);
+        drop(queue_span);
         // #EXP-2443 (waits.json): what this session waits on, the strip
         // resolved live; none (or every one stopped here) = no card.
         if let Some(row) = self.row.as_ref().filter(|row| !row.is_ended()) {
@@ -560,7 +562,11 @@ impl SteerSessionView {
                 out.push(DockSource::Watches { watches, strip: Some(view.strip) });
             }
         }
-        out.extend(self.dock_banners(cx));
+        {
+            let _span = tracing::trace_span!("dock.banners").entered();
+            out.extend(self.dock_banners(cx));
+        }
+        let _asks_span = tracing::trace_span!("dock.asks").entered();
         // #EXP-2293: the waiting plans and questions (the front one OPEN as
         // THE decision card, the rest folded), oldest first.
         for (at, (row, name)) in self.band_asks().into_iter().enumerate() {

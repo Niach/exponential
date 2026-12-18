@@ -474,6 +474,9 @@ pub fn frame_done(state: &mut Ede, output: &Output, presented: bool) {
         layer.send_frame(output, now, Some(HIDDEN_FRAME_INTERVAL), |_, _| primary.clone());
     }
     state.lock_frame_done(output, now);
+    // #EDE-366: what holds the pointer follows the frame's state (a prompt
+    // that came up, a window that left fullscreen).
+    state.pointer_keep_refresh();
     state.desk.space.refresh();
     state.popups.cleanup();
     layer_map_for_output(output).cleanup();

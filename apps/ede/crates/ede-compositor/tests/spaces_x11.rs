@@ -50,6 +50,7 @@ fn xwayland(h: &Harness) -> Option<x11rb::rust_connection::RustConnection> {
 /// its client hears of no drag and no offer.
 #[test]
 fn a_persons_x11_drag_stays_on_their_seat() {
+    let _one = common::one_xwayland_test_at_a_time();
     let (h, _dir) = start_with_spaces(&[(800, 600)]);
     let Some(conn) = xwayland(&h) else { return };
 
@@ -208,6 +209,7 @@ fn xwayland_pid(display: u32) -> Option<u32> {
 /// their own desk.
 #[test]
 fn a_spaces_x11_apps_get_a_display_and_a_desk_of_their_own() {
+    let _one = common::one_xwayland_test_at_a_time();
     let (h, dir) = start_with_spaces(&[(800, 600)]);
     let Some(person) = xwayland(&h) else { return };
     let person_display = h.with(|state| state.xdisplay).unwrap();
@@ -260,6 +262,7 @@ fn a_spaces_x11_apps_get_a_display_and_a_desk_of_their_own() {
 /// A closed space's Xwayland leaves nothing: no process, socket or lock.
 #[test]
 fn a_spaces_xwayland_that_dies_comes_back_and_goes_with_its_space() {
+    let _one = common::one_xwayland_test_at_a_time();
     let (h, dir) = start_with_spaces(&[(800, 600)]);
     let Some(_person) = xwayland(&h) else { return };
     let (mut agent, space, display) = space_with_x11(&h, dir.path(), "run-1");
@@ -311,6 +314,7 @@ fn a_spaces_xwayland_that_dies_comes_back_and_goes_with_its_space() {
 /// gets a new server.
 #[test]
 fn a_space_server_that_stops_answering_costs_the_space_not_the_compositor() {
+    let _one = common::one_xwayland_test_at_a_time();
     use ede_compositor::spaces::x11::ROUND_TRIP_LIMIT;
     let (h, dir) = start_with_spaces(&[(800, 600)]);
     let Some(person) = xwayland(&h) else { return };
@@ -389,6 +393,7 @@ fn a_space_server_that_stops_answering_costs_the_space_not_the_compositor() {
 /// window of the space's.
 #[test]
 fn an_x11_window_in_a_space_gets_the_agents_keys_while_the_person_types() {
+    let _one = common::one_xwayland_test_at_a_time();
     use x11rb::protocol::{xproto::ConnectionExt as _, Event};
     let (h, dir) = start_with_spaces(&[(800, 600)]);
     let Some(_person_x) = xwayland(&h) else { return };
@@ -568,6 +573,7 @@ fn x11_clipboard_owner(conn: &impl Connection) -> u32 {
 /// person's serial, owner, paste and X11 CLIPBOARD stay as they were.
 #[test]
 fn a_spaces_clipboard_crosses_its_own_xwayland_both_ways() {
+    let _one = common::one_xwayland_test_at_a_time();
     use std::sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -660,6 +666,7 @@ fn a_spaces_clipboard_crosses_its_own_xwayland_both_ways() {
 /// text for an X11 app it is about to launch) pastes in that app.
 #[test]
 fn an_agents_copy_from_before_its_xwayland_ran_pastes_in_x11() {
+    let _one = common::one_xwayland_test_at_a_time();
     let (h, dir) = start_with_spaces(&[(800, 600)]);
     if std::process::Command::new("Xwayland").arg("-version").output().is_err() {
         eprintln!("skipped: no Xwayland binary");
@@ -696,6 +703,7 @@ fn an_agents_copy_from_before_its_xwayland_ran_pastes_in_x11() {
 /// hears of no drag.
 #[test]
 fn a_spaces_x11_drag_stays_on_the_spaces_seat() {
+    let _one = common::one_xwayland_test_at_a_time();
     use x11rb::protocol::xproto::ClientMessageEvent;
     let (h, dir) = start_with_spaces(&[(800, 600)]);
     let Some(_person_x) = xwayland(&h) else { return };
@@ -800,6 +808,7 @@ fn a_spaces_x11_drag_stays_on_the_spaces_seat() {
 /// reaches nothing of it. The person types on.
 #[test]
 fn spaces_closed_mid_paste_leave_the_compositor_running() {
+    let _one = common::one_xwayland_test_at_a_time();
     let (h, dir) = start_with_spaces(&[(800, 600)]);
     let Some(_person_x) = xwayland(&h) else { return };
     let mut a = Session::connect(h.connect());
@@ -877,6 +886,7 @@ fn spaces_closed_mid_paste_leave_the_compositor_running() {
 /// launches by the space).
 #[test]
 fn each_xwayland_admits_only_its_own_cookie() {
+    let _one = common::one_xwayland_test_at_a_time();
     use ede_compositor::desk::DeskId;
     let (h, dir) = start_with_spaces(&[(800, 600)]);
     let Some(_person) = xwayland(&h) else { return };
@@ -925,6 +935,7 @@ fn each_xwayland_admits_only_its_own_cookie() {
 /// stays right.
 #[test]
 fn the_persons_xwayland_starts_again_when_it_dies() {
+    let _one = common::one_xwayland_test_at_a_time();
     use ede_compositor::desk::DeskId;
     let (h, _dir) = start_with_spaces(&[(800, 600)]);
     let Some(conn) = xwayland(&h) else { return };
@@ -970,6 +981,7 @@ fn the_persons_xwayland_starts_again_when_it_dies() {
 /// a new one after it.
 #[test]
 fn a_persons_xwayland_that_stops_answering_never_stops_the_compositor() {
+    let _one = common::one_xwayland_test_at_a_time();
     use std::sync::{
         atomic::{AtomicBool, AtomicU32, Ordering},
         Arc,
@@ -1128,6 +1140,7 @@ fn a_persons_xwayland_that_stops_answering_never_stops_the_compositor() {
 /// them.
 #[test]
 fn a_spaces_x11_client_reads_nothing_of_the_persons_clipboard() {
+    let _one = common::one_xwayland_test_at_a_time();
     let (h, dir) = start_with_spaces(&[(800, 600)]);
     let Some(person_x) = xwayland(&h) else { return };
     // The person copies and selects text in a Wayland app.
