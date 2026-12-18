@@ -146,6 +146,13 @@ pub const SYSTEM_ENTRY_DIRS: [&str; 4] = ["/usr/share/applications", "/usr/local
 /// group or other (a sticky world-writable directory is no exception).
 /// The canonical path, else why not.
 pub fn root_owned_entry(path: &str, dirs: &[&str]) -> Result<std::path::PathBuf, String> {
+    owned_entry(path, dirs, 0, std::path::Path::new("/"))
+}
+
+/// [`root_owned_entry`] with the owner (`uid`) every link of the chain
+/// must have, checked from the file up to `top` (`/`, but for tests,
+/// which build their own tree and cannot chown).
+fn owned_entry(path: &str, dirs: &[&str], uid: u32, top: &std::path::Path) -> Result<std::path::PathBuf, String> {
     if !path.ends_with(".desktop") {
         return Err("not a desktop entry".into());
     }
@@ -154,7 +161,7 @@ pub fn root_owned_entry(path: &str, dirs: &[&str]) -> Result<std::path::PathBuf,
     if !within {
         return Err(format!("{} is in no system application directory", real.display()));
     }
-    root_chain(&real)?;
+    owned_chain(&real, uid, top)?;
     let meta = std::fs::metadata(&real).map_err(|e| e.to_string())?;
     if !meta.is_file() {
         return Err("not a file".into());
@@ -165,12 +172,21 @@ pub fn root_owned_entry(path: &str, dirs: &[&str]) -> Result<std::path::PathBuf,
 /// `path` and each directory up to `/` are owned by root and writable by
 /// no group or other.
 fn root_chain(path: &std::path::Path) -> Result<(), String> {
+    owned_chain(path, 0, std::path::Path::new("/"))
+}
+
+/// `path` and each directory up to and including `top` are owned by `uid`
+/// and writable by no group or other.
+fn owned_chain(path: &std::path::Path, uid: u32, top: &std::path::Path) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;
     let mut at = Some(path);
     while let Some(p) = at {
         let meta = std::fs::metadata(p).map_err(|e| format!("{}: {e}", p.display()))?;
-        if meta.uid() != 0 || meta.mode() & 0o022 != 0 {
+        if meta.uid() != uid || meta.mode() & 0o022 != 0 {
             return Err(format!("{} is not root's alone", p.display()));
+        }
+        if p == top {
+            break;
         }
         at = p.parent();
     }
@@ -430,21 +446,46 @@ mod entry_tests {
         assert!(!interpreter("firefox") && !interpreter("shotwell") && !interpreter("envoy"));
     }
 
+    /// #EDE-371: hermetic: a tree of its own, never the machine's real
+    /// application directories. The owner check runs with this user as
+    /// "root" up to the tree's top (a test cannot chown).
     #[test]
     fn only_root_owned_system_entries() {
-        // A file of this user's (no test runs as root) in a temporary dir.
-        let dir = std::env::temp_dir().join(format!("ede-entry-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("x.desktop");
-        std::fs::write(&file, "[Desktop Entry]\nExec=true\n").unwrap();
-        let d = dir.to_str().unwrap();
-        assert!(root_owned_entry(file.to_str().unwrap(), &[d]).unwrap_err().contains("not root's"));
-        assert!(root_owned_entry(file.to_str().unwrap(), &["/usr/share/applications"]).unwrap_err().contains("no system application directory"));
-        assert!(root_owned_entry(dir.join("x.txt").to_str().unwrap(), &[d]).is_err());
-        std::fs::remove_dir_all(&dir).unwrap();
-        // A system entry this machine has (root's), when it has one.
-        if let Some(found) = std::fs::read_dir("/usr/share/applications").ok().and_then(|mut r| r.find_map(|e| e.ok().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "desktop") && !p.is_symlink()))) {
-            assert!(root_owned_entry(found.to_str().unwrap(), &SYSTEM_ENTRY_DIRS).is_ok(), "{}", found.display());
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let mode = |p: &std::path::Path, m: u32| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+        let top = std::env::temp_dir().join(format!("ede-entry-{}", std::process::id()));
+        let apps = top.join("applications");
+        let other = top.join("other");
+        std::fs::create_dir_all(&apps).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        let top = std::fs::canonicalize(&top).unwrap();
+        let (apps, other) = (top.join("applications"), top.join("other"));
+        for d in [&top, &apps, &other] {
+            mode(d, 0o755);
         }
+        let ok = apps.join("ok.desktop");
+        let writable = apps.join("writable.desktop");
+        let elsewhere = other.join("x.desktop");
+        for (f, m) in [(&ok, 0o644), (&writable, 0o666), (&elsewhere, 0o644)] {
+            std::fs::write(f, "[Desktop Entry]\nExec=true\n").unwrap();
+            mode(f, m);
+        }
+        std::fs::write(apps.join("x.txt"), "").unwrap();
+        let me = std::fs::metadata(&top).unwrap().uid();
+        let not_me = if me == 0 { 1 } else { 0 };
+        let a = apps.to_str().unwrap();
+        // The owner's entry is accepted.
+        assert_eq!(owned_entry(ok.to_str().unwrap(), &[a], me, &top).unwrap(), ok);
+        // Another owner's is not, nor one anyone may write.
+        assert!(owned_entry(ok.to_str().unwrap(), &[a], not_me, &top).unwrap_err().contains("not root's"));
+        assert!(owned_entry(writable.to_str().unwrap(), &[a], me, &top).unwrap_err().contains("not root's"));
+        // Nor one outside the application directories, nor a non-entry.
+        assert!(owned_entry(elsewhere.to_str().unwrap(), &[a], me, &top).unwrap_err().contains("no system application directory"));
+        assert!(owned_entry(apps.join("x.txt").to_str().unwrap(), &[a], me, &top).is_err());
+        // The real check: a file of this user's (no test runs as root) is never root's.
+        if me != 0 {
+            assert!(root_owned_entry(ok.to_str().unwrap(), &[a]).unwrap_err().contains("not root's"));
+        }
+        std::fs::remove_dir_all(&top).unwrap();
     }
 }
