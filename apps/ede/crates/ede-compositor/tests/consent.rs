@@ -1182,7 +1182,13 @@ fn in_unit(h: &Harness, unit: &str) -> UserManager {
 
 /// `kernel.yama.ptrace_scope` as the gate reads it: `scope`.
 fn yama(h: &Harness, scope: u32) {
-    let path = std::env::temp_dir().join(format!("ede327-ptrace-scope-{scope}-{}", std::process::id()));
+    // A file of its own each time: the tests run in parallel, and one
+    // test's write over a file another harness reads (truncated, then
+    // written) read as empty, which is Yama's 0 (#EDE-327: the random
+    // refusals and the base's "asked once more").
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let path = std::env::temp_dir().join(format!("ede327-ptrace-scope-{scope}-{}-{n}", std::process::id()));
     std::fs::write(&path, format!("{scope}\n")).unwrap();
     h.with(move |ede| ede.ipc.consent.ptrace_scope_path = Some(path));
 }
