@@ -29,6 +29,7 @@ use smithay::{
     wayland::{
         selection::{
             data_device::{clear_data_device_selection, current_data_device_selection_userdata, request_data_device_client_selection, set_data_device_selection},
+            primary_selection::{clear_primary_selection, current_primary_selection_userdata, request_primary_client_selection, set_primary_selection},
             SelectionTarget,
         },
         xwayland_shell::{XWaylandShellHandler, XWaylandShellState},
@@ -397,6 +398,9 @@ impl Ede {
         if matches!(self.desk.clipboard.owner, crate::clipboard::Owner::X11(_)) {
             self.desk.clipboard.changed(crate::clipboard::Owner::Empty);
             clear_data_device_selection(&self.display_handle, &self.desk.seat);
+        }
+        if matches!(current_primary_selection_userdata(&self.desk.seat).as_deref(), Some(crate::clipboard::Selection::X11)) {
+            clear_primary_selection(&self.display_handle, &self.desk.seat);
         }
         // The client first: nothing it buffered reaches a window manager
         // that is gone; the display's lock and sockets are free again.
@@ -877,8 +881,14 @@ impl XwmHandler for Ede {
 
     fn allow_selection_access(&mut self, xwm: XwmId, _selection: SelectionTarget) -> bool {
         match self.desk_of_xwm(xwm) {
-            // Only the focused X11 client may read the clipboard.
-            XwmDesk::Person => self.focused_window(DeskId::PERSON).and_then(|w| w.x11_surface().and_then(|x| x.xwm_id())) == Some(xwm),
+            // #EDE-365: the person's own X11 apps read their clipboard and
+            // primary selection freely, focused or not, as on any desktop
+            // (a clipboard manager such as Diodon, xclip in a script). It
+            // was "only the focused X11 client", against a background X11
+            // program reading copies; the cost of opening it: a background
+            // X11 program of the person's reads what they copy, passwords
+            // included. A secret copy is still never kept in our history.
+            XwmDesk::Person => true,
             // #EDE-138: a space's, the space's (never the person's).
             XwmDesk::Space(desk) => self.space_x11_focused(desk, xwm),
             XwmDesk::Gone => false,
@@ -889,10 +899,14 @@ impl XwmHandler for Ede {
     /// client the space's).
     fn send_selection(&mut self, xwm: XwmId, selection: SelectionTarget, mime_type: String, fd: OwnedFd) {
         let Some(desk) = self.desk_of_xwm(xwm).desk() else { return };
-        if selection != SelectionTarget::Clipboard {
+        let Some(seat) = self.try_desk(desk).map(|d| d.seat.clone()) else { return };
+        // #EDE-365: the desk's primary selection, from its Wayland client.
+        if selection == SelectionTarget::Primary {
+            if let Err(e) = request_primary_client_selection(&seat, mime_type, fd) {
+                tracing::warn!("primary selection to X11: {e:?}");
+            }
             return;
         }
-        let Some(seat) = self.try_desk(desk).map(|d| d.seat.clone()) else { return };
         // Ours ([`crate::clipboard`]) is served from memory; a Wayland
         // client's through its source.
         let ours = match current_data_device_selection_userdata(&seat).as_deref() {
@@ -909,7 +923,11 @@ impl XwmHandler for Ede {
     /// An X11 client copied: its desk's clipboard is the X11 client's.
     fn new_selection(&mut self, xwm: XwmId, selection: SelectionTarget, mime_types: Vec<String>) {
         let Some(desk) = self.desk_of_xwm(xwm).desk() else { return };
-        if selection != SelectionTarget::Clipboard {
+        // #EDE-365: an X11 text selection is its desk's primary selection
+        // (no serial, no kept copy, no history).
+        if selection == SelectionTarget::Primary {
+            let Some(seat) = self.try_desk(desk).map(|d| d.seat.clone()) else { return };
+            set_primary_selection(&self.display_handle, &seat, mime_types, crate::clipboard::Selection::X11);
             return;
         }
         let Some(d) = self.try_desk_mut(desk) else { return };
@@ -922,6 +940,13 @@ impl XwmHandler for Ede {
     fn cleared_selection(&mut self, xwm: XwmId, selection: SelectionTarget) {
         let Some(desk) = self.desk_of_xwm(xwm).desk() else { return };
         let Some(d) = self.try_desk_mut(desk) else { return };
+        if selection == SelectionTarget::Primary {
+            if matches!(current_primary_selection_userdata(&d.seat).as_deref(), Some(crate::clipboard::Selection::X11)) {
+                let seat = d.seat.clone();
+                clear_primary_selection(&self.display_handle, &seat);
+            }
+            return;
+        }
         let x11 = matches!(current_data_device_selection_userdata(&d.seat).as_deref(), Some(crate::clipboard::Selection::X11));
         if selection == SelectionTarget::Clipboard && x11 {
             // Its owner quit (or let go): the kept copy takes its place.

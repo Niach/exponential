@@ -1687,7 +1687,12 @@ Else `{allowed: true}`. A run registered under `computerUse` sees and
 controls the person's desk; one under `voiceScreenRead` (a spoken turn or a
 call) only sees it: its grants hold `capture` alone and it may capture the
 person's outputs and windows, and every other op answers it as it answers a
-run that never registered (an allow list: an op added later is closed to it).
+run that never registered (an allow list: an op added later is closed to it;
+a new person-desk gate asks `allows`, only capture asks `sees`). What the
+compositor guarantees is per permission, what the person allowed the APP:
+"voice only sees" holds against the app only where the app lacks Computer
+use, since a session may register under `computerUse` once its voice
+registration ended if the app holds that permission.
 Both are registrations alike: a tray row with Stop, and Stop, Escape, the
 lock and Agent space only end them the same way. `set_space_only {on}` (root-grant holders; not
 stored, the app says it on the registering connection first and at every

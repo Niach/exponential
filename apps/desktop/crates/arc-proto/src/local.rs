@@ -7,8 +7,9 @@
 //!   revocations, opaque here; `docs/registry.md`), `display.clear {}`
 //! - ARC → phone: `battery {pct: uint, charging: bool}`, `status {endpoint:
 //!   bstr 32 | null, sealed: bool, reason?: text}`, `display.refresh
-//!   {input?: uint, w?: uint, h?: uint, round?: bool}` (`input`: amendments
-//!   15; `w`, `h`, `round`: amendments 17, [`Screen`])
+//!   {input?: uint, w?: uint, h?: uint, round?: bool, icons?: uint}` (`input`:
+//!   amendments 15; `w`, `h`, `round`: amendments 17, [`Screen`]; `icons`:
+//!   amendments 22)
 //! - amendments 12 (#ARC-21): ARC → phone `settings {…}` (the full
 //!   snapshot, after `endpoint` and on every change), phone → ARC
 //!   `settings.set {key: value, …}` (partial; the ARC answers with a fresh
@@ -112,15 +113,17 @@ pub enum Local {
         sealed: bool,
         reason: Option<String>,
     },
-    /// ARC → phone `display.refresh {input?, w?, h?, round?}`: the ARC lost display state or
+    /// ARC → phone `display.refresh {input?, w?, h?, round?, icons?}`: the ARC lost display state or
     /// has a new session; the endpoint answers with a DISPLAY keyframe, or
     /// with `display.clear` when it has no surface. `input` ≥ 1 (amendments
     /// 15) = the ARC takes input tables; an older ARC sends none. `screen`
     /// (amendments 17) = what to lay surfaces out for; `None` = 466 × 466
-    /// round.
+    /// round. `icons` (amendments 22) = how many icons its pack has; `None` =
+    /// the first pack's 329.
     DisplayRefresh {
         input: Option<u32>,
         screen: Option<Screen>,
+        icons: Option<u16>,
     },
     /// Phone → ARC `display.clear {}`: drop the current surface.
     DisplayClear,
@@ -196,7 +199,7 @@ impl Local {
                     m.push(entry("reason", text(r)));
                 }
             }
-            Local::DisplayRefresh { input, screen } => {
+            Local::DisplayRefresh { input, screen, icons } => {
                 if let Some(input) = input {
                     m.push(entry("input", uint(*input as u64)));
                 }
@@ -207,6 +210,9 @@ impl Local {
                     m.push(entry("w", uint(s.w as u64)));
                     m.push(entry("h", uint(s.h as u64)));
                     m.push(entry("round", Value::Bool(s.round)));
+                }
+                if let Some(icons) = icons {
+                    m.push(entry("icons", uint(*icons as u64)));
                 }
             }
             Local::DisplayClear => {}
@@ -279,6 +285,10 @@ impl Local {
                     .flatten()
                     .map(|n| u32::try_from(n).unwrap_or(u32::MAX)),
                 screen: Screen::decode(m),
+                icons: cbor::opt_uint(m, "icons", W)
+                    .ok()
+                    .flatten()
+                    .map(|n| u16::try_from(n).unwrap_or(u16::MAX)),
             },
             "display.clear" => Local::DisplayClear,
             "settings" => Local::Settings(Settings::decode(m)),
@@ -402,6 +412,7 @@ mod tests {
         let plain = Local::DisplayRefresh {
             input: None,
             screen: None,
+            icons: None,
         }
         .encode()
         .unwrap();
@@ -415,7 +426,37 @@ mod tests {
                 Local::decode(&raw).unwrap(),
                 Local::DisplayRefresh {
                     input: want,
-                    screen: None
+                    screen: None,
+                    icons: None,
+                }
+            );
+        }
+    }
+
+    /// Amendments 22: how many icons the ARC has, last on the wire; a value
+    /// that is no number costs nothing else.
+    #[test]
+    fn display_refresh_icons() {
+        let l = Local::DisplayRefresh {
+            input: Some(1),
+            screen: None,
+            icons: Some(354),
+        };
+        let b = l.encode().unwrap();
+        assert_eq!(b, b"\xa3\x61t\x6fdisplay.refresh\x65input\x01\x65icons\x19\x01\x62");
+        assert_eq!(Local::decode(&b).unwrap(), l);
+        for (icons, want) in [(uint(u64::MAX), Some(u16::MAX)), (text("x"), None)] {
+            let raw = cbor::to_bytes(&Value::Map(vec![
+                entry("t", text("display.refresh")),
+                entry("input", uint(1)),
+                entry("icons", icons),
+            ]));
+            assert_eq!(
+                Local::decode(&raw).unwrap(),
+                Local::DisplayRefresh {
+                    input: Some(1),
+                    screen: None,
+                    icons: want,
                 }
             );
         }
@@ -429,7 +470,9 @@ mod tests {
             let mut m = vec![entry("t", text("display.refresh")), entry("input", uint(1))];
             m.extend(keys.into_iter().map(|(k, v)| entry(k, v)));
             match Local::decode(&cbor::to_bytes(&Value::Map(m))).unwrap() {
-                Local::DisplayRefresh { input: Some(1), screen } => screen,
+                Local::DisplayRefresh {
+                    input: Some(1), screen, ..
+                } => screen,
                 l => panic!("{l:?}"),
             }
         };
@@ -446,6 +489,7 @@ mod tests {
             let b = Local::DisplayRefresh {
                 input: Some(1),
                 screen: Some(s),
+                icons: None,
             }
             .encode()
             .unwrap();
@@ -484,6 +528,7 @@ mod tests {
                 h: 448,
                 round: true
             }),
+            icons: None,
         }
         .encode()
         .is_err());

@@ -226,7 +226,7 @@ fn delta(kind: &str, k: usize, me: &str, window: AnyWindowHandle, cx: &mut Headl
 #[ignore = "a release bench: run with --ignored --nocapture"]
 fn rail_bench() {
     let mut cx = headless();
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_home::tempdir().unwrap();
     let path = root.path().to_path_buf();
     let me = cx.update(|cx| {
         crate::init(cx);

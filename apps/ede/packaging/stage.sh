@@ -60,6 +60,13 @@ rm -rf "$stage"; mkdir -p "$stage"; chmod 755 "$stage"
 for bin in exponential-compositor exponential-session exponential-ui exponential-services exponential-secrets exponential-theme exponential-ctl; do
   install -Dm755 "$target/$profile/$bin" "$stage/usr/bin/$bin"
 done
+# #459: the staged compositor must have the udev backend (a real seat). A
+# cargo flag can miss it silently (`--features ede-compositor/udev` once named a
+# dev-dependency's feature), so ask the binary itself what it links.
+for lib in libseat.so libinput.so; do
+  readelf -d "$stage/usr/bin/exponential-compositor" | grep -q "NEEDED.*\[$lib" || {
+    echo "stage.sh: exponential-compositor does not link $lib: built without the udev backend" >&2; exit 1; }
+done
 install -Dm755 "$shell_target/$profile/exponential-shell" "$stage/usr/bin/exponential-shell"
 # Tier B (#EDE-17): the lock screen, the polkit agent and consent.
 # #EDE-316 (review S9): 0711, never readable by others, so the kernel never
