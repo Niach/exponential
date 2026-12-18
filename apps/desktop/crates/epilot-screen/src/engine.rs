@@ -36,7 +36,7 @@ use epilot::{FocusedWindow, ScreenView};
 
 use crate::capture::{Capturer, Frame, Want};
 use crate::store::{Rect, Row, Store};
-use crate::{fixture, hash, ring, shrink, Status};
+use crate::{fixture, hash, ring, shrink, Hold, Status};
 
 /// The screen now (`epilot::visible::screen_look`; a fake in tests).
 /// `None` = no window list: paused (fail closed).
@@ -45,6 +45,11 @@ pub(crate) type ViewSource = Box<dyn FnMut() -> Option<ScreenLook> + Send>;
 /// The display epoch now (`epilot::visible::display_epoch`; a fake in
 /// tests): readings of another epoch number the displays differently.
 pub(crate) type EpochSource = Box<dyn Fn() -> u64 + Send>;
+
+/// #EXP-2818: may the capture keep what is on the screen now
+/// (`epilot::screen_capture`: the verdict a session's read gets; a fake in
+/// tests)? Asked at every look.
+pub(crate) type CaptureSource = Box<dyn FnMut() -> epilot::ScreenCapture + Send>;
 
 /// How long the window-list readings are kept for LABEL / MASK: longer than
 /// any frame the OS still hands out (the slot holds at most one interval).
@@ -151,11 +156,12 @@ impl Memory {
         capturer: Box<dyn Capturer>,
         view: ViewSource,
         epoch: EpochSource,
+        allowed: CaptureSource,
         timing: Timing,
         hotkey: Arc<AtomicBool>,
         status: StatusSink,
     ) -> Result<Memory, String> {
-        Memory::start_clocked(capturer, view, epoch, timing, hotkey, status, Arc::new(now_ms))
+        Memory::start_clocked(capturer, view, epoch, allowed, timing, hotkey, status, Arc::new(now_ms))
     }
 
     /// [`Memory::start`] on `clock`.
@@ -164,6 +170,7 @@ impl Memory {
         capturer: Box<dyn Capturer>,
         view: ViewSource,
         epoch: EpochSource,
+        allowed: CaptureSource,
         timing: Timing,
         hotkey: Arc<AtomicBool>,
         status: StatusSink,
@@ -184,6 +191,7 @@ impl Memory {
             capturer,
             view,
             epoch,
+            allowed,
             timing,
             hotkey,
             status,
@@ -238,6 +246,8 @@ struct Loop {
     capturer: Box<dyn Capturer>,
     view: ViewSource,
     epoch: EpochSource,
+    /// #EXP-2818: whether anything may be kept now.
+    allowed: CaptureSource,
     timing: Timing,
     hotkey: Arc<AtomicBool>,
     status: StatusSink,
@@ -277,12 +287,19 @@ impl Loop {
             let view = look.as_ref().map(|look| &look.view);
             let focus = view.and_then(|view| view.focused.clone());
             let paused = self.hotkey.load(Ordering::Acquire) || paused_by(focus.as_ref());
-            self.show(match (self.ended, paused) {
-                (true, _) => Status::Ended,
-                (false, true) => Status::Paused,
-                (false, false) => Status::Active,
+            // #EXP-2818: the verdict a session's read gets, at every look:
+            // where nothing may be read, nothing new is kept.
+            let verdict = (self.allowed)();
+            let held = self.hold(verdict);
+            self.show(match (self.ended, held, paused) {
+                (true, _, _) => Status::Ended,
+                (false, Some(hold), _) => Status::Held(hold),
+                (false, None, true) => Status::Paused,
+                (false, None, false) => Status::Active,
             });
-            let paused = paused || self.ended;
+            // A hold is a pause: once it is over STALE and FRESH apply, so
+            // nothing the OS delivered under it is ever kept.
+            let paused = paused || self.ended || held.is_some();
             let now = Instant::now();
             let capturing = capturing(view, paused);
             self.resume(&capturing, now);
@@ -326,6 +343,26 @@ impl Loop {
                 Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
             }
         }
+    }
+
+    /// #EXP-2818: what `verdict` holds the capture for (`None` = it keeps).
+    /// Reading not allowed and Agent space only also forget what was kept,
+    /// at once; a Stop in the tray and the lock keep it (unreadable
+    /// meanwhile, aged out as ever).
+    fn hold(&mut self, verdict: epilot::ScreenCapture) -> Option<Hold> {
+        let hold = match verdict {
+            epilot::ScreenCapture::Keep => return None,
+            epilot::ScreenCapture::NoPermission => Hold::NoPermission,
+            epilot::ScreenCapture::SpaceOnly => Hold::SpaceOnly,
+            epilot::ScreenCapture::Stopped => Hold::Stopped,
+            epilot::ScreenCapture::Locked => Hold::Locked,
+        };
+        if matches!(hold, Hold::NoPermission | Hold::SpaceOnly) {
+            // Also what the encode worker still holds: it is older.
+            self.store.lock().unwrap().clear((self.clock)());
+            self.gate.dedupe = ring::Dedupe::default();
+        }
+        Some(hold)
     }
 
     fn show(&mut self, status: Status) {

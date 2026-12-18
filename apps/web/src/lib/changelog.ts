@@ -25,33 +25,14 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    id: `2026-12-18-voice-call-yes`,
+    id: `2026-12-18-screen-memory-read-permission`,
     date: `2026-12-18`,
-    title: `Exponential Desktop: one yes for a call with your Assistant`,
-    summary: `Exponential Desktop: in a call with your Assistant on this computer's microphone, its screen prompt asks once for the call, for up to 30 minutes, and it can look at Screen memory.`,
-    body: `- **Calls**: when you call your Assistant and the microphone is this computer's, Exponential Desktop asks once for the call ("For this voice conversation, for up to 30 minutes") instead of at every reply. When you hang up, Screen memory closes at once and the next call asks again.
-- **Screen memory in a call**: with that yes your Assistant can also look at the last 10 minutes of your screen during the call.
-- **Not from elsewhere**: a call you make from a phone, the web or another computer never reads this computer's Screen memory, and nothing is asked here.`,
-  },
-  {
-    id: `2026-12-18-voice-conversation-yes`,
-    date: `2026-12-18`,
-    title: `Exponential Desktop: one yes for a voice conversation with your Assistant`,
-    summary: `Exponential Desktop: when you talk to your Assistant, its screen prompt asks once for the voice conversation, for up to 30 minutes, instead of at every reply.`,
-    body: `- **One yes while you talk**: when you speak to your Assistant (push to talk or the wake word), Exponential Desktop's prompt asks once: "For this voice conversation, for up to 30 minutes". Its button is **Allow for this conversation**, and it includes the last 10 minutes of Screen memory.
-- **30 minutes at most**: it ends 30 minutes after your yes, not after its last use; then you are asked again.
-- **It ends at once** when you mute, lock the screen, switch voice or Computer use off, start a call or sign out, and on Esc while it types or clicks.
-- **Everything else asks as before**: typed messages, every other session and every coding session.`,
-  },
-  {
-    id: `2026-12-18-screen-memory-yes`,
-    date: `2026-12-18`,
-    title: `Exponential Desktop: your Assistant asks before it looks at screen memory`,
-    summary: `Exponential Desktop: your Assistant reads Screen memory only after your yes on the desktop's own prompt, which now says that it includes the last 10 minutes.`,
-    body: `- **Screen memory on Exponential Desktop**: your Assistant gets the stored pictures of your screen only after your yes on the desktop's own prompt for that reply. The prompt says "This includes what was on your screen in the last 10 minutes (Screen memory)."
-- **One yes**: the same yes covers your screen as it is now and the last 10 minutes. Locking the screen, Esc or Stop ends both.
-- **Agent space only**: nothing is asked and nothing is shown.
-- **Other sessions**: no other session gets screen memory, with or without a yes.
+    title: `Exponential Desktop: Screen memory is read with a permission you give once`,
+    summary: `Exponential Desktop: your Assistant reads Screen memory only if you allowed it once for the app, and nothing is kept while reading isn't allowed.`,
+    body: `- **Asked once**: on Exponential Desktop, reading Screen memory is a permission you give the app once and can take back in Settings: "Sessions may read what was on your screen in the last 10 minutes, without asking each time". No reply asks again.
+- **Only your Assistant**: only your private conversation with your Assistant gets Screen memory, and a call with it on this computer's microphone.
+- **Nothing kept that nobody may read**: while reading isn't allowed, or the Work screen is set to Agent space only, Screen memory keeps nothing and forgets what it had. The tray item says why.
+- **Lock and Stop**: while the screen is locked or you stopped it in the tray, nothing new is kept and nothing is read.
 - **macOS, Windows, X11**: unchanged, the Screen memory switch decides.`,
   },
   {

@@ -516,24 +516,35 @@ pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str, s
     }
 }
 
-/// #EXP-2818: does `run`'s yes for turn `question` hold at the compositor
-/// now (`screen_run_holds`: never a prompt), and was it given in the words
-/// that include screen memory? `Err` = it does not hold. An eDE older than
-/// the op cannot have asked in those words: `Ok(false)`, the live screen
-/// only.
-pub(crate) fn screen_run_holds(session: &Session, run: &str, question: &str) -> Result<bool, String> {
+/// #EXP-2818: does the app hold `permission` for `run` (a session of the
+/// tree `root`) at the compositor now (`screen_run_holds`: never a prompt,
+/// decided at this call)? Asked on a root connection: the compositor takes
+/// the asking process from it, never from what is sent. `Err` = it cannot
+/// say; an eDE older than the op is one of those, never a yes.
+pub(crate) fn screen_run_permits(session: &Session, run: &str, root: &str, permission: crate::screen_run::Permission) -> Result<crate::screen_run::Verdict, String> {
+    use crate::screen_run::{Permission, Verdict};
+    use ede_protocol::HoldReason;
     let id = SessionId::new(run).map_err(|err| err.to_string())?;
-    let turn = RunId::new(question).map_err(|err| err.to_string())?;
-    let mut root = session.connect_token(session.root_token()?)?;
-    match root.screen_run_holds(id, turn) {
-        Ok(answer) if answer.allowed => Ok(answer.memory),
-        Ok(answer) => Err(match answer.reason.as_deref() {
-            Some("locked") => "their screen is locked".to_string(),
-            _ => "their desktop ended it".to_string(),
-        }),
-        Err(ede_protocol::Error::Unsupported(_)) => Ok(false),
-        Err(err) => Err(format!("eDE ({}): {err}", session.socket.display())),
-    }
+    let tree = SessionId::new(root).map_err(|err| err.to_string())?;
+    let permission = match permission {
+        Permission::ComputerUse => ede_protocol::Permission::ComputerUse,
+        Permission::ScreenMemoryRead => ede_protocol::Permission::ScreenMemoryRead,
+        Permission::VoiceScreenRead => ede_protocol::Permission::VoiceScreenRead,
+    };
+    let mut client = session.connect_token(session.root_token()?)?;
+    let holds = client.screen_run_holds(&id, &tree, permission).map_err(|err| match err {
+        ede_protocol::Error::Unsupported(_) => "update Exponential Desktop".to_string(),
+        err => format!("eDE ({}): {err}", session.socket.display()),
+    })?;
+    Ok(match holds.reason {
+        // Both must say yes: a reply that contradicts itself is a no.
+        HoldReason::Allowed if holds.allowed => Verdict::Allowed,
+        HoldReason::Allowed | HoldReason::NotAllowed => Verdict::NotAllowed,
+        HoldReason::Withdrawn => Verdict::Withdrawn,
+        HoldReason::Locked => Verdict::Locked,
+        HoldReason::SpaceOnly => Verdict::SpaceOnly,
+        HoldReason::TakenBack => Verdict::TakenBack,
+    })
 }
 
 /// The compositor's reply to `confirm_screen_run`, as ePilot reads it.

@@ -1881,7 +1881,7 @@ fn attach_computer_use(
 /// #EXP-2818: or a CALL's own session of that conversation (`call`; the
 /// server says `screen_memory` for it only then, an older server never):
 /// it reads only while this desk's own microphone holds the call
-/// ([`epilot_screen::grant_of`]).
+/// ([`epilot_screen::grant`]).
 fn screen_memory_allowed(req: &SessionLaunchRequest) -> bool {
     (req.brief.voice_policy || req.brief.call) && req.brief.screen_memory && !req.session.shared
 }
@@ -1892,11 +1892,11 @@ fn screen_memory_allowed(req: &SessionLaunchRequest) -> bool {
 /// the CLI daemon), so such a run launches without. Wired AFTER code mode so
 /// a script never reaches the screenshots. The engine revokes the grant when
 /// the run ends.
-fn attach_screen_memory(allowed: bool, call: bool, team_mcp: &mut ResolvedMcp, session_id: &str) -> bool {
+fn attach_screen_memory(allowed: bool, call: bool, team_mcp: &mut ResolvedMcp, session_id: &str, root_id: &str) -> bool {
     if !allowed {
         return false;
     }
-    match epilot_screen::grant_of(session_id, call) {
+    match epilot_screen::grant(session_id, root_id, call) {
         Ok(grant) => {
             crate::mcp_servers::attach_screen(team_mcp, &grant);
             true
@@ -2630,7 +2630,7 @@ fn prepare_session(
     let genui = attach_genui(deps, &report, &mut team_mcp, &session_id, &label);
     let code_mode = attach_code_mode(&mut team_mcp, &agent_mcp, &mcp_key, &session_id, &label, sandbox.is_some());
     if sandbox.is_none() {
-        attach_screen_memory(screen_memory_allowed(req), req.brief.call, &mut team_mcp, &session_id);
+        attach_screen_memory(screen_memory_allowed(req), req.brief.call, &mut team_mcp, &session_id, row.root_id_or_self());
         attach_providers(deps, row, agent, &mut team_mcp, &label);
     }
     sandbox_servers(sandbox.as_mut(), &mut team_mcp);
@@ -3506,7 +3506,7 @@ fn prepare_resume(
     let code_mode =
         !aside && attach_code_mode(&mut team_mcp, &agent_mcp, &mcp_key, &session_id, &label, sandbox.is_some());
     if !aside && sandbox.is_none() {
-        attach_screen_memory(screen_memory_allowed(req), req.brief.call, &mut team_mcp, &session_id);
+        attach_screen_memory(screen_memory_allowed(req), req.brief.call, &mut team_mcp, &session_id, row.root_id_or_self());
         attach_providers(deps, row, agent, &mut team_mcp, &label);
     }
     sandbox_servers(sandbox.as_mut(), &mut team_mcp);

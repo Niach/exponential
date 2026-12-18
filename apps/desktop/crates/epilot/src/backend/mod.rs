@@ -735,15 +735,15 @@ pub(crate) fn confirm_screen_run(run: &str, question: &str, summary: &str, conti
     crate::screen_run::Answer::Unavailable("this desktop cannot ask".to_string())
 }
 
-/// #EXP-2818: whether `run`'s yes for turn `question` holds at the desktop
-/// now, and covers screen memory ([`crate::screen_run::Confirm::holds`]).
-pub(crate) fn screen_run_holds(run: &str, question: &str) -> Result<bool, String> {
+/// #EXP-2818: whether the app holds `permission` for `session` (of the
+/// tree `root`) at the desktop now ([`crate::screen_run::Confirm::permits`]).
+pub(crate) fn screen_run_permits(session: &str, root: &str, permission: crate::screen_run::Permission) -> Result<crate::screen_run::Verdict, String> {
     #[cfg(target_os = "linux")]
-    if let Some(session) = ede::session() {
-        return ede::screen_run_holds(&session?, run, question);
+    if let Some(desktop) = ede::session() {
+        return ede::screen_run_permits(&desktop?, session, root, permission);
     }
-    let _ = (run, question);
-    Err("this desktop holds no yes".to_string())
+    let _ = (session, root, permission);
+    Err("this desktop keeps no such permission".to_string())
 }
 
 /// #EXP-2804: `run`'s yes ends; the desktop drops it too.

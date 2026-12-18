@@ -639,10 +639,12 @@ pub(crate) struct Hosts {
     spaces: std::sync::atomic::AtomicU32,
     /// #EXP-2804: each run's yes (or no) for the person's screen.
     screens: Mutex<HashMap<String, ScreenRun>>,
-    /// #EXP-2818: the sessions that hold the app's screen memory (the
-    /// screen's last ten minutes): their question for the person's screen
-    /// says so, and only their yes ever covers it.
-    remembers: Mutex<HashSet<String>>,
+    /// #EXP-2818: the sessions that were handed the app's screen memory
+    /// (the screen's last ten minutes), each with the root session of its
+    /// tree as its launch row said it (`None` = the launch named none, or
+    /// two launches named different ones: it reads nothing). Only they
+    /// ever read it, and every read is checked for that root.
+    remembers: Mutex<HashMap<String, Option<String>>>,
     /// #EXP-2818: those of them that are a CALL's own session: they read
     /// only while this desk's own microphone holds their call
     /// ([`screen_run::call_is_here`]).
@@ -937,7 +939,7 @@ impl Hosts {
         self.rows.lock().unwrap().clear();
         // The readers' voice conversations end with the switch (their yes
         // ended above); nobody else's conversation ever asks for one.
-        let readers: Vec<String> = self.remembers.lock().unwrap().iter().cloned().collect();
+        let readers: Vec<String> = self.remembers.lock().unwrap().keys().cloned().collect();
         for session_id in readers {
             screen_run::voice_ended(Some(&session_id));
         }
@@ -1076,10 +1078,7 @@ impl Hosts {
         let confirm = self.confirm();
         let stopped = || asking.load(std::sync::atomic::Ordering::Acquire);
         log::info!("[computer] asking the person for their screen for session {session_id}");
-        // #EXP-2818: a session that holds screen memory is asked in the
-        // words that include it, every time: one yes covers both.
-        let memory = self.remembers.lock().unwrap().contains(session_id);
-        let answer = confirm.ask(session_id, &id, &screen_run::summary(session_id, label, opener), continues.as_deref(), memory, voice.as_deref(), &stopped);
+        let answer = confirm.ask(session_id, &id, &screen_run::summary(session_id, label, opener), continues.as_deref(), voice.as_deref(), &stopped);
         // The gap is against question after question: a turn that
         // continued a yes asked nothing new, so it starts no gap (a new
         // voice conversation right after it is asked, not put off). The
@@ -1171,22 +1170,30 @@ impl Hosts {
         }
     }
 
-    /// #EXP-2818: `session_id` holds (or no longer holds) the app's screen
-    /// memory. One that never had a computer grant has no run's end here:
-    /// its yes goes with its screen memory.
-    pub(crate) fn set_remembers(&self, session_id: &str, on: bool) {
-        if on {
-            self.remembers.lock().unwrap().insert(session_id.to_string());
+    /// #EXP-2818: `session_id` was handed the app's screen memory (`Some`:
+    /// the root session of its tree, from its launch row, never from
+    /// anything the agent says) or lost it (`None`). The root is kept as
+    /// first said: a later launch naming another one leaves the session
+    /// without a root, and it reads nothing.
+    pub(crate) fn set_remembers(&self, session_id: &str, root: Option<&str>) {
+        if let Some(root) = root {
+            let root = Some(root.trim().to_string()).filter(|root| !root.is_empty());
+            let mut remembers = self.remembers.lock().unwrap();
+            match remembers.get(session_id) {
+                Some(known) if *known != root => {
+                    log::warn!("[computer] session {session_id} was handed screen memory for another tree than before: it reads nothing");
+                    remembers.insert(session_id.to_string(), None);
+                }
+                Some(_) => {}
+                None => drop(remembers.insert(session_id.to_string(), root)),
+            }
             return;
         }
+        // The run ended: so did its voice conversation, and its yes (while
+        // it still counts as the reader's).
+        self.voice_over(Some(session_id));
         self.remembers.lock().unwrap().remove(session_id);
         self.call_readers.lock().unwrap().remove(session_id);
-        // The run ended: so did its voice conversation.
-        self.voice_over(Some(session_id));
-        if self.home(session_id).is_none() {
-            self.forget_screen(session_id);
-            self.openers.lock().unwrap().remove(session_id);
-        }
     }
 
     /// #EXP-2818: `session_id`, a CALL's own session, holds screen memory
@@ -1203,7 +1210,7 @@ impl Hosts {
     /// #EXP-2818: the voice conversation of `session_id`'s running turn:
     /// the screen-memory reader's, and the turn began with an utterance.
     fn talks(&self, session_id: &str) -> Option<String> {
-        let reader = self.remembers.lock().unwrap().contains(session_id);
+        let reader = self.remembers.lock().unwrap().contains_key(session_id);
         let spoken = self.rows.lock().unwrap().get(session_id).is_some_and(|row| screen_run::voice_spoke(session_id, row));
         if reader && spoken && !self.call_elsewhere(session_id) { screen_run::voice_of(session_id) } else { None }
     }
@@ -1231,23 +1238,27 @@ impl Hosts {
         }
     }
 
-    /// #EXP-2818: what stands between a run and the STORED screen (screen
-    /// memory's last ten minutes): `None` = it may read. The same decision
-    /// as for the live screen, and never less:
-    /// - "Agent space only" refuses, and nothing is asked;
-    /// - where a desktop asks the person (Exponential Desktop), the turn's
-    ///   yes, asked in the words that include the last ten minutes, and
-    ///   still held by the desktop at this very read (the lock, the idle
-    ///   end, Esc and the tray's Stop end the reading too);
-    /// - elsewhere no prompt exists that a program could not press: the
-    ///   person's Screen memory switch is the consent, as before.
-    pub(crate) fn memory_gate(&self, session_id: &str, label: &str) -> Option<Value> {
-        self.settle_escapes();
+    /// #EXP-2818: what stands between a session and the STORED screen
+    /// (screen memory's last ten minutes): `None` = it may read. Nothing
+    /// here ever asks the person: they allowed the app to read it once
+    /// (`screenMemoryRead`) and withdraw that in Settings.
+    /// - "Agent space only" refuses;
+    /// - a call's session reads only while this desk's microphone holds
+    ///   its call;
+    /// - only a session screen memory was handed to reads, and only for
+    ///   the tree its launch named;
+    /// - where a desktop keeps the permission (Exponential Desktop), it is
+    ///   asked at this very read whether it holds for that session and
+    ///   tree: the permission itself, the lock, Agent space only and a
+    ///   take-back in the tray all end the reading at the next call;
+    /// - elsewhere the person's Screen memory switch is the consent, as
+    ///   before.
+    pub(crate) fn memory_gate(&self, session_id: &str) -> Option<Value> {
         if self.space_only() {
             return Some(tools::error(screen_run::MEMORY_SPACE_ONLY));
         }
         // A call reads only while this desk's microphone holds it, on
-        // every desktop, and nothing is asked.
+        // every desktop.
         if self.call_elsewhere(session_id) {
             return Some(tools::error(screen_run::MEMORY_CALL_ELSEWHERE));
         }
@@ -1255,30 +1266,31 @@ impl Hosts {
         if !confirm.needed() {
             return None;
         }
-        // Only a session screen memory was handed to is ever asked for it.
-        if !self.remembers.lock().unwrap().contains(session_id) {
-            return Some(tools::error(screen_run::MEMORY_NOT_ASKED));
-        }
-        // An Esc answers until the run's next turn; nothing is asked meanwhile.
-        if self.hosts.lock().unwrap().get(&Target::Person).is_some_and(|person| person.aborted(session_id)) {
-            return Some(tools::error(screen_run::ENDED_THIS_TURN));
-        }
-        match self.ask(session_id, label) {
-            Answer::Allowed => {}
-            answer => return Some(tools::error(screen_run::refusal(&answer))),
-        }
-        let Some(run) = self.screens.lock().unwrap().get(session_id).filter(|run| run.allowed).and_then(|run| run.run.clone()) else {
-            return Some(tools::error(screen_run::ENDED_THIS_TURN));
+        let root = match self.remembers.lock().unwrap().get(session_id) {
+            None => return Some(tools::error(screen_run::MEMORY_NOT_READER)),
+            Some(None) => return Some(tools::error(screen_run::MEMORY_NO_ROOT)),
+            Some(Some(root)) => root.clone(),
         };
-        match confirm.holds(session_id, &run) {
-            Ok(true) => None,
-            Ok(false) => Some(tools::error(screen_run::MEMORY_NOT_ASKED)),
-            // The desktop ended it: an ended run, as on its live screen.
-            Err(why) => {
-                self.withdraw_screen(session_id);
-                Some(tools::error(screen_run::memory_ended(&why)))
-            }
+        match confirm.permits(session_id, &root, screen_run::Permission::ScreenMemoryRead) {
+            Ok(screen_run::Verdict::Allowed) => None,
+            Ok(verdict) => Some(tools::error(screen_run::memory_refusal(verdict))),
+            Err(why) => Some(tools::error(screen_run::memory_unknown(&why))),
         }
+    }
+
+    /// #EXP-2818: may the app's own capture for Screen memory keep what is
+    /// on the screen NOW? The same verdict as a read, asked as
+    /// [`screen_run::CAPTURER`]: where no session may read, nothing new is
+    /// kept either. A desktop that cannot say counts as never allowed.
+    pub(crate) fn capture_verdict(&self) -> screen_run::Verdict {
+        if self.space_only() {
+            return screen_run::Verdict::SpaceOnly;
+        }
+        let confirm = self.confirm();
+        if !confirm.needed() {
+            return screen_run::Verdict::Allowed;
+        }
+        confirm.permits(screen_run::CAPTURER, screen_run::CAPTURER, screen_run::Permission::ScreenMemoryRead).unwrap_or(screen_run::Verdict::NotAllowed)
     }
 
     /// #EXP-2804: the `use_screen` tool: where a space run's next calls go.
@@ -2492,109 +2504,188 @@ mod tests {
         text(&reply.expect("refused")).to_string()
     }
 
-    /// ATTACK (#EXP-2818): a run without the person's yes reads no stored
-    /// screen. The Assistant's conversation is asked in the words that
-    /// include the last ten minutes; a no is a no for the turn, and nothing
-    /// is asked twice.
-    #[test]
-    fn a_run_without_the_yes_reads_no_stored_screen() {
-        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Declined]));
-        hosts.set_remembers("voice", true);
-        assert_eq!(refused(hosts.memory_gate("voice", "Assistant")), screen_run::DECLINED);
-        assert_eq!(fake.memory_asked.lock().unwrap().as_slice(), [true], "asked with the screen-memory words");
-        assert_eq!(refused(hosts.memory_gate("voice", "Assistant")), screen_run::DECLINED);
-        assert_eq!(asked(&fake), 1, "a no is not asked again in the turn");
+    use screen_run::{Permission, Verdict};
+
+    /// A desktop that keeps permissions and never shows a prompt here.
+    fn permitting(verdict: Verdict) -> (Hosts, Arc<crate::screen_run::tests::FakeConfirm>) {
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(Vec::new()));
+        fake.permit(Permission::ScreenMemoryRead, verdict);
+        (hosts, fake)
     }
 
-    /// #EXP-2818: the turn's yes opens the stored ten minutes, for that
-    /// turn; the desktop is asked whether it still holds at every read, so
-    /// a yes it ended (the lock, the idle end) ends the reading at once and
-    /// the turn asks no more. The next turn asks again.
+    /// #EXP-2818 (decided: asked once per app): the stored ten minutes open
+    /// to the reader by the permission the person gave the app, and no read
+    /// ever asks them. ATTACK: off = refused; the desktop is asked at EVERY
+    /// read, so a withdrawal in Settings, the lock and a Stop in the tray
+    /// each refuse the very next one.
     #[test]
-    fn the_turns_yes_opens_the_stored_screen_until_the_desktop_or_the_turn_ends_it() {
-        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed, Answer::Allowed]));
-        hosts.set_remembers("voice", true);
-        crate::set_run_origin("voice", "queued by a team agent", false);
-        assert!(hosts.memory_gate("voice", "Assistant").is_none());
-        assert!(hosts.memory_gate("voice", "Assistant").is_none());
-        assert_eq!(asked(&fake), 1, "one yes for the turn");
-        // The desktop ends the yes (the screen locked).
-        fake.held.lock().unwrap().clear();
-        assert!(refused(hosts.memory_gate("voice", "Assistant")).contains("no longer holds"));
-        assert_eq!(refused(hosts.memory_gate("voice", "Assistant")), screen_run::WITHDRAWN);
-        assert_eq!(asked(&fake), 1, "an ended yes is not asked again in the turn");
-        // The next turn: asked again, and the turn's end ends the reading.
-        hosts.turn_ended("voice");
+    fn the_stored_screen_opens_by_the_apps_permission_and_never_by_a_question() {
+        let (hosts, fake) = permitting(Verdict::NotAllowed);
+        hosts.set_remembers("voice", Some("voice"));
+        assert_eq!(refused(hosts.memory_gate("voice")), screen_run::memory_refusal(Verdict::NotAllowed));
+        fake.permit(Permission::ScreenMemoryRead, Verdict::Allowed);
+        assert!(hosts.memory_gate("voice").is_none());
+        assert!(hosts.memory_gate("voice").is_none());
+        // Whatever opened the turn, and with no turn at all: the permission
+        // is the app's, not a turn's.
+        hosts.turn_prompt("voice", screen_run::Opener::Other);
         hosts.turn_started("voice");
-        rested(&hosts);
-        assert!(hosts.memory_gate("voice", "Assistant").is_none());
-        assert_eq!(asked(&fake), 2);
+        assert!(hosts.memory_gate("voice").is_none());
         hosts.turn_ended("voice");
-        assert!(fake.held.lock().unwrap().is_empty(), "the turn's end ended the yes at the desktop");
-        hosts.turn_started("voice");
-        rested(&hosts);
-        assert_eq!(refused(hosts.memory_gate("voice", "Assistant")), screen_run::DECLINED, "a new turn, a new question (here: no)");
+        assert!(hosts.memory_gate("voice").is_none());
+        for verdict in [Verdict::Withdrawn, Verdict::Locked, Verdict::NotAllowed] {
+            fake.permit(Permission::ScreenMemoryRead, verdict);
+            let said = refused(hosts.memory_gate("voice"));
+            assert_eq!(said, screen_run::memory_refusal(verdict));
+            assert!(said.contains("No stored screenshot was read"), "{said}");
+        }
+        fake.permit(Permission::ScreenMemoryRead, Verdict::Allowed);
+        assert!(hosts.memory_gate("voice").is_none(), "unlocked, allowed again: read");
+        fake.taken_back.lock().unwrap().insert("voice".to_string());
+        assert_eq!(refused(hosts.memory_gate("voice")), screen_run::memory_refusal(Verdict::TakenBack));
+        assert_eq!(asked(&fake), 0, "no read ever raised a prompt");
+        let checked = fake.checked.lock().unwrap().clone();
+        assert_eq!(checked.len(), 10, "the desktop was asked at every read");
+        assert!(checked.iter().all(|check| *check == ("voice".to_string(), "voice".to_string(), Permission::ScreenMemoryRead)));
     }
 
     /// ATTACK (#EXP-2818): "Agent space only" never shows the person's
-    /// screen, its last ten minutes included, and nothing is asked.
+    /// screen, its last ten minutes included, whatever the permission says;
+    /// the desktop is not even asked.
     #[test]
-    fn agent_space_only_reads_no_stored_screen_and_asks_nothing() {
-        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed]));
+    fn agent_space_only_reads_no_stored_screen() {
+        let (hosts, fake) = permitting(Verdict::Allowed);
         *hosts.pick.lock().unwrap() = Some(Some(crate::work_screen::SPACE_PICK.to_string()));
-        hosts.set_remembers("voice", true);
-        assert_eq!(refused(hosts.memory_gate("voice", "Assistant")), screen_run::MEMORY_SPACE_ONLY);
-        assert_eq!(asked(&fake), 0);
+        hosts.set_remembers("voice", Some("voice"));
+        assert_eq!(refused(hosts.memory_gate("voice")), screen_run::MEMORY_SPACE_ONLY);
+        assert!(fake.checked.lock().unwrap().is_empty());
+        // The desktop's own word for it refuses as well.
+        *hosts.pick.lock().unwrap() = Some(None);
+        fake.permit(Permission::ScreenMemoryRead, Verdict::SpaceOnly);
+        assert_eq!(refused(hosts.memory_gate("voice")), screen_run::MEMORY_SPACE_ONLY);
     }
 
-    /// ATTACK (#EXP-2818): a yes for the LIVE screen never opens the stored
-    /// one. A run that was not handed screen memory is not even asked for
-    /// it; a yes given before the run held screen memory, or by a desktop
-    /// older than the words, stays a yes for the live screen.
+    /// ATTACK (#EXP-2818): the permission is the app's, but only a session
+    /// screen memory was handed to reads. A coding run the person allowed
+    /// on their LIVE screen, and a session nobody knows, read nothing
+    /// whatever the switches say, and the desktop is not asked for them.
     #[test]
-    fn a_yes_for_the_live_screen_never_opens_the_stored_one() {
-        // A coding run the person allowed on their screen.
-        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed, Answer::Allowed]));
+    fn a_session_that_is_not_the_reader_reads_nothing_whatever_the_switches_say() {
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed]));
+        for permission in [Permission::ComputerUse, Permission::ScreenMemoryRead, Permission::VoiceScreenRead] {
+            fake.permit(permission, Verdict::Allowed);
+        }
         hosts.admit("coder", Target::Person);
         assert!(hosts.person_gate("coder", "EXP-1").is_none());
-        assert_eq!(fake.memory_asked.lock().unwrap().as_slice(), [false]);
-        assert_eq!(refused(hosts.memory_gate("coder", "EXP-1")), screen_run::MEMORY_NOT_ASKED);
-        // A run never asked at all, and no reader: no question either.
-        assert_eq!(refused(hosts.memory_gate("stranger", "EXP-2")), screen_run::MEMORY_NOT_ASKED);
-        assert_eq!(asked(&fake), 1);
-        // The yes came first, screen memory after: still the live screen's.
-        hosts.set_remembers("coder", true);
-        assert_eq!(refused(hosts.memory_gate("coder", "EXP-1")), screen_run::MEMORY_NOT_ASKED);
-        assert!(hosts.person_gate("coder", "EXP-1").is_none(), "its live yes stands");
-        assert_eq!(asked(&fake), 1);
-
-        // An Exponential Desktop older than the screen-memory words.
-        let old = crate::screen_run::tests::FakeConfirm { old_desktop: true, ..crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed]) };
-        let (hosts, fake) = asked_by(old);
-        hosts.set_remembers("voice", true);
-        assert_eq!(refused(hosts.memory_gate("voice", "Assistant")), screen_run::MEMORY_NOT_ASKED);
-        assert_eq!(asked(&fake), 1);
-        assert!(fake.ended.lock().unwrap().is_empty(), "the yes it gave stays, for the live screen");
+        assert_eq!(refused(hosts.memory_gate("coder")), screen_run::MEMORY_NOT_READER);
+        assert_eq!(refused(hosts.memory_gate("stranger")), screen_run::MEMORY_NOT_READER);
+        assert!(fake.checked.lock().unwrap().is_empty());
+        // A reader that lost screen memory (its run ended) is one of them.
+        hosts.set_remembers("voice", Some("voice"));
+        assert!(hosts.memory_gate("voice").is_none());
+        hosts.set_remembers("voice", None);
+        assert_eq!(refused(hosts.memory_gate("voice")), screen_run::MEMORY_NOT_READER);
     }
 
-    /// #EXP-2818: where no desktop can ask (X11, macOS, Windows) the Screen
-    /// memory switch is the consent, as before: nothing is asked. And a
-    /// session that loses screen memory without ever holding a computer
-    /// grant loses its yes with it.
+    /// ATTACK (#EXP-2818, the reader's read of #459): a take-back is kept
+    /// per TREE, so every read names the root its launch row gave, and
+    /// nothing else ever sets it. No root = refused, the desktop not asked;
+    /// a session launched again under another root reads nothing; a tree
+    /// the person stopped stays stopped for a session it starts afterwards
+    /// (its call), which would escape a take-back kept per session id.
     #[test]
-    fn without_a_desktop_that_asks_the_switch_is_the_consent() {
-        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::default());
-        hosts.set_remembers("voice", true);
-        assert!(hosts.memory_gate("voice", "Assistant").is_none());
-        assert_eq!(asked(&fake), 0);
+    fn every_read_names_the_launch_rows_root_and_a_stopped_tree_stops_its_children() {
+        let (hosts, fake) = permitting(Verdict::Allowed);
+        hosts.set_remembers("orphan", Some("  "));
+        assert_eq!(refused(hosts.memory_gate("orphan")), screen_run::MEMORY_NO_ROOT);
+        assert!(fake.checked.lock().unwrap().is_empty(), "a read without a root never reaches the desktop");
 
-        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed]));
-        hosts.set_remembers("voice", true);
-        assert!(hosts.memory_gate("voice", "Assistant").is_none());
-        hosts.set_remembers("voice", false);
-        assert_eq!(fake.ended.lock().unwrap().len(), 1, "the run's end ends its yes");
-        assert!(fake.held.lock().unwrap().is_empty());
-        assert_eq!(refused(hosts.memory_gate("voice", "Assistant")), screen_run::MEMORY_NOT_ASKED);
+        hosts.set_remembers("voice", Some("voice"));
+        assert!(hosts.memory_gate("voice").is_none());
+        // The same root again changes nothing; another one closes it.
+        hosts.set_remembers("voice", Some("voice"));
+        assert!(hosts.memory_gate("voice").is_none());
+        hosts.set_remembers("voice", Some("elsewhere"));
+        assert_eq!(refused(hosts.memory_gate("voice")), screen_run::MEMORY_NO_ROOT);
+        hosts.set_remembers("voice", Some("voice"));
+        assert_eq!(refused(hosts.memory_gate("voice")), screen_run::MEMORY_NO_ROOT, "it stays closed until its run ends");
+        assert!(fake.checked.lock().unwrap().iter().all(|(_, root, _)| root == "voice"), "no other root was ever sent");
+
+        // The person stops the conversation's tree; it starts a call.
+        let (hosts, fake) = permitting(Verdict::Allowed);
+        hosts.set_remembers("talk", Some("talk"));
+        assert!(hosts.memory_gate("talk").is_none());
+        fake.taken_back.lock().unwrap().insert("talk".to_string());
+        hosts.set_remembers("talk-call", Some("talk"));
+        hosts.set_call_reader("talk-call");
+        screen_run::call_here("talk-call", true);
+        assert_eq!(refused(hosts.memory_gate("talk-call")), screen_run::memory_refusal(Verdict::TakenBack));
+        assert_eq!(fake.checked.lock().unwrap().last().cloned().unwrap(), ("talk-call".to_string(), "talk".to_string(), Permission::ScreenMemoryRead));
+        // Another member's tree on this desktop is not stopped by it.
+        hosts.set_remembers("other", Some("other"));
+        assert!(hosts.memory_gate("other").is_none());
+        screen_run::call_here("talk-call", false);
+    }
+
+    /// #EXP-2818: a desktop that cannot say whether the permission holds
+    /// (older than the check, no connection) is a no, never a yes.
+    #[test]
+    fn a_desktop_that_cannot_say_reads_nothing() {
+        let mute = crate::screen_run::tests::FakeConfirm { mute: true, ..crate::screen_run::tests::FakeConfirm::answering(Vec::new()) };
+        let (hosts, fake) = asked_by(mute);
+        fake.permit(Permission::ScreenMemoryRead, Verdict::Allowed);
+        hosts.set_remembers("voice", Some("voice"));
+        let said = refused(hosts.memory_gate("voice"));
+        assert!(said.contains("could not say") && said.contains("No stored screenshot was read"), "{said}");
+        assert_eq!(hosts.capture_verdict(), Verdict::NotAllowed, "and nothing is kept");
+        assert_eq!(asked(&fake), 0);
+    }
+
+    /// #EXP-2818: where no desktop keeps such a permission (X11, macOS,
+    /// Windows) the Screen memory switch is the consent, as before; "Agent
+    /// space only" still closes both the reading and the keeping there.
+    #[test]
+    fn without_a_desktop_that_keeps_permissions_the_switch_is_the_consent() {
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::default());
+        hosts.set_remembers("voice", Some("voice"));
+        assert!(hosts.memory_gate("voice").is_none());
+        assert_eq!(hosts.capture_verdict(), Verdict::Allowed);
+        *hosts.pick.lock().unwrap() = Some(Some(crate::work_screen::SPACE_PICK.to_string()));
+        assert_eq!(refused(hosts.memory_gate("voice")), screen_run::MEMORY_SPACE_ONLY);
+        assert_eq!(hosts.capture_verdict(), Verdict::SpaceOnly);
+        assert!(fake.checked.lock().unwrap().is_empty());
+        assert_eq!(asked(&fake), 0);
+    }
+
+    /// #EXP-2818: the app's own capture for Screen memory passes the same
+    /// verdict as a read, asked as the capturer: where nothing may be read,
+    /// nothing new is kept. ATTACK: nothing is kept with the permission off
+    /// or withdrawn, under Agent space only, while locked, and while any
+    /// tree of the app is stopped in the tray (the desktop answers that for
+    /// the capturer's id).
+    #[test]
+    fn the_capture_passes_the_same_verdict_as_a_read() {
+        let (hosts, fake) = permitting(Verdict::NotAllowed);
+        assert_eq!(hosts.capture_verdict(), Verdict::NotAllowed);
+        for verdict in [Verdict::Allowed, Verdict::Withdrawn, Verdict::Locked, Verdict::SpaceOnly] {
+            fake.permit(Permission::ScreenMemoryRead, verdict);
+            assert_eq!(hosts.capture_verdict(), verdict);
+        }
+        fake.permit(Permission::ScreenMemoryRead, Verdict::Allowed);
+        fake.taken_back.lock().unwrap().insert(screen_run::CAPTURER.to_string());
+        assert_eq!(hosts.capture_verdict(), Verdict::TakenBack);
+        let checked = fake.checked.lock().unwrap().clone();
+        assert!(checked.iter().all(|check| *check == (screen_run::CAPTURER.to_string(), screen_run::CAPTURER.to_string(), Permission::ScreenMemoryRead)), "{checked:?}");
+        // The live screen's permission is not the capture's.
+        let (hosts, fake) = permitting(Verdict::NotAllowed);
+        fake.permit(Permission::ComputerUse, Verdict::Allowed);
+        fake.permit(Permission::VoiceScreenRead, Verdict::Allowed);
+        assert_eq!(hosts.capture_verdict(), Verdict::NotAllowed);
+        *hosts.pick.lock().unwrap() = Some(Some(crate::work_screen::SPACE_PICK.to_string()));
+        fake.permit(Permission::ScreenMemoryRead, Verdict::Allowed);
+        let before = fake.checked.lock().unwrap().len();
+        assert_eq!(hosts.capture_verdict(), Verdict::SpaceOnly);
+        assert_eq!(fake.checked.lock().unwrap().len(), before, "Agent space only is this device's own rule too");
     }
 
     /// A turn of `session`: `spoken` = an utterance of this microphone was
@@ -2626,9 +2717,10 @@ mod tests {
         // The Assistant's conversation is an agent's: its run is never
         // "from your account", and a turn's yes of it is never parked.
         crate::set_run_origin("talk-a", "queued by a team agent", false);
-        hosts.set_remembers("talk-a", true);
+        hosts.admit("talk-a", Target::Person);
+        hosts.set_remembers("talk-a", Some("talk-a"));
         turn(&hosts, "talk-a", true, Opener::Own);
-        assert!(hosts.memory_gate("talk-a", "Assistant").is_none());
+        assert!(hosts.person_gate("talk-a", "Assistant").is_none());
         let conversation = voiced(&fake).expect("the spoken turn names its conversation");
         assert_eq!(conversation.len(), 32, "an id nobody guesses");
         hosts.turn_ended("talk-a");
@@ -2636,13 +2728,13 @@ mod tests {
         let (_, first, _) = fake.asked.lock().unwrap().last().cloned().unwrap();
         // The next utterance: the same conversation, continuing that yes.
         turn(&hosts, "talk-a", true, Opener::Own);
-        assert!(hosts.memory_gate("talk-a", "Assistant").is_none());
+        assert!(hosts.person_gate("talk-a", "Assistant").is_none());
         assert_eq!(voiced(&fake), Some(conversation.clone()));
         assert_eq!(fake.continued.lock().unwrap().last().cloned().unwrap(), Some(first));
         hosts.turn_ended("talk-a");
         // A typed message of the person's: one turn's question.
         turn(&hosts, "talk-a", false, Opener::Own);
-        assert!(hosts.memory_gate("talk-a", "Assistant").is_none());
+        assert!(hosts.person_gate("talk-a", "Assistant").is_none());
         assert_eq!(voiced(&fake), None, "nothing was spoken for this turn");
         assert_eq!(fake.continued.lock().unwrap().last().cloned().unwrap(), None, "and it continues nothing");
         hosts.turn_ended("talk-a");
@@ -2654,7 +2746,7 @@ mod tests {
         hosts.turn_prompt_of("talk-a", Opener::Other, Some("row-woken"));
         hosts.turn_started("talk-a");
         rested(&hosts);
-        assert!(hosts.memory_gate("talk-a", "Assistant").is_none());
+        assert!(hosts.person_gate("talk-a", "Assistant").is_none());
         assert_eq!(voiced(&fake), None);
         assert_eq!(fake.continued.lock().unwrap().last().cloned().unwrap(), None, "asked, never continued");
         assert_eq!(fake.kept.lock().unwrap().len(), ended, "nothing was parked to end");
@@ -2665,7 +2757,7 @@ mod tests {
         hosts.turn_prompt_of("talk-a", Opener::Member, Some("row-mate"));
         hosts.turn_started("talk-a");
         rested(&hosts);
-        assert!(hosts.memory_gate("talk-a", "Assistant").is_none());
+        assert!(hosts.person_gate("talk-a", "Assistant").is_none());
         assert_eq!(voiced(&fake), None);
     }
 
@@ -2682,7 +2774,6 @@ mod tests {
         turn(&hosts, "talk-coder", true, Opener::Own);
         assert!(hosts.person_gate("talk-coder", "EXP-1").is_none());
         assert_eq!(voiced(&fake), None, "no screen memory: no conversation");
-        assert_eq!(fake.memory_asked.lock().unwrap().as_slice(), [false]);
 
         hosts.turn_ended("talk-coder");
         // The same session's next spoken turn continues by the turn rule.
@@ -2691,9 +2782,10 @@ mod tests {
         assert_eq!(voiced(&fake), None);
 
         crate::set_run_origin("talk-woken", "queued by a team agent", false);
-        hosts.set_remembers("talk-woken", true);
+        hosts.admit("talk-woken", Target::Person);
+        hosts.set_remembers("talk-woken", Some("talk-woken"));
         turn(&hosts, "talk-woken", true, Opener::Other);
-        assert!(hosts.memory_gate("talk-woken", "Assistant").is_none());
+        assert!(hosts.person_gate("talk-woken", "Assistant").is_none());
         assert_eq!(voiced(&fake), None, "a wake opened it");
         hosts.turn_ended("talk-woken");
         assert_eq!(fake.kept.lock().unwrap().last(), Some(&false), "and its yes is not parked");
@@ -2709,15 +2801,16 @@ mod tests {
         use screen_run::Opener;
         let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed; 5]));
         crate::set_run_origin("talk-b", "queued by a team agent", false);
-        hosts.set_remembers("talk-b", true);
+        hosts.admit("talk-b", Target::Person);
+        hosts.set_remembers("talk-b", Some("talk-b"));
         turn(&hosts, "talk-b", true, Opener::Own);
-        assert!(hosts.memory_gate("talk-b", "Assistant").is_none());
+        assert!(hosts.person_gate("talk-b", "Assistant").is_none());
         let first = voiced(&fake).unwrap();
         hosts.turn_ended("talk-b");
         // A continued spoken turn shows no prompt, so it starts no pause
         // between questions: the next conversation is asked at once.
         turn(&hosts, "talk-b", true, Opener::Own);
-        assert!(hosts.memory_gate("talk-b", "Assistant").is_none());
+        assert!(hosts.person_gate("talk-b", "Assistant").is_none());
         assert!(fake.continued.lock().unwrap().last().cloned().unwrap().is_some());
         assert!(hosts.last_ask.lock().unwrap().is_none(), "a continued yes is no new question");
         hosts.turn_ended("talk-b");
@@ -2728,7 +2821,7 @@ mod tests {
         hosts.turn_prompt_of("talk-b", Opener::Own, Some("talk-b-next"));
         screen_run::voice_said("talk-b", "talk-b-next");
         hosts.turn_started("talk-b");
-        assert!(hosts.memory_gate("talk-b", "Assistant").is_none(), "asked without waiting");
+        assert!(hosts.person_gate("talk-b", "Assistant").is_none(), "asked without waiting");
         let second = voiced(&fake).unwrap();
         assert_ne!(first, second, "another conversation");
         assert_eq!(fake.continued.lock().unwrap().last().cloned().unwrap(), None, "asked, never continued");
@@ -2738,85 +2831,98 @@ mod tests {
         hosts.voice_over(Some("talk-b"));
         assert!(fake.held.lock().unwrap().is_empty(), "the turn's yes ended with the conversation");
         rested(&hosts);
-        assert!(hosts.memory_gate("talk-b", "Assistant").is_none());
+        assert!(hosts.person_gate("talk-b", "Assistant").is_none());
         assert_eq!(voiced(&fake), None);
         hosts.turn_ended("talk-b");
         // The run's end.
         turn(&hosts, "talk-b", true, Opener::Own);
-        assert!(hosts.memory_gate("talk-b", "Assistant").is_none());
+        assert!(hosts.person_gate("talk-b", "Assistant").is_none());
         let third = voiced(&fake).unwrap();
-        hosts.set_remembers("talk-b", false);
+        hosts.set_remembers("talk-b", None);
         assert!(fake.held.lock().unwrap().is_empty());
         assert_eq!(screen_run::voice_of("talk-b"), None);
         assert!(third != second);
     }
 
-    /// #EXP-2818 (decided): a CALL's own session reads the stored screen
-    /// under one yes for the call, as the conversation it belongs to does.
+    /// #EXP-2818 (decided): a CALL's own session reads the stored screen by
+    /// the app's permission, as the conversation it belongs to does, checked
+    /// for that conversation's tree.
     /// ATTACK: only while this desk's own microphone holds that call. A
     /// call session a program started on the server with the member's key
     /// while no call is on this desk, a call streamed in from a phone, the
     /// web or another desktop, one dialled out and one that is over read
-    /// nothing and ask nothing, also where no desktop asks (macOS, Windows,
-    /// X11). A call started again after the hang-up is another
-    /// conversation: asked.
+    /// nothing, whatever the permission says and also where no desktop
+    /// keeps one (macOS, Windows, X11); the desktop is not asked for them.
     #[test]
     fn a_calls_session_reads_only_while_this_desks_microphone_holds_the_call() {
-        use screen_run::Opener;
-        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed; 3]));
-        crate::set_run_origin("call-a", "queued by another agent session", false);
-        hosts.set_remembers("call-a", true);
+        let (hosts, fake) = permitting(Verdict::Allowed);
+        hosts.set_remembers("call-a", Some("talk-root"));
         hosts.set_call_reader("call-a");
         // Not this desk's microphone (yet, or ever).
-        turn(&hosts, "call-a", true, Opener::Own);
-        assert_eq!(refused(hosts.memory_gate("call-a", "Call")), screen_run::MEMORY_CALL_ELSEWHERE);
-        assert_eq!(asked(&fake), 0, "nothing is asked of a desk nobody sits at");
-        hosts.turn_ended("call-a");
-        // This desk's microphone holds the call: one yes for the call.
+        assert_eq!(refused(hosts.memory_gate("call-a")), screen_run::MEMORY_CALL_ELSEWHERE);
+        assert!(fake.checked.lock().unwrap().is_empty(), "nothing is asked for a desk nobody sits at");
+        // This desk's microphone holds the call.
         screen_run::call_here("call-a", true);
-        turn(&hosts, "call-a", true, Opener::Own);
-        assert!(hosts.memory_gate("call-a", "Call").is_none());
-        let call = voiced(&fake).expect("the call is the voice conversation");
-        hosts.turn_ended("call-a");
-        assert_eq!(fake.kept.lock().unwrap().last(), Some(&true));
-        turn(&hosts, "call-a", true, Opener::Own);
-        assert!(hosts.memory_gate("call-a", "Call").is_none());
-        assert_eq!(voiced(&fake), Some(call.clone()));
-        assert!(fake.continued.lock().unwrap().last().cloned().unwrap().is_some());
-        // The hang-up, in a turn: the yes ends at the desktop at once and
-        // the session reads no more.
-        // (as `voice_call_ended` does: the conversation, then the call)
+        assert!(hosts.memory_gate("call-a").is_none());
+        assert_eq!(fake.checked.lock().unwrap().last().cloned().unwrap(), ("call-a".to_string(), "talk-root".to_string(), Permission::ScreenMemoryRead));
+        // The permission still decides while the call is here.
+        fake.permit(Permission::ScreenMemoryRead, Verdict::Withdrawn);
+        assert_eq!(refused(hosts.memory_gate("call-a")), screen_run::memory_refusal(Verdict::Withdrawn));
+        fake.permit(Permission::ScreenMemoryRead, Verdict::Allowed);
+        // The hang-up (as `voice_call_ended` does): it reads no more.
         hosts.voice_over(Some("call-a"));
         screen_run::call_here("call-a", false);
-        assert!(fake.held.lock().unwrap().is_empty(), "the call's yes ended with the call");
-        assert_eq!(refused(hosts.memory_gate("call-a", "Call")), screen_run::MEMORY_CALL_ELSEWHERE);
-        hosts.turn_ended("call-a");
-        turn(&hosts, "call-a", true, Opener::Own);
-        assert_eq!(refused(hosts.memory_gate("call-a", "Call")), screen_run::MEMORY_CALL_ELSEWHERE);
-        assert_eq!(asked(&fake), 2);
-        hosts.turn_ended("call-a");
-        // The same session's call again, right away: another conversation.
+        assert_eq!(refused(hosts.memory_gate("call-a")), screen_run::MEMORY_CALL_ELSEWHERE);
+        // The same session's call again.
         screen_run::call_here("call-a", true);
-        turn(&hosts, "call-a", true, Opener::Own);
-        assert!(hosts.memory_gate("call-a", "Call").is_none());
-        assert!(voiced(&fake).is_some_and(|again| again != call), "a new id");
-        assert_eq!(fake.continued.lock().unwrap().last().cloned().unwrap(), None, "asked, never continued");
-        assert_eq!(asked(&fake), 3);
-        hosts.voice_over(Some("call-a"));
+        assert!(hosts.memory_gate("call-a").is_none());
         screen_run::call_here("call-a", false);
+        assert_eq!(asked(&fake), 0, "no read ever raised a prompt");
 
-        // Where no desktop asks, the same rule stands.
+        // Where no desktop keeps a permission, the same rule stands.
         let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::default());
-        hosts.set_remembers("call-b", true);
+        hosts.set_remembers("call-b", Some("talk-root"));
         hosts.set_call_reader("call-b");
-        assert_eq!(refused(hosts.memory_gate("call-b", "Call")), screen_run::MEMORY_CALL_ELSEWHERE);
+        assert_eq!(refused(hosts.memory_gate("call-b")), screen_run::MEMORY_CALL_ELSEWHERE);
         screen_run::call_here("call-b", true);
-        assert!(hosts.memory_gate("call-b", "Call").is_none());
+        assert!(hosts.memory_gate("call-b").is_none());
         screen_run::call_here("call-b", false);
         assert_eq!(asked(&fake), 0);
         // The run's end forgets that it was a call's.
-        hosts.set_remembers("call-b", false);
+        hosts.set_remembers("call-b", None);
         assert!(hosts.call_readers.lock().unwrap().is_empty());
+    }
+
+    /// #EXP-2818 (#339, until the conversation form goes): a call on this
+    /// desk IS its session's voice conversation for the LIVE screen: one
+    /// yes for the call, ended at the hang-up; a call elsewhere is asked as
+    /// one turn.
+    #[test]
+    fn a_call_on_this_desk_is_its_sessions_voice_conversation() {
+        use screen_run::Opener;
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed; 3]));
+        crate::set_run_origin("call-c", "queued by another agent session", false);
+        hosts.admit("call-c", Target::Person);
+        hosts.set_remembers("call-c", Some("talk-root"));
+        hosts.set_call_reader("call-c");
+        turn(&hosts, "call-c", true, Opener::Own);
+        assert!(hosts.person_gate("call-c", "Call").is_none());
+        assert_eq!(voiced(&fake), None, "not this desk's microphone: one turn's question");
+        hosts.turn_ended("call-c");
+        screen_run::call_here("call-c", true);
+        turn(&hosts, "call-c", true, Opener::Own);
+        assert!(hosts.person_gate("call-c", "Call").is_none());
+        let call = voiced(&fake).expect("the call is the voice conversation");
+        hosts.turn_ended("call-c");
+        assert_eq!(fake.kept.lock().unwrap().last(), Some(&true));
+        turn(&hosts, "call-c", true, Opener::Own);
+        assert!(hosts.person_gate("call-c", "Call").is_none());
+        assert_eq!(voiced(&fake), Some(call));
+        assert!(fake.continued.lock().unwrap().last().cloned().unwrap().is_some());
+        hosts.voice_over(Some("call-c"));
+        screen_run::call_here("call-c", false);
+        assert!(fake.held.lock().unwrap().is_empty(), "the call's yes ended with the call");
+        hosts.set_remembers("call-c", None);
     }
 
     /// ATTACK (#EXP-2818, review): the spoken mark is the utterance's own
@@ -2830,12 +2936,13 @@ mod tests {
         use screen_run::Opener;
         let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed; 5]));
         crate::set_run_origin("mark-a", "queued by a team agent", false);
-        hosts.set_remembers("mark-a", true);
+        hosts.admit("mark-a", Target::Person);
+        hosts.set_remembers("mark-a", Some("mark-a"));
         let ask = |row: Option<&str>| {
             hosts.turn_prompt_of("mark-a", Opener::Own, row);
             hosts.turn_started("mark-a");
             rested(&hosts);
-            assert!(hosts.memory_gate("mark-a", "Assistant").is_none());
+            assert!(hosts.person_gate("mark-a", "Assistant").is_none());
             let voice = voiced(&fake);
             hosts.turn_ended("mark-a");
             voice
@@ -2855,9 +2962,9 @@ mod tests {
         hosts.turn_started("mark-a");
         rested(&hosts);
         screen_run::voice_said("mark-a", "said-2");
-        assert!(hosts.memory_gate("mark-a", "Assistant").is_none());
+        assert!(hosts.person_gate("mark-a", "Assistant").is_none());
         assert_eq!(voiced(&fake), conversation);
-        hosts.set_remembers("mark-a", false);
+        hosts.set_remembers("mark-a", None);
     }
 
     /// #EXP-2818: only a continuation the person's yes still covered

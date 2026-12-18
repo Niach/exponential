@@ -12,7 +12,7 @@ fn main() {
     epilot_screen::set_status_observer(|status| println!("status: {status:?}"));
     epilot_screen::start(dir.clone()).expect("start");
     std::thread::sleep(std::time::Duration::from_secs(seconds));
-    let grant = epilot_screen::grant("live-run").expect("grant");
+    let grant = epilot_screen::grant("live-run", "live-run", false).expect("grant");
     println!("query at {}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis());
     let body = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "get_screenshots", "arguments": {} } }).to_string();
     let url = grant.url.trim_start_matches("http://");

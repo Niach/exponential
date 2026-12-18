@@ -1344,7 +1344,7 @@ fn screen_memory_needs_a_private_voice_conversation() {
     assert!(screen_memory_allowed(&call));
     call.session.shared = true;
     assert!(!screen_memory_allowed(&call));
-    assert!(!attach_screen_memory(false, false, &mut mcp, "sess-s"));
+    assert!(!attach_screen_memory(false, false, &mut mcp, "sess-s", "sess-s"));
     assert!(mcp.servers.is_empty());
 }
 

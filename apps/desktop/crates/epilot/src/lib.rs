@@ -290,7 +290,8 @@ pub struct ScreenState {
 /// #EXP-1514: `Some("space")` (Agent space only) restricts DRIVING: a
 /// person run's hold is released at once (on a thread of its own, after
 /// the driving call in flight) and every later seat call is refused
-/// `spaceOnly`; screen memory and the voice overlay read it as Auto.
+/// `spaceOnly`; the voice overlay reads it as Auto. #EXP-2818: screen
+/// memory keeps nothing and reads nothing under it ([`screen_capture`]).
 pub fn set_work_display(id: Option<String>) {
     let space_only = id.as_deref() == Some(work_screen::SPACE_PICK);
     work_screen::set_picked(backend::Target::Person, id);
@@ -541,21 +542,11 @@ pub fn set_run_origin(session_id: &str, origin: &str, persons_own: bool) {
 
 pub use screen_run::Opener;
 
-/// #EXP-2818: `session_id` was handed (`true`) or lost (`false`) the app's
-/// screen memory (`epilot-screen`'s grant and revoke). Its question for
-/// the person's screen then says that the yes includes the last ten
-/// minutes, and only such a yes opens them ([`screen_memory_gate`]).
-pub fn set_screen_memory_reader(session_id: &str, on: bool) {
-    match (on, LIVE.get()) {
-        // The hub comes up for it: the turn's prompts and its end are
-        // heard from the first turn on.
-        (true, _) => {
-            if let Ok(live) = live() {
-                live.host.set_remembers(session_id, true);
-            }
-        }
-        (false, Some(Ok(live))) => live.host.set_remembers(session_id, false),
-        (false, _) => {}
+/// #EXP-2818: `session_id` lost the app's screen memory (`epilot-screen`'s
+/// revoke): it reads no more, and its voice conversation is over.
+pub fn end_screen_memory_reader(session_id: &str) {
+    if let Some(Ok(live)) = LIVE.get() {
+        live.host.set_remembers(session_id, None);
     }
 }
 
@@ -569,17 +560,20 @@ pub fn voice_said(session_id: &str, message_id: &str) {
     screen_run::voice_said(session_id, message_id);
 }
 
-/// #EXP-2818: [`set_screen_memory_reader`] for a CALL's own session
-/// (`call`): it reads the stored screen only while this process's own
-/// microphone holds its call ([`voice_call_began`]); a call streamed in or
-/// dialled out, a daemon's and one that is over read nothing, on every
-/// desktop, and nothing is asked.
-pub fn set_screen_memory_reader_of(session_id: &str, call: bool) {
-    set_screen_memory_reader(session_id, true);
+/// #EXP-2818: `session_id` was handed the app's screen memory
+/// (`epilot-screen`'s grant). `root_id` = the root session of its tree, from
+/// its launch row: every read is checked for that tree
+/// ([`screen_memory_gate`]), so a take-back of the tree stops each session
+/// in it. `call` = a CALL's own session: it reads only while this process's
+/// own microphone holds its call ([`voice_call_began`]); a call streamed in
+/// or dialled out, a daemon's and one that is over read nothing, on every
+/// desktop.
+pub fn set_screen_memory_reader(session_id: &str, root_id: &str, call: bool) {
+    // The hub comes up for it: a hub that cannot start reads nothing.
+    let Ok(live) = live() else { return };
+    live.host.set_remembers(session_id, Some(root_id));
     if call {
-        if let Some(Ok(live)) = LIVE.get() {
-            live.host.set_call_reader(session_id);
-        }
+        live.host.set_call_reader(session_id);
     }
 }
 
@@ -625,17 +619,49 @@ pub fn voice_over() {
 
 /// #EXP-2818: may `session_id` read the STORED screen (screen memory's
 /// last ten minutes) now? `Err` = the refusal the agent reads; nothing was
-/// read. The same decision as for seeing the person's live screen: on
-/// Exponential Desktop the turn's yes on the compositor's own prompt, asked
-/// in the words that include the last ten minutes and still held at this
-/// read; "Agent space only" = never, nothing asked; on a desktop that
-/// cannot ask (X11, macOS, Windows) the Screen memory switch is the consent.
-/// A hub that cannot start = no.
-pub fn screen_memory_gate(session_id: &str, label: &str) -> Result<(), String> {
+/// read. Never a question to the person: on Exponential Desktop the
+/// permission they gave the app once (`screenMemoryRead`), checked at the
+/// desktop at this read for the session and its tree (the lock, "Agent
+/// space only", a take-back in the tray and a withdrawal in Settings end
+/// the reading at the next call); elsewhere the Screen memory switch is the
+/// consent. A hub that cannot start = no.
+pub fn screen_memory_gate(session_id: &str) -> Result<(), String> {
     let live = live()?;
-    match live.host.memory_gate(session_id, label) {
+    match live.host.memory_gate(session_id) {
         None => Ok(()),
-        Some(refused) => Err(refused["content"][0]["text"].as_str().unwrap_or("The person's stored screen is closed to this run.").to_string()),
+        Some(refused) => Err(refused["content"][0]["text"].as_str().unwrap_or("The person's stored screen is closed to this session.").to_string()),
+    }
+}
+
+/// #EXP-2818: what the app's own capture for Screen memory does now
+/// ([`screen_capture`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScreenCapture {
+    /// It keeps what is on the screen.
+    Keep,
+    /// Reading is not allowed (never, or withdrawn): nothing is kept, and
+    /// what was kept goes.
+    NoPermission,
+    /// The Work screen is Agent space only: nothing is kept, and what was
+    /// kept goes.
+    SpaceOnly,
+    /// The person stopped the reading in the tray: nothing NEW is kept.
+    Stopped,
+    /// The screen is locked: nothing NEW is kept.
+    Locked,
+}
+
+/// #EXP-2818: may the app's capture for Screen memory keep what is on the
+/// screen now? The same verdict as a session's read: where nothing may be
+/// read, nothing new is kept. A hub that cannot start = nothing is kept.
+pub fn screen_capture() -> ScreenCapture {
+    let Ok(live) = live() else { return ScreenCapture::NoPermission };
+    match live.host.capture_verdict() {
+        screen_run::Verdict::Allowed => ScreenCapture::Keep,
+        screen_run::Verdict::NotAllowed | screen_run::Verdict::Withdrawn => ScreenCapture::NoPermission,
+        screen_run::Verdict::SpaceOnly => ScreenCapture::SpaceOnly,
+        screen_run::Verdict::TakenBack => ScreenCapture::Stopped,
+        screen_run::Verdict::Locked => ScreenCapture::Locked,
     }
 }
 
