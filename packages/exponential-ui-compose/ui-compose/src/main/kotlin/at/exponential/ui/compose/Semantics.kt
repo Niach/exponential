@@ -325,6 +325,13 @@ private fun Modifier.leafSemantics(node: NodeInfo, model: SurfaceModel, a: A11y,
             contentDescription = label ?: ""
             isTraversalGroup = true
         }
+        // #EDE-358 (a11y.json): a Diff is a group named its path (the core's
+        // label), a Graph a group named `$string.graph`; the header, the rows
+        // and the nodes carry their own semantics (DiffGraphLeaves.kt).
+        c == "Diff" || c == "Graph" -> semantics {
+            contentDescription = label ?: (if (c == "Diff") node.props.str("path") else "")
+            isTraversalGroup = true
+        }
         // EXP-1586 (a11y.json `ZoomableImage`): the painter names the picture
         // (an image, alt = name, focusable) and the pill's buttons itself.
         c == "ZoomableImage" -> this

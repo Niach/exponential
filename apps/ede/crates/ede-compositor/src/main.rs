@@ -25,7 +25,9 @@
 //!
 //! A run that cannot drive the display ends with [`FATAL_EXIT`] and the
 //! reason in [`failure_file`] (#EDE-40), which exponential-session shows; a crash
-//! ends any other way.
+//! ends any other way. A run whose login is not the active one (it never got
+//! the displays, or lost them during the start) ends with [`NOT_ACTIVE_EXIT`]
+//! (#EDE-370): not a fault, never safe mode.
 //!
 //! Inside a running X11 or Wayland session it nests in a window (winit);
 //! from a TTY (neither `DISPLAY` nor `WAYLAND_DISPLAY` set) it takes the
@@ -39,6 +41,10 @@ use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
 /// The exit code of a session that stopped itself: the reason is in
 /// [`failure_file`], and the same start would fail the same way.
 pub const FATAL_EXIT: i32 = 3;
+/// The exit code of a run whose login is not the active one: the reason is
+/// in [`failure_file`]; exponential-session starts it again without
+/// counting it, or ends the login.
+pub const NOT_ACTIVE_EXIT: i32 = 4;
 
 /// `$XDG_RUNTIME_DIR/exponential-desktop/failure`: why the last run could not drive the
 /// display (exponential-session reads and removes it).
@@ -230,7 +236,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             // desktop to fix it from (#EDE-59).
             let safe = safe_mode || std::env::var_os("EDE_SAFE_MODE").is_some_and(|v| !v.is_empty());
             if let Err(e) = ede_compositor::backend::udev::run(config, config_path, command, safe) {
-                tracing::error!("{e}");
+                let not_active = e.is::<ede_compositor::backend::activation::NotActive>();
+                if not_active {
+                    tracing::info!("{e}");
+                } else {
+                    tracing::error!("{e}");
+                }
                 if let Some(path) = failure_file() {
                     if let Some(dir) = path.parent() {
                         let _ = std::fs::create_dir_all(dir);
@@ -239,7 +250,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 // `exit` skips the guard's drop: send what is queued first.
                 ede_observability::flush();
-                std::process::exit(FATAL_EXIT);
+                std::process::exit(if not_active { NOT_ACTIVE_EXIT } else { FATAL_EXIT });
             }
             return Ok(());
         }

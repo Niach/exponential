@@ -241,5 +241,24 @@
     "blameWidth": 320,
     "blameCompactWidth": 72,
     "blameAvatar": 20
+  },
+  "diff": {
+    "$comment": "#EDE-358 (docs/diff-graph-contract.md \u00a71): the Diff geometry (src/diff.ts DIFF_VIEW; the app's FileDiffCard): the header row `headerHeight` tall, every body row `lineHeight` (the mono caption), the old and new line numbers `gutterWidth` each (right-aligned), the sign column `signWidth`, `paddingX` before the header's letter and after the code.",
+    "headerHeight": 28,
+    "lineHeight": 18,
+    "gutterWidth": 40,
+    "signWidth": 16,
+    "paddingX": 12
+  },
+  "graph": {
+    "$comment": "#EDE-358 (docs/diff-graph-contract.md \u00a72): the Graph geometry src/graph.ts graphLayout lays out (fixtures/graph.json locks every number; = packages/domain-contract issue-graph-geometry.json, the app's blocks graph): a node nodeWidth (compact: compactNodeWidth) \u00d7 nodeHeight, waves waveGap apart, lanes laneGap apart, the grid inset on every side (room for the rings); an edge strokes edgeWidth, a ring is ringWidth.",
+    "nodeWidth": 176,
+    "compactNodeWidth": 112,
+    "nodeHeight": 28,
+    "waveGap": 24,
+    "laneGap": 12,
+    "inset": 4,
+    "edgeWidth": 1.25,
+    "ringWidth": 1
   }
 }

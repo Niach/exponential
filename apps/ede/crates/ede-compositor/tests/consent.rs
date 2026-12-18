@@ -82,17 +82,10 @@ fn role(exe: &Path, name: &str) -> Command {
     command
 }
 
-/// `command` started. A copy written a moment ago can still be open for
-/// writing in another test's child, between its fork and its exec, and
-/// the kernel then refuses to run it (`ETXTBSY`): tried again a while.
+/// `command` started. Its copy never fails with `ETXTBSY`: a child wrote
+/// it ([`common::exec`]).
 fn spawn(command: &mut Command) -> std::process::Child {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        match command.spawn() {
-            Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
-            spawned => return spawned.unwrap(),
-        }
-    }
+    command.spawn().unwrap()
 }
 
 fn harness() -> Harness {
@@ -118,9 +111,7 @@ fn gated(h: &Harness, policy: PathBuf) -> mpsc::Receiver<StandIn> {
 fn copy_as(dir: &Path, name: &str, extra: &[u8]) -> PathBuf {
     std::fs::create_dir_all(dir).unwrap();
     let path = dir.join(name);
-    std::fs::copy(loader().map_or_else(|| std::env::current_exe().unwrap(), Path::to_path_buf), &path).unwrap();
-    std::fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(extra).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::copy_exec(&loader().map_or_else(|| std::env::current_exe().unwrap(), Path::to_path_buf), &path, extra);
     path
 }
 
@@ -811,8 +802,7 @@ fn the_component_is_root_as_the_compositors_helper_and_nobody_is_asked() {
     let dir = tempfile::tempdir().unwrap();
     let asks = gated(&h, dir.path().join("no-policy.toml"));
     let app = dir.path().join(ede_compositor::helpers::APP);
-    std::fs::copy(&python, &app).unwrap();
-    std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::exec::copy_exec(&python, &app, b"");
     h.with(|ede| ede.start_helpers_with(vec![]));
     let kind = |said: &serde_json::Value| said["type"].as_str().unwrap_or_default().to_string();
     let by_hand = |env: Vec<(String, String)>| {

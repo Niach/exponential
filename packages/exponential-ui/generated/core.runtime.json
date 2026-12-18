@@ -540,6 +540,23 @@
     "codeBlockGutter": [
       "numbers",
       "blame"
+    ],
+    "diffStatus": [
+      "added",
+      "removed",
+      "modified",
+      "renamed",
+      "copied"
+    ],
+    "diffPhase": [
+      "ready",
+      "pending",
+      "done",
+      "failed"
+    ],
+    "graphRing": [
+      "primary",
+      "destructive"
     ]
   },
   "defs": {
@@ -1143,6 +1160,57 @@
         },
         "matrix": {
           "type": "string"
+        }
+      }
+    },
+    "graphNode": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "required": true
+        },
+        "title": {
+          "type": "string"
+        },
+        "identifier": {
+          "type": "string"
+        },
+        "icon": {
+          "type": "icon"
+        },
+        "iconColor": {
+          "type": "color"
+        },
+        "wave": {
+          "type": "number",
+          "required": true
+        },
+        "lane": {
+          "type": "number",
+          "required": true
+        },
+        "ring": {
+          "type": "enum",
+          "enum": "graphRing"
+        }
+      }
+    },
+    "graphEdge": {
+      "properties": {
+        "from": {
+          "type": "string",
+          "required": true
+        },
+        "to": {
+          "type": "string",
+          "required": true
+        },
+        "tone": {
+          "type": "enum",
+          "enum": "tone"
+        },
+        "dashed": {
+          "type": "boolean"
         }
       }
     },
@@ -4052,6 +4120,100 @@
           },
           "required": true,
           "bindable": true
+        },
+        "value": {
+          "type": "string",
+          "bindable": true
+        }
+      },
+      "events": [
+        "select"
+      ]
+    },
+    "Diff": {
+      "kind": "native",
+      "group": "data",
+      "lite": false,
+      "children": "none",
+      "props": {
+        "patch": {
+          "type": "string",
+          "required": true,
+          "bindable": true
+        },
+        "path": {
+          "type": "string",
+          "required": true,
+          "bindable": true
+        },
+        "previousPath": {
+          "type": "string",
+          "bindable": true
+        },
+        "status": {
+          "type": "enum",
+          "enum": "diffStatus",
+          "default": "modified",
+          "bindable": true
+        },
+        "language": {
+          "type": "enum",
+          "enum": "codeLanguage"
+        },
+        "phase": {
+          "type": "enum",
+          "enum": "diffPhase",
+          "default": "ready",
+          "bindable": true
+        },
+        "open": {
+          "type": "boolean",
+          "default": true,
+          "bindable": true
+        },
+        "flush": {
+          "type": "boolean",
+          "default": false
+        },
+        "maxLines": {
+          "type": "number"
+        }
+      },
+      "events": [
+        "change"
+      ]
+    },
+    "Graph": {
+      "kind": "native",
+      "group": "data",
+      "lite": false,
+      "children": "none",
+      "props": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "shape": "graphNode"
+          },
+          "required": true,
+          "bindable": true
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "shape": "graphEdge"
+          },
+          "bindable": true
+        },
+        "orientation": {
+          "type": "enum",
+          "enum": "orientation",
+          "default": "vertical"
+        },
+        "compact": {
+          "type": "boolean",
+          "default": false
         },
         "value": {
           "type": "string",
