@@ -1,0 +1,42 @@
+//! Who is connected right now, for this computer's own screens (the tray and
+//! the setup window, another process): the worker keeps it in
+//! `<store>/here.json` while it runs.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+pub const FILE: &str = "here.json";
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Here {
+    /// Each connected ARC (device key, hex) and the phone it comes through.
+    pub arcs: BTreeMap<String, String>,
+    /// When the agent last answered (unix s).
+    pub answered: Option<u64>,
+}
+
+impl Here {
+    /// Nobody is here when no worker runs.
+    pub fn load(store: &Path) -> Here {
+        std::fs::read(store.join(FILE)).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default()
+    }
+
+    pub fn save(&self, store: &Path) {
+        let raw = serde_json::to_vec(self).unwrap_or_default();
+        let next = store.join(".here.json.tmp");
+        if let Err(e) = std::fs::write(&next, raw).and_then(|()| std::fs::rename(&next, store.join(FILE))) {
+            log::warn!("arc: {FILE}: {e}");
+        }
+    }
+
+    pub fn forget(store: &Path) {
+        let _ = std::fs::remove_file(store.join(FILE));
+    }
+}
+
+pub fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}

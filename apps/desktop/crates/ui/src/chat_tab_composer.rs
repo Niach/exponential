@@ -1075,7 +1075,10 @@ impl SteerSessionView {
         use domain::chat_document as d;
         // #EXP-2782: the context row decides what can change
         // (composer-context-row.json); a pick, move or switch is a "+" row.
-        let (_, device, account) = self.context_values(cx);
+        let (_, device, account) = {
+            let _span = tracing::trace_span!("plus.context").entered();
+            self.context_values(cx)
+        };
         let device = device.on_pick.is_some().then_some(device);
         let account = account.filter(|account| account.on_pick.is_some() && account.accounts.as_ref().is_some_and(|rows| !rows.is_empty()));
         let surface = if self.row.as_ref().and_then(|row| row.agent_id.as_deref()).is_some_and(|id| !id.is_empty()) {
@@ -1084,15 +1087,21 @@ impl SteerSessionView {
             ComposerSurface::Session
         };
         let team_id = self.ref_team_id(cx).filter(|_| sync::Store::try_global(cx).is_some());
-        let prompts: Vec<slash_commands::SlashPrompt> = team_id
-            .as_deref()
-            .map(|team_id| crate::queries::team_prompts(cx, team_id).0.iter().map(slash_commands::SlashPrompt::from).collect())
-            .unwrap_or_default();
+        let prompts: Vec<slash_commands::SlashPrompt> = {
+            let _span = tracing::trace_span!("plus.prompts").entered();
+            team_id
+                .as_deref()
+                .map(|team_id| crate::queries::team_prompts(cx, team_id).0.iter().map(slash_commands::SlashPrompt::from).collect())
+                .unwrap_or_default()
+        };
         let editor_runner = self.editor_runner.as_ref().filter(|_| !self.configurable());
         // #EXP-1793: an agent chat's MCP servers (the conversation's pick).
         let mcp_servers = self.mcp.as_ref().map(|mcp| mcp.servers.as_slice()).unwrap_or_default();
         // #FEED-316: an agent chat's Computer use (the turn's pick).
-        let computer_use = self.agent_computer_use(cx).map(|(on, _)| on);
+        let computer_use = {
+            let _span = tracing::trace_span!("plus.computer_use").entered();
+            self.agent_computer_use(cx).map(|(on, _)| on)
+        };
         let rows = composer_menu_rows(
             surface,
             ComposerMenuConditions {
@@ -1116,6 +1125,7 @@ impl SteerSessionView {
                 Row::AddFile => d::plus_row(d::PLUS_ADD_FILE),
                 Row::ImplementIssue => {
                     let Some(team_id) = team_id.as_deref() else { continue };
+                    let _span = tracing::trace_span!("plus.issues").entered();
                     submenu(d::PLUS_ISSUE, implement_issue_items(team_id, cx), true)
                 }
                 Row::Prompts => submenu(
