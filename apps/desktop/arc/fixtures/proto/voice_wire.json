@@ -204,6 +204,50 @@
         "who": "exponential"
       },
       "name": "agent.info: ready"
+    },
+    {
+      "bytes": "41563111a3617469617070732e696e666f687369676e6564496ef4646170707380",
+      "fields": {
+        "apps": [],
+        "signedIn": false,
+        "t": "apps.info"
+      },
+      "name": "apps.info: not signed in"
+    },
+    {
+      "bytes": "41563111a3617469617070732e696e666f687369676e6564496ef5646170707381a562696478186578706f6e656e7469616c2d74696d652d747261636b6572646e616d656c54696d6520747261636b6572647465616d6b4578706f6e656e7469616c65737461746569617661696c61626c656561626f7574774c6f6720796f757220686f75727320706572206461792e",
+      "fields": {
+        "apps": [
+          {
+            "about": "Log your hours per day.",
+            "id": "exponential-time-tracker",
+            "name": "Time tracker",
+            "state": "available",
+            "team": "Exponential"
+          }
+        ],
+        "signedIn": true,
+        "t": "apps.info"
+      },
+      "name": "apps.info: available"
+    },
+    {
+      "bytes": "41563111a3617469617070732e696e666f687369676e6564496ef5646170707381a662696478186578706f6e656e7469616c2d74696d652d747261636b6572646e616d656c54696d6520747261636b6572647465616d6b4578706f6e656e7469616c6573746174656773686f77696e676561626f7574774c6f6720796f757220686f75727320706572206461792e636172635820a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7",
+      "fields": {
+        "apps": [
+          {
+            "about": "Log your hours per day.",
+            "arc": "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7",
+            "id": "exponential-time-tracker",
+            "name": "Time tracker",
+            "state": "showing",
+            "team": "Exponential"
+          }
+        ],
+        "signedIn": true,
+        "t": "apps.info"
+      },
+      "name": "apps.info: showing on an ARC"
     }
   ],
   "magic": "415631",
@@ -325,6 +369,31 @@
         "who": "exponential"
       },
       "name": "agent.use"
+    },
+    {
+      "bytes": "41563110a1617468617070732e676574",
+      "fields": {
+        "t": "apps.get"
+      },
+      "name": "apps.get"
+    },
+    {
+      "bytes": "41563110a3617469617070732e73686f7762696478186578706f6e656e7469616c2d74696d652d747261636b6572636172635820a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7",
+      "fields": {
+        "arc": "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7",
+        "id": "exponential-time-tracker",
+        "t": "apps.show"
+      },
+      "name": "apps.show"
+    },
+    {
+      "bytes": "41563110a3617469617070732e6869646562696478186578706f6e656e7469616c2d74696d652d747261636b6572636172635820a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7",
+      "fields": {
+        "arc": "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7",
+        "id": "exponential-time-tracker",
+        "t": "apps.hide"
+      },
+      "name": "apps.hide"
     }
   ]
 }

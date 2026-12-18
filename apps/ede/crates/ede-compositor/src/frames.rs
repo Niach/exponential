@@ -235,7 +235,9 @@ impl Ede {
     /// #EDE-297: the pointer moved to `pos`: the frame button under it (if
     /// any) starts its tooltip's wait; a redraw comes when it is due.
     pub fn frame_tip_track(&mut self, pos: Point<f64, Logical>) {
-        let under = self.frame_under(pos).filter(|(w, hit)| tip_label(*hit, window_state(w).tile == Some(crate::layout::Tile::Maximized)).is_some());
+        // #EDE-213: no tooltip while a sealed surface is up.
+        let under = if self.frame_tip_blocked() { None } else { self.frame_under(pos) };
+        let under = under.filter(|(w, hit)| tip_label(*hit, window_state(w).tile == Some(crate::layout::Tile::Maximized)).is_some());
         let had = self.frame_tip.key().is_some();
         match self.frame_tip.hover(under, Instant::now()) {
             Some(wait) => {
@@ -252,6 +254,28 @@ impl Ede {
         }
     }
 
+    /// #EDE-213: the lock or a sealed prompt (polkit, consent, the share
+    /// chooser, a secret prompt) is up: nothing of the frames' chrome is
+    /// drawn over it, so no frame tooltip shows, and a shown one goes.
+    pub(crate) fn frame_tip_blocked(&self) -> bool {
+        self.is_locked()
+            || self.secret_prompt_up()
+            || self.desk.space.outputs().any(|o| {
+                let map = smithay::desktop::layer_map_for_output(o);
+                let sealed = map.layers().any(|l| crate::sealed::layer_origin(l).sealed);
+                sealed
+            })
+    }
+
+    /// #EDE-213: a sealed surface came up under a shown (or waiting)
+    /// tooltip: it goes, and comes back only on the pointer's next move
+    /// over a button once the prompt is gone.
+    pub(crate) fn frame_tip_hide_under_prompt(&mut self) {
+        if self.frame_tip.key().is_some() && self.frame_tip_blocked() {
+            self.frame_tip.clear(Instant::now());
+        }
+    }
+
     /// #EDE-297: the showing tooltip of a frame button, below the button on
     /// `output` (output-local).
     pub fn frame_tip_elements<R>(&self, renderer: &mut R, output: &smithay::output::Output) -> Vec<TextureRenderElement<R::TextureId>>
@@ -259,7 +283,7 @@ impl Ede {
         R: Renderer + ImportMem,
         R::TextureId: Clone + 'static,
     {
-        if !self.frame_tip.shown(Instant::now()) {
+        if !self.frame_tip.shown(Instant::now()) || self.frame_tip_blocked() {
             return vec![];
         }
         let Some((window, hit)) = self.frame_tip.key().cloned() else { return vec![] };

@@ -14,6 +14,7 @@ import { attachmentLine } from "@/lib/sessions/attachment-lines"
 import { callBrief } from "@/lib/sessions/call-chat"
 import { starterCiFor } from "@/lib/ci/starter"
 import { designSystemEditorBlock, sessionDesignSystemBlock } from "@/lib/design-systems"
+import { treeRootKind } from "@/lib/sessions/tree-teams"
 
 export { deriveSessionTitle }
 
@@ -69,8 +70,9 @@ export async function composeSessionBrief(sessionId: string): Promise<{
   teamPrompt: string | null
   agentInstructions: string | null
   parentBranch: string | null
-  /** #EXP-1383: the root's agent (null = not an agent conversation tree):
-   *  the device tells agent-tree sessions apart by it. */
+  /** #EXP-1383: the root's agent (null = not an agent conversation tree,
+   *  #FEED-385: a chat the Assistant started included): the device tells
+   *  agent-tree sessions apart by it (their team's agent key). */
   rootAgentId: string | null
   /** This session IS its member's conversation with the agent picked in
    *  Settings → Voice. It runs with permissions bypassed like every other
@@ -199,7 +201,11 @@ export async function composeSessionBrief(sessionId: string): Promise<{
       agent?.role === `assistant` ? ASSISTANT.prompt.text : agent?.instructions?.trim() || null,
     parentBranch,
     // #EXP-1383: a conversation's agent, or the agent that started the root.
-    rootAgentId: root.agentId ?? root.startedByAgentId ?? null,
+    // #FEED-385: a chat the member's own Assistant started is a plain chat
+    // (tree-teams.ts `treeRootKind`), not an agent tree: the device runs it
+    // on a key bound to the session (#EXP-2028), never a team's agent key,
+    // so it gets a chat's rights (transfers between the member's machines).
+    rootAgentId: (await treeRootKind(root)) === `chat` ? null : (root.agentId ?? root.startedByAgentId ?? null),
   }
 }
 

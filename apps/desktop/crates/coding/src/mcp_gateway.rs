@@ -291,6 +291,8 @@ impl SealingTransform {
         }
         let text = obj.get("text").and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_string);
         let name = obj.get("name").and_then(Value::as_str).filter(|t| !t.trim().is_empty()).map(str::to_string);
+        // #FEED-386: a text the caller sealed itself is no plaintext to digest.
+        let caller_sealed = text.as_deref().is_some_and(|t| t.starts_with(SEALED_BODY_PREFIX));
         let text = text.filter(|t| !t.starts_with(SEALED_BODY_PREFIX));
         if text.is_none() && name.is_none() {
             return Ok(args);
@@ -307,6 +309,11 @@ impl SealingTransform {
             None => None,
         };
         let other = obj.get("agentId").or_else(|| obj.get("appId")).is_some();
+        // #FEED-386 (eagent start-replay.json): a NEW root's plaintext brief
+        // as an HMAC the server compares, so a retried start returns the
+        // root it made (its sealed envelopes never compare).
+        let digest = (target.is_none() && !other && !caller_sealed)
+            .then(|| start_digest(start_digest_key(), &self.session_id, text.as_deref(), name.as_deref()));
         let sealed = match (target, other) {
             (Some(target), _) => {
                 let looked = match self.root_for(&target) {
@@ -439,7 +446,12 @@ impl SealingTransform {
             obj.insert("sealedName".into(), Value::String(name));
         }
         if let Some(seal) = seal {
-            obj.insert("seal".into(), serde_json::to_value(&seal).unwrap_or(Value::Null));
+            let mut sent = serde_json::to_value(&seal).unwrap_or(Value::Null);
+            // #FEED-386: a new root's brief digest rides in its seal.
+            if let (Some(digest), Some(fields)) = (digest, sent.as_object_mut()) {
+                fields.insert("startDigest".into(), Value::String(digest));
+            }
+            obj.insert("seal".into(), sent);
             // #EXP-2161: a space starts chats it does not read: nothing kept.
             if !api::member_spaces::active() {
                 self.new_roots.lock().unwrap_or_else(|p| p.into_inner()).insert(seal.public_key.clone(), seal);
@@ -907,8 +919,10 @@ impl SealingTransform {
             let seal = self.new_roots.lock().unwrap_or_else(|p| p.into_inner()).remove(public);
             // #FEED-173: a seal is only ever a NEW root's; a send the server
             // answered with the caller's own id (a `{wakeOn}` watch) never
-            // takes it over the caller's tree key.
-            if let Some(seal) = seal.filter(|_| target != self.session_id) {
+            // takes it over the caller's tree key. #FEED-386: neither does a
+            // replayed start (`reused`): the earlier root keeps its own key.
+            let reused = out.get("reused").and_then(Value::as_bool) == Some(true);
+            if let Some(seal) = seal.filter(|_| target != self.session_id && !reused) {
                 service.adopt(target, &seal);
                 // #EXP-1483: any reader not wrapped above gets its wrap from
                 // this install's next pending pass: run it now.
@@ -1390,6 +1404,31 @@ fn is_short_id(id: &str) -> bool {
 }
 
 /// Why a session's root is unknown: no key holder at all, or a lookup miss.
+/// #FEED-386: the key of this daemon's start digests: random per process,
+/// never leaves it (a retry within the replay window runs in the same one).
+fn start_digest_key() -> &'static [u8; 32] {
+    static KEY: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| enet_core::PushKeypair::generate().secret())
+}
+
+/// #FEED-386: HMAC-SHA256(key, caller ‖ text ‖ name), hex: the server
+/// compares it in place of a sealed new root's text and name (trimmed like
+/// the server's plaintext; a blank one = none).
+fn start_digest(key: &[u8; 32], caller: &str, text: Option<&str>, name: Option<&str>) -> String {
+    use sha2::{Digest, Sha256};
+    let part = |v: Option<&str>| v.map(str::trim).unwrap_or("").to_string();
+    let message = format!("feed386-v1\0{caller}\0{}\0{}", part(text), part(name));
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for (i, b) in key.iter().enumerate() {
+        ipad[i] ^= b;
+        opad[i] ^= b;
+    }
+    let inner = Sha256::new().chain_update(ipad).chain_update(message.as_bytes()).finalize();
+    let outer = Sha256::new().chain_update(opad).chain_update(inner).finalize();
+    outer.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 fn no_root() -> SealError {
     match sealing::sealer() {
         Ok(_) => SealError::UnknownRoot,
@@ -2889,6 +2928,46 @@ mod tests {
         let grant = gateway(&server, "s-own", "root-own");
         call(&grant, SEND_TOOL, json!({ "wakeOn": ["s-other"], "name": "Watch it" }));
         assert_eq!(fake.keyring.secret("s-own", 1), Some(own.secret));
+    }
+
+    /// #FEED-386: the start digest is HMAC-SHA256 over caller ‖ text ‖ name.
+    #[test]
+    fn feed386_start_digest_is_an_hmac_of_the_plaintext_brief() {
+        let key = [0x0bu8; 32];
+        assert_eq!(start_digest(&key, "s-own", Some(" Fix it\n"), Some("Fix login")), "773c4f093070bafe6c7290fa0b5a5c1a90aeb84c3e77e3c199574d16eaa297fe");
+        assert_ne!(start_digest(&key, "s-own", Some("Fix it"), None), start_digest(&key, "s-two", Some("Fix it"), None));
+        assert_ne!(start_digest(&key, "s-own", Some("Fix it"), None), start_digest(&[0x0cu8; 32], "s-own", Some("Fix it"), None));
+    }
+
+    /// #FEED-386 (eagent start-replay.json): a new root carries the digest of
+    /// its plaintext brief (equal on a retry, never a send into a tree), and
+    /// a `reused` answer never adopts the fresh seal: the earlier root keeps
+    /// its own key.
+    #[test]
+    fn feed386_a_new_root_carries_its_start_digest_and_a_reused_answer_adopts_nothing() {
+        let _serial = serial();
+        let install = enet_core::PushKeypair::generate();
+        let fake = Arc::new(crate::sealing::test_support::FakeService { install_public: Some(install.public()), ..Default::default() });
+        sealing::install(fake.clone());
+        let earlier = enet_core::sealed::generate_tree_key();
+        fake.keyring.insert_secret("root-earlier", 1, earlier.secret);
+        let answer: Answer = Arc::new(|_, _| {
+            json!({ "sessionId": "root-earlier", "messageId": "m", "status": "running", "reused": true, "deliverTo": null })
+        });
+        let server = fake_server(answer, json!({}));
+        let grant = gateway(&server, "s-own", "root-own");
+        call(&grant, SEND_TOOL, json!({ "text": "Fix it", "deviceId": "d1" }));
+        call(&grant, SEND_TOOL, json!({ "text": "Fix it", "deviceId": "d1" }));
+        call(&grant, SEND_TOOL, json!({ "text": "Fix it, then review", "deviceId": "d1" }));
+        let sent = calls_of(&server, SEND_TOOL);
+        let digests: Vec<&str> = sent.iter().map(|s| s["seal"]["startDigest"].as_str().expect("a new root's seal carries startDigest")).collect();
+        assert_eq!(digests[0].len(), 64);
+        assert_eq!(digests[0], digests[1], "a retry digests the same");
+        assert_ne!(digests[0], digests[2]);
+        assert_ne!(sent[0]["text"], sent[1]["text"], "the envelopes differ");
+        assert_eq!(fake.keyring.secret("root-earlier", 1), Some(earlier.secret), "the earlier root keeps its key");
+        codemode::revoke("s-own");
+        sealing::uninstall();
     }
 
     #[test]
