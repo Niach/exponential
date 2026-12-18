@@ -147,19 +147,19 @@ fn a_run_is_registered_at_once_and_only_it_drives_and_sees() {
 }
 
 /// #EDE-327: the registering process must hold the Computer use permission
-/// (its peer, as the compositor read it; the stand-in: a process bound to
-/// the root grant by its hello).
+/// (its peer, as the compositor read it; `consent::Gate::holds` by the app
+/// it examined, in these tests the harness's held set).
 #[test]
 fn a_process_without_the_permission_is_not_allowed() {
     let h = harness();
     let mut cu = app(&h);
-    // The gate forgets every process it bound (a process the person never allowed).
-    h.with(|ede| ede.ipc.consent = Default::default());
+    // Its process holds nothing (a process the person never allowed).
+    let held = h.with(|ede| std::mem::take(&mut ede.screen_run.held_for_tests));
     assert_eq!(register(&mut cu, "run-a", "r1"), Answer::no("not_allowed"));
     assert!(!allows(&h, "run-a", "r1"));
     assert_eq!(code(mint(&mut cu, "run-a", Some("r1"), vec![Capability::InputPerson])), Some(ErrorCode::Forbidden));
-    // Its hello binds it again.
-    let _again = h.ipc();
+    // Held again: allowed.
+    h.with(move |ede| ede.screen_run.held_for_tests = held);
     assert_eq!(register(&mut cu, "run-a", "r1"), Answer::yes());
     assert_eq!(prompts(&h), 0);
 }

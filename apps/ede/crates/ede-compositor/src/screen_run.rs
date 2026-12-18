@@ -80,6 +80,11 @@ pub struct ScreenRuns {
     pub space_only: bool,
     /// The connections that said whether it is (`set_space_only`).
     pub stated: HashSet<u64>,
+    /// Tests only (the in-process harness is no examined app): processes
+    /// whose computer use the verdict takes as held. Nothing outside the
+    /// compositor's own process can write it.
+    #[doc(hidden)]
+    pub held_for_tests: HashSet<(u32, u64)>,
 }
 
 impl ScreenRuns {
@@ -134,7 +139,7 @@ impl Ede {
         if self.screen_run.taken_back(session, &root) {
             return Err(screen_run::TAKEN_BACK);
         }
-        if !self.ipc.consent.holds(pid, start, permission) {
+        if !self.ipc.consent.holds(pid, start, permission) && !(permission == Permission::ComputerUse && self.screen_run.held_for_tests.contains(&(pid, start))) {
             return Err(screen_run::NOT_ALLOWED);
         }
         Ok(())

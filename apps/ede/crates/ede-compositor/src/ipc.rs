@@ -516,9 +516,9 @@ impl Ede {
     pub fn newest_conn_as_computer_use(&mut self) {
         if let Some(c) = self.ipc.clients.iter_mut().max_by_key(|c| c.id) {
             c.principal = Principal::ComputerUse;
-            // As examined: the signed app (what `Gate::holds` answers by).
+            // Its process holds computer use (the harness is no examined app).
             if let Some((pid, start)) = c.peer.as_ref().map(|p| (p.pid, p.start)) {
-                self.ipc.consent.checked(pid, start, crate::consent::Examined::SignedApp, None, None);
+                self.screen_run.held_for_tests.insert((pid, start));
             }
         }
     }
