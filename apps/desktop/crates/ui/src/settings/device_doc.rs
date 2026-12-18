@@ -208,7 +208,14 @@ pub(crate) struct Defaults<'a> {
 
 fn defaults(ink: &Ink, d: &Defaults) -> Value {
     let options = |choices: &[(&str, &str)]| choices.iter().map(|(label, value)| json!({"label": label, "value": value})).collect::<Vec<_>>();
-    let tabs: Vec<Value> = d.agents.iter().map(|agent| json!({"label": agent.label(), "value": agent.id(), "icon": super::agent_doc::agent_mark_icon(*agent)})).collect();
+    let tabs: Vec<Value> = d.agents.iter().map(|agent| {
+        let mut tab = json!({"label": agent.label(), "value": agent.id(), "icon": super::agent_doc::agent_mark_icon(*agent)});
+        // EXP-877: Claude's mark keeps its brand orange.
+        if matches!(agent, coding::CodingAgent::Claude) {
+            tab["iconColor"] = json!(hex(theme::CLAUDE_BRAND));
+        }
+        tab
+    }).collect();
     let tabs = json!({"id": "defaults_tabs", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "width": "100%", "padding": ink.r(0.5)}, "children": [
         {"id": "defaults_agent_tabs", "component": "Tabs", "props": {"tabs": tabs, "value": d.tab.id(), "fill": true}, "style": {"flexGrow": 1, "minWidth": 0}, "on": {"change": {"event": {"name": AGENT_TAB}}}},
     ]});
@@ -339,12 +346,14 @@ pub(crate) struct Sharing {
 
 /// The page's ONE document, in the IDE's order. #EDE-359: its rows draw at
 /// the 16px rem the IDE's own rows (and the Selects among them) are drawn
-/// at, eDE's too, so the page never mixes two text sizes.
-pub(crate) fn document(input: &PageInput, cx: &mut App) -> Value {
-    super::ede::at_ede_rem(cx, |cx| build(input, cx))
+/// at, in both hosts; readiness keeps the host's own density (the IDE's
+/// 14px rem there, eDE's 16px in `ede`).
+pub(crate) fn document(input: &PageInput, ede: bool, cx: &mut App) -> Value {
+    let readiness = (!ede).then(|| Ink::of(cx));
+    super::ede::at_ede_rem(cx, |cx| build(input, readiness, cx))
 }
 
-fn build(input: &PageInput, cx: &App) -> Value {
+fn build(input: &PageInput, readiness: Option<Ink>, cx: &App) -> Value {
     let ink = Ink::of(cx);
     let mut children = Vec::new();
     if let Some((icon, pickable)) = &input.identity {
@@ -369,7 +378,7 @@ fn build(input: &PageInput, cx: &App) -> Value {
     }
     if input.readiness {
         let paint = super::readiness::Paint::of(cx);
-        children.push(embedded("readiness_block", super::readiness::block(&ink, &paint, "readiness", "/block", false)));
+        children.push(embedded("readiness_block", super::readiness::block(readiness.as_ref().unwrap_or(&ink), &paint, "readiness", "/block", false)));
     }
     for (id, tree) in [("genui_block", &input.genui), ("lanes_block", &input.lanes)] {
         if let Some(tree) = tree {
@@ -433,7 +442,7 @@ mod tests {
                 update: Some(Update { version: Some("0.9.0".into()), available: Some("1.0.0".into()), button: Some(("Queued", true)), tooltip: "t", now: true, queued_caption: Some("q"), amber: amber() }),
                 danger: Some(false),
             };
-            let tree = document(&input, cx);
+            let tree = document(&input, false, cx);
             assert_eq!(super::super::doc::duplicate_ids(&tree), Vec::<String>::new());
             let bound = super::super::doc::bound_values(&tree);
             let mut surface = eui_core::surface::Surface::new("device-settings", Default::default());

@@ -13932,7 +13932,8 @@
                           {
                             "label": "Claude Code",
                             "value": "claude",
-                            "icon": "brand-claude"
+                            "icon": "brand-claude",
+                            "iconColor": "#d97757ff"
                           },
                           {
                             "label": "Codex",

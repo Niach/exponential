@@ -1895,11 +1895,11 @@ impl DeviceSettingsView {
             }
             input.danger = row.is_some().then_some(self.remove_busy);
             input.defaults = Some(defaults);
-            let root = device_doc::document(&input, cx);
+            let root = device_doc::document(&input, self.on_removed.is_some(), cx);
             self.show(root, data, cx);
             return;
         }
-        let root = device_doc::document(&input, cx);
+        let root = device_doc::document(&input, self.on_removed.is_some(), cx);
         self.show(root, data, cx);
     }
 
