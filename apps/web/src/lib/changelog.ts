@@ -25,6 +25,21 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-19-ede-0-2-60`,
+    date: `2026-12-19`,
+    title: `eDE: a clipboard manager, taskbar widgets, tooltips and a calm lock screen`,
+    summary: `eDE 0.2.58 to 0.2.61: copy and paste work across all your apps, a fullscreen game keeps the pointer, a login started behind another screen no longer gets lost, and the desktop gets a clipboard manager, taskbar widgets, tooltips and a new lock screen.`,
+    body: `- **Clipboard**: copying and pasting work between every app, the primary selection included; text from a password or a protected field never reaches older X11 apps.
+- **Games**: a fullscreen game keeps the pointer on its own display.
+- **Logging in**: a login started while another screen is in front waits for its displays instead of ending in safe mode.
+- **Clipboard manager and taskbar widgets**: a clipboard history and taskbar widgets on Linux.
+- **Tooltips**: every icon-only button names itself on hover.
+- **Lock screen**: a calm lock screen with one column and a clear Unlock state.
+- **Text fields**: the caret shows and blinks, and fields keep their text, caret and selection.
+- **Menus**: a tall tray menu stops above the panel and scrolls, and app popups stay inside the work area.
+- **Password and approval prompts**: only eDE itself can show them.`,
+  },
+  {
     id: `2026-12-18-ede-ctrl-alt-delete`,
     date: `2026-12-18`,
     title: `Exponential Desktop: Ctrl+Alt+Delete for its own prompts`,
