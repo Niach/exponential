@@ -334,16 +334,13 @@ impl Ipc {
         }
     }
 
-    /// #EXP-2804: ends session `session`'s per-run grants the computer-use
-    /// principal made (every one but its space grant), with what was
-    /// opened on them: how many.
-    pub(crate) fn end_run_grants_of(&mut self, session: &SessionId) -> usize {
+    /// #EXP-2804: session `session`'s per-run grants the computer-use
+    /// principal made (every one but its space grant): how many, and them
+    /// with what was opened on them.
+    fn run_lineage_of(&self, session: &SessionId) -> (usize, Vec<Token>) {
         let roots: Vec<Token> = self.grants.iter().filter(|g| &g.session_id == session && !g.capabilities.contains(&Capability::Space) && self.cu_minted(&g.token)).map(|g| g.token.clone()).collect();
-        for root in &roots {
-            let lineage = self.lineage(root);
-            self.end_grants(&lineage);
-        }
-        roots.len()
+        let tokens = roots.iter().flat_map(|root| self.lineage(root)).collect();
+        (roots.len(), tokens)
     }
 
     /// The process at the other end of connection `id`, when it has one.
@@ -543,6 +540,31 @@ impl Ede {
             return None;
         }
         Some(id)
+    }
+
+    /// #EXP-2804 (reader): ends session `session`'s per-run grants, and
+    /// in this call, before any other event, every live connection holding
+    /// one of them (a channel or a connection that said hello with one)
+    /// lets go: what it pressed is up, its hold is over, then it is killed.
+    /// A Stop must not leave a key down until the next dispatch. How many
+    /// run grants ended.
+    pub(crate) fn end_run_grants_now(&mut self, session: &SessionId) -> usize {
+        let (roots, tokens) = self.ipc.run_lineage_of(session);
+        if tokens.is_empty() {
+            return 0;
+        }
+        let conns: Vec<(u64, Scope)> = self.ipc.clients.iter().filter(|c| !c.dead && c.token.as_ref().is_some_and(|t| tokens.contains(t))).map(|c| (c.id, c.scope.clone().unwrap_or(Scope::Person))).collect();
+        for (id, scope) in &conns {
+            if let Some(desk) = self.desk_of_scope(scope) {
+                self.release_driven(desk, *id);
+                self.release_input(desk, *id);
+            }
+        }
+        self.ipc.end_grants(&tokens);
+        for c in self.ipc.clients.iter_mut().filter(|c| conns.iter().any(|(id, _)| *id == c.id)) {
+            c.kill();
+        }
+        roots
     }
 
     /// A connection went; its hold and what it pressed go with it, the

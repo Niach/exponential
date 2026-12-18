@@ -412,6 +412,47 @@ fn listed_app_id(h: &Harness) -> Option<String> {
 /// registration naming another, or none, is refused `bad_root` (logged),
 /// and a check without a root is refused, never keyed by the session's own
 /// id.
+fn pressed(ede: &ede_compositor::Ede) -> Vec<u32> {
+    let mut keys: Vec<u32> = ede.desk.seat.get_keyboard().unwrap().pressed_keys().iter().map(|k| k.raw() - 8).collect();
+    keys.sort();
+    keys
+}
+
+/// A Stop lets go at once (the reader on #459): inside the call that ends a
+/// run's grants, every connection holding one (a channel, or one that said
+/// hello with the run's token) has its keys up and its hold over, before
+/// any next event, and the person's keyboard is theirs again.
+#[test]
+fn a_stop_lets_go_of_held_input_at_once() {
+    const KEY_A: u32 = 30;
+    let h = harness();
+    let mut cu = app(&h);
+    for (session, stop) in [("by-end", false), ("by-stop", true)] {
+        assert!(register(&mut cu, session, "r1").allowed);
+        let hands = mint(&mut cu, session, Some("r1"), vec![Capability::InputPerson]).unwrap();
+        let mut run = h.ipc_with(hands.token.clone()).unwrap();
+        run.hold_input().unwrap();
+        run.input(InputEvent::Key { key: KEY_A, pressed: true }).unwrap();
+        assert_eq!(h.with(|ede| (pressed(ede), ede.desk.hold.holders.len())), (vec![KEY_A], 1), "{session}: the agent holds A down");
+        // The end and the look in one dispatch: no event runs in between.
+        let id = s(session);
+        let (keys, holders) = h.with(move |ede| {
+            if stop {
+                ede.screen_run_taken_back(&id, "the tray's Stop");
+            } else {
+                ede.end_screen_run(&id, "end_screen_run");
+            }
+            (pressed(ede), ede.desk.hold.holders.len())
+        });
+        assert_eq!((keys, holders), (vec![], 0), "{session}: the key is up and the hold over within the call");
+        assert!(run.input(InputEvent::Key { key: KEY_A, pressed: true }).is_err(), "{session}: its connection is gone");
+        h.with(|ede| ede.keyboard_key((KEY_A + 8).into(), KeyState::Pressed, 0));
+        assert_eq!(h.with(|ede| pressed(ede)), vec![KEY_A], "{session}: the person's key reaches the seat");
+        h.with(|ede| ede.keyboard_key((KEY_A + 8).into(), KeyState::Released, 0));
+        assert_eq!(h.with(|ede| pressed(ede)), Vec::<u32>::new());
+    }
+}
+
 #[test]
 fn the_root_is_pinned_and_required() {
     let h = harness();

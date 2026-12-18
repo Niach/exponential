@@ -186,7 +186,7 @@ impl Ede {
     pub fn end_screen_run(&mut self, session: &SessionId, why: &str) {
         let ended_runs: Vec<(String, String)> = self.screen_run.registered.iter().filter(|y| &y.session == session).map(|y| (y.run.as_str().to_string(), y.app.clone())).collect();
         self.screen_run.registered.retain(|y| &y.session != session);
-        let ended = self.ipc.end_run_grants_of(session);
+        let ended = self.end_run_grants_now(session);
         for (run, app) in &ended_runs {
             tracing::info!(session = %session, run = %run, app = %app, ended, "a run's use of the person's screen ended: {why}");
         }
@@ -205,7 +205,9 @@ impl Ede {
 
     /// `set_space_only {on}` from connection `conn`: on = every
     /// registration ends, and none is made until it is off. The connection
-    /// has said it from now on.
+    /// has said it from now on. One writer: the app's daemon (with M6 only
+    /// it states it); the value is the compositor's one copy, never merged
+    /// from several connections.
     pub(crate) fn set_space_only(&mut self, conn: u64, on: bool) {
         self.screen_run.stated.insert(conn);
         let was = std::mem::replace(&mut self.screen_run.space_only, on);
@@ -221,7 +223,7 @@ impl Ede {
     /// any row): its whole tree (its pinned root, every session pinned to
     /// it, and the session itself) is refused from now on, and every
     /// registration in it ends. Nothing here undoes it.
-    pub(crate) fn screen_run_taken_back(&mut self, session: &SessionId, why: &str) {
+    pub fn screen_run_taken_back(&mut self, session: &SessionId, why: &str) {
         let root = self.screen_run.roots.get(session).cloned().unwrap_or_else(|| session.clone());
         let tree: Vec<SessionId> = self.screen_run.roots.iter().filter(|(_, r)| **r == root).map(|(s, _)| s.clone()).chain([session.clone(), root.clone()]).collect();
         for s in &tree {
