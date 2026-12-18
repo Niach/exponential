@@ -298,9 +298,9 @@ async function refuseEmptyDesktop(
   const [bare, golden, drawn] = await Promise.all([toRawRgba(bareFile), toRawRgba(existing), toRawRgba(candidate.buf)])
   const { width, height } = bare
   if ([golden, drawn].some((image) => image.width !== width || image.height !== height)) return
-  const apart = (image: { data: Uint8Array }): Uint8Array => {
+  const apart = (image: { data: Uint8Array }, threshold: number = PIXELMATCH_OPTIONS.threshold): Uint8Array => {
     const mask = new Uint8Array(width * height * 4)
-    pixelmatch(bare.data, image.data, mask, width, height, { ...PIXELMATCH_OPTIONS, diffMask: true })
+    pixelmatch(bare.data, image.data, mask, width, height, { ...PIXELMATCH_OPTIONS, threshold, diffMask: true })
     return mask
   }
   const [view, now] = [apart(golden), apart(drawn)]
@@ -313,7 +313,20 @@ async function refuseEmptyDesktop(
       if (now[alpha]) kept++
     } else if (now[alpha]) elsewhere++
   }
-  if (area < 100 || kept / area >= 0.2 || elsewhere / (width * height) > 0.005) return
+  const frame = width * height
+  if (area < 100 || kept / area >= 0.2 || elsewhere / frame > 0.005) return
+  // #EDE-298: a golden from an older look (a theme change it missed) differs
+  // from today's bare desktop almost everywhere, and today's calm surfaces sit
+  // under the loose threshold against the ground, so the check above can't
+  // see them. Measured on mint at a fine threshold: an old-look golden differs
+  // from the bare desktop in over 98 % of the frame; a drawn view in 2-73 %;
+  // a capture of the empty desktop is the bare desktop.
+  const count = (mask: Uint8Array): number => {
+    let n = 0
+    for (let alpha = 3; alpha < mask.length; alpha += 4) if (mask[alpha]) n++
+    return n
+  }
+  if (count(apart(golden, 0.01)) / frame > 0.5 && count(apart(drawn, 0.01)) / frame > 0.005) return
   throw new Error(
     `the capture is the empty desktop (${EMPTY_DESKTOP_VIEW}'s picture where the view should be): not drawn, the golden stays`
   )

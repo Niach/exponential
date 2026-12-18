@@ -4,6 +4,14 @@ The Exponential Desktop Environment (#NEW-10): a Wayland compositor plus a
 shell drawn in genUI. This is its own Cargo workspace; it depends on the shared
 libraries, never the other way round.
 
+**Rule for all eDE work (#EDE-298):** new features are integrated into the
+shell and its Settings, never bolted on: no app windows, AppImage launches or
+separate dialogs for something the shell can draw. A view is a shell document
+(a popup, a panel or a shell window) over the holder's data, built from the
+genUI catalogue with the app's look; a missing low-level component goes into
+genUI first. A setting is a System Settings module, and a first-run question is
+a page of the first-run wizard.
+
 | Crate | Role |
 |---|---|
 | `exponential-session` | What the login screen starts: the session environment (`XDG_CURRENT_DESKTOP=Exponential`, Wayland hints for Firefox/Qt/Electron), `exponential-compositor` on the seat, then `exponential-session.target` (XDG autostart via systemd's generator, polkit agent, gnome-keyring, `exponential-device.service` = `exponential-session --device`: eDE's component `exponential-app` (#EDE-227) when the units start the helpers, else the Exponential app from its launcher entry, restarted when it crashes, so the machine stays an online device; nothing when the CLI daemon's own unit runs). Restarts a crashed compositor; three quick crashes in a row (also across logins) bring it back in safe mode. |
