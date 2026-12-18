@@ -832,6 +832,35 @@ fn forwarded_issues_reach_the_agent() {
     assert_eq!(bodies(messages), expected);
 }
 
+/// #ARC-66: a message spoken on an ARC (`via: arc`) reaches the agent with
+/// the ARC skill after its words, sealed or plaintext, on a wake and a live
+/// delivery alike; an unmarked one is unchanged.
+#[test]
+fn a_spoken_turn_carries_the_arc_skill() {
+    use crate::sealing::{self, test_support};
+    let _serial = test_support::serial();
+    let fake = test_support::install_fake();
+    let row = WorkItem { root_id: Some("sa".to_string()), ..session("sa", "idle", DEV, "2026-10-01T00:00:00Z") };
+    fake.keyring.note_sessions(std::slice::from_ref(&row));
+    let spoken = WorkMessage {
+        body: Some(sealing::seal_body("sa", "What's next today?").unwrap()),
+        via: Some("arc".to_string()),
+        ..message("am1", "sa", "2026-10-02T00:00:01Z")
+    };
+    let typed = WorkMessage { body: Some("And tomorrow?".to_string()), ..message("am2", "sa", "2026-10-02T00:00:02Z") };
+    let rows = vec![spoken, typed];
+    let woke = Pass::new(vec![row.clone()], rows.clone()).run();
+    let live = Pass::new(vec![row], rows).live("sa", LiveView::default()).run();
+    sealing::uninstall();
+    let expected = vec![domain::arc_skill::with_arc_skill("What's next today?", Some("arc")), "And tomorrow?".to_string()];
+    assert!(expected[0].starts_with("What's next today?\n\n[arc] ") && expected[0].contains("exponential_show"));
+    let bodies = |messages: &[WorkMessage]| messages.iter().map(|m| m.body.clone().unwrap_or_default()).collect::<Vec<_>>();
+    let [PickupAction::Resume { messages, .. }] = woke.as_slice() else { panic!("{woke:?}") };
+    assert_eq!(bodies(messages), expected);
+    let [PickupAction::Deliver { messages, .. }] = live.as_slice() else { panic!("{live:?}") };
+    assert_eq!(bodies(messages), expected);
+}
+
 /// FEED-180 (`fixtures/session-brief.json`): a sealed first message's
 /// `sealedAttachments` follow its opened text into the Request.
 #[test]

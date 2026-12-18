@@ -31,11 +31,22 @@ describe(`call stats (#PERF-33)`, () => {
     recordPresign(`get`)
     const stats = takeCallStats()
     expect(stats.commands).toEqual([
-      { command: `PutObjectCommand`, calls: 3, avgMs: 1800, maxMs: 5000, timeout: 1, throttled: 1, error: 0 },
-      { command: `GetObjectCommand`, calls: 1, avgMs: 40, maxMs: 40, timeout: 0, throttled: 0, error: 0 },
+      { command: `PutObjectCommand`, calls: 3, avgMs: 1800, maxMs: 5000, bytes: 0, timeout: 1, throttled: 1, error: 0 },
+      { command: `GetObjectCommand`, calls: 1, avgMs: 40, maxMs: 40, bytes: 0, timeout: 0, throttled: 0, error: 0 },
     ])
     expect(callStatsLine(stats)).toBe(`PutObject 3 avg 1800 max 5000 ms (1 timeout, 1 throttled); GetObject 1 avg 40 max 40 ms; presigned put 0 get 2`)
     expect(takeCallStats()).toEqual({ commands: [], presigned: { put: 0, get: 0 } })
+  })
+
+  it(`counts bytes sent and shares one counter across module copies`, async () => {
+    takeCallStats()
+    recordCall(`PutObjectCommand`, 10, `ok`, 262_144)
+    vi.resetModules()
+    const copy = await import(`./call-stats`)
+    copy.recordCall(`PutObjectCommand`, 30, `timeout`, 262_144)
+    const stats = takeCallStats()
+    expect(stats.commands).toEqual([{ command: `PutObjectCommand`, calls: 2, avgMs: 20, maxMs: 30, bytes: 524_288, timeout: 1, throttled: 0, error: 0 }])
+    expect(callStatsLine(stats)).toBe(`PutObject 2 512 KB avg 20 max 30 ms (1 timeout); presigned put 0 get 0`)
   })
 
   it(`tells a timeout and a throttle from other failures`, () => {
@@ -61,6 +72,12 @@ describe(`storage watch tick (#PERF-33)`, () => {
     const out = await storageWatchTick(deps({}))
     expect(out.slow).toBe(false)
     expect(out.line).toBe(`[storage-watch] probe put 30 ms, get 20 ms | last minute: presigned put 0 get 0`)
+  })
+
+  it(`a slow 256 KB put is a warning and named in the line`, async () => {
+    const out = await storageWatchTick(deps({ now: clock([30, 0, 20, 0, 5_000, 0]), putLarge: async () => {} }))
+    expect(out.slow).toBe(true)
+    expect(out.line).toBe(`[storage-watch] probe put 30 ms, get 20 ms, put 256 KB 5000 ms | last minute: presigned put 0 get 0`)
   })
 
   it(`a slow put is a warning`, async () => {

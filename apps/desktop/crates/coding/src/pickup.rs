@@ -626,9 +626,13 @@ pub fn plan(input: PickupInput<'_>) -> Vec<PickupAction> {
         .copied()
         .filter(|m| is_pending_input(m) && !awaits_key(m))
         .map(|m| WorkMessage {
-            body: Some(with_issue_brief(
-                &with_attachment_embeds(&input_text(m, input.sessions, input.member_inputs), &m.attachment_ids),
-                m.issue_brief.as_deref(),
+            // #ARC-66: a message spoken on an ARC carries the ARC skill.
+            body: Some(domain::arc_skill::with_arc_skill(
+                &with_issue_brief(
+                    &with_attachment_embeds(&input_text(m, input.sessions, input.member_inputs), &m.attachment_ids),
+                    m.issue_brief.as_deref(),
+                ),
+                m.via.as_deref(),
             )),
             ..m.clone()
         })
