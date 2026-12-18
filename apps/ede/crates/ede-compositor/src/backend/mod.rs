@@ -99,7 +99,8 @@ where
     let window = |renderer: &mut R, elements: &mut Vec<_>, w: &smithay::desktop::Window| {
         let Some(loc) = state.desk.space.element_location(w) else { return };
         let loc = loc - w.geometry().loc - out.loc;
-        if redact && state.is_protected_window(w) {
+        // #EDE-352: the shell's space view window is as black as its layer was.
+        if redact && (state.is_protected_window(w) || state.is_space_view_window(w)) {
             let mut bbox = w.bbox();
             bbox.loc += loc;
             bbox.loc.y -= state.frame_height(w);
@@ -126,7 +127,8 @@ where
     // pinned view of an agent space (#EXP-2024: a space's pixels never reach
     // a person-seat screenshot, screen memory or a screen share through it),
     // and the taskbar's Agent spaces list, a popup the shell names
-    // (#EXP-2041: the spaces' thumbnails; the layer's other popups stay).
+    // (#EXP-2041: the spaces' thumbnails; the layer's other popups stay);
+    // #EDE-352: the view as the shell's window too (frame included).
     let draw = |renderer: &mut R, elements: &mut Vec<_>, shown: &dyn Fn(&smithay::desktop::LayerSurface) -> bool| {
         use smithay::desktop::{utils::bbox_from_surface_tree, PopupManager};
         let hidden = |l: &smithay::desktop::LayerSurface| {
