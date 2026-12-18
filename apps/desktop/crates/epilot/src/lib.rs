@@ -566,6 +566,18 @@ pub fn set_run_root(session_id: &str, root_id: &str) {
     screen_run::set_root(session_id, root_id);
 }
 
+/// #EXP-2818: whether `session_id`'s turns can be SPOKEN ones, from its
+/// launch brief: `Some(call)` = it is the member's private voice
+/// conversation with their Assistant (`false`) or a call's own session of
+/// it (`true`: spoken only while this process's microphone holds the call);
+/// `None` = any other session. Told at every launch, whether or not Screen
+/// memory is on and also in the background service: "Voice may read the
+/// screen" binds a spoken turn of such a session wherever it runs. Its tree
+/// is the one [`set_run_root`] named.
+pub fn set_voice_session(session_id: &str, call: Option<bool>) {
+    screen_run::set_talker(session_id, call);
+}
+
 pub use screen_run::Opener;
 
 /// #EXP-2818: `session_id` lost the app's screen memory (`epilot-screen`'s

@@ -709,13 +709,13 @@ fn a_switch_that_is_off_gives_no_grant_whatever_the_session_says() {
     assert_eq!(options.computer_use, Some(true));
     let mut mcp = ResolvedMcp::default();
     use crate::computer_place::Placed;
-    assert_eq!(attach_computer_use(&deps, &options, &mut mcp, "s-1", "EXP-1", "root-1", false), Placed::None(None));
+    assert_eq!(attach_computer_use(&deps, &options, &mut mcp, "s-1", "EXP-1", "root-1", None, false), Placed::None(None));
     assert_eq!(mcp, ResolvedMcp::default());
 
     deps.settings.computer_use = true;
     let opted_out = session_launch_options(&row("s-2", None), &base_options(), &deps.settings);
     assert_eq!(opted_out.computer_use, Some(false));
-    assert_eq!(attach_computer_use(&deps, &opted_out, &mut mcp, "s-2", "EXP-2", "root-1", false), Placed::None(None));
+    assert_eq!(attach_computer_use(&deps, &opted_out, &mut mcp, "s-2", "EXP-2", "root-1", None, false), Placed::None(None));
     assert_eq!(mcp, ResolvedMcp::default());
 }
 
@@ -948,7 +948,7 @@ fn a_failed_space_grant_is_never_the_screen() {
     on.computer_use = true;
     let options = session_launch_options(&on, &base_options(), &deps.settings);
     let mut mcp = ResolvedMcp::default();
-    let placed = crate::computer_place::with_machine(Rc::new(Refusing), || attach_computer_use(&deps, &options, &mut mcp, "s-refused", "EXP-1", "root-1", false));
+    let placed = crate::computer_place::with_machine(Rc::new(Refusing), || attach_computer_use(&deps, &options, &mut mcp, "s-refused", "EXP-1", "root-1", None, false));
     // #FEED-313: the run is told why, and its end says it when it says nothing.
     assert_eq!(placed, crate::computer_place::Placed::None(Some("no free port".to_string())));
     assert_eq!(epilot::cannot_run("s-refused").as_deref(), Some("no free port"));
@@ -970,7 +970,7 @@ fn a_launch_leaves_the_work_screen_pick_alone() {
     // Saved while the launch prepared (the hosts' `set_work_display`).
     epilot::set_work_display(Some("display-2".to_string()));
     let mut mcp = ResolvedMcp::default();
-    attach_computer_use(&deps, &options, &mut mcp, "s-pick", "EXP-1", "root-1", false);
+    attach_computer_use(&deps, &options, &mut mcp, "s-pick", "EXP-1", "root-1", None, false);
     epilot::revoke("s-pick");
     assert_eq!(epilot::work_display().as_deref(), Some("display-2"));
 }
@@ -1365,6 +1365,28 @@ fn screen_memory_needs_a_private_voice_conversation() {
     assert!(!screen_memory_allowed(&call));
     assert!(!attach_screen_memory(false, false, &mut mcp, "sess-s", "sess-s"));
     assert!(mcp.servers.is_empty());
+}
+
+/// #EXP-2818 (the reader's change): whether a session's turns can be spoken
+/// ones comes from the brief and the row alone, never from Screen memory:
+/// with Screen memory off (no `screen_memory` in the brief, no grant) the
+/// member's private voice conversation and its call are still held to
+/// "Voice may read the screen".
+#[test]
+fn a_voice_conversation_talks_whether_or_not_screen_memory_is_on() {
+    let mut req = session_request(row("sess-t", None), &[]);
+    assert_eq!(talks(&req), None, "not a voice conversation");
+    req.brief.voice_policy = true;
+    assert!(!screen_memory_allowed(&req));
+    assert_eq!(talks(&req), Some(false), "Screen memory off: still the voice conversation");
+    req.brief.screen_memory = true;
+    assert_eq!(talks(&req), Some(false));
+    req.session.shared = true;
+    assert_eq!(talks(&req), None, "a team-visible conversation is nobody's voice conversation");
+    let mut call = session_request(row("sess-t-call", None), &[]);
+    call.brief.call = true;
+    assert!(!screen_memory_allowed(&call));
+    assert_eq!(talks(&call), Some(true), "a call's own session, spoken only while this desk holds the call");
 }
 
 /// A child whose brief names no parent branch cuts from the repo default

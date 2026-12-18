@@ -1007,7 +1007,7 @@ impl Hosts {
     /// #EXP-2818: note it if the row of `session_id`'s running turn is an
     /// utterance's: from then on the turn is a spoken one until it ends.
     fn said_now(&self, session_id: &str) {
-        if !self.remembers.lock().unwrap().contains_key(session_id) {
+        if screen_run::talker(session_id).is_none() {
             return;
         }
         let Some(row) = self.rows.lock().unwrap().get(session_id).cloned() else { return };
@@ -1033,7 +1033,7 @@ impl Hosts {
     /// is a spoken one from here on. With nothing waiting the prompt was
     /// typed, and nothing is noted.
     fn said_unseen(&self, session_id: &str, row: Option<&str>) {
-        if !self.remembers.lock().unwrap().contains_key(session_id) {
+        if screen_run::talker(session_id).is_none() {
             return;
         }
         let now = screen_run::voice_ends(session_id);
@@ -1049,9 +1049,10 @@ impl Hosts {
     }
 
     /// #EXP-2818: whether `session_id`'s running turn is a SPOKEN one, and
-    /// whether the person is still talking. A spoken turn = a turn of a
-    /// session that was handed screen memory (the member's private
-    /// conversation with their Assistant, or its call) in which a prompt of
+    /// whether the person is still talking. A spoken turn = a turn of the
+    /// member's private voice conversation with their Assistant, or of its
+    /// call's session ([`screen_run::talker`], from the launch brief: not
+    /// tied to Screen memory), in which a prompt of
     /// the person's own is an utterance of this desk's microphone: its row
     /// is one an utterance was stored as, or it has no row (or one not
     /// learned yet) while this process's voice pipeline has an utterance
@@ -1067,9 +1068,13 @@ impl Hosts {
     fn spoken(&self, session_id: &str) -> Spoken {
         self.said_now(session_id);
         let Some((row, since)) = self.said.lock().unwrap().get(session_id).cloned() else { return Spoken::No };
-        let reader = self.remembers.lock().unwrap().contains_key(session_id);
         let talking = row.is_none_or(|row| screen_run::voice_mark(session_id, &row) == Some(true)) && since == screen_run::voice_ends(session_id);
-        if reader && talking && !self.call_elsewhere(session_id) { Spoken::Yes } else { Spoken::Over }
+        // A call's session: only while this desk's microphone holds the call.
+        let here = match screen_run::talker(session_id) {
+            Some(call) => !call || screen_run::call_is_here(session_id),
+            None => false,
+        };
+        if talking && here { Spoken::Yes } else { Spoken::Over }
     }
 
     /// #EXP-2818: "Voice may read the screen" for a spoken turn, asked of
@@ -1078,7 +1083,7 @@ impl Hosts {
     /// Computer use besides) acting alike, so the switch being off closes
     /// the screen to everything the microphone starts.
     fn voice_holds(&self, session_id: &str) -> Answer {
-        let Some(Some(root)) = self.remembers.lock().unwrap().get(session_id).cloned() else {
+        let Some(root) = screen_run::root_of(session_id).map(|root| root.trim().to_string()).filter(|root| !root.is_empty()) else {
             return Answer::Unavailable(screen_run::VOICE_NO_ROOT.to_string());
         };
         match self.confirm().permits(session_id, &root, screen_run::Permission::VoiceScreenRead) {
@@ -1439,6 +1444,9 @@ impl ToolHost for Hosts {
     fn end(&self, session_id: &str) {
         self.forget_screen(session_id);
         self.from_person.lock().unwrap().remove(session_id);
+        // #EXP-2818: its spoken marks go with the run.
+        self.said.lock().unwrap().remove(session_id);
+        screen_run::voice_forget(session_id);
         // Forgotten first: a grant for the same id from here on is a new run.
         let target = self.runs.lock().unwrap().remove(session_id);
         if let Some(target) = target {
@@ -2616,7 +2624,9 @@ mod tests {
         let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(Vec::new()));
         fake.permit(Permission::VoiceScreenRead, Verdict::Allowed);
         hosts.admit(session, Target::Person);
-        hosts.set_remembers(session, Some(session));
+        // From its launch brief; Screen memory is off here (no reader).
+        screen_run::set_talker(session, Some(false));
+        screen_run::set_root(session, session);
         (hosts, fake)
     }
 
@@ -2741,7 +2751,8 @@ mod tests {
         screen_run::voice_forget("say-coder");
         // The reader's typed turns.
         hosts.admit("say-d", Target::Person);
-        hosts.set_remembers("say-d", Some("say-d"));
+        screen_run::set_talker("say-d", Some(false));
+        screen_run::set_root("say-d", "say-d");
         voice_turn(&hosts, "say-d", "d-woken", true, Opener::Other);
         look(&hosts, "say-d");
         screen_run::voice_said("say-d", "d-said");
@@ -2839,8 +2850,8 @@ mod tests {
         // A call's session: spoken while the call is on this desk; the
         // hang-up (as `voice_call_ended` does) closes its turn.
         hosts.admit("say-call", Target::Person);
-        hosts.set_remembers("say-call", Some("say-g"));
-        hosts.set_call_reader("say-call");
+        screen_run::set_talker("say-call", Some(true));
+        screen_run::set_root("say-call", "say-g");
         voice_turn(&hosts, "say-call", "call-1", true, Opener::Own);
         assert_eq!(refused(hosts.person_gate("say-call", "screenshot")), screen_run::VOICE_OVER, "its call is not on this desk");
         assert_eq!(refused(hosts.person_gate("say-call", "left_click")), screen_run::VOICE_OVER);
@@ -2986,7 +2997,8 @@ mod tests {
         let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(Vec::new()));
         fake.permit(Permission::VoiceScreenRead, Verdict::Allowed);
         hosts.admit("say-f", Target::Person);
-        hosts.set_remembers("say-f", Some(" "));
+        screen_run::set_talker("say-f", Some(false));
+        screen_run::set_root("say-f", " ");
         voice_turn(&hosts, "say-f", "say-f-1", true, Opener::Own);
         assert!(refused(hosts.person_gate("say-f", "screenshot")).contains(screen_run::VOICE_NO_ROOT));
         assert_eq!(registered(&fake), 0);

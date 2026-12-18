@@ -31,7 +31,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     summary: `Exponential Desktop: a reply to something you said can look at your screen only if you allowed "Voice may read the screen" once; it never clicks or types with it.`,
     body: `- **Asked once**: "While you talk to your Assistant it may read your screen; anything the microphone hears can start that". You give it once and can take it back in Settings. No prompt appears while you talk.
 - **Look, not touch**: with it on, a reply to something you said (push to talk, the wake word, a call on this computer) can look at your screen. To click or type, your Assistant needs Computer use, as for a message you typed.
-- **Off means off**: with it off, nothing you say reaches your screen, whatever Computer use says.
+- **Off**: with it off, a reply to something you said does not look at your screen and does not click on it either, where the Exponential app that hears you also runs your Assistant.
 - **Typed messages**: unchanged, Computer use decides.
 - **macOS, Windows, X11**: unchanged.`,
   },

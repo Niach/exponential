@@ -160,8 +160,17 @@ to your Assistant it may read your screen; anything the microphone hears can
 start that"), asked once and withdrawn in Settings. Nothing is asked in a
 turn. It lets a spoken turn SEE the screen, never control it.
 
+**Known gap, until the server marks voice-made rows (#EXP-2888; required
+before any release that offers the switch).** Whether a prompt was spoken is
+known only to the process that heard the microphone. Where the turn runs in
+another process (the background service as the host, another device on the
+same machine, a wake turn dialled to the agent's own desktop) the utterance is
+an ordinary row there and its turn is a typed one, under Computer use alone.
+The switch does not bind there yet.
+
 | Question | Answer |
 | --- | --- |
+| Which sessions | The member's private voice conversation with their Assistant and a call's own session of it, from the launch brief (`voice_policy` or `call`, the row not shared), for the tree the launch row names. Not tied to Screen memory: it holds with Screen memory off and in the background service. |
 | Which turn is a spoken one | A turn of the screen-memory reader (or of its call's session) in which a prompt of the person's own is the very `messages` row an utterance of this device's microphone was stored as. |
 | A prompt without a row | The message that starts the conversation's run and a steer reach the host without their `messages` row. Such a prompt is a spoken one if and only if this app's voice pipeline has an utterance waiting for a turn of that session: the pipeline says so when it SENDS (`epilot::voice_sending`, then `voice_said` or `voice_unsent`), and the utterance waits until a turn takes it, at most 120 s. With none waiting it was typed. While a send is in flight, a turn whose row is not known yet is spoken too. |
 | Which is a typed one | Every turn with no spoken prompt in it: a typed message, an answered card, a message sent with the person's key, a typed first message, a typed steer, a turn only a wake opened. Typing never needs this permission: Computer use alone. |
@@ -187,13 +196,16 @@ Its limits:
   is an ordinary `messages` row, because a row does not say that a microphone
   produced it. That desktop treats the turn as a typed one, under its
   Computer use. Closing it needs the server to mark such rows.
-- **Another process's utterance.** What another device or the background
-  service sent has no waiting mark in this process: a prompt without a row
-  that it opens is typed here.
+- **Another process's utterance** (the known gap above). What a process
+  other than the turn's host heard has neither its marks nor its waiting
+  utterance in the host's process: its turn is typed there.
 - **120 seconds.** A run that starts later than that after its spoken first
-  message gets it as a typed one. The other way round, a typed first message
-  or steer that arrives while a spoken utterance still waits for that session
-  takes its place and counts as spoken (the closed side).
+  message gets it as a typed one. A voice send hanging past 120 s: a turn
+  that registers before the row arrives is typed until the row is recorded.
+- **Typing while an utterance waits.** A typed first message or steer that
+  arrives while a spoken utterance still waits for that session takes its
+  place and counts as spoken (the closed side). An utterance whose
+  conversation the server was still making waits for any voice session.
 - **A call** runs in its own session. When that session belongs to the private
   voice conversation, it is handed the tool too, and its turns are spoken ones
   while this desk's microphone holds the call, checked for the conversation's

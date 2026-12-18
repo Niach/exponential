@@ -141,6 +141,27 @@ pub(crate) fn set_root(session: &str, root: &str) {
     ROOTS.lock().unwrap_or_else(|p| p.into_inner()).insert(session.to_string(), root.to_string());
 }
 
+/// #EXP-2818: the sessions whose turns can be SPOKEN ones, from their
+/// launch brief: the member's private voice conversation with their
+/// Assistant (`false`) and a call's own session of it (`true`). Not tied to
+/// Screen memory: the voice switch binds a spoken turn also where Screen
+/// memory is off and in the background service.
+static TALKERS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, bool>>> = std::sync::LazyLock::new(Default::default);
+
+/// [`crate::set_voice_session`].
+pub(crate) fn set_talker(session: &str, call: Option<bool>) {
+    let mut talkers = TALKERS.lock().unwrap_or_else(|p| p.into_inner());
+    match call {
+        Some(call) => talkers.insert(session.to_string(), call),
+        None => talkers.remove(session),
+    };
+}
+
+/// `session` is one whose turns can be spoken ones: `Some(call)`.
+pub(crate) fn talker(session: &str) -> Option<bool> {
+    TALKERS.lock().unwrap_or_else(|p| p.into_inner()).get(session).copied()
+}
+
 /// The session's root; `None` = never told (the desktop refuses it).
 pub(crate) fn root_of(session: &str) -> Option<String> {
     ROOTS.lock().unwrap_or_else(|p| p.into_inner()).get(session).cloned()
