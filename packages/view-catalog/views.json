@@ -10081,7 +10081,7 @@
       "group": "ede",
       "title": "Exponential Desktop · Agents settings",
       "blurb": "#EDE-359: System Settings › Exponential › Agents is the Exponential app's own Agents page (the Lead Assistant, rotation accounts, the team's agents, Events), served by the holder over the session bus and drawn in the Settings window (no app dialog); its stack switcher picks Coding CLIs, its team Select shows with two or more teams. The golden draws the app's bench page (ede-shell/src/demo/holder-docs.json).",
-      "order": 32,
+      "order": 40,
       "ede": {
         "size": "1280x720",
         "open": [
@@ -10105,7 +10105,7 @@
       "group": "ede",
       "title": "Exponential Desktop · An agent's settings",
       "blurb": "#EDE-359: an agent's page inside System Settings › Agents (a row's press opens it, Back returns): the app's own page (identity, Runs on, model, voice, instructions, Delete), its writes the app's, its confirms the Settings window's AlertDialog; its trigger list stays in the app. The golden draws the app's bench page.",
-      "order": 33,
+      "order": 41,
       "ede": {
         "size": "1280x720",
         "open": [
