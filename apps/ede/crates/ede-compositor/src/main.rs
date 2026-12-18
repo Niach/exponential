@@ -49,7 +49,8 @@ fn failure_file() -> Option<std::path::PathBuf> {
 
 fn main() {
     // #EDE-327 (M1): first, before any thread exists, anything read from
-    // the environment or any file opened (but its own /proc file below).
+    // the environment or any file opened (but its own /proc file below;
+    // the VM's trace: prctl(4, 0) is its first system call, then capset).
     refuse_ptrace_from_exec();
     drop_capabilities();
     ede_compositor::person_env::take();
@@ -73,14 +74,14 @@ fn main() {
 }
 
 /// #EDE-327: the real compositor (AT_SECURE: the package's file
-/// capability) turns non-dumpable at its first instruction: an exec with
-/// file capabilities alone leaves a process dumpable (the kernel compares
-/// only the ids), its `/proc` the person's. Until here it still holds
-/// `cap_sys_nice`, which no process of the person's holds, so none could
-/// attach or read it before either (the capability check); from here on
-/// `/proc/<pid>` is root's, and [`drop_capabilities`] keeps it so. The
-/// loop watchdog's own `/proc` file is opened just before (it could not be
-/// after). A test or nested compositor (no AT_SECURE) is unchanged.
+/// capability) turns non-dumpable with its first system call: an exec
+/// with file capabilities alone leaves a process dumpable (the kernel
+/// compares only the ids). Until then it still holds `cap_sys_nice`, which
+/// no process of the person's holds, so none could attach or read it
+/// before either (the capability check); from here on the entries of its
+/// `/proc/<pid>` are root's (the directory always shows its euid), and
+/// [`drop_capabilities`] keeps it so. The loop watchdog's own `/proc`
+/// file is opened just before (it could not be after). A test or nested compositor (no AT_SECURE) is unchanged.
 fn refuse_ptrace_from_exec() {
     // Safety: a plain read of the auxiliary vector.
     if unsafe { libc::getauxval(libc::AT_SECURE) } == 0 {

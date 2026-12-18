@@ -6,8 +6,9 @@
 //!   kernel has none), still alive after everything was read;
 //! - its executable is `/usr/bin/exponential-compositor` (a root file);
 //! - it runs with `AT_SECURE` (its file capability makes the loader
-//!   secure: no `LD_*` honoured) and its `/proc/<pid>` is root's (not
-//!   dumpable: no other process of the person's may read or trace it);
+//!   secure: no `LD_*` honoured) and is not dumpable (the entries of its
+//!   `/proc/<pid>` are root's: no other process of the person's may read
+//!   or trace it);
 //! - none of its environment starts with `LD_`;
 //! - every file it maps executable is root's, in a directory only root
 //!   may write, and still on disk;
@@ -30,6 +31,17 @@ use std::{
     os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
     path::Path,
 };
+
+/// Whether the process at `proc` (`/proc/<pid>`) is non-dumpable: the
+/// kernel then gives the entries in it root as owner. Never the directory
+/// itself: `/proc/<pid>` always shows the task's euid, dumpable or not
+/// (`task_dump_owner` exempts the world-readable directory; #EDE-327's VM
+/// run read that and called a non-dumpable compositor dumpable).
+pub fn non_dumpable(proc: &Path) -> Result<bool, String> {
+    use std::os::unix::fs::MetadataExt;
+    let owner = |entry: &str| std::fs::metadata(proc.join(entry)).map(|m| m.uid()).map_err(|e| format!("its {entry}: {e}"));
+    Ok(owner("environ")? == 0 && owner("mem")? == 0)
+}
 
 /// Why every grant is refused while the session starts with a preload.
 pub const PRELOADED: &str = "your session starts with LD_PRELOAD or LD_AUDIT (set in ~/.profile or a similar login file), so screen permissions cannot be kept safe: remove it and log in again";
@@ -127,8 +139,7 @@ fn checked(pidfd: &OwnedFd, uid: u32, trusted: &Path, owner: u32) -> Result<Peer
     if !all_ids(&status, "Uid:", uid) || !all_ids(&status, "Gid:", gid_of(&status).unwrap_or(u32::MAX)) {
         return Err("it changed its ids".into());
     }
-    use std::os::unix::fs::MetadataExt;
-    if std::fs::metadata(&proc).map_err(|e| e.to_string())?.uid() != 0 {
+    if !non_dumpable(Path::new(&proc))? {
         return Err("it is dumpable".into());
     }
     if !at_secure(&std::fs::read(format!("{proc}/auxv")).map_err(|e| format!("its auxv: {e}"))?) {
@@ -518,6 +529,53 @@ pub fn is_master(card: &OwnedFd) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// #EDE-327: the directory of a non-dumpable process stays the
+    /// person's; [`super::non_dumpable`] looks at the entries inside.
+    #[test]
+    fn a_non_dumpable_process_is_told_by_its_entries_not_its_directory() {
+        use std::os::unix::fs::MetadataExt;
+        // Safety: geteuid has no preconditions.
+        if unsafe { libc::geteuid() } == 0 {
+            return; // root owns every entry anyway
+        }
+        // Safety: the child only calls async-signal-safe prctl and pause.
+        let spawn = |refuse: bool| unsafe {
+            let pid = libc::fork();
+            assert!(pid >= 0);
+            if pid == 0 {
+                if refuse {
+                    libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0);
+                }
+                loop {
+                    libc::pause();
+                }
+            }
+            pid
+        };
+        let (refused, plain) = (spawn(true), spawn(false));
+        let proc = |pid: i32| std::path::PathBuf::from(format!("/proc/{pid}"));
+        let mut told = false;
+        for _ in 0..200 {
+            if super::non_dumpable(&proc(refused)) == Ok(true) {
+                told = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let directory = std::fs::metadata(proc(refused)).map(|m| m.uid());
+        let plain_told = super::non_dumpable(&proc(plain));
+        for pid in [refused, plain] {
+            // Safety: our own children, recorded above.
+            unsafe {
+                libc::kill(pid, libc::SIGKILL);
+                libc::waitpid(pid, std::ptr::null_mut(), 0);
+            }
+        }
+        assert!(told, "PR_SET_DUMPABLE 0 makes its entries root's");
+        assert_ne!(directory.unwrap(), 0, "its directory keeps the person's uid");
+        assert_eq!(plain_told, Ok(false));
+    }
+
     use super::*;
 
     #[test]
