@@ -408,10 +408,6 @@ fn listed_app_id(h: &Harness) -> Option<String> {
     h.ipc().windows().unwrap()[0].app_id.clone()
 }
 
-/// #459 read: the root is pinned at a session's first registration; a
-/// registration naming another, or none, is refused `bad_root` (logged),
-/// and a check without a root is refused, never keyed by the session's own
-/// id.
 fn pressed(ede: &ede_compositor::Ede) -> Vec<u32> {
     let mut keys: Vec<u32> = ede.desk.seat.get_keyboard().unwrap().pressed_keys().iter().map(|k| k.raw() - 8).collect();
     keys.sort();
@@ -427,10 +423,12 @@ fn a_stop_lets_go_of_held_input_at_once() {
     const KEY_A: u32 = 30;
     let h = harness();
     let mut cu = app(&h);
-    for (session, stop) in [("by-end", false), ("by-stop", true)] {
+    for (session, stop, channel) in [("by-end", false, false), ("by-stop", true, false), ("channel-by-end", false, true), ("channel-by-stop", true, true)] {
         assert!(register(&mut cu, session, "r1").allowed);
         let hands = mint(&mut cu, session, Some("r1"), vec![Capability::InputPerson]).unwrap();
-        let mut run = h.ipc_with(hands.token.clone()).unwrap();
+        let mut hello = h.ipc_with(hands.token.clone()).unwrap();
+        // A channel opened on the run's grant holds it, or the hello connection itself.
+        let mut run = if channel { hello.open_channel(None, vec![Capability::InputPerson], None).unwrap().0 } else { h.ipc_with(hands.token.clone()).unwrap() };
         run.hold_input().unwrap();
         run.input(InputEvent::Key { key: KEY_A, pressed: true }).unwrap();
         assert_eq!(h.with(|ede| (pressed(ede), ede.desk.hold.holders.len())), (vec![KEY_A], 1), "{session}: the agent holds A down");
@@ -446,6 +444,7 @@ fn a_stop_lets_go_of_held_input_at_once() {
         });
         assert_eq!((keys, holders), (vec![], 0), "{session}: the key is up and the hold over within the call");
         assert!(run.input(InputEvent::Key { key: KEY_A, pressed: true }).is_err(), "{session}: its connection is gone");
+        assert!(hello.input(InputEvent::Key { key: KEY_A, pressed: true }).is_err(), "{session}: and the hello one");
         h.with(|ede| ede.keyboard_key((KEY_A + 8).into(), KeyState::Pressed, 0));
         assert_eq!(h.with(|ede| pressed(ede)), vec![KEY_A], "{session}: the person's key reaches the seat");
         h.with(|ede| ede.keyboard_key((KEY_A + 8).into(), KeyState::Released, 0));
@@ -453,6 +452,10 @@ fn a_stop_lets_go_of_held_input_at_once() {
     }
 }
 
+/// #459 read: the root is pinned at a session's first registration; a
+/// registration naming another, or none, is refused `bad_root` (logged),
+/// and a check without a root is refused, never keyed by the session's own
+/// id.
 #[test]
 fn the_root_is_pinned_and_required() {
     let h = harness();

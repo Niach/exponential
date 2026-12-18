@@ -50,14 +50,13 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-18-ede-ctrl-alt-delete",
+    id: "2026-12-18-screen-permission",
     date: "2026-12-18",
-    title: "Exponential Desktop: Ctrl+Alt+Delete for its own prompts",
-    summary: "Exponential Desktop's consent, screen-share, secret and password prompts answer only after you press Ctrl+Alt+Delete; then read the line at the top of the screen.",
-    body: r##"- **Ctrl+Alt+Delete**: a consent, screen-share, secret or password prompt of Exponential Desktop takes your answer only after you press Ctrl+Alt+Delete. No app ever receives that key.
-- **Read the line at the top**: after Ctrl+Alt+Delete, Exponential Desktop says at the top of the screen what it armed ("Exponential Desktop prompt armed: administrator password"), or "This is not an Exponential Desktop prompt. Do not type a password here.", so a window that only looks like a prompt gives itself away. Over the lock screen it says "Locked by Exponential Desktop".
-- **Virtual machines and remote desktops**: their window keeps Ctrl+Alt+Delete for itself; use its own Send Ctrl+Alt+Delete.
-- **Keyboard grabs**: only the shell, its prompts and system apps you start from the menu can hold the keyboard over other windows; any other overlay takes it on a click."##,
+    title: "Exponential Desktop says why it asks for your screen",
+    summary: "Exponential Desktop asks once at every start of the Exponential CLI's daemon (at login, and after it updates or restarts) and says why, and System Settings shows what uses your screen.",
+    body: r##"- **Screen permission**: "Allow Exponential to use your screen?" still comes for now, once at every start of the Exponential CLI's daemon: at login, and after it updates or restarts. The prompt says why it asks. Your Allow counts until the daemon restarts.
+- **Settings**: System Settings, Privacy shows what uses your screen now.
+- **Safer Allow**: an Allow for a development build counts only for the daemon's own service; the same program started by hand or with another program's code inside it is asked again."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

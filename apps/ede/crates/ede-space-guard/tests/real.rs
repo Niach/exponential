@@ -203,6 +203,8 @@ fn a_guarded_space_slice_opens_no_microphone_camera_or_uinput_and_the_user_canno
     // The package's polkit rule and probe action, installed for the test.
     let rule = PathBuf::from("/etc/polkit-1/rules.d/00-00-exponential-agent-spaces.rules");
     let action = PathBuf::from("/usr/share/polkit-1/actions/at.exponential.desktop.space-probe.policy");
+    // #EDE-327: and the screen permission's actions.
+    let screen_action = PathBuf::from("/usr/share/polkit-1/actions/at.exponential.desktop.screen-permission.policy");
     // The person's tmux server by its default directory (a stand-in in
     // it), and the space's own where a launch's TMUX_TMPDIR puts it
     // (#EDE-138): `tmux` in a space works, the person's is out of reach.
@@ -213,7 +215,7 @@ fn a_guarded_space_slice_opens_no_microphone_camera_or_uinput_and_the_user_canno
     if !tmux_dir.exists() {
         leftovers.push(tmux_dir.clone());
     }
-    let run = Run { dir: dir.clone(), socket_dir: socket_dir.clone(), guard, slice, runtime_dirs: vec![test_dir.clone(), spaces_dir.clone(), snap_dir.clone()], leftovers, polkit_files: [&rule, &action].into_iter().filter(|p| !p.exists()).cloned().collect() };
+    let run = Run { dir: dir.clone(), socket_dir: socket_dir.clone(), guard, slice, runtime_dirs: vec![test_dir.clone(), spaces_dir.clone(), snap_dir.clone()], leftovers, polkit_files: [&rule, &action, &screen_action].into_iter().filter(|p| !p.exists()).cloned().collect() };
     std::fs::create_dir_all(test_dir.join("pulse")).unwrap();
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&tmux_dir).unwrap();
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(space_tmux.parent().unwrap()).unwrap();
@@ -345,18 +347,29 @@ fn a_guarded_space_slice_opens_no_microphone_camera_or_uinput_and_the_user_canno
     let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/polkit");
     sudo(&["install", "-Dm644", &here.join("00-00-exponential-agent-spaces.rules").to_string_lossy(), &rule.to_string_lossy()]);
     sudo(&["install", "-Dm644", &here.join("at.exponential.desktop.space-probe.policy").to_string_lossy(), &action.to_string_lossy()]);
+    sudo(&["install", "-Dm644", &here.join("at.exponential.desktop.screen-permission.policy").to_string_lossy(), &screen_action.to_string_lossy()]);
     std::thread::sleep(Duration::from_secs(2));
-    let pkcheck = |slice: Option<String>| {
+    let pkcheck_for = |slice: Option<String>, action: &str| {
         let mut cmd = Command::new("systemd-run");
         cmd.args(["--user", "--scope", "--quiet", "--collect"]);
         if let Some(slice) = slice {
             cmd.arg(format!("--slice={slice}"));
         }
-        cmd.args(["--expand-environment=no", "--", "/bin/sh", "-c", "/usr/bin/pkcheck --action-id at.exponential.desktop.space-probe --process $$ >/dev/null 2>&1; echo pkcheck=$?"]);
+        cmd.args(["--expand-environment=no", "--", "/bin/sh", "-c", &format!("/usr/bin/pkcheck --action-id {action} --process $$ >/dev/null 2>&1; echo pkcheck=$?")]);
         String::from_utf8_lossy(&cmd.output().unwrap().stdout).trim().to_string()
     };
+    let pkcheck = |slice: Option<String>| pkcheck_for(slice, "at.exponential.desktop.space-probe");
     assert_eq!(pkcheck(Some(format!("app-exponential_p{me}.slice"))), "pkcheck=2", "polkit did not challenge a process of the spaces' slice");
     assert_eq!(pkcheck(None), "pkcheck=0", "polkit refused the person");
+    // #EDE-327: a space neither withdraws nor restores the CLI's screen
+    // permission (pkcheck: 1 = no). The person's own (withdraw yes, restore
+    // a password every time) needs a subject in the active login session,
+    // which this test's scopes are not: checked in the eDE VM with the
+    // session's own process as the subject.
+    let (withdraw, restore) = ("at.exponential.desktop.screen-permission.withdraw", "at.exponential.desktop.screen-permission.restore");
+    for action in [withdraw, restore] {
+        assert_eq!(pkcheck_for(Some(format!("app-exponential_p{me}.slice")), action), "pkcheck=1", "an agent space was not refused {action}");
+    }
 
     // The user takes the program off: refused, and the next launch of the
     // space finds the slice guarded.

@@ -1095,6 +1095,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ede-screen-permission"
+version = "0.2.32"
+dependencies = [
+ "ede-protocol",
+ "libc",
+]
+
+[[package]]
 name = "ede-secrets"
 version = "0.2.32"
 dependencies = [

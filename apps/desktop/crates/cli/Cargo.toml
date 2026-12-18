@@ -97,6 +97,10 @@ eengine-bundle = { path = "../eengine-bundle" }
 gif = "0.13"
 base64 = "0.22"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# #EDE-327 (review V8): the daemon states its data directory to eDE.
+ede-protocol = { path = "../ede-protocol" }
+
 [dev-dependencies]
 # #ERR-29: etalk's log capture, for the voice host's tests of its dead ends.
 etalk = { path = "../etalk", default-features = false, features = ["test-support"] }

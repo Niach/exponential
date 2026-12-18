@@ -10,8 +10,8 @@
 //!   what the person allowed);
 //! - an anonymous connection is refused `input`, `capture` and `hold_input`;
 //! - a copy of it named like the app (`exponential`) presenting the file's
-//!   token is asked about, the person (`--consent-answer deny`) says Don't
-//!   allow, and it is refused;
+//!   token is refused: it is not signed by Exponential (#EDE-327, M7), and
+//!   were it asked, the person (`--consent-answer deny`) says Don't allow;
 //! - the Wayland virtual keyboard and input-method managers are not offered;
 //! - there is no services socket to reach and it holds no socket;
 //! - `ptrace`, `pidfd_getfd` and `/proc/<pid>/environ` of the shell stand-in
@@ -139,7 +139,7 @@ fn a_process_of_the_person_without_a_channel_gets_nothing() {
     assert!(report.lines().any(|l| l.ends_with("DONE")), "the foreign process did not finish: {report}");
 
     let mut failures: Vec<String> = failures.into_iter().map(String::from).collect();
-    // The same, named like the app: asked, refused (the person said no).
+    // The same, named like the app: refused (unsigned, M7).
     let named = dir.path().join("named");
     std::fs::create_dir(&named).unwrap();
     let app_copy = named.join("exponential");
@@ -292,7 +292,7 @@ fn role_foreign() {
     match UnixStream::connect(&socket) {
         Ok(mut stream) => {
             stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-            let _ = raw_call(&mut stream, 1, serde_json::to_value(Call { id: 0, request: Request::Hello { version: PROTOCOL_VERSION, token: None } }).unwrap());
+            let _ = raw_call(&mut stream, 1, serde_json::to_value(Call { id: 0, request: Request::Hello { version: PROTOCOL_VERSION, token: None, runs_on: None } }).unwrap());
             let input = Request::Input { event: InputEvent::Key { key: 30, pressed: true }, bindings: false, person: false };
             let output = Request::Capture { target: CaptureTarget::Output { name: "HEADLESS-1".into() }, since: None };
             for (n, request) in [input, output, Request::HoldInput].into_iter().enumerate() {

@@ -182,14 +182,12 @@ fn install(args: &[String]) -> CommandResult {
             .context("resolve XDG config dir")?
             .join("systemd/user");
         std::fs::create_dir_all(&unit_dir)?;
-        let unit = unit_dir.join("exponential-daemon.service");
+        let unit = unit_dir.join(runner::unit_restart::UNIT);
+        // #EDE-327: what the manager's environment may not hand the daemon
+        // (code the loader would map); Exponential Desktop requires it.
         std::fs::write(
             &unit,
-            format!(
-                "[Unit]\nDescription=Exponential remote-start daemon\nAfter=network-online.target\n\n[Service]\nExecStart={exe} daemon --foreground{label_args_unit}\nRestart=on-failure\nRestartSec=5\nStandardOutput=append:{log}\nStandardError=append:{log}\n\n[Install]\nWantedBy=default.target\n",
-                exe = exe.display(),
-                log = service_log.display()
-            ),
+            runner::unit_restart::unit_file(&format!("{} daemon --foreground{label_args_unit}", exe.display()), &service_log, cfg!(target_os = "linux")),
         )?;
         println!("Wrote {}", unit.display());
         let systemctl = |args: &[&str]| {
