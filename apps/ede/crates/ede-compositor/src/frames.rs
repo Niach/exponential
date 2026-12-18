@@ -12,6 +12,7 @@
 //! when maximized, none when fullscreen); no code is shared with it.
 
 use std::cell::RefCell;
+use std::time::{Duration, Instant};
 
 use smithay::{
     backend::renderer::{element::texture::TextureRenderElement, ImportMem, Renderer},
@@ -36,6 +37,75 @@ pub const MAX_WIDTH: i32 = 8192;
 const BUTTON: i32 = 28;
 const RADIUS: f32 = 10.0;
 const TITLE_SIZE: f32 = 14.0;
+
+/// #EDE-297: a frame button's tooltip waits this long under a still
+/// pointer (Cinnamon's), and opens at once on a neighbour while one showed
+/// [`TIP_SKIP`] ago or less.
+pub const TIP_DELAY: Duration = Duration::from_millis(500);
+pub const TIP_SKIP: Duration = Duration::from_millis(300);
+const TIP_HEIGHT: i32 = 26;
+const TIP_SIZE: f32 = 12.0;
+
+/// #EDE-297: the frame buttons' tooltip: which button the pointer rests on
+/// (`K`: the window and its button) since when, and when a shown one last
+/// went. Pure over the clock, so its timing is testable.
+pub struct FrameTip<K> {
+    hover: Option<(K, Instant)>,
+    last_hidden: Option<Instant>,
+    pub(crate) cache: RefCell<TextureCache>,
+}
+
+impl<K> Default for FrameTip<K> {
+    fn default() -> Self {
+        Self { hover: None, last_hidden: None, cache: RefCell::default() }
+    }
+}
+
+impl<K: PartialEq> FrameTip<K> {
+    /// The pointer is on `key` (or on no button) at `now`. `Some(wait)` = a
+    /// new button: its tooltip is due in `wait` (zero between neighbours).
+    pub fn hover(&mut self, key: Option<K>, now: Instant) -> Option<Duration> {
+        if self.hover.as_ref().map(|(k, _)| k) == key.as_ref() {
+            return None;
+        }
+        let shown = self.shown(now);
+        if shown {
+            self.last_hidden = Some(now);
+        }
+        self.hover = None;
+        let key = key?;
+        let warm = shown || self.last_hidden.is_some_and(|t| now.saturating_duration_since(t) < TIP_SKIP);
+        let since = if warm { now.checked_sub(TIP_DELAY).unwrap_or(now) } else { now };
+        self.hover = Some((key, since));
+        Some(if warm { Duration::ZERO } else { TIP_DELAY })
+    }
+
+    pub fn clear(&mut self, now: Instant) -> bool {
+        let was = self.hover.is_some();
+        let _ = self.hover(None, now);
+        was
+    }
+
+    /// Is a tooltip showing at `now`?
+    pub fn shown(&self, now: Instant) -> bool {
+        self.hover.as_ref().is_some_and(|(_, since)| now.saturating_duration_since(*since) >= TIP_DELAY)
+    }
+
+    pub fn key(&self) -> Option<&K> {
+        self.hover.as_ref().map(|(k, _)| k)
+    }
+}
+
+/// #EDE-297: what a frame button's tooltip says.
+pub fn tip_label(hit: Hit, maximized: bool) -> Option<&'static str> {
+    match hit {
+        Hit::Close => Some("Close"),
+        Hit::Maximize if maximized => Some("Restore"),
+        Hit::Maximize => Some("Maximize"),
+        Hit::Minimize => Some("Minimize"),
+        Hit::Title | Hit::Edge(_) => None,
+    }
+}
 
 /// What is under the pointer on a frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,6 +231,98 @@ impl Ede {
     }
 }
 
+impl Ede {
+    /// #EDE-297: the pointer moved to `pos`: the frame button under it (if
+    /// any) starts its tooltip's wait; a redraw comes when it is due.
+    pub fn frame_tip_track(&mut self, pos: Point<f64, Logical>) {
+        // #EDE-213: no tooltip while a sealed surface is up.
+        let under = if self.frame_tip_blocked() { None } else { self.frame_under(pos) };
+        let under = under.filter(|(w, hit)| tip_label(*hit, window_state(w).tile == Some(crate::layout::Tile::Maximized)).is_some());
+        let had = self.frame_tip.key().is_some();
+        match self.frame_tip.hover(under, Instant::now()) {
+            Some(wait) => {
+                self.render_hint = true;
+                if !wait.is_zero() {
+                    let _ = self.loop_handle.insert_source(smithay::reexports::calloop::timer::Timer::from_duration(wait + Duration::from_millis(10)), |_, _, ede| {
+                        ede.render_hint = true;
+                        smithay::reexports::calloop::timer::TimeoutAction::Drop
+                    });
+                }
+            }
+            None if had && self.frame_tip.key().is_none() => self.render_hint = true,
+            None => {}
+        }
+    }
+
+    /// #EDE-213: the lock or a sealed prompt (polkit, consent, the share
+    /// chooser, a secret prompt) is up: nothing of the frames' chrome is
+    /// drawn over it, so no frame tooltip shows, and a shown one goes.
+    pub(crate) fn frame_tip_blocked(&self) -> bool {
+        self.is_locked()
+            || self.secret_prompt_up()
+            || self.desk.space.outputs().any(|o| {
+                let map = smithay::desktop::layer_map_for_output(o);
+                let sealed = map.layers().any(|l| crate::sealed::layer_origin(l).sealed);
+                sealed
+            })
+    }
+
+    /// #EDE-213: a sealed surface came up under a shown (or waiting)
+    /// tooltip: it goes, and comes back only on the pointer's next move
+    /// over a button once the prompt is gone.
+    pub(crate) fn frame_tip_hide_under_prompt(&mut self) {
+        if self.frame_tip.key().is_some() && self.frame_tip_blocked() {
+            self.frame_tip.clear(Instant::now());
+        }
+    }
+
+    /// #EDE-297: the showing tooltip of a frame button, below the button on
+    /// `output` (output-local).
+    pub fn frame_tip_elements<R>(&self, renderer: &mut R, output: &smithay::output::Output) -> Vec<TextureRenderElement<R::TextureId>>
+    where
+        R: Renderer + ImportMem,
+        R::TextureId: Clone + 'static,
+    {
+        if !self.frame_tip.shown(Instant::now()) || self.frame_tip_blocked() {
+            return vec![];
+        }
+        let Some((window, hit)) = self.frame_tip.key().cloned() else { return vec![] };
+        let Some(label) = tip_label(hit, window_state(&window).tile == Some(crate::layout::Tile::Maximized)) else { return vec![] };
+        let (Some(bar), Some(out)) = (self.frame_rect(&window), self.desk.space.output_geometry(output)) else { return vec![] };
+        let index = match hit {
+            Hit::Close => 0,
+            Hit::Maximize => 1,
+            _ => 2,
+        };
+        let right = bar.loc.x + bar.size.w.min(MAX_WIDTH) - 4 - BUTTON * index;
+        let centre = right - BUTTON / 2;
+        let scale = output.current_scale().fractional_scale();
+        let width = (text::measure(label, TIP_SIZE) + 20.0).ceil() as i32;
+        let mut x = centre - width / 2;
+        x = x.min(out.loc.x + out.size.w - width - 4).max(out.loc.x + 4);
+        let y = bar.loc.y + HEIGHT + 4;
+        if !out.overlaps(Rectangle::new((x, y).into(), (width, TIP_HEIGHT).into())) {
+            return vec![];
+        }
+        let at: Point<i32, Logical> = (x - out.loc.x, y - out.loc.y).into();
+        let element = self.frame_tip.cache.borrow_mut().element(renderer, text::key_of(&(label, scale.to_bits())), (width, TIP_HEIGHT).into(), at.to_f64().to_physical(scale), || draw_tip(label, width, scale));
+        element.into_iter().collect()
+    }
+}
+
+/// A tooltip: the label on the secondary surface, a hairline round it.
+fn draw_tip(label: &str, width: i32, scale: f64) -> Canvas {
+    let s = scale.max(0.5) as f32;
+    let (w, h) = (((width as f32) * s).round() as u32, ((TIP_HEIGHT as f32) * s).round() as u32);
+    let mut c = Canvas::new(w.max(1), h.max(1));
+    c.fill_rect(0, 0, w as i32, h as i32, colour::BORDER_ON_CARD);
+    c.fill_rect(1, 1, w as i32 - 2, h as i32 - 2, colour::SECONDARY);
+    let size = TIP_SIZE * s;
+    let tw = text::measure(label, size);
+    text::draw(&mut c, (w as f32 - tw) / 2.0, h as f32 / 2.0 + text::ascent(size) / 2.0 - 1.0 * s, label, size, colour::FOREGROUND);
+    c
+}
+
 /// The button under a press `from_right` px left of the bar's right edge.
 fn bar_hit(from_right: i32) -> Hit {
     match (from_right - 4).max(0) / BUTTON {
@@ -248,6 +410,30 @@ mod tests {
             assert!(c.width as usize * c.height as usize * 4 == c.data.len() && c.data.len() <= 64 << 20, "{width}: {}x{}", c.width, c.height);
         }
         assert!(Canvas::new(u32::MAX, u32::MAX).data.is_empty(), "a size past the address space is an empty canvas");
+    }
+
+    /// #EDE-297: a frame button's tooltip waits 500 ms, then a neighbour's
+    /// opens at once, and the wait is back after a pause off the buttons.
+    #[test]
+    fn a_frame_buttons_tooltip_waits_then_neighbours_are_instant() {
+        let t0 = Instant::now();
+        let mut tip = FrameTip::<u8>::default();
+        assert_eq!(tip.hover(Some(1), t0), Some(TIP_DELAY), "the first one waits");
+        assert!(!tip.shown(t0 + Duration::from_millis(400)));
+        assert!(tip.shown(t0 + TIP_DELAY));
+        assert_eq!(tip.hover(Some(1), t0 + TIP_DELAY), None, "the same button: nothing new");
+        let t1 = t0 + Duration::from_millis(700);
+        assert_eq!(tip.hover(Some(2), t1), Some(Duration::ZERO), "the neighbour at once");
+        assert!(tip.shown(t1));
+        let t2 = t1 + Duration::from_millis(100);
+        assert!(tip.clear(t2));
+        assert!(!tip.shown(t2));
+        assert_eq!(tip.hover(Some(3), t2 + Duration::from_millis(100)), Some(Duration::ZERO), "back within the skip window");
+        assert!(tip.clear(t2 + Duration::from_millis(150)));
+        assert_eq!(tip.hover(Some(1), t2 + Duration::from_secs(2)), Some(TIP_DELAY), "cold again");
+        assert_eq!(tip_label(Hit::Maximize, true), Some("Restore"));
+        assert_eq!(tip_label(Hit::Title, false), None);
+        assert_eq!(draw_tip("Minimize", 80, 2.0).height, (TIP_HEIGHT * 2) as u32);
     }
 
     #[test]

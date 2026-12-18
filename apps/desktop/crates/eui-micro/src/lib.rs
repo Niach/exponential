@@ -67,6 +67,8 @@ pub struct MicroSurface {
     surface: Surface,
     screen: ScreenSpec,
     assets: &'static Assets,
+    /// How many icons the screen has ([`MicroSurface::set_icons`]).
+    icons: u16,
     sent: Option<DisplayList>,
     /// Frames sent so far; the wire carries its low 16 bits.
     frames: u64,
@@ -108,7 +110,7 @@ impl MicroSurface {
         surface.set_pointer(false, false);
         let screen = ScreenSpec::DEFAULT;
         fit(&mut surface, screen);
-        MicroSurface { surface, screen, assets, sent: None, frames: 0, t_ms: 0.0, animates: false, limit: wire::MAX_MESSAGE, input: None, shown: None }
+        MicroSurface { surface, screen, assets, icons: assets::FIRST_ICONS, sent: None, frames: 0, t_ms: 0.0, animates: false, limit: wire::MAX_MESSAGE, input: None, shown: None }
     }
 
     /// The eui-core surface: apply A2UI messages, write data, send events.
@@ -132,7 +134,7 @@ impl MicroSurface {
 
     fn paint(&mut self, t_ms: f64) -> (DisplayList, Vec<Target>) {
         let out = self.surface.layout(&mut measure::measurer(self.assets));
-        let (list, animates, mut targets) = render::display_list(&mut self.surface, &out, self.assets, self.screen, t_ms, self.input.is_some());
+        let (list, animates, mut targets) = render::display_list(&mut self.surface, &out, self.assets, self.icons, self.screen, t_ms, self.input.is_some());
         self.animates = animates;
         self.t_ms = t_ms;
         if let Some(id) = self.input {
@@ -173,7 +175,7 @@ impl MicroSurface {
             };
             self.shown = Some(Shown { targets, since });
         }
-        let out = wire::messages(&list, &rects, key, self.frames as u16, self.assets.id, self.limit, table).iter().map(wire::encode).collect();
+        let out = wire::messages(&list, &rects, key, self.frames as u16, assets::WIRE_ID, self.limit, table).iter().map(wire::encode).collect();
         self.sent = Some(list);
         out
     }
@@ -194,6 +196,17 @@ impl MicroSurface {
 
     pub fn screen(&self) -> ScreenSpec {
         self.screen
+    }
+
+    /// How many icons the screen's pack has, as it reported; the default is
+    /// [`assets::FIRST_ICONS`]. Any icon past it is sent as its stand-in
+    /// ([`assets::STAND_INS`]).
+    pub fn set_icons(&mut self, icons: u16) {
+        self.icons = icons;
+    }
+
+    pub fn icons(&self) -> u16 {
+        self.icons
     }
 
     /// Send input tables, as this surface id; `None` (what

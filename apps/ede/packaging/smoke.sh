@@ -59,6 +59,9 @@ if command -v dpkg >/dev/null 2>&1; then
   if grep -q 'echo old' /usr/bin/exponential-app; then echo "the old exponential-desktop's app is still there" >&2; exit 1; fi
   # The unit's run against this copy (exponential-repo pointed the source at the host).
   sed -i "s|^URIs: .*|URIs: $EXPONENTIAL_PKG_URL/apt|" /etc/apt/sources.list.d/exponential.sources
+  # exponential-repo holds the real key; a copy signed with a run's own key
+  # (PKG_TEST_KEY, build-ede.yml off a release ref) needs that one back.
+  [ -z "${PKG_TEST_KEY:-}" ] || curl -fsSL "$EXPONENTIAL_PKG_URL/exponential.asc" > /etc/apt/keyrings/exponential.asc
   /usr/libexec/exponential-app-upgrade | tee /tmp/app-upgrade.txt
   grep -q '^exponential-app-upgrade: up to date' /tmp/app-upgrade.txt
 elif command -v rpm >/dev/null 2>&1 && ! command -v pacman >/dev/null 2>&1; then

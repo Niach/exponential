@@ -2660,6 +2660,13 @@ export const sessions = pgTable(
     // gone); NULL = live, or ended before it existed. Server-only,
     // shape-excluded (MCP sessions list/get read it): no client floor.
     endReason: varchar(`end_reason`, { length: 16 }).$type<SessionEndReason>(),
+    // #FEED-386 (eagent start-replay.json): ROOT rows a calling SESSION
+    // started: that session, and the sha256 hex of the normalised start
+    // (`startReplayKey`; NULL = a sealed start without the gateway's
+    // `startDigest`, never replayed). A retried start returns the root.
+    // Server-only, shape-excluded.
+    startedBySessionId: uuid(`started_by_session_id`).references((): AnyPgColumn => sessions.id, { onDelete: `set null` }),
+    startDigest: varchar(`start_digest`, { length: 64 }),
     // ── visibility ── (stamped at creation, never changes)
     shared: boolean().notNull().default(false),
     // #EXP-2231 (device-sandbox.json): runs in its device's sandbox, decided
@@ -2757,6 +2764,10 @@ export const sessions = pgTable(
     index(`idx_sessions_parent`).on(table.parentId),
     index(`idx_sessions_root`).on(table.rootId),
     index(`idx_sessions_user`).on(table.userId),
+    // #FEED-386: a start's replay lookup (the caller's recent roots).
+    index(`idx_sessions_started_by_session`)
+      .on(table.startedBySessionId, table.createdAt)
+      .where(sql`started_by_session_id IS NOT NULL`),
     // The device pickup + the watchdog.
     index(`idx_sessions_device_live`)
       .on(table.deviceId, table.status)

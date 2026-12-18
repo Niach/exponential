@@ -11,7 +11,7 @@ on one disk. On 2026-11-12 GlitchTip's debug-file uploads filled it to 100%
 | Keep, per platform (desktop, CLI, iOS, Android, eDE, each on its own), the debug files of the last 3 releases + the floor release (the oldest release at or above `CLIENT_MIN_VERSION_*` from `/api/version`; eDE: the oldest `ede-v*` whose desktop component meets the desktop floor), and nothing below the floor release, even one of the last 3: every floor raise prunes what falls below it (#ERR-40). Unknown files stay; a missing floor refuses the run, and a refused or failed run mails GlitchTip's superusers (#EXP-2147, the rules are the script's docstring) | scheduled task `glitchtip-dif-retention`: `GLITCHTIP_DIF_KEEP=3 python /ops/glitchtip_maintenance.py retention --apply`; also `scripts/release/advert.sh` after every client advert (`glitchtip-retention.sh`) and disk-keeper's first aid | daily, 03:40 UTC; each advert; at 90% |
 | Proguard mappings keep a `kind` (#ERR-24: GlitchTip 6.2.6 stores proguard rows without one, and its resolver's `exclude(data__kind__in=…)` then drops every mapping) | scheduled task `glitchtip-proguard-kind` in `postgres`: `UPDATE difs_debuginformationfile SET data = data \|\| '{"kind":"mapping"}' WHERE data->>'symbol_type'='proguard' AND NOT (data ? 'kind')` | every 5 min |
 | Alert at 80% used, to a person | prod web's memory watch (`MEMORY_WATCH=on`): `host-disk` at `MEMORY_WATCH_DISK_USED_PERCENT` (80) used, mailed to every instance admin (verified email) + `MEMORY_ALERT_EMAIL`, and to GlitchTip; Coolify → server `hetzner-1`: disk-usage notification threshold 80, mailed to the Coolify team's email notification recipients | every minute (3 in a row), at most one mail a day |
-| Build cache ≤ 1 GB, dangling images; at 80% (once an hour) debug-file retention + chunks now; first aid at 90% (debug-file retention + chunks now, unused images > 1 day, journal to 100 MB) | `disk-keeper.sh`, root systemd timer `exp-disk-keeper` (`install-disk-keeper.sh`) | every 15 min |
+| Build cache ≤ 1 GB, dangling images, the GlitchTip worker's `/tmp/tmp????????` files older than the container's last start (#EXP-2867: a killed worker leaves ~210 MB per try, 7.3 GB by 2026-12-17); at 80% (once an hour) debug-file retention + chunks now; first aid at 90% (debug-file retention + chunks now, unused images > 1 day, journal to 100 MB) | `disk-keeper.sh`, root systemd timer `exp-disk-keeper` (`install-disk-keeper.sh`) | every 15 min |
 | Journal ≤ 200 MB | `/etc/systemd/journald.conf.d/exp-size.conf` (`install-disk-keeper.sh`) | always |
 | Container logs 3 × 10 MB | `/etc/docker/daemon.json` | always |
 | Unused images | Coolify → server `hetzner-1` → Docker cleanup (forced) | daily, 00:00 |
@@ -214,7 +214,7 @@ sessions query through a private MCP and Danny through vmui. Coolify service
 | container | image | cap | role |
 | --- | --- | --- | --- |
 | `victorialogs` | `victoriametrics/victoria-logs:v1.56.0` | 256m | storage: 30 days, at most 2 GiB (oldest days go first), stops ingesting below 6 GiB free on the host (the 80 % disk alert is ~15 GiB free) |
-| `vector` | `timberio/vector:0.63.0-alpine` | 128m | `docker_logs` over the read-only socket (`logs/vector.yaml`): strips ANSI, `resource`/`service`/`project`/`env` from the `coolify.*` labels, a `level` (JSON field, else the first level word), redacts bearer tokens, `token=`/`password=`, URL credentials, DSN keys, GitHub/sk- keys and JWTs; drops the GlitchTip worker below `warn` (85 % of all lines) and its own service |
+| `vector` | `timberio/vector:0.63.0-alpine` | 128m | `docker_logs` over the read-only socket (`logs/vector.yaml`): strips ANSI, `resource`/`service`/`project`/`env` from the `coolify.*` labels, a `level` (JSON field, else the first level word), redacts bearer tokens, `token=`/`password=`, URL credentials, DSN keys, GitHub/sk- keys and JWTs; drops the GlitchTip worker below `warn` (85 % of all lines) except the lines that name a task, without the ingest types and the uptime dispatch (#EXP-2867: what ran before an OOM kill) and its own service |
 | `mcp` | `ghcr.io/victoriametrics/mcp-victorialogs:v1.11.0` | 64m | read-only tools (query, hits, facets, stats, field and stream names); `MCP_AUTH_TOKEN` = Coolify's `SERVICE_PASSWORD_64_LOGSMCP` |
 | `mcp-proxy` | `caddy:2.10-alpine` | 96m | `logs/Caddyfile`: `/mcp` strips the Access headers and injects the bearer; `/select/vmui` + `/select/logsql` → VictoriaLogs; everything else (`/insert`, `/delete`, `/internal`) 404 |
 | `cloudflared` | `cloudflare/cloudflared:2026.10.7` | 128m | tunnel `logs-hetzner` (`TUNNEL_TOKEN` = env `CF_TUNNEL_TOKEN`): `logs.exponential.at` → `http://mcp-proxy:8080` |
@@ -236,7 +236,13 @@ To change it: edit `logs/`, then `python3 .github/hetzner/logs/render-coolify.py
 gives the compose for Coolify (it inlines `vector.yaml` and the `Caddyfile` as
 file `content:`; neither may contain a dollar sign), paste it into the service
 (or `PATCH /api/v1/services/<uuid>` with `docker_compose_raw`, base64) and
-restart. Locally: `docker compose up` in `logs/` with
+restart. Coolify 4.7.12 never updates an EXISTING file mount's content (the
+API calls it read-only; an inline `content:` for a known path is ignored), so
+a changed `vector.yaml` goes in under a NEW file name: on hetzner-1 since #422
+(2026-12-17) the bind is `./vector-422.yaml` → `/etc/vector/vector-422.yaml`
+and vector's `--config` points there (the old `vector.yaml` mount stays
+on the host, unread: never edit it); the next change takes another name.
+Check the host file's sha256 against master after every change. Locally: `docker compose up` in `logs/` with
 `SERVICE_PASSWORD_64_LOGSMCP` and `CF_TUNNEL_TOKEN` set (drop `exclude_from_hc`).
 Vector reads from its own start on (no backfill); a host's logs before that
 exist only in Docker's 3 × 10 MB files.

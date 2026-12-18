@@ -3,7 +3,7 @@ import { TRPCError } from "@trpc/server"
 import { and, eq, isNull } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { agents, apps, devices, sessions, type Agent, type Session } from "@/db/schema"
-import { appRootDevice, createEditorSessionInTx, defaultDeviceFor } from "@/lib/apps/editor-session"
+import { appRootDevice, createEditorSessionInTx, defaultDeviceFor, findEditorSession } from "@/lib/apps/editor-session"
 import { getTeamMember } from "@/lib/auth/membership"
 import { sessionVisibleTo } from "@/lib/sessions/access"
 import { SHARING_ORDER } from "@/lib/sessions/host"
@@ -44,6 +44,17 @@ export async function findConversation(
   agent: ConversationAgent,
   userId: string
 ): Promise<Session | null> {
+  // #EXP-1849 / #FEED-409: an app's agent talks to a member in the app's
+  // editor root, found by the app (an editor root made before the app had
+  // its agent, #FEED-364's backfill, names no agent). The one rule for the
+  // send's target (`sendTarget`) and the send itself (`conversationInTx`):
+  // a writer told "no root" seals inline to a tree that is already keyed.
+  const [app] = await tx
+    .select({ id: apps.id })
+    .from(apps)
+    .where(and(eq(apps.agentId, agent.id), isNull(apps.deletedAt)))
+    .limit(1)
+  if (app) return findEditorSession(tx, app.id, userId)
   const group = groupChatAgent(agent)
   if (group && agent.groupChatId) {
     const [chat] = await tx

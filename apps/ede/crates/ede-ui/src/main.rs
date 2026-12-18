@@ -154,6 +154,7 @@ fn run(dir: PathBuf, factory: PathBuf, args: &[String], control: Control) -> Res
         ("validate", files) if !files.is_empty() => {
             let mut ok = true;
             for file in files {
+                let mut warnings: Vec<String> = Vec::new();
                 let path = PathBuf::from(file);
                 let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("document").to_string();
                 let result = if path.file_name().and_then(|f| f.to_str()) == Some(ede_ui::THEME_FILE) {
@@ -161,10 +162,18 @@ fn run(dir: PathBuf, factory: PathBuf, args: &[String], control: Control) -> Res
                 } else if path.extension().is_some_and(|e| e == "json") {
                     Err(vec![format!("a shell document is Express now: {stem}.express (#EDE-216)")])
                 } else {
-                    read_bytes(file).map_err(|e| vec![e]).and_then(|b| ede_ui::doc::validate_bytes(&stem, &b).map(|_| ()).map_err(|issues| issues.iter().map(ToString::to_string).collect()))
+                    read_bytes(file).map_err(|e| vec![e]).and_then(|b| {
+                        let doc = ede_ui::doc::validate_bytes(&stem, &b).map_err(|issues| issues.iter().map(ToString::to_string).collect::<Vec<_>>())?;
+                        warnings = ede_ui::doc::lint(&doc.source).iter().map(ToString::to_string).collect();
+                        Ok(())
+                    })
                 };
                 match result {
-                    Ok(()) => println!("ok       {file}"),
+                    Ok(()) => {
+                        println!("ok       {file}");
+                        // #EDE-297: advisory: the file applies all the same.
+                        warnings.drain(..).for_each(|w| println!("warning    {w}"));
+                    }
                     Err(issues) => {
                         ok = false;
                         println!("refused  {file}");

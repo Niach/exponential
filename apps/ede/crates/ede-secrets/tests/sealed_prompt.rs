@@ -21,6 +21,7 @@ fn fixed() -> Prompt {
         destination: Destination::Fill { space: 2, field: "password".into() },
         readable: Readable::Value,
         payload_sha256: None,
+        facts: Facts::default(),
     };
     let mut prompt = Prompt { ticket: TicketId([1; 32]), subject, nonce: Nonce([2; 32]), expires: UnixTime(1_700_000_000), digest: Digest([0; 32]) };
     prompt.digest = prompt.compute_digest();
@@ -165,7 +166,7 @@ fn a_prompt_the_policy_never_makes_is_refused_even_with_its_digest() {
     };
     let item = || ShownItem { backend: "vault".into(), backend_name: "Passwords.kdbx".into(), id: "e1".into(), name: "Forge".into(), folder: vec![], marked: false };
     let use_ = |consumer: Consumer, operation: Operation, destination: Destination, payload: Option<String>| Prompt {
-        subject: PromptSubject::Use { consumer, item: item(), operation, readable: operation.readable(), destination, payload_sha256: payload },
+        subject: PromptSubject::Use { consumer, item: item(), operation, readable: operation.readable(), destination, payload_sha256: payload, facts: Facts::default() },
         ..fixed()
     };
     let hash = Some("ab".repeat(32));
@@ -249,7 +250,7 @@ fn every_prompt_the_policy_makes_is_well_formed() {
                 for destination in &destinations {
                     let mut rig = Rig::new();
                     hard_items(&rig);
-                    if let Decision::Ask { ticket } = rig.policy.decide(&consumer, &own(), request(id, operation, destination.clone()), t) {
+                    if let Decision::Ask { ticket } = rig.policy.decide(&consumer, &own(), &clean(), request(id, operation, destination.clone()), t) {
                         shown(&ticket);
                         uses += 1;
                     }

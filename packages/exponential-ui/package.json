@@ -11,6 +11,7 @@
     ".": "./src/index.ts",
     "./prompt": "./src/entries/prompt.ts",
     "./schema": "./src/entries/schema.ts",
+    "./lint": "./src/lint.ts",
     "./conformance": "./src/conformance.ts",
     "./host": "./src/host/index.ts",
     "./host/query": "./src/host/query.ts",

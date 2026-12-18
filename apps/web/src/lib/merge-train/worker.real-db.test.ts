@@ -1902,6 +1902,24 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect((await prRow(a)).mergeState).not.toBe(`merged`)
   })
 
+  it(`#FEED-401: a draft readied on the forge without its delivery leaves the draft wait on the next pass`, async () => {
+    const w = await world()
+    const a = await w.pr(965)
+    await w.idle()
+    // Queued as a draft: the forge and our row agree, the PR waits.
+    await db.update(pullRequests).set({ state: `draft`, mergeState: `draft`, mergeWait: `draft` }).where(eq(pullRequests.id, a))
+    fake.prs.get(965)!.draft = true
+    await pass(w.repoId)
+    expect(await prRow(a)).toMatchObject({ state: `draft`, mergeState: `draft`, mergeWait: `draft` })
+    // Readied on GitHub; the `ready_for_review` delivery never reaches us.
+    fake.prs.get(965)!.draft = false
+    await worker.runRepository(w.repoId, new Date(Date.now() + 10 * 60_000))
+    const row = await prRow(a)
+    expect(row.state).toBe(`open`)
+    expect(row.mergeWait).not.toBe(`draft`)
+    expect(row.mergeState).not.toBe(`draft`)
+  })
+
   it(`#FEED-283: a Hold arriving while the train reads a green verdict never fast-forwards it`, async () => {
     const w = await world()
     const a = await w.pr(963)
@@ -2152,6 +2170,7 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     const b = await w.pr(975)
     await w.idle()
     await db.update(pullRequests).set({ state: `draft`, mergeState: `draft` }).where(eq(pullRequests.id, a))
+    fake.prs.get(974)!.draft = true
     await worker.holdPullRequest(b)
     await worker.drainMergeTrainEdges()
     expect(await worker.mergeNowPullRequest(a, { keepPersonHolds: true, by: w.owner })).toMatchObject({
