@@ -42,6 +42,7 @@ pub mod logind;
 pub mod minimize;
 pub mod outputs;
 pub mod peer;
+pub mod pointer_keep;
 pub mod popup_namespace;
 pub mod priority;
 pub mod protected;

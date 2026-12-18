@@ -13,8 +13,8 @@ const FORBIDDEN: &[&str] = &[
     "gpui-component", "gpui_platform", "observability", "sentry",
 ];
 
-/// The path dependencies eagent may take: eCore, exp-http and thread-priority.
-const PATH_ALLOWED: &[&str] = &["ecore", "exp-http", "thread-priority"];
+/// The path dependencies eagent may take: eCore, disclaim (a leaf over libc), exp-http and thread-priority.
+const PATH_ALLOWED: &[&str] = &["ecore", "disclaim", "exp-http", "thread-priority"];
 
 #[test]
 fn depends_on_no_app_crate_and_no_ui_toolkit() {

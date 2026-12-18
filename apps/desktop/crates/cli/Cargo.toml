@@ -25,11 +25,17 @@ held-computer-switch = ["coding/held-computer-switch"]
 runner = { path = "../runner" }
 # #EXP-2751: the backend registry `exponential backends` edits.
 runner-core = { path = "../runner-core" }
+# #EXP-2808: the daemon's launcher on Windows (`daemon install`).
+runner-service = { path = "../runner-service" }
 # #EXP-2750: the Exponential backend (its install registry for a foreground
 # session's eNet node).
 backend-exponential = { path = "../backend-exponential" }
 # #EXP-2807: the ARC backend kind (`exponential arc`, `arcd`).
 backend-arc = { path = "../backend-arc" }
+# #EXP-2808: the tray app's half (`__tray`): the user's devices, the CLIs' sign-in.
+device-registry = { path = "../device-registry" }
+eagent = { path = "../eagent" }
+tokio = { workspace = true }
 api = { path = "../api" }
 domain = { path = "../domain" }
 coding = { path = "../coding" }
@@ -102,5 +108,7 @@ base64 = "0.22"
 ede-protocol = { path = "../ede-protocol" }
 
 [dev-dependencies]
+# The tray's screens install (commands/tray/ui.rs).
+eui-core = { path = "../eui-core" }
 # #ERR-29: etalk's log capture, for the voice host's tests of its dead ends.
 etalk = { path = "../etalk", default-features = false, features = ["test-support"] }

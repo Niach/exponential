@@ -287,6 +287,11 @@ pub fn handle_commit(state: &mut Ede, surface: &WlSurface) {
             }
         }
     }
+    // #EDE-316 / #EDE-366: a sealed prompt drops what holds the pointer
+    // (a game's lock or confinement, the fullscreen rule), keyboard or not.
+    if crate::sealed::layer_origin(&layer).sealed {
+        state.pointer_keep_refresh();
+    }
     if !shows_exclusive(&layer) {
         return;
     }

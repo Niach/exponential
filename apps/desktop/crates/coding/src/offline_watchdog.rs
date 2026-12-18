@@ -309,30 +309,49 @@ pub fn tcp_probe(base_url: &str, budget: Duration) -> Reach {
 pub fn network_fingerprint() -> Option<u64> {
     #[cfg(target_os = "linux")]
     {
-        use std::hash::{Hash as _, Hasher as _};
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        let mut any = false;
-        for path in ["/proc/net/route", "/proc/net/if_inet6"] {
-            if let Ok(text) = std::fs::read_to_string(path) {
-                // The route table's counters (Use, RefCnt) stay out of it.
-                for line in text.lines() {
-                    let fields: Vec<&str> = line.split_whitespace().collect();
-                    let kept: Vec<&str> = if path.ends_with("route") {
-                        fields.iter().enumerate().filter(|(i, _)| !matches!(i, 4 | 5)).map(|(_, f)| *f).collect()
-                    } else {
-                        fields
-                    };
-                    kept.hash(&mut hasher);
-                }
-                any = true;
-            }
-        }
-        any.then(|| hasher.finish())
+        let route = std::fs::read_to_string("/proc/net/route").ok();
+        let inet6 = std::fs::read_to_string("/proc/net/if_inet6").ok();
+        (route.is_some() || inet6.is_some()).then(|| fingerprint_of(route.as_deref().unwrap_or(""), inet6.as_deref().unwrap_or("")))
     }
     #[cfg(not(target_os = "linux"))]
     {
         None
     }
+}
+
+/// #EDE-354: the interfaces a container, VM or bridge brings and takes
+/// along: never the machine's way out. A docker container's start or stop
+/// adds or drops a `veth*` (and its `br-*` routes); on a machine running
+/// builds in containers that moved the fingerprint several times a minute,
+/// and every move rebuilt the HTTP client, redialed steer and replayed the
+/// open chats: seconds of the UI thread each time (the hangs while typing).
+pub fn is_virtual_interface(name: &str) -> bool {
+    const PREFIXES: &[&str] = &["veth", "docker", "br-", "virbr", "vnet", "vboxnet", "cni", "flannel", "podman", "lxc", "lxd"];
+    PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+}
+
+/// [`network_fingerprint`] over `/proc/net/route` and `/proc/net/if_inet6`'s
+/// text: the virtual interfaces' lines ([`is_virtual_interface`]) and the
+/// route table's counters (Use, RefCnt) stay out of it.
+pub fn fingerprint_of(route: &str, inet6: &str) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for line in route.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.first().is_some_and(|iface| is_virtual_interface(iface)) {
+            continue;
+        }
+        let kept: Vec<&str> = fields.iter().enumerate().filter(|(i, _)| !matches!(i, 4 | 5)).map(|(_, f)| *f).collect();
+        kept.hash(&mut hasher);
+    }
+    for line in inet6.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.get(5).is_some_and(|iface| is_virtual_interface(iface)) {
+            continue;
+        }
+        fields.hash(&mut hasher);
+    }
+    hasher.finish()
 }
 
 /// The last watchdog restart's stamp in `data_dir`.
@@ -351,6 +370,26 @@ pub fn write_restart_marker(data_dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EDE-354: a container's veth or a bridge coming and going is no
+    /// network change; the machine's own interfaces still are.
+    #[test]
+    fn container_interfaces_never_move_the_fingerprint() {
+        let route = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\nenp7s0\t00000000\t0102A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n";
+        let inet6 = "fe800000000000000000000000000001 02 40 20 80 enp7s0\n00000000000000000000000000000001 01 80 10 80 lo\n";
+        let base = fingerprint_of(route, inet6);
+        let with_container = fingerprint_of(
+            &format!("{route}br-c1371583a084\t000012AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n"),
+            &format!("{inet6}fe80000000000000a0b1c2fffed3e4f5 0d 40 20 80 veth72a5c3c\nfe80000000000000a0b1c2fffed3e4f6 0e 40 20 80 docker0\n"),
+        );
+        assert_eq!(base, with_container, "a container's interfaces moved the fingerprint");
+        let counters = route.replace("\t0\t0\t100", "\t3\t981\t100");
+        assert_eq!(base, fingerprint_of(&counters, inet6), "the route counters moved it");
+        let roamed = route.replace("0102A8C0", "0101A8C0");
+        assert_ne!(base, fingerprint_of(&roamed, inet6), "a new gateway is a network change");
+        let vpn = format!("{inet6}fd7a115c00000000000000000000beef 0f 80 00 80 tailscale0\n");
+        assert_ne!(base, fingerprint_of(route, &vpn), "a VPN coming up is a network change");
+    }
 
     #[derive(Default)]
     struct Fake {

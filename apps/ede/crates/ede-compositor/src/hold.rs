@@ -150,6 +150,12 @@ impl Ede {
             ButtonState::Released if !was_down && self.person_input_held() => return,
             ButtonState::Released => self.desk.hold.buttons.retain(|b| *b != button),
         }
+        // #EDE-366: the person's own click into a window let go of holds it again.
+        if state == ButtonState::Pressed {
+            let at = self.desk.seat.get_pointer().unwrap().current_location();
+            let window = self.surface_under(at).and_then(|(s, _)| self.window_for_surface(&s));
+            self.pointer_keep_pressed(window.as_ref());
+        }
         // #EDE-246: a hot corner's click stops there, as Cinnamon's corner actor does.
         if self.hot_corners_button(button, state == ButtonState::Pressed) {
             return;
@@ -166,10 +172,16 @@ impl Ede {
         if self.person_input_held() && !self.person_answers_prompt() {
             return false;
         }
+        // #EDE-366: a lock keeps the cursor still (the app reads relative
+        // motion), a confinement or a fullscreen window keeps it in.
+        self.pointer_keep_refresh();
+        let Some(pos) = self.pointer_keep_target(pos) else { return true };
         // #EDE-266: over a taken-over space's view, the space's pointer moves.
         if !self.space_view_motion(self.clamp_to_outputs(pos), time) {
             self.pointer_motion_to(pos, time);
         }
+        // A constraint on the surface the pointer came onto starts.
+        self.pointer_keep_refresh();
         let at = self.desk.seat.get_pointer().unwrap().current_location();
         self.hot_corners_motion(at);
         true

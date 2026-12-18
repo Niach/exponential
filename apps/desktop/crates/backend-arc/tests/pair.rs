@@ -122,3 +122,49 @@ async fn a_wrong_secret_falls_back_to_comparing() {
     assert_eq!(pairing.answer, Answer::Unset);
     assert_eq!(seen, [phone_code.await.unwrap()]);
 }
+
+/// A stand-in phone for trying the tray app by hand: reads what it scans (a
+/// link) or is given (a code) from the file `ARC_SCAN`, pairs, and prints the
+/// code a person compares. `ARC_ANSWER` = who answers.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_for_the_tray_app() {
+    let Some(file) = std::env::var_os("ARC_SCAN") else { return };
+    let text = std::fs::read_to_string(file).unwrap();
+    let mut seed = [0u8; 32];
+    seed[..8].copy_from_slice(&now_secs().to_le_bytes());
+    let node = Arc::new(Node::start(NetConfig::local_only(), Identity::from_bytes(seed)).await.unwrap());
+    let mut events = node.events().unwrap();
+    let approver = Approver::new(Seed::from_bytes(seed).user_key());
+    let link = ScanLink::parse(text.trim());
+    let ticket = link.as_ref().map_or_else(|_| text.trim().parse().expect("a link or a code"), |link| link.ticket.clone());
+    let to = ticket.endpoint_id;
+    node.add_ticket(&ticket);
+    node.access().allow(to);
+    let first = match &link {
+        Ok(link) => {
+            let answer = match std::env::var("ARC_ANSWER").as_deref() {
+                Ok("computer") => Answer::Computer,
+                Ok("exponential") => Answer::Exponential,
+                _ => Answer::Unset,
+            };
+            PairMessage::Scanned(ScannedOffer::new(&link.secret, to.as_bytes(), node.endpoint_id().as_bytes(), approver.user(), answer, "Anna’s iPhone"))
+        }
+        Err(_) => PairMessage::Offer { user: approver.user() },
+    };
+    node.send_chat(to, first.encode()).await.unwrap();
+    loop {
+        let Event::Chat { message, .. } = events.recv().await.unwrap() else { continue };
+        let PairMessage::Request(request) = PairMessage::decode(&message.body).unwrap() else { panic!("a request") };
+        println!("code {}", request.compare_code(&approver.user()));
+        let cert = match &link {
+            Ok(link) => approver.approve_scanned(link, to.as_bytes(), &request, now_secs()).unwrap(),
+            Err(_) => {
+                tokio::time::sleep(Duration::from_secs(8)).await;
+                approver.approve(&request, Caps::RUNNER, now_secs(), None).unwrap()
+            }
+        };
+        node.send_chat(to, PairMessage::Grant { cert, registry: Registry::new(approver.user()).export() }.encode()).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        return;
+    }
+}

@@ -1,15 +1,14 @@
 //! Local-terminal plumbing: tty probes, raw mode for the interactive PTY
-//! attach, window size, and a no-echo password prompt. Unix-only (the CLI
-//! ships Linux + macOS; Windows is explicitly out of scope for EXP-403).
+//! attach, window size, and a no-echo password prompt.
 
-use std::io::{BufRead, Write};
+use std::io::{BufRead, IsTerminal as _, Write};
 
 pub fn stdin_is_tty() -> bool {
-    unsafe { libc::isatty(libc::STDIN_FILENO) == 1 }
+    std::io::stdin().is_terminal()
 }
 
 pub fn stdout_is_tty() -> bool {
-    unsafe { libc::isatty(libc::STDOUT_FILENO) == 1 }
+    std::io::stdout().is_terminal()
 }
 
 pub fn prompt_line(prompt: &str) -> anyhow::Result<String> {
