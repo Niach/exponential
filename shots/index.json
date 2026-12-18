@@ -2577,6 +2577,24 @@
         "sha256": "52d27721b7ea6845703f4609921d8382171edede2dc6c06e15ca122335439106"
       }
     },
+    "ede-settings-agent": {
+      "ede": {
+        "file": "shots/ede-settings-agent/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 15454,
+        "sha256": "37438ecfa31089aa8c215480ce3d09a0837a2e27e8411d953ba220f41d4630dd"
+      }
+    },
+    "ede-settings-agents": {
+      "ede": {
+        "file": "shots/ede-settings-agents/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 27430,
+        "sha256": "ea951e1537261d242550055fa850bf323d7515222bfd2b0325e77888d9973fd1"
+      }
+    },
     "ede-settings-module": {
       "ede": {
         "file": "shots/ede-settings-module/ede.webp",
