@@ -227,8 +227,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     // #EDE-172 (P4): a compositor that starts the session's helpers holds
     // every grant they hold: no other process of the person reads its
-    // memory or its descriptors, nor attaches to it.
-    if config.session.helpers() == ede_compositor::config::Helpers::Compositor {
+    // memory or its descriptors, nor attaches to it. #EDE-327: a real
+    // screen's compositor refuses it whoever starts the helpers: the
+    // grants service trusts only a compositor whose `/proc` is root's
+    // (an exec with file capabilities alone leaves it dumpable, the
+    // kernel looks only at the ids), and the crash monitor lets itself
+    // in at crash time.
+    if refuses_ptrace(udev && headless.is_none(), config.session.helpers()) {
         // #PERF-24: the loop watchdog's /proc file, opened while it can
         // be (non-dumpable makes it root's); the loop runs on this thread.
         ede_observability::blocked::keep_syscall_file();
@@ -351,4 +356,23 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let _ = state.display_handle.flush_clients();
     })?;
     Ok(())
+}
+
+/// #EDE-327: whether this compositor turns non-dumpable: a real screen's
+/// always, a test compositor when it starts the helpers.
+fn refuses_ptrace(real_screen: bool, helpers: ede_compositor::config::Helpers) -> bool {
+    real_screen || helpers == ede_compositor::config::Helpers::Compositor
+}
+
+#[cfg(test)]
+mod refuses_ptrace_tests {
+    use ede_compositor::config::Helpers;
+
+    #[test]
+    fn a_real_screen_refuses_ptrace_whoever_starts_the_helpers() {
+        assert!(super::refuses_ptrace(true, Helpers::Units), "root's helpers = units still leaves the compositor root's /proc");
+        assert!(super::refuses_ptrace(true, Helpers::Compositor));
+        assert!(super::refuses_ptrace(false, Helpers::Compositor));
+        assert!(!super::refuses_ptrace(false, Helpers::Units), "a nested test compositor under units stays debuggable");
+    }
 }
