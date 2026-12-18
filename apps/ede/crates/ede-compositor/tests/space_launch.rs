@@ -423,7 +423,7 @@ fn a_browser_in_a_space_gets_the_spaces_profile() {
     agent.launch(vec![chromium.clone(), "https://example.org".into()], Default::default(), None).unwrap();
     let got = args_of(&args);
     let profile = dir.path().join("homes").join(format!("p{}", std::process::id())).join(space.id.as_str()).join("browsers/chromium");
-    assert_eq!(got, [format!("--user-data-dir={}", profile.display()), "--enable-unsafe-swiftshader".into(), "--use-angle=swiftshader".into(), "https://example.org".into()]);
+    assert_eq!(got, [format!("--user-data-dir={}", profile.display()), "--password-store=basic".into(), "--enable-unsafe-swiftshader".into(), "--use-angle=swiftshader".into(), "https://example.org".into()]);
     assert!(profile.is_dir(), "the profile was not made");
 
     // The person's own profile is not the space's to take (#EDE-186): not
@@ -458,7 +458,7 @@ fn playwrights_chrome_keeps_its_own_profile_and_draws_in_software() {
     let launch = [format!("--user-data-dir={}", own.display()), "--remote-debugging-pipe".into(), "--no-first-run".into(), "about:blank".into()];
     agent.launch([chrome.clone()].into_iter().chain(launch.iter().cloned()).collect(), Default::default(), None).unwrap();
     let got = args_of(&args);
-    assert_eq!(got, ["--enable-unsafe-swiftshader".to_string(), "--use-angle=swiftshader".into()].into_iter().chain(launch).collect::<Vec<_>>());
+    assert_eq!(got, ["--password-store=basic".to_string(), "--enable-unsafe-swiftshader".into(), "--use-angle=swiftshader".into()].into_iter().chain(launch).collect::<Vec<_>>());
     let spaces = dir.path().join("homes").join(format!("p{}", std::process::id())).join(space.id.as_str()).join("browsers");
     assert!(!spaces.join("chrome").exists(), "the space made a profile the browser does not use");
 
@@ -505,6 +505,10 @@ fn firefoxs_restart_variables_never_reach_a_spaces_browser() {
     let profile = dir.path().join("homes").join(format!("p{}", std::process::id())).join(space.id.as_str()).join("browsers/firefox");
     let args: Vec<String> = std::fs::read_to_string(format!("{}.args", recorded.display())).unwrap().lines().map(str::to_string).collect();
     assert_eq!(args, ["--profile".to_string(), profile.display().to_string(), "--new-instance".into(), "about:blank".into()]);
+    // #EDE-350: the space's profile starts without first-run tabs, popups
+    // or a restore of old tabs.
+    let user_js = std::fs::read_to_string(profile.join("user.js")).unwrap();
+    assert!(user_js.contains(r#"user_pref("browser.sessionstore.resume_from_crash", false);"#), "{user_js}");
 
     agent.destroy_space(space.id.clone()).unwrap();
 }

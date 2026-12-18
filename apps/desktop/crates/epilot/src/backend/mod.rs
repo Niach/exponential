@@ -797,6 +797,13 @@ pub(crate) fn set_space_only(on: bool) {
     let _ = on;
 }
 
+/// #459, the VM check of Voice listening ([`crate::vm_run`]): the eDE
+/// session the rig runs in.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn vm_ede() -> Result<ede::Session, String> {
+    ede::session().ok_or("no eDE session")?
+}
+
 /// The VM check's tray Stop ([`crate::vm_run`]): `park_session` on a
 /// root connection, as the shell sends it.
 #[cfg(all(test, target_os = "linux"))]
@@ -921,6 +928,16 @@ pub(crate) fn space_offer_settled(within: std::time::Duration) -> crate::SpaceOf
     }
     let _ = within;
     space_offer()
+}
+
+/// #EDE-340: whether the desktop's last answer said that a space's signals
+/// to the person's apps are open ([`crate::space_signals_open`]).
+pub(crate) fn space_signals_open() -> bool {
+    #[cfg(target_os = "linux")]
+    if let Some(Ok(session)) = ede::session() {
+        return ede::space_signals_open(&session);
+    }
+    false
 }
 
 /// [`space_offer`] for this eDE session (`None` = not eDE).

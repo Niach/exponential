@@ -453,3 +453,77 @@ fn vm_park() {
     let parked = std::env::var("E2804_PARKED").map(|value| value == "true").unwrap_or(true);
     crate::backend::vm_park(&session, parked).unwrap();
 }
+
+/// #459, Voice listening at the compositor (the host's spoken turn asks
+/// the voice hold first and waits for the grants store): a Computer use
+/// run registered for a spoken turn (`spoken`), then a `false` from a
+/// process that is no hearing app (none declared: listening before) ends
+/// it at once, its held input let go, the generation moved, its next call
+/// refused; a process inside an agent space is refused either value.
+#[test]
+#[ignore = "the eDE VM only: E2804_DIR, a seated eDE session"]
+fn vm_voice_listening() {
+    use ede_protocol::{Capability, CaptureTarget, Client, InputEvent, Permission, RunId, SessionId};
+    let dir = PathBuf::from(std::env::var("E2804_DIR").expect("E2804_DIR"));
+    let run = Run { dir: dir.clone(), step: Default::default(), failed: Default::default() };
+    let ede = crate::backend::vm_ede().expect("an eDE session");
+    let (mut root, socket) = ede.vm_root().expect("the rig's root connection");
+    root.set_space_only(false).unwrap();
+    let (v, turn) = (SessionId::new("e2804-vm-v").unwrap(), RunId::new("turn-v1").unwrap());
+    let before = root.screen_run_holds(&v, &v, Permission::VoiceScreenRead).map(|h| h.listening);
+    let said = root.confirm_screen_run_spoken(v.clone(), turn.clone(), v.clone(), Permission::ComputerUse, true);
+    let hands = root.mint_for_run(v.clone(), Some(turn.clone()), vec![Capability::InputPerson, Capability::Capture], None);
+    let output = root.outputs().ok().and_then(|o| o.first().map(|o| o.name.clone())).unwrap_or_default();
+    let mut grant = hands.as_ref().ok().and_then(|g| ede.vm_with(g.token.clone()).ok());
+    let held = grant.as_mut().map(|g| g.hold_input().is_ok() && g.input(InputEvent::Key { key: 30, pressed: true }).is_ok() && g.capture(CaptureTarget::Output { name: output.clone() }).is_ok());
+    run.result("V1 a spoken Computer use run registers (no hearing app declared: listening) and holds input", said.as_ref().is_ok_and(|a| a.allowed) && held == Some(true) && matches!(before, Ok(Some(_))), &format!("{said:?} / held {held:?} / listening before {before:?}"));
+
+    let at = Instant::now();
+    let off = Client::anonymous_at(&socket).and_then(|mut c| c.voice_listening(false));
+    let took = at.elapsed();
+    let next = grant.as_mut().map(|g| g.input(InputEvent::Key { key: 30, pressed: false }).is_err() && g.capture(CaptureTarget::Output { name: output.clone() }).is_err());
+    let reconnect = hands.as_ref().ok().map(|g| ede.vm_with(g.token.clone()).is_err());
+    let moved = match (&before, &off) {
+        (Ok(Some(was)), Ok(now)) => now > was,
+        _ => false,
+    };
+    run.want("shot voice-off", true);
+    run.result("V2 voice_listening false from a process that is no app: the spoken run ends at once, input let go, the generation moved, its next call refused", off.is_ok() && moved && next == Some(true) && reconnect == Some(true) && took < Duration::from_secs(2), &format!("{off:?} after {took:?} (before {before:?}) / next call refused {next:?} / grant gone {reconnect:?}"));
+    let after = root.screen_run_holds(&v, &v, Permission::VoiceScreenRead).map(|h| h.listening);
+    run.result("V3 no hearing app declared: listening again at the new generation (a later turn starts afresh)", matches!((&after, &off), (Ok(Some(g)), Ok(o)) if g == o), &format!("{after:?}"));
+
+    // V4: a process inside an agent space, over its own anonymous hello.
+    let hosts = Arc::new(Hosts::default());
+    let s = "e2804-vm-vs";
+    space_run(&hosts, s, false);
+    let out = dir.join("voice-from-space");
+    let _ = std::fs::remove_file(&out);
+    let exe = std::env::current_exe().unwrap();
+    let script = format!("E2804_SAY='{}' E2804_SOCKET='{}' '{}' --exact vm_run::vm_voice_listening_sender --ignored --nocapture", out.display(), socket.display(), exe.display());
+    let launched = hosts.call(s, "VM check", "launch_app", json!({ "argv": ["sh", "-c", script] }));
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !out.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let heard = std::fs::read_to_string(&out).unwrap_or_default();
+    let still = root.screen_run_holds(&v, &v, Permission::VoiceScreenRead).map(|h| h.listening);
+    run.result("V4 a process inside an agent space: false and true refused, nothing moved", heard.lines().count() == 2 && heard.lines().all(|l| l.starts_with("err")) && matches!((&still, &after), (Ok(a), Ok(b)) if a == b), &format!("launch {} / said {heard:?} / listening {still:?}", text(&launched)));
+    ToolHost::end(&*hosts, s);
+    run.line("END");
+    assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a case failed");
+}
+
+/// [`vm_voice_listening`]'s sender inside the agent space: says `false`
+/// then `true` on an anonymous hello and writes what came back.
+#[test]
+#[ignore = "the eDE VM only: launched into a space by vm_voice_listening"]
+fn vm_voice_listening_sender() {
+    let (Ok(out), Ok(socket)) = (std::env::var("E2804_SAY"), std::env::var("E2804_SOCKET")) else { return };
+    let say = |listening: bool| match ede_protocol::Client::anonymous_at(std::path::Path::new(&socket)).and_then(|mut c| c.voice_listening(listening)) {
+        Ok(generation) => format!("ok {generation}"),
+        Err(err) => format!("err {err}"),
+    };
+    let said = format!("{}\n{}\n", say(false), say(true));
+    std::fs::write(format!("{out}.tmp"), said).unwrap();
+    std::fs::rename(format!("{out}.tmp"), out).unwrap();
+}

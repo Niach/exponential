@@ -20,12 +20,12 @@
     "hostInvalid": "Use host:port on the local network",
     "badge": {
       "sandboxed": "Sandboxed",
-      "fullAccess": "Full access",
+      "fullAccess": "Not sandboxed",
       "unavailable": "Sandbox unavailable"
     },
     "sessionChip": "Sandboxed on {device}",
     "offTitle": "Allow full access?",
-    "offBody": "Teammates' sessions get full access to this machine: your files, credentials, logins, local network and screen.",
+    "offBody": "Teammates' sessions are then not sandboxed. They get full access to this machine: your files, credentials, logins, local network and screen.",
     "offConfirm": "Allow full access",
     "shareTitle": "Share with {team}?",
     "shareBody": "The sandbox turns on: teammates' sessions see only their own worktree, with no access to your files, logins, local network or screen.",
