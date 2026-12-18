@@ -728,37 +728,6 @@ fn a_yes_covers_screen_memory_only_when_the_person_was_asked_in_those_words() {
     assert!(!allows(&h, "mem-b", "t1") && !allows(&h, "mem-b", "t2"));
 }
 
-/// #EXP-2818 (`screen_run_holds`): the app asks before every read of its
-/// stored screen whether the run's yes still holds. It never raises a
-/// prompt; a parked yes, an ended one, a locked screen and another run's
-/// yes all read as no; only the root grant's holders ask.
-#[test]
-fn whether_a_yes_holds_is_answered_without_ever_asking_the_person() {
-    let h = harness();
-    let mut cu = app(&h);
-    let holds = |cu: &mut Client, session: &str, run: &str| cu.screen_run_holds(s(session), r(run)).unwrap();
-    // No yes: no, and no prompt (one would be answered yes here).
-    answer_with(&h, Some(true));
-    assert_eq!(holds(&mut cu, "hold-a", "t1"), Answer::no("ended"));
-    assert!(!allows(&h, "hold-a", "t1"), "asking whether it holds gave no yes");
-    assert_eq!(cu.ask_screen_run(s("hold-a"), r("t1"), None, "Assistant", true).unwrap(), Answer::yes_with(true));
-    assert_eq!(holds(&mut cu, "hold-a", "t1"), Answer::yes_with(true));
-    assert_eq!(holds(&mut cu, "hold-a", "t2"), Answer::no("ended"), "another run of the session");
-    // A yes without the screen-memory words holds, without memory.
-    assert_eq!(cu.ask_screen_run(s("hold-b"), r("t1"), None, "EXP-1", false).unwrap(), Answer::yes());
-    assert_eq!(holds(&mut cu, "hold-b", "t1"), Answer::yes());
-    // Parked: it allows nothing, reading included.
-    cu.end_screen_turn(s("hold-a"), r("t1")).unwrap();
-    assert_eq!(holds(&mut cu, "hold-a", "t1"), Answer::no("ended"));
-    // Ended (the tray's Stop, Escape, the idle end all end it the same way).
-    cu.end_screen_run(s("hold-b")).unwrap();
-    assert_eq!(holds(&mut cu, "hold-b", "t1"), Answer::no("ended"));
-    // A run's own grant never asks.
-    let run = h.ipc().mint(s("hold-c"), vec![Capability::Ui], None).unwrap();
-    let mut run = h.ipc_with(run.token).unwrap();
-    assert_eq!(code(run.screen_run_holds(s("hold-a"), r("t1"))), Some(ErrorCode::Forbidden));
-}
-
 /// A fresh desk whose app asked for voice conversation `v1` of session
 /// `talk` (turn `t1`, with the screen-memory words), got the person's yes
 /// and ended that turn. Nobody is at the keyboard, and the turn ended
@@ -807,9 +776,7 @@ fn a_voice_conversations_yes_holds_for_its_turns_until_its_time_is_over() {
     // nobody is at the keyboard and the turn ended long ago.
     let (h, mut cu) = spoken();
     assert!(!allows(&h, "talk", "t1"), "between two turns it allows nothing");
-    assert_eq!(cu.screen_run_holds(s("talk"), r("t1")).unwrap(), Answer::no("ended"));
     assert_eq!(cu.ask_screen_run_of(s("talk"), r("t2"), Some(r("t1")), "Your Assistant", true, Some("v1")).unwrap(), Answer::yes_for(true, true));
-    assert_eq!(cu.screen_run_holds(s("talk"), r("t2")).unwrap(), Answer::yes_for(true, true));
     assert_eq!(cu.ask_screen_run_of(s("talk"), r("t2"), None, "Your Assistant", true, Some("v1")).unwrap(), Answer::yes_for(true, true), "the turn's own yes, asked again");
     cu.end_screen_turn(s("talk"), r("t2")).unwrap();
     unattended(&h);
@@ -824,7 +791,6 @@ fn a_voice_conversations_yes_holds_for_its_turns_until_its_time_is_over() {
     // grants with it; the next turn is asked.
     given(&h, Duration::from_secs(61));
     assert!(!allows(&h, "talk", "t3"), "over before the tick");
-    assert_eq!(cu.screen_run_holds(s("talk"), r("t3")).unwrap(), Answer::no("ended"));
     h.with(|ede| ede.screen_run_tick());
     assert!(h.with(|ede| ede.screen_run.allowed.is_empty()) && !alive(&h, &hands.token), "the tick ended it and its grants");
     assert_eq!(cu.ask_screen_run_of(s("talk"), r("t4"), Some(r("t3")), "Your Assistant", true, Some("v1")).unwrap(), Answer::no("declined"), "asked the person");
@@ -1008,7 +974,6 @@ fn a_suspend_counts_against_every_yes() {
     assert_eq!(cu.ask_screen_run_of(s("talk"), r("t2"), Some(r("t1")), "Your Assistant", true, Some("v1")).unwrap(), Answer::yes_for(true, true));
     sleep(&h, VOICE);
     assert!(!allows(&h, "talk", "t2"));
-    assert_eq!(cu.screen_run_holds(s("talk"), r("t2")).unwrap(), Answer::no("ended"));
     // A sleep shorter than what is left ends nothing.
     let (h, mut cu) = spoken();
     sleep(&h, VOICE - Duration::from_secs(60));

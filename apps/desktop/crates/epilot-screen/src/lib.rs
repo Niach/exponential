@@ -337,15 +337,5 @@ pub fn revoke(session_id: &str) {
     epilot::end_screen_memory_reader(session_id);
 }
 
-/// #EXP-2818: the person withdrew the permission to read (the desktop's
-/// `permissions_changed`): what was kept is forgotten at once, and frames
-/// still being encoded with it. The capture's next look hears the verdict
-/// itself and keeps nothing.
-pub fn forget_kept() {
-    if let Some(memory) = RUNNING.lock().unwrap().as_ref() {
-        memory.store.lock().unwrap().clear(engine::now_ms());
-    }
-}
-
 #[cfg(test)]
 mod tests;

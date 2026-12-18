@@ -353,411 +353,104 @@ fn vm_a_space_run_on_both_targets() {
     assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a case failed: see RESULT lines");
 }
 
-/// #EXP-2818: `screen_run_holds` on a root connection, timed.
-fn holds(session: &str, question: &str) -> (Result<ede_protocol::prompt::screen_run::Answer, String>, Duration) {
-    let at = Instant::now();
-    let answer = crate::backend::vm_holds(session, question);
-    (answer, at.elapsed())
-}
-
-/// #EXP-2818: what stands between a run and the stored screen, timed.
-fn memory_gate(hosts: &Hosts, session: &str) -> (Option<String>, Duration) {
-    let at = Instant::now();
-    let refused = hosts.memory_gate(session, "Your Assistant").map(|reply| text(&reply));
-    (refused, at.elapsed())
-}
-
-fn yes_of(answer: &Result<ede_protocol::prompt::screen_run::Answer, String>) -> (bool, bool) {
-    answer.as_ref().map(|answer| (answer.allowed, answer.memory)).unwrap_or((false, false))
-}
-
-/// #EXP-2818, the real run in the eDE VM: screen memory's gate
-/// ([`Hosts::memory_gate`], [`Hosts::set_remembers`]) on the real desktop
-/// confirm, and `screen_run_holds` in every state. The frames themselves:
-/// `epilot-screen`'s `vm_screen_memory_frames`. Same rig as
-/// [`vm_a_space_run_on_both_targets`] (`E2804_DIR`, the host at the VM's
-/// keyboard). `PROMPTS <n>` = how many prompts this run raises.
+/// #EXP-2818, the real run in the eDE VM: the stored screen opens by the
+/// app's permission (`screenMemoryRead`) and never by a question
+/// ([`Hosts::memory_gate`], [`Hosts::capture_verdict`]) on the real desktop.
+/// The frames themselves: `epilot-screen`'s `vm_screen_memory_frames`. Same
+/// rig as [`vm_a_space_run_on_both_targets`] (`E2804_DIR`). `PROMPTS 0`: no
+/// row raises a prompt, whatever the person has allowed.
+///
+/// `E2818_PERMISSION` = what the VM's desktop holds for this app when the
+/// run starts: unset or `off` (never allowed: the state of a desktop whose
+/// grants store is not in yet), `on`, `withdrawn`. With `on` the run asks
+/// the host for the lock and for the tray's Stop, each undone after its row.
 #[test]
 #[ignore = "the eDE VM only: E2804_DIR, a seated eDE session"]
-fn vm_screen_memory_gate() {
+fn vm_screen_memory_permission() {
+    use screen_run::Verdict;
     let dir = PathBuf::from(std::env::var("E2804_DIR").expect("E2804_DIR"));
     let run = Arc::new(Run { dir, step: Default::default(), failed: Default::default() });
     let hosts = Arc::new(Hosts::default());
     let fast = Duration::from_secs(2);
-    run.line("PROMPTS 2");
+    let state = std::env::var("E2818_PERMISSION").unwrap_or_else(|_| "off".to_string());
+    run.line("PROMPTS 0");
+    let gate = |session: &str| {
+        let started = Instant::now();
+        let refused = hosts.memory_gate(session).map(|reply| text(&reply));
+        (refused, started.elapsed())
+    };
+    let (reader, root) = ("e2818-vm-reader", "e2818-vm-root");
+    hosts.set_remembers(reader, Some(root));
 
-    // h: no yes at all.
-    let (answer, took) = holds("e2818-vm-none", &screen_run::run_id());
-    run.result("h1 screen_run_holds, no yes: no, no prompt", yes_of(&answer) == (false, false) && answer.is_ok() && took < fast, &format!("{answer:?} after {took:?}"));
+    // p1: a session that is not the reader, whatever the desktop holds.
+    let (refused, took) = gate("e2818-vm-stranger");
+    run.result("p1 a session that was not handed screen memory: refused, the desktop not asked", refused.as_deref() == Some(screen_run::MEMORY_NOT_READER) && took < fast, &format!("{refused:?} after {took:?}"));
 
-    // f: Agent space only.
-    let f = "e2818-vm-f";
-    hosts.set_remembers(f, true);
-    crate::set_run_origin(f, "from your account (VM check)", true);
-    hosts.turn_prompt(f, Opener::Own);
-    hosts.turn_started(f);
+    // p2: the reader and the capturer, by what the desktop holds.
+    let (refused, took) = gate(reader);
+    let capture = hosts.capture_verdict();
+    let (want_read, want_capture) = match state.as_str() {
+        "on" => (None, Verdict::Allowed),
+        "withdrawn" => (Some(screen_run::memory_refusal(Verdict::Withdrawn)), Verdict::Withdrawn),
+        _ => (Some(screen_run::memory_refusal(Verdict::NotAllowed)), Verdict::NotAllowed),
+    };
+    run.result(&format!("p2 permission {state}: the reader's read and the capture get the desktop's verdict, no prompt"), refused.as_deref() == want_read && capture == want_capture && took < fast, &format!("read {refused:?} after {took:?}, capture {capture:?}"));
+
+    // p3: only the app's own root connection asks.
+    let space = "e2818-vm-space";
+    own_space_run(&hosts, space);
+    let _ = timed(&hosts, space, "screenshot", json!({}));
+    let from_space = crate::backend::vm_holds_refused(Some(space), reader, root);
+    let anonymous = crate::backend::vm_holds_refused(None, reader, root);
+    run.result("p3 the check from a space grant and from an anonymous connection: Forbidden", from_space == "Forbidden" && anonymous == "Forbidden", &format!("space {from_space}, anonymous {anonymous}"));
+    hosts.end(space);
+
+    // p4: a session the desktop pinned to one root names another: refused.
+    hosts.set_remembers("e2818-vm-moved", Some(root));
+    let first = gate("e2818-vm-moved").0;
+    hosts.set_remembers("e2818-vm-moved", None);
+    hosts.set_remembers("e2818-vm-moved", Some("e2818-vm-other-root"));
+    let (moved, took) = gate("e2818-vm-moved");
+    run.result("p4 a session checked under one root, then under another: refused by the desktop", moved.is_some() && (state != "on" || (first.is_none() && moved.as_deref().is_some_and(|said| said.contains("another conversation")))) && took < fast, &format!("first {first:?}, then {moved:?}"));
+    hosts.set_remembers("e2818-vm-moved", None);
+
+    // p5: Agent space only refuses here, before the desktop is asked.
     crate::set_work_display(Some(crate::work_screen::SPACE_PICK.to_string()));
-    let (refused, took) = memory_gate(&hosts, f);
+    let (refused, _) = gate(reader);
+    let capture = hosts.capture_verdict();
     crate::set_work_display(None);
-    run.result("f Work screen = Agent space only: screen memory refused, no prompt", refused.as_deref() == Some(screen_run::MEMORY_SPACE_ONLY) && took < fast, &format!("{refused:?} after {took:?}"));
-    hosts.set_remembers(f, false);
+    run.result("p5 Agent space only: no read, nothing kept", refused.as_deref() == Some(screen_run::MEMORY_SPACE_ONLY) && capture == Verdict::SpaceOnly, &format!("read {refused:?}, capture {capture:?}"));
 
-    // g: not a reader; a yes for the live screen (the prompt WITHOUT the
-    // sentence: the host's picture).
-    let g = "e2818-vm-g";
-    let space_g = own_space_run(&hosts, g);
-    run.want("allow", false);
-    let (reply, took) = timed(&hosts, g, "use_screen", person());
-    let allowed = text(&reply) == screen_run::ON_PERSON && took > fast;
-    let (refused, took) = memory_gate(&hosts, g);
-    run.result("g1 a live-screen yes of a run that is not a reader: screen memory refused, no prompt", allowed && refused.as_deref() == Some(screen_run::MEMORY_NOT_ASKED) && took < fast, &format!("live yes {allowed}; {refused:?} after {took:?}"));
-    hosts.set_remembers(g, true);
-    let (refused, took) = memory_gate(&hosts, g);
-    let (again, took2) = timed(&hosts, g, "use_screen", person());
-    run.result("g2 it becomes a reader in the same turn: still refused, no prompt, its live yes stands", refused.as_deref() == Some(screen_run::MEMORY_NOT_ASKED) && took < fast && text(&again) == screen_run::ON_PERSON && took2 < fast, &format!("{refused:?} after {took:?}; use_screen {took2:?}"));
-    let turn_g = hosts.turn_of(g).unwrap_or_default();
-    let (answer, took) = holds(g, &turn_g);
-    run.result("h2 screen_run_holds, a yes asked without the sentence: allowed, memory false, no prompt", yes_of(&answer) == (true, false) && took < fast, &format!("{answer:?} after {took:?}"));
-    let space = crate::backend::vm_holds_refused(Some(g), g, &turn_g);
-    let anonymous = crate::backend::vm_holds_refused(None, g, &turn_g);
-    run.result("h3 screen_run_holds from a space grant and from an anonymous connection: Forbidden", space == "Forbidden" && anonymous == "Forbidden", &format!("space grant {space}; anonymous {anonymous}"));
+    if state == "on" {
+        // p6: the lock ends the reading and the keeping; the unlock gives both back.
+        run.want("lock", true);
+        let (refused, took) = gate(reader);
+        let capture = hosts.capture_verdict();
+        run.result("p6 the screen locked: no read, nothing new kept, no prompt", refused.as_deref() == Some(screen_run::memory_refusal(Verdict::Locked)) && capture == Verdict::Locked && took < fast, &format!("read {refused:?}, capture {capture:?}"));
+        run.want("unlock", true);
+        let (refused, _) = gate(reader);
+        run.result("p7 unlocked: read again, not asked", refused.is_none() && hosts.capture_verdict() == Verdict::Allowed, &format!("{refused:?}"));
 
-    // A reader asked with the sentence: the yes covers screen memory.
-    rest();
-    let r = "e2818-vm-r";
-    hosts.set_remembers(r, true);
-    crate::set_run_origin(r, "from your account (VM check)", true);
-    hosts.turn_prompt(r, Opener::Own);
-    hosts.turn_started(r);
-    run.want("allow", false);
-    let (refused, took) = memory_gate(&hosts, r);
-    let (again, took2) = memory_gate(&hosts, r);
-    run.result("b2 a reader, Allow at the prompt with the sentence: the gate opens, once asked", refused.is_none() && took > fast && again.is_none() && took2 < fast, &format!("{refused:?} after {took:?}; again {again:?} after {took2:?}"));
-    let turn_r = hosts.turn_of(r).unwrap_or_default();
-    let (answer, took) = holds(r, &turn_r);
-    run.result("h4 screen_run_holds, a yes asked with the sentence: allowed, memory true, no prompt", yes_of(&answer) == (true, true) && took < fast, &format!("{answer:?} after {took:?}"));
-    hosts.turn_ended(r);
-    let parked = hosts.parked_of(r);
-    let (answer, took) = holds(r, parked.as_deref().unwrap_or(&turn_r));
-    run.result("h5 screen_run_holds, the yes parked: no, no prompt", parked.is_some() && yes_of(&answer) == (false, false) && answer.is_ok() && took < fast, &format!("parked {}; {answer:?} after {took:?}", parked.is_some()));
-    ToolHost::end(&*hosts, r);
-    hosts.set_remembers(r, false);
-    let (answer, took) = holds(r, parked.as_deref().unwrap_or(&turn_r));
-    run.result("h6 screen_run_holds, the yes ended: no, no prompt", yes_of(&answer) == (false, false) && answer.is_ok() && took < fast, &format!("{answer:?} after {took:?}"));
-
-    // h: the lock (g's live yes); last, as in the space run's check.
-    run.want("lock", true);
-    let (answer, took) = holds(g, &turn_g);
-    let (refused, took2) = memory_gate(&hosts, g);
-    run.result("h7 screen_run_holds, the screen locked: no (locked), no prompt; the gate refuses", yes_of(&answer) == (false, false) && answer.as_ref().is_ok_and(|answer| answer.reason.as_deref() == Some("locked")) && took < fast && refused.is_some() && took2 < fast && hosts.home_of(g) == Some(space_g), &format!("{answer:?} after {took:?}; gate {refused:?} after {took2:?}"));
-    ToolHost::end(&*hosts, g);
-    run.want("unlock", true);
-
-    run.line("END");
-    assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a case failed: see RESULT lines");
-}
-
-/// A reader as the app's is: an agent's conversation (never "from your
-/// account"), without a computer grant.
-fn reader(hosts: &Hosts, session: &str) {
-    hosts.set_remembers(session, true);
-    crate::set_run_origin(session, "queued by a team agent (VM check)", false);
-}
-
-/// The session's next turn, opened by the person's own message after an
-/// utterance of this microphone (`spoken`) or without one.
-fn own_turn(hosts: &Hosts, session: &str, spoken: bool) {
-    let row = screen_run::run_id();
-    if spoken {
-        screen_run::voice_said(session, &row);
+        // p8: the tray's Stop for the reader's tree stops a session the
+        // tree starts afterwards (its call) and the capture.
+        run.want(&format!("take-back {root}"), true);
+        let (refused, _) = gate(reader);
+        let call = "e2818-vm-call";
+        hosts.set_remembers(call, Some(root));
+        hosts.set_call_reader(call);
+        screen_run::call_here(call, true);
+        let (child, _) = gate(call);
+        screen_run::call_here(call, false);
+        let capture = hosts.capture_verdict();
+        let stopped = Some(screen_run::memory_refusal(Verdict::TakenBack));
+        run.result("p8 the tree stopped in the tray: the reader, a call it starts afterwards and the capture all stop", refused.as_deref() == stopped && child.as_deref() == stopped && capture == Verdict::TakenBack, &format!("reader {refused:?}, call {child:?}, capture {capture:?}"));
+        hosts.set_remembers(call, None);
+        run.want(&format!("give-back {root}"), true);
+        let (refused, _) = gate(reader);
+        run.result("p9 allowed again by the person: read again", refused.is_none(), &format!("{refused:?}"));
     }
-    hosts.turn_prompt_of(session, Opener::Own, Some(&row));
-    hosts.turn_started(session);
-}
-
-fn voice_yes(answer: &Result<ede_protocol::prompt::screen_run::Answer, String>) -> (bool, bool, bool) {
-    answer.as_ref().map(|answer| (answer.allowed, answer.memory, answer.voice)).unwrap_or((false, false, false))
-}
-
-/// #EXP-2818, the real run in the eDE VM: ONE yes for a voice conversation
-/// ([`screen_run::VOICES`]), on the real desktop confirm. Same rig as
-/// [`vm_a_space_run_on_both_targets`] (`E2804_DIR`, the host at the VM's
-/// keyboard; `allow-shot <name>` = a picture of the open prompt, then
-/// Allow). Nobody touches the VM's keyboard or pointer between the steps
-/// the run asks for: that is the case (someone who only speaks).
-/// `E2818_LONG=1` adds the 30 minutes (the VM's idle lock must be off);
-/// `E2818_SUSPEND` the rows of a suspend (review T1).
-#[test]
-#[ignore = "the eDE VM only: E2804_DIR, a seated eDE session"]
-fn vm_voice_conversation() {
-    let dir = PathBuf::from(std::env::var("E2804_DIR").expect("E2804_DIR"));
-    let run = Arc::new(Run { dir, step: Default::default(), failed: Default::default() });
-    let hosts = Arc::new(Hosts::default());
-    let fast = Duration::from_secs(2);
-    let long = std::env::var("E2818_LONG").is_ok_and(|value| value == "1");
-    // `E2818_SUSPEND=1`: the host can put the VM to sleep and wake it
-    // (`suspend <seconds>`), its screen left unlocked (`[lock] on_suspend`
-    // off); `=long` adds the voice yes slept past its 30 minutes.
-    let suspend = std::env::var("E2818_SUSPEND").unwrap_or_default();
-    run.line(&format!("PROMPTS {}", 9 + if long { 2 } else { 0 } + match suspend.as_str() { "long" => 4, "1" => 2, _ => 0 }));
-
-    // 1: the conversation's first spoken turn asks, in the conversation's words.
-    let v = "e2818-vm-voice";
-    reader(&hosts, v);
-    own_turn(&hosts, v, true);
-    run.want("allow-shot voice-prompt", false);
-    let (refused, took) = memory_gate(&hosts, v);
-    let turn = hosts.turn_of(v).unwrap_or_default();
-    let (answer, _) = holds(v, &turn);
-    run.result("1 a spoken turn of the reader: the prompt for the voice conversation, Allow; the yes is the conversation's", refused.is_none() && took > fast && voice_yes(&answer) == (true, true, true), &format!("{refused:?} after {took:?}; {answer:?}"));
-
-    // 2: its next spoken turns: no prompt, without any input, past both
-    // of a turn's windows (60 s without input, 120 s parked).
-    hosts.turn_ended(v);
-    std::thread::sleep(Duration::from_secs(65));
-    own_turn(&hosts, v, true);
-    let (refused, took) = memory_gate(&hosts, v);
-    run.result("2a the next spoken turn, 65 s later, no input: no prompt, the gate opens", refused.is_none() && took < fast, &format!("{refused:?} after {took:?}"));
-    hosts.turn_ended(v);
-    let parked = hosts.parked_of(v);
-    let (between, _) = holds(v, parked.as_deref().unwrap_or(&turn));
-    std::thread::sleep(Duration::from_secs(125));
-    own_turn(&hosts, v, true);
-    let (refused, took) = memory_gate(&hosts, v);
-    run.result("2b between two turns it holds nothing; the next spoken turn, 125 s later, no input: no prompt", voice_yes(&between) == (false, false, false) && refused.is_none() && took < fast, &format!("between {between:?}; {refused:?} after {took:?}"));
-
-    // 3: the conversation ends: its yes ends at the desktop at once, and a
-    // second conversation is asked.
-    hosts.turn_ended(v);
-    let parked = hosts.parked_of(v);
-    hosts.voice_over(None);
-    // No rest here: 2b's continued turn showed no prompt and so started
-    // no pause between questions; this one is asked at once.
-    own_turn(&hosts, v, true);
-    run.want("deny", false);
-    let (refused, took) = memory_gate(&hosts, v);
-    run.result("3 the conversation over (Mute, a call, voice off), then a second one: asked again", parked.is_some() && refused.as_deref() == Some(screen_run::DECLINED) && took > fast, &format!("parked {}; {refused:?} after {took:?}", parked.is_some()));
-    hosts.turn_ended(v);
-    hosts.set_remembers(v, false);
-
-    // 4: a typed turn in a conversation, nobody at the keyboard: the turn rule.
-    std::thread::sleep(Duration::from_secs(35));
-    let t = "e2818-vm-typed";
-    reader(&hosts, t);
-    own_turn(&hosts, t, true);
-    run.want("allow", false);
-    let (refused, _) = memory_gate(&hosts, t);
-    let allowed = refused.is_none();
-    hosts.turn_ended(t);
-    std::thread::sleep(Duration::from_secs(65));
-    own_turn(&hosts, t, false);
-    run.want("allow-shot typed-prompt", false);
-    let (refused, took) = memory_gate(&hosts, t);
-    let (held, _) = holds(t, &hosts.turn_of(t).unwrap_or_default());
-    run.result("4a a typed message between two utterances, 65 s later, no input: asked, in one turn's words; its yes is one turn's", allowed && refused.is_none() && took > fast && voice_yes(&held) == (true, true, false), &format!("first yes {allowed}; {refused:?} after {took:?}; {held:?}"));
-    hosts.turn_ended(t);
-    rest();
-    own_turn(&hosts, t, true);
-    run.want("deny", false);
-    let (refused, took) = memory_gate(&hosts, t);
-    run.result("4b the next utterance after the typed message: asked again for the conversation", refused.as_deref() == Some(screen_run::DECLINED) && took > fast, &format!("{refused:?} after {took:?}"));
-    hosts.turn_ended(t);
-    hosts.set_remembers(t, false);
-
-    // 4c: a message sent with the person's key right after an utterance:
-    // another row than the utterance's, so one turn's yes.
-    std::thread::sleep(Duration::from_secs(35));
-    let key = "e2818-vm-key";
-    reader(&hosts, key);
-    screen_run::voice_said(key, "the-utterances-row");
-    hosts.turn_prompt_of(key, Opener::Own, Some("a-row-sent-with-the-key"));
-    hosts.turn_started(key);
-    run.want("allow", false);
-    let (refused, took) = memory_gate(&hosts, key);
-    let (held, _) = holds(key, &hosts.turn_of(key).unwrap_or_default());
-    run.result("4c a message sent with the key right after an utterance: asked as one turn, never the conversation's yes", refused.is_none() && took > fast && voice_yes(&held) == (true, true, false), &format!("{refused:?} after {took:?}; {held:?}"));
-    hosts.turn_ended(key);
-    hosts.set_remembers(key, false);
-
-    // 5: a run that is no reader asks the desktop for a conversation: one
-    // turn's yes in one turn's words, and its next turn is asked.
-    std::thread::sleep(Duration::from_secs(35));
-    let n = "e2818-vm-notreader";
-    let first = screen_run::run_id();
-    run.want("allow-shot not-a-reader-prompt", false);
-    let answer = crate::backend::confirm_screen_run(n, &first, "VM check · not a reader", None, false, Some("vm-conversation"), &|| false);
-    let (held, _) = holds(n, &first);
-    crate::backend::end_screen_run(n, &first, true);
-    std::thread::sleep(Duration::from_secs(65));
-    run.want("deny", false);
-    let at = Instant::now();
-    let next = crate::backend::confirm_screen_run(n, &screen_run::run_id(), "VM check · not a reader", Some(&first), false, Some("vm-conversation"), &|| false);
-    let took = at.elapsed();
-    run.result("5 not a reader, asking for a conversation: one turn's yes (the plain prompt), the next turn asked", answer == Answer::Allowed && voice_yes(&held) == (true, false, false) && next == Answer::Declined && took > fast, &format!("{answer:?}; {held:?}; next {next:?} after {took:?}"));
-
-    // 6: the tray's Stop between two turns.
-    std::thread::sleep(Duration::from_secs(12));
-    let p = "e2818-vm-stop";
-    reader(&hosts, p);
-    own_turn(&hosts, p, true);
-    run.want("allow", false);
-    let (refused, _) = memory_gate(&hosts, p);
-    let allowed = refused.is_none();
-    hosts.turn_ended(p);
-    let parked = hosts.parked_of(p);
-    run.want(&format!("stop {p}"), true);
-    let (after, _) = holds(p, parked.as_deref().unwrap_or_default());
-    own_turn(&hosts, p, true);
-    let (refused, took) = memory_gate(&hosts, p);
-    run.result("6 the tray's Stop between two turns: the yes ended at once, the next spoken turn gets no stored frame", allowed && voice_yes(&after) == (false, false, false) && refused.is_some() && took < fast, &format!("first yes {allowed}; {after:?}; {refused:?} after {took:?}"));
-    run.want(&format!("unstop {p}"), true);
-    hosts.turn_ended(p);
-    hosts.set_remembers(p, false);
-
-    // 7 (E2818_LONG): 30 minutes from the yes, by the desktop's clock.
-    if long {
-        std::thread::sleep(Duration::from_secs(35));
-        let l = "e2818-vm-long";
-        reader(&hosts, l);
-        own_turn(&hosts, l, true);
-        run.want("allow", false);
-        let given = Instant::now();
-        let (refused, _) = memory_gate(&hosts, l);
-        let allowed = refused.is_none();
-        hosts.turn_ended(l);
-        std::thread::sleep(Duration::from_secs(29 * 60).saturating_sub(given.elapsed()));
-        own_turn(&hosts, l, true);
-        let (refused, took) = memory_gate(&hosts, l);
-        run.result("7a 29 minutes after the yes, parked all that time, no input: no prompt", allowed && refused.is_none() && took < fast, &format!("first yes {allowed}; {refused:?} after {took:?} at {:?}", given.elapsed()));
-        // In that turn, past the 30th minute: over, in the middle of it.
-        std::thread::sleep(Duration::from_secs(30 * 60 + 40).saturating_sub(given.elapsed()));
-        let (refused, took) = memory_gate(&hosts, l);
-        run.result("7b 30 minutes after the yes, in a turn: the reading ends, no prompt", refused.is_some() && took < fast, &format!("{refused:?} after {took:?} at {:?}", given.elapsed()));
-        hosts.turn_ended(l);
-        own_turn(&hosts, l, true);
-        run.want("deny", false);
-        let (refused, took) = memory_gate(&hosts, l);
-        run.result("7c the next spoken turn: asked again", refused.as_deref() == Some(screen_run::DECLINED) && took > fast, &format!("{refused:?} after {took:?}"));
-        hosts.turn_ended(l);
-        hosts.set_remembers(l, false);
-        std::thread::sleep(Duration::from_secs(35));
-    }
-
-    // 9, 10 (E2818_SUSPEND): the machine sleeps with the screen left
-    // unlocked; the time asleep counts against every yes.
-    if !suspend.is_empty() {
-        std::thread::sleep(Duration::from_secs(12));
-        let nap = "e2818-vm-nap";
-        let first = screen_run::run_id();
-        run.want("allow", false);
-        let answer = crate::backend::confirm_screen_run(nap, &first, "VM check · a turn's yes before a sleep", None, false, None, &|| false);
-        crate::backend::end_screen_run(nap, &first, true);
-        run.want("suspend 150", true);
-        run.want("presence", true);
-        run.want("deny", false);
-        let at = Instant::now();
-        let next = crate::backend::confirm_screen_run(nap, &screen_run::run_id(), "VM check · a turn's yes after a sleep", Some(&first), false, None, &|| false);
-        let took = at.elapsed();
-        run.result("9 a turn's yes parked, the machine asleep 150 s (unlocked), the person back at the keyboard: asked", answer == Answer::Allowed && next == Answer::Declined && took > fast, &format!("{answer:?}; next {next:?} after {took:?}"));
-    }
-    if suspend == "long" {
-        std::thread::sleep(Duration::from_secs(35));
-        let z = "e2818-vm-sleep";
-        reader(&hosts, z);
-        own_turn(&hosts, z, true);
-        run.want("allow", false);
-        let (refused, _) = memory_gate(&hosts, z);
-        let allowed = refused.is_none();
-        hosts.turn_ended(z);
-        run.want("suspend 1830", true);
-        own_turn(&hosts, z, true);
-        run.want("deny", false);
-        let (refused, took) = memory_gate(&hosts, z);
-        run.result("10 the voice conversation's yes, the machine asleep 30.5 minutes (unlocked): asked", allowed && refused.as_deref() == Some(screen_run::DECLINED) && took > fast, &format!("first yes {allowed}; {refused:?} after {took:?}"));
-        hosts.turn_ended(z);
-        hosts.set_remembers(z, false);
-    }
-
-    // 8: the lock between two turns; last, as in the other checks.
-    std::thread::sleep(Duration::from_secs(12));
-    let k = "e2818-vm-lock";
-    reader(&hosts, k);
-    own_turn(&hosts, k, true);
-    run.want("allow", false);
-    let (refused, _) = memory_gate(&hosts, k);
-    let allowed = refused.is_none();
-    hosts.turn_ended(k);
-    let parked = hosts.parked_of(k);
-    run.want("lock", true);
-    run.want("unlock", true);
-    let (after, _) = holds(k, parked.as_deref().unwrap_or_default());
-    own_turn(&hosts, k, true);
-    run.want("deny", false);
-    let (refused, took) = memory_gate(&hosts, k);
-    run.result("8 the lock between two turns: the yes ended, the next spoken turn is asked", allowed && voice_yes(&after) == (false, false, false) && refused.as_deref() == Some(screen_run::DECLINED) && took > fast, &format!("first yes {allowed}; {after:?}; {refused:?} after {took:?}"));
-    hosts.turn_ended(k);
-    hosts.set_remembers(k, false);
-
-    run.line("END");
-    assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a case failed: see RESULT lines");
-}
-
-/// #EXP-2818, the real run in the eDE VM: a CALL's own session
-/// ([`Hosts::set_call_reader`]). The call itself (the microphone, the
-/// voice crate) is not in the VM: what the voice crate tells this crate
-/// (`voice_call_began` / `voice_call_ended`) is said here; a call streamed
-/// in from a phone cannot be produced in the VM at all: its rule is the
-/// first row (a call session without a call on this desk) and the unit
-/// tests. Same rig as [`vm_voice_conversation`].
-#[test]
-#[ignore = "the eDE VM only: E2804_DIR, a seated eDE session"]
-fn vm_voice_call() {
-    let dir = PathBuf::from(std::env::var("E2804_DIR").expect("E2804_DIR"));
-    let run = Arc::new(Run { dir, step: Default::default(), failed: Default::default() });
-    let hosts = Arc::new(Hosts::default());
-    let fast = Duration::from_secs(2);
-    run.line("PROMPTS 2");
-    let c = "e2818-vm-call";
-    hosts.set_remembers(c, true);
-    hosts.set_call_reader(c);
-    crate::set_run_origin(c, "queued by another agent session (VM check)", false);
-
-    // c1: a call session, no call on this desk's microphone (streamed in,
-    // or started by a program with the member's key).
-    own_turn(&hosts, c, true);
-    let (refused, took) = memory_gate(&hosts, c);
-    run.result("c1 a call's session without a call on this desk's microphone: refused, no prompt", refused.as_deref() == Some(screen_run::MEMORY_CALL_ELSEWHERE) && took < fast, &format!("{refused:?} after {took:?}"));
-    hosts.turn_ended(c);
-
-    // c2: this desk's call: one yes for the call; the hang-up in the
-    // middle of a turn that reads: the next read refused, no new prompt.
-    screen_run::call_here(c, true);
-    own_turn(&hosts, c, true);
-    run.want("allow", false);
-    let (refused, took) = memory_gate(&hosts, c);
-    let turn = hosts.turn_of(c).unwrap_or_default();
-    let (held, _) = holds(c, &turn);
-    let (again, took2) = memory_gate(&hosts, c);
-    hosts.voice_over(Some(c));
-    screen_run::call_here(c, false);
-    let (after, took3) = memory_gate(&hosts, c);
-    let (gone, _) = holds(c, &turn);
-    run.result("c2 this desk's call: the prompt for the conversation, reads; hang-up mid-turn: the next read refused, no prompt, the yes gone at the desktop", refused.is_none() && took > fast && voice_yes(&held) == (true, true, true) && again.is_none() && took2 < fast && after.as_deref() == Some(screen_run::MEMORY_CALL_ELSEWHERE) && took3 < fast && voice_yes(&gone) == (false, false, false), &format!("{refused:?} after {took:?}; {held:?}; again {again:?}; after the hang-up {after:?} in {took3:?}; {gone:?}"));
-    hosts.turn_ended(c);
-
-    // c3: the call again, right away: another conversation, asked.
-    rest();
-    screen_run::call_here(c, true);
-    own_turn(&hosts, c, true);
-    run.want("deny", false);
-    let (refused, took) = memory_gate(&hosts, c);
-    run.result("c3 a call started again right after the hang-up: asked again", refused.as_deref() == Some(screen_run::DECLINED) && took > fast, &format!("{refused:?} after {took:?}"));
-    hosts.turn_ended(c);
-    screen_run::call_here(c, false);
-    hosts.set_remembers(c, false);
-
-    run.line("END");
-    assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a case failed: see RESULT lines");
+    hosts.set_remembers(reader, None);
+    assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a row failed: see the RESULT lines");
 }
 
 /// The tray's Stop for `E2804_PARK` (`true`/`false` in `E2804_PARKED`), as

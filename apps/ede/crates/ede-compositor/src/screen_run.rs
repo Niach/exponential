@@ -546,23 +546,6 @@ impl Ede {
         }
     }
 
-    /// #EXP-2818 (`screen_run_holds`): run `run` of `session` holds the
-    /// person's yes now (not parked, not ended, the screen not locked), and
-    /// whether it was given in the words that include screen memory. Never
-    /// a prompt. A yes that holds was just used. `voice` = it is a voice
-    /// conversation's.
-    pub(crate) fn screen_run_holds(&mut self, session: &SessionId, run: &RunId) -> screen_run::Answer {
-        if self.is_locked() {
-            return screen_run::Answer::no("locked");
-        }
-        if !self.screen_run.allows(session, Some(run)) {
-            return screen_run::Answer::no("ended");
-        }
-        let (memory, voice) = self.screen_run.allowed.iter().find(|y| &y.session == session && &y.run == run).map_or((false, false), |y| (y.memory, y.voice.is_some()));
-        self.screen_run_used(session, Some(run));
-        screen_run::Answer::yes_for(memory, voice)
-    }
-
     /// May run `run` of `session` use the person's screen?
     pub(crate) fn screen_run_allows(&self, session: &SessionId, run: Option<&RunId>) -> bool {
         self.screen_run.allows(session, run)

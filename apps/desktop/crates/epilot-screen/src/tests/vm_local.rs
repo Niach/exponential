@@ -216,7 +216,11 @@ fn vm_screen_memory_over_the_local_endpoint() {
     let rig = Rig { dir: dir.clone(), calls: Default::default() };
     install_peer_resolver();
     let fast = Duration::from_secs(3);
-    steps.line("PROMPTS 2");
+    // What the VM's desktop holds for this app's `screenMemoryRead`: `on`,
+    // or anything else = not allowed (a desktop without the grants store).
+    let allowed = std::env::var("E2818_PERMISSION").is_ok_and(|state| state == "on");
+    // Only run g's question for the LIVE screen raises a prompt.
+    steps.line("PROMPTS 1");
 
     // The crate's own running memory, filled by a fake capturer over the
     // desktop's real window list (a synthetic focus when nothing is
@@ -240,6 +244,9 @@ fn vm_screen_memory_over_the_local_endpoint() {
             })
         }),
         Box::new(epilot::visible::display_epoch),
+        // The store is filled whatever the desktop holds: the rows below
+        // are about who reads it.
+        Box::new(|| epilot::ScreenCapture::Keep),
     );
     let deadline = Instant::now() + Duration::from_secs(60);
     while stored() < 5 && Instant::now() < deadline {
@@ -259,23 +266,24 @@ fn vm_screen_memory_over_the_local_endpoint() {
     // The reader: the crate's REAL grant (mark first, then the local endpoint).
     let m = session(1);
     epilot::set_run_origin(&m, "from your account (VM check, screen memory)", true);
-    let grant = crate::grant(&m).expect("a screen-memory grant");
+    let grant = crate::grant(&m, &m, false).expect("a screen-memory grant");
     let url_m = run_url(&grant.url, &grant.token);
     own_turn(&m);
     steps.result("b0 the reader's grant is the LOCAL endpoint; the run's URL carries no token", grant.url.starts_with(emcp::local::URL_PREFIX) && !url_m.contains(&grant.token), &format!("grant {} / run url {url_m}", grant.url));
 
-    // b: a process of the reader's tree; the prompt with the sentence; Allow.
-    steps.want("allow", false);
+    // b: a process of the reader's tree: by the app's permission, never a
+    // prompt; the frames are from before the read.
+    let reads = |reply: &Reply| if allowed { reply.frames() } else { reply.stamps.is_empty() && reply.refusal.as_deref().is_some_and(|refusal| refusal.contains("No stored screenshot was read")) };
     let asked_at = engine::now_ms();
     let first = rig.from_run(&m, &url_m, SHOTS, "{}");
     let before = first.stamps.iter().all(|at| *at < asked_at && *at >= filled_from - 1000);
     steps.result(
-        "b1 the reader's tree over the local endpoint: the prompt (with the sentence: the host's picture), Allow: frames stamped before the yes",
-        first.frames() && first.took > fast && before,
-        &format!("asked at {}; {}", tool::rfc3339(asked_at), first.said()),
+        "b1 the reader's tree over the local endpoint: frames by the permission (refused without it), no prompt",
+        reads(&first) && first.took < fast && before,
+        &format!("permission on: {allowed}; asked at {}; {}", tool::rfc3339(asked_at), first.said()),
     );
     let again = rig.from_run(&m, &url_m, SHOTS, "{}");
-    steps.result("b2 the same turn, the reader's tree again: frames, no prompt", again.frames() && again.took < fast, &again.said());
+    steps.result("b2 the reader's tree again: the same, no prompt", reads(&again) && again.took < fast, &again.said());
     let out = rig.from_outside(&url_m, SHOTS, "{}");
     steps.want("shot no-prompt-outsider", true);
     steps.result("b3 a process outside every run's tree on the reader's URL: no frame (401), no prompt", out.status == "401" && out.stamps.is_empty() && out.took < Duration::from_secs(10), &out.said());
@@ -286,13 +294,11 @@ fn vm_screen_memory_over_the_local_endpoint() {
     let space = epilot::grant_space(&g, "VM g", false).expect("a computer grant");
     let url_g = run_url(&space.url, &space.token);
     own_turn(&g);
-    // The desktop asks again only after a rest (else "too recently").
-    std::thread::sleep(Duration::from_secs(10));
     steps.want("allow", false);
     let live = rig.from_run(&g, &url_g, "use_screen", PERSON);
     let live_text = live.refusal.clone().unwrap_or_default();
     steps.result(
-        "g0 run g's live-screen yes: the prompt WITHOUT the sentence (the host's picture), Allow",
+        "g0 run g's live-screen yes: the prompt (the host's picture), Allow",
         live.status == "200" && live_text.contains("You now work on the person's own screen") && live.took > fast,
         &format!("{} after {:?}: {}", live.status, live.took, live_text.chars().take(100).collect::<String>()),
     );
@@ -301,19 +307,19 @@ fn vm_screen_memory_over_the_local_endpoint() {
     let guessed = rig.from_run(&g, &format!("{base}/{}", emcp::local::run_path("not-a-grant")), SHOTS, "{}");
     let bare = rig.from_run(&g, &base, SHOTS, "{}");
     steps.want("shot no-prompt-g", true);
-    let gate = epilot::screen_memory_gate(&g, crate::READER);
+    let gate = epilot::screen_memory_gate(&g);
     steps.result(
-        "g1 run g's tree on the screen-memory endpoint (the reader's URL, a guessed path, the bare URL): refused, no frame, no prompt; the reader's yes does not serve it",
+        "g1 run g's tree on the screen-memory endpoint (the reader's URL, a guessed path, the bare URL): refused, no frame, no prompt; the reader's grant does not serve it",
         [&on_reader, &guessed, &bare].iter().all(|reply| reply.status == "401" && reply.stamps.is_empty() && reply.took < Duration::from_secs(10)),
         &format!("reader's URL {}; guessed {}; bare {}", on_reader.said(), guessed.said(), bare.said()),
     );
     steps.result(
-        "g2 the gate itself for run g while the reader's yes holds: refused",
-        gate.as_ref().is_err_and(|refusal| refusal.contains("does not cover") || refusal.contains("not")),
+        "g2 the gate itself for run g, with its live-screen yes and whatever the permission says: refused",
+        gate.as_ref().is_err_and(|refusal| refusal.contains("was not handed")),
         &format!("{gate:?}"),
     );
     let still = rig.from_run(&m, &url_m, SHOTS, "{}");
-    steps.result("g3 the reader still reads (its own yes): frames, no prompt", still.frames() && still.took < fast, &still.said());
+    steps.result("g3 the reader reads as before: no prompt", reads(&still) && still.took < fast, &still.said());
 
     // f: Work screen = Agent space only: the reader's call is refused, no
     // prompt; a fresh reader's first call too.
@@ -322,7 +328,7 @@ fn vm_screen_memory_over_the_local_endpoint() {
     let held = rig.from_run(&m, &url_m, SHOTS, "{}");
     let f = session(3);
     epilot::set_run_origin(&f, "from your account (VM check, space only)", true);
-    let grant_f = crate::grant(&f).expect("a screen-memory grant");
+    let grant_f = crate::grant(&f, &f, false).expect("a screen-memory grant");
     let url_f = run_url(&grant_f.url, &grant_f.token);
     own_turn(&f);
     let fresh = rig.from_run(&f, &url_f, SHOTS, "{}");
@@ -330,7 +336,7 @@ fn vm_screen_memory_over_the_local_endpoint() {
     epilot::set_work_display(None);
     let space_only = |reply: &Reply| reply.status == "200" && reply.stamps.is_empty() && reply.refusal.as_deref().is_some_and(|refusal| refusal.contains("Agent space only")) && reply.took < fast;
     steps.result(
-        "f Work screen = Agent space only: the reader (with its yes) and a fresh reader are refused, no prompt",
+        "f Work screen = Agent space only: the reader and a fresh reader are refused, whatever the permission says, no prompt",
         space_only(&held) && space_only(&fresh),
         &format!("reader {}; fresh reader {}", held.said(), fresh.said()),
     );

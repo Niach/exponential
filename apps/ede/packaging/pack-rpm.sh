@@ -18,6 +18,9 @@ mkdir -p "$top/root" "$top/repo/etc/yum.repos.d" "$top/repo/etc/pki/rpm-gpg"
 cp -a "$src/." "$top/root/"; rm -f "$top/root/.version"
 # #EDE-316 (review S9): the sealed prompts unreadable by others (stage.sh).
 chmod 0711 "$top/root/usr/bin/exponential-sealed"
+# #EDE-327: the screen permission store, root's alone and empty (no record =
+# not withdrawn); never created or filled by an upgrade's scripts.
+chmod 0755 "$top/root/var/lib/exponential-desktop" "$top/root/var/lib/exponential-desktop/screen" "$top/root/usr/libexec/exponential-screen-permission"
 install -Dm644 "$here/pam/exponential-desktop.login" "$top/root/etc/pam.d/exponential-desktop"
 sed "s|@PKG_HOST@|$PKG_HOST|g" "$here/repo/exponential.repo.in" > "$top/repo/etc/yum.repos.d/exponential.repo"
 cp "$here/repo/exponential.asc" "$top/repo/etc/pki/rpm-gpg/RPM-GPG-KEY-exponential"

@@ -95,6 +95,8 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::DestroySpace { space: space() },
         Request::ControlSpace { space: space(), control: ede_protocol::SpaceControl::Paused, view: None },
         Request::ParkSession { session: None, parked: None },
+        Request::ScreenPermission {},
+        Request::ScreenRunHolds { session: SessionId::new("run-1").unwrap(), root: SessionId::new("root-1").unwrap(), permission: ede_protocol::Permission::ScreenMemoryRead },
         Request::ListSpaces,
         Request::Launch { argv: vec!["true".into()], env: Default::default(), cwd: None },
         Request::SpaceOfProcess { pid: std::process::id() },
@@ -104,7 +106,7 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::PickRegion { mode: ede_protocol::PickMode::Area },
     ];
     let ops: std::collections::HashSet<std::mem::Discriminant<Request>> = all.iter().map(every).collect();
-    assert_eq!(ops.len(), 60, "one request per op at least");
+    assert_eq!(ops.len(), 61, "one request per op at least");
     all
 }
 
@@ -115,7 +117,7 @@ fn every(request: &Request) -> std::mem::Discriminant<Request> {
         Request::ReleaseInput | Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::ListWorkspaces | Request::SwitchWorkspace { .. } => {}
         Request::MoveToWorkspace { .. } | Request::SetOutput { .. } | Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello => {}
         Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } | Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } => {}
-        Request::ClipboardText | Request::LaunchToken | Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } => {}
+        Request::ClipboardText | Request::LaunchToken | Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ScreenPermission { .. } | Request::ScreenRunHolds { .. } | Request::ListSpaces | Request::Launch { .. } => {}
         Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::SpaceBusy | Request::SpaceAccessibility | Request::PickRegion { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => {}
         Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => {}
@@ -176,10 +178,10 @@ fn anonymous_is_for_the_whole_connection() {
     let h = harness();
     let root = h.with(|ede| ede.ipc.root_grant().token);
     let mut anonymous = anonymous(&h);
-    assert_eq!(code(anonymous.call(Request::Hello { version: PROTOCOL_VERSION, token: Some(root) })), ErrorCode::Forbidden);
+    assert_eq!(code(anonymous.call(Request::Hello { version: PROTOCOL_VERSION, token: Some(root), runs_on: None })), ErrorCode::Forbidden);
     assert_eq!(code(anonymous.windows()), ErrorCode::Forbidden, "still anonymous");
     let mut shell = h.ipc();
-    assert_eq!(code(shell.call(Request::Hello { version: PROTOCOL_VERSION, token: None })), ErrorCode::Forbidden);
+    assert_eq!(code(shell.call(Request::Hello { version: PROTOCOL_VERSION, token: None, runs_on: None })), ErrorCode::Forbidden);
     assert!(shell.windows().is_ok(), "still the root's connection");
 }
 

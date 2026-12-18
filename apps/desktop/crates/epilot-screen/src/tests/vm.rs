@@ -1,17 +1,15 @@
-//! #EXP-2818: the real run of screen memory's yes in the eDE VM (never a
+//! #EXP-2818: the real run of screen memory's read permission in the eDE VM (never a
 //! person's live session). Ignored; run inside the VM as the seated person
 //! (`systemd-run --user`) under a binary the desktop's policy names
 //! computer use, with `E2804_DIR` a directory the host reads: the same rig
 //! as `epilot`'s `vm_run` (`WANT <n> <action>` lines, here on stderr,
 //! the host answers at the VM's own keyboard and touches `done-<n>`). A
-//! store filled through [`Memory`] by a fake capturer BEFORE anything is
-//! asked; `get_screenshots` through the endpoint with the real gate
+//! store filled through [`Memory`] by a fake capturer BEFORE anything
+//! reads; `get_screenshots` through the endpoint with the real gate
 //! ([`epilot::screen_memory_gate`]). Each case's outcome is a `RESULT` line.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32};
-
-use epilot::Opener;
 
 use super::*;
 
@@ -85,20 +83,18 @@ fn read(client: &emcp::Client) -> Read {
     Read { stamps, refusal: None, took }
 }
 
-fn own_turn(session: &str) {
-    epilot::turn_prompt(session, Opener::Own);
-    epilot::turn_started(session);
-}
-
 #[test]
 #[ignore = "the eDE VM only: E2804_DIR, a seated eDE session"]
 fn vm_screen_memory_frames() {
     let dir = PathBuf::from(std::env::var("E2804_DIR").expect("E2804_DIR"));
     let run = Run { dir, step: AtomicU32::new(0), failed: AtomicBool::new(false) };
     let fast = Duration::from_secs(2);
-    run.line("PROMPTS 2");
+    // What the VM's desktop holds for this app's `screenMemoryRead`: `on`,
+    // or anything else = not allowed (a desktop without the grants store).
+    let allowed = std::env::var("E2818_PERMISSION").is_ok_and(|state| state == "on");
+    run.line("PROMPTS 0");
 
-    // The store, filled BEFORE anything is asked; the capture stops, the
+    // The store, filled BEFORE anything reads; the capture stops, the
     // frames stay with the store.
     let filled_from = engine::now_ms();
     let rig = rig(100);
@@ -116,58 +112,38 @@ fn vm_screen_memory_frames() {
     let connect = |session: &str| server::tests::client(server.url(), server.grant(&emcp::SessionId::new(session).unwrap(), "Your Assistant").as_str()).unwrap();
     eprintln!("store: {frames} frames between {} and {}", tool::rfc3339(filled_from), tool::rfc3339(filled_to));
 
-    // a, b: a reader asks; the prompt says the sentence (the host's
-    // picture); Allow; the frames are from before the yes.
+    // a: the reader reads by the app's permission; nothing is ever asked.
     let m = "e2818-vm-m";
-    epilot::set_screen_memory_reader(m, true);
-    epilot::set_run_origin(m, "from your account (VM check)", true);
-    own_turn(m);
+    epilot::set_screen_memory_reader(m, m, false);
     let reader = connect(m);
-    run.want("allow", false);
     let asked_at = engine::now_ms();
     let first = read(&reader);
-    let before = !first.stamps.is_empty() && first.stamps.iter().all(|at| *at < asked_at && *at >= filled_from - 1000);
-    run.result("b Allow: get_screenshots returns frames stamped before the yes", first.refusal.is_none() && first.took > fast && before, &format!("asked at {}; {}", tool::rfc3339(asked_at), first.said()));
     let again = read(&reader);
-    run.result("b2 the same turn reads again: no prompt", again.refusal.is_none() && again.took < fast, &again.said());
+    if allowed {
+        let before = !first.stamps.is_empty() && first.stamps.iter().all(|at| *at < asked_at && *at >= filled_from - 1000);
+        run.result("a permission on: get_screenshots returns the kept frames, no prompt, every time", first.refusal.is_none() && first.took < fast && before && again.refusal.is_none() && again.took < fast, &format!("{} / again {}", first.said(), again.said()));
+    } else {
+        let refused = |read: &Read| read.refusal.as_deref().is_some_and(|said| said.contains("No stored screenshot was read")) && read.took < fast;
+        run.result("a permission not held: no frame, no prompt, every time", refused(&first) && refused(&again), &format!("{} / again {}", first.said(), again.said()));
+    }
 
-    // d: the next turn, the person's own message, real input in between,
-    // within the park window: no prompt, frames again.
-    std::thread::sleep(Duration::from_secs(7));
-    epilot::turn_ended(m);
-    run.want("presence", true);
-    own_turn(m);
-    let next = read(&reader);
-    run.result("d the next own turn (input within 60 s, parked under 120 s): no prompt, frames", next.refusal.is_none() && next.took < fast, &next.said());
+    // n: a session that was not handed screen memory, on a token of its own.
+    let stranger = read(&connect("e2818-vm-n"));
+    run.result("n a session that is not the reader: no frame, no prompt", stranger.refusal.as_deref().is_some_and(|said| said.contains("was not handed")) && stranger.took < fast, &stranger.said());
 
-    // e: Don't allow: no frame, and the turn is not asked again.
-    std::thread::sleep(Duration::from_secs(12));
-    let n = "e2818-vm-n";
-    epilot::set_screen_memory_reader(n, true);
-    epilot::set_run_origin(n, "from your account (VM check)", true);
-    own_turn(n);
-    let declined = connect(n);
-    run.want("deny", false);
-    let no = read(&declined);
-    let no_again = read(&declined);
-    run.result("e Don't allow: no frame; the same turn is not asked again", no.refusal.is_some() && no.took > fast && no_again.refusal.is_some() && no_again.took < fast, &format!("{} / again {}", no.said(), no_again.said()));
-    epilot::set_screen_memory_reader(n, false);
-
-    // c: the lock ends the yes; after the unlock, the same turn: refused,
-    // no new prompt. Last: the unlock may need the VM keyboard's password.
-    let held = read(&reader);
-    run.want("lock", true);
-    let locked = read(&reader);
-    run.want("unlock", true);
-    let unlocked = read(&reader);
-    let unlocked2 = read(&reader);
-    run.result(
-        "c lock, unlock, same turn: refused, no new prompt",
-        held.refusal.is_none() && locked.refusal.is_some() && locked.took < fast && unlocked.refusal.is_some() && unlocked.took < fast && unlocked2.refusal.is_some() && unlocked2.took < fast,
-        &format!("before {}; locked {}; unlocked {}; again {}", held.said(), locked.said(), unlocked.said(), unlocked2.said()),
-    );
-    epilot::turn_ended(m);
-    epilot::set_screen_memory_reader(m, false);
+    // c: the lock ends the reading; the unlock gives it back, unasked.
+    if allowed {
+        run.want("lock", true);
+        let locked = read(&reader);
+        run.want("unlock", true);
+        let unlocked = read(&reader);
+        run.result(
+            "c locked: refused, no prompt; unlocked: frames again, no prompt",
+            locked.refusal.as_deref().is_some_and(|said| said.contains("locked")) && locked.took < fast && unlocked.refusal.is_none() && unlocked.took < fast,
+            &format!("locked {}; unlocked {}", locked.said(), unlocked.said()),
+        );
+    }
+    epilot::end_screen_memory_reader(m);
 
     run.line("END");
     assert!(!run.failed.load(Ordering::SeqCst), "a case failed: see RESULT lines");

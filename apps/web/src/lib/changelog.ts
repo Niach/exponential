@@ -36,6 +36,15 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **macOS, Windows, X11**: unchanged, the Screen memory switch decides.`,
   },
   {
+    id: `2026-12-18-screen-permission`,
+    date: `2026-12-18`,
+    title: `Exponential Desktop says why it asks for your screen`,
+    summary: `Exponential Desktop asks once at every start of the Exponential CLI's daemon (at login, and after it updates or restarts) and says why, and System Settings shows what uses your screen.`,
+    body: `- **Screen permission**: "Allow Exponential to use your screen?" still comes for now, once at every start of the Exponential CLI's daemon: at login, and after it updates or restarts. The prompt says why it asks. Your Allow counts until the daemon restarts.
+- **Settings**: System Settings, Privacy shows what uses your screen now.
+- **Safer Allow**: an Allow for a development build counts only for the daemon's own service; the same program started by hand or with another program's code inside it is asked again.`,
+  },
+  {
     id: `2026-12-18-ede-ctrl-alt-delete`,
     date: `2026-12-18`,
     title: `Exponential Desktop: Ctrl+Alt+Delete for its own prompts`,

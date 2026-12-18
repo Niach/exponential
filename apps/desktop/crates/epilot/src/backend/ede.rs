@@ -544,6 +544,11 @@ pub(crate) fn screen_run_permits(session: &Session, run: &str, root: &str, permi
         HoldReason::Locked => Verdict::Locked,
         HoldReason::SpaceOnly => Verdict::SpaceOnly,
         HoldReason::TakenBack => Verdict::TakenBack,
+        // This host names the launch row's root and nothing else: a root
+        // the desktop refuses, and a connection it knows too little of,
+        // are answers it cannot give, never a yes.
+        HoldReason::BadRoot => return Err("their desktop knows this session under another conversation".to_string()),
+        HoldReason::Unstated => return Err("their desktop was not told this computer's Work screen setting".to_string()),
     })
 }
 
@@ -779,19 +784,12 @@ impl Session {
         root.park_session(Some((session, parked))).map(|_| ()).map_err(|err| err.to_string())
     }
 
-    /// #EXP-2818, the VM check of `screen_run_holds` ([`crate::vm_run`]):
-    /// the answer on a root connection (what the app asks).
+    /// #EXP-2818, the VM check: what the screen-memory read check
+    /// (`screen_run_holds`) answers on `space_run`'s space grant (`Some`) or
+    /// on an anonymous connection (`None`): the refusal's code, or what went
+    /// through.
     #[cfg(test)]
-    pub(crate) fn vm_holds(&self, run: &str, question: &str) -> Result<ede_protocol::prompt::screen_run::Answer, String> {
-        let mut root = self.connect_token(self.root_token()?)?;
-        root.screen_run_holds(SessionId::new(run).map_err(|err| err.to_string())?, RunId::new(question).map_err(|err| err.to_string())?).map_err(|err| err.to_string())
-    }
-
-    /// #EXP-2818, the VM check: what `screen_run_holds` answers on `space_run`'s
-    /// space grant (`Some`) or on an anonymous connection (`None`): the
-    /// refusal's code, or what went through.
-    #[cfg(test)]
-    pub(crate) fn vm_holds_refused(&self, space_run: Option<&str>, run: &str, question: &str) -> String {
+    pub(crate) fn vm_holds_refused(&self, space_run: Option<&str>, run: &str, root: &str) -> String {
         let client = match space_run {
             Some(space_run) => self.connect_space(space_run, SPACE_TIMING),
             None => Client::anonymous_at(&self.socket).map_err(|err| self.said(err)),
@@ -800,11 +798,11 @@ impl Session {
             Ok(client) => client,
             Err(err) => return format!("no connection: {err}"),
         };
-        let (Ok(session), Ok(turn)) = (SessionId::new(run), RunId::new(question)) else { return "bad ids".to_string() };
-        match client.screen_run_holds(session, turn) {
+        let (Ok(session), Ok(root)) = (SessionId::new(run), SessionId::new(root)) else { return "bad ids".to_string() };
+        match client.screen_run_holds(&session, &root, ede_protocol::Permission::ScreenMemoryRead) {
             Err(ede_protocol::Error::Failed(failure)) => format!("{:?}", failure.code),
             Err(err) => format!("error: {err}"),
-            Ok(answer) => format!("went through: {answer:?}"),
+            Ok(holds) => format!("went through: {holds:?}"),
         }
     }
 

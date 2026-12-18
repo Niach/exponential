@@ -1,0 +1,21 @@
+{
+  "$comment": "EDE-327 (asked once per app, for its lifetime): the copy of the screen permissions as Settings' rows, the wizard and the compositor's own notification show them. One source: #EDE-359 (Settings), the wizard and the compositor render what this file says and add no copy of their own. `permissions`: the three named permissions, `code` = the store's and the Rust enum's, `wire` = the IPC's (`permissions`, `permission_ask`, `permission_withdraw`, event `permissions_changed`). `states`: a row's status line per state of the wire. `refused` is no state an app is in for good: the compositor refused a program that claims to be Exponential (its name, or the CLI's daemon unit) and is not recognised as Exponential's signed app or daemon. Its row carries the path as detail, offers no button (no Allow, never a prompt) and is gone at the next login. Each refusal also shows `notification` once per program per login (`{name}` = the program's name, else its path; `{reason}` = the reason's sentence). `refusals`: ONE plain sentence per reason class. `not_signed`: no signed Exponential release names the program, or its signature does not verify. `not_daemon_service`: the CLI's binary runs, but not as the user manager's exponential-daemon.service (started by hand, by another program, or tampered with after start). `release_list_missing`: signed release lists are kept, but none names the binary that runs (its own release's list is gone). `needs_update`: the CLI is older than the oldest release this eDE trusts (`signed::CLI_FLOOR`, the first release that keeps its signed list), or no release list is kept at all (CLIs before the floor keep none). A class missing here fails the compositor's tests.",
+  "permissions": [
+    { "code": "computer_use", "wire": "computerUse", "title": "Use your computer" },
+    { "code": "screen_memory", "wire": "screenMemoryRead", "title": "Read your screen history" },
+    { "code": "voice_screen", "wire": "voiceScreenRead", "title": "See your screen in voice" }
+  ],
+  "states": [
+    { "code": "granted", "line": "Allowed" },
+    { "code": "withdrawn", "line": "Withdrawn" },
+    { "code": "denied", "line": "Not allowed" },
+    { "code": "unasked", "line": "Not asked yet" }
+  ],
+  "refusals": [
+    { "code": "not_signed", "sentence": "Refused: not signed by Exponential" },
+    { "code": "not_daemon_service", "sentence": "Refused: not started by the Exponential service" },
+    { "code": "release_list_missing", "sentence": "Refused: release list not found. Update Exponential." },
+    { "code": "needs_update", "sentence": "Refused: Exponential needs an update" }
+  ],
+  "notification": { "title": "Screen access refused", "body": "{name} — {reason}" }
+}

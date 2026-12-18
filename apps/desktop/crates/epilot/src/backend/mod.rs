@@ -765,19 +765,13 @@ pub(crate) fn vm_park(run: &str, parked: bool) -> Result<(), String> {
     session.vm_park(run, parked)
 }
 
-/// #EXP-2818, the VM check ([`crate::vm_run`]): `screen_run_holds` on a
-/// root connection.
+/// #EXP-2818, the VM check ([`crate::vm_run`]): the screen-memory read
+/// check (`screen_run_holds`) from `space_run`'s space grant (`Some`) or an
+/// anonymous connection (`None`): the refusal's code, or what went through.
 #[cfg(all(test, target_os = "linux"))]
-pub(crate) fn vm_holds(run: &str, question: &str) -> Result<ede_protocol::prompt::screen_run::Answer, String> {
-    ede::session().ok_or("no eDE session")??.vm_holds(run, question)
-}
-
-/// #EXP-2818, the VM check: `screen_run_holds` from `space_run`'s space
-/// grant (`Some`) or an anonymous connection (`None`).
-#[cfg(all(test, target_os = "linux"))]
-pub(crate) fn vm_holds_refused(space_run: Option<&str>, run: &str, question: &str) -> String {
+pub(crate) fn vm_holds_refused(space_run: Option<&str>, session: &str, root: &str) -> String {
     match ede::session() {
-        Some(Ok(session)) => session.vm_holds_refused(space_run, run, question),
+        Some(Ok(desktop)) => desktop.vm_holds_refused(space_run, session, root),
         Some(Err(err)) => err,
         None => "no eDE session".to_string(),
     }

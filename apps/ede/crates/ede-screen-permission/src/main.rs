@@ -1,0 +1,19 @@
+//! `exponential-screen-permission withdraw|restore`, run by pkexec only
+//! (#EDE-327; see the library).
+
+fn main() {
+    // Safety: no preconditions.
+    unsafe { libc::umask(0o022) };
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    // Safety: no preconditions.
+    let ids = unsafe { (libc::getuid(), libc::geteuid()) };
+    let pkexec_uid = std::env::var_os("PKEXEC_UID");
+    let dir = std::path::Path::new(ede_screen_permission::DIR);
+    match ede_screen_permission::run(&args, ids, pkexec_uid.as_deref(), dir, 0, ede_screen_permission::user_exists) {
+        Ok((uid, verb)) => eprintln!("exponential-screen-permission: {verb:?} for user {uid}"),
+        Err(e) => {
+            eprintln!("exponential-screen-permission: {e}");
+            std::process::exit(1);
+        }
+    }
+}

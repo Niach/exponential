@@ -35,10 +35,12 @@ pub use backend_exponential::members;
 pub mod pickup_steps;
 pub mod prefs;
 pub mod registry;
+pub mod release_manifest;
 pub mod self_update;
 pub mod session_env;
 pub mod session_host;
 pub mod space;
+pub mod unit_restart;
 pub use backend_exponential::voice_host;
 
 /// The CLI's own version: release CI injects the `cli-v*` tag version via

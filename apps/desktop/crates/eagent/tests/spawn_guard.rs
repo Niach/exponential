@@ -30,6 +30,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ("ecode/src/compose.rs", 1, "ecode::spawn_policy"),
     ("ecode/src/git.rs", 2, "ecode::spawn_policy"),
     ("ecode/src/runner.rs", 3, "ecode::spawn_policy (bash probe; steps at their spawn)"),
+    ("ede-protocol/src/screen.rs", 1, "eDE, Linux only (pkexec)"),
     ("ede-shell/src/bin/ede-sealed/polkit.rs", 1, "eDE, Linux only"),
     ("ede-shell/src/connect.rs", 3, "eDE, Linux only"),
     ("ede-shell/src/engine/shell_edit.rs", 1, "eDE, Linux only"),

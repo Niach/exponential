@@ -506,6 +506,13 @@ pub(crate) mod tests {
         voice_ended(Some("voices-a"));
     }
 
+    /// The capturer's id is the protocol's (this crate links it on Linux only).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_capturers_id_is_the_protocols() {
+        assert_eq!(CAPTURER, ede_protocol::CAPTURER);
+    }
+
     #[test]
     fn every_refusal_says_nothing_was_done() {
         for answer in [Answer::Declined, Answer::Busy, Answer::Locked, Answer::Timeout, Answer::Unavailable("update eDE".into()), Answer::Later(9), Answer::DisplayChanged] {
