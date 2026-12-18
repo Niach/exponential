@@ -34,7 +34,7 @@ struct Harness<'a> {
 /// root), with `messages` synced; the server is a closed port, so every
 /// call fails at once and never leaves the machine.
 fn harness(row: serde_json::Value, messages: serde_json::Value, cx: &mut gpui::TestAppContext) -> Harness<'_> {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_home::tempdir().unwrap();
     std::fs::write(
         dir.path().join("accounts.json"),
         json!({"accounts": [{"id": "acc", "instanceUrl": "http://127.0.0.1:9", "userId": "u1", "email": "me@example.test", "name": "Me"}]}).to_string(),

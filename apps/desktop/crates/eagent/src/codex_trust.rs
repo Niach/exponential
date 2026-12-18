@@ -31,11 +31,24 @@
 
 use std::path::{Path, PathBuf};
 
+static AMBIENT_PIN: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// #EXP-2882: pin the ambient Codex home for this whole process (a test
+/// binary's throwaway dir), so nothing in it reads or writes the machine's
+/// real `~/.codex`. Tests only; the first pin wins.
+pub fn pin_ambient_home(home: PathBuf) {
+    let _ = AMBIENT_PIN.set(home);
+}
+
 /// An explicit home (EXP-792: a profile's `CODEX_HOME`), else
-/// `$CODEX_HOME|~/.codex` (mirrors `codex_sessions::codex_sessions_root`).
+/// `$CODEX_HOME|~/.codex` (mirrors `codex_sessions::codex_sessions_root`),
+/// unless a test pinned it ([`pin_ambient_home`]).
 pub fn codex_home(home: Option<&Path>) -> Option<PathBuf> {
     if let Some(home) = home {
         return Some(home.to_path_buf());
+    }
+    if let Some(pinned) = AMBIENT_PIN.get() {
+        return Some(pinned.clone());
     }
     match std::env::var_os("CODEX_HOME") {
         Some(dir) if !dir.is_empty() => Some(PathBuf::from(dir)),

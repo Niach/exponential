@@ -84,7 +84,7 @@ fn harness(cx: &mut gpui::TestAppContext) -> Harness<'_> {
 
 /// [`harness`] with the bulk bar or the Phone frame pinned to the card.
 fn harness_with(cx: &mut gpui::TestAppContext, bulk: bool, phone_pane: Option<f32>) -> Harness<'_> {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_home::tempdir().unwrap();
     std::fs::write(
         dir.path().join("accounts.json"),
         json!({"accounts": [{"id": "acc", "instanceUrl": "https://example.test", "userId": "u1", "email": "me@example.test", "name": "Me"}]}).to_string(),

@@ -33,6 +33,7 @@ import {
   resolveRepoInstallationTokenInfo,
 } from "@/lib/integrations/github-app"
 import { forgeFor, type ForgeRepo } from "@/lib/ecode/forge"
+import { assertWebForProtected, setDefaultBranchProtection } from "@/lib/ecode/protected-branch"
 import { branchName, ecodeRepoName, formerNamesOf } from "@/lib/ecode/repo-names"
 
 /** The open-PR list's row (desktop 0.14.65 reads exactly this shape). */
@@ -892,6 +893,7 @@ export const repositoriesRouter = router({
       const repo = await loadRepository(input.repositoryId)
       if (repo.provider === `ecode`) {
         // #EXP-1616: owners only; the bucket objects go with it.
+        await assertWebForProtected(ctx, repo.id)
         const { removeEcodeRepository } = await import(`@/lib/ecode/repos`)
         await removeEcodeRepository(ctx.session.user.id, repo.id)
         return { ok: true as const }
@@ -942,6 +944,7 @@ export const repositoriesRouter = router({
       const repo = await loadRepository(input.repositoryId)
       if (repo.provider === `ecode`) {
         // #EXP-1616: no forge default to follow: the branch IS the default.
+        await assertWebForProtected(ctx, repo.id)
         const { setEcodeDefaultBranch } = await import(`@/lib/ecode/repos`)
         const updated = await setEcodeDefaultBranch(ctx.session.user.id, repo.id, input.branch ?? `main`)
         return {
@@ -1074,6 +1077,7 @@ export const repositoriesRouter = router({
   rename: authedProcedure
     .input(z.object({ repositoryId: z.string().uuid(), name: ecodeRepoName }))
     .mutation(async ({ ctx, input }) => {
+      await assertWebForProtected(ctx, input.repositoryId)
       const { renameEcodeRepository } = await import(`@/lib/ecode/repos`)
       return { repository: clientRepository(await renameEcodeRepository(ctx.session.user.id, input)) }
     }),
@@ -1128,6 +1132,15 @@ export const repositoriesRouter = router({
       return ecodeRepositorySettings(ctx.session.user.id, input.repositoryId)
     }),
 
+  // #EXP-2860: owner, web app only: the default branch changes only through
+  // a pull request (protected-branch.ts).
+  setDefaultBranchProtection: authedProcedure
+    .input(z.object({ repositoryId: z.string().uuid(), protected: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      await setDefaultBranchProtection(ctx, input)
+      return { protected: input.protected }
+    }),
+
   // #EXP-1616: the repo page's Branches tab (member-readable).
   branches: authedProcedure
     .input(z.object({ repositoryId: z.string().uuid() }))
@@ -1144,6 +1157,7 @@ export const repositoriesRouter = router({
   setSync: standingProcedure
     .input(syncInput.extend({ repositoryId: z.string().uuid(), mode: z.enum([`none`, `mirror`, `import`]) }))
     .mutation(async ({ ctx, input }) => {
+      await assertWebForProtected(ctx, input.repositoryId)
       const { setRepositorySync } = await import(`@/lib/ecode/sync`)
       return setRepositorySync(ctx.session.user.id, input)
     }),
@@ -1152,6 +1166,7 @@ export const repositoriesRouter = router({
   import: standingProcedure
     .input(z.object({ repositoryId: z.string().uuid(), url: z.string().min(1).max(400), token: z.string().max(4096).nullish() }))
     .mutation(async ({ ctx, input }) => {
+      await assertWebForProtected(ctx, input.repositoryId)
       const { setRepositorySync } = await import(`@/lib/ecode/sync`)
       return setRepositorySync(ctx.session.user.id, { ...input, mode: `import` })
     }),
@@ -1161,6 +1176,7 @@ export const repositoriesRouter = router({
   setMirror: standingProcedure
     .input(z.object({ repositoryId: z.string().uuid(), mirrorUrl: z.string().max(400).nullable(), enabled: z.boolean() }))
     .mutation(async ({ ctx, input }) => {
+      await assertWebForProtected(ctx, input.repositoryId)
       const { setEcodeMirror } = await import(`@/lib/ecode/repos`)
       return setEcodeMirror(ctx.session.user.id, input)
     }),
@@ -1172,6 +1188,7 @@ export const repositoriesRouter = router({
     // false and get the refusal naming the refs.
     .input(z.object({ repositoryId: z.string().uuid(), backupId: z.string().uuid(), force: z.boolean().optional() }))
     .mutation(async ({ ctx, input }) => {
+      await assertWebForProtected(ctx, input.repositoryId)
       const { restoreEcodeBackup } = await import(`@/lib/ecode/repos`)
       return restoreEcodeBackup(ctx.session.user.id, { ...input, force: input.force ?? true })
     }),

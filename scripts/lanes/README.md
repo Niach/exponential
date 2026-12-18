@@ -131,9 +131,33 @@ benches, captures or perf runs:
   worktree linked last.
 
 So a bench binary may not be your code. A Board detail bench once reported an
-impossible 0 px this way. Run those commands (and only those: `cargo check`
-and plain tests stay on the shared target) with `--own-target`: it sets
-`CARGO_TARGET_DIR` to a target of this checkout's own for the command alone.
+impossible 0 px this way. The same goes for tests: on 2026-12-17 two lane
+jobs built against other checkouts' `uicore-model` and `ede-protocol`, and
+only a failed build showed it; a run that still compiles passes against the
+wrong code (#EXP-2883).
+
+**The shared-target guard** (`target-guard.sh`, #EXP-2883): every lane job
+but light and `--own-target` that has a `CARGO_TARGET_DIR` takes
+`<target>.lane-guard.lock` (flock, for the whole job; a lane job inside a
+guarded one runs under its parent's) and reads the marker
+`<target>.lane-worktree`. When another worktree's lane job built there last,
+there is no marker, or anything wrote a fingerprint since (a build outside
+the lanes), it touches this checkout's tracked files first, so cargo rebuilds
+the workspace crates from THIS checkout (registry crates stay built; the
+first run after another worktree's costs that rebuild). `LANE_TARGET_GUARD=0`
+turns it off. `target-guard.test.sh` builds one crate in two worktrees on one
+target and fails when the second one gets the first one's build.
+
+**Builds outside the lanes** inherit the same `CARGO_TARGET_DIR` and have no
+guard: a session's own `cargo check`/`cargo test` on the shared target can
+build against another worktree's crates. A result you report runs in a lane
+(guarded), with `--own-target`, or right after
+`git ls-files -z | xargs -0 touch -c -h --` in the same command.
+
+Benches, captures and perf runs still use `--own-target`: the final
+binaries are overwritten by whichever worktree linked last, and the guard
+covers only lane jobs. `--own-target` sets `CARGO_TARGET_DIR` to a target of
+this checkout's own for the command alone.
 
 ```sh
 scripts/lanes/lane.sh heavy my-session --own-target -- cargo test -p ui settings_bench

@@ -575,13 +575,13 @@ impl Hub {
                 Ok(Local::Settings(s)) if self.arcs.get(&arc).is_none_or(|c| c.via == from) => {
                     self.on_settings(arc, &s)
                 }
-                Ok(Local::DisplayRefresh { input, screen })
+                Ok(Local::DisplayRefresh { input, screen, icons })
                     if self
                         .arcs
                         .get(&arc)
                         .is_some_and(|c| c.via == from && c.session.is_sealed()) =>
                 {
-                    self.on_refresh(arc, input, screen)
+                    self.on_refresh(arc, input, screen, icons)
                 }
                 _ => {}
             }
@@ -632,8 +632,8 @@ impl Hub {
     /// LOCAL `display.refresh`: a keyframe, or `display.clear` when there is
     /// nothing to paint, so a surface the ARC kept from before goes away
     /// (amendments 15).
-    fn on_refresh(&mut self, arc: [u8; 32], input: Option<u32>, screen: Option<Screen>) {
-        let key = self.display.refresh(arc, input, screen);
+    fn on_refresh(&mut self, arc: [u8; 32], input: Option<u32>, screen: Option<Screen>, icons: Option<u16>) {
+        let key = self.display.refresh(arc, input, screen, icons);
         if key.is_empty() {
             self.send_clear(arc);
         } else {

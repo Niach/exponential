@@ -246,7 +246,7 @@ mod tests {
     /// one it does not (no journal) from the chat store.
     #[test]
     fn a_local_run_reads_its_journal() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_home::tempdir().unwrap();
         let path = steer::history::journal_path(dir.path(), "s1").unwrap();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let lines = [json!({"kind": "tool", "name": "Bash", "id": "t1", "toolKind": "execute", "detail": "foot"}), json!({"kind": "tool_update", "id": "t1", "status": "completed"}), json!({"kind": "tool", "name": "Bash", "id": "t2", "toolKind": "execute", "detail": "cargo check"})];
