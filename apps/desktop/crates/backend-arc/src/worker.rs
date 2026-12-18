@@ -147,6 +147,7 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
         let (speech_exe, language) = (cfg.speech_exe.clone(), cfg.language.clone());
         let (machine_dir, busy) = (cfg.machine_dir.clone(), busy.clone());
         let (answers_dir, paired_agent, speaks) = (cfg.machine_dir.clone(), cfg.agent, cfg.speech_exe.is_some());
+        let machine_dir_apps = cfg.machine_dir.clone();
         std::thread::Builder::new()
             .name("arc-hub".into())
             .spawn(move || {
@@ -183,6 +184,10 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
                 let answers = crate::answers::watch(store.clone(), answers_dir, paired_agent, speaks, move |to, event| {
                     let _ = tx.send(Input::AgentInfo { to, event });
                 });
+                let tx = hub_tx.clone();
+                let apps = crate::apps::watch(machine_dir_apps, move |told| {
+                    let _ = tx.send(Input::Apps(told));
+                });
                 let mut hub = Hub::new(
                     me,
                     Arc::new(RegistryTrust(registry)),
@@ -195,7 +200,8 @@ pub fn run(cfg: WorkerConfig, stop: &dyn Fn() -> bool, renew: &dyn Fn() -> bool)
                     store: voices,
                     default_lang: setting,
                 })
-                .with_answers(answers);
+                .with_answers(answers)
+                .with_apps(apps);
                 let mut last_tick = Instant::now();
                 while !stopping.load(Ordering::SeqCst) {
                     let input = match hub_rx.recv_timeout(TICK) {
