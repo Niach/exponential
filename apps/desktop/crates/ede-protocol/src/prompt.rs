@@ -23,10 +23,11 @@
 //! a reason of its own, not the person's, says so ([`ended`]): [`ask`]
 //! returns it as an error, never as an answer.
 
-use std::{
-    io::{Read, Write},
-    os::{fd::OwnedFd, unix::net::UnixStream},
-};
+use std::io::{Read, Write};
+// The asker's socket pair is a Unix one; the desktop builds this crate
+// for Windows too (its frames and words only).
+#[cfg(unix)]
+use std::os::{fd::OwnedFd, unix::net::UnixStream};
 
 use serde::{Deserialize, Serialize};
 
@@ -269,6 +270,7 @@ pub fn ended_why(frame: &[u8]) -> Option<String> {
 /// for the prompt's one answer frame; `Ok(None)` = the prompt ended with
 /// none (it could not show, or was closed); `ConnectionAborted` with the
 /// reason = the compositor ended it ([`ended`]), not the person.
+#[cfg(unix)]
 pub fn ask(fd: OwnedFd, request: &[u8]) -> std::io::Result<Option<Vec<u8>>> {
     let mut socket = UnixStream::from(fd);
     write_frame(&mut socket, request)?;
@@ -282,6 +284,7 @@ pub fn ask(fd: OwnedFd, request: &[u8]) -> std::io::Result<Option<Vec<u8>>> {
 /// [`ask`] for a [`Consent`]: whether the person allowed it. No answer
 /// (the prompt could not show, or ended) is a no; an end by the compositor
 /// is [`ask`]'s error, and no yes either.
+#[cfg(unix)]
 pub fn ask_consent(fd: OwnedFd, consent: &Consent) -> std::io::Result<bool> {
     let request = serde_json::to_vec(consent).map_err(std::io::Error::other)?;
     Ok(ask(fd, &request)?.is_some_and(|answer| answer == b"allow"))
@@ -331,6 +334,7 @@ mod arm_chord_tests {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn a_consent_round_trips_and_only_allow_allows() {
         let consent = Consent::new("Change your desktop?", "The Assistant wants to write “panel”.");
