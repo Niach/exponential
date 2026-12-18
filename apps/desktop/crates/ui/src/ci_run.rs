@@ -120,6 +120,62 @@ pub(crate) fn set_data(view: &Entity<SurfaceView>, path: &str, value: Value, cx:
     });
 }
 
+/// #EDE-359: a section's document, drawn by its own view or (headless)
+/// embedded in a page's one document ([`crate::device_settings`]): the
+/// tree and data as last shown, and where its actions go.
+pub(crate) struct Part {
+    view: Option<Entity<SurfaceView>>,
+    tree: Value,
+    data: serde_json::Map<String, Value>,
+    on_action: Rc<dyn Fn(ActionEvent, &mut App)>,
+}
+
+impl Part {
+    /// Drawn by its own view ([`mount`]).
+    pub(crate) fn mounted(surface_id: &str, on_action: Rc<dyn Fn(ActionEvent, &mut App)>, window: &mut Window, cx: &mut App) -> Self {
+        let view = mount(surface_id, on_action.clone(), window, cx);
+        Self { view: Some(view), tree: Value::Null, data: Default::default(), on_action }
+    }
+
+    /// Kept for a page's document.
+    pub(crate) fn headless(on_action: Rc<dyn Fn(ActionEvent, &mut App)>) -> Self {
+        Self { view: None, tree: Value::Null, data: Default::default(), on_action }
+    }
+
+    pub(crate) fn show(&mut self, tree: Value, cx: &mut App) {
+        match &self.view {
+            Some(view) => show(view, &mut self.tree, tree, cx),
+            None => self.tree = tree,
+        }
+    }
+
+    /// `path` = `/<key>`.
+    pub(crate) fn set_data(&mut self, path: &str, value: Value, cx: &mut App) {
+        self.data.insert(path.trim_start_matches('/').to_string(), value.clone());
+        if let Some(view) = &self.view {
+            set_data(view, path, value, cx);
+        }
+    }
+
+    pub(crate) fn view(&self) -> Option<Entity<SurfaceView>> {
+        self.view.clone()
+    }
+
+    pub(crate) fn tree(&self) -> &Value {
+        &self.tree
+    }
+
+    pub(crate) fn data(&self) -> &serde_json::Map<String, Value> {
+        &self.data
+    }
+
+    /// Where its document's actions go (a page routes them here; cloned
+    /// so the section is free to update itself).
+    pub(crate) fn actor(&self) -> Rc<dyn Fn(ActionEvent, &mut App)> {
+        self.on_action.clone()
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The run page
 // ---------------------------------------------------------------------------
@@ -1170,19 +1226,43 @@ pub(crate) struct RunnerSection {
     /// The settings as last written here, until the row echoes them.
     pending: Option<RunnerSettings>,
     refused: bool,
-    view: Entity<SurfaceView>,
-    last: Value,
+    part: Part,
     last_data: Value,
 }
 
 impl RunnerSection {
     pub(crate) fn new(surface_id: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let part = Part::mounted(surface_id, Self::actions(cx), window, cx);
+        Self { input: None, pending: None, refused: false, part, last_data: Value::Null }
+    }
+
+    /// #EDE-359: kept for a page's document (no view of its own).
+    pub(crate) fn headless(cx: &mut Context<Self>) -> Self {
+        let part = Part::headless(Self::actions(cx));
+        Self { input: None, pending: None, refused: false, part, last_data: Value::Null }
+    }
+
+    fn actions(cx: &mut Context<Self>) -> Rc<dyn Fn(ActionEvent, &mut App)> {
         let weak = cx.entity().downgrade();
-        let on_action: Rc<dyn Fn(ActionEvent, &mut App)> = Rc::new(move |event, cx| {
+        Rc::new(move |event, cx| {
             let _ = weak.update(cx, |this, cx| this.on_action(event, cx));
-        });
-        let view = mount(surface_id, on_action, window, cx);
-        Self { input: None, pending: None, refused: false, view, last: Value::Null, last_data: Value::Null }
+        })
+    }
+
+    pub(crate) fn part(&self) -> &Part {
+        &self.part
+    }
+
+    /// The document as the input reads now.
+    pub(crate) fn sync(&mut self, cx: &mut Context<Self>) {
+        if let Some(runner) = self.model() {
+            let data = json!(runner.settings.labels);
+            self.part.show(runner_tree(&runner), cx);
+            if data != self.last_data {
+                self.last_data = data.clone();
+                self.part.set_data(LABELS_PATH, data, cx);
+            }
+        }
     }
 
     /// The device to show (every render of the host).
@@ -1216,7 +1296,7 @@ impl RunnerSection {
             self.refused = refused;
             // The stored list goes back into the field: a refused entry leaves it.
             let labels = next.as_ref().map(|next| next.labels.clone()).unwrap_or(current.labels);
-            set_data(&self.view, LABELS_PATH, json!(labels), cx);
+            self.part.set_data(LABELS_PATH, json!(labels), cx);
         }
         let Some(next) = next else {
             cx.notify();
@@ -1259,15 +1339,8 @@ impl RunnerSection {
 impl Render for RunnerSection {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "RunnerSection").entered();
-        if let Some(runner) = self.model() {
-            let data = json!(runner.settings.labels);
-            show(&self.view, &mut self.last, runner_tree(&runner), cx);
-            if data != self.last_data {
-                self.last_data = data.clone();
-                set_data(&self.view, LABELS_PATH, data, cx);
-            }
-        }
-        div().w_full().min_w_0().child(self.view.clone())
+        self.sync(cx);
+        div().w_full().min_w_0().children(self.part.view())
     }
 }
 

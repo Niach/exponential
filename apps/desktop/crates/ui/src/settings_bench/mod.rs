@@ -40,7 +40,8 @@ const PANE: (f32, f32) = (760., 1240.);
 /// the Settings dialog's pane at a small and a big window).
 fn pane_size() -> (f32, f32) {
     let width = std::env::var("EXP_SETTINGS_PANE_WIDTH").ok().and_then(|w| w.parse().ok()).unwrap_or(PANE.0);
-    (width, PANE.1)
+    let height = std::env::var("EXP_SETTINGS_PANE_HEIGHT").ok().and_then(|h| h.parse().ok()).unwrap_or(PANE.1);
+    (width, height)
 }
 
 struct Frame {
@@ -194,6 +195,7 @@ mod board_detail;
 mod box_fields;
 mod change_email;
 mod cloud_device;
+mod device;
 mod device_sandbox;
 mod dialog_frame;
 mod field_variants;

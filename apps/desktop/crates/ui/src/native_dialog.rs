@@ -997,6 +997,25 @@ impl AlertSpec {
     }
 }
 
+/// #EDE-359: ask `spec`'s question over `window`, or (a headless page,
+/// eDE's Settings) as the page's own confirm ([`crate::ede_docs::confirm`]);
+/// `ok` runs on its OK either way (the spec's own `on_ok` is replaced).
+pub(crate) fn confirm(window: Option<&mut Window>, cx: &mut App, spec: AlertSpec, ok: impl Fn(&mut App) + 'static) {
+    match window {
+        Some(window) => open_alert(window, cx, spec.on_ok(move |_, cx| {
+            ok(cx);
+            true
+        })),
+        None => {
+            let title = spec.question.clone().unwrap_or_else(|| spec.title.clone());
+            let danger = spec.ok_variant == ButtonVariant::Danger;
+            if !crate::ede_docs::confirm(&title, &spec.description, &spec.ok_text, danger, Box::new(move |cx| ok(cx)), cx) {
+                log::warn!("[ui] a headless page's confirm found no page to ask on");
+            }
+        }
+    }
+}
+
 /// Open a confirm dialog over `window`. Unlike a content dialog it may
 /// STACK over an open one (a confirm raised from inside Device settings).
 pub(crate) fn open_alert(window: &mut Window, cx: &mut App, spec: AlertSpec) {

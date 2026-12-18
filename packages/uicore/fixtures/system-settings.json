@@ -366,9 +366,18 @@
       "name": "This Device",
       "category": "exponential",
       "icon": "laptop",
-      "keywords": "device, this device, tools, coding, cli, worktrees, sessions, repositories",
-      "kind": "page",
-      "page": "device:"
+      "keywords": "device, this device, ci runner, runner, sharing, sandbox, update, coding, cli, worktrees, sessions, repositories",
+      "kind": "holder",
+      "tabs": [
+        {
+          "value": "this-device",
+          "label": "General"
+        },
+        {
+          "value": "ci-runner",
+          "label": "CI runner"
+        }
+      ]
     },
     {
       "id": "agents",
@@ -857,7 +866,7 @@
               "id": "this-device",
               "name": "This Device",
               "icon": "laptop",
-              "kind": "page",
+              "kind": "holder",
               "later": false,
               "installed": true,
               "match": ""
@@ -1614,7 +1623,7 @@
               "id": "this-device",
               "name": "This Device",
               "icon": "laptop",
-              "kind": "page",
+              "kind": "holder",
               "later": false,
               "installed": true,
               "match": ""
@@ -3015,7 +3024,7 @@
       }
     },
     {
-      "name": "an Exponential page with the holder signed in opens the holder's own window (a settings link)",
+      "name": "An Exponential page with the holder signed in opens the holder's own window (Computer Use)",
       "state": {
         "module": "",
         "query": "",
@@ -3024,7 +3033,7 @@
       },
       "event": {
         "kind": "open",
-        "id": "this-device"
+        "id": "computer-use"
       },
       "installed": [
         "printers",
@@ -3047,7 +3056,7 @@
           "category": ""
         },
         "launch": null,
-        "page": "device:",
+        "page": "device-settings:",
         "title": "System Settings"
       }
     },
@@ -3089,7 +3098,7 @@
       }
     },
     {
-      "name": "This Device opens the holder's device page by its window key",
+      "name": "#EDE-359: This Device opens in the window on its General tab (the app's device page, never its window)",
       "state": {
         "module": "",
         "query": "",
@@ -3115,14 +3124,14 @@
       ],
       "expected": {
         "state": {
-          "module": "",
+          "module": "this-device",
           "query": "",
-          "tab": "",
+          "tab": "this-device",
           "category": ""
         },
         "launch": null,
-        "page": "device:",
-        "title": "System Settings"
+        "page": null,
+        "title": "This Device"
       }
     },
     {
@@ -3324,7 +3333,7 @@
       }
     },
     {
-      "name": "Enter on an Exponential page opens the holder's window",
+      "name": "Enter on This Device opens it in the window",
       "state": {
         "module": "",
         "query": "this device",
@@ -3349,14 +3358,14 @@
       ],
       "expected": {
         "state": {
-          "module": "",
+          "module": "this-device",
           "query": "this device",
-          "tab": "",
+          "tab": "this-device",
           "category": ""
         },
         "launch": null,
-        "page": "device:",
-        "title": "System Settings"
+        "page": null,
+        "title": "This Device"
       }
     },
     {

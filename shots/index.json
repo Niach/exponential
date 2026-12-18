@@ -2622,6 +2622,15 @@
         "sha256": "54eadd2d4f330ece975d11c9320231096570592e9e7c055caffb3af1b41e17c8"
       }
     },
+    "ede-settings-this-device": {
+      "ede": {
+        "file": "shots/ede-settings-this-device/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 19366,
+        "sha256": "598551c906aaaee71e630aa22fff1ef90814a65a6267146f799030dbab9c03fc"
+      }
+    },
     "ede-settings-voice": {
       "ede": {
         "file": "shots/ede-settings-voice/ede.webp",

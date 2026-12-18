@@ -8,8 +8,9 @@
 //! team's agents, Events), `agent:<id>` (an agent's page: identity, Runs on,
 //! model, voice, instructions, Delete; its confirms are the shell's; no
 //! trigger list, whose editors are the app's dialogs), `coding-clis` (the
-//! Coding CLIs: path, model, effort per CLI). A row's press opens another
-//! page (`go`).
+//! Coding CLIs: path, model, effort per CLI), `this-device` / `ci-runner`
+//! (This Device's General and CI runner: the IDE's device page). A row's
+//! press opens another page (`go`).
 //!
 //! The team: the team pages (`agents`) are the eDE Settings team's
 //! ([`settings_nav`]): the document carries `teams` (`[{label, value}]`, the
@@ -101,6 +102,13 @@ pub(crate) fn open(page: &str, go: crate::ede_docs::Go, changed: Changed, cx: &m
             let pane = cx.new(super::agents::AgentsPane::build);
             Some(Box::new(clis_page(&pane, changed, cx)))
         }
+        "this-device" | "ci-runner" => {
+            let row_id = crate::device_page::this_device_row_id(cx)?;
+            let part = if page == "ci-runner" { crate::device_settings::DevicePart::Runner } else { crate::device_settings::DevicePart::General };
+            let back: Rc<dyn Fn(&mut App)> = Rc::new(move |cx| go(GoTo::Back, cx));
+            let view = cx.new(|cx| crate::device_settings::DeviceSettingsView::headless(row_id, part, back, cx));
+            Some(Box::new(DevicePage::new(view, changed, cx)))
+        }
         _ => {
             let agent_id = page.strip_prefix("agent:").filter(|id| !id.is_empty())?.to_string();
             crate::session_data::agent_def(&agent_id, cx)?;
@@ -183,15 +191,51 @@ pub(crate) fn agent_page(pane: &Entity<super::agent_detail::AgentDetailPane>, ch
     }, changed, cx)
 }
 
+/// #EDE-359: This Device's General and CI runner tabs over the IDE's own
+/// device page, headless ([`crate::device_settings`]).
+struct DevicePage {
+    view: Entity<crate::device_settings::DeviceSettingsView>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl DevicePage {
+    fn new(view: Entity<crate::device_settings::DeviceSettingsView>, changed: Changed, cx: &mut App) -> Self {
+        // The page notifies itself on every change (a row delta, a write
+        // landing, the lanes' tick): build the document again.
+        let subscription = cx.observe(&view, move |view, cx| {
+            view.update(cx, |view, cx| view.sync(cx));
+            changed(cx);
+        });
+        Self { view, _subscriptions: vec![subscription] }
+    }
+}
+
+impl DocPage for DevicePage {
+    fn doc(&self, cx: &mut App) -> Value {
+        self.view.read(cx).document()
+    }
+
+    fn event(&self, event: api::bus::DocEvent, cx: &mut App) -> Result<(), String> {
+        crate::device_settings::headless_event(&self.view, event, cx);
+        Ok(())
+    }
+}
+
 /// gpui's default rem, eDE's Settings window's: its pages' literal sizes
 /// match its rows' (the IDE draws at the theme's 14px).
 const EDE_REM: f32 = 16.;
 
 /// `f` with the documents it builds at [`EDE_REM`].
 pub(crate) fn at_ede_rem<R>(cx: &mut App, f: impl FnOnce(&mut App) -> R) -> R {
+    let outer = cx.try_global::<super::doc::InkRem>().map(|rem| rem.0);
     cx.set_global(super::doc::InkRem(EDE_REM));
     let out = f(cx);
-    cx.remove_global::<super::doc::InkRem>();
+    match outer {
+        Some(rem) => cx.set_global(super::doc::InkRem(rem)),
+        None => {
+            cx.remove_global::<super::doc::InkRem>();
+        }
+    }
     out
 }
 

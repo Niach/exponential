@@ -640,6 +640,12 @@ fn open_external(url: &'static str, cx: &mut App) {
 
 /// A pill on THIS device.
 pub(crate) fn run_local_action(key: &str, action: DoctorAction, _window: &mut Window, cx: &mut App) {
+    run_local_action_in(key, action, cx)
+}
+
+/// [`run_local_action`] with no window of its own (#EDE-359: eDE's This
+/// Device; its Sign in is never offered there).
+pub(crate) fn run_local_action_in(key: &str, action: DoctorAction, cx: &mut App) {
     match action {
         // EXP-1513: a missing Claude Code installs in place with Anthropic's
         // own installer (`agent_update` installs it), never a docs hop.

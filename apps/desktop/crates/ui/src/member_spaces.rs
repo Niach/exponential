@@ -40,17 +40,6 @@ pub(crate) fn opt_in_row(checked: bool, kind: &str, doctor: Option<&DeviceDoctor
     (!able && !checked, detail)
 }
 
-/// The indented `copy.optIn` switch row under a shared team's switch.
-pub(crate) fn opt_in_toggle(id: SharedString, checked: bool, disabled: bool, detail: Option<String>, on_click: impl Fn(&bool, &mut Window, &mut App) + 'static, cx: &App) -> Div {
-    surface::glass_toggle_row(
-        MEMBER_SPACE.copy.opt_in.clone(),
-        detail.filter(|_| disabled).map(SharedString::from),
-        crate::controls::web_switch(id).checked(checked).disabled(disabled).on_click(on_click).into_any_element(),
-        cx,
-    )
-    .pl(px(32.))
-}
-
 /// Turning the opt-in on: the confirm (`copy.optInTitle/Body/Confirm`,
 /// web `memberSpaceOptInPrompt`).
 pub(crate) fn opt_in_alert(on_allow: impl Fn(&mut App) + 'static) -> AlertSpec {
@@ -127,6 +116,10 @@ pub(crate) struct MemberSpacesList {
 
 impl MemberSpacesList {
     pub(crate) fn new(_window: &mut Window, _cx: &mut Context<Self>) -> Self {
+        Self::empty()
+    }
+
+    pub(crate) fn empty() -> Self {
         Self { row_id: None, version: String::new(), members: Vec::new(), removing: None, poll: None }
     }
 
@@ -172,7 +165,17 @@ impl MemberSpacesList {
         }));
     }
 
-    fn remove(&mut self, space_id: String, cx: &mut Context<Self>) {
+    /// #EDE-359: the members a page's document lists, and the one whose
+    /// Remove runs.
+    pub(crate) fn shown(&mut self) -> (Vec<(String, String)>, Option<String>) {
+        #[cfg(test)]
+        if self.members.is_empty() {
+            self.members = SHOT_MEMBERS.with(|members| members.borrow().clone());
+        }
+        (self.members.iter().map(|member| (member.space_id.clone(), member.name.clone())).collect(), self.removing.clone())
+    }
+
+    pub(crate) fn remove(&mut self, space_id: String, cx: &mut Context<Self>) {
         if self.removing.is_some() {
             return;
         }
