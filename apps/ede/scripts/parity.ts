@@ -31,7 +31,7 @@ const IDE = 1.25
 const REGIONS: Region[] = [
   { name: `The frame: black ground, the rounded content panel`, ide: { view: `agent-home`, crop: [0, 0, 1800, 1126] }, ede: { view: `ede-panel`, crop: [0, 0, 1280, 720] } },
   { name: `The icon rail (56 px, eDE's sidebar for good, #EDE-65): the chats`, ide: { view: `agent-home`, crop: [0, 0, 56 * IDE, 1126] }, ede: { view: `ede-panel`, crop: [0, 0, 56, 672] } },
-  { name: `The bottom-left corner: start, chat, new issue`, ide: { view: `agent-home`, crop: [0, 1040, 272 * IDE, 86] }, ede: { view: `ede-panel`, crop: [0, 672, 160, 48] } },
+  { name: `The bottom-left corner: start and the + (#EDE-355)`, ide: { view: `agent-home`, crop: [0, 1040, 272 * IDE, 86] }, ede: { view: `ede-panel`, crop: [0, 672, 160, 48] } },
   { name: `The work tabs band (IDE) vs Mint's taskbar (eDE, by decision)`, ide: { view: `agent-home`, crop: [340, 0, 1460, 55] }, ede: { view: `ede-panel`, crop: [0, 672, 1280, 48] } },
   { name: `Alt-Tab: the IDE has none; eDE's switcher`, ide: { view: `agent-home`, crop: [340, 0, 1460, 1126] }, ede: { view: `ede-switcher`, crop: [255, 278, 770, 206] } },
   { name: `Settings navigation`, ide: { view: `settings-general`, crop: [0, 0, 400, 1126] }, ede: { view: `ede-settings`, crop: [120, 0, 1040, 672] } },

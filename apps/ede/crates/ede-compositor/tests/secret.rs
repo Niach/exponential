@@ -713,6 +713,10 @@ fn the_approval_prompt_takes_only_the_persons_click() {
     picture(&r.h, "secret-change-long");
     let bounds = card(&r.before, &now);
     assert!(bounds.1 > 8 && bounds.3 < 800 - 8, "the card runs off the screen: {bounds:?}");
+    // The person's move counts only once the prompt is armed (700 ms after
+    // it showed): `settled` can return before that, and a move made earlier
+    // is rightly ignored (the race 7eaa685a measured: 1/5 on master).
+    std::thread::sleep(Duration::from_millis(800));
     click(&r.h, inside(bounds), last_button(&now, bounds));
     assert_eq!(wait_lines(&out, 7)[5..], [r#"{"choice":"accept","n":6,"valid":true,"window":""}"#, "done"]);
     wait("the prompt stayed after the last answer", || layers(&r.h) == 0);

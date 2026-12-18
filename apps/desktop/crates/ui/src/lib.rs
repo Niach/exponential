@@ -393,6 +393,8 @@ mod hang_bench;
 #[cfg(test)]
 mod lag_bench;
 #[cfg(test)]
+mod test_home;
+#[cfg(test)]
 mod repo_page_bench;
 #[cfg(test)]
 pub(crate) mod span_clock;

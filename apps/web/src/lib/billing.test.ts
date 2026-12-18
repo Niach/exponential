@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from "vitest"
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { TRPCError } from "@trpc/server"
 
 // #EXP-2251: one free cloud plan (500 MB + an admin's extra GB, 25,000 records, unlimited members
@@ -59,12 +59,12 @@ import {
   getPlanLimits,
   parseCompTier,
   getTeamPlan,
-  getTeamUsage,
+  getTeamUsage as getTeamUsageImpl,
   assertAppRecordCreatable,
   assertCanCreateTeam,
   countTeamMembers,
   getInviteCapacity,
-  assertWithinStorageLimit,
+  assertWithinStorageLimit as assertWithinStorageLimitImpl,
   storageLimitMessage,
   type PlanTier,
 } from "./billing"
@@ -74,11 +74,37 @@ import { teamInvites, users } from "@/db/schema"
 const WS = `11111111-1111-1111-1111-111111111111`
 const USER = `user-1`
 
-beforeEach(() => {
+// #EXP-2886: getTeamUsage reaches the repo sums through a dynamic import of
+// `@/lib/ecode/git-store`, whose graph (protected-branch → auth/access,
+// events, …) takes seconds to transform cold: on a loaded GitHub runner the
+// first getTeamUsage test ran past vitest's 5 s default. Load it once here,
+// with its own budget, so no test pays for it.
+beforeAll(async () => {
+  await import(`@/lib/ecode/git-store`)
+}, 60_000)
+
+// A test that times out does not stop its call: it keeps shifting the shared
+// queue after the next test seeded it (`expected 4 to be 10`). Every call
+// that can outlive its test is tracked, and beforeEach waits for the last
+// test's calls to settle before it resets, so each test starts from its own
+// seed whatever its predecessor did.
+const inFlight: Promise<unknown>[] = []
+function tracked<A extends unknown[], R>(fn: (...args: A) => Promise<R>) {
+  return (...args: A): Promise<R> => {
+    const call = fn(...args)
+    inFlight.push(call)
+    return call
+  }
+}
+const getTeamUsage = tracked(getTeamUsageImpl)
+const assertWithinStorageLimit = tracked(assertWithinStorageLimitImpl)
+
+beforeEach(async () => {
+  await Promise.allSettled(inFlight.splice(0))
   selectResults.length = 0
   whereClauses.length = 0
   cloud.value = true
-})
+}, 30_000)
 
 describe(`getPlanLimits — the limit table (#EXP-2251)`, () => {
   it(`free = 500 MB, 25,000 records, 60 submissions per hour, unlimited members and widgets`, () => {

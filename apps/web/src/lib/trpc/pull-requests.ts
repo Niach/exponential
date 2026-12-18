@@ -2,6 +2,7 @@ import { z } from "zod"
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
 import { db } from "@/db/connection"
+import { isApiKeySession } from "@/lib/auth/api-key-kind"
 import { pullRequests } from "@/db/schema"
 import { router, authedProcedure } from "@/lib/trpc"
 import { assertTeamMember, assertTeamOwner } from "@/lib/team-membership"
@@ -33,13 +34,14 @@ export const pullRequestsRouter = router({
     ),
 
   /** EXP-1709 (merge-train.json `menu`): an owner's Merge now: next, alone,
-   *  untested (a stack member lands its whole stack). */
+   *  untested (a stack member lands its whole stack). #EXP-2860: an API key's
+   *  is a session's where the default branch is protected. */
   mergeNow: authedProcedure.input(z.object({ pullRequestId: uuid })).mutation(async ({ ctx, input }) => {
     const pr = await prTeam(input.pullRequestId)
     await assertTeamOwner(ctx.session.user.id, pr.teamId)
     const { mergeNowPullRequest } = await import(`@/lib/merge-train/worker`)
     // #FEED-293: the force is recorded (who, which checks were red).
-    const now = await mergeNowPullRequest(input.pullRequestId, { by: ctx.session.user.id, stack: true })
+    const now = await mergeNowPullRequest(input.pullRequestId, { by: ctx.session.user.id, stack: true, viaKey: await isApiKeySession(ctx.db, ctx.session) })
     return { ok: true as const, refused: now.refused }
   }),
 

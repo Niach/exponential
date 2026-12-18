@@ -106,10 +106,13 @@ export async function queueJob(
   job: EcodeJob | EcodeMaintenanceJob
 ): Promise<string> {
   const ttlMs = LONG_JOB_TTL_MS[job.op as keyof typeof LONG_JOB_TTL_MS]
-  const { token } = mintRepoToken({ repositoryId: repo.id, userId: device.ownerId, scope: `job`, ...(ttlMs ? { ttlMs } : {}) })
+  // #EXP-2860: the token names its command and op (checked per call).
+  const commandId = crypto.randomUUID()
+  const { token } = mintRepoToken({ repositoryId: repo.id, userId: device.ownerId, scope: `job`, job: { commandId, op: job.op }, ...(ttlMs ? { ttlMs } : {}) })
   const [command] = await db
     .insert(deviceCommands)
     .values({
+      id: commandId,
       deviceRowId: device.rowId,
       userId: device.ownerId,
       kind: ECODE_JOB_KIND,
@@ -172,6 +175,33 @@ async function stripJobToken(id: string): Promise<void> {
     payload.args = `{}`
   }
   await db.update(deviceCommands).set({ payload }).where(eq(deviceCommands.id, id))
+}
+
+export interface TokenJob {
+  commandId: string
+  op: string
+  repositoryId: string
+  userId: string
+}
+
+/** #EXP-2860: the job a token was minted for still runs: its command is
+ *  pending, on this repository, for this device owner and op. */
+export async function jobRuns(job: TokenJob, from: Pick<typeof db, `select`> = db): Promise<boolean> {
+  const [row] = await from
+    .select({ id: deviceCommands.id })
+    .from(deviceCommands)
+    .where(
+      and(
+        eq(deviceCommands.id, job.commandId),
+        eq(deviceCommands.userId, job.userId),
+        eq(deviceCommands.kind, ECODE_JOB_KIND),
+        eq(deviceCommands.status, `pending`),
+        sql`${deviceCommands.payload}->>'repositoryId' = ${job.repositoryId}`,
+        sql`${deviceCommands.payload}->>'op' = ${job.op}`
+      )
+    )
+    .limit(1)
+  return Boolean(row)
 }
 
 /** The pending maintenance job of (repo, op), if any. */

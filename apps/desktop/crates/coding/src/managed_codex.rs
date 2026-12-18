@@ -414,6 +414,9 @@ pub fn ensure(
     data_dir: &Path,
     progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> Result<PathBuf, String> {
+    if fetch_off() {
+        return Err("downloads are off in this process".to_string());
+    }
     ensure_with(data_dir, progress, Intent::Explicit, fetch)
 }
 
@@ -657,6 +660,21 @@ fn prune_other_versions(root: &Path) {
 
 static IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 
+/// #EXP-2882: no download in this process (a test binary): every desktop UI
+/// test fetched the 345 MB pinned build into its throwaway data dir, because
+/// the CI machine's real `~/.codex/auth.json` made [`wanted`] true.
+static FETCH_OFF: AtomicBool = AtomicBool::new(false);
+
+/// Turn every fetch off for this process ([`FETCH_OFF`]). Tests only.
+pub fn never_fetch() {
+    FETCH_OFF.store(true, Ordering::SeqCst);
+}
+
+/// Whether fetches are off for this process ([`never_fetch`]).
+pub fn fetch_off() -> bool {
+    FETCH_OFF.load(Ordering::SeqCst)
+}
+
 /// Whether a host should start a background fetch now: Codex is managed,
 /// the build is missing, a login is stored, nobody is fetching yet, and no
 /// recorded failure holds it back — one does for [`RETRY_COOLDOWN`] after
@@ -673,7 +691,8 @@ fn should_fetch_in(
     wanted: impl FnOnce() -> bool,
 ) -> bool {
     let root = install_root(data_dir);
-    settings.codex_is_managed()
+    !fetch_off()
+        && settings.codex_is_managed()
         && !installed(data_dir)
         && !IN_FLIGHT.load(Ordering::SeqCst)
         && !lock_live(&root)
@@ -685,6 +704,9 @@ fn should_fetch_in(
 /// process already has a fetch running (the doctor reads it as
 /// [`State::Downloading`] meanwhile). Blocking, like [`ensure`].
 pub fn ensure_once(data_dir: &Path) -> Option<Result<PathBuf, String>> {
+    if fetch_off() {
+        return Some(Err("downloads are off in this process".to_string()));
+    }
     if IN_FLIGHT.swap(true, Ordering::SeqCst) {
         return None;
     }
