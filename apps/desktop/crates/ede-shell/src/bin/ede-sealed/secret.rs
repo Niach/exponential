@@ -381,9 +381,8 @@ fn counts(choice: AnswerChoice, gate: &Gate) -> bool {
 }
 
 /// The body in the open prompt's window (`None`: not laid out yet, or a
-/// part of it outside the window, as while it takes a new size), as the
-/// FULL layout has it: `room` = what the reduced footer gave the body
-/// (0 with the full footer drawn), taken back from its frame and view.
+/// part of it outside the window, as while it takes a new size): the
+/// body, header and footer all three as drawn.
 fn body_look(open: &Open, window: (f32, f32), cx: &App) -> Option<Look> {
     let v = open.view.read(cx);
     let frame = v.frame(v.index_of("body")?)?;
