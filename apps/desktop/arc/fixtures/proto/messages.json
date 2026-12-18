@@ -544,6 +544,18 @@
       "name": "display_refresh_screen_rect"
     },
     {
+      "body": "a661746f646973706c61792e7265667265736865696e7075740161771901d261681901d265726f756e64f56569636f6e73190162",
+      "fields": {
+        "h": 466,
+        "icons": 354,
+        "input": 1,
+        "round": true,
+        "t": "display.refresh",
+        "w": 466
+      },
+      "name": "display_refresh_icons"
+    },
+    {
       "body": "a361746762617474657279637063741857686368617267696e67f4",
       "fields": {
         "charging": false,
@@ -729,6 +741,16 @@
       "forward": true,
       "kind": 5,
       "name": "display_refresh_screen_rect"
+    },
+    {
+      "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "bytes": "a661746f646973706c61792e7265667265736865696e7075740161771901d261681901d265726f756e64f56569636f6e73190162",
+      "channel": "chat",
+      "direction": "to_endpoint",
+      "envelope": "a301582003a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b80205035834a661746f646973706c61792e7265667265736865696e7075740161771901d261681901d265726f756e64f56569636f6e73190162",
+      "forward": true,
+      "kind": 5,
+      "name": "display_refresh_icons"
     },
     {
       "arc_pk": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
