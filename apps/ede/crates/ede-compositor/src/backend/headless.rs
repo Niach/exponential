@@ -291,6 +291,8 @@ impl Harness {
                         let outputs = headless.borrow().outputs.clone();
                         clock.borrow_mut().hinted(state, &outputs);
                         state.spaces_after_frames();
+                        // #EDE-315: every desk's new selection, to the clipboard manager.
+                        state.clipboard_announce();
                         let _ = state.display_handle.flush_clients();
                     })
                     .expect("event loop");
