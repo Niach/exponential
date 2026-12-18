@@ -25,6 +25,25 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-18-screen-permission`,
+    date: `2026-12-18`,
+    title: `Exponential Desktop says why it asks for your screen`,
+    summary: `Exponential Desktop asks once at every start of the Exponential CLI's daemon (at login, and after it updates or restarts) and says why, and System Settings shows what uses your screen.`,
+    body: `- **Screen permission**: "Allow Exponential to use your screen?" still comes for now, once at every start of the Exponential CLI's daemon: at login, and after it updates or restarts. The prompt says why it asks. Your Allow counts until the daemon restarts.
+- **Settings**: System Settings, Privacy shows what uses your screen now.
+- **Safer Allow**: an Allow for a development build counts only for the daemon's own service; the same program started by hand or with another program's code inside it is asked again.`,
+  },
+  {
+    id: `2026-12-18-ede-ctrl-alt-delete`,
+    date: `2026-12-18`,
+    title: `Exponential Desktop: Ctrl+Alt+Delete for its own prompts`,
+    summary: `Exponential Desktop's consent, screen-share, secret and password prompts answer only after you press Ctrl+Alt+Delete; then read the line at the top of the screen.`,
+    body: `- **Ctrl+Alt+Delete**: a consent, screen-share, secret or password prompt of Exponential Desktop takes your answer only after you press Ctrl+Alt+Delete. No app ever receives that key.
+- **Read the line at the top**: after Ctrl+Alt+Delete, Exponential Desktop says at the top of the screen what it armed ("Exponential Desktop prompt armed: administrator password"), or "This is not an Exponential Desktop prompt. Do not type a password here.", so a window that only looks like a prompt gives itself away. Over the lock screen it says "Locked by Exponential Desktop".
+- **Virtual machines and remote desktops**: their window keeps Ctrl+Alt+Delete for itself; use its own Send Ctrl+Alt+Delete.
+- **Keyboard grabs**: only the shell, its prompts and system apps you start from the menu can hold the keyboard over other windows; any other overlay takes it on a click.`,
+  },
+  {
     id: `2026-12-17-desktop-0-14-211`,
     date: `2026-12-17`,
     title: `Faster board switches, worktrees that are never saved and removed at once, and a CI runner that keeps working during updates`,
@@ -37,25 +56,6 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **Public repositories**: importing a public repository no longer uses your own git settings; a proxy or certificate authority set only in your user git config does not apply to it.
 - **ARC**: a computer can listen for its person's phone, and one runner answers both Exponential and the ARC.
 - **macOS and the CLI**: this release is for Linux and Windows; the Mac app and the CLI follow in a later release.`,
-  },
-  {
-    id: `2026-12-16-screen-permission`,
-    date: `2026-12-16`,
-    title: `Exponential Desktop says why it asks for your screen`,
-    summary: `Exponential Desktop asks once at every start of the Exponential CLI's daemon (at login, and after it updates or restarts) and says why, and System Settings shows what uses your screen.`,
-    body: `- **Screen permission**: "Allow Exponential to use your screen?" still comes for now, once at every start of the Exponential CLI's daemon: at login, and after it updates or restarts. The prompt says why it asks. Your Allow counts until the daemon restarts.
-- **Settings**: System Settings, Privacy shows what uses your screen now.
-- **Safer Allow**: an Allow for a development build counts only for the daemon's own service; the same program started by hand or with another program's code inside it is asked again.`,
-  },
-  {
-    id: `2026-12-16-ede-ctrl-alt-delete`,
-    date: `2026-12-16`,
-    title: `Exponential Desktop: Ctrl+Alt+Delete for its own prompts`,
-    summary: `Exponential Desktop's consent, screen-share, secret and password prompts answer only after you press Ctrl+Alt+Delete; then read the line at the top of the screen.`,
-    body: `- **Ctrl+Alt+Delete**: a consent, screen-share, secret or password prompt of Exponential Desktop takes your answer only after you press Ctrl+Alt+Delete. No app ever receives that key.
-- **Read the line at the top**: after Ctrl+Alt+Delete, Exponential Desktop says at the top of the screen what it armed ("Exponential Desktop prompt armed: administrator password"), or "This is not an Exponential Desktop prompt. Do not type a password here.", so a window that only looks like a prompt gives itself away. Over the lock screen it says "Locked by Exponential Desktop".
-- **Virtual machines and remote desktops**: their window keeps Ctrl+Alt+Delete for itself; use its own Send Ctrl+Alt+Delete.
-- **Keyboard grabs**: only the shell, its prompts and system apps you start from the menu can hold the keyboard over other windows; any other overlay takes it on a click.`,
   },
   {
     id: `2026-12-16-macos-agent-permissions`,
