@@ -571,6 +571,8 @@ impl Ede {
         let now = self.screen_rows();
         if now != self.screen_run.told {
             self.screen_run.told = now;
+            // A stopped chat's Allow again (drawn here) comes or goes with it.
+            self.render_hint = true;
             self.emit_to_shell(ede_protocol::events::SCREEN_RUNS, serde_json::Value::Null);
         }
     }

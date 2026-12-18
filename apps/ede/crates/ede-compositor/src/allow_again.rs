@@ -228,22 +228,25 @@ impl Ede {
     }
 
     /// #EDE-340 (`place_allow_again`): the shell's places for the stopped
-    /// rows' button. Only for a stopped chat, inside the open tray popup,
-    /// at most [`MAX_WIDTH`] x [`MAX_HEIGHT`], one per chat (its first). A
-    /// place that changed (or is new) stands anew: it counts only
-    /// [`STEADY`] later, after the person's real motion entered it.
+    /// rows' button, at most [`MAX_WIDTH`] x [`MAX_HEIGHT`], one per chat
+    /// (its first). They are kept as told: one is DRAWN (and counts) only
+    /// while its chat is stopped and it lies inside the open tray popup
+    /// (`allow_again_shown`), so a place told before the popup was
+    /// mapped here, or before the grants service's holds came after a
+    /// restart, shows as soon as both hold (the shell does not tell an
+    /// unchanged place again). A place that changed (or is new), or that
+    /// comes into view, stands anew: it counts only [`STEADY`] later, after
+    /// the person's real motion entered it.
     pub(crate) fn place_allow_again(&mut self, places: Vec<AllowAgainPlace>) {
-        let stopped = self.screen_stopped();
         let found = tray_popup(self);
-        let popup = found.as_ref().map(|(_, _, r)| *r);
         // The popup as the shell measured it: a later move or resize re-arms.
         let at = found.map(|(_, origin, r)| Rectangle::new(origin, r.size));
         let now = Instant::now();
         let mut kept: Vec<Place> = Vec::new();
         for p in places {
             let rect = Rectangle::new((p.x, p.y).into(), (p.width, p.height).into());
-            let fits = p.width > 0 && p.height > 0 && p.width <= MAX_WIDTH && p.height <= MAX_HEIGHT && popup.is_some_and(|inside| inside.contains_rect(rect));
-            if !fits || !stopped.contains(&p.session) || kept.iter().any(|k| k.root == p.session) {
+            let fits = p.width > 0 && p.height > 0 && p.width <= MAX_WIDTH && p.height <= MAX_HEIGHT;
+            if !fits || kept.iter().any(|k| k.root == p.session) {
                 continue;
             }
             let since = self.screen_run.allow_again.places.iter().find(|o| o.root == p.session && o.rect == rect).map_or(now, |o| o.since);

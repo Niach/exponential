@@ -361,3 +361,42 @@ fn the_services_holds_after_a_restart_bring_the_stopped_rows_back() {
     }
     assert_eq!(tray.screen_rows().unwrap().stopped, [s("e340a001-restarted")]);
 }
+
+/// #EDE-340 (the VM rows: Allow again came only with the next unrelated
+/// change after a restart): a place the shell told before its popup was
+/// mapped here, or before the chat was stopped (the grants service's holds
+/// after a restart), is drawn as soon as both hold, without the shell
+/// telling it again, and stands anew from then: a click before the half
+/// second still counts nothing.
+#[test]
+fn a_place_told_early_is_drawn_once_the_popup_and_the_stop_are_there() {
+    let h = harness();
+    let (mut cu, mut tray) = (app(&h), shell(&h));
+    assert_eq!(read(&mut cu, "child", "chat"), HoldReason::Allowed);
+    // Told first: no popup here yet, the chat not stopped yet.
+    tray.place_allow_again(vec![AllowAgainPlace { session: s("chat"), x: 300, y: 100, width: 140, height: 32 }]).unwrap();
+    let mut desk = Session::connect(h.connect());
+    let pid = std::process::id();
+    h.with(move |ede| ede.shell_stand_in = Some(pid));
+    let taskbar = desk.layer("exponential-shell:taskbar", Anchor::Bottom | Anchor::Left | Anchor::Right, (1280, 48), 48);
+    desk.draw_layer(&taskbar, RED);
+    let _popup = desk.named_layer_popup(&taskbar, (40, -600), (480, 600), false, GREEN, Some(SPACE_TRAY_NAMESPACE));
+    h.with(|ede| ede.shell_stand_in = None);
+    wait("the popup shows", || h.capture(0).at(280, 452) == GREEN);
+    let (bx, by) = (40.0 + 300.0 + 70.0, 152.0 + 100.0 + 16.0);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(h.capture(0).at(bx as i32 - 60, by as i32), GREEN, "not stopped: no button");
+    // The stop comes after the place (as the service's holds do after a
+    // restart): drawn, the place not told again.
+    tray.take_back_screen(s("chat")).unwrap();
+    wait("the button is drawn", || h.capture(0).at(bx as i32 - 60, by as i32) != GREEN);
+    real_move(&h, bx, by + 100.0);
+    real_move(&h, bx, by);
+    real_click(&h);
+    assert_eq!(held(&h, "chat"), [true; 3], "it stands anew from when it showed");
+    steady();
+    real_move(&h, bx, by + 100.0);
+    real_move(&h, bx, by);
+    real_click(&h);
+    assert_eq!(held(&h, "chat"), [false; 3], "then the person's own motion in and click");
+}

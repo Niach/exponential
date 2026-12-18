@@ -467,13 +467,14 @@ fn vm_tray_rows() {
 
     // R4: another chat drives the pointer onto Allow again; the person
     // clicks without moving: nothing is released.
-    let other = confirm(c);
+    // Its connection stays open to the end: its row stays in the tray.
+    let mut other = confirm(c);
     let allowed = matches!(other, Ok((_, Answer { allowed: true, .. })));
     run.want("aim", true);
     let aim = std::fs::read_to_string(dir.join("aim")).unwrap_or_default();
     let xy: Vec<f64> = aim.split_whitespace().filter_map(|v| v.parse().ok()).collect();
     let drove = (|| -> Result<(), String> {
-        let (mut root, _) = other.map_err(|e| e)?;
+        let (root, _) = other.as_mut().map_err(|e| e.clone())?;
         let grant = root.mint_for_run(id(c), Some(turn(c)), vec![Capability::InputPerson], None).map_err(|e| e.to_string())?;
         let mut hands = crate::backend::vm_ede()?.vm_with(grant.token)?;
         let [x, y] = xy[..] else { return Err(format!("no aim: {aim:?}")) };
@@ -494,6 +495,7 @@ fn vm_tray_rows() {
 
     // R5: the person's real move in after the wait, and a click.
     run.want("real-click", true);
+    drop(other);
     std::thread::sleep(Duration::from_secs(1));
     let back = confirm(a);
     run.want("shot released", true);

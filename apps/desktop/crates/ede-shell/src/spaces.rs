@@ -606,6 +606,42 @@ mod tests {
         assert!(!s.tray_shown() && s.tray(&[]).screens.is_empty(), "gone with the compositor's word");
     }
 
+    /// #EDE-340 (the VM rows): the tray popup stays open while the
+    /// compositor's rows change (`screen_runs.changed` makes the shell read
+    /// them again, `captures`; each answer feeds `/cuTray` anew, `main.rs`
+    /// `Out::Screens`): a second chat's run gets its row in the open
+    /// document, and its Stop turns that row stopped with its button
+    /// place. That place is new, so the compositor makes it stand anew
+    /// (the half second starts again for it), as it should.
+    #[test]
+    fn the_open_popup_follows_the_rows() {
+        use eui_core::measure::FixedMeasure;
+        let id = |s: &str| SessionId::new(s).unwrap();
+        let run = |s: &str| ede_protocol::ScreenRunInfo { session: id(s), permission: ede_protocol::Permission::ComputerUse, spoken: false };
+        let source = ede_ui::compile_document("cu-tray", include_str!("../../../../ede/ui/cu-tray.express")).expect("cu-tray compiles");
+        let document = ede_ui::validate_document("cu-tray", &source).expect("cu-tray validates");
+        let mut popup = document.surface(eui_core::themes::builtin_theme("exponential").expect("theme"));
+        let mut m = FixedMeasure { sizes: Default::default(), wrap: true };
+        let mut s = Spaces::default();
+        let mut show = |s: &Spaces, popup: &mut eui_core::surface::Surface| {
+            popup.set_data("/cuTray", Some(s.tray_feed(&[], false))).unwrap();
+            popup.layout(&mut m);
+        };
+        let drawn = |popup: &eui_core::surface::Surface, node: &str| popup.index_of(node).and_then(|i| popup.layout_node(i)).is_some();
+        s.held(&ede_protocol::ScreenRows { runs: vec![run("chat-a")], ..Default::default() });
+        show(&s, &mut popup);
+        assert!(drawn(&popup, "screen_row.chat-a") && !drawn(&popup, "screen_row.chat-b"));
+        // A second chat registers while the popup is open.
+        s.held(&ede_protocol::ScreenRows { runs: vec![run("chat-a"), run("chat-b")], ..Default::default() });
+        show(&s, &mut popup);
+        assert!(drawn(&popup, "screen_row.chat-a") && drawn(&popup, "screen_row.chat-b"), "its row appears in the open popup");
+        // A Stop elsewhere (Escape, the agent space's Stop): the row turns stopped.
+        s.held(&ede_protocol::ScreenRows { runs: vec![run("chat-a")], stopped: vec![id("chat-b")], ..Default::default() });
+        show(&s, &mut popup);
+        assert!(drawn(&popup, "screen_row.chat-a") && !drawn(&popup, "screen_row.chat-b"));
+        assert!(drawn(&popup, "stopped_row.chat-b") && drawn(&popup, "stopped_allow.chat-b"), "stopped, with its button place");
+    }
+
     /// #EDE-340: a stopped row's button place is sent only inside that
     /// row and the group's scroll area.
     #[test]
