@@ -248,6 +248,9 @@ pub fn same_question(open: &Asking, other: &Asking) -> bool {
     }
 }
 
+/// #EDE-327 (piece B): at most this many "Not answered" rows, the newest.
+pub const DISMISSED_ROWS: usize = 8;
+
 /// A path for the sealed prompt, as it is but for what could write its own
 /// lines into it: control characters and bidi overrides come out escaped
 /// (`\n`, `\u{202e}`).
@@ -878,6 +881,12 @@ pub struct Gate {
     /// switch answers at any time: its row ([`Gate::rows`], `dismissed`),
     /// named as the question named it.
     pub dismissed: HashMap<ede_grants::App, crate::grants::On>,
+    /// The dismissed apps that have a Settings row, oldest first, at most
+    /// [`DISMISSED_ROWS`] (the reader: a program of the person's cannot
+    /// fill Settings with lures by starting the daemon under many servers
+    /// and killing each prompt; one pushed out is still not asked again
+    /// this login, it just has no row).
+    dismissed_rows: VecDeque<ede_grants::App>,
     /// #EDE-327: the last refusal logged per program (its path), and how
     /// often it repeated since ([`Gate::refusal_logged`]).
     refusals_logged: HashMap<String, (String, u32)>,
@@ -1313,15 +1322,31 @@ impl Gate {
     /// #EDE-327 (piece B): `app`'s question about `permission` was
     /// dismissed this login (computer use is the one the daemon asks).
     pub fn dismissed_for(&self, app: &ede_grants::App, permission: Permission) -> Option<&crate::grants::On> {
-        (permission == Permission::ComputerUse && self.grants.state(app, permission).is_none()).then(|| self.dismissed.get(app)).flatten()
+        (permission == Permission::ComputerUse && self.grants.state(app, permission).is_none() && self.dismissed_rows.contains(app)).then(|| self.dismissed.get(app)).flatten()
+    }
+
+    /// The person dismissed `on`'s question: not asked again this login,
+    /// and its row (the newest [`DISMISSED_ROWS`] alone).
+    pub fn dismiss(&mut self, on: crate::grants::On) {
+        self.dismissed_rows.retain(|app| *app != on.app);
+        self.dismissed_rows.push_back(on.app.clone());
+        while self.dismissed_rows.len() > DISMISSED_ROWS {
+            self.dismissed_rows.pop_front();
+        }
+        self.dismissed.insert(on.app.clone(), on);
+    }
+
+    /// `app` answered: no longer dismissed.
+    fn undismiss(&mut self, app: &ede_grants::App) {
+        self.dismissed.remove(app);
+        self.dismissed_rows.retain(|a| a != app);
     }
 
     /// Settings' rows: the person's answers, and the apps whose one prompt
     /// was dismissed this login (`dismissed`, switch off, nothing kept).
     pub fn rows(&self) -> Vec<ede_protocol::ScreenGrant> {
         let mut rows = self.grants.rows();
-        let mut dismissed: Vec<&crate::grants::On> = self.dismissed.values().filter(|on| self.dismissed_for(&on.app, Permission::ComputerUse).is_some()).collect();
-        dismissed.sort_by(|a, b| a.app.cmp(&b.app));
+        let dismissed: Vec<&crate::grants::On> = self.dismissed_rows.iter().filter_map(|app| self.dismissed_for(app, Permission::ComputerUse)).collect();
         rows.extend(dismissed.into_iter().map(|on| ede_protocol::ScreenGrant { app: on.app.as_str().to_string(), permission: Permission::ComputerUse, state: "dismissed".into(), host: on.app.signed().then(|| on.host.clone()), email: on.email.clone() }));
         rows
     }
@@ -1337,7 +1362,7 @@ impl Gate {
             // as the first prompt's no would be. Any other no to a switch
             // the person flipped: as it was before.
             if self.dismissed_for(app, permission).is_some() {
-                self.dismissed.remove(app);
+                self.undismiss(app);
                 self.grants.set(app, permission, ede_grants::State::Denied);
                 self.grants.set_label(app, app.signed().then(|| host.clone()), email.clone());
                 let host = app.signed().then(|| host.clone());
@@ -1345,7 +1370,7 @@ impl Gate {
             }
             return;
         }
-        self.dismissed.remove(app);
+        self.undismiss(app);
         self.grants.set(app, permission, ede_grants::State::Granted);
         self.grants.set_label(app, app.signed().then(|| host.clone()), email.clone());
         let (key, floor) = self.signed_by(app);
@@ -1535,7 +1560,14 @@ impl Gate {
                 match app.as_ref().map(|app| self.grants.ask(app, Permission::ComputerUse)) {
                     Some(crate::grants::Ask::No) => return Verdict::Grant(Principal::ComputerUse),
                     Some(crate::grants::Ask::Yes) if app.as_ref().is_some_and(|app| self.dismissed.contains_key(app)) => {
-                        return Verdict::Refuse("the person closed this app's prompt without an answer this login; Settings can switch it on".into());
+                        // Its row may have been pushed out (DISMISSED_ROWS):
+                        // then only the next login asks.
+                        let row = app.as_ref().is_some_and(|app| self.dismissed_for(app, Permission::ComputerUse).is_some());
+                        return Verdict::Refuse(if row {
+                            "the person closed this app's prompt without an answer this login; Settings can switch it on".into()
+                        } else {
+                            "the person closed this app's prompt without an answer this login; it is asked again at the next login".into()
+                        });
                     }
                     Some(crate::grants::Ask::Yes) => lifetime = on.clone(),
                     _ => return Verdict::Refuse("the person did not allow this app to use the screen; Settings can switch it on".into()),
@@ -1695,6 +1727,27 @@ mod tests {
         // A child of the compositor counts by pids alone.
         let mine = Own { children: vec![peer.pid], ..Own::default() };
         assert!(!mine.holds(&peer, &installed), "its parent is not the compositor, path or none");
+    }
+
+    /// The reader on #489: at most DISMISSED_ROWS "Not answered" rows, the
+    /// newest; one pushed out is still dismissed (not asked again this
+    /// login) but has no row and no switch.
+    #[test]
+    fn dismissed_rows_are_capped_newest_kept() {
+        let mut gate = Gate::default();
+        let on = |n: usize| crate::grants::On { app: ede_grants::App::cli(&format!("{n:032x}")).unwrap(), host: format!("lure{n}.example.org"), email: None };
+        for n in 0..DISMISSED_ROWS + 3 {
+            gate.dismiss(on(n));
+        }
+        let rows: Vec<String> = gate.rows().into_iter().map(|r| r.app).collect();
+        let newest: Vec<String> = (3..DISMISSED_ROWS + 3).map(|n| on(n).app.as_str().to_string()).collect();
+        assert_eq!(rows, newest, "the newest, oldest first");
+        assert!(gate.dismissed.contains_key(&on(0).app), "still not asked again this login");
+        assert!(gate.dismissed_for(&on(0).app, Permission::ComputerUse).is_none(), "but no row and no switch");
+        // Dismissed again: the newest again, back in.
+        gate.dismiss(on(0));
+        assert!(gate.dismissed_for(&on(0).app, Permission::ComputerUse).is_some());
+        assert_eq!(gate.rows().len(), DISMISSED_ROWS);
     }
 
     #[test]
