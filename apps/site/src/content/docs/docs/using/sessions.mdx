@@ -81,6 +81,19 @@ Each device under **Devices** in the sidebar opens its page: its Claude and Code
 
 A chat can move files between your own machines without printing them, for example a build artefact or a secret. A chat your Assistant starts may move files between your own machines, as a chat you start can; never onto a machine that only hosts your Assistant. Team agents' chats never move files.
 
+## Sandbox setup
+
+Teammates' sessions on a Linux device you share run in a sandbox. The device builds it from unprivileged user namespaces, and tests one before it says **Ready**. `exponential doctor` shows the result as **Sandbox support**. While the test fails, teammates' sessions are refused unless the device's owner allows full access; your own sessions run as before, without a sandbox.
+
+**AppArmor blocks it.** Ubuntu 23.10 and newer let only programs with an AppArmor profile use these namespaces. There are two ways:
+
+- **A profile for Exponential's launcher.** It allows this one program and keeps the protection for every other one. This is the way we plan to support; Exponential does not ship a profile yet, so today an administrator has to write it.
+- **Lift the restriction for the whole machine** (`kernel.apparmor_restrict_unprivileged_userns=0`). Every program on the machine can then create user namespaces, which makes more of the kernel reachable for an attacker. Do this only on a machine where you accept that.
+
+**User namespaces are off.** An administrator or the distribution turned them off for every program (`kernel.unprivileged_userns_clone` or `user.max_user_namespaces` is 0). Turning them on has the same effect as lifting the restriction above, so ask whoever runs the machine first.
+
+**User namespaces are not allowed here.** Usually the device runs in a container whose host forbids them. Use a virtual machine or a machine of its own, or have the host's administrator allow them for that container.
+
 ## The desktop app
 
 <PlatformShots view="source-control" platforms={["desktop"]} />

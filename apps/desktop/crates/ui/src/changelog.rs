@@ -50,18 +50,15 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-17-desktop-0-14-211",
-    date: "2026-12-17",
-    title: "Faster board switches, worktrees that are never saved and removed at once, and a CI runner that keeps working during updates",
-    summary: "Desktop 0.14.211 for Linux and Windows: board switches draw faster, a worktree is either saved or removed, never both, and the CI runner keeps taking jobs while an update waits.",
-    body: r##"- **IDE**: switching boards draws faster, and the expanded New composer gives its room to the text.
-- **Worktrees**: a worktree is saved or removed, never both at once, and auto-push never puts a worktree snapshot on a public remote.
-- **Agent runs**: a session's run no longer inherits your screen's display variables (DISPLAY, WAYLAND_DISPLAY, XAUTHORITY), and starting a run no longer fails now and then with "text file busy".
-- **CI runner**: the CI runner keeps taking jobs while an update waits for busy sessions; a clean file cache and a run's own memory cap no longer hold sessions back.
-- **Hosted repositories**: fetching an exp:// repository downloads only what is new and keeps no leftover pack.
-- **Public repositories**: importing a public repository no longer uses your own git settings; a proxy or certificate authority set only in your user git config does not apply to it.
-- **ARC**: a computer can listen for its person's phone, and one runner answers both Exponential and the ARC.
-- **macOS and the CLI**: this release is for Linux and Windows; the Mac app and the CLI follow in a later release."##,
+    id: "2026-12-18-arc-tray-app",
+    date: "2026-12-18",
+    title: "ARC on your computer: one installer for Mac, Windows and Linux",
+    summary: "ARC.dmg, ARC-Setup.exe and a .deb or .rpm install ARC with the Exponential runner; Pip sits in the menu bar or tray and shows a code to scan with your phone.",
+    body: r##"- **Install**: one file per system installs ARC and the runner it uses, and starts it when you sign in.
+- **First run**: scan the code with the ARC app on your phone, compare the code, then sign in to Claude or ChatGPT.
+- **New phone**: Settings has Connect a new phone; the old phone stops using this computer.
+- **Windows**: the installer is not signed, so Edge asks twice before it opens: Keep, then Keep anyway.
+- **Mac**: the runner ARC starts answers to macOS for its own permissions and never uses ARC's."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

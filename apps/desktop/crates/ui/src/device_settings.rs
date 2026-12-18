@@ -2656,11 +2656,11 @@ mod tests {
         };
         let offered = listed(None, true);
         assert_eq!(offered[0], ("auto".into(), "Auto · Agent space".into()));
-        assert_eq!(offered[1], ("space".into(), "Agent space only".into()));
+        assert_eq!(offered[1], ("space".into(), "Agent space · separate desktop, not a barrier".into()));
         assert_eq!(offered.len(), 4);
         assert_eq!(listed(None, false).iter().map(|(value, _)| value.as_str()).collect::<Vec<_>>(), ["auto", "id:uuid-a", "id:uuid-b"]);
         let kept = listed(Some("space"), false);
-        assert_eq!(kept[1], ("space".into(), "Agent space only".into()));
+        assert_eq!(kept[1], ("space".into(), "Agent space · separate desktop, not a barrier".into()));
         assert!(kept.iter().all(|(_, label)| label != "Not connected"));
         let seeded = super::remote_baseline(Some(&serde_json::json!({ "computerUseDisplayId": "space" })));
         assert_eq!(seeded.computer_use_display_id.as_deref(), Some("space"));

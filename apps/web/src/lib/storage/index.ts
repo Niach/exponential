@@ -89,12 +89,14 @@ const storageClient = createStorageClient()
 storageClient.middlewareStack?.add(
   (next, context) => async (args) => {
     const started = performance.now()
+    const length = (args.input as { ContentLength?: unknown } | undefined)?.ContentLength
+    const bytes = typeof length === `number` ? length : 0
     try {
       const out = await next(args)
-      recordCall(context.commandName ?? `unknown`, performance.now() - started, `ok`)
+      recordCall(context.commandName ?? `unknown`, performance.now() - started, `ok`, bytes)
       return out
     } catch (error) {
-      recordCall(context.commandName ?? `unknown`, performance.now() - started, outcomeOf(error))
+      recordCall(context.commandName ?? `unknown`, performance.now() - started, outcomeOf(error), bytes)
       throw error
     }
   },

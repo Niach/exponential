@@ -29,11 +29,11 @@
 //! - One prompt at a time, none while the session is locked.
 //! - While one is up, only the person's hands reach the desk: the
 //!   bindings path of `input` (the person's own input over ede-protocol,
-//!   a root grant's) is refused, and so is every event of a virtual
-//!   (uinput) input device ([`virtual_device`], the udev backend).
+//!   a root grant's) is refused, and a virtual (uinput) input device's
+//!   events are filtered by what the prompt takes ([`crate::virtual_input`],
+//!   #EDE-323: the password prompt takes their keys, the approval nothing).
 
 use std::{
-    collections::HashSet,
     os::{fd::OwnedFd, unix::net::UnixStream},
     process::Child,
 };
@@ -44,10 +44,7 @@ use ede_protocol::{
 };
 use smithay::reexports::wayland_server::Client;
 
-use crate::{
-    helpers::{Channel, Kind},
-    state::{ClientState, Ede},
-};
+use crate::state::Ede;
 
 /// The prompt the compositor runs.
 #[derive(Debug)]
@@ -78,8 +75,6 @@ pub struct SecretPrompts {
     /// A test's prompt command instead of `exponential-sealed secret`;
     /// only code inside this process sets it.
     pub argv: Option<Vec<String>>,
-    /// The libinput devices that are virtual (uinput), by sysname.
-    pub virtual_devices: HashSet<String>,
 }
 
 /// Whether the input device whose sysfs node is `sys_path` (as
@@ -122,46 +117,25 @@ impl Ede {
         if self.is_locked() {
             return Err(fail(ErrorCode::Unavailable, "the session is locked"));
         }
+        // Review K2 rule 4: the approval is a press prompt.
+        if kind == PromptKind::Approve && self.prompts.is_busy(&crate::prompts::Asker::Secrets, std::time::Instant::now()) {
+            return Err(fail(ErrorCode::Conflict, "busy: the last approval was not answered yes"));
+        }
         let (asker, prompt) = UnixStream::pair().map_err(|e| fail(ErrorCode::Internal, &e.to_string()))?;
-        let channel = Channel::Child { session: PROMPT_SESSION.into(), capabilities: vec![] };
-        let (channel_conn, channel_fd, grant) = self.ipc_helper_channel(&channel).ok_or_else(|| fail(ErrorCode::Internal, "no channel for the prompt"))?;
-        let Some((client, wayland_fd)) = self.helper_wayland_client(Kind::Sealed) else {
-            self.ipc_end_channel(channel_conn, grant.as_ref());
-            return Err(fail(ErrorCode::Internal, "no Wayland connection for the prompt"));
-        };
         // Review S7: an absolute path only, never `PATH`.
         let argv = match self.secret.argv.clone() {
             Some(argv) => argv,
             None => match crate::sealed::sealed_binary() {
                 Some(binary) => vec![binary, "secret".into()],
-                None => Vec::new(),
+                None => return Err(fail(ErrorCode::Unavailable, "no sealed prompt is installed next to the compositor or in /usr/bin")),
             },
         };
-        let started = match self.helper_command(PROMPT_SESSION, &argv, &[], None) {
-            Some(mut command) => {
-                // Review S8: an allow list, not the helpers' deny list.
-                let base = self.helpers.base_env.clone().unwrap_or_else(|| std::env::vars_os().collect());
-                command.env_clear().envs(crate::helpers::sealed_env(base, self.socket_name.as_deref()));
-                ede_protocol::process::hand_over(&mut command, Some(channel_fd), Some(wayland_fd)).and_then(|()| command.spawn())
-            }
-            None => Err(std::io::Error::other("no sealed prompt is installed next to the compositor or in /usr/bin")),
-        };
-        match started {
-            Ok(child) => {
-                if let Some(state) = client.get_data::<ClientState>() {
-                    state.helper_pid.store(child.id(), std::sync::atomic::Ordering::Relaxed);
-                }
-                tracing::info!(pid = child.id(), ?kind, "a secret prompt asks the person");
-                self.secret.open = Some(SecretPrompt { kind, child: Some(child), conn: channel_conn, grant, request: Some(prompt.into()), client: Some(client) });
-                Ok(asker.into())
-            }
-            Err(e) => {
-                self.display_handle.backend_handle().kill_client(client.id(), smithay::reexports::wayland_server::backend::DisconnectReason::ConnectionClosed);
-                self.ipc_end_channel(channel_conn, grant.as_ref());
-                tracing::error!("the secret prompt could not start: {}: {e}", argv.first().map(String::as_str).unwrap_or("exponential-sealed"));
-                Err(fail(ErrorCode::Unavailable, "the secret prompt could not start"))
-            }
-        }
+        // #EDE-322: the one way a sealed prompt starts ([`crate::prompts`]),
+        // with review S8's allow-listed environment.
+        let started = self.spawn_sealed_prompt(PROMPT_SESSION, &argv)?;
+        tracing::info!(pid = started.child.id(), ?kind, "a secret prompt asks the person");
+        self.secret.open = Some(SecretPrompt { kind, child: Some(started.child), conn: started.conn, grant: started.grant, request: Some(prompt.into()), client: Some(started.client) });
+        Ok(asker.into())
     }
 
     /// `take_secret_request` on connection `conn`: the prompt's end, once,
@@ -209,21 +183,18 @@ impl Ede {
             return;
         }
         let Some(mut open) = self.secret.open.take() else { return };
-        if let Some(status) = open.child.as_mut().and_then(|c| c.try_wait().ok().flatten()) {
+        let status = open.child.as_mut().and_then(|c| c.try_wait().ok().flatten());
+        if let Some(status) = status {
             tracing::info!(%status, "the secret prompt ended");
         }
-        open.child = None;
-        if let Some(client) = open.client.take() {
-            self.display_handle.backend_handle().kill_client(client.id(), smithay::reexports::wayland_server::backend::DisconnectReason::ConnectionClosed);
+        if open.kind == PromptKind::Approve {
+            self.prompts.ended(crate::prompts::Asker::Secrets, status.is_some_and(|s| s.success()), std::time::Instant::now());
         }
-        self.ipc_end_channel(open.conn, open.grant.as_ref());
+        open.child = None;
+        let (client, grant) = (open.client.take(), open.grant.take());
+        self.end_sealed_prompt(open.conn, grant.as_ref(), client);
     }
 
-    /// The udev backend's filter: an event of libinput device `sysname`
-    /// is dropped while a secret prompt is up and the device is virtual.
-    pub fn refuse_virtual_input(&self, sysname: &str) -> bool {
-        self.secret_prompt_up() && self.secret.virtual_devices.contains(sysname)
-    }
 }
 
 #[cfg(test)]

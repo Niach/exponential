@@ -20,6 +20,7 @@ pub mod run;
 pub mod sessions;
 pub mod lane;
 pub mod sweep_target;
+pub mod tray;
 pub mod uninstall;
 pub mod update;
 

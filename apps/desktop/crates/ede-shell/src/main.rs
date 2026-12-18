@@ -83,8 +83,9 @@
 //! `EDE_SHELL_DEMO=1` feeds fixed sample data (apps, windows) instead
 //! of the machine's, so a golden never depends on what is installed. Since
 //! #EDE-238 the sidebar is never drawn (the start menu's tree is the
-//! navigation); the taskbar holds the start, Assistant and new-issue
-//! buttons, `ede_launch {new: issue}` hands off (`exponential://new-issue`);
+//! navigation); the taskbar holds the start button and the `+` (#EDE-355:
+//! `ede_launch {new: composer}` hands off `exponential://new`, the New
+//! composer); `ede_launch {new: issue}` hands off (`exponential://new-issue`);
 //! `EDE_SHELL_DEMO_TRAY=1` adds the demo's inbox entries and Needs you;
 //! `EDE_SHELL_DEMO_KEYBOARD=1|open` two keyboard layouts (#EDE-253: the
 //! keyboard applet, `open` with its menu open); the demo's window menu
@@ -703,7 +704,9 @@ impl HostPlugin for Host {
         let shell = self.shell.clone();
         match name {
             "ede_launch" => {
-                if args.get("new").and_then(Value::as_str) == Some("issue") {
+                if args.get("new").and_then(Value::as_str) == Some("composer") {
+                    new_composer(&self.shell);
+                } else if args.get("new").and_then(Value::as_str) == Some("issue") {
                     new_issue(&self.shell);
                 } else if let Some(command) = args.get("command").and_then(Value::as_str) {
                     person_launch(&self.shell, command);
@@ -3263,6 +3266,13 @@ fn new_issue(shell: &SharedShell) {
     // #EDE-65 J3: a Local desktop's team id IS its desktop id, so the app opens the new issue there.
     let link = accounts::new_issue_deep_link(shell.borrow().model.local.open.as_deref());
     hand_off(shell, &link);
+}
+
+/// #EDE-355: the panel's `+`: THE New composer (new-composer.json), floating
+/// in the Exponential app's window, which comes forward with the press's
+/// token (a minimized one too: the compositor restores it).
+fn new_composer(shell: &SharedShell) {
+    hand_off(shell, &accounts::new_composer_deep_link());
 }
 
 /// A deep link to the Exponential app: the running one, else a new one
@@ -5849,12 +5859,15 @@ mod toast_presses {
 /// itself changes).
 #[cfg(test)]
 mod diagnostics {
-    fn starts_diagnostics(bin: &str, source: &str, components: &[&str]) {
+    /// `lead` = the statements `main` starts with: the crash monitor's
+    /// dispatch first.
+    fn starts_diagnostics(bin: &str, source: &str, lead: &[&str], components: &[&str]) {
         // The body of `main` alone (this test's own text is in the file too).
         let main = &source[source.find("\nfn main(").expect("a main") + 1..];
         let main = &main[..main.find("\n}\n").expect("the end of main")];
-        let first = main.lines().skip(1).map(str::trim).find(|l| !l.is_empty() && !l.starts_with("//"));
-        assert_eq!(first, Some("ede_observability::run_crash_monitor_if_requested();"), "{bin}: the crash monitor's dispatch comes first");
+        let first: Vec<&str> = main.lines().skip(1).map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("//")).take(lead.len()).collect();
+        assert_eq!(first, lead, "{bin}: the crash monitor's dispatch comes first");
+        assert_eq!(main.matches("run_crash_monitor_if_requested").count(), 1, "{bin}: one dispatch");
         assert!(main.contains("ede_observability::init_with(") && main.contains("ede_observability::watch_native_crashes("), "{bin} starts diagnostics");
         assert!(main.contains("ede_observability::Output::Stderr, ede_observability::Trail::Places)"), "{bin}: stdout is a protocol, and no line's text leaves the machine");
         assert!(!source.contains(&["tracing_subscriber", "::fmt()"].concat()), "{bin}: a second subscriber panics");
@@ -5865,8 +5878,22 @@ mod diagnostics {
 
     #[test]
     fn the_shell_and_the_sealed_surfaces_start_diagnostics() {
-        starts_diagnostics("exponential-shell", include_str!("main.rs"), &["shell"]);
-        starts_diagnostics("exponential-sealed", include_str!("bin/ede-sealed/main.rs"), &["sealed-lock", "sealed-polkit", "sealed-consent", "sealed-share"]);
+        starts_diagnostics("exponential-shell", include_str!("main.rs"), &["ede_observability::run_crash_monitor_if_requested();"], &["shell"]);
+        // #EDE-316 (S8), #EDE-322: the dispatch first, as in the shell (it
+        // runs only when its own argument comes first, never for a secret
+        // prompt's `secret`), and the password prompts (secret, lock,
+        // polkit) never start the reporting diagnostics.
+        let sealed = include_str!("bin/ede-sealed/main.rs");
+        starts_diagnostics(
+            "exponential-sealed",
+            sealed,
+            &["ede_observability::run_crash_monitor_if_requested();"],
+            &["sealed-lock", "sealed-polkit", "sealed-consent", "sealed-share"],
+        );
+        let reporting = sealed.find("ede_observability::init_with(").expect("consent and share report");
+        let gate = sealed.find("let _diagnostics = if matches!(mode, \"secret\" | \"lock\" | \"polkit\") {").expect("the password prompts' gate");
+        let quiet = sealed[gate..reporting].trim_start_matches(|c| c != '{');
+        assert!(gate < reporting && quiet.contains("secret::init_log();") && quiet.contains("None") && quiet.contains("} else {"), "exponential-sealed: secret, lock and polkit log locally and report nothing");
     }
 
     /// #ERR-32: a release build of both binaries keeps the `log` lines of

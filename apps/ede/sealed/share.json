@@ -1,5 +1,5 @@
 {
-  "$comment": "Exponential Desktop's sealed screen-share chooser (#EDE-15, Tier B): compiled into exponential-sealed, run by the portal (`exponential-sealed share`) when an app asks to capture the screen or drive it. The app's name, what it asks for, the outputs and windows to pick from; the choice is printed for the portal (output:NAME / window:ID lines, `allow` when remote control was granted). Never a document on disk. #EDE-181: the card lies on `backing`, the theme's background (what a card lies on in the app): the dark theme's card is translucent, and nothing under the prompt may show through it. #EDE-203: Share passes the remote-control switch (`/allow`) in its `sealed_answer` args; a Switch sends its host no input event.",
+  "$comment": "Exponential Desktop's sealed screen-share chooser (#EDE-15, Tier B): compiled into exponential-sealed, run by the portal (`exponential-sealed share`) when an app asks to capture the screen or drive it. The app's name, what it asks for, the outputs and windows to pick from; the choice is printed for the portal (output:NAME / window:ID lines, `allow` when remote control was granted). Never a document on disk. #EDE-181: the card lies on `backing`, the theme's background (what a card lies on in the app): the dark theme's card is translucent, and nothing under the prompt may show through it. #EDE-203: Share passes the remote-control switch (`/allow`) in its `sealed_answer` args; a Switch sends its host no input event. Review hardening: the app's name and the windows' titles pass the secret prompt's display rule (`shown_text`); the labels are fixed; the header (title) and the footer (the control switch, `warning`, the actions) stay while the screens and windows scroll inside a card no taller than the output. Review K4: `warning` as consent's.",
   "root": {
     "id": "share",
     "component": "Box",
@@ -9,7 +9,8 @@
       "alignItems": "center",
       "justifyContent": "center",
       "width": "100%",
-      "height": "100%"
+      "height": "100%",
+      "padding": "$spacing.xl"
     },
     "children": [
       {
@@ -17,7 +18,11 @@
         "component": "Box",
         "style": {
           "backgroundColor": "$color.background",
-          "borderRadius": "$radius.lg"
+          "borderRadius": "$radius.lg",
+          "display": "flex",
+          "flexDirection": "column",
+          "maxHeight": "100%",
+          "minHeight": 0
         },
         "children": [
           {
@@ -32,150 +37,99 @@
               "backgroundColor": "$color.card",
               "borderWidth": 1,
               "borderColor": "$color.border",
-              "borderRadius": "$radius.lg"
+              "borderRadius": "$radius.lg",
+              "maxWidth": "100%",
+              "maxHeight": "100%",
+              "minHeight": 0
             },
             "children": [
               {
-                "id": "title",
-                "component": "Heading",
-                "props": {
-                  "text": {
-                    "@path": "/title"
-                  },
-                  "level": "h3"
-                }
-              },
-              {
-                "id": "body",
-                "component": "Text",
-                "props": {
-                  "text": {
-                    "@path": "/body"
-                  },
-                  "variant": "muted"
-                }
-              },
-              {
-                "id": "outputs_label",
-                "component": "Text",
-                "props": {
-                  "text": "Screens",
-                  "variant": "label"
-                },
-                "visible": {
-                  "@call": "not",
-                  "args": {
-                    "value": {
-                      "@call": "eq",
-                      "args": {
-                        "a": {
-                          "@call": "len",
-                          "args": {
-                            "value": {
-                              "@path": "/outputs"
-                            }
-                          }
-                        },
-                        "b": 0
-                      }
-                    }
-                  }
-                }
-              },
-              {
-                "id": "outputs",
-                "component": "List",
-                "props": {
-                  "gap": "none",
-                  "divided": true
-                },
-                "template": {
-                  "component": "output",
-                  "path": "/outputs",
-                  "key": "id"
-                },
-                "children": []
-              },
-              {
-                "id": "output",
-                "component": "Row",
-                "props": {
-                  "title": {
-                    "@path": "label"
-                  },
-                  "subtitle": {
-                    "@path": "detail"
-                  },
-                  "icon": "ede-window",
-                  "pressable": true,
-                  "selected": {
-                    "@path": "selected"
-                  },
-                  "density": "compact"
-                },
-                "on": {
-                  "press": {
-                    "functionCall": {
-                      "@call": "sealed_pick",
-                      "args": {
-                        "id": {
-                          "@path": "id"
-                        }
-                      }
-                    }
-                  }
-                }
-              },
-              {
-                "id": "windows_label",
-                "component": "Text",
-                "props": {
-                  "text": "Windows",
-                  "variant": "label"
-                },
-                "visible": {
-                  "@call": "not",
-                  "args": {
-                    "value": {
-                      "@call": "eq",
-                      "args": {
-                        "a": {
-                          "@call": "len",
-                          "args": {
-                            "value": {
-                              "@path": "/windows"
-                            }
-                          }
-                        },
-                        "b": 0
-                      }
-                    }
-                  }
-                }
-              },
-              {
-                "id": "windows_scroll",
-                "component": "ScrollArea",
-                "props": {
-                  "maxHeight": 220
+                "id": "header",
+                "component": "Box",
+                "style": {
+                  "display": "flex",
+                  "flexDirection": "column",
+                  "flexShrink": 0,
+                  "gap": "$spacing.sm"
                 },
                 "children": [
                   {
-                    "id": "windows",
+                    "id": "title",
+                    "component": "Heading",
+                    "props": {
+                      "text": {
+                        "@path": "/title"
+                      },
+                      "level": "h3"
+                    }
+                  },
+                  {
+                    "id": "body",
+                    "component": "Text",
+                    "props": {
+                      "text": {
+                        "@path": "/body"
+                      },
+                      "variant": "muted"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "main",
+                "component": "Box",
+                "style": {
+                  "display": "flex",
+                  "flexDirection": "column",
+                  "flexShrink": 1,
+                  "minHeight": 0,
+                  "overflowY": "auto",
+                  "gap": "$spacing.md"
+                },
+                "children": [
+                  {
+                    "id": "outputs_label",
+                    "component": "Text",
+                    "props": {
+                      "text": "Screens",
+                      "variant": "label"
+                    },
+                    "visible": {
+                      "@call": "not",
+                      "args": {
+                        "value": {
+                          "@call": "eq",
+                          "args": {
+                            "a": {
+                              "@call": "len",
+                              "args": {
+                                "value": {
+                                  "@path": "/outputs"
+                                }
+                              }
+                            },
+                            "b": 0
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "id": "outputs",
                     "component": "List",
                     "props": {
                       "gap": "none",
                       "divided": true
                     },
                     "template": {
-                      "component": "window",
-                      "path": "/windows",
+                      "component": "output",
+                      "path": "/outputs",
                       "key": "id"
                     },
                     "children": []
                   },
                   {
-                    "id": "window",
+                    "id": "output",
                     "component": "Row",
                     "props": {
                       "title": {
@@ -184,6 +138,7 @@
                       "subtitle": {
                         "@path": "detail"
                       },
+                      "icon": "ede-window",
                       "pressable": true,
                       "selected": {
                         "@path": "selected"
@@ -202,76 +157,192 @@
                         }
                       }
                     }
-                  }
-                ]
-              },
-              {
-                "id": "control",
-                "component": "Switch",
-                "props": {
-                  "label": "Let it control the keyboard and pointer",
-                  "name": "allow",
-                  "checked": {
-                    "@path": "/allow"
-                  }
-                },
-                "visible": {
-                  "@call": "cond",
-                  "args": {
-                    "if": {
-                      "@path": "/remoteControl"
-                    },
-                    "then": true,
-                    "else": false
-                  }
-                }
-              },
-              {
-                "id": "actions",
-                "component": "Stack",
-                "props": {
-                  "direction": "horizontal",
-                  "gap": "sm",
-                  "justify": "end"
-                },
-                "children": [
+                  },
                   {
-                    "id": "cancel",
-                    "component": "Button",
+                    "id": "windows_label",
+                    "component": "Text",
                     "props": {
-                      "label": "Cancel",
-                      "variant": "ghost"
+                      "text": "Windows",
+                      "variant": "label"
                     },
-                    "on": {
-                      "press": {
-                        "functionCall": {
-                          "@call": "sealed_answer",
+                    "visible": {
+                      "@call": "not",
+                      "args": {
+                        "value": {
+                          "@call": "eq",
                           "args": {
-                            "answer": "cancel"
+                            "a": {
+                              "@call": "len",
+                              "args": {
+                                "value": {
+                                  "@path": "/windows"
+                                }
+                              }
+                            },
+                            "b": 0
                           }
                         }
                       }
                     }
                   },
                   {
-                    "id": "ok",
-                    "component": "Button",
+                    "id": "windows_scroll",
+                    "component": "ScrollArea",
                     "props": {
-                      "label": "Share"
+                      "maxHeight": 220
                     },
-                    "on": {
-                      "press": {
-                        "functionCall": {
-                          "@call": "sealed_answer",
-                          "args": {
-                            "answer": "share",
-                            "allow": {
-                              "@path": "/allow"
+                    "children": [
+                      {
+                        "id": "windows",
+                        "component": "List",
+                        "props": {
+                          "gap": "none",
+                          "divided": true
+                        },
+                        "template": {
+                          "component": "window",
+                          "path": "/windows",
+                          "key": "id"
+                        },
+                        "children": []
+                      },
+                      {
+                        "id": "window",
+                        "component": "Row",
+                        "props": {
+                          "title": {
+                            "@path": "label"
+                          },
+                          "subtitle": {
+                            "@path": "detail"
+                          },
+                          "pressable": true,
+                          "selected": {
+                            "@path": "selected"
+                          },
+                          "density": "compact"
+                        },
+                        "on": {
+                          "press": {
+                            "functionCall": {
+                              "@call": "sealed_pick",
+                              "args": {
+                                "id": {
+                                  "@path": "id"
+                                }
+                              }
                             }
                           }
                         }
                       }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "footer",
+                "component": "Box",
+                "style": {
+                  "display": "flex",
+                  "flexDirection": "column",
+                  "flexShrink": 0,
+                  "gap": "$spacing.md"
+                },
+                "children": [
+                  {
+                    "id": "control",
+                    "component": "Switch",
+                    "props": {
+                      "label": "Let it control the keyboard and pointer",
+                      "name": "allow",
+                      "checked": {
+                        "@path": "/allow"
+                      }
+                    },
+                    "visible": {
+                      "@call": "cond",
+                      "args": {
+                        "if": {
+                          "@path": "/remoteControl"
+                        },
+                        "then": true,
+                        "else": false
+                      }
                     }
+                  },
+                  {
+                    "id": "warning",
+                    "component": "Text",
+                    "props": {
+                      "text": {
+                        "@path": "/warning"
+                      },
+                      "variant": "caption",
+                      "tone": "danger"
+                    },
+                    "visible": {
+                      "@call": "not",
+                      "args": {
+                        "value": {
+                          "@call": "eq",
+                          "args": {
+                            "a": {
+                              "@path": "/warning"
+                            },
+                            "b": ""
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "id": "actions",
+                    "component": "Stack",
+                    "props": {
+                      "direction": "horizontal",
+                      "gap": "sm",
+                      "justify": "end"
+                    },
+                    "children": [
+                      {
+                        "id": "cancel",
+                        "component": "Button",
+                        "props": {
+                          "label": "Cancel",
+                          "variant": "ghost"
+                        },
+                        "on": {
+                          "press": {
+                            "functionCall": {
+                              "@call": "sealed_answer",
+                              "args": {
+                                "answer": "cancel"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "id": "ok",
+                        "component": "Button",
+                        "props": {
+                          "label": "Share"
+                        },
+                        "on": {
+                          "press": {
+                            "functionCall": {
+                              "@call": "sealed_answer",
+                              "args": {
+                                "answer": "share",
+                                "allow": {
+                                  "@path": "/allow"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
                   }
                 ]
               }
@@ -287,6 +358,7 @@
     "outputs": [],
     "windows": [],
     "remoteControl": false,
-    "allow": false
+    "allow": false,
+    "warning": ""
   }
 }

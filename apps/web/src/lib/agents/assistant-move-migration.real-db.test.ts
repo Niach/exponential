@@ -205,17 +205,11 @@ describe.skipIf(!ready.ok)(`the one-Assistant-per-owner migration through drizzl
             ${JSON.stringify(input.skillIds ?? [])}::jsonb, ${JSON.stringify(input.mcpServerIds ?? [])}::jsonb, ${input.publicKey ?? null}, ${input.publicKey ? 1 : null})`)
         return id
       }
+      // Raw: that schema has no messages column a later migration adds (#ARC-66 `via`).
       const say = (sessionId: string, teamId: string, authorId: string, body: string, shared: boolean) =>
-        db.insert(messages).values({
-          conversationId: sql`(SELECT id FROM conversations WHERE session_id = ${sessionId})`,
-          sessionId,
-          rootId: sessionId,
-          teamId,
-          authorKind: `user`,
-          authorId,
-          body,
-          shared,
-        } as never)
+        db.execute(sql`
+          INSERT INTO messages (conversation_id, session_id, root_id, team_id, author_kind, author_id, body, shared)
+          VALUES ((SELECT id FROM conversations WHERE session_id = ${sessionId}), ${sessionId}, ${sessionId}, ${teamId}, 'user', ${authorId}, ${body}, ${shared})`)
       const skill = async (teamId: string, name: string) =>
         (await db.insert(skills).values({ teamId, name, description: name, body: `# ${name}` }).returning({ id: skills.id }))[0]!.id
       const server = async (teamId: string, name: string) =>
@@ -275,7 +269,10 @@ describe.skipIf(!ready.ok)(`the one-Assistant-per-owner migration through drizzl
           .select({ id: sessions.id, rootId: sessions.rootId, teamId: sessions.teamId, agentId: sessions.agentId, deviceId: sessions.deviceId, shared: sessions.shared, status: sessions.status, skillIds: sessions.skillIds, mcpServerIds: sessions.mcpServerIds, updatedAt: sessions.updatedAt })
           .from(sessions)
           .where(eq(sessions.userId, solo)),
-        messages: await db.select().from(messages).where(eq(messages.sessionId, rSolo)),
+        messages: await db
+          .select({ id: messages.id, sessionId: messages.sessionId, rootId: messages.rootId, teamId: messages.teamId, authorId: messages.authorId, body: messages.body, shared: messages.shared, updatedAt: messages.updatedAt })
+          .from(messages)
+          .where(eq(messages.sessionId, rSolo)),
         plain: await db.select(AGENT_COLUMNS).from(agents).where(eq(agents.ownerId, plain)),
         plainHome: await db.select(TEAM_COLUMNS).from(teams).where(and(eq(teams.ownerId, plain), eq(teams.kind, `personal`))),
       })

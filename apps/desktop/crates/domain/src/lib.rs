@@ -123,6 +123,8 @@ macro_rules! runtime_fixture {
 }
 
 pub mod action_error;
+// #ARC-66: the ARC skill a spoken turn carries (`messages.via = arc`).
+pub mod arc_skill;
 pub mod emoji;
 // #EXP-2547: the list's text rules hand-scanned (no regex on the phones).
 pub mod plain_text;
