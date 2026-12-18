@@ -103,7 +103,7 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::SecretFillTarget { space: 1 },
     ];
     let ops: std::collections::HashSet<std::mem::Discriminant<Request>> = all.iter().map(every).collect();
-    assert_eq!(ops.len(), 58, "one request per op at least");
+    assert_eq!(ops.len(), 59, "one request per op at least");
     all
 }
 

@@ -1350,7 +1350,7 @@ fn a_refused_cli_is_told_its_class() {
     let asset = ede_compositor::signed::cli_asset();
     let releases = dir.path().join("cli-release");
     let exe = copy_as(&dir.path().join("bin"), "exponential", b"release 301");
-    let hash: [u8; 32] = sha2::Digest::digest(std::fs::read(&exe).unwrap()).into();
+    let hash: [u8; 32] = <sha2::Sha256 as sha2::Digest>::digest(std::fs::read(&exe).unwrap()).into();
     let class = |dirs: &[PathBuf]| find_cli_release(dirs, &signer.key, &asset, &hash, FLOOR).map_err(|e| e.class);
     assert_eq!(class(&[releases.clone()]), Err(Refusal::NeedsUpdate), "nothing kept: a CLI before the floor");
     release(&releases, &signer, "0.14.299", &exe, None, None);
