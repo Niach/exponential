@@ -1660,6 +1660,15 @@ fn permission_switch(shell: &SharedShell, app: String, permission: ede_protocol:
     if shell.borrow().workspaces.demo() {
         return;
     }
+    // The document shows the switch as set: feed that, so the re-read
+    // after a no (Esc, Don't allow) differs and moves it back.
+    {
+        let mut s = shell.borrow_mut();
+        if let Some(privacy) = s.feed.get(screen_permission::ROOT).cloned() {
+            s.feed.set(screen_permission::ROOT, screen_permission::switched(privacy, &app, &screen_permission::wire(permission), on));
+        }
+    }
+    refresh(shell, cx);
     let shell = shell.clone();
     cx.spawn(async move |cx| {
         let answer = cx.background_executor().spawn(async move { control::connect().and_then(|mut ede| ede.screen_permission_switch(&app, permission, on)).map_err(|e| e.to_string()) }).await;

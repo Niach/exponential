@@ -64,8 +64,10 @@ tracing = "0.1"
 # #ERR-29: both binaries report like the compositor (panics, errors and
 # native crashes through the signed-in server); it owns the subscriber.
 ede-observability = { path = "../../../ede/crates/ede-observability" }
-# The IDE's fonts and Lucide icons (apps/desktop/assets), embedded like crates/app/src/assets.rs does.
-rust-embed = "8"
+# The IDE's fonts and Lucide icons (apps/desktop/assets), embedded like crates/app/src/assets.rs does;
+# `debug-embed`: a debug build embeds them too (a `stage.sh --dev` package otherwise reads the build
+# machine's assets path at runtime and draws every icon as an empty circle).
+rust-embed = { version = "8", features = ["debug-embed"] }
 # localtime_r for the clock.
 libc = "0.2"
 # #EDE-316 (review S1): the secret prompt's own log, its filter fixed in code.

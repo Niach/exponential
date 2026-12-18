@@ -186,6 +186,22 @@ pub fn feed(permission: &ScreenPermission) -> Value {
     json!({"screen": {"trusted": permission.trusted, "holders": holders, "apps": apps, "refused": refused, "any": any, "stopScope": stop.clone().unwrap_or_default(), "hasStopScope": any && stop.is_some()}})
 }
 
+/// The switch as the person just set it (`/privacy/screen/apps[].rows[].on`),
+/// so the feed matches what the document shows; the read after the
+/// compositor's answer then moves it back when the answer was no (Esc,
+/// Don't allow): a value equal to the last one fed would never reach it.
+pub fn switched(mut privacy: Value, app: &str, wire: &str, on: bool) -> Value {
+    let id = format!("{app}:{wire}");
+    for group in privacy["screen"]["apps"].as_array_mut().into_iter().flatten() {
+        for row in group["rows"].as_array_mut().into_iter().flatten() {
+            if row["id"] == id.as_str() {
+                row["on"] = json!(on);
+            }
+        }
+    }
+    privacy
+}
+
 /// Before the first read: off, nothing listed.
 pub fn unread() -> Value {
     feed(&ScreenPermission::default())
@@ -208,6 +224,16 @@ mod tests {
 
     fn factory(name: &str) -> Option<Value> {
         uicore_docs::doc(name).map(|d| d.json())
+    }
+
+    /// The switch is fed as set, so a refused ask's re-read moves it back.
+    #[test]
+    fn a_switch_is_fed_as_set_then_as_stored() {
+        let shown = switched(demo(), "cli:demo", "screenMemoryRead", true);
+        let row = |v: &Value| v["screen"]["apps"][0]["rows"][1].clone();
+        assert_eq!(row(&shown)["on"], json!(true));
+        assert_eq!(row(&demo())["on"], json!(false), "the stored state (withdrawn) differs, so the re-read reaches the document");
+        assert_eq!(row(&switched(demo(), "cli:other", "screenMemoryRead", true))["on"], json!(false));
     }
 
     /// The factory System Settings sets the permission.
