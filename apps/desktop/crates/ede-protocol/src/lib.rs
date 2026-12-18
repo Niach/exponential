@@ -105,6 +105,11 @@ pub mod events {
     /// The person pressed Esc during a [`super::Request::HoldInput`]: every
     /// hold is over (#EDE-23). Sent to the holders only, subscribed or not.
     pub const INPUT_ESCAPE: &str = "input.escape";
+    /// #EDE-315: a desk's CLIPBOARD selection changed (the person's or an
+    /// agent space's): [`super::ClipboardChanged`]. Sent only to a
+    /// subscriber whose grant holds `system` (the shell's clipboard
+    /// manager), never with any of the selection's types or bytes.
+    pub const CLIPBOARD_CHANGED: &str = "clipboard.changed";
     /// #EDE-322 (PR C): the person's Ctrl+Alt+Delete found no sealed
     /// prompt with the keyboard: `{"text": "No eDE prompt is open"}`, which
     /// the compositor draws itself; the shell says it to a screen reader.
@@ -509,6 +514,25 @@ pub enum Request {
     /// offered): [`ClipboardText`]. `forbidden` for a client's copy marked
     /// secret or made in a protected window.
     ClipboardText,
+    /// #EDE-315: the clipboard manager's read of a desk's selection (`space`
+    /// none = the person's): [`ClipboardSnapshot`] of what a history keeps
+    /// (text, one picture, a file list, a colour). A selection whose
+    /// OFFERED types carry a password manager's hint ([`is_secret`]), a
+    /// copy made in a protected window, or a sensitive one of ours, is
+    /// answered from its type list alone: no `items`, `unread` = the hint,
+    /// and no byte of it is ever asked of its source. `system` only, never
+    /// computer use or a space; `forbidden` while the session is locked.
+    ClipboardHistory {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        space: Option<SpaceId>,
+    },
+    /// #EDE-315: the clipboard manager's Clear all: empties a desk's
+    /// selection (`space` none = the person's): [`ClipboardSerial`].
+    /// `system` only, never computer use or a space.
+    ClipboardClear {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        space: Option<SpaceId>,
+    },
     /// A one-shot token for a launch the person made (the shell's menu,
     /// taskbar and hotkeys; #EDE-76): [`LaunchToken`]. The shell's root
     /// grant only. In the launched process's `XDG_ACTIVATION_TOKEN` and
@@ -637,6 +661,14 @@ pub struct SpaceReadiness {
 /// output, so a space's pixels never reach a screenshot, screen memory or a
 /// screen share through it.
 pub const SPACE_VIEW_NAMESPACE: &str = "exponential-shell:space-view";
+
+/// #EDE-352: the app id of the shell's pinned view of an agent space, a
+/// normal window (moved, resized, sent to another display, full screen):
+/// from the shell's own process it is black in every capture of the
+/// person's output, as the layer of that namespace was, and a person
+/// driving a space reaches it through the view's picture rect
+/// ([`SpaceViewRect`] names [`SPACE_VIEW_NAMESPACE`] for it too).
+pub const SPACE_VIEW_APP_ID: &str = "at.exponential.space-view";
 
 /// #EXP-2041: the namespace of the taskbar's Agent spaces list, a hosted
 /// Popover (an `xdg_popup` of the taskbar layer) that shows each space's
@@ -1013,6 +1045,34 @@ pub const CLIPBOARD_TOTAL_MAX: usize = 32 << 20;
 /// How long one type's read may take before it is dropped.
 pub const CLIPBOARD_READ_MS: u64 = 500;
 
+/// #EDE-315: the hints a password manager (or the compositor, for a copy
+/// made in a protected window) offers beside a secret: KeePassXC's and
+/// KDE's `x-kde-passwordManagerHint`, and the nspasteboard.org markers
+/// password managers use elsewhere (concealed = a secret, transient =
+/// never to be recorded). The compositor and the clipboard manager both
+/// match with [`is_secret`].
+pub const SECRET_HINTS: [&str; 3] = [CLIPBOARD_SECRET_HINT, "org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"];
+
+/// Whether a selection that offers `mimes` is a secret: one of
+/// [`SECRET_HINTS`], without case and with or without an `application/`
+/// prefix, whatever its value.
+pub fn is_secret<'a>(mimes: impl IntoIterator<Item = &'a str>) -> bool {
+    mimes.into_iter().any(|mime| {
+        let mime = mime.trim();
+        let bare = mime.strip_prefix("application/").unwrap_or(mime);
+        SECRET_HINTS.iter().any(|hint| bare.eq_ignore_ascii_case(hint))
+    })
+}
+
+/// `data` of [`events::CLIPBOARD_CHANGED`]: whose selection changed and its
+/// serial now. `space` none = the person's desk.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClipboardChanged {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<SpaceId>,
+    pub serial: u64,
+}
+
 /// One type of a selection: its mime and its bytes (base64 on the wire).
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClipboardItem {
@@ -1180,6 +1240,7 @@ impl Request {
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText => {
                 Some(Capability::InputPerson)
             }
+            Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } => Some(Capability::System),
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::MintGrant { .. } | Request::LaunchToken => Some(Capability::System),
             // #EDE-172: `system` ends any grant, a holder its own lineage (checked in the arm).
             Request::RevokeGrant { .. } => None,
@@ -1214,6 +1275,7 @@ impl Request {
             Request::VoiceListening { .. } => true,
             Request::ListScreenRuns | Request::TakeBackScreen { .. } => false,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
+            Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } => false,
             Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy | Request::SpaceAccessibility => false,
             Request::ScreenPermission { .. } | Request::ScreenRunHolds { .. } => false,
         }
@@ -1236,6 +1298,8 @@ impl Request {
             Request::HoldInput | Request::ReleaseInput | Request::Subscribe | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } | Request::SetOutput { .. } => false,
             // The person's own hand on their own screen: never a space's.
             Request::PickRegion { .. } => false,
+            // #EDE-315: the person's clipboard manager reads every desk; a space reads none.
+            Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } => false,
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::LaunchToken => false,
             Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
@@ -2378,6 +2442,16 @@ impl Client {
         self.call_as(Request::ClipboardText)
     }
 
+    /// #EDE-315: [`Request::ClipboardHistory`].
+    pub fn clipboard_history(&mut self, space: Option<SpaceId>) -> Result<ClipboardSnapshot, Error> {
+        self.call_as(Request::ClipboardHistory { space })
+    }
+
+    /// #EDE-315: [`Request::ClipboardClear`].
+    pub fn clipboard_clear(&mut self, space: Option<SpaceId>) -> Result<u64, Error> {
+        self.call_as::<ClipboardSerial>(Request::ClipboardClear { space }).map(|s| s.serial)
+    }
+
     /// [`Request::CreateSpace`]: this grant's space (the same one again).
     pub fn create_space(&mut self, width: i32, height: i32) -> Result<SpaceInfo, Error> {
         self.call_as(Request::CreateSpace { width, height })
@@ -2560,6 +2634,23 @@ mod tests {
     }
 
     #[test]
+    fn secret_hints_match_without_case_or_prefix() {
+        assert!(is_secret(["text/plain", "x-kde-passwordManagerHint"]));
+        assert!(is_secret(["application/x-kde-passwordmanagerhint"]));
+        assert!(is_secret(["text/plain", "org.nspasteboard.ConcealedType"]));
+        assert!(is_secret(["org.nspasteboard.TransientType"]));
+        assert!(!is_secret(["text/plain", "UTF8_STRING", "TARGETS"]));
+        assert!(!is_secret(["x-kde-passwordManagerHintNot"]));
+        // The manager's ops are the shell's: system, never a space's or an anonymous one's.
+        for op in [Request::ClipboardHistory { space: None }, Request::ClipboardClear { space: None }] {
+            assert_eq!(op.capability(), Some(Capability::System));
+            assert!(!op.in_space() && !op.anonymous());
+        }
+        let changed = ClipboardChanged { space: Some(SpaceId::new("sp1").unwrap()), serial: 4 };
+        assert_eq!(serde_json::to_value(&changed).unwrap(), serde_json::json!({"space": "sp1", "serial": 4}));
+    }
+
+    #[test]
     fn clipboard_ops_round_trip_with_base64_bytes() {
         let items = vec![ClipboardItem { mime: "text/plain".into(), data: b"hi\x00\xff".to_vec() }];
         let set = Call { id: 5, request: Request::ClipboardSet { items: items.clone(), sensitive: true, transient: false } };
@@ -2575,6 +2666,8 @@ mod tests {
             (Request::ClipboardSnapshot, "clipboard_snapshot"),
             (Request::ClipboardText, "clipboard_text"),
             (Request::ClipboardTaken { serial: 7 }, "clipboard_taken"),
+            (Request::ClipboardHistory { space: None }, "clipboard_history"),
+            (Request::ClipboardClear { space: Some(SpaceId::new("sp1").unwrap()) }, "clipboard_clear"),
         ] {
             let call = Call { id: 2, request };
             let json = serde_json::to_value(&call).unwrap();
@@ -3087,6 +3180,8 @@ mod tests {
             (Request::ClipboardSet { items: vec![], sensitive: false, transient: false }, true),
             (Request::ClipboardTaken { serial: 1 }, true),
             (Request::ClipboardText, true),
+            (Request::ClipboardHistory { space: None }, false),
+            (Request::ClipboardClear { space: Some(space()) }, false),
             (Request::LaunchToken, false),
             (Request::CreateSpace { width: 1280, height: 800 }, true),
             (Request::DestroySpace { space: space() }, true),
@@ -3123,7 +3218,7 @@ mod tests {
             assert_eq!(request.in_space(), *allowed, "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 66, "one row per variant at least");
+        assert_eq!(seen.len(), 68, "one row per variant at least");
         // The new ops name `space`, or `system` where the person's side may ask.
         assert_eq!(Request::CreateSpace { width: 1, height: 1 }.capability(), Some(Capability::Space));
         assert_eq!(Request::Launch { argv: vec![], env: Default::default(), cwd: None }.capability(), Some(Capability::Space));
@@ -3180,6 +3275,8 @@ mod tests {
             Request::ClipboardSet { .. } => "clipboard_set",
             Request::ClipboardTaken { .. } => "clipboard_taken",
             Request::ClipboardText => "clipboard_text",
+            Request::ClipboardHistory { .. } => "clipboard_history",
+            Request::ClipboardClear { .. } => "clipboard_clear",
             Request::LaunchToken => "launch_token",
             Request::CreateSpace { .. } => "create_space",
             Request::DestroySpace { .. } => "destroy_space",
@@ -3511,6 +3608,8 @@ mod tests {
             Request::ClipboardSet { items: vec![], sensitive: false, transient: false },
             Request::ClipboardTaken { serial: 1 },
             Request::ClipboardText,
+            Request::ClipboardHistory { space: None },
+            Request::ClipboardClear { space: None },
             Request::LaunchToken,
             Request::CreateSpace { width: 1, height: 1 },
             Request::DestroySpace { space: space() },
@@ -3533,7 +3632,7 @@ mod tests {
             assert!(!request.anonymous(), "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 66, "every op has a row");
+        assert_eq!(seen.len(), 68, "every op has a row");
     }
 
     /// #EDE-172: only a socket is taken as the inherited control connection.

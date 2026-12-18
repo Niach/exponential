@@ -214,6 +214,9 @@ pub struct Prompts {
     /// #EDE-322 (read): when the display ended each asker's prompts
     /// ([`DISPLAY_BACKOFF`]).
     pub display_ends: Vec<(Asker, Instant)>,
+    /// #EDE-322 (read 3): a `reload_config` refused while a press prompt
+    /// was open; it runs once none is ([`Ede::reload_when_answered`]).
+    pub reload_pending: bool,
 }
 
 /// Where a sealed prompt is on the person's screens: its surface, its
@@ -415,8 +418,9 @@ impl Ede {
             if let Some(status) = status {
                 tracing::info!(%status, prompt = ?open.prompt, "a sealed prompt ended");
             }
-            // Read: it ended by itself: the person's answer.
-            if !open.killed && status.is_some() {
+            // Read: it ended by itself with the person's answer (read 3:
+            // not a refusal to start, a failure, a crash or a signal).
+            if !open.killed && status.is_some_and(|s| ede_protocol::prompt::persons_answer(s.code())) {
                 self.prompts.answered(&open.asker);
             }
             // Rule 4: both are press prompts; anything but a yes (exit 0).
@@ -578,6 +582,20 @@ impl Ede {
         self.sealed_prompts_tick();
         self.secret_prompt_tick();
         closed
+    }
+
+    /// #EDE-322 (read 3): the `reload_config` a press prompt refused, once
+    /// none is open. Called from the second's timer after the prompts'
+    /// ticks, never from inside an output change (a closed prompt's tick
+    /// runs there, and the reload changes the outputs again).
+    pub fn reload_when_answered(&mut self) {
+        if !self.prompts.reload_pending || self.sealed_prompt_kind() == Some(crate::virtual_input::Prompt::Press) {
+            return;
+        }
+        match self.reload_config() {
+            Ok(()) => tracing::info!("the config reload a sealed prompt held back ran"),
+            Err(e) => tracing::warn!("the config reload a sealed prompt held back failed: {e}"),
+        }
     }
 
     /// #EDE-323: the sealed prompt that is up, by what answers it: a press

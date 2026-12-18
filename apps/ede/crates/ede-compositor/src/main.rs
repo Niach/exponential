@@ -333,6 +333,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         // #EDE-162: after the person's frames, the spaces' captures.
         state.spaces_after_frames();
+        // #EDE-315: every desk's new selection, to the clipboard manager.
+        state.clipboard_announce();
         let _ = state.display_handle.flush_clients();
     })?;
     Ok(())

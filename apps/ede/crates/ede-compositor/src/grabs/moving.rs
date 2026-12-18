@@ -202,5 +202,7 @@ impl PointerGrab<Ede> for MoveSurfaceGrab {
 
     fn unset(&mut self, data: &mut Ede) {
         data.desk.tile_preview.show(&self.window, None);
+        // #EDE-352: where it went is told (the shell's space view follows its window).
+        data.window_event(ede_protocol::events::WINDOW_CHANGED, &self.window);
     }
 }

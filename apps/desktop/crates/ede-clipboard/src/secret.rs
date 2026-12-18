@@ -1,28 +1,12 @@
 //! The filter in front of the history: [`admit`] looks at the TYPES a
 //! selection offers first and refuses a secret before any data is read.
 
-use ede_protocol::{ClipboardSnapshot, CLIPBOARD_SECRET_HINT};
+use ede_protocol::ClipboardSnapshot;
+/// The hints and their match live in ede-protocol (#EDE-315 phase 2): the
+/// compositor refuses the same set before it reads a byte.
+pub use ede_protocol::{is_secret, SECRET_HINTS};
 
 use crate::content::Content;
-
-/// The hints a password manager (or the compositor, for a copy made in a
-/// protected window) puts beside a secret. Matched without case and with
-/// or without an `application/` prefix: KeePassXC and KDE's Klipper use
-/// `x-kde-passwordManagerHint`; the nspasteboard.org markers are the
-/// convention password managers follow elsewhere (concealed = a secret,
-/// transient = never to be recorded).
-pub const SECRET_HINTS: [&str; 3] = [CLIPBOARD_SECRET_HINT, "org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"];
-
-/// Whether a selection that offers `mimes` is a secret. A hint counts
-/// whatever its value: `x-kde-passwordManagerHint: secret` is the only
-/// value in use, and a hint with another one is still not a copy to keep.
-pub fn is_secret<'a>(mimes: impl IntoIterator<Item = &'a str>) -> bool {
-    mimes.into_iter().any(|mime| {
-        let mime = mime.trim();
-        let bare = mime.strip_prefix("application/").unwrap_or(mime);
-        SECRET_HINTS.iter().any(|hint| bare.eq_ignore_ascii_case(hint))
-    })
-}
 
 /// Why a selection was not taken. Never carries the content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
