@@ -235,6 +235,9 @@ impl Cache {
             // Only the grant that was refused: a later change is not undone.
             if self.pending_entries.get(&key).is_some_and(|(state, _, _)| *state == State::Granted) {
                 let (_, before, unconfirmed) = self.pending_entries.remove(&key).expect("just seen");
+                // Granted before it as well: nothing it gave to end (the
+                // reader's nit).
+                let ends = before != Some(State::Granted);
                 match before {
                     Some(before) => {
                         self.entries.insert(key.clone(), before);
@@ -246,8 +249,9 @@ impl Cache {
                         self.entries.remove(&key);
                     }
                 }
+                return ends.then(|| app.clone());
             }
-            return Some(app.clone());
+            return None;
         }
         self.kept(request);
         None

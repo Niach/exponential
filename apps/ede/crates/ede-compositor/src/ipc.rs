@@ -2293,9 +2293,9 @@ impl Ede {
                     // switch (if it asked) is told.
                     Request::Grant { app, permission, .. } => {
                         let (app, permission) = (app.clone(), *permission);
-                        self.ipc.consent.grants.dropped(&request);
-                        if permission == ede_grants::Permission::ComputerUse {
-                            let ends = app.clone();
+                        // None: it was granted before as well, nothing to end.
+                        let ended = self.ipc.consent.grants.dropped(&request);
+                        if let (Some(ends), ede_grants::Permission::ComputerUse) = (ended, permission) {
                             self.end_computer_use(move |gate, maker| gate.app_of(maker.0, maker.1).as_ref() == Some(&ends), "the grants service did not keep the person's Allow");
                         }
                         self.grants_off_answered(&app, permission, true, Err(why));

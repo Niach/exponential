@@ -543,6 +543,20 @@ pub fn judge(unit: &Unit, pid: u32, exe: (u64, u64), needed: &[String], session:
     if env.keys().any(|k| TOOLKIT.contains(&k.as_str())) && !needed.iter().all(|lib| SYSTEM_LIBRARIES.contains(&lib.as_str())) {
         return Err(format!("it links {} and its environment names a toolkit's modules", needed.join(", ")));
     }
+    environment_values(&env, session)?;
+    Ok(())
+}
+
+/// #EDE-327 (the reader on #489): the VALUE rules for a daemon's
+/// environment, one function for the unit's judge ([`judge`]) and the
+/// daemon's own environ at its examination (`signed::daemon_environment`):
+/// the session's values are this session's, HOME and the base
+/// directories the person's defaults, and `XDG_DATA_DIRS` /
+/// `XDG_CONFIG_DIRS` system directories (or inside the person's own
+/// matching base directory, which comes first in every search anyway:
+/// Flatpak's user-environment generator puts
+/// `~/.local/share/flatpak/exports/share` there on every login).
+pub fn environment_values(env: &BTreeMap<String, String>, session: &Session) -> Result<(), String> {
     let expect = |name: &str| -> Option<String> {
         match name {
             "XDG_RUNTIME_DIR" => session.runtime_dir.clone(),
@@ -573,6 +587,18 @@ pub fn judge(unit: &Unit, pid: u32, exe: (u64, u64), needed: &[String], session:
         }
     } else if ["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"].iter().any(|n| env.contains_key(*n)) {
         return Err("the person's home is unknown".into());
+    }
+    for (name, own) in [("XDG_DATA_DIRS", ".local/share"), ("XDG_CONFIG_DIRS", ".config")] {
+        let Some(value) = env.get(name) else { continue };
+        for dir in value.split(':').filter(|d| !d.is_empty()) {
+            let path = Path::new(dir);
+            let plain = path.is_absolute() && path.components().all(|c| !matches!(c, std::path::Component::ParentDir | std::path::Component::CurDir));
+            let system = ["/usr", "/etc", "/var/lib", "/opt"].iter().any(|root| path.starts_with(root));
+            let persons = session.home.as_ref().is_some_and(|home| path.starts_with(Path::new(home).join(own)));
+            if !(plain && (system || persons)) {
+                return Err(format!("its {name} names {dir}, neither a system directory nor the person's own"));
+            }
+        }
     }
     Ok(())
 }

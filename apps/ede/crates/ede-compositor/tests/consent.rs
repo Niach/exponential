@@ -2164,4 +2164,5 @@ fn an_executable_written_since_its_examination_is_told() {
     assert!(was.written_since(&ExeMeta { mtime: (6, 0), ..was }));
     assert!(was.written_since(&ExeMeta { ctime: (11, 0), ..was }), "written with its times put back");
     assert!(!was.written_since(&ExeMeta { ctime: (11, 0), nlink: 0, ..was }), "an update renamed a new file over it");
+    assert!(was.written_since(&ExeMeta { ctime: (11, 0), nlink: 2, ..was }), "the reader: a link of its own moves nlink at will");
 }

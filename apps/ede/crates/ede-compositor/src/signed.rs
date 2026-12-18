@@ -427,23 +427,40 @@ pub fn injected(pid: u32) -> Option<String> {
 /// and account (M5).
 pub const DAEMON_ENV: &[&str] = &[
     // systemd's own for a service.
-    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "INVOCATION_ID", "JOURNAL_STREAM", "MANAGERPID", "SYSTEMD_EXEC_PID", "MEMORY_PRESSURE_WATCH", "MEMORY_PRESSURE_WRITE",
-    "XDG_RUNTIME_DIR", "XDG_DATA_DIRS", "XDG_CONFIG_DIRS", "DBUS_SESSION_BUS_ADDRESS", "LANG", "LANGUAGE",
-    // The login's session values (eDE's session exports, a display manager's).
-    "WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "XDG_SESSION_TYPE", "XDG_SESSION_CLASS", "XDG_SESSION_ID", "XDG_SEAT", "XDG_VTNR",
-    "DESKTOP_SESSION", "GDMSESSION", "GNOME_DESKTOP_SESSION_ID", "EDE_SAFE_MODE", "EDE_HELPERS_SPAWNED", "SSH_AUTH_SOCK",
-    // The base directories (their values: `runs_on_defaults`).
-    "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
+    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "INVOCATION_ID", "JOURNAL_STREAM", "MANAGERPID", "MANAGERPIDFDID", "SYSTEMD_EXEC_PID", "MEMORY_PRESSURE_WATCH", "MEMORY_PRESSURE_WRITE",
+    "LANG", "LANGUAGE",
+    // The login's session values (held to this session's by value:
+    // `user_manager::environment_values`).
+    "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "WAYLAND_DISPLAY", "DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE",
+    // The XDG session's names, no paths.
+    "XDG_SESSION_DESKTOP", "XDG_SESSION_CLASS", "XDG_SESSION_ID", "XDG_SEAT", "XDG_VTNR", "XDG_MENU_PREFIX",
+    // The base directories and the search lists (their values:
+    // `environment_values`, `runs_on_defaults`).
+    "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_DATA_DIRS", "XDG_CONFIG_DIRS",
+    // Session plumbing a display manager or eDE's session puts in the user
+    // manager: addresses and names, no code (the unit judge's own list).
+    "XAUTHORITY", "DESKTOP_SESSION", "GDMSESSION", "GDM_LANG", "GNOME_DESKTOP_SESSION_ID", "SESSION_MANAGER", "SSH_AUTH_SOCK", "GPG_AGENT_INFO",
+    "GSM_SKIP_SSH_AGENT_WORKAROUND", "XCURSOR_THEME", "XCURSOR_SIZE", "XMODIFIERS", "IM_CONFIG_PHASE",
+    "EDE_ICON_THEME", "EDE_HELPERS_SPAWNED", "EDE_SAFE_MODE",
+    "MOZ_ENABLE_WAYLAND", "QT_QPA_PLATFORM", "ELECTRON_OZONE_PLATFORM_HINT", "_JAVA_AWT_WM_NONREPARENTING",
+    // A toolkit's modules: code for GTK, Qt or Clutter alone; the judge
+    // refuses them for a daemon that links more than the C runtime, and
+    // `mapped_since` refuses a later load.
+    "GTK_MODULES", "GTK3_MODULES", "GTK_IM_MODULE", "QT_IM_MODULE", "QT_IM_MODULES", "QT_ACCESSIBILITY", "QT_QPA_PLATFORMTHEME", "QTWEBENGINE_DICTIONARIES_PATH", "CLUTTER_IM_MODULE",
     // M5: the server and account, part of its identity.
     "EXP_ACCOUNT", "EXP_INSTANCE",
 ];
 
 /// The first name in `environ` (a `/proc/<pid>/environ`) that is neither
 /// in [`DAEMON_ENV`], a locale's `LC_*`, nor in `extra` (a test's own).
+/// The VM: a real eDE login puts `EDE_ICON_THEME`, the cursor and toolkit
+/// hints and systemd's `MANAGERPIDFDID` there; the list names each (no
+/// prefix but the locale's), and their values are held by
+/// [`daemon_environment`].
 pub fn environ_outside(environ: &[u8], extra: &[String]) -> Option<String> {
     let mut names: Vec<String> = environ.split(|b| *b == 0).filter(|v| !v.is_empty()).map(|v| String::from_utf8_lossy(v.split(|b| *b == b'=').next().unwrap_or(v)).into_owned()).collect();
     names.sort();
-    names.into_iter().find(|name| !(DAEMON_ENV.contains(&name.as_str()) || name.starts_with("LC_") || extra.iter().any(|e| e == name)))
+    names.into_iter().find(|name| !(DAEMON_ENV.contains(&name.as_str()) || name.strip_prefix("LC_").is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_uppercase())) || extra.iter().any(|e| e == name)))
 }
 
 /// Process `pid` started with no name outside [`DAEMON_ENV`] (and `extra`).
@@ -453,6 +470,24 @@ pub fn daemon_environ(pid: u32, extra: &[String]) -> Result<(), String> {
         Some(name) => Err(format!("it started with {name}")),
         None => Ok(()),
     }
+}
+
+/// The reader on #489: [`environ_outside`] by name, then the values by the
+/// unit judge's rules ([`crate::user_manager::environment_values`]: the
+/// session's values this session's, the base directories the person's,
+/// the search lists system directories), at the daemon's examination.
+pub fn daemon_environment(environ: &[u8], extra: &[String], session: &crate::user_manager::Session) -> Result<(), String> {
+    if let Some(name) = environ_outside(environ, extra) {
+        return Err(format!("it started with {name}"));
+    }
+    let env: std::collections::BTreeMap<String, String> = environ
+        .split(|b| *b == 0)
+        .filter_map(|v| {
+            let (name, value) = v.split_at(v.iter().position(|b| *b == b'=')?);
+            Some((String::from_utf8_lossy(name).into_owned(), String::from_utf8_lossy(&value[1..]).into_owned()))
+        })
+        .collect();
+    crate::user_manager::environment_values(&env, session).map_err(|e| format!("it started with {}", e.trim_start_matches("its ")))
 }
 
 /// The verified list under `root` ([`LIST`], [`SIGNATURE`]).
@@ -787,11 +822,81 @@ mod tests {
     fn the_daemons_environment_is_its_list_alone() {
         let env = |vars: &[&str]| vars.iter().flat_map(|v| v.bytes().chain([0])).collect::<Vec<u8>>();
         assert_eq!(environ_outside(&env(&["PATH=/usr/bin", "HOME=/home/p", "LC_ALL=C", "EXP_ACCOUNT=a", "WAYLAND_DISPLAY=wayland-1"]), &[]), None);
-        for bad in ["SSL_CERT_FILE=/x", "SSL_CERT_DIR=/x", "HTTPS_PROXY=x", "https_proxy=x", "ALL_PROXY=x", "http_proxy=x", "NO_PROXY=x", "EXP_TOKEN=x", "RUST_LOG=x", "GTK_MODULES=x"] {
+        for bad in ["SSL_CERT_FILE=/x", "SSL_CERT_DIR=/x", "HTTPS_PROXY=x", "https_proxy=x", "ALL_PROXY=x", "http_proxy=x", "NO_PROXY=x", "EXP_TOKEN=x", "RUST_LOG=x", "LD_PRELOAD=x", "GCONV_PATH=x", "LOCPATH=x", "EXP_DATA_DIR=x"] {
             let name = bad.split('=').next().unwrap();
             assert_eq!(environ_outside(&env(&["PATH=/usr/bin", bad]), &[]).as_deref(), Some(name), "{bad}");
         }
         assert_eq!(environ_outside(&env(&["E327_X=1"]), &["E327_X".into()]), None, "a test's own");
+        // No open prefix but the locale's: an XDG name the list does not name is refused.
+        assert_eq!(environ_outside(&env(&["XDG_EVIL=1"]), &[]).as_deref(), Some("XDG_EVIL"));
+        assert_eq!(environ_outside(&env(&["PWD=/x", "TZ=:/x"]), &[]).as_deref(), Some("PWD"), "a service gets no shell's names");
+        // The VM's eDE login (2026-12-18), names and values, as a daemon gets them.
+        let vm = vm_login();
+        let session = vm_session();
+        assert_eq!(environ_outside(&env(&vm), &[]), None, "a real eDE login's daemon, by name");
+        assert_eq!(daemon_environment(&env(&vm), &[], &session), Ok(()), "and by value");
+        let with = |replace: &str| {
+            let name = replace.split('=').next().unwrap();
+            let mut changed: Vec<&str> = vm.iter().copied().filter(|v| v.split('=').next() != Some(name)).collect();
+            changed.push(replace);
+            daemon_environment(&env(&changed), &[], &session)
+        };
+        assert_eq!(with("XDG_CONFIG_DIRS=/home/p/x").unwrap_err(), "it started with XDG_CONFIG_DIRS names /home/p/x, neither a system directory nor the person's own");
+        assert_eq!(with("DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/bus").unwrap_err(), "it started with DBUS_SESSION_BUS_ADDRESS is not this session's");
+        assert!(with("XDG_DATA_DIRS=/usr/share:/tmp/x").is_err());
+        assert!(with("XDG_DATA_DIRS=/usr/../tmp").is_err());
+        assert!(with("WAYLAND_DISPLAY=wayland-9").is_err());
+        assert!(with("XDG_RUNTIME_DIR=/tmp").is_err());
+        assert!(with("XDG_CONFIG_HOME=/tmp").is_err());
+        assert_eq!(with("XDG_DATA_DIRS=/home/p/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/local/share/:/usr/share/"), Ok(()), "Flatpak's generator");
+    }
+
+    /// The VM's eDE login (2026-12-18): the NAMES its user manager gave the
+    /// daemon; the values are a stock Ubuntu login's until the second VM
+    /// turn records the VM's own (home /home/p for /home/niach).
+    fn vm_login() -> Vec<&'static str> {
+        vec![
+            "HOME=/home/p", "LANG=en_US.UTF-8", "LOGNAME=p", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "SHELL=/bin/bash", "USER=p",
+            "XDG_RUNTIME_DIR=/run/user/1000", "XCURSOR_THEME=Adwaita", "XCURSOR_SIZE=24", "EDE_ICON_THEME=Yaru", "QT_QPA_PLATFORMTHEME=gtk3", "GTK_MODULES=gail:atk-bridge", "QT_ACCESSIBILITY=1",
+            "XDG_DATA_DIRS=/usr/share/ubuntu:/usr/local/share/:/usr/share/:/var/lib/snapd/desktop", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus", "DISPLAY=:0", "EDE_HELPERS_SPAWNED=1",
+            "GNOME_DESKTOP_SESSION_ID=this-is-deprecated", "GPG_AGENT_INFO=/run/user/1000/gnupg/S.gpg-agent:0:1", "SSH_AUTH_SOCK=/run/user/1000/keyring/ssh", "WAYLAND_DISPLAY=wayland-1",
+            "XAUTHORITY=/run/user/1000/.mutter-Xwaylandauth.X", "XDG_CURRENT_DESKTOP=Exponential", "XDG_SESSION_DESKTOP=exponential", "XDG_SESSION_TYPE=wayland",
+            "MANAGERPID=2799", "MANAGERPIDFDID=4097", "INVOCATION_ID=e1385aa8de7d42dca3aaead1b45df709", "SYSTEMD_EXEC_PID=10997", "MEMORY_PRESSURE_WATCH=/sys/fs/cgroup/x/memory.pressure", "MEMORY_PRESSURE_WRITE=c29tZQ==",
+        ]
+    }
+
+    fn vm_session() -> crate::user_manager::Session {
+        crate::user_manager::Session {
+            runtime_dir: Some("/run/user/1000".into()),
+            wayland_display: Some("wayland-1".into()),
+            display: Some(":0".into()),
+            bus: Some("unix:path=/run/user/1000/bus".into()),
+            desktop: Some("Exponential".into()),
+            home: Some("/home/p".into()),
+        }
+    }
+
+    /// The reader on #489 (drift gate): what the daemon's environment may
+    /// name, as a literal; a change here or to [`DAEMON_ENV`] fails until
+    /// read, and every name is one the unit's judge also lets through.
+    #[test]
+    fn the_daemons_names_are_this_list() {
+        let mut names: Vec<&str> = DAEMON_ENV.to_vec();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                "CLUTTER_IM_MODULE", "DBUS_SESSION_BUS_ADDRESS", "DESKTOP_SESSION", "DISPLAY", "EDE_HELPERS_SPAWNED", "EDE_ICON_THEME", "EDE_SAFE_MODE", "ELECTRON_OZONE_PLATFORM_HINT", "EXP_ACCOUNT", "EXP_INSTANCE",
+                "GDMSESSION", "GDM_LANG", "GNOME_DESKTOP_SESSION_ID", "GPG_AGENT_INFO", "GSM_SKIP_SSH_AGENT_WORKAROUND", "GTK3_MODULES", "GTK_IM_MODULE", "GTK_MODULES", "HOME", "IM_CONFIG_PHASE", "INVOCATION_ID",
+                "JOURNAL_STREAM", "LANG", "LANGUAGE", "LOGNAME", "MANAGERPID", "MANAGERPIDFDID", "MEMORY_PRESSURE_WATCH", "MEMORY_PRESSURE_WRITE", "MOZ_ENABLE_WAYLAND", "PATH", "QTWEBENGINE_DICTIONARIES_PATH",
+                "QT_ACCESSIBILITY", "QT_IM_MODULE", "QT_IM_MODULES", "QT_QPA_PLATFORM", "QT_QPA_PLATFORMTHEME", "SESSION_MANAGER", "SHELL", "SSH_AUTH_SOCK", "SYSTEMD_EXEC_PID", "USER", "WAYLAND_DISPLAY",
+                "XAUTHORITY", "XCURSOR_SIZE", "XCURSOR_THEME", "XDG_CACHE_HOME", "XDG_CONFIG_DIRS", "XDG_CONFIG_HOME", "XDG_CURRENT_DESKTOP", "XDG_DATA_DIRS", "XDG_DATA_HOME", "XDG_MENU_PREFIX", "XDG_RUNTIME_DIR",
+                "XDG_SEAT", "XDG_SESSION_CLASS", "XDG_SESSION_DESKTOP", "XDG_SESSION_ID", "XDG_SESSION_TYPE", "XDG_STATE_HOME", "XDG_VTNR", "XMODIFIERS", "_JAVA_AWT_WM_NONREPARENTING",
+            ],
+            "the daemon's environment list changed: read it (the reader on #489)"
+        );
+        let beyond_judge: Vec<&str> = DAEMON_ENV.iter().copied().filter(|n| !crate::user_manager::allowed(n)).collect();
+        assert_eq!(beyond_judge, ["INVOCATION_ID", "JOURNAL_STREAM", "MANAGERPID", "MANAGERPIDFDID", "SYSTEMD_EXEC_PID", "MEMORY_PRESSURE_WATCH", "MEMORY_PRESSURE_WRITE", "EXP_ACCOUNT", "EXP_INSTANCE"], "systemd's own and M5's alone");
     }
 
     /// #EDE-327 (review V5): this process (PIE, full RELRO, glibc) passes,

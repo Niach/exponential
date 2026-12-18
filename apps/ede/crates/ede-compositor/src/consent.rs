@@ -479,7 +479,8 @@ pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::uni
                 });
                 // The reader's A2: its start environment on the list
                 // ([`crate::signed::DAEMON_ENV`]), else `not_defaults`.
-                let environ = crate::signed::daemon_environ(input.pid, &input.env_extra);
+                // The reader on #489: by name and by value (this session's).
+                let environ = std::fs::read(format!("/proc/{}/environ", input.pid)).map_err(|e| format!("its environment: {e}")).and_then(|environ| crate::signed::daemon_environment(&environ, &input.env_extra, &input.session));
                 match (&yama, judged(true)) {
                     (None, Ok(())) if environ.is_err() => {
                         let e = environ.unwrap_err();
@@ -554,12 +555,13 @@ pub struct ExeMeta {
 }
 
 impl ExeMeta {
-    /// Its content may have changed: another size or modification time,
-    /// or another change time with the same link count (an update that
-    /// renames a new file over it only unlinks this one, which moves the
-    /// change time and the link count but not the content).
+    /// Its content may have changed: another change time (the check; the
+    /// owner can set the modification time back, so it and the size only
+    /// add to it), unless the file has no name left (an update renamed a
+    /// new file over it: that unlinks this one, moving its change time but
+    /// not its content; the owner cannot give an unlinked file a name back).
     pub fn written_since(&self, now: &ExeMeta) -> bool {
-        self.size != now.size || self.mtime != now.mtime || (self.ctime != now.ctime && self.nlink == now.nlink)
+        self.size != now.size || self.mtime != now.mtime || (self.ctime != now.ctime && now.nlink != 0)
     }
 }
 
