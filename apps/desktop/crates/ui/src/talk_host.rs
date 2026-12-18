@@ -228,9 +228,15 @@ fn refused(err: &api::ApiError) -> bool {
 }
 
 /// #EXP-2888: the server refused the send's `via` as a value it does not
-/// know (an older server's input check names the field).
+/// know: its input check's own error, the issue list whose `path` is
+/// exactly `["via"]` (an older server). No other 400 is that, whatever its
+/// text says.
 fn mark_unknown(err: &api::ApiError) -> bool {
-    matches!(err, api::ApiError::Http { status: 400, .. }) && err.to_string().contains("via")
+    let api::ApiError::Http { status: 400, message } = err else { return false };
+    let Some(issues) = message.find('[').and_then(|at| serde_json::from_str::<Vec<serde_json::Value>>(message[at..].trim()).ok()) else {
+        return false;
+    };
+    issues.iter().any(|issue| issue["path"] == serde_json::json!(["via"]))
 }
 
 /// `settled` = the send's tree was known here (an unsynced one's 400 may be
@@ -987,7 +993,12 @@ mod tests {
         assert_eq!(plain, serde_json::to_value(api::sessions::SendInput::message("s1", "hi", Vec::new()).spoken()).unwrap());
         assert_eq!(plain["via"], "voice");
         // An older server's refusal of the value is the one error retried without it.
-        assert!(mark_unknown(&api::ApiError::Http { status: 400, message: r#"[{"path":["via"],"message":"Invalid option"}]"#.into() }));
+        let issue = "[\n  {\n    \"code\": \"invalid_value\",\n    \"values\": [\"arc\"],\n    \"path\": [\n      \"via\"\n    ],\n    \"message\": \"Invalid option\"\n  }\n]";
+        assert!(mark_unknown(&api::ApiError::Http { status: 400, message: issue.into() }));
+        // Another field's issue, a nested path and a text that only mentions it are not.
+        assert!(!mark_unknown(&api::ApiError::Http { status: 400, message: r#"[{"path":["text"],"message":"via"}]"#.into() }));
+        assert!(!mark_unknown(&api::ApiError::Http { status: 400, message: r#"[{"path":["seal","via"],"message":"x"}]"#.into() }));
+        assert!(!mark_unknown(&api::ApiError::Http { status: 400, message: "sent via the wrong device".into() }));
         assert!(!mark_unknown(&api::ApiError::Http { status: 400, message: "Only the app that heard it marks a message as spoken".into() }));
         assert!(!mark_unknown(&api::ApiError::Http { status: 403, message: "via".into() }));
     }

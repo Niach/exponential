@@ -180,7 +180,7 @@ without a row and for the time before a row is learned.
 | Said on an ARC | A turn with an own prompt whose row is `via: arc` gets the person's screen only with BOTH `voiceScreenRead` and Computer use, and then acts as a typed turn does. It never gets the see-only registration: `arc` is set over MCP, so an agent can forge it, and under this rule a forged mark can only take the screen away. |
 | Which is a typed one | Every turn with no spoken prompt in it: a typed message, an answered card, a message sent with the person's key, a typed first message, a typed steer, a turn only a wake opened. Typing never needs this permission: Computer use alone. |
 | Once spoken, always spoken | What comes into a spoken turn afterwards (a teammate's message, a steer, a typed message) never makes it a typed turn. |
-| Mute | A safeguard, never an upgrade. When listening ends while a spoken turn runs (Mute, voice off or moved, sign-out, a call taking the microphone, the call's end, a call that is not on this desk) the turn gets the person's screen no more until it ends: every call is refused, the registration it held ends at the desktop, nothing is registered in its place, talking again does not open it. |
+| Mute | In the process that heard the person (for a turn another process runs, see the limits). A safeguard, never an upgrade. When listening ends while a spoken turn runs (Mute, voice off or moved, sign-out, a call taking the microphone, the call's end, a call that is not on this desk) the turn gets the person's screen no more until it ends: every call is refused, the registration it held ends at the desktop, nothing is registered in its place, talking again does not open it. |
 | What a typed turn needs | Computer use. `voiceScreenRead` alone never lets it in. |
 | What a spoken turn needs | `voiceScreenRead` for everything it does on the person's screen, asked of the desktop at every call for the conversation's tree. Off, withdrawn, locked, Agent space only, stopped in the tray or no answer: nothing is done, also in the middle of a turn, whatever Computer use says. |
 | What it may then do | Its run registers under `voiceScreenRead` and only sees: `screenshot` and `wait`, an allow list (`screen_run::VOICE_TOOLS`); the desktop grants such a run capture and nothing else. |
@@ -202,9 +202,21 @@ Its limits:
 - **An older server.** A server from before the mark refuses `via: voice`;
   the app then sends the utterance without it, and only the process that
   heard it treats the turn as spoken.
-- **A first message folded into the brief.** A marked row counts when it is
-  handed to a run as a message. A run whose first prompt is the server's
-  brief has no row for it; there only the hearing process knows.
+- **Mute reaches only the process that heard you.** Mute, voice off or
+  moved, sign-out and the call's end are known to the hearing process alone.
+  A spoken turn that ANOTHER process runs through the row's mark (the
+  background service, another device) is not closed by them: it keeps the
+  screen under the permissions until it ends. Withdrawing the permission,
+  the lock, Agent space only and Stop close it everywhere, at the next call.
+  Open, required before the release that offers the switch (same machine).
+- **A first prompt carried by the server's brief.** A marked row counts when
+  it is handed to a run as a message; the launch itself knows no row
+  (`sessions.brief` carries neither the seed message's id nor its `via`).
+  Covered: every conversation that awaits its first message as a row (the
+  member's Assistant conversation and a team agent's, which is where the
+  voice pipeline and the ARC bridge send), and every resume. Not covered: a
+  plain chat or child whose FIRST message is marked and whose run is hosted
+  by another process than the hearer; it is a typed turn there.
 - **120 seconds.** A run that starts later than that after its spoken first
   message gets it as a typed one. A voice send hanging past 120 s: a turn
   that registers before the row arrives is typed until the row is recorded.

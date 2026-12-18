@@ -2721,7 +2721,9 @@ mod tests {
         assert!(hosts.person_gate("mark-a", "left_click").is_some(), "voice off: Computer use gives a spoken turn nothing");
         assert!(permissions(&fake).is_empty());
         hosts.turn_ended("mark-a");
-        // The mark went with its turn: typing works under Computer use.
+        // The row's mark stays for its own row until the run's end; with
+        // none left, typing works under Computer use.
+        screen_run::voice_forget("mark-a");
         hosts.turn_started("mark-a");
         hosts.turn_prompt_of("mark-a", Opener::Own, None);
         assert_eq!(hosts.spoken("mark-a"), Spoken::No);
@@ -2732,6 +2734,28 @@ mod tests {
         crate::prompt_row("mark-a", "mark-a-2", Some("voice"), false);
         hosts.turn_started("mark-a");
         hosts.turn_prompt_of("mark-a", Opener::Own, Some("mark-a-2"));
+        assert_eq!(hosts.spoken("mark-a"), Spoken::No);
+        hosts.turn_ended("mark-a");
+        screen_run::voice_forget("mark-a");
+
+        // A typed prompt reaches its turn without a row while a spoken row
+        // is queued for the NEXT turn: it does not eat that row's mark. The
+        // next turn comes with its row and is a spoken one: voice off, so
+        // Computer use gives it nothing.
+        crate::prompt_row("mark-a", "mark-a-3", Some("voice"), true);
+        hosts.turn_started("mark-a");
+        hosts.turn_prompt_of("mark-a", Opener::Own, None);
+        hosts.turn_ended("mark-a");
+        hosts.turn_started("mark-a");
+        hosts.turn_prompt_of("mark-a", Opener::Own, Some("mark-a-3"));
+        assert_eq!(hosts.spoken("mark-a"), Spoken::Yes);
+        let before = permissions(&fake).len();
+        assert!(hosts.person_gate("mark-a", "screenshot").is_some() && hosts.person_gate("mark-a", "left_click").is_some());
+        assert_eq!(permissions(&fake).len(), before, "nothing registered");
+        hosts.turn_ended("mark-a");
+        // Its own row's take was the end of it.
+        hosts.turn_started("mark-a");
+        hosts.turn_prompt_of("mark-a", Opener::Own, None);
         assert_eq!(hosts.spoken("mark-a"), Spoken::No);
         hosts.turn_ended("mark-a");
         screen_run::voice_forget("mark-a");

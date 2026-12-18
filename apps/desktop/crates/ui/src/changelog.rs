@@ -58,6 +58,7 @@ pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
 - **Look, not touch**: with it on, a reply to something you said (push to talk, the wake word, a call on this computer) can look at your screen. To click or type, your Assistant needs Computer use, as for a message you typed.
 - **Off means off**: with it off, nothing you say reaches your screen, whatever Computer use says. That holds on an ARC too: what you say there reaches your screen only with both this and Computer use on.
 - **Typed messages**: unchanged, Computer use decides.
+- **Self-hosted**: this needs a server from this release on. On an older server the switch holds only on the device that heard you.
 - **macOS, Windows, X11**: unchanged."##,
 };
 

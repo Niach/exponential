@@ -437,10 +437,14 @@ pub(crate) fn row_marked(session: &str, row: &str, mark: Mark) {
 }
 
 /// A prompt of the person's own went into `session`'s turn: the mark it
-/// brings. Its `row`'s, taken; a prompt WITHOUT a row (a run's first
-/// message, a steer) takes the strictest of the marked rows handed within
-/// [`SENDING_WAITS`] that no turn took (it is one of them, and nobody can
-/// tell which). `None` = typed.
+/// brings. Its `row`'s, taken. A prompt WITHOUT a row (a run's first
+/// message, a steer) counts the strictest of the marked rows handed within
+/// [`SENDING_WAITS`] (it may be one of them, and nobody can tell which) and
+/// takes NONE: each stays for the turn its own row opens, which may be the
+/// next one. A mark counted twice only closes; one eaten here would leave
+/// its own turn a typed one. They go with their row's take, the run's end
+/// ([`voice_forget`]) or the oldest first past [`UTTERANCES_KEPT`]. `None` =
+/// typed.
 pub(crate) fn row_mark_take(session: &str, row: Option<&str>) -> Option<Mark> {
     let mut marks = ROW_MARKS.lock().unwrap_or_else(|p| p.into_inner());
     let rows = marks.get_mut(session)?;
@@ -449,12 +453,7 @@ pub(crate) fn row_mark_take(session: &str, row: Option<&str>) -> Option<Mark> {
             let at = rows.iter().position(|(known, ..)| known == row)?;
             rows.remove(at).map(|(_, mark, _)| mark)
         }
-        None => {
-            let fresh = |at: &std::time::Instant| at.elapsed() < SENDING_WAITS;
-            let mark = rows.iter().filter(|(_, _, at)| fresh(at)).map(|(_, mark, _)| *mark).max();
-            rows.retain(|(_, _, at)| !fresh(at));
-            mark
-        }
+        None => rows.iter().filter(|(_, _, at)| at.elapsed() < SENDING_WAITS).map(|(_, mark, _)| *mark).max(),
     }
 }
 
