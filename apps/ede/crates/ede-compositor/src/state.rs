@@ -146,6 +146,8 @@ pub struct Ede {
     pub xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState,
     /// The recovery screen's state ([`crate::recovery`]).
     pub recovery: crate::recovery::Recovery,
+    /// #EDE-322 (PR C): Ctrl+Alt+Delete.
+    pub arm: crate::arm::Arm,
     /// #EDE-297: the frame buttons' tooltip.
     pub frame_tip: crate::frames::FrameTip<(Window, crate::frames::Hit)>,
     /// Why the backend stopped the loop (#EDE-40: the outputs never drew);
@@ -170,6 +172,11 @@ pub struct Ede {
     /// (#EXP-2041, [`crate::popup_namespace`]). As `sealed_stand_in`, only
     /// the headless tests set it; `None` in a session.
     pub shell_stand_in: Option<u32>,
+    /// #EDE-322 (PR C): a test's own process standing in for a client the
+    /// compositor made (a launch from the shell's menu): a layer it maps
+    /// meanwhile may take the keyboard Exclusive. As `sealed_stand_in`,
+    /// only the headless tests set it; `None` in a session.
+    pub made_stand_in: Option<u32>,
     /// #EDE-172: eDE's root-owned binaries, by file ([`crate::peer`]): a
     /// sealed or shell surface is one of these processes', never a name's.
     pub installed: crate::peer::Installed,
@@ -198,6 +205,8 @@ pub struct Ede {
     /// #EDE-322: the consent and share prompts the compositor runs
     /// ([`crate::prompts`]).
     pub prompts: crate::prompts::Prompts,
+    /// #EXP-2804: the per-run screen question and its yeses.
+    pub screen_run: crate::screen_run::ScreenRuns,
     /// ext-image-copy-capture + wlr-screencopy for the person's own
     /// unsandboxed tools ([`crate::screencopy`]).
     pub screencopy: crate::screencopy::Screencopy,
@@ -382,12 +391,14 @@ impl Ede {
             xdg_decoration_state: smithay::wayland::shell::xdg::decoration::XdgDecorationState::new_with_filter::<Self, _>(&dh, on_person),
             xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh),
             recovery: crate::recovery::Recovery::default(),
+            arm: crate::arm::Arm::default(),
             frame_tip: Default::default(),
             fatal: None,
             debug_captures: false,
             portal_process: crate::focus::portal_process,
             sealed_stand_in: None,
             shell_stand_in: None,
+            made_stand_in: None,
             installed: crate::peer::Installed::system(),
             frame_serial: 0,
             render_hint: false,
@@ -397,6 +408,7 @@ impl Ede {
             secret: Default::default(),
             virtual_input: Default::default(),
             prompts: Default::default(),
+            screen_run: Default::default(),
             screencopy: crate::screencopy::Screencopy::new(&dh),
             screen_pick: None,
             pointer_constraints_state: smithay::wayland::pointer_constraints::PointerConstraintsState::new::<Self>(&dh),
@@ -528,6 +540,7 @@ impl Ede {
     /// `[[outputs]]` in the config names a position; a configured scale
     /// applies too ([`crate::outputs`]).
     pub fn add_output(&mut self, output: &Output) {
+        let sealed = self.sealed_places();
         let settings = self.config.output(&output.name()).cloned();
         // Its configured scale, else 200 % on a HiDPI panel (#EDE-250).
         if let Some(scale) = self.initial_scale(output) {
@@ -551,6 +564,8 @@ impl Ede {
             self.set_primary(output, true);
         }
         self.sealed_rehome();
+        self.sealed_prompts_rehome();
+        self.sealed_prompts_moved(&sealed);
         self.update_x11_scale();
         self.output_changed(output.name());
     }
@@ -559,10 +574,13 @@ impl Ede {
     /// were on it (or end up on no output) reopen on the first one
     /// ([`Self::relayout`]).
     pub fn remove_output(&mut self, output: &Output) {
+        let sealed = self.sealed_places();
         let before = self.laid_out();
         self.desk.space.unmap_output(output);
         self.lock_output_removed(output);
+        self.sealed_prompts_off(output);
         self.relayout(&before);
+        self.sealed_prompts_moved(&sealed);
         self.update_x11_scale();
     }
 
@@ -1031,6 +1049,8 @@ impl Ede {
                 (None, None) => {}
             }
         }
+        // #EDE-352: in or out of full screen is told (the shell's space view's button and Escape follow it).
+        self.window_event(ede_protocol::events::WINDOW_CHANGED, window);
     }
 
     /// A fullscreen `window` covers `output` as it is now (its mode, scale
@@ -1196,6 +1216,9 @@ pub struct ClientState {
     /// shell its supervisor starts). A socket pair's credentials name the
     /// compositor itself.
     pub helper_pid: std::sync::atomic::AtomicU32,
+    /// #EDE-322 (PR C): its Exclusive top or overlay layer was taken as
+    /// OnDemand (logged once).
+    pub exclusive_downgraded: std::sync::OnceLock<()>,
 }
 
 /// #EDE-172 (P4): the process behind `client`: the helper's the compositor

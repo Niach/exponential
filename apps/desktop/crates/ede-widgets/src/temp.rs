@@ -53,7 +53,14 @@ pub fn friendly_label(chip: &str, label: Option<&str>) -> String {
         ("amdgpu", Some("mem")) => "GPU memory".into(),
         ("nvme", Some("Composite") | None) => "SSD".into(),
         ("nvme", Some(l)) => format!("SSD {}", l.to_lowercase()),
-        ("acpitz", _) => "Board".into(),
+        ("coretemp", Some(l)) if l.starts_with("Core ") => match l[5..].trim().parse::<u32>() {
+            Ok(n) => format!("CPU core {}", n + 1),
+            Err(_) => l.to_string(),
+        },
+        ("acpitz" | "gigabyte_wmi" | "asus_wmi_sensors" | "dell_smm", _) => "Board".into(),
+        (c, _) if c.starts_with("nct6") || c.starts_with("it87") => "Board".into(),
+        (c, _) if c.starts_with("iwlwifi") || c.starts_with("mt79") || c.starts_with("ath1") => "Wi-Fi".into(),
+        (c, _) if c.starts_with("r8169") || c.starts_with("r8125") || c.starts_with("igc") || c.starts_with("igb") || c.starts_with("e1000e") || c.starts_with("atlantic") => "Network".into(),
         ("cpu_thermal", _) => "CPU".into(),
         (_, Some(l)) => l.to_string(),
         (chip, None) => chip.to_string(),
@@ -72,12 +79,15 @@ pub fn temperatures(inputs: &[HwmonInput]) -> Vec<Temperature> {
             id = format!("{base}#{n}");
             n += 1;
         }
-        out.push(Temperature {
-            id,
-            chip: input.chip_name.clone(),
-            label: friendly_label(&input.chip_name, input.label.as_deref()),
-            celsius,
-        });
+        // A label two sensors share is numbered: "Board", "Board 2".
+        let friendly = friendly_label(&input.chip_name, input.label.as_deref());
+        let mut label = friendly.clone();
+        let mut k = 2;
+        while out.iter().any(|t| t.label == label) {
+            label = format!("{friendly} {k}");
+            k += 1;
+        }
+        out.push(Temperature { id, chip: input.chip_name.clone(), label, celsius });
     }
     out
 }
@@ -166,11 +176,19 @@ pub(crate) mod tests {
             vec![
                 ("acpitz.temp1", "Board", 27.8),
                 ("coretemp.temp1", "CPU", 47.0),
-                ("coretemp.temp2", "Core 0", 44.0),
-                ("coretemp.temp6", "Core 4", 46.0),
+                ("coretemp.temp2", "CPU core 1", 44.0),
+                ("coretemp.temp6", "CPU core 5", 46.0),
             ]
         );
         assert_eq!(primary_cpu(&t).unwrap().celsius, 47.0);
+    }
+
+    #[test]
+    fn a_desktops_chips_read_as_parts_and_shared_labels_are_numbered() {
+        let input = |chip: &str, index: u32| HwmonInput { chip_name: chip.into(), label: None, input: "30000".into(), index };
+        let t = temperatures(&[input("acpitz", 1), input("acpitz", 2), input("r8169_0_700:00", 1), input("gigabyte_wmi", 1), input("iwlwifi_1", 1)]);
+        let labels: Vec<&str> = t.iter().map(|t| t.label.as_str()).collect();
+        assert_eq!(labels, ["Board", "Board 2", "Network", "Board 3", "Wi-Fi"]);
     }
 
     #[test]

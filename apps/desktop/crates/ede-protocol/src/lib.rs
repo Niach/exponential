@@ -102,6 +102,15 @@ pub mod events {
     /// The person pressed Esc during a [`super::Request::HoldInput`]: every
     /// hold is over (#EDE-23). Sent to the holders only, subscribed or not.
     pub const INPUT_ESCAPE: &str = "input.escape";
+    /// #EDE-315: a desk's CLIPBOARD selection changed (the person's or an
+    /// agent space's): [`super::ClipboardChanged`]. Sent only to a
+    /// subscriber whose grant holds `system` (the shell's clipboard
+    /// manager), never with any of the selection's types or bytes.
+    pub const CLIPBOARD_CHANGED: &str = "clipboard.changed";
+    /// #EDE-322 (PR C): the person's Ctrl+Alt+Delete found no sealed
+    /// prompt with the keyboard: `{"text": "No eDE prompt is open"}`, which
+    /// the compositor draws itself; the shell says it to a screen reader.
+    pub const ARM_NOTICE: &str = "prompt.arm_notice";
 }
 
 /// The socket and token file of the compositor serving `wayland_display`.
@@ -334,6 +343,63 @@ pub enum Request {
     /// connection [`ErrorCode::Forbidden`]: `exponential-sealed consent`
     /// or `share` started by anything else shows nothing.
     TakeSealedRequest,
+    /// #EDE-322 (PR C): has the person pressed [`prompt::ARM_CHORD`] on a
+    /// real device while this sealed prompt had the keyboard
+    /// (`{"armed": bool}`)? Only on a sealed prompt's own channel (consent,
+    /// the chooser, a secret prompt, the polkit agent's for its prompt up);
+    /// [`ErrorCode::Forbidden`] on any other.
+    SealedArmed,
+    /// #EDE-322 (PR C): the shell's menu launch of the desktop entry at
+    /// `entry`: the compositor starts it with a Wayland connection of its
+    /// own making (`WAYLAND_SOCKET`), which may take the keyboard with an
+    /// exclusive top or overlay layer, when the entry is a root-owned file
+    /// in a root-owned directory; any other entry is refused
+    /// ([`ErrorCode::Forbidden`]) and the shell launches it as before.
+    /// Only on the shell's (the root grant's) connection.
+    LaunchEntry {
+        entry: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        token: Option<String>,
+    },
+    /// #EXP-2804: the compositor asks the person, in a sealed prompt it
+    /// starts and answers itself, whether run `run` (opaque, the daemon's,
+    /// one per run or turn) of agent session `session` may see and control
+    /// their screen (`summary` = the run's label, as the app names it). The
+    /// reply waits for the answer ([`prompt::screen_run::Answer`]). The yes
+    /// is for (`session`, `run`): only grants minted with that `run_id`
+    /// (and channels opened on them) control the person's desk or capture
+    /// it; a yes for another run of the session replaces it. It ends on
+    /// [`Request::EndScreenRun`], the person's Escape during a hold, the
+    /// tray's Stop, the asking connection's end, ten minutes without
+    /// input, hold or capture, and a restart, its grants at once. Only the
+    /// root grant's holders ask; [`ErrorCode::Conflict`] while another one
+    /// is open.
+    ///
+    /// `continues` = the previous run of the same chat whose turn ended
+    /// with `end_screen_run {keep: true}`: the compositor answers yes
+    /// without a prompt if that yes is parked for less than
+    /// `screen_run::PARK`, this is the connection that asked it, and the
+    /// person's own (real) keyboard or pointer was used in the last
+    /// `screen_run::PRESENT`; else it asks as for a first run. The app
+    /// leaves it out for turns it did not get from the person.
+    ConfirmScreenRun {
+        session: SessionId,
+        run: RunId,
+        summary: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        continues: Option<RunId>,
+    },
+    /// #EXP-2804: the run is over: session `session`'s yes ends and its
+    /// per-run grants with it. `keep` (with `run`) = only the turn of run
+    /// `run` is over (the agent went idle): its grants end at once and its
+    /// yes is parked for a next turn's `continues`.
+    EndScreenRun {
+        session: SessionId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run: Option<RunId>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        keep: bool,
+    },
     /// #EDE-316 (review S5): on the open secret prompt's own channel only,
     /// what the compositor knows of agent space `space` a fill would type
     /// into: [`secret::FillTarget`] `{space, session, window}` (`window` =
@@ -381,6 +447,25 @@ pub enum Request {
     /// offered): [`ClipboardText`]. `forbidden` for a client's copy marked
     /// secret or made in a protected window.
     ClipboardText,
+    /// #EDE-315: the clipboard manager's read of a desk's selection (`space`
+    /// none = the person's): [`ClipboardSnapshot`] of what a history keeps
+    /// (text, one picture, a file list, a colour). A selection whose
+    /// OFFERED types carry a password manager's hint ([`is_secret`]), a
+    /// copy made in a protected window, or a sensitive one of ours, is
+    /// answered from its type list alone: no `items`, `unread` = the hint,
+    /// and no byte of it is ever asked of its source. `system` only, never
+    /// computer use or a space; `forbidden` while the session is locked.
+    ClipboardHistory {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        space: Option<SpaceId>,
+    },
+    /// #EDE-315: the clipboard manager's Clear all: empties a desk's
+    /// selection (`space` none = the person's): [`ClipboardSerial`].
+    /// `system` only, never computer use or a space.
+    ClipboardClear {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        space: Option<SpaceId>,
+    },
     /// A one-shot token for a launch the person made (the shell's menu,
     /// taskbar and hotkeys; #EDE-76): [`LaunchToken`]. The shell's root
     /// grant only. In the launched process's `XDG_ACTIVATION_TOKEN` and
@@ -498,6 +583,14 @@ pub struct SpaceReadiness {
 /// output, so a space's pixels never reach a screenshot, screen memory or a
 /// screen share through it.
 pub const SPACE_VIEW_NAMESPACE: &str = "exponential-shell:space-view";
+
+/// #EDE-352: the app id of the shell's pinned view of an agent space, a
+/// normal window (moved, resized, sent to another display, full screen):
+/// from the shell's own process it is black in every capture of the
+/// person's output, as the layer of that namespace was, and a person
+/// driving a space reaches it through the view's picture rect
+/// ([`SpaceViewRect`] names [`SPACE_VIEW_NAMESPACE`] for it too).
+pub const SPACE_VIEW_APP_ID: &str = "at.exponential.space-view";
 
 /// #EXP-2041: the namespace of the taskbar's Agent spaces list, a hosted
 /// Popover (an `xdg_popup` of the taskbar layer) that shows each space's
@@ -716,6 +809,34 @@ pub const CLIPBOARD_TOTAL_MAX: usize = 32 << 20;
 /// How long one type's read may take before it is dropped.
 pub const CLIPBOARD_READ_MS: u64 = 500;
 
+/// #EDE-315: the hints a password manager (or the compositor, for a copy
+/// made in a protected window) offers beside a secret: KeePassXC's and
+/// KDE's `x-kde-passwordManagerHint`, and the nspasteboard.org markers
+/// password managers use elsewhere (concealed = a secret, transient =
+/// never to be recorded). The compositor and the clipboard manager both
+/// match with [`is_secret`].
+pub const SECRET_HINTS: [&str; 3] = [CLIPBOARD_SECRET_HINT, "org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"];
+
+/// Whether a selection that offers `mimes` is a secret: one of
+/// [`SECRET_HINTS`], without case and with or without an `application/`
+/// prefix, whatever its value.
+pub fn is_secret<'a>(mimes: impl IntoIterator<Item = &'a str>) -> bool {
+    mimes.into_iter().any(|mime| {
+        let mime = mime.trim();
+        let bare = mime.strip_prefix("application/").unwrap_or(mime);
+        SECRET_HINTS.iter().any(|hint| bare.eq_ignore_ascii_case(hint))
+    })
+}
+
+/// `data` of [`events::CLIPBOARD_CHANGED`]: whose selection changed and its
+/// serial now. `space` none = the person's desk.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClipboardChanged {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<SpaceId>,
+    pub serial: u64,
+}
+
 /// One type of a selection: its mime and its bytes (base64 on the wire).
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClipboardItem {
@@ -869,7 +990,9 @@ impl Request {
             // #EDE-316: by the connection, never by a capability (the arms check).
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => None,
             // #EDE-322: by the connection and its principal (the arms check).
-            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => None,
+            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => None,
+            // #EXP-2804: by the grant held (the arms check).
+            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } => None,
             Request::FocusWindow { .. } | Request::CloseWindow { .. } | Request::MoveWindow { .. } | Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::WindowAction { .. } | Request::SetKeyboardLayout { .. } | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => Some(Capability::Ui),
             Request::SetOutput { .. } => Some(Capability::System),
             Request::Capture { .. } | Request::PickRegion { .. } => Some(Capability::Capture),
@@ -877,6 +1000,7 @@ impl Request {
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText => {
                 Some(Capability::InputPerson)
             }
+            Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } => Some(Capability::System),
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::MintGrant { .. } | Request::LaunchToken => Some(Capability::System),
             // #EDE-172: `system` ends any grant, a holder its own lineage (checked in the arm).
             Request::RevokeGrant { .. } => None,
@@ -901,8 +1025,10 @@ impl Request {
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::ListWorkspaces | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::SetOutput { .. } => false,
             Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
-            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => false,
+            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => false,
+            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } => false,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
+            Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } => false,
             Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy | Request::SpaceAccessibility => false,
         }
     }
@@ -924,10 +1050,13 @@ impl Request {
             Request::HoldInput | Request::ReleaseInput | Request::Subscribe | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } | Request::SetOutput { .. } => false,
             // The person's own hand on their own screen: never a space's.
             Request::PickRegion { .. } => false,
+            // #EDE-315: the person's clipboard manager reads every desk; a space reads none.
+            Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } => false,
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::LaunchToken => false,
             Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
-            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => false,
+            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => false,
+            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } => false,
             // #EDE-266: the person's hand on a space, never the space's own.
             Request::ControlSpace { .. } | Request::ParkSession { .. } => false,
         }
@@ -1734,6 +1863,47 @@ impl Client {
     /// channel, which prompt it is and its end of the socket pair.
     /// #EDE-322 (review K4): with the kinds of device in use that other
     /// programs of the person's can control (the prompt warns).
+    /// #EDE-322 (PR C): has the person armed this sealed prompt with
+    /// [`prompt::ARM_CHORD`] ([`Request::SealedArmed`])?
+    pub fn sealed_armed(&mut self) -> Result<bool, Error> {
+        let reply = self.call(Request::SealedArmed)?;
+        reply.get("armed").and_then(serde_json::Value::as_bool).ok_or_else(|| Error::Protocol("sealed_armed answered without `armed`".into()))
+    }
+
+    /// #EDE-322 (PR C): the shell's launch of a root-owned desktop entry
+    /// ([`Request::LaunchEntry`]): the process's pid.
+    pub fn launch_entry(&mut self, entry: &str, token: Option<String>) -> Result<u32, Error> {
+        let reply = self.call(Request::LaunchEntry { entry: entry.to_string(), token })?;
+        reply.get("pid").and_then(serde_json::Value::as_u64).and_then(|p| u32::try_from(p).ok()).ok_or_else(|| Error::Protocol("launch_entry answered without a pid".into()))
+    }
+
+    /// #EXP-2804 ([`Request::ConfirmScreenRun`]): waits for the person's
+    /// answer (up to [`prompt::screen_run::TIMEOUT_SECS`] and a little).
+    pub fn confirm_screen_run(&mut self, session: SessionId, run: RunId, summary: &str) -> Result<prompt::screen_run::Answer, Error> {
+        self.continue_screen_run(session, run, None, summary)
+    }
+
+    /// [`Client::confirm_screen_run`] for the next turn of the run
+    /// `continues` (see [`Request::ConfirmScreenRun`]).
+    pub fn continue_screen_run(&mut self, session: SessionId, run: RunId, continues: Option<RunId>, summary: &str) -> Result<prompt::screen_run::Answer, Error> {
+        let was = self.call_timeout;
+        self.call_timeout = std::time::Duration::from_secs(prompt::screen_run::TIMEOUT_SECS + 10);
+        let reply = self.call(Request::ConfirmScreenRun { session, run, summary: summary.to_string(), continues });
+        self.call_timeout = was;
+        serde_json::from_value(reply?).map_err(|e| Error::Protocol(e.to_string()))
+    }
+
+    /// #EXP-2804 ([`Request::EndScreenRun`]).
+    pub fn end_screen_run(&mut self, session: SessionId) -> Result<(), Error> {
+        self.call(Request::EndScreenRun { session, run: None, keep: false }).map(|_| ())
+    }
+
+    /// #EXP-2804: the turn of run `run` is over (the agent went idle); its
+    /// yes is parked for the next turn ([`Request::EndScreenRun`] `keep`).
+    pub fn end_screen_turn(&mut self, session: SessionId, run: RunId) -> Result<(), Error> {
+        self.call(Request::EndScreenRun { session, run: Some(run), keep: true }).map(|_| ())
+    }
+
     pub fn take_sealed_request(&mut self) -> Result<(prompt::SealedPrompt, OwnedFd, Vec<prompt::Controllable>), Error> {
         self.fds.clear();
         let reply = self.call(Request::TakeSealedRequest)?;
@@ -1901,7 +2071,13 @@ impl Client {
 
     /// The grant reads with the capabilities this build knows (#EXP-1994).
     pub fn mint(&mut self, session_id: SessionId, capabilities: Vec<Capability>, expires_at: Option<i64>) -> Result<Grant, Error> {
-        let mut grant = self.call(Request::MintGrant { session_id, run_id: None, capabilities, expires_at })?;
+        self.mint_for_run(session_id, None, capabilities, expires_at)
+    }
+
+    /// [`Client::mint`] for run `run_id` of the session (#EXP-2804: the
+    /// run the person allowed, [`Client::confirm_screen_run`]).
+    pub fn mint_for_run(&mut self, session_id: SessionId, run_id: Option<RunId>, capabilities: Vec<Capability>, expires_at: Option<i64>) -> Result<Grant, Error> {
+        let mut grant = self.call(Request::MintGrant { session_id, run_id, capabilities, expires_at })?;
         if let Some(serde_json::Value::Array(capabilities)) = grant.get_mut("capabilities") {
             capabilities.retain(|capability| capability.as_str().and_then(Capability::parse).is_some());
         }
@@ -2001,6 +2177,16 @@ impl Client {
 
     pub fn clipboard_text(&mut self) -> Result<ClipboardText, Error> {
         self.call_as(Request::ClipboardText)
+    }
+
+    /// #EDE-315: [`Request::ClipboardHistory`].
+    pub fn clipboard_history(&mut self, space: Option<SpaceId>) -> Result<ClipboardSnapshot, Error> {
+        self.call_as(Request::ClipboardHistory { space })
+    }
+
+    /// #EDE-315: [`Request::ClipboardClear`].
+    pub fn clipboard_clear(&mut self, space: Option<SpaceId>) -> Result<u64, Error> {
+        self.call_as::<ClipboardSerial>(Request::ClipboardClear { space }).map(|s| s.serial)
     }
 
     /// [`Request::CreateSpace`]: this grant's space (the same one again).
@@ -2162,6 +2348,23 @@ mod tests {
     }
 
     #[test]
+    fn secret_hints_match_without_case_or_prefix() {
+        assert!(is_secret(["text/plain", "x-kde-passwordManagerHint"]));
+        assert!(is_secret(["application/x-kde-passwordmanagerhint"]));
+        assert!(is_secret(["text/plain", "org.nspasteboard.ConcealedType"]));
+        assert!(is_secret(["org.nspasteboard.TransientType"]));
+        assert!(!is_secret(["text/plain", "UTF8_STRING", "TARGETS"]));
+        assert!(!is_secret(["x-kde-passwordManagerHintNot"]));
+        // The manager's ops are the shell's: system, never a space's or an anonymous one's.
+        for op in [Request::ClipboardHistory { space: None }, Request::ClipboardClear { space: None }] {
+            assert_eq!(op.capability(), Some(Capability::System));
+            assert!(!op.in_space() && !op.anonymous());
+        }
+        let changed = ClipboardChanged { space: Some(SpaceId::new("sp1").unwrap()), serial: 4 };
+        assert_eq!(serde_json::to_value(&changed).unwrap(), serde_json::json!({"space": "sp1", "serial": 4}));
+    }
+
+    #[test]
     fn clipboard_ops_round_trip_with_base64_bytes() {
         let items = vec![ClipboardItem { mime: "text/plain".into(), data: b"hi\x00\xff".to_vec() }];
         let set = Call { id: 5, request: Request::ClipboardSet { items: items.clone(), sensitive: true, transient: false } };
@@ -2177,6 +2380,8 @@ mod tests {
             (Request::ClipboardSnapshot, "clipboard_snapshot"),
             (Request::ClipboardText, "clipboard_text"),
             (Request::ClipboardTaken { serial: 7 }, "clipboard_taken"),
+            (Request::ClipboardHistory { space: None }, "clipboard_history"),
+            (Request::ClipboardClear { space: Some(SpaceId::new("sp1").unwrap()) }, "clipboard_clear"),
         ] {
             let call = Call { id: 2, request };
             let json = serde_json::to_value(&call).unwrap();
@@ -2684,6 +2889,8 @@ mod tests {
             (Request::ClipboardSet { items: vec![], sensitive: false, transient: false }, true),
             (Request::ClipboardTaken { serial: 1 }, true),
             (Request::ClipboardText, true),
+            (Request::ClipboardHistory { space: None }, false),
+            (Request::ClipboardClear { space: Some(space()) }, false),
             (Request::LaunchToken, false),
             (Request::CreateSpace { width: 1280, height: 800 }, true),
             (Request::DestroySpace { space: space() }, true),
@@ -2703,6 +2910,10 @@ mod tests {
             (Request::TakeSecretRequest, false),
             (Request::OpenSealedPrompt { prompt: prompt::SealedPrompt::Consent }, false),
             (Request::TakeSealedRequest, false),
+            (Request::SealedArmed, false),
+            (Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: None }, false),
+            (Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), summary: "s".into(), continues: None }, false),
+            (Request::EndScreenRun { session: SessionId::new("run").unwrap(), run: None, keep: false }, false),
             (Request::SecretFillTarget { space: 1 }, false),
         ];
         let mut seen = std::collections::BTreeSet::new();
@@ -2710,7 +2921,7 @@ mod tests {
             assert_eq!(request.in_space(), *allowed, "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 56, "one row per variant at least");
+        assert_eq!(seen.len(), 62, "one row per variant at least");
         // The new ops name `space`, or `system` where the person's side may ask.
         assert_eq!(Request::CreateSpace { width: 1, height: 1 }.capability(), Some(Capability::Space));
         assert_eq!(Request::Launch { argv: vec![], env: Default::default(), cwd: None }.capability(), Some(Capability::Space));
@@ -2767,6 +2978,8 @@ mod tests {
             Request::ClipboardSet { .. } => "clipboard_set",
             Request::ClipboardTaken { .. } => "clipboard_taken",
             Request::ClipboardText => "clipboard_text",
+            Request::ClipboardHistory { .. } => "clipboard_history",
+            Request::ClipboardClear { .. } => "clipboard_clear",
             Request::LaunchToken => "launch_token",
             Request::CreateSpace { .. } => "create_space",
             Request::DestroySpace { .. } => "destroy_space",
@@ -2786,6 +2999,10 @@ mod tests {
             Request::TakeSecretRequest => "take_secret_request",
             Request::OpenSealedPrompt { .. } => "open_sealed_prompt",
             Request::TakeSealedRequest => "take_sealed_request",
+            Request::SealedArmed => "sealed_armed",
+            Request::LaunchEntry { .. } => "launch_entry",
+            Request::ConfirmScreenRun { .. } => "confirm_screen_run",
+            Request::EndScreenRun { .. } => "end_screen_run",
             Request::SecretFillTarget { .. } => "secret_fill_target",
         }
     }
@@ -2927,6 +3144,12 @@ mod tests {
             (Request::OpenWayland, serde_json::json!({"id": 1, "op": "open_wayland"})),
             (Request::OpenServices { capabilities: vec![Capability::Ui, Capability::System] }, serde_json::json!({"id": 1, "op": "open_services", "capabilities": ["ui", "system"]})),
             (Request::HelperHello, serde_json::json!({"id": 1, "op": "helper_hello"})),
+            (Request::SealedArmed, serde_json::json!({"id": 1, "op": "sealed_armed"})),
+            (Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: Some("t".into()) }, serde_json::json!({"id": 1, "op": "launch_entry", "entry": "/usr/share/applications/a.desktop", "token": "t"})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-7").unwrap(), summary: "Book a table".into(), continues: None }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-7", "summary": "Book a table"})),
+            (Request::EndScreenRun { session: SessionId::new("run-1").unwrap(), run: None, keep: false }, serde_json::json!({"id": 1, "op": "end_screen_run", "session": "run-1"})),
+            (Request::EndScreenRun { session: SessionId::new("run-1").unwrap(), run: Some(RunId::new("turn-7").unwrap()), keep: true }, serde_json::json!({"id": 1, "op": "end_screen_run", "session": "run-1", "run": "turn-7", "keep": true})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-8").unwrap(), summary: "Book a table".into(), continues: Some(RunId::new("turn-7").unwrap()) }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-8", "summary": "Book a table", "continues": "turn-7"})),
         ] {
             let call = Call { id: 1, request };
             assert_eq!(serde_json::to_value(&call).unwrap(), json);
@@ -3058,6 +3281,10 @@ mod tests {
             Request::TakeSecretRequest,
             Request::OpenSealedPrompt { prompt: prompt::SealedPrompt::Share },
             Request::TakeSealedRequest,
+            Request::SealedArmed,
+            Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: None },
+            Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), summary: "s".into(), continues: None },
+            Request::EndScreenRun { session: SessionId::new("run").unwrap(), run: None, keep: false },
             Request::SecretFillTarget { space: 1 },
             Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] },
             Request::UnbindShortcuts { owner: "p".into() },
@@ -3066,6 +3293,8 @@ mod tests {
             Request::ClipboardSet { items: vec![], sensitive: false, transient: false },
             Request::ClipboardTaken { serial: 1 },
             Request::ClipboardText,
+            Request::ClipboardHistory { space: None },
+            Request::ClipboardClear { space: None },
             Request::LaunchToken,
             Request::CreateSpace { width: 1, height: 1 },
             Request::DestroySpace { space: space() },
@@ -3086,7 +3315,7 @@ mod tests {
             assert!(!request.anonymous(), "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 56, "every op has a row");
+        assert_eq!(seen.len(), 62, "every op has a row");
     }
 
     /// #EDE-172: only a socket is taken as the inherited control connection.

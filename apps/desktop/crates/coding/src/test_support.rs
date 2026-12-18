@@ -286,6 +286,7 @@ pub(crate) fn make_deps(
         trpc,
         token_store,
         account_id: "acct".to_string(),
+        user_id: "u-own".to_string(),
         settings: Settings {
             // EXP-773: ACP-ready stubs — the engine is the only transport, so
             // an agent the doctor cannot vouch for cannot start at all.

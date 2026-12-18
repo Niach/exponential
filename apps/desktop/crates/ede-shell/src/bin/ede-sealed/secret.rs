@@ -160,10 +160,11 @@ pub fn note_move(at: (f32, f32), inside: bool) {
 
 /// #EDE-322: is this prompt armed, for `hand`? The pointer: [`ARMED_AFTER`]
 /// has passed since it showed. The keyboard: it was quiet for
-/// [`keys::QUIET`] once the prompt showed ([`keys::Gate::armed`]). The one
-/// place a reserved "arm" key would be required too, if that is decided.
+/// [`keys::QUIET`] once the prompt showed ([`keys::Gate::armed`]). Both
+/// only once the person's Ctrl+Alt+Delete armed it (#EDE-322, PR C:
+/// [`super::arm`]).
 pub fn armed_for(hand: Hand) -> bool {
-    let shown = SHOWN.with(Cell::get).is_some_and(|shown| shown.elapsed() >= ARMED_AFTER);
+    let shown = SHOWN.with(Cell::get).is_some_and(|shown| shown.elapsed() >= ARMED_AFTER) && super::arm::armed();
     match hand {
         Hand::Pointer => shown,
         Hand::Keyboard => shown && GATE.with(|g| g.borrow_mut().armed(Instant::now())),
@@ -212,13 +213,26 @@ fn keyed_by_person() -> bool {
 /// asks for it again; until then no allowing press counts), a fresh move
 /// of the person's hand inside the card (the first pointer event after
 /// this is only the new starting point) and a click after both.
-fn rearm() {
+/// #EDE-322 (read 3): the keyboard path too: its gate starts over (a quiet
+/// keyboard after the new first frame, then the person's own Tabs) and
+/// the focus goes, so an Enter on the button Tab had reached before the
+/// resize answers nothing.
+fn rearm(open: &Open, cx: &mut App) {
+    rearm_state();
+    if let Some(view) = VIEW.with(|v| v.borrow().clone()) {
+        let _ = open.handle.update(cx, |_, window, cx| view.update(cx, |v, cx| v.clear_focus(window, cx)));
+    }
+}
+
+/// [`rearm`]'s state: the pointer's and the keyboard's arming.
+fn rearm_state() {
     SHOWN.with(|s| s.set(None));
     ASKED.with(|a| a.set(false));
     MOVED.with(|m| m.set(false));
     FIRST_AT.with(|f| f.set(None));
     CLICKED.with(|c| c.set(None));
     KEYED.with(|k| k.set(None));
+    GATE.with(|g| *g.borrow_mut() = keys::Gate::default());
 }
 
 /// The person's wheel went down over a body that had nowhere left to go.
@@ -275,11 +289,24 @@ struct Gate {
     /// The prompt is laid out but its body is not wholly inside the window
     /// (an output too small for the card, #403's read).
     unseen: bool,
+    /// #EDE-322 (413560c9's rule): too small, so the footer is drawn
+    /// reduced: the too-small line and the buttons, no `footer_full`
+    /// (the arm's lines, where it goes, what can be read, the warning).
+    reduced: bool,
+    /// The room `footer_full` takes (its gap included) at a window width,
+    /// measured while it was drawn: too small is decided on the FULL
+    /// layout, so the decision cannot flip once the footer is reduced.
+    full_room: Option<(f32, f32)>,
+    /// #EDE-322 (3f53d17b's re-measure): the FULL layout has no room for
+    /// one line of the body in this window ([`full_body_room`]), worked
+    /// out from this window's frames on every look, whatever was drawn
+    /// before: a function of the window's size alone.
+    small: bool,
 }
 
 impl Gate {
     fn new(prompt: &ShownPrompt) -> Self {
-        Self { waits: whole_body_first(prompt), last: None, shown: None, unseen: false }
+        Self { waits: whole_body_first(prompt), last: None, shown: None, unseen: false, reduced: false, full_room: None, small: false }
     }
 
     /// The body is now as `look` says (`None` = not laid out, or not all
@@ -306,7 +333,7 @@ impl Gate {
     /// The body was last laid out with no room for one line, or not
     /// wholly inside the window.
     fn too_small(&self) -> bool {
-        self.unseen || self.last.is_some_and(|look| look.too_small())
+        self.unseen || self.small || self.last.is_some_and(|look| look.too_small())
     }
 
     /// An allowing press is held back: every prompt while its body has no
@@ -354,7 +381,8 @@ fn counts(choice: AnswerChoice, gate: &Gate) -> bool {
 }
 
 /// The body in the open prompt's window (`None`: not laid out yet, or a
-/// part of it outside the window, as while it takes a new size).
+/// part of it outside the window, as while it takes a new size): the
+/// body, header and footer all three as drawn.
 fn body_look(open: &Open, window: (f32, f32), cx: &App) -> Option<Look> {
     let v = open.view.read(cx);
     let frame = v.frame(v.index_of("body")?)?;
@@ -362,6 +390,7 @@ fn body_look(open: &Open, window: (f32, f32), cx: &App) -> Option<Look> {
     // The header (who asks, what) and the footer (where it goes, what the
     // agent can read, the actions) must be wholly shown too (#403's read):
     // the body giving up its room first is today's layout, not a rule.
+    // #EDE-322: all three as drawn; a reduced footer is judged as drawn.
     let rect = |id: &str| v.index_of(id).and_then(|i| v.frame(i)).map(|f| (f.x, f.y, f.w, f.h));
     let parts = [Some((frame.x, frame.y, frame.w, frame.h)), rect("header"), rect("footer")];
     wholly_shown(window, &parts).then_some(Look { window, width: frame.w, viewport, content, offset })
@@ -371,6 +400,46 @@ fn body_look(open: &Open, window: (f32, f32), cx: &App) -> Option<Look> {
 /// inside `window`; a part not laid out or of no size counts as not shown.
 fn wholly_shown(window: (f32, f32), parts: &[Option<(f32, f32, f32, f32)>]) -> bool {
     parts.iter().all(|p| p.is_some_and(|(x, y, w, h)| w >= 1.0 && h >= 1.0 && x >= -0.5 && y >= -0.5 && x + w <= window.0 + 0.5 && y + h <= window.1 + 0.5))
+}
+
+/// `secret`'s padding around the card, top and bottom (`$spacing.xl`):
+/// the card is never taller than the window less twice this.
+const WINDOW_PAD: f32 = 24.0;
+/// The card's own padding (`$spacing.xl`) and border under its footer.
+const CARD_BOTTOM: f32 = 25.0;
+/// The scroll cue's room in the footer when it says [`sealed::act_words::UNARMED`]:
+/// one muted line and the footer's gap (checked against the drawn cue).
+const CUE_ROOM: f32 = 30.0;
+
+/// #EDE-322 (3f53d17b's re-measure, 413560c9's rule): the body's room in
+/// the FULL layout of this window, and the body's content, from this
+/// window's frames whatever is drawn: what the card holds besides the
+/// body as drawn (the footer's end counted even past the card), less the
+/// cue drawn now, plus `footer_full`'s `room` when the footer is drawn
+/// reduced, plus the scroll cue a waiting prompt shows in the full layout
+/// when its body does not fit. A card content-sized or capped, reduced or
+/// full: the same answer for the same window.
+fn full_body_room(open: &Open, window: (f32, f32), room: f32, cue: bool, waits: bool, cx: &App) -> Option<(f32, f32)> {
+    let v = open.view.read(cx);
+    let frame = |id: &str| v.index_of(id).and_then(|i| v.frame(i));
+    let (card, body, footer, actions) = (frame("card")?, frame("body")?, frame("footer")?, frame("actions")?);
+    let (_, _, content) = v.scroll_extent("body")?;
+    let cue_now = if cue { frame("unread").filter(|u| u.h > 0.5).map_or(0.0, |u| actions.y - u.y) } else { 0.0 };
+    let besides = footer.y + footer.h + CARD_BOTTOM - card.y - body.h - cue_now + room;
+    let free = window.1 - 2.0 * WINDOW_PAD - besides;
+    let free = if waits && content > free + 0.5 { free - CUE_ROOM } else { free };
+    Some((free.max(0.0), content))
+}
+
+/// The room `footer_full` takes in the drawn footer: from its top to the
+/// top of what follows it (the cue line when `cue` shows, else the
+/// actions). `None` while it is not drawn.
+fn full_footer_room(open: &Open, cue: bool, cx: &App) -> Option<f32> {
+    let v = open.view.read(cx);
+    let frame = |id: &str| v.index_of(id).and_then(|i| v.frame(i)).filter(|f| f.h > 0.5);
+    let full = frame("footer_full")?;
+    let next = if cue { frame("unread")? } else { frame("actions")? };
+    (next.y >= full.y + full.h - 0.5).then_some(next.y - full.y)
 }
 
 /// Follows the window to a new size (its output's), looks at the body and
@@ -386,13 +455,35 @@ fn look_again(open: &Open, gate: &mut Gate, cx: &mut App) {
     let laid_out = v.index_of("secret").and_then(|i| v.frame(i));
     if laid_out.is_some_and(|f| (f.w - window.0).abs() > 0.5 || (f.h - window.1).abs() > 0.5) && window.0 >= 1.0 && window.1 >= 1.0 {
         super::resize(open, SECRET, window, cx);
-        rearm();
+        rearm(open, cx);
     }
     let (held, cue) = (gate.held(), gate.cue());
+    // #EDE-322 (413560c9's rule): too small is decided on the full layout,
+    // the arm's two lines counted; drawn reduced, the body's extra room is
+    // taken back. A new width has no measure yet: drawn full once for it.
+    if !gate.reduced {
+        if let Some(room) = full_footer_room(open, !cue.is_empty(), cx) {
+            gate.full_room = Some((window.0, room));
+        }
+    }
+    let room = match (gate.reduced, gate.full_room) {
+        (false, _) => 0.0,
+        (true, Some((width, room))) if (width - window.0).abs() <= 0.5 => room,
+        (true, _) => {
+            gate.reduced = false;
+            super::set(open, "/small", json!(false), cx);
+            return;
+        }
+    };
+    gate.small = full_body_room(open, window, room, !cue.is_empty(), gate.waits, cx).is_some_and(|(free, content)| free < ONE_LINE && content > free + 0.5);
     let look = body_look(open, window, cx);
     let v = open.view.read(cx);
     gate.unseen = look.is_none() && v.index_of("body").and_then(|i| v.frame(i)).is_some();
     gate.look(look, PUSHED.with(|p| p.replace(false)), Instant::now());
+    if gate.too_small() != gate.reduced {
+        gate.reduced = gate.too_small();
+        super::set(open, "/small", json!(gate.reduced), cx);
+    }
     if gate.held() != held {
         super::set(open, "/held", json!(gate.held()), cx);
     }
@@ -478,6 +569,8 @@ pub fn guard_keys(cx: &mut App, acts: mpsc::Sender<Act>, escape: fn() -> Act, pr
                     cx.stop_propagation();
                 }
                 "enter" | "tab" => cx.stop_propagation(),
+                // #EDE-322 (PR C): no text before the person's Ctrl+Alt+Delete.
+                _ if !super::arm::armed() => cx.stop_propagation(),
                 _ => {}
             }
             return;
@@ -487,8 +580,9 @@ pub fn guard_keys(cx: &mut App, acts: mpsc::Sender<Act>, escape: fn() -> Act, pr
         let view = VIEW.with(|v| v.borrow().clone());
         let focused = view.as_ref().and_then(|v| v.read(cx).focused_id());
         let focus = keys::Focus::of(focused.as_deref());
-        // The pointer's arming counts too: no key before it.
-        let verdict = if SHOWN.with(Cell::get).is_some() || key == "escape" { GATE.with(|g| g.borrow_mut().down(key, mods, focus, Instant::now())) } else {
+        // The pointer's arming counts too: no key before it, nor before the
+        // person's Ctrl+Alt+Delete (#EDE-322, PR C).
+        let verdict = if (SHOWN.with(Cell::get).is_some() && super::arm::armed()) || key == "escape" { GATE.with(|g| g.borrow_mut().down(key, mods, focus, Instant::now())) } else {
             GATE.with(|g| g.borrow_mut().event(Instant::now()));
             keys::Verdict::Stop
         };
@@ -553,7 +647,8 @@ fn watch_gone(mut stream: UnixStream, gone: Arc<AtomicBool>) {
 fn request(stream: &mut UnixStream) -> Vec<u8> {
     match sealed::read_frame(stream) {
         Ok(Some(bytes)) => bytes,
-        Ok(None) => leave(0),
+        // #EDE-322 (read 3): the asker hung up first: nobody answered.
+        Ok(None) => leave(1),
         Err(_) => {
             eprintln!("exponential-sealed secret: a request it cannot read; nothing is shown");
             leave(4);
@@ -625,9 +720,14 @@ fn approve(mut stream: UnixStream, app: gpui::Application, warning: String) {
                 }
                 let answer = PromptAnswer { ticket: prompt.ticket, digest: prompt.compute_digest(), choice, window: window.clone() };
                 let written = serde_json::to_vec(&answer).map_err(std::io::Error::other).and_then(|bytes| sealed::write_frame(&mut writer, &bytes));
-                // #EDE-322 (K2 rule 4): a decline ends 1, so the compositor
-                // holds the asker's next approval back a moment.
-                leave(if written.is_ok() && !choice.declines() { 0 } else { 1 });
+                // #EDE-322 (K2 rule 4): a decline ends non-zero, so the
+                // compositor holds the asker's next approval back a moment;
+                // its own code says it was the person's (read 3).
+                leave(match (written.is_ok(), choice.declines()) {
+                    (true, false) => 0,
+                    (true, true) => ede_protocol::prompt::EXIT_DECLINED,
+                    (false, _) => 1,
+                });
             }
             cx.background_executor().timer(Duration::from_millis(50)).await;
         })
@@ -649,7 +749,8 @@ fn password(mut stream: UnixStream, app: gpui::Application) {
         let Some(open) = open(SECRET_PASSWORD, password_data(&request), acts_tx, None, cx) else { leave(1) };
         cx.spawn(async move |cx| loop {
             if gone.load(Ordering::SeqCst) {
-                leave(0);
+                // The asker stopped waiting: nobody answered.
+                leave(1);
             }
             while let Ok(act) = acts.try_recv() {
                 match act {
@@ -958,6 +1059,7 @@ pub fn approve_data(prompt: &ShownPrompt, position: Option<Position>, target: Op
         "readable": readable,
         "unread": "",
         "held": whole_body_first(prompt),
+        "small": false,
         "offer": {
             "deny": offer(AnswerChoice::Deny),
             "once": offer(AnswerChoice::Once),
@@ -1010,6 +1112,47 @@ mod tests {
 
     fn lines(data: &Value) -> Vec<(String, String, String)> {
         data["lines"].as_array().unwrap().iter().map(|l| (l["label"].as_str().unwrap().into(), l["value"].as_str().unwrap().into(), l["mark"].as_str().unwrap().into())).collect()
+    }
+
+    /// #EDE-322 (read 3): a resize starts the keyboard path over: the
+    /// person's Tab had reached Allow once, the card was laid out again,
+    /// and their next Enter answers nothing.
+    #[test]
+    fn a_resize_rearms_the_keyboard_path() {
+        let plain = keys::Mods::default();
+        let t0 = Instant::now() - Duration::from_secs(10);
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        GATE.with(|g| {
+            let mut g = g.borrow_mut();
+            *g = keys::Gate::default();
+            g.shown(t0);
+            assert!(!matches!(g.down("tab", plain, keys::Focus::Nothing, at(1200)), keys::Verdict::Allow));
+            g.up("tab", at(1250));
+            assert!(!matches!(g.down("tab", plain, keys::Focus::Declining, at(1800)), keys::Verdict::Allow));
+            g.up("tab", at(1850));
+        });
+        KEYED.with(|k| k.set(Some(Instant::now())));
+        assert!(answered_by_person(), "the stand-in Enter before the resize");
+        rearm_state();
+        assert!(!answered_by_person(), "the Enter before the resize still counts");
+        let enter = GATE.with(|g| {
+            let mut g = g.borrow_mut();
+            g.shown(at(2400));
+            g.down("enter", plain, keys::Focus::Allowing, at(2400))
+        });
+        assert!(!matches!(enter, keys::Verdict::Allow), "Enter on the old focus allowed after a resize: {enter:?}");
+        // The same Enter without the resize answers (the control).
+        let control = GATE.with(|g| {
+            let mut g = g.borrow_mut();
+            *g = keys::Gate::default();
+            g.shown(t0);
+            g.down("tab", plain, keys::Focus::Nothing, at(1200));
+            g.up("tab", at(1250));
+            g.down("tab", plain, keys::Focus::Declining, at(1800));
+            g.up("tab", at(1850));
+            g.down("enter", plain, keys::Focus::Allowing, at(2400))
+        });
+        assert!(matches!(control, keys::Verdict::Allow), "the control did not allow: {control:?}");
     }
 
     #[test]
@@ -1194,7 +1337,8 @@ mod tests {
             let parsed: Value = serde_json::from_str(SECRET).unwrap();
             let tree: NestedNode = serde_json::from_value(parsed["root"].clone()).unwrap();
             let mut s = Surface::new("secret", SurfaceOptions::default());
-            assert!(s.set_nested(tree).issues.is_empty());
+            let issues = s.set_nested(tree).issues;
+            assert!(issues.is_empty(), "{issues:?}");
             for (k, v) in data.as_object().unwrap() {
                 s.set_data(&format!("/{k}"), Some(v.clone())).unwrap();
             }
@@ -1228,7 +1372,8 @@ mod tests {
             let parsed: Value = serde_json::from_str(doc).expect("the prompt");
             let tree: NestedNode = serde_json::from_value(parsed["root"].clone()).expect("its tree");
             let mut s = Surface::new("secret", SurfaceOptions::default());
-            assert!(s.set_nested(tree).issues.is_empty());
+            let issues = s.set_nested(tree).issues;
+            assert!(issues.is_empty(), "{issues:?}");
             for (k, v) in data.as_object().unwrap() {
                 s.set_data(&format!("/{k}"), Some(v.clone())).unwrap();
             }
@@ -1294,6 +1439,8 @@ mod tests {
         }
         // The tests say when it showed, not the first frame.
         ASKED.with(|a| a.set(true));
+        // #EDE-322 (PR C): the person's Ctrl+Alt+Delete armed it.
+        super::super::arm::arm_in_test(true);
         cx.update(gpui_component::init);
         let (tx, acts) = mpsc::channel();
         let open = cx.update(|cx| {
@@ -1453,7 +1600,9 @@ mod tests {
     /// not stand in for the move, nor its time for the click's.
     #[test]
     fn a_refused_enter_never_lets_an_unmoved_click_through() {
-        rearm();
+        rearm_state();
+        // #EDE-322 (PR C): the person's Ctrl+Alt+Delete armed it.
+        super::super::arm::arm_in_test(true);
         let mut gate = Gate::new(&act_prompt("x", true));
         let look = |offset| Some(Look { window: LAPTOP, width: 392.0, viewport: 400.0, content: 1000.0, offset });
         ASKED.with(|a| a.set(true));
@@ -1702,7 +1851,9 @@ mod tests {
         // At 1280x350 the body gets no room for one line: nothing to
         // scroll, so it stays held (fails closed).
         let mut none = rig(&p, TOO_SMALL_AT, cx);
-        assert!(none.extent().1 < ONE_LINE, "the body has room for a line at 350");
+        // On the full layout (#EDE-322: the reduced footer's room is not
+        // the body's).
+        assert!(none.gate.small, "the body has room for a line at 350: {:?}", none.gate.last);
         none.wheel(100_000.0);
         assert!(none.gate.held());
         assert_eq!(none.click("once"), None, "allowed with no body shown");
@@ -1777,13 +1928,15 @@ mod tests {
 
     /// #403: at 1280x350 a waiting prompt's body (under its cue) has no
     /// room for one line: it says the screen is too small; every allowing
-    /// button looks held and Deny does not. A plain use has no cue there and
-    /// its body more than one line, so it is not held: a plain use with no
-    /// room is held at 300 ([`too_small_for_the_card_fails_closed`]).
+    /// button looks held and Deny does not. #EDE-322: with the chord's two
+    /// lines counted a plain use has no room for one line at 350 either
+    /// (the price, on #EDE-316): held, drawn with the reduced footer, Deny
+    /// on the card ([`too_small_keeps_deny_on_the_card_and_the_output`]).
     #[gpui::test]
     fn too_small_holds_every_prompt_and_greys_every_allowing_button(cx: &mut TestAppContext) {
         let mut plain = rig(&prompt(session(), Destination::Pipe), TOO_SMALL_AT, cx);
-        assert!(plain.extent().1 >= ONE_LINE && !plain.gate.held(), "a plain use at 350: {:?}", plain.extent());
+        assert!(plain.gate.held() && plain.gate.reduced, "a plain use at 350: {:?}", plain.gate.last);
+        assert_eq!(plain.click("deny"), Some(AnswerChoice::Deny), "plain: deny at 350");
         for (name, p) in [("reask", reask())] {
             let mut none = rig(&p, TOO_SMALL_AT, cx);
             for id in ["deny", "once", "session"] {
@@ -1801,6 +1954,75 @@ mod tests {
         let mut plain = rig(&prompt(session(), Destination::Pipe), LAPTOP, cx);
         assert!(!plain.gate.held(), "a plain use with room holds");
         assert_eq!(plain.click("once"), Some(AnswerChoice::Once));
+    }
+
+    /// #EDE-322 (413560c9's rule, 3f53d17b's re-measure): too small is a
+    /// function of the window's size alone, worked out on the FULL layout
+    /// (the arm's two lines counted) whatever was drawn before: a prompt
+    /// opened fresh at a height, one swept down from 800 and one swept up
+    /// from 280 decide the same at every height, and the footer is drawn
+    /// reduced exactly while too small, steady over more looks. Prints the
+    /// limits (the first height up from 280 that is not too small).
+    #[gpui::test]
+    fn too_small_depends_on_the_window_alone(cx: &mut TestAppContext) {
+        let heights: Vec<u32> = (280..=440).step_by(5).collect();
+        for (name, p) in [("plain", prompt(session(), Destination::Pipe)), ("reask", reask())] {
+            let mut fresh = Vec::new();
+            for &h in &heights {
+                let r = rig(&p, (1280.0, h as f32), cx);
+                fresh.push(r.gate.too_small());
+            }
+            for (way, sweep) in [("down", heights.iter().rev().copied().collect::<Vec<_>>()), ("up", heights.clone())] {
+                let mut r = rig(&p, if way == "down" { LAPTOP } else { (1280.0, 280.0) }, cx);
+                for h in sweep {
+                    r.resize((1280.0, h as f32));
+                    let now = (r.gate.too_small(), r.gate.reduced);
+                    assert_eq!(now.0, now.1, "{name} {way} at {h}: reduced={} while too small={}", now.1, now.0);
+                    let i = heights.iter().position(|x| *x == h).unwrap();
+                    assert_eq!(now.0, fresh[i], "{name} {way} at {h}: too small={} but {} opened fresh", now.0, fresh[i]);
+                    for _ in 0..3 {
+                        r.settle();
+                        assert_eq!((r.gate.too_small(), r.gate.reduced), now, "{name} {way} at {h}: flipped between full and reduced");
+                    }
+                }
+            }
+            let limit = heights.iter().zip(&fresh).find(|(_, small)| !**small).map(|(h, _)| *h);
+            eprintln!("{name}: too small below {limit:?} (5 px steps)");
+            assert!(fresh.windows(2).all(|w| w[0] || !w[1]), "{name}: too small again above a height that was not: {fresh:?}");
+        }
+    }
+
+    /// The constants [`full_body_room`] counts with are the drawn ones: the
+    /// card's padding and border under the footer, and the scroll cue's room.
+    #[gpui::test]
+    fn the_full_layouts_numbers_are_the_drawn_ones(cx: &mut TestAppContext) {
+        let mut r = rig(&act_prompt(&long_text(), true), LAPTOP, cx);
+        assert_eq!(r.gate.cue(), sealed::act_words::UNARMED);
+        let (card, footer, unread, actions) = (r.frame("card"), r.frame("footer"), r.frame("unread"), r.frame("actions"));
+        assert!((card.1 + card.3 - (footer.1 + footer.3) - CARD_BOTTOM).abs() < 0.5, "the card under its footer: {card:?} {footer:?}");
+        assert!((actions.1 - unread.1 - CUE_ROOM).abs() < 0.5, "the scroll cue's room: {unread:?} {actions:?}");
+        assert!((card.3 - (LAPTOP.1 - 2.0 * WINDOW_PAD)).abs() < 0.5, "the card at its cap: {card:?}");
+    }
+
+    /// #EDE-322 (413560c9's rule with #442): a prompt arms only when its
+    /// header, its body as drawn and its footer as drawn each lie wholly
+    /// inside the window: whenever it is not held, all three are.
+    #[gpui::test]
+    fn it_arms_only_with_header_body_and_footer_wholly_shown(cx: &mut TestAppContext) {
+        for (name, p) in [("plain", prompt(session(), Destination::Pipe)), ("act", act_prompt(&long_text(), false))] {
+            let mut armed = 0;
+            for h in (280..=800).step_by(20) {
+                let window = (1280.0, h as f32);
+                let mut r = rig(&p, window, cx);
+                if r.gate.held() {
+                    continue;
+                }
+                armed += 1;
+                let parts = ["header", "body", "footer"].map(|id| Some(r.frame(id)));
+                assert!(wholly_shown(window, &parts), "{name} at {h}: not held with a part cut: {parts:?}");
+            }
+            assert!(armed > 0, "{name}: never armed between 280 and 800");
+        }
     }
 
     /// The lead's fail-closed check: at 1280x300 header, gaps and footer no

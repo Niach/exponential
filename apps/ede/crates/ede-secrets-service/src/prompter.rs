@@ -46,7 +46,9 @@ pub trait Prompter: Send + Sync {
     /// its name, one field, Cancel / Merge). Never stored.
     fn password(&self, file: &Path) -> Result<Secret, PromptError>;
     /// The person's answer to `prompt` (a change of the policy): confirm or
-    /// not, and the proof the policy checks (made with the seat).
+    /// not, and the proof the policy checks (made with the seat). A prompt
+    /// the compositor ended (`ede_protocol::prompt::ended`: the display
+    /// changed) is an `Err`, never the person's "not".
     fn confirm(&self, prompt: &Prompt) -> Result<(bool, Proof), PromptError>;
 }
 

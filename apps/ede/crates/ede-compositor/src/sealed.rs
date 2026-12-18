@@ -109,6 +109,11 @@ pub struct LayerOrigin {
     /// #EDE-266: the layer is the shell's (`exponential-shell`): only its
     /// namespace names the view the person drives a space through.
     pub shell: bool,
+    /// #EDE-322 (PR C): the compositor made its client (a helper, a sealed
+    /// prompt, a launch from the shell's menu: [`Kind`]) or it is the
+    /// shell's: only such a top or overlay layer takes the keyboard
+    /// Exclusive.
+    pub made: bool,
 }
 
 #[derive(Debug)]
@@ -180,7 +185,7 @@ fn is_installed(ede: &Ede, client: &Client, name: &str) -> bool {
 }
 
 /// #EDE-172 (P4): what the compositor made `client` for, if it did.
-fn made_for(client: &Client) -> Option<Kind> {
+pub(crate) fn made_for(client: &Client) -> Option<Kind> {
     client.get_data::<ClientState>().and_then(|c| c.helper)
 }
 
@@ -195,7 +200,7 @@ pub fn is_shell(ede: &Ede, client: &Client) -> bool {
 }
 
 pub fn origin_of(ede: &Ede, surface: &WlSurface, namespace: &str) -> LayerOrigin {
-    let Ok(client) = ede.display_handle.get_client(surface.id()) else { return LayerOrigin { pid: 0, sealed: false, space_view: false, shell_overlay: false, shell: false } };
+    let Ok(client) = ede.display_handle.get_client(surface.id()) else { return LayerOrigin { pid: 0, sealed: false, space_view: false, shell_overlay: false, shell: false, made: false } };
     let pid = client_pid(&ede.display_handle, &client);
     // #EDE-322: only a client the compositor made for a prompt it started
     // (and a test's stand-in); the executable gives nothing.
@@ -205,11 +210,14 @@ pub fn origin_of(ede: &Ede, surface: &WlSurface, namespace: &str) -> LayerOrigin
     let space_view = namespace == ede_protocol::SPACE_VIEW_NAMESPACE && shell;
     // #EDE-225: and only the shell's overlays show above a fullscreen window.
     let shell_overlay = ede_protocol::ABOVE_FULLSCREEN_NAMESPACES.contains(&namespace) && shell;
-    LayerOrigin { pid, sealed, space_view, shell_overlay, shell }
+    // #EDE-322 (PR C): a client the compositor made (a helper, a sealed
+    // prompt, a launch from the shell's menu) or the shell.
+    let made = sealed || shell || made_for(&client).is_some() || (pid != 0 && ede.made_stand_in == Some(pid));
+    LayerOrigin { pid, sealed, space_view, shell_overlay, shell, made }
 }
 
 pub fn layer_origin(layer: &LayerSurface) -> LayerOrigin {
-    layer.user_data().get::<LayerOrigin>().copied().unwrap_or(LayerOrigin { pid: 0, sealed: false, space_view: false, shell_overlay: false, shell: false })
+    layer.user_data().get::<LayerOrigin>().copied().unwrap_or(LayerOrigin { pid: 0, sealed: false, space_view: false, shell_overlay: false, shell: false, made: false })
 }
 
 impl Ede {
@@ -392,6 +400,9 @@ impl Ede {
             let hit = map.layers().any(|l| l.wl_surface() == surface && (layer_origin(l).sealed || matches!(&self.lock, LockState::Sealed(s) if s.pid == layer_origin(l).pid)));
             hit
         })
+        // #EDE-322 (read): a sealed prompt waiting for an output is still one
+        // (no driver types into it, no input method grab holds its keys).
+        || self.prompts.homeless.iter().any(|l| l.alive() && l.wl_surface() == surface)
     }
 
     /// The lock's output went away: its surfaces move to an output that is

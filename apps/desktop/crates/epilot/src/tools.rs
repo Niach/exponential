@@ -134,7 +134,8 @@ pub(crate) fn list() -> Value {
     ])
 }
 
-/// #EDE-126: `tools/list` of one run. A space run's adds `launch_app` and
+/// #EDE-126: `tools/list` of one run. A space run's adds `launch_app` (and
+/// `use_screen`, #EXP-2804) and
 /// says "this space's clipboard" where the person's list speaks of the
 /// person's; a person run's is [`list`], unchanged.
 pub(crate) fn list_for(space: bool) -> Value {
@@ -156,6 +157,8 @@ pub(crate) fn list_for(space: bool) -> Value {
         "argv": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "The command, then its arguments" },
         "cwd": { "type": "string", "description": "An absolute directory to start it in (default: the home directory)" } }, "required": ["argv"] } }));
     all.extend(crate::ax::tools());
+    // #EXP-2804: and the person's own screen, when the person allows it.
+    all.push(crate::screen_run::tool());
     tools
 }
 
@@ -1231,12 +1234,15 @@ pub(crate) mod tests {
         assert!(!names().contains(&"launch_app".to_string()));
         let space = list_for(true);
         let tools = space.as_array().unwrap();
-        assert_eq!(tools.len(), names().len() + 3);
+        assert_eq!(tools.len(), names().len() + 4);
         let launch = &tools[names().len()];
         assert_eq!(launch["name"], "launch_app");
         assert_eq!(launch["inputSchema"]["required"], json!(["argv"]));
-        assert_eq!(tools[names().len() + 1..].iter().map(|tool| tool["name"].as_str().unwrap()).collect::<Vec<_>>(), ["ax_snapshot", "ax_act"]);
-        assert!(!space.to_string().contains("person"), "a space run reads nothing about the person's clipboard");
+        assert_eq!(tools[names().len() + 1..tools.len() - 1].iter().map(|tool| tool["name"].as_str().unwrap()).collect::<Vec<_>>(), ["ax_snapshot", "ax_act"]);
+        // #EXP-2804: the last is use_screen, the one tool that names the person's screen.
+        assert_eq!(tools.last().unwrap()["name"], "use_screen");
+        let own: Vec<&Value> = tools[..tools.len() - 1].iter().collect();
+        assert!(!json!(own).to_string().contains("person"), "a space run reads nothing about the person's clipboard");
         let backend = FakeBackend { space: Some(44), ..Default::default() };
         let reply = one(&backend, "launch_app", json!({ "argv": ["foot", "-e", "top"], "cwd": "/tmp" }));
         assert_eq!(reply["structuredContent"]["pid"], 77, "{reply}");

@@ -1009,6 +1009,20 @@ impl Surfaces {
         true
     }
 
+    /// #EDE-352: an open window document into or out of full screen (the
+    /// compositor's `xdg_toplevel` fullscreen; `false` = not open).
+    pub fn set_fullscreen(&self, name: &str, on: bool, cx: &mut App) -> bool {
+        let Some(region) = self.open.get(name) else { return false };
+        region
+            .handle
+            .update(cx, |_, window, _| {
+                if window.is_fullscreen() != on {
+                    window.toggle_fullscreen();
+                }
+            })
+            .is_ok()
+    }
+
     /// Gives every open view the paths it binds that moved; a view with
     /// none is left alone (no layout, no frame).
     pub fn feed_all(&self, feed: &Feed, cx: &mut App) {

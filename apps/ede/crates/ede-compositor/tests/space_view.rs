@@ -134,6 +134,47 @@ fn the_space_view_is_black_in_a_capture_of_the_persons_output() {
     assert_eq!(h.capture_shared(0).at(100, 50), BLUE, "only the shell's own view is black");
 }
 
+/// #EDE-352: the view as the shell's window (its app id from the shell's
+/// own process) is black in a capture of the person's output wherever the
+/// person put it, and no window capture shows it; another client's window
+/// with that app id stays in the capture.
+#[test]
+fn the_space_views_window_is_black_in_a_capture_of_the_persons_output() {
+    let h = harness();
+    let pid = std::process::id();
+    h.with(move |ede| ede.shell_stand_in = Some(pid));
+    let mut shell = Session::connect(h.connect());
+    let view = shell.toplevel("Agent space");
+    view.toplevel.set_app_id(ede_protocol::SPACE_VIEW_APP_ID.into());
+    shell.draw(&view, 400, 300, GREEN);
+    let at = |h: &Harness| h.with(|ede| ede.desk.space.elements().next().and_then(|w| ede.desk.space.element_location(w)).map(|p| (p.x, p.y)).unwrap());
+    let (x, y) = at(&h);
+    wait_for(&mut shell, |_| h.capture(0).at(x + 200, y + 150) == GREEN);
+    let shared = h.capture_shared(0);
+    assert_eq!((shared.at(x + 1, y + 1), shared.at(x + 200, y + 150), shared.at(x + 399, y + 299)), (BLACK, BLACK, BLACK), "the view's window leaked into a capture");
+    let id = h.ipc().windows().unwrap()[0].id.clone();
+    assert!(h.ipc().capture(CaptureTarget::Window { window: id }).is_err(), "no capture of the view's window itself");
+
+    // Moved: still black where it is now.
+    h.with(|ede| {
+        let w = ede.desk.space.elements().next().unwrap().clone();
+        ede.desk.space.map_element(w, (100, 80), false);
+    });
+    wait_for(&mut shell, |_| h.capture(0).at(300, 230) == GREEN);
+    assert_eq!(h.capture_shared(0).at(300, 230), BLACK, "moved, still black");
+    h.with(|ede| ede.shell_stand_in = None);
+
+    // Not the shell: the same app id does not hide another client.
+    let mut other = Session::connect(h.connect());
+    let impostor = other.toplevel("impostor");
+    impostor.toplevel.set_app_id(ede_protocol::SPACE_VIEW_APP_ID.into());
+    other.draw(&impostor, 200, 100, BLUE);
+    wait_for(&mut other, |_| h.ipc().windows().unwrap().len() == 2);
+    let (ix, iy) = h.with(|ede| ede.desk.space.elements().find(|w| w.geometry().size.w == 200).and_then(|w| ede.desk.space.element_location(w)).map(|p| (p.x, p.y)).unwrap());
+    wait_for(&mut other, |_| h.capture(0).at(ix + 100, iy + 50) == BLUE);
+    assert_eq!(h.capture_shared(0).at(ix + 100, iy + 50), BLUE, "only the shell's own view is black");
+}
+
 /// #EXP-2041: with the Agent spaces list open, a capture of the person's
 /// output is black where the list is, while the screen shows it. The
 /// taskbar, the window previews, the tray menu and Needs you (the shell's
