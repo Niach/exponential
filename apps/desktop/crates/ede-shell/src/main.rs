@@ -109,6 +109,7 @@ mod nvml;
 mod engine;
 mod holder_windows;
 mod holder_feeds;
+mod holder_docs;
 mod voice_tray;
 mod issues;
 mod person_only;
@@ -520,6 +521,10 @@ struct Shell {
     weather_tx: mpsc::Sender<Result<ede_widgets::weather::Cached, ede_widgets::weather::WeatherError>>,
     /// #EDE-273: System Settings' place (the grid or a module, the search).
     settings_nav: system_settings::Nav,
+    /// #EDE-359: the holder page an Exponential module of System Settings
+    /// draws (the Agents module), and where its documents land.
+    holder_doc: holder_docs::Shared,
+    holder_doc_tx: mpsc::Sender<holder_docs::Landed>,
     /// Watches while the shell lives (dropping it ends the hot reload).
     _watcher: ede_ui::Watcher,
 }
@@ -534,6 +539,9 @@ type SharedShell = Rc<RefCell<Shell>>;
 struct Host {
     shell: SharedShell,
     document: String,
+    /// #EDE-359: the holder page System Settings draws (its own cell: the
+    /// leaf is laid out while the shell may be borrowed).
+    holder_doc: holder_docs::Shared,
     /// The hosted-popups hook fires inside a view update, while the shell
     /// may be borrowed: it reports over its own channel, never through the shell.
     hosted_tx: mpsc::Sender<HostedReport>,
@@ -617,6 +625,22 @@ impl HostPlugin for Host {
     /// count badge or working dot).
     fn icon_element(&self, name: &str, size: f32, color: gpui::Hsla, cx: &App) -> Option<gpui::AnyElement> {
         uicore_gpui::glyphs::paint(name, size, color, &assets::icon_path, cx)
+    }
+
+    /// #EDE-359: System Settings' holder page is a leaf of the window,
+    /// drawn by a view of its own (`holder_docs`).
+    fn host_leaf_height(&self, component_id: &str, width: f32, window: &mut gpui::Window, cx: &mut App) -> Option<f32> {
+        if self.document != system_settings::DOCUMENT || component_id != holder_docs::LEAF {
+            return None;
+        }
+        holder_docs::leaf_height(&self.holder_doc, width, window, cx)
+    }
+
+    fn host_leaf(&self, component_id: &str, window: &mut gpui::Window, cx: &mut App) -> Option<gpui::AnyElement> {
+        if self.document != system_settings::DOCUMENT || component_id != holder_docs::LEAF {
+            return None;
+        }
+        holder_docs::leaf(&self.holder_doc, window, cx)
     }
 
     fn on_action(&self, event: &ActionEvent, cx: &mut App) {
@@ -928,6 +952,25 @@ impl HostPlugin for Host {
             "ede_settings_nav" => {
                 if let Some(event) = system_settings::event_of(args) {
                     cx.defer(move |cx| settings_step(&shell, event, false, cx));
+                }
+            }
+            // #EDE-359: the window's own controls of the holder page: its
+            // header's team Select (`ede_doc {action: team, value}`) and its
+            // confirm (`ede_doc {action: dialog, ok, seq}`).
+            "ede_doc" => {
+                let key = self.holder_doc.borrow().key.clone();
+                match (key, args.get("action").and_then(Value::as_str)) {
+                    (Some(key), Some("team")) => {
+                        if let Some(value) = args.get("value").and_then(Value::as_str) {
+                            holder_docs::send_action(key, "ede-team", json!({"value": value}));
+                        }
+                    }
+                    // The page's confirm answered: `{ok, seq}`.
+                    (Some(key), Some("dialog")) => {
+                        let ok = args.get("ok").and_then(Value::as_bool).unwrap_or(false);
+                        holder_docs::send_action(key, "ede-dialog", json!({"ok": ok, "seq": args.get("seq").cloned().unwrap_or(Value::Null)}));
+                    }
+                    _ => {}
                 }
             }
             "ede_service" => {
@@ -1565,12 +1608,44 @@ fn settings_reap(shell: &SharedShell) {
     let closed = shell.borrow_mut().surfaces.reap_closed();
     if closed.iter().any(|n| n == system_settings::DOCUMENT) {
         shell.borrow_mut().settings_nav.reset();
+        // #EDE-359: a closed window follows no holder page.
+        settings_feed(shell);
     }
 }
 
 fn settings_feed(shell: &SharedShell) {
     let feed = shell.borrow().settings_nav.feed();
     shell.borrow_mut().feed.set("/settings", feed);
+    // #EDE-359: the open holder module's page is followed (none: dropped).
+    let key = shell.borrow().settings_nav.doc_key();
+    let (doc, tx) = (shell.borrow().holder_doc.clone(), shell.borrow().holder_doc_tx.clone());
+    let fed = {
+        let mut doc = doc.borrow_mut();
+        doc.follow(key, &tx);
+        doc.feed()
+    };
+    shell.borrow_mut().feed.set("/holderDoc", fed);
+}
+
+/// #EDE-359: a holder page's document landed: the page asks to open
+/// another (a row's press), a failed write toasts, the window redraws it.
+fn holder_doc_landed(shell: &SharedShell, key: &str, doc: Value, cx: &mut App) {
+    let holder_doc = shell.borrow().holder_doc.clone();
+    let asks = holder_doc.borrow_mut().landed(key, doc);
+    if let Some((title, detail)) = asks.toast {
+        toast(shell, &title, &detail, cx);
+    }
+    if let Some(go) = asks.go {
+        shell.borrow_mut().settings_nav.go(&go);
+    }
+    settings_feed(shell);
+    let fed = holder_doc.borrow().feed();
+    shell.borrow_mut().feed.set("/holderDoc", fed);
+    let view = shell.borrow().surfaces.region(system_settings::DOCUMENT).map(|r| r.view.clone());
+    if let Some(view) = view {
+        uicore_gpui::inline::host_leaf_resized(&view, holder_docs::LEAF, cx);
+    }
+    refresh(shell, cx);
 }
 
 /// #EDE-273: one step of the window (a tile, back, the search, Enter, a
@@ -5413,6 +5488,9 @@ fn main() {
     let (holder_feeds_tx, holder_feeds_rx) = mpsc::channel::<holder_feeds::HolderFeeds>();
     // #EDE-267: the Voice tray's board (its own long poll: the call's level ticks).
     let (voice_tx, voice_rx) = mpsc::channel::<Value>();
+    // #EDE-359: the holder page System Settings shows (its long poll starts
+    // when a module opens it).
+    let (holder_doc_tx, holder_doc_rx) = mpsc::channel::<holder_docs::Landed>();
     if !demo {
         holder_windows::follow(holder_windows_tx);
         holder_feeds::follow(holder_feeds_tx);
@@ -5532,12 +5610,14 @@ fn main() {
         feed.set("/device", device_applet::feed(&device, now_ms(), false));
 
         let shell_cell: Rc<RefCell<Option<SharedShell>>> = Rc::new(RefCell::new(None));
+        let holder_doc: holder_docs::Shared = Rc::default();
         let plugin_for: uicore_gpui::PluginFor = {
             let cell = shell_cell.clone();
             let hosted_tx = hosted_tx.clone();
+            let holder_doc = holder_doc.clone();
             Rc::new(move |document: &str| {
                 let shell = cell.borrow().clone().expect("the shell exists before a surface opens");
-                Rc::new(Host { shell, document: document.to_string(), hosted_tx: hosted_tx.clone() }) as Rc<dyn HostPlugin>
+                Rc::new(Host { shell, document: document.to_string(), holder_doc: holder_doc.clone(), hosted_tx: hosted_tx.clone() }) as Rc<dyn HostPlugin>
             })
         };
         let on_frame: uicore_gpui::OnFrame = Rc::new(|name, digest| println!("{}", FrameLine::line_for_digest(name, digest)));
@@ -5627,10 +5707,15 @@ fn main() {
                 // The goldens: `EDE_SHELL_SETTINGS_PAGE=<module>` opens on that module.
                 if let Some(module) = settings_pages::demo_module() {
                     nav.step(&uicore_model::settings::SettingsEvent::Link { target: module });
+                    if let Some(page) = settings_pages::demo_doc_page() {
+                        nav.go(&page);
+                    }
                 }
                 nav
             },
             time_changes: Vec::new(),
+            holder_doc: holder_doc.clone(),
+            holder_doc_tx,
             clipboard: {
                 let mut manager = clipboard::Manager::open(clipboard::data_dir(), saved.get("clipboardRetention").cloned().and_then(|r| serde_json::from_value(r).ok()).unwrap_or_default());
                 if demo && std::env::var("EDE_SHELL_DEMO_CLIPBOARD").is_ok_and(|v| v == "1") {
@@ -5758,6 +5843,7 @@ fn main() {
         let dbus_rx = woken(dbus_rx, &wake_tx);
         let voice_rx = woken(voice_rx, &wake_tx);
         let holder_feeds_rx = woken(holder_feeds_rx, &wake_tx);
+        let holder_doc_rx = woken(holder_doc_rx, &wake_tx);
         let holder_windows_rx = woken(holder_windows_rx, &wake_tx);
         let services_rx = woken(services_rx, &wake_tx);
         let outputs_rx = woken(outputs_rx, &wake_tx);
@@ -5818,6 +5904,10 @@ fn main() {
                     s.borrow_mut().settings_nav.set_holder(signed_in);
                     settings_feed(&s);
                     cx.update(|cx| model_changed(&s, cx));
+                    dirty = true;
+                }
+                while let Ok((key, doc)) = holder_doc_rx.try_recv() {
+                    cx.update(|cx| holder_doc_landed(&s, &key, doc, cx));
                     dirty = true;
                 }
                 if let Some(windows) = holder_windows_rx.try_iter().last() {

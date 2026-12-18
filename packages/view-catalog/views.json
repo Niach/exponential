@@ -10077,6 +10077,54 @@
       }
     },
     {
+      "id": "ede-settings-agents",
+      "group": "ede",
+      "title": "Exponential Desktop · Agents settings",
+      "blurb": "#EDE-359: System Settings › Exponential › Agents is the Exponential app's own Agents page (the Lead Assistant, rotation accounts, the team's agents, Events), served by the holder over the session bus and drawn in the Settings window (no app dialog); its stack switcher picks Coding CLIs, its team Select shows with two or more teams. The golden draws the app's bench page (ede-shell/src/demo/holder-docs.json).",
+      "order": 40,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "agents"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-settings-agent",
+      "group": "ede",
+      "title": "Exponential Desktop · An agent's settings",
+      "blurb": "#EDE-359: an agent's page inside System Settings › Agents (a row's press opens it, Back returns): the app's own page (identity, Runs on, model, voice, instructions, Delete), its writes the app's, its confirms the Settings window's AlertDialog; its trigger list stays in the app. The golden draws the app's bench page.",
+      "order": 41,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "settings"
+        ],
+        "env": {
+          "EDE_SHELL_SETTINGS_PAGE": "agents,agent:a1"
+        },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "ede-agent-spaces",
       "group": "ede",
       "title": "Exponential Desktop · Background computer use",
