@@ -32,7 +32,15 @@ impl Steps {
 
     fn want(&self, action: &str) {
         self.n.set(self.n.get() + 1);
-        self.line(&format!("WANT {} {action}", self.n.get()));
+        let n = self.n.get();
+        let _ = std::fs::remove_file(self.dir.join(format!("done-{n}")));
+        self.line(&format!("WANT {n} {action}"));
+        // The host answers with `done-<n>` (epilot's `vm_run` protocol).
+        let deadline = Instant::now() + T;
+        while !self.dir.join(format!("done-{n}")).exists() {
+            assert!(Instant::now() < deadline, "the host never did step {n}");
+            std::thread::sleep(Duration::from_millis(200));
+        }
     }
 
     fn result(&self, case: &str, ok: bool, said: &str) {
@@ -89,6 +97,10 @@ fn vm_a_runs_own_tree_asks_through_the_local_endpoint() {
     std::fs::write(&client, CLIENT).unwrap();
     crate::mcp_servers::install_peer_resolver();
     let fast = Duration::from_secs(2);
+    // Independent of order: a row set run before this one may leave the
+    // lock up (epilot's `vm_run` ends on the lock), and L1 would then be
+    // refused as locked, rightly. The host unlocks at the VM's keyboard.
+    steps.want("unlock");
 
     let (a, b) = (session(1), session(2));
     epilot::set_run_root(&a, &a);
