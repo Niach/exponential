@@ -19,7 +19,9 @@
 //!   per line (`output:NAME`, `window:ID`, and `allow` for remote
 //!   control), empty for a cancel.
 //!
-//! Either side closing its end ends the prompt.
+//! Either side closing its end ends the prompt. One the compositor ended for
+//! a reason of its own, not the person's, says so ([`ended`]): [`ask`]
+//! returns it as an error, never as an answer.
 
 use std::io::{Read, Write};
 // The asker's socket pair is a Unix one; the desktop builds this crate
@@ -105,6 +107,99 @@ pub fn warning_line(kinds: &[Controllable]) -> String {
     format!("Other programs can control {what} on this computer")
 }
 
+/// #EDE-322 (PR C): the reserved chord that arms a sealed prompt: Ctrl
+/// (either) + Alt (either) + Delete (the Delete key or the keypad's,
+/// whatever Num Lock says), no Shift or Super. The compositor always keeps
+/// it (press and release reach no client, on any path); from a real device
+/// it arms the sealed prompt that has the keyboard, else it shows that no
+/// prompt is open. The lock is exempt.
+pub mod arm_chord {
+    /// evdev `KEY_DELETE` and `KEY_KPDOT` (the keypad's Delete).
+    pub const KEYS: [u32; 2] = [111, 83];
+    /// What the prompts say before it.
+    pub const INSTRUCTION: &str = "Press Ctrl+Alt+Delete to continue";
+    /// What they say in a virtual machine or a remote desktop's window.
+    pub const IN_A_VM: &str = "In a virtual machine or a remote desktop, use its own Send Ctrl+Alt+Delete";
+    /// What they say once armed.
+    pub const ARMED: &str = "Ready: this is Exponential Desktop's own prompt";
+    /// Review N2: the compositor's line when the chord armed nothing: no
+    /// sealed prompt has the keyboard (a look-alike, or nothing at all).
+    pub const NOT_A_PROMPT: &str = "This is not an Exponential Desktop prompt. Do not type a password here.";
+    /// Review N1: the compositor's line when the chord armed a prompt,
+    /// followed by [`ArmedKind::words`].
+    pub const ARMED_PREFIX: &str = "Exponential Desktop prompt armed: ";
+    /// Review C1: the line when a virtual keyboard's chord met a prompt
+    /// answered by a press alone (it arms only from the computer's own
+    /// keyboard, or a device root's policy names).
+    pub const NOT_ARMED_VIRTUAL: &str = "Exponential Desktop prompt not armed: this Ctrl+Alt+Delete came from a virtual keyboard";
+    /// Review L1: the positive line's prompt closed or lost the keyboard
+    /// while the line showed: this line instead.
+    pub const CLOSED: &str = "The Exponential Desktop prompt closed. Do not type a password here.";
+    /// Review L1: what a virtual keyboard's chord armed (never the plain
+    /// positive line), followed by [`ArmedKind::words`].
+    pub const ARMED_VIRTUAL_PREFIX: &str = "Exponential Desktop prompt armed by a virtual keyboard: ";
+    /// Review (lock): the line over the session's own lock.
+    pub const LOCKED: &str = "Locked by Exponential Desktop";
+
+    /// What a chord armed, in fixed words.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum ArmedKind {
+        /// The portal's screen-share chooser.
+        Share,
+        /// A consent question (an agent or app asking).
+        Consent,
+        /// A secret prompt's approval.
+        SecretApprove,
+        /// A secret prompt's KeePass password.
+        SecretPassword,
+        /// The polkit agent's prompt.
+        Polkit,
+        /// #EXP-2804: a per-run screen-use question.
+        ScreenRun,
+    }
+
+    impl ArmedKind {
+        /// The words after [`ARMED_PREFIX`].
+        pub fn words(self) -> &'static str {
+            match self {
+                ArmedKind::Share => "screen sharing request",
+                ArmedKind::Consent => "agent request",
+                ArmedKind::SecretApprove => "use of a saved secret",
+                ArmedKind::SecretPassword => "password for a password file",
+                ArmedKind::Polkit => "administrator password",
+                ArmedKind::ScreenRun => "screen use",
+            }
+        }
+
+        /// Answered by typing a secret the person knows (not by a press
+        /// alone): any keyboard that may type into it arms it.
+        pub fn typed(self) -> bool {
+            matches!(self, ArmedKind::SecretPassword | ArmedKind::Polkit)
+        }
+
+        /// The whole line.
+        pub fn line(self) -> String {
+            format!("{ARMED_PREFIX}{}", self.words())
+        }
+
+        /// The whole line for a virtual keyboard's chord (review L1).
+        pub fn virtual_line(self) -> String {
+            format!("{ARMED_VIRTUAL_PREFIX}{}", self.words())
+        }
+    }
+
+    /// Is `key` (evdev) with these modifiers the chord?
+    pub fn is(key: u32, ctrl: bool, alt: bool, shift: bool, logo: bool) -> bool {
+        is_near(key, ctrl, alt) && !shift && !logo
+    }
+
+    /// Review N3: Ctrl+Alt+Delete with or without Shift and Super: kept
+    /// from every client; only [`is`] arms.
+    pub fn is_near(key: u32, ctrl: bool, alt: bool) -> bool {
+        KEYS.contains(&key) && ctrl && alt
+    }
+}
+
 /// Which prompt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -152,18 +247,43 @@ impl Consent {
     }
 }
 
+/// Why the compositor ended a press prompt whose output changed under it
+/// (it moved, changed size or scale, turned or went away): nobody answered.
+pub const DISPLAY_CHANGED: &str = "ended: the display changed";
+
+/// What no answer starts with: the frame is an end's reason.
+const ENDED: u8 = 0;
+
+/// The compositor's side: in place of an answer, why it ended the prompt.
+pub fn ended(socket: &mut impl Write, why: &str) -> std::io::Result<()> {
+    let mut frame = vec![ENDED];
+    frame.extend_from_slice(why.as_bytes());
+    write_frame(socket, &frame)
+}
+
+/// The reason in `frame`, when it is an end's ([`ended`]).
+pub fn ended_why(frame: &[u8]) -> Option<String> {
+    frame.strip_prefix(&[ENDED]).map(|why| String::from_utf8_lossy(why).into_owned())
+}
+
 /// The asker's side: writes `request` on the asker's end `fd` and waits
 /// for the prompt's one answer frame; `Ok(None)` = the prompt ended with
-/// none (it could not show, or was closed).
+/// none (it could not show, or was closed); `ConnectionAborted` with the
+/// reason = the compositor ended it ([`ended`]), not the person.
 #[cfg(unix)]
 pub fn ask(fd: OwnedFd, request: &[u8]) -> std::io::Result<Option<Vec<u8>>> {
     let mut socket = UnixStream::from(fd);
     write_frame(&mut socket, request)?;
-    read_frame(&mut socket)
+    let answer = read_frame(&mut socket)?;
+    if let Some(why) = answer.as_deref().and_then(ended_why) {
+        return Err(std::io::Error::new(std::io::ErrorKind::ConnectionAborted, why));
+    }
+    Ok(answer)
 }
 
 /// [`ask`] for a [`Consent`]: whether the person allowed it. No answer
-/// (the prompt could not show, or ended) is a no.
+/// (the prompt could not show, or ended) is a no; an end by the compositor
+/// is [`ask`]'s error, and no yes either.
 #[cfg(unix)]
 pub fn ask_consent(fd: OwnedFd, consent: &Consent) -> std::io::Result<bool> {
     let request = serde_json::to_vec(consent).map_err(std::io::Error::other)?;
@@ -178,6 +298,36 @@ pub fn request(socket: &mut impl Read) -> std::io::Result<Option<Vec<u8>>> {
 /// The prompt's side: its one answer.
 pub fn answer(socket: &mut impl Write, answer: &[u8]) -> std::io::Result<()> {
     write_frame(socket, answer)
+}
+
+#[cfg(test)]
+mod arm_chord_tests {
+    #[test]
+    fn the_chord_is_ctrl_alt_and_either_delete_key_alone() {
+        use super::arm_chord::is;
+        assert!(is(111, true, true, false, false));
+        assert!(is(83, true, true, false, false), "the keypad's Delete");
+        assert!(!is(111, true, false, false, false));
+        assert!(!is(111, false, true, false, false));
+        assert!(!is(111, true, true, true, false), "no Shift");
+        assert!(!is(111, true, true, false, true), "no Super");
+        assert!(!is(14, true, true, false, false), "Backspace is not Delete");
+        use super::arm_chord::is_near;
+        assert!(is_near(111, true, true) && is_near(83, true, true));
+        assert!(!is_near(111, true, false) && !is_near(14, true, true));
+    }
+
+    #[test]
+    fn the_armed_lines_name_the_kind_in_fixed_words() {
+        use super::arm_chord::{ArmedKind, NOT_A_PROMPT};
+        assert_eq!(ArmedKind::Share.line(), "Exponential Desktop prompt armed: screen sharing request");
+        assert_eq!(ArmedKind::Polkit.line(), "Exponential Desktop prompt armed: administrator password");
+        assert!(ArmedKind::Polkit.typed() && ArmedKind::SecretPassword.typed());
+        assert!(!ArmedKind::Consent.typed() && !ArmedKind::Share.typed() && !ArmedKind::SecretApprove.typed() && !ArmedKind::ScreenRun.typed());
+        assert_eq!(NOT_A_PROMPT, "This is not an Exponential Desktop prompt. Do not type a password here.");
+        assert_eq!(ArmedKind::Polkit.virtual_line(), "Exponential Desktop prompt armed by a virtual keyboard: administrator password");
+        assert_eq!(super::arm_chord::CLOSED, "The Exponential Desktop prompt closed. Do not type a password here.");
+    }
 }
 
 #[cfg(test)]
@@ -210,6 +360,16 @@ mod tests {
         });
         assert!(!ask_consent(asker.into(), &consent).unwrap());
         t.join().unwrap();
+        // One the compositor ended: its reason, told apart from the person's
+        // no; an answer given before it stands.
+        let (asker, mut prompt) = UnixStream::pair().unwrap();
+        ended(&mut prompt, DISPLAY_CHANGED).unwrap();
+        let e = ask_consent(asker.into(), &consent).unwrap_err();
+        assert_eq!((e.kind(), e.to_string().as_str()), (std::io::ErrorKind::ConnectionAborted, DISPLAY_CHANGED));
+        let (asker, mut prompt) = UnixStream::pair().unwrap();
+        answer(&mut prompt, b"deny").unwrap();
+        ended(&mut prompt, DISPLAY_CHANGED).unwrap();
+        assert!(!ask_consent(asker.into(), &consent).unwrap());
     }
 
     #[test]

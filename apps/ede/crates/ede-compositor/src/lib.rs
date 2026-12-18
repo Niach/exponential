@@ -11,6 +11,7 @@
 //! Backends: `winit` (nested, for development), `udev` (the real session:
 //! DRM/KMS + libinput, feature `udev`) and `headless` (CI).
 
+pub mod arm;
 pub mod backend;
 pub mod clipboard;
 pub mod config;

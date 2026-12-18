@@ -52,6 +52,7 @@
 //! and refuses every action from the accessibility bus
 //! (`gpui_linux::refuse_accessibility_actions`); `secret` exports none.
 
+mod arm;
 #[path = "../../assets.rs"]
 mod assets;
 mod control;
@@ -191,6 +192,13 @@ fn open_on(doc: &str, data: Value, acts: mpsc::Sender<Act>, display: Option<Disp
             base.insert(k.clone(), v.clone());
         }
     }
+    // #EDE-322 (PR C): a prompt with the Ctrl+Alt+Delete line is unarmed
+    // until the compositor says the person's chord armed it.
+    let arms = initial.get("arm").is_some();
+    if arms {
+        arm::watch();
+        initial["arm"] = arm::line(false);
+    }
     // #EDE-235: eDE's factory theme as it ships, compiled in: never the
     // person's editable copy (a theme could hide a prompt's words).
     let theme = uicore_docs::factory_theme();
@@ -252,8 +260,40 @@ fn open_on(doc: &str, data: Value, acts: mpsc::Sender<Act>, display: Option<Disp
         let _ = o.handle.update(cx, |_, window, cx| window.focus(&root, cx));
         focus(o, "password", cx);
         secret::set_view(o.view.clone());
+        if arms {
+            follow_arm(o, cx);
+        }
     }
     open
+}
+
+/// #EDE-322 (PR C): the pinned line follows [`arm::armed`] while `open`
+/// shows.
+fn follow_arm(open: &Open, cx: &mut App) {
+    let (handle, view) = (open.handle, open.view.clone());
+    cx.spawn(async move |cx| {
+        let mut shown = false;
+        loop {
+            cx.background_executor().timer(arm::ASK_EVERY).await;
+            let now = arm::armed();
+            if now != shown {
+                shown = now;
+                let view = view.clone();
+                let alive = cx.update(|cx| handle.update(cx, |_, _, cx| view.update(cx, |v, cx| {
+                    let _ = v.set_data("/arm", Some(arm::line(now)), cx);
+                })).is_ok());
+                if !alive {
+                    return;
+                }
+                if now {
+                    tracing::info!("the person's Ctrl+Alt+Delete armed the prompt");
+                }
+            } else if cx.update(|cx| handle.update(cx, |_, _, _| ()).is_err()) {
+                return;
+            }
+        }
+    })
+    .detach();
 }
 
 /// The sealed document `doc`'s tree, its root `w`×`h` in px, and its data.
@@ -311,6 +351,7 @@ fn focus(open: &Open, id: &str, cx: &mut App) {
 }
 
 fn close(open: Open, cx: &mut App) {
+    arm::stop();
     let _ = open.handle.update(cx, |_, window, _| window.remove_window());
 }
 
@@ -655,6 +696,14 @@ fn polkit_agent() {
         // last window is the prompt, and the agent outlives every prompt.
         cx.set_quit_mode(gpui::QuitMode::Explicit);
         warm(cx);
+        // #EDE-322 (PR C): no password is typed before the person's
+        // Ctrl+Alt+Delete armed the prompt; Escape still cancels.
+        cx.intercept_keystrokes(|event, _, cx| {
+            if !arm::armed() && event.keystroke.key != "escape" {
+                cx.stop_propagation();
+            }
+        })
+        .detach();
         let (acts_tx, acts_rx) = mpsc::channel::<Act>();
         // The open prompt and its answer channel.
         let mut current: Option<(String, Open, mpsc::Sender<polkit::Answer>)> = None;
@@ -706,6 +755,9 @@ fn polkit_agent() {
                         Act::Call { name, args } => {
                             if let Some((_, open, answer)) = current.as_ref() {
                                 match name.as_str() {
+                                    "sealed_authenticate" if !arm::armed() => {
+                                        tracing::warn!("Authenticate before the person's Ctrl+Alt+Delete armed the prompt was ignored");
+                                    }
                                     "sealed_authenticate" => {
                                         let typed = args.get("password").and_then(Value::as_str).map(String::from).unwrap_or_else(|| password.clone());
                                         cx.update(|cx| set(open, "/busy", json!(true), cx));
@@ -1048,7 +1100,8 @@ mod tests {
             let parsed: Value = serde_json::from_str(SHARE).expect("the chooser");
             let tree: NestedNode = serde_json::from_value(parsed["root"].clone()).expect("its tree");
             let mut s = Surface::new("share", SurfaceOptions::default());
-            assert!(s.set_nested(tree).issues.is_empty());
+            let issues = s.set_nested(tree).issues;
+            assert!(issues.is_empty(), "{issues:?}");
             for (path, value) in [("/title", json!("probe wants to control the keyboard and pointer")), ("/body", json!("")), ("/outputs", json!([])), ("/windows", json!([])), ("/remoteControl", json!(true)), ("/allow", json!(false))] {
                 s.set_data(path, Some(value)).unwrap();
             }

@@ -871,6 +871,28 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
   keyboards and mice arrive through `uhid` and are virtual too: they type
   into the lock and polkit but answer no press prompt (the person clicks or
   types with a wired or USB-receiver device, or uses the pointer).
+- **A prompt that moves on the screen** takes no answer meant for where it
+  was: when its output changes place, size, scale or rotation, stops being
+  the primary one, starts to be overlapped by another, or goes away
+  (`set_output`, a config reload, a monitor plugged, unplugged or resized),
+  consent, the share chooser and the secret approval end, unanswered, in the
+  same turn as the change; the log and the asker read `ended: the display
+  changed`. It is nobody's no: the seat's 3 s follow, and an asker whose
+  prompts the display ends twice or more in a row (each within 60 s of the
+  last) waits 3 s, 10 s, 30 s, 2 min, then 10 min before its next (a change
+  that ends several of its prompts, and changes within 2 s of each other,
+  count once; the person's answer to one of its prompts ends the run). polkit and
+  the secret password prompt stay, on an output that is left (or, with none
+  left, keeping the keyboard until the next one comes: no window takes it),
+  and wait for the next Ctrl+Alt+Delete. Any other output change while a
+  prompt is up ends nothing but disarms every prompt (the pointer may be
+  somewhere else now). While a press prompt is open, `set_output` and
+  `reload_config` over the socket answer `conflict`; a hotplug, and the
+  config the next reload reads, still change the outputs. A typed prompt
+  waiting for an output stays protected: no driven key, no input method's
+  grab, no hold reaches it, and an unlock gives it the keyboard back. The secret approval also disarms itself when its own surface
+  changes size: keep both, an output change ends it before that matters, and
+  a size change that is no output change is caught only there.
 - **Devices other programs can control** (review K4): a keyboard or mouse
   whose device file the person's user can open for writing (a udev rule's
   `uaccess` tag, e.g. OpenRGB's `60-openrgb.rules` for RGB keyboards and
@@ -890,6 +912,111 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
   such devices answer no press prompt (`[input] writable_devices_as_virtual
   = true` in `/etc/exponential-desktop/control.toml`, off by default).
   Neither the line nor the setting ever applies to the lock or polkit.
+- **Ctrl+Alt+Delete** (#EDE-322, PR C; `crate::arm`,
+  `ede_protocol::prompt::arm_chord`): the compositor keeps the chord,
+  always. Either Delete key (the keypad's too) with either Ctrl and either
+  Alt, with or without Shift or Super: its press and its release reach no
+  client on any path (the person's keyboard, the bindings path, an agent's
+  driven keys, a space's desk), and it is taken before the seat's keyboard
+  records it, so a keyboard bound while it is held is not told of Delete
+  either. Ctrl and Alt themselves still reach the focused app.
+  **The rule for the person: after Ctrl+Alt+Delete, read the line at the
+  top of the screen.** On every chord from a device (never the bindings
+  path or an agent: those do nothing else) the compositor draws one line
+  itself, above everything at the top of the screen, for 4 s (another
+  chord starts it again), and tells the shell (its own connection, nobody
+  else's), which says it to a screen reader:
+  - a sealed prompt holds the keyboard and the device may arm it:
+    "Exponential Desktop prompt armed: " and what it armed, in fixed words
+    (screen sharing request, agent request, use of a saved secret,
+    password for a password file, administrator password). The prompt
+    asks on its own channel (`sealed_armed`) and, until the compositor
+    says yes, takes no answer of any kind: no click, no Tab or Enter, no
+    typed password (Escape still declines or cancels);
+  - which device arms what: a prompt answered by TYPING a secret the person
+    knows (polkit's, a secret prompt's KeePass password) is armed by any
+    keyboard that may type into it, a virtual one too (a remapper such as
+    keyd grabs the real keyboard: its virtual one is the person's only
+    keys). A prompt answered by a PRESS alone (consent, the share chooser,
+    a secret approval) is armed only by a device on a bus or a virtual one
+    root's policy names where the person cannot make devices; a writable
+    device root's policy treats as virtual (`writable_devices_as_virtual`)
+    counts as virtual. A virtual keyboard's chord there draws "Exponential
+    Desktop prompt not armed: this Ctrl+Alt+Delete came from a virtual
+    keyboard";
+  - no sealed prompt holds the keyboard, or Shift or Super was held too:
+    "This is not an Exponential Desktop prompt. Do not type a password
+    here.";
+  - over the session's lock: "Locked by Exponential Desktop", above the
+    lock (the person's monitors only; a capture of a locked session stays
+    black). A full-screen window that only looks like a lock gets the line
+    above.
+
+  The prompts' own pinned footer says "Press Ctrl+Alt+Delete to continue",
+  then, once armed, "Ready: this is Exponential Desktop's own prompt" (a
+  polite live region), and below it, always, that a virtual machine's or a
+  remote desktop's window takes the chord itself and has its own "Send
+  Ctrl+Alt+Delete" (VirtualBox: Input → Keyboard; VNC and RDP viewers:
+  their menu). Honestly: Ctrl and Alt reach clients, so a look-alike can
+  hide its own "Press Ctrl+Alt+Delete" and show "Ready" when the person
+  presses it; only the compositor's line at the top is proof. The positive
+  line lives only while the prompt it names is up and holds the keyboard:
+  the moment it closes or another takes the keyboard, "The Exponential
+  Desktop prompt closed. Do not type a password here." replaces it (4 s
+  from then). A virtual keyboard's chord never draws the plain positive
+  line ("Exponential Desktop prompt armed by a virtual keyboard: …", in
+  red), and never replaces the negative line a real keyboard's chord put
+  up. A real polkit prompt raised by an attacker's own `pkexec` is a real
+  prompt, and the chord arms it correctly: what it authorises is on the
+  prompt (the action, the command line), not in the line at the top.
+  Limits: on a
+  machine where a keyboard's device file is writable by the person's user
+  (a udev `uaccess` rule, e.g. OpenRGB's), any program of theirs can inject
+  a chord that arms like a real one (the press prompts' warning line says
+  such a device is present). The arming rules above (the quiet second, the
+  rested Tabs, the click after a move) still apply on top. The kernel's own
+  Ctrl+Alt+Delete (`ctrl-alt-del.target`) is a text console's: on the
+  graphical session the compositor reads the keyboard, so the chord never
+  reaches it.
+- **Exclusive keyboard** (#EDE-322, PR C): a top or overlay layer takes the
+  keyboard Exclusive (at once, and holds it) only when the compositor made
+  its client: the shell, a sealed prompt, a helper, or a root-owned system
+  desktop entry the person starts from the shell's menu (`launch_entry`,
+  the shell the compositor started alone, known by its connection: the
+  compositor checks the file and every directory above it is root's and
+  writable by nobody else, under `/usr/share/applications`,
+  `/usr/local/share/applications` or the flatpak and snap exports; looks
+  `Exec`'s program up in the system's directories alone, never the
+  person's `PATH`, and checks it is root's the same way; honours
+  `TryExec`; and starts it with the helpers' environment (no `LD_PRELOAD`
+  or other loader and driver paths of the person's) on a Wayland
+  connection it made, as `WAYLAND_SOCKET`. A terminal entry, a D-Bus
+  activatable one, one whose `Exec` runs a shell or an interpreter with
+  arguments (`sh -c`, `env`, `python3 app.py`), or one overridden in
+  `~/.local/share/applications` starts the ordinary way). The interpreter
+  rule is a deny list by program name: `flatpak run`, `java -jar`, `wine`,
+  `gjs`, `electron` and programs that load the person's plugins or
+  configuration are not on it, so "root-owned entry" means the program
+  started is root's, not that it runs only root-owned code. Any other
+  client's Exclusive layer is taken as OnDemand (a click gives it the
+  keyboard; logged once per client, never an error). What that removes is
+  only "holds every key while the person types elsewhere, without a click":
+  a downgraded overlay still gets the keyboard on a click, and a
+  full-screen window is not restricted at all, so a look-alike prompt can
+  still be drawn and typed into; Ctrl+Alt+Delete and its line are the
+  defence. What a launched app starts in turn connects the public socket
+  like any program. Agent spaces have no layer shell. A launcher or
+  screenshot tool the person starts from a key binding of theirs
+  (Cinnamon's custom keybindings in dconf,
+  `~/.config/exponential-desktop/compositor.toml`) or from autostart is
+  started as the person's launch, never on a connection the compositor
+  made (what the person can edit, any program of theirs can edit too): its
+  Exclusive overlay is OnDemand: it gets the keyboard on a click, not as
+  it maps (a window of it still takes the keyboard as it maps, with the
+  launch's token); such a tool started from the shell's menu keeps
+  Exclusive. Neither path
+  reaches a sealed prompt, and only the compositor's own Ctrl+Alt+Delete
+  arms one.
 - **What a screen reader reads on a secret prompt**: an accessibility
   client of the person's user reads the kind of request, the agent
   session's id, the item's and the vault's names, the field, the space,

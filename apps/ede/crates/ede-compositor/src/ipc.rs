@@ -98,6 +98,9 @@ pub(crate) enum ConsentEvent {
     Hashed { key: crate::consent::HashKey, hash: Result<[u8; 32], String> },
     /// The person's answer to the question `key`.
     Answered { key: Key, allowed: bool },
+    /// The compositor ended the prompt for `key`, the person said nothing
+    /// ([`ede_protocol::prompt::ended`]): refused, nothing remembered.
+    Ended { key: Key, why: String },
     /// Process `(pid, start)` checked against its signed binaries list
     /// ([`crate::signed::check`]) off the loop: the hellos waiting for it go
     /// on with its executable's `hash`.
@@ -386,6 +389,11 @@ impl Ede {
     pub fn ipc_insert(&mut self, stream: UnixStream) {
         let peer = crate::peer::Peer::of_socket(std::os::fd::AsFd::as_fd(&stream));
         if let Some(id) = self.ipc_insert_holding(stream, None) {
+            // A headless test's connection from its `shell_stand_in`
+            // process while it is set: the shell's ([`Ede::ipc_is_shell`]).
+            if self.shell_stand_in.is_some() && peer.as_ref().map(|p| p.pid) == self.shell_stand_in {
+                self.ipc.shell_conns.insert(id);
+            }
             if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
                 c.peer = peer;
             }
@@ -415,9 +423,24 @@ impl Ede {
     /// supervisor), or one opened on that channel's own grant (the shell
     /// the supervisor runs). Known by connection, never by a session name:
     /// a consented `exponential-ctl` or a `control.toml` binary holds the
-    /// root grant too, and is not the person's shell.
+    /// root grant too, and is not the person's shell. (A headless test's
+    /// connection made while its `shell_stand_in` is set counts too.)
     pub(crate) fn ipc_is_shell(&self, id: u64) -> bool {
-        self.ipc.shell_conns.contains(&id) || self.helpers.running.iter().any(|r| r.spec.name == crate::helpers::SHELL && r.spec.channel == Some(crate::helpers::Channel::Root) && r.child.is_some() && r.conn == Some(id))
+        self.ipc.shell_conns.contains(&id) || self.helpers.running.iter().any(|r| r.spec.name == crate::peer::SHELL && r.spec.channel == Some(crate::helpers::Channel::Root) && r.child.is_some() && r.conn == Some(id))
+    }
+
+    /// #EDE-322 (PR C, review): `kind` with `data` to the shell's own
+    /// subscribed connections alone ([`Ede::ipc_is_shell`]).
+    pub fn emit_to_shell(&mut self, kind: &str, data: serde_json::Value) {
+        let ids: Vec<u64> = self.ipc.clients.iter().filter(|c| c.subscribed && !c.dead).map(|c| c.id).filter(|id| self.ipc_is_shell(*id)).collect();
+        if ids.is_empty() {
+            return;
+        }
+        let envelope = Envelope::new(&format!("ev-{}", self.ipc.next_event_id()), kind, now_ms(), EVENT_SOURCE, None, data);
+        let message = Message::Event { event: envelope };
+        for id in ids {
+            self.ipc_send(id, &message, None);
+        }
     }
 
     /// #EDE-172 (`--control-fd`, a test's channel): a connection holding
@@ -896,6 +919,11 @@ impl Ede {
                 json(serde_json::Value::Null)
             }
             Request::ReloadConfig => {
+                // #EDE-322 (read): nor through the config file (the output
+                // settings it holds); the next reload or a hotplug applies them.
+                if self.sealed_prompt_kind() == Some(crate::virtual_input::Prompt::Press) {
+                    return Err(fail(ErrorCode::Conflict, "a sealed prompt is open: the config is reloaded once it is answered"));
+                }
                 self.reload_config().map_err(|e| fail(ErrorCode::Invalid, &e))?;
                 json(serde_json::Value::Null)
             }
@@ -924,6 +952,11 @@ impl Ede {
                     Some(t) => Some(crate::config::parse_transform(&t).ok_or_else(|| fail(ErrorCode::Invalid, &format!("transform is one of {}", crate::config::TRANSFORM_NAMES.join(", "))))?),
                     None => None,
                 };
+                // #EDE-322 (read): no program moves the outputs under a press
+                // prompt (the person's config and a hotplug still do).
+                if self.sealed_prompt_kind() == Some(crate::virtual_input::Prompt::Press) {
+                    return Err(fail(ErrorCode::Conflict, "a sealed prompt is open: the outputs change once it is answered"));
+                }
                 self.set_output(&name, &crate::outputs::OutputChange { mode, scale, position, transform, primary }).map_err(|e| fail(ErrorCode::Invalid, &e))?;
                 json(serde_json::Value::Null)
             }
@@ -1141,6 +1174,18 @@ impl Ede {
                 json(serde_json::json!({ "prompt": prompt, "controllable": self.virtual_input.controllable() }))
             }
             Request::SecretFillTarget { space } => json(self.secret_fill_target(id, space)?),
+            // #EDE-322 (PR C): a sealed prompt asks, on its own channel,
+            // whether the person's Ctrl+Alt+Delete armed it.
+            Request::SealedArmed => json(serde_json::json!({ "armed": self.sealed_armed(id)? })),
+            // #EDE-322 (PR C): the shell's menu starts a root-owned desktop
+            // entry on a connection the compositor makes.
+            Request::LaunchEntry { entry, token } => {
+                // Review C3: the shell the compositor started, by connection.
+                if principal != Principal::Root || !self.ipc_is_shell(id) {
+                    return Err(fail(ErrorCode::Forbidden, "only the shell the compositor started starts a desktop entry"));
+                }
+                json(serde_json::json!({ "pid": self.launch_entry(&entry, token.as_deref())? }))
+            }
             // #EDE-172 (P4): the shell's supervisor, for each shell it starts.
             // #EDE-316: a helper proves the compositor started it. #EDE-322
             // (review K3): the lock client too, on its channel or (its grant
@@ -1251,7 +1296,7 @@ impl Ede {
             // #EDE-316: the secrets service's and its prompt's alone.
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => true,
             // #EDE-322: the shell's and the portal's.
-            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => true,
+            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => true,
             // #EDE-266: who drives a space is the person's say, in the shell's tray.
             Request::ControlSpace { .. } => true,
             // #EDE-272: the park is the person's say too; reading it is not.
@@ -1392,6 +1437,12 @@ impl Ede {
                 }
             }
             ConsentEvent::Answered { key, allowed } => self.consent_answered(key, allowed),
+            ConsentEvent::Ended { key, why } => {
+                if self.ipc.consent.open.as_ref().is_some_and(|open| *open == key) {
+                    self.ipc.consent.open = None;
+                }
+                self.consent_failed(&key, &why);
+            }
             ConsentEvent::Checked { pid, start, hash, passed } => {
                 match &passed {
                     Ok(()) => tracing::info!(pid, "a signed Exponential binary: computer use without asking"),
@@ -1462,11 +1513,18 @@ impl Ede {
             }
         };
         tracing::info!("the consent prompt asks the person: {}", asking.body);
-        self.ipc.consent.open = Some(key);
+        self.ipc.consent.open = Some(key.clone());
+        let events = self.consent_events();
         let question = ede_protocol::prompt::Consent::new(asking.title.clone(), asking.body.clone());
         let spawned = std::thread::Builder::new().name("ede-consent-prompt".into()).spawn(move || {
-            let allowed = ede_protocol::prompt::ask_consent(fd, &question).unwrap_or(false);
-            let _ = tx.send(allowed);
+            match ede_protocol::prompt::ask_consent(fd, &question) {
+                Err(e) if e.kind() == std::io::ErrorKind::ConnectionAborted => {
+                    let _ = events.send(ConsentEvent::Ended { key, why: e.to_string() });
+                }
+                answer => {
+                    let _ = tx.send(answer.unwrap_or(false));
+                }
+            }
         });
         if spawned.is_err() {
             tracing::error!("the consent prompt's watcher did not start");
@@ -1592,7 +1650,9 @@ impl Ede {
         let before = (!bindings).then(|| self.desk(desk).seat.get_keyboard().unwrap().pressed_keys());
         let refused = match (event, bindings) {
             (InputEvent::Key { key, pressed }, true) => {
+                self.arm.driven = true;
                 self.keyboard_key((key + 8).into(), if pressed { KeyState::Pressed } else { KeyState::Released }, now as u32);
+                self.arm.driven = false;
                 Ok(())
             }
             (InputEvent::PointerMotion { x, y }, true) => {

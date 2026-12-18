@@ -285,7 +285,12 @@ fn an_exclusive_overlay_of_another_client_stays_hidden_under_fullscreen() {
     let mut other = Session::connect(h.connect());
     other.keyboard();
     let _other_pointer = other.pointer();
+    // #EDE-322 (PR C): a client the compositor made (only such a layer
+    // takes the keyboard Exclusive).
+    let pid = std::process::id();
+    h.with(move |ede| ede.made_stand_in = Some(pid));
     let l = layer_on(&mut other, "launcher", Layer::Overlay, None, Anchor::empty(), (200, 100), KeyboardInteractivity::Exclusive);
+    h.with(|ede| ede.made_stand_in = None);
     other.draw_layer(&l, BLUE);
     // It mapped (it holds the keyboard, as since #EDE-71).
     wait_for(&mut other, |c| c.state.keyboard_focus.as_ref() == Some(&l.surface));

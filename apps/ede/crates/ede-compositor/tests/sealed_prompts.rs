@@ -36,6 +36,7 @@ use ede_compositor::virtual_input::Prompt as VirtualPrompt;
 use ede_compositor::{
     backend::headless::{Frame, Harness},
     helpers::Kind,
+    outputs::OutputChange,
     Config,
 };
 use ede_protocol::{
@@ -43,7 +44,10 @@ use ede_protocol::{
     Capability, Error, ErrorCode, InputEvent, SessionId,
 };
 use smithay::backend::input::{ButtonState, KeyState};
-use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::Anchor;
+use wayland_protocols_wlr::layer_shell::v1::client::{
+    zwlr_layer_shell_v1::Layer,
+    zwlr_layer_surface_v1::{Anchor, KeyboardInteractivity},
+};
 
 /// Tests that point `XDG_RUNTIME_DIR` (or the bus) at their own run one at a time.
 static ENV: Mutex<()> = Mutex::new(());
@@ -52,6 +56,7 @@ static ENV: Mutex<()> = Mutex::new(());
 const KEY_ESC: u32 = 1;
 const KEY_TAB: u32 = 15;
 const KEY_ENTER: u32 = 28;
+const KEY_DELETE: u32 = 111;
 const KEY_A: u32 = 30;
 const KEY_SPACE: u32 = 57;
 const KEY_B: u32 = 48;
@@ -198,6 +203,252 @@ fn only_the_shell_raises_consent_and_only_the_portal_the_chooser() {
     let token = h.with(|ede| ede.begin_sealed_lock_as(std::process::id()));
     assert_eq!(code(root.open_sealed_prompt(SealedPrompt::Consent).unwrap_err()), ErrorCode::Unavailable, "while locked");
     h.with(move |ede| ede.sealed_unlock(&token, None, None)).unwrap();
+}
+
+/// #EDE-322 (read): the outputs change as the person's config or a hotplug
+/// changes them (the socket's `set_output` is refused under a press prompt).
+fn change(h: &Harness, name: &'static str, change: OutputChange) -> Result<(), String> {
+    h.with(move |ede| ede.set_output(name, &change))
+}
+
+fn turned(t: smithay::utils::Transform) -> OutputChange {
+    OutputChange { transform: Some(t), ..Default::default() }
+}
+
+/// A stand-in consent that takes the keyboard, raised by root: drawn, armed
+/// by the person's Ctrl+Alt+Delete. The asker's end.
+fn raise_armed(h: &Harness, root: &mut ede_protocol::Client, out: &std::path::Path) -> UnixStream {
+    let _ = std::fs::remove_file(out);
+    let mut asker = UnixStream::from(root.open_sealed_prompt(SealedPrompt::Consent).unwrap());
+    prompt::write_json(&mut asker, &Consent::new("Change your desktop?", "The Assistant wants to write “panel”.")).unwrap();
+    wait("the prompt never drew", || fake::lines(out).iter().any(|l| l == "drawn") && sealed_layers(h) == 1);
+    wait("the prompt never took the keyboard", || h.with(|ede| ede.sealed_prompt_with_keyboard().is_some()));
+    ctrl_alt_delete(h);
+    assert!(consent_armed(h), "the chord did not arm it");
+    asker
+}
+
+/// The prompt ended in the change's turn and its asker read the display's
+/// reason, never an answer; then the seat's 3 s, and the run forgotten.
+fn ends(h: &Harness, what: &str, asker: UnixStream) {
+    assert!(h.with(|ede| ede.prompts.open.is_empty()), "{what}: the prompt outlived the change");
+    asker.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let told = prompt::request(&mut &asker).unwrap().unwrap_or_default();
+    assert_eq!(prompt::ended_why(&told).as_deref(), Some(prompt::DISPLAY_CHANGED), "{what}: the asker read {told:?}");
+    wait("the ended prompt's layer stayed", || layers(h) == 0);
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+    h.with(|ede| ede.prompts.display_ends.clear());
+}
+
+/// #EDE-322: a press prompt ends, unanswered, when its output moves, changes
+/// mode, scale or rotation, stops being the primary one, starts to be
+/// overlapped or goes away. Read: any other change of the outputs leaves it
+/// up but disarmed; one that changes nothing, or a refused one, leaves it
+/// armed; the socket's `set_output` is refused while it is open.
+#[test]
+fn a_press_prompt_ends_when_its_output_changes_under_it() {
+    use smithay::utils::Transform;
+    let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
+    let h = Harness::start(Config::default(), &[(800, 600), (1024, 768)]);
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("prompt");
+    let hold = fake::script(dir.path(), "hold+keyboard", &out);
+    h.with(move |ede| ede.prompts.binary = Some(hold));
+    let mut root = h.ipc();
+    assert_eq!(h.with(|ede| ede.primary_output().unwrap().name()), "HEADLESS-1");
+
+    let asker = raise_armed(&h, &mut root, &out);
+    assert_eq!(code(root.set_output("HEADLESS-2", None, Some(2.0), None).unwrap_err()), ErrorCode::Conflict, "a program moves no output under a press prompt");
+    assert_eq!(code(root.call(ede_protocol::Request::ReloadConfig).unwrap_err()), ErrorCode::Conflict, "nor through the config file");
+    // Nothing changes: its own values again, a request refused half-way.
+    change(&h, "HEADLESS-1", OutputChange { scale: Some(1.0), position: Some((0, 0)), ..Default::default() }).unwrap();
+    assert!(change(&h, "HEADLESS-1", OutputChange { mode: Some((640, 480, 60_000)), scale: Some(9.0), ..Default::default() }).is_err());
+    assert_eq!(h.with(|ede| (ede.prompts.open.len(), ede.desk.space.output_geometry(&ede.output_named("HEADLESS-1").unwrap()).unwrap().size.w)), (1, 800), "an empty or refused change");
+    assert!(consent_armed(&h), "a change that changed nothing disarmed it");
+    // Another output changes: it stays, disarmed (the pointer may be on it now).
+    change(&h, "HEADLESS-2", OutputChange { scale: Some(2.0), ..Default::default() }).unwrap();
+    assert_eq!(h.with(|ede| ede.prompts.open.len()), 1, "another output's change ended it");
+    assert!(!consent_armed(&h), "still armed after another output changed");
+    ctrl_alt_delete(&h);
+    h.with_backend(|ede, backend| backend.add_output(ede, "HEADLESS-3", (640, 480)));
+    assert!(h.with(|ede| ede.prompts.open.len() == 1) && !consent_armed(&h), "a monitor plugged in: up, disarmed");
+    h.with_backend(|ede, backend| backend.remove_output(ede, 2));
+    drop(asker);
+    ended(&h);
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+
+    let asker = raise_armed(&h, &mut root, &out);
+    change(&h, "HEADLESS-2", OutputChange { position: Some((400, 0)), ..Default::default() }).unwrap();
+    ends(&h, "another output over it", asker);
+    change(&h, "HEADLESS-2", OutputChange { position: Some((800, 0)), ..Default::default() }).unwrap();
+    for (what, name, how) in [
+        ("a new position", "HEADLESS-1", OutputChange { position: Some((0, 100)), ..Default::default() }),
+        ("a new scale", "HEADLESS-1", OutputChange { scale: Some(1.5), ..Default::default() }),
+        ("a quarter turn", "HEADLESS-1", turned(Transform::_90)),
+        ("a half turn", "HEADLESS-1", turned(Transform::_180)),
+        ("another mode", "HEADLESS-1", OutputChange { mode: Some((1600, 900, 60_000)), ..Default::default() }),
+        ("the primary moved away", "HEADLESS-2", OutputChange { primary: Some(true), ..Default::default() }),
+    ] {
+        let asker = raise_armed(&h, &mut root, &out);
+        change(&h, name, how).unwrap();
+        ends(&h, what, asker);
+    }
+    let on = h.with(|ede| ede.primary_output().unwrap().name());
+    let asker = raise_armed(&h, &mut root, &out);
+    let index = if on == "HEADLESS-1" { 0 } else { 1 };
+    h.with_backend(move |ede, backend| backend.remove_output(ede, index));
+    ends(&h, "its monitor unplugged", asker);
+
+    // And the next one comes up on the output that is left.
+    let asker = raise_armed(&h, &mut root, &out);
+    drop(asker);
+    ended(&h);
+}
+
+/// #EDE-322 (read): an asker whose prompts the display ends again and again
+/// waits longer each time (no re-ask at once), never the person's no.
+#[test]
+fn prompts_the_display_ends_in_a_row_back_their_asker_off() {
+    let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
+    let h = Harness::start(Config::default(), &[(800, 600)]);
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("prompt");
+    let hold = fake::script(dir.path(), "hold+keyboard", &out);
+    h.with(move |ede| ede.prompts.binary = Some(hold));
+    let mut root = h.ipc();
+    let end = |scale: f64| {
+        change(&h, "HEADLESS-1", OutputChange { scale: Some(scale), ..Default::default() }).unwrap();
+        wait("the ended prompt's layer stayed", || layers(&h) == 0);
+        std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+    };
+    let _first = raise_armed(&h, &mut root, &out);
+    end(1.5);
+    let _second = raise_armed(&h, &mut root, &out);
+    end(1.0);
+    // The second in a row: 3 s (as long as the seat's, gone by now).
+    let _third = raise_armed(&h, &mut root, &out);
+    end(1.5);
+    // The third: 10 s.
+    assert_eq!(code(root.open_sealed_prompt(SealedPrompt::Consent).unwrap_err()), ErrorCode::Conflict, "re-asked at once after the third");
+    assert!(h.with(|ede| ede.prompts.busy_until.is_some_and(|u| u <= std::time::Instant::now())), "the seat's pause is only its 3 s");
+    // A minute later the run is over.
+    h.with(|ede| {
+        for (_, at) in ede.prompts.display_ends.iter_mut() {
+            *at -= ede_compositor::prompts::DISPLAY_WINDOW + ede_compositor::prompts::DISPLAY_BACKOFF[1];
+        }
+    });
+    let asker = raise_armed(&h, &mut root, &out);
+    drop(asker);
+    ended(&h);
+}
+
+/// #EDE-322 (read): one change that ends several of an asker's prompts, and
+/// a second change right after, are one end of its run; the person's answer
+/// to one of its prompts ends the run.
+#[test]
+fn one_change_is_one_end_and_the_persons_answer_ends_the_run() {
+    let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
+    let h = Harness::start(Config::default(), &[(800, 600)]);
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("prompt");
+    let hold = fake::script(dir.path(), "hold", &out);
+    h.with(move |ede| ede.prompts.binary = Some(hold));
+    let mut root = h.ipc();
+    let ends = |h: &Harness| h.with(|ede| ede.prompts.display_ends.len());
+    let open = |root: &mut ede_protocol::Client| {
+        let mut asker = UnixStream::from(root.open_sealed_prompt(SealedPrompt::Consent).unwrap());
+        prompt::write_json(&mut asker, &Consent::new("Change your desktop?", "The Assistant wants to write “panel”.")).unwrap();
+        asker
+    };
+    let (_a, _b) = (open(&mut root), open(&mut root));
+    wait("the prompts never drew", || sealed_layers(&h) == 2);
+    change(&h, "HEADLESS-1", OutputChange { scale: Some(1.5), ..Default::default() }).unwrap();
+    change(&h, "HEADLESS-1", OutputChange { scale: Some(1.0), ..Default::default() }).unwrap();
+    assert_eq!(ends(&h), 1, "two prompts and two quick changes are one end");
+    wait("the ended prompts' layers stayed", || layers(&h) == 0);
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+    let _c = open(&mut root);
+    wait("the prompt never drew", || sealed_layers(&h) == 1);
+    change(&h, "HEADLESS-1", OutputChange { scale: Some(1.5), ..Default::default() }).unwrap();
+    assert_eq!(ends(&h), 2);
+    wait("the ended prompt's layer stayed", || layers(&h) == 0);
+    std::thread::sleep(ede_compositor::prompts::DISPLAY_BACKOFF[0]);
+    // The person answers the next one: the run is over.
+    let allow = fake::script(dir.path(), "allow", &dir.path().join("allow"));
+    h.with(move |ede| ede.prompts.binary = Some(allow));
+    let fd = root.open_sealed_prompt(SealedPrompt::Consent).unwrap();
+    assert_eq!(prompt::ask(fd, br#"{"title": "t", "body": "b"}"#).unwrap().as_deref(), Some(&b"allow"[..]));
+    ended(&h);
+    assert_eq!(ends(&h), 0, "the person's answer did not end the run");
+}
+
+/// #EDE-322: a typed prompt (polkit) outlives its monitor: it shows on the
+/// one that is left, or on the next one plugged in, with the keyboard. Read:
+/// while it waits and after, no window gets a key or the keyboard, not the
+/// one that had it, not a new one.
+#[test]
+fn a_typed_prompt_moves_off_an_unplugged_output() {
+    let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
+    let h = Harness::start(Config::default(), &[(800, 600), (1024, 768)]);
+    let mut app = Session::connect(h.connect());
+    app.keyboard();
+    let window = app.toplevel("an app");
+    app.draw(&window, 300, 200, fake::RED);
+    wait("the app never took the keyboard", || {
+        app.roundtrip();
+        app.state.keyboard_focus.is_some()
+    });
+    let mut sealed = Session::connect(h.connect());
+    sealed.keyboard();
+    let pid = std::process::id();
+    h.with(move |ede| ede.sealed_stand_in = Some(pid));
+    let layer = sealed.keyboard_layer("polkit", Layer::Overlay, (200, 100), KeyboardInteractivity::Exclusive);
+    h.with(|ede| ede.sealed_stand_in = None);
+    sealed.draw_layer(&layer, fake::RED);
+    let on = || h.with(|ede| ede.desk.space.outputs().filter(|o| smithay::desktop::layer_map_for_output(o).layers().count() > 0).map(|o| o.name()).collect::<Vec<_>>());
+    wait("the prompt never took the keyboard", || {
+        sealed.roundtrip();
+        sealed.state.keyboard_focus.as_ref() == Some(&layer.surface)
+    });
+    let typing = |h: &Harness| {
+        for key in [30, 31, 32] {
+            tap(h, key);
+        }
+    };
+    let held = |h: &Harness| h.with(|ede| ede.desk.seat.get_keyboard().and_then(|k| k.current_focus()).is_some_and(|f| ede.sealed_prompt_with_keyboard().is_some_and(|l| *l.wl_surface() == f)));
+    typing(&h);
+    assert_eq!(on(), ["HEADLESS-1"]);
+    h.with_backend(|ede, backend| backend.remove_output(ede, 0));
+    typing(&h);
+    assert_eq!(on(), ["HEADLESS-2"], "not on the output that is left");
+    assert!(held(&h), "the prompt lost the keyboard to the move");
+    h.with_backend(|ede, backend| backend.remove_output(ede, 0));
+    assert!(h.with(|ede| ede.sealed_prompt_up()), "a prompt that waits for an output is up: the bindings path stays refused");
+    typing(&h);
+    assert!(held(&h), "the waiting prompt lost the keyboard");
+    // Read: still protected: a driver of the person's desk types nothing.
+    assert!(h.with(|ede| ede.keyboard_focus_protected(ede_compositor::desk::DeskId::PERSON)), "the waiting prompt is not protected");
+    let driven = h.with(|ede| ede.drive_key(ede_compositor::desk::DeskId::PERSON, (30u32 + 8).into(), KeyState::Pressed, 0, false));
+    assert!(matches!(driven, Err(ede_compositor::protected::Refused::Protected)), "a driven key reached the waiting prompt: {driven:?}");
+    // A window that opens meanwhile does not take it.
+    let mut late = Session::connect(h.connect());
+    late.keyboard();
+    let other = late.toplevel("a late app");
+    late.draw(&other, 300, 200, fake::RED);
+    late.roundtrip();
+    typing(&h);
+    assert!(held(&h), "a new window took the keyboard from the waiting prompt");
+    h.with_backend(|ede, backend| {
+        backend.add_output(ede, "HEADLESS-3", (1600, 900));
+    });
+    assert_eq!(on(), ["HEADLESS-3"], "not on the next output");
+    typing(&h);
+    sealed.roundtrip();
+    assert_eq!(sealed.state.keyboard_focus.as_ref(), Some(&layer.surface), "it lost the keyboard");
+    app.roundtrip();
+    late.roundtrip();
+    assert!(app.state.keys.is_empty() && late.state.keys.is_empty(), "a window got the person's keys: {:?} {:?}", app.state.keys, late.state.keys);
+    assert!(late.state.keyboard_focus.is_none(), "the late window holds the keyboard");
 }
 
 /// The dynamic loader this test binary runs under, when root owns it: a
@@ -689,6 +940,37 @@ fn inside((left, top, right, _): (i32, i32, i32, i32)) -> (i32, i32) {
     ((left + right) / 2, top + 12)
 }
 
+/// #EDE-322 (PR C): the person's Ctrl+Alt+Delete on their own keyboard,
+/// then the time the prompt takes to hear it armed.
+fn ctrl_alt_delete(h: &Harness) {
+    let line = ctrl_alt_delete_from(h, None);
+    assert!(line.starts_with(ede_protocol::prompt::arm_chord::ARMED_PREFIX), "the chord armed nothing: {line:?}");
+    h.with(|ede| {
+        ede.arm.notice = None;
+        ede.render_hint = true;
+    });
+}
+
+/// Ctrl+Alt+Delete from `virtual_device` (`None` = the person's own
+/// keyboard, `Some(trusted)` = a virtual one, as the udev backend tells
+/// it): the compositor's line (left on screen).
+fn ctrl_alt_delete_from(h: &Harness, virtual_device: Option<bool>) -> String {
+    let line = h.with(move |ede| {
+        ede.arm.virtual_event = virtual_device;
+        for (key, state) in [(KEY_LEFTCTRL, KeyState::Pressed), (KEY_LEFTALT, KeyState::Pressed), (KEY_DELETE, KeyState::Pressed), (KEY_DELETE, KeyState::Released), (KEY_LEFTALT, KeyState::Released), (KEY_LEFTCTRL, KeyState::Released)] {
+            ede.keyboard_key((key + 8).into(), state, 0);
+        }
+        ede.arm.virtual_event = None;
+        ede.arm.notice.as_ref().map(|n| n.text.clone()).unwrap_or_default()
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    line
+}
+
+fn consent_armed(h: &Harness) -> bool {
+    h.with(|ede| ede.prompts.open.first().is_some_and(|p| ede.arm.armed(p.conn)))
+}
+
 /// The person's key (evdev `key`).
 fn tap(h: &Harness, key: u32) {
     h.with(move |ede| {
@@ -845,6 +1127,39 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     none_within(&answer, "Tab and Enter before the prompt was armed");
     let now = settled(&r.h);
     picture(&r.h, "consent");
+    // #EDE-322 (PR C): a quiet second, then a rested Tab, Tab and Enter
+    // still answer nothing before the person's Ctrl+Alt+Delete.
+    std::thread::sleep(Duration::from_millis(1200));
+    tap(&r.h, KEY_TAB);
+    std::thread::sleep(Duration::from_millis(700));
+    tap(&r.h, KEY_TAB);
+    std::thread::sleep(Duration::from_millis(700));
+    tap(&r.h, KEY_ENTER);
+    none_within(&answer, "Tab, Tab and Enter without Ctrl+Alt+Delete");
+    // Review C1: consent is answered by a press alone: a virtual keyboard's
+    // chord does not arm it, and the compositor's line says so.
+    assert_eq!(ctrl_alt_delete_from(&r.h, Some(false)), ede_protocol::prompt::arm_chord::NOT_ARMED_VIRTUAL);
+    assert!(!consent_armed(&r.h), "a virtual keyboard's chord armed the consent");
+    picture(&r.h, "consent-not-armed-virtual");
+    // Review N3: with Shift too: kept, the negative line, nothing armed.
+    r.h.with(|ede| {
+        for (key, state) in [(KEY_LEFTCTRL, KeyState::Pressed), (KEY_LEFTALT, KeyState::Pressed), (KEY_LEFTSHIFT, KeyState::Pressed), (KEY_DELETE, KeyState::Pressed), (KEY_DELETE, KeyState::Released), (KEY_LEFTSHIFT, KeyState::Released), (KEY_LEFTALT, KeyState::Released), (KEY_LEFTCTRL, KeyState::Released)] {
+            ede.keyboard_key((key + 8).into(), state, 0);
+        }
+    });
+    assert_eq!(r.h.with(|ede| ede.arm.notice.as_ref().map(|n| n.text.clone())).as_deref(), Some(ede_protocol::prompt::arm_chord::NOT_A_PROMPT));
+    assert!(!consent_armed(&r.h), "Ctrl+Alt+Shift+Delete armed the consent");
+    assert_eq!(ctrl_alt_delete_from(&r.h, None), ede_protocol::prompt::arm_chord::ArmedKind::Consent.line(), "review N1: the line names what it armed");
+    assert!(consent_armed(&r.h), "the person's Ctrl+Alt+Delete armed the consent");
+    picture(&r.h, "consent-armed");
+    r.h.with(|ede| {
+        ede.arm.notice = None;
+        ede.render_hint = true;
+    });
+    if let Some(a11y) = a11y.as_ref() {
+        let tree = a11y.probe(&["dump"]);
+        assert!(!nodes(&tree, ede_protocol::prompt::arm_chord::ARMED).is_empty(), "the tree reads the armed line: {tree}");
+    }
     let bounds = card(&r.before, &now);
     nothing_but_the_person(&r.h, bounds);
     if let Some(a11y) = a11y.as_ref() {
@@ -895,7 +1210,9 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     tap(&r.h, KEY_ENTER);
     assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("the person's Tab and Enter never answered"), true);
     wait("the prompt stayed after its answer", || layers(&r.h) == 0);
-    r.h.with(|ede| ede.sealed_prompts_tick());
+    // Until its process ended (its surface goes first): the wait after it
+    // counts from then.
+    ended(&r.h);
     // Re-check K2 c: the same asker's next waits a second after a yes.
     std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_YES);
 
@@ -903,12 +1220,19 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     let answer = ask_consent(&r.h);
     let now = settled(&r.h);
     let bounds = card(&r.before, &now);
+    // #EDE-322 (PR C): the click before Ctrl+Alt+Delete answers nothing.
+    std::thread::sleep(Duration::from_millis(800));
+    click(&r.h, inside(bounds), last_button(&now, bounds));
+    none_within(&answer, "a click on Allow without Ctrl+Alt+Delete");
+    ctrl_alt_delete(&r.h);
     // Armed (700 ms after its first frame) by the time the person clicks.
     std::thread::sleep(Duration::from_millis(800));
     click(&r.h, inside(bounds), last_button(&now, bounds));
     assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("the person's click never answered"), true);
     wait("the prompt stayed after its answer", || layers(&r.h) == 0);
-    r.h.with(|ede| ede.sealed_prompts_tick());
+    // Until its process ended (its surface goes first): the wait after it
+    // counts from then.
+    ended(&r.h);
     std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_YES);
 
     // Review K2's measured sequences: a typist's Tab, Tab, Enter (8 keys/s)
@@ -916,6 +1240,13 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     // from Allow, Enter declines at once.
     let answer = ask_consent(&r.h);
     settled(&r.h);
+    // Review C1: a device root's policy trusts arms a press prompt.
+    assert_eq!(ctrl_alt_delete_from(&r.h, Some(true)), ede_protocol::prompt::arm_chord::ArmedKind::Consent.virtual_line(), "review L1: never the plain line from a virtual keyboard");
+    assert!(consent_armed(&r.h), "a trusted device's chord did not arm the consent");
+    r.h.with(|ede| {
+        ede.arm.notice = None;
+        ede.render_hint = true;
+    });
     std::thread::sleep(Duration::from_millis(1200));
     for key in [KEY_TAB, KEY_TAB, KEY_ENTER] {
         tap(&r.h, key);
@@ -950,6 +1281,7 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     tap(&r.h, KEY_ENTER);
     assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("Enter on Don't allow never answered"), false);
     wait("the prompt stayed after its answer", || layers(&r.h) == 0);
+    ended(&r.h);
     // Rule 4: that asker's next press prompt is refused for three seconds.
     let mut root = r.h.ipc();
     assert!(matches!(root.open_sealed_prompt(SealedPrompt::Consent), Err(Error::Failed(ref f)) if f.code == ErrorCode::Conflict), "busy after a no");
@@ -994,6 +1326,45 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
             ede.prompts.open.is_empty()
         })
     });
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+
+    // Review L1, sequence A: the prompt a positive line names closes while
+    // the line shows: at its next frame the closed line replaces it.
+    use ede_protocol::prompt::arm_chord::{ArmedKind, CLOSED};
+    let line = |h: &Harness| h.with(|ede| ede.arm.notice.as_ref().map(|n| n.text.clone()));
+    let answer = ask_consent(&r.h);
+    settled(&r.h);
+    assert_eq!(ctrl_alt_delete_from(&r.h, None), ArmedKind::Consent.line());
+    tap(&r.h, KEY_ESC);
+    assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("Escape never answered"), false);
+    wait("the prompt stayed after its answer", || layers(&r.h) == 0);
+    wait("the positive line outlived its prompt", || {
+        r.h.capture(0);
+        line(&r.h).as_deref() == Some(CLOSED)
+    });
+    picture(&r.h, "consent-closed-line");
+    ended(&r.h);
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+    // Review L1: a prompt that loses the keyboard to another sealed prompt
+    // ends its positive line too.
+    let first = ask_consent(&r.h);
+    settled(&r.h);
+    assert_eq!(ctrl_alt_delete_from(&r.h, None), ArmedKind::Consent.line());
+    let second = ask_consent_with(&r.h, "Install the package list?", "An agent asks to run apt-get update as the super user.");
+    wait("the second consent never showed", || layers(&r.h) == 2);
+    wait("the positive line stayed while another prompt took the keyboard", || {
+        r.h.capture(0);
+        line(&r.h).as_deref() == Some(CLOSED)
+    });
+    r.h.with(|ede| ede.prompts.open.clear());
+    assert!(!first.recv_timeout(Duration::from_secs(10)).unwrap_or(false));
+    assert!(!second.recv_timeout(Duration::from_secs(10)).unwrap_or(false));
+    wait("the prompts stayed after their end", || layers(&r.h) == 0);
+    r.h.with(|ede| {
+        ede.arm.notice = None;
+        ede.render_hint = true;
+    });
+    ended(&r.h);
     std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
 
     // Re-check K4: a writable keyboard plugged in while a press prompt is

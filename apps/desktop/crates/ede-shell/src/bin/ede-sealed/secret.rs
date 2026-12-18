@@ -160,10 +160,11 @@ pub fn note_move(at: (f32, f32), inside: bool) {
 
 /// #EDE-322: is this prompt armed, for `hand`? The pointer: [`ARMED_AFTER`]
 /// has passed since it showed. The keyboard: it was quiet for
-/// [`keys::QUIET`] once the prompt showed ([`keys::Gate::armed`]). The one
-/// place a reserved "arm" key would be required too, if that is decided.
+/// [`keys::QUIET`] once the prompt showed ([`keys::Gate::armed`]). Both
+/// only once the person's Ctrl+Alt+Delete armed it (#EDE-322, PR C:
+/// [`super::arm`]).
 pub fn armed_for(hand: Hand) -> bool {
-    let shown = SHOWN.with(Cell::get).is_some_and(|shown| shown.elapsed() >= ARMED_AFTER);
+    let shown = SHOWN.with(Cell::get).is_some_and(|shown| shown.elapsed() >= ARMED_AFTER) && super::arm::armed();
     match hand {
         Hand::Pointer => shown,
         Hand::Keyboard => shown && GATE.with(|g| g.borrow_mut().armed(Instant::now())),
@@ -275,11 +276,19 @@ struct Gate {
     /// The prompt is laid out but its body is not wholly inside the window
     /// (an output too small for the card, #403's read).
     unseen: bool,
+    /// #EDE-322 (413560c9's rule): too small, so the footer is drawn
+    /// reduced: the too-small line and the buttons, no `footer_full`
+    /// (the arm's lines, where it goes, what can be read, the warning).
+    reduced: bool,
+    /// The room `footer_full` takes (its gap included) at a window width,
+    /// measured while it was drawn: too small is decided on the FULL
+    /// layout, so the decision cannot flip once the footer is reduced.
+    full_room: Option<(f32, f32)>,
 }
 
 impl Gate {
     fn new(prompt: &ShownPrompt) -> Self {
-        Self { waits: whole_body_first(prompt), last: None, shown: None, unseen: false }
+        Self { waits: whole_body_first(prompt), last: None, shown: None, unseen: false, reduced: false, full_room: None }
     }
 
     /// The body is now as `look` says (`None` = not laid out, or not all
@@ -354,16 +363,21 @@ fn counts(choice: AnswerChoice, gate: &Gate) -> bool {
 }
 
 /// The body in the open prompt's window (`None`: not laid out yet, or a
-/// part of it outside the window, as while it takes a new size).
-fn body_look(open: &Open, window: (f32, f32), cx: &App) -> Option<Look> {
+/// part of it outside the window, as while it takes a new size), as the
+/// FULL layout has it: `room` = what the reduced footer gave the body
+/// (0 with the full footer drawn), taken back from its frame and view.
+fn body_look(open: &Open, window: (f32, f32), room: f32, cx: &App) -> Option<Look> {
     let v = open.view.read(cx);
     let frame = v.frame(v.index_of("body")?)?;
     let (offset, viewport, content) = v.scroll_extent("body")?;
+    let (h, viewport) = ((frame.h - room).max(0.0), (viewport - room).max(0.0));
     // The header (who asks, what) and the footer (where it goes, what the
     // agent can read, the actions) must be wholly shown too (#403's read):
     // the body giving up its room first is today's layout, not a rule.
+    // #EDE-322: the body as drawn AND as the full layout has it, the
+    // header and the footer as drawn (a reduced footer is judged as drawn).
     let rect = |id: &str| v.index_of(id).and_then(|i| v.frame(i)).map(|f| (f.x, f.y, f.w, f.h));
-    let parts = [Some((frame.x, frame.y, frame.w, frame.h)), rect("header"), rect("footer")];
+    let parts = [Some((frame.x, frame.y, frame.w, frame.h)), Some((frame.x, frame.y, frame.w, h)), rect("header"), rect("footer")];
     wholly_shown(window, &parts).then_some(Look { window, width: frame.w, viewport, content, offset })
 }
 
@@ -371,6 +385,17 @@ fn body_look(open: &Open, window: (f32, f32), cx: &App) -> Option<Look> {
 /// inside `window`; a part not laid out or of no size counts as not shown.
 fn wholly_shown(window: (f32, f32), parts: &[Option<(f32, f32, f32, f32)>]) -> bool {
     parts.iter().all(|p| p.is_some_and(|(x, y, w, h)| w >= 1.0 && h >= 1.0 && x >= -0.5 && y >= -0.5 && x + w <= window.0 + 0.5 && y + h <= window.1 + 0.5))
+}
+
+/// The room `footer_full` takes in the drawn footer: from its top to the
+/// top of what follows it (the cue line when `cue` shows, else the
+/// actions). `None` while it is not drawn.
+fn full_footer_room(open: &Open, cue: bool, cx: &App) -> Option<f32> {
+    let v = open.view.read(cx);
+    let frame = |id: &str| v.index_of(id).and_then(|i| v.frame(i)).filter(|f| f.h > 0.5);
+    let full = frame("footer_full")?;
+    let next = if cue { frame("unread")? } else { frame("actions")? };
+    (next.y >= full.y + full.h - 0.5).then_some(next.y - full.y)
 }
 
 /// Follows the window to a new size (its output's), looks at the body and
@@ -389,10 +414,31 @@ fn look_again(open: &Open, gate: &mut Gate, cx: &mut App) {
         rearm();
     }
     let (held, cue) = (gate.held(), gate.cue());
-    let look = body_look(open, window, cx);
+    // #EDE-322 (413560c9's rule): too small is decided on the full layout,
+    // the arm's two lines counted; drawn reduced, the body's extra room is
+    // taken back. A new width has no measure yet: drawn full once for it.
+    if !gate.reduced {
+        if let Some(room) = full_footer_room(open, !cue.is_empty(), cx) {
+            gate.full_room = Some((window.0, room));
+        }
+    }
+    let room = match (gate.reduced, gate.full_room) {
+        (false, _) => 0.0,
+        (true, Some((width, room))) if (width - window.0).abs() <= 0.5 => room,
+        (true, _) => {
+            gate.reduced = false;
+            super::set(open, "/small", json!(false), cx);
+            return;
+        }
+    };
+    let look = body_look(open, window, room, cx);
     let v = open.view.read(cx);
     gate.unseen = look.is_none() && v.index_of("body").and_then(|i| v.frame(i)).is_some();
     gate.look(look, PUSHED.with(|p| p.replace(false)), Instant::now());
+    if gate.too_small() != gate.reduced {
+        gate.reduced = gate.too_small();
+        super::set(open, "/small", json!(gate.reduced), cx);
+    }
     if gate.held() != held {
         super::set(open, "/held", json!(gate.held()), cx);
     }
@@ -478,6 +524,8 @@ pub fn guard_keys(cx: &mut App, acts: mpsc::Sender<Act>, escape: fn() -> Act, pr
                     cx.stop_propagation();
                 }
                 "enter" | "tab" => cx.stop_propagation(),
+                // #EDE-322 (PR C): no text before the person's Ctrl+Alt+Delete.
+                _ if !super::arm::armed() => cx.stop_propagation(),
                 _ => {}
             }
             return;
@@ -487,8 +535,9 @@ pub fn guard_keys(cx: &mut App, acts: mpsc::Sender<Act>, escape: fn() -> Act, pr
         let view = VIEW.with(|v| v.borrow().clone());
         let focused = view.as_ref().and_then(|v| v.read(cx).focused_id());
         let focus = keys::Focus::of(focused.as_deref());
-        // The pointer's arming counts too: no key before it.
-        let verdict = if SHOWN.with(Cell::get).is_some() || key == "escape" { GATE.with(|g| g.borrow_mut().down(key, mods, focus, Instant::now())) } else {
+        // The pointer's arming counts too: no key before it, nor before the
+        // person's Ctrl+Alt+Delete (#EDE-322, PR C).
+        let verdict = if (SHOWN.with(Cell::get).is_some() && super::arm::armed()) || key == "escape" { GATE.with(|g| g.borrow_mut().down(key, mods, focus, Instant::now())) } else {
             GATE.with(|g| g.borrow_mut().event(Instant::now()));
             keys::Verdict::Stop
         };
@@ -958,6 +1007,7 @@ pub fn approve_data(prompt: &ShownPrompt, position: Option<Position>, target: Op
         "readable": readable,
         "unread": "",
         "held": whole_body_first(prompt),
+        "small": false,
         "offer": {
             "deny": offer(AnswerChoice::Deny),
             "once": offer(AnswerChoice::Once),
@@ -1194,7 +1244,8 @@ mod tests {
             let parsed: Value = serde_json::from_str(SECRET).unwrap();
             let tree: NestedNode = serde_json::from_value(parsed["root"].clone()).unwrap();
             let mut s = Surface::new("secret", SurfaceOptions::default());
-            assert!(s.set_nested(tree).issues.is_empty());
+            let issues = s.set_nested(tree).issues;
+            assert!(issues.is_empty(), "{issues:?}");
             for (k, v) in data.as_object().unwrap() {
                 s.set_data(&format!("/{k}"), Some(v.clone())).unwrap();
             }
@@ -1228,7 +1279,8 @@ mod tests {
             let parsed: Value = serde_json::from_str(doc).expect("the prompt");
             let tree: NestedNode = serde_json::from_value(parsed["root"].clone()).expect("its tree");
             let mut s = Surface::new("secret", SurfaceOptions::default());
-            assert!(s.set_nested(tree).issues.is_empty());
+            let issues = s.set_nested(tree).issues;
+            assert!(issues.is_empty(), "{issues:?}");
             for (k, v) in data.as_object().unwrap() {
                 s.set_data(&format!("/{k}"), Some(v.clone())).unwrap();
             }
@@ -1294,6 +1346,8 @@ mod tests {
         }
         // The tests say when it showed, not the first frame.
         ASKED.with(|a| a.set(true));
+        // #EDE-322 (PR C): the person's Ctrl+Alt+Delete armed it.
+        super::super::arm::arm_in_test(true);
         cx.update(gpui_component::init);
         let (tx, acts) = mpsc::channel();
         let open = cx.update(|cx| {
@@ -1454,6 +1508,8 @@ mod tests {
     #[test]
     fn a_refused_enter_never_lets_an_unmoved_click_through() {
         rearm();
+        // #EDE-322 (PR C): the person's Ctrl+Alt+Delete armed it.
+        super::super::arm::arm_in_test(true);
         let mut gate = Gate::new(&act_prompt("x", true));
         let look = |offset| Some(Look { window: LAPTOP, width: 392.0, viewport: 400.0, content: 1000.0, offset });
         ASKED.with(|a| a.set(true));
@@ -1702,7 +1758,10 @@ mod tests {
         // At 1280x350 the body gets no room for one line: nothing to
         // scroll, so it stays held (fails closed).
         let mut none = rig(&p, TOO_SMALL_AT, cx);
-        assert!(none.extent().1 < ONE_LINE, "the body has room for a line at 350");
+        // On the full layout (#EDE-322: the reduced footer's room is not
+        // the body's); with #442 a body of no drawn height is not shown at
+        // all (no look), which holds it the same.
+        assert!(none.gate.reduced && none.gate.last.is_none_or(|l| l.viewport < ONE_LINE), "the body has room for a line at 350: {:?}", none.gate.last);
         none.wheel(100_000.0);
         assert!(none.gate.held());
         assert_eq!(none.click("once"), None, "allowed with no body shown");
@@ -1777,13 +1836,15 @@ mod tests {
 
     /// #403: at 1280x350 a waiting prompt's body (under its cue) has no
     /// room for one line: it says the screen is too small; every allowing
-    /// button looks held and Deny does not. A plain use has no cue there and
-    /// its body more than one line, so it is not held: a plain use with no
-    /// room is held at 300 ([`too_small_for_the_card_fails_closed`]).
+    /// button looks held and Deny does not. #EDE-322: with the chord's two
+    /// lines counted a plain use has no room for one line at 350 either
+    /// (the price, on #EDE-316): held, drawn with the reduced footer, Deny
+    /// on the card ([`too_small_keeps_deny_on_the_card_and_the_output`]).
     #[gpui::test]
     fn too_small_holds_every_prompt_and_greys_every_allowing_button(cx: &mut TestAppContext) {
         let mut plain = rig(&prompt(session(), Destination::Pipe), TOO_SMALL_AT, cx);
-        assert!(plain.extent().1 >= ONE_LINE && !plain.gate.held(), "a plain use at 350: {:?}", plain.extent());
+        assert!(plain.gate.held() && plain.gate.reduced, "a plain use at 350: {:?}", plain.gate.last);
+        assert_eq!(plain.click("deny"), Some(AnswerChoice::Deny), "plain: deny at 350");
         for (name, p) in [("reask", reask())] {
             let mut none = rig(&p, TOO_SMALL_AT, cx);
             for id in ["deny", "once", "session"] {
@@ -1801,6 +1862,58 @@ mod tests {
         let mut plain = rig(&prompt(session(), Destination::Pipe), LAPTOP, cx);
         assert!(!plain.gate.held(), "a plain use with room holds");
         assert_eq!(plain.click("once"), Some(AnswerChoice::Once));
+    }
+
+    /// #EDE-322 (413560c9's rule): too small is decided on the FULL layout,
+    /// the arm's two lines counted, so drawing the reduced footer never
+    /// flips it back: across a sweep of heights, up and down, the decision
+    /// settles in one look and stays; it changes once on the way up and
+    /// once on the way down; the footer is reduced exactly while too small.
+    #[gpui::test]
+    fn the_reduced_footer_never_flips_the_too_small_decision(cx: &mut TestAppContext) {
+        for (name, p) in [("plain", prompt(session(), Destination::Pipe)), ("reask", reask())] {
+            let mut r = rig(&p, LAPTOP, cx);
+            let heights: Vec<u32> = (300..=440).step_by(2).collect();
+            for (way, sweep) in [("up", heights.clone()), ("down", heights.iter().rev().copied().collect())] {
+                let mut changes = 0;
+                let mut was = None;
+                for h in sweep {
+                    r.resize((1280.0, h as f32));
+                    let now = (r.gate.too_small(), r.gate.reduced);
+                    assert_eq!(now.0, now.1, "{name} {way} at {h}: reduced={} while too small={}", now.1, now.0);
+                    for _ in 0..3 {
+                        r.settle();
+                        assert_eq!((r.gate.too_small(), r.gate.reduced), now, "{name} {way} at {h}: flipped between full and reduced");
+                    }
+                    if was.is_some_and(|was| was != now.0) {
+                        changes += 1;
+                    }
+                    was = Some(now.0);
+                }
+                assert!(changes <= 1, "{name} {way}: too small changed {changes} times");
+            }
+        }
+    }
+
+    /// #EDE-322 (413560c9's rule with #442): a prompt arms only when its
+    /// header, its body as drawn and its footer as drawn each lie wholly
+    /// inside the window: whenever it is not held, all three are.
+    #[gpui::test]
+    fn it_arms_only_with_header_body_and_footer_wholly_shown(cx: &mut TestAppContext) {
+        for (name, p) in [("plain", prompt(session(), Destination::Pipe)), ("act", act_prompt(&long_text(), false))] {
+            let mut armed = 0;
+            for h in (280..=800).step_by(20) {
+                let window = (1280.0, h as f32);
+                let mut r = rig(&p, window, cx);
+                if r.gate.held() {
+                    continue;
+                }
+                armed += 1;
+                let parts = ["header", "body", "footer"].map(|id| Some(r.frame(id)));
+                assert!(wholly_shown(window, &parts), "{name} at {h}: not held with a part cut: {parts:?}");
+            }
+            assert!(armed > 0, "{name}: never armed between 280 and 800");
+        }
     }
 
     /// The lead's fail-closed check: at 1280x300 header, gaps and footer no

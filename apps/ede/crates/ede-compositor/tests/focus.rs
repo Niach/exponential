@@ -127,7 +127,12 @@ fn no_window_takes_the_keyboard_from_an_exclusive_prompt() {
     let mut prompt = Session::connect(h.connect());
     prompt.keyboard();
     // Centred: (540, 350) to (740, 450).
+    // #EDE-322 (PR C): a client the compositor made (only such a layer
+    // takes the keyboard Exclusive).
+    let pid = std::process::id();
+    h.with(move |ede| ede.made_stand_in = Some(pid));
     let l = prompt.keyboard_layer("polkit", Layer::Overlay, (200, 100), KeyboardInteractivity::Exclusive);
+    h.with(|ede| ede.made_stand_in = None);
     prompt.draw_layer(&l, GREEN);
     wait_for(&mut prompt, |c| c.state.keyboard_focus.as_ref() == Some(&l.surface));
 
@@ -322,7 +327,12 @@ fn a_menu_closed_over_an_exclusive_prompt_gives_the_keyboard_back_to_the_prompt(
     let (mut app, _a) = focused_app(&h, "terminal", RED);
     let mut prompt = Session::connect(h.connect());
     prompt.keyboard();
+    // #EDE-322 (PR C): a client the compositor made (only such a layer
+    // takes the keyboard Exclusive).
+    let pid = std::process::id();
+    h.with(move |ede| ede.made_stand_in = Some(pid));
     let l = prompt.keyboard_layer("polkit", Layer::Overlay, (200, 100), KeyboardInteractivity::Exclusive);
+    h.with(|ede| ede.made_stand_in = None);
     prompt.draw_layer(&l, GREEN);
     wait_for(&mut prompt, |c| c.state.keyboard_focus.as_ref() == Some(&l.surface));
 

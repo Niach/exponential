@@ -102,6 +102,10 @@ pub mod events {
     /// The person pressed Esc during a [`super::Request::HoldInput`]: every
     /// hold is over (#EDE-23). Sent to the holders only, subscribed or not.
     pub const INPUT_ESCAPE: &str = "input.escape";
+    /// #EDE-322 (PR C): the person's Ctrl+Alt+Delete found no sealed
+    /// prompt with the keyboard: `{"text": "No eDE prompt is open"}`, which
+    /// the compositor draws itself; the shell says it to a screen reader.
+    pub const ARM_NOTICE: &str = "prompt.arm_notice";
 }
 
 /// The socket and token file of the compositor serving `wayland_display`.
@@ -334,6 +338,24 @@ pub enum Request {
     /// connection [`ErrorCode::Forbidden`]: `exponential-sealed consent`
     /// or `share` started by anything else shows nothing.
     TakeSealedRequest,
+    /// #EDE-322 (PR C): has the person pressed [`prompt::ARM_CHORD`] on a
+    /// real device while this sealed prompt had the keyboard
+    /// (`{"armed": bool}`)? Only on a sealed prompt's own channel (consent,
+    /// the chooser, a secret prompt, the polkit agent's for its prompt up);
+    /// [`ErrorCode::Forbidden`] on any other.
+    SealedArmed,
+    /// #EDE-322 (PR C): the shell's menu launch of the desktop entry at
+    /// `entry`: the compositor starts it with a Wayland connection of its
+    /// own making (`WAYLAND_SOCKET`), which may take the keyboard with an
+    /// exclusive top or overlay layer, when the entry is a root-owned file
+    /// in a root-owned directory; any other entry is refused
+    /// ([`ErrorCode::Forbidden`]) and the shell launches it as before.
+    /// Only on the shell's (the root grant's) connection.
+    LaunchEntry {
+        entry: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        token: Option<String>,
+    },
     /// #EDE-316 (review S5): on the open secret prompt's own channel only,
     /// what the compositor knows of agent space `space` a fill would type
     /// into: [`secret::FillTarget`] `{space, session, window}` (`window` =
@@ -869,7 +891,7 @@ impl Request {
             // #EDE-316: by the connection, never by a capability (the arms check).
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => None,
             // #EDE-322: by the connection and its principal (the arms check).
-            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => None,
+            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => None,
             Request::FocusWindow { .. } | Request::CloseWindow { .. } | Request::MoveWindow { .. } | Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::WindowAction { .. } | Request::SetKeyboardLayout { .. } | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => Some(Capability::Ui),
             Request::SetOutput { .. } => Some(Capability::System),
             Request::Capture { .. } | Request::PickRegion { .. } => Some(Capability::Capture),
@@ -901,7 +923,7 @@ impl Request {
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::ListWorkspaces | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::SetOutput { .. } => false,
             Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
-            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => false,
+            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => false,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
             Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy | Request::SpaceAccessibility => false,
         }
@@ -927,7 +949,7 @@ impl Request {
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::LaunchToken => false,
             Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
-            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => false,
+            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => false,
             // #EDE-266: the person's hand on a space, never the space's own.
             Request::ControlSpace { .. } | Request::ParkSession { .. } => false,
         }
@@ -1734,6 +1756,20 @@ impl Client {
     /// channel, which prompt it is and its end of the socket pair.
     /// #EDE-322 (review K4): with the kinds of device in use that other
     /// programs of the person's can control (the prompt warns).
+    /// #EDE-322 (PR C): has the person armed this sealed prompt with
+    /// [`prompt::ARM_CHORD`] ([`Request::SealedArmed`])?
+    pub fn sealed_armed(&mut self) -> Result<bool, Error> {
+        let reply = self.call(Request::SealedArmed)?;
+        reply.get("armed").and_then(serde_json::Value::as_bool).ok_or_else(|| Error::Protocol("sealed_armed answered without `armed`".into()))
+    }
+
+    /// #EDE-322 (PR C): the shell's launch of a root-owned desktop entry
+    /// ([`Request::LaunchEntry`]): the process's pid.
+    pub fn launch_entry(&mut self, entry: &str, token: Option<String>) -> Result<u32, Error> {
+        let reply = self.call(Request::LaunchEntry { entry: entry.to_string(), token })?;
+        reply.get("pid").and_then(serde_json::Value::as_u64).and_then(|p| u32::try_from(p).ok()).ok_or_else(|| Error::Protocol("launch_entry answered without a pid".into()))
+    }
+
     pub fn take_sealed_request(&mut self) -> Result<(prompt::SealedPrompt, OwnedFd, Vec<prompt::Controllable>), Error> {
         self.fds.clear();
         let reply = self.call(Request::TakeSealedRequest)?;
@@ -2703,6 +2739,8 @@ mod tests {
             (Request::TakeSecretRequest, false),
             (Request::OpenSealedPrompt { prompt: prompt::SealedPrompt::Consent }, false),
             (Request::TakeSealedRequest, false),
+            (Request::SealedArmed, false),
+            (Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: None }, false),
             (Request::SecretFillTarget { space: 1 }, false),
         ];
         let mut seen = std::collections::BTreeSet::new();
@@ -2710,7 +2748,7 @@ mod tests {
             assert_eq!(request.in_space(), *allowed, "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 56, "one row per variant at least");
+        assert_eq!(seen.len(), 58, "one row per variant at least");
         // The new ops name `space`, or `system` where the person's side may ask.
         assert_eq!(Request::CreateSpace { width: 1, height: 1 }.capability(), Some(Capability::Space));
         assert_eq!(Request::Launch { argv: vec![], env: Default::default(), cwd: None }.capability(), Some(Capability::Space));
@@ -2786,6 +2824,8 @@ mod tests {
             Request::TakeSecretRequest => "take_secret_request",
             Request::OpenSealedPrompt { .. } => "open_sealed_prompt",
             Request::TakeSealedRequest => "take_sealed_request",
+            Request::SealedArmed => "sealed_armed",
+            Request::LaunchEntry { .. } => "launch_entry",
             Request::SecretFillTarget { .. } => "secret_fill_target",
         }
     }
@@ -2927,6 +2967,8 @@ mod tests {
             (Request::OpenWayland, serde_json::json!({"id": 1, "op": "open_wayland"})),
             (Request::OpenServices { capabilities: vec![Capability::Ui, Capability::System] }, serde_json::json!({"id": 1, "op": "open_services", "capabilities": ["ui", "system"]})),
             (Request::HelperHello, serde_json::json!({"id": 1, "op": "helper_hello"})),
+            (Request::SealedArmed, serde_json::json!({"id": 1, "op": "sealed_armed"})),
+            (Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: Some("t".into()) }, serde_json::json!({"id": 1, "op": "launch_entry", "entry": "/usr/share/applications/a.desktop", "token": "t"})),
         ] {
             let call = Call { id: 1, request };
             assert_eq!(serde_json::to_value(&call).unwrap(), json);
@@ -3058,6 +3100,8 @@ mod tests {
             Request::TakeSecretRequest,
             Request::OpenSealedPrompt { prompt: prompt::SealedPrompt::Share },
             Request::TakeSealedRequest,
+            Request::SealedArmed,
+            Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: None },
             Request::SecretFillTarget { space: 1 },
             Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] },
             Request::UnbindShortcuts { owner: "p".into() },
@@ -3086,7 +3130,7 @@ mod tests {
             assert!(!request.anonymous(), "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 56, "every op has a row");
+        assert_eq!(seen.len(), 58, "every op has a row");
     }
 
     /// #EDE-172: only a socket is taken as the inherited control connection.

@@ -96,10 +96,12 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::TakeSecretRequest,
         Request::OpenSealedPrompt { prompt: ede_protocol::prompt::SealedPrompt::Consent },
         Request::TakeSealedRequest,
+        Request::SealedArmed,
+        Request::LaunchEntry { entry: "/usr/share/applications/x.desktop".into(), token: None },
         Request::SecretFillTarget { space: 1 },
     ];
     let ops: std::collections::HashSet<std::mem::Discriminant<Request>> = all.iter().map(every).collect();
-    assert_eq!(ops.len(), 55, "one request per op at least");
+    assert_eq!(ops.len(), 57, "one request per op at least");
     all
 }
 
@@ -113,7 +115,7 @@ fn every(request: &Request) -> std::mem::Discriminant<Request> {
         Request::LaunchToken | Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::SpaceBusy | Request::SpaceAccessibility => {}
         Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello | Request::PickRegion { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => {}
-        Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => {}
+        Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => {}
     }
     std::mem::discriminant(request)

@@ -169,6 +169,43 @@ fn every_sealed_prompt_hides_the_window_under_its_card() {
     let registered = authority.agent.lock().unwrap().clone().unwrap();
     let person = Kill(Command::new("sleep").arg("120").spawn().unwrap());
     let reply = prompt_with_the_keyboard(&h, &mut app, &polkitd, &registered, "ede181", person.0.id());
+    // Review C1: the polkit prompt is typed (an administrator's password):
+    // a virtual keyboard's Ctrl+Alt+Delete arms it. Review L1 (sequence B):
+    // its line says a virtual keyboard armed it, never the plain positive
+    // line; and a real device's negative line that shows is not replaced
+    // by a virtual device's line.
+    let chord = |h: &Harness, virtual_device: Option<bool>, shift: bool| {
+        h.with(move |ede| {
+            use smithay::backend::input::KeyState;
+            ede.arm.virtual_event = virtual_device;
+            let keys: Vec<(u32, KeyState)> = if shift {
+                vec![(29, KeyState::Pressed), (56, KeyState::Pressed), (42, KeyState::Pressed), (111, KeyState::Pressed), (111, KeyState::Released), (42, KeyState::Released), (56, KeyState::Released), (29, KeyState::Released)]
+            } else {
+                vec![(29, KeyState::Pressed), (56, KeyState::Pressed), (111, KeyState::Pressed), (111, KeyState::Released), (56, KeyState::Released), (29, KeyState::Released)]
+            };
+            for (key, state) in keys {
+                ede.keyboard_key((key + 8).into(), state, 0);
+            }
+            ede.arm.virtual_event = None;
+            ede.render_hint = true;
+            ede.arm.notice.as_ref().map(|n| n.text.clone())
+        })
+    };
+    use ede_protocol::prompt::arm_chord::{ArmedKind, NOT_A_PROMPT};
+    assert_eq!(chord(&h, None, true).as_deref(), Some(NOT_A_PROMPT), "the person's Ctrl+Alt+Shift+Delete");
+    assert_eq!(chord(&h, Some(false), false).as_deref(), Some(NOT_A_PROMPT), "a virtual chord replaced the person's negative line");
+    h.with(|ede| ede.arm.notice = None);
+    assert_eq!(chord(&h, Some(false), false), Some(ArmedKind::Polkit.virtual_line()));
+    let frame = h.capture(0);
+    if let Some(dir) = std::env::var_os("EDE_PICTURES") {
+        let rgba: Vec<u8> = frame.pixels.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8, 0xff]).collect();
+        let file = std::fs::File::create(std::path::Path::new(&dir).join("polkit-armed-by-virtual.png")).unwrap();
+        let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), frame.width as u32, frame.height as u32);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.write_header().unwrap().write_image_data(&rgba).unwrap();
+    }
+    h.with(|ede| ede.arm.notice = None);
     hides(&h, &mut app, &t, "polkit", card_width(POLKIT));
     cancel(&h, &mut app, &t, &polkitd, &registered, "ede181", reply);
     stop_helpers(&h);
