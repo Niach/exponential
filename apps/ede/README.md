@@ -1663,12 +1663,16 @@ app.slice/app-exponential_p<compositor pid>.slice    all spaces: CPU quota, memo
   person's `profiles.ini`), a profile flag that names no directory, and a
   Chromium `--profile-directory=` that is a path, not a name.
   Chromium and Electron apps (VS Code, VSCodium) also always get
-  `--enable-unsafe-swiftshader`, so their WebGL can fall back to software,
+  `--password-store=basic` (the space's bus would activate an empty
+  keyring whose new-password prompt the browser waits on forever,
+  #EDE-350) and `--enable-unsafe-swiftshader`, so their WebGL can fall back to software,
   and `--use-angle=swiftshader` while the space renders in software, with
   their own profile as with the space's. A snap
   of the Chromium family also gets `--ozone-platform=x11`: it exits where
   the space's Wayland socket is refused, rather than falling back. Firefox
-  gets nothing more: it switches to software WebRender by itself. A browser
+  gets no switches (it switches to software WebRender by itself), and the
+  space's own profile a `user.js`: no first-run or privacy-notice tab, no
+  translation popup, no quit confirmation, no tabs restored (#EDE-350). A browser
   of the system that is not on the list runs like any other program and
   keeps its data in the space's own directories. A snap or Flatpak the list
   does not know is refused when its `.desktop` file says it is a browser
