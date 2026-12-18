@@ -22,7 +22,7 @@ describe(`team import tables`, () => {
     const sessions = tableMeta(`sessions`)
     // `parent_id` is named by sessions_root_check: it is written at insert (parents first).
     expect(sessions.references).toMatchObject({ root_id: `sessions`, parent_id: `sessions`, agent_id: `agents` })
-    expect(sessions.selfReferences).toEqual([`continued_from_id`])
+    expect(sessions.selfReferences).toEqual([`continued_from_id`, `started_by_session_id`])
     expect(sessions.userColumns).toEqual([`user_id`])
     expect(tableMeta(`issue_labels`).hasId).toBe(false)
   })
