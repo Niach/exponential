@@ -120,6 +120,8 @@ impl Ede {
             l.pending.take().unwrap().lock();
             tracing::info!("session locked");
             self.emit(ede_protocol::events::SESSION_LOCKED, serde_json::Value::Null);
+            // #EDE-340: Allow again hides or shows with the lock: it stands anew.
+            self.allow_again_steady(std::time::Instant::now());
         }
     }
 
@@ -231,6 +233,8 @@ impl SessionLockHandler for Ede {
         self.idle.activity();
         tracing::info!("session unlocked");
         self.emit(ede_protocol::events::SESSION_UNLOCKED, serde_json::Value::Null);
+        // #EDE-340: Allow again hides or shows with the lock: it stands anew.
+        self.allow_again_steady(std::time::Instant::now());
         self.focus_after_unlock(None);
         let pos = self.desk.seat.get_pointer().unwrap().current_location();
         self.pointer_motion_to(pos, 0);

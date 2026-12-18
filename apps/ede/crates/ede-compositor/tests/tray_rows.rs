@@ -363,18 +363,17 @@ fn the_services_holds_after_a_restart_bring_the_stopped_rows_back() {
 }
 
 /// #EDE-340 (the VM rows: Allow again came only with the next unrelated
-/// change after a restart): a place the shell told before its popup was
-/// mapped here, or before the chat was stopped (the grants service's holds
-/// after a restart), is drawn as soon as both hold, without the shell
-/// telling it again, and stands anew from then: a click before the half
-/// second still counts nothing.
+/// change after a restart; the reader on 4dbe230a1a): a place the shell
+/// told before the chat was stopped (the grants service's holds after a
+/// restart) is drawn as soon as the holds come, without the shell telling
+/// it again, and stands anew from then, however long it was kept: a glide
+/// in and a click right after count nothing.
 #[test]
-fn a_place_told_early_is_drawn_once_the_popup_and_the_stop_are_there() {
+fn a_place_told_before_the_holds_is_drawn_and_stands_anew_when_they_come() {
     let h = harness();
     let (mut cu, mut tray) = (app(&h), shell(&h));
     assert_eq!(read(&mut cu, "child", "chat"), HoldReason::Allowed);
-    // Told first: no popup here yet, the chat not stopped yet.
-    tray.place_allow_again(vec![AllowAgainPlace { session: s("chat"), x: 300, y: 100, width: 140, height: 32 }]).unwrap();
+    // The popup open, the chat not stopped yet (the holds still to come).
     let mut desk = Session::connect(h.connect());
     let pid = std::process::id();
     h.with(move |ede| ede.shell_stand_in = Some(pid));
@@ -384,19 +383,69 @@ fn a_place_told_early_is_drawn_once_the_popup_and_the_stop_are_there() {
     h.with(|ede| ede.shell_stand_in = None);
     wait("the popup shows", || h.capture(0).at(280, 452) == GREEN);
     let (bx, by) = (40.0 + 300.0 + 70.0, 152.0 + 100.0 + 16.0);
-    std::thread::sleep(Duration::from_millis(200));
+    // The person's pointer moves once, far away (the popup is seen), then
+    // nothing moves while the place is kept, undrawn, well past a second.
+    real_move(&h, 900.0, 400.0);
+    tray.place_allow_again(vec![AllowAgainPlace { session: s("chat"), x: 300, y: 100, width: 140, height: 32 }]).unwrap();
+    std::thread::sleep(Duration::from_millis(1200));
     assert_eq!(h.capture(0).at(bx as i32 - 60, by as i32), GREEN, "not stopped: no button");
-    // The stop comes after the place (as the service's holds do after a
+    // The grants service's holds come after the place (as after a
     // restart): drawn, the place not told again.
-    tray.take_back_screen(s("chat")).unwrap();
+    {
+        use ede_grants::{holds::{Hold, Scope}, wire::{Reply, Request}, Root};
+        let holds = [ede_grants::Permission::ComputerUse, ede_grants::Permission::ScreenMemoryRead, ede_grants::Permission::VoiceScreenRead].map(|permission| Hold { scope: Scope::Root(Root::new("chat").unwrap()), permission, at: 1 }).to_vec();
+        let reply = Reply { ok: true, error: None, holds: Some(holds), entries: None };
+        h.with(move |ede| ede.grants_answered(Request::Holds {}, Ok(reply)));
+    }
     wait("the button is drawn", || h.capture(0).at(bx as i32 - 60, by as i32) != GREEN);
     real_move(&h, bx, by + 100.0);
     real_move(&h, bx, by);
     real_click(&h);
-    assert_eq!(held(&h, "chat"), [true; 3], "it stands anew from when it showed");
+    assert_eq!(held(&h, "chat"), [true; 3], "a kept place does not age before it is drawn: it stands anew from its first frame");
     steady();
     real_move(&h, bx, by + 100.0);
     real_move(&h, bx, by);
     real_click(&h);
     assert_eq!(held(&h, "chat"), [false; 3], "then the person's own motion in and click");
+}
+
+/// #EDE-340 (the reader on 4dbe230a1a): a drawn, steady button that the
+/// lock hid stands anew from the frame that draws it again after the
+/// unlock: the person's move in and click right then count nothing.
+#[test]
+fn after_the_lock_allow_again_stands_anew() {
+    let h = harness();
+    let (mut cu, mut tray) = (app(&h), shell(&h));
+    assert_eq!(read(&mut cu, "child", "chat"), HoldReason::Allowed);
+    tray.take_back_screen(s("chat")).unwrap();
+    let mut desk = Session::connect(h.connect());
+    let pid = std::process::id();
+    h.with(move |ede| ede.shell_stand_in = Some(pid));
+    let taskbar = desk.layer("exponential-shell:taskbar", Anchor::Bottom | Anchor::Left | Anchor::Right, (1280, 48), 48);
+    desk.draw_layer(&taskbar, RED);
+    let _popup = desk.named_layer_popup(&taskbar, (40, -600), (480, 600), false, GREEN, Some(SPACE_TRAY_NAMESPACE));
+    h.with(|ede| ede.shell_stand_in = None);
+    wait("the popup shows", || h.capture(0).at(280, 452) == GREEN);
+    tray.place_allow_again(vec![AllowAgainPlace { session: s("chat"), x: 300, y: 100, width: 140, height: 32 }]).unwrap();
+    let (bx, by) = (40.0 + 300.0 + 70.0, 152.0 + 100.0 + 16.0);
+    wait("the button is drawn", || h.capture(0).at(bx as i32 - 60, by as i32) != GREEN);
+    steady();
+    // Locked well past the half second, no motion meanwhile.
+    let mut locker = Session::connect(h.connect());
+    let lock = locker.lock();
+    wait("locked", || h.with(|ede| ede.is_locked()));
+    std::thread::sleep(Duration::from_millis(700));
+    lock.unlock_and_destroy();
+    locker.roundtrip();
+    wait("unlocked", || !h.with(|ede| ede.is_locked()));
+    wait("the button is drawn again", || h.capture(0).at(bx as i32 - 60, by as i32) != GREEN);
+    real_move(&h, bx, by + 100.0);
+    real_move(&h, bx, by);
+    real_click(&h);
+    assert_eq!(held(&h, "chat"), [true; 3], "drawn again 0 ms ago: nothing counts");
+    steady();
+    real_move(&h, bx, by + 100.0);
+    real_move(&h, bx, by);
+    real_click(&h);
+    assert_eq!(held(&h, "chat"), [false; 3], "half a second after it is drawn again");
 }

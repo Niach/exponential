@@ -62,6 +62,9 @@ pub struct Read {
 /// A button counts only after its place and root stood unchanged and
 /// visible this long (the sealed prompts' arming rule) ...
 pub const STEADY: std::time::Duration = std::time::Duration::from_millis(500);
+/// At most this many places are kept (one per chat; the shell's tray has
+/// far fewer stopped rows than this).
+pub const MAX_PLACES: usize = 32;
 /// ... and only after the person's own device carried the pointer this
 /// far (logical px) since anything else last moved it or the button
 /// stood anew (a hand resting on the mouse is no aim) ...
@@ -100,6 +103,14 @@ pub struct AllowAgain {
     /// The press under way on an armed button: (root, button, still good).
     pub pressed: Option<(SessionId, u32, bool)>,
     pub cache: RefCell<Vec<TextureCache>>,
+    /// The roots whose button was shown at the last steadiness check: one
+    /// shown now that was not stands anew.
+    pub visible: Vec<SessionId>,
+    /// When each button was first DRAWN where it is now (root and global
+    /// rect), by the frames that drew it: a button counts only [`STEADY`]
+    /// after the person could first see it, however long its place was
+    /// kept before (no frame, no count; one gone from a frame starts over).
+    pub drawn: RefCell<Vec<(SessionId, Rectangle<i32, Logical>, Instant)>>,
 }
 
 impl std::fmt::Debug for AllowAgain {
@@ -246,7 +257,7 @@ impl Ede {
         for p in places {
             let rect = Rectangle::new((p.x, p.y).into(), (p.width, p.height).into());
             let fits = p.width > 0 && p.height > 0 && p.width <= MAX_WIDTH && p.height <= MAX_HEIGHT;
-            if !fits || kept.iter().any(|k| k.root == p.session) {
+            if !fits || kept.len() >= MAX_PLACES || kept.iter().any(|k| k.root == p.session) {
                 continue;
             }
             let since = self.screen_run.allow_again.places.iter().find(|o| o.root == p.session && o.rect == rect).map_or(now, |o| o.since);
@@ -270,6 +281,7 @@ impl Ede {
             aa.places = kept;
             self.render_hint = true;
         }
+        self.allow_again_steady(now);
     }
 
     /// The buttons drawn now, in global logical coordinates: none while the
@@ -294,10 +306,18 @@ impl Ede {
 
     /// The steadiness of the places: one not shown, or a popup that moved
     /// or changed its size, stands anew from `now`.
-    fn allow_again_steady(&mut self, now: Instant) {
+    ///
+    /// Called on the person's motion and buttons, and at every change of
+    /// what can show (the rows: a Stop, the grants service's holds; the
+    /// lock and the unlock), so a place kept while it could not show never
+    /// ages: one shown now that was not at the last check stands anew,
+    /// disarmed, its travel counted afresh.
+    pub(crate) fn allow_again_steady(&mut self, now: Instant) {
         let shown = self.allow_again_shown();
         let popup = shown.as_ref().and_then(|_| tray_popup(self)).map(|(_, origin, inside)| Rectangle::new(origin, inside.size));
+        let visible: Vec<SessionId> = shown.as_ref().map(|(_, l)| l.iter().map(|p| p.root.clone()).collect()).unwrap_or_default();
         let aa = &mut self.screen_run.allow_again;
+        aa.drawn.borrow_mut().retain(|(root, _, _)| visible.contains(root));
         if popup != aa.popup || shown.is_none() {
             aa.popup = popup;
             for p in &mut aa.places {
@@ -305,12 +325,18 @@ impl Ede {
             }
             aa.armed = None;
             aa.travel = 0.0;
+            aa.visible = visible;
             return;
         }
-        let visible: Vec<SessionId> = shown.map(|(_, l)| l.into_iter().map(|p| p.root).collect()).unwrap_or_default();
-        for p in aa.places.iter_mut().filter(|p| !visible.contains(&p.root)) {
+        let came: Vec<SessionId> = visible.iter().filter(|r| !aa.visible.contains(r)).cloned().collect();
+        for p in aa.places.iter_mut().filter(|p| !visible.contains(&p.root) || came.contains(&p.root)) {
             p.since = now;
         }
+        if !came.is_empty() {
+            aa.armed = None;
+            aa.travel = 0.0;
+        }
+        aa.visible = visible;
     }
 
     /// Every motion of the person's pointer, after it moved from `from`
@@ -326,7 +352,7 @@ impl Ede {
         self.allow_again_steady(now);
         let at = self.desk.seat.get_pointer().unwrap().current_location();
         let real = self.screen_run.allow_again.real_now;
-        let steady: Vec<(SessionId, Rectangle<i32, Logical>)> = self.allow_again_shown().map(|(origin, l)| l.into_iter().filter(|p| now.duration_since(p.since) >= STEADY).map(|p| (p.root, Rectangle::new(origin + p.rect.loc, p.rect.size))).collect()).unwrap_or_default();
+        let steady: Vec<(SessionId, Rectangle<i32, Logical>)> = self.allow_again_shown().map(|(origin, l)| l.into_iter().map(|p| (p.since, p.root, Rectangle::new(origin + p.rect.loc, p.rect.size))).filter(|(since, root, r)| self.allow_again_standing(*since, root, *r, now)).map(|(_, root, r)| (root, r)).collect()).unwrap_or_default();
         let aa = &mut self.screen_run.allow_again;
         if !real {
             aa.armed = None;
@@ -357,7 +383,7 @@ impl Ede {
         let now = Instant::now();
         self.allow_again_steady(now);
         let at = self.desk.seat.get_pointer().unwrap().current_location();
-        let under = self.allow_again_shown().and_then(|(origin, l)| l.into_iter().find(|p| now.duration_since(p.since) >= STEADY && Rectangle::new(origin + p.rect.loc, p.rect.size).to_f64().contains(at)).map(|p| p.root));
+        let under = self.allow_again_shown().and_then(|(origin, l)| l.into_iter().map(|p| (p.since, p.root, Rectangle::new(origin + p.rect.loc, p.rect.size))).find(|(since, root, r)| self.allow_again_standing(*since, root, *r, now) && r.to_f64().contains(at)).map(|(_, root, _)| root));
         if pressed {
             if self.person_input_held() || self.is_locked() || self.screen_run.allow_again.pressed.is_some() {
                 return false;
@@ -381,6 +407,12 @@ impl Ede {
 
     /// #EDE-340: the buttons on `output` (output-local), above the tray
     /// popup; none in a capture (the popup is black there).
+    /// A shown button counts: its place stood [`STEADY`] and a frame drew
+    /// it where it is at least that long ago.
+    fn allow_again_standing(&self, since: Instant, root: &SessionId, rect: Rectangle<i32, Logical>, now: Instant) -> bool {
+        now.duration_since(since) >= STEADY && self.screen_run.allow_again.drawn.borrow().iter().any(|(a, b, at)| a == root && *b == rect && now.duration_since(*at) >= STEADY)
+    }
+
     pub fn allow_again_elements<R>(&self, renderer: &mut R, output: &smithay::output::Output, redact: bool) -> Vec<TextureRenderElement<R::TextureId>>
     where
         R: Renderer + ImportMem,
@@ -391,7 +423,20 @@ impl Ede {
         }
         let Some(out) = self.desk.space.output_geometry(output) else { return vec![] };
         let scale = output.current_scale().fractional_scale();
-        let rects: Vec<_> = self.allow_again_rects().into_iter().filter(|(_, r)| out.overlaps(*r)).collect();
+        let all = self.allow_again_rects();
+        // The buttons this frame draws: one new here (or moved) starts its
+        // half second now; one no longer drawn is forgotten.
+        {
+            let now = Instant::now();
+            let mut drawn = self.screen_run.allow_again.drawn.borrow_mut();
+            drawn.retain(|(root, r, _)| all.iter().any(|(a, b)| a == root && b == r));
+            for (root, r) in &all {
+                if !drawn.iter().any(|(a, b, _)| a == root && b == r) {
+                    drawn.push((root.clone(), *r, now));
+                }
+            }
+        }
+        let rects: Vec<_> = all.into_iter().filter(|(_, r)| out.overlaps(*r)).collect();
         let mut caches = self.screen_run.allow_again.cache.borrow_mut();
         caches.resize_with(rects.len(), TextureCache::default);
         let mut elements = Vec::new();

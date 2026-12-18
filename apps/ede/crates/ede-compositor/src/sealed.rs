@@ -261,6 +261,8 @@ impl Ede {
         self.lock = LockState::Sealed(sealed);
         self.enter_lock();
         self.emit(ede_protocol::events::SESSION_LOCKED, serde_json::Value::Null);
+        // #EDE-340: Allow again hides or shows with the lock: it stands anew.
+        self.allow_again_steady(std::time::Instant::now());
     }
 
     /// #EDE-172 (P4): starts the lock client with a grant of its own on a
@@ -337,6 +339,8 @@ impl Ede {
         self.lock = LockState::Sealed(Sealed { child: None, pid, token: grant.token.clone(), conn: None, respawns: 0, started: Instant::now(), command: Vec::new(), seen: Instant::now(), retry_at: Instant::now(), shown_on: Vec::new(), homeless: Vec::new(), failed_starts: FailedStarts::default() });
         self.enter_lock();
         self.emit(ede_protocol::events::SESSION_LOCKED, serde_json::Value::Null);
+        // #EDE-340: Allow again hides or shows with the lock: it stands anew.
+        self.allow_again_steady(std::time::Instant::now());
         grant.token
     }
 
@@ -367,6 +371,8 @@ impl Ede {
         self.idle.activity();
         tracing::info!("session unlocked (sealed)");
         self.emit(ede_protocol::events::SESSION_UNLOCKED, serde_json::Value::Null);
+        // #EDE-340: Allow again hides or shows with the lock: it stands anew.
+        self.allow_again_steady(std::time::Instant::now());
         self.focus_after_unlock(Some(pid));
         let pos = self.desk.seat.get_pointer().unwrap().current_location();
         self.pointer_motion_to(pos, 0);
