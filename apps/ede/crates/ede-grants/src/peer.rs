@@ -69,8 +69,13 @@ impl Checker for System {
 /// The whole check of the process at the other end of `socket`.
 pub fn compositor(socket: BorrowedFd<'_>) -> Result<Peer, String> {
     let pidfd = peer_pidfd(socket)?;
-    let pid = pidfd_pid(&pidfd)?;
     let uid = peer_uid(socket)?;
+    checked(&pidfd, uid)
+}
+
+/// The check of the process `pidfd` names, running as `uid`.
+fn checked(pidfd: &OwnedFd, uid: u32) -> Result<Peer, String> {
+    let pid = pidfd_pid(pidfd)?;
     let proc = format!("/proc/{pid}");
     let exe = std::fs::read_link(format!("{proc}/exe")).map_err(|e| format!("its executable: {e}"))?;
     if exe != Path::new(crate::COMPOSITOR) {
@@ -100,7 +105,7 @@ pub fn compositor(socket: BorrowedFd<'_>) -> Result<Peer, String> {
     let leader = leader_of(&session).ok_or("its login names no leader")?;
     session_ok(&session, uid, leader)?;
     led_by(parent, leader, uid)?;
-    drm_master(&pidfd, pid)?;
+    drm_master(pidfd, pid)?;
     // Everything above was the process the pidfd names, still running.
     // Safety: our pidfd; signal 0 only checks.
     if unsafe { libc::syscall(libc::SYS_pidfd_send_signal, pidfd.as_raw_fd(), 0, std::ptr::null::<libc::siginfo_t>(), 0) } != 0 {
@@ -355,5 +360,28 @@ mod tests {
         assert!(maps_roots("7f00-7f01 r-xp 0 08:01 2 /usr/lib/x.so (deleted)\n", root_ok).is_err());
         assert!(root_file(Path::new("/usr/bin")).is_ok());
         assert!(root_file(&std::env::temp_dir()).is_err(), "a sticky directory others write");
+    }
+
+    /// The eDE VM, as root: `EDE_GRANTS_PID` (the session's compositor)
+    /// passes the whole check; each of `EDE_GRANTS_OTHERS` (pids) fails it.
+    #[test]
+    #[ignore = "as root in the eDE VM"]
+    fn the_session_compositor_passes() {
+        let open = |pid: u32| {
+            // Safety: pidfd_open with no flags; a new descriptor, ours.
+            let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::c_int, 0) };
+            assert!(fd >= 0, "pidfd_open {pid}: {}", std::io::Error::last_os_error());
+            unsafe { OwnedFd::from_raw_fd(fd as libc::c_int) }
+        };
+        let uid = |pid: u32| std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap().lines().find_map(|l| l.strip_prefix("Uid:")).and_then(|i| i.split_whitespace().next()?.parse::<u32>().ok()).unwrap();
+        let pid: u32 = std::env::var("EDE_GRANTS_PID").unwrap().parse().unwrap();
+        let ours = checked(&open(pid), uid(pid));
+        println!("@@ compositor {pid}: {ours:?}");
+        for other in std::env::var("EDE_GRANTS_OTHERS").unwrap_or_default().split_whitespace().filter_map(|p| p.parse::<u32>().ok()) {
+            let theirs = checked(&open(other), uid(other));
+            println!("@@ other {other}: {theirs:?}");
+            assert!(theirs.is_err(), "{other} passed");
+        }
+        assert!(ours.is_ok());
     }
 }
