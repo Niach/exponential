@@ -128,6 +128,10 @@ fn the_persons_chord_reaches_no_client_and_says_this_is_no_prompt() {
     assert_ne!(frame.at(LINE_AT.0, LINE_AT.1), RED, "the line is drawn above the window, at the top");
     assert_eq!(frame.at(640, 400), RED, "the line is at the top only");
     assert_eq!(frame.at(20, 20), RED);
+    // A capture (screenshot, screen memory, a share) never shows it
+    // (the reader on 3ad6ec339a4e).
+    assert_eq!(h.capture_shared(0).at(LINE_AT.0, LINE_AT.1), RED, "a capture shows the arm's line");
+    assert_eq!(line(&h).as_deref(), Some(ede_protocol::prompt::arm_chord::NOT_A_PROMPT), "a capture took the line away");
     let mut heard = None;
     while let Ok(e) = shell.next_event() {
         if e.kind == ede_protocol::events::ARM_NOTICE {

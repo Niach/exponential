@@ -349,6 +349,13 @@ impl ResizeSurfaceState {
     }
 }
 
+/// #EDE-352: will this commit finish a resize (the grab let go and this is
+/// the client's last commit for it)? The window's new size is then told
+/// (`window.changed`): the shell's space view follows its window's box.
+pub fn finishing(surface: &WlSurface) -> bool {
+    ResizeSurfaceState::with(surface, |state| matches!(state, ResizeSurfaceState::WaitingForLastCommit { .. }))
+}
+
 /// Should be called on `WlSurface::commit`
 pub fn handle_commit(space: &mut Space<Window>, surface: &WlSurface) -> Option<()> {
     let window = space
