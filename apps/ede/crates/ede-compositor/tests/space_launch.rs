@@ -423,8 +423,10 @@ fn a_browser_in_a_space_gets_the_spaces_profile() {
     agent.launch(vec![chromium.clone(), "https://example.org".into()], Default::default(), None).unwrap();
     let got = args_of(&args);
     let profile = dir.path().join("homes").join(format!("p{}", std::process::id())).join(space.id.as_str()).join("browsers/chromium");
-    assert_eq!(got, [format!("--user-data-dir={}", profile.display()), "--password-store=basic".into(), "--enable-unsafe-swiftshader".into(), "--use-angle=swiftshader".into(), "https://example.org".into()]);
+    assert_eq!(got, [format!("--user-data-dir={}", profile.display()), "--no-first-run".into(), "--no-default-browser-check".into(), "--hide-crash-restore-bubble".into(), "--password-store=basic".into(), "--enable-unsafe-swiftshader".into(), "--use-angle=swiftshader".into(), "https://example.org".into()]);
     assert!(profile.is_dir(), "the profile was not made");
+    // #EDE-368: its preferences, once: no translate bubble, no restored session.
+    assert_eq!(std::fs::read_to_string(profile.join("Default/Preferences")).unwrap(), ede_compositor::spaces::browsers::CHROMIUM_PREFERENCES);
 
     // The person's own profile is not the space's to take (#EDE-186): not
     // by its path, not by a link to it.
