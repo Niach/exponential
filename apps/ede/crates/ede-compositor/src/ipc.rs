@@ -878,6 +878,15 @@ impl Ede {
         if grant.expires_at.is_some_and(|e| now >= e) {
             return Err(fail(ErrorCode::Unauthorized, "the grant expired"));
         }
+        // #459 (reader): Mute only restricts, so it comes before any
+        // recheck: a refused Mute is the one failure not wanted. A space's
+        // connection never says it.
+        if let Request::VoiceListening { listening: false } = request {
+            if matches!(self.ipc.clients.iter().find(|c| c.id == id).and_then(|c| c.scope.clone()), Some(Scope::Space(_))) {
+                return Err(fail(ErrorCode::Forbidden, "not an op of an agent space"));
+            }
+            return self.ipc_voice_listening(id, false).map(|v| Some((v, None)));
+        }
         // #EDE-172 (P5'): the person's yes to the app is computer use, not
         // the shell's power.
         let principal = self.ipc.clients.iter().find(|c| c.id == id).map_or(Principal::Root, |c| c.principal);

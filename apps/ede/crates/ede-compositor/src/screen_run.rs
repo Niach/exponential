@@ -98,6 +98,8 @@ pub struct ScreenRuns {
     /// The login's listening generation, bumped at every closing event:
     /// `voice_listening false`, a hearing app's disconnect, the lock.
     pub listening_generation: u64,
+    /// When a non-app `false` was last logged, and how many since were not.
+    pub closing_log: (Option<std::time::Instant>, u64),
     /// Tests only (the in-process harness is no examined app): processes
     /// whose computer use the verdict takes as held. Not in a release
     /// build (feature `testing`, on for `cargo test` only).
@@ -335,8 +337,12 @@ impl Ede {
         // notices a restart): the same state on the same connection is no
         // event. Only a change, the connection's end and the lock are.
         let mut changed = true;
+        let app_said = app.is_some();
         if let Some(identity) = app {
-            let gone = self.screen_run.hearing_gone.remove(&identity);
+            // Any signed app's say clears every gone one: an upgraded app's
+            // old executable reads "… (deleted)" and never matches again.
+            let gone = !self.screen_run.hearing_gone.is_empty();
+            self.screen_run.hearing_gone.clear();
             let was = self.screen_run.hearing.insert(conn, (identity.clone(), listening)).map(|(_, on)| on);
             changed = was != Some(listening) || gone;
             if changed {
@@ -344,7 +350,8 @@ impl Ede {
             }
         }
         if !listening && changed {
-            self.voice_closing(&format!("Voice listening off ({})", self.screen_run_app(conn)));
+            let why = format!("Voice listening off ({})", self.screen_run_app(conn));
+            self.voice_closing_from(&why, app_said);
         }
         Ok(self.screen_run.listening_generation)
     }
@@ -374,9 +381,25 @@ impl Ede {
     /// registration and every spoken one ends at once, take-back style
     /// (held input released in the same call).
     pub(crate) fn voice_closing(&mut self, why: &str) {
+        self.voice_closing_from(why, true);
+    }
+
+    /// [`Ede::voice_closing`]; `logged` = false for a process that is no
+    /// hearing app: its line at most once a second (a loop cannot flood
+    /// the journal), with how many it stood for. The effect is never bounded.
+    fn voice_closing_from(&mut self, why: &str, logged: bool) {
         self.screen_run.listening_generation += 1;
         let sessions: Vec<SessionId> = self.screen_run.registered.iter().filter(|y| y.spoken || y.permission == Permission::VoiceScreenRead).map(|y| y.session.clone()).collect();
-        tracing::info!(generation = self.screen_run.listening_generation, ended = sessions.len(), "a spoken turn's closing event: {why}");
+        let now = std::time::Instant::now();
+        let (last, quiet) = &mut self.screen_run.closing_log;
+        if logged || last.is_none_or(|at| now.duration_since(at) >= std::time::Duration::from_secs(1)) {
+            tracing::info!(generation = self.screen_run.listening_generation, ended = sessions.len(), unlogged = *quiet, "a spoken turn's closing event: {why}");
+            if !logged {
+                (*last, *quiet) = (Some(now), 0);
+            }
+        } else {
+            *quiet += 1;
+        }
         for session in sessions {
             self.end_screen_run(&session, why);
         }
