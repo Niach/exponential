@@ -301,10 +301,11 @@ describe(`#PERF-6: pending resolves readers in batches`, () => {
     // 4 missing readers per tree (I1A, I1B, I2, I3D), capped at the limit:
     // the first chunk of 100 trees already fills it.
     expect(pairs).toHaveLength(200)
-    expect(selects.mock.calls.length).toBeLessThanOrEqual(3 + 7)
+    // #FEED-384: + 3 for which targets wait for approval (their pairs go last).
+    expect(selects.mock.calls.length).toBeLessThanOrEqual(3 + 7 + 3)
     selects.mockClear()
     expect(await caller(`u1`).pending({ installId: I1D, limit: 1 })).toHaveLength(1)
-    expect(selects.mock.calls.length).toBeLessThanOrEqual(3 + 7)
+    expect(selects.mock.calls.length).toBeLessThanOrEqual(3 + 7 + 3)
   })
 
   it(`#PERF-30: the steady state over hundreds of held trees, superseded epochs included, is one pass`, async () => {
@@ -330,6 +331,34 @@ describe(`#PERF-6: pending resolves readers in batches`, () => {
     const last = id(`e${(449).toString(16).padStart(3, `0`)}`)
     db.rows(`session_keys`).splice(db.rows(`session_keys`).findIndex((row) => row.rootId === last && row.epoch === 2 && row.installId === I2), 1)
     expect((await caller(`u1`).pending({ installId: I1D })).map((pair) => [pair.rootId, pair.epoch, pair.targetInstallId])).toEqual([[last, 2, I2]])
+  })
+
+  it(`#FEED-384: a backlog of waiting installs keeps one pass bounded; the next pass goes on from there`, async () => {
+    // 1500 held trees (3 chunks of 500): every pair is for an install that
+    // waits for approval (asked), but ONE approved reader's, in the LAST chunk.
+    for (const waiting of [I1A, I2, I3D]) {
+      ;(db.rows(`installs`).find((row) => row.id === waiting) as Record<string, unknown>).approvalRequestedAt = new Date()
+    }
+    const total = 1500
+    const rootOf = (n: number) => id(`e${n.toString(16).padStart(4, `0`)}`)
+    for (let n = 0; n < total; n++) {
+      db.rows(`sessions`).push(session(rootOf(n), { teamId: TEAM_A, userId: `u1`, deviceId: `mac-1`, shared: true, sealPublicKey: PUBLIC, sealEpoch: 1 }))
+      db.rows(`session_keys`).push({ id: id(`k${n}d`), rootId: rootOf(n), epoch: 1, installId: I1D, wrapped: WRAP })
+      if (n !== total - 1) db.rows(`session_keys`).push({ id: id(`k${n}b`), rootId: rootOf(n), epoch: 1, installId: I1B, wrapped: WRAP })
+    }
+    const selects = vi.spyOn(db, `select`)
+    const first = await caller(`u1`).pending({ installId: I1D })
+    // own install, held roots, roots; PENDING_CHUNKS_PER_PASS (2) reader
+    // passes (7 each); the targets classified ONCE (3), never per chunk.
+    expect(selects.mock.calls.length).toBeLessThanOrEqual(3 + 2 * 7 + 3)
+    expect(first).toHaveLength(200)
+    expect(first.every((pair) => [I1A, I2, I3D].includes(pair.targetInstallId))).toBe(true)
+    // The next pass starts at the chunk the first one did not reach: the
+    // approved reader's pair comes first.
+    selects.mockClear()
+    const next = await caller(`u1`).pending({ installId: I1D })
+    expect(selects.mock.calls.length).toBeLessThanOrEqual(3 + 2 * 7 + 3)
+    expect([next[0]!.rootId, next[0]!.targetInstallId]).toEqual([rootOf(total - 1), I1B])
   })
 })
 

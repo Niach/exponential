@@ -82,7 +82,7 @@ impl Rig {
 
     /// Decides; the decision must be Ask.
     pub fn ask(&mut self, consumer: &Consumer, request: Request, now: Now) -> Prompt {
-        match self.policy.decide(consumer, &own(), request, now) {
+        match self.policy.decide(consumer, &own(), &clean(), request, now) {
             Decision::Ask { ticket } => ticket,
             other => panic!("expected ask, got {other:?}"),
         }
@@ -129,6 +129,11 @@ impl Rig {
     pub fn last(&self) -> Value {
         self.lines().pop().expect("a log line")
     }
+}
+
+/// What a tree holds when it has read nothing outside.
+pub fn clean() -> BTreeSet<Label> {
+    BTreeSet::new()
 }
 
 /// The spaces the consumer under test owns (the fixture's default).

@@ -980,9 +980,17 @@ fn open_role_dialog(
     }
     .on_ok(move |_, cx| {
         let member_id = member_id.clone();
-        spawn_trpc(cx, "teamMembers.updateRole", move |trpc| {
-            api::teams::team_members_update_role(trpc, &member_id, role)
-        });
+        let Some(trpc) = queries::trpc_client(cx) else { return true };
+        cx.spawn(async move |cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { api::teams::team_members_update_role(&trpc, &member_id, role) })
+                .await;
+            if let Err(err) = result {
+                let _ = cx.update(|cx| crate::action_error::failed_action_err("change", "the role", &err, cx));
+            }
+        })
+        .detach();
         true
     });
     // dialog stays native: a role change confirms in the OS alert (prompts fixture).
