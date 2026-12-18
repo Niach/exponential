@@ -562,6 +562,14 @@ async fn drive_at(
     drive_env(scenario_dir, work, prompt, plan_mode, &[], permission, elicitation).await
 }
 
+/// #EXP-2884: a pressure reader that sees none. The default reads the HOST's
+/// cgroups, and on a loaded runner (mint's expbg.slice near its cap) a failed
+/// silent start then names the memory pressure instead of the silent CLI.
+/// Only the memory-pressure test reads a (fake) cgroup tree of its own.
+fn no_pressure() -> engine::adapters::claude::PressureReader {
+    Arc::new(|_pid| None)
+}
+
 async fn drive_env(
     scenario_dir: &Path,
     work: &Path,
@@ -629,7 +637,7 @@ async fn drive_spec_meta(
     logged: fn(&[Value]) -> bool,
 ) -> Run {
     let log_dir = work.to_path_buf();
-    let adapter = ClaudeAgent::new(spec).expect("the adapter builds");
+    let adapter = ClaudeAgent::new(spec).expect("the adapter builds").with_pressure_reader(no_pressure());
     let updates: Arc<Mutex<Vec<SessionNotification>>> = Arc::new(Mutex::new(Vec::new()));
     let permissions: Arc<Mutex<Vec<RequestPermissionRequest>>> = Arc::new(Mutex::new(Vec::new()));
     let elicitations: Arc<Mutex<Vec<CreateElicitationRequest>>> = Arc::new(Mutex::new(Vec::new()));
@@ -1740,7 +1748,7 @@ async fn a_cli_silent_twice_fails_the_start_with_the_reason() {
             (engine::adapters::claude::START_BACKOFF_ENV, "0"),
         ],
     );
-    let adapter = ClaudeAgent::new(spec).expect("the adapter builds");
+    let adapter = ClaudeAgent::new(spec).expect("the adapter builds").with_pressure_reader(no_pressure());
     let error = Client
         .v1()
         .name("exp746-test-client")
@@ -1876,7 +1884,7 @@ async fn a_prompt_that_meets_a_failing_start_fails_with_its_reason_too() {
             (engine::adapters::claude::START_BACKOFF_ENV, "0"),
         ],
     );
-    let adapter = ClaudeAgent::new(spec).expect("the adapter builds");
+    let adapter = ClaudeAgent::new(spec).expect("the adapter builds").with_pressure_reader(no_pressure());
     let listed = work.0.clone();
     let (first, second) = Client
         .v1()

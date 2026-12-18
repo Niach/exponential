@@ -24,6 +24,7 @@ import {
   deletePlaceholderIfOrphaned,
   normalizeInviteEmail,
 } from "@/lib/placeholder-members"
+import { assertWebForProtectingTeam } from "@/lib/ecode/protected-branch"
 import { isUniqueViolation } from "@/lib/trpc/db-errors"
 
 // FEED-108: the refusals of `addPlaceholder`, exported for the tests and the
@@ -227,6 +228,7 @@ export const teamMembersRouter = router({
       }
 
       await assertCanManageMembers(ctx.session.user.id, target.teamId)
+      if (input.role === `owner` && target.role !== `owner`) await assertWebForProtectingTeam(ctx, target.teamId)
 
       // A team must always keep at least one owner — block demoting the
       // last one (mirrors the guard in `remove`). Guard + write share one

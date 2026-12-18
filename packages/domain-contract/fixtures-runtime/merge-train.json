@@ -6226,6 +6226,27 @@
           "stackedOn": 11
         },
         "expected": "Can't merge #12 now: it is stacked on #11. Merge #11 first, or pass stack: true to land the whole stack."
+      },
+      {
+        "name": "#EXP-2860: in a repository with a protected default branch a session's force waits for the required checks",
+        "input": {
+          "number": 12,
+          "draft": false,
+          "personHold": false,
+          "notGreen": true
+        },
+        "expected": "Can't merge #12 now: its required checks are not all green. It lands by itself once they are; only a person can merge it before that, in the app."
+      },
+      {
+        "name": "#EXP-2860: with no required checks set, nothing proves a session's force green",
+        "input": {
+          "number": 12,
+          "draft": false,
+          "personHold": false,
+          "noRequired": true,
+          "notGreen": true
+        },
+        "expected": "Can't merge #12 now: this repository has no required checks set, so nothing proves it green. An owner sets them in the web app; until then it lands with the queue, or a person merges it in the app."
       }
     ],
     "followUps": [

@@ -24,6 +24,10 @@ export interface RepoTokenPayload {
   s: RepoTokenScope
   /** Unix ms expiry. */
   exp: number
+  /** #EXP-2860: the job a `job` token belongs to (its `device_commands` row
+   *  and op): good for that op only, and only while the row is pending. */
+  c?: string
+  j?: string
 }
 
 function secret(): string {
@@ -42,12 +46,14 @@ export function mintRepoToken(input: {
   userId: string
   scope?: RepoTokenScope
   now?: number
+  /** #EXP-2860: the job (scope `job`). */
+  job?: { commandId: string; op: string }
   /** #EXP-2176: a longer job (an import, a first mirror push). */
   ttlMs?: number
 }): { token: string; expiresAt: Date } {
   const scope = input.scope ?? `member`
   const exp = (input.now ?? Date.now()) + (input.ttlMs ?? (scope === `job` ? JOB_TOKEN_TTL_MS : REPO_TOKEN_TTL_MS))
-  const payload: RepoTokenPayload = { r: input.repositoryId, u: input.userId, s: scope, exp }
+  const payload: RepoTokenPayload = { r: input.repositoryId, u: input.userId, s: scope, exp, ...(input.job ? { c: input.job.commandId, j: input.job.op } : {}) }
   const body = Buffer.from(JSON.stringify(payload)).toString(`base64url`)
   return { token: `expg_${body}.${sign(body, secret())}`, expiresAt: new Date(exp) }
 }

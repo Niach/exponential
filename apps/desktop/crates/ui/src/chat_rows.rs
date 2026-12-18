@@ -442,7 +442,7 @@ mod agent_unread_tests {
     /// old conversation), and an agent without one keeps the viewer's own.
     #[gpui::test]
     fn the_agent_lookups_read_the_group_chat(cx: &mut gpui::TestAppContext) {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_home::tempdir().unwrap();
         std::fs::write(
             dir.path().join("accounts.json"),
             json!({"accounts": [{"id": "acc", "instanceUrl": "https://example.test", "userId": "u1", "email": "me@example.test", "name": "Me"}]}).to_string(),

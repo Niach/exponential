@@ -225,6 +225,10 @@ impl CodingHub {
         if let Some(global) = cx.try_global::<CodingHubGlobal>() {
             return global.0.clone();
         }
+        // #EXP-2882: a test's hub never reads the machine's Codex login nor
+        // downloads Codex.
+        #[cfg(test)]
+        crate::test_home::isolate();
         let data_dir = cx
             .try_global::<AuthContext>()
             .map(|auth| auth.data_dir.clone())
