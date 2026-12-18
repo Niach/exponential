@@ -1759,8 +1759,9 @@ mod tests {
         // scroll, so it stays held (fails closed).
         let mut none = rig(&p, TOO_SMALL_AT, cx);
         // On the full layout (#EDE-322: the reduced footer's room is not
-        // the body's).
-        assert!(none.gate.last.is_some_and(|l| l.viewport < ONE_LINE), "the body has room for a line at 350: {:?}", none.gate.last);
+        // the body's); with #442 a body of no drawn height is not shown at
+        // all (no look), which holds it the same.
+        assert!(none.gate.reduced && none.gate.last.is_none_or(|l| l.viewport < ONE_LINE), "the body has room for a line at 350: {:?}", none.gate.last);
         none.wheel(100_000.0);
         assert!(none.gate.held());
         assert_eq!(none.click("once"), None, "allowed with no body shown");
