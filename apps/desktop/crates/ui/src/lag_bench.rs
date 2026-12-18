@@ -301,7 +301,7 @@ pub(crate) fn open_shell(shapes: Vec<(&'static str, Vec<Value>)>) -> (HeadlessAp
     crate::assistant_fab::dev_open_for_test(true);
     crate::onboarding::skip_for_test(true);
     crate::local_desktops::plain_for_test(true);
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::test_home::tempdir().unwrap();
     std::fs::write(
         dir.path().join("accounts.json"),
         json!({"accounts": [{"id": "acc", "instanceUrl": "http://127.0.0.1:1", "userId": ME, "email": "me@example.test", "name": "Me"}]}).to_string(),
