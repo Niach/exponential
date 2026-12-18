@@ -443,6 +443,10 @@ fn a_stop_lets_go_of_held_input_at_once() {
             (pressed(ede), ede.desk.hold.holders.len())
         });
         assert_eq!((keys, holders), (vec![], 0), "{session}: the key is up and the hold over within the call");
+        // #EDE-327 (piece B): a Stop is a hold on that chat's root alone.
+        let (root, other) = (ede_grants::Root::new(session).unwrap(), ede_grants::Root::new("another-chat").unwrap());
+        let held = h.with(move |ede| (ede.ipc.consent.grants.held(&root, ede_protocol::Permission::ComputerUse), ede.ipc.consent.grants.held(&other, ede_protocol::Permission::ComputerUse)));
+        assert_eq!(held, (stop, false), "{session}: held by a Stop only, that chat only");
         assert!(run.input(InputEvent::Key { key: KEY_A, pressed: true }).is_err(), "{session}: its connection is gone");
         assert!(hello.input(InputEvent::Key { key: KEY_A, pressed: true }).is_err(), "{session}: and the hello one");
         h.with(|ede| ede.keyboard_key((KEY_A + 8).into(), KeyState::Pressed, 0));

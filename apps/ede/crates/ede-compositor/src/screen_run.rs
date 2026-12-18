@@ -313,6 +313,19 @@ impl Ede {
             };
             tracing::info!(session = %s, root = %root, stopped = %session, run = %run, app = %app, "the person took their screen back: {why}");
         }
+        // #EDE-327 (piece B, Danny's Stop decision b): the Stop is a hold
+        // on this chat's root, kept by the grants service for the login, so
+        // it outlives the app's connection and a compositor restart.
+        // Another chat, of this app or another, keeps the screen.
+        if let Ok(held) = ede_grants::Root::new(root.as_str()) {
+            for permission in [Permission::ComputerUse, Permission::ScreenMemoryRead, Permission::VoiceScreenRead] {
+                self.ipc.consent.grants.hold(&held, permission, true);
+                if self.ipc.consent.grants.service {
+                    self.ipc.consent.outbox.push(ede_grants::wire::Request::Hold { scope: ede_grants::holds::Scope::Root(held.clone()), permission: crate::grants::to_grants(permission) });
+                }
+            }
+            self.grants_flush();
+        }
         self.screen_run.taken_back.insert(root);
         self.screen_run.taken_back.insert(session.clone());
         for s in tree {
