@@ -38,6 +38,9 @@ pub(crate) enum Answer {
     TakenBack,
     /// No registration could be made (an older eDE, no connection): why.
     Unavailable(String),
+    /// #EXP-2818: a spoken turn, and the app does not hold "Voice may read
+    /// the screen" for it now: what the desktop said.
+    Voice(Verdict),
     /// Not registered: this turn's access ended (Esc, Stop).
     Closed,
     /// Not registered: the desktop ended the run's registration itself
@@ -226,6 +229,30 @@ pub(crate) fn voice_ended(session: Option<&str>) -> Vec<String> {
     }
 }
 
+/// #EXP-2818: what a run registered under [`Permission::VoiceScreenRead`]
+/// may call on the person's screen: it SEES and nothing else. An allow
+/// list, as the desktop's own (such a run's grants hold capture only): a
+/// tool that is not here needs Computer use, so one added later is closed
+/// to a voice run until it is put here on purpose.
+pub(crate) const VOICE_TOOLS: &[&str] = &["screenshot", "wait"];
+
+/// #EXP-2818: what a spoken turn reads when "Voice may read the screen"
+/// does not hold for it (never [`Verdict::Allowed`]). Nothing was asked:
+/// only the person changes it.
+pub(crate) fn voice_refusal(verdict: Verdict) -> &'static str {
+    match verdict {
+        Verdict::Allowed => "",
+        Verdict::NotAllowed => "The person has not allowed their Assistant to read their screen while they talk to it (that permission is off on this computer). Nothing was done, and nothing was asked: only the person can allow it, in Settings. Tell them.",
+        Verdict::Withdrawn => "The person withdrew the permission to read their screen while they talk to their Assistant. Nothing was done, and nothing was asked: only the person can allow it again, in Settings.",
+        Verdict::Locked => "The person's screen is locked. Nothing was done; tell them.",
+        Verdict::SpaceOnly => SPACE_ONLY,
+        Verdict::TakenBack => TAKEN_BACK,
+    }
+}
+
+/// #EXP-2818: a spoken turn of a session whose tree this host cannot name.
+pub(crate) const VOICE_NO_ROOT: &str = "this computer cannot say which conversation this spoken turn belongs to";
+
 /// A fresh, unguessable id for one turn on the person's screen.
 pub(crate) fn run_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()
@@ -242,6 +269,7 @@ pub(crate) fn refusal(answer: &Answer) -> String {
         Answer::SpaceOnly => SPACE_ONLY.to_string(),
         Answer::TakenBack | Answer::Closed => TAKEN_BACK.to_string(),
         Answer::Unavailable(why) => format!("The person's screen could not be used: {why}. Nothing was done."),
+        Answer::Voice(verdict) => voice_refusal(*verdict).to_string(),
         Answer::Withdrawn => WITHDRAWN.to_string(),
     }
 }
@@ -418,7 +446,7 @@ pub(crate) mod tests {
 
     #[test]
     fn every_refusal_says_nothing_was_done() {
-        for answer in [Answer::NotAllowed, Answer::Revoked, Answer::Locked, Answer::SpaceOnly, Answer::TakenBack, Answer::Unavailable("update eDE".into()), Answer::Closed, Answer::Withdrawn] {
+        for answer in [Answer::NotAllowed, Answer::Revoked, Answer::Locked, Answer::SpaceOnly, Answer::TakenBack, Answer::Unavailable("update eDE".into()), Answer::Closed, Answer::Withdrawn, Answer::Voice(Verdict::NotAllowed), Answer::Voice(Verdict::Withdrawn), Answer::Voice(Verdict::Locked), Answer::Voice(Verdict::SpaceOnly), Answer::Voice(Verdict::TakenBack)] {
             assert!(refusal(&answer).contains("Nothing was done"), "{answer:?}");
         }
         let (a, b) = (run_id(), run_id());

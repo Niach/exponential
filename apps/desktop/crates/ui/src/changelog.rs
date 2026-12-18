@@ -50,15 +50,15 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-18-screen-memory-read-permission",
+    id: "2026-12-18-voice-screen-read-permission",
     date: "2026-12-18",
-    title: "Exponential Desktop: Screen memory is read with a permission you give once",
-    summary: "Exponential Desktop: your Assistant reads Screen memory only if you allowed it once for the app, and nothing is kept while reading isn't allowed.",
-    body: r##"- **Asked once**: on Exponential Desktop, reading Screen memory is a permission you give the app once and can take back in Settings: "Sessions may read what was on your screen in the last 10 minutes, without asking each time". No reply asks again.
-- **Only your Assistant**: only your private conversation with your Assistant gets Screen memory, and a call with it on this computer's microphone.
-- **Nothing kept that nobody may read**: while reading isn't allowed, or the Work screen is set to Agent space only, Screen memory keeps nothing and forgets what it had. The tray item says why.
-- **Lock and Stop**: while the screen is locked or you stopped it in the tray, nothing new is kept and nothing is read.
-- **macOS, Windows, X11**: unchanged, the Screen memory switch decides."##,
+    title: "Exponential Desktop: talking to your Assistant has its own screen permission",
+    summary: "Exponential Desktop: a reply to something you said can look at your screen only if you allowed \"Voice may read the screen\" once; it never clicks or types with it.",
+    body: r##"- **Asked once**: "While you talk to your Assistant it may read your screen; anything the microphone hears can start that". You give it once and can take it back in Settings. No prompt appears while you talk.
+- **Look, not touch**: with it on, a reply to something you said (push to talk, the wake word, a call on this computer) can look at your screen. To click or type, your Assistant needs Computer use, as for a message you typed.
+- **Off means off**: with it off, nothing you say reaches your screen, whatever Computer use says.
+- **Typed messages**: unchanged, Computer use decides.
+- **macOS, Windows, X11**: unchanged."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

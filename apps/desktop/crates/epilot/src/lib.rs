@@ -569,7 +569,7 @@ pub fn set_run_root(session_id: &str, root_id: &str) {
 pub use screen_run::Opener;
 
 /// #EXP-2818: `session_id` lost the app's screen memory (`epilot-screen`'s
-/// revoke): it reads no more, and its voice conversation is over.
+/// revoke): it reads no more, and its utterance marks are forgotten.
 pub fn end_screen_memory_reader(session_id: &str) {
     if let Some(Ok(live)) = LIVE.get() {
         live.host.set_remembers(session_id, None);
@@ -579,7 +579,10 @@ pub fn end_screen_memory_reader(session_id: &str) {
 /// #EXP-2818: this device's microphone sent an utterance to `session_id`
 /// (push to talk, the wake word) and the server stored it as the
 /// `messages` row `message_id`: only the turn THAT row opens is a spoken
-/// one.
+/// one. On Exponential Desktop a spoken turn of the screen-memory reader
+/// uses the person's screen under "Voice may read the screen"
+/// (`voiceScreenRead`: it sees, a tool that acts needs Computer use), and
+/// with that permission off it reaches nothing there.
 pub fn voice_said(session_id: &str, message_id: &str) {
     screen_run::voice_said(session_id, message_id);
 }

@@ -1,11 +1,11 @@
 //! #EXP-2818: what the screen (`epilot`, computer use's host) hears of this
-//! device's microphone: an utterance the server stored for a session is
-//! that session's voice conversation (and only the turn that very message
-//! opens is a spoken one), and the end of listening ends every one of them. On
-//! Exponential Desktop the screen-memory reader's spoken turns then ask the
-//! person once for the conversation instead of every turn.
+//! device's microphone: the `messages` row an utterance was stored as marks
+//! the one turn that row opens as a SPOKEN one, and the end of listening
+//! forgets every mark. A spoken turn of the member's private conversation
+//! with their Assistant uses the person's screen under "Voice may read the
+//! screen" (it sees, it does not act) instead of Computer use.
 //!
-//! The conversations are the process's (one microphone); a test hears what
+//! The marks are the process's (one microphone); a test hears what
 //! was told on its own thread instead ([`told`]).
 
 #[cfg(test)]
@@ -31,7 +31,7 @@ pub(crate) fn said(session_id: &str, message_id: &str) {
 
 /// Listening ended or changed here (voice off or moved, another agent or
 /// language, sign-out, Mute, the speech worker gone, a call takes the
-/// microphone): every voice conversation is over.
+/// microphone): every spoken mark is forgotten.
 pub(crate) fn over() {
     #[cfg(test)]
     TOLD.with(|told| told.borrow_mut().push("over".to_string()));
@@ -49,8 +49,8 @@ pub(crate) fn call_began(session_id: &str) {
     epilot::voice_call_began(session_id);
 }
 
-/// That call is over: its session reads no more and its yes for the
-/// person's screen ends at once.
+/// That call is over: its session reads no more and its turns are spoken
+/// ones no more.
 pub(crate) fn call_ended(session_id: &str) {
     #[cfg(test)]
     TOLD.with(|told| told.borrow_mut().push(format!("call over {session_id}")));

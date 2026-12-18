@@ -137,7 +137,7 @@ The tray item, Settings and the wizard show one state line, from the fixture's
 | --- | --- | --- | --- |
 | off | any | nothing | Off |
 | on | allowed | the last 10 minutes | Keeping the last 10 minutes |
-| on | never allowed, or withdrawn | nothing; what was kept is forgotten at once | Nothing is kept: reading isn't allowed |
+| on | never allowed, or withdrawn | nothing; what was kept is forgotten at once, or within 10 minutes if Exponential Desktop can't be reached | Nothing is kept: reading isn't allowed |
 | on | stopped in the tray | nothing new; what was kept stays, unreadable, and ages out | Nothing new is kept: stopped in the tray |
 | on | Agent space only | nothing; what was kept is forgotten | Nothing is kept: Work screen is set to Agent space only |
 | on | screen locked | nothing new; nothing is deleted | Nothing new is kept while the screen is locked |
@@ -151,63 +151,42 @@ A hold counts as a pause: after it, only frames delivered one interval later
 are taken, so nothing the OS delivered under it is kept. A frame the encode
 worker still held when the store was forgotten is dropped too.
 
-## One yes for a voice conversation (#EXP-2818)
+## Voice may read the screen (#EXP-2818)
 
-Superseded by the permission above: this form was the yes that included the
-last 10 minutes. No question names them any more, so the desktop no longer
-raises it; it goes when `voiceScreenRead` takes its place.
-
-A next turn continues a turn's yes only if the keyboard or pointer was used in
-the last 60 s, so someone who only speaks would be asked every turn. For that
-case, and only for the conversation that holds screen memory, a spoken turn
-asks ONE yes for the voice conversation. The prompt says so in the desktop's
-words (30 minutes at most, the last 10 minutes included) and its button reads
-"Allow for this conversation".
+Decided 2026-12-18; this replaces the one yes for a voice conversation and
+its 30 minutes. What a SPOKEN turn does on the person's live screen falls
+under a permission of the app of its own, `voiceScreenRead` ("While you talk
+to your Assistant it may read your screen; anything the microphone hears can
+start that"), asked once and withdrawn in Settings. Nothing is asked in a
+turn. It lets a spoken turn SEE the screen, never control it.
 
 | Question | Answer |
 | --- | --- |
-| Which turns ask this way | A turn of the screen-memory reader opened by the very message this device's microphone sent (push to talk, the wake word): the app remembers the stored message of each utterance, and only that message's turn is a spoken one. A message typed, steered or sent with your key right after an utterance is another message and asks as one turn; an utterance nothing was sent for leaves no mark. The Assistant's conversation is an agent's, so its run is never "from your account": who queued the run does not count here, the reader and the person's own spoken message do. |
-| How long it holds | Until 30 minutes after the yes, by the compositor's clock, not from its last use; then it ends, also in the middle of a turn, and the next turn is asked. |
-| What ends it at once | Mute, the lock, Computer use off, Esc during a hold, the conversation's end, the run's end, the app quitting. (The tray's Stop would too, but the conversation has no row in the computer-use tray, so the prompt does not name it.) |
-| What does NOT end it | The end of an utterance (the push-to-talk key let go, a wake turn heard) and a pause in speaking, however long: only the 30 minutes end it then. |
-| When the conversation ends | Listening ends or changes on this device (voice switched off or moved to another device, another agent or language, sign-out, Mute, the speech worker gone), a call takes the microphone, or the session's run ends. The next utterance begins another conversation, with a new id, which is asked. |
-| What is still asked every turn | A typed message, a turn a child, an event, a steer or an answered card opened, every coding run and every other session. |
-| Who enforces it | The compositor: it binds the yes to the conversation id, the session and the asking connection and keeps the 30 minutes. The app only names the conversation (`epilot::voice_said`) and says when it ended (`epilot::voice_over`). |
+| Which turn is a spoken one | A turn of the screen-memory reader (or of its call's session while this desk's microphone holds the call) that the person's own message alone opened, and whose `messages` row is the very row an utterance of this device's microphone was stored as. |
+| Which is not | A typed message, an answered card, a message sent with the person's key (another row), a prompt without a row (a steer, a run's seed), a turn with a teammate's message or a wake in it, an utterance nothing was stored for, and one whose marks were forgotten since (Mute, voice off or moved, sign-out, a call taking the microphone, the call's or the run's end). Such a turn is a typed one. |
+| What a typed turn needs | Computer use. `voiceScreenRead` alone never lets it in. |
+| What a spoken turn needs | `voiceScreenRead` for everything it does on the person's screen, asked of the desktop at every call for the conversation's tree. Off, withdrawn, locked, Agent space only, stopped in the tray or no answer: nothing is done, also in the middle of a turn, whatever Computer use says. |
+| What it may then do | Its run registers under `voiceScreenRead` and only sees: `screenshot` and `wait`, an allow list (`screen_run::VOICE_TOOLS`); the desktop grants such a run capture and nothing else. |
+| When it has to act | A tool that is not on the list takes a registration under Computer use in its place (the seeing one ends first: the desktop fixes a registration's permission) and needs that permission as any turn does. |
+| The stored ten minutes | `screenMemoryRead` in every turn, spoken or not (above). |
 
 Its limits:
 
-- **No banner between turns.** Between two turns the yes is parked: nothing
-  captures or drives, and no stored frame is read. The computer-use banner
-  shows, as for every yes, while a turn holds the keyboard and pointer; no
-  indicator says "a voice conversation's yes is parked".
-- **The app says what a spoken turn is.** The compositor cannot hear the
-  microphone. A program that holds the app's root grant on Exponential Desktop
-  can name a conversation as the app does; it still needs the person's
-  Ctrl+Alt+Delete yes on the sealed prompt, which says "voice conversation"
-  and "30 minutes", and it gets nothing the app could not ask for itself.
-- **If the app never says the conversation ended,** the desktop's 30
-  minutes are the only bound. The app reports Mute, voice off, a call,
-  sign-out and the run's end; a bug there leaves the yes until its time.
-- **A typed message in between ends the conversation's yes.** It is asked
-  as one turn, and the next spoken turn is asked again for the conversation.
 - **Whoever can play sound can speak.** A program that plays audio near the
-  microphone can say the wake word and a request. Inside a conversation you
-  allowed, that counts as you speaking: no new prompt appears.
+  microphone can say the wake word and a request; with the switch on that
+  turn sees the screen. The switch's words say so.
+- **The app says what a spoken turn is.** The desktop cannot hear the
+  microphone. A program that holds the app's root grant can register a run
+  under `voiceScreenRead` as the app does; it gets capture only, and only
+  while the person's switch is on.
 - **The first message of a run.** The message that starts the Assistant's
-  run reaches it without its row, so that one turn asks as one turn.
-- **Sleep.** Every time here is counted on the clock that goes on while the
-  computer sleeps: closing the lid for longer than what is left ends the
-  yes, locked or not.
+  run reaches it without its row, so that turn is a typed one.
 - **A dialled wake turn** (the wake word heard here, the turn run by another
-  desktop) is asked as one turn.
+  desktop) is a typed one there.
 - **A call** runs in its own session. When that session belongs to the
-  private voice conversation, it is handed the tool too and the call is its
-  voice conversation: one yes for the call, 30 minutes at most. At the
-  hang-up the stored frames close at once and the call's yes ends at the
-  desktop; a new call (also one started again right away) is another
-  conversation and is asked. One exception, #EXP-2804's rule: a turn of the
-  call that holds a ONE-TURN yes for the live screen when the person hangs up
-  (a turn that was not spoken) keeps the live screen until that turn ends. Only a call whose microphone is this device's own: a call streamed
+  private voice conversation, it is handed the tool too, and its turns are
+  spoken ones while this desk's microphone holds the call, checked for the
+  conversation's tree: a Stop of the conversation stops its call. Only a call whose microphone is this device's own: a call streamed
   in from a phone, the web or another desktop, one dialled out, a wake turn's
   call and a call that is over are refused and nothing is asked, on every
   desktop (nobody sits at that screen). It needs a server that says
