@@ -169,12 +169,21 @@ pub enum Refusal {
     NotDaemonService,
     ReleaseListMissing,
     NeedsUpdate,
+    /// `kernel.yama.ptrace_scope` is 0: any program of the person's may
+    /// attach to it after the check.
+    PtraceOpen,
+    /// Another program's code runs inside it (a tracer, code written over,
+    /// a preload).
+    Injected,
+    /// The CLI's daemon started with an `EXP_*` variable (or moved
+    /// directories) beyond the server and account it is granted with.
+    NotDefaults,
 }
 
 const PERMISSIONS_FIXTURE: &str = include_str!("../../../../../packages/ede/fixtures/screen-permissions.json");
 
 impl Refusal {
-    pub const ALL: [Refusal; 4] = [Refusal::NotSigned, Refusal::NotDaemonService, Refusal::ReleaseListMissing, Refusal::NeedsUpdate];
+    pub const ALL: [Refusal; 7] = [Refusal::NotSigned, Refusal::NotDaemonService, Refusal::ReleaseListMissing, Refusal::NeedsUpdate, Refusal::PtraceOpen, Refusal::Injected, Refusal::NotDefaults];
 
     pub fn code(self) -> &'static str {
         match self {
@@ -182,6 +191,9 @@ impl Refusal {
             Refusal::NotDaemonService => "not_daemon_service",
             Refusal::ReleaseListMissing => "release_list_missing",
             Refusal::NeedsUpdate => "needs_update",
+            Refusal::PtraceOpen => "ptrace_open",
+            Refusal::Injected => "injected",
+            Refusal::NotDefaults => "not_defaults",
         }
     }
 

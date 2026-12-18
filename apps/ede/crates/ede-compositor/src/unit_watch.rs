@@ -73,7 +73,7 @@ pub enum Reason {
 /// from is trusted without a question. Off, the judge refuses every start
 /// of the CLI's daemon (asked once per process, [`Reason::EachStart`]);
 /// everything else stays as it is.
-pub const LASTING: bool = false;
+pub const LASTING: bool = true;
 
 const FIXTURE: &str = include_str!("../../../../../packages/ede/fixtures/screen-consent.json");
 

@@ -93,10 +93,8 @@ pub struct Ipc {
     pub paths: Vec<PathBuf>,
     /// The portal's global shortcuts (#EDE-15).
     pub shortcuts: crate::shortcuts::Shortcuts,
-    /// #EDE-327 (piece B): a real seat's compositor talks to the grants
-    /// service (a nested or headless one has none).
-    pub grants_on: bool,
-    /// Its worker, made on first use.
+    /// #EDE-327 (piece B): the grants worker, made on first use (a real
+    /// seat's compositor only: `consent.grants.service`).
     grants_client: Option<crate::grants::Client>,
     grants_loader: crate::grants::Loader,
 }
@@ -1783,8 +1781,13 @@ impl Ede {
                 self.ipc.consent.checking.insert(process, vec![(id, call_id)]);
                 self.ipc.consent.checks_started += 1;
                 let tx = self.consent_events();
+                // #EDE-327 (piece B): with developer builds on, an unsigned
+                // program would be asked (M7); one with another program's
+                // code inside is refused as `injected` and gets its row.
+                let dev = policy.control.developer_builds || self.ipc.consent.developer_builds_stand_in == Some(true);
                 let spawned = std::thread::Builder::new().name("ede-consent-examine".into()).spawn(move || {
                     let (examined, why, reason, refusal) = crate::consent::examine_why(&input);
+                    let refusal = refusal.or((dev && matches!(examined, crate::consent::Examined::Injected(_))).then_some(crate::signed::Refusal::Injected));
                     let _ = tx.send(ConsentEvent::Checked { pid: process.0, start: process.1, hash, examined, why, reason, refusal });
                 });
                 if let Err(e) = spawned {
@@ -1918,6 +1921,7 @@ impl Ede {
                     crate::consent::Examined::SignedDaemon(version) if self.ipc.consent.cli_trusted() => tracing::info!(pid, %version, "the CLI's signed daemon: computer use without asking"),
                     crate::consent::Examined::SignedDaemon(version) => tracing::info!(pid, %version, "the CLI's signed daemon, withdrawn by the person: refused, not asked"),
                     crate::consent::Examined::Injected(injected) => tracing::warn!(pid, "an Exponential binary with code of another program's: {injected}"),
+                    crate::consent::Examined::Unproven(unproven) => tracing::info!(pid, "a genuine Exponential release not proven here (refused, never asked): {unproven}"),
                     crate::consent::Examined::Clean { unit } => tracing::info!(pid, ?unit, "not a signed Exponential binary (refused unless root's policy allows developer builds): {}", why.join("; ")),
                 }
                 if let Some(reason) = reason {
@@ -2012,7 +2016,7 @@ impl Ede {
     /// (never waits on them).
     pub fn grants_flush(&mut self) {
         let requests = std::mem::take(&mut self.ipc.consent.outbox);
-        if requests.is_empty() || !self.ipc.grants_on {
+        if requests.is_empty() || !self.ipc.consent.grants.service {
             return;
         }
         if self.ipc.grants_client.is_none() {
@@ -2042,7 +2046,7 @@ impl Ede {
     /// `entries` (and this login's holds) once the compositor holds DRM
     /// master and logind calls the login active, until one answer came.
     pub fn grants_activated(&mut self, master: bool, active: bool) {
-        if !self.ipc.grants_on || !self.ipc.grants_loader.activated(master, active, self.ipc.consent.grants.loaded) {
+        if !self.ipc.consent.grants.service || !self.ipc.grants_loader.activated(master, active, self.ipc.consent.grants.loaded) {
             return;
         }
         self.ipc.consent.outbox.push(ede_grants::wire::Request::Entries {});

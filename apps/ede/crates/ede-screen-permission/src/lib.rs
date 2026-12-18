@@ -51,7 +51,7 @@ pub fn verb(args: &[OsString]) -> Result<Verb, String> {
 
 /// #EDE-327 (the architect, for every app and all three permissions):
 /// which app's permission: the CLI's computer use without more arguments,
-/// else `<app> <permission>` (`exponential-app`, `exponential-cli` or
+/// else `<app> <permission>` (`exponential-cli` or
 /// `sha256:<hex>`; `computerUse`, `screenMemoryRead`, `voiceScreenRead`).
 pub fn subject(args: &[OsString]) -> Result<(ede_grants::App, ede_grants::Permission), String> {
     use ede_grants::{App, Permission};
@@ -275,9 +275,9 @@ mod tests {
     fn one_argument_and_nothing_else() {
         assert_eq!(verb(&os(&["withdraw"])), Ok(Verb::Withdraw));
         assert_eq!(verb(&os(&["restore"])), Ok(Verb::Restore));
-        assert_eq!(verb(&os(&["restore", "exponential-app", "screenMemoryRead"])), Ok(Verb::Restore));
-        assert_eq!(subject(&os(&["withdraw", "exponential-app", "voiceScreenRead"])).unwrap().1, ede_grants::Permission::VoiceScreenRead);
-        for bad in [&[][..], &["withdraw", "1001"], &["restore", "/tmp/x"], &["--dir", "/tmp", "withdraw"], &["Withdraw"], &["restore", "evil", "computerUse"], &["restore", "exponential-app", "everything"], &["restore", "exponential-app", "computerUse", "x"]] {
+        assert_eq!(verb(&os(&["restore", "exponential-cli", "screenMemoryRead"])), Ok(Verb::Restore));
+        assert_eq!(subject(&os(&["withdraw", "exponential-cli", "voiceScreenRead"])).unwrap().1, ede_grants::Permission::VoiceScreenRead);
+        for bad in [&[][..], &["withdraw", "1001"], &["restore", "/tmp/x"], &["--dir", "/tmp", "withdraw"], &["Withdraw"], &["restore", "evil", "computerUse"], &["restore", "exponential-cli", "everything"], &["restore", "exponential-cli", "computerUse", "x"], &["restore", "exponential-app", "computerUse"]] {
             assert!(verb(&os(bad)).is_err(), "{bad:?}");
         }
     }
@@ -336,7 +336,7 @@ mod tests {
         grants(dir.path(), me(), 1000, Verb::Restore, &cli, Permission::ComputerUse).unwrap();
         assert_eq!(grants_store::read(dir.path(), me(), 1000).unwrap().state(&cli, Permission::ComputerUse), None, "asked once again, never granted");
         // Every app and permission: a stored Don't allow is forgotten too.
-        let app = App::new(App::APP).unwrap();
+        let app = App::new(&format!("sha256:{}", "ab".repeat(32))).unwrap();
         grants_store::update(dir.path(), me(), 1000, |d| d.set(grants_store::Entry { app: app.clone(), permission: Permission::ScreenMemoryRead, state: State::Denied, key: None, floor: None, at: 1 })).unwrap();
         grants(dir.path(), me(), 1000, Verb::Restore, &app, Permission::ScreenMemoryRead).unwrap();
         assert!(grants_store::read(dir.path(), me(), 1000).unwrap().entries.is_empty());

@@ -83,13 +83,12 @@ pub struct App(String);
 
 impl App {
     pub const CLI: &'static str = "exponential-cli";
-    pub const APP: &'static str = "exponential-app";
 
-    /// `exponential-cli`, `exponential-app`, or `sha256:` and 64 lowercase
+    /// `exponential-cli` or `sha256:` and 64 lowercase
     /// hex digits; nothing else.
     pub fn new(id: &str) -> Result<App, String> {
         let unsigned = id.strip_prefix("sha256:").is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
-        if id == App::CLI || id == App::APP || unsigned {
+        if id == App::CLI || unsigned {
             Ok(App(id.to_string()))
         } else {
             Err("not an app id".into())
@@ -102,7 +101,7 @@ impl App {
 
     /// Signed by Exponential (its key and floor are kept with a grant).
     pub fn signed(&self) -> bool {
-        self.0 == App::CLI || self.0 == App::APP
+        self.0 == App::CLI
     }
 }
 
@@ -154,9 +153,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn app_ids_are_the_three_kinds_and_nothing_else() {
+    fn app_ids_are_the_two_kinds_and_nothing_else() {
         assert!(App::new("exponential-cli").unwrap().signed());
-        assert!(App::new("exponential-app").unwrap().signed());
+        // M6: the desktop app is let in by its examination and holds no
+        // grant on eDE: the store never names it.
+        assert!(App::new("exponential-app").is_err());
         let hex = "ab".repeat(32);
         assert!(!App::new(&format!("sha256:{hex}")).unwrap().signed());
         for bad in ["", "exponential", "Exponential-cli", "sha256:", &format!("sha256:{}", "AB".repeat(32)), &format!("sha256:{hex}0"), "../etc", "exponential-cli\n"] {

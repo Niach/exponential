@@ -382,7 +382,7 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
     // #EDE-327 (piece B): a real seat's compositor keeps the person's
     // answers with the grants service; the first call waits for DRM master
     // and an active login, off the loop.
-    state.ipc.grants_on = std::path::Path::new(ede_grants::SOCKET).exists();
+    state.ipc.consent.grants.service = std::path::Path::new(ede_grants::SOCKET).exists();
     state.grants_activated(!udev.borrow().devices.is_empty(), active);
     {
         let mut u = udev.borrow_mut();

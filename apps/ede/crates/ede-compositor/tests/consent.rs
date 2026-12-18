@@ -192,6 +192,12 @@ fn run_with(h: &Harness, asks: &mpsc::Receiver<StandIn>, exe: &Path, ops: &str, 
     Run { lines, asked, pid }
 }
 
+/// #EDE-327 (piece B): the class the run's process was refused with.
+fn refused_as(h: &Harness, run: &Run) -> Option<ede_compositor::signed::Refusal> {
+    let pid = run.pid;
+    h.with(move |ede| ede.ipc.consent.refusal_of(pid))
+}
+
 fn said<'a>(run: &'a Run, what: &str) -> &'a str {
     run.lines.iter().find_map(|l| l.strip_prefix(&format!("{what} "))).unwrap_or_else(|| panic!("no {what} in {:?}", run.lines))
 }
@@ -1073,9 +1079,11 @@ fn an_unsigned_or_tampered_app_is_still_asked() {
 }
 
 /// The genuine, signed app started with a preloaded library, or traced,
-/// is asked.
+/// is refused as `injected`, never asked (#EDE-327 piece B: nothing asks
+/// again per process).
 #[test]
-fn a_preloaded_or_traced_signed_app_is_still_asked() {
+fn a_preloaded_or_traced_signed_app_is_refused_as_injected() {
+    use ede_compositor::signed::Refusal;
     let h = harness();
     let dir = tempfile::tempdir().unwrap();
     let asks = gated(&h, dir.path().join("no-policy.toml"));
@@ -1085,8 +1093,9 @@ fn a_preloaded_or_traced_signed_app_is_still_asked() {
     let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
     let libc = maps.split_whitespace().find(|w| w.starts_with('/') && w.contains("/libc.so")).expect("this test maps a libc").to_string();
     let preloaded = signed_app(&dir.path().join("preloaded"), &signer, b"preloaded", true);
-    let run_preloaded = run(&h, &asks, &preloaded, "", &[("LD_PRELOAD", libc)], Some((false, Duration::ZERO)));
+    let run_preloaded = run(&h, &asks, &preloaded, "", &[("LD_PRELOAD", libc)], None);
     assert_eq!(said(&run_preloaded, "hello"), "Unauthorized");
+    assert_eq!(refused_as(&h, &run_preloaded), Some(Refusal::Injected));
     // Traced from its start (PTRACE_SEIZE leaves it running).
     let traced = signed_app(&dir.path().join("traced"), &signer, b"traced", true);
     let seized = std::sync::atomic::AtomicBool::new(false);
@@ -1099,21 +1108,23 @@ fn a_preloaded_or_traced_signed_app_is_still_asked() {
         eprintln!("skipped the traced half: this runner refuses ptrace");
         return;
     }
-    let run_traced = run_with(&h, &asks, &traced, "", &[], Some((false, Duration::ZERO)), |pid| {
+    let run_traced = run_with(&h, &asks, &traced, "", &[], None, |pid| {
         // Safety: ptrace on the child just started.
         let ok = unsafe { libc::ptrace(libc::PTRACE_SEIZE, pid as libc::pid_t, 0usize, 0usize) } == 0;
         seized.store(ok, std::sync::atomic::Ordering::SeqCst);
     });
     assert!(seized.load(std::sync::atomic::Ordering::SeqCst), "the role was traced");
     assert_eq!(said(&run_traced, "hello"), "Unauthorized");
+    assert_eq!(refused_as(&h, &run_traced), Some(Refusal::Injected));
 }
 
-/// #EDE-327 (review T1, T2): the signed app with code that is no file's,
-/// or with a page of its code written over, is asked; with
-/// `ptrace_scope` 0 (anyone of the person's may attach after the check)
-/// the signed app is asked too.
+/// #EDE-327 (review T1, T2; piece B): the signed app with code that is no
+/// file's, or with a page of its code written over, is refused as
+/// `injected`; with `ptrace_scope` 0 (anyone of the person's may attach
+/// after the check) as `ptrace_open`. Never asked.
 #[test]
-fn a_signed_app_with_written_code_or_without_yama_is_asked() {
+fn a_signed_app_with_written_code_or_without_yama_is_refused() {
+    use ede_compositor::signed::Refusal;
     let h = harness();
     let dir = tempfile::tempdir().unwrap();
     let asks = gated(&h, dir.path().join("no-policy.toml"));
@@ -1122,16 +1133,18 @@ fn a_signed_app_with_written_code_or_without_yama_is_asked() {
     let plain = signed_app(&dir.path().join("plain"), &signer, b"plain", true);
     assert!(said(&run(&h, &asks, &plain, "", &[], None), "hello").starts_with("ok"), "the signed app passes here");
     let anon = signed_app(&dir.path().join("anon"), &signer, b"anon", true);
-    let run_anon = run(&h, &asks, &anon, "anonexec", &[], Some((false, Duration::ZERO)));
+    let run_anon = run(&h, &asks, &anon, "anonexec", &[], None);
     assert_eq!(said(&run_anon, "hello"), "Unauthorized");
-    assert!(run_anon.asked.unwrap().asking.body.contains("anonymous memory"));
+    assert_eq!(refused_as(&h, &run_anon), Some(Refusal::Injected));
     let patched = signed_app(&dir.path().join("patched"), &signer, b"patched", true);
-    let run_patched = run(&h, &asks, &patched, "patchtext", &[], Some((false, Duration::ZERO)));
+    let run_patched = run(&h, &asks, &patched, "patchtext", &[], None);
     assert_eq!(said(&run_patched, "hello"), "Unauthorized");
-    assert!(run_patched.asked.unwrap().asking.body.contains("wrote over the code"));
+    assert_eq!(refused_as(&h, &run_patched), Some(Refusal::Injected));
     yama(&h, 0);
     let unguarded = signed_app(&dir.path().join("unguarded"), &signer, b"unguarded", true);
-    assert_eq!(said(&run(&h, &asks, &unguarded, "", &[], Some((false, Duration::ZERO))), "hello"), "Unauthorized");
+    let run_unguarded = run(&h, &asks, &unguarded, "", &[], None);
+    assert_eq!(said(&run_unguarded, "hello"), "Unauthorized");
+    assert_eq!(refused_as(&h, &run_unguarded), Some(Refusal::PtraceOpen));
 }
 
 // #EDE-327: the CLI's daemon, a dev build's Allow, the person's withdraw.
@@ -1233,11 +1246,10 @@ fn the_clis_signed_daemon_uses_the_screen_without_asking_across_restarts_and_upd
 }
 
 /// The lasting permission off ([`ede_compositor::unit_watch::LASTING`]):
-/// each start of the genuine daemon is asked once, says so, and an Allow is
-/// that process's alone.
+/// no start of the genuine daemon is proven, so each is refused as
+/// `not_daemon_service` (piece B: never asked again).
 #[test]
-fn without_the_lasting_permission_every_start_is_asked() {
-    use ede_compositor::unit_watch::Reason;
+fn without_the_lasting_permission_every_start_is_refused() {
     let h = harness();
     let dir = tempfile::tempdir().unwrap();
     let asks = gated(&h, dir.path().join("no-policy.toml"));
@@ -1249,19 +1261,18 @@ fn without_the_lasting_permission_every_start_is_asked() {
     manager.serve(&cli);
     release(&releases, &signer, "0.14.300", &cli, None, None);
     for start in ["the first start", "a restart"] {
-        let run = run(&h, &asks, &cli, "", &[], Some((true, Duration::ZERO)));
-        assert!(said(&run, "hello").starts_with("ok"), "{start}: allowed");
-        let pid = run.pid;
-        let asking = run.asked.unwrap_or_else(|| panic!("{start}: asked")).asking;
-        assert!(matches!(asking.key, Key::Process(p, _) if p == pid), "{start}: {:?}", asking.key);
-        assert!(asking.body.ends_with(&format!(" {}", Reason::EachStart.sentence())), "{start}: {}", asking.body);
+        let run = run(&h, &asks, &cli, "", &[], None);
+        assert_eq!(said(&run, "hello"), "Unauthorized", "{start}");
+        assert_eq!(refused_as(&h, &run), Some(ede_compositor::signed::Refusal::NotDaemonService), "{start}");
     }
 }
 
-/// What is not the CLI's genuine, uninjected daemon run by its unit is asked:
-/// a foreign or patched binary at its path, the genuine one preloaded,
-/// traced or started by hand, a release below the floor, of another
-/// repository, of another tag, of another asset, signed with another key.
+/// What is not the CLI's genuine, uninjected daemon run by its unit is,
+/// with developer builds on, asked as one (M7): a foreign or patched binary
+/// at its path, the genuine one started by hand, a release below the
+/// floor, of another repository, of another tag, of another asset, signed
+/// with another key. The genuine one preloaded or traced is refused as
+/// `injected` (piece B: never asked).
 #[test]
 fn what_is_not_the_clis_genuine_daemon_is_asked() {
     let h = harness();
@@ -1295,9 +1306,10 @@ fn what_is_not_the_clis_genuine_daemon_is_asked() {
     genuine(302);
     let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
     let libc = maps.split_whitespace().find(|w| w.starts_with('/') && w.contains("/libc.so")).expect("this test maps a libc").to_string();
-    let preloaded = asked("the genuine one preloaded", &[("LD_PRELOAD", libc)]);
-    assert!(preloaded.body.contains("Another program's code may run inside it: it was started with LD_PRELOAD"), "{}", preloaded.body);
-    assert!(matches!(preloaded.key, Key::Process(..)), "an Allow would be that process's alone");
+    // #EDE-327 (piece B): refused as `injected`, never asked.
+    let preloaded = run(&h, &asks, &cli, "", &[("LD_PRELOAD", libc)], None);
+    assert_eq!(said(&preloaded, "hello"), "Unauthorized");
+    assert_eq!(refused_as(&h, &preloaded), Some(ede_compositor::signed::Refusal::Injected));
     // The genuine one started by hand (a terminal's scope).
     genuine(303);
     let _terminal = in_unit(&h, TERMINAL);
@@ -1324,14 +1336,14 @@ fn what_is_not_the_clis_genuine_daemon_is_asked() {
     // Traced from its start.
     genuine(308);
     let seized = std::sync::atomic::AtomicBool::new(false);
-    let traced = run_with(&h, &asks, &cli, "", &[], Some((false, Duration::ZERO)), |pid| {
+    let traced = run_with(&h, &asks, &cli, "", &[], None, |pid| {
         // Safety: ptrace on the child just started.
         let ok = unsafe { libc::ptrace(libc::PTRACE_SEIZE, pid as libc::pid_t, 0usize, 0usize) } == 0;
         seized.store(ok, std::sync::atomic::Ordering::SeqCst);
     });
     if seized.load(std::sync::atomic::Ordering::SeqCst) {
         assert_eq!(said(&traced, "hello"), "Unauthorized");
-        assert!(traced.asked.unwrap().asking.body.contains("it is traced"));
+        assert_eq!(refused_as(&h, &traced), Some(ede_compositor::signed::Refusal::Injected), "refused as injected, never asked");
     } else {
         eprintln!("skipped the traced half: this runner refuses ptrace");
     }
@@ -1401,12 +1413,14 @@ fn a_refused_cli_gets_one_row_with_its_class() {
     assert_eq!(h.ipc().screen_permission().unwrap().refused.len(), 1);
 }
 
-/// #EDE-327 (review T1-T3): the genuine release is trusted only as its user
-/// manager started it: the plain unit is not asked; code that is no
-/// file's, a page of code written over, a process another program started
-/// and moved into the unit's cgroup, each drop-in that changes how it
-/// starts, a manager that cannot be asked or is not root's, and
-/// `ptrace_scope` 0 are.
+/// #EDE-327 (review T1-T3; piece B): the genuine release is trusted only as
+/// its user manager started it: the plain unit is let in; code that is no
+/// file's or a page of code written over (`injected`), a process another
+/// program started and moved into the unit's cgroup, each drop-in that
+/// changes how it starts, a manager that cannot be asked or is not root's
+/// (`not_daemon_service`; the old unit `needs_update`), what it states it
+/// runs on (`not_defaults`) and `ptrace_scope` 0 (`ptrace_open`) are
+/// refused with their class, never asked.
 #[test]
 fn the_genuine_release_is_trusted_only_as_its_user_manager_started_it() {
     use common::user_manager::Unit;
@@ -1425,28 +1439,24 @@ fn the_genuine_release_is_trusted_only_as_its_user_manager_started_it() {
         update_or_copy(&cli, format!("release {}", n.get()).as_bytes());
         release(&releases, &signer, &format!("0.14.{}", n.get()), &cli, None, None);
     };
-    let asked = |case: &str, ops: &str| {
-        let run = run(&h, &asks, &cli, ops, &[], Some((false, Duration::ZERO)));
+    use ede_compositor::signed::Refusal;
+    let refused = |case: &str, ops: &str| {
+        let run = run(&h, &asks, &cli, ops, &[], None);
         assert_eq!(said(&run, "hello"), "Unauthorized", "{case}");
-        let asked = run.asked.unwrap().asking;
-        (asked, run.pid)
+        refused_as(&h, &run).unwrap_or_else(|| panic!("{case}: refused with no class"))
     };
     genuine();
     assert!(said(&run(&h, &asks, &cli, "", &[], None), "hello").starts_with("ok"), "the plain unit is not asked");
     // T1: what its own memory shows, with nothing in its environment.
     genuine();
-    let (anon, _) = asked("code that is no file's", "anonexec");
-    assert!(anon.body.contains("anonymous memory"), "{}", anon.body);
+    assert_eq!(refused("code that is no file's", "anonexec"), Refusal::Injected);
     genuine();
-    let (patched, pid) = asked("libc's code written over", "patchtext");
-    assert!(patched.body.contains("wrote over the code"), "{}", patched.body);
-    assert!(matches!(patched.key, Key::Process(p, _) if p == pid));
+    assert_eq!(refused("libc's code written over", "patchtext"), Refusal::Injected);
     // T2: started by another program, moved into the unit's cgroup: the
     // unit's main process is another one.
     genuine();
     manager.set(|u| u.main_pid = Some(1));
-    let (moved, pid) = asked("not the unit's main process", "");
-    assert!(matches!(moved.key, Key::Process(p, _) if p == pid), "{:?}", moved.key);
+    assert_eq!(refused("not the unit's main process", ""), Refusal::NotDaemonService);
     manager.set(|u| u.main_pid = None);
     // A drop-in that changes how it starts (T1, T3).
     let drop_ins: Vec<(&str, Box<dyn Fn(&mut Unit)>)> = vec![
@@ -1478,58 +1488,52 @@ fn the_genuine_release_is_trusted_only_as_its_user_manager_started_it() {
     for (case, change) in &drop_ins {
         genuine();
         manager.set(|u| change(u));
-        let (drop_in, pid) = asked(case, "");
-        assert!(matches!(drop_in.key, Key::Process(p, _) if p == pid), "{case}: an Allow is that process's alone: {:?}", drop_in.key);
-        // #EDE-327: why it is asked again, in the fixture's one sentence.
-        use ede_compositor::unit_watch::Reason;
-        let reason = match *case {
-            "the old unit" => Some(Reason::OldUnit),
-            "reloaded after it started" => Some(Reason::WatchLost),
-            _ => None,
-        };
-        if let Some(reason) = reason {
-            assert!(drop_in.body.ends_with(&format!(" {}", reason.sentence())), "{case}: {}", drop_in.body);
-        }
+        // #EDE-327 (piece B): the class the person is told: an older CLI's
+        // unit heals with an update, the rest when the daemon restarts
+        // itself through its manager.
+        // A unit with no `UnsetEnvironment=` reads as the old unit
+        // whatever else it changes: the update rewrites it whole.
+        let class = if *case == "the old unit" || case.starts_with("UnsetEnvironment= ") { Refusal::NeedsUpdate } else { Refusal::NotDaemonService };
+        assert_eq!(refused(case, ""), class, "{case}");
         manager.set(|u| *u = Unit { serving: u.serving.clone(), ..Unit::default() });
     }
     // V8: what it states it runs on (planted in its environment, or by a
-    // preload's constructor: the program reads the same): asked, for its
-    // unit (the person may allow it this login).
+    // preload's constructor: the program reads the same): refused as
+    // `not_defaults`, never asked (piece B).
     for (case, env) in [("EXP_DATA_DIR", ("EXP_DATA_DIR", "/home/person/other".to_string())), ("EXP_DEV_SERVER", ("EXP_DEV_SERVER", "https://elsewhere.example".to_string())), ("XDG_CONFIG_HOME moved", ("XDG_CONFIG_HOME", "/tmp/elsewhere".to_string()))] {
         genuine();
-        let run = run(&h, &asks, &cli, "", &[env], Some((false, Duration::ZERO)));
+        let run = run(&h, &asks, &cli, "", &[env], None);
         assert_eq!(said(&run, "hello"), "Unauthorized", "{case}");
-        assert!(matches!(run.asked.unwrap().asking.key, Key::Unit(..)), "{case}");
+        assert_eq!(refused_as(&h, &run), Some(Refusal::NotDefaults), "{case}");
     }
     // Its manager not root's (the socket served by another process), or
-    // not asked at all: trust nothing, ask.
+    // not asked at all: trust nothing, refuse.
     genuine();
     let impostor = UserManager::start(DAEMON_UNIT);
     impostor.serve(&cli);
     let socket = impostor.socket.clone();
     h.with(move |ede| ede.ipc.consent.manager = Some(ede_compositor::user_manager::Access::StandIn { socket, manager: 1 }));
-    asked("a manager that is not the user manager", "");
+    assert_eq!(refused("a manager that is not the user manager", ""), Refusal::NotDaemonService);
     genuine();
     h.with(|ede| ede.ipc.consent.manager = None);
-    asked("no manager to ask", "");
+    assert_eq!(refused("no manager to ask", ""), Refusal::NotDaemonService);
     let access = manager.access();
     h.with(move |ede| ede.ipc.consent.manager = Some(access));
     // ptrace_scope 0: anyone of the person's may attach after the check.
     genuine();
     yama(&h, 0);
-    let (unguarded, _) = asked("ptrace_scope 0", "");
-    assert!(matches!(unguarded.key, Key::Unit(..)), "the per-login question: {:?}", unguarded.key);
+    assert_eq!(refused("ptrace_scope 0", ""), Refusal::PtraceOpen);
     yama(&h, 1);
     // T2 after the check: what changes is seen at its next mint and hello.
     genuine();
-    let later = run(&h, &asks, &cli, "later", &[], Some((false, Duration::ZERO)));
+    let later = run(&h, &asks, &cli, "later", &[], None);
     assert!(said(&later, "hello").starts_with("ok"), "{:?}", later.lines);
     // Its mint is refused and its connections end (the reply may not get
     // through the connection that ends with it).
     let minted = said(&later, "later");
     assert!(minted == "Unauthorized" || minted.contains("fill whole buffer") || minted.contains("closed"), "its mint after it changed: {minted}");
-    assert_eq!(said(&later, "again_later"), "Unauthorized", "its next hello is asked");
-    assert!(later.asked.unwrap().asking.body.contains("anonymous memory"));
+    assert_eq!(said(&later, "again_later"), "Unauthorized", "its next hello is refused");
+    assert_eq!(refused_as(&h, &later), Some(Refusal::Injected), "as injected, never asked");
 }
 
 /// `exe` updated to content `extra`, or made so.
@@ -1543,8 +1547,8 @@ fn update_or_copy(exe: &Path, extra: &[u8]) {
 
 /// #EDE-327 (route D): a dev build's Allow is for its content run by that
 /// service of the user manager, never for its file: the same file
-/// preloaded, traced or started by hand is asked again, and an Allow given
-/// to one of those is that process's alone.
+/// preloaded is refused as `injected` (piece B), started by hand is asked
+/// again, and an Allow given to one of those is that process's alone.
 #[test]
 fn a_dev_builds_allow_is_its_service_s_alone() {
     let h = harness();
@@ -1560,11 +1564,9 @@ fn a_dev_builds_allow_is_its_service_s_alone() {
     let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
     let libc = maps.split_whitespace().find(|w| w.starts_with('/') && w.contains("/libc.so")).expect("this test maps a libc").to_string();
     for round in ["preloaded", "preloaded again"] {
-        let run = run(&h, &asks, &dev, "", &[("LD_PRELOAD", libc.clone())], Some((true, Duration::ZERO)));
-        assert!(said(&run, "hello").starts_with("ok"), "{round}");
-        let asked = run.asked.unwrap().asking;
-        assert!(matches!(asked.key, Key::Process(pid, _) if pid == run.pid), "{round}: {:?}", asked.key);
-        assert!(asked.body.contains("LD_PRELOAD"), "{round}: {}", asked.body);
+        let run = run(&h, &asks, &dev, "", &[("LD_PRELOAD", libc.clone())], None);
+        assert_eq!(said(&run, "hello"), "Unauthorized", "{round}");
+        assert_eq!(refused_as(&h, &run), Some(ede_compositor::signed::Refusal::Injected), "{round}");
     }
     let _terminal = in_unit(&h, TERMINAL);
     for round in ["by hand", "by hand again"] {
@@ -1736,15 +1738,36 @@ fn a_prompt_whose_asker_went_closes() {
     assert_eq!(drawn(), 2, "no third prompt");
 }
 
-/// #EDE-327: `Gate::holds` is the placeholder (a yes the person never
-/// gave) until B's grants store answers it: this fails the moment the store
-/// client is in, so the placeholder cannot outlive it unnoticed.
+/// #EDE-327 (piece B): `Gate::holds` is the grants store's answer for
+/// the CLI's genuine daemon, per permission, for its lifetime; the desktop
+/// app holds nothing (M6); nothing examined holds nothing.
 #[test]
-fn holds_is_still_the_placeholder() {
-    assert!(!ede_compositor::consent::STORE_CLIENT, "the store client is in: replace this test with the store's, and the placeholder in Gate::holds");
-    let gate = ede_compositor::consent::Gate::default();
-    for permission in [ede_compositor::consent::Permission::ComputerUse, ede_compositor::consent::Permission::ScreenMemoryRead, ede_compositor::consent::Permission::VoiceScreenRead] {
+fn holds_is_the_grants_stores_answer() {
+    use ede_compositor::consent::{Examined, Gate, Permission};
+    use ede_grants::{store::Entry, App, State};
+    assert!(ede_compositor::consent::STORE_CLIENT);
+    let mut gate = Gate::default();
+    gate.grants.service = true;
+    let all = [Permission::ComputerUse, Permission::ScreenMemoryRead, Permission::VoiceScreenRead];
+    for permission in all {
         assert!(!gate.holds(std::process::id(), 0, permission), "nothing examined holds nothing");
+    }
+    // This process, as the gate keys it: its start time (`stat` field 22).
+    let stat = std::fs::read_to_string("/proc/self/stat").unwrap();
+    let start: u64 = stat.rsplit_once(')').unwrap().1.split_whitespace().nth(19).unwrap().parse().unwrap();
+    let me = (std::process::id(), start);
+    gate.checked(me.0, me.1, Examined::SignedDaemon(ede_compositor::signed::CLI_FLOOR), None, None);
+    assert!(!gate.holds(me.0, me.1, Permission::ComputerUse), "never asked");
+    let cli = App::new(App::CLI).unwrap();
+    let entry = |permission, state| Entry { app: cli.clone(), permission, state, key: None, floor: None, at: 1 };
+    gate.grants.entries(vec![entry(ede_grants::Permission::ComputerUse, State::Granted), entry(ede_grants::Permission::VoiceScreenRead, State::Denied)]);
+    assert!(gate.holds(me.0, me.1, Permission::ComputerUse));
+    assert!(!gate.holds(me.0, me.1, Permission::VoiceScreenRead) && !gate.holds(me.0, me.1, Permission::ScreenMemoryRead), "per permission");
+    gate.grants.set(&cli, Permission::ComputerUse, State::Withdrawn);
+    assert!(!gate.holds(me.0, me.1, Permission::ComputerUse), "withdrawn");
+    gate.checked(me.0, me.1, Examined::SignedApp, None, None);
+    for permission in all {
+        assert!(!gate.holds(me.0, me.1, permission), "M6: the app holds no grant");
     }
 }
 

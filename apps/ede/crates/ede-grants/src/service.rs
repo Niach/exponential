@@ -116,11 +116,11 @@ mod tests {
         s.answer(fd, || Ok(r#"{"op":"withdraw","app":"exponential-cli","permission":"computerUse"}"#.to_string())).unwrap();
         assert_eq!(store::read(&s.store, me(), 1000).unwrap().entries[0].state, State::Withdrawn);
         // A signed grant without its key, an unsigned one with one: refused.
-        assert!(s.answer(fd, || Ok(r#"{"op":"grant","app":"exponential-app","permission":"computerUse"}"#.to_string())).is_err());
+        assert!(s.answer(fd, || Ok(r#"{"op":"grant","app":"exponential-cli","permission":"computerUse"}"#.to_string())).is_err());
         let unsigned = format!("sha256:{}", "a".repeat(64));
         assert!(s.answer(fd, || Ok(format!(r#"{{"op":"grant","app":"{unsigned}","permission":"computerUse","key":"0123456789abcdef","floor":"0.1.0"}}"#))).is_err());
         s.answer(fd, || Ok(format!(r#"{{"op":"grant","app":"{unsigned}","permission":"computerUse"}}"#))).unwrap();
-        s.answer(fd, || Ok(r#"{"op":"deny","app":"exponential-app","permission":"voiceScreenRead"}"#.to_string())).unwrap();
+        s.answer(fd, || Ok(r#"{"op":"deny","app":"exponential-cli","permission":"voiceScreenRead"}"#.to_string())).unwrap();
         assert_eq!(store::read(&s.store, me(), 1000).unwrap().entries.len(), 3);
         assert!(store::read(&s.store, me(), 1001).unwrap().entries.is_empty(), "never another person's");
     }
@@ -157,7 +157,7 @@ mod tests {
         for line in [r#"{"op":"withdraw","app":"exponential-cli","permission":"computerUse"}"#, r#"{"op":"hold","scope":{"root":"tree-a"},"permission":"computerUse"}"#, r#"{"op":"entries"}"#, r#"{"op":"holds"}"#] {
             assert!(s.answer(fd, || Ok(line.to_string())).is_ok(), "{line}");
         }
-        for line in [r#"{"op":"grant","app":"sha256:0000000000000000000000000000000000000000000000000000000000000000","permission":"computerUse"}"#, r#"{"op":"deny","app":"exponential-app","permission":"computerUse"}"#, r#"{"op":"release_hold","scope":{"root":"tree-a"},"permission":"computerUse"}"#] {
+        for line in [r#"{"op":"grant","app":"sha256:0000000000000000000000000000000000000000000000000000000000000000","permission":"computerUse"}"#, r#"{"op":"deny","app":"exponential-cli","permission":"computerUse"}"#, r#"{"op":"release_hold","scope":{"root":"tree-a"},"permission":"computerUse"}"#] {
             assert_eq!(s.answer(fd, || Ok(line.to_string())), Err("its login is not active".into()), "{line}");
         }
     }

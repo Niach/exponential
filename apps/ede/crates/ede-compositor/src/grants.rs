@@ -34,16 +34,16 @@ pub fn to_grants(permission: Permission) -> ede_grants::Permission {
 }
 
 /// The app identity of a process the compositor examined, as the grants
-/// service keeps it: the signed app or the signed CLI's daemon. A program
+/// service keeps it: the signed CLI's daemon. The desktop app is let in by
+/// its examination alone and holds no grant on eDE (M6). A program
 /// not signed by Exponential (developer builds) has none: its Allow stays
 /// its service's or its process's for this login (route D: the same file
 /// started by hand, preloaded or traced is asked again), so nothing of it is
 /// kept for a lifetime. An injected process is nobody.
 pub fn app_of(examined: &Examined) -> Option<App> {
     match examined {
-        Examined::SignedApp => App::new(App::APP).ok(),
         Examined::SignedDaemon(_) => App::new(App::CLI).ok(),
-        Examined::Clean { .. } | Examined::Injected(_) => None,
+        Examined::SignedApp | Examined::Clean { .. } | Examined::Injected(_) | Examined::Unproven(_) => None,
     }
 }
 
@@ -55,6 +55,9 @@ pub struct Cache {
     holds: HashSet<(Root, ede_grants::Permission)>,
     /// An `entries` answer came this login.
     pub loaded: bool,
+    /// A real seat's compositor talks to the grants service; a nested or
+    /// headless one has none (its gate decides by examination alone).
+    pub service: bool,
 }
 
 /// Whether the person should be asked, before anything is shown.
@@ -273,7 +276,7 @@ mod tests {
 
     #[test]
     fn an_app_is_who_the_compositor_examined_never_who_it_says() {
-        assert_eq!(app_of(&Examined::SignedApp), Some(app(App::APP)));
+        assert_eq!(app_of(&Examined::SignedApp), None, "M6: the app holds no grant");
         assert_eq!(app_of(&Examined::SignedDaemon(crate::signed::CLI_FLOOR)), Some(app(App::CLI)));
         assert_eq!(app_of(&Examined::Clean { unit: Some("exponential-daemon.service".into()) }), None, "a developer build's Allow is its service's, this login");
         assert_eq!(app_of(&Examined::Injected("LD_PRELOAD".into())), None, "an injected process is nobody");
@@ -286,10 +289,10 @@ mod tests {
         let (a, b) = (Root::new("chat-a").unwrap(), Root::new("chat-b").unwrap());
         assert_eq!(cache.ask(&cli, Permission::ComputerUse), Ask::Yes, "never asked");
         assert_eq!(cache.verdict(Some(&cli), &a, Permission::ComputerUse), HoldReason::NotAllowed);
-        cache.entries(vec![entry(App::CLI, ede_grants::Permission::ComputerUse, State::Granted), entry(App::APP, ede_grants::Permission::ComputerUse, State::Denied)]);
+        cache.entries(vec![entry(App::CLI, ede_grants::Permission::ComputerUse, State::Granted), entry(App::CLI, ede_grants::Permission::VoiceScreenRead, State::Denied)]);
         assert!(cache.loaded);
         assert_eq!(cache.ask(&cli, Permission::ComputerUse), Ask::No, "#EDE-327: once per app");
-        assert_eq!(cache.ask(&app(App::APP), Permission::ComputerUse), Ask::Refused);
+        assert_eq!(cache.ask(&cli, Permission::VoiceScreenRead), Ask::Refused);
         assert_eq!(cache.ask(&cli, Permission::ScreenMemoryRead), Ask::Yes, "per permission");
         assert_eq!(cache.verdict(Some(&cli), &a, Permission::ComputerUse), HoldReason::Allowed);
         // Stop on chat a: chat b still has the screen (Danny's option b).

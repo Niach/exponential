@@ -178,7 +178,10 @@ impl Ede {
         if self.screen_run.space_only {
             return Err(screen_run::SPACE_ONLY);
         }
-        if self.screen_run.taken_back(session, &root) {
+        // #EDE-327 (piece B): a Stop is kept by the grants service per root
+        // for the login, so it outlives a compositor restart.
+        let held = ede_grants::Root::new(root.as_str()).is_ok_and(|r| self.ipc.consent.grants.held(&r, permission));
+        if held || self.screen_run.taken_back(session, &root) {
             return Err(screen_run::TAKEN_BACK);
         }
         if !self.ipc.consent.holds(pid, start, permission) && !self.held_for_tests(pid, start, permission) {

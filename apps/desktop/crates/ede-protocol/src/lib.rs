@@ -865,8 +865,14 @@ pub struct ScreenRefused {
     /// Its executable, as `/proc/<pid>/exe` names it.
     pub path: String,
     /// `not_signed | not_daemon_service | release_list_missing |
-    /// needs_update`: the sentence is `packages/ede/fixtures/screen-permissions.json`'s.
+    /// needs_update | ptrace_open | injected | not_defaults`: the sentence
+    /// is `packages/ede/fixtures/screen-permissions.json`'s.
     pub reason: String,
+    /// The sentence's placeholders (`injected`: `preload` and `source` =
+    /// `system | login`, then its `sentencePreload`; `not_defaults`:
+    /// `variable`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub values: std::collections::BTreeMap<String, String>,
 }
 
 /// One process holding the `computer-use` principal.
