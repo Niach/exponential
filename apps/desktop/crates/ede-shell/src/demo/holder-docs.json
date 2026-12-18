@@ -20,7 +20,7 @@
           "style": {
             "display": "flex",
             "flexDirection": "column",
-            "gap": 21.0,
+            "gap": 24.0,
             "width": "100%",
             "minWidth": 0
           },
@@ -99,7 +99,7 @@
               "style": {
                 "display": "flex",
                 "flexDirection": "column",
-                "gap": 7.0,
+                "gap": 8.0,
                 "width": "100%",
                 "minWidth": 0
               },
@@ -113,10 +113,10 @@
                     "alignItems": "center",
                     "width": "100%",
                     "minWidth": 0,
-                    "gap": 5.25,
-                    "paddingHorizontal": 10.5,
-                    "paddingVertical": 5.25,
-                    "marginBottom": 3.5,
+                    "gap": 6.0,
+                    "paddingHorizontal": 12.0,
+                    "paddingVertical": 6.0,
+                    "marginBottom": 4.0,
                     "borderRadius": 10.0,
                     "backgroundColor": "#ffffff0a"
                   },
@@ -129,8 +129,8 @@
                         "lines": 1
                       },
                       "style": {
-                        "fontSize": 12.25,
-                        "lineHeight": 19.8209171295166,
+                        "fontSize": 14.0,
+                        "lineHeight": 22.652475357055664,
                         "color": "#fafafaff",
                         "opacity": 0.8500000238418579,
                         "fontWeight": 500,
@@ -157,9 +157,9 @@
                     "display": "flex",
                     "flexDirection": "column",
                     "alignItems": "center",
-                    "gap": 5.25,
-                    "paddingHorizontal": 10.5,
-                    "paddingVertical": 21.0,
+                    "gap": 6.0,
+                    "paddingHorizontal": 12.0,
+                    "paddingVertical": 24.0,
                     "width": "100%"
                   },
                   "children": [
@@ -183,8 +183,8 @@
                         "text": "No agents yet"
                       },
                       "style": {
-                        "fontSize": 12.25,
-                        "lineHeight": 19.8209171295166,
+                        "fontSize": 14.0,
+                        "lineHeight": 22.652475357055664,
                         "color": "#a1a1a1ff",
                         "textAlign": "center"
                       }
@@ -213,8 +213,8 @@
                         "width": "100%",
                         "height": 40.0,
                         "flexShrink": 0,
-                        "gap": 7.0,
-                        "paddingHorizontal": 10.5
+                        "gap": 8.0,
+                        "paddingHorizontal": 12.0
                       },
                       "children": [
                         {
@@ -274,8 +274,8 @@
                         "width": "100%",
                         "height": 40.0,
                         "flexShrink": 0,
-                        "gap": 7.0,
-                        "paddingHorizontal": 10.5
+                        "gap": 8.0,
+                        "paddingHorizontal": 12.0
                       },
                       "children": [
                         {
@@ -335,8 +335,8 @@
                         "width": "100%",
                         "height": 40.0,
                         "flexShrink": 0,
-                        "gap": 7.0,
-                        "paddingHorizontal": 10.5
+                        "gap": 8.0,
+                        "paddingHorizontal": 12.0
                       },
                       "children": [
                         {
@@ -442,9 +442,9 @@
                             "alignItems": "center",
                             "width": "100%",
                             "minWidth": 0,
-                            "gap": 10.5,
-                            "paddingHorizontal": 10.5,
-                            "paddingVertical": 7.0,
+                            "gap": 12.0,
+                            "paddingHorizontal": 12.0,
+                            "paddingVertical": 8.0,
                             "borderRadius": 10.0,
                             "cursor": "pointer",
                             ":hover": {
@@ -461,8 +461,8 @@
                                 }
                               },
                               "style": {
-                                "width": 12.25,
-                                "height": 12.25,
+                                "width": 14.0,
+                                "height": 14.0,
                                 "color": {
                                   "@path": "color"
                                 },
@@ -479,8 +479,8 @@
                                 "lines": 1
                               },
                               "style": {
-                                "fontSize": 12.25,
-                                "lineHeight": 19.8209171295166,
+                                "fontSize": 14.0,
+                                "lineHeight": 22.652475357055664,
                                 "color": "#fafafaff",
                                 "minWidth": 0,
                                 "flexShrink": 1,
@@ -502,7 +502,7 @@
               "style": {
                 "display": "flex",
                 "flexDirection": "column",
-                "gap": 7.0,
+                "gap": 8.0,
                 "width": "100%",
                 "minWidth": 0
               },
@@ -516,10 +516,10 @@
                     "alignItems": "center",
                     "width": "100%",
                     "minWidth": 0,
-                    "gap": 5.25,
-                    "paddingHorizontal": 10.5,
-                    "paddingVertical": 5.25,
-                    "marginBottom": 3.5,
+                    "gap": 6.0,
+                    "paddingHorizontal": 12.0,
+                    "paddingVertical": 6.0,
+                    "marginBottom": 4.0,
                     "borderRadius": 10.0,
                     "backgroundColor": "#ffffff0a"
                   },
@@ -532,8 +532,8 @@
                         "lines": 1
                       },
                       "style": {
-                        "fontSize": 12.25,
-                        "lineHeight": 19.8209171295166,
+                        "fontSize": 14.0,
+                        "lineHeight": 22.652475357055664,
                         "color": "#fafafaff",
                         "opacity": 0.8500000238418579,
                         "fontWeight": 500,
@@ -560,9 +560,9 @@
                     "display": "flex",
                     "flexDirection": "column",
                     "alignItems": "center",
-                    "gap": 5.25,
-                    "paddingHorizontal": 10.5,
-                    "paddingVertical": 21.0,
+                    "gap": 6.0,
+                    "paddingHorizontal": 12.0,
+                    "paddingVertical": 24.0,
                     "width": "100%"
                   },
                   "children": [
@@ -586,8 +586,8 @@
                         "text": "No events yet"
                       },
                       "style": {
-                        "fontSize": 12.25,
-                        "lineHeight": 19.8209171295166,
+                        "fontSize": 14.0,
+                        "lineHeight": 22.652475357055664,
                         "color": "#a1a1a1ff",
                         "textAlign": "center"
                       }
@@ -616,8 +616,8 @@
                         "width": "100%",
                         "height": 40.0,
                         "flexShrink": 0,
-                        "gap": 7.0,
-                        "paddingHorizontal": 10.5
+                        "gap": 8.0,
+                        "paddingHorizontal": 12.0
                       },
                       "children": [
                         {
@@ -677,8 +677,8 @@
                         "width": "100%",
                         "height": 40.0,
                         "flexShrink": 0,
-                        "gap": 7.0,
-                        "paddingHorizontal": 10.5
+                        "gap": 8.0,
+                        "paddingHorizontal": 12.0
                       },
                       "children": [
                         {
@@ -738,8 +738,8 @@
                         "width": "100%",
                         "height": 40.0,
                         "flexShrink": 0,
-                        "gap": 7.0,
-                        "paddingHorizontal": 10.5
+                        "gap": 8.0,
+                        "paddingHorizontal": 12.0
                       },
                       "children": [
                         {
@@ -825,9 +825,9 @@
                             "alignItems": "center",
                             "width": "100%",
                             "minWidth": 0,
-                            "gap": 10.5,
-                            "paddingHorizontal": 10.5,
-                            "paddingVertical": 7.0,
+                            "gap": 12.0,
+                            "paddingHorizontal": 12.0,
+                            "paddingVertical": 8.0,
                             "borderRadius": 10.0
                           },
                           "children": [
@@ -838,8 +838,8 @@
                                 "name": "trigger-event"
                               },
                               "style": {
-                                "width": 12.25,
-                                "height": 12.25,
+                                "width": 14.0,
+                                "height": 14.0,
                                 "color": "#a1a1a1ff",
                                 "flexShrink": 0
                               }
@@ -854,8 +854,8 @@
                                 "lines": 1
                               },
                               "style": {
-                                "fontSize": 12.25,
-                                "lineHeight": 19.8209171295166,
+                                "fontSize": 14.0,
+                                "lineHeight": 22.652475357055664,
                                 "color": "#fafafaff",
                                 "minWidth": 0,
                                 "flexShrink": 1,
@@ -872,8 +872,8 @@
                                 "lines": 1
                               },
                               "style": {
-                                "fontSize": 12.25,
-                                "lineHeight": 19.8209171295166,
+                                "fontSize": 14.0,
+                                "lineHeight": 22.652475357055664,
                                 "color": "#a1a1a1ff",
                                 "minWidth": 0,
                                 "flexShrink": 1,
@@ -890,8 +890,8 @@
                                 }
                               },
                               "style": {
-                                "fontSize": 12.25,
-                                "lineHeight": 19.8209171295166,
+                                "fontSize": 14.0,
+                                "lineHeight": 22.652475357055664,
                                 "color": "#a1a1a1ff",
                                 "flexShrink": 0,
                                 "fontVariantNumeric": "tabular-nums"
@@ -917,9 +917,9 @@
             "display": "flex",
             "flexDirection": "column",
             "alignItems": "center",
-            "gap": 5.25,
-            "paddingHorizontal": 10.5,
-            "paddingVertical": 21.0,
+            "gap": 6.0,
+            "paddingHorizontal": 12.0,
+            "paddingVertical": 24.0,
             "width": "100%"
           },
           "children": [
@@ -943,8 +943,8 @@
                 "text": "No team selected"
               },
               "style": {
-                "fontSize": 12.25,
-                "lineHeight": 19.8209171295166,
+                "fontSize": 14.0,
+                "lineHeight": 22.652475357055664,
                 "color": "#a1a1a1ff",
                 "textAlign": "center"
               }
@@ -1091,7 +1091,7 @@
                 "flexDirection": "row",
                 "alignItems": "center",
                 "width": "100%",
-                "padding": 7.0
+                "padding": 8.0
               },
               "children": [
                 {
@@ -1464,7 +1464,7 @@
       "style": {
         "display": "flex",
         "flexDirection": "column",
-        "gap": 14.0,
+        "gap": 16.0,
         "width": "100%",
         "minWidth": 0
       },
@@ -1491,9 +1491,9 @@
                 "display": "flex",
                 "flexDirection": "row",
                 "alignItems": "center",
-                "gap": 7.0,
-                "paddingHorizontal": 14.0,
-                "paddingVertical": 10.5,
+                "gap": 8.0,
+                "paddingHorizontal": 16.0,
+                "paddingVertical": 12.0,
                 "opacity": 1.0
               },
               "children": [
@@ -1567,9 +1567,9 @@
                 "display": "flex",
                 "flexDirection": "row",
                 "alignItems": "center",
-                "gap": 7.0,
-                "paddingHorizontal": 14.0,
-                "paddingVertical": 10.5,
+                "gap": 8.0,
+                "paddingHorizontal": 16.0,
+                "paddingVertical": 12.0,
                 "opacity": 1.0
               },
               "children": [
@@ -1639,10 +1639,10 @@
                 "alignItems": "center",
                 "width": "100%",
                 "minWidth": 0,
-                "gap": 5.25,
-                "paddingHorizontal": 10.5,
-                "paddingVertical": 5.25,
-                "marginBottom": 3.5,
+                "gap": 6.0,
+                "paddingHorizontal": 12.0,
+                "paddingVertical": 6.0,
+                "marginBottom": 4.0,
                 "borderRadius": 10.0,
                 "backgroundColor": "#ffffff0a"
               },
@@ -1655,8 +1655,8 @@
                     "lines": 1
                   },
                   "style": {
-                    "fontSize": 12.25,
-                    "lineHeight": 19.8209171295166,
+                    "fontSize": 14.0,
+                    "lineHeight": 22.652475357055664,
                     "color": "#fafafaff",
                     "opacity": 0.8500000238418579,
                     "fontWeight": 500,
@@ -1767,9 +1767,9 @@
                     "display": "flex",
                     "flexDirection": "row",
                     "alignItems": "center",
-                    "gap": 10.5,
-                    "paddingHorizontal": 14.0,
-                    "paddingVertical": 10.5,
+                    "gap": 12.0,
+                    "paddingHorizontal": 16.0,
+                    "paddingVertical": 12.0,
                     "opacity": 1.0
                   },
                   "children": [
@@ -1780,8 +1780,8 @@
                         "text": "Waiting for approval"
                       },
                       "style": {
-                        "fontSize": 12.25,
-                        "lineHeight": 19.8209171295166,
+                        "fontSize": 14.0,
+                        "lineHeight": 22.652475357055664,
                         "color": "#a1a1a1ff"
                       }
                     }
@@ -1851,9 +1851,9 @@
                     "display": "flex",
                     "flexDirection": "row",
                     "alignItems": "center",
-                    "gap": 10.5,
-                    "paddingHorizontal": 14.0,
-                    "paddingVertical": 10.5,
+                    "gap": 12.0,
+                    "paddingHorizontal": 16.0,
+                    "paddingVertical": 12.0,
                     "opacity": 1.0
                   },
                   "children": [
@@ -1873,8 +1873,8 @@
                             "text": "Account"
                           },
                           "style": {
-                            "fontSize": 12.25,
-                            "lineHeight": 19.8209171295166,
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
                             "color": "#fafafaff"
                           }
                         }
@@ -1898,8 +1898,8 @@
                             "text": "Last used"
                           },
                           "style": {
-                            "fontSize": 12.25,
-                            "lineHeight": 19.8209171295166,
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
                             "color": "#fafafaff",
                             "opacity": 0.699999988079071
                           },
@@ -1917,8 +1917,8 @@
                             "text": "Last used"
                           },
                           "style": {
-                            "fontSize": 12.25,
-                            "lineHeight": 19.8209171295166,
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
                             "color": "#a1a1a1ff"
                           },
                           "visible": true
@@ -2070,9 +2070,9 @@
                     "display": "flex",
                     "flexDirection": "row",
                     "alignItems": "center",
-                    "gap": 10.5,
-                    "paddingHorizontal": 14.0,
-                    "paddingVertical": 10.5,
+                    "gap": 12.0,
+                    "paddingHorizontal": 16.0,
+                    "paddingVertical": 12.0,
                     "opacity": 1.0
                   },
                   "children": [
@@ -2092,8 +2092,8 @@
                             "text": "Skills"
                           },
                           "style": {
-                            "fontSize": 12.25,
-                            "lineHeight": 19.8209171295166,
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
                             "color": "#fafafaff"
                           }
                         }
@@ -2119,8 +2119,8 @@
                             }
                           },
                           "style": {
-                            "fontSize": 12.25,
-                            "lineHeight": 19.8209171295166,
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
                             "color": "#fafafaff",
                             "opacity": 0.699999988079071
                           },
@@ -2142,8 +2142,8 @@
                             }
                           },
                           "style": {
-                            "fontSize": 12.25,
-                            "lineHeight": 19.8209171295166,
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
                             "color": "#a1a1a1ff"
                           },
                           "visible": {
@@ -2216,9 +2216,9 @@
                     "display": "flex",
                     "flexDirection": "row",
                     "alignItems": "center",
-                    "gap": 10.5,
-                    "paddingHorizontal": 14.0,
-                    "paddingVertical": 10.5,
+                    "gap": 12.0,
+                    "paddingHorizontal": 16.0,
+                    "paddingVertical": 12.0,
                     "opacity": 1.0
                   },
                   "children": [
@@ -2238,8 +2238,8 @@
                             "text": "MCP servers"
                           },
                           "style": {
-                            "fontSize": 12.25,
-                            "lineHeight": 19.8209171295166,
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
                             "color": "#fafafaff"
                           }
                         }
@@ -2265,8 +2265,8 @@
                             }
                           },
                           "style": {
-                            "fontSize": 12.25,
-                            "lineHeight": 19.8209171295166,
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
                             "color": "#fafafaff",
                             "opacity": 0.699999988079071
                           },
@@ -2288,8 +2288,8 @@
                             }
                           },
                           "style": {
-                            "fontSize": 12.25,
-                            "lineHeight": 19.8209171295166,
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
                             "color": "#a1a1a1ff"
                           },
                           "visible": {
@@ -2322,10 +2322,10 @@
                 "alignItems": "center",
                 "width": "100%",
                 "minWidth": 0,
-                "gap": 5.25,
-                "paddingHorizontal": 10.5,
-                "paddingVertical": 5.25,
-                "marginBottom": 3.5,
+                "gap": 6.0,
+                "paddingHorizontal": 12.0,
+                "paddingVertical": 6.0,
+                "marginBottom": 4.0,
                 "borderRadius": 10.0,
                 "backgroundColor": "#ffffff0a"
               },
@@ -2338,8 +2338,8 @@
                     "lines": 1
                   },
                   "style": {
-                    "fontSize": 12.25,
-                    "lineHeight": 19.8209171295166,
+                    "fontSize": 14.0,
+                    "lineHeight": 22.652475357055664,
                     "color": "#fafafaff",
                     "opacity": 0.8500000238418579,
                     "fontWeight": 500,
@@ -2411,8 +2411,8 @@
                     "display": "flex",
                     "flexDirection": "row",
                     "alignItems": "center",
-                    "gap": 7.0,
-                    "paddingHorizontal": 14.0
+                    "gap": 8.0,
+                    "paddingHorizontal": 16.0
                   },
                   "children": [
                     {
@@ -2425,10 +2425,10 @@
                         "display": "flex",
                         "flexDirection": "row",
                         "alignItems": "center",
-                        "gap": 10.5,
+                        "gap": 12.0,
                         "flexGrow": 1,
                         "minWidth": 0,
-                        "paddingVertical": 10.5,
+                        "paddingVertical": 12.0,
                         "cursor": "pointer"
                       },
                       "children": [
@@ -2448,8 +2448,8 @@
                                 "text": "Voice"
                               },
                               "style": {
-                                "fontSize": 12.25,
-                                "lineHeight": 19.8209171295166,
+                                "fontSize": 14.0,
+                                "lineHeight": 22.652475357055664,
                                 "color": "#fafafaff"
                               }
                             }
@@ -2463,7 +2463,7 @@
                             "flexDirection": "row",
                             "alignItems": "center",
                             "justifyContent": "flex-end",
-                            "gap": 3.5,
+                            "gap": 4.0,
                             "flexGrow": 1,
                             "minWidth": 0
                           },
@@ -2477,8 +2477,8 @@
                                 }
                               },
                               "style": {
-                                "fontSize": 12.25,
-                                "lineHeight": 19.8209171295166,
+                                "fontSize": 14.0,
+                                "lineHeight": 22.652475357055664,
                                 "color": "#fafafaff",
                                 "opacity": 0.699999988079071
                               }
@@ -2490,8 +2490,8 @@
                                 "name": "ui-chevron-right"
                               },
                               "style": {
-                                "width": 14.0,
-                                "height": 14.0,
+                                "width": 16.0,
+                                "height": 16.0,
                                 "color": "#fafafaff",
                                 "opacity": 0.699999988079071,
                                 "flexShrink": 0
@@ -2524,10 +2524,10 @@
                         "display": "flex",
                         "flexDirection": "row",
                         "alignItems": "center",
-                        "gap": 10.5,
+                        "gap": 12.0,
                         "flexGrow": 1,
                         "minWidth": 0,
-                        "paddingVertical": 10.5
+                        "paddingVertical": 12.0
                       },
                       "children": [
                         {
@@ -2546,8 +2546,8 @@
                                 "text": "Voice"
                               },
                               "style": {
-                                "fontSize": 12.25,
-                                "lineHeight": 19.8209171295166,
+                                "fontSize": 14.0,
+                                "lineHeight": 22.652475357055664,
                                 "color": "#fafafaff"
                               }
                             }
@@ -2561,7 +2561,7 @@
                             "flexDirection": "row",
                             "alignItems": "center",
                             "justifyContent": "flex-end",
-                            "gap": 3.5,
+                            "gap": 4.0,
                             "flexGrow": 1,
                             "minWidth": 0
                           },
@@ -2575,8 +2575,8 @@
                                 }
                               },
                               "style": {
-                                "fontSize": 12.25,
-                                "lineHeight": 19.8209171295166,
+                                "fontSize": 14.0,
+                                "lineHeight": 22.652475357055664,
                                 "color": "#fafafaff",
                                 "opacity": 0.699999988079071
                               }
@@ -2625,8 +2625,8 @@
                             "name": "ui-delete"
                           },
                           "style": {
-                            "width": 12.25,
-                            "height": 12.25,
+                            "width": 14.0,
+                            "height": 14.0,
                             "color": "#a1a1a1ff",
                             "flexShrink": 0
                           }
@@ -2685,9 +2685,9 @@
                     "display": "flex",
                     "flexDirection": "row",
                     "alignItems": "center",
-                    "gap": 10.5,
-                    "paddingHorizontal": 14.0,
-                    "paddingVertical": 10.5,
+                    "gap": 12.0,
+                    "paddingHorizontal": 16.0,
+                    "paddingVertical": 12.0,
                     "opacity": 1.0
                   },
                   "children": [
@@ -2707,8 +2707,8 @@
                             "text": "Transcript"
                           },
                           "style": {
-                            "fontSize": 12.25,
-                            "lineHeight": 19.8209171295166,
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
                             "color": "#fafafaff"
                           }
                         }
@@ -2734,8 +2734,8 @@
                             }
                           },
                           "style": {
-                            "fontSize": 12.25,
-                            "lineHeight": 19.8209171295166,
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
                             "color": "#fafafaff",
                             "opacity": 0.699999988079071
                           },
@@ -2757,8 +2757,8 @@
                             }
                           },
                           "style": {
-                            "fontSize": 12.25,
-                            "lineHeight": 19.8209171295166,
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
                             "color": "#a1a1a1ff"
                           },
                           "visible": {
@@ -2819,9 +2819,9 @@
                     "display": "flex",
                     "flexDirection": "row",
                     "alignItems": "center",
-                    "gap": 10.5,
-                    "paddingHorizontal": 14.0,
-                    "paddingVertical": 10.5,
+                    "gap": 12.0,
+                    "paddingHorizontal": 16.0,
+                    "paddingVertical": 12.0,
                     "opacity": 1.0
                   },
                   "children": [
@@ -2841,8 +2841,8 @@
                             "text": "Wake phrase"
                           },
                           "style": {
-                            "fontSize": 12.25,
-                            "lineHeight": 19.8209171295166,
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
                             "color": "#fafafaff"
                           }
                         }
@@ -2868,8 +2868,8 @@
                             }
                           },
                           "style": {
-                            "fontSize": 12.25,
-                            "lineHeight": 19.8209171295166,
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
                             "color": "#fafafaff",
                             "opacity": 0.699999988079071
                           },
@@ -2891,8 +2891,8 @@
                             }
                           },
                           "style": {
-                            "fontSize": 12.25,
-                            "lineHeight": 19.8209171295166,
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
                             "color": "#a1a1a1ff"
                           },
                           "visible": {
@@ -2955,9 +2955,9 @@
                     "display": "flex",
                     "flexDirection": "row",
                     "alignItems": "center",
-                    "gap": 10.5,
-                    "paddingHorizontal": 14.0,
-                    "paddingVertical": 10.5,
+                    "gap": 12.0,
+                    "paddingHorizontal": 16.0,
+                    "paddingVertical": 12.0,
                     "opacity": 1.0
                   },
                   "children": [
@@ -2967,7 +2967,7 @@
                       "style": {
                         "display": "flex",
                         "flexDirection": "column",
-                        "gap": 1.75,
+                        "gap": 2.0,
                         "minWidth": 0,
                         "flexGrow": 1,
                         "flexShrink": 1
@@ -2980,8 +2980,8 @@
                             "text": "Wake word"
                           },
                           "style": {
-                            "fontSize": 12.25,
-                            "lineHeight": 19.8209171295166,
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
                             "color": "#fafafaff"
                           }
                         }
@@ -3043,9 +3043,9 @@
                     "display": "flex",
                     "flexDirection": "row",
                     "alignItems": "center",
-                    "gap": 10.5,
-                    "paddingHorizontal": 14.0,
-                    "paddingVertical": 10.5,
+                    "gap": 12.0,
+                    "paddingHorizontal": 16.0,
+                    "paddingVertical": 12.0,
                     "opacity": 1.0
                   },
                   "children": [
@@ -3055,7 +3055,7 @@
                       "style": {
                         "display": "flex",
                         "flexDirection": "column",
-                        "gap": 1.75,
+                        "gap": 2.0,
                         "minWidth": 0,
                         "flexGrow": 1,
                         "flexShrink": 1
@@ -3068,8 +3068,8 @@
                             "text": "Wake word"
                           },
                           "style": {
-                            "fontSize": 12.25,
-                            "lineHeight": 19.8209171295166,
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
                             "color": "#fafafaff"
                           }
                         },
@@ -3082,8 +3082,8 @@
                             }
                           },
                           "style": {
-                            "fontSize": 10.5,
-                            "lineHeight": 16.989356994628906,
+                            "fontSize": 12.0,
+                            "lineHeight": 19.41640853881836,
                             "color": "#fafafaff",
                             "opacity": 0.5,
                             "maxWidth": 460.0
@@ -3147,9 +3147,9 @@
                     "display": "flex",
                     "flexDirection": "row",
                     "alignItems": "center",
-                    "gap": 10.5,
-                    "paddingHorizontal": 14.0,
-                    "paddingVertical": 10.5,
+                    "gap": 12.0,
+                    "paddingHorizontal": 16.0,
+                    "paddingVertical": 12.0,
                     "opacity": 1.0
                   },
                   "children": [
@@ -3159,7 +3159,7 @@
                       "style": {
                         "display": "flex",
                         "flexDirection": "column",
-                        "gap": 1.75,
+                        "gap": 2.0,
                         "minWidth": 0,
                         "flexGrow": 1,
                         "flexShrink": 1
@@ -3172,8 +3172,8 @@
                             "text": "Wake word"
                           },
                           "style": {
-                            "fontSize": 12.25,
-                            "lineHeight": 19.8209171295166,
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
                             "color": "#fafafaff"
                           }
                         }
@@ -3230,9 +3230,9 @@
                     "display": "flex",
                     "flexDirection": "row",
                     "alignItems": "center",
-                    "gap": 10.5,
-                    "paddingHorizontal": 14.0,
-                    "paddingVertical": 10.5,
+                    "gap": 12.0,
+                    "paddingHorizontal": 16.0,
+                    "paddingVertical": 12.0,
                     "opacity": 1.0
                   },
                   "children": [
@@ -3242,7 +3242,7 @@
                       "style": {
                         "display": "flex",
                         "flexDirection": "column",
-                        "gap": 1.75,
+                        "gap": 2.0,
                         "minWidth": 0,
                         "flexGrow": 1,
                         "flexShrink": 1
@@ -3255,8 +3255,8 @@
                             "text": "Wake word"
                           },
                           "style": {
-                            "fontSize": 12.25,
-                            "lineHeight": 19.8209171295166,
+                            "fontSize": 14.0,
+                            "lineHeight": 22.652475357055664,
                             "color": "#fafafaff"
                           }
                         },
@@ -3269,8 +3269,8 @@
                             }
                           },
                           "style": {
-                            "fontSize": 10.5,
-                            "lineHeight": 16.989356994628906,
+                            "fontSize": 12.0,
+                            "lineHeight": 19.41640853881836,
                             "color": "#fafafaff",
                             "opacity": 0.5,
                             "maxWidth": 460.0
@@ -3316,7 +3316,7 @@
                 "fontSize": 13.0,
                 "lineHeight": 20,
                 "color": "#ff6467ff",
-                "paddingHorizontal": 3.5
+                "paddingHorizontal": 4.0
               }
             },
             {
@@ -3334,7 +3334,7 @@
                 "fontSize": 13.0,
                 "lineHeight": 20,
                 "color": "#ff6467ff",
-                "paddingHorizontal": 3.5
+                "paddingHorizontal": 4.0
               }
             }
           ]
@@ -3348,7 +3348,7 @@
           "style": {
             "display": "flex",
             "flexDirection": "column",
-            "gap": 3.5,
+            "gap": 4.0,
             "width": "100%"
           },
           "children": [
@@ -3373,9 +3373,9 @@
                   "style": {
                     "display": "flex",
                     "flexDirection": "column",
-                    "gap": 10.5,
+                    "gap": 12.0,
                     "width": "100%",
-                    "padding": 14.0
+                    "padding": 16.0
                   },
                   "children": [
                     {
@@ -3435,9 +3435,9 @@
                     "display": "flex",
                     "flexDirection": "column",
                     "alignItems": "center",
-                    "gap": 5.25,
-                    "paddingHorizontal": 10.5,
-                    "paddingVertical": 21.0,
+                    "gap": 6.0,
+                    "paddingHorizontal": 12.0,
+                    "paddingVertical": 24.0,
                     "width": "100%"
                   },
                   "children": [
@@ -3461,8 +3461,8 @@
                         "text": "Couldn't load the instructions"
                       },
                       "style": {
-                        "fontSize": 12.25,
-                        "lineHeight": 19.8209171295166,
+                        "fontSize": 14.0,
+                        "lineHeight": 22.652475357055664,
                         "color": "#a1a1a1ff",
                         "textAlign": "center"
                       }
@@ -3488,8 +3488,8 @@
                             "text": "Retry"
                           },
                           "style": {
-                            "fontSize": 10.5,
-                            "lineHeight": 16.989356994628906,
+                            "fontSize": 12.0,
+                            "lineHeight": 19.41640853881836,
                             "color": "#e5e5e5ff",
                             "cursor": "pointer",
                             "textAlign": "center"
@@ -3527,10 +3527,10 @@
                 "text": "Instructions"
               },
               "style": {
-                "fontSize": 10.5,
-                "lineHeight": 16.989356994628906,
+                "fontSize": 12.0,
+                "lineHeight": 19.41640853881836,
                 "color": "#a1a1a1ff",
-                "paddingHorizontal": 3.5
+                "paddingHorizontal": 4.0
               }
             }
           ]
@@ -3550,7 +3550,7 @@
             "fontSize": 13.0,
             "lineHeight": 20,
             "color": "#ff6467ff",
-            "paddingHorizontal": 3.5
+            "paddingHorizontal": 4.0
           }
         },
         {
@@ -3579,7 +3579,7 @@
             "justifyContent": "center",
             "alignSelf": "flex-start",
             "flexShrink": 0,
-            "gap": 3.5,
+            "gap": 4.0,
             "height": 32,
             "paddingHorizontal": 12,
             "borderRadius": 10.0,
@@ -3597,8 +3597,8 @@
                 "name": "ui-delete"
               },
               "style": {
-                "width": 12.25,
-                "height": 12.25,
+                "width": 14.0,
+                "height": 14.0,
                 "color": "#ffffffff",
                 "flexShrink": 0
               }
@@ -3610,8 +3610,8 @@
                 "text": "Delete agent"
               },
               "style": {
-                "fontSize": 12.25,
-                "lineHeight": 12.25,
+                "fontSize": 14.0,
+                "lineHeight": 14.0,
                 "color": "#ffffffff",
                 "flexShrink": 0
               }

@@ -88,7 +88,7 @@ pub(crate) fn open(page: &str, go: crate::ede_docs::Go, changed: Changed, cx: &m
 pub(crate) fn index_page(pane: &Entity<super::agents_index::AgentsIndexPane>, nav: Entity<Navigation>, changed: Changed, cx: &mut App) -> PaneDoc {
     let binding = pane.read(cx).binding().clone();
     let host: Rc<dyn HostPlugin> = Rc::new(BindingHost::new(&binding, Rc::new(super::doc::ide_plugin())));
-    let root = without(&super::agents_index::AgentsIndexPane::document(cx), INDEX_PRUNED);
+    let root = without(&at_ede_rem(cx, |cx| super::agents_index::AgentsIndexPane::document(cx)), INDEX_PRUNED);
     let root: Root = Rc::new(move |_| root.clone());
     PaneDoc::new(super::agents_index::SURFACE_ID, root, pane, &binding, host, Some(nav), |pane, cx| pane.update(cx, |pane, cx| pane.sync(cx)), changed, cx)
 }
@@ -98,7 +98,7 @@ pub(crate) fn clis_page(pane: &Entity<super::agents::AgentsPane>, changed: Chang
     let binding = pane.read(cx).binding().clone();
     let plugin = pane.update(cx, |pane, cx| pane.plugin(cx));
     let host: Rc<dyn HostPlugin> = Rc::new(BindingHost::new(&binding, plugin));
-    let root = super::agents::AgentsPane::document(cx);
+    let root = at_ede_rem(cx, |cx| super::agents::AgentsPane::document(cx));
     let root: Root = Rc::new(move |_| root.clone());
     PaneDoc::new(super::agents::SURFACE_ID, root, pane, &binding, host, None, |pane, cx| pane.update(cx, |pane, cx| pane.sync(cx)), changed, cx)
 }
@@ -113,10 +113,25 @@ pub(crate) fn agent_page(pane: &Entity<super::agent_detail::AgentDetailPane>, ch
         Rc::new(move |cx: &App| pane.upgrade().map(|pane| without(pane.read(cx).root(), AGENT_PAGE_PRUNED)).unwrap_or(Value::Null))
     };
     PaneDoc::new(super::agent_detail::SURFACE_ID, root, pane, &binding, host, None, |pane, cx| {
-        pane.update(cx, |pane, cx| {
-            pane.sync(cx);
+        // Its document is rebuilt here (the agent's role, its voice).
+        at_ede_rem(cx, |cx| {
+            pane.update(cx, |pane, cx| {
+                pane.sync(cx);
+            })
         })
     }, changed, cx)
+}
+
+/// gpui's default rem, eDE's Settings window's: its pages' literal sizes
+/// match its rows' (the IDE draws at the theme's 14px).
+const EDE_REM: f32 = 16.;
+
+/// `f` with the documents it builds at [`EDE_REM`].
+fn at_ede_rem<R>(cx: &mut App, f: impl FnOnce(&mut App) -> R) -> R {
+    cx.set_global(super::doc::InkRem(EDE_REM));
+    let out = f(cx);
+    cx.remove_global::<super::doc::InkRem>();
+    out
 }
 
 /// What eDE's Agents index leaves out: New agent (its page is the app's
