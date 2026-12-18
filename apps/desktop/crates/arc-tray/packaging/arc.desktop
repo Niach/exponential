@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ARC
+Comment=Answers your ARC from this computer
+Exec=arc-tray
+Icon=com.agentremotecontrols.arc
+Terminal=false
+Categories=Utility;
+StartupWMClass=com.agentremotecontrols.arc

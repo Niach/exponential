@@ -521,6 +521,7 @@ enum Viewer {
         install: steer::enet::InstallNode,
         _runtime: Arc<steer::SteerRuntime>,
     },
+    #[cfg(unix)]
     Daemon(steer::viewer_proxy::ProxiedViewer),
 }
 
@@ -538,7 +539,12 @@ impl Viewer {
                     row.id
                 );
             }
+            // The proxy is a Unix socket; Windows has none.
+            #[cfg(not(unix))]
+            bail!("the running daemon (pid {pid}) holds this machine's P2P identity — stop it and retry");
+            #[cfg(unix)]
             let socket = super::daemon::viewer_socket(&ctx.data_dir);
+            #[cfg(unix)]
             return steer::viewer_proxy::follow(&socket, &row.id, ended, events_tx)
                 .map(Viewer::Daemon)
                 .map_err(|err| {
@@ -564,6 +570,7 @@ impl Viewer {
                 handle.shutdown();
                 install.stop();
             }
+            #[cfg(unix)]
             Viewer::Daemon(proxied) => proxied.shutdown(),
         }
     }

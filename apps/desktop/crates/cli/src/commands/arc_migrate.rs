@@ -320,14 +320,8 @@ fn reload() {
     }
 }
 
-#[cfg(unix)]
 fn gui() -> String {
-    format!("gui/{}", unsafe { libc::getuid() })
-}
-
-#[cfg(not(unix))]
-fn gui() -> String {
-    String::new()
+    daemon::launchd_domain()
 }
 
 fn quiet(command: &mut Command) -> bool {

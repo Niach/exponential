@@ -318,19 +318,14 @@ pub fn connect(args: &[String]) -> CommandResult {
     )
 }
 
-/// Read a secret from stdin: no-echo when it is a tty, one line otherwise
-/// (`echo "$VALUE" | exponential mcp set-secret …`).
-fn read_secret(prompt: &str) -> anyhow::Result<String> {
-    if !term::stdin_is_tty() {
-        let mut line = String::new();
-        std::io::stdin().lock().read_line(&mut line)?;
-        return Ok(line.trim_end_matches(['\n', '\r']).to_string());
-    }
-    print!("{prompt}");
-    std::io::stdout().flush()?;
+#[cfg(windows)]
+use runner_service::win::without_echo;
+
+/// Runs `read` with the terminal's echo off.
+#[cfg(unix)]
+fn without_echo<T>(read: impl FnOnce() -> T) -> T {
     let mut original = std::mem::MaybeUninit::<libc::termios>::uninit();
     let mut restored = None;
-    // Turn ECHO off for the read; every exit path below puts it back.
     unsafe {
         if libc::tcgetattr(libc::STDIN_FILENO, original.as_mut_ptr()) == 0 {
             let original = original.assume_init();
@@ -341,13 +336,27 @@ fn read_secret(prompt: &str) -> anyhow::Result<String> {
             }
         }
     }
-    let mut line = String::new();
-    let read = std::io::stdin().lock().read_line(&mut line);
+    let value = read();
     if let Some(original) = restored {
         unsafe {
             libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &original);
         }
     }
+    value
+}
+
+/// Read a secret from stdin: no-echo when it is a tty, one line otherwise
+/// (`echo "$VALUE" | exponential mcp set-secret …`).
+fn read_secret(prompt: &str) -> anyhow::Result<String> {
+    if !term::stdin_is_tty() {
+        let mut line = String::new();
+        std::io::stdin().lock().read_line(&mut line)?;
+        return Ok(line.trim_end_matches(['\n', '\r']).to_string());
+    }
+    print!("{prompt}");
+    std::io::stdout().flush()?;
+    let mut line = String::new();
+    let read = without_echo(|| std::io::stdin().lock().read_line(&mut line));
     println!();
     read?;
     Ok(line.trim_end_matches(['\n', '\r']).to_string())

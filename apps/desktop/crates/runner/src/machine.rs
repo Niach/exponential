@@ -146,7 +146,6 @@ fn first_of_kind<'a>(registry: &'a Registry, kind: &str) -> Option<&'a Entry> {
 
 /// Whether the host itself looks for updates: no registered backend's
 /// worker does ([`backends::Kind::updates_runner`]; a machine with only ARC).
-#[cfg(unix)]
 fn host_updates(kinds: &Kinds, registry: &Registry) -> bool {
     !registry.backends.iter().any(|entry| kinds.get(&entry.kind).is_some_and(|kind| kind.updates_runner()))
 }
@@ -226,12 +225,6 @@ struct Down {
     next_start: Option<Instant>,
 }
 
-#[cfg(not(unix))]
-fn supervise(_kinds: &Kinds, _data_dir: &Path, _label: Option<String>) -> anyhow::Result<ExitCode> {
-    bail!("Several backends run under a Unix host only; this machine runs one backend at a time (`exponential backends remove`).")
-}
-
-#[cfg(unix)]
 fn supervise(kinds: &Kinds, data_dir: &Path, label: Option<String>) -> anyhow::Result<ExitCode> {
     if let Some(pid) = runner_core::host::daemon_pid(data_dir) {
         if pid != std::process::id() {
@@ -368,7 +361,6 @@ fn backoff(failures: u32) -> Duration {
 
 /// Starts `entry`'s worker: this binary, `daemon --backend <id>`, on its
 /// data dir.
-#[cfg(unix)]
 fn spawn(data_dir: &Path, entry: &Entry, label: Option<&str>) -> anyhow::Result<u32> {
     let exe = runner_core::host::running_exe().context("resolve the running binary")?;
     let dir = Registry::data_dir_of(entry, data_dir);
@@ -384,14 +376,16 @@ fn spawn(data_dir: &Path, entry: &Entry, label: Option<&str>) -> anyhow::Result<
         // The host's selector is no worker's: each signs in as its backend.
         .env_remove("EXP_ACCOUNT")
         .stdin(std::process::Stdio::null());
-    let child = command.spawn().context("spawn the worker")?;
     // Reaped by pid ([`reap`]): the handle would be lost on a re-exec.
-    Ok(child.id())
+    #[cfg(unix)]
+    let pid = command.spawn().map(|child| child.id());
+    #[cfg(windows)]
+    let pid = runner_service::win::spawn_kept(&mut command);
+    pid.context("spawn the worker")
 }
 
 /// Takes the workers that ended out of `children`, scheduling their next
 /// start in `down`.
-#[cfg(unix)]
 fn reap(children: &mut HashMap<String, Child>, down: &mut HashMap<String, Down>) {
     let ended: Vec<(String, Option<i32>)> = children
         .iter()
@@ -430,6 +424,21 @@ fn exited(pid: u32) -> Option<Option<i32>> {
     }
     // Not our child (adopted from a host that died): alive while it answers.
     (!runner_core::host::is_live(pid)).then_some(None)
+}
+
+#[cfg(windows)]
+use runner_service::win::exited;
+
+/// A worker that only starts and has no ear yet is asked again while the
+/// host waits for it ([`reap`] sees it end).
+#[cfg(windows)]
+fn terminate(pid: u32) {
+    std::thread::spawn(move || {
+        let until = Instant::now() + STOP_WAIT;
+        while !runner_service::win::request_stop(pid) && runner_core::host::is_live(pid) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    });
 }
 
 #[cfg(unix)]
@@ -536,20 +545,22 @@ mod tests {
         let guest = Entry { kind: "guest".to_string(), ..entry("arc", false) };
         let mut registry = Registry::default();
         registry.add(guest).unwrap();
-        #[cfg(unix)]
         let kinds = Kinds::new(vec![Arc::new(crate::exponential_kind::ExponentialKind), Arc::new(Guest)]);
-        #[cfg(unix)]
         assert!(host_updates(&kinds, &registry), "only the host can update this machine");
         registry.add(entry("home", true)).unwrap();
         registry.add(entry("work", false)).unwrap();
         registry.save(&dir).unwrap();
-        #[cfg(unix)]
         assert!(!host_updates(&kinds, &registry), "the account's worker updates it");
         // The guest is first in the registry: the first account still does the chores.
         let chores = |entry: Entry| runs_machine_chores(&Worker::new(entry, WorkerMode::Managed, dir.clone(), None));
         assert!(chores(entry("home", true)));
         assert!(!chores(entry("work", false)));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_launcher_knows_the_restart_status() {
+        assert_eq!(runner_service::EXIT_RESTART, i32::from(EXIT_RESTART));
     }
 
     #[test]

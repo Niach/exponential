@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  #EXP-2808: the hardened runtime's entitlements of the runner ARC.app carries
+  (Contents/MacOS/exponential). Its local calls record the microphone
+  (etalk-engine's capture), which the hardened runtime refuses without
+  device.audio-input. Library validation stays on: the speech runtime it
+  loads ships signed by us.
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+</dict>
+</plist>

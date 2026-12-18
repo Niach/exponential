@@ -12,7 +12,7 @@ With **Computer use** on, a session on Exponential Desktop works in an **agent s
 | Work screen | Agents work |
 |---|---|
 | **Auto · Agent space** | in an agent space while this desktop offers one. Where none is offered (macOS, Windows, other Linux desktops) Auto stays your screen, as before. |
-| **Agent space only** | in an agent space, never on your screen. While none is offered, agents do nothing on this device and the composer offers no Computer use. |
+| **Agent space · separate desktop, not a barrier** | in an agent space, never on your screen. While none is offered, agents do nothing on this device and the composer offers no Computer use. |
 | **Display n** | on that display of your screen, never in a space. |
 
 A change of the pick applies from a session's next start.
@@ -54,13 +54,15 @@ Device settings show the row **Agent space** under **Computer use**:
 
 | The row | Why |
 |---|---|
-| **Ready** | This desktop gives a session an agent space. |
+| **Ready · not a security barrier** | This desktop gives a session an agent space. |
 | **Needs Exponential Desktop** | An X11 desktop that is not Exponential Desktop. |
 | **Update Exponential Desktop** | An Exponential Desktop from before agent spaces. |
 | **Not available here** | No systemd user manager, the space guard or polkit's rule missing, or a space whose session did not start. `exponential doctor` names the cause. |
 | **Not responding** | Exponential Desktop did not answer for three checks in a row. |
 
-With **Agent space only** picked and no space offered, the Computer use row itself says why (for example *Agent space · Update Exponential Desktop*).
+While a space is offered, a second row **Space guard** says *Agents can end your apps* where the space guard cannot refuse their signals.
+
+With **Agent space · separate desktop, not a barrier** picked and no space offered, the Computer use row itself says why (for example *Agent space · Update Exponential Desktop*).
 
 ## A space is not a sandbox
 
