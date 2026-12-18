@@ -666,9 +666,33 @@ pub fn build(report: &DoctorReport, settings: &Settings, computer: ComputerState
 /// login a default launch of each agent spends, and the computer state read
 /// from [`crate::computer`] (only while the switch is on: nothing is asked
 /// of the OS for a switched-off feature).
+///
+/// #EXP-2868: the hosts build it on their heartbeat, before it goes out:
+/// nothing here waits without a limit on what a session can hold (the job
+/// queue's lock: [`crate::lane_queue::beat_lanes`]), and a part slower than
+/// [`SLOW_PART`] is logged by name.
 pub fn current(settings: &Settings, data_dir: &Path, report: &DoctorReport) -> DeviceDoctor {
+    current_in(settings, data_dir, report, &crate::lane_queue::queue_dir())
+}
+
+/// #EXP-2868: a doctor part taking longer than this is logged by name.
+pub const SLOW_PART: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Runs one doctor part, logging it by name past [`SLOW_PART`].
+fn timed<T>(part: &str, f: impl FnOnce() -> T) -> T {
+    let started = std::time::Instant::now();
+    let out = f();
+    let took = started.elapsed();
+    if took >= SLOW_PART {
+        log::warn!("device doctor: {part} took {:.1}s", took.as_secs_f64());
+    }
+    out
+}
+
+/// [`current`] with the job queue's directory given (tests).
+fn current_in(settings: &Settings, data_dir: &Path, report: &DoctorReport, queue_dir: &Path) -> DeviceDoctor {
     let mut report = report.clone();
-    let cache = crate::usage_cache::load(data_dir);
+    let cache = timed("usage cache", || crate::usage_cache::load(data_dir));
     for agent in CodingAgent::ALL {
         let check = match agent {
             CodingAgent::Claude => &mut report.claude,
@@ -688,17 +712,19 @@ pub fn current(settings: &Settings, data_dir: &Path, report: &DoctorReport) -> D
             check.account.get_or_insert_with(AgentAccount::default).health = health;
         }
     }
-    let computer = computer_state(settings, ComputerState::read);
+    let computer = timed("computer use", || computer_state(settings, ComputerState::read));
     let mut doctor = build(&report, settings, computer);
-    add_storage(
-        &mut doctor,
-        crate::worktree_lifecycle::free_bytes(&settings.repos_root_path()),
-        &crate::worktree_lifecycle::kept_rows(data_dir),
-        crate::disk_alert::low_bytes(data_dir),
-    );
-    add_store_conflicts(&mut doctor, crate::agent_profiles::claude_store_conflicts(data_dir));
+    timed("storage", || {
+        add_storage(
+            &mut doctor,
+            crate::worktree_lifecycle::free_bytes(&settings.repos_root_path()),
+            &crate::worktree_lifecycle::kept_rows(data_dir),
+            crate::disk_alert::low_bytes(data_dir),
+        )
+    });
+    timed("store conflicts", || add_store_conflicts(&mut doctor, crate::agent_profiles::claude_store_conflicts(data_dir)));
     add_cargo_sweep(&mut doctor, crate::cargo_target_gc::last_sweep(data_dir).as_ref());
-    add_memory(&mut doctor, crate::memory_pressure::throttled_slice().as_ref());
+    timed("memory", || add_memory(&mut doctor, crate::memory_pressure::throttled_slice().as_ref()));
     add_escaped(&mut doctor, &crate::scope_escapes::current());
     add_disk_writes(&mut doctor, eagent::disk_health::failing());
     add_app_update(&mut doctor, updater::pending::get().as_ref(), std::time::SystemTime::now());
@@ -706,16 +732,15 @@ pub fn current(settings: &Settings, data_dir: &Path, report: &DoctorReport) -> D
     // jobs reported, and the saturation pickup holds new starts on.
     if cfg!(target_os = "linux") {
         let build = settings.repos_root_path();
-        let saturated = crate::lane_queue::saturated_reading(&build);
+        let saturated = timed("saturated", || crate::lane_queue::saturated_reading(&build));
         add_saturated(&mut doctor, saturated.as_ref());
         crate::lane_queue::note_saturated(saturated);
-        doctor.lanes = crate::lane_queue::tick(&crate::lane_queue::queue_dir(), &build)
-            .ok()
-            .map(|state| crate::lane_queue::doctor_lanes(&state));
+        // #EXP-2868: never waits on a `lane` command past its limit.
+        doctor.lanes = timed("lanes", || crate::lane_queue::beat_lanes(queue_dir, &build));
     }
     // NEW-59: the displays ride every doctor (register + heartbeat), so the
     // Work screen row can offer them before the switch is on.
-    doctor.displays = crate::computer::displays().iter().map(DoctorDisplay::from).collect();
+    doctor.displays = timed("displays", || crate::computer::displays().iter().map(DoctorDisplay::from).collect());
     doctor
 }
 
@@ -1813,6 +1838,29 @@ mod tests {
         // A display pick is never blocked by the space.
         let display = Settings { computer_use_display_id: Some("output:DP-1".into()), ..settings(true) };
         assert_eq!(rows(&display, linux(SpaceOffer::No(SpaceBlock::OlderDesktop))), row(DoctorState::Missing, SPACE_NEEDS_NEWER_DESKTOP));
+    }
+
+    /// #EXP-2868: the heartbeat builds the doctor first; a `lane` command
+    /// (inside a crawling session slice) holding the job queue's lock must
+    /// not hold it: the doctor comes back within the queue's beat limit.
+    #[test]
+    fn a_held_queue_lock_never_holds_the_doctor() {
+        let root = std::env::temp_dir().join(format!("exp-doctor-held-lock-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (queue, data) = (root.join("queue"), root.join("data"));
+        std::fs::create_dir_all(&data).unwrap();
+        let held = crate::lane_queue::tests::hold_lock(&queue);
+        let report = DoctorReport { git: check(Tool::Git, Some("2.55.0")), claude: check(Tool::Claude, None), codex: check(Tool::Codex, None) };
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let doctor = current_in(&settings(false), &data, &report, &queue);
+            let _ = tx.send(doctor);
+        });
+        let limit = crate::lane_queue::BEAT_WAIT + std::time::Duration::from_secs(5);
+        let doctor = rx.recv_timeout(limit);
+        drop(held);
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(doctor.is_ok(), "the doctor waited on queue.lock past {limit:?}");
     }
 
     /// #EXP-1514: nothing is asked of the OS or the desktop while the switch

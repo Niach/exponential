@@ -1214,21 +1214,23 @@ pub fn carried_branch(worktree: &Path, recorded: &str) -> Option<String> {
     worktree_head(worktree).filter(|head| head != recorded)
 }
 
+/// #FEED-404: the branch HEAD names, read from the symbolic ref itself.
+/// `rev-parse --abbrev-ref` shortens it UNAMBIGUOUSLY, so a stray
+/// `refs/remotes/<branch>` turned `exp/A-1` into `heads/exp/A-1`, the row
+/// recorded that and child starts refused it as "not on origin".
 pub(crate) fn worktree_head(worktree: &Path) -> Option<String> {
     let head = run_git(
         Some(worktree),
-        &["rev-parse", "--abbrev-ref", "HEAD"],
+        &["symbolic-ref", "-q", "HEAD"],
         None,
-        "git rev-parse --abbrev-ref HEAD",
+        "git symbolic-ref HEAD",
     )
     .ok()?;
-    let head = head.trim();
-    // `--abbrev-ref` prints the literal `HEAD` when detached.
-    if head.is_empty() || head == "HEAD" {
-        None
-    } else {
-        Some(head.to_string())
-    }
+    // Detached: `-q` exits 1 with no output, so `run_git` already said None.
+    head.trim()
+        .strip_prefix("refs/heads/")
+        .filter(|branch| !branch.is_empty())
+        .map(str::to_string)
 }
 
 /// Where `branch` is currently checked out among `clone`'s worktrees, if

@@ -192,18 +192,18 @@ fn save_locked(worktree: &Path, add: &[&str], message: &str) -> Result<WipSave, 
     })
 }
 
-/// `git rev-parse --abbrev-ref HEAD`: the branch name, `HEAD` when detached,
-/// `None` when git cannot say (an unborn branch).
+/// The branch name HEAD points at (unborn too), `HEAD` when detached, `None`
+/// when git cannot say. #FEED-404: read from the symbolic ref, never
+/// `rev-parse --abbrev-ref`, which answers `heads/<branch>` once a stray
+/// `refs/remotes/<branch>` makes the short name ambiguous.
 fn current_branch(worktree: &Path) -> Option<String> {
-    run_git(
-        Some(worktree),
-        &["rev-parse", "--abbrev-ref", "HEAD"],
-        None,
-        "git rev-parse",
-    )
-    .ok()
-    .map(|out| out.trim().to_string())
-    .filter(|branch| !branch.is_empty())
+    match crate::git_worktree::worktree_head(worktree) {
+        Some(branch) => Some(branch),
+        None => run_git(Some(worktree), &["rev-parse", "--verify", "-q", "HEAD"], None, "git rev-parse")
+            .ok()
+            .filter(|sha| !sha.trim().is_empty())
+            .map(|_| "HEAD".to_string()),
+    }
 }
 
 /// Whether a failed `git commit` failed for want of an author/committer

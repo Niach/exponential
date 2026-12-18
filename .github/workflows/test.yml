@@ -6,7 +6,7 @@ name: test
 # (#EXP-1708: run less): actionlint when workflows change, the migration chain against a real Postgres
 # (order, drift, custom triggers) plus the real-DB suites, the issue embeddings on Postgres 17 + pgvector with the real model (#NEW-134), the merge-train engine, the web production build when the PR touches web or a
 # workspace package (#EXP-1677), and `cargo check` of the desktop workspace
-# plus the eagent, coding, engine and ui tests when the PR touches it, the eDE compositor's headless tests (and ePilot's live tests against it) when it touches apps/ede or what it builds from, packages/uicore's TS tests + typecheck when it touches the eDE shell, packages/domain-contract's suite when it touches the contract, the Android
+# plus the eagent, coding, engine and ui tests when the PR touches it (and the app's `cargo check` on a hosted Windows runner, #FEED-393: ~10-20 min warm, so desktop PRs and trains run past the 5-min target), the eDE compositor's headless tests (and ePilot's live tests against it) when it touches apps/ede or what it builds from, packages/uicore's TS tests + typecheck when it touches the eDE shell, packages/domain-contract's suite when it touches the contract, the Android
 # debug assemble (Kotlin, resource + manifest merge, dex; no cargo-ndk .so) + JVM unit tests when it touches what the app builds or reads (#EXP-1544), plus the
 # eUI conformance pass (`eui`, below; every renderer but SwiftUI, with eui-gpui's full `cargo test`) when it touches eUI, a short eDE golden check
 # (`ede-goldens-lite`: ede-notification-center, ede-settings, ede-panel-menu) when it touches what eDE paints with, and
@@ -547,6 +547,39 @@ jobs:
           # #EXP-2231: exp:// remotes in the sandbox (git-remote-exp, one repo's token).
           cargo test --locked -p coding --test exp_remote_sandbox
 
+  # #FEED-393: the app compiles for Windows. Since the repo moved to its
+  # hosted home (2026-12-09) PRs reach GitHub only as this dispatched gate,
+  # so check-desktop-windows.yml (pull_request only) stopped running and
+  # `cfg(unix)`-only code merged: desktop-v0.14.206's Windows leg failed
+  # (continue-on-error in build-desktop.yml) and Windows installs had no
+  # asset to update to. Plus #FEED-308's guard: a claude start's command
+  # line stays under CreateProcess' limit (os error 206). The cache is the
+  # one seed-rust-caches-windows-macos.yml writes for check-desktop-windows.
+  desktop-windows:
+    needs: [pick, changes]
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    # It runs the pushed code (build scripts, proc macros): read only.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: 'false'
+          workspaces: apps/desktop
+          key: windows-check
+          add-job-id-key: 'false'
+      - uses: ./.github/actions/cargo-fetch
+      - name: cargo check (Windows)
+        shell: bash
+        run: cargo check --locked --manifest-path apps/desktop/Cargo.toml -p app
+      - name: Command line limit (launch files, the guard)
+        shell: bash
+        run: cargo test --locked --manifest-path apps/desktop/Cargo.toml -p eagent --lib -- command_line launch_files
+
   # #EXP-1544: the Android app assembles (assembleProductionDebug: Kotlin,
   # resource + manifest merge, dex) and its JVM unit tests pass when the PR
   # touches what it builds or reads. Android otherwise built only in
@@ -1064,7 +1097,7 @@ jobs:
   # gate" ruleset). Green = every job passed or was path-skipped; a fork PR
   # (pick skipped, nothing ran) stays red.
   gate:
-    needs: [pick, changes, web, web-build, migrations, embeddings, desktop, desktop-scope, desktop-sandbox, ede, ede-scope, ede-shell, ede-goldens-lite, android, runner-android, eui, site, plugins, eui-swift, licences]
+    needs: [pick, changes, web, web-build, migrations, embeddings, desktop, desktop-scope, desktop-sandbox, desktop-windows, ede, ede-scope, ede-shell, ede-goldens-lite, android, runner-android, eui, site, plugins, eui-swift, licences]
     if: always()
     runs-on: ubuntu-latest
     steps:

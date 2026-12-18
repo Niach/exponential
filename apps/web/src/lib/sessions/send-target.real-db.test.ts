@@ -5,7 +5,7 @@ import { db } from "@/db/connection"
 import { agents, apps, boards, devices, installs, messages, sessions, teamMembers, teams } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
 import { editorBrief } from "@exp/domain-contract/apps"
-import { generateTreeKey, openBody, sealBody, wrapTreeKey } from "@exp/domain-contract/sealed-content"
+import { generateTreeKey, openBody, sealBody, STALE_TREE_REFUSAL, wrapTreeKey } from "@exp/domain-contract/sealed-content"
 
 // EXP-1458: a send to an AGENT or an APP sealed by the writer: the target
 // query names the conversation root (or none yet) and its key, the first
@@ -34,6 +34,7 @@ if (!ready.ok) console.info(`[send-target.real-db] skipped: ${ready.reason}`)
 
 const { sendSession } = await import(`@/lib/sessions/send`)
 const { sessionsRouter } = await import(`@/lib/trpc/sessions`)
+const { ensureAppAgentInTx } = await import(`@/lib/apps/app-agent`)
 
 const id8 = () => crypto.randomUUID().slice(0, 8)
 const made = { teams: [] as string[], users: [] as string[] }
@@ -122,6 +123,86 @@ describe.skipIf(!ready.ok)(`sessions.sendTarget`, () => {
 
     await db.update(sessions).set({ status: `ended`, endedAt: new Date() }).where(eq(sessions.id, sent.sessionId))
     expect((await api.sendTarget({ appId: app!.id })).brief).toBe(editorBrief(app!))
+  })
+
+  it(`#FEED-409: an app whose agent came after its editor root names that root for the agent too`, async () => {
+    const w = await world()
+    const [app] = await db.insert(apps).values({ teamId: w.teamId, slug: `tax-${id8()}`, name: `Tax` }).returning()
+    // The member's editor root from before the app had an agent: keyed, no agent_id.
+    const { tree } = w.newSeal()
+    const editorId = crypto.randomUUID()
+    await db.insert(sessions).values({
+      id: editorId, teamId: w.teamId, rootId: editorId, depth: 0, appId: app!.id, userId: w.owner, deviceId: w.deviceId,
+      status: `idle`, shared: false, title: `Tax`, sealEpoch: 1, sealPublicKey: tree.publicKey,
+    })
+    // #FEED-364's backfill as it ran: the app got an agent, the root kept none.
+    const [agent] = await db.insert(agents).values({ teamId: w.teamId, name: `Tax`, defaults: { deviceId: ``, cli: null, account: null, model: null }, ownerId: w.owner }).returning()
+    await db.update(apps).set({ agentId: agent!.id }).where(eq(apps.id, app!.id))
+
+    const target = await caller(w.owner).sendTarget({ agentId: agent!.id })
+    expect(target).toMatchObject({ rootId: editorId, epoch: 1, publicKey: tree.publicKey })
+    // The writer seals to that key and the send lands in that root.
+    const sent = await sendSession({ userId: w.owner, input: { agentId: agent!.id, text: sealBody(target.publicKey!, target.epoch!, `file it`) } })
+    expect(sent.sessionId).toBe(editorId)
+    // What the writer did before (no root named: a fresh key inline) stays refused.
+    await expect(
+      sendSession({ userId: w.owner, input: { agentId: agent!.id, text: sealBody(tree.publicKey, 1, `x`), seal: w.newSeal().seal } })
+    ).rejects.toThrow(STALE_TREE_REFUSAL)
+  })
+
+  it(`#FEED-409: an app given its agent now stamps its editor roots with it`, async () => {
+    const w = await world()
+    const [app] = await db.insert(apps).values({ teamId: w.teamId, slug: `tax-${id8()}`, name: `Tax`, createdBy: w.owner }).returning()
+    const editorId = crypto.randomUUID()
+    await db.insert(sessions).values({
+      id: editorId, teamId: w.teamId, rootId: editorId, depth: 0, appId: app!.id, userId: w.owner, deviceId: w.deviceId,
+      status: `idle`, shared: false, title: `Tax`,
+    })
+    const ensured = await db.transaction((tx) => ensureAppAgentInTx(tx, app!.id))
+    expect(ensured?.created).toBe(true)
+    const [root] = await db.select({ agentId: sessions.agentId }).from(sessions).where(eq(sessions.id, editorId))
+    expect(root?.agentId).toBe(ensured!.agentId)
+  })
+
+  it(`#FEED-409: another member's private editor root keeps no agent, and their sends still land in it`, async () => {
+    const w = await world()
+    const b = `send-target-${id8()}`
+    await db.execute(sql`
+      INSERT INTO users (id, name, email, email_verified, is_admin, created_at, updated_at)
+      VALUES (${b}, 'Member', ${`${b}@sealed.test`}, true, false, now(), now())
+    `)
+    made.users.push(b)
+    await db.insert(teamMembers).values({ teamId: w.teamId, userId: b, role: `member` })
+    const bDevice = `dev-${id8()}`
+    await db.insert(devices).values({ userId: b, deviceId: bDevice, label: `b-box`, kind: `server` })
+    const [app] = await db.insert(apps).values({ teamId: w.teamId, slug: `tax-${id8()}`, name: `Tax`, createdBy: w.owner }).returning()
+    // Both members' editor roots from before the app had an agent; B's is private and keyed.
+    const ownerRoot = crypto.randomUUID()
+    await db.insert(sessions).values({
+      id: ownerRoot, teamId: w.teamId, rootId: ownerRoot, depth: 0, appId: app!.id, userId: w.owner, deviceId: w.deviceId,
+      status: `idle`, shared: false, title: `Tax`,
+    })
+    const { tree } = w.newSeal()
+    const bRoot = crypto.randomUUID()
+    await db.insert(sessions).values({
+      id: bRoot, teamId: w.teamId, rootId: bRoot, depth: 0, appId: app!.id, userId: b, deviceId: bDevice,
+      status: `idle`, shared: false, title: `Tax`, sealEpoch: 1, sealPublicKey: tree.publicKey,
+    })
+
+    const ensured = await db.transaction((tx) => ensureAppAgentInTx(tx, app!.id))
+    expect(ensured).toMatchObject({ created: true })
+    const agentOf = async (id: string) => (await db.select({ agentId: sessions.agentId }).from(sessions).where(eq(sessions.id, id)))[0]!.agentId
+    expect(await agentOf(ownerRoot)).toBe(ensured!.agentId)
+    expect(await agentOf(bRoot)).toBeNull()
+
+    // B's target and B's send agree on B's own root.
+    const target = await caller(b).sendTarget({ agentId: ensured!.agentId })
+    expect(target).toMatchObject({ rootId: bRoot, epoch: 1, publicKey: tree.publicKey })
+    const sent = await sendSession({ userId: b, input: { agentId: ensured!.agentId, text: sealBody(target.publicKey!, target.epoch!, `file it`) } })
+    expect(sent.sessionId).toBe(bRoot)
+    expect(await agentOf(bRoot)).toBeNull()
+    // The owner's sends reach the owner's root, never B's.
+    expect((await caller(w.owner).sendTarget({ agentId: ensured!.agentId })).rootId).toBe(ownerRoot)
   })
 
   it(`names one target and hides another member's assistant`, async () => {
