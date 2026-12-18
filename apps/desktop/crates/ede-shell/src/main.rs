@@ -1524,6 +1524,18 @@ fn settings_step(shell: &SharedShell, event: uicore_model::settings::SettingsEve
     if matches!(event, uicore_model::settings::SettingsEvent::Back) || (show && matches!(event, uicore_model::settings::SettingsEvent::Link { .. })) {
         settings_focus_search(shell, cx);
     }
+    // #EDE-301: the jump list scrolls the grid to the picked category's
+    // title (All: back to the top), Plasma's persistent orientation.
+    if matches!(event, uicore_model::settings::SettingsEvent::Category { .. }) {
+        let index = shell.borrow().settings_nav.grid_index();
+        let surfaces = &shell.borrow().surfaces;
+        match index {
+            Some(index) => surfaces.scroll_to_index(system_settings::DOCUMENT, "grid", index as u32, "start", cx),
+            None => {
+                surfaces.reveal_top(system_settings::DOCUMENT, "body_scroll", cx);
+            }
+        }
+    }
 }
 
 /// #EXP-2782: what the Engine runs: the open Local desktop's packages, else
