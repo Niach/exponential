@@ -50,6 +50,7 @@ fn failure_file() -> Option<std::path::PathBuf> {
 fn main() {
     // #EDE-327 (M1): first, before any thread exists.
     drop_capabilities();
+    ede_compositor::person_env::take();
     // #EDE-138: a launch into a space (it becomes the program, or ends),
     // and the end of a compositor's spaces.
     let mut args = std::env::args().skip(1);

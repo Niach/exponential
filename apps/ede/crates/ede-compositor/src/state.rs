@@ -488,6 +488,8 @@ impl Ede {
     pub fn client_command(&self, argv: &[String]) -> Option<std::process::Command> {
         let (program, args) = argv.split_first()?;
         let mut cmd = std::process::Command::new(program);
+        // #EDE-327 (M1): what AT_SECURE kept from the compositor, the person's.
+        cmd.envs(crate::person_env::restored().iter().cloned());
         cmd.args(args).env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY").env_remove("XAUTHORITY");
         if let Some(socket) = &self.socket_name {
             cmd.env("WAYLAND_DISPLAY", socket);

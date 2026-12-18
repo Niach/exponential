@@ -158,6 +158,19 @@ fn run(mut safe_mode: bool) -> ExitCode {
     loop {
         let mut cmd = Command::new(&compositor);
         cmd.args(compositor_args(policy.safe_mode, &me));
+        // #EDE-327 (M1): the compositor runs with AT_SECURE, which strips
+        // the person's TMPDIR, LD_LIBRARY_PATH and the rest; they leave its
+        // own start and go over in one variable, which it gives back only
+        // to what it starts.
+        for (name, _) in std::env::vars_os() {
+            if name.to_str().is_some_and(ede_protocol::process::at_secure_strips) {
+                cmd.env_remove(name);
+            }
+        }
+        match ede_protocol::process::stripped_handoff(std::env::vars_os()) {
+            Some(handed) => cmd.env(ede_protocol::process::SESSION_STRIPPED_ENV, handed),
+            None => cmd.env_remove(ede_protocol::process::SESSION_STRIPPED_ENV),
+        };
         if policy.safe_mode {
             cmd.env("EDE_SAFE_MODE", "1");
         } else {

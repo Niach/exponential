@@ -590,7 +590,7 @@ impl Ede {
     /// #EDE-322: a sealed surface's environment ([`sealed_env_also`]) from
     /// the compositor's own.
     pub fn sealed_env_for(&self, also: &[&str]) -> Vec<(OsString, OsString)> {
-        let base = self.helpers.base_env.clone().unwrap_or_else(|| std::env::vars_os().collect());
+        let base = self.helpers.base_env.clone().unwrap_or_else(crate::person_env::base);
         sealed_env_also(base, self.socket_name.as_deref(), also)
     }
 
@@ -622,7 +622,7 @@ impl Ede {
                 cmd
             }
         };
-        let base = self.helpers.base_env.clone().unwrap_or_else(|| std::env::vars_os().collect());
+        let base = self.helpers.base_env.clone().unwrap_or_else(crate::person_env::base);
         // #EDE-316: the secret manager gets an allow list, not the person's
         // environment, and the folders the compositor resolved.
         let secrets = name == crate::services::SECRETS;
