@@ -48,7 +48,15 @@ const HEAD: &str = "[Unit]\nDescription=Exponential remote-start daemon\nAfter=n
 /// The unit the CLI writes: `exec` = what follows `ExecStart=` (the binary
 /// and its arguments), `unset` = with the `UnsetEnvironment=` line.
 pub fn unit_file(exec: &str, log: &Path, unset: bool) -> String {
+    // ede-protocol is a Linux-only dependency: elsewhere no unit is written
+    // with the line (the CLI passes `unset` only on Linux).
+    #[cfg(target_os = "linux")]
     let unset = if unset { format!("{}\n", ede_protocol::runs_on::unset_environment_line()) } else { String::new() };
+    #[cfg(not(target_os = "linux"))]
+    let unset = {
+        let _ = unset;
+        String::new()
+    };
     let log = log.display();
     format!("{HEAD}{exec}\n{unset}Restart=on-failure\nRestartSec=5\nStandardOutput=append:{log}\nStandardError=append:{log}\n\n[Install]\nWantedBy=default.target\n")
 }
@@ -241,6 +249,7 @@ mod tests {
     const EXEC: &str = "/home/p/.local/bin/exponential daemon --foreground --label 'mint'";
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn only_an_old_unit_byte_for_byte_is_refreshed() {
         let log = Path::new("/home/p/.local/share/exponential/daemon.log");
         let old = unit_file(EXEC, log, false);
