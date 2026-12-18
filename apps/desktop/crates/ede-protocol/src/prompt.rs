@@ -247,11 +247,50 @@ pub mod screen_run {
         pub summary: String,
         /// The session's short id.
         pub session: String,
+        /// The compositor's own fact: the session has an agent space, so a
+        /// row (with Stop) in the computer-use tray. A run without one (the
+        /// Assistant, a run placed on a display) has no Stop to name.
+        #[serde(default)]
+        pub space: bool,
     }
 
-    /// The body, around the label as shown.
-    pub fn body(shown_summary: &str, session: &str) -> String {
-        format!("For one run only: \u{201c}{shown_summary}\u{201d} (as the app names it; session {session}). It otherwise works in its own agent space. Esc or Stop in the computer-use tray takes your screen back.")
+    /// The ways the person takes their screen back, as the prompt names
+    /// them ([`take_back`]); a prompt names only those that work for its
+    /// run. Esc acts only while the run holds the keyboard and pointer (it
+    /// types or clicks), never on a run that only looks.
+    pub const BACK_TRAY_STOP: &str = "Stop in the computer-use tray";
+    pub const BACK_LOCK: &str = "locking your screen";
+    pub const BACK_OFF: &str = "switching Computer use off";
+    pub const BACK_ESC: &str = "Esc while it types or clicks";
+
+    /// One sentence of `ways` (at least one): "A, B or C takes your
+    /// screen back.", the first capitalized.
+    pub fn take_back(ways: &[&str]) -> String {
+        let mut said = match ways {
+            [] => String::new(),
+            [one] => one.to_string(),
+            [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
+        };
+        if let Some(first) = said.get(..1) {
+            said.replace_range(..1, &first.to_uppercase());
+        }
+        format!("{said} takes your screen back.")
+    }
+
+    /// The take-back sentence for a run with an agent space (`space`) or
+    /// without one.
+    pub fn take_back_for(space: bool) -> String {
+        match space {
+            true => take_back(&[BACK_TRAY_STOP, BACK_LOCK, BACK_OFF, BACK_ESC]),
+            false => take_back(&[BACK_LOCK, BACK_OFF, BACK_ESC]),
+        }
+    }
+
+    /// The body, around the label as shown: only a run with an agent
+    /// space "otherwise works" there.
+    pub fn body(shown_summary: &str, session: &str, space: bool) -> String {
+        let space_line = if space { " It otherwise works in its own agent space." } else { "" };
+        format!("For one run only: \u{201c}{shown_summary}\u{201d} (as the app names it; session {session}).{space_line} {}", take_back_for(space))
     }
 
     /// A session id's short form (its first 8 characters).
@@ -287,7 +326,13 @@ pub mod screen_run {
     mod tests {
         #[test]
         fn the_words_are_fixed_and_the_answer_round_trips() {
-            assert_eq!(super::body("Book a table", "ab12cd34"), "For one run only: \u{201c}Book a table\u{201d} (as the app names it; session ab12cd34). It otherwise works in its own agent space. Esc or Stop in the computer-use tray takes your screen back.");
+            assert_eq!(super::body("Book a table", "ab12cd34", true), "For one run only: \u{201c}Book a table\u{201d} (as the app names it; session ab12cd34). It otherwise works in its own agent space. Stop in the computer-use tray, locking your screen, switching Computer use off or Esc while it types or clicks takes your screen back.");
+            assert_eq!(super::body("Look at my screen", "ab12cd34", false), "For one run only: \u{201c}Look at my screen\u{201d} (as the app names it; session ab12cd34). Locking your screen, switching Computer use off or Esc while it types or clicks takes your screen back.");
+            assert_eq!(super::take_back(&["Mute (ends the conversation)", super::BACK_LOCK]), "Mute (ends the conversation) or locking your screen takes your screen back.");
+            assert_eq!(super::take_back(&[super::BACK_LOCK]), "Locking your screen takes your screen back.");
+            // An older compositor's question (no `space`) reads as a run without one: no Stop promised.
+            let old: super::Question = serde_json::from_value(serde_json::json!({"summary": "x", "session": "ab12cd34"})).unwrap();
+            assert!(!old.space);
             assert_eq!(super::short("ab12cd34-5678"), "ab12cd34");
             assert_eq!(serde_json::to_value(super::Answer::yes()).unwrap(), serde_json::json!({"allowed": true}));
             assert_eq!(serde_json::to_value(super::Answer::no("timeout")).unwrap(), serde_json::json!({"allowed": false, "reason": "timeout"}));
