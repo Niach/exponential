@@ -1852,7 +1852,7 @@ mod tests {
         let comm = std::fs::read_to_string(format!("/proc/{ppid}/comm")).unwrap();
         assert_eq!(starter(&peer, None), format!("{} (process {ppid})", shown(comm.trim())));
         // A child of the compositor counts by pids alone.
-        let mine = Own { children: vec![peer.pid], ..Own::default() };
+        let mine = Own { children: vec![(peer.pid, peer.start)], ..Own::default() };
         assert!(!mine.holds(&peer, &installed), "its parent is not the compositor, path or none");
     }
 
