@@ -202,6 +202,12 @@ pub fn switched(mut privacy: Value, app: &str, wire: &str, on: bool) -> Value {
     privacy
 }
 
+/// After a switch whose re-read failed: the rows as read before the click
+/// (never the clicked value), else none read yet.
+pub fn unswitched(before: Option<Value>) -> Value {
+    before.unwrap_or_else(unread)
+}
+
 /// Before the first read: off, nothing listed.
 pub fn unread() -> Value {
     feed(&ScreenPermission::default())
@@ -224,6 +230,16 @@ mod tests {
 
     fn factory(name: &str) -> Option<Value> {
         uicore_docs::doc(name).map(|d| d.json())
+    }
+
+    /// A failed re-read restores the rows read before the click.
+    #[test]
+    fn a_failed_re_read_restores_the_stored_rows() {
+        let row = |v: &Value| v["screen"]["apps"][0]["rows"][1]["on"].clone();
+        let before = demo();
+        let _shown = switched(before.clone(), "cli:demo", "screenMemoryRead", true);
+        assert_eq!(row(&unswitched(Some(before))), json!(false), "the stored withdrawn row, not the click");
+        assert_eq!(unswitched(None), unread());
     }
 
     /// A first prompt closed this login reads as the fixture's `dismissed`

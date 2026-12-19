@@ -1620,13 +1620,17 @@ fn holder_doc_landed(shell: &SharedShell, key: &str, doc: Value, cx: &mut App) {
 }
 
 /// #EDE-327: reads the CLI's screen permission and feeds `/privacy`; the
-/// demo keeps its sample, no compositor = the feed stays.
-fn privacy_read(shell: &SharedShell) {
+/// demo keeps its sample, no compositor = the feed stays (`false`).
+fn privacy_read(shell: &SharedShell) -> bool {
     if shell.borrow().workspaces.demo() {
-        return;
+        return true;
     }
-    if let Some(permission) = with_ede(shell, |ede| ede.screen_permission()) {
-        shell.borrow_mut().feed.set(screen_permission::ROOT, screen_permission::feed(&permission));
+    match with_ede(shell, |ede| ede.screen_permission()) {
+        Some(permission) => {
+            shell.borrow_mut().feed.set(screen_permission::ROOT, screen_permission::feed(&permission));
+            true
+        }
+        None => false,
     }
 }
 
@@ -1661,13 +1665,17 @@ fn permission_switch(shell: &SharedShell, app: String, permission: ede_protocol:
         return;
     }
     // The document shows the switch as set: feed that, so the re-read
-    // after a no (Esc, Don't allow) differs and moves it back.
-    {
+    // after a no (Esc, Don't allow) differs and moves it back. A failed
+    // re-read (the compositor restarting) puts the pre-click rows back:
+    // the click never stays as a state no compositor reported.
+    let before = {
         let mut s = shell.borrow_mut();
-        if let Some(privacy) = s.feed.get(screen_permission::ROOT).cloned() {
+        let before = s.feed.get(screen_permission::ROOT).cloned();
+        if let Some(privacy) = before.clone() {
             s.feed.set(screen_permission::ROOT, screen_permission::switched(privacy, &app, &screen_permission::wire(permission), on));
         }
-    }
+        before
+    };
     refresh(shell, cx);
     let shell = shell.clone();
     cx.spawn(async move |cx| {
@@ -1677,7 +1685,10 @@ fn permission_switch(shell: &SharedShell, app: String, permission: ede_protocol:
             Err(e) => tracing::warn!(on, "the screen permission is unchanged: {e}"),
         }
         let _ = cx.update(|cx| {
-            privacy_read(&shell);
+            if !privacy_read(&shell) {
+                tracing::warn!("the screen permissions could not be read again; the rows show what was read before the switch");
+                shell.borrow_mut().feed.set(screen_permission::ROOT, screen_permission::unswitched(before));
+            }
             refresh(&shell, cx);
         });
     })
