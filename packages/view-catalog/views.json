@@ -9948,7 +9948,7 @@
       "group": "ede",
       "title": "Exponential Desktop · New composer",
       "blurb": "#EDE-361: THE New composer (new-composer.json) as the shell's own dialog: the panel's +, the start menu's New issue and exponential://new-issue open it with no app window. The holder builds the app's composer from the catalogue over its store and keeps its draft and writes (the page `new`): the quiet tabs (Issue, the viewer's agents), the title over the one text field, Create issue, and the subtle Selects under the box (team > board, status, priority, assignee, labels). The golden draws the app's composer bench state (ede-shell/src/demo/holder-docs.json).",
-      "order": 11,
+      "order": 7,
       "ede": {
         "size": "1280x720",
         "open": [

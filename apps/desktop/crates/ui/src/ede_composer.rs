@@ -24,8 +24,10 @@
 //! `issue:<identifier>` (the created issue).
 //!
 //! Files: the Composer's attach (the shell's chooser), a pasted or dropped
-//! picture reach the holder as their paths (`ede-files`), read once and
-//! staged as chips; Create uploads them as the issue's Files, a send into
+//! picture reach the holder as their paths (`ede-files`), read once off the
+//! UI thread (no final symlink, no FIFO or device, no kernel filesystem,
+//! capped) and staged as chips (a picture's is a thumbnail of the bytes, never
+//! its path); Create uploads them as the issue's Files, a send into
 //! the agent's team first. Not yet the shell's (the app's composer keeps
 //! them): device tabs (a Temporary session's launcher), context chips.
 
@@ -174,29 +176,25 @@ impl IssuePicks {
 /// How many pictures and other files one send carries (the app's composer).
 const MAX_FILES: usize = 4;
 
-/// A picked, pasted or dropped file, read when it came (the shell's paths
-/// are the person's own files; a pasted picture's temporary file goes).
+/// A picked, pasted or dropped file, read when it came. The document never
+/// carries its path (every bus reader sees the document): a picture's tile
+/// is a small thumbnail of the staged bytes.
 #[derive(Clone, Debug)]
 struct Staged {
     key: u64,
     name: String,
     mime: String,
     bytes: std::sync::Arc<Vec<u8>>,
-    /// Where the shell has it: a picture's tile shows it.
-    path: String,
+    /// A picture's tile: a `data:` PNG of at most [`THUMB_PX`] square.
+    thumb: Option<String>,
 }
 
 impl Staged {
-    fn image(&self) -> bool {
-        self.mime.starts_with("image/")
-    }
-
     /// Its removable Chip (the app's file tile: the picture, else the file's glyph).
     fn chip(&self) -> Value {
-        let lead = if self.image() {
-            json!({"id": format!("nc_file_{}_lead", self.key), "component": "Image", "props": {"src": format!("file://{}", self.path), "alt": self.name, "fit": "cover", "width": 20, "height": 20, "loading": "eager", "fallback": "image"}, "style": {"borderRadius": 4}})
-        } else {
-            json!({"id": format!("nc_file_{}_lead", self.key), "component": "Icon", "props": {"name": "ui-attach", "size": "sm"}})
+        let lead = match &self.thumb {
+            Some(src) => json!({"id": format!("nc_file_{}_lead", self.key), "component": "Image", "props": {"src": src, "alt": self.name, "fit": "cover", "width": 20, "height": 20, "loading": "eager", "fallback": "image"}, "style": {"borderRadius": 4}}),
+            None => json!({"id": format!("nc_file_{}_lead", self.key), "component": "Icon", "props": {"name": "ui-attach", "size": "sm"}}),
         };
         json!({
             "id": format!("nc_file_{}", self.key), "component": "Chip",
@@ -206,6 +204,18 @@ impl Staged {
         })
     }
 }
+
+/// A file read off the UI thread, before it is staged.
+#[derive(Debug)]
+struct Loaded {
+    name: String,
+    mime: String,
+    bytes: Vec<u8>,
+    thumb: Option<String>,
+}
+
+/// A picture tile's thumbnail edge (the chip's 20 px at 2x).
+const THUMB_PX: u32 = 40;
 
 /// A file's type by its name (what the uploads declare).
 fn mime_of(name: &str) -> &'static str {
@@ -222,30 +232,118 @@ fn mime_of(name: &str) -> &'static str {
     }
 }
 
-/// The files the shell handed over, staged in order: regular files only,
-/// pictures up to 10 MB, other files up to 50 MB, at most [`MAX_FILES`];
-/// what does not fit is named in the error (the toast).
-fn stage(paths: &[String], staged: &mut Vec<Staged>, next: &mut u64) -> Result<(), String> {
-    let mut refused = Vec::new();
+/// Why a named file is not read.
+#[derive(Debug, PartialEq, Eq)]
+enum Refused {
+    /// Not a regular file (a symlink, a FIFO, a device, a directory) or gone.
+    NotAFile,
+    /// On a kernel filesystem (procfs, sysfs and the like).
+    Kernel,
+    /// Over its cap (as stat'ed, or grown past it while read).
+    TooBig,
+}
+
+/// The kernel's pseudo filesystems (`statfs(2)` `f_type`): their files are
+/// the system's or a process's own state, never a person's document, and
+/// report a size of 0. devtmpfs holds only device nodes (not regular files).
+const KERNEL_FS: [i64; 11] = [
+    0x9fa0,     // proc
+    0x6265_6572, // sysfs
+    0x6462_6720, // debugfs
+    0x7472_6163, // tracefs
+    0x7363_6673, // securityfs
+    0x6367_7270, // cgroup2
+    0x0027_e0eb, // cgroup
+    0xcafe_4a11, // bpf
+    0x6265_6570, // configfs
+    0xde5e_81e4, // efivarfs
+    0x6e73_6673, // nsfs
+];
+
+/// Reads one file the shell named, at most `cap` bytes: opened without
+/// following a final symlink and without blocking (a FIFO), the OPENED file
+/// checked (`fstat`: a regular file within the cap; `fstatfs`: not a kernel
+/// filesystem), then read with a hard bound (a file that grows past the cap
+/// while read is refused). Off the UI thread.
+fn read_capped(path: &std::path::Path, cap: usize) -> Result<Vec<u8>, Refused> {
+    use std::{io::Read, os::unix::fs::OpenOptionsExt as _, os::fd::AsRawFd as _};
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)
+        .map_err(|_| Refused::NotAFile)?;
+    let meta = file.metadata().map_err(|_| Refused::NotAFile)?;
+    if !meta.file_type().is_file() {
+        return Err(Refused::NotAFile);
+    }
+    // SAFETY: `fs` is a plain C struct the call fills; the fd is `file`'s, open for the call.
+    let mut fs: libc::statfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::fstatfs(file.as_raw_fd(), &mut fs) } != 0 || KERNEL_FS.contains(&(fs.f_type as i64)) {
+        return Err(Refused::Kernel);
+    }
+    if meta.len() > cap as u64 {
+        return Err(Refused::TooBig);
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    file.take(cap as u64 + 1).read_to_end(&mut bytes).map_err(|_| Refused::NotAFile)?;
+    if bytes.len() > cap {
+        return Err(Refused::TooBig);
+    }
+    Ok(bytes)
+}
+
+/// A picture's tile: decoded within bounds, scaled to [`THUMB_PX`], a PNG
+/// `data:` URL (a few KB, whatever the picture's size).
+fn thumbnail(bytes: &[u8]) -> Option<String> {
+    use base64::Engine as _;
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(16_384);
+    limits.max_image_height = Some(16_384);
+    limits.max_alloc = Some(512 * 1024 * 1024);
+    reader.limits(limits);
+    let small = reader.decode().ok()?.thumbnail(THUMB_PX, THUMB_PX);
+    let mut png = Vec::new();
+    small.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).ok()?;
+    Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
+}
+
+/// The files the shell handed over, read in order off the UI thread, at most
+/// `room` of them: regular files only, pictures up to 10 MB, other files up
+/// to 50 MB. The refused are named (the toast), never their paths.
+fn load(paths: &[String], room: usize) -> (Vec<Loaded>, Vec<String>) {
+    let (mut loaded, mut refused) = (Vec::new(), Vec::new());
     for path in paths {
         let p = std::path::Path::new(path);
         let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
         let mime = mime_of(&name).to_string();
-        let cap = if mime.starts_with("image/") { api::attachment_upload::MAX_IMAGE_UPLOAD_BYTES } else { api::attachment_upload::MAX_FILE_UPLOAD_BYTES };
-        let fits = std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file() && (m.len() as usize) <= cap);
-        let bytes = if fits && staged.len() < MAX_FILES { std::fs::read(p).ok() } else { None };
-        match bytes {
-            Some(bytes) => {
-                *next += 1;
-                staged.push(Staged { key: *next, name, mime, bytes: std::sync::Arc::new(bytes), path: path.clone() });
+        let image = mime.starts_with("image/");
+        let cap = if image { api::attachment_upload::MAX_IMAGE_UPLOAD_BYTES } else { api::attachment_upload::MAX_FILE_UPLOAD_BYTES };
+        if loaded.len() >= room {
+            refused.push(name);
+            continue;
+        }
+        match read_capped(p, cap) {
+            Ok(bytes) => {
+                let thumb = if image { thumbnail(&bytes) } else { None };
+                loaded.push(Loaded { name, mime, bytes, thumb });
             }
-            None => refused.push(name),
+            Err(_) => refused.push(name),
         }
     }
-    if refused.is_empty() {
-        Ok(())
-    } else {
-        Err(format!("Not attached: {}", refused.join(", ")))
+    (loaded, refused)
+}
+
+/// Stages what [`load`] read, up to [`MAX_FILES`] in all (two drops at
+/// once): the rest is refused by name.
+fn admit(loaded: Vec<Loaded>, staged: &mut Vec<Staged>, next: &mut u64, refused: &mut Vec<String>) {
+    for file in loaded {
+        if staged.len() >= MAX_FILES {
+            refused.push(file.name);
+            continue;
+        }
+        *next += 1;
+        staged.push(Staged { key: *next, name: file.name, mime: file.mime, bytes: std::sync::Arc::new(file.bytes), thumb: file.thumb });
     }
 }
 
@@ -837,12 +935,24 @@ impl ComposerPage {
             // The shell's files (its chooser, a paste, a drop): their paths.
             "ede-files" => {
                 let paths: Vec<String> = payload.as_ref().and_then(|p| p["paths"].as_array()).map(|paths| paths.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default();
-                let mut composer = self.state.borrow_mut();
-                let Composer { files, next_file, .. } = &mut *composer;
-                if let Err(why) = stage(&paths, files, next_file) {
-                    drop(composer);
-                    crate::action_error::failed_action("attach", "the file", Some(why), cx);
-                }
+                let room = MAX_FILES.saturating_sub(self.state.borrow().files.len());
+                let (state, changed) = (self.state.clone(), self.changed.clone());
+                // Read off the UI thread (a slow disk, a big picture's thumbnail).
+                cx.spawn(async move |cx| {
+                    let (loaded, mut refused) = cx.background_executor().spawn(async move { load(&paths, room) }).await;
+                    let _ = cx.update(|cx| {
+                        {
+                            let mut composer = state.borrow_mut();
+                            let Composer { files, next_file, .. } = &mut *composer;
+                            admit(loaded, files, next_file, &mut refused);
+                        }
+                        if !refused.is_empty() {
+                            crate::action_error::failed_action("attach", "the file", Some(format!("Not attached: {}", refused.join(", "))), cx);
+                        }
+                        changed(cx);
+                    });
+                })
+                .detach();
                 Ok(())
             }
             "unattach" => {
@@ -1038,23 +1148,99 @@ mod tests {
         assert_eq!(picked(&None, &json!({})), None);
     }
 
+    /// A scratch dir under the cache (never the shared /tmp).
+    fn scratch() -> tempfile::TempDir {
+        let cache = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("exp-ui-tests");
+        std::fs::create_dir_all(&cache).unwrap();
+        tempfile::Builder::new().prefix("ede-composer-").tempdir_in(cache).unwrap()
+    }
+
     #[test]
     fn files_stage_within_their_caps() {
-        let dir = std::env::temp_dir().join(format!("ede-composer-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let shot = dir.join("shot.png");
-        std::fs::write(&shot, b"png").unwrap();
-        let (mut staged, mut next) = (Vec::new(), 0);
-        let paths = vec![shot.to_string_lossy().to_string(), dir.to_string_lossy().to_string(), dir.join("gone.txt").to_string_lossy().to_string()];
-        let refused = stage(&paths, &mut staged, &mut next).unwrap_err();
-        assert_eq!(staged.len(), 1, "a directory and a missing file are not files");
-        assert_eq!((staged[0].name.as_str(), staged[0].mime.as_str(), staged[0].bytes.as_slice()), ("shot.png", "image/png", &b"png"[..]));
-        assert!(refused.contains("gone.txt"));
-        let many: Vec<String> = (0..5).map(|_| shot.to_string_lossy().to_string()).collect();
-        assert!(stage(&many, &mut staged, &mut next).is_err());
+        let dir = scratch();
+        let shot = dir.path().join("shot.png");
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(120, 80, image::Rgba([200, 40, 40, 255])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        std::fs::write(&shot, &png).unwrap();
+        let s = |p: &std::path::Path| p.to_string_lossy().to_string();
+        let (loaded, refused) = load(&[s(&shot), s(dir.path()), s(&dir.path().join("gone.txt"))], MAX_FILES);
+        assert_eq!(loaded.len(), 1, "a directory and a missing file are not files");
+        assert_eq!(refused.len(), 2);
+        assert_eq!(refused[1], "gone.txt", "refused by name");
+        let (mut staged, mut next, mut over) = (Vec::new(), 0, Vec::new());
+        admit(loaded, &mut staged, &mut next, &mut over);
+        assert_eq!((staged[0].name.as_str(), staged[0].mime.as_str(), staged[0].bytes.as_slice()), ("shot.png", "image/png", png.as_slice()));
+        let chip = staged[0].chip();
+        let src = chip["slots"]["leading"]["props"]["src"].as_str().unwrap();
+        assert!(src.starts_with("data:image/png;base64,") && src.len() < 8 * 1024, "a small thumbnail of the bytes");
+        assert!(!chip.to_string().contains(&*dir.path().to_string_lossy()), "the path stays out of the document");
+        let many: Vec<String> = (0..5).map(|_| s(&shot)).collect();
+        let (loaded, refused) = load(&many, MAX_FILES - staged.len());
+        assert_eq!((loaded.len(), refused.len()), (3, 2));
+        admit(loaded, &mut staged, &mut next, &mut over);
         assert_eq!(staged.len(), MAX_FILES);
-        assert_eq!(staged[0].chip()["slots"]["leading"]["component"], "Image");
-        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_named_file_is_opened_safely() {
+        let dir = scratch();
+        let real = dir.path().join("real.txt");
+        std::fs::write(&real, b"hello").unwrap();
+        assert_eq!(read_capped(&real, 16).unwrap(), b"hello");
+        // A final symlink (swapped in for a file: /dev/zero) is refused.
+        let link = dir.path().join("link.txt");
+        std::os::unix::fs::symlink("/dev/zero", &link).unwrap();
+        assert_eq!(read_capped(&link, 16), Err(Refused::NotAFile));
+        let to_file = dir.path().join("to-file.txt");
+        std::os::unix::fs::symlink(&real, &to_file).unwrap();
+        assert_eq!(read_capped(&to_file, 16), Err(Refused::NotAFile), "no final symlink, even to a file");
+        // A FIFO neither blocks nor reads.
+        let fifo = dir.path().join("pipe.txt");
+        let c = std::ffi::CString::new(fifo.to_string_lossy().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        assert_eq!(read_capped(&fifo, 16), Err(Refused::NotAFile));
+        // A device.
+        assert_eq!(read_capped(std::path::Path::new("/dev/zero"), 16), Err(Refused::NotAFile));
+        // procfs and sysfs: size 0, still refused.
+        assert_eq!(read_capped(std::path::Path::new("/proc/self/environ"), 1 << 20), Err(Refused::Kernel));
+        if std::path::Path::new("/sys/kernel/uevent_seqnum").exists() {
+            assert_eq!(read_capped(std::path::Path::new("/sys/kernel/uevent_seqnum"), 1 << 20), Err(Refused::Kernel));
+        }
+        // Over the cap, as stat'ed.
+        assert_eq!(read_capped(&real, 4), Err(Refused::TooBig));
+    }
+
+    #[test]
+    fn a_file_growing_past_the_cap_is_refused() {
+        let dir = scratch();
+        let grows = dir.path().join("grows.log");
+        std::fs::write(&grows, b"").unwrap();
+        // fstat sees it within the cap; a writer then fills it while it is read.
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let writer = {
+            let (grows, stop) = (grows.clone(), stop.clone());
+            std::thread::spawn(move || {
+                use std::io::Write as _;
+                let mut f = std::fs::OpenOptions::new().append(true).open(&grows).unwrap();
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    let _ = f.write_all(&[b'x'; 4096]);
+                }
+            })
+        };
+        let cap = 64 * 1024;
+        let mut outcome = None;
+        for _ in 0..200 {
+            match read_capped(&grows, cap) {
+                Ok(bytes) => assert!(bytes.len() <= cap, "never more than the cap"),
+                Err(e) => {
+                    outcome = Some(e);
+                    break;
+                }
+            }
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        writer.join().unwrap();
+        assert_eq!(outcome, Some(Refused::TooBig));
     }
 
     #[test]
