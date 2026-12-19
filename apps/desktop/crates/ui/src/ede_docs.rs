@@ -20,7 +20,8 @@
 //!   answers it with the action `ede-dialog {seq, ok}`.
 //!
 //! Keys: `settings:<page>` ([`crate::settings::ede`]); #EDE-360 adds the
-//! Assistant's chat (`assistant`, `chat:<root>`) in [`open`].
+//! Assistant's chat (`assistant`, `chat:<root>`) in [`open`]; #EDE-361 the
+//! New composer (`new`, [`crate::ede_composer`]).
 
 use std::{
     rc::Rc,
@@ -66,6 +67,9 @@ fn open(key: &str, go: Go, changed: Changed, cx: &mut App) -> Option<Box<dyn Doc
     }
     if crate::ede_chat::is_chat_page(key) {
         return crate::ede_chat::open(key, changed, cx);
+    }
+    if key == crate::ede_composer::PAGE {
+        return crate::ede_composer::open(key, go, changed, cx);
     }
     None
 }

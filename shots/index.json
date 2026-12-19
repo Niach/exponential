@@ -2532,6 +2532,15 @@
         "sha256": "b6cc3500d3851432635ed5ed56d42e72a2853f0e56ed63182fda8a5a32c409fa"
       }
     },
+    "ede-composer": {
+      "ede": {
+        "file": "shots/ede-composer/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 17388,
+        "sha256": "f6287a567cf5cc44dff59d46725bbb9dc8bea5bd888ce6be2e0148f35af667ed"
+      }
+    },
     "ede-connect": {
       "ede": {
         "file": "shots/ede-connect/ede.webp",

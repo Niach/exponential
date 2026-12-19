@@ -82,7 +82,10 @@ click: launch, focus, minimize, or the previews of a group),
 `ede_start_menu {open?, query?, category?}`, `ede_chat` (#EDE-360: no action = the
 Assistant's chat, the shell's own window drawing `chat.express` over the holder's page
 `assistant` / `chat:<root>` (the bus's `doc`); `{action: send | draft | stop | new | open |
-answer}` from that window, the presses going back as `doc-event`s), `ede_workspace {index}`,
+answer}` from that window, the presses going back as `doc-event`s), `ede_launch {new: composer |
+issue}` (#EDE-361: the shell's New composer dialog, `composer.express`, drawing the holder's page
+`new` (the bus's `doc`, its presses and typing `doc-event`s); `exponential://new[-issue]` opens it
+too; a Local desktop keeps the app's), `ede_workspace {index}`,
 `ede_history {action: undo|reset}` (the shell documents' history), `ede_settings_nav {action, module?, query?, target?}` (System Settings, #EDE-273),
 `ede_account {action: sign-out}`, `ede_install {action: approve|remove, id, code}`
 (#EDE-226), `ede_sessions {menu | open | stop | answer, decision?, text?}` (#EDE-239:

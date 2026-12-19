@@ -278,6 +278,9 @@ pub mod ede_feeds;
 pub(crate) mod ede_chat;
 #[cfg(target_os = "linux")]
 pub(crate) mod ede_chat_express;
+/// #EDE-361: THE New composer as eDE's shell draws it (the page `new`).
+#[cfg(target_os = "linux")]
+pub(crate) mod ede_composer;
 #[cfg(target_os = "linux")]
 pub(crate) mod ede_chat_work;
 /// #EDE-239: the taskbar's session area (the sidebar's Active band).

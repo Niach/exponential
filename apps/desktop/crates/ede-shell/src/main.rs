@@ -92,8 +92,10 @@
 //! of the machine's, so a golden never depends on what is installed. Since
 //! #EDE-238 the sidebar is never drawn (the start menu's tree is the
 //! navigation); the taskbar holds the start button and the `+` (#EDE-355:
-//! `ede_launch {new: composer}` hands off `exponential://new`, the New
-//! composer); `ede_launch {new: issue}` hands off (`exponential://new-issue`);
+//! `ede_launch {new: composer}`; #EDE-361 the shell's own New composer
+//! dialog, `composer`; `ede_launch {new: issue}` and the links
+//! `exponential://new[-issue]` open it too, on a Local desktop they hand
+//! off to the app);
 //! `EDE_SHELL_DEMO_TRAY=1` adds the demo's inbox entries and Needs you;
 //! `EDE_SHELL_DEMO_KEYBOARD=1|open` two keyboard layouts (#EDE-253: the
 //! keyboard applet, `open` with its menu open); the demo's window menu
@@ -111,6 +113,7 @@ mod engine;
 mod holder_windows;
 mod holder_feeds;
 mod assistant_chat;
+mod composer;
 mod holder_docs;
 mod voice_tray;
 mod issues;
@@ -535,6 +538,13 @@ struct Shell {
     /// draws (the Agents module), and where its documents land.
     holder_doc: holder_docs::Shared,
     holder_doc_tx: mpsc::Sender<holder_docs::Landed>,
+    /// #EDE-361: the New composer's holder page (`composer`), the tab its
+    /// opener asked for until the page is in, whether the dialog shows and
+    /// whether a send closed it.
+    composer_doc: holder_docs::Shared,
+    composer_open: Option<Option<String>>,
+    composer_shown: bool,
+    composer_sent: bool,
     /// Watches while the shell lives (dropping it ends the hot reload).
     _watcher: ede_ui::Watcher,
 }
@@ -552,6 +562,8 @@ struct Host {
     /// #EDE-359: the holder page System Settings draws (its own cell: the
     /// leaf is laid out while the shell may be borrowed).
     holder_doc: holder_docs::Shared,
+    /// #EDE-361: the New composer's holder page (its own cell, likewise).
+    composer_doc: holder_docs::Shared,
     /// The hosted-popups hook fires inside a view update, while the shell
     /// may be borrowed: it reports over its own channel, never through the shell.
     hosted_tx: mpsc::Sender<HostedReport>,
@@ -662,6 +674,9 @@ impl HostPlugin for Host {
         if self.document == assistant_chat::DOCUMENT && component_id == CHAT_PAGE_ROW {
             return Some(CHAT_PAGE_HEIGHT);
         }
+        if self.document == composer::DOCUMENT && component_id == composer::LEAF {
+            return holder_docs::leaf_height(&self.composer_doc, width, window, cx);
+        }
         if self.document != system_settings::DOCUMENT || component_id != holder_docs::LEAF {
             return None;
         }
@@ -674,6 +689,9 @@ impl HostPlugin for Host {
             let shell = self.shell.clone();
             cx.defer(move |_| chat_earlier(&shell));
             return Some(gpui::div().h(px(CHAT_PAGE_HEIGHT)).into_any_element());
+        }
+        if self.document == composer::DOCUMENT && component_id == composer::LEAF {
+            return holder_docs::leaf(&self.composer_doc, window, cx);
         }
         if self.document != system_settings::DOCUMENT || component_id != holder_docs::LEAF {
             return None;
@@ -789,9 +807,11 @@ impl HostPlugin for Host {
         match name {
             "ede_launch" => {
                 if args.get("new").and_then(Value::as_str) == Some("composer") {
-                    new_composer(&self.shell);
+                    let shell = shell.clone();
+                    cx.defer(move |cx| new_composer(&shell, cx));
                 } else if args.get("new").and_then(Value::as_str) == Some("issue") {
-                    new_issue(&self.shell);
+                    let shell = shell.clone();
+                    cx.defer(move |cx| new_issue(&shell, cx));
                 } else if let Some(command) = args.get("command").and_then(Value::as_str) {
                     person_launch(&self.shell, command);
                 } else if let Some(app) = args.get("app").and_then(Value::as_str) {
@@ -1664,6 +1684,10 @@ fn settings_feed(shell: &SharedShell) {
 /// #EDE-359: a holder page's document landed: the page asks to open
 /// another (a row's press), a failed write toasts, the window redraws it.
 fn holder_doc_landed(shell: &SharedShell, key: &str, doc: Value, cx: &mut App) {
+    if key == composer::PAGE {
+        composer_landed(shell, key, doc, cx);
+        return;
+    }
     let holder_doc = shell.borrow().holder_doc.clone();
     let asks = holder_doc.borrow_mut().landed(key, doc);
     if let Some((title, detail)) = asks.toast {
@@ -2806,8 +2830,9 @@ fn hosted_menu_room((_, out_h): (u32, u32)) -> f32 {
 fn fit_popups(shell: &SharedShell, cx: &mut App) {
     let room = hosted_menu_room(popup_output_size(&shell.borrow()));
     shell.borrow_mut().surfaces.set_hosted_room(Some(room), cx);
-    // #EDE-305: the Connect dialog hugs its content as its state changes.
-    for dialog in [connect::DOCUMENT, LOGOUT_DOCUMENT] {
+    // #EDE-305: the Connect dialog hugs its content as its state changes
+    // (#EDE-361: the New composer too).
+    for dialog in [connect::DOCUMENT, LOGOUT_DOCUMENT, composer::DOCUMENT] {
         if shell.borrow().surfaces.is_open(dialog) && shell.borrow_mut().surfaces.fit_popup(dialog, CONNECT_MAX_HEIGHT, cx) {
             tracing::info!(document = dialog, "dialog fitted");
         }
@@ -3160,6 +3185,7 @@ fn windows_changed(shell: &SharedShell, list: Vec<ede_protocol::WindowInfo>, wor
     }
     previews_refresh(shell);
     overlays_refresh(shell);
+    composer_window(shell, cx);
     agent_spaces_window(shell, cx);
     // A window closed or renamed under the switcher: its tiles follow, and
     // the last one gone closes it.
@@ -3594,20 +3620,147 @@ fn demo() -> bool {
     std::env::var_os("EDE_SHELL_DEMO").is_some_and(|v| !v.is_empty() && v != "0")
 }
 
-/// #EDE-65: the new-issue button: the Exponential app's new issue, until
-/// issues come into eDE. #EXP-2782: on the login no team is current (the
-/// app's own default board); on a Local desktop its board.
-fn new_issue(shell: &SharedShell) {
+/// #EDE-65: New issue. #EDE-361: on the login it is the shell's own New
+/// composer on its Issue tab (no app window); #EXP-2782: on a Local desktop
+/// the app's new issue on its board.
+fn new_issue(shell: &SharedShell, cx: &mut App) {
+    if !on_local(shell) {
+        composer_show(shell, Some(composer::ISSUE_TAB), cx);
+        return;
+    }
     // #EDE-65 J3: a Local desktop's team id IS its desktop id, so the app opens the new issue there.
     let link = accounts::new_issue_deep_link(shell.borrow().model.local.open.as_deref());
     hand_off(shell, &link);
 }
 
-/// #EDE-355: the panel's `+`: THE New composer (new-composer.json), floating
-/// in the Exponential app's window, which comes forward with the press's
-/// token (a minimized one too: the compositor restores it).
-fn new_composer(shell: &SharedShell) {
+/// #EDE-355: the panel's `+`: THE New composer (new-composer.json).
+/// #EDE-361: the shell's own dialog over the holder's page; a Local desktop
+/// (its own store) keeps the app's, floating in its window.
+fn new_composer(shell: &SharedShell, cx: &mut App) {
+    if !on_local(shell) {
+        composer_show(shell, None, cx);
+        return;
+    }
     hand_off(shell, &accounts::new_composer_deep_link());
+}
+
+/// #EDE-361: the New composer dialog on screen (a single instance: an open
+/// one comes to the front), on `tab` (`None` = the composer's default).
+fn composer_show(shell: &SharedShell, tab: Option<&str>, cx: &mut App) {
+    settings_reap(shell);
+    let following = shell.borrow().composer_doc.borrow().key.is_some();
+    {
+        let mut s = shell.borrow_mut();
+        s.composer_sent = false;
+        s.composer_shown = true;
+        s.composer_open = Some(tab.map(String::from));
+    }
+    composer_feed(shell, true);
+    // The page is in already: it takes the opener's tab now.
+    if following && !shell.borrow().composer_doc.borrow().doc.is_null() {
+        composer_send_open(shell);
+    }
+    if shell.borrow().surfaces.is_open(composer::DOCUMENT) {
+        let id = shell.borrow().model.windows.iter().find(|w| w.app == COMPOSER_APP_ID).map(|w| w.id.clone());
+        match id.and_then(|id| ede_protocol::WindowId::new(&id).ok()) {
+            Some(id) => {
+                with_ede(shell, |ede| ede.focus(id));
+            }
+            None => {
+                shell.borrow().surfaces.activate(composer::DOCUMENT, cx);
+            }
+        }
+        return;
+    }
+    {
+        let mut s = shell.borrow_mut();
+        let known: Vec<String> = s.windows.iter().map(|w| w.id.to_string()).collect();
+        s.focus_next.arm(&[COMPOSER_APP_ID], known, Instant::now());
+    }
+    open_on_demand(shell, composer::DOCUMENT, cx);
+    refresh(shell, cx);
+}
+
+/// The composer window's app id (composer.express).
+const COMPOSER_APP_ID: &str = "at.exponential.composer";
+
+/// #EDE-361: the holder's page followed while the dialog shows.
+fn composer_feed(shell: &SharedShell, follow: bool) {
+    let (doc, tx) = (shell.borrow().composer_doc.clone(), shell.borrow().holder_doc_tx.clone());
+    let ready = {
+        let mut doc = doc.borrow_mut();
+        doc.follow(follow.then(|| composer::PAGE.to_string()), &tx);
+        doc.feed()["ready"].clone()
+    };
+    shell.borrow_mut().feed.set("/composerDoc", json!({"ready": ready}));
+}
+
+/// #EDE-361: the opener's `open {tab}` (the page restores its draft, the
+/// view takes the text as it is).
+fn composer_send_open(shell: &SharedShell) {
+    let Some(tab) = shell.borrow_mut().composer_open.take() else { return };
+    if demo() {
+        return;
+    }
+    holder_docs::send_action(composer::PAGE.to_string(), "open", composer::open_payload(tab.as_deref()));
+}
+
+/// #EDE-361: the composer's page landed: the opener's tab goes in, a failed
+/// write toasts, a finished send closes the dialog onto what it made.
+fn composer_landed(shell: &SharedShell, key: &str, doc: Value, cx: &mut App) {
+    let shared = shell.borrow().composer_doc.clone();
+    let asks = shared.borrow_mut().landed(key, doc);
+    composer_send_open(shell);
+    if let Some((title, detail)) = asks.toast {
+        toast(shell, &title, &detail, cx);
+    }
+    let ready = shared.borrow().feed()["ready"].clone();
+    shell.borrow_mut().feed.set("/composerDoc", json!({"ready": ready}));
+    if let Some(go) = asks.go {
+        shell.borrow_mut().composer_sent = true;
+        close(shell, composer::DOCUMENT, cx);
+        composer_closed(shell, cx);
+        match composer::then(&go) {
+            composer::Then::Chat(page) => chat_show(shell, &page, cx),
+            composer::Then::Issue(identifier) => issue_open(shell, None, &identifier, cx),
+            composer::Then::Close => {}
+        }
+        return;
+    }
+    let view = shell.borrow().surfaces.region(composer::DOCUMENT).map(|r| r.view.clone());
+    if let Some(view) = view {
+        uicore_gpui::inline::host_leaf_resized(&view, composer::LEAF, cx);
+    }
+    refresh(shell, cx);
+}
+
+/// #EDE-361: the dialog went (its frame, Escape, a send): the page writes
+/// its draft now and is no longer followed; content kept = Draft saved.
+fn composer_closed(shell: &SharedShell, cx: &mut App) {
+    if !std::mem::replace(&mut shell.borrow_mut().composer_shown, false) {
+        return;
+    }
+    let (doc, sent) = (shell.borrow().composer_doc.borrow().doc.clone(), shell.borrow().composer_sent);
+    shell.borrow_mut().composer_open = None;
+    if !demo() && !doc.is_null() {
+        holder_docs::send_action(composer::PAGE.to_string(), "close", json!({}));
+    }
+    composer_feed(shell, false);
+    if composer::saved_toast(&doc, sent) {
+        toast(shell, &domain::new_composer::NEW_COMPOSER.copy.draft_saved, "", cx);
+    }
+}
+
+/// #EDE-361: the window list moved: the dialog closed from its frame or by
+/// Escape.
+fn composer_window(shell: &SharedShell, cx: &mut App) {
+    let gone = {
+        let s = shell.borrow();
+        s.composer_shown && !s.surfaces.is_open(composer::DOCUMENT)
+    };
+    if gone {
+        composer_closed(shell, cx);
+    }
 }
 
 /// A deep link to the Exponential app: the running one, else a new one
@@ -5942,19 +6095,21 @@ fn main() {
 
         let shell_cell: Rc<RefCell<Option<SharedShell>>> = Rc::new(RefCell::new(None));
         let holder_doc: holder_docs::Shared = Rc::default();
+        let composer_doc: holder_docs::Shared = Rc::default();
         let plugin_for: uicore_gpui::PluginFor = {
             let cell = shell_cell.clone();
             let hosted_tx = hosted_tx.clone();
             let holder_doc = holder_doc.clone();
+            let composer_doc = composer_doc.clone();
             Rc::new(move |document: &str| {
                 let shell = cell.borrow().clone().expect("the shell exists before a surface opens");
-                Rc::new(Host { shell, document: document.to_string(), holder_doc: holder_doc.clone(), hosted_tx: hosted_tx.clone() }) as Rc<dyn HostPlugin>
+                Rc::new(Host { shell, document: document.to_string(), holder_doc: holder_doc.clone(), composer_doc: composer_doc.clone(), hosted_tx: hosted_tx.clone() }) as Rc<dyn HostPlugin>
             })
         };
         let on_frame: uicore_gpui::OnFrame = Rc::new(|name, digest| println!("{}", FrameLine::line_for_digest(name, digest)));
         let host: Box<dyn uicore_gpui::ShellHost> = if options.windowed { Box::new(WindowedHost) } else { Box::new(LayerShellHost::default()) };
         let mut surfaces = Surfaces::new(host, theme, plugin_for, on_frame, "at.exponential.ede.shell");
-        surfaces.set_dialogs(&[connect::DOCUMENT, LOGOUT_DOCUMENT]);
+        surfaces.set_dialogs(&[connect::DOCUMENT, LOGOUT_DOCUMENT, composer::DOCUMENT]);
         // #EDE-316: the person-only snapshots reach the built-in documents alone.
         surfaces.withhold(person_only::ROOT, Rc::new(person_only::sees));
         let shell: SharedShell = Rc::new(RefCell::new(Shell {
@@ -6057,6 +6212,10 @@ fn main() {
             time_changes: Vec::new(),
             holder_doc: holder_doc.clone(),
             holder_doc_tx,
+            composer_doc,
+            composer_open: None,
+            composer_shown: false,
+            composer_sent: false,
             clipboard: {
                 let mut manager = clipboard::Manager::open(clipboard::data_dir(), saved.get("clipboardRetention").cloned().and_then(|r| serde_json::from_value(r).ok()).unwrap_or_default());
                 if demo && std::env::var("EDE_SHELL_DEMO_CLIPBOARD").is_ok_and(|v| v == "1") {
@@ -6332,7 +6491,12 @@ fn main() {
                     // exponential:// links: the sign-in's return is its own,
                     // every other link the app's.
                     let mine = s.borrow_mut().connect.callback(&url);
-                    if !mine {
+                    // #EDE-361: New and New issue are the shell's composer
+                    // (the login's; a Local desktop's stay the app's).
+                    let composer = composer::link_tab(&url).filter(|_| !on_local(&s));
+                    if let Some(tab) = composer {
+                        cx.update(|cx| composer_show(&s, tab, cx));
+                    } else if !mine {
                         cx.update(|_| hand_off(&s, &url));
                     }
                 }
@@ -6480,6 +6644,8 @@ fn main() {
                 settings_show(&shell, cx);
             } else if name == assistant_chat::DOCUMENT {
                 assistant_open(&shell, cx);
+            } else if name == composer::DOCUMENT {
+                composer_show(&shell, None, cx);
             } else if name == spaces::VIEW {
                 // The goldens: the demo's window (EDE_SHELL_DEMO_SPACES=window|full).
                 if !shell.borrow().spaces.window_wanted() {

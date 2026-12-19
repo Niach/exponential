@@ -15,7 +15,7 @@ use super::*;
 use crate::composer_context_row::{ContextOption, ContextSelect, ContextSlot};
 
 /// A priority as the draft state's number (Linear's order: none 0 … low 4).
-fn priority_number(priority: domain::IssuePriority) -> Option<i64> {
+pub(crate) fn priority_number(priority: domain::IssuePriority) -> Option<i64> {
     match priority {
         domain::IssuePriority::None => Some(0),
         domain::IssuePriority::Urgent => Some(1),
@@ -26,7 +26,7 @@ fn priority_number(priority: domain::IssuePriority) -> Option<i64> {
     }
 }
 
-fn priority_of(number: i64) -> domain::IssuePriority {
+pub(crate) fn priority_of(number: i64) -> domain::IssuePriority {
     match number {
         1 => domain::IssuePriority::Urgent,
         2 => domain::IssuePriority::High,
@@ -38,7 +38,7 @@ fn priority_of(number: i64) -> domain::IssuePriority {
 
 /// A model list as Select options; a current model outside it (a pinned
 /// id) still reads as itself.
-fn model_options(choices: &[(&str, &str)], current: &str) -> Vec<ContextOption> {
+pub(crate) fn model_options(choices: &[(&str, &str)], current: &str) -> Vec<ContextOption> {
     let mut options: Vec<ContextOption> =
         choices.iter().map(|(label, value)| ContextOption { value: (*value).to_string(), label: (*label).to_string(), ..Default::default() }).collect();
     if !current.is_empty() && !options.iter().any(|option| option.value == current) {

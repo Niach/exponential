@@ -1,0 +1,18 @@
+# Exponential Desktop's New composer (#EDE-361): THE New composer (new-composer.json), one for issues
+# and chats, as a dialog window of the shell (eDE's frame, Escape and × close it, it hugs its content).
+# The panel's + (#EDE-355) opens it on the default tab, the start menu's New issue and
+# exponential://new-issue on the Issue tab; no app window. The holder (the Exponential app, the one
+# store) builds the composer from the catalogue and keeps its state, its `new:<userId>` draft and
+# its writes (ui::ede_composer, the page `new` of the bus's `doc`; presses and typing = `doc-event`);
+# the shell draws its document in `composer_holder` (a host leaf, holder_docs) in the app's theme:
+# the quiet Tabs (Issue, the viewer's agents), `···`, the team filter, the box with the Issue
+# title and the one text field and Create issue or send, the subtle Selects under it (team > board,
+# status, priority, assignee, labels; an agent's device and account read-only, its model). Create
+# closes it onto the new issue (the app shows it), a send onto the shell's chat with the agent.
+# Closing never discards: a draft with content stays and the shell says Draft saved.
+surface("composer", extensions={ede: {window: {title: "New", appId: "at.exponential.composer", size: {width: 860, height: 300}}, functions: ["ede_close_document"]}})
+$/composerDoc/ready = false
+root = Box(style={display: "flex", flexDirection: "column", width: "100%", backgroundColor: "$color.background"}, children=[composer_holder, composer_loading])
+composer_holder = Embed(surface={root: {id: "composer_page", component: "Box"}}, visible=$/composerDoc/ready)
+composer_loading = Box(style={padding: "$spacing.lg"}, children=[composer_skeleton], visible=not(value=$/composerDoc/ready))
+composer_skeleton = Skeleton(rows=3, rowHeight=46)
