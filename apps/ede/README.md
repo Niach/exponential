@@ -221,7 +221,22 @@ needed any more.
   launch token it minted for the press, which the component hands to
   xdg-activation, so the window the link lands in comes to the front; Sign
   out, Approve and Remove come as `holder`. The link socket stays for
-  releases that only know it.
+  releases that only know it, for links only: a holder command on it is
+  refused (#EDE-375).
+- **Who may ask (#EDE-375, `ede_protocol::installed`):** pages, their
+  events, `search`, `ask`, `stop`, `answer`, `voice-act` and the holder's
+  Sign out, Approve and Remove are served only to the installed
+  `exponential-shell` (the root-owned file by its process's executable, or
+  the non-dumpable shell the compositor started), not traced, with no
+  loader variable, outside an agent space; the shell draws a page and sends
+  it input only from the installed `exponential-app`. Residual: this stops
+  a FAKE peer (another binary, a copy, another user namespace, an
+  agent-space process), not a PUPPETED genuine one: any process of the uid
+  outside a space can start the genuine binary with a preload it clears or
+  under its own tracer, and passes; accident-grade, not a boundary. The
+  space refusal is robust by the space's cgroup slice; its environment
+  fallback reads the peer's own environment and catches only accidents.
+  The real fix is a channel the compositor brokers (it starts both ends).
 - **Migration:** nothing moves (same data directory: same install, same
   device row). A standalone app started while the component runs hands its
   link over the bus and exits; one that runs when the component starts is

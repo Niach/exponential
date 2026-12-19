@@ -28,7 +28,8 @@
 //!
 //! #EDE-375: the bus checks only the peer's uid, which every process of the
 //! person's has. What acts as the person or shows a page (`page`, `search`,
-//! `ask`, `stop`, `answer`, `voice-act`, `doc`, `doc-event`) is served only
+//! `ask`, `stop`, `answer`, `voice-act`, `doc`, `doc-event`, and the holder
+//! commands sign-out, approve and remove) is served only
 //! to eDE's installed shell outside an agent space
 //! ([`ede_protocol::installed`]); anyone else is refused before the request
 //! reaches the foreground.
@@ -67,21 +68,33 @@ enum Event {
 }
 
 /// The requests only eDE's shell may make: they show a page or act as the
-/// person.
+/// person (the holder commands that sign out or decide an install's trust
+/// included; Reconnect stays open).
 fn shell_only_request(request: &Request) -> bool {
-    matches!(request, Request::Page { .. } | Request::Search { .. } | Request::Ask { .. } | Request::Stop { .. } | Request::Answer { .. } | Request::VoiceAct { .. } | Request::Doc { .. } | Request::DocEvent { .. })
+    matches!(
+        request,
+        Request::Page { .. }
+            | Request::Search { .. }
+            | Request::Ask { .. }
+            | Request::Stop { .. }
+            | Request::Answer { .. }
+            | Request::VoiceAct { .. }
+            | Request::Doc { .. }
+            | Request::DocEvent { .. }
+            | Request::Holder { command: Command::SignOut { .. } | Command::Approve { .. } | Command::Remove { .. } }
+    )
 }
 
 /// #EDE-375: the refusal of a shell-only request when this app is not eDE's
-/// component or `shell` (the peer's pid checked) does not vouch for the peer.
-fn shell_only(request: &Request, peer: &Peer, component: bool, shell: &dyn Fn(u32) -> Result<(), String>) -> Option<Reply> {
+/// component or `shell` does not vouch for the peer.
+fn shell_only(request: &Request, peer: &Peer, component: bool, shell: &dyn Fn(&Peer) -> Result<(), String>) -> Option<Reply> {
     if !shell_only_request(request) {
         return None;
     }
     if !component {
         return Some(Reply::Refused { message: "only eDE's component opens pages".into() });
     }
-    let why = shell(peer.pid).err()?;
+    let why = shell(peer).err()?;
     log::warn!("[bus] refused a shell request of pid {}: {why}", peer.pid);
     Some(Reply::Refused { message: "only eDE's shell asks this".into() })
 }
@@ -92,7 +105,7 @@ pub fn install(role: Role, cx: &mut App) {
     let (tx, rx) = flume::unbounded::<Event>();
     let path = api::bus::socket_path(&api::default_data_dir());
     let served = api::bus::serve(&path, move |peer: &Peer, request| {
-        if let Some(refused) = shell_only(&request, peer, crate::ede_component::is_component(), &|pid| ede_protocol::installed::check(pid, ede_protocol::installed::SHELL)) {
+        if let Some(refused) = shell_only(&request, peer, crate::ede_component::is_component(), &|peer| ede_protocol::installed::check(peer.pid, peer.pidfd, ede_protocol::installed::SHELL)) {
             return refused;
         }
         let event = match request {
@@ -397,6 +410,9 @@ mod tests {
             Request::VoiceAct { action: "stop".into(), item: None },
             Request::Doc { key: "settings:account".into(), after: None },
             Request::DocEvent { key: "settings:account".into(), event },
+            Request::Holder { command: Command::SignOut { account: "a".into() } },
+            Request::Holder { command: Command::Approve { account: "a".into(), install: "i".into(), code: "123456".into() } },
+            Request::Holder { command: Command::Remove { account: "a".into(), install: "i".into(), code: "123456".into() } },
         ]
     }
 
@@ -404,16 +420,16 @@ mod tests {
     /// person's, an agent space's) gets none of the shell's requests.
     #[test]
     fn a_peer_that_is_not_the_shell_is_refused_every_shell_request() {
-        let peer = Peer { pid: std::process::id(), uid: 0 };
-        let not_shell = |pid: u32| Err(format!("pid {pid} is not the installed exponential-shell"));
+        let peer = Peer { pid: std::process::id(), uid: 0, pidfd: None };
+        let not_shell = |peer: &Peer| Err(format!("pid {} is not the installed exponential-shell", peer.pid));
         for request in every_shell_request() {
             assert!(matches!(shell_only(&request, &peer, true, &not_shell), Some(Reply::Refused { .. })), "{request:?}");
             assert_eq!(shell_only(&request, &peer, true, &|_| Ok(())), None, "the shell is served {request:?}");
             assert!(matches!(shell_only(&request, &peer, false, &|_| Ok(())), Some(Reply::Refused { .. })), "a standalone app serves no pages");
         }
-        for request in [Request::Hello, Request::Open { link: None, activation_token: None }, Request::Windows { after: None }] {
+        for request in [Request::Hello, Request::Open { link: None, activation_token: None }, Request::Windows { after: None }, Request::Holder { command: Command::Reconnect }] {
             assert_eq!(shell_only(&request, &peer, true, &not_shell), None, "not a shell request: {request:?}");
         }
-        assert!(ede_protocol::installed::check(std::process::id(), ede_protocol::installed::SHELL).is_err(), "this test is not the installed shell");
+        assert!(ede_protocol::installed::check(std::process::id(), None, ede_protocol::installed::SHELL).is_err(), "this test is not the installed shell");
     }
 }

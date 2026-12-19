@@ -459,6 +459,29 @@ impl DocBoard {
 pub struct Peer {
     pub pid: u32,
     pub uid: u32,
+    /// #EDE-375: a pidfd of that very process (`SO_PEERPIDFD`, Linux 6.5),
+    /// open for as long as the connection is served or the client lives:
+    /// what reads the peer's `/proc` checks it still names `pid`.
+    pub pidfd: Option<i32>,
+}
+
+/// #EDE-375: `SO_PEERPIDFD`: the connecting process itself; `None` on an
+/// older kernel or another system.
+#[cfg(target_os = "linux")]
+pub fn peer_pidfd(stream: &UnixStream) -> Option<std::os::fd::OwnedFd> {
+    use std::os::fd::{AsRawFd as _, FromRawFd as _};
+    const SO_PEERPIDFD: libc::c_int = 77;
+    let mut fd: libc::c_int = -1;
+    let mut len = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
+    // Safety: getsockopt writes at most `len` bytes into `fd`.
+    let got = unsafe { libc::getsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, SO_PEERPIDFD, (&mut fd as *mut libc::c_int).cast(), &mut len) };
+    // Safety: a descriptor the kernel just made for this process.
+    (got == 0 && fd >= 0).then(|| unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) })
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn peer_pidfd(_stream: &UnixStream) -> Option<std::os::fd::OwnedFd> {
+    None
 }
 
 /// `stream`'s peer (`SO_PEERCRED`).
@@ -472,7 +495,7 @@ pub fn peer(stream: &UnixStream) -> io::Result<Peer> {
     if rc != 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(Peer { pid: cred.pid as u32, uid: cred.uid })
+    Ok(Peer { pid: cred.pid as u32, uid: cred.uid, pidfd: None })
 }
 
 /// `stream`'s peer (`getpeereid`; no pid here).
@@ -484,7 +507,7 @@ pub fn peer(stream: &UnixStream) -> io::Result<Peer> {
     if unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) } != 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(Peer { pid: 0, uid })
+    Ok(Peer { pid: 0, uid, pidfd: None })
 }
 
 fn own_uid() -> u32 {
@@ -524,10 +547,13 @@ fn write_line(stream: &mut impl Write, value: &impl Serialize) -> io::Result<()>
 
 /// Answers the requests on one connection with `handle` until it ends.
 pub fn serve_connection(stream: UnixStream, handle: &(dyn Fn(&Peer, Request) -> Reply + Send + Sync)) -> io::Result<()> {
-    let peer = peer(&stream)?;
+    let mut peer = peer(&stream)?;
     if !same_user(&peer) {
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("a bus peer of uid {} (pid {})", peer.uid, peer.pid)));
     }
+    // Held while the connection is served: `peer.pidfd` stays valid.
+    let pidfd = peer_pidfd(&stream);
+    peer.pidfd = pidfd.as_ref().map(std::os::fd::AsRawFd::as_raw_fd);
     let mut writer = stream.try_clone()?;
     let mut reader = BufReader::new(stream);
     while let Some(request) = read_line::<Request>(&mut reader)? {
@@ -568,6 +594,8 @@ pub struct Client {
     writer: UnixStream,
     /// The holder, as the kernel says.
     pub holder: Peer,
+    /// `holder.pidfd`'s descriptor, held for the client's life.
+    _holder_pidfd: Option<std::os::fd::OwnedFd>,
 }
 
 impl Client {
@@ -576,11 +604,13 @@ impl Client {
         let stream = UnixStream::connect(path)?;
         stream.set_read_timeout(Some(timeout))?;
         stream.set_write_timeout(Some(timeout))?;
-        let holder = peer(&stream)?;
+        let mut holder = peer(&stream)?;
         if !same_user(&holder) {
             return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("the bus is held by uid {}", holder.uid)));
         }
-        Ok(Client { writer: stream.try_clone()?, reader: BufReader::new(stream), holder })
+        let pidfd = peer_pidfd(&stream);
+        holder.pidfd = pidfd.as_ref().map(std::os::fd::AsRawFd::as_raw_fd);
+        Ok(Client { writer: stream.try_clone()?, reader: BufReader::new(stream), holder, _holder_pidfd: pidfd })
     }
 
     /// #EDE-375: [`Client::connect`], refusing a holder `holder_ok` does not

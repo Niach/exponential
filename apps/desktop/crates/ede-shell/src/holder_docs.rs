@@ -274,7 +274,7 @@ impl HostPlugin for PageHost {
 /// other process of the person's that took the bus's socket is refused
 /// before anything is sent to it or drawn from it.
 fn holder_ok(holder: &api::bus::Peer) -> Result<(), String> {
-    ede_protocol::installed::check(holder.pid, ede_protocol::installed::APP)
+    ede_protocol::installed::check(holder.pid, holder.pidfd, ede_protocol::installed::APP)
 }
 
 pub fn doc_event_of_action(event: &ActionEvent) -> DocEvent {
@@ -352,7 +352,7 @@ mod tests {
     /// process of the person's) is not vouched for.
     #[test]
     fn a_holder_that_is_not_the_installed_app_is_refused() {
-        let me = api::bus::Peer { pid: std::process::id(), uid: 0 };
+        let me = api::bus::Peer { pid: std::process::id(), uid: 0, pidfd: None };
         assert!(holder_ok(&me).unwrap_err().contains("not the installed exponential-app"));
     }
 
