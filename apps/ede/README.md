@@ -240,7 +240,8 @@ needed any more.
   The installed supervisor starts the shell on exact names
   (`process::shell_env`: the session's, the compositor's hand-over, the
   locale), a fixed `PATH`, the default XDG search folders, an XDG base
-  folder only at its default and the session bus only at
+  folder only at its default, `XDG_RUNTIME_DIR` the login's own
+  `/run/user/<uid>` (its owner, 0700) and the session bus only at
   `$XDG_RUNTIME_DIR/bus`; no `EDE_*`/`EXP_*` switch of the person's
   reaches it. The rest goes to the apps it launches (`EDE_PERSON_ENV`).
 - **Migration:** nothing moves (same data directory: same install, same

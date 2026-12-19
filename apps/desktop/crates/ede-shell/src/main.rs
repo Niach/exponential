@@ -588,9 +588,12 @@ fn person_launch(shell: &SharedShell, command: &str) {
 /// #EDE-322 (PR C): the desktop entry the menu's `id` was read from, when
 /// it is a system one (the person's own `~/.local/share/applications`
 /// overrides it otherwise): the compositor still checks it is root's.
+/// Looked up in the shell's own folders, not the person's.
 fn system_entry(id: &str) -> Option<String> {
     let file = format!("{id}.desktop");
-    let found = apps::data_dirs().into_iter().map(|d| d.join("applications").join(&file)).find(|p| p.is_file())?;
+    // The shell's OWN folders (#EDE-375): a person-chosen one must not
+    // turn a system start into an ordinary one.
+    let found = apps::data_dirs_with(|name| std::env::var(name).ok()).into_iter().map(|d| d.join("applications").join(&file)).find(|p| p.is_file())?;
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
     if home.is_some_and(|h| found.starts_with(h)) {
         return None;
