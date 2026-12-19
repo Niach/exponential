@@ -547,7 +547,7 @@ pub fn demo_mode() -> Option<String> {
 
 impl Spaces {
     pub fn demo(mode: &str) -> Self {
-        let space = |id: &str, session: &str| SpaceInfo { id: ede_protocol::SpaceId::new(id).unwrap(), session_id: ede_protocol::SessionId::new(session).unwrap(), output: id.into(), width: 1280, height: 800, wayland_display: String::new(), control: Default::default() };
+        let space = |id: &str, session: &str| SpaceInfo { id: ede_protocol::SpaceId::new(id).unwrap(), session_id: ede_protocol::SessionId::new(session).unwrap(), output: id.into(), width: 1280, height: 800, wayland_display: String::new(), control: Default::default(), service: None, memory_current: None };
         let session = |id: &str, title: &str, parent: Option<&str>, root: &str| SpaceSession { id: id.into(), title: Some(title.into()), parent_id: parent.map(String::from), root_id: Some(root.into()) };
         let mut s = Spaces {
             list: vec![space("space-1", "demo-chat"), space("space-2", "demo-child"), space("space-3", "demo-gate"), space("space-4", "exponential-ctl-4242")],
@@ -660,7 +660,7 @@ mod tests {
     use ede_protocol::{SessionId, SpaceId, WindowId, WindowInfo};
 
     fn space(id: &str, session: &str) -> SpaceInfo {
-        SpaceInfo { id: SpaceId::new(id).unwrap(), session_id: SessionId::new(session).unwrap(), output: id.into(), width: 1280, height: 800, wayland_display: format!("/run/user/1000/{id}"), control: Default::default() }
+        SpaceInfo { id: SpaceId::new(id).unwrap(), session_id: SessionId::new(session).unwrap(), output: id.into(), width: 1280, height: 800, wayland_display: format!("/run/user/1000/{id}"), control: Default::default(), service: None, memory_current: None }
     }
 
     const DISPLAY: Display = Display { width: 1920, height: 1080, scale: 1.0 };

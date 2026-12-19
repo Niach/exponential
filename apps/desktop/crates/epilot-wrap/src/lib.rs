@@ -48,7 +48,9 @@ pub mod health;
 pub mod locate;
 pub mod port;
 pub mod space;
+#[cfg(target_os = "linux")]
+pub mod ede;
 
 pub use health::Health;
-pub use port::{process_start, Stopped, UiPort};
-pub use space::{launch_env, Launched, RecordedSpace, SpaceHost, SpaceWindow, SpaceWindows, StaticSpace, ACCESSIBILITY_SWITCHES};
+pub use port::{process_start, Report, Stopped, UiPort};
+pub use space::{launch_env, Launched, ManagedApp, RecordedSpace, SpaceHost, SpaceWindow, SpaceWindows, StaticSpace, ACCESSIBILITY_SWITCHES};

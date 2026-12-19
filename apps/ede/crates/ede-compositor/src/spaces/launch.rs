@@ -61,6 +61,12 @@ pub const ACCESSIBILITY: [(&str, &str); 2] = [("QT_LINUX_ACCESSIBILITY_ALWAYS_ON
 /// How long a launch's first stage waits for its space's bus to listen
 /// (where there is no user manager, [`super::session::plain_dbus_config`]).
 pub const ACCESSIBILITY_WAIT_TICKS: u32 = 250;
+
+/// App-wrappers.md 17.2.2 (#494 re-review 5): the search paths a service
+/// space's app gets, the system's whatever the person's are.
+pub const SERVICE_SEARCH_PATHS: [(&str, &str); 2] = [("XDG_DATA_DIRS", "/usr/local/share:/usr/share"), ("XDG_CONFIG_DIRS", "/etc/xdg")];
+/// What a service space's app never gets of the compositor's environment.
+pub const SERVICE_DROPPED: [&str; 3] = ["XDG_DATA_DIRS", "XDG_CONFIG_DIRS", "XCURSOR_PATH"];
 /// Refused in a caller's `env`, never the compositor's either ([`KEPT`]):
 /// what would take a space's program into the person's profile or
 /// installation. Firefox (and its forks) read their restart variables
@@ -234,6 +240,10 @@ impl Spaces {
 
     /// The compositor ends: nothing launched outlives it.
     pub(crate) fn kill_launches(&mut self) {
+        // App-wrappers.md 17.2: the wrappers' apps first, gracefully, all of
+        // them together within [`super::service::EXIT_GRACE`] (their scopes
+        // are in the slices the user manager stops next).
+        self.services.exit(super::service::EXIT_GRACE);
         // #EDE-138: first what is in the slices, whatever group or session
         // it is in by now (a launch that left its group would be waited
         // for without end below): everything at once, then the user
@@ -273,7 +283,12 @@ impl Ede {
     pub(crate) fn space_environment(&self, desk: DeskId, profile: Profile) -> Result<Vec<(std::ffi::OsString, std::ffi::OsString)>, Failure> {
         let fail = |code, message: &str| Failure::new(code, message);
         let space = self.spaces.get(desk).ok_or_else(|| fail(ErrorCode::NotFound, "no such space"))?;
-        let mut env: Vec<(std::ffi::OsString, std::ffi::OsString)> = std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(kept)).collect();
+        // #494 re-review 5 (the lead's (b)): a service's app gets the
+        // system's search paths, never the person's (theirs may name folders
+        // in their home any same-user process writes to), and no cursor
+        // path; the cursor theme and size stay what the compositor sets.
+        let service = space.service.is_some();
+        let mut env: Vec<(std::ffi::OsString, std::ffi::OsString)> = std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(kept) && !(service && SERVICE_DROPPED.iter().any(|d| name.as_os_str() == std::ffi::OsStr::new(d)))).collect();
         let mut set = |name: &str, value: &dyn AsRef<std::ffi::OsStr>| env.push((name.into(), value.as_ref().to_os_string()));
         let screens = space.dir.join("screen");
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&screens).map_err(|e| fail(ErrorCode::Unavailable, &format!("the space's directory: {e}")))?;
@@ -294,15 +309,31 @@ impl Ede {
         for (name, value) in ACCESSIBILITY {
             set(name, &value);
         }
+        if service {
+            for (name, value) in SERVICE_SEARCH_PATHS {
+                set(name, &value);
+            }
+        }
         // #EDE-162: lavapipe alone in software; on the GPU its own driver and lavapipe.
         for (name, value) in self.space_vulkan_environment(space.software_rendering) {
             set(name, &value);
         }
         if profile == Profile::Space {
             let home = self.spaces.home_of(space);
+            // App-wrappers.md 17.2: a service space's profile is its key's,
+            // kept (checked at its launch, [`super::service::open_profile`]).
+            let kept = space.profile.as_ref().filter(|_| space.service.is_some());
+            if let Some(kept) = kept {
+                for (var, sub) in super::service::PROFILE {
+                    set(var, &kept.join(sub));
+                }
+                // Its `HOME` too: dotfiles, `~/.pki`, `~/.ssh` are its own
+                // (set after the person's: the later value is the one used).
+                set("HOME", &kept.join(super::service::HOME));
+            }
             // gpg finds the PERSON's agent and keys by `HOME` otherwise: a
             // signed commit in a space would sign with their key.
-            for (var, sub) in PROFILE.into_iter().chain([("GNUPGHOME", "gnupg")]) {
+            for (var, sub) in PROFILE.into_iter().filter(|_| kept.is_none()).chain([("GNUPGHOME", "gnupg")]) {
                 let dir = home.join(sub);
                 std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(|e| fail(ErrorCode::Unavailable, &format!("the space's home: {e}")))?;
                 set(var, &dir);
@@ -327,7 +358,9 @@ impl Ede {
     /// or a directory that is not there. Its working directory otherwise.
     pub(crate) fn space_launch_valid(&self, desk: DeskId, argv: &[String], env: &BTreeMap<String, String>, cwd: Option<&str>) -> Result<PathBuf, Failure> {
         let fail = |code, message: &str| Failure::new(code, message);
-        self.spaces.get(desk).ok_or_else(|| fail(ErrorCode::NotFound, "no such space"))?;
+        let space = self.spaces.get(desk).ok_or_else(|| fail(ErrorCode::NotFound, "no such space"))?;
+        // App-wrappers.md 17.2: a service's app starts in its own home.
+        let kept_home = space.profile.as_ref().filter(|_| space.service.is_some()).map(|profile| profile.join(super::service::HOME));
         let Some(program) = argv.first() else { return Err(fail(ErrorCode::Invalid, "argv is empty")) };
         if let Some(name) = env.keys().find(|name| DROPPED.contains(&name.as_str()) || SET.contains(&name.as_str()) || super::render::SET.contains(&name.as_str()) || PROFILE.iter().any(|(var, _)| var == name)) {
             return Err(fail(ErrorCode::Invalid, &format!("{name} is the compositor's to set")));
@@ -338,7 +371,7 @@ impl Ede {
         if !found(program) {
             return Err(fail(ErrorCode::NotFound, &format!("no such program: {program}")));
         }
-        let cwd = cwd.map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(PathBuf::from)).unwrap_or_else(|| "/".into());
+        let cwd = cwd.map(PathBuf::from).or(kept_home).or_else(|| std::env::var_os("HOME").map(PathBuf::from)).unwrap_or_else(|| "/".into());
         if !cwd.is_dir() {
             return Err(fail(ErrorCode::NotFound, &format!("no such directory: {}", cwd.display())));
         }
@@ -363,6 +396,9 @@ impl Ede {
             (Some(_), _) => inner.extend(argv.iter().cloned()),
             (None, Some(busctl)) if space.session.started() && !protected => inner = accessibility_stage(&space.dir.join("bus"), &busctl, argv),
             (None, _) if space.session.started() && protected => inner.extend(argv.iter().cloned()),
+            // App-wrappers.md 17.2: never for a service's app, whose pid
+            // must be the app's (`dbus-run-session` forks): no bus then.
+            (None, _) if space.service.is_some() => inner.extend(argv.iter().cloned()),
             (None, _) => {
                 if found("dbus-run-session") {
                     inner.extend(["dbus-run-session".to_string(), "--".to_string()]);
@@ -417,7 +453,10 @@ impl Ede {
     }
 
     /// `launch` of a space connection: starts `argv` in its space `desk`.
-    pub(crate) fn space_launch(&mut self, desk: DeskId, argv: Vec<String>, env: BTreeMap<String, String>, cwd: Option<String>) -> Result<Launched, Failure> {
+    /// `service` = the launch as it was asked, into a service space
+    /// (app-wrappers.md 17.2, checked by [`Ede::service_launch_check`]): the
+    /// app is held by a pidfd from its spawn on.
+    pub(crate) fn space_launch(&mut self, desk: DeskId, argv: Vec<String>, env: BTreeMap<String, String>, cwd: Option<String>, service: bool) -> Result<Launched, Failure> {
         // What is refused is refused before anything starts.
         let dir = self.space_launch_valid(desk, &argv, &env, cwd.as_deref())?;
         // A known browser: its switches, and the space's profile or its own.
@@ -444,7 +483,7 @@ impl Ede {
         // The space's session: started at its first launch, the launch waits
         // for its bus in its own process.
         self.space_session(desk)?;
-        let child = cmd.spawn().map_err(|e| Failure::new(if e.kind() == std::io::ErrorKind::NotFound { ErrorCode::NotFound } else { ErrorCode::Unavailable }, &format!("{}: {e}", argv[0])))?;
+        let mut child = cmd.spawn().map_err(|e| Failure::new(if e.kind() == std::io::ErrorKind::NotFound { ErrorCode::NotFound } else { ErrorCode::Unavailable }, &format!("{}: {e}", argv[0])))?;
         let pid = child.id();
         if protected {
             self.space_a11y_close(desk, Some(pid), "a protected app was launched");
@@ -454,8 +493,26 @@ impl Ede {
             space.sliced = true;
             self.spaces.sliced = true;
         }
+        // App-wrappers.md 17.2: its start time read now (and a service's app
+        // held by a pidfd), before any tick can reap it.
+        // Its scope's cgroup (launch number `launch_serial`, just given out).
+        // #494 re-review 4: with the slice of all spaces it must lie under.
+        let scope = self.spaces.units.as_ref().map(|units| (units.space_cgroup(desk.number()).join(ede_protocol::process::launch_scope(units.compositor, desk.number(), self.spaces.launch_serial.get())), units.all_cgroup()));
+        let started = match service {
+            true => match self.service_spawned(desk, pid, scope) {
+                Ok(started) => started,
+                Err(why) => {
+                    // Fail closed: not reaped yet, so this is still our child.
+                    tracing::warn!("{why}");
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(Failure::new(ErrorCode::Unavailable, &why));
+                }
+            },
+            false => crate::peer::stat_of(pid).map(|(start, _)| start),
+        };
         self.spaces.launches.push(Launch { desk, child, closed: None, killed: false });
-        Ok(Launched { pid })
+        Ok(Launched { pid, started })
     }
 
     /// Space `desk` closes: what was launched into it is told to end. Its
@@ -484,6 +541,7 @@ impl Ede {
     /// kills what outlived its space by [`TERM_GRACE`].
     pub(crate) fn space_launches_tick(&mut self) {
         self.space_slices_tick();
+        self.service_apps_tick();
         self.write_space_guard_state();
         let mut ended = Vec::new();
         self.spaces.launches.retain_mut(|launch| {
