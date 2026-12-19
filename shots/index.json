@@ -2388,13 +2388,31 @@
         "sha256": "da493278c60b287e25c1347ac14b0b1d79321f8764af26fc0c86e80ce39b428f"
       }
     },
+    "ede-agent-space-full": {
+      "ede": {
+        "file": "shots/ede-agent-space-full/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 9524,
+        "sha256": "d22c3107dc7289eaf56af368fc752e35eed5c08610524317a9c0c646ebbbba94"
+      }
+    },
     "ede-agent-spaces": {
       "ede": {
         "file": "shots/ede-agent-spaces/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 18012,
-        "sha256": "9d332b5dcf2a3737b559347613e594ccb178bb3674d147d5b52d291c665dac5b"
+        "bytes": 18046,
+        "sha256": "aa9c6804570682dfeaf94f30d10012e661b352e6b4e36cae16ba0a683749a9fb"
+      }
+    },
+    "ede-agent-spaces-window": {
+      "ede": {
+        "file": "shots/ede-agent-spaces-window/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 22038,
+        "sha256": "97689b43f5d963f42bd9d2f82db313b925abdec8dec426d3c291fdaf7f33bd58"
       }
     },
     "ede-applet-battery": {
@@ -2573,8 +2591,8 @@
         "file": "shots/ede-panel-menu/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 19272,
-        "sha256": "a9c78bc957f4d04a1d0e8bc4986697e74878251f276ea75eef7eb5abbebcdb3b"
+        "bytes": 19432,
+        "sha256": "bf09907810b33865babf23a9f0e8079fa1dc22fc1ee60d1be4737a0383dfc04e"
       }
     },
     "ede-scale": {
@@ -2629,24 +2647,6 @@
         "height": 720,
         "bytes": 13834,
         "sha256": "52259fc35cfffa69df89ee72c2bd83ffb508633ea34971cd1c9785f26bcb32c6"
-      }
-    },
-    "ede-space-view": {
-      "ede": {
-        "file": "shots/ede-space-view/ede.webp",
-        "width": 1280,
-        "height": 720,
-        "bytes": 8042,
-        "sha256": "a8da87fdbdea87803db2c8530eb16ca38263920da1061f7cdc79824b24834f9d"
-      }
-    },
-    "ede-space-view-fullscreen": {
-      "ede": {
-        "file": "shots/ede-space-view-fullscreen/ede.webp",
-        "width": 1280,
-        "height": 720,
-        "bytes": 6150,
-        "sha256": "ab51a321dff4293c28ac1a915ef647135453dd13feadf154f0204ae05deb0b2f"
       }
     },
     "ede-switcher": {

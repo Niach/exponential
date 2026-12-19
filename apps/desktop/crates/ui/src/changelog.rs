@@ -50,14 +50,14 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-18-ede-ctrl-alt-delete",
+    id: "2026-12-18-ede-agent-spaces-window",
     date: "2026-12-18",
-    title: "Exponential Desktop: Ctrl+Alt+Delete for its own prompts",
-    summary: "Exponential Desktop's consent, screen-share, secret and password prompts answer only after you press Ctrl+Alt+Delete; then read the line at the top of the screen.",
-    body: r##"- **Ctrl+Alt+Delete**: a consent, screen-share, secret or password prompt of Exponential Desktop takes your answer only after you press Ctrl+Alt+Delete. No app ever receives that key.
-- **Read the line at the top**: after Ctrl+Alt+Delete, Exponential Desktop says at the top of the screen what it armed ("Exponential Desktop prompt armed: administrator password"), or "This is not an Exponential Desktop prompt. Do not type a password here.", so a window that only looks like a prompt gives itself away. Over the lock screen it says "Locked by Exponential Desktop".
-- **Virtual machines and remote desktops**: their window keeps Ctrl+Alt+Delete for itself; use its own Send Ctrl+Alt+Delete.
-- **Keyboard grabs**: only the shell, its prompts and system apps you start from the menu can hold the keyboard over other windows; any other overlay takes it on a click."##,
+    title: "Exponential Desktop: every agent space in one window",
+    summary: "Super+G opens Agent spaces: every agent space live in one window, each full screen with a double-click; take over, hand back or stop from there.",
+    body: r##"- **Agent spaces window**: Super+G, All spaces in the computer-use tray or Agent spaces in the start menu opens one window with every agent space as a live tile, the agent's pointer included. Each tile shows what the session is doing now, with Take over, Full screen and Stop.
+- **Full screen**: double-click a tile to fill its display with that space. The bar at the top goes to the previous or next space, takes over or stops; Escape goes back to all spaces.
+- **Tray**: Watch is now Open, which shows that space full screen.
+- **A normal window**: move it, resize it, maximise it or put it on another display; it replaces the small view in the corner."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

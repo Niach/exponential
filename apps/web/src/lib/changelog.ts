@@ -25,6 +25,16 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-18-ede-agent-spaces-window`,
+    date: `2026-12-18`,
+    title: `Exponential Desktop: every agent space in one window`,
+    summary: `Super+G opens Agent spaces: every agent space live in one window, each full screen with a double-click; take over, hand back or stop from there.`,
+    body: `- **Agent spaces window**: Super+G, All spaces in the computer-use tray or Agent spaces in the start menu opens one window with every agent space as a live tile, the agent's pointer included. Each tile shows what the session is doing now, with Take over, Full screen and Stop.
+- **Full screen**: double-click a tile to fill its display with that space. The bar at the top goes to the previous or next space, takes over or stops; Escape goes back to all spaces.
+- **Tray**: Watch is now Open, which shows that space full screen.
+- **A normal window**: move it, resize it, maximise it or put it on another display; it replaces the small view in the corner.`,
+  },
+  {
     id: `2026-12-18-ede-ctrl-alt-delete`,
     date: `2026-12-18`,
     title: `Exponential Desktop: Ctrl+Alt+Delete for its own prompts`,

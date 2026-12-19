@@ -6,7 +6,7 @@
 //! arrow keys move while it is held, releasing Alt commits, Escape cancels; Super alone toggles the menu; Super+A the
 //! agent panel (#EDE-243: Super+Space is Cinnamon's layout switch); Super+1…9 the taskbar's nth app (Cinnamon's
 //! grouped window list: focus or launch, Shift: a new instance); Super+N the notifications, Shift+Super+C clears
-//! them; Super+V the clipboard manager (#EDE-315); Alt+F1 Expo as Ctrl+Alt+Up; Ctrl+Alt+Up Expo and Ctrl+Alt+Down Scale (#EDE-49); Print
+//! them; Super+V the clipboard manager (#EDE-315); Super+G the Agent spaces window (#EDE-369); Alt+F1 Expo as Ctrl+Alt+Up; Ctrl+Alt+Up Expo and Ctrl+Alt+Down Scale (#EDE-49); Print
 //! and its Shift/Alt/Ctrl variants the screenshots (Cinnamon's media keys); Ctrl+Alt+T a terminal; the media keys
 //! (volume, microphone, brightness, play/next/previous) show the OSD.
 //!
@@ -38,6 +38,9 @@ pub mod names {
     /// Super+N / Shift+Super+C: Cinnamon's notifications applet keys.
     pub const NOTIFICATIONS_OPEN: &str = "notifications.open";
     pub const NOTIFICATIONS_CLEAR: &str = "notifications.clear";
+    /// Super+G (#EDE-369): the Agent spaces window. A shell overlay, no
+    /// fallback: with no shell the app keeps the key.
+    pub const SPACES_TOGGLE: &str = "spaces.toggle";
     /// Super+V (#EDE-315): the shell's clipboard manager.
     pub const CLIPBOARD_TOGGLE: &str = "clipboard.toggle";
     /// Ctrl+Alt+Up: the workspace overview (#EDE-49); Ctrl+Alt+Down: the
@@ -84,6 +87,7 @@ pub enum Hotkey {
     Taskbar(usize, bool),
     NotificationsOpen,
     NotificationsClear,
+    SpacesToggle,
     /// Super+V: the clipboard manager (#EDE-315).
     ClipboardToggle,
     ExpoToggle,
@@ -114,6 +118,7 @@ impl Hotkey {
             Hotkey::Taskbar(n, true) => names::TASKBAR_LAUNCH[n.min(8)],
             Hotkey::NotificationsOpen => names::NOTIFICATIONS_OPEN,
             Hotkey::NotificationsClear => names::NOTIFICATIONS_CLEAR,
+            Hotkey::SpacesToggle => names::SPACES_TOGGLE,
             Hotkey::ClipboardToggle => names::CLIPBOARD_TOGGLE,
             Hotkey::ExpoToggle => names::EXPO_TOGGLE,
             Hotkey::ScaleToggle => names::SCALE_TOGGLE,
@@ -247,6 +252,7 @@ pub fn decide(h: &mut Hotkeys, mods: &ModifiersState, sym: u32, state: KeyState,
         _ if mods.logo && !mods.alt && !mods.ctrl && shell_listening && digit(sym).is_some() => (true, Some(Hotkey::Taskbar(digit(sym).unwrap() - 1, mods.shift))),
         KEY_n | KEY_N if mods.logo && !mods.alt && !mods.ctrl && !mods.shift => (shell_listening, Some(Hotkey::NotificationsOpen)),
         KEY_c | KEY_C if mods.logo && mods.shift && !mods.alt && !mods.ctrl => (shell_listening, Some(Hotkey::NotificationsClear)),
+        KEY_g | KEY_G if mods.logo && !mods.alt && !mods.ctrl && !mods.shift => (shell_listening, Some(Hotkey::SpacesToggle)),
         // #EDE-315: Super+V, the clipboard manager; with no shell the app keeps it.
         KEY_v | KEY_V if mods.logo && !mods.alt && !mods.ctrl && !mods.shift => (shell_listening, Some(Hotkey::ClipboardToggle)),
         // Alt+F1: Cinnamon's switch-to-workspace-up, Expo.
@@ -513,6 +519,28 @@ mod tests {
         assert_eq!(decide(&mut h, &sup, keysyms::KEY_3, KeyState::Pressed, false), (false, None), "no shell: the app keeps it");
         assert_eq!(decide(&mut h, &sup, keysyms::KEY_n, KeyState::Pressed, true), (true, Some(Hotkey::NotificationsOpen)));
         assert_eq!(decide(&mut h, &sup_shift, keysyms::KEY_C, KeyState::Pressed, true), (true, Some(Hotkey::NotificationsClear)));
+    }
+
+    /// #EDE-369: Super+G toggles the Agent spaces window, for a listening shell only.
+    #[test]
+    fn super_g_toggles_the_agent_spaces_window() {
+        let mut h = Hotkeys::default();
+        let sup = mods(false, true, false, false);
+        assert_eq!(decide(&mut h, &sup, keysyms::KEY_g, KeyState::Pressed, true), (true, Some(Hotkey::SpacesToggle)));
+        assert_eq!(decide(&mut h, &sup, keysyms::KEY_G, KeyState::Pressed, true), (true, Some(Hotkey::SpacesToggle)));
+        assert_eq!(Hotkey::SpacesToggle.name(), "spaces.toggle");
+        assert_eq!(names::SPACES_TOGGLE, "spaces.toggle");
+        // No shell: the app keeps the key.
+        assert_eq!(decide(&mut h, &sup, keysyms::KEY_g, KeyState::Pressed, false), (false, Some(Hotkey::SpacesToggle)));
+        // Other modifiers, a plain G and the release are not it.
+        for other in [mods(false, true, false, true), mods(true, true, false, false), mods(false, true, true, false), mods(false, false, false, false)] {
+            assert_eq!(decide(&mut h, &other, keysyms::KEY_g, KeyState::Pressed, true), (false, None), "{other:?}");
+        }
+        assert_eq!(decide(&mut h, &sup, keysyms::KEY_g, KeyState::Released, true), (false, None));
+        // Super went down first: Super+G is no menu.
+        decide(&mut h, &mods(false, false, false, false), keysyms::KEY_Super_L, KeyState::Pressed, true);
+        assert_eq!(decide(&mut h, &sup, keysyms::KEY_g, KeyState::Pressed, true), (true, Some(Hotkey::SpacesToggle)));
+        assert_eq!(decide(&mut h, &sup, keysyms::KEY_Super_L, KeyState::Released, true), (false, None));
     }
 
     /// #EDE-315: Super+V opens the clipboard manager; with no shell the app keeps it.
