@@ -181,6 +181,55 @@ pub const PERSON_ENV: &str = "EDE_PERSON_ENV";
 /// the person goes without them unless the person had them ([`PERSON_ENV`]).
 pub const PINNED_NAMES: [&str; 3] = ["VK_LOADER_LAYERS_DISABLE", "VK_LOADER_LAYERS_ALLOW", "VK_IMPLICIT_LAYER_PATH"];
 
+/// Their values: no implicit Vulkan layer but Mesa's own device_select,
+/// only from the system's layer directories (the compositor's `PINNED`).
+pub const PINNED: [(&str, &str); 3] = [
+    ("VK_LOADER_LAYERS_DISABLE", "~implicit~"),
+    ("VK_LOADER_LAYERS_ALLOW", "VK_LAYER_MESA_device_select"),
+    ("VK_IMPLICIT_LAYER_PATH", "/usr/local/share/vulkan/implicit_layer.d:/usr/share/vulkan/implicit_layer.d:/etc/vulkan/implicit_layer.d"),
+];
+
+/// #EDE-375: what the installed supervisor passes on to the shell, by name.
+/// The shell draws through wgpu/Vulkan, Mesa and EGL and runs GIO: their
+/// variables that load code (layers, drivers, modules, preloads) are not
+/// on it, so the shell rests on the supervisor, not on a deny list.
+pub const SHELL_ALLOWED: [&str; 24] = [
+    "HOME", "USER", "LOGNAME", "SHELL", "PATH", "LANG", "LANGUAGE", "TZ", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "XAUTHORITY",
+    "DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS", "RUST_LOG", "RUST_BACKTRACE", "XCURSOR_THEME", "XCURSOR_SIZE", "NOTIFY_SOCKET", "INVOCATION_ID",
+    "JOURNAL_STREAM", "SYSTEMD_EXEC_PID", "MANAGERPID", PERSON_ENV,
+];
+
+/// …and by prefix: the XDG directories, the locale, eDE's and the app's own.
+pub const SHELL_ALLOWED_PREFIXES: [&str; 5] = ["XDG_", "LC_", "EDE_", "EXP_", "EXPONENTIAL_"];
+
+/// #EDE-375: `base` as the installed supervisor starts the shell with it:
+/// [`SHELL_ALLOWED`] and [`SHELL_ALLOWED_PREFIXES`] kept, [`PINNED`] set,
+/// and what else the person had saved in [`PERSON_ENV`] (on top of what
+/// it already held) for the apps the shell launches as the person
+/// ([`as_the_person`]), as the compositor does for its helpers.
+pub fn shell_env(base: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    let allowed = |name: &str| SHELL_ALLOWED.contains(&name) || SHELL_ALLOWED_PREFIXES.iter().any(|p| name.starts_with(p));
+    let mut person: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    let mut env = Vec::new();
+    for (name, value) in base {
+        let text = name.to_string_lossy().into_owned();
+        if text == PERSON_ENV {
+            if let Ok(saved) = serde_json::from_str::<std::collections::BTreeMap<String, String>>(&value.to_string_lossy()) {
+                person.extend(saved);
+            }
+        } else if PINNED_NAMES.contains(&text.as_str()) {
+            // Ours again below; never the person's.
+        } else if allowed(&text) {
+            env.push((name, value));
+        } else {
+            person.insert(text, value.to_string_lossy().into_owned());
+        }
+    }
+    env.extend(PINNED.iter().map(|(k, v)| ((*k).into(), (*v).into())));
+    env.push((PERSON_ENV.into(), serde_json::to_string(&person).unwrap_or_default().into()));
+    env
+}
+
 /// #EDE-172 (P4): `command` (an app the person launches from a helper)
 /// starts in the person's environment, not the helper's pinned one: the
 /// pins go and what [`PERSON_ENV`] saved comes back. A process with no
@@ -282,6 +331,29 @@ pub fn refuse_ptrace() -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EDE-375: the shell gets the allow list and the pins; the rest is
+    /// the person's, kept for what it launches.
+    #[test]
+    fn the_shell_gets_an_allow_list_and_the_person_keeps_the_rest() {
+        let base = [
+            ("HOME", "/home/p"), ("WAYLAND_DISPLAY", "wayland-1"), ("XDG_RUNTIME_DIR", "/run/user/1000"), ("LC_TIME", "de_AT.UTF-8"), ("EDE_CONTROL_FD", "4"),
+            ("VK_INSTANCE_LAYERS", "VK_LAYER_evil"), ("LD_PRELOAD", "/tmp/x.so"), ("GIO_EXTRA_MODULES", "/tmp/gio"), ("GTK_THEME", "Adwaita:dark"),
+            ("VK_LOADER_LAYERS_ALLOW", "VK_LAYER_evil"), (PERSON_ENV, r#"{"QT_QPA_PLATFORMTHEME":"gtk3"}"#),
+        ];
+        let env: std::collections::BTreeMap<String, String> = shell_env(base.iter().map(|(k, v)| ((*k).into(), (*v).into()))).into_iter().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())).collect();
+        for kept in ["HOME", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "LC_TIME", "EDE_CONTROL_FD"] {
+            assert!(env.contains_key(kept), "{kept}");
+        }
+        for gone in ["VK_INSTANCE_LAYERS", "LD_PRELOAD", "GIO_EXTRA_MODULES", "GTK_THEME"] {
+            assert!(!env.contains_key(gone), "{gone}");
+        }
+        assert_eq!(env["VK_LOADER_LAYERS_ALLOW"], "VK_LAYER_MESA_device_select", "pinned, not the person's");
+        let person: std::collections::BTreeMap<String, String> = serde_json::from_str(&env[PERSON_ENV]).unwrap();
+        assert_eq!(person.get("GTK_THEME").map(String::as_str), Some("Adwaita:dark"), "the person's, for what the shell launches");
+        assert_eq!(person.get("QT_QPA_PLATFORMTHEME").map(String::as_str), Some("gtk3"), "what was already saved stays");
+        assert!(!person.contains_key("VK_LOADER_LAYERS_ALLOW"), "a pin is never the person's");
+    }
     #[cfg(target_os = "linux")]
     use std::process::{Command, Stdio};
 

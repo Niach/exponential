@@ -14,7 +14,8 @@
 //! way is writable by the group or others, and it runs in this user
 //! namespace. A copy, a rename, a symlink to another file, or a build of
 //! the person's own is not. Refused as well: a peer whose environment sets
-//! a loader variable ([`LOADER_VARS`]), one being traced (`TracerPid`), and
+//! a variable that loads code ([`loads_code`]: the loader's, and the
+//! Vulkan, EGL, GL, GBM and GIO ones by prefix), one being traced (`TracerPid`), and
 //! one inside an agent space ([`space_of`]). The peer is held by its pidfd
 //! (the bus's `SO_PEERPIDFD`, else `pidfd_open`) while `/proc` is read, and
 //! must still be that process at the end.
@@ -27,7 +28,10 @@
 //! checked, running `supervise -- <installed exponential-shell>`, and that
 //! supervisor's parent is the compositor (this app's own parent: the
 //! compositor starts both). Peer and supervisor are held by pidfds while
-//! read; the peer must not be traced and neither may be in a space. Not the
+//! read; the peer must not be traced and neither may be in a space. The
+//! shell's own environment cannot be read either: it rests on the
+//! supervisor, which starts it on an allow list
+//! ([`crate::process::shell_env`]). Not the
 //! cgroup or the scope: the shell's scope is in `session.slice`, delegated
 //! to the uid, so any process of it can move itself there.
 //!
@@ -56,6 +60,22 @@ pub const APP: &str = "exponential-app";
 
 /// The dynamic loader's variables that put other code into a process.
 pub const LOADER_VARS: [&str; 3] = ["LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT"];
+
+/// …and the prefixes of the graphics and GIO stacks' (Vulkan layers and
+/// drivers, EGL vendors, GL and GBM drivers, GIO modules): the app draws
+/// through wgpu/Vulkan, Mesa and EGL. The compositor's pins
+/// ([`crate::process::PINNED`], at their values) and GIO's launch markers
+/// are not code.
+pub const LOADER_PREFIXES: [&str; 5] = ["VK_", "__EGL_", "LIBGL_", "GBM_", "GIO_"];
+const NOT_CODE: [&str; 2] = ["GIO_LAUNCHED_DESKTOP_FILE", "GIO_LAUNCHED_DESKTOP_FILE_PID"];
+
+/// Does the variable `name` = `value` put code into the process?
+pub fn loads_code(name: &str, value: &str) -> bool {
+    if crate::process::PINNED.contains(&(name, value)) || NOT_CODE.contains(&name) {
+        return false;
+    }
+    LOADER_VARS.contains(&name) || LOADER_PREFIXES.iter().any(|p| name.starts_with(p))
+}
 
 /// Where a package puts eDE's binaries: beside this process, `/usr/bin`
 /// and `/usr/libexec`.
@@ -243,8 +263,13 @@ pub fn judge(facts: &Facts, name: &str, dirs: &[PathBuf], unreadable_ok: bool) -
 /// under it), by path or by name. A build of the person's own (this
 /// process not the root-owned file) supervises anything, for development.
 pub fn supervisable(cmd: &str) -> Result<(), String> {
-    let installed = std::env::current_exe().ok().and_then(|p| std::fs::canonicalize(p).ok()).is_some_and(|p| root_owned(&p).is_some());
-    supervisable_with(installed, cmd, &dirs())
+    supervisable_with(is_installed_self(), cmd, &dirs())
+}
+
+/// This process runs from a root-owned file (an installed eDE, not a build
+/// of the person's own).
+pub fn is_installed_self() -> bool {
+    std::env::current_exe().ok().and_then(|p| std::fs::canonicalize(p).ok()).is_some_and(|p| root_owned(&p).is_some())
 }
 
 /// [`supervisable`] for an installed (`true`) or own build, over `dirs`.
@@ -296,7 +321,7 @@ pub fn loader_vars_in(environ: &[u8]) -> Vec<String> {
     environ
         .split(|b| *b == 0)
         .filter_map(|entry| std::str::from_utf8(entry).ok()?.split_once('='))
-        .filter(|(name, _)| LOADER_VARS.contains(name))
+        .filter(|(name, value)| loads_code(name, value))
         .map(|(name, _)| name.to_string())
         .collect()
 }
@@ -497,6 +522,8 @@ mod tests {
         let refused = check_with(child.0.id(), None, "sleep", &[dir], &CHAIN, &System { space_of: NO_SPACE }).unwrap_err();
         assert!(refused.contains("LD_LIBRARY_PATH"), "{refused}");
         assert_eq!(loader_vars_in(b"HOME=/h\0LD_PRELOAD=/x.so\0LD_AUDIT=a\0"), ["LD_PRELOAD", "LD_AUDIT"]);
+        let graphics = b"VK_INSTANCE_LAYERS=x\0__EGL_VENDOR_LIBRARY_DIRS=/tmp\0LIBGL_DRIVERS_PATH=/tmp\0GBM_BACKENDS_PATH=/tmp\0GIO_EXTRA_MODULES=/tmp\0GIO_LAUNCHED_DESKTOP_FILE=/a.desktop\0VK_LOADER_LAYERS_ALLOW=VK_LAYER_MESA_device_select\0VK_LOADER_LAYERS_DISABLE=nothing\0";
+        assert_eq!(loader_vars_in(graphics), ["VK_INSTANCE_LAYERS", "__EGL_VENDOR_LIBRARY_DIRS", "LIBGL_DRIVERS_PATH", "GBM_BACKENDS_PATH", "GIO_EXTRA_MODULES", "VK_LOADER_LAYERS_DISABLE"], "the pins pass at their values only");
     }
 
     /// A process that ended is not checked as whoever has its pid next.

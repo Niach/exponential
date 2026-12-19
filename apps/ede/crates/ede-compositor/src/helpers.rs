@@ -133,11 +133,7 @@ pub const DROPPED_PREFIX: &str = "VK_";
 /// but Mesa's own device_select (gpui draws on Vulkan, and on a machine
 /// with two GPUs that layer picks one), and only from the system's layer
 /// directories.
-pub const PINNED: [(&str, &str); 3] = [
-    ("VK_LOADER_LAYERS_DISABLE", "~implicit~"),
-    ("VK_LOADER_LAYERS_ALLOW", "VK_LAYER_MESA_device_select"),
-    ("VK_IMPLICIT_LAYER_PATH", "/usr/local/share/vulkan/implicit_layer.d:/usr/share/vulkan/implicit_layer.d:/etc/vulkan/implicit_layer.d"),
-];
+pub const PINNED: [(&str, &str); 3] = ede_protocol::process::PINNED;
 
 /// The system's PipeWire client configuration: the portal's (its streams),
 /// none of the person's drop-ins and their modules.

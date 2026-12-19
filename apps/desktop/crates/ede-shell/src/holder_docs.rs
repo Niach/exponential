@@ -39,6 +39,14 @@ const THEME_ID: &str = "exponential";
 
 const RETRY: Duration = Duration::from_secs(2);
 const RETRY_UNSUPPORTED: Duration = Duration::from_secs(60);
+/// #EDE-375: a refusal is asked again at this pace (the app restarted).
+const RETRY_REFUSED: Duration = Duration::from_secs(10);
+
+/// #EDE-375: the document a refused page lands as (either end refused the
+/// other): the module says it cannot reach the app.
+pub fn unreachable_doc() -> Value {
+    json!({"unreachable": true})
+}
 
 /// A page's document as it landed.
 pub type Landed = (String, Value);
@@ -129,7 +137,12 @@ impl State {
     pub fn feed(&self) -> Value {
         let teams = self.doc["teams"].as_array().cloned().unwrap_or_default();
         let dialog = &self.doc["dialog"];
+        let unreachable = self.unreachable();
+        let words = uicore_model::settings::holder_unreachable();
         json!({
+            "unreachable": unreachable,
+            "unreachableTitle": words.title,
+            "unreachableLine": words.line,
             "dialog": {
                 "open": dialog.is_object(),
                 "seq": dialog["seq"].as_u64().unwrap_or_default(),
@@ -139,17 +152,22 @@ impl State {
                 "danger": dialog["danger"].as_bool().unwrap_or_default(),
             },
             "key": self.key.clone().unwrap_or_default(),
-            "ready": self.doc.is_object(),
+            "ready": self.doc.is_object() && !unreachable,
             "teams": teams,
             "team": self.doc["team"].as_str().unwrap_or_default(),
             "multiTeam": teams.len() > 1,
         })
     }
 
+    /// #EDE-375: the page was refused (no document to draw).
+    pub fn unreachable(&self) -> bool {
+        self.doc["unreachable"] == true
+    }
+
     /// The page's view, built (or brought up to date) from the document.
     fn view(&mut self, shared: &Shared, window: &mut Window, cx: &mut App) -> Option<Entity<SurfaceView>> {
         let key = self.key.clone()?;
-        if !self.doc.is_object() {
+        if !self.doc.is_object() || self.unreachable() {
             return None;
         }
         let view = match &self.view {
@@ -305,6 +323,16 @@ pub fn demo_doc(key: &str) -> Value {
     serde_json::from_str::<Value>(DEMO_DOCS).ok().map(|docs| docs[key].clone()).unwrap_or(Value::Null)
 }
 
+/// Lands the refused page once; `false` = stop (not followed any more).
+fn refused(key: &str, last: &mut Value, live: &dyn Fn() -> bool, tx: &mpsc::Sender<Landed>) -> bool {
+    let doc = unreachable_doc();
+    if *last != doc {
+        *last = doc.clone();
+        return live() && tx.send((key.to_string(), doc)).is_ok();
+    }
+    true
+}
+
 /// Long-polls `key` on a thread of its own until `generation` moves on.
 fn poll(key: String, current: Arc<AtomicU64>, generation: u64, tx: mpsc::Sender<Landed>) {
     let spawned = std::thread::Builder::new().name("ede-shell-holder-doc".into()).spawn(move || {
@@ -329,10 +357,24 @@ fn poll(key: String, current: Arc<AtomicU64>, generation: u64, tx: mpsc::Sender<
                                     }
                                 }
                             }
-                            Ok(None) => break RETRY_UNSUPPORTED,
+                            // #EDE-375: refused (or a holder without pages).
+                            Ok(None) => {
+                                if !refused(&key, &mut last, &live, &tx) {
+                                    return;
+                                }
+                                break RETRY_REFUSED;
+                            }
                             Err(_) => break RETRY,
                         }
                     }
+                }
+                // #EDE-375: the holder is not eDE's app.
+                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                    tracing::warn!(%key, "holder page: {e}");
+                    if !refused(&key, &mut last, &live, &tx) {
+                        return;
+                    }
+                    RETRY_REFUSED
                 }
                 Err(_) => RETRY,
             };
@@ -347,6 +389,25 @@ fn poll(key: String, current: Arc<AtomicU64>, generation: u64, tx: mpsc::Sender<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EDE-375: a refused page shows the module's words, not a page or
+    /// the loading rows.
+    #[test]
+    fn a_refused_page_says_it_cannot_reach_the_app() {
+        let (tx, _rx) = mpsc::channel();
+        let mut state = State::default();
+        state.follow(Some("settings:account".into()), &tx);
+        state.landed("settings:account", unreachable_doc());
+        let feed = state.feed();
+        assert_eq!((feed["unreachable"].as_bool(), feed["ready"].as_bool()), (Some(true), Some(false)));
+        assert_eq!(feed["unreachableTitle"], "Can't reach Exponential");
+        assert_eq!(feed["unreachableLine"], "Log out and back in to show these settings.");
+        let (tx2, rx2) = mpsc::channel();
+        let mut last = Value::Null;
+        assert!(refused("settings:account", &mut last, &|| true, &tx2));
+        assert!(refused("settings:account", &mut last, &|| true, &tx2));
+        assert_eq!(rx2.try_iter().count(), 1, "landed once");
+    }
 
     /// #EDE-375: a holder that is not eDE's installed app (this test, any
     /// process of the person's) is not vouched for.
