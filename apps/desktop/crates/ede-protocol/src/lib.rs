@@ -852,12 +852,30 @@ pub struct ScreenPermission {
     /// the grants service keeps it (Settings' rows and switches).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub grants: Vec<ScreenGrant>,
-    /// #EDE-327 (the retake): this desktop cannot read the person's answers
-    /// now (the grants service refused it, cannot be reached, or has not
-    /// answered its first read in time): Settings says so
-    /// (`settings.unavailable`) instead of its empty line. Never "no rows".
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub grants_unavailable: bool,
+    /// #EDE-327 (the retake; the reader): whether [`Self::grants`] stands
+    /// on a read of the person's answers. Settings' empty line
+    /// (`settings.empty`) only after [`GrantsRead::Read`].
+    #[serde(default)]
+    pub grants_read: GrantsRead,
+}
+
+/// #EDE-327 (the retake; the reader): how far this desktop got reading the
+/// person's answers (`screen-permissions.json` `settings`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GrantsRead {
+    /// Not read yet: asked and not answered for less than 5 s, or not
+    /// asked yet (the compositor asks once it holds the seat in an active
+    /// login). Settings draws its skeleton.
+    Loading,
+    /// The grants service refused this desktop, cannot be reached, or has
+    /// not answered the first read within 5 s: `settings.unavailable`.
+    Unavailable,
+    /// Read this login (or no service keeps answers: a nested or headless
+    /// compositor; a compositor before this field): the rows, else
+    /// `settings.empty`.
+    #[default]
+    Read,
 }
 
 /// #EDE-327 (piece B): one app's answer for one permission.

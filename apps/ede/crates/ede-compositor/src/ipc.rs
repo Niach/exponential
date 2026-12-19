@@ -1729,14 +1729,30 @@ impl Ede {
             let (how, version) = self.ipc.consent.how(peer.pid, peer.start);
             holders.push(ede_protocol::ScreenHolder { path: peer.exe_path().unwrap_or_default().display().to_string(), pid: peer.pid, how, version });
         }
-        ede_protocol::ScreenPermission { trusted: self.ipc.consent.cli_trusted(), holders, refused: self.ipc.consent.told().to_vec(), grants: self.ipc.consent.rows(), grants_unavailable: self.grants_unavailable() }
+        ede_protocol::ScreenPermission { trusted: self.ipc.consent.cli_trusted(), holders, refused: self.ipc.consent.told().to_vec(), grants: self.ipc.consent.rows(), grants_read: self.grants_read_state() }
     }
 
-    /// #EDE-327 (the retake; the architect): this desktop cannot read the
-    /// person's answers now: the grants service refused a read or never
-    /// answered one within [`GRANTS_SLOW`], and none came since. Never
-    /// "no rows": before the first read it is false for that long, and once
-    /// read this login it stays false (the answers kept here stand).
+    /// #EDE-327 (the retake; the architect, the reader): how far this
+    /// desktop got reading the person's answers, for Settings. Unavailable:
+    /// the grants service refused a read, or the first read asked has not
+    /// come in within [`GRANTS_SLOW`]. Loading: asked for less than that,
+    /// or not asked yet (the loader waits for the seat and an active
+    /// login). Read once this login, it stays read (the answers kept here
+    /// stand); no service = nothing to read.
+    pub fn grants_read_state(&self) -> ede_protocol::GrantsRead {
+        use ede_protocol::GrantsRead;
+        let grants = &self.ipc.consent.grants;
+        if !grants.service || grants.loaded {
+            GrantsRead::Read
+        } else if self.grants_unavailable() {
+            GrantsRead::Unavailable
+        } else {
+            GrantsRead::Loading
+        }
+    }
+
+    /// The service refused a read, or the first read is [`GRANTS_SLOW`]
+    /// late, and nothing was read since.
     pub fn grants_unavailable(&self) -> bool {
         let grants = &self.ipc.consent.grants;
         grants.service && !grants.loaded && (self.ipc.grants_read_failures > 0 || self.ipc.grants_asked_at.is_some_and(|at| at.elapsed() >= GRANTS_SLOW))
