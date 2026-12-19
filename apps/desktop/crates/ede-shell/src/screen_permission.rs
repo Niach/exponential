@@ -208,15 +208,22 @@ fn how(holder: &ScreenHolder) -> String {
 }
 
 /// `/privacy`: `{screen: {trusted, holders: [{id, path, value}], apps,
-/// refused, any, stopScope, hasStopScope, heading, empty}}` (#EDE-359:
+/// refused, any, stopScope, hasStopScope, heading, empty, line, showLine}}` (#EDE-359:
 /// `apps` and `refused` are Settings › Computer Use's rows, `any` = either
 /// has one; `heading` and `empty` = the fixture's `settings`).
 pub fn feed(permission: &ScreenPermission) -> Value {
+    feed_as(permission, true)
+}
+
+/// [`feed`]; `read` = the compositor answered. Unread, the section shows
+/// its heading only: `line` (the fixture's `settings.empty`) waits for an
+/// answer, so "no app has asked" is never said before one says so.
+fn feed_as(permission: &ScreenPermission, read: bool) -> Value {
     let holders: Vec<Value> = permission.holders.iter().map(|h| json!({"id": h.pid.to_string(), "path": h.path, "value": how(h)})).collect();
     let (apps, refused) = (apps(&permission.grants), refused(&permission.refused));
     let any = !apps.is_empty() || !refused.is_empty();
     let stop = stop_scope();
-    json!({"screen": {"trusted": permission.trusted, "holders": holders, "apps": apps, "refused": refused, "any": any, "stopScope": stop.clone().unwrap_or_default(), "hasStopScope": any && stop.is_some(), "heading": words("heading"), "empty": words("empty")}})
+    json!({"screen": {"trusted": permission.trusted, "holders": holders, "apps": apps, "refused": refused, "any": any, "stopScope": stop.clone().unwrap_or_default(), "hasStopScope": any && stop.is_some(), "heading": words("heading"), "empty": words("empty"), "line": words("empty"), "showLine": read && !any}})
 }
 
 fn words(key: &str) -> &'static str {
@@ -248,7 +255,7 @@ pub fn unswitched(before: Option<Value>, overlapped: bool) -> Value {
 
 /// Before the first read: off, nothing listed.
 pub fn unread() -> Value {
-    feed(&ScreenPermission::default())
+    feed_as(&ScreenPermission::default(), false)
 }
 
 /// The goldens' (`EDE_SHELL_DEMO`): trusted, the signed CLI daemon holding it.
@@ -339,6 +346,9 @@ mod tests {
         assert_eq!(unread()["screen"]["holders"], json!([]));
         assert_eq!((unread()["screen"]["any"].as_bool(), unread()["screen"]["hasStopScope"].as_bool()), (Some(false), Some(false)), "nothing to list: no group, no line");
         assert_eq!((unread()["screen"]["heading"].as_str(), unread()["screen"]["empty"].as_str()), (Some("Screen permissions on this desktop"), Some("No app has asked to use your screen yet.")), "the section's words, also with nothing to list");
+        assert_eq!(unread()["screen"]["showLine"], json!(false), "before the compositor answers, no \"no app has asked\"");
+        let empty = feed(&ScreenPermission::default());
+        assert_eq!((empty["screen"]["showLine"].as_bool(), empty["screen"]["line"].as_str()), (Some(true), Some("No app has asked to use your screen yet.")), "read and empty: the empty line");
         assert_eq!(demo()["screen"]["trusted"], true);
         assert_eq!(trusted_arg(&json!({"trusted": true})), Some(true));
         assert_eq!(trusted_arg(&json!({"trusted": "yes"})), None);
