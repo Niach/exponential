@@ -129,6 +129,9 @@ pub struct VoiceCall {
     /// test's clock drives it), and the instant a timer is armed for.
     born: Instant,
     due: Option<u64>,
+    /// #EXP-2818: the session of the call this device's own microphone
+    /// holds now, as `epilot` was told ([`VoiceCall::tell_screen`]).
+    here: Option<String>,
     /// EXP-1423: the ring's draw a replay of `hostCases` fixes.
     #[cfg(test)]
     ring_random: Option<f64>,
@@ -162,6 +165,7 @@ pub(crate) fn install(cx: &mut App) {
             answered: etalk::call::AnsweredCalls::default(),
             born: cx.background_executor().now(),
             due: None,
+            here: None,
             #[cfg(test)]
             ring_random: None,
             #[cfg(test)]
@@ -768,8 +772,28 @@ impl VoiceCall {
         for id in unsaid {
             self.host_input(HostInput::NotSpoken { id }, cx);
         }
+        self.tell_screen();
         self.after_step(&before, cx);
         self.arm_due(cx);
+    }
+
+    /// #EXP-2818: `epilot` hears which call session this device's OWN
+    /// microphone holds (never a call streamed in, a turn call or a dialled
+    /// one): only that session reads screen memory, and the call's end ends
+    /// its yes for the person's screen at once.
+    fn tell_screen(&mut self) {
+        let own = |active: &&Active| active.host.is_none() && !active.dialled && !active.turn;
+        let now = self.active.as_ref().filter(own).and_then(|active| active.call.as_ref()).filter(|call| !call.ended()).and_then(|call| call.session()).map(str::to_string);
+        if now == self.here {
+            return;
+        }
+        if let Some(over) = self.here.take() {
+            crate::screen_voice::call_ended(&over);
+        }
+        if let Some(began) = now.as_deref() {
+            crate::screen_voice::call_began(began);
+        }
+        self.here = now;
     }
 
     /// #EXP-1992: wake when the call host's next timer is due (one armed at a time).
@@ -1343,7 +1367,11 @@ impl VoiceCall {
         let Some(mut outgoing) = host::outgoing(agent_id, &text, cx) else { return };
         outgoing.client_message_id = self.active.as_ref().and_then(|active| active.turn_key.clone());
         // #EXP-1961: into the call's own session (sealed with the chat's tree key).
+        let mut said_here = None;
         if let Some(session) = session {
+            // #EXP-2818: an utterance of this microphone's own call is its
+            // voice conversation, once stored (below).
+            said_here = Some(session.clone()).filter(|session| self.here.as_deref() == Some(session.as_str()));
             let text = match &outgoing.target {
                 etalk::voice::UtteranceTarget::Session { text, .. } | etalk::voice::UtteranceTarget::Agent { text, .. } => text.clone(),
             };
@@ -1376,7 +1404,17 @@ impl VoiceCall {
                         }
                     });
                 }
-                Ok(_) => {}
+                // #EXP-2818: stored as that row: only its turn is a
+                // spoken one (`epilot::voice_said`), while the call runs.
+                Ok(sent) => {
+                    if let (Some(session), Some(row)) = (said_here, sent.message_id) {
+                        let _ = this.update(cx, |this, _| {
+                            if this.here.as_deref() == Some(session.as_str()) {
+                                crate::screen_voice::said(&session, &row);
+                            }
+                        });
+                    }
+                }
             }
         })
         .detach();
@@ -2563,6 +2601,42 @@ mod tests {
         rung(cx);
         cx.run_until_parked();
         assert_eq!(rig.session_asks(), [(AGENT.to_string(), None)], "a local call names no call id");
+    }
+
+    /// #EXP-2818: only a call on THIS device's own microphone is told to
+    /// the screen (`epilot`): its session then reads screen memory, its
+    /// utterances are its voice conversation, and the hang-up ends both. A
+    /// call streamed in (the caller's microphone is a phone's, the web's or
+    /// another desktop's) is never told, whatever it says.
+    #[gpui::test]
+    async fn only_a_call_on_this_devices_microphone_is_told_to_the_screen(cx: &mut gpui::TestAppContext) {
+        use crate::screen_voice::told;
+        let rig = Rig::install(settings(), cx);
+        rig.with_call_session("call-screen");
+        told();
+        let (caller, _link) = rig.incoming_call();
+        cx.update(|cx| on_ring("c-9".into(), AGENT.into(), None, cx));
+        cx.run_until_parked();
+        caller.send(CallLinkEvent::Ready).unwrap();
+        cx.run_until_parked();
+        let id = cx.update(|cx| global(cx).unwrap().read(cx).active.as_ref().unwrap().id.clone());
+        answered(&rig, &id, cx);
+        cx.executor().advance_clock(Duration::from_millis(VOICE_CALL.call_session.opening_wait_ms));
+        cx.run_until_parked();
+        rig.worker(etalk::Event::Said { id: id.clone(), text: "what is on my screen".into() }, cx);
+        caller.send(CallLinkEvent::Ended { reason: None }).unwrap();
+        cx.run_until_parked();
+        assert_eq!(told(), ["over"], "a streamed call only takes the microphone: nothing of it is told");
+
+        let id = rung(cx);
+        cx.run_until_parked();
+        answered(&rig, &id, cx);
+        cx.executor().advance_clock(Duration::from_millis(VOICE_CALL.call_session.opening_wait_ms));
+        cx.run_until_parked();
+        rig.worker(etalk::Event::Said { id: id.clone(), text: "what is on my screen".into() }, cx);
+        cx.update(|cx| end(cx));
+        cx.run_until_parked();
+        assert_eq!(told(), ["over".to_string(), "call call-screen".to_string(), format!("said call-screen {}", crate::test_support::SENT), "call over call-screen".to_string()], "this microphone's own call: began, its utterance, the hang-up");
     }
 
     /// #EXP-1981: a call that ends while its session is still asked: the

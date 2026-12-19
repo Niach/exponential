@@ -1,8 +1,9 @@
 # Exponential Desktop's agent chat (#EDE-65 lane I): THE chat both hosts draw, the IDE's Agent page
-# and conversation as one genUI document. The chat button next to the start button (or Super+A)
-# opens it as an on-demand top layer surface filling the panel (the ground's rounded panel: the shell
-# sizes it like a maximised window, inside the sidebar's and the taskbar's exclusive zones plus the
-# panel margin). It binds /chatting, the chat model (packages/uicore/fixtures/chat.express, uicore-model
+# and conversation as one genUI document. #EDE-360: eDE's shell draws it as the Assistant's ONE
+# window (#EDE-239's singleton, like System Settings; app id at.exponential.assistant): the taskbar's
+# Assistant button, Super+A, the start menu's ask and the Voice tray's Open chat bring it up over the
+# holder's data (its page `assistant` or `chat:<root>`, the bus's `doc`; presses = `doc-event`), the
+# draft staying in the shell. It binds /chatting, the chat model (packages/uicore/fixtures/chat.express, uicore-model
 # chat): face `home` = the agent row (To {name}, one circle per agent, the picked one ringed) over the
 # composer; face `conversation` = the header (the agent's icon, the title, New chat), the rows
 # (#EDE-65 lane O: every bubble is genUI's MessageBubble under the theme's recipe, the IDE's look:
@@ -14,7 +15,7 @@
 # is of the column right of it (`maxWidth.wide`), not of the row, a queued one at 0.7 with `queued`
 # under it; each row's `gap` (3, 8, 12 or 16 px) is a spacer above it, the list itself has none; a
 # `host` row is an Embed the host claims by its painted id and paints itself (the IDE's tool rows and
-# Work card); the agent's plain prose in a transcript, muted lines, THE inline marker (#EXP-1772 kind
+# Work card), else draws its `surface` (#EDE-360: eDE's work rows, a Trace or THE Work card); the agent's plain prose in a transcript, muted lines, THE inline marker (#EXP-1772 kind
 # `marker`, an event line or a system note: its `text` centred and muted between two hairline
 # Separators), divider pills, cards that open their session (lane Q: a card with a genUI surface draws
 # it in an Embed under its title, in the IDE's surface frame: the title caption over a 12 px card box;
@@ -88,7 +89,7 @@
 # drawn` on the same indent; their `gap` is 8. A frame's inner events go out like a show card's
 # (ede_chat card {messageId: its row id, name, context}); the host posts EVERY one as the person's
 # message with THE action card (a reply's text as its body), a too-large one is the toast.
-surface("chat", extensions={ede: {layer: "top", anchor: ["top", "bottom", "left", "right"], margin: {top: 10, right: 10, bottom: 10, left: 10}, keyboard: "on-demand", onDemand: true, functions: ["ede_chat"]}})
+surface("chat", extensions={ede: {window: {title: "Assistant", appId: "at.exponential.assistant", size: {width: 960, height: 620}}, functions: ["ede_chat"]}})
 $/chat/draft = ""
 $/chatFind/query = ""
 $/chatMenu/open = false

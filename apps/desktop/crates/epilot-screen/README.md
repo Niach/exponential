@@ -86,6 +86,104 @@ are work displays NOW (evenly picked across the range), each a `{at} Â· {app} â€
   matching window on a captured display is filled black before the hash and in
   the stored picture. No window list = no capture (fail closed).
 
+## The yes (#EXP-2818)
+
+Every `get_screenshots` call first passes `epilot::screen_memory_gate` for the
+run that calls: the stored frames are the person's screen, so they go out only
+under the same decision as seeing it live.
+
+| Where | What opens the stored ten minutes |
+| --- | --- |
+| Exponential Desktop | The turn's yes on the compositor's own per-run prompt. For the one run that holds screen memory the prompt adds, in the desktop's fixed words, "This includes what was on your screen in the last 10 minutes (Screen memory)." One yes covers the live screen and the frames captured before it. The compositor is asked at every call whether that yes still holds (`screen_run_holds`, never a prompt): the lock, its idle end, Esc and the tray's Stop end the reading too. |
+| Exponential Desktop, a yes without those words | Nothing: a yes given before the run held screen memory, or by a desktop older than the words, is for the live screen only. |
+| Work screen = Agent space only | Nothing, and nothing is asked. |
+| X11, macOS, Windows | The Screen memory switch, as before: no prompt exists there that a program could not press. |
+
+What the yes does not do, stated plainly:
+
+- **Frames from before an earlier no.** The yes opens the whole kept ten
+  minutes, also what was captured before a yes that ended or a question the
+  person declined earlier. That is what the sentence says.
+- **Reading keeps the yes awake.** Each read counts as use of the yes at the
+  desktop, so it does not idle out while the run reads; a turn's yes never outlives
+  the turn, a voice conversation's never its 30 minutes.
+- **A lock just before a read.** The desktop is asked, then the store is
+  read: a lock that falls between the two lets that one answer through. Its
+  frames are from before the lock (capture shows the lock screen after).
+- **A desktop that cannot say.** Any answer to "does it hold" other than yes
+  (also a connection error) ends the turn's yes for the live screen too. An
+  Exponential Desktop older than the question (0.2.54 and before have no
+  per-run prompt at all) or older than the sentence never opens a stored
+  frame; one with the prompt but without the sentence ignores the request's
+  `memory` field and gives the live screen only.
+
+The frames a yes opens were captured BEFORE it. That is the point of the tool
+("what was I looking at when I said that"), so the prompt says it and the
+person decides with those words in front of them. Only the member's private
+conversation with their Assistant is ever handed the tool; every other run's
+yes is for the live screen.
+
+## One yes for a voice conversation (#EXP-2818)
+
+A next turn continues a turn's yes only if the keyboard or pointer was used in
+the last 60 s, so someone who only speaks would be asked every turn. For that
+case, and only for the conversation that holds screen memory, a spoken turn
+asks ONE yes for the voice conversation. The prompt says so in the desktop's
+words (30 minutes at most, the last 10 minutes included) and its button reads
+"Allow for this conversation".
+
+| Question | Answer |
+| --- | --- |
+| Which turns ask this way | A turn of the screen-memory reader opened by the very message this device's microphone sent (push to talk, the wake word): the app remembers the stored message of each utterance, and only that message's turn is a spoken one. A message typed, steered or sent with your key right after an utterance is another message and asks as one turn; an utterance nothing was sent for leaves no mark. The Assistant's conversation is an agent's, so its run is never "from your account": who queued the run does not count here, the reader and the person's own spoken message do. |
+| How long it holds | Until 30 minutes after the yes, by the compositor's clock, not from its last use; then it ends, also in the middle of a turn, and the next turn is asked. |
+| What ends it at once | Mute, the lock, Computer use off, Esc during a hold, the conversation's end, the run's end, the app quitting. (The tray's Stop would too, but the conversation has no row in the computer-use tray, so the prompt does not name it.) |
+| What does NOT end it | The end of an utterance (the push-to-talk key let go, a wake turn heard) and a pause in speaking, however long: only the 30 minutes end it then. |
+| When the conversation ends | Listening ends or changes on this device (voice switched off or moved to another device, another agent or language, sign-out, Mute, the speech worker gone), a call takes the microphone, or the session's run ends. The next utterance begins another conversation, with a new id, which is asked. |
+| What is still asked every turn | A typed message, a turn a child, an event, a steer or an answered card opened, every coding run and every other session. |
+| Who enforces it | The compositor: it binds the yes to the conversation id, the session and the asking connection and keeps the 30 minutes. The app only names the conversation (`epilot::voice_said`) and says when it ended (`epilot::voice_over`). |
+
+Its limits:
+
+- **No banner between turns.** Between two turns the yes is parked: nothing
+  captures or drives, and no stored frame is read. The computer-use banner
+  shows, as for every yes, while a turn holds the keyboard and pointer; no
+  indicator says "a voice conversation's yes is parked".
+- **The app says what a spoken turn is.** The compositor cannot hear the
+  microphone. A program that holds the app's root grant on Exponential Desktop
+  can name a conversation as the app does; it still needs the person's
+  Ctrl+Alt+Delete yes on the sealed prompt, which says "voice conversation"
+  and "30 minutes", and it gets nothing the app could not ask for itself.
+- **If the app never says the conversation ended,** the desktop's 30
+  minutes are the only bound. The app reports Mute, voice off, a call,
+  sign-out and the run's end; a bug there leaves the yes until its time.
+- **A typed message in between ends the conversation's yes.** It is asked
+  as one turn, and the next spoken turn is asked again for the conversation.
+- **Whoever can play sound can speak.** A program that plays audio near the
+  microphone can say the wake word and a request. Inside a conversation you
+  allowed, that counts as you speaking: no new prompt appears.
+- **The first message of a run.** The message that starts the Assistant's
+  run reaches it without its row, so that one turn asks as one turn.
+- **Sleep.** Every time here is counted on the clock that goes on while the
+  computer sleeps: closing the lid for longer than what is left ends the
+  yes, locked or not.
+- **A dialled wake turn** (the wake word heard here, the turn run by another
+  desktop) is asked as one turn.
+- **A call** runs in its own session. When that session belongs to the
+  private voice conversation, it is handed the tool too and the call is its
+  voice conversation: one yes for the call, 30 minutes at most. At the
+  hang-up the stored frames close at once and the call's yes ends at the
+  desktop; a new call (also one started again right away) is another
+  conversation and is asked. One exception, #EXP-2804's rule: a turn of the
+  call that holds a ONE-TURN yes for the live screen when the person hangs up
+  (a turn that was not spoken) keeps the live screen until that turn ends. Only a call whose microphone is this device's own: a call streamed
+  in from a phone, the web or another desktop, one dialled out, a wake turn's
+  call and a call that is over are refused and nothing is asked, on every
+  desktop (nobody sits at that screen). It needs a server that says
+  `screenMemory` for a call's session (only while the call runs); an older
+  one never does, and the tool stays away. The server only says "may": a
+  call session a program starts with the member's key while no call is on
+  this desk's microphone reads nothing, and nothing is asked.
+
 ## Who can read it (#EXP-2818)
 
 Every agent run on the machine has a shell as the same user, so a file of the

@@ -64,6 +64,9 @@ fn open(key: &str, go: Go, changed: Changed, cx: &mut App) -> Option<Box<dyn Doc
     if let Some(page) = key.strip_prefix("settings:") {
         return crate::settings::ede::open(page, go, changed, cx);
     }
+    if crate::ede_chat::is_chat_page(key) {
+        return crate::ede_chat::open(key, changed, cx);
+    }
     None
 }
 

@@ -289,7 +289,7 @@ fn handle(event: Event, cx: &mut App) {
 
 /// #EDE-239: the IDE's Stop on the chat `root`: every working session of
 /// its tree (`steer_viewer::stop_sessions`, its toasts on failure).
-fn stop(root: &str, cx: &mut App) -> Result<(), String> {
+pub(crate) fn stop(root: &str, cx: &mut App) -> Result<(), String> {
     let working: Vec<String> = crate::session_data::tree_of_root(root, cx).iter().filter(|session| crate::session_data::session_is_working(session)).map(|session| session.id.clone()).collect();
     if working.is_empty() {
         return Err("nothing is working in that chat".into());
@@ -300,7 +300,7 @@ fn stop(root: &str, cx: &mut App) -> Result<(), String> {
 
 /// #EDE-239: a waiting card answered in place (`session_chat::answer_card`:
 /// once per card, sealed like the card's own buttons).
-fn answer(input: api::sessions::AnswerInput, cx: &mut App) -> Result<(), String> {
+pub(crate) fn answer(input: api::sessions::AnswerInput, cx: &mut App) -> Result<(), String> {
     if input.decision.is_none() && input.answer.as_deref().is_none_or(|text| text.trim().is_empty()) {
         return Err("no answer".into());
     }
@@ -376,7 +376,7 @@ fn with_member_assistant(cx: &mut App, then: impl FnOnce(String, &mut App) + 'st
 
 /// The member's Assistant while the store is the login's (none on a Local
 /// desktop: its agent is that desktop's).
-fn member_assistant_id(cx: &mut App) -> Option<String> {
+pub(crate) fn member_assistant_id(cx: &mut App) -> Option<String> {
     if crate::local_desktops::open_id(cx).is_some() {
         return None;
     }

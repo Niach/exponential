@@ -76,7 +76,7 @@ pub fn window_damage(window: &Window, location: Point<i32, Physical>, out: &mut 
 }
 
 /// `render_elements_from_surface_tree` at scale 1, without importing.
-fn surface_tree(surface: &WlSurface, location: Point<i32, Physical>, alpha: f32, out: &mut Vec<SpaceDamage>) {
+pub(super) fn surface_tree(surface: &WlSurface, location: Point<i32, Physical>, alpha: f32, out: &mut Vec<SpaceDamage>) {
     let view_of = |states: &SurfaceData| states.data_map.get::<RendererSurfaceStateUserData>().and_then(|d| d.lock().unwrap().view());
     with_surface_tree_downward(
         surface,

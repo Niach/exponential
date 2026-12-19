@@ -224,6 +224,7 @@ impl SpaceHost for NoWindowList {
             signal: false,
             started: None,
             windows: Some(Arc::new(|| Err("the compositor went away".into()))),
+            managed: None,
         })
     }
 }

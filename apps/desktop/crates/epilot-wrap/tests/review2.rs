@@ -378,7 +378,7 @@ struct NoPid(AtomicUsize);
 impl SpaceHost for NoPid {
     fn launch(&self, _: &UiApp, _: &BTreeMap<String, String>) -> Result<Launched, String> {
         self.0.fetch_add(1, Ordering::SeqCst);
-        Ok(Launched { backend: Arc::new(RecordedSpace::new(desktop(vec![window()]))), pid: None, by_window_name: false, stop: Box::new(|| {}), signal: false, started: None, windows: None })
+        Ok(Launched { backend: Arc::new(RecordedSpace::new(desktop(vec![window()]))), pid: None, by_window_name: false, stop: Box::new(|| {}), signal: false, started: None, windows: None, managed: None })
     }
 }
 
