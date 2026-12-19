@@ -26,19 +26,32 @@ pub use passes::IMPORTS_PER_SECOND;
 use std::time::{Duration, Instant};
 
 use smithay::{
-    backend::renderer::{
-        element::{solid::SolidColorRenderElement, surface::WaylandSurfaceRenderElement, AsRenderElements, Kind},
-        pixman::PixmanRenderer,
-        utils::CommitCounter,
-        ImportAll, ImportMem, Renderer,
+    backend::{
+        allocator::Fourcc,
+        renderer::{
+            element::{
+                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
+                solid::SolidColorRenderElement,
+                surface::{render_elements_from_surface_tree, WaylandSurfaceRenderElement},
+                AsRenderElements, Id, Kind,
+            },
+            pixman::PixmanRenderer,
+            utils::CommitCounter,
+            ImportAll, ImportMem, Renderer,
+        },
     },
     desktop::Window,
-    reexports::calloop::timer::{TimeoutAction, Timer},
-    utils::{Logical, Physical, Point, Rectangle},
+    input::pointer::{CursorImageAttributes, CursorImageStatus},
+    reexports::{
+        calloop::timer::{TimeoutAction, Timer},
+        wayland_server::{protocol::wl_surface::WlSurface, Resource},
+    },
+    utils::{Logical, Physical, Point, Rectangle, Transform},
+    wayland::compositor::with_states,
 };
 
 use crate::{
-    backend::{draw_offscreen, headless::Frame, OutputElements},
+    backend::{cursor_placement, draw_offscreen, headless::Frame, OutputElements},
     desk::DeskId,
     state::Ede,
 };
@@ -70,6 +83,24 @@ pub(crate) struct Frames {
     dmabuf: Option<smithay::wayland::dmabuf::DmabufGlobal>,
     #[cfg(feature = "gpu")]
     imports: std::collections::HashMap<smithay::reexports::wayland_server::backend::ClientId, std::collections::VecDeque<Instant>>,
+    /// #EDE-369: the arrow a space's cursor shows ([`ARROW`]), once made,
+    /// and the id the damage check knows it by.
+    arrow: std::sync::OnceLock<MemoryRenderBuffer>,
+    arrow_id: std::sync::OnceLock<Id>,
+}
+
+/// #EDE-369: a space's default (and named) cursor, the built-in arrow
+/// (anvil's, as the person's cursor falls back to): the same pixels on
+/// every machine, whatever the person's xcursor theme.
+static ARROW: &[u8] = include_bytes!("../../resources/cursor.rgba");
+const ARROW_SIZE: (i32, i32) = (64, 64);
+const ARROW_HOTSPOT: (f64, f64) = (1.0, 1.0);
+
+/// Where a space's cursor shows, in its output's pixels (scale 1): the top
+/// left of its image.
+enum SpaceCursor {
+    Arrow(Point<i32, Physical>),
+    Surface(WlSurface, Point<i32, Physical>),
 }
 
 /// Without the `gpu` feature every space draws in software.
@@ -195,8 +226,10 @@ impl Ede {
     }
 
     /// Space `id` as its output shows it: its windows and their popups on
-    /// the configured background, a protected window black. No lock
-    /// screen, no layers, no frames, no cursor: those are the person's.
+    /// the configured background, a protected window black, and on top
+    /// the space's own cursor once its pointer was moved (#EDE-369). No
+    /// lock screen, no layers, no frames, no person's cursor: those are
+    /// the person's.
     /// A capture is not use (#EXP-2024: a person watching a space does not
     /// speed it up): the queue marks a space used for its own grant's
     /// captures ([`Self::spaces_after_frames`]).
@@ -248,9 +281,23 @@ impl Ede {
     fn space_elements<R>(&self, id: DeskId, renderer: &mut R) -> (Vec<OutputElements<R>>, Option<String>)
     where
         R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + 'static,
+        R::TextureId: Send + Clone + 'static,
     {
         let mut elements = Vec::new();
+        match self.space_cursor(id) {
+            Some(SpaceCursor::Arrow(at)) => {
+                let arrow = self.spaces.frames.arrow.get_or_init(|| MemoryRenderBuffer::from_slice(ARROW, Fourcc::Abgr8888, ARROW_SIZE, 1, Transform::Normal, None));
+                match MemoryRenderBufferRenderElement::from_buffer(renderer, at.to_f64(), arrow, None, None, None, Kind::Cursor) {
+                    Ok(element) => elements.push(OutputElements::Memory(element)),
+                    Err(e) => tracing::warn!("a space's cursor cannot be drawn: {e:?}"),
+                }
+            }
+            Some(SpaceCursor::Surface(surface, at)) => {
+                let drawn: Vec<WaylandSurfaceRenderElement<R>> = render_elements_from_surface_tree(renderer, &surface, at, 1.0, 1.0, Kind::Cursor);
+                elements.extend(drawn.into_iter().map(OutputElements::Surface));
+            }
+            None => {}
+        }
         if let Some(size) = self.space_idle(id) {
             elements.extend(idle::label(renderer, size).map(OutputElements::Texture));
             elements.extend(idle::solids(size, self.space_clear()).into_iter().map(OutputElements::Solid));
@@ -279,6 +326,17 @@ impl Ede {
     /// sees it, without a renderer.
     fn space_damage_elements(&self, id: DeskId) -> Vec<damage::SpaceDamage> {
         let mut elements = Vec::new();
+        // The arrow never changes: a box of its size stands for it (not
+        // opaque, so it hides no damage under it).
+        match self.space_cursor(id) {
+            Some(SpaceCursor::Arrow(at)) => {
+                let id = self.spaces.frames.arrow_id.get_or_init(Id::new).clone();
+                let geometry = Rectangle::new(at, ARROW_SIZE.into());
+                elements.push(damage::SpaceDamage::Solid(SolidColorRenderElement::new(id, geometry, CommitCounter::default(), [0.0, 0.0, 0.0, 0.5], Kind::Cursor)));
+            }
+            Some(SpaceCursor::Surface(surface, at)) => damage::surface_tree(&surface, at, 1.0, &mut elements),
+            None => {}
+        }
         if let Some(size) = self.space_idle(id) {
             // The label never changes: the panel stands for it.
             elements.extend(idle::solids(size, self.space_clear()).into_iter().map(damage::SpaceDamage::Solid));
@@ -289,6 +347,23 @@ impl Ede {
             None => damage::window_damage(window, at.to_physical(1), &mut elements),
         });
         elements
+    }
+
+    /// Space `id`'s own cursor, once its pointer was moved: its seat's
+    /// pointer in its output, as its `cursor_status` says (a client's
+    /// surface, hidden = none, a named or the default icon = the arrow).
+    fn space_cursor(&self, id: DeskId) -> Option<SpaceCursor> {
+        let space = self.spaces.get(id).filter(|s| s.pointer_placed)?;
+        let pos = space.desk.seat.get_pointer()?.current_location();
+        match &space.desk.cursor_status {
+            CursorImageStatus::Hidden => None,
+            CursorImageStatus::Surface(surface) if !surface.is_alive() => None,
+            CursorImageStatus::Surface(surface) => {
+                let hotspot = with_states(surface, |s| s.data_map.get::<std::sync::Mutex<CursorImageAttributes>>().map(|a| a.lock().unwrap().hotspot).unwrap_or_default());
+                Some(SpaceCursor::Surface(surface.clone(), cursor_placement(pos, hotspot.to_f64(), 1.0).0))
+            }
+            CursorImageStatus::Named(_) => Some(SpaceCursor::Arrow(cursor_placement(pos, ARROW_HOTSPOT.into(), 1.0).0)),
+        }
     }
 
     /// Space `id`'s windows front to back: `f(window, where its surface

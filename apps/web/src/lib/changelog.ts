@@ -26,7 +26,7 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     id: `2026-12-18-screen-permission-rows`,
-    date: `2026-12-18`,
+    date: `2026-12-19`,
     title: `Exponential Desktop: see and stop every screen permission in the computer-use tray`,
     summary: `Exponential Desktop: the computer-use icon in the taskbar has a row for every chat that may use your screen right now, with Stop.`,
     body: `- **A row per chat**: while a session may use your screen, the computer-use icon in the taskbar lists its chat, also when it has no agent space (your Assistant, a session placed on your screen).
@@ -35,7 +35,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   },
   {
     id: `2026-12-18-screen-memory-read-permission`,
-    date: `2026-12-18`,
+    date: `2026-12-19`,
     title: `Exponential Desktop: Screen memory is read with a permission you give once`,
     summary: `Exponential Desktop: your Assistant reads Screen memory only if you allowed it once for the app, and nothing is kept while reading isn't allowed.`,
     body: `- **Asked once**: on Exponential Desktop, reading Screen memory is a permission you give the app once and can take back in Settings: "Sessions may read what was on your screen in the last 10 minutes, without asking each time". No reply asks again.
@@ -46,12 +46,37 @@ export const CHANGELOG: ChangelogEntry[] = [
   },
   {
     id: `2026-12-18-screen-permission`,
-    date: `2026-12-18`,
+    date: `2026-12-19`,
     title: `Exponential Desktop says why it asks for your screen`,
     summary: `Exponential Desktop asks once at every start of the Exponential CLI's daemon (at login, and after it updates or restarts) and says why, and System Settings shows what uses your screen.`,
     body: `- **Screen permission**: "Allow Exponential to use your screen?" still comes for now, once at every start of the Exponential CLI's daemon: at login, and after it updates or restarts. The prompt says why it asks. Your Allow counts until the daemon restarts.
 - **Settings**: System Settings, Privacy shows what uses your screen now.
 - **Safer Allow**: an Allow for a development build counts only for the daemon's own service; the same program started by hand or with another program's code inside it is asked again.`,
+  },
+  {
+    id: `2026-12-19-ede-0-2-60`,
+    date: `2026-12-19`,
+    title: `eDE: a clipboard manager, taskbar widgets, tooltips and a calm lock screen`,
+    summary: `eDE 0.2.58 to 0.2.61: copy and paste work across all your apps, a fullscreen game keeps the pointer, a login started behind another screen no longer gets lost, and the desktop gets a clipboard manager, taskbar widgets, tooltips and a new lock screen.`,
+    body: `- **Clipboard**: copying and pasting work between every app, the primary selection included; text from a password or a protected field never reaches older X11 apps.
+- **Games**: a fullscreen game keeps the pointer on its own display.
+- **Logging in**: a login started while another screen is in front waits for its displays instead of ending in safe mode.
+- **Clipboard manager and taskbar widgets**: a clipboard history and taskbar widgets on Linux.
+- **Tooltips**: every icon-only button names itself on hover.
+- **Lock screen**: a calm lock screen with one column and a clear Unlock state.
+- **Text fields**: the caret shows and blinks, and fields keep their text, caret and selection.
+- **Menus**: a tall tray menu stops above the panel and scrolls, and app popups stay inside the work area.
+- **Password and approval prompts**: only eDE itself can show them.`,
+  },
+  {
+    id: `2026-12-18-ede-agent-spaces-window`,
+    date: `2026-12-18`,
+    title: `Exponential Desktop: every agent space in one window`,
+    summary: `Super+G opens Agent spaces: every agent space live in one window, each full screen with a double-click; take over, hand back or stop from there.`,
+    body: `- **Agent spaces window**: Super+G, All spaces in the computer-use tray or Agent spaces in the start menu opens one window with every agent space as a live tile, the agent's pointer included. Each tile shows what the session is doing now, with Take over, Full screen and Stop.
+- **Full screen**: double-click a tile to fill its display with that space. The bar at the top goes to the previous or next space, takes over or stops; Escape goes back to all spaces.
+- **Tray**: Watch is now Open, which shows that space full screen.
+- **A normal window**: move it, resize it, maximise it or put it on another display; it replaces the small view in the corner.`,
   },
   {
     id: `2026-12-18-ede-ctrl-alt-delete`,
