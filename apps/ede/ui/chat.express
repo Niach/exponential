@@ -15,7 +15,7 @@
 # is of the column right of it (`maxWidth.wide`), not of the row, a queued one at 0.7 with `queued`
 # under it; each row's `gap` (3, 8, 12 or 16 px) is a spacer above it, the list itself has none; a
 # `host` row is an Embed the host claims by its painted id and paints itself (the IDE's tool rows and
-# Work card); the agent's plain prose in a transcript, muted lines, THE inline marker (#EXP-1772 kind
+# Work card), else draws its `surface` (#EDE-360: eDE's work rows, a Trace or THE Work card); the agent's plain prose in a transcript, muted lines, THE inline marker (#EXP-1772 kind
 # `marker`, an event line or a system note: its `text` centred and muted between two hairline
 # Separators), divider pills, cards that open their session (lane Q: a card with a genUI surface draws
 # it in an Embed under its title, in the IDE's surface frame: the title caption over a 12 px card box;
