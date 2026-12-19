@@ -216,8 +216,8 @@ const CAPABILITIES: [Capability; 3] = [Capability::Capture, Capability::InputPer
 
 /// #EXP-2804: what this process's own grant holds (the doctor, the screen
 /// state, the banner, screen memory): it sees, never drives. The person's
-/// seat is driven only by a run's grant, which eDE mints only for a run the
-/// person allowed (`confirm_screen_run`).
+/// seat is driven only by a run's grant, which eDE mints only for a run
+/// registered on the person's screen (`confirm_screen_run`).
 const PROCESS_CAPABILITIES: [Capability; 2] = [Capability::Capture, Capability::Ui];
 /// The session this process's own grant is minted for: eDE lets it capture
 /// without a run's yes (its screen memory).
@@ -441,7 +441,7 @@ pub(crate) fn revoke_grant() {
 }
 
 /// #EXP-2804: what an eDE that cannot raise the per-run screen prompt says.
-pub(crate) const NO_SCREEN_PROMPT: &str = "this Exponential Desktop cannot ask for it yet (the person can update eDE)";
+pub(crate) const NO_SCREEN_PROMPT: &str = "this Exponential Desktop cannot register runs on it yet (the person can update eDE)";
 
 /// #EXP-2804: per run the person allowed onto their screen, the
 /// connection that asked: the compositor's yes lives as long as it does
@@ -452,97 +452,94 @@ static YES_CONNECTIONS: LazyLock<Mutex<HashMap<String, (PathBuf, Client)>>> = La
 /// grants on the person's seat are minted for it.
 static ALLOWED_TURNS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
 
-/// #EXP-2804: ask the person, on the sealed prompt the compositor raises
-/// and answers itself (`confirm_screen_run`, #EXP-2805), whether `run` may
-/// see and control their screen; the compositor holds the yes and refuses
-/// the run's `input:person` mints and person captures without one. Asked
-/// on a root connection of its own, on a thread: `cancelled` (the run's
-/// end, its turn stopped) shuts that connection, which closes the prompt.
-/// An eDE without the op is [`Answer::Unavailable`], never a yes.
-///
-/// #EXP-2818: `memory` = the question also names the app's screen memory;
-/// whether the yes was given to those words is the compositor's to say
-/// ([`screen_run_holds`]).
-///
-/// `voice` = the turn's voice conversation: the compositor asks for the
-/// conversation and keeps its time ([`crate::screen_run::Confirm::ask`]).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str, summary: &str, continues: Option<&str>, memory: bool, voice: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer {
-    let ids = SessionId::new(run).map_err(|err| err.to_string()).and_then(|id| {
-        let turn = RunId::new(question).map_err(|err| err.to_string())?;
-        let continued = continues.map(RunId::new).transpose().map_err(|err| err.to_string())?;
-        Ok((id, turn, continued))
-    });
-    let (id, turn, continued) = match ids {
+/// #EXP-2804: register `run`'s turn `question` on the person's screen
+/// (`confirm_screen_run`, answered at once, never a prompt: Danny's rule,
+/// Computer use is asked once per app). The compositor checks this app's
+/// Computer use permission, the lock, Agent space only and the person's
+/// take-back itself, logs the use, and refuses the run's `input:person`
+/// mints and person captures without a registration. The registration is
+/// tied to its connection: it stays open for the turn ([`end_screen_run`]
+/// closes it). `tree` = the session's root session, which the desktop pins
+/// (none: refused). The connection says Agent space only first: the
+/// desktop never assumes it off. An eDE without the op is
+/// [`Answer::Unavailable`], never a yes.
+pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str, tree: Option<&str>, permission: crate::screen_run::Permission) -> Answer {
+    let Some(tree) = tree else {
+        return Answer::Unavailable("this run's session tree is not known here".to_string());
+    };
+    let ids = SessionId::new(run).map_err(|err| err.to_string()).and_then(|id| Ok((id, RunId::new(question).map_err(|err| err.to_string())?, SessionId::new(tree).map_err(|err| err.to_string())?)));
+    let (id, turn, tree) = match ids {
         Ok(ids) => ids,
         Err(reason) => return Answer::Unavailable(reason),
     };
-    // A turn continuing a parked yes asks on the connection that holds it.
-    let kept = continues.and_then(|_| lock(&YES_CONNECTIONS).remove(run)).filter(|(socket, _)| *socket == session.socket).map(|(_, client)| client);
-    let connected = match kept {
-        Some(client) => Ok(client),
-        None => session.root_token().and_then(|token| session.connect_token(token)),
-    };
-    let mut root = match connected {
+    let mut root = match session.root_token().and_then(|token| session.connect_token(token)) {
         Ok(root) => root,
         Err(reason) => return Answer::Unavailable(reason),
     };
-    let stream = match root.try_clone_stream() {
-        Ok(stream) => stream,
-        Err(err) => return Answer::Unavailable(format!("eDE: {err}")),
-    };
-    let summary = summary.to_string();
-    let voice = voice.map(str::to_string);
-    let (tx, rx) = std::sync::mpsc::channel();
-    let asking = std::thread::Builder::new().name("computer-use-screen-run".into()).spawn(move || {
-        let said = root.ask_screen_run_of(id, turn, continued, &summary, memory, voice.as_deref());
-        let _ = tx.send((said, root));
-    });
-    if let Err(err) = asking {
-        return Answer::Unavailable(format!("eDE: {err}"));
+    let space_only = crate::work_display().as_deref().map(str::trim) == Some(crate::work_screen::SPACE_PICK);
+    match root.set_space_only(space_only) {
+        Ok(()) => {}
+        Err(ede_protocol::Error::Unsupported(_)) => return Answer::Unavailable(NO_SCREEN_PROMPT.to_string()),
+        Err(err) => return Answer::Unavailable(format!("eDE ({}): {err}", session.socket.display())),
     }
-    loop {
-        match rx.recv_timeout(Duration::from_millis(100)) {
-            Ok((said, root)) => {
-                let answer = answer_of(said, &session.socket);
-                // The compositor ties the yes to the asking connection: it
-                // stays open for the run ([`end_screen_run`] closes it).
-                if answer == Answer::Allowed {
-                    // Grants of an earlier turn are not this turn's.
-                    end_run(run);
-                    lock(&ALLOWED_TURNS).insert(run.to_string(), question.to_string());
-                    lock(&YES_CONNECTIONS).insert(run.to_string(), (session.socket.clone(), root));
-                }
-                return answer;
-            }
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Answer::Unavailable("eDE did not answer".to_string()),
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if cancelled() => {
-                let _ = stream.shutdown(std::net::Shutdown::Both);
-                return Answer::Cancelled;
-            }
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-        }
+    let answer = answer_of(root.confirm_screen_run_as(id, turn, tree, wire_permission(permission)), &session.socket);
+    if answer == Answer::Allowed {
+        // Grants of an earlier turn are not this turn's.
+        end_run(run);
+        lock(&ALLOWED_TURNS).insert(run.to_string(), question.to_string());
+        lock(&YES_CONNECTIONS).insert(run.to_string(), (session.socket.clone(), root));
     }
+    answer
 }
 
-/// #EXP-2818: does `run`'s yes for turn `question` hold at the compositor
-/// now (`screen_run_holds`: never a prompt), and was it given in the words
-/// that include screen memory? `Err` = it does not hold. An eDE older than
-/// the op cannot have asked in those words: `Ok(false)`, the live screen
-/// only.
-pub(crate) fn screen_run_holds(session: &Session, run: &str, question: &str) -> Result<bool, String> {
+/// #EXP-2818: does the app hold `permission` for `run` (a session of the
+/// tree `root`) at the compositor now (`screen_run_holds`: never a prompt,
+/// decided at this call)? Asked on a root connection: the compositor takes
+/// the asking process from it, never from what is sent. `Err` = it cannot
+/// say; an eDE older than the op is one of those, never a yes.
+pub(crate) fn screen_run_permits(session: &Session, run: &str, root: &str, permission: crate::screen_run::Permission) -> Result<crate::screen_run::Verdict, String> {
+    use crate::screen_run::Verdict;
+    use ede_protocol::HoldReason;
     let id = SessionId::new(run).map_err(|err| err.to_string())?;
-    let turn = RunId::new(question).map_err(|err| err.to_string())?;
-    let mut root = session.connect_token(session.root_token()?)?;
-    match root.screen_run_holds(id, turn) {
-        Ok(answer) if answer.allowed => Ok(answer.memory),
-        Ok(answer) => Err(match answer.reason.as_deref() {
-            Some("locked") => "their screen is locked".to_string(),
-            Some(ede_protocol::prompt::screen_run::TAKEN_BACK) => crate::screen_run::TAKEN_BACK_WHY.to_string(),
-            _ => "their desktop ended it".to_string(),
-        }),
-        Err(ede_protocol::Error::Unsupported(_)) => Ok(false),
-        Err(err) => Err(format!("eDE ({}): {err}", session.socket.display())),
+    let tree = SessionId::new(root).map_err(|err| err.to_string())?;
+    let permission = wire_permission(permission);
+    let mut client = session.connect_token(session.root_token()?)?;
+    // The connection says Agent space only first, as a registration's does:
+    // the desktop never assumes it off (`unstated`).
+    let space_only = crate::work_display().as_deref().map(str::trim) == Some(crate::work_screen::SPACE_PICK);
+    client.set_space_only(space_only).map_err(|err| match err {
+        ede_protocol::Error::Unsupported(_) => "update Exponential Desktop".to_string(),
+        err => format!("eDE ({}): {err}", session.socket.display()),
+    })?;
+    let holds = client.screen_run_holds(&id, &tree, permission).map_err(|err| match err {
+        ede_protocol::Error::Unsupported(_) => "update Exponential Desktop".to_string(),
+        err => format!("eDE ({}): {err}", session.socket.display()),
+    })?;
+    Ok(match holds.reason {
+        // Both must say yes: a reply that contradicts itself is a no.
+        HoldReason::Allowed if holds.allowed => Verdict::Allowed,
+        HoldReason::Allowed | HoldReason::NotAllowed => Verdict::NotAllowed,
+        HoldReason::Withdrawn => Verdict::Withdrawn,
+        HoldReason::Locked => Verdict::Locked,
+        HoldReason::SpaceOnly => Verdict::SpaceOnly,
+        HoldReason::TakenBack => Verdict::TakenBack,
+        // This host names the launch row's root and nothing else: a root
+        // the desktop refuses, and a connection it knows too little of,
+        // are answers it cannot give, never a yes.
+        HoldReason::BadRoot => return Err("their desktop knows this session under another conversation".to_string()),
+        HoldReason::Unstated => return Err("their desktop was not told this computer's Work screen setting".to_string()),
+        // #459: the spoken turn is over (the host's own verdict comes with #474); never a yes.
+        HoldReason::NotListening => return Err("the person's Exponential app is not listening".to_string()),
+    })
+}
+
+/// ePilot's permission as the wire names it.
+fn wire_permission(permission: crate::screen_run::Permission) -> ede_protocol::Permission {
+    use crate::screen_run::Permission;
+    match permission {
+        Permission::ComputerUse => ede_protocol::Permission::ComputerUse,
+        Permission::ScreenMemoryRead => ede_protocol::Permission::ScreenMemoryRead,
+        Permission::VoiceScreenRead => ede_protocol::Permission::VoiceScreenRead,
     }
 }
 
@@ -551,47 +548,52 @@ fn answer_of(said: Result<ede_protocol::prompt::screen_run::Answer, ede_protocol
     match said {
         Ok(answer) if answer.allowed => Answer::Allowed,
         Ok(answer) => match answer.reason.as_deref() {
-            Some("busy") => Answer::Busy,
             Some("locked") => Answer::Locked,
-            Some("timeout") => Answer::Timeout,
-            Some("unavailable") => Answer::Unavailable("Exponential Desktop could not show its prompt".to_string()),
-            // #EDE-322: the prompt's display changed under it and the
-            // compositor ended it unanswered: nobody's no.
-            Some("display_changed") => Answer::DisplayChanged,
-            // `declined`, and a reason this build does not know: a no.
-            _ => Answer::Declined,
+            Some("space_only") => Answer::SpaceOnly,
+            Some("taken_back") => Answer::TakenBack,
+            Some("withdrawn") => Answer::Revoked,
+            Some("unstated") => Answer::Unavailable("this app did not say whether the Work screen is Agent space only".to_string()),
+            Some("bad_root") => Answer::Unavailable("Exponential Desktop does not know this session's tree".to_string()),
+            // `not_allowed`, `not_registrable`, `other_permission`, and a
+            // reason this build does not know: a no.
+            _ => Answer::NotAllowed,
         },
         Err(ede_protocol::Error::Unsupported(_)) => Answer::Unavailable(NO_SCREEN_PROMPT.to_string()),
-        Err(err) if err.has_code(ErrorCode::Conflict) => Answer::Busy,
         Err(err) => Answer::Unavailable(format!("eDE ({}): {err}", socket.display())),
     }
 }
 
-/// #EXP-2804: `run`'s yes ended (its end, Esc, the tray's Stop): the
-/// compositor drops it (`end_screen_run`, its `input:person` grants with
-/// it) and ePilot's own grants of the run on the person's seat end.
-pub(crate) fn end_screen_run(session: &Session, run: &str, question: &str, keep: bool) {
+/// #EXP-2804: `run`'s registration ended (its turn's or its own end, Esc,
+/// the tray's Stop): the compositor drops it (`end_screen_run`, its
+/// `input:person` grants with it) and ePilot's own grants of the run on
+/// the person's seat end.
+pub(crate) fn end_screen_run(session: &Session, run: &str) {
     end_run(run);
     lock(&ALLOWED_TURNS).remove(run);
-    let (Ok(id), Ok(turn)) = (SessionId::new(run), RunId::new(question)) else { return };
-    // A parked yes keeps its connection (the yes lives as long as it does).
+    let Ok(id) = SessionId::new(run) else { return };
     let kept = lock(&YES_CONNECTIONS).remove(run).filter(|(socket, _)| *socket == session.socket).map(|(_, client)| client);
     let root = match kept {
         Some(client) => Ok(client),
         None => session.root_token().and_then(|token| session.connect_token(token)),
     };
-    let ended = root.and_then(|mut root| {
-        let said = match if keep { root.end_screen_turn(id, turn) } else { root.end_screen_run(id) } {
-            Ok(()) | Err(ede_protocol::Error::Unsupported(_)) => Ok(()),
-            Err(err) => Err(err.to_string()),
-        };
-        if keep {
-            lock(&YES_CONNECTIONS).insert(run.to_string(), (session.socket.clone(), root));
-        }
-        said
+    let ended = root.and_then(|mut root| match root.end_screen_run(id) {
+        Ok(()) | Err(ede_protocol::Error::Unsupported(_)) => Ok(()),
+        Err(err) => Err(err.to_string()),
     });
     if let Err(err) = ended {
-        log::warn!("computer use: eDE was not told a run's screen yes ended: {err}");
+        log::warn!("computer use: eDE was not told a run's screen registration ended: {err}");
+    }
+}
+
+/// #EXP-2804: tell the compositor whether this device's Work screen is
+/// "Agent space only" (`set_space_only`): while on it refuses every
+/// registration on the person's screen and ends the live ones. Sent at
+/// every change and after each new connection of this process.
+pub(crate) fn set_space_only(session: &Session, on: bool) -> Result<(), String> {
+    let mut root = session.root_token().and_then(|token| session.connect_token(token))?;
+    match root.set_space_only(on) {
+        Ok(()) | Err(ede_protocol::Error::Unsupported(_)) => Ok(()),
+        Err(err) => Err(err.to_string()),
     }
 }
 
@@ -770,6 +772,19 @@ impl Session {
     /// first call and again once less than [`RUN_GRANT_RENEW`] is left (or
     /// the compositor no longer knows it); `None`, or a root that cannot
     /// mint, = [`Session::connect`].
+    /// #459, the VM check of Voice listening: the rig's root connection
+    /// and the compositor's socket (a launched sender's anonymous hello).
+    #[cfg(test)]
+    pub(crate) fn vm_root(&self) -> Result<(Client, PathBuf), String> {
+        Ok((self.connect_token(self.root_token()?)?, self.socket.clone()))
+    }
+
+    /// [`Session::vm_root`]: a connection holding `token`.
+    #[cfg(test)]
+    pub(crate) fn vm_with(&self, token: Token) -> Result<Client, String> {
+        self.connect_token(token)
+    }
+
     /// The VM check's tray Stop (`park_session`).
     #[cfg(test)]
     pub(crate) fn vm_park(&self, run: &str, parked: bool) -> Result<(), String> {
@@ -778,19 +793,12 @@ impl Session {
         root.park_session(Some((session, parked))).map(|_| ()).map_err(|err| err.to_string())
     }
 
-    /// #EXP-2818, the VM check of `screen_run_holds` ([`crate::vm_run`]):
-    /// the answer on a root connection (what the app asks).
+    /// #EXP-2818, the VM check: what the screen-memory read check
+    /// (`screen_run_holds`) answers on `space_run`'s space grant (`Some`) or
+    /// on an anonymous connection (`None`): the refusal's code, or what went
+    /// through.
     #[cfg(test)]
-    pub(crate) fn vm_holds(&self, run: &str, question: &str) -> Result<ede_protocol::prompt::screen_run::Answer, String> {
-        let mut root = self.connect_token(self.root_token()?)?;
-        root.screen_run_holds(SessionId::new(run).map_err(|err| err.to_string())?, RunId::new(question).map_err(|err| err.to_string())?).map_err(|err| err.to_string())
-    }
-
-    /// #EXP-2818, the VM check: what `screen_run_holds` answers on `space_run`'s
-    /// space grant (`Some`) or on an anonymous connection (`None`): the
-    /// refusal's code, or what went through.
-    #[cfg(test)]
-    pub(crate) fn vm_holds_refused(&self, space_run: Option<&str>, run: &str, question: &str) -> String {
+    pub(crate) fn vm_holds_refused(&self, space_run: Option<&str>, run: &str, root: &str) -> String {
         let client = match space_run {
             Some(space_run) => self.connect_space(space_run, SPACE_TIMING),
             None => Client::anonymous_at(&self.socket).map_err(|err| self.said(err)),
@@ -799,11 +807,11 @@ impl Session {
             Ok(client) => client,
             Err(err) => return format!("no connection: {err}"),
         };
-        let (Ok(session), Ok(turn)) = (SessionId::new(run), RunId::new(question)) else { return "bad ids".to_string() };
-        match client.screen_run_holds(session, turn) {
+        let (Ok(session), Ok(root)) = (SessionId::new(run), SessionId::new(root)) else { return "bad ids".to_string() };
+        match client.screen_run_holds(&session, &root, ede_protocol::Permission::ScreenMemoryRead) {
             Err(ede_protocol::Error::Failed(failure)) => format!("{:?}", failure.code),
             Err(err) => format!("error: {err}"),
-            Ok(answer) => format!("went through: {answer:?}"),
+            Ok(holds) => format!("went through: {holds:?}"),
         }
     }
 
@@ -1169,6 +1177,14 @@ impl Session {
         } else {
             root.token().clone()
         };
+        // #EXP-2804: a compositor that has not heard this app's Agent space
+        // only yet (this process's first grant there, or a restart) hears it
+        // now; every change after is told by `set_work_display`.
+        let space_only = crate::work_display().as_deref().map(str::trim) == Some(crate::work_screen::SPACE_PICK);
+        match root.set_space_only(space_only) {
+            Ok(()) | Err(ede_protocol::Error::Unsupported(_)) => {}
+            Err(err) => log::warn!("computer use: eDE was not told the Work screen's Agent space only: {err}"),
+        }
         drop(root);
         *GRANT.lock().unwrap_or_else(|p| p.into_inner()) = Some((self.socket.clone(), token.clone()));
         self.connect_token(token)

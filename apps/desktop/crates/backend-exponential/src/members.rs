@@ -411,6 +411,8 @@ pub struct Members {
     probed: Arc<Mutex<Option<Result<(), String>>>>,
     /// #EXP-2231: the session sandbox's probe (the `sandbox` doctor item).
     sandbox: Arc<Mutex<Option<Result<(), String>>>>,
+    /// #EDE-327: how many spaces are up or ending (the daemon's idle rule).
+    up: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Members {
@@ -419,9 +421,10 @@ impl Members {
         let (tx, rx) = flume::unbounded();
         let probed = Arc::new(Mutex::new(None));
         let sandbox = Arc::new(Mutex::new(None));
-        let members = Members { tx, probed: Arc::clone(&probed), sandbox: Arc::clone(&sandbox) };
+        let up = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let members = Members { tx, probed: Arc::clone(&probed), sandbox: Arc::clone(&sandbox), up: Arc::clone(&up) };
         let spawned = std::thread::Builder::new().name("exp-members".into()).spawn(move || {
-            Supervisor { deps, spaces: BTreeMap::new(), probed, sandbox, probed_at: None, logins_at: None, status: Vec::new(), held: false, ending: BTreeMap::new(), end_failed: BTreeMap::new() }.run(rx)
+            Supervisor { deps, spaces: BTreeMap::new(), probed, sandbox, probed_at: None, logins_at: None, status: Vec::new(), held: false, ending: BTreeMap::new(), end_failed: BTreeMap::new(), up }.run(rx)
         });
         if let Err(err) = spawned {
             log::warn!("member spaces: no supervisor: {err}");
@@ -444,6 +447,11 @@ impl Members {
 
     pub fn resume(&self) {
         let _ = self.tx.send(Work::Resume);
+    }
+
+    /// #EDE-327: no space is up or ending.
+    pub fn none_up(&self) -> bool {
+        self.up.load(std::sync::atomic::Ordering::SeqCst) == 0
     }
 
     /// The doctor item ([`coding::device_doctor::add_member_space`]); none
@@ -474,6 +482,8 @@ struct Supervisor {
     ending: BTreeMap<String, std::thread::JoinHandle<bool>>,
     /// Ends that did not finish, and when.
     end_failed: BTreeMap<String, Instant>,
+    /// [`Members::none_up`]'s count.
+    up: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Supervisor {
@@ -500,6 +510,7 @@ impl Supervisor {
                 }
             }
             self.tick();
+            self.up.store(self.spaces.len() + self.ending.len(), std::sync::atomic::Ordering::SeqCst);
         }
     }
 
@@ -1117,6 +1128,7 @@ mod tests {
             held: false,
             ending: BTreeMap::new(),
             end_failed: BTreeMap::new(),
+            up: Arc::default(),
         }
     }
 

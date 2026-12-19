@@ -68,7 +68,12 @@ for any secret, best from a file), not type.";
 /// #EDE-126: what a run in an agent space reads instead: nothing of the
 /// person's is taken, held or aborted there. #EXP-1514: the person at the
 /// machine can watch it (the live view).
-pub(crate) const SPACE_INSTRUCTIONS: &str = "An agent space on this computer: a desktop of your own (one screen, its own pointer, keyboard and clipboard), apart from the person's. Your computer tools act only in this space, and nothing of theirs is in it. The person at this computer can watch your space. It starts empty: start programs with launch_app. Take a screenshot, act on what it shows (every coordinate is in the screenshot's pixels), take another to verify; an unverified effect is not success. Enter text with paste_text (sensitive: true for any secret, best from a file), not type. ax_snapshot reads an app's controls by role and name (fields, buttons, tables) and ax_act uses them: surer than pixels where an app shows its tree. When a call says the space is new and empty, what ran in it is gone: start it again. Only when the task is about the person's own screen (what they see), use_screen asks them to let you work there for this run.";
+pub(crate) const SPACE_INSTRUCTIONS: &str = "An agent space on this computer: a desktop of your own (one screen, its own pointer, keyboard and clipboard), apart from the person's. Your computer tools act only in this space, and nothing of theirs is in it. The person at this computer can watch your space. It starts empty: start programs with launch_app. Take a screenshot, act on what it shows (every coordinate is in the screenshot's pixels), take another to verify; an unverified effect is not success. Enter text with paste_text (sensitive: true for any secret, best from a file), not type. ax_snapshot reads an app's controls by role and name (fields, buttons, tables) and ax_act uses them: surer than pixels where an app shows its tree. When a call says the space is new and empty, what ran in it is gone: start it again. Only when the task is about the person's own screen (what they see) or needs their signed-in apps, use_screen moves your calls there, in the foreground: they see it and can take it back.";
+
+/// #EXP-2804: what a run whose turns START on the person's screen reads
+/// (the device's Work screen is a display, and the desktop offers a space):
+/// the person's screen, plus an agent space it may move background work to.
+pub(crate) const FROM_PERSON_INSTRUCTIONS: &str = "This computer's desktop, in the foreground: the person's own screen, pointer and keyboard, where this device's Work screen starts your turns. While you act, their input is held and a banner tells them so; their Esc takes it back and closes their screen to you for the turn. Say in your reply that you are taking the screen before the first action. Take a screenshot, act on what it shows (every coordinate is in the screenshot's pixels), take another to verify; an unverified effect is not success. Enter text with paste_text (sensitive: true for any secret, best from a file), not type. You also have an agent space, a desktop of your own apart from theirs: use_screen with screen \"space\" moves your calls there for work the person need not watch (it starts empty: launch_app; ax_snapshot and ax_act work there), \"person\" back.";
 
 /// Bind loopback and serve `host`; grants and revokes go through the
 /// returned server.
@@ -146,7 +151,9 @@ mod tests {
         let hosts = Arc::new(crate::host::Hosts::default());
         let server = serve(hosts.clone()).unwrap();
         hosts.admit("p1", crate::backend::Target::Person);
-        hosts.admit_space("s1");
+        hosts.admit_space("s1", false);
+        hosts.admit_space("f1", true);
+        assert_eq!(hosts.instructions_for("f1").as_deref(), Some(FROM_PERSON_INSTRUCTIONS), "#EXP-2804: a run whose turns start on the person's screen");
         let (person, space) = (server.grant(&id("p1"), "EXP-1"), server.grant(&id("s1"), "EXP-2"));
         assert_eq!(initialize(server.url(), person.as_str())["instructions"], INSTRUCTIONS);
         let told = initialize(server.url(), space.as_str())["instructions"].as_str().unwrap().to_string();

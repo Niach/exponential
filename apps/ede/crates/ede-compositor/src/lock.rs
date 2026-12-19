@@ -120,6 +120,8 @@ impl Ede {
             l.pending.take().unwrap().lock();
             tracing::info!("session locked");
             self.emit(ede_protocol::events::SESSION_LOCKED, serde_json::Value::Null);
+            // #EDE-340: Allow again hides or shows with the lock: it stands anew.
+            self.allow_again_steady(std::time::Instant::now());
         }
     }
 
@@ -164,7 +166,9 @@ impl Ede {
         // answer); none comes back over the lock.
         self.close_prompts_for_lock();
         // #EXP-2804: the lock takes the screen back from every run.
-        self.screen_run_end_all("the lock", Some("locked"));
+        self.screen_run_end_all("the lock");
+        // #459: every hearing app counts as not listening until it says so again.
+        self.voice_listening_lock();
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.desk.seat.get_pointer().unwrap();
         // A drag in progress ends; nothing behind the lock keeps input.
@@ -229,6 +233,8 @@ impl SessionLockHandler for Ede {
         self.idle.activity();
         tracing::info!("session unlocked");
         self.emit(ede_protocol::events::SESSION_UNLOCKED, serde_json::Value::Null);
+        // #EDE-340: Allow again hides or shows with the lock: it stands anew.
+        self.allow_again_steady(std::time::Instant::now());
         self.focus_after_unlock(None);
         let pos = self.desk.seat.get_pointer().unwrap().current_location();
         self.pointer_motion_to(pos, 0);

@@ -11,19 +11,25 @@
 //! Backends: `winit` (nested, for development), `udev` (the real session:
 //! DRM/KMS + libinput, feature `udev`) and `headless` (CI).
 
+pub mod allow_again;
 pub mod arm;
 pub mod backend;
 pub mod clipboard;
 pub mod config;
 pub mod consent;
+pub mod own_env;
+pub mod person_env;
 pub mod desk;
 pub mod doctor;
+pub mod elf;
+pub mod private_bus;
 pub mod fallback;
 pub mod focus;
 pub mod frames;
 pub mod grabs;
 pub mod helpers;
 mod handlers;
+pub mod grants;
 pub mod hold;
 pub mod hot_corners;
 pub mod hotkeys;
@@ -52,6 +58,7 @@ pub mod screen_pick;
 pub mod screen_run;
 pub mod screencopy;
 pub mod sealed;
+pub mod unit_watch;
 pub mod virtual_input;
 pub mod services;
 pub mod signed;
@@ -59,6 +66,7 @@ pub mod shortcuts;
 pub mod spaces;
 pub mod state;
 pub mod text;
+pub mod user_manager;
 pub mod window_menu;
 pub mod workspaces;
 pub mod xauth;

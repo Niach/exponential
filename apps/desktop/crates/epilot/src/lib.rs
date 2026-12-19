@@ -293,10 +293,22 @@ pub struct ScreenState {
 /// #EXP-1514: `Some("space")` (Agent space only) restricts DRIVING: a
 /// person run's hold is released at once (on a thread of its own, after
 /// the driving call in flight) and every later seat call is refused
-/// `spaceOnly`; screen memory and the voice overlay read it as Auto.
+/// `spaceOnly`; the voice overlay reads it as Auto. #EXP-2818: screen
+/// memory keeps nothing and reads nothing under it ([`screen_capture`]).
 pub fn set_work_display(id: Option<String>) {
     let space_only = id.as_deref() == Some(work_screen::SPACE_PICK);
+    let was = work_screen::picked(backend::Target::Person).as_deref() == Some(work_screen::SPACE_PICK);
     work_screen::set_picked(backend::Target::Person, id);
+    // #EXP-2804: Exponential Desktop's compositor enforces it too.
+    if space_only != was {
+        // One at a time, each sending the value as it is when it runs, so
+        // two quick changes never land in the wrong order.
+        static TELLING: Mutex<()> = Mutex::new(());
+        let _ = std::thread::Builder::new().name("computer-use-space-only".into()).spawn(|| {
+            let _one = TELLING.lock().unwrap_or_else(|p| p.into_inner());
+            backend::set_space_only(work_display().as_deref() == Some(work_screen::SPACE_PICK));
+        });
+    }
     if space_only {
         if let Some(Ok(live)) = LIVE.get() {
             let host = live.host.clone();
@@ -535,61 +547,67 @@ pub fn grant_space(session_id: &str, label: &str, had_space: bool) -> Result<Gra
     let live = live()?;
     let url = endpoint(&live.server)?;
     backend::admit_space(id.as_str(), had_space);
-    live.host.admit_space(id.as_str());
+    live.host.admit_space(id.as_str(), false);
     Ok(Grant { url, token: mint(&live.server, &id, label).into() })
 }
 
-/// #EXP-2804: who started `session_id`'s run, from its row (an app, a team
-/// agent, another session, the person's account): the per-run prompt for
-/// the person's screen says it, so a queued run never reads as theirs.
-/// `persons_own` = the person's own account started it (no app, team
-/// agent, other session or trigger): only such a run's yes may carry over
-/// to the chat's next turn.
-pub fn set_run_origin(session_id: &str, origin: &str, persons_own: bool) {
-    screen_run::set_origin(session_id, origin, persons_own);
+/// #EXP-2804: [`grant_space`] for a run whose turns START on the person's
+/// screen (the device's Work screen is a display, and the desktop offers
+/// a space): its calls go to the person's screen until it moves to its
+/// space (`use_screen`), and each turn starts there again. Its space is
+/// made on its first call there, as for every space run.
+pub fn grant_space_from_person(session_id: &str, label: &str, had_space: bool) -> Result<Grant, String> {
+    if !backend::makes_spaces() {
+        return Err("Agent spaces need Exponential Desktop.".to_string());
+    }
+    let id = emcp::SessionId::new(session_id).map_err(|err| err.to_string())?;
+    let live = live()?;
+    let url = endpoint(&live.server)?;
+    backend::admit_space(id.as_str(), had_space);
+    live.host.admit_space(id.as_str(), true);
+    Ok(Grant { url, token: mint(&live.server, &id, label).into() })
+}
+
+/// #EXP-2804: `session_id`'s root session (its chat or agent
+/// conversation; itself for a root), from its row: Exponential Desktop
+/// pins it at the session's first run on the person's screen, and the
+/// person's Stop takes the screen back from that whole tree.
+pub fn set_run_root(session_id: &str, root_id: &str) {
+    screen_run::set_root(session_id, root_id);
 }
 
 pub use screen_run::Opener;
 
-/// #EXP-2818: `session_id` was handed (`true`) or lost (`false`) the app's
-/// screen memory (`epilot-screen`'s grant and revoke). Its question for
-/// the person's screen then says that the yes includes the last ten
-/// minutes, and only such a yes opens them ([`screen_memory_gate`]).
-pub fn set_screen_memory_reader(session_id: &str, on: bool) {
-    match (on, LIVE.get()) {
-        // The hub comes up for it: the turn's prompts and its end are
-        // heard from the first turn on.
-        (true, _) => {
-            if let Ok(live) = live() {
-                live.host.set_remembers(session_id, true);
-            }
-        }
-        (false, Some(Ok(live))) => live.host.set_remembers(session_id, false),
-        (false, _) => {}
+/// #EXP-2818: `session_id` lost the app's screen memory (`epilot-screen`'s
+/// revoke): it reads no more, and its voice conversation is over.
+pub fn end_screen_memory_reader(session_id: &str) {
+    if let Some(Ok(live)) = LIVE.get() {
+        live.host.set_remembers(session_id, None);
     }
 }
 
 /// #EXP-2818: this device's microphone sent an utterance to `session_id`
 /// (push to talk, the wake word) and the server stored it as the
-/// `messages` row `message_id`: its voice conversation began, or goes on,
-/// and only the turn THAT row opens is a spoken one. On Exponential Desktop the screen-memory reader's spoken turns then
-/// ask the person once for the conversation (30 minutes at most, the
-/// desktop's clock) instead of every turn; nothing else changes anywhere.
+/// `messages` row `message_id`: only the turn THAT row opens is a spoken
+/// one.
 pub fn voice_said(session_id: &str, message_id: &str) {
     screen_run::voice_said(session_id, message_id);
 }
 
-/// #EXP-2818: [`set_screen_memory_reader`] for a CALL's own session
-/// (`call`): it reads the stored screen only while this process's own
-/// microphone holds its call ([`voice_call_began`]); a call streamed in or
-/// dialled out, a daemon's and one that is over read nothing, on every
-/// desktop, and nothing is asked.
-pub fn set_screen_memory_reader_of(session_id: &str, call: bool) {
-    set_screen_memory_reader(session_id, true);
+/// #EXP-2818: `session_id` was handed the app's screen memory
+/// (`epilot-screen`'s grant). `root_id` = the root session of its tree, from
+/// its launch row: every read is checked for that tree
+/// ([`screen_memory_gate`]), so a take-back of the tree stops each session
+/// in it. `call` = a CALL's own session: it reads only while this process's
+/// own microphone holds its call ([`voice_call_began`]); a call streamed in
+/// or dialled out, a daemon's and one that is over read nothing, on every
+/// desktop.
+pub fn set_screen_memory_reader(session_id: &str, root_id: &str, call: bool) {
+    // The hub comes up for it: a hub that cannot start reads nothing.
+    let Ok(live) = live() else { return };
+    live.host.set_remembers(session_id, Some(root_id));
     if call {
-        if let Some(Ok(live)) = LIVE.get() {
-            live.host.set_call_reader(session_id);
-        }
+        live.host.set_call_reader(session_id);
     }
 }
 
@@ -605,53 +623,77 @@ pub fn voice_call_here(session_id: &str) -> bool {
 }
 
 /// #EXP-2818: that call is over (hung up, failed, the app's end): its
-/// session reads no more, and its voice conversation's yes ends at the
-/// desktop at once.
+/// session reads no more, and its utterance marks are forgotten.
 pub fn voice_call_ended(session_id: &str) {
-    // The conversation first: its yes is the call's while the call is here.
-    match LIVE.get() {
-        Some(Ok(live)) => live.host.voice_over(Some(session_id)),
-        _ => drop(screen_run::voice_ended(Some(session_id))),
-    }
+    screen_run::voice_ended(Some(session_id));
     screen_run::call_here(session_id, false);
 }
 
-/// #EXP-2818: `session_id`'s voice conversation now (its id), if this
-/// device's microphone has one with it.
-pub fn voice_conversation(session_id: &str) -> Option<String> {
-    screen_run::voice_of(session_id)
-}
-
-/// #EXP-2818: every voice conversation of this device's microphone ended
-/// (listening ended or changed, Mute, a call took the microphone, sign-out):
-/// their yes ends at the desktop at once, and the next utterance begins
-/// another conversation, which is asked.
+/// #EXP-2818: listening on this device's microphone ended or changed
+/// (Mute, a call took the microphone, sign-out): every session's utterance
+/// marks are forgotten, so no later turn reads as a spoken one.
 pub fn voice_over() {
-    match LIVE.get() {
-        Some(Ok(live)) => live.host.voice_over(None),
-        _ => drop(screen_run::voice_ended(None)),
-    }
+    screen_run::voice_ended(None);
 }
 
 /// #EXP-2818: may `session_id` read the STORED screen (screen memory's
 /// last ten minutes) now? `Err` = the refusal the agent reads; nothing was
-/// read. The same decision as for seeing the person's live screen: on
-/// Exponential Desktop the turn's yes on the compositor's own prompt, asked
-/// in the words that include the last ten minutes and still held at this
-/// read; "Agent space only" = never, nothing asked; on a desktop that
-/// cannot ask (X11, macOS, Windows) the Screen memory switch is the consent.
-/// A hub that cannot start = no.
-pub fn screen_memory_gate(session_id: &str, label: &str) -> Result<(), String> {
+/// read. Never a question to the person: on Exponential Desktop the
+/// permission they gave the app once (`screenMemoryRead`), checked at the
+/// desktop at this read for the session and its tree (the lock, "Agent
+/// space only", a take-back in the tray and a withdrawal in Settings end
+/// the reading at the next call); elsewhere the Screen memory switch is the
+/// consent. A hub that cannot start = no.
+pub fn screen_memory_gate(session_id: &str) -> Result<(), String> {
     let live = live()?;
-    match live.host.memory_gate(session_id, label) {
+    match live.host.memory_gate(session_id) {
         None => Ok(()),
-        Some(refused) => Err(refused["content"][0]["text"].as_str().unwrap_or("The person's stored screen is closed to this run.").to_string()),
+        Some(refused) => Err(refused["content"][0]["text"].as_str().unwrap_or("The person's stored screen is closed to this session.").to_string()),
     }
 }
 
-/// #EXP-2804: a prompt went into `session_id`'s turn, written by `opener`:
-/// a yes for the person's screen continues into the next turn only when
-/// every prompt of it was the person's own.
+/// #EXP-2818: what the app's own capture for Screen memory does now
+/// ([`screen_capture`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScreenCapture {
+    /// It keeps what is on the screen.
+    Keep,
+    /// Reading is not allowed (never, or withdrawn): nothing is kept, and
+    /// what was kept goes.
+    NoPermission,
+    /// The Work screen is Agent space only: nothing is kept, and what was
+    /// kept goes.
+    SpaceOnly,
+    /// The person stopped the reading in the tray: nothing NEW is kept.
+    Stopped,
+    /// The screen is locked: nothing NEW is kept.
+    Locked,
+    /// Nobody could say (the desktop gave no answer, the hub did not
+    /// start): nothing NEW is kept, and nothing is forgotten for it.
+    Unknown,
+}
+
+/// #EXP-2818: may the app's capture for Screen memory keep what is on the
+/// screen now? The same verdict as a session's read: where nothing may be
+/// read, nothing new is kept. What was kept is forgotten only on an ANSWER
+/// that says so (never allowed, withdrawn, Agent space only): a desktop that
+/// could not say and a hub that cannot start keep nothing new and forget
+/// nothing ([`ScreenCapture::Unknown`]), so a restart of the desktop never
+/// wipes what the person wanted kept. Reads stay closed meanwhile.
+pub fn screen_capture() -> ScreenCapture {
+    let Ok(live) = live() else { return ScreenCapture::Unknown };
+    match live.host.capture_verdict() {
+        Some(screen_run::Verdict::Allowed) => ScreenCapture::Keep,
+        Some(screen_run::Verdict::NotAllowed | screen_run::Verdict::Withdrawn) => ScreenCapture::NoPermission,
+        Some(screen_run::Verdict::SpaceOnly) => ScreenCapture::SpaceOnly,
+        Some(screen_run::Verdict::TakenBack) => ScreenCapture::Stopped,
+        Some(screen_run::Verdict::Locked) => ScreenCapture::Locked,
+        None => ScreenCapture::Unknown,
+    }
+}
+
+/// #EXP-2804: a prompt went into `session_id`'s turn, written by `opener`
+/// (recorded with the turn; no permission depends on it).
 pub fn turn_prompt(session_id: &str, opener: Opener) {
     turn_prompt_of(session_id, opener, None);
 }

@@ -154,8 +154,6 @@ pub mod arm_chord {
         SecretPassword,
         /// The polkit agent's prompt.
         Polkit,
-        /// #EXP-2804: a per-run screen-use question.
-        ScreenRun,
     }
 
     impl ArmedKind {
@@ -167,7 +165,6 @@ pub mod arm_chord {
                 ArmedKind::SecretApprove => "use of a saved secret",
                 ArmedKind::SecretPassword => "password for a password file",
                 ArmedKind::Polkit => "administrator password",
-                ArmedKind::ScreenRun => "screen use",
             }
         }
 
@@ -200,7 +197,11 @@ pub mod arm_chord {
     }
 }
 
-/// Which prompt.
+/// Which prompt: a kind and nothing else (#EDE-327, the reader). The
+/// compositor logs it; the question itself (title, body, facts) goes to the
+/// prompt over its socket and never into this type, so a log line can
+/// never carry it (`a_sealed_prompt_is_a_kind_only` breaks the build if a
+/// variant gains a field).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SealedPrompt {
@@ -208,9 +209,6 @@ pub enum SealedPrompt {
     Consent,
     /// The portal's screen-share chooser.
     Share,
-    /// #EXP-2804: one agent run's use of the person's screen
-    /// ([`crate::Request::ConfirmScreenRun`]); only the compositor asks it.
-    ScreenRun,
 }
 
 impl SealedPrompt {
@@ -219,236 +217,75 @@ impl SealedPrompt {
         match self {
             SealedPrompt::Consent => "consent",
             SealedPrompt::Share => "share",
-            SealedPrompt::ScreenRun => "screen_run",
         }
     }
 }
 
-/// #EXP-2804: the per-run screen question the compositor puts to the
-/// person: the words are fixed here; only the run's label (`summary`, as
-/// the app names it, shown through the secret prompt's display rule) and
-/// the session's short id are the asker's.
+/// #EXP-2804: a run's registration for the person's screen
+/// ([`crate::Request::ConfirmScreenRun`]). #EDE-327 (Danny: Computer use is
+/// asked once per app, for its lifetime): nothing is asked per run; the
+/// compositor answers at once from what it knows itself.
 pub mod screen_run {
     use serde::{Deserialize, Serialize};
 
-    pub const TITLE: &str = "Exponential wants to see and control your screen";
-    pub const ALLOW: &str = "Allow for this run";
-    pub const DENY: &str = "Don't allow";
-    /// How long the question waits for an answer.
-    pub const TIMEOUT_SECS: u64 = 120;
-    /// The label's longest shown form, in characters.
-    pub const SUMMARY_MAX: usize = 200;
-
-    /// What the compositor hands the prompt.
-    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-    pub struct Question {
-        /// The run's label, as the app names it (raw: the prompt shows it
-        /// through the display rule).
-        pub summary: String,
-        /// The session's short id.
-        pub session: String,
-        /// #EXP-2818: the yes also covers the app's screen memory (the
-        /// screen's last ten minutes): the body says so in [`MEMORY`].
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        pub memory: bool,
-        /// #EXP-2818: the yes is asked for the voice conversation, for up
-        /// to [`VOICE_MINUTES`]: the body is [`voice_body`] and the allowing
-        /// button says [`ALLOW_VOICE`].
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        pub voice: bool,
-        /// The compositor's own fact: the session has an agent space, so a
-        /// row (with Stop) in the computer-use tray. A run without one (the
-        /// Assistant, a run placed on a display) has no Stop to name.
-        #[serde(default)]
-        pub space: bool,
-    }
-
-    /// The ways the person takes their screen back, as the prompt names
-    /// them ([`take_back`]); a prompt names only those that work for its
-    /// run. Esc acts only while the run holds the keyboard and pointer (it
-    /// types or clicks), never on a run that only looks.
-    pub const BACK_TRAY_STOP: &str = "Stop in the computer-use tray";
-    pub const BACK_LOCK: &str = "locking your screen";
-    pub const BACK_OFF: &str = "switching Computer use off";
-    pub const BACK_ESC: &str = "Esc while it types or clicks";
-
-    /// One sentence of `ways` (at least one): "A, B or C takes your
-    /// screen back.", the first capitalized.
-    pub fn take_back(ways: &[&str]) -> String {
-        let mut said = match ways {
-            [] => String::new(),
-            [one] => one.to_string(),
-            [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
-        };
-        if let Some(first) = said.get(..1) {
-            said.replace_range(..1, &first.to_uppercase());
-        }
-        format!("{said} takes your screen back.")
-    }
-
-    /// The take-back sentence for a run with an agent space (`space`) or
-    /// without one.
-    pub fn take_back_for(space: bool) -> String {
-        match space {
-            true => take_back(&[BACK_TRAY_STOP, BACK_LOCK, BACK_OFF, BACK_ESC]),
-            false => take_back(&[BACK_LOCK, BACK_OFF, BACK_ESC]),
-        }
-    }
-
-    /// The body, around the label as shown: only a run with an agent
-    /// space "otherwise works" there.
-    pub fn body(shown_summary: &str, session: &str, space: bool) -> String {
-        let space_line = if space { " It otherwise works in its own agent space: a separate desktop, not a security barrier." } else { "" };
-        format!("For one run only: \u{201c}{shown_summary}\u{201d} (as the app names it; session {session}).{space_line} {}", take_back_for(space))
-    }
-
-    /// #EXP-2818: what the body adds when the yes also covers screen
-    /// memory. Fixed words of the desktop's, never the asker's.
-    pub const MEMORY: &str = "This includes what was on your screen in the last 10 minutes (Screen memory).";
-
-    /// [`body`], with [`MEMORY`] when the question is `memory`.
-    pub fn body_for(shown_summary: &str, session: &str, space: bool, memory: bool) -> String {
-        let body = body(shown_summary, session, space);
-        if memory { format!("{body} {MEMORY}") } else { body }
-    }
-
-    /// #EXP-2818: how long a voice conversation's yes lasts at most, from
-    /// the yes (never from its last use).
-    pub const VOICE_MINUTES: u64 = 30;
-    /// The allowing button of a voice conversation's question.
-    pub const ALLOW_VOICE: &str = "Allow for this conversation";
-
-    /// #EXP-2818: what takes the screen back from a voice conversation: only
-    /// what works for it. It has no row in the computer-use tray (no agent
-    /// space), so no Stop there; Esc acts only while it holds the keyboard
-    /// and pointer. #EXP-2804's take-back sentence ([`take_back`]) with
-    /// Mute first; Stop comes back only with a tray row for it (#EDE-340).
-    pub fn voice_back() -> String {
-        take_back(&[BACK_MUTE, BACK_LOCK, BACK_OFF, BACK_ESC])
-    }
-    pub const BACK_MUTE: &str = "Mute (ends the conversation)";
-
-    /// #EXP-2818: the body of a voice conversation's question: one yes
-    /// for the conversation, [`VOICE_MINUTES`] at most, the stored ten
-    /// minutes included ([`MEMORY`]: only a question that is `memory` is
-    /// ever asked this way). Fixed words of the desktop's.
-    pub fn voice_body(shown_summary: &str, session: &str) -> String {
-        format!("For this voice conversation, for up to {VOICE_MINUTES} minutes: \u{201c}{shown_summary}\u{201d} (as the app names it; session {session}). {} {MEMORY}", voice_back())
-    }
-
-    /// The body a question shows: [`voice_body`] for a voice
-    /// conversation's, else [`body_for`].
-    pub fn body_of(shown_summary: &str, question: &Question) -> String {
-        if question.voice && question.memory { voice_body(shown_summary, &question.session) } else { body_for(shown_summary, &question.session, question.space, question.memory) }
-    }
-
-    /// The allowing button's label for a question.
-    pub fn allow_of(question: &Question) -> &'static str {
-        if question.voice && question.memory { ALLOW_VOICE } else { ALLOW }
-    }
-
-    /// The [`Answer::reason`] of `screen_run_holds` for a run the person took
-    /// their screen back from (Esc, the tray's Stop).
+    /// The app holds no Computer use permission ([`crate::Request::ConfirmScreenRun`]).
+    pub const NOT_ALLOWED: &str = "not_allowed";
+    /// The person took the app's Computer use permission back in Settings
+    /// (#EDE-327; until the permission's store exists, said as [`NOT_ALLOWED`]).
+    pub const WITHDRAWN: &str = "withdrawn";
+    /// The person's screen is locked.
+    pub const LOCKED: &str = "locked";
+    /// The app's Work screen is Agent space only ([`crate::Request::SetSpaceOnly`]).
+    pub const SPACE_ONLY: &str = "space_only";
+    /// The person took the screen back from the session's tree (Escape
+    /// during a hold, the tray's Stop): until they allow it again.
     pub const TAKEN_BACK: &str = "taken_back";
-    /// What such a run's calls are refused with: the app tells it by "took
-    /// their screen back".
-    pub const TAKEN_BACK_REFUSAL: &str = "the person took their screen back from this run (confirm_screen_run)";
-
-    /// A session id's short form (its first 8 characters).
-    pub fn short(session: &str) -> String {
-        session.chars().take(8).collect()
-    }
+    /// This connection has not said whether the Work screen is Agent space
+    /// only ([`crate::Request::SetSpaceOnly`]).
+    pub const UNSTATED: &str = "unstated";
+    /// No root session named, or another than the one pinned at the
+    /// session's first registration.
+    pub const BAD_ROOT: &str = "bad_root";
+    /// A permission no run registers under (screen memory's reads the
+    /// store, never the live screen).
+    pub const NOT_REGISTRABLE: &str = "not_registrable";
+    /// The session's live registration is under another permission: a
+    /// run's permission is fixed until its registration ends.
+    pub const OTHER_PERMISSION: &str = "other_permission";
+    /// #459: a spoken or voice registration while a declared hearing app
+    /// is not listening (Mute, voice off, a call's end).
+    pub const NOT_LISTENING: &str = "not_listening";
 
     /// [`crate::Request::ConfirmScreenRun`]'s reply.
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
     pub struct Answer {
         pub allowed: bool,
-        /// Why not: `declined` (the person's no, or they took the screen
-        /// back from this run, or from this session within 30 s), `busy`
-        /// (the seat's pause after a no, or this asker's backoff after
-        /// questions that ended unanswered), `locked`, `unavailable`,
-        /// `timeout`, `display_changed` (its output changed under it:
-        /// nobody answered; ask again).
+        /// Why not: [`NOT_ALLOWED`], [`WITHDRAWN`], [`LOCKED`],
+        /// [`SPACE_ONLY`], [`UNSTATED`], [`TAKEN_BACK`], [`BAD_ROOT`],
+        /// [`NOT_REGISTRABLE`], [`OTHER_PERMISSION`] or [`NOT_LISTENING`] (an older compositor
+        /// may say others).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub reason: Option<String>,
-        /// #EXP-2818: the yes was given to a question that said
-        /// [`MEMORY`]. Absent from a desktop older than the field, and
-        /// from a yes asked without it: such a yes is for the live screen
-        /// only.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        pub memory: bool,
-        /// #EXP-2818: the yes is the voice conversation's ([`voice_body`]):
-        /// it holds for that conversation's turns until its
-        /// [`VOICE_MINUTES`] are over. Absent = one turn's yes.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        pub voice: bool,
     }
 
     impl Answer {
         pub fn yes() -> Self {
-            Answer { allowed: true, reason: None, memory: false, voice: false }
-        }
-
-        /// A yes to a question that said [`MEMORY`] (`memory`).
-        pub fn yes_with(memory: bool) -> Self {
-            Answer { allowed: true, reason: None, memory, voice: false }
-        }
-
-        /// [`Answer::yes_with`], for a voice conversation (`voice`).
-        pub fn yes_for(memory: bool, voice: bool) -> Self {
-            Answer { allowed: true, reason: None, memory, voice: voice && memory }
+            Answer { allowed: true, reason: None }
         }
 
         pub fn no(reason: &str) -> Self {
-            Answer { allowed: false, reason: Some(reason.into()), memory: false, voice: false }
+            Answer { allowed: false, reason: Some(reason.into()) }
         }
     }
 
     #[cfg(test)]
     mod tests {
         #[test]
-        fn the_words_are_fixed_and_the_answer_round_trips() {
-            assert_eq!(super::body("Book a table", "ab12cd34", true), "For one run only: \u{201c}Book a table\u{201d} (as the app names it; session ab12cd34). It otherwise works in its own agent space: a separate desktop, not a security barrier. Stop in the computer-use tray, locking your screen, switching Computer use off or Esc while it types or clicks takes your screen back.");
-            assert_eq!(super::body("Look at my screen", "ab12cd34", false), "For one run only: \u{201c}Look at my screen\u{201d} (as the app names it; session ab12cd34). Locking your screen, switching Computer use off or Esc while it types or clicks takes your screen back.");
-            assert_eq!(super::take_back(&["Mute (ends the conversation)", super::BACK_LOCK]), "Mute (ends the conversation) or locking your screen takes your screen back.");
-            assert_eq!(super::take_back(&[super::BACK_LOCK]), "Locking your screen takes your screen back.");
-            // An older compositor's question (no `space`) reads as a run without one: no Stop promised.
-            let old: super::Question = serde_json::from_value(serde_json::json!({"summary": "x", "session": "ab12cd34"})).unwrap();
-            assert!(!old.space);
-            assert_eq!(super::short("ab12cd34-5678"), "ab12cd34");
-            // #EXP-2818: the memory sentence is the desktop's own, after the
-            // unchanged body; a yes says whether it was asked with it, and
-            // an older desktop's yes (no field) reads as without.
-            assert_eq!(super::body_for("Book a table", "ab12cd34", true, false), super::body("Book a table", "ab12cd34", true));
-            assert_eq!(super::body_for("Book a table", "ab12cd34", false, true), format!("{} This includes what was on your screen in the last 10 minutes (Screen memory).", super::body("Book a table", "ab12cd34", false)));
-            assert_eq!(serde_json::to_value(super::Answer::yes_with(true)).unwrap(), serde_json::json!({"allowed": true, "memory": true}));
-            assert!(!serde_json::from_value::<super::Answer>(serde_json::json!({"allowed": true})).unwrap().memory);
-            // The voice conversation's question: its own fixed body and
-            // button, only with the screen-memory words; a yes says so.
-            let voice = super::Question { summary: "Your Assistant".into(), session: "ab12cd34".into(), memory: true, voice: true, space: false };
-            assert_eq!(super::body_of("Your Assistant", &voice), "For this voice conversation, for up to 30 minutes: \u{201c}Your Assistant\u{201d} (as the app names it; session ab12cd34). Mute (ends the conversation), locking your screen, switching Computer use off or Esc while it types or clicks takes your screen back. This includes what was on your screen in the last 10 minutes (Screen memory).");
-            assert_eq!(super::allow_of(&voice), "Allow for this conversation");
-            let not_a_reader = super::Question { memory: false, ..voice.clone() };
-            assert_eq!(super::body_of("Your Assistant", &not_a_reader), super::body("Your Assistant", "ab12cd34", false), "never without the screen-memory words");
-            assert_eq!(super::allow_of(&not_a_reader), "Allow for this run");
-            assert_eq!(serde_json::to_value(super::Answer::yes_for(true, true)).unwrap(), serde_json::json!({"allowed": true, "memory": true, "voice": true}));
-            assert!(!super::Answer::yes_for(false, true).voice);
-            assert!(!serde_json::from_value::<super::Answer>(serde_json::json!({"allowed": true, "memory": true})).unwrap().voice, "an older desktop's yes is one turn's");
-            let plain = super::Question { summary: "s".into(), session: "ab12cd34".into(), memory: false, voice: false, space: false };
-            assert_eq!(serde_json::to_value(&plain).unwrap(), serde_json::json!({"summary": "s", "session": "ab12cd34", "space": false}));
-            assert!(!serde_json::from_value::<super::Question>(serde_json::json!({"summary": "s", "session": "ab12cd34"})).unwrap().memory);
-            // A compositor that has the question but not `memory` (one built
-            // between #EXP-2804 and #EXP-2818) IGNORES the field, as this
-            // parser ignores one it does not know: it asks in the old words
-            // and its yes says no `memory`, so the app keeps the live screen
-            // and opens no stored frame. (Released Exponential Desktops up to
-            // 0.2.54 have no `confirm_screen_run` at all: the op itself is
-            // unsupported there, with or without the field.)
-            let later: crate::Call = serde_json::from_value(serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-9", "summary": "s", "memory": true, "a_later_field": 1})).unwrap();
-            assert!(matches!(later.request, crate::Request::ConfirmScreenRun { memory: true, .. }));
-            assert!(serde_json::from_value::<super::Answer>(serde_json::json!({"allowed": true, "a_later_field": 1})).unwrap().allowed);
+        fn the_answer_round_trips() {
             assert_eq!(serde_json::to_value(super::Answer::yes()).unwrap(), serde_json::json!({"allowed": true}));
-            assert_eq!(serde_json::to_value(super::Answer::no("timeout")).unwrap(), serde_json::json!({"allowed": false, "reason": "timeout"}));
+            assert_eq!(serde_json::to_value(super::Answer::no(super::TAKEN_BACK)).unwrap(), serde_json::json!({"allowed": false, "reason": "taken_back"}));
+            let read: super::Answer = serde_json::from_value(serde_json::json!({"allowed": false, "reason": "space_only"})).unwrap();
+            assert_eq!(read, super::Answer::no(super::SPACE_ONLY));
         }
     }
 }
@@ -486,10 +323,15 @@ impl Consent {
 /// 4 = an unreadable request) and a signal are no answer of theirs.
 pub const EXIT_DECLINED: i32 = 10;
 
-/// Whether a press prompt's exit `code` is the person's answer, yes or no
-/// (#EDE-322: only that ends its asker's run of display ends).
+/// #EDE-327 (piece B): the consent prompt's exit status when the person
+/// closed it with Escape: theirs, but no answer ([`ConsentAnswer::Dismissed`]).
+pub const EXIT_DISMISSED: i32 = 11;
+
+/// Whether a press prompt's exit `code` is the person's own doing, yes, no
+/// or (consent) dismissed (#EDE-322: only that ends its asker's run of
+/// display ends).
 pub fn persons_answer(code: Option<i32>) -> bool {
-    matches!(code, Some(0) | Some(EXIT_DECLINED))
+    matches!(code, Some(0) | Some(EXIT_DECLINED) | Some(EXIT_DISMISSED))
 }
 
 /// Why the compositor ended a press prompt whose output changed under it
@@ -531,8 +373,33 @@ pub fn ask(fd: OwnedFd, request: &[u8]) -> std::io::Result<Option<Vec<u8>>> {
 /// is [`ask`]'s error, and no yes either.
 #[cfg(unix)]
 pub fn ask_consent(fd: OwnedFd, consent: &Consent) -> std::io::Result<bool> {
+    Ok(ask_consent_answer(fd, consent)? == ConsentAnswer::Allow)
+}
+
+/// #EDE-327 (piece B): a consent's three outcomes. Only the person's gated
+/// Allow and Don't allow are answers; Escape, a prompt that could not show,
+/// died or was killed: [`ConsentAnswer::Dismissed`], never a no and never
+/// a yes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConsentAnswer {
+    Allow,
+    Deny,
+    Dismissed,
+}
+
+/// The prompt's word for [`ConsentAnswer::Dismissed`] (Escape).
+pub const DISMISS: &[u8] = b"dismiss";
+
+/// [`ask`] for a [`Consent`], with its three outcomes; an end by the
+/// compositor is [`ask`]'s error.
+#[cfg(unix)]
+pub fn ask_consent_answer(fd: OwnedFd, consent: &Consent) -> std::io::Result<ConsentAnswer> {
     let request = serde_json::to_vec(consent).map_err(std::io::Error::other)?;
-    Ok(ask(fd, &request)?.is_some_and(|answer| answer == b"allow"))
+    Ok(match ask(fd, &request)?.as_deref() {
+        Some(b"allow") => ConsentAnswer::Allow,
+        Some(b"deny") => ConsentAnswer::Deny,
+        _ => ConsentAnswer::Dismissed,
+    })
 }
 
 /// The prompt's side: the one request on its end.
@@ -568,7 +435,7 @@ mod arm_chord_tests {
         assert_eq!(ArmedKind::Share.line(), "Exponential Desktop prompt armed: screen sharing request");
         assert_eq!(ArmedKind::Polkit.line(), "Exponential Desktop prompt armed: administrator password");
         assert!(ArmedKind::Polkit.typed() && ArmedKind::SecretPassword.typed());
-        assert!(!ArmedKind::Consent.typed() && !ArmedKind::Share.typed() && !ArmedKind::SecretApprove.typed() && !ArmedKind::ScreenRun.typed());
+        assert!(!ArmedKind::Consent.typed() && !ArmedKind::Share.typed() && !ArmedKind::SecretApprove.typed());
         assert_eq!(NOT_A_PROMPT, "This is not an Exponential Desktop prompt. Do not type a password here.");
         assert_eq!(ArmedKind::Polkit.virtual_line(), "Exponential Desktop prompt armed by a virtual keyboard: administrator password");
         assert_eq!(super::arm_chord::CLOSED, "The Exponential Desktop prompt closed. Do not type a password here.");
@@ -577,6 +444,19 @@ mod arm_chord_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_sealed_prompt_is_a_kind_only() {
+        // No `{ .. }` / `( .. )`: a variant that gains a field no longer
+        // compiles here, and its Debug would reach the compositor's logs.
+        for prompt in [SealedPrompt::Consent, SealedPrompt::Share] {
+            let name = match prompt {
+                SealedPrompt::Consent => "Consent",
+                SealedPrompt::Share => "Share",
+            };
+            assert_eq!(format!("{prompt:?}"), name, "Debug is the kind alone");
+        }
+    }
+
     use super::*;
 
     #[cfg(unix)]
@@ -615,6 +495,28 @@ mod tests {
         answer(&mut prompt, b"deny").unwrap();
         ended(&mut prompt, DISPLAY_CHANGED).unwrap();
         assert!(!ask_consent(asker.into(), &consent).unwrap());
+    }
+
+    /// #EDE-327 (piece B): three outcomes; only `allow` and `deny` are the
+    /// person's answers, everything else (Escape's word, garbage, a prompt
+    /// that ended or died with none) is dismissed.
+    #[cfg(unix)]
+    #[test]
+    fn a_consent_has_three_outcomes_and_no_answer_is_dismissed() {
+        let consent = Consent::new("T", "B");
+        for (said, outcome) in [(Some(&b"allow"[..]), ConsentAnswer::Allow), (Some(b"deny"), ConsentAnswer::Deny), (Some(DISMISS), ConsentAnswer::Dismissed), (Some(b"Deny"), ConsentAnswer::Dismissed), (Some(b""), ConsentAnswer::Dismissed), (None, ConsentAnswer::Dismissed)] {
+            let (asker, mut prompt) = UnixStream::pair().unwrap();
+            let said = said.map(<[u8]>::to_vec);
+            let t = std::thread::spawn(move || {
+                let _ = request(&mut prompt);
+                if let Some(said) = said {
+                    answer(&mut prompt, &said).unwrap();
+                }
+            });
+            assert_eq!(ask_consent_answer(asker.into(), &consent).unwrap(), outcome);
+            t.join().unwrap();
+        }
+        assert!(persons_answer(Some(EXIT_DISMISSED)) && !persons_answer(Some(1)) && !persons_answer(None));
     }
 
     #[test]

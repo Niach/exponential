@@ -379,8 +379,11 @@ impl Ede {
         // or driver paths of the person's; what was dropped is saved for
         // what it starts as the person), then the displays as every client
         // of ours gets them.
-        let ours: Vec<(std::ffi::OsString, std::ffi::OsString)> = command.get_envs().filter_map(|(k, v)| v.map(|v| (k.to_owned(), v.to_owned()))).collect();
-        let base = self.helpers.base_env.clone().unwrap_or_else(|| std::env::vars_os().collect());
+        // #EDE-327 (M1): the handed-over variables go through the base (and
+        // so through the helpers' rules), not as the command's own.
+        let handed = crate::person_env::restored();
+        let ours: Vec<(std::ffi::OsString, std::ffi::OsString)> = command.get_envs().filter(|(k, _)| !handed.iter().any(|(n, _)| n == k)).filter_map(|(k, v)| v.map(|v| (k.to_owned(), v.to_owned()))).collect();
+        let base = self.helpers.base_env.clone().unwrap_or_else(crate::person_env::base);
         command.env_clear().envs(crate::helpers::pinned_env(base)).envs(ours);
         command.env("XDG_ACTIVATION_TOKEN", &token).env("DESKTOP_STARTUP_ID", &token);
         let (client, wayland_fd) = self.helper_wayland_client(crate::helpers::Kind::Launched).ok_or_else(|| Failure::new(ErrorCode::Unavailable, "no Wayland connection for it"))?;

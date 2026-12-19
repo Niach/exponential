@@ -427,6 +427,22 @@ pub fn fetch_verified_sums_with(
     sig_url: Option<&str>,
     pubkey: Option<&str>,
 ) -> Result<String> {
+    fetch_verified_sums_and_signature_with(sums_url, sig_url, pubkey).map(|(sums, _)| sums)
+}
+
+/// #EDE-327: [`fetch_verified_sums`] plus the signature text it verified
+/// (`None` = nothing was checked: no pinned key), so a caller can keep the
+/// pair as proof of the release.
+pub fn fetch_verified_sums_and_signature(sums_url: &str, sig_url: Option<&str>) -> Result<(String, Option<String>)> {
+    fetch_verified_sums_and_signature_with(sums_url, sig_url, pinned_pubkey())
+}
+
+/// [`fetch_verified_sums_and_signature`] with an explicit key.
+pub fn fetch_verified_sums_and_signature_with(
+    sums_url: &str,
+    sig_url: Option<&str>,
+    pubkey: Option<&str>,
+) -> Result<(String, Option<String>)> {
     // No extra context: each error already names the URL, i.e. the asset.
     let sums = fetch_bytes(sums_url)?;
     let signature = match (pubkey, sig_url) {
@@ -437,7 +453,8 @@ pub fn fetch_verified_sums_with(
         _ => None,
     };
     verify_sums_signature(&sums, signature.as_deref(), pubkey)?;
-    String::from_utf8(sums).with_context(|| format!("{SUMS_ASSET} is not UTF-8"))
+    let sums = String::from_utf8(sums).with_context(|| format!("{SUMS_ASSET} is not UTF-8"))?;
+    Ok((sums, signature))
 }
 
 /// Check the minisign `signature` over the exact `sums` bytes against
@@ -879,6 +896,26 @@ GHJpf48YDEFXRQjHAQHezyTTT8wpq3juYC4VXTRKRxyi99FM7TCJNCj5A6gIBfJiSY92kVbKmmXWuZrL
         let (base, server) = serve(vec![("/sums", FEED_SUMS.into())], 1);
         assert_eq!(fetch_verified_sums_with(&format!("{base}/sums"), None, None).unwrap(), FEED_SUMS);
         server.join().unwrap();
+
+        // #EDE-327: the pair keeps the exact signature it verified; no key =
+        // no signature, even when the release carries one.
+        let (base, server) = serve(
+            vec![("/sums", FEED_SUMS.into()), ("/sig", FEED_SIG.into())],
+            2,
+        );
+        let (sums, sig) = fetch_verified_sums_and_signature_with(
+            &format!("{base}/sums"),
+            Some(&format!("{base}/sig")),
+            Some(FEED_PUBKEY),
+        )
+        .unwrap();
+        server.join().unwrap();
+        assert_eq!((sums.as_str(), sig.as_deref()), (FEED_SUMS, Some(FEED_SIG)));
+        let (base, server) = serve(vec![("/sums", FEED_SUMS.into())], 1);
+        let (_, sig) =
+            fetch_verified_sums_and_signature_with(&format!("{base}/sums"), Some(&format!("{base}/sig")), None).unwrap();
+        server.join().unwrap();
+        assert_eq!(sig, None);
     }
 
     /// Answer connection `i` with `script[i]` (a raw HTTP response; `None` =

@@ -65,8 +65,13 @@ pub struct Account {
     pub user_id: Option<String>,
 }
 
+/// #EDE-327 (the reader): a hardened process (the real compositor) takes
+/// none of these from its environment, which a login file sets: only the
+/// server's cached answer says where its reports go.
+pub const HARDENED_IGNORES: [&str; 3] = ["EXP_SENTRY_DSN", "SENTRY_ENVIRONMENT", "SENTRY_TRACES_SAMPLE_RATE"];
+
 pub fn resolve() -> Option<Plan> {
-    let env = |k: &str| std::env::var(k).ok();
+    let env = |k: &str| std::env::var(k).ok().filter(|_| !(crate::hardened() && HARDENED_IGNORES.contains(&k)));
     if !diagnostics_on(env("EXP_DIAGNOSTICS").as_deref(), std::fs::read_to_string(compositor_toml()).ok().as_deref()) {
         return None;
     }
@@ -104,7 +109,7 @@ pub fn refresh_in_background() {
     if !diagnostics_on(std::env::var("EXP_DIAGNOSTICS").ok().as_deref(), std::fs::read_to_string(compositor_toml()).ok().as_deref()) {
         return;
     }
-    if std::env::var("EXP_SENTRY_DSN").is_ok_and(|d| !d.trim().is_empty()) {
+    if !crate::hardened() && std::env::var("EXP_SENTRY_DSN").is_ok_and(|d| !d.trim().is_empty()) {
         return;
     }
     let Some(account) = first_account() else { return };

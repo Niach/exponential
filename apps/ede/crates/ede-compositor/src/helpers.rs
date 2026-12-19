@@ -143,7 +143,9 @@ pub const PIPEWIRE_SYSTEM: &str = "/usr/share/pipewire";
 const OURS: [&str; 9] = ["WAYLAND_SOCKET", "EDE_CONTROL_FD", "EDE_TOKEN", "EDE_TOKEN_FD", "WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"];
 
 fn dropped(name: &str) -> bool {
-    DROPPED.contains(&name) || name.starts_with(DROPPED_PREFIX)
+    // #EDE-327 (reader's nit): every loader variable, malloc's and glibc's
+    // tunables too, not only the four named.
+    DROPPED.contains(&name) || name.starts_with(DROPPED_PREFIX) || name.starts_with("LD_") || name.starts_with("MALLOC_") || name == "GLIBC_TUNABLES"
 }
 
 /// `base` as a helper gets it: [`DROPPED`] and every `VK_` variable out,
@@ -511,6 +513,22 @@ fn connect_now(socket: &Path) -> std::io::Result<UnixStream> {
 mod tests {
     use std::time::{Duration, Instant};
 
+    /// #EDE-327 (reader's nit): a helper (the shell, the services daemon)
+    /// gets no loader, malloc or glibc tunable variable; they go to the
+    /// person's apps through the saved person environment.
+    #[test]
+    fn helpers_get_no_loader_or_malloc_variables() {
+        let base = ["LD_BIND_NOW", "LD_LIBRARY_PATH", "MALLOC_PERTURB_", "GLIBC_TUNABLES", "TMPDIR"].map(|n| (std::ffi::OsString::from(n), std::ffi::OsString::from("1")));
+        let env = super::pinned_env(base);
+        let names: Vec<String> = env.iter().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
+        for gone in ["LD_BIND_NOW", "LD_LIBRARY_PATH", "MALLOC_PERTURB_", "GLIBC_TUNABLES"] {
+            assert!(!names.iter().any(|n| n == gone), "{gone}");
+        }
+        assert!(names.iter().any(|n| n == "TMPDIR"));
+        let person = env.iter().find(|(k, _)| k == ede_protocol::process::PERSON_ENV).map(|(_, v)| v.to_string_lossy().into_owned()).unwrap();
+        assert!(person.contains("LD_BIND_NOW") && person.contains("GLIBC_TUNABLES"), "{person}");
+    }
+
     /// #ERR-57: EDE-16 was the app ended by SIGTERM, reported as an error.
     #[test]
     fn a_stop_someone_asked_for_is_no_error() {
@@ -623,7 +641,7 @@ impl Ede {
     /// #EDE-322: a sealed surface's environment ([`sealed_env_also`]) from
     /// the compositor's own.
     pub fn sealed_env_for(&self, also: &[&str]) -> Vec<(OsString, OsString)> {
-        let base = self.helpers.base_env.clone().unwrap_or_else(|| std::env::vars_os().collect());
+        let base = self.helpers.base_env.clone().unwrap_or_else(crate::person_env::base);
         sealed_env_also(base, self.socket_name.as_deref(), also)
     }
 
@@ -655,7 +673,8 @@ impl Ede {
                 cmd
             }
         };
-        let base = self.helpers.base_env.clone().unwrap_or_else(|| std::env::vars_os().collect());
+        crate::own_env::person_umask_on(&mut cmd);
+        let base = self.helpers.base_env.clone().unwrap_or_else(crate::person_env::base);
         // #EDE-316: the secret manager gets an allow list, not the person's
         // environment, and the folders the compositor resolved.
         let secrets = name == crate::services::SECRETS;

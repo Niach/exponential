@@ -47,7 +47,9 @@
 //! args}`, `ede_output {name, mode?, scale?}`, `ede_config {…}`, `ede_settings
 //! {page, key, value}` (#EDE-47: the pages `/pages` feeds), `ede_settings_nav
 //! {action, module?, query?, target?}` (#EDE-273: System Settings' grid,
-//! search and modules, `system_settings.rs`), and the
+//! search and modules, `system_settings.rs`), `ede_screen_permission {trusted}`
+//! (#EDE-327: Privacy's switch for the CLI's screen permission, `/privacy`;
+//! the factory System Settings alone, `screen_permission.rs`), and the
 //! shell model's: `ede_pin {app}` / `ede_unpin {app}`,
 //! `ede_taskbar {app}` (Mint's click), `ede_taskbar_scroll {app, direction}`,
 //! `ede_previews {app|null}` (the hover previews), `ede_start_menu {open?,
@@ -131,6 +133,7 @@ mod settings_pages;
 mod system_settings;
 mod share;
 mod sealed;
+mod screen_permission;
 mod spaces;
 mod screenshot;
 mod sessions_area;
@@ -458,6 +461,10 @@ struct Shell {
     popups_opened: HashMap<String, i64>,
     /// #EDE-168: the height each open taskbar popup was drawn to fit in.
     popup_rooms: HashMap<String, (u32, u32)>,
+    /// #EDE-340: the Allow again places last told to the compositor.
+    allow_again_told: Vec<ede_protocol::AllowAgainPlace>,
+    /// #EDE-340: a stopped row's place is not drawn yet (the loop keeps its beat).
+    allow_again_unplaced: bool,
     /// Bumped by every fresh Alt+Tab: a delay timer of an earlier one shows nothing.
     switcher_generation: u64,
     notifications: Notifications,
@@ -1001,6 +1008,16 @@ impl HostPlugin for Host {
             "ede_settings_nav" => {
                 if let Some(event) = system_settings::event_of(args) {
                     cx.defer(move |cx| settings_step(&shell, event, false, cx));
+                }
+            }
+            // #EDE-327: the factory System Settings alone; the reply feeds the page.
+            "ede_screen_permission" => {
+                let source = self.shell.borrow().ui.lock().unwrap_or_else(|p| p.into_inner()).document(&event.surface_id).map(|d| d.source.clone());
+                if !screen_permission::may_set_factory(&event.surface_id, source.as_ref()) {
+                    return;
+                }
+                if let Some(trusted) = screen_permission::trusted_arg(args) {
+                    privacy_switch(&shell, trusted, cx);
                 }
             }
             // #EDE-359: the window's own controls of the holder page: its
@@ -1697,6 +1714,39 @@ fn holder_doc_landed(shell: &SharedShell, key: &str, doc: Value, cx: &mut App) {
     refresh(shell, cx);
 }
 
+/// #EDE-327: reads the CLI's screen permission and feeds `/privacy`; the
+/// demo keeps its sample, no compositor = the feed stays.
+fn privacy_read(shell: &SharedShell) {
+    if shell.borrow().workspaces.demo() {
+        return;
+    }
+    if let Some(permission) = with_ede(shell, |ede| ede.screen_permission()) {
+        shell.borrow_mut().feed.set(screen_permission::ROOT, screen_permission::feed(&permission));
+    }
+}
+
+/// #EDE-327: the switch. Root keeps the record: a withdraw is free, Allow
+/// again asks the person's password (pkexec's own dialog), so the helper
+/// runs off the UI loop; the page reads the compositor's answer after.
+fn privacy_switch(shell: &SharedShell, trusted: bool, cx: &mut App) {
+    if shell.borrow().workspaces.demo() {
+        return;
+    }
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        let done = cx.background_executor().spawn(async move { if trusted { ede_protocol::screen::restore() } else { ede_protocol::screen::withdraw() } }).await;
+        match done {
+            Ok(()) => tracing::info!(trusted, "the person set the CLI daemon's screen permission"),
+            Err(e) => tracing::warn!(trusted, "the CLI daemon's screen permission is unchanged: {e}"),
+        }
+        let _ = cx.update(|cx| {
+            privacy_read(&shell);
+            refresh(&shell, cx);
+        });
+    })
+    .detach();
+}
+
 /// #EDE-273: one step of the window (a tile, back, the search, Enter, a
 /// link): a Mint tool launches; `show` = the window comes up (a link).
 fn settings_step(shell: &SharedShell, event: uicore_model::settings::SettingsEvent, show: bool, cx: &mut App) {
@@ -1717,6 +1767,10 @@ fn settings_step(shell: &SharedShell, event: uicore_model::settings::SettingsEve
         });
     }
     settings_feed(shell);
+    // #EDE-327: Privacy reads the screen permission as it opens.
+    if next.state.module == "privacy" {
+        privacy_read(shell);
+    }
     if show && next.launch.is_none() && next.page.is_none() {
         settings_show(shell, cx);
     }
@@ -4380,28 +4434,23 @@ fn capture_out(shell: &SharedShell, out: captures::Out, cx: &mut App) {
             shell.borrow_mut().spaces.picture(&space, view, String::new());
             spaces_feed(shell);
         }
-        captures::Out::Parked(list) => {
-            let new_session = {
+        // #EDE-340: a space's Stop holds its chat: the stopped rows are the
+        // compositor's permissions group, not the parked list.
+        captures::Out::Parked(_) => {}
+        // #EDE-340: the computer-use tray's rows for the screen permissions;
+        // its popup closes with the last thing it shows.
+        captures::Out::Screens(list) => {
+            let (was, shown, new_session) = {
                 let mut s = shell.borrow_mut();
+                let was = s.spaces.tray_shown();
                 let known: HashSet<String> = s.spaces.sessions.iter().map(|x| x.id.clone()).collect();
-                let new = list.iter().any(|x| !known.contains(x));
-                s.spaces.parked(list);
-                new
+                s.spaces.held(&list);
+                let new = s.spaces.wanted_sessions().iter().any(|x| !known.contains(x));
+                (was, s.spaces.tray_shown(), new)
             };
             if new_session {
                 exp_tray_refresh(shell, cx);
             }
-            spaces_feed(shell);
-        }
-        // #EDE-340: the computer-use tray's rows for the screen permissions;
-        // its popup closes with the last thing it shows.
-        captures::Out::Screens(list) => {
-            let (was, shown) = {
-                let mut s = shell.borrow_mut();
-                let was = s.spaces.tray_shown();
-                s.spaces.held(&list);
-                (was, s.spaces.tray_shown())
-            };
             spaces_feed(shell);
             if was && !shown && shell.borrow().surfaces.is_open(spaces::TRAY) {
                 close(shell, spaces::TRAY, cx);
@@ -4423,6 +4472,43 @@ fn spaces_feed(shell: &SharedShell) {
     s.feed.set("/spaces", list);
     s.feed.set("/agentSpaces", window);
     s.feed.set("/cuTray", tray);
+}
+
+/// #EDE-340: tells the compositor where the tray popup leaves each stopped
+/// row's place for its "Allow again" (`stopped_allow`, popup-local), only
+/// while the place is drawn whole inside the group's scroll area, and none
+/// while the popup is shut. Nothing here allows: the compositor draws the
+/// button and takes only the person's real click on it. A stopped row whose
+/// place is not drawn yet keeps the loop's beat until it is.
+fn allow_again_places(shell: &SharedShell, cx: &mut App) {
+    let (places, unplaced) = {
+        let s = shell.borrow();
+        match s.surfaces.region(spaces::TRAY).filter(|_| s.surfaces.is_open(spaces::TRAY)) {
+            None => (Vec::new(), false),
+            Some(region) => {
+                let view = region.view.read(cx);
+                let clip = view.painted_bounds("spaces_scroll");
+                let (mut places, mut unplaced) = (Vec::new(), false);
+                for root in &s.spaces.stopped {
+                    let segment = if root.contains(['~', '.']) { root.replace('~', "~0").replace('.', "~1") } else { root.clone() };
+                    let Some(b) = view.painted_bounds(&format!("stopped_allow.{segment}")) else {
+                        unplaced = true;
+                        continue;
+                    };
+                    let Ok(session) = ede_protocol::SessionId::new(root) else { continue };
+                    let row = view.painted_bounds(&format!("stopped_row.{segment}"));
+                    places.extend(spaces::allow_again_place(session, b, row, clip));
+                }
+                (places, unplaced)
+            }
+        }
+    };
+    let mut s = shell.borrow_mut();
+    s.allow_again_unplaced = unplaced;
+    if s.allow_again_told != places {
+        s.allow_again_told = places.clone();
+        s.captures.ask(captures::Ask::Place(places));
+    }
 }
 
 /// The holder's `sessions` feed (each chat's working sessions and their
@@ -4505,9 +4591,6 @@ fn cu_press(shell: &SharedShell, press: spaces::TrayPress, space: Option<String>
             if let Some((id, _)) = target {
                 shell.borrow().captures.ask(captures::Ask::Close(id));
             }
-        }
-        spaces::TrayPress::Allow(session) => {
-            shell.borrow().captures.ask(captures::Ask::Park { session, parked: false });
         }
         // #EDE-340: the row goes when the compositor says the permission ended.
         spaces::TrayPress::TakeBack(session) => {
@@ -5884,6 +5967,7 @@ fn main() {
         feed.set("/osd", json!({"icon": "media-volume-up", "level": 0, "label": ""}));
         feed.set("/config", settings::config_json());
         feed.set("/pages", settings_pages::pages_json());
+        feed.set(screen_permission::ROOT, if demo { screen_permission::demo() } else { screen_permission::unread() });
         feed.set("/user", settings::user_json());
         feed.set("/notifications", json!({"toasts": [], "list": [], "count": 0}));
         feed.set("/needsYou", json!({"count": 0, "rows": []}));
@@ -6022,6 +6106,8 @@ fn main() {
             window_menu: demo.then(window_menu::demo_menu),
             popups_opened: HashMap::new(),
             popup_rooms: HashMap::new(),
+            allow_again_told: Vec::new(),
+            allow_again_unplaced: false,
             switcher_generation: 0,
             notifications: Notifications {
                 // The goldens: two desktop notifications (the first toasting) between the demo inbox's entries.
@@ -6472,6 +6558,7 @@ fn main() {
                     cx.update(|cx| refresh(&s, cx));
                 }
                 cx.update(|cx| fit_popups(&s, cx));
+                cx.update(|cx| allow_again_places(&s, cx));
                 // #EXP-2555: what is time-driven keeps the 100 ms beat while it
                 // runs (a toast's or the OSD's end, the tray's once-a-second
                 // refresh, a taskbar popup fitting its content, the first
@@ -6479,7 +6566,7 @@ fn main() {
                 // wakes it, the next minute, or the installs' 1 s look.
                 let beat = {
                     let sh = s.borrow();
-                    sh.notifications.any_toast() || sh.osd_until.is_some() || tray_pending || first_login || !sh.popup_rooms.is_empty()
+                    sh.notifications.any_toast() || sh.osd_until.is_some() || tray_pending || first_login || !sh.popup_rooms.is_empty() || sh.allow_again_unplaced
                 };
                 let wait = if beat {
                     Duration::from_millis(100)
@@ -6847,7 +6934,7 @@ mod diagnostics {
             "exponential-sealed",
             sealed,
             &["ede_observability::run_crash_monitor_if_requested();"],
-            &["sealed-lock", "sealed-polkit", "sealed-consent", "sealed-share", "sealed-screen-run"],
+            &["sealed-lock", "sealed-polkit", "sealed-consent", "sealed-share"],
         );
         let reporting = sealed.find("ede_observability::init_with(").expect("consent and share report");
         let gate = sealed.find("let _diagnostics = if matches!(mode, \"secret\" | \"lock\" | \"polkit\") {").expect("the password prompts' gate");
@@ -7217,10 +7304,10 @@ mod layer_sizes {
         assert_eq!(press(json!({"action": "stop"})), Some((TrayPress::Stop, None)));
         assert_eq!(press(json!({"action": "nonsense"})), None);
         // #EDE-272: the popup's button names the session, the menu's item carries it.
-        assert_eq!(press(json!({"action": "allow", "session": "s1"})), Some((TrayPress::Allow("s1".into()), None)));
-        assert_eq!(press(json!({"action": "allow:s2"})), Some((TrayPress::Allow("s2".into()), None)));
-        assert_eq!(press(json!({"action": "allow"})), None, "Allow names its session");
-        assert_eq!(press(json!({"action": "allow:"})), None);
+        // #EDE-340: no event allows a stopped chat again (the compositor's own element does).
+        for allow in [json!({"action": "allow", "session": "s1"}), json!({"action": "allow:s2"})] {
+            assert_eq!(press(allow), None);
+        }
         // #EDE-340: a screen permission's Stop, from its row and from the menu.
         assert_eq!(press(json!({"action": "takeBack", "session": "s1"})), Some((TrayPress::TakeBack("s1".into()), None)));
         assert_eq!(press(json!({"action": "takeBack:s2"})), Some((TrayPress::TakeBack("s2".into()), None)));

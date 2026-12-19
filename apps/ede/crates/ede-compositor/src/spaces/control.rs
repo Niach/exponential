@@ -93,7 +93,11 @@ impl Ede {
     /// drives none until the person allows it again: `conflict`, in words
     /// that start with "stopped by user".
     pub(crate) fn space_parked_refused(&self, session: &SessionId) -> Result<(), Failure> {
-        if self.spaces.parked.contains(session) {
+        // #EDE-340: a stopped chat's hold (the grants service's, so it
+        // outlasts a compositor restart) parks every session of it too.
+        let root = self.screen_run.roots.get(session).unwrap_or(session);
+        let held = ede_grants::Root::new(root.as_str()).is_ok_and(|r| self.ipc.consent.grants.held(&r, ede_protocol::Permission::ComputerUse));
+        if held || self.spaces.parked.contains(session) {
             return Err(Failure::new(ErrorCode::Conflict, ede_protocol::STOPPED_BY_USER));
         }
         Ok(())
@@ -271,8 +275,11 @@ impl Ede {
             self.desk.cursor_status = CursorImageStatus::default_named();
         }
         self.spaces.person.routed = true;
+        let from = pointer.current_location();
         pointer.motion(self, None, &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time: smithay::backend::input::InputTime::from_millis(time) });
         pointer.frame(self);
+        // #EDE-340: this moves the person's pointer too (real or not).
+        self.allow_again_motion(from);
         if let Some(at) = at {
             self.pointer_motion_on(desk, at, time);
         }

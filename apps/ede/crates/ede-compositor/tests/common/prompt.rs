@@ -20,7 +20,7 @@ pub const RED: u32 = 0xffff_0000;
 
 /// A script in `dir` the compositor starts as `exponential-sealed`
 /// (`<script> consent|share`): this test binary's `role_prompt` with
-/// `role` (`allow`, `deny` (exit 1), `picks`, `hold`: answer nothing until
+/// `role` (`allow`, `deny` (exit 1), `allow-abort` (Allow, then SIGABRT), `picks`, `hold`: answer nothing until
 /// the asker goes),
 /// what it does written to `out`.
 pub fn script(dir: &Path, role: &str, out: &Path) -> String {
@@ -83,6 +83,8 @@ pub fn role() {
     // said, not a panic in this process's output.
     let answered = match role.as_str() {
         "allow" | "deny" => prompt::answer(&mut socket, role.as_bytes()),
+        // #EDE-327: what a reviewer saw of the real one: Allow, then an abort at exit.
+        "allow-abort" => prompt::answer(&mut socket, b"allow"),
         "picks" => prompt::answer(&mut socket, b"output:HEADLESS-1"),
         // As a prompt that refuses to start: no answer, exit 3.
         "fail" => {
@@ -105,5 +107,8 @@ pub fn role() {
     // start (no answer of the person's).
     if role == "deny" {
         std::process::exit(prompt::EXIT_DECLINED);
+    }
+    if role == "allow-abort" {
+        std::process::abort();
     }
 }

@@ -545,3 +545,27 @@ fn an_unknown_sandboxed_browser_and_the_persons_own_flatpaks_are_refused() {
 
     agent.destroy_space(space.id.clone()).unwrap();
 }
+
+/// #459 (Voice listening, reader): a process inside an agent space never
+/// says whether the person's app listens, `false` nor `true`, on any
+/// connection (here a person's connection, its process the space's client),
+/// even where its process would pass as the signed app.
+#[test]
+fn a_process_in_a_space_never_says_whether_the_app_listens() {
+    let (h, _dir) = start_with_spaces(&[(800, 600)]);
+    let (_agent, space) = agent(&h, "run-1");
+    let mut person = h.ipc();
+    h.with(|ede| ede.newest_conn_as_computer_use());
+    let before = h.with(|ede| (ede.screen_run.listening(), ede.screen_run.listening_generation));
+    let mut client = Session::connect(UnixStream::connect(&space.wayland_display).unwrap());
+    let t = client.toplevel("in-space");
+    client.draw(&t, 100, 100, BLUE);
+    until("this process is the space's client", || {
+        let _ = client.queue.roundtrip(&mut client.state);
+        h.with(|ede| ede.space_of_process(std::process::id()).is_some())
+    });
+    for listening in [false, true] {
+        assert_eq!(code(person.voice_listening(listening)), ErrorCode::Forbidden, "{listening}");
+    }
+    assert_eq!(h.with(|ede| (ede.screen_run.listening(), ede.screen_run.listening_generation)), before, "nothing moved");
+}

@@ -296,7 +296,6 @@ impl Ede {
             let kind = match p.prompt {
                 ede_protocol::prompt::SealedPrompt::Consent => ArmedKind::Consent,
                 ede_protocol::prompt::SealedPrompt::Share => ArmedKind::Share,
-                ede_protocol::prompt::SealedPrompt::ScreenRun => ArmedKind::ScreenRun,
             };
             return Some((p.conn, kind));
         }
@@ -420,7 +419,7 @@ mod tests {
     #[test]
     fn what_arms_what() {
         let typed = [ArmedKind::Polkit, ArmedKind::SecretPassword];
-        let press = [ArmedKind::Consent, ArmedKind::Share, ArmedKind::SecretApprove, ArmedKind::ScreenRun];
+        let press = [ArmedKind::Consent, ArmedKind::Share, ArmedKind::SecretApprove];
         for kind in typed {
             assert!(Source::Real.arms(kind));
             assert!(Source::Virtual { trusted: true }.arms(kind));

@@ -366,6 +366,19 @@ struct HostExit {
 }
 
 fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) -> anyhow::Result<HostExit> {
+    // #EDE-327 (review V8): the data directory this daemon uses, stated in
+    // its hello to eDE.
+    #[cfg(target_os = "linux")]
+    ede_protocol::runs_on::uses(worker.map_or(&ctx.data_dir, |worker| &worker.data_dir));
+    // #EDE-327 (M5): the server and account it works for: its identity on
+    // eDE, granted once each.
+    // The address is the server's answer for this token now, never the
+    // account file's: a planted account shows its own (the reader on M5).
+    #[cfg(target_os = "linux")]
+    {
+        let email = ctx.auth.token(&ctx.account.id).and_then(|token| api::login::AuthClient::new().fetch_session(&ctx.account.instance_url, &token).ok().flatten()).map(|user| user.email);
+        ede_protocol::runs_on::on(&ctx.account.instance_url, &ctx.account.id, email.as_deref());
+    }
     // #EXP-2751: a backend's worker under a host keeps its own pidfile; the
     // machine's is the host's.
     let pid_path = worker.map_or_else(|| pidfile(&ctx.data_dir), Worker::pidfile);
@@ -389,6 +402,11 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     let managed = worker.is_some_and(|worker| worker.mode == WorkerMode::Managed);
     let machine_chores = worker.is_none_or(crate::machine::runs_machine_chores);
     let binary = crate::self_update::BinaryStamp::now();
+    if machine_chores {
+        // #EDE-327: the running release's signed proof on disk (eDE's
+        // screen grant), off the loop's path.
+        std::thread::spawn(crate::release_manifest::ensure_release_manifest);
+    }
     let mut layout = crate::machine::LayoutWatch::new(worker.map_or_else(|| ctx.data_dir.clone(), |worker| worker.data_dir.clone()), worker);
     let mut restart = false;
     install_signal_handler();
@@ -849,6 +867,9 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     // trunk sync, so it offers its clones here. `None` = the first beat.
     let mut last_cargo_gc: Option<Instant> = None;
     let cargo_gc_running = Arc::new(AtomicBool::new(false));
+    // #EDE-327: an older CLI's unit refreshed, and the restart through the
+    // user manager that makes Exponential Desktop trust this daemon again.
+    let mut unit_restart = crate::unit_restart::UnitRestart::start(!space && !managed);
     while !shutdown_requested() && !shutdown.requested() && !worker.is_some_and(Worker::stop_requested) {
         // The 1 Hz loop: starts and messages arrive on the worker (shape
         // deltas), never here.
@@ -1443,6 +1464,17 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
             log::info!("server rejected this build (426) — updating now");
             pending_update = Some(PendingUpdate::new(UpdateTrigger::Gated));
         }
+        // #EDE-327: idle = this daemon's own count: no live session, none
+        // starting, no sign-in or agent update, no CI job, no update
+        // waiting, no member space up.
+        unit_restart.tick(|| {
+            pending_update.is_none()
+                && !pickup.starting()
+                && ci_runner::running() == 0
+                && logins_inflight.lock().map(|claims| claims.is_empty()).unwrap_or(false)
+                && members.as_ref().is_none_or(|members| members.none_up())
+                && lock_sessions(&sessions).iter().all(|live| live.session.is_done())
+        });
         // #EXP-2174: the running CI jobs hold the restart (at most to their
         // timeout). #EXP-2796: the runner stops taking new ones only once the
         // sessions would let the restart go (now or draining), as the app

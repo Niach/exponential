@@ -80,6 +80,15 @@ pub fn watch_native_crashes(component: &'static str) {
     }
 }
 
+/// #EDE-327: [`watch_native_crashes`] for a process that keeps itself
+/// non-dumpable (exponential-session): the in-process report alone
+/// (`crash_monitor::inside`), never a monitor that would lift it.
+pub fn watch_native_crashes_inside(component: &'static str) {
+    if diagnostics_consent() {
+        crash_monitor::install_inside(crash_monitor::Setup { dir: crashes_dir(), release: RELEASE.to_string(), component: component.to_string() });
+    }
+}
+
 /// Keeps the Sentry client and the log's thread alive; dropping it writes
 /// the queued log lines (up to 1 s), then flushes what Sentry has queued.
 pub struct Guard {
@@ -209,6 +218,11 @@ pub fn init(component: &'static str, default_filter: &str, output: Output) -> Gu
 /// `component` tags every event (`compositor`, `session`, `services`,
 /// `shell`, `sealed-<mode>`, `portal`, `ui-supervise`).
 pub fn init_with(component: &'static str, default_filter: &str, output: Output, trail: Trail) -> Guard {
+    // #EDE-327: before Sentry's panic integration, which calls the hook it
+    // finds after its own: a hardened process's panic prints no text.
+    if hardened() {
+        std::panic::set_hook(Box::new(|info| eprintln!("{}", redacted_panic(info.location().map(|l| (l.file(), l.line())), info.payload()))));
+    }
     limit::started();
     // The ring provider for every rustls user in the process (the tunnel's
     // reqwest has none of its own); a second install is a no-op.
@@ -316,6 +330,38 @@ pub fn flush() {
     }
 }
 
+/// #EDE-327: a process started with AT_SECURE (eDE's real compositor):
+/// its panics keep no text, and the environment cannot steer its reports.
+pub fn hardened() -> bool {
+    #[cfg(target_os = "linux")]
+    return crash_monitor::at_secure();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
+/// A caught panic's text for a log line: in a hardened process only the
+/// payload's type and the hash ([`scrub::message_hash`]), as its panics.
+pub fn caught_panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+    let text = payload.downcast_ref::<&str>().copied().or_else(|| payload.downcast_ref::<String>().map(String::as_str));
+    match (hardened(), text) {
+        (_, None) => "no message".into(),
+        (false, Some(text)) => text.to_owned(),
+        (true, Some(text)) => scrub::message_hash(text),
+    }
+}
+
+/// A hardened process's panic line: where, the payload's type and a hash
+/// of its text ([`scrub::message_hash`]), never the text.
+pub fn redacted_panic(location: Option<(&str, u32)>, payload: &(dyn std::any::Any + Send)) -> String {
+    let (kind, text) = match (payload.downcast_ref::<&str>(), payload.downcast_ref::<String>()) {
+        (Some(s), _) => ("&str", Some(*s)),
+        (_, Some(s)) => ("String", Some(s.as_str())),
+        _ => ("other", None),
+    };
+    let at = location.map(|(file, line)| format!("{file}:{line}")).unwrap_or_else(|| "unknown".into());
+    format!("panicked at {at} ({kind}, {})", text.map(scrub::message_hash).unwrap_or_else(|| "no message".into()))
+}
+
 fn options(plan: &config::Plan) -> sentry::ClientOptions {
     let target = plan.target.clone();
     let mut options = sentry::ClientOptions::new()
@@ -330,9 +376,10 @@ fn options(plan: &config::Plan) -> sentry::ClientOptions {
             if !limit::allow_event(&event) {
                 return None;
             }
-            Some(scrub::event(event))
+            let event = scrub::event(event);
+            Some(if hardened() { scrub::hardened_event(event) } else { event })
         })
-        .before_breadcrumb(|crumb| Some(scrub::breadcrumb(crumb)))
+        .before_breadcrumb(|crumb| Some(if hardened() { scrub::hardened_breadcrumb(scrub::breadcrumb(crumb)) } else { scrub::breadcrumb(crumb) }))
         .before_send_log(|log| Some(scrub::log(log)))
         .transport(move |_: &sentry::ClientOptions| -> std::sync::Arc<dyn sentry::Transport> { std::sync::Arc::new(transport::Tunnel::new(target.clone())) });
     // Parsed once in `config` (the builder's `dsn()` panics on a bad one).
@@ -343,6 +390,15 @@ fn options(plan: &config::Plan) -> sentry::ClientOptions {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_redacted_panic_line_has_no_text() {
+        let line = redacted_panic(Some(("crates/ede-compositor/src/state.rs", 12)), &"the person's secret");
+        assert_eq!(line, format!("panicked at crates/ede-compositor/src/state.rs:12 (&str, {})", scrub::message_hash("the person's secret")));
+        let line = redacted_panic(None, &String::from("x"));
+        assert!(line.starts_with("panicked at unknown (String, message "));
+        assert_eq!(redacted_panic(None, &7u8), "panicked at unknown (other, no message)");
+    }
     use std::sync::{Arc, Mutex};
 
     /// #ERR-29: a binary the person's content passes through sends where a

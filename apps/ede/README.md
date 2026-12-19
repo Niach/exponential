@@ -17,7 +17,7 @@ a page of the first-run wizard.
 | `exponential-session` | What the login screen starts: the session environment (`XDG_CURRENT_DESKTOP=Exponential`, Wayland hints for Firefox/Qt/Electron), `exponential-compositor` on the seat, then `exponential-session.target` (XDG autostart via systemd's generator, polkit agent, gnome-keyring, `exponential-device.service` = `exponential-session --device`: eDE's component `exponential-app` (#EDE-227) when the units start the helpers, else the Exponential app from its launcher entry, restarted when it crashes, so the machine stays an online device; nothing when the CLI daemon's own unit runs). Restarts a crashed compositor; three quick crashes in a row (also across logins) bring it back in safe mode. |
 | `ede-protocol` | The control plane (#NEW-104): wire types, framing and a blocking `Client` for the compositor's socket, on Core's `Capability`/`Grant`/`Failure`/`Envelope`. Computer Use, eos-agent and the shell link it; it lives in `apps/desktop/crates/ede-protocol` (#EDE-51) and this workspace takes it by path. |
 | `exponential-ui` | The shell's genUI on disk (#EDE-9): documents in `~/.config/exponential-desktop/ui` (factory copies in `/usr/share/exponential-desktop/ui`), validated before they apply, hot reloaded, the last good version kept, every edit a git commit, undo = revert. The shell and ede-tools link it; `exponential-ui` is its CLI. |
-| `exponential-ctl` | The command line over `ede-protocol` (#EDE-7): `windows`, `outputs`, `capture --png` (the shots capture and the agent harness in the VM), `key`, `pointer`, `minimize`, `restore`; `session` runs those from stdin, one per line, on one connection (#EDE-172 P7: in a real session the person is asked once per ctl process; a VM or CI machine names `/usr/bin/exponential-ctl` in `/etc/exponential-desktop/control.toml`). |
+| `exponential-ctl` | The command line over `ede-protocol` (#EDE-7): `windows`, `outputs`, `capture --png` (the shots capture and the agent harness in the VM), `key`, `pointer`, `minimize`, `restore`; `session` runs those from stdin, one per line, on one connection (#EDE-327: in a real session it is refused, never asked; a VM or CI machine names `/usr/bin/exponential-ctl` in `/etc/exponential-desktop/control.toml`). |
 | `exponential-compositor` | smithay compositor: floating windows with magnetic edges and edge tiling, fullscreen, xdg-shell, wlr-layer-shell, Xwayland (X11 apps and games), linux-dmabuf, drm-syncobj explicit sync (udev), ext-session-lock, idle notify/inhibit, input methods (input-method-v2, text-input-v3, virtual keyboard), protected surfaces, damage-tracked rendering, `~/.config/exponential-desktop/compositor.toml`. Backends: `winit` (nested, development), `udev` (the real session: DRM/KMS, libinput, hotplug; feature `udev`) and `headless` (CI). |
 | `ede-secrets` | The secrets broker's foundation (#EDE-316, a library; nothing runs yet): the neutral adapter interface (capabilities, value channel, a registry that picks the safest adapter per operation) and the sync keeper for KeePass files shared through Syncthing (conflict copies recognised, backed up outside the synced folder, merged through a `MergeTool` on a working copy, rolled back on any failure). Off by default. `packages/ede/fixtures/secrets-sync.json` locks its names and transitions. |
 | `exponential-secrets` | The secret manager as a process (#EDE-316, crate `ede-secrets-service`): ede-secrets' policy, log, stores and sync keeper behind one lock, a helper of the compositor linked to `exponential-services` by a socket pair the compositor makes, the person's alone. Off by default (see "Secrets" below). |
@@ -388,7 +388,8 @@ and Font Selection pick the bridge's GTK, icon and cursor themes and fonts
 (`[theme]` + `exponential-theme sync`), Hot Corners writes `[hot_corners]`,
 Screensaver `[idle] lock_after` and `[lock] on_suspend` (`ede_settings
 {page: hotcorners|screensaver}`), General holds the scaling switches;
-Backgrounds, Panel and Privacy are read-only rows of what eDE does; Users
+Backgrounds and Panel are read-only rows of what eDE does, Privacy too but
+for the CLI's screen permission (#EDE-327, `ede_screen_permission`, below); Users
 and Groups without Mint's tool is the Users list with Manage users. The
 goldens never start a Mint tool (none counts as installed under the demo).
 `EDE_SHELL_SETTINGS_PAGE=<module>` under `EDE_SHELL_DEMO` opens a
@@ -1360,8 +1361,8 @@ where the previous session is still in the menu. Any key skips the wait.
 A compositor started while its session is not the seat's active one waits
 for its seat before it opens a GPU: an inactive session's DRM device has
 no DRM master, and the start used to end as "no GPU could be driven"
-(#EDE-218). Logind is asked who has the displays (`loginctl`), not the
-seat library: libseat before 0.9 (Ubuntu 24.04, Mint 22) never hears that
+(#EDE-218). Logind is asked who has the displays (root's `loginctl` by its absolute
+path, for the login the compositor's cgroup names), not the seat library: libseat before 0.9 (Ubuntu 24.04, Mint 22) never hears that
 its session became active while no DRM device is open, which was a black
 screen at every login from lightdm, the one login manager that starts a
 Wayland session before it switches to its VT (#EDE-219). While another
@@ -1440,9 +1441,10 @@ at a `hello` with the root token:
 |---|---|
 | The compositor's own: the helpers it started (`[session] helpers = "compositor"`, a real session's default since eDE's flip), the lock, the consent prompt. They hold a channel at fd 3 and present no token at all. With `helpers = "units"`, eDE's root-owned `exponential-shell`, `exponential-sealed` and portal by file too | Root, no prompt. A genuine `/usr/bin/exponential-shell` that anything else started is refused |
 | A binary `/etc/exponential-desktop/control.toml` names (root-owned, writable by root only, or it is ignored) | Its principal, no prompt |
-| The root-owned `exponential-ctl` | The sealed consent for every ctl process; Allow = root for that process |
+| The root-owned `exponential-ctl` | Refused, never asked (#EDE-327), unless root's policy file names it |
 | The genuine Exponential app: `exp-desktop` whose AppImage carries `usr/share/exponential/binaries.sha256` signed with the updater's minisign key (the build pins it, `EXP_UPDATE_PUBKEY`), its executable and every file it maps executable either root's or in that list, not traced, not started with `LD_PRELOAD`/`LD_AUDIT` (`crate::signed`, checked once per process) | The `computer-use` principal, no prompt |
-| An executable named `exp-desktop` or `exponential` (the app inside its AppImage, the CLI) that is not that | The sealed consent at its first `hello` per login and content hash, naming its path, pid and parent; Allow = the `computer-use` principal for that binary until logout |
+| #EDE-327: the CLI's genuine daemon: `exponential` started by the user manager as the main process of `exponential-daemon.service` (its answers, not the process's: below), not traced, running no code but its own and root's files as they are, whose content (read through the process) is this machine's asset line (`exponential-<arch>-unknown-linux-gnu`) of a CLI release's `SHA256SUMS.txt` kept under `<data dir>/cli-release/<version>/` with its minisign signature under the pinned key, trusted comment `repo:Niach/exponential ref:cli-v<version>`, the version at or above eDE's floor (`signed::CLI_FLOOR`, raised when a CLI release closes a hole) | Asked once per app for the app's lifetime (piece B, below): the CLI's server and account are its identity, and the grants service keeps the answer across restarts, logins and updates. A proven start of a granted identity gets the `computer-use` principal without a prompt; a signed start that is not proven is refused with its class, never asked |
+| An executable named `exp-desktop` or `exponential` (the app inside its AppImage, the CLI) that is not that | The sealed consent, naming its path, pid and who started it (its service, else its parent). Allow = the `computer-use` principal until logout for that content run by that service of the user manager when the process is uninjected and maps no code but its own and root's (a dev daemon's restarts are not asked again); else for that process alone (started by hand, by another program, traced or preloaded: the prompt says so). Never by content alone (before #EDE-327 an Allow let any process of the same file in, preloaded or not) |
 | Anything else | `unauthorized`, logged with its path, no prompt |
 
 The `computer-use` principal reads as root (all six capabilities) and is
@@ -1450,11 +1452,338 @@ held to what the app does: input, capture, windows, grants no wider than
 `{capture, input:person, ui}` or `[space]`, the spaces and grants of its own
 lineage; never `lock`, `logout`, `unlock`, `set_output`, `reload_config`,
 `launch_token`, bindings, `subscribe` or shortcuts. A "Don't allow" refuses
-the asking process for good and the binary for 60 s; nothing is written to
-disk, so a new login asks again. The asking `hello` gets its reply when the
+the asking process for good and the binary for 60 s; nothing of an Allow is
+written to disk, so a new login asks again. The asking `hello` gets its reply when the
 person answers, one prompt is open at a time, and a capture while it is open
 shows it black. A `hello` with no token is anonymous: `list_outputs` and
 `space_readiness` only.
+
+**The CLI's daemon (#EDE-327).** Its binary is the person's own file in
+`~/.local/bin`, which any of their programs can replace, so neither its path,
+its name nor a stored list of allowed hashes can tell it apart: what does is
+the release's own signature (the updater's key the build pins). The CLI keeps
+the signed checksums of the version it runs (its self-update keeps them, the
+daemon fetches its own version's at start); the compositor checks everything
+itself, so where they lie does not matter. Each process is examined once at
+its first `hello`; the result is that process's, never its file's.
+
+System Settings → Privacy shows what holds the screen now and the switch
+"Exponential CLI may use the screen" (`screen_permission` reads
+it, from the shell's own connection only; the switch acts only from the
+shell's unedited factory Settings document). Root keeps the withdraw: one
+record per person, `/var/lib/exponential-desktop/screen/<uid>` (the
+directory root's, 0755; no record = not withdrawn, so an upgrade asks
+nothing). `/usr/libexec/exponential-screen-permission withdraw|restore`
+writes or removes it, run only by pkexec
+(`at.exponential.desktop.screen-permission.policy`, one action per argument)
+for `PKEXEC_UID` alone: it takes no path, uid or environment, follows no
+link and renames a temporary file into place. `withdraw` needs no password,
+also from outside the active session (locked, switched to another seat
+or user, logged out with the daemon lingering: an off sent from a phone
+holds); `restore` ("Allow Exponential to use your screen again") asks an
+administrator's password every time in the active session (`auth_admin`,
+never `_keep`) and is refused outside it, and
+`00-00-exponential-agent-spaces.rules` refuses both to an agent space. The
+shell runs them off its UI loop (`ede_protocol::screen::{withdraw, restore,
+withdrawn}`). The compositor reads the record at every examination and
+watches its directory: a withdraw from anywhere ends at once what holds
+`computer-use` (except the signed app) with the grants it made, forgets
+every Allow given this login to the app or the CLI, and from then on the
+signed daemon's `hello` is refused without a prompt (logged; Settings shows
+Off). A dev or unsigned build of the CLI in the daemon's unit is refused
+the same way. Said plainly: **a program running as the person can switch
+it OFF at will** (a nuisance, never a way in; the person then needs their
+password to switch it on again), and none can switch it on without that
+password. A nested or headless compositor reads no record (never the
+person's home instead); its tests bring their own store. Seen in the eDE
+VM (systemd 259, eDE 0.2.48): `loginctl lock-session` does not lock eDE
+0.2.48 (the session stays active, so a restore there asks as in an open
+session), and a restore from a seat switched to another console waits on a
+password question nobody sees until pkexec's own time runs out, rather than
+being refused at once (#EDE-332).
+
+**How it was started counts, not what the process says (review T1-T3).**
+A process's environment is its own memory, its mappings show what it left
+there, and a tracer can come after any check. So the facts about the start
+come from the person's systemd user manager (`user_manager.rs`), found
+through root's record: pid 1 on the system bus names the main process of
+`user@<uid>.service`, and the other end of `/run/user/<uid>/systemd/private`
+(`SO_PEERCRED`) must be that process. Its answers must say: the asking
+process is the unit's main process (`NotifyAccess=none`, no `PIDFile`: it
+stays so); `Type=simple`; one `ExecStart` running the file that was hashed,
+with exactly `daemon --foreground` (and the installer's `--label <name>`); no
+`ExecStartPre`/`ExecStartPost`/`ExecCondition`/`ExecReload`; nothing of the
+family that changes what the process sees, read in one call and refused by
+the shape of the name, so that a property a newer systemd adds is in too
+(paths of every kind, `Protect*`, `Private*`, `Bind*`, `Root*`, `Mount*`,
+images, namespaces, credentials, `OpenFile`, users and groups, its state
+and runtime directories); its working directory the person's home (the
+manager's default) or none; no `EnvironmentFile`;
+and an environment (the manager's own, then the unit's) of allowed names
+only: the login's basics (`HOME` and the XDG base directories at the
+person's defaults; `PATH`, which only chooses which agent programs the daemon
+starts as children: #EXP-2805's door, never code in it), locale names
+(`LOCPATH` is not one), session addresses, whose values must be this
+session's (runtime directory, Wayland and X displays, session bus, desktop),
+and the toolkits' module variables, allowed only while the binary links the
+C and C++ runtimes alone (its `DT_NEEDED`, checked at each examination).
+Every `LD_*`, `GCONV_PATH`, `GLIBC_TUNABLES`, `NSS_*`, `MALLOC_*`, `OPENSSL_*`
+and `EXP_*` (another server, data or config directory) is refused. The
+process itself must run no code that is no file's (an anonymous executable
+mapping; the vDSO and vsyscall pages aside) and none written over (an
+`Anonymous` size in a file's code mapping: a copied-on-write page, as a
+debugger's breakpoint or a uprobe leaves), and no object's
+read-only-after-relocation data (`PT_GNU_RELRO`, its GOT) may be writable
+again. The daemon's binary must be a PIE with full RELRO (`-z relro -z
+now`, checked at each examination; Rust's release builds are, and the CLI's
+release workflow asserts it), so its whole GOT is read-only once it runs.
+What is IN those pages cannot be seen from outside (they are all the
+process's own copies after relocation): a GOT entry rewritten and protected
+again is not. The daemon also states in its `hello` the data directory it
+uses and which `EXP_*` variables it started with, read first thing in
+`main`; it is trusted without a question only on `~/.local/share/exponential`
+and none. A preload's constructor runs before `main`, so configuration it
+plants in the process (`setenv`, then gone) is reported by the genuine
+program; to hide it, the program must lie, which needs code, which the
+mapping checks look for. It does not close a preload that plants
+configuration and patches the report too. With
+`kernel.yama.ptrace_scope` 0 (or no Yama) any program of the person's may
+attach after the check, so neither the signed app nor the daemon is trusted
+then: each login asks once, and `exponential-compositor doctor` says why.
+The cheap checks (untraced, the code mappings, still its unit's) run again
+at every call a process trusted without a question makes, and at every use
+of a grant it made (one `/proc/<pid>/smaps` read); what fails ends what it
+holds and its next `hello` is asked. A manager that cannot be reached or
+leaves an answer out trusts nothing: the per-login question, as before.
+
+The same facts key a dev build's Allow (its service, this login): a
+process its unit's manager did not start as above is asked about alone.
+
+The desktop treats a program as the untampered Exponential daemon only if
+systemd started it from the installed unit, nothing foreign is loaded into
+it and it runs no code that was written after start. This is checked at the
+moment it asks. It cannot see code that hides as data and is switched on
+later, nor settings a tampered start planted in the program's memory. Both
+need the attacker to control how the daemon was started. With Yama 0 or a
+debugger allowed, any program of yours can become the daemon. A program
+running as you that can change your user units or your service manager's
+settings and restart the daemon can make a tampered daemon look genuine;
+the per-run question at the machine is what then protects your screen.
+
+**The unit it started from (N1).** The manager's answers describe the unit
+as it holds it now, not necessarily as the daemon started: a drop-in, a
+reload, a restart, the drop-in taken back and a reload again leave a clean
+view behind a daemon started otherwise. So the unit must unset, after the
+manager's environment, every name of `ede_protocol::runs_on::UNSET` (the
+loader's `LD_*`, `GCONV_PATH`, `GETCONF_DIR`, `GLIBC_TUNABLES`,
+`HOSTALIASES`, `LOCALDOMAIN`, `LOCPATH`, `MALLOC_TRACE`, `NIS_PATH`,
+`NLSPATH`, `RESOLV_HOST_CONF`, `RES_OPTIONS`, `TMPDIR`, `TZDIR`,
+`OPENSSL_CONF`, `OPENSSL_ENGINES`, `OPENSSL_MODULES`: one list, read by the
+CLI's unit writer and by the judge), so that what `systemctl --user
+set-environment` or `ManagerEnvironment=` puts in and takes out again never
+reaches it. What the manager's environment can still steer: `PATH` (which
+agent programs the daemon starts; the daemon runs `systemctl` by name, and
+its session environment adopts only the display variables), proxy and CA
+variables (where it connects and whom it believes, no code), locale names.
+And the view is trusted only if the manager has not loaded its units since
+the daemon started, or the compositor's watch (`unit_watch.rs`) has
+followed, since the last load before that start, every name that changes
+this service, in every folder of the manager's unit path (transient and
+generator folders included), the person's and the system's generator and
+environment generator folders, `environment.d`, `user.conf` and
+`user.conf.d`, and every folder above them (one replaced, moved or mounted
+over counts), and none changed. A watch that cannot follow (the queue
+overflowed, a watched folder went, a FUSE mount on the paths, inotify's
+limits, no manager to ask) asks; so does a daemon that ran before the
+watch began while the manager loaded its units after it started (the login
+gap). Folders only root can change are left out: root is past all of this.
+systemd rebuilds `$XDG_RUNTIME_DIR/systemd/generator*` at every reload;
+those are watched again when they reappear and what they hold for this
+service counts (a clean regeneration holds none of its names: no system
+generator writes them, and the person's generators are watched). The
+manager loads nothing else while it reloads, so a folder watched again
+before that reload's load leaves no moment in which a file put there could
+be read unseen; one watched only after that load counts as a change. A file
+put in a generator folder after the watch is armed is a change it sees; one
+read when the unit is loaded afresh without a reload (an enabled unit never
+is, a stopped and disabled one may be) is in the manager's view the judge
+reads, and taking it out of that view needs a reload after a change seen.
+
+Events alone are not enough (#EDE-327 B1): a file written through a shared
+mapping raises none, and its times may not move (a page already dirty, or
+tmpfs). So the watch also keeps a connection to the manager open and, at
+each load, reads the unit as that load left it (everything the judge reads
+of it but the process, its start and the manager's environment, read
+between two reads of the load's time). The daemon is trusted only if the
+view of the last load before its start was read and equals the view now:
+what counts is what the manager loaded, on any file system. The manager
+sends its signals and replies on that connection in the order it makes
+them, so the count of its `Reloading` signals when a view's first answer
+arrives says whether a load went by unread (two reloads in a row faster
+than one view); a daemon started between the two loads read around it is
+asked. A view read after the daemon started is still the view of the load
+it started from, as long as both reads of the load's time agree: between two
+loads the loaded unit cannot change, and the signal count catches every load
+between. So a compositor stopped or starved across "hostile load, restart,
+clean load" reads two reloads at once and asks. The examination itself may
+run before the watch has read its queue (found in the eDE VM with 3,000
+reloads queued on a stopped compositor), so the record counts only once it
+holds the manager's load of now, as the judge has just read it: it waits up
+to two seconds for the watch, asks the manager for its load again, and asks
+the person if the two never meet. The files are never read for
+this: the inotify events are only a cheap first test (a change after the
+load asks), and the old check of file times at the watch's start is gone
+(mapped writes move neither ctime nor mtime, on ext4 and on tmpfs). One view
+costs about 20 calls on the private socket, once per load; the verdict
+compares in memory. `unit_watch::LASTING` is the one switch for all of this:
+off, every start of the daemon is asked once, with its own sentence.
+
+**Until piece B the switch was off** (`LASTING = true` since; below). Then: the signed CLI daemon is told
+from a copy, an injected or a hand-started one, each start is asked once and
+says why, an Allow is that process's alone, and Settings shows who holds the
+screen. Not in it: an answer that outlives the daemon's process, so the
+question comes back at every login, update and restart. One gap is open (3 of 3 in the eDE
+VM): a unit that systemd dropped from memory is read from disk again when it
+is started, which moves no load time and sends no `Reloading`; a hostile text
+written through a mapping for that moment raises no event either, so the
+record above never sees it. #EDE-338 holds the two ways to close it. Turn the
+switch on only with one of them in, and with that VM row asked.
+
+Each such start was asked with one sentence from
+`packages/ede/fixtures/screen-consent.json`; since piece B it is refused
+instead, in its class (`needs_update` for an older CLI's unit,
+`not_daemon_service` for the rest): the login gap, an older
+CLI's unit (no `UnsetEnvironment=`), a watched name changed, the watch
+lost. All but a hand-edited unit heal themselves: the daemon rewrites an
+older CLI's unit that is byte for byte what that CLI wrote (one edited by
+hand stays as it is, and asked about), reloads its manager, and restarts
+through the manager once idle; and the compositor tells the daemon whenever
+it would be asked for a reason a restart heals (the login gap, a watched
+name changed, the watch lost, each once a load follows:
+`$XDG_RUNTIME_DIR/exponential-desktop/screen-hint`, written only: the
+compositor never reads it back, so it can make the daemon restart, never
+spare a question). A hint restarts a daemon only after it has run ten
+minutes (`unit_restart::MIN_RAN`): something that rewrites a watched file
+again and again costs at most one restart every ten minutes, and the daemon
+is asked in between. Exponential Desktop's own theme bridge, when on, writes
+`~/.config/environment.d/90-ede-theme.conf` at each login (`exponential-theme
+sync`, whether or not its content changed) and removes it at logout: a
+watched change, so with the bridge on, every login costs one daemon restart
+(when idle, after the next reload).
+
+The manager is asked through a client of its own (`private_bus.rs`: zbus's
+peer-to-peer client panics on systemd 259's replies). systemd's manager
+drops a call that reaches it together with `BEGIN` or right after it,
+unanswered; so `BEGIN` goes on its own and the first call is sent again
+every 400 ms (a new serial, any answer taken) until one is answered, never
+past the 10 s the manager gets. Every call it makes only reads. Measured in
+the eDE VM (systemd 259), eight connections each:
+
+| The first call | Answered |
+| --- | --- |
+| in the same write as `BEGIN` | 0 of 8 (each after the full 10 s) |
+| in a write of its own right after `BEGIN` | 4 of 8 (run 10; 6 of 8 in run 9) |
+| 200 ms after `BEGIN` | 8 of 8 |
+| sent again until answered (shipped) | 8 of 8 (5 needed one resend, about 0.4 s) | The daemon decides itself: it restarts only when the
+manager confirms it is the unit's main process and loaded its units after
+it started, and only when idle (no live session, none starting, no sign-in,
+agent update, CI job, update or member space in flight, no other process in
+its unit), so a restart loses nothing of the person's.
+
+What this does not stop, said plainly: the permission is the daemon's, and
+anything running as the person can reach the screen through the daemon (its
+agents' tokens in their environment, the account key it reads, its
+`settings.json`, its data and config directories), as after any Allow, until
+#EXP-2805 and the sandbox. The unit is the person's file
+(`~/.config/systemd/user/exponential-daemon.service`): they may replace it
+wholesale, and it is judged by the same properties, never by where it lies.
+Anyone who can become root (a member of the `docker` group can, without a
+password) is past all of it, the root-held withdraw included. An old signed release still counts down to the floor.
+
+**Once per app (#EDE-327 piece B).** Computer use, Screen memory and Voice's
+screen reads are asked once per app, for the app's lifetime; the grants
+service keeps the answer (above), so restarts, logins and updates ask
+nothing, and the person withdraws it in Settings.
+
+- **The CLI's identity** is its server and account: `exponential-cli:` and the
+  first 16 bytes of `sha256("exponential-cli\0" + server without a trailing
+  slash + "\0" + account)` in hex. The daemon states both in its `hello`
+  (`runs_on`, set once at `run_host`, with the address the server answered
+  for its token at that start, `get-session`); a new `hello` after an
+  account switch (`exec_self`: same pid, new examination) binds again. A
+  CLI that names neither is refused `needs_update`; a `hello` that states
+  nothing is refused silently.
+- **The prompt** names the app "Exponential" only for exactly
+  `https://app.exponential.at`, else "Exponential, connected to {host}"
+  (`http://` shown when the server is not TLS). Its body starts "Signed in
+  as {email}." with the server's answer, else "Signed in to a different
+  account than the one you allowed." when another CLI identity is granted
+  (`screen-permissions.json` `prompt`). A lifetime answer never becomes this
+  unit's Allow or the backoff of a hash.
+- **Proven start**: the unit as the manager loaded it, byte-checked, its
+  main process started by the person's manager, uninjected, the release
+  list verified, Yama above 0, and its start environment inside
+  `signed::DAEMON_ENV` (systemd's own service names, the login's session
+  values, the XDG base directories at their defaults, `EXP_ACCOUNT` and
+  `EXP_INSTANCE`, `LC_*`), read from `/proc/<pid>/environ` at the
+  examination and again at every `hello`. Anything else is refused, never
+  asked, with its class (a Settings row and one shell notice per program per
+  login): `injected` (a preload, code written over or anonymous code; dev
+  builds too), `not_daemon_service` (moved main pid, a drop-in, a reload, a
+  manager that is not root's record, a lost watch), `needs_update`,
+  `ptrace_open` (Yama 0), `not_defaults` (another `EXP_*`, moved
+  directories, any name outside the list: `SSL_CERT_*`, proxies). A lost
+  watch writes `watch_lost`: one restart through the manager gives a proven
+  start. At every `hello` and call, and right before any question is shown,
+  a trusted process is checked again: no tracer, no code written over, no
+  executable mapping its examination did not see (a file that is neither
+  its executable, root's nor one it mapped then), no writable and
+  executable mapping, Yama above 0.
+- **Read before trusted**: on a real seat the compositor always talks to
+  the grants service. Until both its `entries` and this login's `holds`
+  were read, everything is refused (a socket that is missing, masked or
+  failed refuses, never falls back to the examination alone; a failed read
+  is asked again, sooner each time up to a minute). A change kept here and
+  not yet by the service (a withdraw, a Stop) stays laid over every later
+  read; a withdraw or Stop the service did not keep is sent again until it
+  is, and Settings is told (`screen_permission_not_kept`). The helper marks
+  every change it makes (`/var/lib/exponential-desktop/screen/<uid>.changed`)
+  and the compositor reads the answers again then and at every
+  examination.
+- **Settings** (the shell's root connection only): `screen_permission`
+  carries `grants` (app, permission, `granted|denied|withdrawn`, host,
+  email); `screen_permission_switch {app, permission, on}` raises the
+  sealed prompt for on ("Settings asks for it, for as long as this app is
+  installed.") and answers `{allowed}` after the person; off withdraws at
+  once, ends that app's computer use, sends `permissions_changed` to its
+  connections and answers once the service kept it. Only for an app the
+  person was asked about, named by the host it was asked under (else
+  `invalid`); without a grants service (nested) it answers `unavailable`.
+- **Stop** is a hold on that chat's root, every permission, for the login:
+  "Stop takes the screen back from this chat. Another Exponential chat,
+  including one this chat wrote to, can still use the screen until you stop
+  it too." `screen_run_holds` answers per chat (a computer-use registration
+  counts for its process on any connection); the capturer fails closed
+  while any root holds that permission, and under Agent space only. The
+  one way back is the tray's sealed "Allow again" element (#EDE-340, not
+  built yet), which releases the root's holds; until it lands only a
+  logout clears them.
+
+Exposure, as the person reads it: "Until the system-owned daemon (C), a
+program running as you can make the daemon work for an account or server it
+chooses (you are asked once, the prompt naming it), can use your screen
+through anything the signed-in account's server sends — including work it
+queues itself with your saved sign-in — through the agent program your
+settings name and programs it starts through your PATH and the environment
+it passes on to them, and through a repository's agent hooks while a run
+works in it."
+
+Known limits: two or more backends run as separate processes that are not
+the unit's main process and never state `runs_on`, so they are refused
+`not_daemon_service`; a `hello` before `run_host` (the start's race) is
+refused silently and the next one is bound; a unit loaded on demand
+(#EDE-338) is still trusted on the manager's view, a same-user program's
+way in that the exposure sentence covers until C.
 
 ```toml
 # /etc/exponential-desktop/control.toml (sudo; a VM or CI machine, or a yes that outlasts the login)
@@ -1482,75 +1811,113 @@ for w in ede.windows()? { println!("{} {:?}", w.id, w.title); }
 let mut agent = ede_protocol::Client::connect_as(SessionId::new("my-agent")?, vec![Capability::Capture], None)?;
 ```
 
-### One run's use of the screen: `confirm_screen_run` (#EXP-2804)
+### One run's use of the screen: `confirm_screen_run` (#EXP-2804, #EDE-327)
 
-The computer-use principal's yes is to the app, not to every run of it.
-Before a run drives or sees the person's own desk, the app asks
-`confirm_screen_run {session, run, summary}` on a root-grant connection
-(`run` = an opaque id the app chooses per run or turn), and the compositor
-asks the person in a sealed prompt of its own (`exponential-sealed
-screen_run`, `apps/ede/sealed/screen-run.json`): the title "Exponential
-wants to see and control your screen", the body "For one run only:
-“<summary>” (as the app names it; session <first 8 characters>). It
-otherwise works in its own agent space: a separate desktop, not a security
-barrier. Stop in the computer-use tray,
-locking your screen, switching Computer use off or Esc while it types or
-clicks takes your screen back." for a session with an agent space (a tray row with Stop); without
-one (the Assistant, a run placed on a display, a space run that has not
-opened its space yet) neither the space line nor
-Stop: "Locking your screen, switching Computer use off or Esc while it
-types or clicks takes your screen back." (`Question.space`, the
-compositor's own fact; Esc acts only during the run's input hold), the buttons "Don't allow" and "Allow for this
-run". Only the summary and the session's short id are the app's; both pass
-the secret prompt's display rule, the summary cut at 200 characters. It is
-a press prompt: armed by the person's Ctrl+Alt+Delete like consent, Escape
-is Don't allow.
-
-The reply waits: `{allowed: true}`, or `{allowed: false, reason}`:
+Computer use is asked once per app, for its lifetime (Danny: never once
+per run, per login or per turn). Nothing here asks: before a run drives or
+sees the person's own desk, the app registers it with `confirm_screen_run
+{session, run, root}` on a root-grant connection (`run` = an opaque id the
+app chooses per run or turn; `root` = the session's root session, pinned at
+the session's first registration; an older app's `summary` and `continues`
+are read and ignored; `permission`, absent = `computerUse`, is the run's,
+fixed until its registration ends), and the compositor answers at once from what it knows
+itself, never from the app's word (`screen_use_verdict`, one chain in
+`crates/ede-compositor/src/screen_run.rs`, in this order):
 
 | reason | when |
 |---|---|
-| `declined` | the person's Don't allow; or they took the screen back (Escape during a hold, Stop) from this run (for good) or from this session less than 30 s ago |
-| `busy` | the seat's 3 s pause after a person's no, or this asker's backoff: questions of the same process that ended unanswered wait 3 s, 10 s, 30 s, 2 min, then 10 min each, until one is answered |
+| `not_registrable` | `permission` is `screenMemoryRead`: Screen memory reads its store, never the live screen, and never registers a run |
+| `other_permission` | the session's live registration is under the other permission: a run that only sees never becomes one that controls (nor back) without ending first (logged) |
+| `not_allowed` | the registering connection has no process the compositor read, or that process does not hold the run's permission (`consent::Gate::holds`, by the app the compositor examined; until the grants store: the signed app, the signed CLI daemon, a developer build the person allowed, for computer use only; voice for nobody) |
+| `withdrawn` | the person took the app's permission back in Settings (said once the permission's store exists; until then `not_allowed`) |
 | `locked` | the session is locked |
-| `unavailable` | no prompt installed, or it ended without an answer, or the asking connection closed |
-| `timeout` | 2 minutes without an answer |
+| `bad_root` | no `root` named, or another than the one pinned at the session's first registration (logged); a check without a root is refused, never keyed by the session's own id |
+| `unstated` | this connection has not said whether the Work screen is Agent space only (`set_space_only`): a restart never reads as "off" |
+| `space_only` | the app said its Work screen is Agent space only (`set_space_only {on: true}`) |
+| `not_listening` | a voice registration, or one made for a spoken or ARC turn (`spoken`), while a declared hearing app is not listening (Voice listening, below) |
+| `taken_back` | the person took the screen back (Escape during a hold, the tray's Stop on any row) from the session's tree: its pinned root, every session pinned to it and the session itself. No timer undoes it; it is a hold on that root in the grants service for the login (every permission), so it outlives a compositor restart. The one way back is the tray's sealed "Allow again" element (#EDE-340, not built yet; its press calls the compositor's `screen_allow_again(root)`, no op reaches it); until it lands, only a logout clears the login's holds |
 
-One question is open at a time on the seat (`conflict` while it is); the
-asking connection's end closes it. An unanswered question never starts the
-seat's pause that consent, the share chooser and the secret Approve wait
-on; only the person's no does. Asking again for a (session, run) that has
-its yes answers yes at once.
+Else `{allowed: true}`. A run registered under `computerUse` sees and
+controls the person's desk; one under `voiceScreenRead` (a spoken turn or a
+call) only sees it: its grants hold `capture` alone and it may capture the
+person's outputs and windows, and every other op answers it as it answers a
+run that never registered (an allow list: an op added later is closed to it;
+a new person-desk gate asks `allows`, only capture asks `sees`). What the
+compositor guarantees is per permission, what the person allowed the APP:
+"voice only sees" holds against the app only where the app lacks Computer
+use, since a session may register under `computerUse` once its voice
+registration ended if the app holds that permission.
+Stop is per chat (Danny, option (b)): it takes the screen back from that
+chat's tree (its lineage root, so also the chats it started), never app-wide.
+What the person reads (tray, Settings, the exposure text): "Stop takes the
+screen back from this chat. Another Exponential chat, including one this chat
+wrote to, can still use the screen until you stop it too."
+Voice listening (#459, `voice_listening {listening}`): the hearing app says
+whether it listens. One state per declared hearing app, in the compositor's
+memory for the login (the app says it again after every reconnect), and ONE
+generation for the login, moved on at every closing event: `false` (Mute,
+voice off or moved, sign-out, a call's end, a call taking the microphone),
+a declaring app's disconnect (it stays not listening until it says so again)
+and the lock. No hearing app declared = listening. While any declared app is
+not listening, a `voiceScreenRead` hold check carries no generation
+(`listening` absent) and a voice or spoken registration is refused
+`not_listening`; a closing event ends every voice registration and every
+spoken one at once, with held input let go in the same call. The host
+records the generation at a spoken turn's first check and ends the turn on
+any other: `true` never reopens a running turn. `true` only from the signed
+app (examined, checked again; a process never examined is refused); `false`
+from any process outside an agent space, so Mute never fails. Muting this
+desktop's app also stops turns heard on a phone that would see or act on
+THIS desktop; a call's end closes every running spoken turn here; a turn
+hosted on another machine is not reached. Exposure: "A program running as
+you outside an agent space can start the Exponential app under its control
+and speak for it to the desktop."
+Both are registrations alike: a tray row with Stop, and Stop, Escape, the
+lock and Agent space only end them the same way. `set_space_only {on}` (root-grant holders; not
+stored, the app says it on the registering connection first and at every
+change of its pick) ends every registration at once when on. Agent space
+only refuses both registrations (computer use and voice's seeing run); Screen
+memory's reads go through the same `screen_use_verdict` in their own change. Every registration (allowed or
+refused, and why), every end and every take-back is logged with the
+session, the run and the registering process and executable, so which
+session used the screen can be told afterwards.
+
+What stays exposed: once Exponential is allowed Computer use, every session
+of it, also one misled by something it read, can see and control the
+screen without a further question. The person's signals and ways back are
+the banner, the computer-use tray's row with Stop, Escape while a run holds
+the keyboard and pointer, and the lock; Agent space only is their standing
+no for computer use, refused by the compositor as well as by the app.
 
 **Whoever holds the `computer-use` principal can always SEE the person's
 screen**: its own root connection captures the person's outputs and windows,
 and reads `list_windows` with titles and app ids (screen memory's
 excluded-apps filter needs the app ids; blanking them would make it fail
-open) and `list_workspaces`, without any per-run yes (the app's screen memory; not per run). The per-run
-yes governs CONTROL and a run's own captures:
+open) and `list_workspaces`, without any registration (the app's screen memory; not per run). A run's
+registration governs CONTROL and its own captures:
 
-- The yes is for (session, run). Only grants computer use minted with
+- A registration is for (session, run). Only grants computer use minted with
   `run_id = run` (`mint_grant`, `Client::mint_for_run`) for that session,
   and channels opened on them (a channel is of its grant's run), use it.
 - On the person's desk, input, the hold and its release, the clipboard,
   focus, the window ops, the layout and the workspaces exist only through
-  such a grant. The principal's own root connection does none of them, yes
-  or not; any other computer-use grant does them only while its (session,
-  run) has the yes. Agent spaces are not affected.
-- Without the yes, computer use mints and opens no `input:person` for the
+  such a grant. The principal's own root connection does none of them,
+  registered or not; any other computer-use grant does them only while its
+  (session, run) is registered. Agent spaces are not affected.
+- Unregistered, computer use mints and opens no `input:person` for the
   session, and its grants capture none of the person's outputs or windows.
-- Gated behind a run's yes on the person's desk: `input`, `hold_input`,
+- Gated behind a run's registration on the person's desk: `input`, `hold_input`,
   `release_input`, `pointer_position` (polled, a movement trace),
   `bind_shortcuts` and `unbind_shortcuts`, `subscribe`'s events of the
-  person's desk (a grant without the yes hears only its own spaces'),
+  person's desk (an unregistered grant hears only its own spaces'),
   `open_services` (media and sound act with `ui` alone), every clipboard op, `focus_window`, `close_window`,
   `move_window`, `minimize_window`, `restore_window`, `toggle_desktop`,
   `window_action`, `set_keyboard_layout`, `switch_workspace`,
   `move_to_workspace`, and capture of the person's outputs and windows.
   `pick_region` is never a computer-use grant's. Launching on the
   person's desk is no grant's at all (`launch` is a space
-  grant's, `launch_entry` the shell's). Open without a yes, to every
-  grant: `list_windows` (without the run's yes, a grant computer use
+  grant's, `launch_entry` the shell's). Open unregistered, to every
+  grant: `list_windows` (unregistered, a grant computer use
   minted gets every window with ids, geometry and state but no title or
   app id: a title is content; a space's own list keeps its titles; the
   principal's own connection keeps both), `list_outputs`, `list_workspaces`,
@@ -1559,107 +1926,76 @@ yes governs CONTROL and a run's own captures:
   needs no op. ePilot's process grant (`epilot`, `{capture, ui}`) is an
   ordinary grant now: it reads the lists; screen memory captures on the
   app's root connection only.
-- The lock and logout end every yes at once (an open question is answered
-  `locked`).
-- A chat's next turn: the app ends a turn with `end_screen_run {session,
-  run, keep: true}` (the agent went idle): the run's grants end at once and
-  its yes is parked. The next turn asks `confirm_screen_run {session, run:
-  <new>, summary, continues: <previous run>}`; the compositor answers yes
-  without a prompt only if that yes is parked for less than `PARK` (120 s),
-  the same connection asks, and the person's own keyboard or pointer was
-  used within `PRESENT` (60 s); else it asks as for a first run. Both
-  constants sit together in `crates/ede-compositor/src/screen_run.rs`. The
-  app leaves `continues` out for turns from an app, another agent, a
-  trigger or a parent session; the compositor does not know origins. Escape,
-  Stop, the lock, logout, `end_screen_run` without `keep` and the
-  connection's end leave nothing parked. Known limit: "the person's own"
-  device is a real one as arming tells it, so a user-writable input device
-  that root's policy does not name as virtual counts as the person, exactly
-  as it does for Ctrl+Alt+Delete.
-- The yes ends on `end_screen_run {session}`, the tray's Stop
-  (`park_session`), the person's Escape during a hold (every session whose
-  connection held it), the lock, logout, the asking connection's end (the
-  app keeps it open for the run), ten minutes without input, hold or
-  capture by the run, a question for another run of the same session (a
-  "run" is the app's to define: per turn, or across a chat's turns), and a
-  restart (it is kept
-  in memory only). The session's per-run grants (all but its space grant),
-  with what was opened on them, end with it at once, not at their expiry.
+- The lock, logout and Agent space only end every registration at once.
+- A registration ends on `end_screen_run {session}` (`run` and `keep` are
+  read and ignored: nothing is parked), the tray's Stop (`park_session`),
+  the person's Escape during a hold (every session whose connection held
+  it), the lock, logout, Agent space only, the registering connection's end
+  (the app keeps it open for the run), another run's registration for the
+  same session (a "run" is the app's to define: per turn, or across a
+  chat's turns), and a restart (it is kept in memory only). The session's
+  per-run grants (all but its space grant), with what was opened on them,
+  end with it at once, not at their expiry.
 
-**Screen memory (#EXP-2818).** `confirm_screen_run {…, memory: true}` asks
-for a yes that also covers the app's screen memory (the screen's last ten
-minutes, which the app holds in its own memory): the prompt adds the
-compositor's fixed sentence "This includes what was on your screen in the
-last 10 minutes (Screen memory)." and the reply says `memory: true`. A run
-that already has a yes without it keeps that yes, for the live screen; a
-parked yes without it is not continued by a turn that asks with it (the
-person is asked); a turn that continues without it narrows the yes.
-`screen_run_holds {session, run}` answers `{allowed, memory}` for the yes as
-it stands now and never asks the person (a parked or ended yes, a locked
-screen: no); the app asks it before every read of its stored screen, and a
-yes that holds counts as used. Root-grant holders only, like the question.
-
-**A voice conversation's yes (#EXP-2818).** `confirm_screen_run {…, memory:
-true, voice: "<id>"}`: the turn is a spoken one of voice conversation `<id>`
-(an id the app makes; without `memory` the field is ignored and the turn is
-asked as one turn). The prompt then says, in the compositor's words, "For
-this voice conversation, for up to 30 minutes: … Mute (ends the
-conversation), locking your screen, switching Computer use off or Esc while
-it types or clicks takes your screen back. This includes what was on your
-screen in the last 10 minutes (Screen memory)." (no "Stop in the
-computer-use tray": the conversation has no agent space and so no row
-there), its button is
-"Allow for this conversation", and the reply says `voice: true`.
-
-| | A turn's yes | A voice conversation's yes |
-| --- | --- | --- |
-| Continued by the next turn (`continues`) | parked < 120 s, the person's own keyboard or pointer within 60 s, the same connection | the same `voice` id, the same connection; no keyboard or pointer needed |
-| Ends by time | 10 idle minutes in a turn; 120 s parked | 30 minutes after the yes (`screen_run::VOICE`, the compositor's clock, not from its last use), in a turn or parked; 10 idle minutes in a turn |
-| Ends at once | Esc during a hold, the tray's Stop, the lock, `end_screen_run`, the asking connection's end, a question for another run of the session | the same |
-
-Every time in these rules (120 s, 60 s, 10 minutes, 30 minutes) is read from
-`CLOCK_BOOTTIME` (`screen_run::At`), which counts suspend: no yes keeps its
-remaining time across a sleep, whether or not `[lock] on_suspend` locks. The
-compositor hears logind's `PrepareForSleep` only with that setting on (and
-then locks, which ends every yes); nothing else listens, so the clock is
-the rule.
-
-A turn that names another conversation, another session, or asks on another
-connection is asked. A turn of the session that names no conversation is
-answered by the turn rule, and the yes is one turn's from then on. Between
-two turns the yes is parked and allows nothing (no capture, no input, no
-`screen_run_holds`). What "the conversation" is, is the app's to say
-(`apps/desktop/crates/epilot-screen/README.md`); the compositor binds the yes
-to the id, the session and the connection, and keeps the time.
-
-**The permissions in force (#EDE-340).** The computer-use tray has a row for
-every yes in force, in use or parked between two turns, also for a run
-without an agent space: the label the prompt showed, "Screen allowed" or (a
-voice conversation's) "Screen allowed until 14:32", and Stop.
-`list_screen_runs` answers them: `[{session, label, parked, voice, until}]`.
-`label` is the compositor's record of the question the person said yes to;
-nothing a run sends later changes it. `until` (epoch ms) is what is left on
-the clock that ends the yes, added to the wall clock at the read and cut to
-the second; the shell writes its minute, so a row never names a later time
-than the real end. `screen_runs.changed` (no data) tells the shell to read
-again; it also reads with every list of the spaces (2 s with a space, 10 s
-without), which heals a word lost with a connection and a moved wall clock.
-`take_back_screen {session}` is the row's Stop: that yes ends at once with its
-grants, the run is refused ("the person took their screen back from this
-run"), declined for good and its session's other runs for 30 s, as after Esc;
-no backoff, no pause of the seat, and, unlike `park_session`, nothing is
-parked: an agent space of the session goes on. Both ops and the event are the
-shell's alone, by connection (the shell the compositor started): the app, any
-other holder of the root grant, a run, a space grant and an anonymous
-connection are refused. A Stop on a session without a permission in force (a
-stale row) does nothing. The minute shown follows the wall clock at the read
-(a moved wall clock moves it at the next one); the clock that ends the yes
-does not. The rows need a new shell and a new compositor, which ship in one
-package: an older shell never asks, an older compositor does not know the op
-and the shell stops asking. Any other failure of the read is an error in the
-shell's log, keeps the rows last told and is tried again (0.5 s doubling to
-10 s). With root's `[session] helpers = "units"` the compositor does not
-start the shell, so it refuses the read and the tray has no such rows.
+**The registrations in force (#EDE-340).** The computer-use tray has a row
+for every tree with a registration for the person's screen, also for a run
+without an agent space: one per (pinned root, permission), in the order
+they were made. `list_screen_runs` answers them: `[{session, permission,
+spoken}]`, `session` = the tree's pinned root (never a run's own
+session; the shell names the row by the root's title), `permission`
+`computerUse` or `voiceScreenRead` (absent = `computerUse`), `spoken` = one
+of them was made for a spoken turn; no row has an end time (a permission
+lasts until it is withdrawn or stopped). `list_screen_rows` answers the
+whole permissions group: `{runs, reads, stopped}`: `runs` as above;
+`reads` = the chats that READ without a run (`screenMemoryRead`,
+`voiceScreenRead`), recorded at each `allowed` answer of the per-read check
+by the pinned root (never the app's own capturer) and forgotten 2 minutes
+(`READ_SHOWN_SECS`) after the newest, at a withdrawal in Settings and at a
+restart, `[{session, permission, at}]` (`at` = epoch ms cut to the minute,
+first read first); `stopped` = the stopped chats' roots, the grants
+service's holds of this login. `screen_runs.changed` (no data) tells the shell to read
+again, at every change of the rows (a registration, its end, a take-back,
+the lock, Agent space only, a closing event); it also reads with every list
+of the spaces (2 s with a space, 10 s without), which heals a word lost
+with a connection. `take_back_screen {session}` is the row's Stop:
+`screen_run_taken_back` on the tree that root names, as the person's Escape
+(every registration in it ends at once with its grants, and it is refused
+`taken_back`), and holds `computerUse`, `screenMemoryRead` and
+`voiceScreenRead` for that root through the grants service (so a restart
+keeps the stop; a logout ends it); the tree's agent spaces go on, a space's
+Stop (`park_session`) holds its chat the same way. A Stop on an id the
+compositor never pinned, registered or saw read does nothing. **Allow
+again** is no op: the compositor draws it itself (Tier A, black in every
+capture) over each stopped row of the shell's tray popup, at the place the
+shell names (`place_allow_again {places: [{session, x, y, width, height}]}`,
+popup-local, at most 320 x 48, one per chat; a place outside the popup or
+for a chat that is not stopped is dropped; none while locked or under a
+fullscreen window), and only a press and release of the person's real seat
+on it counts (never the `input` op, bindings, an agent's seat, a held seat,
+the lock): it releases that chat's holds (`Ede::screen_allow_again`). As
+the sealed prompts' arming, a button counts only once its place and chat
+stood unchanged and visible for 500 ms AND the person's own device (the
+backend's motion events, nothing else) then moved the pointer INTO it; any
+other motion of the person's pointer (an agent driving the desk, the
+`input` op's person path, a warp) disarms it, a driven motion between the
+press and the release spoils the click, and a new place, a moved or resized
+popup re-arms the wait. The shell sends a place only where it is drawn
+whole inside its own row. What stays: the compositor knows only the chat's
+root id, so a COMPROMISED shell could draw one chat's button beside another
+chat's title; an agent merely driving the shell cannot move a button under
+the person's pointer or click it for them. Only the person's own MOUSE (or touchpad) arms and presses it: touch and
+tablet input do not reach it (the compositor's input handles neither yet),
+so a person with only a touch screen clears a Stop by logging out (real
+touch under the same rules is on #EDE-340's list). A VT switch away or
+back makes every button stand anew; eDE does not blank outputs (no DPMS). The ops and the event are the shell's alone, by connection (the shell the compositor
+started): the app, any other holder of the root grant, a run, a space grant
+and an anonymous connection are refused. The rows need a new shell and a
+new compositor, which ship in one package: an older shell never asks, an
+older compositor does not know the op and the shell stops asking. Any other
+failure of the read is an error in the shell's log, keeps the rows last
+told and is tried again (0.5 s doubling to 10 s). With root's `[session]
+helpers = "units"` the compositor does not start the shell, so it refuses
+the read and the tray has no such rows.
 
 ### ePilot on eDE (#EDE-23)
 
@@ -1667,7 +2003,7 @@ ePilot (`apps/desktop/crates/epilot`) drives an eDE session through this
 socket instead of XTest: `XDG_CURRENT_DESKTOP=Exponential` and the socket
 present = the eDE backend (`epilot::backend_name()` says `eDE`). A run on
 the person's desk works only through a grant minted for it
-(`mint_for_run`) after that run's `confirm_screen_run` yes, never the
+(`mint_for_run`) after that run's `confirm_screen_run` registration, never the
 process's own (`capture`, `ui`) grant; screen memory and the doctor read
 (capture, `list_windows`, `list_workspaces`) on the app's root connection
 and control nothing. A tool call is `input` (keysyms, so the compositor's
@@ -1675,24 +2011,19 @@ layout decides the key) / `capture` / `list_windows`; its lock is
 `hold_input` on a connection of its own, so the IDE's banner and Esc work
 as on X11.
 
-What this promises, and what not: a run sees and controls your screen
-through ePilot's tools only after you allow that run on Exponential
-Desktop's own prompt (a program the run starts from its shell is not
-held to it yet: #EXP-2843); the
-yes ends with the reply, Esc, Stop, a lock or the run's end. While you
-keep chatting at the computer, the same chat's next reply continues
-without a new question, only when you typed the message that opened it.
-The prompt names who started the session from its record, and what
-opened the turn when it was not your message; a program using your key
-reads as your account. A message sent with your key counts as yours: a
-program holding it, or your other devices, can open such a turn, and
-that buys only a continuation while the yes is under 120 s old, on the
-same connection, with your own keyboard or pointer used within 60 s.
+What this promises, and what not: once you allowed Exponential Computer
+use (asked once, for the app's lifetime), its runs see and control your
+screen through ePilot's tools without a question per run (a program a run
+starts from its shell is not held to the registration yet: #EXP-2843);
+every session of it can, also one misled by something it read. The
+banner shows while a run drives; Esc while it types or clicks, Stop in the
+computer-use tray and the lock take your screen back, from that run for
+good; Agent space only keeps every run off your screen.
 Screen memory is separate: while it is on, the
 last ten minutes of your screen live only in the app's memory (#EXP-2818);
 a crash dump can hold the newest frame. The Exponential app itself can see
 your screen without a question (screen memory, the banner); it cannot
-control it. On X11, macOS and Windows there is no such prompt. Headless test: `EDE_COMPOSITOR=<target>/debug/exponential-compositor
+control it. Headless test: `EDE_COMPOSITOR=<target>/debug/exponential-compositor
 cargo test -p epilot headless_ede` (in `apps/desktop`); the gate's `ede` job
 runs it on every PR that touches eDE or ePilot (#EDE-140).
 
@@ -2234,6 +2565,21 @@ answers with a challenge; readiness and the doctor's line need it.
   (`exponential-space-guard probe` prints `ok` or why not); the signal
   program also `bpf` among the kernel's LSMs (`lsm=` on the kernel's
   command line where it is not).
+
+## The grants service: `exponential-grants` (#EDE-327)
+
+Computer use and the screen reads (Screen memory, Voice) are asked ONCE PER APP, for the app's lifetime. Root keeps the answer, so nothing the person's programs can write decides it:
+
+- **Store:** `/var/lib/exponential-desktop/grants/<uid>`, one JSON document per person, root's alone: the file is 0600 and the directory 0755 (so the compositor can watch it for changes; a listing shows only uids). Per app (a CLI identity `exponential-cli:<32 hex>`, below; an unsigned program's `sha256:<64 hex>`; the signed app holds none, it is let in by its examination) and permission (`computerUse`, `screenMemoryRead`, `voiceScreenRead`) it holds a state (`granted`, `denied`, `withdrawn`). A signed app's grant also keeps the key id and release floor it was given under. No entry = never asked. The compositor reads the person's entries through the service (`entries`), never the file; a read that fails counts as no grant.
+- **Holds:** a Stop on a reader or a run is kept per login and per root session (the whole tree; one chat, never the whole app: "Stop takes the screen back from this chat. Another Exponential chat, including one this chat wrote to, can still use the screen until you stop it too."; a hold names `{"root": …}`, an `{"app": …}` scope is refused) under `/run/exponential-grants/holds/<uid>/<login>` (directories 0700, files 0600, made and checked by the service, not left to a umask). It outlives the app's connection and a compositor restart, and it goes with the login. The compositor reads them through the service (`holds`).
+- **The record of the checked compositor:** `/run/exponential-grants/trusted/<uid>/<login>` (root's: directories 0700, file 0600, written only after a full check, gone with the login). It names the process (pid, start time, boot id), its executable's and every code mapping's device and inode, its parent's the same, and the installed release. It is never a grant by itself: it only says "this process is the one we checked". The compositor is checked in full at its first request of a login: it asks `entries` once it holds DRM master and logind has marked its session active, and again each time the session becomes active (a VT switch back included) until a record exists, because the full check needs both and a login that only checked while inactive would later fall to "log out and in again"; later requests from that same process get the re-check: same pid, start time, uid and login (from its cgroup, every time); still non-dumpable, AT_SECURE, no `LD_*`; its executable the recorded inode; every code mapping a root file on disk or a deleted file it was checked with (an upgrade); its parent the recorded one, still without a preload. So an eDE upgrade on a running desktop takes nothing away, and a crash's restart after an upgrade is checked in full against the parent this login recorded. With no record and a deleted executable the answer is "log out and in again".
+- **Tiers:** `grant`, `deny` and `release_hold` (the granting direction) also need the seat's DRM master and an active seat0 login, and a release at least `/usr/lib/exponential-desktop/min-version-for-grants` (a package raises it for a release that fixes the gate itself; until the next login nothing new is allowed). `withdraw`, `hold`, `entries` and `holds` need the re-check alone, so they work while locked, switched away or mid-upgrade. Independent of the service, the compositor applies a Stop and a withdraw at once in its own memory and only persists them here, retrying while the service is unreachable.
+- **Verbs** (one JSON line on `/run/exponential-grants.sock`): `grant`, `deny`, `withdraw`, `hold`, `release_hold`, and the reads `holds` and `entries`. Nothing else is accepted, and no request carries a path or free text. There is no wire `restore`: allowing again is a `grant` after the person's sealed Allow.
+- **Peer check:** every request is checked against the asking process, each time. It must be `/usr/bin/exponential-compositor` running with AT_SECURE and non-dumpable (its `/proc/<pid>/environ` and `mem` are root's; the `/proc/<pid>` directory itself always shows the person), with no `LD_*`, no tracer, no seccomp filter or `no_new_privs`, the service's own user and pid namespaces and the host's mount namespace, and no executable mapping that is not root's (anonymous code only where Mesa's JIT, a root `libLLVM`/`libgallium`/`*_dri.so`, is mapped, and at most one writable-and-executable region of at most 16 MiB with a root GL dispatch library mapped). Its parent must be `exponential-session`, which itself must carry no `LD_PRELOAD`/`LD_AUDIT` and map only root's code (a library path such as `LD_LIBRARY_PATH=/opt/x/lib` passes when what it loads is root's). A preload from the person's login files refuses every grant with a plain reason ("your session starts with LD_PRELOAD …: remove it and log in again"); the desktop itself still starts. `exponential-session` closes every descriptor it inherited and drops every channel variable (`WAYLAND_SOCKET`, `EDE_*` but the person's own settings) before it starts the compositor. Above `exponential-session` the chain must reach the logind session's leader within two hops (logged once per login at the full check): the leader runs as root from a root file (lightdm's session child, gdm's session worker), and anything between (gdm's `gdm-wayland-session`) runs as the person from a root file. Any other chain fails closed. The session must be an active local wayland session on seat0 of the asker's uid. Decisive: it holds the seat's DRM master. The service runs as root with `CAP_SYS_PTRACE` alone, to read the compositor's `/proc` files and take a copy of its DRM descriptor.
+- **The compositor's own environment:** with AT_SECURE it sets no core size (`RLIMIT_CORE 0`), an empty signal mask, the default action for every signal its starter ignored (but `SIGPIPE`) and a 077 umask at its start (the programs it starts get the person's umask back). It keeps only its own allowlist of variables (the display, locale, `LC_*`, exactly `EXP_DIAGNOSTICS`, `EXP_FRAME_STATS` and `EXP_UI_PRIORITY`, its exact `EDE_*` settings, `LIBSEAT_BACKEND` only as `logind`, `seatd` or `builtin`); `XDG_RUNTIME_DIR` is `/run/user/<uid>` (the person's, 0700) and the session id comes from its cgroup, not from its starter; Mesa's shader cache is off; and its own `PATH` is `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin`. The person's `PATH` and every other variable go aside and reach only the programs it starts (a panel terminal has the person's `PATH`). The tools it runs itself (`systemd-run`, `gdbus`, `systemd-inhibit`, ...) must be root's files in root's directories that nobody else may write.
+- **Its crash reports:** it is never made dumpable, not even at a crash, so it gets no crash monitor and no minidump. Its own signal handler writes a thinner report from inside: the signal and its code; where the fault address lies (a system file under `/usr/` or `/lib` and its offset; any other file, a client's shared memory included, only as "client or shared file mapping", with no name and no offset; other mapped memory; unmapped; or the null page), never its value; the crashing thread; the program counter; and the return addresses a frame-pointer walk and a stack scan find (at most 64), each kept only when it lies in a file's code and written as module and offset; and the build id of its executable. No memory, registers or other threads. Its panics print and send only where they happened, the payload's type and a hash of the message, never its text, and the breadcrumbs of every report it sends keep only their category, level, time and a hash of their message, no values. A caught panic's text in a log line is that hash too. The environment cannot steer its reports: `EXP_SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `SENTRY_TRACES_SAMPLE_RATE` and `EXP_FORCE_CRASH` are ignored; only the server's cached answer counts. A dev or nested compositor (no AT_SECURE) keeps the full minidump report.
+- **Settings' helper:** `exponential-screen-permission withdraw|restore [<app> <permission>]` (pkexec; without the two, the CLI's computer use) also writes into the store: `withdraw` keeps the app's permission withdrawn, `restore` forgets a withdraw or a stored Don't allow, so the app is asked once again. It never grants.
+- **Packaging (M1):** the package runs `setcap cap_sys_nice+ep /usr/bin/exponential-compositor` at every install and upgrade, and the install fails when `getcap` does not show it or `fs.suid_dumpable` is 1. The file capability is there only for AT_SECURE and for the first moments: an exec with file capabilities alone leaves the process dumpable (the kernel compares only the ids), but while it holds `cap_sys_nice` no process of the person's may attach or read it; its first system call is `PR_SET_DUMPABLE 0`, its next drops every capability. Between the exec and that first call, only the file capability keeps a tracer of the same uid out (it lacks the file's capabilities, so the kernel refuses it): the capability must never be removed, even though the compositor never uses it. Under AT_SECURE, glibc removes its unsafe variables (`TMPDIR`, `LD_LIBRARY_PATH`, `GCONV_PATH`, ...) from the compositor's environment: `exponential-session` hands the person's values over in `EDE_SESSION_STRIPPED_ENV`, which the compositor takes out of its own environment at its first instruction and gives back only to the programs it starts. Its helpers (the shell, the services daemon) still go without every `LD_*`, `MALLOC_*` and `GLIBC_TUNABLES`; the apps the panel starts get them back from the saved person environment.
 
 ## Agent spaces: readiness (#EXP-1514, #EXP-2011)
 

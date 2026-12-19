@@ -71,6 +71,7 @@ pub const HOST_FUNCTIONS: &[(&str, &[&str])] = &[
     ("ede_pin", &["app"]),
     ("ede_power", &["action"]),
     ("ede_rail", &[]),
+    ("ede_screen_permission", &["trusted"]),
     ("ede_select", &["window"]),
     ("ede_service", &["action", "args", "domain"]),
     ("ede_sessions", &["answer", "decision", "menu", "open", "stop", "text"]),

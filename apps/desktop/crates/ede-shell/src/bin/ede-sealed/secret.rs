@@ -184,7 +184,7 @@ pub fn armed() -> bool {
 }
 
 /// Whether a click now is the person's: armed, moved, clicked after it.
-fn clicked_by_person() -> bool {
+pub fn clicked_by_person() -> bool {
     let shown = SHOWN.with(Cell::get);
     let ready = armed();
     let moved = MOVED.with(Cell::get);
@@ -560,6 +560,15 @@ pub fn run() {
 /// Space and every other key reach nothing. A password prompt (`press` =
 /// false): Space is typed; Enter and Tab reach nothing.
 pub fn guard_keys(cx: &mut App, acts: mpsc::Sender<Act>, escape: fn() -> Act, press: bool) {
+    guard_keys_with(cx, acts, escape, escape, press);
+}
+
+/// [`guard_keys`] with Escape and the person's Enter on the declining
+/// button told apart (#EDE-327, piece B: the consent prompt, where Escape
+/// dismisses and only the gated Don't allow is an answer): `escape` for
+/// Escape, `decline` for that Enter. Every other prompt passes the same
+/// act for both ([`guard_keys`]).
+pub fn guard_keys_with(cx: &mut App, acts: mpsc::Sender<Act>, escape: fn() -> Act, decline: fn() -> Act, press: bool) {
     cx.intercept_keystrokes(move |event, window, cx| {
         let key = event.keystroke.key.as_str();
         if !press {
@@ -590,7 +599,7 @@ pub fn guard_keys(cx: &mut App, acts: mpsc::Sender<Act>, escape: fn() -> Act, pr
             keys::Verdict::Pass => {}
             keys::Verdict::Allow => KEYED.with(|k| k.set(Some(Instant::now()))),
             keys::Verdict::Decline => {
-                let _ = acts.send(escape());
+                let _ = acts.send(if key == "escape" { escape() } else { decline() });
                 cx.stop_propagation();
             }
             keys::Verdict::Stop => cx.stop_propagation(),

@@ -103,6 +103,10 @@ eengine-bundle = { path = "../eengine-bundle" }
 gif = "0.13"
 base64 = "0.22"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# #EDE-327 (review V8): the daemon states its data directory to eDE.
+ede-protocol = { path = "../ede-protocol" }
+
 [dev-dependencies]
 # The tray's screens install (commands/tray/ui.rs).
 eui-core = { path = "../eui-core" }

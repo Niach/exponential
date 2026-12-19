@@ -25,9 +25,9 @@
 //! #EDE-172: in a real Exponential Desktop session (the gate is on unless
 //! root's `/etc/exponential-desktop/control.toml` says `[control] consent =
 //! false`), the
-//! person is asked once per `exponential-ctl` process whether it may control
-//! the desktop: a script that runs many commands runs them through one
-//! `exponential-ctl session` and is asked once. A VM or a CI machine names
+//! person is never asked: `exponential-ctl` is refused there (#EDE-327: it is
+//! no app and holds no grant; agents drive a person's desktop through the
+//! daemon they allowed). A VM or a CI machine names
 //! `/usr/bin/exponential-ctl` in the root-owned policy file
 //! (`/etc/exponential-desktop/control.toml`, `principal = "root"`) and is
 //! never asked; `--bindings` needs that.

@@ -170,4 +170,14 @@ fn the_trays_tile_and_the_windows_tiles_show_one_state_at_a_time() {
         let shown = |id: &str| t.index_of(id).and_then(|i| t.layout_node(i)).is_some();
         assert!(shown("cu_empty") && !shown("spaces_scroll"), "{selected:?}: No agent spaces");
     }
+    // #EDE-340: a stopped chat: the Stop sentence heads the group, the
+    // row's button place is left empty for the compositor's Allow again
+    // (the shell sends where `stopped_allow.<root>` is drawn).
+    let mut t = document.surface(theme());
+    let root = "a7c3e9f1-5b2d-4e8a-9c6f-0d1e2f3a4b5c";
+    t.set_data("/cuTray/stopped", Some(serde_json::json!([{"session": root, "short": "a7c3e9f1", "title": "Your Assistant", "subtitle": "Stopped", "allow": {"sealed": true}}]))).unwrap();
+    t.set_data("/cuTray/scope", Some(serde_json::json!("Stop takes the screen back from this chat."))).unwrap();
+    t.layout(&mut m);
+    let shown = |id: &str| t.index_of(id).and_then(|i| t.layout_node(i)).is_some();
+    assert!(shown("scope_line") && shown(&format!("stopped_allow.{root}")) && !shown("cu_empty"), "the sentence and the stopped row's empty place");
 }

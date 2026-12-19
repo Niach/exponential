@@ -196,10 +196,11 @@ pub(crate) fn own_group_dying_with_us(cmd: &mut Command) {
     }
 }
 
-/// `name` on the compositor's `PATH`.
+/// `name` on the compositor's `PATH` (root's directories,
+/// [`crate::own_env::ROOT_PATH`]), and a root file there
+/// ([`crate::own_env::root_tool`]).
 pub(crate) fn on_path(name: &str) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    std::env::split_paths(&std::env::var_os("PATH")?).map(|dir| dir.join(name)).find(|path| path.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
+    std::env::split_paths(&std::env::var_os("PATH")?).map(|dir| dir.join(name)).find(|path| crate::own_env::root_tool(path))
 }
 
 /// #EDE-27: `busctl`'s arguments that switch accessibility on at the bus
@@ -229,7 +230,7 @@ fn found(program: &str) -> bool {
     if program.contains('/') {
         return runs(Path::new(program));
     }
-    std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| runs(&dir.join(program))))
+    crate::person_env::path().is_some_and(|path| std::env::split_paths(&path).any(|dir| runs(&dir.join(program))))
 }
 
 impl Spaces {
@@ -288,7 +289,7 @@ impl Ede {
         // in their home any same-user process writes to), and no cursor
         // path; the cursor theme and size stay what the compositor sets.
         let service = space.service.is_some();
-        let mut env: Vec<(std::ffi::OsString, std::ffi::OsString)> = std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(kept) && !(service && SERVICE_DROPPED.iter().any(|d| name.as_os_str() == std::ffi::OsStr::new(d)))).collect();
+        let mut env: Vec<(std::ffi::OsString, std::ffi::OsString)> = crate::person_env::base().into_iter().filter(|(name, _)| name.to_str().is_some_and(kept) && !(service && SERVICE_DROPPED.iter().any(|d| name.as_os_str() == std::ffi::OsStr::new(d)))).collect();
         let mut set = |name: &str, value: &dyn AsRef<std::ffi::OsStr>| env.push((name.into(), value.as_ref().to_os_string()));
         let screens = space.dir.join("screen");
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&screens).map_err(|e| fail(ErrorCode::Unavailable, &format!("the space's directory: {e}")))?;
@@ -448,6 +449,7 @@ impl Ede {
             None => cmd.envs(env).stdin(Stdio::null()),
         };
         cmd.current_dir(cwd);
+        crate::own_env::person_umask_on(&mut cmd);
         own_group_dying_with_us(&mut cmd);
         Ok(cmd)
     }

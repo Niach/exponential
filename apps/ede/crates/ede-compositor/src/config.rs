@@ -150,6 +150,11 @@ pub enum Helpers {
 #[serde(default, deny_unknown_fields)]
 pub struct Control {
     pub consent: Option<bool>,
+    /// #EDE-327 (design v4, M7): programs not signed by Exponential may ask
+    /// for the screen at all (a developer's machine). Read from root's
+    /// policy file only ([`crate::consent::Policy`]); the person's own
+    /// file cannot turn it on.
+    pub developer_builds: bool,
 }
 
 impl Control {

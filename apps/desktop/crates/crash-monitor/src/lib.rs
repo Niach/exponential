@@ -22,6 +22,9 @@
 pub mod report;
 pub mod wire;
 
+#[cfg(target_os = "linux")]
+pub mod inside;
+
 mod monitor;
 
 use std::ffi::OsString;
@@ -64,12 +67,41 @@ pub struct Setup {
 
 static INSTALLED: OnceLock<()> = OnceLock::new();
 
+/// #EDE-327: the in-process report ([`inside`]) whatever the process was
+/// started with: for one that keeps itself non-dumpable on purpose (eDE's
+/// session), which [`install`]'s monitor would make dumpable at a crash.
+/// Elsewhere than Linux: nothing.
+pub fn install_inside(setup: Setup) {
+    if INSTALLED.set(()).is_err() {
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    if let Err(error) = inside::install(&setup) {
+        log::warn!(target: "observability", "native crash reports off: {error}");
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = setup;
+}
+
 /// Spawn the monitor and attach the handler, on a background thread (the
 /// monitor's socket takes a few ms to come up; startup does not wait). Once
 /// per process; a failure logs and leaves the process without native crash
 /// reports.
 pub fn install(setup: Setup) {
     if INSTALLED.set(()).is_err() {
+        return;
+    }
+    // #EDE-327: an AT_SECURE process (eDE's real compositor) never becomes
+    // dumpable, not even at a crash, so no monitor and no minidump: its
+    // own handler writes a thinner report from inside ([`inside`]).
+    #[cfg(target_os = "linux")]
+    if at_secure() {
+        // No EXP_FORCE_CRASH here: a login file must not crash it at will
+        // (into safe mode); the proof is a signal from outside.
+        match inside::install(&setup) {
+            Ok(()) => {}
+            Err(error) => log::warn!(target: "observability", "native crash reports off: {error}"),
+        }
         return;
     }
     let spawned = std::thread::Builder::new().name("exp-crash-monitor".into()).spawn(move || {
@@ -124,6 +156,14 @@ fn monitor_program() -> std::io::Result<PathBuf> {
     std::env::current_exe()
 }
 
+/// Whether this process was started with AT_SECURE (set-id or file
+/// capabilities).
+#[cfg(target_os = "linux")]
+pub fn at_secure() -> bool {
+    // Safety: a plain read of the auxiliary vector.
+    unsafe { libc::getauxval(libc::AT_SECURE) != 0 }
+}
+
 fn attach(setup: &Setup) -> Result<std::process::Child, String> {
     std::fs::create_dir_all(&setup.dir).map_err(|e| format!("{}: {e}", setup.dir.display()))?;
     let name = socket_path(&socket_name());
@@ -171,7 +211,8 @@ fn attach(setup: &Setup) -> Result<std::process::Child, String> {
             // which the monitor's ptrace and /proc/<pid>/mem need whatever
             // PR_SET_PTRACER says. The process is ending: let it in (one
             // async-signal-safe prctl; crash-handler 0.8 does it too, this
-            // does not rest on that).
+            // does not rest on that). Never an AT_SECURE process (#EDE-327):
+            // `install` gives it [`inside`] instead.
             #[cfg(any(target_os = "linux", target_os = "android"))]
             libc::prctl(libc::PR_SET_DUMPABLE, 1, 0, 0, 0);
             crash_handler::CrashEventResult::Handled(client.request_dump(context).is_ok())

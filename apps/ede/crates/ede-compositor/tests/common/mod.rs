@@ -4,9 +4,12 @@
 #![allow(dead_code)]
 
 pub mod a11y;
+pub mod ops;
 pub mod exec;
 pub mod prompt;
+pub mod real_seat;
 pub mod space;
+pub mod user_manager;
 
 use std::{io::Write, os::fd::AsFd, os::unix::net::UnixStream};
 

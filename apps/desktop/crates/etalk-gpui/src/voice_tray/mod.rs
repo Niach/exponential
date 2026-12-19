@@ -769,6 +769,11 @@ impl VoiceTray {
             screen_memory: self.screen.available.then_some(ScreenMemoryState {
                 on: self.screen.on,
                 paused: self.screen.status == epilot_screen::Status::Paused,
+                // #EXP-2818: on, and nothing new is kept: the line says why.
+                held: match self.screen.status {
+                    epilot_screen::Status::Held(hold) => Some(hold.key()),
+                    _ => None,
+                },
             }),
             meeting: Some(MeetingTrayState { on: meeting_on, who: &who }),
             pause: pausable.then_some(meeting_state.paused),

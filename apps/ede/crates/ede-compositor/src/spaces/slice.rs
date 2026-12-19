@@ -655,8 +655,7 @@ pub(crate) fn kill_cgroup(dir: &Path) -> bool {
 
 /// `name` on `PATH`.
 fn on_path(name: &str) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    std::env::split_paths(&std::env::var_os("PATH")?).map(|dir| dir.join(name)).find(|path| path.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
+    super::launch::on_path(name)
 }
 
 /// Runs `cmd` for at most `limit` and returns what it wrote to its

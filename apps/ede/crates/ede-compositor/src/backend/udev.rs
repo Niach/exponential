@@ -152,7 +152,9 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
     let open_seat = || LibSeatSession::new().map_err(|e| format!("no seat session (run it from a TTY or a login manager): {e}"));
     let (session, notifier) = open_seat()?;
     let seat_name = session.seat();
-    let ours = std::env::var("XDG_SESSION_ID").ok().filter(|id| !id.is_empty()).unwrap_or_else(|| "auto".into());
+    // The reader on #468: the login this process runs in, from its cgroup
+    // (as `own_env::confine`), never a variable it was given.
+    let ours = std::fs::read_to_string("/proc/self/cgroup").ok().as_deref().and_then(crate::own_env::session_id).unwrap_or_else(|| "auto".into());
     // #EDE-370: a start that could not drive a display while logind does not
     // call this login active (a text console switched in front during the
     // start) is not a fault: exponential-session starts it again, and the
@@ -310,6 +312,7 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
     event_loop.handle().insert_source(notifier, move |event, _, state| match event {
         SessionEvent::PauseSession => {
             tracing::info!("session paused");
+            state.allow_again_unseen();
             libinput.suspend();
             for device in u.borrow_mut().devices.values_mut() {
                 device.manager.pause();
@@ -317,6 +320,7 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
         }
         SessionEvent::ActivateSession => {
             tracing::info!("session resumed");
+            state.allow_again_unseen();
             if let Err(e) = libinput.resume() {
                 tracing::error!("libinput resume failed: {e:?}");
             }
@@ -343,6 +347,7 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
                 }
                 nodes
             };
+            let activated_any = nodes.iter().any(|(_, activated)| *activated);
             for (node, activated) in nodes {
                 for step in super::on_resume(activated) {
                     match step {
@@ -353,6 +358,9 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
                     }
                 }
             }
+            // #EDE-327 (piece B): the eager entries call, until one answer came.
+            let master = u.borrow().devices.len() > 0 && activated_any;
+            state.grants_activated(master, u.borrow().session.is_active());
         }
     })?;
 
@@ -387,6 +395,14 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
     if let Some(reason) = super::all_dark_message(state.desk.space.outputs().count(), &dark).filter(|_| active) {
         return Err(failed(reason));
     }
+    // #EDE-327 (piece B): a real seat's compositor keeps the person's
+    // answers with the grants service; the first call waits for DRM master
+    // and an active login, off the loop. Always: a socket that is missing
+    // (disabled, masked, failed) leaves nothing read, and nothing read
+    // refuses (the reader's 1); only a nested or headless compositor
+    // decides by examination alone.
+    state.ipc.consent.grants.service = true;
+    state.grants_activated(!udev.borrow().devices.is_empty(), active);
     {
         let mut u = udev.borrow_mut();
         // The primary GPU must be a node a renderer was registered under

@@ -52,8 +52,10 @@ pub(crate) fn start_timer(loop_handle: &LoopHandle<'static, Ede>) {
             state.helpers_tick();
             state.secret_prompt_tick();
             state.sealed_prompts_tick();
+            // #407: a config reload refused under a press prompt runs once
+            // none is open (the consent prompt stays up until the person
+            // acts, #EDE-327).
             state.reload_when_answered();
-            state.screen_run_tick();
             state.spaces_tick();
             #[cfg(feature = "xwayland")]
             state.person_x11_tick();
