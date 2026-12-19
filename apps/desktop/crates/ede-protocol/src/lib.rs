@@ -866,7 +866,10 @@ pub struct ScreenPermission {
 pub enum GrantsRead {
     /// Not read yet: asked and not answered for less than 5 s, or not
     /// asked yet (the compositor asks once it holds the seat in an active
-    /// login). Settings draws its skeleton.
+    /// login). Settings draws its skeleton. Also any value this version
+    /// does not know (the reader: a later one degrades, never fails the
+    /// whole reply).
+    #[serde(other)]
     Loading,
     /// The grants service refused this desktop, cannot be reached, or has
     /// not answered the first read within 5 s: `settings.unavailable`.
@@ -2672,6 +2675,18 @@ impl Read for Receiving<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EDE-327 (the reader on 455e36d801): a `grants_read` this version
+    /// does not know degrades to loading; none = read (an older compositor).
+    #[test]
+    fn an_unknown_grants_read_is_loading() {
+        let p: ScreenPermission = serde_json::from_str(r#"{"trusted":false,"grants_read":"something_new"}"#).unwrap();
+        assert_eq!(p.grants_read, GrantsRead::Loading);
+        let p: ScreenPermission = serde_json::from_str(r#"{"trusted":false}"#).unwrap();
+        assert_eq!(p.grants_read, GrantsRead::Read);
+        let p: ScreenPermission = serde_json::from_str(r#"{"trusted":false,"grants_read":"unavailable"}"#).unwrap();
+        assert_eq!(p.grants_read, GrantsRead::Unavailable);
+    }
 
     #[test]
     fn calls_are_flat_json_with_an_op() {
