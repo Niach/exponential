@@ -39,7 +39,71 @@ pub(crate) const ENDED: &str = "Computer use ended for this session (the session
 /// #EDE-69: what a call answers when the person stopped its turn.
 pub(crate) const CANCELLED: &str = "The person stopped this turn: the call was stopped and nothing more was done.";
 
-pub(crate) type Presence = Arc<dyn Fn(Option<String>) + Send + Sync>;
+pub(crate) type Presence = Arc<dyn Fn(Option<Banner>) + Send + Sync>;
+
+/// #EXP-2842: how long a screen call waits for the banner to be on screen
+/// before it is refused (the IDE reads its window every 400 ms).
+pub(crate) const BANNER_WAIT: Duration = if cfg!(test) { Duration::from_millis(300) } else { Duration::from_secs(5) };
+
+/// #EXP-2842: what the banner shows (`computer-use-banner.json`), and the
+/// way its observer says whether it is on the person's screen. A screen call
+/// waits for that word ([`Host::present`]); a banner never confirmed means
+/// no call reaches the screen.
+#[derive(Clone)]
+pub struct Banner {
+    /// The session's label (may be empty: the title stands alone).
+    pub label: String,
+    /// The person's keyboard and pointer are held: Esc aborts. Without the
+    /// hold the run only looks, and the bar shows no Esc.
+    pub holds: bool,
+    host: Weak<Host>,
+    shown: u64,
+}
+
+impl Banner {
+    /// The observer's word: this banner is (`true`) or is not on the
+    /// person's screen now. Say it again whenever it changes; a word for a
+    /// banner that was taken down since is dropped.
+    pub fn visible(&self, on_screen: bool) {
+        if let Some(host) = self.host.upgrade() {
+            host.banner_visible(self.shown, on_screen);
+        }
+    }
+}
+
+impl std::fmt::Debug for Banner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Banner").field("label", &self.label).field("holds", &self.holds).field("shown", &self.shown).finish()
+    }
+}
+
+/// #EXP-2842: the banner, apart from the hold: every screen call raises it,
+/// looking included; it goes [`IDLE`] after the last one (or with the
+/// hold, the runs' end, Esc, the switch).
+#[derive(Default)]
+struct BannerState {
+    /// A screen call raised it.
+    up: bool,
+    /// The label of the run that raised it.
+    label: String,
+    /// Screen calls inside [`Host::present`] or after it, not returned yet.
+    calls: usize,
+    last_call: Option<Instant>,
+    /// Runs that called while it was up.
+    users: HashSet<String>,
+    /// The number of the banner told now (`None` = none is shown).
+    shown: Option<u64>,
+    /// The number the observer confirmed on screen.
+    visible: Option<u64>,
+}
+
+/// What [`Host::tell`] told last.
+#[derive(Default)]
+struct Told {
+    shown: bool,
+    /// Counts each banner (each time one goes up after none).
+    number: u64,
+}
 pub(crate) type AbortHook = Arc<dyn Fn() + Send + Sync>;
 
 #[derive(Default)]
@@ -53,8 +117,8 @@ struct LockState {
     in_call: bool,
     /// Runs that called while this lock was held (all aborted by one Esc).
     users: HashSet<String>,
-    /// Counts every engage and release: the banner hears them in this
-    /// order ([`Host::announce`]).
+    /// Counts every engage and release (#EXP-1920: a copy mark is good
+    /// only under the hold it was armed under).
     seq: u64,
 }
 
@@ -62,7 +126,6 @@ struct LockState {
 struct Taken {
     guard: Box<dyn LockGuard>,
     users: HashSet<String>,
-    seq: u64,
 }
 
 /// What stops a run's calls in flight.
@@ -108,6 +171,21 @@ impl Drop for Arrived<'_> {
         }
     }
 }
+
+/// #EXP-2842: a screen call under the banner, until it returns.
+struct Presented<'a>(&'a Host);
+
+impl Drop for Presented<'_> {
+    fn drop(&mut self) {
+        let mut banner = self.0.banner.lock().unwrap();
+        banner.calls -= 1;
+        banner.last_call = Some(Instant::now());
+    }
+}
+
+/// #EXP-2842: the refusal kind of a screen call whose banner never showed
+/// (`computer-use-banner.json` `refusal`).
+pub(crate) const BANNER_NOT_SHOWN: &str = "bannerNotShown";
 
 /// The call that drives, until it returns.
 struct Running<'a>(&'a Host);
@@ -158,8 +236,12 @@ pub(crate) struct Host {
     lock: Mutex<LockState>,
     runs: Mutex<HashMap<String, Run>>,
     presence: Mutex<Option<Presence>>,
-    /// The [`LockState::seq`] the banner heard last; held while it hears.
-    announced: Mutex<u64>,
+    /// What the banner heard last; held while it hears.
+    announced: Mutex<Told>,
+    /// #EXP-2842: the banner, apart from the hold.
+    banner: Mutex<BannerState>,
+    /// The observer confirmed (or withdrew) a banner on screen.
+    banner_seen: Condvar,
     in_flight: Mutex<Calls>,
     /// The running call returned.
     returned: Condvar,
@@ -185,36 +267,149 @@ impl Host {
     pub(crate) fn on(target: Target) -> Arc<Host> {
         let host = Arc::new(Host { target, ..Host::default() });
         *host.weak.lock().unwrap() = Arc::downgrade(&host);
+        // A test's banner is on screen the moment it is told (the tests of
+        // #EXP-2842 set one that is not).
+        #[cfg(test)]
+        host.set_presence(Arc::new(|banner: Option<Banner>| {
+            if let Some(banner) = banner {
+                banner.visible(true);
+            }
+        }));
         host
     }
 
     pub(crate) fn set_presence(&self, presence: Presence) {
-        let _order = self.announced.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let engaged = {
+        *self.presence.lock().unwrap() = Some(presence);
+        self.tell();
+    }
+
+    /// Tell the banner what it is now: shown while a screen call raised it
+    /// or the hold lasts (with the hold's label), else gone. The changes
+    /// happen under their own mutexes and are told outside them, so this
+    /// reads the state afresh under [`Host::announced`]: whoever tells last
+    /// tells what is, never an older change (#EXP-1894).
+    fn tell(&self) {
+        let mut told = self.announced.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let held = {
             let lock = self.lock.lock().unwrap();
             lock.held.as_ref().map(|_| lock.label.clone())
         };
-        *self.presence.lock().unwrap() = Some(presence.clone());
-        presence(engaged);
-    }
-
-    /// Tell the banner of the engage (`Some`) or release that was the
-    /// hold's change number `seq`. The changes happen under the lock's
-    /// mutex and are told outside it, so a release can get here after the
-    /// engage that followed it: an older change than the last one told is
-    /// dropped, and the banner ends on what the hold is (#EXP-1894).
-    fn announce(&self, seq: u64, label: Option<String>) {
-        let mut announced = self.announced.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if seq <= *announced {
-            return;
-        }
-        *announced = seq;
-        if label.is_none() {
+        let banner = {
+            let mut banner = self.banner.lock().unwrap();
+            let label = held.clone().or_else(|| banner.up.then(|| banner.label.clone()));
+            match label {
+                Some(label) => {
+                    if !told.shown {
+                        told.shown = true;
+                        told.number += 1;
+                    }
+                    banner.shown = Some(told.number);
+                    Some(Banner { label, holds: held.is_some(), host: self.weak.lock().unwrap().clone(), shown: told.number })
+                }
+                None => {
+                    told.shown = false;
+                    banner.shown = None;
+                    banner.visible = None;
+                    None
+                }
+            }
+        };
+        self.banner_seen.notify_all();
+        if banner.is_none() {
             crate::work_screen::set_banner(self.target, None);
         }
         let presence = self.presence.lock().unwrap().clone();
         if let Some(presence) = presence {
-            presence(label);
+            presence(banner);
+        }
+    }
+
+    /// #EXP-2842: the observer's word on banner number `shown`.
+    fn banner_visible(&self, shown: u64, on_screen: bool) {
+        let mut banner = self.banner.lock().unwrap();
+        if banner.shown != Some(shown) {
+            return;
+        }
+        let now = on_screen.then_some(shown);
+        if banner.visible != now {
+            log::info!("[computer] the banner is {}", if on_screen { "on screen" } else { "not on screen" });
+        }
+        banner.visible = now;
+        drop(banner);
+        self.banner_seen.notify_all();
+    }
+
+    /// #EXP-2842: whether the banner is on the person's screen now.
+    pub(crate) fn banner_on_screen(&self) -> bool {
+        let banner = self.banner.lock().unwrap();
+        banner.shown.is_some() && banner.visible == banner.shown
+    }
+
+    /// #EXP-2842: raise the banner for `session_id`'s screen call and wait
+    /// until it is on the person's screen ([`BANNER_WAIT`] at most): the
+    /// call reaches the screen only then. The returned guard counts the
+    /// call until it returns (the banner's idle clock starts there).
+    fn present(&self, session_id: &str, label: &str) -> Result<Presented<'_>, Value> {
+        let raised = {
+            let mut banner = self.banner.lock().unwrap();
+            banner.calls += 1;
+            banner.last_call = Some(Instant::now());
+            banner.users.insert(session_id.to_string());
+            let raised = !banner.up;
+            if raised {
+                banner.up = true;
+                banner.label = label.to_string();
+            }
+            raised
+        };
+        let presented = Presented(self);
+        if raised {
+            self.tell();
+            self.start_janitor();
+        }
+        let deadline = Instant::now() + BANNER_WAIT;
+        let mut banner = self.banner.lock().unwrap();
+        loop {
+            if banner.shown.is_some() && banner.visible == banner.shown {
+                return Ok(presented);
+            }
+            if let Some(stop) = self.stop(session_id) {
+                return Err(tools::error(stop.text()));
+            }
+            if self.aborted(session_id) {
+                return Err(tools::error(tools::ABORTED));
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            banner = self.banner_seen.wait_timeout(banner, left.min(Duration::from_millis(100))).unwrap().0;
+        }
+        drop(banner);
+        log::warn!("[computer] the banner is not on screen: a screen call of session {session_id} was refused");
+        let mut answer = tools::error(crate::notice::refusal());
+        answer["structuredContent"] = json!({ "refusal": "banner", "kind": BANNER_NOT_SHOWN });
+        Err(answer)
+    }
+
+    /// #EXP-2842: the banner goes (the hold, if any, decides on its own).
+    fn take_banner(&self, only_idle_at: Option<Instant>) {
+        let gone = {
+            let mut banner = self.banner.lock().unwrap();
+            let idle = match only_idle_at {
+                None => true,
+                Some(now) => banner.calls == 0 && banner.last_call.is_none_or(|at| now.saturating_duration_since(at) > IDLE),
+            };
+            if banner.up && idle {
+                banner.up = false;
+                banner.users.clear();
+                true
+            } else {
+                false
+            }
+        };
+        if gone {
+            self.tell();
         }
     }
 
@@ -286,13 +481,13 @@ impl Host {
         lock.last_used = Some(Instant::now());
         lock.in_call = true;
         lock.users.insert(session_id.to_string());
-        let (label, seq) = (lock.label.clone(), lock.seq);
+        let seq = lock.seq;
         drop(lock);
         if engaged {
             // #ERR-33: the session's id, never its label (a title: the
             // breadcrumbs of a report carry this line).
             log::info!("[computer] input locked for session {session_id}");
-            self.announce(seq, Some(label));
+            self.tell();
             self.start_janitor();
         }
         Ok(seq)
@@ -307,13 +502,13 @@ impl Host {
         lock.last_used = None;
         lock.in_call = false;
         lock.seq += 1;
-        Some(Taken { guard, users, seq: lock.seq })
+        Some(Taken { guard, users })
     }
 
     /// The lock went ([`Host::take`]): say so.
-    fn released(&self, taken: &Taken) {
+    fn released(&self, _taken: &Taken) {
         log::info!("[computer] input unlocked");
-        self.announce(taken.seq, None);
+        self.tell();
     }
 
     /// Whether `session_id`'s end told its calls to stop.
@@ -379,6 +574,8 @@ impl Host {
             (taken, hooks)
         };
         self.released(&taken);
+        // #EXP-2842: Esc stops what looks too: the banner goes with the hold.
+        self.take_banner(None);
         let Taken { guard, users, .. } = taken;
         // Releasing on the lock's own thread: the guard must not join it.
         drop(guard);
@@ -414,6 +611,15 @@ impl Host {
         if let Some(taken) = taken {
             self.released(&taken);
         }
+        // #EXP-2842: the banner goes with its last run.
+        let last = {
+            let mut banner = self.banner.lock().unwrap();
+            banner.users.remove(session_id);
+            banner.users.is_empty()
+        };
+        if last && !self.engaged() {
+            self.take_banner(None);
+        }
     }
 
     /// #EXP-1514 (row 11): the Work screen became Agent space only: the
@@ -427,6 +633,7 @@ impl Host {
         if let Some(taken) = taken {
             self.released(&taken);
         }
+        self.take_banner(None);
     }
 
     /// The switch turned off: every call stops, then everything goes.
@@ -437,6 +644,7 @@ impl Host {
         if let Some(taken) = taken {
             self.released(&taken);
         }
+        self.take_banner(None);
     }
 
     /// One thread for the host's lifetime: releases a lock idle past [`IDLE`].
@@ -466,6 +674,10 @@ impl Host {
         };
         if let Some(taken) = taken {
             self.released(&taken);
+        }
+        // #EXP-2842: the banner, after the hold: never while a call runs.
+        if !self.engaged() {
+            self.take_banner(Some(now));
         }
     }
 
@@ -537,6 +749,16 @@ impl Host {
             }
             Ok(())
         };
+        // #EXP-2842: the banner on the person's screen before the call
+        // reaches it; it counts the call until the call returns.
+        let presented = std::cell::RefCell::new(Vec::new());
+        let present = || {
+            if self.target != Target::Person {
+                return Ok(());
+            }
+            presented.borrow_mut().push(self.present(session_id, label)?);
+            Ok(())
+        };
         // The person's Esc, or the run's end (#EXP-1894).
         let interrupted = || self.aborted(session_id) || self.stop(session_id).is_some();
         let mut ctx = tools::CallContext {
@@ -546,6 +768,7 @@ impl Host {
             copy_mark: &mut copy_mark,
             picked: crate::work_screen::picked(self.target),
             engage: &engage,
+            present: &present,
         };
         let result = tools::call(backend, name, &arguments, &mut ctx);
         // An ended run keeps no state.
@@ -639,6 +862,14 @@ pub(crate) struct Hosts {
     spaces: std::sync::atomic::AtomicU32,
     /// #EXP-2804: each run's yes (or no) for the person's screen.
     screens: Mutex<HashMap<String, ScreenRun>>,
+    /// #EXP-2818: the sessions that hold the app's screen memory (the
+    /// screen's last ten minutes): their question for the person's screen
+    /// says so, and only their yes ever covers it.
+    remembers: Mutex<HashSet<String>>,
+    /// #EXP-2818: those of them that are a CALL's own session: they read
+    /// only while this desk's own microphone holds their call
+    /// ([`screen_run::call_is_here`]).
+    call_readers: Mutex<HashSet<String>>,
     /// #EXP-2804: the runs the person's Esc aborted on their screen, as
     /// the person's host tells them (on its lock thread); their yes is
     /// dropped at the next call ([`Hosts::settle_escapes`]).
@@ -662,6 +893,11 @@ pub(crate) struct Hosts {
     /// (the one furthest from the person's own, [`screen_run::Opener::and`]);
     /// gone at the turn's end, so a turn nobody told of is nobody's.
     openers: Mutex<HashMap<String, screen_run::Opener>>,
+    /// #EXP-2818: per session, the `messages` row the person's own prompt
+    /// of its running turn is ([`Hosts::turn_prompt_of`]); gone at the
+    /// turn's end. The turn is a spoken one when that row is an utterance
+    /// of the session's voice conversation ([`screen_run::voice_spoke`]).
+    rows: Mutex<HashMap<String, String>>,
     /// A test's Work screen pick (`Some(None)` = Auto), instead of the
     /// process's.
     #[cfg(test)]
@@ -727,6 +963,13 @@ impl Hosts {
     #[cfg(test)]
     pub(crate) fn parked_of(&self, session_id: &str) -> Option<String> {
         self.parked.lock().unwrap().get(session_id).cloned()
+    }
+
+    /// #EXP-2818: the VM check's view of the turn id the session's live yes
+    /// was given for ([`crate::vm_run`]).
+    #[cfg(test)]
+    pub(crate) fn turn_of(&self, session_id: &str) -> Option<String> {
+        self.screens.lock().unwrap().get(session_id).filter(|run| run.allowed).and_then(|run| run.run.clone())
     }
 
     fn home(&self, session_id: &str) -> Option<Target> {
@@ -833,10 +1076,25 @@ impl Hosts {
     pub(crate) fn turn_ended(&self, session_id: &str) {
         self.end_turn(session_id);
         self.openers.lock().unwrap().remove(session_id);
+        self.rows.lock().unwrap().remove(session_id);
     }
 
     /// #EXP-2804: a prompt went into the session's turn, written by `opener`.
     pub(crate) fn turn_prompt(&self, session_id: &str, opener: screen_run::Opener) {
+        self.turn_prompt_of(session_id, opener, None);
+    }
+
+    /// #EXP-2818: [`Hosts::turn_prompt`]; `message_id` = the `messages` row
+    /// the prompt is. The person's own prompt names the turn's row (one
+    /// without a row, a steer or a run's seed, names none).
+    pub(crate) fn turn_prompt_of(&self, session_id: &str, opener: screen_run::Opener, message_id: Option<&str>) {
+        if opener == screen_run::Opener::Own {
+            let mut rows = self.rows.lock().unwrap();
+            match message_id {
+                Some(id) => rows.insert(session_id.to_string(), id.to_string()),
+                None => rows.remove(session_id),
+            };
+        }
         let mut openers = self.openers.lock().unwrap();
         let now = openers.get(session_id).map_or(opener, |was| was.and(opener));
         openers.insert(session_id.to_string(), now);
@@ -852,7 +1110,10 @@ impl Hosts {
             asking.store(true, std::sync::atomic::Ordering::Release);
         }
         let (true, Some(id)) = (run.allowed, run.run) else { return };
-        let keep = screen_run::carries_over(session_id);
+        // #EXP-2818: a spoken turn's yes is parked for its voice
+        // conversation whoever started the run (the reader is an agent's
+        // conversation: its run is never "the person's own account's").
+        let keep = screen_run::carries_over(session_id) || self.talks(session_id).is_some();
         self.confirm().end(session_id, &id, keep);
         if keep {
             self.parked.lock().unwrap().insert(session_id.to_string(), id);
@@ -896,6 +1157,13 @@ impl Hosts {
             self.end_parked(&session_id);
         }
         self.openers.lock().unwrap().clear();
+        self.rows.lock().unwrap().clear();
+        // The readers' voice conversations end with the switch (their yes
+        // ended above); nobody else's conversation ever asks for one.
+        let readers: Vec<String> = self.remembers.lock().unwrap().iter().cloned().collect();
+        for session_id in readers {
+            screen_run::voice_ended(Some(&session_id));
+        }
         self.escaped.lock().unwrap().clear();
         let hosts: Vec<Arc<Host>> = self.hosts.lock().unwrap().values().cloned().collect();
         for host in hosts {
@@ -932,15 +1200,18 @@ impl Hosts {
     /// #EXP-2804: the desktop ended the run's yes on its own (the screen
     /// locked, it sat idle, a question for another run of the session):
     /// an ended run, not an error to retry. Nothing is asked again in this
-    /// turn; it was no no of the person's, so no wait is added.
-    fn withdraw_screen(&self, session_id: &str) {
+    /// turn; it was no no of the person's, so no wait is added. `back`
+    /// (#EDE-340) = the person took it back: the run is told so; no wait
+    /// is added here either (the desktop itself refuses the session's next
+    /// questions for a while).
+    fn withdraw_screen(&self, session_id: &str, back: bool) {
         let ended = {
             let mut screens = self.screens.lock().unwrap();
             let run = screens.entry(session_id.to_string()).or_default();
             let ended = run.allowed.then(|| run.run.take()).flatten();
             run.allowed = false;
             run.on_person = false;
-            run.closed.get_or_insert(Answer::Withdrawn);
+            run.closed.get_or_insert(if back { Answer::Closed } else { Answer::Withdrawn });
             ended
         };
         self.end_parked(session_id);
@@ -990,7 +1261,12 @@ impl Hosts {
         // continues a parked yes; any other ends it, and asks.
         let opener = self.openers.lock().unwrap().get(session_id).copied();
         let own_turn = opener == Some(screen_run::Opener::Own);
-        if !own_turn {
+        // #EXP-2818: only the screen-memory reader's spoken turn, opened by
+        // the person's own message, names its voice conversation: every
+        // other turn is asked as one turn.
+        let voice = self.talks(session_id).filter(|_| own_turn);
+        // A turn that continues nothing ends what is parked.
+        if !own_turn || !(screen_run::carries_over(session_id) || voice.is_some()) {
             self.end_parked(session_id);
         }
         let (asking, id, continues) = {
@@ -1008,7 +1284,7 @@ impl Hosts {
             // Asking is never free: a session that got a no waits, and
             // nothing on this host asks twice within [`ASK_GAP`] (a turn
             // continuing a parked yes is not a new question).
-            let continues = if own_turn && screen_run::carries_over(session_id) { self.parked.lock().unwrap().remove(session_id) } else { None };
+            let continues = if own_turn && (screen_run::carries_over(session_id) || voice.is_some()) { self.parked.lock().unwrap().remove(session_id) } else { None };
             let now = Instant::now();
             if let Some((until, _)) = self.backoff.lock().unwrap().get(session_id).filter(|(until, _)| *until > now) {
                 return Answer::Later(until.saturating_duration_since(now).as_secs().max(1));
@@ -1026,8 +1302,20 @@ impl Hosts {
         let confirm = self.confirm();
         let stopped = || asking.load(std::sync::atomic::Ordering::Acquire);
         log::info!("[computer] asking the person for their screen for session {session_id}");
-        let answer = confirm.ask(session_id, &id, &screen_run::summary(session_id, label, opener), continues.as_deref(), &stopped);
-        *self.last_ask.lock().unwrap() = Some(Instant::now());
+        // #EXP-2818: a session that holds screen memory is asked in the
+        // words that include it, every time: one yes covers both.
+        let memory = self.remembers.lock().unwrap().contains(session_id);
+        let answer = confirm.ask(session_id, &id, &screen_run::summary(session_id, label, opener), continues.as_deref(), memory, voice.as_deref(), &stopped);
+        // The gap is against question after question: a turn that
+        // continued a yes asked nothing new, so it starts no gap (a new
+        // voice conversation right after it is asked, not put off). The
+        // desktop may have shown a prompt for the continuation (the person
+        // was not there) and they allowed it: no gap then either; its own
+        // back-off per asker still holds. A refused continuation, a fresh
+        // yes or no and a timeout all start it.
+        if !(continues.is_some() && answer == Answer::Allowed) {
+            *self.last_ask.lock().unwrap() = Some(Instant::now());
+        }
         // A display change ends a question unanswered: ask again once; a
         // second in a row is a prompt nobody answered (its wait, closed
         // for the turn), never a loop.
@@ -1109,6 +1397,116 @@ impl Hosts {
         }
     }
 
+    /// #EXP-2818: `session_id` holds (or no longer holds) the app's screen
+    /// memory. One that never had a computer grant has no run's end here:
+    /// its yes goes with its screen memory.
+    pub(crate) fn set_remembers(&self, session_id: &str, on: bool) {
+        if on {
+            self.remembers.lock().unwrap().insert(session_id.to_string());
+            return;
+        }
+        self.remembers.lock().unwrap().remove(session_id);
+        self.call_readers.lock().unwrap().remove(session_id);
+        // The run ended: so did its voice conversation.
+        self.voice_over(Some(session_id));
+        if self.home(session_id).is_none() {
+            self.forget_screen(session_id);
+            self.openers.lock().unwrap().remove(session_id);
+        }
+    }
+
+    /// #EXP-2818: `session_id`, a CALL's own session, holds screen memory
+    /// ([`Hosts::set_remembers`] too).
+    pub(crate) fn set_call_reader(&self, session_id: &str) {
+        self.call_readers.lock().unwrap().insert(session_id.to_string());
+    }
+
+    /// A call's session whose call this desk's microphone does not hold.
+    fn call_elsewhere(&self, session_id: &str) -> bool {
+        self.call_readers.lock().unwrap().contains(session_id) && !screen_run::call_is_here(session_id)
+    }
+
+    /// #EXP-2818: the voice conversation of `session_id`'s running turn:
+    /// the screen-memory reader's, and the turn began with an utterance.
+    fn talks(&self, session_id: &str) -> Option<String> {
+        let reader = self.remembers.lock().unwrap().contains(session_id);
+        let spoken = self.rows.lock().unwrap().get(session_id).is_some_and(|row| screen_run::voice_spoke(session_id, row));
+        if reader && spoken && !self.call_elsewhere(session_id) { screen_run::voice_of(session_id) } else { None }
+    }
+
+    /// #EXP-2818: `session_id`'s voice conversation ended (`None` = every
+    /// session's, [`screen_run::VOICES`]): its yes ends at the desktop at
+    /// once, the parked one between two turns and a spoken turn's own; the
+    /// next turn is asked.
+    pub(crate) fn voice_over(&self, session_id: Option<&str>) {
+        let over = match session_id {
+            Some(session_id) => vec![session_id.to_string()],
+            None => screen_run::voice_sessions(),
+        };
+        for session_id in over {
+            // A spoken turn's yes is the conversation's: it ends with it.
+            let talking = self.talks(&session_id).is_some();
+            if screen_run::voice_ended(Some(&session_id)).is_empty() {
+                continue;
+            }
+            self.end_parked(&session_id);
+            if talking {
+                self.forget_screen(&session_id);
+            }
+            log::info!("[computer] session {session_id}'s voice conversation ended");
+        }
+    }
+
+    /// #EXP-2818: what stands between a run and the STORED screen (screen
+    /// memory's last ten minutes): `None` = it may read. The same decision
+    /// as for the live screen, and never less:
+    /// - "Agent space only" refuses, and nothing is asked;
+    /// - where a desktop asks the person (Exponential Desktop), the turn's
+    ///   yes, asked in the words that include the last ten minutes, and
+    ///   still held by the desktop at this very read (the lock, the idle
+    ///   end, Esc and the tray's Stop end the reading too);
+    /// - elsewhere no prompt exists that a program could not press: the
+    ///   person's Screen memory switch is the consent, as before.
+    pub(crate) fn memory_gate(&self, session_id: &str, label: &str) -> Option<Value> {
+        self.settle_escapes();
+        if self.space_only() {
+            return Some(tools::error(screen_run::MEMORY_SPACE_ONLY));
+        }
+        // A call reads only while this desk's microphone holds it, on
+        // every desktop, and nothing is asked.
+        if self.call_elsewhere(session_id) {
+            return Some(tools::error(screen_run::MEMORY_CALL_ELSEWHERE));
+        }
+        let confirm = self.confirm();
+        if !confirm.needed() {
+            return None;
+        }
+        // Only a session screen memory was handed to is ever asked for it.
+        if !self.remembers.lock().unwrap().contains(session_id) {
+            return Some(tools::error(screen_run::MEMORY_NOT_ASKED));
+        }
+        // An Esc answers until the run's next turn; nothing is asked meanwhile.
+        if self.hosts.lock().unwrap().get(&Target::Person).is_some_and(|person| person.aborted(session_id)) {
+            return Some(tools::error(screen_run::ENDED_THIS_TURN));
+        }
+        match self.ask(session_id, label) {
+            Answer::Allowed => {}
+            answer => return Some(tools::error(screen_run::refusal(&answer))),
+        }
+        let Some(run) = self.screens.lock().unwrap().get(session_id).filter(|run| run.allowed).and_then(|run| run.run.clone()) else {
+            return Some(tools::error(screen_run::ENDED_THIS_TURN));
+        };
+        match confirm.holds(session_id, &run) {
+            Ok(true) => None,
+            Ok(false) => Some(tools::error(screen_run::MEMORY_NOT_ASKED)),
+            // The desktop ended it: an ended run, as on its live screen.
+            Err(why) => {
+                self.withdraw_screen(session_id, taken_back(&why));
+                Some(tools::error(screen_run::memory_ended(&why)))
+            }
+        }
+    }
+
     /// #EXP-2804: the `use_screen` tool: where a space run's next calls go.
     fn use_screen(&self, session_id: &str, label: &str, home: Target, arguments: &Value) -> Value {
         let said = |text: &str, on: &str| json!({ "content": [{ "type": "text", "text": text }], "structuredContent": { "screen": on } });
@@ -1174,6 +1572,11 @@ fn yes_withdrawn(reply: &Value) -> bool {
     reply["isError"] == true && reply["content"][0]["text"].as_str().is_some_and(|text| text.contains("(confirm_screen_run)"))
 }
 
+/// #EDE-340: the desktop's words say that the person took the screen back.
+fn taken_back(said: &str) -> bool {
+    said.contains(screen_run::TAKEN_BACK_WORDS)
+}
+
 /// #FEED-313: the run's last try at the screen, for its end's words: a
 /// refusal of the screen itself (never a bad argument), or a call that worked.
 fn note_reply(session_id: &str, name: &str, reply: &Value) {
@@ -1219,8 +1622,11 @@ impl ToolHost for Hosts {
         if target == Target::Person && stopped_by_tray(&reply) {
             self.drop_screen(session_id);
         } else if target == Target::Person && yes_withdrawn(&reply) {
-            self.withdraw_screen(session_id);
-            reply = tools::error(screen_run::WITHDRAWN);
+            // #EDE-340: by the person (the tray's Stop on the run's
+            // permission), or by the desktop itself.
+            let back = taken_back(reply["content"][0]["text"].as_str().unwrap_or_default());
+            self.withdraw_screen(session_id, back);
+            reply = tools::error(if back { screen_run::ENDED_THIS_TURN } else { screen_run::WITHDRAWN });
         }
         note_reply(session_id, name, &reply);
         reply
@@ -1271,7 +1677,7 @@ mod tests {
         let seen = Arc::new(Mutex::new(Vec::new()));
         host.set_presence({
             let seen = seen.clone();
-            Arc::new(move |label| seen.lock().unwrap().push(label))
+            Arc::new(move |banner: Option<Banner>| seen.lock().unwrap().push(banner.map(|banner| banner.label)))
         });
         let cancelled = Arc::new(Mutex::new(0));
         host.set_hook("s1", {
@@ -1301,7 +1707,7 @@ mod tests {
         let seen = Arc::new(Mutex::new(Vec::new()));
         host.set_presence({
             let seen = seen.clone();
-            Arc::new(move |label| seen.lock().unwrap().push(label))
+            Arc::new(move |banner: Option<Banner>| seen.lock().unwrap().push(banner.map(|banner| banner.label)))
         });
         let backend = tools::tests::FakeBackend::default();
         assert!(host.lease("s1", "EXP-1", &backend).is_ok());
@@ -1782,7 +2188,7 @@ mod tests {
         let last = Arc::new(Mutex::new(None));
         host.set_presence({
             let last = last.clone();
-            Arc::new(move |label| *last.lock().unwrap() = label)
+            Arc::new(move |banner: Option<Banner>| *last.lock().unwrap() = banner.map(|banner| banner.label))
         });
         let backend = tools::tests::FakeBackend::default();
         for round in 0..5_000 {
@@ -2060,11 +2466,33 @@ mod tests {
         let refused = tools::error("eDE (/run/x.sock): forbidden: the person has not allowed this run to use their screen (confirm_screen_run)");
         assert!(yes_withdrawn(&refused));
         assert!(!yes_withdrawn(&tools::error("The person's screen is locked.")));
-        hosts.withdraw_screen("s1");
+        hosts.withdraw_screen("s1", false);
         assert_eq!(hosts.of("s1").unwrap().target, space);
         assert_eq!(fake.ended.lock().unwrap().len(), 1);
         rested(&hosts);
         assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), screen_run::WITHDRAWN);
+        assert_eq!(asked(&fake), 1, "not asked again in the turn");
+        hosts.turn_started("s1");
+        rested(&hosts);
+        hosts.call("s1", "EXP-1", "use_screen", to_person());
+        assert_eq!(asked(&fake), 2, "the next turn asks without a wait");
+    }
+
+    /// #EDE-340: the tray's Stop on the run's permission: the run is told
+    /// that the person took the screen back, is not asked again in the
+    /// turn, and the next turn asks without a wait of this host's.
+    #[test]
+    fn a_yes_the_person_took_back_is_said_so_and_adds_no_wait() {
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed, Answer::Allowed]));
+        hosts.admit_space("s1");
+        hosts.call("s1", "EXP-1", "use_screen", to_person());
+        let refused = tools::error("eDE (/run/x.sock): forbidden: the person took their screen back from this run (confirm_screen_run)");
+        assert!(yes_withdrawn(&refused) && taken_back(text(&refused)));
+        assert!(taken_back(screen_run::TAKEN_BACK_WHY));
+        assert!(!taken_back("the person has not allowed this run to use their screen (confirm_screen_run)"));
+        hosts.withdraw_screen("s1", true);
+        rested(&hosts);
+        assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), screen_run::ENDED_THIS_TURN);
         assert_eq!(asked(&fake), 1, "not asked again in the turn");
         hosts.turn_started("s1");
         rested(&hosts);
@@ -2314,5 +2742,550 @@ mod tests {
         hosts.backoff.lock().unwrap().insert("s2".into(), (Instant::now(), BACKOFF_FIRST));
         hosts.call("s2", "EXP-1", "use_screen", to_person());
         assert!(!hosts.backoff.lock().unwrap().contains_key("s2"), "a yes clears the wait");
+    }
+
+    fn refused(reply: Option<Value>) -> String {
+        text(&reply.expect("refused")).to_string()
+    }
+
+    /// ATTACK (#EXP-2818): a run without the person's yes reads no stored
+    /// screen. The Assistant's conversation is asked in the words that
+    /// include the last ten minutes; a no is a no for the turn, and nothing
+    /// is asked twice.
+    #[test]
+    fn a_run_without_the_yes_reads_no_stored_screen() {
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Declined]));
+        hosts.set_remembers("voice", true);
+        assert_eq!(refused(hosts.memory_gate("voice", "Assistant")), screen_run::DECLINED);
+        assert_eq!(fake.memory_asked.lock().unwrap().as_slice(), [true], "asked with the screen-memory words");
+        assert_eq!(refused(hosts.memory_gate("voice", "Assistant")), screen_run::DECLINED);
+        assert_eq!(asked(&fake), 1, "a no is not asked again in the turn");
+    }
+
+    /// #EXP-2818: the turn's yes opens the stored ten minutes, for that
+    /// turn; the desktop is asked whether it still holds at every read, so
+    /// a yes it ended (the lock, the idle end) ends the reading at once and
+    /// the turn asks no more. The next turn asks again.
+    #[test]
+    fn the_turns_yes_opens_the_stored_screen_until_the_desktop_or_the_turn_ends_it() {
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed, Answer::Allowed]));
+        hosts.set_remembers("voice", true);
+        crate::set_run_origin("voice", "queued by a team agent", false);
+        assert!(hosts.memory_gate("voice", "Assistant").is_none());
+        assert!(hosts.memory_gate("voice", "Assistant").is_none());
+        assert_eq!(asked(&fake), 1, "one yes for the turn");
+        // The desktop ends the yes (the screen locked).
+        fake.held.lock().unwrap().clear();
+        assert!(refused(hosts.memory_gate("voice", "Assistant")).contains("no longer holds"));
+        assert_eq!(refused(hosts.memory_gate("voice", "Assistant")), screen_run::WITHDRAWN);
+        assert_eq!(asked(&fake), 1, "an ended yes is not asked again in the turn");
+        // The next turn: asked again, and the turn's end ends the reading.
+        hosts.turn_ended("voice");
+        hosts.turn_started("voice");
+        rested(&hosts);
+        assert!(hosts.memory_gate("voice", "Assistant").is_none());
+        assert_eq!(asked(&fake), 2);
+        hosts.turn_ended("voice");
+        assert!(fake.held.lock().unwrap().is_empty(), "the turn's end ended the yes at the desktop");
+        hosts.turn_started("voice");
+        rested(&hosts);
+        assert_eq!(refused(hosts.memory_gate("voice", "Assistant")), screen_run::DECLINED, "a new turn, a new question (here: no)");
+    }
+
+    /// ATTACK (#EXP-2818): "Agent space only" never shows the person's
+    /// screen, its last ten minutes included, and nothing is asked.
+    #[test]
+    fn agent_space_only_reads_no_stored_screen_and_asks_nothing() {
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed]));
+        *hosts.pick.lock().unwrap() = Some(Some(crate::work_screen::SPACE_PICK.to_string()));
+        hosts.set_remembers("voice", true);
+        assert_eq!(refused(hosts.memory_gate("voice", "Assistant")), screen_run::MEMORY_SPACE_ONLY);
+        assert_eq!(asked(&fake), 0);
+    }
+
+    /// ATTACK (#EXP-2818): a yes for the LIVE screen never opens the stored
+    /// one. A run that was not handed screen memory is not even asked for
+    /// it; a yes given before the run held screen memory, or by a desktop
+    /// older than the words, stays a yes for the live screen.
+    #[test]
+    fn a_yes_for_the_live_screen_never_opens_the_stored_one() {
+        // A coding run the person allowed on their screen.
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed, Answer::Allowed]));
+        hosts.admit("coder", Target::Person);
+        assert!(hosts.person_gate("coder", "EXP-1").is_none());
+        assert_eq!(fake.memory_asked.lock().unwrap().as_slice(), [false]);
+        assert_eq!(refused(hosts.memory_gate("coder", "EXP-1")), screen_run::MEMORY_NOT_ASKED);
+        // A run never asked at all, and no reader: no question either.
+        assert_eq!(refused(hosts.memory_gate("stranger", "EXP-2")), screen_run::MEMORY_NOT_ASKED);
+        assert_eq!(asked(&fake), 1);
+        // The yes came first, screen memory after: still the live screen's.
+        hosts.set_remembers("coder", true);
+        assert_eq!(refused(hosts.memory_gate("coder", "EXP-1")), screen_run::MEMORY_NOT_ASKED);
+        assert!(hosts.person_gate("coder", "EXP-1").is_none(), "its live yes stands");
+        assert_eq!(asked(&fake), 1);
+
+        // An Exponential Desktop older than the screen-memory words.
+        let old = crate::screen_run::tests::FakeConfirm { old_desktop: true, ..crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed]) };
+        let (hosts, fake) = asked_by(old);
+        hosts.set_remembers("voice", true);
+        assert_eq!(refused(hosts.memory_gate("voice", "Assistant")), screen_run::MEMORY_NOT_ASKED);
+        assert_eq!(asked(&fake), 1);
+        assert!(fake.ended.lock().unwrap().is_empty(), "the yes it gave stays, for the live screen");
+    }
+
+    /// #EXP-2818: where no desktop can ask (X11, macOS, Windows) the Screen
+    /// memory switch is the consent, as before: nothing is asked. And a
+    /// session that loses screen memory without ever holding a computer
+    /// grant loses its yes with it.
+    #[test]
+    fn without_a_desktop_that_asks_the_switch_is_the_consent() {
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::default());
+        hosts.set_remembers("voice", true);
+        assert!(hosts.memory_gate("voice", "Assistant").is_none());
+        assert_eq!(asked(&fake), 0);
+
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed]));
+        hosts.set_remembers("voice", true);
+        assert!(hosts.memory_gate("voice", "Assistant").is_none());
+        hosts.set_remembers("voice", false);
+        assert_eq!(fake.ended.lock().unwrap().len(), 1, "the run's end ends its yes");
+        assert!(fake.held.lock().unwrap().is_empty());
+        assert_eq!(refused(hosts.memory_gate("voice", "Assistant")), screen_run::MEMORY_NOT_ASKED);
+    }
+
+    /// A turn of `session`: `spoken` = an utterance of this microphone was
+    /// sent before it, `opener` wrote its prompt.
+    fn turn(hosts: &Hosts, session: &str, spoken: bool, opener: screen_run::Opener) {
+        let row = screen_run::run_id();
+        if spoken {
+            screen_run::voice_said(session, &row);
+        }
+        hosts.turn_prompt_of(session, opener, Some(&row));
+        hosts.turn_started(session);
+        rested(hosts);
+    }
+
+    fn voiced(fake: &crate::screen_run::tests::FakeConfirm) -> Option<String> {
+        fake.voiced.lock().unwrap().last().cloned().unwrap()
+    }
+
+    /// #EXP-2818 (decided): the screen-memory reader's SPOKEN turns name
+    /// their voice conversation to the desktop, turn after turn the same
+    /// one, each continuing the yes the turn before parked: the desktop
+    /// asks once for the conversation and keeps its 30 minutes.
+    /// ATTACK: every other turn is asked as one turn: a typed one, one a
+    /// child, an event or a card woke, and whatever follows it.
+    #[test]
+    fn only_the_readers_spoken_turns_name_their_voice_conversation() {
+        use screen_run::Opener;
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed; 6]));
+        // The Assistant's conversation is an agent's: its run is never
+        // "from your account", and a turn's yes of it is never parked.
+        crate::set_run_origin("talk-a", "queued by a team agent", false);
+        hosts.set_remembers("talk-a", true);
+        turn(&hosts, "talk-a", true, Opener::Own);
+        assert!(hosts.memory_gate("talk-a", "Assistant").is_none());
+        let conversation = voiced(&fake).expect("the spoken turn names its conversation");
+        assert_eq!(conversation.len(), 32, "an id nobody guesses");
+        hosts.turn_ended("talk-a");
+        assert_eq!(fake.kept.lock().unwrap().as_slice(), [true], "parked for the conversation's next turn");
+        let (_, first, _) = fake.asked.lock().unwrap().last().cloned().unwrap();
+        // The next utterance: the same conversation, continuing that yes.
+        turn(&hosts, "talk-a", true, Opener::Own);
+        assert!(hosts.memory_gate("talk-a", "Assistant").is_none());
+        assert_eq!(voiced(&fake), Some(conversation.clone()));
+        assert_eq!(fake.continued.lock().unwrap().last().cloned().unwrap(), Some(first));
+        hosts.turn_ended("talk-a");
+        // A typed message of the person's: one turn's question.
+        turn(&hosts, "talk-a", false, Opener::Own);
+        assert!(hosts.memory_gate("talk-a", "Assistant").is_none());
+        assert_eq!(voiced(&fake), None, "nothing was spoken for this turn");
+        assert_eq!(fake.continued.lock().unwrap().last().cloned().unwrap(), None, "and it continues nothing");
+        hosts.turn_ended("talk-a");
+        assert_eq!(fake.kept.lock().unwrap().last(), Some(&false), "one turn's yes of an agent's run is never parked");
+        // An utterance was sent, but a child's report opens the turn: not
+        // the conversation's, and the parked yes ends at the desktop.
+        screen_run::voice_said("talk-a", "row-woken");
+        let ended = fake.ended.lock().unwrap().len();
+        hosts.turn_prompt_of("talk-a", Opener::Other, Some("row-woken"));
+        hosts.turn_started("talk-a");
+        rested(&hosts);
+        assert!(hosts.memory_gate("talk-a", "Assistant").is_none());
+        assert_eq!(voiced(&fake), None);
+        assert_eq!(fake.continued.lock().unwrap().last().cloned().unwrap(), None, "asked, never continued");
+        assert_eq!(fake.kept.lock().unwrap().len(), ended, "nothing was parked to end");
+        hosts.turn_ended("talk-a");
+        // The person's own message next to a teammate's in one turn.
+        screen_run::voice_said("talk-a", "row-mixed");
+        hosts.turn_prompt_of("talk-a", Opener::Own, Some("row-mixed"));
+        hosts.turn_prompt_of("talk-a", Opener::Member, Some("row-mate"));
+        hosts.turn_started("talk-a");
+        rested(&hosts);
+        assert!(hosts.memory_gate("talk-a", "Assistant").is_none());
+        assert_eq!(voiced(&fake), None);
+    }
+
+    /// ATTACK (#EXP-2818): nothing but the reader asks for a conversation.
+    /// A coding run on the person's screen whose session this microphone
+    /// spoke to is asked as one turn, each turn, and so is the reader's
+    /// spoken turn once a teammate's message or a wake is in it.
+    #[test]
+    fn a_run_that_is_not_the_reader_never_asks_for_a_conversation() {
+        use screen_run::Opener;
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed; 3]));
+        crate::set_run_origin("talk-coder", "from your account", true);
+        hosts.admit("talk-coder", Target::Person);
+        turn(&hosts, "talk-coder", true, Opener::Own);
+        assert!(hosts.person_gate("talk-coder", "EXP-1").is_none());
+        assert_eq!(voiced(&fake), None, "no screen memory: no conversation");
+        assert_eq!(fake.memory_asked.lock().unwrap().as_slice(), [false]);
+
+        hosts.turn_ended("talk-coder");
+        // The same session's next spoken turn continues by the turn rule.
+        turn(&hosts, "talk-coder", true, Opener::Own);
+        assert!(hosts.person_gate("talk-coder", "EXP-1").is_none());
+        assert_eq!(voiced(&fake), None);
+
+        crate::set_run_origin("talk-woken", "queued by a team agent", false);
+        hosts.set_remembers("talk-woken", true);
+        turn(&hosts, "talk-woken", true, Opener::Other);
+        assert!(hosts.memory_gate("talk-woken", "Assistant").is_none());
+        assert_eq!(voiced(&fake), None, "a wake opened it");
+        hosts.turn_ended("talk-woken");
+        assert_eq!(fake.kept.lock().unwrap().last(), Some(&false), "and its yes is not parked");
+    }
+
+    /// #EXP-2818: the conversation's end ends its yes at the desktop at
+    /// once, parked between two turns or in a spoken turn, and the next
+    /// utterance begins ANOTHER conversation, which is asked: it names a
+    /// new id and continues nothing. The run's end (its screen memory handed
+    /// back) ends the conversation too.
+    #[test]
+    fn the_conversations_end_ends_its_yes_and_the_next_one_is_asked() {
+        use screen_run::Opener;
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed; 5]));
+        crate::set_run_origin("talk-b", "queued by a team agent", false);
+        hosts.set_remembers("talk-b", true);
+        turn(&hosts, "talk-b", true, Opener::Own);
+        assert!(hosts.memory_gate("talk-b", "Assistant").is_none());
+        let first = voiced(&fake).unwrap();
+        hosts.turn_ended("talk-b");
+        // A continued spoken turn shows no prompt, so it starts no pause
+        // between questions: the next conversation is asked at once.
+        turn(&hosts, "talk-b", true, Opener::Own);
+        assert!(hosts.memory_gate("talk-b", "Assistant").is_none());
+        assert!(fake.continued.lock().unwrap().last().cloned().unwrap().is_some());
+        assert!(hosts.last_ask.lock().unwrap().is_none(), "a continued yes is no new question");
+        hosts.turn_ended("talk-b");
+        // Between two turns (Mute, a call, voice switched off, sign-out:
+        // every session's then; here this one's, other tests run beside it).
+        hosts.voice_over(Some("talk-b"));
+        assert_eq!(fake.kept.lock().unwrap().as_slice(), [true, true, false], "the parked yes ended at the desktop");
+        hosts.turn_prompt_of("talk-b", Opener::Own, Some("talk-b-next"));
+        screen_run::voice_said("talk-b", "talk-b-next");
+        hosts.turn_started("talk-b");
+        assert!(hosts.memory_gate("talk-b", "Assistant").is_none(), "asked without waiting");
+        let second = voiced(&fake).unwrap();
+        assert_ne!(first, second, "another conversation");
+        assert_eq!(fake.continued.lock().unwrap().last().cloned().unwrap(), None, "asked, never continued");
+        // In a spoken turn: the yes ends at once, and the turn asks again
+        // as one turn.
+        assert_eq!(fake.held.lock().unwrap().len(), 1);
+        hosts.voice_over(Some("talk-b"));
+        assert!(fake.held.lock().unwrap().is_empty(), "the turn's yes ended with the conversation");
+        rested(&hosts);
+        assert!(hosts.memory_gate("talk-b", "Assistant").is_none());
+        assert_eq!(voiced(&fake), None);
+        hosts.turn_ended("talk-b");
+        // The run's end.
+        turn(&hosts, "talk-b", true, Opener::Own);
+        assert!(hosts.memory_gate("talk-b", "Assistant").is_none());
+        let third = voiced(&fake).unwrap();
+        hosts.set_remembers("talk-b", false);
+        assert!(fake.held.lock().unwrap().is_empty());
+        assert_eq!(screen_run::voice_of("talk-b"), None);
+        assert!(third != second);
+    }
+
+    /// #EXP-2818 (decided): a CALL's own session reads the stored screen
+    /// under one yes for the call, as the conversation it belongs to does.
+    /// ATTACK: only while this desk's own microphone holds that call. A
+    /// call session a program started on the server with the member's key
+    /// while no call is on this desk, a call streamed in from a phone, the
+    /// web or another desktop, one dialled out and one that is over read
+    /// nothing and ask nothing, also where no desktop asks (macOS, Windows,
+    /// X11). A call started again after the hang-up is another
+    /// conversation: asked.
+    #[test]
+    fn a_calls_session_reads_only_while_this_desks_microphone_holds_the_call() {
+        use screen_run::Opener;
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed; 3]));
+        crate::set_run_origin("call-a", "queued by another agent session", false);
+        hosts.set_remembers("call-a", true);
+        hosts.set_call_reader("call-a");
+        // Not this desk's microphone (yet, or ever).
+        turn(&hosts, "call-a", true, Opener::Own);
+        assert_eq!(refused(hosts.memory_gate("call-a", "Call")), screen_run::MEMORY_CALL_ELSEWHERE);
+        assert_eq!(asked(&fake), 0, "nothing is asked of a desk nobody sits at");
+        hosts.turn_ended("call-a");
+        // This desk's microphone holds the call: one yes for the call.
+        screen_run::call_here("call-a", true);
+        turn(&hosts, "call-a", true, Opener::Own);
+        assert!(hosts.memory_gate("call-a", "Call").is_none());
+        let call = voiced(&fake).expect("the call is the voice conversation");
+        hosts.turn_ended("call-a");
+        assert_eq!(fake.kept.lock().unwrap().last(), Some(&true));
+        turn(&hosts, "call-a", true, Opener::Own);
+        assert!(hosts.memory_gate("call-a", "Call").is_none());
+        assert_eq!(voiced(&fake), Some(call.clone()));
+        assert!(fake.continued.lock().unwrap().last().cloned().unwrap().is_some());
+        // The hang-up, in a turn: the yes ends at the desktop at once and
+        // the session reads no more.
+        // (as `voice_call_ended` does: the conversation, then the call)
+        hosts.voice_over(Some("call-a"));
+        screen_run::call_here("call-a", false);
+        assert!(fake.held.lock().unwrap().is_empty(), "the call's yes ended with the call");
+        assert_eq!(refused(hosts.memory_gate("call-a", "Call")), screen_run::MEMORY_CALL_ELSEWHERE);
+        hosts.turn_ended("call-a");
+        turn(&hosts, "call-a", true, Opener::Own);
+        assert_eq!(refused(hosts.memory_gate("call-a", "Call")), screen_run::MEMORY_CALL_ELSEWHERE);
+        assert_eq!(asked(&fake), 2);
+        hosts.turn_ended("call-a");
+        // The same session's call again, right away: another conversation.
+        screen_run::call_here("call-a", true);
+        turn(&hosts, "call-a", true, Opener::Own);
+        assert!(hosts.memory_gate("call-a", "Call").is_none());
+        assert!(voiced(&fake).is_some_and(|again| again != call), "a new id");
+        assert_eq!(fake.continued.lock().unwrap().last().cloned().unwrap(), None, "asked, never continued");
+        assert_eq!(asked(&fake), 3);
+        hosts.voice_over(Some("call-a"));
+        screen_run::call_here("call-a", false);
+
+        // Where no desktop asks, the same rule stands.
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::default());
+        hosts.set_remembers("call-b", true);
+        hosts.set_call_reader("call-b");
+        assert_eq!(refused(hosts.memory_gate("call-b", "Call")), screen_run::MEMORY_CALL_ELSEWHERE);
+        screen_run::call_here("call-b", true);
+        assert!(hosts.memory_gate("call-b", "Call").is_none());
+        screen_run::call_here("call-b", false);
+        assert_eq!(asked(&fake), 0);
+        // The run's end forgets that it was a call's.
+        hosts.set_remembers("call-b", false);
+        assert!(hosts.call_readers.lock().unwrap().is_empty());
+    }
+
+    /// ATTACK (#EXP-2818, review): the spoken mark is the utterance's own
+    /// `messages` row, never "the next prompt". A message typed, steered or
+    /// sent with the person's key right after a real utterance is another
+    /// row and is asked as one turn; an utterance nothing was stored for
+    /// (not recognised, the send failed) leaves no mark for a later turn;
+    /// a prompt without a row (a steer, a run's seed) is never spoken.
+    #[test]
+    fn only_the_utterances_own_message_opens_a_spoken_turn() {
+        use screen_run::Opener;
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed; 5]));
+        crate::set_run_origin("mark-a", "queued by a team agent", false);
+        hosts.set_remembers("mark-a", true);
+        let ask = |row: Option<&str>| {
+            hosts.turn_prompt_of("mark-a", Opener::Own, row);
+            hosts.turn_started("mark-a");
+            rested(&hosts);
+            assert!(hosts.memory_gate("mark-a", "Assistant").is_none());
+            let voice = voiced(&fake);
+            hosts.turn_ended("mark-a");
+            voice
+        };
+        // The utterance was stored as `said-1`; another message of the
+        // person's own arrives first.
+        screen_run::voice_said("mark-a", "said-1");
+        assert_eq!(ask(Some("typed-1")), None, "typed, or sent with the key, right after the utterance");
+        assert_eq!(ask(None), None, "a steer has no row");
+        let conversation = ask(Some("said-1"));
+        assert!(conversation.is_some(), "the utterance's own turn");
+        // Nothing was stored for the next utterance: no mark waits.
+        assert_eq!(ask(Some("typed-2")), None);
+        // The turn begins before the send's answer names its row (the
+        // device heard of the row first): spoken once the row is known.
+        hosts.turn_prompt_of("mark-a", Opener::Own, Some("said-2"));
+        hosts.turn_started("mark-a");
+        rested(&hosts);
+        screen_run::voice_said("mark-a", "said-2");
+        assert!(hosts.memory_gate("mark-a", "Assistant").is_none());
+        assert_eq!(voiced(&fake), conversation);
+        hosts.set_remembers("mark-a", false);
+    }
+
+    /// #EXP-2818: only a continuation the person's yes still covered
+    /// starts no pause between questions; one the desktop refused does.
+    #[test]
+    fn a_refused_continuation_still_starts_the_pause_between_questions() {
+        use screen_run::Opener;
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed, Answer::Declined]));
+        hosts.admit("gap-a", Target::Person);
+        crate::set_run_origin("gap-a", "from your account", true);
+        hosts.turn_prompt("gap-a", Opener::Own);
+        hosts.turn_started("gap-a");
+        assert!(hosts.person_gate("gap-a", "EXP-1").is_none());
+        assert!(hosts.last_ask.lock().unwrap().is_some(), "a fresh yes starts it");
+        hosts.turn_ended("gap-a");
+        rested(&hosts);
+        hosts.turn_prompt("gap-a", Opener::Own);
+        hosts.turn_started("gap-a");
+        assert!(hosts.person_gate("gap-a", "EXP-1").is_some(), "the person said no to the continuation");
+        assert!(fake.continued.lock().unwrap().last().cloned().unwrap().is_some());
+        assert!(hosts.last_ask.lock().unwrap().is_some(), "a refused continuation starts the pause");
+    }
+}
+
+/// #EXP-2842: no call reaches the person's screen unless the banner is on it.
+#[cfg(test)]
+mod banner_tests {
+    use super::*;
+    use crate::tools::tests::FakeBackend;
+
+    /// A banner whose observer records what it was told and says it is on
+    /// screen only while `on_screen` is set.
+    fn host_with_banner(on_screen: bool) -> (Arc<Host>, Arc<Mutex<Vec<Option<(String, bool)>>>>, Arc<std::sync::atomic::AtomicBool>) {
+        let host = Host::new();
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let shows = Arc::new(std::sync::atomic::AtomicBool::new(on_screen));
+        host.set_presence({
+            let (told, shows) = (told.clone(), shows.clone());
+            Arc::new(move |banner: Option<Banner>| {
+                told.lock().unwrap().push(banner.as_ref().map(|banner| (banner.label.clone(), banner.holds)));
+                if let Some(banner) = banner {
+                    banner.visible(shows.load(std::sync::atomic::Ordering::SeqCst));
+                }
+            })
+        });
+        host.admit("s1");
+        (host, told, shows)
+    }
+
+    /// Arguments each tool takes past the work-screen gate on the fake.
+    fn args_for(name: &str) -> Value {
+        match name {
+            "activate_window" => json!({ "id": 7 }),
+            "mouse_move" | "left_click" | "right_click" | "middle_click" | "double_click" => json!({ "x": 10, "y": 10 }),
+            "drag" => json!({ "from_x": 10, "from_y": 10, "to_x": 90, "to_y": 50 }),
+            "scroll" => json!({ "x": 10, "y": 10, "direction": "down", "amount": 1 }),
+            "type" | "paste_text" => json!({ "text": "a" }),
+            "key" => json!({ "combo": "ctrl+s" }),
+            "wait" => json!({ "seconds": 0 }),
+            _ => json!({}),
+        }
+    }
+
+    fn every_tool() -> Vec<String> {
+        tools::list().as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect()
+    }
+
+    fn has_image(reply: &Value) -> bool {
+        reply["content"].as_array().is_some_and(|content| content.iter().any(|item| item["type"] == "image"))
+    }
+
+    /// THE rule: a banner that never shows refuses EVERY tool, looking
+    /// included, and says why; nothing is shot, pressed, moved or held.
+    #[test]
+    fn no_call_reaches_the_screen_while_the_banner_is_not_on_it() {
+        let (host, told, _) = host_with_banner(false);
+        let backend = FakeBackend::default();
+        for name in every_tool() {
+            let reply = host.call_on(&backend, "s1", "EXP-2842", &name, args_for(&name));
+            assert_eq!(reply["isError"], true, "{name}: {reply}");
+            assert_eq!(reply["structuredContent"]["kind"], BANNER_NOT_SHOWN, "{name}: {reply}");
+            assert_eq!(reply["content"][0]["text"], crate::notice::refusal(), "{name}");
+            assert!(!has_image(&reply), "{name}: a picture without the banner");
+            assert!(backend.log.lock().unwrap().is_empty(), "{name} reached the screen: {:?}", backend.log.lock().unwrap());
+            assert!(!host.engaged(), "{name} held the person's input without the banner");
+        }
+        // It was asked for: the observer heard it.
+        assert!(told.lock().unwrap().iter().any(|banner| banner.as_ref().is_some_and(|(label, _)| label == "EXP-2842")));
+    }
+
+    /// A banner on screen lets every look through, without the hold: the
+    /// bar has no Esc then; a driving call takes the hold and the bar says so.
+    #[test]
+    fn a_look_raises_the_banner_without_the_hold() {
+        let (host, told, _) = host_with_banner(true);
+        let backend = FakeBackend::default();
+        let reply = host.call_on(&backend, "s1", "EXP-2842", "screenshot", json!({}));
+        assert!(has_image(&reply), "{reply}");
+        assert!(!host.engaged(), "a look held the person's input");
+        assert!(host.banner_on_screen());
+        assert_eq!(told.lock().unwrap().last().cloned().flatten(), Some(("EXP-2842".to_string(), false)));
+        let reply = host.call_on(&backend, "s1", "EXP-2842", "left_click", json!({ "x": 10, "y": 10 }));
+        assert_ne!(reply["isError"], true, "{reply}");
+        assert!(host.engaged());
+        assert_eq!(told.lock().unwrap().last().cloned().flatten(), Some(("EXP-2842".to_string(), true)));
+        host.end("s1");
+        assert_eq!(told.lock().unwrap().last().cloned(), Some(None), "the banner outlived its last run");
+    }
+
+    /// The banner left the screen (hidden, closed): the next call waits for
+    /// it again and is refused; once it is back, calls go through.
+    #[test]
+    fn a_banner_that_left_the_screen_stops_the_next_call() {
+        let (host, _, shows) = host_with_banner(true);
+        let backend = FakeBackend::default();
+        assert!(has_image(&host.call_on(&backend, "s1", "EXP-2842", "screenshot", json!({}))));
+        shows.store(false, std::sync::atomic::Ordering::SeqCst);
+        // The observer's next word (the IDE says it every tick).
+        let shown = host.banner.lock().unwrap().shown.unwrap();
+        host.banner_visible(shown, false);
+        backend.log.lock().unwrap().clear();
+        let reply = host.call_on(&backend, "s1", "EXP-2842", "screenshot", json!({}));
+        assert_eq!(reply["structuredContent"]["kind"], BANNER_NOT_SHOWN, "{reply}");
+        assert!(backend.log.lock().unwrap().is_empty());
+        host.banner_visible(shown, true);
+        assert!(has_image(&host.call_on(&backend, "s1", "EXP-2842", "screenshot", json!({}))));
+    }
+
+    /// A word for a banner that went since is no word for the next one.
+    #[test]
+    fn a_late_word_for_an_older_banner_confirms_nothing() {
+        let (host, _, shows) = host_with_banner(true);
+        let backend = FakeBackend::default();
+        host.call_on(&backend, "s1", "EXP-2842", "screenshot", json!({}));
+        let old = host.banner.lock().unwrap().shown.unwrap();
+        host.take_banner(None);
+        assert!(!host.banner_on_screen());
+        shows.store(false, std::sync::atomic::Ordering::SeqCst);
+        host.banner_visible(old, true);
+        let reply = host.call_on(&backend, "s1", "EXP-2842", "screenshot", json!({}));
+        assert_eq!(reply["structuredContent"]["kind"], BANNER_NOT_SHOWN, "{reply}");
+    }
+
+    /// The banner goes [`IDLE`] after the last screen call, never while one
+    /// runs, and not while the hold lasts.
+    #[test]
+    fn the_banner_goes_after_the_idle_time_of_its_last_call() {
+        let (host, told, _) = host_with_banner(true);
+        let backend = FakeBackend::default();
+        host.call_on(&backend, "s1", "EXP-2842", "screenshot", json!({}));
+        let now = Instant::now();
+        host.sweep(now);
+        assert!(host.banner_on_screen(), "gone right after a call");
+        host.sweep(now + IDLE + Duration::from_secs(1));
+        assert!(!host.banner_on_screen());
+        assert_eq!(told.lock().unwrap().last().cloned(), Some(None));
+        // A call in flight keeps it, however long it takes.
+        host.call_on(&backend, "s1", "EXP-2842", "screenshot", json!({}));
+        let presented = host.present("s1", "EXP-2842").unwrap();
+        host.sweep(Instant::now() + IDLE * 10);
+        assert!(host.banner_on_screen(), "gone under a call");
+        drop(presented);
+    }
+
+    /// An agent space has no banner: its calls never wait for one.
+    #[test]
+    fn a_space_waits_for_no_banner() {
+        let host = Host::on(Target::Space(1));
+        host.set_presence(Arc::new(|_: Option<Banner>| {}));
+        host.admit("s1");
+        let backend = FakeBackend { space: Some(1), ..Default::default() };
+        let reply = host.call_on(&backend, "s1", "EXP-2842", "screenshot", json!({}));
+        assert!(has_image(&reply), "{reply}");
     }
 }

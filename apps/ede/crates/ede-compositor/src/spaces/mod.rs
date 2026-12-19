@@ -26,6 +26,7 @@ pub use close::{DIR_RETRIES, EXIT_BOUND};
 pub mod flatpak;
 pub mod readiness;
 pub mod scope;
+pub mod service;
 pub mod session;
 pub mod slice;
 #[cfg(feature = "xwayland")]
@@ -159,11 +160,14 @@ pub struct Spaces {
     /// tray, until they allow it again ([`ede_protocol::Request::ParkSession`]):
     /// their space grants make no space and drive none ([`control`]).
     pub(crate) parked: Vec<SessionId>,
+    /// App-wrappers.md 17: the wrapper profiles' root and the service
+    /// spaces' apps, held by pidfds ([`service`]).
+    pub services: service::Services,
 }
 
 impl Default for Spaces {
     fn default() -> Self {
-        Self { list: Vec::new(), next: 0, dir: None, homes: None, closing: Vec::new(), leftovers: Vec::new(), remove_dir: close::remove_tree, renderer: None, frames: Default::default(), launches: Vec::new(), strays: Vec::new(), units: None, units_why: None, session_failed: None, readiness_said: None, launch_serial: std::cell::Cell::new(0), stopping: Vec::new(), sliced: false, ended_sessions: Vec::new(), adoptions: Default::default(), x11: false, #[cfg(feature = "xwayland")] closing_xwms: Vec::new(), #[cfg(feature = "xwayland")] x11_scopes: Vec::new(), expiry_grace: close::EXPIRY_GRACE, grace_until: None, clock: None, in_use_for: full::IN_USE_FOR, busy_for: full::BUSY_FOR, guard: guard::GuardState::default(), session_cgroup: None, person: Default::default(), parked: Vec::new() }
+        Self { list: Vec::new(), next: 0, dir: None, homes: None, closing: Vec::new(), leftovers: Vec::new(), remove_dir: close::remove_tree, renderer: None, frames: Default::default(), launches: Vec::new(), strays: Vec::new(), units: None, units_why: None, session_failed: None, readiness_said: None, launch_serial: std::cell::Cell::new(0), stopping: Vec::new(), sliced: false, ended_sessions: Vec::new(), adoptions: Default::default(), x11: false, #[cfg(feature = "xwayland")] closing_xwms: Vec::new(), #[cfg(feature = "xwayland")] x11_scopes: Vec::new(), expiry_grace: close::EXPIRY_GRACE, grace_until: None, clock: None, in_use_for: full::IN_USE_FOR, busy_for: full::BUSY_FOR, guard: guard::GuardState::default(), session_cgroup: None, person: Default::default(), parked: Vec::new(), services: Default::default() }
     }
 }
 
@@ -225,6 +229,15 @@ pub struct AgentSpace {
     pub(crate) view: Option<ede_protocol::SpaceViewRect>,
     /// #EDE-27: its accessibility bus's gate ([`a11y`]).
     pub(crate) a11y: a11y::Gate,
+    /// App-wrappers.md 17: the service it belongs to (`None` = its
+    /// session's), its kept profile, and the grace every close gives its
+    /// app (its grant's, [`service`]).
+    pub service: Option<ede_protocol::ServiceOwner>,
+    pub(crate) profile: Option<PathBuf>,
+    pub(crate) stop_grace_ms: u32,
+    /// #EDE-369: its seat's pointer was moved (by its agent or the person
+    /// through the space's view): its captures show the space's cursor.
+    pub(crate) pointer_placed: bool,
 }
 
 impl AgentSpace {
@@ -410,7 +423,7 @@ impl Ede {
             tile_preview: Default::default(),
         };
         tracing::info!("{name}: {width}x{height} for {}", owner.as_str());
-        self.spaces.list.push(AgentSpace { id: SpaceId::new(&name).expect("space-n is a space id"), desk, owner, output, output_global, dir, listener, clients: Vec::new(), tracker, scheduled: false, pace: frames::SLOW, ticks: 0, serial: 0, last_use: None, created: std::time::Instant::now(), busy_until: None, expired_ticks: 0, sliced: false, session: session::Session::new(), software_rendering: true, browser_dirs: Vec::new(), #[cfg(feature = "xwayland")] x11: None, control: Default::default(), view: None, a11y: Default::default() });
+        self.spaces.list.push(AgentSpace { id: SpaceId::new(&name).expect("space-n is a space id"), desk, owner, output, output_global, dir, listener, clients: Vec::new(), tracker, scheduled: false, pace: frames::SLOW, ticks: 0, serial: 0, last_use: None, created: std::time::Instant::now(), busy_until: None, expired_ticks: 0, sliced: false, session: session::Session::new(), software_rendering: true, browser_dirs: Vec::new(), #[cfg(feature = "xwayland")] x11: None, control: Default::default(), view: None, a11y: Default::default(), service: None, profile: None, stop_grace_ms: 0, pointer_placed: false });
         Ok(id)
     }
 }

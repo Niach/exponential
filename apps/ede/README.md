@@ -79,8 +79,10 @@ switcher), `ede_alt_tab_select {window}` (a hovered Alt-Tab tile selects it), an
 `~/.config/exponential-desktop/shell.json`), `ede_taskbar {app}` (Mint's
 click: launch, focus, minimize, or the previews of a group),
 `ede_taskbar_scroll {app, direction}`, `ede_previews {app|null}`,
-`ede_start_menu {open?, query?, category?}`, `ede_chat` (the Assistant: the
-Exponential app's one window on its page key, #EDE-239), `ede_workspace {index}`,
+`ede_start_menu {open?, query?, category?}`, `ede_chat` (#EDE-360: no action = the
+Assistant's chat, the shell's own window drawing `chat.express` over the holder's page
+`assistant` / `chat:<root>` (the bus's `doc`); `{action: send | draft | stop | new | open |
+answer}` from that window, the presses going back as `doc-event`s), `ede_workspace {index}`,
 `ede_history {action: undo|reset}` (the shell documents' history), `ede_settings_nav {action, module?, query?, target?}` (System Settings, #EDE-273),
 `ede_account {action: sign-out}`, `ede_install {action: approve|remove, id, code}`
 (#EDE-226), `ede_sessions {menu | open | stop | answer, decision?, text?}` (#EDE-239:
@@ -104,7 +106,7 @@ chips, `sessions-panel.express` on a click), the applets, the tray, the computer
 (#EDE-266: while an agent space exists; `cu-tray.express` on a click: the space's live tile, its
 session's steps, Stop, Pause, Watch and Take over / Hand back, which drive the compositor's
 `control_space`; #EDE-272: Stop also parks the session's computer use, `park_session`, so its
-agent's next call is refused "stopped by user" until Allow computer use again; its applet menu on a right click; #EDE-310: a row's right click = Open, Take over, Close; the tile and the pinned view say Starting… before the first frame, the view Space closed after its space ended; a space with no window is captured as the person's ground, dimmed, with Idle, never black), the Voice status icon (#EDE-267: on the voice
+agent's next call is refused "stopped by user" until Allow computer use again; its applet menu on a right click; #EDE-310: a row's right click = Open, Take over, Close; the tile says Starting… before the first frame; #EDE-369: the footer's All spaces and Open = the Agent spaces window (agent-spaces.express, Super+G, the start menu's Agent spaces: every space a live tile, one full screen); a space with no window is captured as the person's ground, dimmed, with Idle, never black), the Voice status icon (#EDE-267: on the voice
 device, fed by the holder's voice board; `voice-tray.express` on a click: Call the Assistant, the call's
 wave, lines, Mute, Open chat, End; the tray's own rows on a right click), the bell and the clock),
 `start-menu.express` (the start button's popup: Mint's three columns and the
@@ -156,7 +158,9 @@ workspace's windows (Shift or the arrow keys reverse; Mint's look and
 (the key above Tab) cycles the focused app's windows, releasing Alt
 focuses the selected window (restoring a minimized one), Escape cancels, a
 click on a tile picks it; **Super** alone toggles the menu (its search box
-takes the keyboard); **Ctrl+Alt+Up** toggles Expo and **Ctrl+Alt+Down**
+takes the keyboard); **Super+G** toggles the Agent spaces window
+(`spaces.toggle`, #EDE-369: a shell window, no fallback without one);
+**Ctrl+Alt+Up** toggles Expo and **Ctrl+Alt+Down**
 Scale (`expo.toggle`, `scale.toggle`, #EDE-49: the shell's overlays, no
 fallback without one); **Print** saves `~/Pictures/Screenshots/Screenshot
 <date>.png`; **Ctrl+Alt+T** opens the terminal; the **volume, microphone
@@ -1456,8 +1460,15 @@ asks the person in a sealed prompt of its own (`exponential-sealed
 screen_run`, `apps/ede/sealed/screen-run.json`): the title "Exponential
 wants to see and control your screen", the body "For one run only:
 “<summary>” (as the app names it; session <first 8 characters>). It
-otherwise works in its own agent space. Esc or Stop in the computer-use tray
-takes your screen back.", the buttons "Don't allow" and "Allow for this
+otherwise works in its own agent space: a separate desktop, not a security
+barrier. Stop in the computer-use tray,
+locking your screen, switching Computer use off or Esc while it types or
+clicks takes your screen back." for a session with an agent space (a tray row with Stop); without
+one (the Assistant, a run placed on a display, a space run that has not
+opened its space yet) neither the space line nor
+Stop: "Locking your screen, switching Computer use off or Esc while it
+types or clicks takes your screen back." (`Question.space`, the
+compositor's own fact; Esc acts only during the run's input hold), the buttons "Don't allow" and "Allow for this
 run". Only the summary and the session's short id are the app's; both pass
 the secret prompt's display rule, the summary cut at 200 characters. It is
 a press prompt: armed by the person's Ctrl+Alt+Delete like consent, Escape
@@ -1542,6 +1553,81 @@ yes governs CONTROL and a run's own captures:
   restart (it is kept
   in memory only). The session's per-run grants (all but its space grant),
   with what was opened on them, end with it at once, not at their expiry.
+
+**Screen memory (#EXP-2818).** `confirm_screen_run {…, memory: true}` asks
+for a yes that also covers the app's screen memory (the screen's last ten
+minutes, which the app holds in its own memory): the prompt adds the
+compositor's fixed sentence "This includes what was on your screen in the
+last 10 minutes (Screen memory)." and the reply says `memory: true`. A run
+that already has a yes without it keeps that yes, for the live screen; a
+parked yes without it is not continued by a turn that asks with it (the
+person is asked); a turn that continues without it narrows the yes.
+`screen_run_holds {session, run}` answers `{allowed, memory}` for the yes as
+it stands now and never asks the person (a parked or ended yes, a locked
+screen: no); the app asks it before every read of its stored screen, and a
+yes that holds counts as used. Root-grant holders only, like the question.
+
+**A voice conversation's yes (#EXP-2818).** `confirm_screen_run {…, memory:
+true, voice: "<id>"}`: the turn is a spoken one of voice conversation `<id>`
+(an id the app makes; without `memory` the field is ignored and the turn is
+asked as one turn). The prompt then says, in the compositor's words, "For
+this voice conversation, for up to 30 minutes: … Mute (ends the
+conversation), locking your screen, switching Computer use off or Esc while
+it types or clicks takes your screen back. This includes what was on your
+screen in the last 10 minutes (Screen memory)." (no "Stop in the
+computer-use tray": the conversation has no agent space and so no row
+there), its button is
+"Allow for this conversation", and the reply says `voice: true`.
+
+| | A turn's yes | A voice conversation's yes |
+| --- | --- | --- |
+| Continued by the next turn (`continues`) | parked < 120 s, the person's own keyboard or pointer within 60 s, the same connection | the same `voice` id, the same connection; no keyboard or pointer needed |
+| Ends by time | 10 idle minutes in a turn; 120 s parked | 30 minutes after the yes (`screen_run::VOICE`, the compositor's clock, not from its last use), in a turn or parked; 10 idle minutes in a turn |
+| Ends at once | Esc during a hold, the tray's Stop, the lock, `end_screen_run`, the asking connection's end, a question for another run of the session | the same |
+
+Every time in these rules (120 s, 60 s, 10 minutes, 30 minutes) is read from
+`CLOCK_BOOTTIME` (`screen_run::At`), which counts suspend: no yes keeps its
+remaining time across a sleep, whether or not `[lock] on_suspend` locks. The
+compositor hears logind's `PrepareForSleep` only with that setting on (and
+then locks, which ends every yes); nothing else listens, so the clock is
+the rule.
+
+A turn that names another conversation, another session, or asks on another
+connection is asked. A turn of the session that names no conversation is
+answered by the turn rule, and the yes is one turn's from then on. Between
+two turns the yes is parked and allows nothing (no capture, no input, no
+`screen_run_holds`). What "the conversation" is, is the app's to say
+(`apps/desktop/crates/epilot-screen/README.md`); the compositor binds the yes
+to the id, the session and the connection, and keeps the time.
+
+**The permissions in force (#EDE-340).** The computer-use tray has a row for
+every yes in force, in use or parked between two turns, also for a run
+without an agent space: the label the prompt showed, "Screen allowed" or (a
+voice conversation's) "Screen allowed until 14:32", and Stop.
+`list_screen_runs` answers them: `[{session, label, parked, voice, until}]`.
+`label` is the compositor's record of the question the person said yes to;
+nothing a run sends later changes it. `until` (epoch ms) is what is left on
+the clock that ends the yes, added to the wall clock at the read and cut to
+the second; the shell writes its minute, so a row never names a later time
+than the real end. `screen_runs.changed` (no data) tells the shell to read
+again; it also reads with every list of the spaces (2 s with a space, 10 s
+without), which heals a word lost with a connection and a moved wall clock.
+`take_back_screen {session}` is the row's Stop: that yes ends at once with its
+grants, the run is refused ("the person took their screen back from this
+run"), declined for good and its session's other runs for 30 s, as after Esc;
+no backoff, no pause of the seat, and, unlike `park_session`, nothing is
+parked: an agent space of the session goes on. Both ops and the event are the
+shell's alone, by connection (the shell the compositor started): the app, any
+other holder of the root grant, a run, a space grant and an anonymous
+connection are refused. A Stop on a session without a permission in force (a
+stale row) does nothing. The minute shown follows the wall clock at the read
+(a moved wall clock moves it at the next one); the clock that ends the yes
+does not. The rows need a new shell and a new compositor, which ship in one
+package: an older shell never asks, an older compositor does not know the op
+and the shell stops asking. Any other failure of the read is an error in the
+shell's log, keeps the rows last told and is tried again (0.5 s doubling to
+10 s). With root's `[session] helpers = "units"` the compositor does not
+start the shell, so it refuses the read and the tray has no such rows.
 
 ### ePilot on eDE (#EDE-23)
 
@@ -1724,6 +1810,16 @@ app.slice/app-exponential_p<compositor pid>.slice    all spaces: CPU quota, memo
   (anonymous and shared memory of their slice) plus one still space (1 GiB:
   a browser page measured 0.5 to 0.9 GB) fits under 90 % of their
   `MemoryMax`.
+- **Wrapper spaces** (`[spaces] wrappers`, 0 = off; docs/spec/app-wrappers.md
+  17): a wrapper's app keeps its profile in
+  `$XDG_DATA_HOME/exponential-desktop/wrapper-homes`. Limits: the data
+  directory above it must be the person's and closed to others, but a
+  group-writable one passes when its group is the person's own primary
+  group; without a user manager the pid is the app (what it
+  forked does not hold the key); a profile nested deeper than 128
+  directories is not deleted; the profiles are out of agents' reach only
+  once agent sessions are sandboxed (#EDE-145), so `wrappers` stays 0
+  until then.
 - **Over its limit, a space loses its biggest program** (#EDE-192). A
   space's `MemoryMax` is where the kernel ends a program, inside the
   space's own slice, at once, whether or not systemd-oomd runs. No slice
@@ -2244,6 +2340,7 @@ cpu_quota = 50        # percent of all cores, for all spaces together
 memory_max = 50       # percent of the memory, for all spaces together
 space_memory_max = 30 # percent of the memory for one space (at least 2 GiB, never more than memory_max)
 tasks_max = 4096      # processes and threads of one space
+wrappers = 0          # service spaces at once (an app wrapper's app, docs/spec/app-wrappers.md 17), beside max; 0 = off
 
 [space_gpu]           # the GPU agent spaces render on (#EDE-162)
 device = "auto"       # or "software", or a render node: "/dev/dri/renderD128" (taken whatever its driver)

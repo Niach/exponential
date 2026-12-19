@@ -658,7 +658,7 @@ mod tests {
         }
 
         fn space(id: &str, session: &str) -> ede_protocol::SpaceInfo {
-            ede_protocol::SpaceInfo { id: ede_protocol::SpaceId::new(id).unwrap(), session_id: ede_protocol::SessionId::new(session).unwrap(), output: id.into(), width: 1280, height: 800, wayland_display: String::new(), control: Default::default() }
+            ede_protocol::SpaceInfo { id: ede_protocol::SpaceId::new(id).unwrap(), session_id: ede_protocol::SessionId::new(session).unwrap(), output: id.into(), width: 1280, height: 800, wayland_display: String::new(), control: Default::default(), service: None, memory_current: None }
         }
 
         /// The opener the shell reads the titles with, over `data_dir`.
@@ -677,9 +677,9 @@ mod tests {
             moved
         }
 
-        /// The list's row and the pinned view's title bar.
+        /// The list's row and the window's tile (#EDE-369).
         fn shown(spaces: &Spaces) -> (Value, Value) {
-            (spaces.feed()["rows"][0]["title"].clone(), spaces.view_feed(DISPLAY)["title"].clone())
+            (spaces.feed()["rows"][0]["title"].clone(), spaces.window_feed(&[], DISPLAY)["tiles"][0]["title"].clone())
         }
 
         fn sealed_fixture() -> Value {
@@ -701,16 +701,16 @@ mod tests {
 
         /// A session retitled after its space exists (the CLI's auto-name
         /// lands on its row in the first minute): the next read carries
-        /// the title into the list and the pinned view; before it, the row
+        /// the title into the list and the window's tile; before it, the row
         /// reads `Agent space n`, never `Untitled`.
         #[test]
-        fn a_rename_reaches_the_list_and_the_pinned_view_at_the_next_read() {
+        fn a_rename_reaches_the_list_and_the_window_at_the_next_read() {
             let dir = tempfile::tempdir().unwrap();
             let store = ShapeStore::open(&dir.path().join("sync.sqlite")).unwrap();
             put(&store, true, json!({"id": "s1", "team_id": "t1", "root_id": "s1", "user_id": "u1", "status": "running", "created_at": "2026-11-21T16:00:00Z"}));
             let opener = opener(dir.path());
             let mut spaces = Spaces { list: vec![space("space-1", "s1")], ..Default::default() };
-            spaces.pin(Some("s1"), None);
+            spaces.open(None);
             assert!(read_titles(&mut spaces, &store, &opener), "the first sighting reads the titles");
             assert_eq!(shown(&spaces), (json!("Agent space 1"), json!("Agent space 1")), "nothing titles it yet");
             // The rename: a delta on `sessions` reads the tray again (main.rs, at most once a second).
@@ -741,7 +741,7 @@ mod tests {
             put(&store, true, json!({"id": "s1", "team_id": "t1", "root_id": "s1", "user_id": "u1", "status": "running", "sealed_title": body, "digest": {"first": first, "preview": first}, "created_at": "2026-11-21T16:00:00Z"}));
             let opener = opener(dir.path());
             let mut spaces = Spaces { list: vec![space("space-3", "s1")], ..Default::default() };
-            spaces.pin(Some("s1"), None);
+            spaces.open(None);
             read_titles(&mut spaces, &store, &opener);
             assert_eq!(spaces.sessions[0].title, None, "no rung yields text");
             assert_eq!(shown(&spaces), (json!("Agent space 3"), json!("Agent space 3")));
