@@ -231,6 +231,9 @@ Its limits:
   listening, below). A turn that another machine hosts is not reached; there
   the permission withdrawn, the lock, Agent space only and Stop still close
   it.
+- **A Mute said while the desktop refused the app.** A Mute said while the
+  desktop refused the app (Yama 0, traced) does not stand once that changes,
+  until it is said again or the desktop restarts.
 - **A program running as you can speak for the app.** A program running as
   you outside an agent space can start the Exponential app under its control
   and speak for it to the desktop: it can say "listening" after the app said
