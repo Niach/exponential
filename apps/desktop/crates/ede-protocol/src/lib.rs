@@ -1025,13 +1025,6 @@ pub struct ScreenPermission {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GrantsRead {
-    /// Not read yet: asked and not answered for less than 5 s, or not
-    /// asked yet (the compositor asks once it holds the seat in an active
-    /// login). Settings draws its skeleton. Also any value this version
-    /// does not know (the reader: a later one degrades, never fails the
-    /// whole reply).
-    #[serde(other)]
-    Loading,
     /// The grants service refused this desktop, cannot be reached, or has
     /// not answered the first read within 5 s: `settings.unavailable`.
     Unavailable,
@@ -1040,6 +1033,13 @@ pub enum GrantsRead {
     /// `settings.empty`.
     #[default]
     Read,
+    /// Not read yet: asked and not answered for less than 5 s, or not
+    /// asked yet (the compositor asks once it holds the seat in an active
+    /// login). Settings draws its skeleton. Also any value this version
+    /// does not know (the reader: a later one degrades, never fails the
+    /// whole reply); serde takes that only on the last variant.
+    #[serde(other)]
+    Loading,
 }
 
 /// #EDE-327 (piece B): one app's answer for one permission.
