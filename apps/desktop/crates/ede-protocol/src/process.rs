@@ -454,7 +454,8 @@ mod tests {
         assert_eq!(env["PATH"], SHELL_PATH, "the shell's own PATH, never a planted one");
         assert_eq!(env["XDG_DATA_DIRS"], "/usr/local/share:/usr/share");
         assert_eq!(env["XDG_CONFIG_DIRS"], "/etc/xdg");
-        let bus = shell_env([("XDG_RUNTIME_DIR", "/run/user/1000"), ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus")].iter().map(|(k, v)| ((*k).into(), (*v).into())));
+        // The login's folder as given, not this machine's (a runner's uid has its own or none).
+        let bus = shell_env_with([("XDG_RUNTIME_DIR", "/run/user/1000"), ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus")].iter().map(|(k, v)| ((*k).into(), (*v).into())), Some("/run/user/1000".into()));
         assert!(bus.iter().any(|(k, v)| k == "DBUS_SESSION_BUS_ADDRESS" && v == "unix:path=/run/user/1000/bus"), "the login's own bus stays");
         let planted = shell_env_with([("XDG_RUNTIME_DIR", "/tmp/planted"), ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/planted/bus")].iter().map(|(k, v)| ((*k).into(), (*v).into())), Some("/run/user/1000".into()));
         assert!(planted.iter().any(|(k, v)| k == "XDG_RUNTIME_DIR" && v == "/run/user/1000"), "the login's runtime folder, never the person's");
