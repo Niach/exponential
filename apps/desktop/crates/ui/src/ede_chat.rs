@@ -52,10 +52,11 @@ pub(crate) fn page_root(page: &str, cx: &mut App) -> Option<String> {
     crate::session_data::my_conversation(&assistant, cx).map(|root| root.id)
 }
 
-/// The page's data: `{page, input, more, glyphs, assistant}` (`input` =
-/// the chat model's [`ChatInput`]; `assistant` = the member's Assistant
-/// agent id, `null` without one).
-pub(crate) fn gather(page: &str, cx: &mut App) -> Value {
+/// The page's data: `{page, input, more, glyphs, assistant, hosts}`
+/// (`input` = the chat model's [`ChatInput`]; `assistant` = the member's
+/// Assistant agent id, `null` without one; `hosts` = the work rows'
+/// surfaces by row id, `work` = the root's work as last read).
+pub(crate) fn gather(page: &str, work: &Work, cx: &mut App) -> Value {
     let assistant = crate::session_bus::member_assistant_id(cx).and_then(|id| crate::session_data::agent_def(&id, cx));
     let root = page_root(page, cx).and_then(|id| crate::session_data::session(&id, cx));
     let mut glyphs = serde_json::Map::new();
@@ -66,9 +67,11 @@ pub(crate) fn gather(page: &str, cx: &mut App) -> Value {
         input.agent_id = Some(agent.id.clone());
     }
     let mut more = false;
+    let mut hosts = serde_json::Map::new();
     if let Some(root) = root.as_ref() {
         more = crate::chat_window::chat_messages(&root.id, cx).more;
-        chat_of(root, &mut input, &mut glyphs, cx);
+        let blocks = if work.session == root.id { work.blocks.clone() } else { Vec::new() };
+        hosts = chat_of(root, &mut input, &mut glyphs, blocks, more, cx);
     }
     json!({
         "page": page,
@@ -76,16 +79,18 @@ pub(crate) fn gather(page: &str, cx: &mut App) -> Value {
         "more": more,
         "glyphs": glyphs,
         "assistant": assistant.map(|agent| agent.id),
+        "hosts": hosts,
     })
 }
 
-/// The root's chat as the domain builds it, into `input`.
-fn chat_of(root: &SessionRow, input: &mut ChatInput, glyphs: &mut serde_json::Map<String, Value>, cx: &mut App) {
+/// The root's chat as the domain builds it, into `input`, its work
+/// (`blocks`) between the messages; the work rows' surfaces by row id.
+fn chat_of(root: &SessionRow, input: &mut ChatInput, glyphs: &mut serde_json::Map<String, Value>, blocks: Vec<crate::ede_chat_work::Block>, more: bool, cx: &mut App) -> serde_json::Map<String, Value> {
     let Some((view, messages)) = crate::session_data::chat_view_and_messages(&root.id, None, crate::session_data::now_ms(), false, cx) else {
-        return;
+        return serde_json::Map::new();
     };
     let viewer = crate::queries::active_account(cx).map(|account| account.user_id).filter(|id| !id.is_empty());
-    let Some(store) = Store::try_global(cx) else { return };
+    let Some(store) = Store::try_global(cx) else { return serde_json::Map::new() };
     let collections = store.collections().clone();
     let users = collections.users.read(cx);
     let agents = collections.agents.read(cx);
@@ -148,6 +153,30 @@ fn chat_of(root: &SessionRow, input: &mut ChatInput, glyphs: &mut serde_json::Ma
         let color = def.color.clone().filter(|color| color.starts_with('#') && color.len() == 7).unwrap_or_else(|| defaults.color.clone());
         glyphs.insert(format!("{AGENT_ICON_PREFIX}{}", def.id), json!({"icon": icon, "color": color}));
     }
+    if blocks.is_empty() {
+        return serde_json::Map::new();
+    }
+    // The work between the messages, by time (a split row keeps its message's).
+    let times: Vec<Option<i64>> = input
+        .rows
+        .iter()
+        .map(|row| {
+            let value = serde_json::to_value(row).unwrap_or_default();
+            let mut id = value["id"].as_str().unwrap_or_default();
+            loop {
+                if let Some(message) = by_id.get(id) {
+                    return message.created_at.as_deref().and_then(domain::session_tree::iso_ms);
+                }
+                match id.rfind([':', '#', '!', '.']) {
+                    Some(cut) => id = &id[..cut],
+                    None => return None,
+                }
+            }
+        })
+        .collect();
+    let layout = domain::transcript_grouping::layout();
+    let indent = if input.bubbles { (layout.avatar + layout.avatar_gap).round() as u32 } else { 0 };
+    crate::ede_chat_work::interleave(&mut input.rows, &times, blocks, more, indent)
 }
 
 /// #EDE-360: the person's text into the page's chat, as its composer sends
@@ -214,11 +243,84 @@ struct Watch {
     _subscriptions: Vec<Subscription>,
 }
 
+/// The root's work as last read (off the main thread, #EDE-354: no file
+/// I/O on the UI thread): its session, the blocks, whether it worked then.
+#[derive(Default)]
+pub(crate) struct Work {
+    session: String,
+    blocks: Vec<crate::ede_chat_work::Block>,
+    events: usize,
+    working: bool,
+    reading: bool,
+    read_at: Option<std::time::Instant>,
+}
+
+/// While the root works its work is read again this often (the sidebar's
+/// trace refresh).
+const WORK_REFRESH: std::time::Duration = std::time::Duration::from_millis(1000);
+/// A settled root's work is read again after this (a run on another device
+/// lands in the chat store on its catch-up).
+const WORK_STALE: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// The chat page `key`, headless: its document is `{root: null, data}`
 /// (the shell draws `chat.express` itself).
 pub(crate) struct ChatPage {
     key: String,
+    work: std::rc::Rc<std::cell::RefCell<Work>>,
+    changed: crate::ede_docs::Changed,
     _watch: Option<Entity<Watch>>,
+}
+
+impl ChatPage {
+    /// Reads the root's work again when it moved on (another root, a turn
+    /// that works or just stopped, a stale read); the page follows.
+    fn refresh_work(&self, cx: &mut App) {
+        let Some(root) = page_root(&self.key, cx).and_then(|id| crate::session_data::session(&id, cx)) else { return };
+        let Some(device) = root.device_id.clone().filter(|device| !device.is_empty()) else { return };
+        let working = crate::session_data::session_is_working(&root);
+        {
+            let work = self.work.borrow();
+            let moved = work.session != root.id || work.working != working;
+            let due = work.read_at.is_none_or(|at| at.elapsed() >= if working { WORK_REFRESH } else { WORK_STALE });
+            if work.reading || !(moved || due) {
+                return;
+            }
+        }
+        self.work.borrow_mut().reading = true;
+        let (store, data_dir) = (crate::chat_store::store(cx), crate::coding_flow::coding_data_dir(cx));
+        let Some(store) = store else {
+            self.work.borrow_mut().reading = false;
+            return;
+        };
+        let (work, changed, session) = (self.work.clone(), self.changed.clone(), root.id.clone());
+        cx.spawn(async move |cx| {
+            let read = {
+                let session = session.clone();
+                cx.background_executor()
+                    .spawn(async move {
+                        let events = crate::ede_chat_work::read(&store, Some(data_dir.as_path()), &session, &device);
+                        let blocks = crate::ede_chat_work::blocks(&events, working, crate::session_data::now_ms());
+                        (events.len(), blocks)
+                    })
+                    .await
+            };
+            let (events, blocks) = read;
+            let moved = {
+                let mut work = work.borrow_mut();
+                let moved = work.session != session || work.blocks != blocks || work.events != events;
+                *work = Work { session, blocks, events, working, reading: false, read_at: Some(std::time::Instant::now()) };
+                moved
+            };
+            if moved {
+                let _ = cx.update(|cx| changed(cx));
+            }
+            if working {
+                cx.background_executor().timer(WORK_REFRESH).await;
+                let _ = cx.update(|cx| changed(cx));
+            }
+        })
+        .detach();
+    }
 }
 
 /// `ede_docs::open`'s arm for `assistant` / `chat:<root>`.
@@ -238,7 +340,7 @@ pub(crate) fn open(key: &str, changed: crate::ede_docs::Changed, cx: &mut App) -
             Watch { _subscriptions: subscriptions }
         })
     });
-    Some(Box::new(ChatPage { key: key.to_string(), _watch: watch }))
+    Some(Box::new(ChatPage { key: key.to_string(), work: Default::default(), changed, _watch: watch }))
 }
 
 impl crate::ede_docs::DocPage for ChatPage {
@@ -247,7 +349,9 @@ impl crate::ede_docs::DocPage for ChatPage {
             return Value::Null;
         }
         let _span = tracing::trace_span!("ede.chat").entered();
-        json!({"root": null, "data": gather(&self.key, cx)})
+        self.refresh_work(cx);
+        let data = gather(&self.key, &self.work.borrow(), cx);
+        json!({"root": null, "data": data})
     }
 
     fn event(&self, event: DocEvent, cx: &mut App) -> Result<(), String> {
