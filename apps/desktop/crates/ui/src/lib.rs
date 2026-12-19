@@ -278,6 +278,8 @@ pub mod ede_feeds;
 pub(crate) mod ede_chat;
 #[cfg(target_os = "linux")]
 pub(crate) mod ede_chat_express;
+#[cfg(target_os = "linux")]
+pub(crate) mod ede_chat_work;
 /// #EDE-239: the taskbar's session area (the sidebar's Active band).
 #[cfg(target_os = "linux")]
 pub(crate) mod ede_sessions;
