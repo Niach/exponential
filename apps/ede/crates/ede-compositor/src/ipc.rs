@@ -79,6 +79,9 @@ pub struct Ipc {
     /// #EDE-316: the connections the shell opened on its own channel's
     /// grant ([`Ede::ipc_is_shell`]).
     shell_conns: std::collections::HashSet<u64>,
+    /// #EDE-375 (i): the brokered holder pair ([`Ede::holder_register`],
+    /// [`Ede::holder_pair`]).
+    holder: HolderPairs,
     /// The gate's channel on the loop, made on first use.
     consent_tx: Option<smithay::reexports::calloop::channel::Sender<ConsentEvent>>,
     clients: Vec<Conn>,
@@ -106,6 +109,26 @@ pub(crate) enum ConsentEvent {
     /// on with its executable's `hash`.
     Checked { pid: u32, start: u64, hash: [u8; 32], passed: Result<(), String> },
 }
+
+/// #EDE-375 (i): who may be paired, and the pairs' generations.
+#[derive(Debug, Default)]
+struct HolderPairs {
+    /// The registered app's connection: one registration at a time; it
+    /// ends with that connection.
+    registered: Option<u64>,
+    /// The channel the shell's supervisor opened for this start, and the
+    /// supervisor's own channel it was opened on (the SHELL helper's).
+    shell: Option<(u64, u64)>,
+    /// Monotonic for the compositor's life (the login's), bumped on every pair.
+    generation: u64,
+    /// When the last pair was made (pairs are rate-limited).
+    paired_at: Option<std::time::Instant>,
+    /// Tests: `kernel.yama.ptrace_scope` as given, not read.
+    ptrace_scope: Option<u32>,
+}
+
+/// Pairs no faster than this: a shell that keeps asking gets [`ErrorCode::Conflict`].
+const PAIR_EVERY: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// A bound grant (#EDE-172): never taken by its token, it lives on its
 /// connections.
@@ -468,6 +491,102 @@ impl Ede {
         self.ipc.shell_conns.contains(&id) || self.helpers.running.iter().any(|r| r.spec.name == crate::peer::SHELL && r.spec.channel == Some(crate::helpers::Channel::Root) && r.child.is_some() && r.conn == Some(id))
     }
 
+    /// #EDE-375 (i): `id` is the SHELL helper's own channel (its
+    /// supervisor's, root's) while that helper runs.
+    fn ipc_is_shell_supervisor(&self, id: u64) -> bool {
+        self.helpers.running.iter().any(|r| r.spec.name == crate::helpers::SHELL && r.spec.channel == Some(crate::helpers::Channel::Root) && r.child.is_some() && r.conn == Some(id))
+    }
+
+    /// #EDE-375 (i): `id` is the channel the compositor started the
+    /// Exponential app with, while its spawn record lives
+    /// ([`crate::helpers::Helpers::app_process`]): the mark dies in the step
+    /// that reaps the child. Only that connection: not one opened from it,
+    /// not a grant minted on it.
+    fn ipc_is_app_channel(&self, id: u64) -> bool {
+        self.helpers.app_process().is_some() && self.helpers.running.iter().any(|r| r.spec.name == crate::helpers::APP && r.child.is_some() && r.conn == Some(id))
+    }
+
+    /// #EDE-375 (i), units mode (the named residual): eDE's binary `name`
+    /// by file, as the person's own units run them (root's opt-in).
+    fn ipc_is_by_file(&self, id: u64, name: &str) -> bool {
+        !self.helpers.on && self.ipc.clients.iter().find(|c| c.id == id).and_then(|c| c.peer.as_ref()).is_some_and(|peer| self.installed.is(peer, name))
+    }
+
+    /// Tests: the pairs made so far ([`Ede::holder_pair`]).
+    #[doc(hidden)]
+    pub fn holder_generation(&self) -> u64 {
+        self.ipc.holder.generation
+    }
+
+    /// Tests: the newest connection registered as the holder, as the app's
+    /// marked channel's `holder_register` does.
+    #[doc(hidden)]
+    pub fn register_newest_as_holder(&mut self) {
+        self.ipc.holder.registered = self.ipc.clients.iter().map(|c| c.id).max();
+    }
+
+    /// Tests: `kernel.yama.ptrace_scope` as `scope`, not read.
+    #[doc(hidden)]
+    pub fn set_ptrace_scope(&mut self, scope: u32) {
+        self.ipc.holder.ptrace_scope = Some(scope);
+    }
+
+    /// #EDE-375 (i) ([`Request::HolderRegister`]): the app channel `id`
+    /// becomes the login's holder, once while it lives; the shell's marked
+    /// channel hears [`events::HOLDER_READY`].
+    fn holder_register(&mut self, id: u64) -> Result<(), Failure> {
+        if !self.ipc_is_app_channel(id) && !self.ipc_is_by_file(id, crate::helpers::APP) {
+            return Err(fail(ErrorCode::Forbidden, "only the channel the compositor started the Exponential app with registers the holder"));
+        }
+        let scope = self.ipc.holder.ptrace_scope.unwrap_or_else(|| crate::signed::ptrace_scope(Path::new(crate::signed::PTRACE_SCOPE)));
+        if scope < 1 {
+            return Err(fail(ErrorCode::Forbidden, &format!("kernel.yama.ptrace_scope is {scope}: any program of the person's may attach to the app, so it gets no pair")));
+        }
+        if self.ipc.holder.registered.is_some() {
+            return Err(fail(ErrorCode::Conflict, "a holder is registered already"));
+        }
+        self.ipc.holder.registered = Some(id);
+        tracing::info!(conn = id, "the Exponential app registered as the holder");
+        if let Some((shell, _)) = self.ipc.holder.shell {
+            self.holder_event(shell, events::HOLDER_READY, serde_json::Value::Null, None);
+        }
+        Ok(())
+    }
+
+    /// #EDE-375 (i) ([`Request::HolderPair`]): a new pair between the
+    /// shell's marked channel `id` and the registered app: the app's end
+    /// goes to it as [`events::HOLDER_PEER`], the shell's is answered.
+    /// Both made close-on-exec; the compositor keeps no copy.
+    fn holder_pair(&mut self, id: u64) -> Result<(u64, OwnedFd), Failure> {
+        let marked = self.ipc.holder.shell.is_some_and(|(shell, supervisor)| shell == id && self.ipc_is_shell_supervisor(supervisor));
+        if !marked && !self.ipc_is_by_file(id, crate::helpers::SHELL) {
+            return Err(fail(ErrorCode::Forbidden, "only the channel the shell's supervisor opened for this start pairs with the holder"));
+        }
+        let Some(app) = self.ipc.holder.registered else {
+            return Err(fail(ErrorCode::NotFound, "no holder is registered (holder.ready says when)"));
+        };
+        if self.ipc.holder.paired_at.is_some_and(|at| at.elapsed() < PAIR_EVERY) {
+            return Err(fail(ErrorCode::Conflict, "paired a moment ago: ask again"));
+        }
+        // std's pair is SOCK_CLOEXEC on both ends.
+        let (shell_end, app_end) = UnixStream::pair().map_err(|e| fail(ErrorCode::Internal, &e.to_string()))?;
+        self.ipc.holder.generation += 1;
+        let generation = self.ipc.holder.generation;
+        self.ipc.holder.paired_at = Some(std::time::Instant::now());
+        if !self.holder_event(app, events::HOLDER_PEER, serde_json::json!({ "generation": generation }), Some(OwnedFd::from(app_end))) {
+            self.ipc.holder.registered = None;
+            return Err(fail(ErrorCode::NotFound, "the holder went"));
+        }
+        tracing::info!(generation, "the shell and the holder were paired");
+        Ok((generation, OwnedFd::from(shell_end)))
+    }
+
+    /// `kind` (with `fd`) to connection `id` alone, subscribed or not.
+    fn holder_event(&mut self, id: u64, kind: &str, data: serde_json::Value, fd: Option<OwnedFd>) -> bool {
+        let envelope = Envelope::new(&format!("ev-{}", self.ipc.next_event_id()), kind, now_ms(), EVENT_SOURCE, None, data);
+        self.ipc_send_with(id, &Message::Event { event: envelope }, None, fd)
+    }
+
     /// Tests: the newest connection speaks as the computer-use principal
     /// (the app the person allowed), as the consent gate's yes makes it.
     #[doc(hidden)]
@@ -539,6 +658,14 @@ impl Ede {
         let held = self.ipc.clients.iter().find(|c| c.id == id && c.channel).and_then(|c| c.token.clone());
         self.ipc.clients.retain(|c| c.id != id);
         self.ipc.shell_conns.remove(&id);
+        // #EDE-375 (i): a registration and a marked shell channel end with
+        // their connection (the pair's ends are the processes' own).
+        if self.ipc.holder.registered == Some(id) {
+            self.ipc.holder.registered = None;
+        }
+        if self.ipc.holder.shell.is_some_and(|(shell, supervisor)| shell == id || supervisor == id) {
+            self.ipc.holder.shell = None;
+        }
         self.screen_run_conn_dropped(id);
         // #EDE-172: a bound grant lives on its connections; with the last
         // one it ends, and what was opened on it with it.
@@ -1271,6 +1398,12 @@ impl Ede {
                 if opened.token == grant.token && self.ipc_is_shell(id) {
                     self.ipc.shell_conns.insert(opened_conn);
                 }
+                // #EDE-375 (i): opened on the SHELL helper's own channel (its
+                // supervisor's, for the shell it starts): this start's shell
+                // channel, the only one that pairs. Not one opened from it.
+                if self.ipc_is_shell_supervisor(id) {
+                    self.ipc.holder.shell = Some((opened_conn, id));
+                }
                 if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
                     c.pending_fd = Some(OwnedFd::from(theirs));
                 }
@@ -1383,6 +1516,17 @@ impl Ede {
                 };
                 let (name, pid) = helper.or(lock).ok_or_else(|| fail(ErrorCode::Forbidden, "only the channel the compositor started a helper with"))?;
                 json(serde_json::json!({"helper": name, "pid": pid}))
+            }
+            Request::HolderRegister => {
+                self.holder_register(id)?;
+                json(serde_json::Value::Null)
+            }
+            Request::HolderPair => {
+                let (generation, fd) = self.holder_pair(id)?;
+                if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
+                    c.pending_fd = Some(fd);
+                }
+                json(serde_json::json!({ "generation": generation }))
             }
             Request::OpenWayland => {
                 let fd = self.helper_wayland_for(id).ok_or_else(|| fail(ErrorCode::Forbidden, "only the channel the compositor started a helper with asks for a Wayland connection"))?;
@@ -1578,11 +1722,13 @@ impl Ede {
     /// stand-ins; eDE's installed binaries by file only
     /// while the compositor does not start them itself (P14).
     fn consent_own(&self) -> crate::consent::Own {
+        // #EDE-375 (i): by (pid, start) as read at the spawn; a child whose
+        // start could not be read then is not ours (fail closed).
         let lock = match &self.lock {
-            crate::lock::LockState::Sealed(s) => s.child.as_ref().map(std::process::Child::id),
+            crate::lock::LockState::Sealed(s) => s.child.as_ref().and(s.spawned).map(|sp| (sp.pid, sp.start)),
             _ => None,
         };
-        let helpers = self.helpers.running.iter().filter_map(|r| r.child.as_ref().map(std::process::Child::id));
+        let helpers = self.helpers.running.iter().filter(|r| r.child.is_some()).filter_map(|r| r.spawned).map(|sp| (sp.pid, sp.start));
         crate::consent::Own {
             pids: [Some(std::process::id()), self.sealed_stand_in, self.shell_stand_in].into_iter().flatten().collect(),
             children: helpers.chain(lock).collect(),

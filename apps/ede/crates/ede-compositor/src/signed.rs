@@ -185,6 +185,15 @@ pub fn preloads(environ: &[u8]) -> Option<&'static str> {
     })
 }
 
+/// #EDE-327 (review T2): `kernel.yama.ptrace_scope`, 0 when there is no
+/// Yama (any process of the person may attach to any other of theirs).
+pub fn ptrace_scope(path: &Path) -> u32 {
+    std::fs::read_to_string(path).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
+}
+
+/// Where the kernel says it.
+pub const PTRACE_SCOPE: &str = "/proc/sys/kernel/yama/ptrace_scope";
+
 /// One file-backed executable mapping of `/proc/<pid>/maps`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Mapping {

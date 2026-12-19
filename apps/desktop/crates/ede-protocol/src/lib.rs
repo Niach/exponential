@@ -94,6 +94,14 @@ pub mod events {
     pub const WINDOW_MENU: &str = "window.menu";
     pub const SESSION_LOCKED: &str = "session.locked";
     pub const SESSION_UNLOCKED: &str = "session.unlocked";
+    /// #EDE-375 (i): `{"generation": n}` with the app's end of a holder
+    /// pair (`SCM_RIGHTS`, [`super::Client::take_fd`]), on the registered
+    /// app channel only ([`super::Request::HolderRegister`]). The app serves
+    /// the newest generation and closes older ends.
+    pub const HOLDER_PEER: &str = "holder.peer";
+    /// #EDE-375 (i): an app registered as the holder: the shell's marked
+    /// channel may ask [`super::Request::HolderPair`] (sent to it alone).
+    pub const HOLDER_READY: &str = "holder.ready";
     pub const CONFIG_RELOADED: &str = "config.reloaded";
     /// `{"workspace": n}`: the active workspace changed (#EDE-18).
     pub const WORKSPACE_SWITCHED: &str = "workspace.switched";
@@ -319,6 +327,24 @@ pub enum Request {
     /// before they draw; the lock started with its grant on stdin, on the
     /// connection holding that grant from the lock client's own process.
     HelperHello,
+    /// #EDE-375 (i): the Exponential app the compositor started registers
+    /// as the login's holder, so the shell can be paired with it. Only on
+    /// the channel the compositor started the app with (its spawn record:
+    /// not a channel opened from it, not a grant minted on it, not root's),
+    /// once per that channel while a registration lives, and never while
+    /// `kernel.yama.ptrace_scope` < 1 ([`ErrorCode::Forbidden`]). The app
+    /// sends it only after it refused ptrace. Then the pair ends come as
+    /// [`events::HOLDER_PEER`].
+    HolderRegister,
+    /// #EDE-375 (i): a socket pair between the shell and the registered
+    /// app: the reply is `{"generation": n}` with the shell's end
+    /// (`SCM_RIGHTS`); the app's end goes to the app as
+    /// [`events::HOLDER_PEER`]. Only on the channel the shell's supervisor
+    /// opened for this start (not one opened from it, not root's): else
+    /// [`ErrorCode::Forbidden`]; no app registered: [`ErrorCode::NotFound`]
+    /// (then [`events::HOLDER_READY`] says when); asked again too soon:
+    /// [`ErrorCode::Conflict`].
+    HolderPair,
     /// #EDE-316: the compositor starts `exponential-sealed secret` as a
     /// sealed prompt of `kind` and answers with the asker's end of the
     /// prompt's socket pair, a descriptor (`SCM_RIGHTS`) that comes with
@@ -990,6 +1016,8 @@ impl Request {
             Request::OpenServices { .. } => None,
             // #EDE-316: the helper's own channel only (the arm checks).
             Request::HelperHello => None,
+            // #EDE-375 (i): by the connection's mark, never a capability (the arms check).
+            Request::HolderRegister | Request::HolderPair => None,
             // #EDE-316: by the connection, never by a capability (the arms check).
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => None,
             // #EDE-322: by the connection and its principal (the arms check).
@@ -1027,6 +1055,7 @@ impl Request {
             Request::Capture { .. } | Request::PickRegion { .. } | Request::Input { .. } | Request::PointerPosition | Request::HoldInput | Request::ReleaseInput => false,
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::ListWorkspaces | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::SetOutput { .. } => false,
             Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => false,
+            Request::HolderRegister | Request::HolderPair => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => false,
             Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } => false,
@@ -1057,6 +1086,7 @@ impl Request {
             Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } => false,
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::LaunchToken => false,
             Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello => false,
+            Request::HolderRegister | Request::HolderPair => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => false,
             Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } => false,
@@ -1572,6 +1602,10 @@ pub struct Client {
     /// The descriptors that came with the frames read so far (#EDE-172:
     /// an `open_channel` reply's), oldest first.
     fds: VecDeque<OwnedFd>,
+    /// #EDE-375 (i): the descriptors that came with [`events::HOLDER_PEER`]
+    /// events, kept apart from replies' so no call's clear drops one.
+    #[cfg(unix)]
+    peer_fds: VecDeque<OwnedFd>,
     /// What the hello said, or for a connection that held its grant
     /// already, the `grant` its hello's reply named; `None` = anonymous.
     token: Option<Token>,
@@ -1626,7 +1660,7 @@ impl Client {
     /// grant already, whose reply names it (`grant`).
     fn handshake(stream: UnixStream, token: Option<Token>, call_timeout: std::time::Duration, deadline: Option<std::time::Instant>) -> Result<Self, Error> {
         stream.set_write_timeout(Some(call_timeout))?;
-        let mut client = Self { stream, next_id: 1, events: VecDeque::new(), fds: VecDeque::new(), token: token.clone(), hello: Hello { version: 0, capabilities: vec![], session_id: SessionId::new("pending").unwrap(), features: vec![], unknown_capabilities: vec![] }, call_timeout, deadline };
+        let mut client = Self { stream, next_id: 1, events: VecDeque::new(), fds: VecDeque::new(), #[cfg(unix)] peer_fds: VecDeque::new(), token: token.clone(), hello: Hello { version: 0, capabilities: vec![], session_id: SessionId::new("pending").unwrap(), features: vec![], unknown_capabilities: vec![] }, call_timeout, deadline };
         let hello = client.call(Request::Hello { version: PROTOCOL_VERSION, token: token.clone() })?;
         // A channel's reply names its grant; an anonymous one's names none.
         if token.is_none() {
@@ -1933,6 +1967,29 @@ impl Client {
         Ok((name.to_string(), pid))
     }
 
+    /// #EDE-375 (i) ([`Request::HolderRegister`]): this app channel is the
+    /// login's holder; the pair ends come as [`events::HOLDER_PEER`].
+    pub fn holder_register(&mut self) -> Result<(), Error> {
+        self.call(Request::HolderRegister).map(|_| ())
+    }
+
+    /// #EDE-375 (i) ([`Request::HolderPair`]): the shell's end of a new
+    /// pair with the registered app, and its generation.
+    #[cfg(unix)]
+    pub fn holder_pair(&mut self) -> Result<(OwnedFd, u64), Error> {
+        let reply = self.call(Request::HolderPair)?;
+        let generation = reply.get("generation").and_then(serde_json::Value::as_u64).ok_or_else(|| Error::Protocol("holder_pair answered without a generation".into()))?;
+        let fd = self.fds.pop_front().ok_or_else(|| Error::Protocol("holder_pair answered without a descriptor".into()))?;
+        Ok((fd, generation))
+    }
+
+    /// #EDE-375 (i): the oldest descriptor that came with a
+    /// [`events::HOLDER_PEER`] event not yet taken; received close-on-exec.
+    #[cfg(unix)]
+    pub fn take_fd(&mut self) -> Option<OwnedFd> {
+        self.peer_fds.pop_front()
+    }
+
     /// [`Request::RevokeGrant`]: `grant` = a token, or a bound grant's id.
     pub fn revoke_grant(&mut self, grant: &Token) -> Result<(), Error> {
         self.call(Request::RevokeGrant { token: grant.clone() }).map(|_| ())
@@ -1993,8 +2050,19 @@ impl Client {
     }
 
     fn read_message(&mut self) -> Result<Message, Error> {
+        let before = self.fds.len();
         let frame = read_frame(&mut Receiving { stream: &self.stream, fds: &mut self.fds })?;
-        serde_json::from_slice(&frame).map_err(|e| Error::Protocol(e.to_string()))
+        let message: Message = serde_json::from_slice(&frame).map_err(|e| Error::Protocol(e.to_string()))?;
+        #[cfg(unix)]
+        if let Message::Event { event } = &message {
+            if event.kind == events::HOLDER_PEER && self.fds.len() > before {
+                if let Some(fd) = self.fds.pop_back() {
+                    self.peer_fds.push_back(fd);
+                }
+            }
+        }
+        let _ = before;
+        Ok(message)
     }
 
     pub fn windows(&mut self) -> Result<Vec<WindowInfo>, Error> {
@@ -2909,6 +2977,8 @@ mod tests {
             (Request::OpenWayland, false),
             (Request::OpenServices { capabilities: vec![Capability::System] }, false),
             (Request::HelperHello, false),
+            (Request::HolderRegister, false),
+            (Request::HolderPair, false),
             (Request::OpenSecretPrompt { kind: secret::PromptKind::Approve }, false),
             (Request::TakeSecretRequest, false),
             (Request::OpenSealedPrompt { prompt: prompt::SealedPrompt::Consent }, false),
@@ -2924,7 +2994,7 @@ mod tests {
             assert_eq!(request.in_space(), *allowed, "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 62, "one row per variant at least");
+        assert_eq!(seen.len(), 64, "one row per variant at least");
         // The new ops name `space`, or `system` where the person's side may ask.
         assert_eq!(Request::CreateSpace { width: 1, height: 1 }.capability(), Some(Capability::Space));
         assert_eq!(Request::Launch { argv: vec![], env: Default::default(), cwd: None }.capability(), Some(Capability::Space));
@@ -2998,6 +3068,8 @@ mod tests {
             Request::OpenWayland => "open_wayland",
             Request::OpenServices { .. } => "open_services",
             Request::HelperHello => "helper_hello",
+            Request::HolderRegister => "holder_register",
+            Request::HolderPair => "holder_pair",
             Request::OpenSecretPrompt { .. } => "open_secret_prompt",
             Request::TakeSecretRequest => "take_secret_request",
             Request::OpenSealedPrompt { .. } => "open_sealed_prompt",
@@ -3147,6 +3219,8 @@ mod tests {
             (Request::OpenWayland, serde_json::json!({"id": 1, "op": "open_wayland"})),
             (Request::OpenServices { capabilities: vec![Capability::Ui, Capability::System] }, serde_json::json!({"id": 1, "op": "open_services", "capabilities": ["ui", "system"]})),
             (Request::HelperHello, serde_json::json!({"id": 1, "op": "helper_hello"})),
+            (Request::HolderRegister, serde_json::json!({"id": 1, "op": "holder_register"})),
+            (Request::HolderPair, serde_json::json!({"id": 1, "op": "holder_pair"})),
             (Request::SealedArmed, serde_json::json!({"id": 1, "op": "sealed_armed"})),
             (Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: Some("t".into()) }, serde_json::json!({"id": 1, "op": "launch_entry", "entry": "/usr/share/applications/a.desktop", "token": "t"})),
             (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-7").unwrap(), summary: "Book a table".into(), continues: None }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-7", "summary": "Book a table"})),
@@ -3280,6 +3354,8 @@ mod tests {
             Request::OpenWayland,
             Request::OpenServices { capabilities: vec![Capability::System] },
             Request::HelperHello,
+            Request::HolderRegister,
+            Request::HolderPair,
             Request::OpenSecretPrompt { kind: secret::PromptKind::Password },
             Request::TakeSecretRequest,
             Request::OpenSealedPrompt { prompt: prompt::SealedPrompt::Share },
@@ -3318,7 +3394,7 @@ mod tests {
             assert!(!request.anonymous(), "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 62, "every op has a row");
+        assert_eq!(seen.len(), 64, "every op has a row");
     }
 
     /// #EDE-172: only a socket is taken as the inherited control connection.

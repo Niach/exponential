@@ -121,6 +121,10 @@ pub struct Sealed {
     /// The lock client the compositor spawned; `None` = a test's own process.
     pub child: Option<Child>,
     pub pid: u32,
+    /// #EDE-375 (i): the lock client as spawned (`None` with no child, or
+    /// when its start could not be read: then it is not the compositor's
+    /// own); goes in the step that reaps the child.
+    pub spawned: Option<crate::helpers::Spawned>,
     pub token: ede_protocol::Token,
     /// #EDE-172 (P4): the lock client's channel, the one connection that
     /// unlocks; `None` = its grant went to its stdin (or a test's process).
@@ -139,6 +143,11 @@ pub struct Sealed {
     pub homeless: Vec<LayerSurface>,
     /// #EDE-210: starts that failed since the client last ran.
     pub failed_starts: FailedStarts,
+}
+
+/// #EDE-375 (i): `child` as spawned, its start read now.
+fn spawned_of(child: &Child) -> Option<crate::helpers::Spawned> {
+    crate::peer::stat_of(child.id()).map(|(start, _)| crate::helpers::Spawned { pid: child.id(), start, exe: None })
 }
 
 impl Drop for Sealed {
@@ -245,7 +254,8 @@ impl Ede {
             Ok((child, conn, token)) => {
                 let pid = child.id();
                 tracing::info!(pid, channel = conn.is_some(), "sealed lock client started");
-                Sealed { child: Some(child), pid, token, conn, respawns: 0, started: now, command: argv, seen: now, retry_at: now, shown_on: Vec::new(), homeless: Vec::new(), failed_starts: FailedStarts::default() }
+                let spawned = spawned_of(&child);
+                Sealed { child: Some(child), pid, spawned, token, conn, respawns: 0, started: now, command: argv, seen: now, retry_at: now, shown_on: Vec::new(), homeless: Vec::new(), failed_starts: FailedStarts::default() }
             }
             // #EDE-212: a lock that began stays a lock. With no client the
             // outputs show black, nothing gets input and nothing unlocks;
@@ -255,7 +265,7 @@ impl Ede {
                 tracing::error!("exponential-sealed could not start ({e}): the session is locked (black) and it is tried again every second");
                 let mut failed_starts = FailedStarts::default();
                 failed_starts.failed(now);
-                Sealed { child: None, pid: NO_CLIENT, token: kept, conn: None, respawns: 0, started: now, command: argv, seen: now, retry_at: now, shown_on: Vec::new(), homeless: Vec::new(), failed_starts }
+                Sealed { child: None, pid: NO_CLIENT, spawned: None, token: kept, conn: None, respawns: 0, started: now, command: argv, seen: now, retry_at: now, shown_on: Vec::new(), homeless: Vec::new(), failed_starts }
             }
         };
         self.lock = LockState::Sealed(sealed);
@@ -334,7 +344,7 @@ impl Ede {
     /// A test's lock: the test's own process plays the lock client.
     pub fn begin_sealed_lock_as(&mut self, pid: u32) -> ede_protocol::Token {
         let grant = self.ipc.mint_for(SEALED_SESSION, vec![ede_protocol::Capability::System, ede_protocol::Capability::Ui]);
-        self.lock = LockState::Sealed(Sealed { child: None, pid, token: grant.token.clone(), conn: None, respawns: 0, started: Instant::now(), command: Vec::new(), seen: Instant::now(), retry_at: Instant::now(), shown_on: Vec::new(), homeless: Vec::new(), failed_starts: FailedStarts::default() });
+        self.lock = LockState::Sealed(Sealed { child: None, pid, spawned: None, token: grant.token.clone(), conn: None, respawns: 0, started: Instant::now(), command: Vec::new(), seen: Instant::now(), retry_at: Instant::now(), shown_on: Vec::new(), homeless: Vec::new(), failed_starts: FailedStarts::default() });
         self.enter_lock();
         self.emit(ede_protocol::events::SESSION_LOCKED, serde_json::Value::Null);
         grant.token
@@ -475,6 +485,7 @@ impl Ede {
                 }
             }
             s.child = None;
+            s.spawned = None;
             if s.started.elapsed() >= HEALTHY {
                 s.respawns = 0;
             }
@@ -503,6 +514,7 @@ impl Ede {
                     tracing::info!(pid = child.id(), "the lock client started after {failed} failed tries");
                 }
                 s.pid = child.id();
+                s.spawned = spawned_of(&child);
                 s.child = Some(child);
                 s.conn = conn;
                 s.token = token;

@@ -88,10 +88,13 @@ impl Principal {
 pub struct Own {
     /// The compositor itself and a test's stand-ins.
     pub pids: Vec<u32>,
-    /// The children the compositor started (its helpers, the lock client):
-    /// theirs only while the compositor is the
-    /// process's parent (a pid used again is someone else's).
-    pub children: Vec<u32>,
+    /// The children the compositor started (its helpers, the lock client),
+    /// each as `(pid, start)` read at its spawn and dropped in the step
+    /// that reaps it (#EDE-375 (i): [`crate::helpers::Spawned`]): theirs
+    /// only while the process with that pid has that start time and the
+    /// compositor is its parent (a pid used again is someone else's, even
+    /// another child of the compositor's).
+    pub children: Vec<(u32, u64)>,
     /// eDE's installed binaries by file ([`Installed`]) too: only while the
     /// session's units start them. With `[session] helpers = "compositor"`
     /// (P14) they are the compositor's children and hold their channel.
@@ -102,7 +105,7 @@ impl Own {
     /// `peer` is the compositor's own (no prompt, root).
     pub fn holds(&self, peer: &Peer, installed: &Installed) -> bool {
         let parent = peer.parent.as_ref().map(|(pid, _)| *pid);
-        self.pids.contains(&peer.pid) || (self.children.contains(&peer.pid) && parent == Some(std::process::id())) || (self.by_file && edes_own(peer, installed))
+        self.pids.contains(&peer.pid) || (self.children.contains(&(peer.pid, peer.start)) && parent == Some(std::process::id())) || (self.by_file && edes_own(peer, installed))
     }
 }
 

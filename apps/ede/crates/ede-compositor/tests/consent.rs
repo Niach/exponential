@@ -700,15 +700,19 @@ fn edes_own_binaries_pass_only_as_the_compositors_children() {
     let helpers = Own { pids: vec![std::process::id()], children: vec![], by_file: false };
     let Verdict::Refuse(why) = gate.verdict(Some(&peer), &as_shell, &helpers, &none, None) else { panic!("eDE's file, not started by the compositor, passed") };
     assert!(why.contains("the compositor did not start it"), "{why}");
-    let child = Own { children: vec![ours.id()], ..helpers.clone() };
+    let child = Own { children: vec![(ours.id(), peer.start)], ..helpers.clone() };
     assert_eq!(gate.verdict(Some(&peer), &as_shell, &child, &none, None), Verdict::Grant(Principal::Root), "the compositor's child");
     assert!(!gate.needs_hash(&peer, &as_shell, &none), "eDE's own file is never hashed");
     // A listed pid run by someone else: its parent is not the compositor.
     let out = Command::new("/bin/sh").arg("-c").arg(format!("{} 30 >/dev/null 2>&1 & echo $!", sleep.display())).output().unwrap();
     let theirs: u32 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
     let their_peer = peer_running(theirs, &sleep);
-    let listed = Own { children: vec![theirs], ..helpers.clone() };
+    let listed = Own { children: vec![(theirs, their_peer.start)], ..helpers.clone() };
     assert!(matches!(gate.verdict(Some(&their_peer), &as_shell, &listed, &none, None), Verdict::Refuse(_)), "a pid in the list whose parent is not the compositor");
+    // #EDE-375 (i): the compositor's own child, but another start time
+    // (its pid used again): not ours.
+    let reused = Own { children: vec![(ours.id(), peer.start.wrapping_add(1))], ..helpers.clone() };
+    assert!(matches!(gate.verdict(Some(&peer), &as_shell, &reused, &none, None), Verdict::Refuse(_)), "a listed pid with another start time");
     // Safety: signalling the sleep this test started through sh.
     unsafe { libc::kill(theirs as libc::pid_t, libc::SIGKILL) };
     let _ = ours.kill();
@@ -824,7 +828,8 @@ fn the_component_is_a_helper_where_it_is_installed() {
     assert!(ede_compositor::helpers::app_spec(&app.display().to_string()).is_none(), "not installed: not started");
     std::fs::write(&app, b"").unwrap();
     let spec = ede_compositor::helpers::app_spec(&app.display().to_string()).unwrap();
-    assert_eq!((spec.name.as_str(), spec.argv.clone(), spec.channel, spec.wayland), (ede_compositor::helpers::APP, vec![app.display().to_string()], None, None), "its own Wayland connection, the root token by its pid");
+    let channel = Some(ede_compositor::helpers::Channel::Child { session: ede_compositor::helpers::APP.into(), capabilities: vec![] });
+    assert_eq!((spec.name.as_str(), spec.argv.clone(), spec.channel, spec.wayland), (ede_compositor::helpers::APP, vec![app.display().to_string()], channel, None), "its own Wayland connection, the root token by its pid and start, and (#EDE-375 (i)) its own channel with no capability");
 }
 
 /// A policy file that root does not own (here: the test's), group-writable

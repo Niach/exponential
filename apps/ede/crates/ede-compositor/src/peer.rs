@@ -171,7 +171,7 @@ pub struct Installed {
 }
 
 impl Installed {
-    /// eDE's [`SEALED`], [`SHELL`], [`PORTAL`] and [`CTL`] where a package
+    /// eDE's [`SEALED`], [`SHELL`], [`PORTAL`], [`CTL`] and the app where a package
     /// puts them: next to this compositor, in `/usr/bin` and in
     /// `/usr/libexec` ([`root_owned`] decides at each check).
     pub fn system() -> Installed {
@@ -179,7 +179,8 @@ impl Installed {
         dirs.push(PathBuf::from("/usr/bin"));
         dirs.push(PathBuf::from("/usr/libexec"));
         let mut paths = Vec::new();
-        for name in [SEALED, SHELL, PORTAL, CTL] {
+        // #EDE-375 (i): the app too, for units mode's holder registration.
+        for name in [SEALED, SHELL, PORTAL, CTL, crate::helpers::APP] {
             for dir in &dirs {
                 paths.push((name.to_string(), dir.join(name)));
             }

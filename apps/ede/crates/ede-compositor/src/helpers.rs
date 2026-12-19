@@ -328,7 +328,11 @@ fn hand_over_link(command: &mut Command, link: Option<OwnedFd>) -> std::io::Resu
 
 /// #EDE-227: the component's spec when `path` is an installed program.
 pub fn app_spec(path: &str) -> Option<Spec> {
-    Path::new(path).is_file().then(|| Spec { name: APP.into(), argv: vec![path.to_string()], channel: None, wayland: None, env: vec![] })
+    // #EDE-375 (i): its own channel, a bound child of root holding no
+    // capability, marked while its spawn record lives: the one connection
+    // that registers the holder ([`crate::ipc`]'s `holder_register`).
+    let channel = Channel::Child { session: APP.into(), capabilities: vec![] };
+    Path::new(path).is_file().then(|| Spec { name: APP.into(), argv: vec![path.to_string()], channel: Some(channel), wayland: None, env: vec![] })
 }
 
 /// The polkit agent's helper name.
@@ -357,6 +361,36 @@ pub struct Running {
     pub retry_at: Instant,
     /// How many times it was started: in its scope's name.
     pub starts: u32,
+    /// #459: its process as spawned ([`Spawned`]); goes in the same step
+    /// that reaps the child.
+    pub spawned: Option<Spawned>,
+}
+
+/// #459, #EDE-375: a helper's process as the compositor spawned it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Spawned {
+    pub pid: u32,
+    /// Its start time (`/proc/<pid>/stat`), read at the spawn.
+    pub start: u64,
+    /// `(st_dev, st_ino)` of the file the spec named (`argv[0]`), read at
+    /// the spawn.
+    pub exe: Option<(u64, u64)>,
+}
+
+impl Helpers {
+    /// #459, #EDE-375: THE one record of the Exponential app the compositor
+    /// started ([`APP`]): its spawn, while its child is not reaped (an
+    /// unreaped child's pid is no one else's). The only identity of the
+    /// app: never its path alone, never what the process says.
+    pub fn app_process(&self) -> Option<Spawned> {
+        self.spawned_of(APP)
+    }
+
+    /// The live process the compositor started as helper `name`, as
+    /// [`Helpers::app_process`] for the app.
+    pub fn spawned_of(&self, name: &str) -> Option<Spawned> {
+        self.running.iter().find(|r| r.spec.name == name).filter(|r| r.child.is_some()).and_then(|r| r.spawned)
+    }
 }
 
 /// The compositor's helpers ([`Ede::helpers`]).
@@ -392,7 +426,10 @@ impl Drop for Helpers {
     /// The helpers end with the compositor (their parent-death signal says
     /// so too): asked first, then killed.
     fn drop(&mut self) {
-        let mut children: Vec<Child> = self.running.iter_mut().filter_map(|r| r.child.take()).collect();
+        let mut children: Vec<Child> = self.running.iter_mut().filter_map(|r| {
+            r.spawned = None;
+            r.child.take()
+        }).collect();
         for child in &children {
             // Safety: signalling our own child by pid.
             unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
@@ -550,7 +587,7 @@ impl Ede {
             let Some(spec) = session_specs(false).into_iter().find(|s| s.name == POLKIT) else { return };
             tracing::info!(helper = spec.name, "units mode: the compositor starts the polkit agent itself");
             let now = Instant::now();
-            self.helpers.running.push(Running { spec, child: None, conn: None, grant: None, unit: None, started: now, respawns: 0, retry_at: now, starts: 0 });
+            self.helpers.running.push(Running { spec, child: None, conn: None, grant: None, unit: None, started: now, respawns: 0, retry_at: now, starts: 0, spawned: None });
             self.start_helper(self.helpers.running.len() - 1);
             return;
         }
@@ -567,7 +604,7 @@ impl Ede {
         for spec in specs {
             tracing::info!(helper = spec.name, "the compositor starts {}", spec.argv.join(" "));
             let now = Instant::now();
-            self.helpers.running.push(Running { spec, child: None, conn: None, grant: None, unit: None, started: now, respawns: 0, retry_at: now, starts: 0 });
+            self.helpers.running.push(Running { spec, child: None, conn: None, grant: None, unit: None, started: now, respawns: 0, retry_at: now, starts: 0, spawned: None });
             let i = self.helpers.running.len() - 1;
             self.start_helper(i);
         }
@@ -725,6 +762,8 @@ impl Ede {
                 if let Some(state) = client.as_ref().and_then(|c| c.get_data::<ClientState>()) {
                     state.helper_pid.store(child.id(), std::sync::atomic::Ordering::Relaxed);
                 }
+                let exe = std::fs::metadata(&spec.argv[0]).ok().map(|m| (std::os::unix::fs::MetadataExt::dev(&m), std::os::unix::fs::MetadataExt::ino(&m)));
+                r.spawned = crate::peer::stat_of(child.id()).map(|(start, _)| Spawned { pid: child.id(), start, exe });
                 r.child = Some(child);
                 r.conn = conn;
                 r.grant = grant;
@@ -770,6 +809,7 @@ impl Ede {
                     tracing::error!(helper = r.spec.name, %status, "a helper of the session ended; starting it again");
                 }
                 r.child = None;
+                r.spawned = None;
                 if r.started.elapsed() >= HEALTHY {
                     r.respawns = 0;
                 }

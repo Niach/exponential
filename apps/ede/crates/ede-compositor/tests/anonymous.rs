@@ -72,6 +72,8 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::OpenChannel { session_id: None, capabilities: vec![], expires_at: None },
         Request::OpenWayland,
         Request::HelperHello,
+        Request::HolderRegister,
+        Request::HolderPair,
         Request::OpenServices { capabilities: vec![Capability::System] },
         Request::OpenSecretPrompt { kind: ede_protocol::secret::PromptKind::Approve },
         Request::TakeSecretRequest,
@@ -105,7 +107,7 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::PickRegion { mode: ede_protocol::PickMode::Area },
     ];
     let ops: std::collections::HashSet<std::mem::Discriminant<Request>> = all.iter().map(every).collect();
-    assert_eq!(ops.len(), 61, "one request per op at least");
+    assert_eq!(ops.len(), 63, "one request per op at least");
     all
 }
 
@@ -115,6 +117,7 @@ fn every(request: &Request) -> std::mem::Discriminant<Request> {
         Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::WindowAction { .. } | Request::ListKeyboardLayouts | Request::SetKeyboardLayout { .. } | Request::Capture { .. } | Request::Input { .. } | Request::PointerPosition | Request::HoldInput => {}
         Request::ReleaseInput | Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::ListWorkspaces | Request::SwitchWorkspace { .. } => {}
         Request::MoveToWorkspace { .. } | Request::SetOutput { .. } | Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello => {}
+        Request::HolderRegister | Request::HolderPair => {}
         Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } | Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } => {}
         Request::ClipboardText | Request::LaunchToken | Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } => {}
         Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::SpaceBusy | Request::SpaceAccessibility | Request::PickRegion { .. } => {}
@@ -168,6 +171,42 @@ fn an_anonymous_connection_asks_only_the_allowlist() {
     std::thread::sleep(Duration::from_millis(100));
     app.roundtrip();
     assert!(!app.state.toplevels[0].closed && app.state.keys.is_empty());
+}
+
+/// #EDE-375 (i), the op walk: a bound channel holding no capability (the
+/// app's, registered as the holder) asks every op; no op makes a holder
+/// pair (only `holder_pair` on the shell's marked channel does), and what
+/// it may still ask is exactly this list.
+#[test]
+fn a_channel_holding_no_capability_makes_no_pair_and_asks_little() {
+    let h = harness();
+    let mut app = Session::connect(h.connect());
+    app.keyboard();
+    let t = app.toplevel("notes");
+    app.draw(&t, 300, 200, BLUE);
+    let window = h.ipc().windows().unwrap()[0].id.clone();
+    let mut root = h.root_channel();
+    let (mut bare, _) = root.open_channel(Some(SessionId::new("exponential-app").unwrap()), vec![], None).unwrap();
+    h.with(|ede| {
+        ede.set_ptrace_scope(1);
+        ede.register_newest_as_holder();
+    });
+    let mut answered = Vec::new();
+    for request in requests(&window) {
+        let op = serde_json::to_value(&request).unwrap()["op"].as_str().unwrap().to_string();
+        if bare.call(request.clone()).is_ok() {
+            answered.push(op.clone());
+        }
+        while bare.take_fd().is_some() {}
+        assert_eq!(h.with(|ede| ede.holder_generation()), 0, "{op} made a holder pair");
+    }
+    answered.sort();
+    let expected = ["list_keyboard_layouts", "list_outputs", "list_windows", "list_workspaces", "open_channel", "pointer_position", "space_of_process", "subscribe"];
+    assert_eq!(answered, expected, "what a bound channel with no capability still asks");
+    assert_eq!(code(bare.call(Request::HolderPair)), ErrorCode::Forbidden, "the holder's own channel never pairs");
+    assert_eq!(code(bare.call(Request::HolderRegister)), ErrorCode::Forbidden, "not the channel the compositor started the app with");
+    assert_eq!(code(root.call(Request::HolderRegister)), ErrorCode::Forbidden, "root's is no app channel");
+    assert_eq!(code(root.call(Request::HolderPair)), ErrorCode::Forbidden, "root's is no shell channel");
 }
 
 /// Anonymous stays anonymous: a later hello with a token on the same
