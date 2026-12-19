@@ -102,7 +102,7 @@ impl State {
         match key {
             // The goldens: the app's documents as its benches built them.
             Some(key) if demo() => {
-                self.doc = demo_doc(&key);
+                self.doc = demo_unreachable().unwrap_or_else(|| demo_doc(&key));
                 self.dirty = true;
             }
             Some(key) => poll(key, self.generation.clone(), generation, tx.clone()),
@@ -315,6 +315,16 @@ fn demo() -> bool {
 /// app's own documents in its settings benches' states, written by the ui
 /// crate (`cargo test -p ui ede_demo_docs -- --ignored`).
 const DEMO_DOCS: &str = include_str!("demo/holder-docs.json");
+
+/// #EDE-375 (i), the goldens: `EDE_SHELL_HOLDER=unreachable|yama` lands
+/// every page refused (no holder answers: the app stuck, or Yama 0).
+fn demo_unreachable() -> Option<Value> {
+    match std::env::var("EDE_SHELL_HOLDER").ok()?.as_str() {
+        "unreachable" => Some(json!({"unreachable": true, "yama": false})),
+        "yama" => Some(json!({"unreachable": true, "yama": true})),
+        _ => None,
+    }
+}
 
 /// The demo page `key` (`null`: none).
 pub fn demo_doc(key: &str) -> Value {
