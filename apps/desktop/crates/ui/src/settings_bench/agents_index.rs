@@ -43,7 +43,7 @@ fn map(rows: &[(&str, &str)]) -> std::collections::HashMap<String, String> {
     rows.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
 }
 
-fn base() -> AgentsIndexShot {
+pub(super) fn base() -> AgentsIndexShot {
     AgentsIndexShot {
         team: Some(TEAM.into()),
         owner: true,

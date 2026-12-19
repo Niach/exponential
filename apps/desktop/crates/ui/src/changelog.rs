@@ -51,7 +51,7 @@ pub(crate) struct ChangelogEntry {
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
     id: "2026-12-18-screen-permission-rows",
-    date: "2026-12-18",
+    date: "2026-12-19",
     title: "Exponential Desktop: see and stop every screen permission in the computer-use tray",
     summary: "Exponential Desktop: the computer-use icon in the taskbar has a row for every session that may use your screen right now, with Stop and, for a voice conversation, the time it ends.",
     body: r##"- **A row per permission**: while a session may use your screen, the computer-use icon in the taskbar lists it by the name its prompt showed, also when it has no agent space (your Assistant, a session placed on your screen).

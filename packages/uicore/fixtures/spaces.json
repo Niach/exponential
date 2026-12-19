@@ -1,15 +1,23 @@
 {
-  "$comment": "#EXP-2024: the live view of an agent's space on Exponential Desktop (f5-f6-design.md section 6 on #EXP-1514), a pure projection replayed in TS (src/spaces.ts) and Rust (uicore-model spaces.rs); the shell feeds it as `/spaces` (the taskbar's Agent spaces button and its list) and `/spaceView` (the pinned view). ROWS (`spaceRows(spaces, sessions) -> [{id, session, number, title, subtitle}]`, the `rows` cases {name, spaces, sessions, expected}): `spaces` = the compositor's ListSpaces ({id, session}: a space's id is `space-<n>`, n its number, counted up and never reused; `session` = the session its grant names), `sessions` = the session rows the shell's signed-in accounts hold ({id, title, parentId, rootId}, the title already resolved the way every client resolves it from what this machine can read: #EDE-194, a sealed title opens with the keyrings of the account's installs on this machine, the app's and the CLI daemon's, as a space's session runs on this machine and its host sealed it; `title` null or absent = no rung of session-title.json yields text, as for a sealed title and first prompt no keyring here opens: that fixture's `Untitled` never reaches a row). One row per space in the order of the NUMBERS (`space-2` before `space-10`; an id without a number after the numbered ones, by id). `number` = n (1 to 15 digits), null without one (or with more). `title` = its session's title, trimmed of white space (Unicode's White_Space and JavaScript's, U+FEFF and U+0085 too); a session no account holds (another account's, a teammate's private one on a shared device, a space made by hand), an empty title or none (it cannot be read) = `copy.untitled` with {n} = the number (the whole id without one). `subtitle` = a child session's chat (parentId set): its root's title (rootId, trimmed), null for a root session, for a root no account holds and for one whose title is empty or cannot be read. NO state word (the product's Working outlives a dead host; the picture is the state). The count (the button shows while it is above 0) = the number of spaces. VIEW (`spaceView(space, display, large, fullscreen) -> {width, height, picture: {width, height}, pixels: {width, height}, large, canGrow, fullscreen}`, the `view` cases {name, space, display, large, fullscreen (absent = false), expected}): the pinned view is a box at the bottom right of the FIRST display above the taskbar: inside a `constants.border` px border, `constants.header` px of header (the title, the size and the close button) over the picture. `space` = the space's output size {width, height}; `display` = the first display's logical size and scale {width, height, scale}. The picture's width = min(`constants.maxWidth`, floor(display width / 3)); `large` asks for twice that, granted only where it fits (canGrow): the box at twice the width within display width - 2 x shell-layout.json panelMargin, and its height within display height - taskbarHeight - 2 x panelMargin. A box that does not fit that height is narrowed until it does (floor). The picture's height = round(width x space height / space width) (the space's aspect; a space of no size = 16:10); the box (`width`, `height`, the layer's size) = the picture + 2 x border wide, header + picture + 2 x border tall. `pixels` = the picture's box times the display's scale, rounded: what the capture is shrunk to, so the picture stays sharp at 1.5 and 2 (never bigger than the space itself: the shrink never scales up). FULL SCREEN (#EDE-353; the view's full-screen button sends `ede_space {session, size: fullscreen}`, the same button `size: default`; Escape leaves it too, unless the person's keys go into the space they took over): the box is the whole display (`width`, `height` = the display's, over the taskbar), the picture's box all of it under the header inside the border (the space's picture fitted into it, aspect kept; the take-over rect is that box, its letterbox included); `pixels` by the same rule (the box times the scale, never above the space: at most the space's whole output); `large` false, `canGrow` as in the corner; leaving it returns the view to the corner. THE WINDOW (#EDE-352): the view is a normal window (eDE's frame) that opens at the corner's box; whatever box the person gives it (moved, resized, maximized, full screen), the picture is that box under the header with the FULL SCREEN rule on it (`spaceView(space, {width, height of the window, scale}, false, true)`), so the take-over rect and the capture follow it. TRAY (#EDE-266, `cuTray(input) -> {count, badge, list, rows, selected, menu}`, the `tray` cases {name, input, expected}): the taskbar's computer-use status icon replaces the Agent spaces button and its list (shown while count > 0). input = {rows (spaceRows' output), selected (the space the person picked in the popup; absent or no longer listed = the first row), controls ({spaceId: agent | paused | person}, the compositor's `control` of each space, absent = agent), sessions (the holder's `sessions` feed: {id = the chat, stop = its working sessions, trace}), watching (the session whose view is pinned)}. badge = `copy.spaceOne` / `copy.spaceMany` with {n}, empty without spaces; list = more than one space (the popup shows the rows above the tile, a press picks one; each row's `selected`). selected = the picked row plus: control; state = {label copy[control], icon, variant} (`constants.trayIcons`, `trayVariants`: Live, Paused, Taken over); trace = the steps of its session = the feed entry whose id is the space's session or whose stop holds it, its last `constants.trayTrace` lines; now = the title of the newest running line, else null; watching = its session is the pinned one; watch = Watch, or Stop watching while watching; pause = Pause while the agent drives, Resume while paused, null while taken over; take = Take over, or Hand back while taken over; each action {label, icon, value} (value = the copy key the press sends: `ede_cu {action: value, space}`). menu (the applet menu, a right click) = watch, pause (when not null), take, a separator, Stop (destructive); empty without a selection. THE SHELL: Stop = DestroySpace (the space ends, never its session); Watch pins the space's view (`ede_space`), Stop watching unpins it; Pause / Resume = the compositor's `control_space` paused / agent (the space's grant's input is refused `conflict` until then, observation never is); Take over pins the view and sets `person` with the view's picture rect: the person's pointer over the picture and, after a press in it, their keys (the compositor's bindings first) go to the space's seat; Hand back = agent; closing the view while taken over = paused (the agent never gets the space back unasked). A space never takes the hold (L-39). The popup's live tile is the pinned view's picture size capture of the selected space; the popup's namespace (`SPACE_TRAY_NAMESPACE`) is black in captures of the person's output. STOPPED (#EDE-272): the tray's Stop also parks the session's computer use until the person allows it again (the compositor's `park_session`; the park lives in the compositor, so a holder's restart keeps it and a compositor's ends it with the spaces): input `stopped` = the parked sessions [{session, title, subtitle}] (the shell resolves title and subtitle as a row's: its session's title, trimmed; a child's chat), oldest first. expected `stopped` = each with its title trimmed (empty or null = `copy.stoppedUntitled`) plus `allow` = {label copy.allow, icon, value: `allow`} (the popup's button sends `ede_cu {action: allow, session}`); `shown` = count > 0 or a stopped session (the status icon shows while it is true; the popup without spaces shows only the stopped rows). menu = the selected space's items, then (a separator first when there are some) one `copy.allow` item per stopped session with its title as `detail` and value `allow:<session>`. THE AGENT: while parked, the session's space grant's create_space and its driving ops are `conflict` in words starting `stopped by user`; ePilot answers that call with a tool error the agent explains to the person (no retry, no new space, how the person allows it again); after Allow the next call makes a new space. SCREEN PERMISSIONS (#EDE-340): one row for every yes of the person's to the sealed screen prompt (#EXP-2804) that is in force, so also for a run without an agent space (the Assistant, a run placed on a display) and between two turns, when the yes is parked: it allows nothing then, but the next turn can continue it, so the person sees it and can end it; the row says the same, no word for parked. input `screens` = the permissions in force in the compositor's order (its `list_screen_runs`, told to the shell it started and to nobody else) [{session, label, until}]: `label` = the run's label as the prompt showed it (the compositor's own record of the question, through the prompt's display rule; nothing a run says later changes it), `until` = the end time as the taskbar's clock writes it (HH:MM, cut to the minute, so never later than the real end), null or absent without one (only a voice conversation's yes has one). expected `screens` = [{session, title = label, subtitle = copy.screenUntil with {time}, or copy.screenAllowed, stop = {label copy.stop, icon trayIcons.stop, value: `takeBack`}}] (the row's button sends `ede_cu {action: takeBack, session}`); `shown` is true with one too; `count`, `badge`, `rows` and `selected` are the spaces' alone (a session with a space keeps its row there, and has a second one only while it holds a permission). menu = the space's items, then one Stop per permission (destructive, its title as `detail`, value `takeBack:<session>`), then the Allow items, a separator before each group that follows another. THE SHELL: takeBack = the compositor's `take_back_screen`: that permission ends at once, the run is refused and told that the person took the screen back, it is not asked again in that turn; nothing is parked (no Stopped row) and an agent space goes on. The row leaves with the permission (the turn's end with nothing parked, Esc while it types or clicks, the lock, Stop, Computer use off, a voice conversation's 30 minutes): the compositor says `screen_runs.changed`, and the shell reads again. Only a read that failed leaves the rows last told, until one works: a failure is never shown as no permission. NOTE: the prompt's take-back sentence (`ede_protocol::prompt::screen_run`, apps/ede/sealed/screen-run.json) leaves Stop out for a run without an agent space, as this row did not exist. It may name Stop for such a run again ONLY while the compositor has a live, subscribed connection of the shell it started (`ipc_is_shell`), so a shell that shows these rows; with root's `[session] helpers = \"units\"` there is none, the read is refused and no row shows, and the prompt would promise a Stop the desktop does not have.",
+  "$comment": "#EXP-2024: the live view of an agent's space on Exponential Desktop (f5-f6-design.md section 6 on #EXP-1514), a pure projection replayed in TS (src/spaces.ts) and Rust (uicore-model spaces.rs); the shell feeds it as `/spaces` (the rows), `/cuTray` (the taskbar's computer-use tray) and `/agentSpaces` (#EDE-369: the Agent spaces window, apps/ede/ui/agent-spaces.express). ROWS (`spaceRows(spaces, sessions) -> [{id, session, number, title, subtitle}]`, the `rows` cases {name, spaces, sessions, expected}): `spaces` = the compositor's ListSpaces ({id, session}: a space's id is `space-<n>`, n its number, counted up and never reused; `session` = the session its grant names), `sessions` = the session rows the shell's signed-in accounts hold ({id, title, parentId, rootId}, the title already resolved the way every client resolves it from what this machine can read: #EDE-194, a sealed title opens with the keyrings of the account's installs on this machine, the app's and the CLI daemon's, as a space's session runs on this machine and its host sealed it; `title` null or absent = no rung of session-title.json yields text, as for a sealed title and first prompt no keyring here opens: that fixture's `Untitled` never reaches a row). One row per space in the order of the NUMBERS (`space-2` before `space-10`; an id without a number after the numbered ones, by id). `number` = n (1 to 15 digits), null without one (or with more). `title` = its session's title, trimmed of white space (Unicode's White_Space and JavaScript's, U+FEFF and U+0085 too); a session no account holds (another account's, a teammate's private one on a shared device, a space made by hand), an empty title or none (it cannot be read) = `copy.untitled` with {n} = the number (the whole id without one). `subtitle` = a child session's chat (parentId set): its root's title (rootId, trimmed), null for a root session, for a root no account holds and for one whose title is empty or cannot be read. NO state word (the product's Working outlives a dead host; the picture is the state). The count (the button shows while it is above 0) = the number of spaces. THE WINDOW (#EDE-369, concept A, replacing #EXP-2024's pinned corner view and #EDE-352/#EDE-353's single-space window): ONE normal eDE window, its title `copy.window` with {n} = the number of spaces (`copy.windowNone` without one), every space a live tile in a grid; no spaces = an EmptyState `copy.none`. It opens (`spaceWindow(display) -> {width, height}`, the `window` cases {name, display, expected}) at `constants.window`, within the display less the taskbar and 2 × shell-layout.json panelMargin each way; from there it is the person's (moved, resized, maximized, to another display). GRID (`spaceGrid(count, box) -> {columns, rows, scroll, x, y, width, height, tile, picture, pixels, rects}`, the `grid` cases {name, count, box, expected}): `box` = the window's content {width, height} in logical px and its display's scale. The tiles are the widest that let every row fit (the document's grid has a STATIC column count, 1 to `constants.gridColumns`, and the picture keeps 16:10, so the fold mirrors that layout): for c from 1 to min(count, gridColumns), r = ceil(count / c) rows; a tile is floor((box width - 2 × `gridPadding` - (c - 1) × `gridGap`) / c) wide (its outer width, `tileBorder` on each side), its picture that less 2 borders wide and round(picture width × `tileAspect`) tall (16:10; the space's picture fits it, aspect kept), the tile the picture + `tileFooter` (the title, the running step and the buttons) + 2 borders tall. The FEWEST columns whose rows fit box height - 2 × gridPadding (with gaps) win: in the window's opening size 1 space fills it, 2 sit side by side, 3-4 make 2×2, 5-6 3×2, 7-12 rows of 4, and a tall window stacks them. When none fits, min(count, gridColumns) columns stay and the rows scroll (`scroll` true). `tile` = {width, height} (outer), `picture` = the picture's box, `pixels` = the picture times the scale, rounded (a capture's size; the shell never shrinks to more than the space's own output). The grid starts at the box's top left inset by gridPadding (`x` = `y` = gridPadding; `width` = c tiles + gaps, `height` = its rows + gaps). `rects` = each tile's picture in the box ({x, y, width, height}, in the rows' order, row by row): what Take over drives through; none while the grid scrolls (Take over opens that space full screen then). No spaces = all 0, no rects. TILES (`spaceTiles(input) -> [{id, session, title, subtitle, control, state, now, pause, take}]`, the `tiles` cases {name, input, expected}, input = the tray's): one per row in the rows' order, each as the tray's selection reads its space (below): control, state {label, icon, variant}, now, pause, take. A tile shows its picture with the state badge at its top left, the title and the now line under it, then Take over (or Hand back while taken over), Full screen and Stop; an outline in the theme's strokeActive while taken over. A double press on a tile or its Full screen opens that space full screen. FULL SCREEN (`spaceFull(ids, current, box) -> {index, count, position, previous, next, picture, pixels} | null`, the `full` cases {name, ids, current, box, expected}): the window full screen on its display (over the taskbar) showing space `current` of `ids` (the rows' order); null = it is no longer listed (the window goes back to the grid). `index` 1-based, `position` = `copy.position` ({i} of {n}); `previous` / `next` = the ids beside it, null at the ends (no wrap). A slim bar centred at the top (`constants.fullBar` px of the window's top: All spaces, the state badge, the title and now line, previous, position, next, Take over or Hand back, Stop, Exit full screen) over the picture: the picture's box is the rest of the window under it ({x: 0, y: fullBar, width, height - fullBar}, the space fitted into it, aspect kept; the take-over rect is that box, its letterbox included), `pixels` as the grid's. Escape, All spaces and Exit full screen go back to the grid (Escape goes into the space instead while the person's keys do). TAKE OVER (#EDE-266's rule on the window): the rect the compositor routes the person's pointer through is the space's tile picture in the grid (`rects`) or the full-screen picture, in the window's surface (app id at.exponential.space-view); a space taken over whose picture is not on screen (the window closed, another space full screen, a scrolling grid) is paused, never handed back unasked. Stop = the tray's Stop (the space ends, its session's computer use parked). Super+G toggles the window; the tray's footer has All spaces (the window) and Open (the window with that space full screen); the start menu has Agent spaces. TRAY (#EDE-266, `cuTray(input) -> {count, badge, list, rows, selected, menu}`, the `tray` cases {name, input, expected}): the taskbar's computer-use status icon replaces the Agent spaces button and its list (shown while count > 0). input = {rows (spaceRows' output), selected (the space the person picked in the popup; absent or no longer listed = the first row), controls ({spaceId: agent | paused | person}, the compositor's `control` of each space, absent = agent), sessions (the holder's `sessions` feed: {id = the chat, stop = its working sessions, trace})}. . badge = `copy.spaceOne` / `copy.spaceMany` with {n}, empty without spaces; list = more than one space (the popup shows the rows above the tile, a press picks one; each row's `selected`). selected = the picked row plus: control; state = {label copy[control], icon, variant} (`constants.trayIcons`, `trayVariants`: Live, Paused, Taken over); trace = the steps of its session = the feed entry whose id is the space's session or whose stop holds it, its last `constants.trayTrace` lines; now = the title of the newest running line, else null; open = Open (#EDE-369: the window with that space full screen); pause = Pause while the agent drives, Resume while paused, null while taken over; take = Take over, or Hand back while taken over; each action {label, icon, value} (value = the copy key the press sends: `ede_cu {action: value, space}`). menu (the applet menu, a right click) = open, pause (when not null), take, a separator, Stop (destructive); empty without a selection. THE SHELL: Stop = DestroySpace (the space ends, never its session); Open opens the Agent spaces window with the space full screen; Pause / Resume = the compositor's `control_space` paused / agent (the space's grant's input is refused `conflict` until then, observation never is); Take over opens the space full screen and sets `person` with its picture rect: the person's pointer over the picture and, after a press in it, their keys (the compositor's bindings first) go to the space's seat; Hand back = agent; closing the window while taken over = paused (the agent never gets the space back unasked). A space never takes the hold (L-39). The popup's live tile is a capture of the selected space at the tile's size; the popup's namespace (`SPACE_TRAY_NAMESPACE`) is black in captures of the person's output. STOPPED (#EDE-272): the tray's Stop also parks the session's computer use until the person allows it again (the compositor's `park_session`; the park lives in the compositor, so a holder's restart keeps it and a compositor's ends it with the spaces): input `stopped` = the parked sessions [{session, title, subtitle}] (the shell resolves title and subtitle as a row's: its session's title, trimmed; a child's chat), oldest first. expected `stopped` = each with its title trimmed (empty or null = `copy.stoppedUntitled`) plus `allow` = {label copy.allow, icon, value: `allow`} (the popup's button sends `ede_cu {action: allow, session}`); `shown` = count > 0 or a stopped session (the status icon shows while it is true; the popup without spaces shows only the stopped rows). menu = the selected space's items, then (a separator first when there are some) one `copy.allow` item per stopped session with its title as `detail` and value `allow:<session>`. THE AGENT: while parked, the session's space grant's create_space and its driving ops are `conflict` in words starting `stopped by user`; ePilot answers that call with a tool error the agent explains to the person (no retry, no new space, how the person allows it again); after Allow the next call makes a new space. SCREEN PERMISSIONS (#EDE-340): one row for every yes of the person's to the sealed screen prompt (#EXP-2804) that is in force, so also for a run without an agent space (the Assistant, a run placed on a display) and between two turns, when the yes is parked: it allows nothing then, but the next turn can continue it, so the person sees it and can end it; the row says the same, no word for parked. input `screens` = the permissions in force in the compositor's order (its `list_screen_runs`, told to the shell it started and to nobody else) [{session, label, until}]: `label` = the run's label as the prompt showed it (the compositor's own record of the question, through the prompt's display rule; nothing a run says later changes it), `until` = the end time as the taskbar's clock writes it (HH:MM, cut to the minute, so never later than the real end), null or absent without one (only a voice conversation's yes has one). expected `screens` = [{session, title = label, subtitle = copy.screenUntil with {time}, or copy.screenAllowed, stop = {label copy.stop, icon trayIcons.stop, value: `takeBack`}}] (the row's button sends `ede_cu {action: takeBack, session}`); `shown` is true with one too; `count`, `badge`, `rows` and `selected` are the spaces' alone (a session with a space keeps its row there, and has a second one only while it holds a permission). menu = the space's items, then one Stop per permission (destructive, its title as `detail`, value `takeBack:<session>`), then the Allow items, a separator before each group that follows another. THE SHELL: takeBack = the compositor's `take_back_screen`: that permission ends at once, the run is refused and told that the person took the screen back, it is not asked again in that turn; nothing is parked (no Stopped row) and an agent space goes on. The row leaves with the permission (the turn's end with nothing parked, Esc while it types or clicks, the lock, Stop, Computer use off, a voice conversation's 30 minutes): the compositor says `screen_runs.changed`, and the shell reads again. Only a read that failed leaves the rows last told, until one works: a failure is never shown as no permission. NOTE: the prompt's take-back sentence (`ede_protocol::prompt::screen_run`, apps/ede/sealed/screen-run.json) leaves Stop out for a run without an agent space, as this row did not exist. It may name Stop for such a run again ONLY while the compositor has a live, subscribed connection of the shell it started (`ipc_is_shell`), so a shell that shows these rows; with root's `[session] helpers = \"units\"` there is none, the read is refused and no row shows, and the prompt would promise a Stop the desktop does not have.",
   "version": 1,
   "copy": {
     "untitled": "Agent space {n}",
     "spaceOne": "1 space",
     "spaceMany": "{n} spaces",
+    "window": "Agent spaces · {n}",
+    "windowNone": "Agent spaces",
+    "none": "No agent spaces",
+    "all": "All spaces",
+    "position": "{i} of {n}",
     "agent": "Live",
     "paused": "Paused",
     "person": "Taken over",
-    "watch": "Watch",
-    "unwatch": "Stop watching",
+    "open": "Open",
+    "full": "Full screen",
+    "exitFull": "Exit full screen",
+    "previous": "Previous space",
+    "next": "Next space",
     "pause": "Pause",
     "resume": "Resume",
     "takeOver": "Take over",
@@ -21,12 +29,35 @@
     "screenUntil": "Screen allowed until {time}"
   },
   "constants": {
-    "maxWidth": 640,
-    "header": 40,
-    "border": 1,
+    "window": {
+      "width": 1160,
+      "height": 860
+    },
+    "gridPadding": 20,
+    "gridGap": 16,
+    "tileBorder": 1,
+    "tileFooter": 52,
+    "tileAspect": 0.625,
+    "gridColumns": 4,
+    "fullBar": 72,
     "trayTrace": 3,
-    "trayIcons": {"agent": "circle-dot", "paused": "pause", "person": "hand", "watch": "eye", "unwatch": "eye-off", "pause": "pause", "resume": "play", "takeOver": "hand", "handBack": "undo-2", "stop": "ui-stop", "allow": "circle-play"},
-    "trayVariants": {"agent": "destructive", "paused": "secondary", "person": "default"}
+    "trayIcons": {
+      "agent": "circle-dot",
+      "paused": "pause",
+      "person": "hand",
+      "open": "ui-fullscreen",
+      "pause": "pause",
+      "resume": "play",
+      "takeOver": "hand",
+      "handBack": "undo-2",
+      "stop": "ui-stop",
+      "allow": "circle-play"
+    },
+    "trayVariants": {
+      "agent": "destructive",
+      "paused": "secondary",
+      "person": "default"
+    }
   },
   "rows": [
     {
@@ -37,256 +68,2738 @@
     },
     {
       "name": "a session's title, trimmed; a root session has no second line",
-      "spaces": [{"id": "space-1", "session": "s1"}],
-      "sessions": [{"id": "s1", "title": "  Fix the login page  ", "parentId": null, "rootId": "s1"}],
-      "expected": [{"id": "space-1", "session": "s1", "number": 1, "title": "Fix the login page", "subtitle": null}]
+      "spaces": [
+        {
+          "id": "space-1",
+          "session": "s1"
+        }
+      ],
+      "sessions": [
+        {
+          "id": "s1",
+          "title": "  Fix the login page  ",
+          "parentId": null,
+          "rootId": "s1"
+        }
+      ],
+      "expected": [
+        {
+          "id": "space-1",
+          "session": "s1",
+          "number": 1,
+          "title": "Fix the login page",
+          "subtitle": null
+        }
+      ]
     },
     {
       "name": "a child session's chat is the second line",
-      "spaces": [{"id": "space-4", "session": "child"}],
-      "sessions": [
-        {"id": "root", "title": "Release round", "parentId": null, "rootId": "root"},
-        {"id": "child", "title": "Check the store pictures", "parentId": "root", "rootId": "root"}
+      "spaces": [
+        {
+          "id": "space-4",
+          "session": "child"
+        }
       ],
-      "expected": [{"id": "space-4", "session": "child", "number": 4, "title": "Check the store pictures", "subtitle": "Release round"}]
+      "sessions": [
+        {
+          "id": "root",
+          "title": "Release round",
+          "parentId": null,
+          "rootId": "root"
+        },
+        {
+          "id": "child",
+          "title": "Check the store pictures",
+          "parentId": "root",
+          "rootId": "root"
+        }
+      ],
+      "expected": [
+        {
+          "id": "space-4",
+          "session": "child",
+          "number": 4,
+          "title": "Check the store pictures",
+          "subtitle": "Release round"
+        }
+      ]
     },
     {
       "name": "a child whose root no account holds has no second line",
-      "spaces": [{"id": "space-2", "session": "child"}],
-      "sessions": [{"id": "child", "title": "Check the store pictures", "parentId": "root", "rootId": "root"}],
-      "expected": [{"id": "space-2", "session": "child", "number": 2, "title": "Check the store pictures", "subtitle": null}]
+      "spaces": [
+        {
+          "id": "space-2",
+          "session": "child"
+        }
+      ],
+      "sessions": [
+        {
+          "id": "child",
+          "title": "Check the store pictures",
+          "parentId": "root",
+          "rootId": "root"
+        }
+      ],
+      "expected": [
+        {
+          "id": "space-2",
+          "session": "child",
+          "number": 2,
+          "title": "Check the store pictures",
+          "subtitle": null
+        }
+      ]
     },
     {
       "name": "a session no account holds: Agent space n",
-      "spaces": [{"id": "space-7", "session": "exponential-ctl-4242"}],
-      "sessions": [{"id": "other", "title": "Another chat", "parentId": null, "rootId": "other"}],
-      "expected": [{"id": "space-7", "session": "exponential-ctl-4242", "number": 7, "title": "Agent space 7", "subtitle": null}]
+      "spaces": [
+        {
+          "id": "space-7",
+          "session": "exponential-ctl-4242"
+        }
+      ],
+      "sessions": [
+        {
+          "id": "other",
+          "title": "Another chat",
+          "parentId": null,
+          "rootId": "other"
+        }
+      ],
+      "expected": [
+        {
+          "id": "space-7",
+          "session": "exponential-ctl-4242",
+          "number": 7,
+          "title": "Agent space 7",
+          "subtitle": null
+        }
+      ]
     },
     {
       "name": "an empty title: Agent space n",
-      "spaces": [{"id": "space-3", "session": "s3"}],
-      "sessions": [{"id": "s3", "title": "   ", "parentId": null, "rootId": "s3"}],
-      "expected": [{"id": "space-3", "session": "s3", "number": 3, "title": "Agent space 3", "subtitle": null}]
+      "spaces": [
+        {
+          "id": "space-3",
+          "session": "s3"
+        }
+      ],
+      "sessions": [
+        {
+          "id": "s3",
+          "title": "   ",
+          "parentId": null,
+          "rootId": "s3"
+        }
+      ],
+      "expected": [
+        {
+          "id": "space-3",
+          "session": "s3",
+          "number": 3,
+          "title": "Agent space 3",
+          "subtitle": null
+        }
+      ]
     },
     {
       "name": "a title that cannot be read (a sealed title and first prompt no keyring here opens; every client's Untitled): Agent space n, never Untitled",
-      "spaces": [{"id": "space-8", "session": "sealed"}],
-      "sessions": [{"id": "sealed", "title": null, "parentId": null, "rootId": "sealed"}],
-      "expected": [{"id": "space-8", "session": "sealed", "number": 8, "title": "Agent space 8", "subtitle": null}]
+      "spaces": [
+        {
+          "id": "space-8",
+          "session": "sealed"
+        }
+      ],
+      "sessions": [
+        {
+          "id": "sealed",
+          "title": null,
+          "parentId": null,
+          "rootId": "sealed"
+        }
+      ],
+      "expected": [
+        {
+          "id": "space-8",
+          "session": "sealed",
+          "number": 8,
+          "title": "Agent space 8",
+          "subtitle": null
+        }
+      ]
     },
     {
       "name": "a child under a chat whose title cannot be read has no second line; a child whose own title cannot be read is Agent space n under its chat",
-      "spaces": [{"id": "space-11", "session": "kid-a"}, {"id": "space-12", "session": "kid-b"}],
+      "spaces": [
+        {
+          "id": "space-11",
+          "session": "kid-a"
+        },
+        {
+          "id": "space-12",
+          "session": "kid-b"
+        }
+      ],
       "sessions": [
-        {"id": "locked-root", "title": null, "parentId": null, "rootId": "locked-root"},
-        {"id": "kid-a", "title": "Check the store pictures", "parentId": "locked-root", "rootId": "locked-root"},
-        {"id": "open-root", "title": "Release round", "parentId": null, "rootId": "open-root"},
-        {"id": "kid-b", "parentId": "open-root", "rootId": "open-root"}
+        {
+          "id": "locked-root",
+          "title": null,
+          "parentId": null,
+          "rootId": "locked-root"
+        },
+        {
+          "id": "kid-a",
+          "title": "Check the store pictures",
+          "parentId": "locked-root",
+          "rootId": "locked-root"
+        },
+        {
+          "id": "open-root",
+          "title": "Release round",
+          "parentId": null,
+          "rootId": "open-root"
+        },
+        {
+          "id": "kid-b",
+          "parentId": "open-root",
+          "rootId": "open-root"
+        }
       ],
       "expected": [
-        {"id": "space-11", "session": "kid-a", "number": 11, "title": "Check the store pictures", "subtitle": null},
-        {"id": "space-12", "session": "kid-b", "number": 12, "title": "Agent space 12", "subtitle": "Release round"}
+        {
+          "id": "space-11",
+          "session": "kid-a",
+          "number": 11,
+          "title": "Check the store pictures",
+          "subtitle": null
+        },
+        {
+          "id": "space-12",
+          "session": "kid-b",
+          "number": 12,
+          "title": "Agent space 12",
+          "subtitle": "Release round"
+        }
       ]
     },
     {
       "name": "the order of the numbers, not of the ids; an id without a number last",
       "spaces": [
-        {"id": "space-10", "session": "a"},
-        {"id": "odd", "session": "b"},
-        {"id": "space-2", "session": "c"},
-        {"id": "space-9", "session": "d"}
+        {
+          "id": "space-10",
+          "session": "a"
+        },
+        {
+          "id": "odd",
+          "session": "b"
+        },
+        {
+          "id": "space-2",
+          "session": "c"
+        },
+        {
+          "id": "space-9",
+          "session": "d"
+        }
       ],
       "sessions": [
-        {"id": "a", "title": "Ten", "parentId": null, "rootId": "a"},
-        {"id": "c", "title": "Two", "parentId": null, "rootId": "c"}
+        {
+          "id": "a",
+          "title": "Ten",
+          "parentId": null,
+          "rootId": "a"
+        },
+        {
+          "id": "c",
+          "title": "Two",
+          "parentId": null,
+          "rootId": "c"
+        }
       ],
       "expected": [
-        {"id": "space-2", "session": "c", "number": 2, "title": "Two", "subtitle": null},
-        {"id": "space-9", "session": "d", "number": 9, "title": "Agent space 9", "subtitle": null},
-        {"id": "space-10", "session": "a", "number": 10, "title": "Ten", "subtitle": null},
-        {"id": "odd", "session": "b", "number": null, "title": "Agent space odd", "subtitle": null}
+        {
+          "id": "space-2",
+          "session": "c",
+          "number": 2,
+          "title": "Two",
+          "subtitle": null
+        },
+        {
+          "id": "space-9",
+          "session": "d",
+          "number": 9,
+          "title": "Agent space 9",
+          "subtitle": null
+        },
+        {
+          "id": "space-10",
+          "session": "a",
+          "number": 10,
+          "title": "Ten",
+          "subtitle": null
+        },
+        {
+          "id": "odd",
+          "session": "b",
+          "number": null,
+          "title": "Agent space odd",
+          "subtitle": null
+        }
       ]
     },
     {
       "name": "two spaces of one tree: each row its own session, both under the chat",
       "spaces": [
-        {"id": "space-5", "session": "kid-a"},
-        {"id": "space-6", "session": "kid-b"}
+        {
+          "id": "space-5",
+          "session": "kid-a"
+        },
+        {
+          "id": "space-6",
+          "session": "kid-b"
+        }
       ],
       "sessions": [
-        {"id": "root", "title": "Ship 0.3", "parentId": null, "rootId": "root"},
-        {"id": "kid-a", "title": "Web pictures", "parentId": "root", "rootId": "root"},
-        {"id": "kid-b", "title": "Android pictures", "parentId": "kid-a", "rootId": "root"}
+        {
+          "id": "root",
+          "title": "Ship 0.3",
+          "parentId": null,
+          "rootId": "root"
+        },
+        {
+          "id": "kid-a",
+          "title": "Web pictures",
+          "parentId": "root",
+          "rootId": "root"
+        },
+        {
+          "id": "kid-b",
+          "title": "Android pictures",
+          "parentId": "kid-a",
+          "rootId": "root"
+        }
       ],
       "expected": [
-        {"id": "space-5", "session": "kid-a", "number": 5, "title": "Web pictures", "subtitle": "Ship 0.3"},
-        {"id": "space-6", "session": "kid-b", "number": 6, "title": "Android pictures", "subtitle": "Ship 0.3"}
+        {
+          "id": "space-5",
+          "session": "kid-a",
+          "number": 5,
+          "title": "Web pictures",
+          "subtitle": "Ship 0.3"
+        },
+        {
+          "id": "space-6",
+          "session": "kid-b",
+          "number": 6,
+          "title": "Android pictures",
+          "subtitle": "Ship 0.3"
+        }
       ]
     },
-    {"name": "white space either twin knows is trimmed: a pasted byte-order mark is no title", "spaces": [{"id": "space-5", "session": "bom"}, {"id": "space-6", "session": "nel"}], "sessions": [{"id": "bom", "title": "\ufeff", "parentId": null, "rootId": "bom"}, {"id": "nel", "title": "\u0085Plan the week\u0085", "parentId": null, "rootId": "nel"}], "expected": [{"id": "space-5", "session": "bom", "number": 5, "title": "Agent space 5", "subtitle": null}, {"id": "space-6", "session": "nel", "number": 6, "title": "Plan the week", "subtitle": null}]},
-    {"name": "a number of more than 15 digits is no number", "spaces": [{"id": "space-123456789012345678901", "session": "x"}, {"id": "space-999999999999999", "session": "y"}], "sessions": [], "expected": [{"id": "space-999999999999999", "session": "y", "number": 999999999999999, "title": "Agent space 999999999999999", "subtitle": null}, {"id": "space-123456789012345678901", "session": "x", "number": null, "title": "Agent space space-123456789012345678901", "subtitle": null}]}
+    {
+      "name": "white space either twin knows is trimmed: a pasted byte-order mark is no title",
+      "spaces": [
+        {
+          "id": "space-5",
+          "session": "bom"
+        },
+        {
+          "id": "space-6",
+          "session": "nel"
+        }
+      ],
+      "sessions": [
+        {
+          "id": "bom",
+          "title": "﻿",
+          "parentId": null,
+          "rootId": "bom"
+        },
+        {
+          "id": "nel",
+          "title": "Plan the week",
+          "parentId": null,
+          "rootId": "nel"
+        }
+      ],
+      "expected": [
+        {
+          "id": "space-5",
+          "session": "bom",
+          "number": 5,
+          "title": "Agent space 5",
+          "subtitle": null
+        },
+        {
+          "id": "space-6",
+          "session": "nel",
+          "number": 6,
+          "title": "Plan the week",
+          "subtitle": null
+        }
+      ]
+    },
+    {
+      "name": "a number of more than 15 digits is no number",
+      "spaces": [
+        {
+          "id": "space-123456789012345678901",
+          "session": "x"
+        },
+        {
+          "id": "space-999999999999999",
+          "session": "y"
+        }
+      ],
+      "sessions": [],
+      "expected": [
+        {
+          "id": "space-999999999999999",
+          "session": "y",
+          "number": 999999999999999,
+          "title": "Agent space 999999999999999",
+          "subtitle": null
+        },
+        {
+          "id": "space-123456789012345678901",
+          "session": "x",
+          "number": null,
+          "title": "Agent space space-123456789012345678901",
+          "subtitle": null
+        }
+      ]
+    }
   ],
-  "view": [
+  "window": [
     {
-      "name": "a 1920-wide display: 640, the space's aspect",
-      "space": {"width": 1280, "height": 800},
-      "display": {"width": 1920, "height": 1080, "scale": 1},
-      "large": false,
-      "expected": {"width": 642, "height": 442, "picture": {"width": 640, "height": 400}, "pixels": {"width": 640, "height": 400}, "large": false, "canGrow": true, "fullscreen": false}
+      "name": "a 1920×1080 display: 1160×860",
+      "display": {
+        "width": 1920,
+        "height": 1080,
+        "scale": 1
+      },
+      "expected": {
+        "width": 1160,
+        "height": 860
+      }
     },
     {
-      "name": "a 1280-wide display: a third of it",
-      "space": {"width": 1280, "height": 800},
-      "display": {"width": 1280, "height": 720, "scale": 1},
-      "large": false,
-      "expected": {"width": 428, "height": 308, "picture": {"width": 426, "height": 266}, "pixels": {"width": 426, "height": 266}, "large": false, "canGrow": true, "fullscreen": false}
+      "name": "a 1280×720 display: within it, less the taskbar and the margins",
+      "display": {
+        "width": 1280,
+        "height": 720,
+        "scale": 1
+      },
+      "expected": {
+        "width": 1160,
+        "height": 652
+      }
+    }
+  ],
+  "grid": [
+    {
+      "name": "no spaces: no grid (the window shows No agent spaces)",
+      "count": 0,
+      "box": {
+        "width": 1160,
+        "height": 860,
+        "scale": 1
+      },
+      "expected": {
+        "columns": 0,
+        "rows": 0,
+        "scroll": false,
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "tile": {
+          "width": 0,
+          "height": 0
+        },
+        "picture": {
+          "width": 0,
+          "height": 0
+        },
+        "pixels": {
+          "width": 0,
+          "height": 0
+        },
+        "rects": []
+      }
     },
     {
-      "name": "scale 1.5: the picture's pixels are the box times the scale",
-      "space": {"width": 1280, "height": 800},
-      "display": {"width": 1707, "height": 960, "scale": 1.5},
-      "large": false,
-      "expected": {"width": 571, "height": 398, "picture": {"width": 569, "height": 356}, "pixels": {"width": 854, "height": 534}, "large": false, "canGrow": true, "fullscreen": false}
+      "name": "1 space fills the window",
+      "count": 1,
+      "box": {
+        "width": 1160,
+        "height": 860,
+        "scale": 1
+      },
+      "expected": {
+        "columns": 1,
+        "rows": 1,
+        "scroll": false,
+        "x": 20,
+        "y": 20,
+        "width": 1120,
+        "height": 753,
+        "tile": {
+          "width": 1120,
+          "height": 753
+        },
+        "picture": {
+          "width": 1118,
+          "height": 699
+        },
+        "pixels": {
+          "width": 1118,
+          "height": 699
+        },
+        "rects": [
+          {
+            "x": 21,
+            "y": 21,
+            "width": 1118,
+            "height": 699
+          }
+        ]
+      }
     },
     {
-      "name": "scale 2: twice the pixels",
-      "space": {"width": 1280, "height": 800},
-      "display": {"width": 1920, "height": 1200, "scale": 2},
-      "large": false,
-      "expected": {"width": 642, "height": 442, "picture": {"width": 640, "height": 400}, "pixels": {"width": 1280, "height": 800}, "large": false, "canGrow": true, "fullscreen": false}
+      "name": "2 spaces side by side",
+      "count": 2,
+      "box": {
+        "width": 1160,
+        "height": 860,
+        "scale": 1
+      },
+      "expected": {
+        "columns": 2,
+        "rows": 1,
+        "scroll": false,
+        "x": 20,
+        "y": 20,
+        "width": 1120,
+        "height": 398,
+        "tile": {
+          "width": 552,
+          "height": 398
+        },
+        "picture": {
+          "width": 550,
+          "height": 344
+        },
+        "pixels": {
+          "width": 550,
+          "height": 344
+        },
+        "rects": [
+          {
+            "x": 21,
+            "y": 21,
+            "width": 550,
+            "height": 344
+          },
+          {
+            "x": 589,
+            "y": 21,
+            "width": 550,
+            "height": 344
+          }
+        ]
+      }
     },
     {
-      "name": "large where it fits: twice the width",
-      "space": {"width": 1280, "height": 800},
-      "display": {"width": 2560, "height": 1440, "scale": 1},
-      "large": true,
-      "expected": {"width": 1282, "height": 842, "picture": {"width": 1280, "height": 800}, "pixels": {"width": 1280, "height": 800}, "large": true, "canGrow": true, "fullscreen": false}
+      "name": "3 spaces make 2×2",
+      "count": 3,
+      "box": {
+        "width": 1160,
+        "height": 860,
+        "scale": 1
+      },
+      "expected": {
+        "columns": 2,
+        "rows": 2,
+        "scroll": false,
+        "x": 20,
+        "y": 20,
+        "width": 1120,
+        "height": 812,
+        "tile": {
+          "width": 552,
+          "height": 398
+        },
+        "picture": {
+          "width": 550,
+          "height": 344
+        },
+        "pixels": {
+          "width": 550,
+          "height": 344
+        },
+        "rects": [
+          {
+            "x": 21,
+            "y": 21,
+            "width": 550,
+            "height": 344
+          },
+          {
+            "x": 589,
+            "y": 21,
+            "width": 550,
+            "height": 344
+          },
+          {
+            "x": 21,
+            "y": 435,
+            "width": 550,
+            "height": 344
+          }
+        ]
+      }
     },
     {
-      "name": "large where it does not fit: the default size",
-      "space": {"width": 1280, "height": 800},
-      "display": {"width": 1920, "height": 900, "scale": 1},
-      "large": true,
-      "expected": {"width": 642, "height": 442, "picture": {"width": 640, "height": 400}, "pixels": {"width": 640, "height": 400}, "large": false, "canGrow": false, "fullscreen": false}
+      "name": "4 spaces make 2×2",
+      "count": 4,
+      "box": {
+        "width": 1160,
+        "height": 860,
+        "scale": 1
+      },
+      "expected": {
+        "columns": 2,
+        "rows": 2,
+        "scroll": false,
+        "x": 20,
+        "y": 20,
+        "width": 1120,
+        "height": 812,
+        "tile": {
+          "width": 552,
+          "height": 398
+        },
+        "picture": {
+          "width": 550,
+          "height": 344
+        },
+        "pixels": {
+          "width": 550,
+          "height": 344
+        },
+        "rects": [
+          {
+            "x": 21,
+            "y": 21,
+            "width": 550,
+            "height": 344
+          },
+          {
+            "x": 589,
+            "y": 21,
+            "width": 550,
+            "height": 344
+          },
+          {
+            "x": 21,
+            "y": 435,
+            "width": 550,
+            "height": 344
+          },
+          {
+            "x": 589,
+            "y": 435,
+            "width": 550,
+            "height": 344
+          }
+        ]
+      }
     },
     {
-      "name": "large at scale 2: twice the width, its pixels never above the space",
-      "space": {"width": 1280, "height": 800},
-      "display": {"width": 1920, "height": 1200, "scale": 2},
-      "large": true,
-      "expected": {"width": 1282, "height": 842, "picture": {"width": 1280, "height": 800}, "pixels": {"width": 1280, "height": 800}, "large": true, "canGrow": true, "fullscreen": false}
+      "name": "5 spaces make 3×2",
+      "count": 5,
+      "box": {
+        "width": 1160,
+        "height": 860,
+        "scale": 1
+      },
+      "expected": {
+        "columns": 3,
+        "rows": 2,
+        "scroll": false,
+        "x": 20,
+        "y": 20,
+        "width": 1118,
+        "height": 574,
+        "tile": {
+          "width": 362,
+          "height": 279
+        },
+        "picture": {
+          "width": 360,
+          "height": 225
+        },
+        "pixels": {
+          "width": 360,
+          "height": 225
+        },
+        "rects": [
+          {
+            "x": 21,
+            "y": 21,
+            "width": 360,
+            "height": 225
+          },
+          {
+            "x": 399,
+            "y": 21,
+            "width": 360,
+            "height": 225
+          },
+          {
+            "x": 777,
+            "y": 21,
+            "width": 360,
+            "height": 225
+          },
+          {
+            "x": 21,
+            "y": 316,
+            "width": 360,
+            "height": 225
+          },
+          {
+            "x": 399,
+            "y": 316,
+            "width": 360,
+            "height": 225
+          }
+        ]
+      }
     },
     {
-      "name": "a tall space on a short display is narrowed to fit the height",
-      "space": {"width": 800, "height": 1280},
-      "display": {"width": 1920, "height": 720, "scale": 1},
-      "large": false,
-      "expected": {"width": 383, "height": 652, "picture": {"width": 381, "height": 610}, "pixels": {"width": 381, "height": 610}, "large": false, "canGrow": false, "fullscreen": false}
+      "name": "6 spaces in a maximized window make 3×2",
+      "count": 6,
+      "box": {
+        "width": 1580,
+        "height": 832,
+        "scale": 1
+      },
+      "expected": {
+        "columns": 3,
+        "rows": 2,
+        "scroll": false,
+        "x": 20,
+        "y": 20,
+        "width": 1538,
+        "height": 750,
+        "tile": {
+          "width": 502,
+          "height": 367
+        },
+        "picture": {
+          "width": 500,
+          "height": 313
+        },
+        "pixels": {
+          "width": 500,
+          "height": 313
+        },
+        "rects": [
+          {
+            "x": 21,
+            "y": 21,
+            "width": 500,
+            "height": 313
+          },
+          {
+            "x": 539,
+            "y": 21,
+            "width": 500,
+            "height": 313
+          },
+          {
+            "x": 1057,
+            "y": 21,
+            "width": 500,
+            "height": 313
+          },
+          {
+            "x": 21,
+            "y": 404,
+            "width": 500,
+            "height": 313
+          },
+          {
+            "x": 539,
+            "y": 404,
+            "width": 500,
+            "height": 313
+          },
+          {
+            "x": 1057,
+            "y": 404,
+            "width": 500,
+            "height": 313
+          }
+        ]
+      }
     },
     {
-      "name": "the pixels never exceed the space",
-      "space": {"width": 640, "height": 400},
-      "display": {"width": 1920, "height": 1200, "scale": 2},
-      "large": false,
-      "expected": {"width": 642, "height": 442, "picture": {"width": 640, "height": 400}, "pixels": {"width": 640, "height": 400}, "large": false, "canGrow": true, "fullscreen": false}
+      "name": "7 spaces make rows of 4",
+      "count": 7,
+      "box": {
+        "width": 1160,
+        "height": 860,
+        "scale": 1
+      },
+      "expected": {
+        "columns": 4,
+        "rows": 2,
+        "scroll": false,
+        "x": 20,
+        "y": 20,
+        "width": 1120,
+        "height": 456,
+        "tile": {
+          "width": 268,
+          "height": 220
+        },
+        "picture": {
+          "width": 266,
+          "height": 166
+        },
+        "pixels": {
+          "width": 266,
+          "height": 166
+        },
+        "rects": [
+          {
+            "x": 21,
+            "y": 21,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 305,
+            "y": 21,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 589,
+            "y": 21,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 873,
+            "y": 21,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 21,
+            "y": 257,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 305,
+            "y": 257,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 589,
+            "y": 257,
+            "width": 266,
+            "height": 166
+          }
+        ]
+      }
     },
     {
-      "name": "a space of no size: 16:10",
-      "space": {"width": 0, "height": 0},
-      "display": {"width": 1920, "height": 1080, "scale": 1},
-      "large": false,
-      "expected": {"width": 642, "height": 442, "picture": {"width": 640, "height": 400}, "pixels": {"width": 640, "height": 400}, "large": false, "canGrow": true, "fullscreen": false}
+      "name": "9 spaces make rows of 4",
+      "count": 9,
+      "box": {
+        "width": 1160,
+        "height": 860,
+        "scale": 1
+      },
+      "expected": {
+        "columns": 4,
+        "rows": 3,
+        "scroll": false,
+        "x": 20,
+        "y": 20,
+        "width": 1120,
+        "height": 692,
+        "tile": {
+          "width": 268,
+          "height": 220
+        },
+        "picture": {
+          "width": 266,
+          "height": 166
+        },
+        "pixels": {
+          "width": 266,
+          "height": 166
+        },
+        "rects": [
+          {
+            "x": 21,
+            "y": 21,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 305,
+            "y": 21,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 589,
+            "y": 21,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 873,
+            "y": 21,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 21,
+            "y": 257,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 305,
+            "y": 257,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 589,
+            "y": 257,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 873,
+            "y": 257,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 21,
+            "y": 493,
+            "width": 266,
+            "height": 166
+          }
+        ]
+      }
     },
     {
-      "name": "full screen: the whole display, the picture under the header",
-      "space": {"width": 1280, "height": 800},
-      "display": {"width": 1920, "height": 1080, "scale": 1},
-      "large": false,
-      "fullscreen": true,
-      "expected": {"width": 1920, "height": 1080, "picture": {"width": 1918, "height": 1038}, "pixels": {"width": 1280, "height": 800}, "large": false, "canGrow": true, "fullscreen": true}
+      "name": "12 spaces make 4×3",
+      "count": 12,
+      "box": {
+        "width": 1160,
+        "height": 860,
+        "scale": 1
+      },
+      "expected": {
+        "columns": 4,
+        "rows": 3,
+        "scroll": false,
+        "x": 20,
+        "y": 20,
+        "width": 1120,
+        "height": 692,
+        "tile": {
+          "width": 268,
+          "height": 220
+        },
+        "picture": {
+          "width": 266,
+          "height": 166
+        },
+        "pixels": {
+          "width": 266,
+          "height": 166
+        },
+        "rects": [
+          {
+            "x": 21,
+            "y": 21,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 305,
+            "y": 21,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 589,
+            "y": 21,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 873,
+            "y": 21,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 21,
+            "y": 257,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 305,
+            "y": 257,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 589,
+            "y": 257,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 873,
+            "y": 257,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 21,
+            "y": 493,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 305,
+            "y": 493,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 589,
+            "y": 493,
+            "width": 266,
+            "height": 166
+          },
+          {
+            "x": 873,
+            "y": 493,
+            "width": 266,
+            "height": 166
+          }
+        ]
+      }
     },
     {
-      "name": "full screen on a small display: the box's pixels, the large ask set aside",
-      "space": {"width": 1280, "height": 800},
-      "display": {"width": 1280, "height": 720, "scale": 1},
-      "large": true,
-      "fullscreen": true,
-      "expected": {"width": 1280, "height": 720, "picture": {"width": 1278, "height": 678}, "pixels": {"width": 1278, "height": 678}, "large": false, "canGrow": true, "fullscreen": true}
+      "name": "16 spaces: 4 columns, the rows past the window scroll, no picture rects",
+      "count": 16,
+      "box": {
+        "width": 1160,
+        "height": 860,
+        "scale": 1
+      },
+      "expected": {
+        "columns": 4,
+        "rows": 4,
+        "scroll": true,
+        "x": 20,
+        "y": 20,
+        "width": 1120,
+        "height": 928,
+        "tile": {
+          "width": 268,
+          "height": 220
+        },
+        "picture": {
+          "width": 266,
+          "height": 166
+        },
+        "pixels": {
+          "width": 266,
+          "height": 166
+        },
+        "rects": []
+      }
     },
     {
-      "name": "full screen at scale 1.5: the space's whole output",
-      "space": {"width": 1920, "height": 1200},
-      "display": {"width": 1707, "height": 960, "scale": 1.5},
-      "large": false,
-      "fullscreen": true,
-      "expected": {"width": 1707, "height": 960, "picture": {"width": 1705, "height": 918}, "pixels": {"width": 1920, "height": 1200}, "large": false, "canGrow": true, "fullscreen": true}
+      "name": "a tall window: 2 spaces one over the other",
+      "count": 2,
+      "box": {
+        "width": 700,
+        "height": 1100,
+        "scale": 1
+      },
+      "expected": {
+        "columns": 1,
+        "rows": 2,
+        "scroll": false,
+        "x": 20,
+        "y": 20,
+        "width": 660,
+        "height": 946,
+        "tile": {
+          "width": 660,
+          "height": 465
+        },
+        "picture": {
+          "width": 658,
+          "height": 411
+        },
+        "pixels": {
+          "width": 658,
+          "height": 411
+        },
+        "rects": [
+          {
+            "x": 21,
+            "y": 21,
+            "width": 658,
+            "height": 411
+          },
+          {
+            "x": 21,
+            "y": 502,
+            "width": 658,
+            "height": 411
+          }
+        ]
+      }
+    },
+    {
+      "name": "scale 2: the pixels are twice the picture",
+      "count": 4,
+      "box": {
+        "width": 1160,
+        "height": 860,
+        "scale": 2
+      },
+      "expected": {
+        "columns": 2,
+        "rows": 2,
+        "scroll": false,
+        "x": 20,
+        "y": 20,
+        "width": 1120,
+        "height": 812,
+        "tile": {
+          "width": 552,
+          "height": 398
+        },
+        "picture": {
+          "width": 550,
+          "height": 344
+        },
+        "pixels": {
+          "width": 1100,
+          "height": 688
+        },
+        "rects": [
+          {
+            "x": 21,
+            "y": 21,
+            "width": 550,
+            "height": 344
+          },
+          {
+            "x": 589,
+            "y": 21,
+            "width": 550,
+            "height": 344
+          },
+          {
+            "x": 21,
+            "y": 435,
+            "width": 550,
+            "height": 344
+          },
+          {
+            "x": 589,
+            "y": 435,
+            "width": 550,
+            "height": 344
+          }
+        ]
+      }
+    },
+    {
+      "name": "a window too small for anything: no negative sizes",
+      "count": 4,
+      "box": {
+        "width": 30,
+        "height": 20,
+        "scale": 1
+      },
+      "expected": {
+        "columns": 4,
+        "rows": 1,
+        "scroll": true,
+        "x": 20,
+        "y": 20,
+        "width": 48,
+        "height": 54,
+        "tile": {
+          "width": 0,
+          "height": 54
+        },
+        "picture": {
+          "width": 0,
+          "height": 0
+        },
+        "pixels": {
+          "width": 0,
+          "height": 0
+        },
+        "rects": []
+      }
+    }
+  ],
+  "tiles": [
+    {
+      "name": "no spaces: no tiles",
+      "input": {
+        "rows": []
+      },
+      "expected": []
+    },
+    {
+      "name": "every space a tile in the rows' order: Live with its running step, Taken over with Hand back and no Pause, Paused with Resume and no step",
+      "input": {
+        "rows": [
+          {
+            "id": "space-1",
+            "session": "s1",
+            "number": 1,
+            "title": "Fix the sign-in page",
+            "subtitle": null
+          },
+          {
+            "id": "space-2",
+            "session": "kid",
+            "number": 2,
+            "title": "Check the store pictures",
+            "subtitle": "Release 1.4"
+          },
+          {
+            "id": "space-4",
+            "session": "s4",
+            "number": 4,
+            "title": "Watch the gate run",
+            "subtitle": null
+          }
+        ],
+        "controls": {
+          "space-2": "person",
+          "space-4": "paused"
+        },
+        "sessions": [
+          {
+            "id": "s1",
+            "stop": [
+              "s1"
+            ],
+            "trace": [
+              {
+                "title": "Opened Firefox",
+                "icon": "trace-tool",
+                "status": "done"
+              },
+              {
+                "title": "Typing the new password twice",
+                "icon": "trace-edit",
+                "status": "running"
+              }
+            ]
+          },
+          {
+            "id": "root",
+            "stop": [
+              "kid"
+            ],
+            "trace": [
+              {
+                "title": "Uploading screenshot 6 of 10",
+                "icon": "trace-tool",
+                "status": "running"
+              }
+            ]
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "space-1",
+          "session": "s1",
+          "title": "Fix the sign-in page",
+          "subtitle": null,
+          "control": "agent",
+          "state": {
+            "label": "Live",
+            "icon": "circle-dot",
+            "variant": "destructive"
+          },
+          "now": "Typing the new password twice",
+          "pause": {
+            "label": "Pause",
+            "icon": "pause",
+            "value": "pause"
+          },
+          "take": {
+            "label": "Take over",
+            "icon": "hand",
+            "value": "takeOver"
+          }
+        },
+        {
+          "id": "space-2",
+          "session": "kid",
+          "title": "Check the store pictures",
+          "subtitle": "Release 1.4",
+          "control": "person",
+          "state": {
+            "label": "Taken over",
+            "icon": "hand",
+            "variant": "default"
+          },
+          "now": "Uploading screenshot 6 of 10",
+          "pause": null,
+          "take": {
+            "label": "Hand back",
+            "icon": "undo-2",
+            "value": "handBack"
+          }
+        },
+        {
+          "id": "space-4",
+          "session": "s4",
+          "title": "Watch the gate run",
+          "subtitle": null,
+          "control": "paused",
+          "state": {
+            "label": "Paused",
+            "icon": "pause",
+            "variant": "secondary"
+          },
+          "now": null,
+          "pause": {
+            "label": "Resume",
+            "icon": "play",
+            "value": "resume"
+          },
+          "take": {
+            "label": "Take over",
+            "icon": "hand",
+            "value": "takeOver"
+          }
+        }
+      ]
+    }
+  ],
+  "full": [
+    {
+      "name": "the first of 4: no previous",
+      "ids": [
+        "space-1",
+        "space-2",
+        "space-4",
+        "space-7"
+      ],
+      "current": "space-1",
+      "box": {
+        "width": 1920,
+        "height": 1080,
+        "scale": 1
+      },
+      "expected": {
+        "index": 1,
+        "count": 4,
+        "position": "1 of 4",
+        "previous": null,
+        "next": "space-2",
+        "picture": {
+          "x": 0,
+          "y": 72,
+          "width": 1920,
+          "height": 1008
+        },
+        "pixels": {
+          "width": 1920,
+          "height": 1008
+        }
+      }
+    },
+    {
+      "name": "the second: both ways",
+      "ids": [
+        "space-1",
+        "space-2",
+        "space-4",
+        "space-7"
+      ],
+      "current": "space-2",
+      "box": {
+        "width": 1920,
+        "height": 1080,
+        "scale": 1
+      },
+      "expected": {
+        "index": 2,
+        "count": 4,
+        "position": "2 of 4",
+        "previous": "space-1",
+        "next": "space-4",
+        "picture": {
+          "x": 0,
+          "y": 72,
+          "width": 1920,
+          "height": 1008
+        },
+        "pixels": {
+          "width": 1920,
+          "height": 1008
+        }
+      }
+    },
+    {
+      "name": "the last: no next",
+      "ids": [
+        "space-1",
+        "space-2",
+        "space-4",
+        "space-7"
+      ],
+      "current": "space-7",
+      "box": {
+        "width": 1920,
+        "height": 1080,
+        "scale": 1
+      },
+      "expected": {
+        "index": 4,
+        "count": 4,
+        "position": "4 of 4",
+        "previous": "space-4",
+        "next": null,
+        "picture": {
+          "x": 0,
+          "y": 72,
+          "width": 1920,
+          "height": 1008
+        },
+        "pixels": {
+          "width": 1920,
+          "height": 1008
+        }
+      }
+    },
+    {
+      "name": "the only one: neither way",
+      "ids": [
+        "space-3"
+      ],
+      "current": "space-3",
+      "box": {
+        "width": 1920,
+        "height": 1080,
+        "scale": 1
+      },
+      "expected": {
+        "index": 1,
+        "count": 1,
+        "position": "1 of 1",
+        "previous": null,
+        "next": null,
+        "picture": {
+          "x": 0,
+          "y": 72,
+          "width": 1920,
+          "height": 1008
+        },
+        "pixels": {
+          "width": 1920,
+          "height": 1008
+        }
+      }
+    },
+    {
+      "name": "a space no longer listed: null (back to the grid)",
+      "ids": [
+        "space-1",
+        "space-2",
+        "space-4",
+        "space-7"
+      ],
+      "current": "space-5",
+      "box": {
+        "width": 1920,
+        "height": 1080,
+        "scale": 1
+      },
+      "expected": null
+    },
+    {
+      "name": "scale 1.5: the pixels are the picture times the scale",
+      "ids": [
+        "space-1",
+        "space-2",
+        "space-4",
+        "space-7"
+      ],
+      "current": "space-4",
+      "box": {
+        "width": 1707,
+        "height": 960,
+        "scale": 1.5
+      },
+      "expected": {
+        "index": 3,
+        "count": 4,
+        "position": "3 of 4",
+        "previous": "space-2",
+        "next": "space-7",
+        "picture": {
+          "x": 0,
+          "y": 72,
+          "width": 1707,
+          "height": 888
+        },
+        "pixels": {
+          "width": 2561,
+          "height": 1332
+        }
+      }
     }
   ],
   "tray": [
     {
       "name": "no spaces: no tray, no menu",
-      "input": {"rows": []},
-      "expected": {"count": 0, "shown": false, "badge": "", "list": false, "rows": [], "selected": null, "menu": [], "stopped": [], "screens": []}
+      "input": {
+        "rows": []
+      },
+      "expected": {
+        "count": 0,
+        "shown": false,
+        "badge": "",
+        "list": false,
+        "rows": [],
+        "selected": null,
+        "menu": [],
+        "stopped": [],
+        "screens": []
+      }
     },
     {
       "name": "one space its agent drives: Live, the running step is the now line, Pause and Take over",
-      "input": {"rows": [{"id": "space-1", "session": "s1", "number": 1, "title": "Fill the store listing", "subtitle": "Feedback"}], "sessions": [{"id": "s1", "stop": ["s1"], "trace": [{"title": "Opened Firefox", "icon": "trace-tool", "status": "done"}, {"title": "Signed in", "icon": "trace-tool", "status": "done"}, {"title": "Typing 80 characters", "icon": "trace-edit", "status": "running"}]}]},
-      "expected": {"count": 1, "shown": true, "badge": "1 space", "list": false, "rows": [{"id": "space-1", "session": "s1", "number": 1, "title": "Fill the store listing", "subtitle": "Feedback", "selected": true}], "selected": {"id": "space-1", "session": "s1", "title": "Fill the store listing", "subtitle": "Feedback", "control": "agent", "state": {"label": "Live", "icon": "circle-dot", "variant": "destructive"}, "now": "Typing 80 characters", "trace": [{"title": "Opened Firefox", "icon": "trace-tool", "status": "done"}, {"title": "Signed in", "icon": "trace-tool", "status": "done"}, {"title": "Typing 80 characters", "icon": "trace-edit", "status": "running"}], "watching": false, "watch": {"label": "Watch", "icon": "eye", "value": "watch"}, "pause": {"label": "Pause", "icon": "pause", "value": "pause"}, "take": {"label": "Take over", "icon": "hand", "value": "takeOver"}}, "menu": [{"label": "Watch", "value": "watch", "icon": "eye"}, {"label": "Pause", "value": "pause", "icon": "pause"}, {"label": "Take over", "value": "takeOver", "icon": "hand"}, {"kind": "separator"}, {"label": "Stop", "value": "stop", "icon": "ui-stop", "destructive": true}], "stopped": [], "screens": []}
+      "input": {
+        "rows": [
+          {
+            "id": "space-1",
+            "session": "s1",
+            "number": 1,
+            "title": "Fill the store listing",
+            "subtitle": "Feedback"
+          }
+        ],
+        "sessions": [
+          {
+            "id": "s1",
+            "stop": [
+              "s1"
+            ],
+            "trace": [
+              {
+                "title": "Opened Firefox",
+                "icon": "trace-tool",
+                "status": "done"
+              },
+              {
+                "title": "Signed in",
+                "icon": "trace-tool",
+                "status": "done"
+              },
+              {
+                "title": "Typing 80 characters",
+                "icon": "trace-edit",
+                "status": "running"
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "count": 1,
+        "shown": true,
+        "badge": "1 space",
+        "list": false,
+        "rows": [
+          {
+            "id": "space-1",
+            "session": "s1",
+            "number": 1,
+            "title": "Fill the store listing",
+            "subtitle": "Feedback",
+            "selected": true
+          }
+        ],
+        "selected": {
+          "id": "space-1",
+          "session": "s1",
+          "title": "Fill the store listing",
+          "subtitle": "Feedback",
+          "control": "agent",
+          "state": {
+            "label": "Live",
+            "icon": "circle-dot",
+            "variant": "destructive"
+          },
+          "now": "Typing 80 characters",
+          "trace": [
+            {
+              "title": "Opened Firefox",
+              "icon": "trace-tool",
+              "status": "done"
+            },
+            {
+              "title": "Signed in",
+              "icon": "trace-tool",
+              "status": "done"
+            },
+            {
+              "title": "Typing 80 characters",
+              "icon": "trace-edit",
+              "status": "running"
+            }
+          ],
+          "pause": {
+            "label": "Pause",
+            "icon": "pause",
+            "value": "pause"
+          },
+          "take": {
+            "label": "Take over",
+            "icon": "hand",
+            "value": "takeOver"
+          },
+          "open": {
+            "label": "Open",
+            "icon": "ui-fullscreen",
+            "value": "open"
+          }
+        },
+        "menu": [
+          {
+            "label": "Open",
+            "value": "open",
+            "icon": "ui-fullscreen"
+          },
+          {
+            "label": "Pause",
+            "value": "pause",
+            "icon": "pause"
+          },
+          {
+            "label": "Take over",
+            "value": "takeOver",
+            "icon": "hand"
+          },
+          {
+            "kind": "separator"
+          },
+          {
+            "label": "Stop",
+            "value": "stop",
+            "icon": "ui-stop",
+            "destructive": true
+          }
+        ],
+        "stopped": [],
+        "screens": []
+      }
     },
     {
       "name": "paused: Resume in place of Pause",
-      "input": {"rows": [{"id": "space-1", "session": "s1", "number": 1, "title": "Fill the store listing", "subtitle": null}], "controls": {"space-1": "paused"}, "sessions": [{"id": "s1", "stop": ["s1"], "trace": [{"title": "Opened Firefox", "icon": "trace-tool", "status": "done"}]}]},
-      "expected": {"count": 1, "shown": true, "badge": "1 space", "list": false, "rows": [{"id": "space-1", "session": "s1", "number": 1, "title": "Fill the store listing", "subtitle": null, "selected": true}], "selected": {"id": "space-1", "session": "s1", "title": "Fill the store listing", "subtitle": null, "control": "paused", "state": {"label": "Paused", "icon": "pause", "variant": "secondary"}, "now": null, "trace": [{"title": "Opened Firefox", "icon": "trace-tool", "status": "done"}], "watching": false, "watch": {"label": "Watch", "icon": "eye", "value": "watch"}, "pause": {"label": "Resume", "icon": "play", "value": "resume"}, "take": {"label": "Take over", "icon": "hand", "value": "takeOver"}}, "menu": [{"label": "Watch", "value": "watch", "icon": "eye"}, {"label": "Resume", "value": "resume", "icon": "play"}, {"label": "Take over", "value": "takeOver", "icon": "hand"}, {"kind": "separator"}, {"label": "Stop", "value": "stop", "icon": "ui-stop", "destructive": true}], "stopped": [], "screens": []}
+      "input": {
+        "rows": [
+          {
+            "id": "space-1",
+            "session": "s1",
+            "number": 1,
+            "title": "Fill the store listing",
+            "subtitle": null
+          }
+        ],
+        "controls": {
+          "space-1": "paused"
+        },
+        "sessions": [
+          {
+            "id": "s1",
+            "stop": [
+              "s1"
+            ],
+            "trace": [
+              {
+                "title": "Opened Firefox",
+                "icon": "trace-tool",
+                "status": "done"
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "count": 1,
+        "shown": true,
+        "badge": "1 space",
+        "list": false,
+        "rows": [
+          {
+            "id": "space-1",
+            "session": "s1",
+            "number": 1,
+            "title": "Fill the store listing",
+            "subtitle": null,
+            "selected": true
+          }
+        ],
+        "selected": {
+          "id": "space-1",
+          "session": "s1",
+          "title": "Fill the store listing",
+          "subtitle": null,
+          "control": "paused",
+          "state": {
+            "label": "Paused",
+            "icon": "pause",
+            "variant": "secondary"
+          },
+          "now": null,
+          "trace": [
+            {
+              "title": "Opened Firefox",
+              "icon": "trace-tool",
+              "status": "done"
+            }
+          ],
+          "pause": {
+            "label": "Resume",
+            "icon": "play",
+            "value": "resume"
+          },
+          "take": {
+            "label": "Take over",
+            "icon": "hand",
+            "value": "takeOver"
+          },
+          "open": {
+            "label": "Open",
+            "icon": "ui-fullscreen",
+            "value": "open"
+          }
+        },
+        "menu": [
+          {
+            "label": "Open",
+            "value": "open",
+            "icon": "ui-fullscreen"
+          },
+          {
+            "label": "Resume",
+            "value": "resume",
+            "icon": "play"
+          },
+          {
+            "label": "Take over",
+            "value": "takeOver",
+            "icon": "hand"
+          },
+          {
+            "kind": "separator"
+          },
+          {
+            "label": "Stop",
+            "value": "stop",
+            "icon": "ui-stop",
+            "destructive": true
+          }
+        ],
+        "stopped": [],
+        "screens": []
+      }
     },
     {
       "name": "taken over: no Pause, Hand back",
-      "input": {"rows": [{"id": "space-1", "session": "s1", "number": 1, "title": "Fill the store listing", "subtitle": null}], "controls": {"space-1": "person"}, "watching": "s1"},
-      "expected": {"count": 1, "shown": true, "badge": "1 space", "list": false, "rows": [{"id": "space-1", "session": "s1", "number": 1, "title": "Fill the store listing", "subtitle": null, "selected": true}], "selected": {"id": "space-1", "session": "s1", "title": "Fill the store listing", "subtitle": null, "control": "person", "state": {"label": "Taken over", "icon": "hand", "variant": "default"}, "now": null, "trace": [], "watching": true, "watch": {"label": "Stop watching", "icon": "eye-off", "value": "unwatch"}, "pause": null, "take": {"label": "Hand back", "icon": "undo-2", "value": "handBack"}}, "menu": [{"label": "Stop watching", "value": "unwatch", "icon": "eye-off"}, {"label": "Hand back", "value": "handBack", "icon": "undo-2"}, {"kind": "separator"}, {"label": "Stop", "value": "stop", "icon": "ui-stop", "destructive": true}], "stopped": [], "screens": []}
+      "input": {
+        "rows": [
+          {
+            "id": "space-1",
+            "session": "s1",
+            "number": 1,
+            "title": "Fill the store listing",
+            "subtitle": null
+          }
+        ],
+        "controls": {
+          "space-1": "person"
+        }
+      },
+      "expected": {
+        "count": 1,
+        "shown": true,
+        "badge": "1 space",
+        "list": false,
+        "rows": [
+          {
+            "id": "space-1",
+            "session": "s1",
+            "number": 1,
+            "title": "Fill the store listing",
+            "subtitle": null,
+            "selected": true
+          }
+        ],
+        "selected": {
+          "id": "space-1",
+          "session": "s1",
+          "title": "Fill the store listing",
+          "subtitle": null,
+          "control": "person",
+          "state": {
+            "label": "Taken over",
+            "icon": "hand",
+            "variant": "default"
+          },
+          "now": null,
+          "trace": [],
+          "pause": null,
+          "take": {
+            "label": "Hand back",
+            "icon": "undo-2",
+            "value": "handBack"
+          },
+          "open": {
+            "label": "Open",
+            "icon": "ui-fullscreen",
+            "value": "open"
+          }
+        },
+        "menu": [
+          {
+            "label": "Open",
+            "value": "open",
+            "icon": "ui-fullscreen"
+          },
+          {
+            "label": "Hand back",
+            "value": "handBack",
+            "icon": "undo-2"
+          },
+          {
+            "kind": "separator"
+          },
+          {
+            "label": "Stop",
+            "value": "stop",
+            "icon": "ui-stop",
+            "destructive": true
+          }
+        ],
+        "stopped": [],
+        "screens": []
+      }
     },
     {
       "name": "two spaces: the list shows, the picked one is selected",
-      "input": {"rows": [{"id": "space-1", "session": "s1", "number": 1, "title": "A", "subtitle": null}, {"id": "space-2", "session": "s2", "number": 2, "title": "B", "subtitle": null}], "selected": "space-2", "controls": {"space-1": "paused"}},
-      "expected": {"count": 2, "shown": true, "badge": "2 spaces", "list": true, "rows": [{"id": "space-1", "session": "s1", "number": 1, "title": "A", "subtitle": null, "selected": false}, {"id": "space-2", "session": "s2", "number": 2, "title": "B", "subtitle": null, "selected": true}], "selected": {"id": "space-2", "session": "s2", "title": "B", "subtitle": null, "control": "agent", "state": {"label": "Live", "icon": "circle-dot", "variant": "destructive"}, "now": null, "trace": [], "watching": false, "watch": {"label": "Watch", "icon": "eye", "value": "watch"}, "pause": {"label": "Pause", "icon": "pause", "value": "pause"}, "take": {"label": "Take over", "icon": "hand", "value": "takeOver"}}, "menu": [{"label": "Watch", "value": "watch", "icon": "eye"}, {"label": "Pause", "value": "pause", "icon": "pause"}, {"label": "Take over", "value": "takeOver", "icon": "hand"}, {"kind": "separator"}, {"label": "Stop", "value": "stop", "icon": "ui-stop", "destructive": true}], "stopped": [], "screens": []}
+      "input": {
+        "rows": [
+          {
+            "id": "space-1",
+            "session": "s1",
+            "number": 1,
+            "title": "A",
+            "subtitle": null
+          },
+          {
+            "id": "space-2",
+            "session": "s2",
+            "number": 2,
+            "title": "B",
+            "subtitle": null
+          }
+        ],
+        "selected": "space-2",
+        "controls": {
+          "space-1": "paused"
+        }
+      },
+      "expected": {
+        "count": 2,
+        "shown": true,
+        "badge": "2 spaces",
+        "list": true,
+        "rows": [
+          {
+            "id": "space-1",
+            "session": "s1",
+            "number": 1,
+            "title": "A",
+            "subtitle": null,
+            "selected": false
+          },
+          {
+            "id": "space-2",
+            "session": "s2",
+            "number": 2,
+            "title": "B",
+            "subtitle": null,
+            "selected": true
+          }
+        ],
+        "selected": {
+          "id": "space-2",
+          "session": "s2",
+          "title": "B",
+          "subtitle": null,
+          "control": "agent",
+          "state": {
+            "label": "Live",
+            "icon": "circle-dot",
+            "variant": "destructive"
+          },
+          "now": null,
+          "trace": [],
+          "pause": {
+            "label": "Pause",
+            "icon": "pause",
+            "value": "pause"
+          },
+          "take": {
+            "label": "Take over",
+            "icon": "hand",
+            "value": "takeOver"
+          },
+          "open": {
+            "label": "Open",
+            "icon": "ui-fullscreen",
+            "value": "open"
+          }
+        },
+        "menu": [
+          {
+            "label": "Open",
+            "value": "open",
+            "icon": "ui-fullscreen"
+          },
+          {
+            "label": "Pause",
+            "value": "pause",
+            "icon": "pause"
+          },
+          {
+            "label": "Take over",
+            "value": "takeOver",
+            "icon": "hand"
+          },
+          {
+            "kind": "separator"
+          },
+          {
+            "label": "Stop",
+            "value": "stop",
+            "icon": "ui-stop",
+            "destructive": true
+          }
+        ],
+        "stopped": [],
+        "screens": []
+      }
     },
     {
       "name": "a pick that is gone falls back to the first row",
-      "input": {"rows": [{"id": "space-3", "session": "s3", "number": 3, "title": "C", "subtitle": null}, {"id": "space-4", "session": "s4", "number": 4, "title": "D", "subtitle": null}], "selected": "space-1"},
-      "expected": {"count": 2, "shown": true, "badge": "2 spaces", "list": true, "rows": [{"id": "space-3", "session": "s3", "number": 3, "title": "C", "subtitle": null, "selected": true}, {"id": "space-4", "session": "s4", "number": 4, "title": "D", "subtitle": null, "selected": false}], "selected": {"id": "space-3", "session": "s3", "title": "C", "subtitle": null, "control": "agent", "state": {"label": "Live", "icon": "circle-dot", "variant": "destructive"}, "now": null, "trace": [], "watching": false, "watch": {"label": "Watch", "icon": "eye", "value": "watch"}, "pause": {"label": "Pause", "icon": "pause", "value": "pause"}, "take": {"label": "Take over", "icon": "hand", "value": "takeOver"}}, "menu": [{"label": "Watch", "value": "watch", "icon": "eye"}, {"label": "Pause", "value": "pause", "icon": "pause"}, {"label": "Take over", "value": "takeOver", "icon": "hand"}, {"kind": "separator"}, {"label": "Stop", "value": "stop", "icon": "ui-stop", "destructive": true}], "stopped": [], "screens": []}
+      "input": {
+        "rows": [
+          {
+            "id": "space-3",
+            "session": "s3",
+            "number": 3,
+            "title": "C",
+            "subtitle": null
+          },
+          {
+            "id": "space-4",
+            "session": "s4",
+            "number": 4,
+            "title": "D",
+            "subtitle": null
+          }
+        ],
+        "selected": "space-1"
+      },
+      "expected": {
+        "count": 2,
+        "shown": true,
+        "badge": "2 spaces",
+        "list": true,
+        "rows": [
+          {
+            "id": "space-3",
+            "session": "s3",
+            "number": 3,
+            "title": "C",
+            "subtitle": null,
+            "selected": true
+          },
+          {
+            "id": "space-4",
+            "session": "s4",
+            "number": 4,
+            "title": "D",
+            "subtitle": null,
+            "selected": false
+          }
+        ],
+        "selected": {
+          "id": "space-3",
+          "session": "s3",
+          "title": "C",
+          "subtitle": null,
+          "control": "agent",
+          "state": {
+            "label": "Live",
+            "icon": "circle-dot",
+            "variant": "destructive"
+          },
+          "now": null,
+          "trace": [],
+          "pause": {
+            "label": "Pause",
+            "icon": "pause",
+            "value": "pause"
+          },
+          "take": {
+            "label": "Take over",
+            "icon": "hand",
+            "value": "takeOver"
+          },
+          "open": {
+            "label": "Open",
+            "icon": "ui-fullscreen",
+            "value": "open"
+          }
+        },
+        "menu": [
+          {
+            "label": "Open",
+            "value": "open",
+            "icon": "ui-fullscreen"
+          },
+          {
+            "label": "Pause",
+            "value": "pause",
+            "icon": "pause"
+          },
+          {
+            "label": "Take over",
+            "value": "takeOver",
+            "icon": "hand"
+          },
+          {
+            "kind": "separator"
+          },
+          {
+            "label": "Stop",
+            "value": "stop",
+            "icon": "ui-stop",
+            "destructive": true
+          }
+        ],
+        "stopped": [],
+        "screens": []
+      }
     },
     {
-      "name": "a child's space finds its steps through the chat's working sessions; only the last 3; watching",
-      "input": {"rows": [{"id": "space-1", "session": "child", "number": 1, "title": "Child task", "subtitle": "Parent chat"}], "watching": "child", "sessions": [{"id": "root", "stop": ["child"], "trace": [{"title": "a", "icon": "trace-tool", "status": "done"}, {"title": "b", "icon": "trace-tool", "status": "done"}, {"title": "c", "icon": "trace-tool", "status": "error"}, {"title": "d", "icon": "trace-tool", "status": "done"}]}]},
-      "expected": {"count": 1, "shown": true, "badge": "1 space", "list": false, "rows": [{"id": "space-1", "session": "child", "number": 1, "title": "Child task", "subtitle": "Parent chat", "selected": true}], "selected": {"id": "space-1", "session": "child", "title": "Child task", "subtitle": "Parent chat", "control": "agent", "state": {"label": "Live", "icon": "circle-dot", "variant": "destructive"}, "now": null, "trace": [{"title": "b", "icon": "trace-tool", "status": "done"}, {"title": "c", "icon": "trace-tool", "status": "error"}, {"title": "d", "icon": "trace-tool", "status": "done"}], "watching": true, "watch": {"label": "Stop watching", "icon": "eye-off", "value": "unwatch"}, "pause": {"label": "Pause", "icon": "pause", "value": "pause"}, "take": {"label": "Take over", "icon": "hand", "value": "takeOver"}}, "menu": [{"label": "Stop watching", "value": "unwatch", "icon": "eye-off"}, {"label": "Pause", "value": "pause", "icon": "pause"}, {"label": "Take over", "value": "takeOver", "icon": "hand"}, {"kind": "separator"}, {"label": "Stop", "value": "stop", "icon": "ui-stop", "destructive": true}], "stopped": [], "screens": []}
+      "name": "a child's space finds its steps through the chat's working sessions; only the last 3",
+      "input": {
+        "rows": [
+          {
+            "id": "space-1",
+            "session": "child",
+            "number": 1,
+            "title": "Child task",
+            "subtitle": "Parent chat"
+          }
+        ],
+        "sessions": [
+          {
+            "id": "root",
+            "stop": [
+              "child"
+            ],
+            "trace": [
+              {
+                "title": "a",
+                "icon": "trace-tool",
+                "status": "done"
+              },
+              {
+                "title": "b",
+                "icon": "trace-tool",
+                "status": "done"
+              },
+              {
+                "title": "c",
+                "icon": "trace-tool",
+                "status": "error"
+              },
+              {
+                "title": "d",
+                "icon": "trace-tool",
+                "status": "done"
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "count": 1,
+        "shown": true,
+        "badge": "1 space",
+        "list": false,
+        "rows": [
+          {
+            "id": "space-1",
+            "session": "child",
+            "number": 1,
+            "title": "Child task",
+            "subtitle": "Parent chat",
+            "selected": true
+          }
+        ],
+        "selected": {
+          "id": "space-1",
+          "session": "child",
+          "title": "Child task",
+          "subtitle": "Parent chat",
+          "control": "agent",
+          "state": {
+            "label": "Live",
+            "icon": "circle-dot",
+            "variant": "destructive"
+          },
+          "now": null,
+          "trace": [
+            {
+              "title": "b",
+              "icon": "trace-tool",
+              "status": "done"
+            },
+            {
+              "title": "c",
+              "icon": "trace-tool",
+              "status": "error"
+            },
+            {
+              "title": "d",
+              "icon": "trace-tool",
+              "status": "done"
+            }
+          ],
+          "pause": {
+            "label": "Pause",
+            "icon": "pause",
+            "value": "pause"
+          },
+          "take": {
+            "label": "Take over",
+            "icon": "hand",
+            "value": "takeOver"
+          },
+          "open": {
+            "label": "Open",
+            "icon": "ui-fullscreen",
+            "value": "open"
+          }
+        },
+        "menu": [
+          {
+            "label": "Open",
+            "value": "open",
+            "icon": "ui-fullscreen"
+          },
+          {
+            "label": "Pause",
+            "value": "pause",
+            "icon": "pause"
+          },
+          {
+            "label": "Take over",
+            "value": "takeOver",
+            "icon": "hand"
+          },
+          {
+            "kind": "separator"
+          },
+          {
+            "label": "Stop",
+            "value": "stop",
+            "icon": "ui-stop",
+            "destructive": true
+          }
+        ],
+        "stopped": [],
+        "screens": []
+      }
     },
     {
-      "name": "no running step: no now line; another session's view pinned is not watching",
-      "input": {"rows": [{"id": "space-1", "session": "s1", "number": 1, "title": "Agent space 1", "subtitle": null}], "watching": "s9", "sessions": [{"id": "s1", "trace": [{"title": "Read a.rs", "icon": "trace-tool", "status": "done"}]}]},
-      "expected": {"count": 1, "shown": true, "badge": "1 space", "list": false, "rows": [{"id": "space-1", "session": "s1", "number": 1, "title": "Agent space 1", "subtitle": null, "selected": true}], "selected": {"id": "space-1", "session": "s1", "title": "Agent space 1", "subtitle": null, "control": "agent", "state": {"label": "Live", "icon": "circle-dot", "variant": "destructive"}, "now": null, "trace": [{"title": "Read a.rs", "icon": "trace-tool", "status": "done"}], "watching": false, "watch": {"label": "Watch", "icon": "eye", "value": "watch"}, "pause": {"label": "Pause", "icon": "pause", "value": "pause"}, "take": {"label": "Take over", "icon": "hand", "value": "takeOver"}}, "menu": [{"label": "Watch", "value": "watch", "icon": "eye"}, {"label": "Pause", "value": "pause", "icon": "pause"}, {"label": "Take over", "value": "takeOver", "icon": "hand"}, {"kind": "separator"}, {"label": "Stop", "value": "stop", "icon": "ui-stop", "destructive": true}], "stopped": [], "screens": []}
+      "name": "no running step: no now line",
+      "input": {
+        "rows": [
+          {
+            "id": "space-1",
+            "session": "s1",
+            "number": 1,
+            "title": "Agent space 1",
+            "subtitle": null
+          }
+        ],
+        "sessions": [
+          {
+            "id": "s1",
+            "trace": [
+              {
+                "title": "Read a.rs",
+                "icon": "trace-tool",
+                "status": "done"
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "count": 1,
+        "shown": true,
+        "badge": "1 space",
+        "list": false,
+        "rows": [
+          {
+            "id": "space-1",
+            "session": "s1",
+            "number": 1,
+            "title": "Agent space 1",
+            "subtitle": null,
+            "selected": true
+          }
+        ],
+        "selected": {
+          "id": "space-1",
+          "session": "s1",
+          "title": "Agent space 1",
+          "subtitle": null,
+          "control": "agent",
+          "state": {
+            "label": "Live",
+            "icon": "circle-dot",
+            "variant": "destructive"
+          },
+          "now": null,
+          "trace": [
+            {
+              "title": "Read a.rs",
+              "icon": "trace-tool",
+              "status": "done"
+            }
+          ],
+          "pause": {
+            "label": "Pause",
+            "icon": "pause",
+            "value": "pause"
+          },
+          "take": {
+            "label": "Take over",
+            "icon": "hand",
+            "value": "takeOver"
+          },
+          "open": {
+            "label": "Open",
+            "icon": "ui-fullscreen",
+            "value": "open"
+          }
+        },
+        "menu": [
+          {
+            "label": "Open",
+            "value": "open",
+            "icon": "ui-fullscreen"
+          },
+          {
+            "label": "Pause",
+            "value": "pause",
+            "icon": "pause"
+          },
+          {
+            "label": "Take over",
+            "value": "takeOver",
+            "icon": "hand"
+          },
+          {
+            "kind": "separator"
+          },
+          {
+            "label": "Stop",
+            "value": "stop",
+            "icon": "ui-stop",
+            "destructive": true
+          }
+        ],
+        "stopped": [],
+        "screens": []
+      }
     },
     {
       "name": "stopped, its space gone: the icon still shows, only the stopped row with Allow computer use again",
-      "input": {"rows": [], "stopped": [{"session": "s1", "title": "Fill the store listing", "subtitle": "Feedback"}]},
-      "expected": {"count": 0, "shown": true, "badge": "", "list": false, "rows": [], "selected": null, "menu": [{"label": "Allow computer use again", "value": "allow:s1", "icon": "circle-play", "detail": "Fill the store listing"}], "stopped": [{"session": "s1", "title": "Fill the store listing", "subtitle": "Feedback", "allow": {"label": "Allow computer use again", "icon": "circle-play", "value": "allow"}}], "screens": []}
+      "input": {
+        "rows": [],
+        "stopped": [
+          {
+            "session": "s1",
+            "title": "Fill the store listing",
+            "subtitle": "Feedback"
+          }
+        ]
+      },
+      "expected": {
+        "count": 0,
+        "shown": true,
+        "badge": "",
+        "list": false,
+        "rows": [],
+        "selected": null,
+        "menu": [
+          {
+            "label": "Allow computer use again",
+            "value": "allow:s1",
+            "icon": "circle-play",
+            "detail": "Fill the store listing"
+          }
+        ],
+        "stopped": [
+          {
+            "session": "s1",
+            "title": "Fill the store listing",
+            "subtitle": "Feedback",
+            "allow": {
+              "label": "Allow computer use again",
+              "icon": "circle-play",
+              "value": "allow"
+            }
+          }
+        ],
+        "screens": []
+      }
     },
     {
       "name": "a space and two stopped sessions: the space's items, a separator, one Allow per stopped session (oldest first); titles trimmed, an unreadable one named",
-      "input": {"rows": [{"id": "space-1", "session": "s1", "number": 1, "title": "A", "subtitle": null}], "stopped": [{"session": "s2", "title": "  B  ", "subtitle": "Release round"}, {"session": "s3", "title": null, "subtitle": null}]},
-      "expected": {"count": 1, "shown": true, "badge": "1 space", "list": false, "rows": [{"id": "space-1", "session": "s1", "number": 1, "title": "A", "subtitle": null, "selected": true}], "selected": {"id": "space-1", "session": "s1", "title": "A", "subtitle": null, "control": "agent", "state": {"label": "Live", "icon": "circle-dot", "variant": "destructive"}, "now": null, "trace": [], "watching": false, "watch": {"label": "Watch", "icon": "eye", "value": "watch"}, "pause": {"label": "Pause", "icon": "pause", "value": "pause"}, "take": {"label": "Take over", "icon": "hand", "value": "takeOver"}}, "menu": [{"label": "Watch", "value": "watch", "icon": "eye"}, {"label": "Pause", "value": "pause", "icon": "pause"}, {"label": "Take over", "value": "takeOver", "icon": "hand"}, {"kind": "separator"}, {"label": "Stop", "value": "stop", "icon": "ui-stop", "destructive": true}, {"kind": "separator"}, {"label": "Allow computer use again", "value": "allow:s2", "icon": "circle-play", "detail": "B"}, {"label": "Allow computer use again", "value": "allow:s3", "icon": "circle-play", "detail": "Stopped session"}], "stopped": [{"session": "s2", "title": "B", "subtitle": "Release round", "allow": {"label": "Allow computer use again", "icon": "circle-play", "value": "allow"}}, {"session": "s3", "title": "Stopped session", "subtitle": null, "allow": {"label": "Allow computer use again", "icon": "circle-play", "value": "allow"}}], "screens": []}
+      "input": {
+        "rows": [
+          {
+            "id": "space-1",
+            "session": "s1",
+            "number": 1,
+            "title": "A",
+            "subtitle": null
+          }
+        ],
+        "stopped": [
+          {
+            "session": "s2",
+            "title": "  B  ",
+            "subtitle": "Release round"
+          },
+          {
+            "session": "s3",
+            "title": null,
+            "subtitle": null
+          }
+        ]
+      },
+      "expected": {
+        "count": 1,
+        "shown": true,
+        "badge": "1 space",
+        "list": false,
+        "rows": [
+          {
+            "id": "space-1",
+            "session": "s1",
+            "number": 1,
+            "title": "A",
+            "subtitle": null,
+            "selected": true
+          }
+        ],
+        "selected": {
+          "id": "space-1",
+          "session": "s1",
+          "title": "A",
+          "subtitle": null,
+          "control": "agent",
+          "state": {
+            "label": "Live",
+            "icon": "circle-dot",
+            "variant": "destructive"
+          },
+          "now": null,
+          "trace": [],
+          "pause": {
+            "label": "Pause",
+            "icon": "pause",
+            "value": "pause"
+          },
+          "take": {
+            "label": "Take over",
+            "icon": "hand",
+            "value": "takeOver"
+          },
+          "open": {
+            "label": "Open",
+            "icon": "ui-fullscreen",
+            "value": "open"
+          }
+        },
+        "menu": [
+          {
+            "label": "Open",
+            "value": "open",
+            "icon": "ui-fullscreen"
+          },
+          {
+            "label": "Pause",
+            "value": "pause",
+            "icon": "pause"
+          },
+          {
+            "label": "Take over",
+            "value": "takeOver",
+            "icon": "hand"
+          },
+          {
+            "kind": "separator"
+          },
+          {
+            "label": "Stop",
+            "value": "stop",
+            "icon": "ui-stop",
+            "destructive": true
+          },
+          {
+            "kind": "separator"
+          },
+          {
+            "label": "Allow computer use again",
+            "value": "allow:s2",
+            "icon": "circle-play",
+            "detail": "B"
+          },
+          {
+            "label": "Allow computer use again",
+            "value": "allow:s3",
+            "icon": "circle-play",
+            "detail": "Stopped session"
+          }
+        ],
+        "stopped": [
+          {
+            "session": "s2",
+            "title": "B",
+            "subtitle": "Release round",
+            "allow": {
+              "label": "Allow computer use again",
+              "icon": "circle-play",
+              "value": "allow"
+            }
+          },
+          {
+            "session": "s3",
+            "title": "Stopped session",
+            "subtitle": null,
+            "allow": {
+              "label": "Allow computer use again",
+              "icon": "circle-play",
+              "value": "allow"
+            }
+          }
+        ],
+        "screens": []
+      }
     },
     {
       "name": "a screen permission, no space: the icon shows, one row with the prompt's label, its end time and Stop",
-      "input": {"rows": [], "screens": [{"session": "assistant", "label": "Your Assistant", "until": "14:32"}]},
-      "expected": {"count": 0, "shown": true, "badge": "", "list": false, "rows": [], "selected": null, "menu": [{"label": "Stop", "value": "takeBack:assistant", "icon": "ui-stop", "destructive": true, "detail": "Your Assistant"}], "stopped": [], "screens": [{"session": "assistant", "title": "Your Assistant", "subtitle": "Screen allowed until 14:32", "stop": {"label": "Stop", "icon": "ui-stop", "value": "takeBack"}}]}
+      "input": {
+        "rows": [],
+        "screens": [
+          {
+            "session": "assistant",
+            "label": "Your Assistant",
+            "until": "14:32"
+          }
+        ]
+      },
+      "expected": {
+        "count": 0,
+        "shown": true,
+        "badge": "",
+        "list": false,
+        "rows": [],
+        "selected": null,
+        "menu": [
+          {
+            "label": "Stop",
+            "value": "takeBack:assistant",
+            "icon": "ui-stop",
+            "destructive": true,
+            "detail": "Your Assistant"
+          }
+        ],
+        "stopped": [],
+        "screens": [
+          {
+            "session": "assistant",
+            "title": "Your Assistant",
+            "subtitle": "Screen allowed until 14:32",
+            "stop": {
+              "label": "Stop",
+              "icon": "ui-stop",
+              "value": "takeBack"
+            }
+          }
+        ]
+      }
     },
     {
       "name": "two screen permissions: two rows in the compositor's order; without an end time no time is named",
-      "input": {"rows": [], "screens": [{"session": "assistant", "label": "Your Assistant", "until": "00:04"}, {"session": "s7", "label": "EXP-7 Fix the login page", "until": null}]},
-      "expected": {"count": 0, "shown": true, "badge": "", "list": false, "rows": [], "selected": null, "menu": [{"label": "Stop", "value": "takeBack:assistant", "icon": "ui-stop", "destructive": true, "detail": "Your Assistant"}, {"label": "Stop", "value": "takeBack:s7", "icon": "ui-stop", "destructive": true, "detail": "EXP-7 Fix the login page"}], "stopped": [], "screens": [{"session": "assistant", "title": "Your Assistant", "subtitle": "Screen allowed until 00:04", "stop": {"label": "Stop", "icon": "ui-stop", "value": "takeBack"}}, {"session": "s7", "title": "EXP-7 Fix the login page", "subtitle": "Screen allowed", "stop": {"label": "Stop", "icon": "ui-stop", "value": "takeBack"}}]}
+      "input": {
+        "rows": [],
+        "screens": [
+          {
+            "session": "assistant",
+            "label": "Your Assistant",
+            "until": "00:04"
+          },
+          {
+            "session": "s7",
+            "label": "EXP-7 Fix the login page",
+            "until": null
+          }
+        ]
+      },
+      "expected": {
+        "count": 0,
+        "shown": true,
+        "badge": "",
+        "list": false,
+        "rows": [],
+        "selected": null,
+        "menu": [
+          {
+            "label": "Stop",
+            "value": "takeBack:assistant",
+            "icon": "ui-stop",
+            "destructive": true,
+            "detail": "Your Assistant"
+          },
+          {
+            "label": "Stop",
+            "value": "takeBack:s7",
+            "icon": "ui-stop",
+            "destructive": true,
+            "detail": "EXP-7 Fix the login page"
+          }
+        ],
+        "stopped": [],
+        "screens": [
+          {
+            "session": "assistant",
+            "title": "Your Assistant",
+            "subtitle": "Screen allowed until 00:04",
+            "stop": {
+              "label": "Stop",
+              "icon": "ui-stop",
+              "value": "takeBack"
+            }
+          },
+          {
+            "session": "s7",
+            "title": "EXP-7 Fix the login page",
+            "subtitle": "Screen allowed",
+            "stop": {
+              "label": "Stop",
+              "icon": "ui-stop",
+              "value": "takeBack"
+            }
+          }
+        ]
+      }
     },
     {
       "name": "a space whose session also holds a screen permission, and a stopped session: the space's row and items as ever, then the permission, then Allow",
-      "input": {"rows": [{"id": "space-1", "session": "s1", "number": 1, "title": "A", "subtitle": null}], "screens": [{"session": "s1", "label": "EXP-1", "until": null}], "stopped": [{"session": "s2", "title": "B", "subtitle": null}]},
-      "expected": {"count": 1, "shown": true, "badge": "1 space", "list": false, "rows": [{"id": "space-1", "session": "s1", "number": 1, "title": "A", "subtitle": null, "selected": true}], "selected": {"id": "space-1", "session": "s1", "title": "A", "subtitle": null, "control": "agent", "state": {"label": "Live", "icon": "circle-dot", "variant": "destructive"}, "now": null, "trace": [], "watching": false, "watch": {"label": "Watch", "icon": "eye", "value": "watch"}, "pause": {"label": "Pause", "icon": "pause", "value": "pause"}, "take": {"label": "Take over", "icon": "hand", "value": "takeOver"}}, "menu": [{"label": "Watch", "value": "watch", "icon": "eye"}, {"label": "Pause", "value": "pause", "icon": "pause"}, {"label": "Take over", "value": "takeOver", "icon": "hand"}, {"kind": "separator"}, {"label": "Stop", "value": "stop", "icon": "ui-stop", "destructive": true}, {"kind": "separator"}, {"label": "Stop", "value": "takeBack:s1", "icon": "ui-stop", "destructive": true, "detail": "EXP-1"}, {"kind": "separator"}, {"label": "Allow computer use again", "value": "allow:s2", "icon": "circle-play", "detail": "B"}], "stopped": [{"session": "s2", "title": "B", "subtitle": null, "allow": {"label": "Allow computer use again", "icon": "circle-play", "value": "allow"}}], "screens": [{"session": "s1", "title": "EXP-1", "subtitle": "Screen allowed", "stop": {"label": "Stop", "icon": "ui-stop", "value": "takeBack"}}]}
+      "input": {
+        "rows": [
+          {
+            "id": "space-1",
+            "session": "s1",
+            "number": 1,
+            "title": "A",
+            "subtitle": null
+          }
+        ],
+        "screens": [
+          {
+            "session": "s1",
+            "label": "EXP-1",
+            "until": null
+          }
+        ],
+        "stopped": [
+          {
+            "session": "s2",
+            "title": "B",
+            "subtitle": null
+          }
+        ]
+      },
+      "expected": {
+        "count": 1,
+        "shown": true,
+        "badge": "1 space",
+        "list": false,
+        "rows": [
+          {
+            "id": "space-1",
+            "session": "s1",
+            "number": 1,
+            "title": "A",
+            "subtitle": null,
+            "selected": true
+          }
+        ],
+        "selected": {
+          "id": "space-1",
+          "session": "s1",
+          "title": "A",
+          "subtitle": null,
+          "control": "agent",
+          "state": {
+            "label": "Live",
+            "icon": "circle-dot",
+            "variant": "destructive"
+          },
+          "now": null,
+          "trace": [],
+          "pause": {
+            "label": "Pause",
+            "icon": "pause",
+            "value": "pause"
+          },
+          "take": {
+            "label": "Take over",
+            "icon": "hand",
+            "value": "takeOver"
+          },
+          "open": {
+            "label": "Open",
+            "icon": "ui-fullscreen",
+            "value": "open"
+          }
+        },
+        "menu": [
+          {
+            "label": "Open",
+            "value": "open",
+            "icon": "ui-fullscreen"
+          },
+          {
+            "label": "Pause",
+            "value": "pause",
+            "icon": "pause"
+          },
+          {
+            "label": "Take over",
+            "value": "takeOver",
+            "icon": "hand"
+          },
+          {
+            "kind": "separator"
+          },
+          {
+            "label": "Stop",
+            "value": "stop",
+            "icon": "ui-stop",
+            "destructive": true
+          },
+          {
+            "kind": "separator"
+          },
+          {
+            "label": "Stop",
+            "value": "takeBack:s1",
+            "icon": "ui-stop",
+            "destructive": true,
+            "detail": "EXP-1"
+          },
+          {
+            "kind": "separator"
+          },
+          {
+            "label": "Allow computer use again",
+            "value": "allow:s2",
+            "icon": "circle-play",
+            "detail": "B"
+          }
+        ],
+        "stopped": [
+          {
+            "session": "s2",
+            "title": "B",
+            "subtitle": null,
+            "allow": {
+              "label": "Allow computer use again",
+              "icon": "circle-play",
+              "value": "allow"
+            }
+          }
+        ],
+        "screens": [
+          {
+            "session": "s1",
+            "title": "EXP-1",
+            "subtitle": "Screen allowed",
+            "stop": {
+              "label": "Stop",
+              "icon": "ui-stop",
+              "value": "takeBack"
+            }
+          }
+        ]
+      }
     }
   ]
 }
