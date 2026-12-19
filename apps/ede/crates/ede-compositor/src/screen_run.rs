@@ -493,8 +493,7 @@ impl Ede {
         if (app.pid, app.start) != (pid, start) {
             return false;
         }
-        let scope = self.ipc.consent.ptrace_scope_path.clone().unwrap_or_else(|| crate::signed::PTRACE_SCOPE.into());
-        if crate::signed::ptrace_scope(&scope) < 1 {
+        if crate::signed::ptrace_scope(self.ipc.consent.ptrace_scope_file()) < 1 {
             tracing::warn!(pid, "kernel.yama.ptrace_scope is 0: the app the compositor started is not taken at its word");
             return false;
         }

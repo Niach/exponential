@@ -1007,6 +1007,7 @@ pub struct Gate {
     /// a real session's; none = nothing is trusted for a unit.
     pub manager: Option<crate::user_manager::Access>,
     /// Tests: where `ptrace_scope` is read (else [`crate::signed::PTRACE_SCOPE`]).
+    #[cfg(feature = "testing")]
     pub ptrace_scope_path: Option<PathBuf>,
     /// Tests: names the daemon may also start with (the test's own
     /// environment; [`crate::signed::DAEMON_ENV`]).
@@ -1041,6 +1042,20 @@ impl std::fmt::Debug for Gate {
 }
 
 impl Gate {
+    /// Where `kernel.yama.ptrace_scope` is read: a test's file
+    /// ([`Gate::ptrace_scope_path`]), else [`crate::signed::PTRACE_SCOPE`].
+    #[cfg(feature = "testing")]
+    pub fn ptrace_scope_file(&self) -> &Path {
+        self.ptrace_scope_path.as_deref().unwrap_or(Path::new(crate::signed::PTRACE_SCOPE))
+    }
+
+    /// Where `kernel.yama.ptrace_scope` is read: the kernel's file, always
+    /// (no build but a test's can point it elsewhere).
+    #[cfg(not(feature = "testing"))]
+    pub fn ptrace_scope_file(&self) -> &Path {
+        Path::new(crate::signed::PTRACE_SCOPE)
+    }
+
     /// The policy in force now (read at every root `hello`: an entry added
     /// with sudo counts at once); a file that does not qualify is logged
     /// and ignored.
@@ -1099,7 +1114,7 @@ impl Gate {
             dirs: self.cli_dirs.clone(),
             mapped: mapped.clone(),
         });
-        let ptrace_scope = crate::signed::ptrace_scope(self.ptrace_scope_path.as_deref().unwrap_or(Path::new(crate::signed::PTRACE_SCOPE)));
+        let ptrace_scope = crate::signed::ptrace_scope(self.ptrace_scope_file());
         Some(Examine { pid: peer.pid, start: peer.start, uid: peer.uid, exe: peer.exe.clone()?, hash, cgroup, app_key: self.signing_key.clone(), cli, mapped, manager: self.manager.clone(), session, ptrace_scope, watch: self.unit_watch.clone(), lasting: self.lasting_stand_in.unwrap_or(crate::unit_watch::LASTING), env_extra: self.env_extra_stand_in.clone() })
     }
 
@@ -1173,7 +1188,7 @@ impl Gate {
                 self.refusals.insert((pid, start), crate::signed::Refusal::Injected);
             })?;
         if signed {
-            let scope = crate::signed::ptrace_scope(self.ptrace_scope_path.as_deref().unwrap_or(Path::new(crate::signed::PTRACE_SCOPE)));
+            let scope = crate::signed::ptrace_scope(self.ptrace_scope_file());
             if scope < 1 {
                 let why = format!("kernel.yama.ptrace_scope is {scope} now: any program of the person's may attach to it");
                 tracing::warn!(pid, "a process trusted for the screen is no longer proven: {why}");

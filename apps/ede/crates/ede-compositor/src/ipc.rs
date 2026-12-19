@@ -162,6 +162,7 @@ struct HolderPairs {
     /// When the last pair was made (pairs are rate-limited).
     paired_at: Option<std::time::Instant>,
     /// Tests: `kernel.yama.ptrace_scope` as given, not read.
+    #[cfg(feature = "testing")]
     ptrace_scope: Option<u32>,
 }
 
@@ -640,22 +641,31 @@ impl Ede {
 
     /// Tests: the newest connection registered as the holder, as the app's
     /// marked channel's `holder_register` does.
+    #[cfg(feature = "testing")]
     #[doc(hidden)]
     pub fn register_newest_as_holder(&mut self) {
         self.ipc.holder.registered = self.ipc.clients.iter().map(|c| c.id).max();
     }
 
     /// Tests: `kernel.yama.ptrace_scope` as `scope`, not read.
+    #[cfg(feature = "testing")]
     #[doc(hidden)]
     pub fn set_ptrace_scope(&mut self, scope: u32) {
         self.ipc.holder.ptrace_scope = Some(scope);
     }
 
-    /// `kernel.yama.ptrace_scope` (a test's value, else read now from the
-    /// path the Mute check reads, [`crate::consent::Gate::ptrace_scope_path`]
-    /// in tests, else the kernel's; none = 0).
+    /// `kernel.yama.ptrace_scope` (a test's value, else read now where the
+    /// Mute check reads it, [`crate::consent::Gate::ptrace_scope_file`];
+    /// none = 0).
+    #[cfg(feature = "testing")]
     fn holder_ptrace_scope(&self) -> u32 {
-        self.ipc.holder.ptrace_scope.unwrap_or_else(|| crate::signed::ptrace_scope(self.ipc.consent.ptrace_scope_path.as_deref().unwrap_or(Path::new(crate::signed::PTRACE_SCOPE))))
+        self.ipc.holder.ptrace_scope.unwrap_or_else(|| crate::signed::ptrace_scope(self.ipc.consent.ptrace_scope_file()))
+    }
+
+    /// `kernel.yama.ptrace_scope`, read now (none = 0).
+    #[cfg(not(feature = "testing"))]
+    fn holder_ptrace_scope(&self) -> u32 {
+        crate::signed::ptrace_scope(self.ipc.consent.ptrace_scope_file())
     }
 
     /// #EDE-375 (i) ([`Request::HolderRegister`]): the app channel `id`
