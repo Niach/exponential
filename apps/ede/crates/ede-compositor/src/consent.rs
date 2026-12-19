@@ -509,6 +509,11 @@ pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::uni
                     (None, Err(e)) => return (Examined::Unproven(format!("the CLI's signed release {version}, not as its unit starts it: {e}")), why, reason, refusal),
                 }
             }
+            // The reader on #489: a foreign library is `injected`, its
+            // reason kept for the row's cause.
+            Err(e) if e.class == Refusal::Injected => {
+                return (Examined::Injected(e.detail.clone()), why, None, Some(Refusal::Injected));
+            }
             Err(e) => {
                 why.push(format!("not the CLI's signed daemon: {e}"));
                 refusal = Some(e.class);
@@ -1245,6 +1250,13 @@ impl Gate {
                     crate::signed::Injection::Preload(var) => preload_of(peer.pid, var).map(|library| (library, var)),
                     _ => None,
                 };
+                if injection == crate::signed::Injection::Foreign {
+                    if let Some(Examined::Injected(why)) = self.examined.get(&(peer.pid, peer.start)) {
+                        if let Some(library) = crate::signed::Injection::library(why) {
+                            values.insert("library".to_string(), shown(&library));
+                        }
+                    }
+                }
                 match (injection.cause(), preload) {
                     (Some("preload"), Some((library, var))) => {
                         values.insert("cause".to_string(), "preload".to_string());
@@ -1254,6 +1266,8 @@ impl Gate {
                     // A preload whose library cannot be read any more: no
                     // sentence that names none.
                     (Some("preload"), None) => {}
+                    // A foreign library with no path to name: the plain one.
+                    (Some("foreign"), _) if !values.contains_key("library") => {}
                     (Some(cause), _) => {
                         values.insert("cause".to_string(), cause.to_string());
                     }

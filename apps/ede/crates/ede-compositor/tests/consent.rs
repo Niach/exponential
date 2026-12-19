@@ -1721,6 +1721,45 @@ fn a_refused_cli_gets_one_row_with_its_class() {
     assert_eq!(h.ipc().screen_permission().unwrap().refused.len(), 1);
 }
 
+/// The reader on #489: the CLI's genuine release with a library that is
+/// neither root's nor signed loaded at its start (here through
+/// `LD_LIBRARY_PATH`; `/etc/ld.so.preload` alike) is refused as
+/// `injected`, never asked, its row naming that library (`foreign`), not
+/// "changed after it started" and not "not started by the service".
+#[test]
+fn a_cli_loading_a_foreign_library_at_its_start_is_refused_naming_it() {
+    use ede_compositor::signed::Refusal;
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let asks = gated(&h, dir.path().join("no-policy.toml"));
+    let signer = signer();
+    let releases = dir.path().join("cli-release");
+    let manager = as_daemon(&h, &signer, &releases);
+    h.with(|ede| {
+        ede.ipc.consent.developer_builds_stand_in = Some(false);
+        ede.shell_stand_in = Some(std::process::id());
+    });
+    let cli = copy_as(&dir.path().join("bin"), "exponential", b"release 300");
+    manager.serve(&cli);
+    release(&releases, &signer, "0.14.300", &cli, None, None);
+    // The system's libc, copied where the person can write.
+    let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
+    let libc = PathBuf::from(maps.split_whitespace().find(|w| w.starts_with('/') && w.contains("/libc.so")).expect("this test maps a libc"));
+    let libs = dir.path().join("lib");
+    std::fs::create_dir(&libs).unwrap();
+    let foreign = libs.join(libc.file_name().unwrap());
+    std::fs::copy(&libc, &foreign).unwrap();
+    let run = run(&h, &asks, &cli, "", &[("LD_LIBRARY_PATH", libs.to_str().unwrap().to_string())], None);
+    assert_eq!(said(&run, "hello"), "Unauthorized");
+    assert_eq!(refused_as(&h, &run), Some(Refusal::Injected));
+    assert!(asks.try_recv().is_err(), "refused, never asked");
+    let path = cli.to_str().unwrap().to_string();
+    let row = h.ipc().screen_permission().unwrap().refused.into_iter().find(|r| r.path == path).expect("its row");
+    assert_eq!(row.reason, "injected");
+    assert_eq!((row.values.get("cause").map(String::as_str), row.values.get("library").map(String::as_str)), (Some("foreign"), foreign.to_str()), "{:?}", row.values);
+    assert!(!row.values.contains_key("preload") && !row.values.contains_key("source"), "{:?}", row.values);
+}
+
 /// #EDE-327 (review T1-T3; piece B): the genuine release is trusted only as
 /// its user manager started it: the plain unit is let in; code that is no
 /// file's or a page of code written over (`injected`), a process another
@@ -2270,8 +2309,35 @@ fn no_op_reaches_a_grant_without_the_person() {
     let sent = service.sent();
     assert!(!sent.iter().any(|op| matches!(op.as_str(), "grant" | "deny" | "release_hold")), "{sent:?}");
     assert_eq!(kept(&h), before, "the person's answers and this login's Stops as they were");
-    let _ = Permission::ComputerUse;
     drop(nobody);
+    // The reader on #489: the same walk with the person answering no to
+    // every question: a no is kept as `deny`, never becomes a grant and
+    // never releases a Stop.
+    let asks = gated(&h, dir.path().join("no-policy.toml"));
+    let saying_no = std::thread::spawn(move || {
+        while let Ok(ask) = asks.recv_timeout(Duration::from_secs(30)) {
+            let _ = ask.answer.send(false);
+        }
+    });
+    let plain = h.ipc();
+    let cu = h.ipc();
+    h.with(|ede| ede.newest_conn_as_computer_use());
+    let shell = h.ipc();
+    let before = service.sent().len();
+    for mut client in [shell, cu, plain] {
+        client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        for request in ops.iter().filter(|r| !matches!(r, Request::Logout)) {
+            let _ = client.call(request.clone());
+        }
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let sent: Vec<String> = service.sent().into_iter().skip(before).collect();
+    assert!(!sent.iter().any(|op| matches!(op.as_str(), "grant" | "release_hold")), "a no is never a grant: {sent:?}");
+    assert!(sent.iter().all(|op| matches!(op.as_str(), "deny" | "entries" | "holds")), "only the person's no is kept: {sent:?}");
+    let held = h.with(|ede| ede.ipc.consent.grants.held(&Root::new("chat-held").unwrap(), Permission::ComputerUse));
+    assert!(held, "the Stop holds");
+    let _ = Permission::ComputerUse;
+    drop(saying_no);
 }
 
 /// #EDE-327 (the reader on 50af4d9843): an "Allow again" the grants
