@@ -2329,6 +2329,9 @@ fn settings_switches_an_apps_permission_through_the_sealed_prompt() {
     // Another permission of the same app is its own question.
     assert_eq!(state(&h, Permission::VoiceScreenRead), None);
     // Off: at once, no prompt; answered once the service kept it.
+    // #EDE-375 (i): with no holder at all (no app registered, no pair:
+    // the app stuck or gone), the switch is the desktop's alone.
+    assert_eq!(h.with(|ede| ede.holder_generation()), 0, "no holder paired");
     assert!(!h.ipc().screen_permission_switch(&id, Permission::ComputerUse, false).unwrap().allowed);
     assert_eq!(state(&h, Permission::ComputerUse), Some(State::Withdrawn));
     assert!(asks.try_recv().is_err(), "a switch off asks nothing");
