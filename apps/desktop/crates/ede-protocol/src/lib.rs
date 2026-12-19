@@ -975,9 +975,11 @@ pub struct ScreenRefused {
     /// needs_update | ptrace_open | injected | not_defaults`: the sentence
     /// is `packages/ede/fixtures/screen-permissions.json`'s.
     pub reason: String,
-    /// The sentence's placeholders (`injected`: `preload` and `source` =
-    /// `system | login`, then its `sentencePreload`; `not_defaults`:
-    /// `variable`).
+    /// The sentence's placeholders (`injected`: `cause` = `traced |
+    /// written | preload`, its `sentenceTraced | sentenceWritten |
+    /// sentencePreload`, none = `sentence`; with `preload` only, `preload`
+    /// = the library and `source` = the variable, a key of `sources`;
+    /// `not_defaults`: `variable`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub values: std::collections::BTreeMap<String, String>,
 }

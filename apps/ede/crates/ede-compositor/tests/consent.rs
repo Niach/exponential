@@ -1147,13 +1147,22 @@ fn a_preloaded_or_traced_signed_app_is_refused_as_injected() {
     let asks = gated(&h, dir.path().join("no-policy.toml"));
     let signer = signer();
     pin(&h, &signer);
+    h.with(|ede| ede.shell_stand_in = Some(std::process::id()));
+    // The architect (the picture turn): each row names its real cause.
+    let told = |h: &Harness, exe: &Path| {
+        let path = exe.to_str().unwrap().to_string();
+        h.ipc().screen_permission().unwrap().refused.into_iter().find(|r| r.path == path).map(|r| r.values)
+    };
     // A system library (it would pass the mappings): the variable alone asks.
     let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
     let libc = maps.split_whitespace().find(|w| w.starts_with('/') && w.contains("/libc.so")).expect("this test maps a libc").to_string();
     let preloaded = signed_app(&dir.path().join("preloaded"), &signer, b"preloaded", true);
-    let run_preloaded = run(&h, &asks, &preloaded, "", &[("LD_PRELOAD", libc)], None);
+    let run_preloaded = run(&h, &asks, &preloaded, "", &[("LD_PRELOAD", libc.clone())], None);
     assert_eq!(said(&run_preloaded, "hello"), "Unauthorized");
     assert_eq!(refused_as(&h, &run_preloaded), Some(Refusal::Injected));
+    let values = told(&h, &preloaded).expect("its row");
+    assert_eq!((values.get("cause").map(String::as_str), values.get("source").map(String::as_str)), (Some("preload"), Some("LD_PRELOAD")), "{values:?}");
+    assert_eq!(values.get("preload").map(String::as_str), Some(libc.as_str()), "the library the variable names");
     // Traced from its start (PTRACE_SEIZE leaves it running).
     let traced = signed_app(&dir.path().join("traced"), &signer, b"traced", true);
     let seized = std::sync::atomic::AtomicBool::new(false);
@@ -1174,6 +1183,9 @@ fn a_preloaded_or_traced_signed_app_is_refused_as_injected() {
     assert!(seized.load(std::sync::atomic::Ordering::SeqCst), "the role was traced");
     assert_eq!(said(&run_traced, "hello"), "Unauthorized");
     assert_eq!(refused_as(&h, &run_traced), Some(Refusal::Injected));
+    let values = told(&h, &traced).expect("its row");
+    assert_eq!(values.get("cause").map(String::as_str), Some("traced"), "{values:?}");
+    assert!(!values.contains_key("preload") && !values.contains_key("source"), "a tracer is never blamed on a preload: {values:?}");
 }
 
 /// #EDE-327 (review T1, T2; piece B): the signed app with code that is no
@@ -1439,11 +1451,21 @@ fn the_apps_question_outlives_its_asker_and_a_dismissal_is_kept_for_the_login() 
     // refused, not asked again this login.
     let elsewhere = [("E327_SERVER", "https://exp.example.org:8443".to_string())];
     let before = writes().len();
+    // An open Settings page (the shell's events) hears of the dismissal
+    // (the architect, the picture turn: "Not answered" without reopening).
+    h.with(|ede| ede.shell_stand_in = Some(std::process::id()));
+    let mut settings = h.ipc();
+    settings.subscribe().unwrap();
+    settings.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let _ = common::space::events_until_mark(&h, &mut settings, "before-the-dismissal");
     let (child, asked, l3, _d3) = asking_until(&h, &asks, &cli, &elsewhere);
     let other = asked.expect("asked").asking.app.expect("an app").app;
     let lines = served(&h, child, &l3, || {});
     assert!(lines.iter().any(|l| l.starts_with("hello Unauthorized")), "{lines:?}");
     assert_eq!(kept(other.clone()), None, "a dismissal keeps nothing");
+    let heard = common::space::events_until_mark(&h, &mut settings, "after-the-dismissal");
+    assert!(heard.iter().any(|k| k == "permissions_changed"), "{heard:?}");
+    drop(settings);
     assert_eq!(writes().len(), before, "nothing sent to the service: {:?}", writes());
     let refused = run(&h, &asks, &cli, "", &elsewhere, None);
     assert_eq!(said(&refused, "hello"), "Unauthorized", "not asked again this login");
@@ -2102,7 +2124,7 @@ fn an_allowed_developer_build_holds_computer_use() {
 /// #EDE-327 (piece B): Settings' switch for an app's permission. On raises
 /// the sealed consent, named by the host and account the app was asked
 /// under; only the person's Allow there grants it, kept by the grants
-/// service; a no leaves it as it was. Off withdraws at once. Without a grants
+/// service; a Don't allow is kept as denied. Off withdraws at once. Without a grants
 /// service nothing is switched on.
 #[test]
 fn settings_switches_an_apps_permission_through_the_sealed_prompt() {
@@ -2151,7 +2173,9 @@ fn settings_switches_an_apps_permission_through_the_sealed_prompt() {
         assert!(ask.asking.body.starts_with("Signed in as p@example.org. "), "{}", ask.asking.body);
         ask.answer.send(allowed).unwrap();
         assert_eq!(switch.join().unwrap().unwrap().allowed, allowed);
-        assert_eq!(state(&h, Permission::ComputerUse), Some(if allowed { State::Granted } else { State::Withdrawn }), "allowed {allowed}");
+        // The architect (the picture turn): Don't allow at the prompt a
+        // Withdrawn row's switch raised is kept as the person's no.
+        assert_eq!(state(&h, Permission::ComputerUse), Some(if allowed { State::Granted } else { State::Denied }), "allowed {allowed}");
     }
     // Another permission of the same app is its own question.
     assert_eq!(state(&h, Permission::VoiceScreenRead), None);
@@ -2198,8 +2222,8 @@ fn settings_switches_an_apps_permission_through_the_sealed_prompt() {
 
 /// #EDE-327 (the reader's 6, M4): no op reaches a grant without the
 /// person. Every op, from the shell's root connection, from a connection
-/// holding computer use and from a plain one, with the person saying no to
-/// any question: nothing that grants, denies or releases a Stop reaches the
+/// holding computer use and from a plain one, with the person answering no
+/// question (Escape): nothing that grants, denies or releases a Stop reaches the
 /// grants service, and what the compositor keeps of the person's answers
 /// and this login's Stops is as it was. (`logout` aside: it only ends the
 /// compositor.)
@@ -2215,10 +2239,11 @@ fn no_op_reaches_a_grant_without_the_person() {
     let entries = vec![entry(granted, State::Granted), entry(withdrawn, State::Withdrawn), entry(denied, State::Denied)];
     let holds = vec![Hold { scope: Scope::Root(Root::new("chat-held").unwrap()), permission: ede_grants::Permission::ComputerUse, at: 1 }];
     let service = service(&h, entries, holds);
-    // The person says no to everything.
+    // The person answers nothing (Escape at every question: a Don't allow
+    // is the person's answer, kept as denied since the picture turn).
     let nobody = std::thread::spawn(move || {
         while let Ok(ask) = asks.recv_timeout(Duration::from_secs(30)) {
-            let _ = ask.answer.send(false);
+            drop(ask);
         }
     });
     let kept = |h: &Harness| h.with(|ede| ede.ipc.consent.grants.snapshot());

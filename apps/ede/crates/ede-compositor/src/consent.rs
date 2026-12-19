@@ -645,19 +645,16 @@ pub fn not_default_variable(why: &str) -> String {
     why.to_string()
 }
 
-/// #EDE-327 (piece B): a preload for every program in process `pid`: the
-/// library and where it is set (`login`: `LD_PRELOAD`, from the person's
-/// login files or whatever started it; `system`: `/etc/ld.so.preload`).
-pub fn preload_of(pid: u32) -> Option<(String, &'static str)> {
+/// #EDE-327 (piece B; the architect, the picture turn): the library the
+/// preload variable `var` (`LD_PRELOAD`, `LD_AUDIT`) of process `pid`
+/// names first. Only ever for a refusal whose cause is that variable
+/// ([`crate::signed::Injection::Preload`]).
+pub fn preload_of(pid: u32, var: &str) -> Option<String> {
     let environ = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
-    if let Some(value) = environ.split(|b| *b == 0).find_map(|v| v.strip_prefix(b"LD_PRELOAD=")) {
-        let value = String::from_utf8_lossy(value);
-        let first = value.split([' ', ':']).find(|s| !s.is_empty())?;
-        return Some((shown(first), "login"));
-    }
-    let system = std::fs::read_to_string("/etc/ld.so.preload").ok()?;
-    let first = system.split_whitespace().next()?;
-    Some((shown(first), "system"))
+    let value = environ.split(|b| *b == 0).find_map(|v| v.strip_prefix(var.as_bytes())?.strip_prefix(b"="))?;
+    let value = String::from_utf8_lossy(value);
+    let first = value.split([' ', ':']).find(|s| !s.is_empty())?;
+    Some(shown(first))
 }
 
 /// The policy file's entries ([`POLICY_PATH`]).
@@ -1238,9 +1235,29 @@ impl Gate {
         let mut values = std::collections::BTreeMap::new();
         match class {
             crate::signed::Refusal::Injected => {
-                if let Some((preload, source)) = preload_of(peer.pid) {
-                    values.insert("preload".to_string(), preload);
-                    values.insert("source".to_string(), source.to_string());
+                // The real cause, never another (a tracer is not blamed on
+                // a preload file that happens to exist).
+                let injection = match self.examined.get(&(peer.pid, peer.start)) {
+                    Some(Examined::Injected(why)) => crate::signed::Injection::of(why),
+                    _ => crate::signed::Injection::Unknown,
+                };
+                let preload = match injection {
+                    crate::signed::Injection::Preload(var) => preload_of(peer.pid, var).map(|library| (library, var)),
+                    _ => None,
+                };
+                match (injection.cause(), preload) {
+                    (Some("preload"), Some((library, var))) => {
+                        values.insert("cause".to_string(), "preload".to_string());
+                        values.insert("preload".to_string(), library);
+                        values.insert("source".to_string(), var.to_string());
+                    }
+                    // A preload whose library cannot be read any more: no
+                    // sentence that names none.
+                    (Some("preload"), None) => {}
+                    (Some(cause), _) => {
+                        values.insert("cause".to_string(), cause.to_string());
+                    }
+                    (None, _) => {}
                 }
             }
             crate::signed::Refusal::NotDefaults => {
@@ -1357,17 +1374,16 @@ impl Gate {
         self.refusals_logged.clear();
         let Some(crate::grants::On { app, host, email }) = &asking.app else { return };
         if !allowed {
-            // The architect: a Don't allow to the switch of an app whose
-            // first prompt was dismissed is the person's gated answer, kept
-            // as the first prompt's no would be. Any other no to a switch
-            // the person flipped: as it was before.
-            if self.dismissed_for(app, permission).is_some() {
-                self.undismiss(app);
-                self.grants.set(app, permission, ede_grants::State::Denied);
-                self.grants.set_label(app, app.signed().then(|| host.clone()), email.clone());
-                let host = app.signed().then(|| host.clone());
-                self.outbox.push(ede_grants::wire::Request::Deny { app: app.clone(), permission: crate::grants::to_grants(permission), host, email: email.clone() });
-            }
+            // The architect: a Don't allow at the prompt a switch raised
+            // (a dismissed, Withdrawn or Not allowed row's) is the person's
+            // gated answer, kept as the first prompt's no would be: the row
+            // reads "Not allowed" (the picture turn: a Withdrawn row stayed
+            // Withdrawn).
+            self.undismiss(app);
+            self.grants.set(app, permission, ede_grants::State::Denied);
+            self.grants.set_label(app, app.signed().then(|| host.clone()), email.clone());
+            let host = app.signed().then(|| host.clone());
+            self.outbox.push(ede_grants::wire::Request::Deny { app: app.clone(), permission: crate::grants::to_grants(permission), host, email: email.clone() });
             return;
         }
         self.undismiss(app);

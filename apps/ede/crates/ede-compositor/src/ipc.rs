@@ -2438,7 +2438,8 @@ impl Ede {
             }
             self.grants_flush();
             tracing::info!(allowed, dismissed = answer.is_none(), "the person answered Settings' screen permission prompt");
-            if allowed {
+            // Allow and Don't allow both change the row (Escape: as it was).
+            if answer.is_some() {
                 self.emit_to_shell("permissions_changed", serde_json::json!({}));
             }
             for w in mine {
@@ -2472,6 +2473,9 @@ impl Ede {
             match &asking.app {
                 Some(on) => {
                     self.ipc.consent.dismiss(on.clone());
+                    // The architect (the picture turn): an open Settings
+                    // page shows its "Not answered" row at once.
+                    self.emit_to_shell("permissions_changed", serde_json::json!({}));
                 }
                 None => self.ipc.consent.asker_left(&asking),
             }
@@ -2508,6 +2512,7 @@ impl Ede {
         let files: Vec<(u64, u64)> = mine.iter().filter_map(|w| w.asking.file).collect();
         self.ipc.consent.answered(&asking, allowed, &askers, &files);
         self.grants_flush();
+        self.emit_to_shell("permissions_changed", serde_json::json!({}));
         tracing::info!(allowed, "the person answered the consent prompt");
         for w in mine {
             if allowed {
