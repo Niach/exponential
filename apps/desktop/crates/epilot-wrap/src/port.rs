@@ -117,6 +117,8 @@ struct Running {
     process: Option<Process>,
     windows: Option<SpaceWindows>,
     stop: Option<Box<dyn FnOnce() + Send>>,
+    /// The host holds the app ([`crate::ManagedApp`]): its stop and its memory.
+    managed: Option<Arc<dyn crate::ManagedApp>>,
 }
 
 /// The last launch failed: no new one before `until`.
@@ -221,16 +223,42 @@ impl UiPort {
     /// is killed before Chromium writes its storage, measured); then the
     /// host's own stop ends what is left and cleans up. Says how it went.
     pub fn stop(&self) -> Stopped {
+        self.end_app(Health::Stopped)
+    }
+
+    /// App-wrappers.md 17.3: the runtime's idle stop. Ends the app as
+    /// [`UiPort::stop`] does, but the instance is not stopped: the next
+    /// call launches it again (health `starting` until then).
+    pub fn idle_stop(&self) -> Stopped {
+        self.end_app(Health::Starting)
+    }
+
+    /// The health to report, with what the app's space holds (read now,
+    /// app-wrappers.md 17.3; `None` = the host does not say). Past the
+    /// package's `memory_max_mb` the app is stopped as the idle stop does
+    /// (gracefully, then by force) and that is reported with it.
+    pub fn report(&self) -> Report {
+        let managed = self.state().running.as_ref().and_then(|r| r.managed.clone());
+        let memory_current = managed.and_then(|m| m.memory_current());
+        let memory_stop = memory_current.filter(|held| *held > self.ui.app.memory_max).map(|_| self.idle_stop());
+        Report { health: self.health(), memory_current, memory_max: self.ui.app.memory_max, memory_stop }
+    }
+
+    /// Ends the running app (asked first: the host's own stop when it holds
+    /// the app, else SIGTERM to its process; its `stop_grace` to end), then
+    /// the host's stop; the instance's health becomes `health`.
+    fn end_app(&self, health: Health) -> Stopped {
         let running = {
             let mut s = self.state();
-            s.health = Health::Stopped;
+            s.health = health;
             s.kept.clear();
             s.running.take()
         };
         let Some(running) = running else { return Stopped::NotRunning };
-        let how = match running.process {
-            Some(p) => p.terminate(self.ui.app.stop_grace),
-            None => Stopped::NotAsked,
+        let how = match (&running.managed, running.process) {
+            (Some(managed), _) => managed.terminate(self.ui.app.stop_grace),
+            (None, Some(p)) => p.terminate(self.ui.app.stop_grace),
+            (None, None) => Stopped::NotAsked,
         };
         if let Some(stop) = running.stop {
             stop();
@@ -309,7 +337,7 @@ impl UiPort {
         }
         s.failed = None;
         let process = Process::of(&launched);
-        s.running = Some(Running { backend: launched.backend.clone(), recognise, process, windows: launched.windows.clone(), stop: Some(launched.stop) });
+        s.running = Some(Running { backend: launched.backend.clone(), recognise, process, windows: launched.windows.clone(), stop: Some(launched.stop), managed: launched.managed.clone() });
         Ok((launched.backend, recognise, launched.windows))
     }
 
@@ -853,6 +881,20 @@ fn table(backend: &dyn TreeBackend, view: &AppView, locator: &str, node: &Node, 
 }
 
 
+/// [`UiPort::report`]: the health and the memory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Report {
+    pub health: Health,
+    /// What the app's space holds now, in bytes (the compositor's
+    /// `memory_current`); `None` = not known.
+    pub memory_current: Option<u64>,
+    /// The package's `memory_max_mb`, in bytes.
+    pub memory_max: u64,
+    /// It was past `memory_max`: the app was stopped, like this. A forced
+    /// stop is a health event worth showing (it may have lost data).
+    pub memory_stop: Option<Stopped>,
+}
+
 /// How [`UiPort::stop`] ended the app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stopped {
@@ -873,7 +915,10 @@ pub enum Stopped {
 /// Ends a launched app nobody holds (a stop or a deadline came while it
 /// started) as [`UiPort::stop`] does: asked first, then the host's stop.
 fn end(launched: Launched, grace: Duration) -> Stopped {
-    let how = Process::of(&launched).map_or(Stopped::NotAsked, |p| p.terminate(grace));
+    let how = match &launched.managed {
+        Some(managed) => managed.terminate(grace),
+        None => Process::of(&launched).map_or(Stopped::NotAsked, |p| p.terminate(grace)),
+    };
     (launched.stop)();
     how
 }

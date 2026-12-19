@@ -112,6 +112,7 @@ mod nvml;
 mod engine;
 mod holder_windows;
 mod holder_feeds;
+mod assistant_chat;
 mod holder_docs;
 mod voice_tray;
 mod issues;
@@ -411,6 +412,14 @@ struct Shell {
     holder_windows: holder_windows::HolderWindows,
     /// #EDE-258: what the start menu navigates (the holder's tree, recents, Assistant).
     holder_feeds: holder_feeds::HolderFeeds,
+    /// #EDE-360: the Assistant's chat window (its page, the holder's data, drafts).
+    chat: assistant_chat::Chat,
+    /// #EDE-360: the page the chat follows (`None` = the window closed).
+    chat_watch: mpsc::Sender<Option<String>>,
+    /// #EDE-360: a page's data fetched once (a page just shown).
+    chat_tx: mpsc::Sender<Value>,
+    /// #EDE-360: the composer's literal props as last drawn.
+    chat_composer: Value,
     /// #EDE-302: the start menu Assistant composer's draft
     /// (`/shell/startMenu/ask`, as the composer reports it): `/shell` is
     /// rebuilt from the model on every change, and without it there every
@@ -626,14 +635,36 @@ impl HostPlugin for Host {
     }
 
     /// #EDE-65: the glyphs as the IDE paints them (an agent's mark, its
-    /// count badge or working dot).
+    /// count badge or working dot). #EDE-360: THE sender avatar (the IDE's
+    /// `agent_avatar`: the inner glyph on the secondary disc) and a team
+    /// agent's own glyph in its colour (`ide:agent:<id>`, the holder's).
     fn icon_element(&self, name: &str, size: f32, color: gpui::Hsla, cx: &App) -> Option<gpui::AnyElement> {
+        use gpui::{prelude::*, px};
+        if let Some(inner) = name.strip_prefix(domain::chat_document::AVATAR_ICON_PREFIX) {
+            // genUI hands an Icon's `size` enum, never its 32 px box: the
+            // disc is the IDE's fixed sender size (32 → an 18 px glyph).
+            let (disc, glyph) = (SENDER_AVATAR, (SENDER_AVATAR / 2.0 + 2.0).round());
+            let inner = self.icon_element(inner, glyph, color, cx).or_else(|| Some(gpui::svg().path(assets::icon_path(inner)?).size(px(glyph)).text_color(color).into_any_element()))?;
+            return Some(gpui::div().flex_shrink_0().size(px(disc)).rounded_full().overflow_hidden().flex().items_center().justify_center().bg(gpui::rgba(AVATAR_DISC)).child(inner).into_any_element());
+        }
+        if name.starts_with("ide:agent:") {
+            let glyph = self.shell.try_borrow().ok().and_then(|s| s.chat.glyph(name));
+            if let Some((icon, rgb)) = glyph {
+                return Some(gpui::svg().path(assets::icon_path(&icon)?).size(px(size)).text_color(gpui::rgb(rgb)).into_any_element());
+            }
+        }
         uicore_gpui::glyphs::paint(name, size, color, &assets::icon_path, cx)
     }
 
     /// #EDE-359: System Settings' holder page is a leaf of the window,
-    /// drawn by a view of its own (`holder_docs`).
+    /// drawn by a view of its own (`holder_docs`). #EDE-360: the chat's
+    /// paging row (`chat_row_host.page`, its top while older messages
+    /// exist): painting it pulls the older ones in, as the IDE's sentinel
+    /// does. The tool rows and the Work card come as genUI rows (#EDE-358).
     fn host_leaf_height(&self, component_id: &str, width: f32, window: &mut gpui::Window, cx: &mut App) -> Option<f32> {
+        if self.document == assistant_chat::DOCUMENT && component_id == CHAT_PAGE_ROW {
+            return Some(CHAT_PAGE_HEIGHT);
+        }
         if self.document != system_settings::DOCUMENT || component_id != holder_docs::LEAF {
             return None;
         }
@@ -641,6 +672,12 @@ impl HostPlugin for Host {
     }
 
     fn host_leaf(&self, component_id: &str, window: &mut gpui::Window, cx: &mut App) -> Option<gpui::AnyElement> {
+        if self.document == assistant_chat::DOCUMENT && component_id == CHAT_PAGE_ROW {
+            use gpui::{prelude::*, px};
+            let shell = self.shell.clone();
+            cx.defer(move |_| chat_earlier(&shell));
+            return Some(gpui::div().h(px(CHAT_PAGE_HEIGHT)).into_any_element());
+        }
         if self.document != system_settings::DOCUMENT || component_id != holder_docs::LEAF {
             return None;
         }
@@ -670,6 +707,13 @@ impl HostPlugin for Host {
         }
         // The view is mid-update while it dispatches; a popup reads its
         // painted bounds, so that waits for the update to end.
+        // #EDE-360: a chat card's Embed bubbles its inner events as
+        // {name, context, userMessage?} over the row's {action: card, messageId}.
+        if event.name == "ede_chat" && event.context["action"] == "card" && allowed(&self.shell.borrow(), &event.surface_id, "ede_chat") {
+            let (shell, context) = (self.shell.clone(), event.context.clone());
+            cx.defer(move |_| chat_card(&shell, context));
+            return;
+        }
         // #EDE-226: the sign-out dialog's answer is an event (a function
         // call there would replace the dialog's own close).
         if event.name == "ede_account" && event.context["action"] == "sign-out" && allowed(&self.shell.borrow(), &event.surface_id, "ede_account") {
@@ -1358,11 +1402,13 @@ impl HostPlugin for Host {
                     return;
                 }
                 if let Some(text) = args.get("ask").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()).map(String::from) {
-                    // #EDE-239: the line lands in the Assistant's one window, which takes the keyboard.
-                    holder_feeds::ask(text, start_menu_token(&shell));
+                    // #EDE-360: the line goes to the Assistant and its chat
+                    // window (the shell's) comes up showing it.
                     cx.defer(move |cx| {
                         close(&shell, "start-menu", cx);
                         dispatch(&shell, ShellEvent::StartMenuClose, cx);
+                        chat_show(&shell, assistant_chat::ASSISTANT_PAGE, cx);
+                        chat_press(&shell, assistant_chat::Press::Send { text }, cx);
                     });
                     let shell = self.shell.clone();
                     cx.defer(move |cx| {
@@ -1399,8 +1445,14 @@ impl HostPlugin for Host {
                     });
                 }
             }
-            // #EDE-239: the taskbar's Assistant: the Exponential app's one window.
-            "ede_chat" => cx.defer(move |cx| assistant_open(&shell, cx)),
+            // #EDE-360: the taskbar's Assistant (no action): the shell's chat
+            // window; the chat document's presses go to its page's holder.
+            "ede_chat" if args.get("action").is_none() => cx.defer(move |cx| assistant_open(&shell, cx)),
+            "ede_chat" => {
+                if let Some(press) = assistant_chat::press(args) {
+                    cx.defer(move |cx| chat_press(&shell, press, cx));
+                }
+            }
             "ede_workspace" => {
                 if let Some(index) = args.get("index").and_then(Value::as_u64) {
                     with_ede(&self.shell, |ede| ede.switch_workspace(index as usize));
@@ -1597,6 +1649,10 @@ fn settings_focus_search(shell: &SharedShell, cx: &mut App) {
 /// A settings window the person closed from its frame starts on the grid next time.
 fn settings_reap(shell: &SharedShell) {
     let closed = shell.borrow_mut().surfaces.reap_closed();
+    // #EDE-360: the chat window closed: its page is no longer followed.
+    if closed.iter().any(|n| n == assistant_chat::DOCUMENT) {
+        let _ = shell.borrow().chat_watch.send(None);
+    }
     if closed.iter().any(|n| n == system_settings::DOCUMENT) {
         shell.borrow_mut().settings_nav.reset();
         // #EDE-359: a closed window follows no holder page.
@@ -2908,6 +2964,9 @@ fn layer_rank(doc: &Document) -> (u8, String) {
 fn as_drawn(doc: &Document, header: SurfaceHeader) -> Document {
     let mut doc = doc.clone();
     drawn(&mut doc);
+    if doc.name == assistant_chat::DOCUMENT {
+        chat_patch(&COMPOSER_PROPS.with(|props| props.borrow().clone()), &mut doc);
+    }
     size_root(&mut doc, &header);
     doc.surface = header;
     doc
@@ -2919,10 +2978,9 @@ fn drawn_now(shell: &Shell, doc: &Document) -> Document {
 }
 
 /// #EDE-238: documents eDE never draws: the left rail (the start menu's
-/// tree is the navigation; the IDE still mounts `sidebar`); #EDE-239 the
-/// chat overlay (the Assistant is the holder's window; the IDE's chat tab
-/// still draws `chat`).
-pub(crate) const NOT_DRAWN: &[&str] = &["sidebar", "chat"];
+/// tree is the navigation; the IDE still mounts `sidebar`). #EDE-360: the
+/// chat is the Assistant's own window again (`assistant_chat`).
+pub(crate) const NOT_DRAWN: &[&str] = &["sidebar"];
 
 fn open_layer(shell: &SharedShell, doc: &Document, cx: &mut App) {
     if NOT_DRAWN.contains(&doc.name.as_str()) {
@@ -3385,21 +3443,201 @@ fn previews_feed(model: &ShellState, holder: &holder_windows::HolderWindows, ico
     json!({"app": key, "windows": windows})
 }
 
-/// #EDE-239: Super+A and the taskbar's Assistant: the Assistant is ONE
-/// window of the holder (`exponential-app`), opened over the session bus on
-/// the page key its feeds carry (`agent:<id>`, else `home`), coming forward
-/// with an xdg-activation token of the press like a start menu page.
-fn assistant_open(shell: &SharedShell, _cx: &mut App) {
-    // #EDE-306: the holder resolves the member's Assistant (never a Local
-    // desktop's agent); the feeds' key only for a holder that predates it.
-    let key = assistant_key(&shell.borrow().holder_feeds);
-    let token = start_menu_token(shell);
-    holder_feeds::open_assistant(key, token);
+/// #EDE-360: Super+A, the taskbar's Assistant, the start menu's Assistant
+/// and the Voice tray's Open chat: the Assistant's chat: the shell's own window over the
+/// member's Assistant conversation (#EDE-306: the holder resolves it).
+fn assistant_open(shell: &SharedShell, cx: &mut App) {
+    chat_show(shell, assistant_chat::ASSISTANT_PAGE, cx);
 }
 
-/// The Assistant's page key in the holder's feeds (`home` without one).
-fn assistant_key(feeds: &holder_feeds::HolderFeeds) -> String {
-    feeds.feeds["assistant"]["key"].as_str().map_or_else(|| "home".to_string(), String::from)
+/// THE sender avatar's side (transcript-grouping.json `layout.avatar`).
+const SENDER_AVATAR: f32 = 32.0;
+
+/// The sender avatar's disc: the exponential theme's dark `secondary`
+/// (#ffffff0f, the IDE's `cx.theme().secondary`).
+const AVATAR_DISC: u32 = 0xffffff0f;
+
+/// #EDE-360: the chat's paging row's painted id and height (the IDE's
+/// `chat_tab_transcript::PAGE_ROW`, `pt_2`).
+const CHAT_PAGE_ROW: &str = "chat_row_host.page";
+const CHAT_PAGE_HEIGHT: f32 = 8.0;
+
+thread_local! {
+    /// #EDE-360: the chat composer's literal props as `as_drawn` patches
+    /// them (`chat_patch`); set by [`chat_changed`].
+    static COMPOSER_PROPS: RefCell<Value> = const { RefCell::new(Value::Null) };
+}
+
+/// #EDE-360: the chat window on screen with `page`: a single instance (the
+/// open one comes to the front, its page switched), a new one takes the
+/// keyboard as it maps.
+fn chat_show(shell: &SharedShell, page: &str, cx: &mut App) {
+    settings_reap(shell);
+    let moved = shell.borrow_mut().chat.show(page);
+    if !shell.borrow().demo {
+        let s = shell.borrow();
+        let _ = s.chat_watch.send(Some(page.to_string()));
+        if moved || s.chat.data.is_null() {
+            assistant_chat::fetch(page.to_string(), s.chat_tx.clone());
+        }
+    }
+    chat_changed(shell, cx);
+    if shell.borrow().surfaces.is_open(assistant_chat::DOCUMENT) {
+        let id = shell.borrow().model.windows.iter().find(|w| w.app == assistant_chat::APP_ID).map(|w| w.id.clone());
+        match id.and_then(|id| ede_protocol::WindowId::new(&id).ok()) {
+            Some(id) => {
+                with_ede(shell, |ede| ede.focus(id));
+            }
+            None => {
+                shell.borrow().surfaces.activate(assistant_chat::DOCUMENT, cx);
+            }
+        }
+        if moved {
+            chat_seed_draft(shell, cx);
+        }
+        return;
+    }
+    {
+        let mut s = shell.borrow_mut();
+        let known: Vec<String> = s.windows.iter().map(|w| w.id.to_string()).collect();
+        s.focus_next.arm(&[assistant_chat::APP_ID], known, Instant::now());
+    }
+    let draft = shell.borrow().chat.draft();
+    shell.borrow_mut().feed.set("/chat/draft", json!(draft));
+    open_on_demand(shell, assistant_chat::DOCUMENT, cx);
+    shell.borrow_mut().feed.remove("/chat/draft");
+    // #EXP-1780: the rows follow the newest one until the reader scrolls up.
+    let view = shell.borrow().surfaces.region(assistant_chat::DOCUMENT).map(|r| r.view.clone());
+    if let Some(view) = view {
+        view.update(cx, uicore_gpui::follow_chat);
+    }
+    chat_title(shell, cx);
+    refresh(shell, cx);
+}
+
+/// #EDE-360: the window's title is the chat's (the taskbar names it).
+fn chat_title(shell: &SharedShell, cx: &mut App) {
+    let title = shell.borrow().chat.data["input"]["title"].as_str().filter(|t| !t.is_empty()).unwrap_or("Assistant").to_string();
+    shell.borrow().surfaces.set_title(assistant_chat::DOCUMENT, &title, cx);
+}
+
+/// #EDE-360: `/chatting` from the chat's page now; the composer's literal
+/// props (placeholder, busy) redraw the document only when they change.
+fn chat_changed(shell: &SharedShell, cx: &mut App) {
+    let chatting = shell.borrow().chat.chatting(now_ms());
+    let composer = &chatting["composer"];
+    let props = json!({"placeholder": composer["placeholder"], "busy": composer["busy"]});
+    shell.borrow_mut().feed.set("/chatting", chatting);
+    let redraw = shell.borrow().chat_composer != props;
+    if redraw {
+        shell.borrow_mut().chat_composer = props.clone();
+        COMPOSER_PROPS.with(|kept| *kept.borrow_mut() = props);
+    }
+    if !shell.borrow().surfaces.is_open(assistant_chat::DOCUMENT) {
+        return;
+    }
+    if redraw {
+        if let Some(doc) = document(&shell.borrow(), assistant_chat::DOCUMENT) {
+            let (doc, feed) = {
+                let s = shell.borrow();
+                (drawn_now(&s, &doc), s.feed.clone())
+            };
+            // The document's own `$/chat/draft = ""` would empty the
+            // composer: the draft rides the redraw (#EDE-302).
+            let mut feed = feed;
+            feed.set("/chat/draft", json!(shell.borrow().chat.draft()));
+            shell.borrow_mut().surfaces.redraw(&doc, &feed, cx);
+        }
+    }
+    chat_title(shell, cx);
+    refresh(shell, cx);
+}
+
+/// #EDE-360: the composer shows the page's draft (a page switched, a
+/// send), written into the view alone: `/chat/draft` is never in the feed,
+/// so no refresh ever writes over what the person types.
+fn chat_seed_draft(shell: &SharedShell, cx: &mut App) {
+    let draft = shell.borrow().chat.draft();
+    let view = shell.borrow().surfaces.region(assistant_chat::DOCUMENT).map(|r| r.view.clone());
+    if let Some(view) = view {
+        view.update(cx, |v, cx| {
+            let _ = v.set_data("/chat/draft", Some(json!(draft)), cx);
+        });
+    }
+}
+
+/// The chat model's composer props into the document's literals (genUI
+/// binds only a Composer's value).
+fn chat_patch(props: &Value, doc: &mut Document) {
+    for prop in ["placeholder", "busy"] {
+        if let Some(value) = props.get(prop).filter(|v| !v.is_null()) {
+            uicore_gpui::inline::set_prop(doc, "chat_composer", prop, value.clone());
+        }
+    }
+}
+
+/// #EDE-360: one press of the chat document.
+fn chat_press(shell: &SharedShell, press: assistant_chat::Press, cx: &mut App) {
+    use assistant_chat::Press;
+    let page = shell.borrow().chat.page.clone();
+    let demo = shell.borrow().demo;
+    let act = |name: &str, context: Value| {
+        if !demo {
+            assistant_chat::act(&page, name, context);
+        }
+    };
+    match press {
+        // #EDE-302/#EDE-354: the draft is kept, nothing re-renders.
+        Press::Draft { text } => {
+            shell.borrow_mut().chat.drafts.insert(page.clone(), text);
+        }
+        Press::Send { text } => {
+            if text.trim().is_empty() {
+                return;
+            }
+            act("send", json!({"text": text}));
+            shell.borrow_mut().chat.sent(&text, now_ms());
+            chat_seed_draft(shell, cx);
+            chat_changed(shell, cx);
+        }
+        Press::Stop => act("stop", json!({})),
+        Press::New => {
+            if page == assistant_chat::ASSISTANT_PAGE {
+                act("new", json!({}));
+            } else {
+                chat_show(shell, assistant_chat::ASSISTANT_PAGE, cx);
+            }
+        }
+        Press::Answer { message_id, answer } => act("answer", json!({"messageId": message_id, "answer": answer})),
+        // A card's or a relay's session: its transcript in the same window.
+        Press::Open { session_id } => chat_show(shell, &assistant_chat::chat_page(&session_id), cx),
+        Press::Pick => {}
+    }
+}
+
+/// #EDE-360: the transcript's top painted (the paging row): one window
+/// step older, once per window.
+fn chat_earlier(shell: &SharedShell) {
+    let (page, asked, more, demo) = {
+        let s = shell.borrow();
+        (s.chat.page.clone(), s.chat.earlier_asked, s.chat.more(), s.demo)
+    };
+    if asked || !more || demo {
+        return;
+    }
+    shell.borrow_mut().chat.earlier_asked = true;
+    assistant_chat::act(&page, "earlier", json!({}));
+}
+
+/// #EDE-360: a chat card's Embed bubbles its inner event (lane Q:
+/// `{name, context, userMessage?}` over the row's `{action: card,
+/// messageId}`) to the page's holder.
+fn chat_card(shell: &SharedShell, context: Value) {
+    if shell.borrow().demo {
+        return;
+    }
+    let page = shell.borrow().chat.page.clone();
+    assistant_chat::act(&page, "card", context);
 }
 
 fn demo() -> bool {
@@ -3692,6 +3930,11 @@ fn start_menu_open(shell: &SharedShell, target: Value, cx: &mut App) {
     let text = |key: &str| target[key].as_str().map(String::from);
     if let Some(page) = text("settings") {
         settings_open_page(shell, &page, cx);
+    } else if text("page").as_deref() == Some(assistant_chat::ASSISTANT_PAGE) {
+        // #EDE-360: the Assistant is the shell's own chat window.
+        close(shell, "start-menu", cx);
+        dispatch(shell, ShellEvent::StartMenuClose, cx);
+        assistant_open(shell, cx);
     } else if let Some(key) = text("page") {
         close(shell, "start-menu", cx);
         dispatch(shell, ShellEvent::StartMenuClose, cx);
@@ -5596,10 +5839,14 @@ fn main() {
     let (holder_feeds_tx, holder_feeds_rx) = mpsc::channel::<holder_feeds::HolderFeeds>();
     // #EDE-267: the Voice tray's board (its own long poll: the call's level ticks).
     let (voice_tx, voice_rx) = mpsc::channel::<Value>();
+    // #EDE-360: the Assistant's chat (its own long poll while its window is open).
+    let (chat_tx, chat_rx) = mpsc::channel::<Value>();
+    let (chat_watch, chat_watched) = mpsc::channel::<Option<String>>();
     // #EDE-359: the holder page System Settings shows (its long poll starts
     // when a module opens it).
     let (holder_doc_tx, holder_doc_rx) = mpsc::channel::<holder_docs::Landed>();
     if !demo {
+        assistant_chat::follow(chat_watched, chat_tx.clone());
         holder_windows::follow(holder_windows_tx);
         holder_feeds::follow(holder_feeds_tx);
         voice_tray::follow(voice_tx);
@@ -5752,6 +5999,16 @@ fn main() {
             // #EDE-258: the goldens' menu draws the draft's sample tree.
             holder_feeds: if demo { holder_feeds::demo() } else { Default::default() },
             start_menu_ask: String::new(),
+            chat: {
+                let mut chat = assistant_chat::Chat::default();
+                if demo {
+                    chat.accept(assistant_chat::demo());
+                }
+                chat
+            },
+            chat_watch,
+            chat_tx,
+            chat_composer: Value::Null,
             local_tree: if demo { holder_feeds::demo_local() } else { Vec::new() },
             captures: captures_shared,
             spaces: demo_spaces.as_deref().map(spaces::Spaces::demo).unwrap_or_default(),
@@ -5952,6 +6209,7 @@ fn main() {
         let dbus_rx = woken(dbus_rx, &wake_tx);
         let voice_rx = woken(voice_rx, &wake_tx);
         let holder_feeds_rx = woken(holder_feeds_rx, &wake_tx);
+        let chat_rx = woken(chat_rx, &wake_tx);
         let holder_doc_rx = woken(holder_doc_rx, &wake_tx);
         let holder_windows_rx = woken(holder_windows_rx, &wake_tx);
         let services_rx = woken(services_rx, &wake_tx);
@@ -6014,6 +6272,14 @@ fn main() {
                     settings_feed(&s);
                     cx.update(|cx| model_changed(&s, cx));
                     dirty = true;
+                }
+                // #EDE-360: the Assistant chat's page from the holder.
+                let chat_data: Vec<Value> = chat_rx.try_iter().collect();
+                if !chat_data.is_empty() {
+                    let moved = chat_data.into_iter().fold(false, |moved, data| s.borrow_mut().chat.accept(data) || moved);
+                    if moved {
+                        cx.update(|cx| chat_changed(&s, cx));
+                    }
                 }
                 while let Ok((key, doc)) = holder_doc_rx.try_recv() {
                     cx.update(|cx| holder_doc_landed(&s, &key, doc, cx));
@@ -6237,6 +6503,8 @@ fn main() {
                 switcher_show(&shell, cx);
             } else if name == system_settings::DOCUMENT {
                 settings_show(&shell, cx);
+            } else if name == assistant_chat::DOCUMENT {
+                assistant_open(&shell, cx);
             } else if name == spaces::VIEW {
                 // The goldens: the demo's window (EDE_SHELL_DEMO_SPACES=window|full).
                 if !shell.borrow().spaces.window_wanted() {
