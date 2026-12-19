@@ -2,7 +2,9 @@
 // quote a URL it failed on; a presigned bucket URL's query IS a credential
 // (X-Amz-Credential, X-Amz-Signature). Every such text drops URL queries
 // before it is stored or logged: the scheme, host and path stay.
-const URL_WITH_QUERY = /(\bhttps?:\/\/[^\s?#"'<>]+)[?#][^\s"'<>)]*/g
+// #FEED-413: a backslash ends the URL too, so the `\"` closing a JSON string
+// keeps its backslash and the answer still parses.
+const URL_WITH_QUERY = /(\bhttps?:\/\/[^\s?#"'<>\\]+)[?#][^\s"'<>)\\]*/g
 
 /** `text` with the query and fragment of every http(s) URL in it removed. */
 export function redactUrlQueries(text: string): string

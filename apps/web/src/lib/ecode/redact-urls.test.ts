@@ -15,4 +15,11 @@ describe(`redactUrlQueries (#EXP-2191)`, () => {
     expect(redactUrlQueries(`no url? fine`)).toBe(`no url? fine`)
     expect(redactUrlQueries(null)).toBeNull()
   })
+
+  it(`keeps a JSON answer parseable when a quoted URL ends its string (#FEED-413)`, () => {
+    const answer = JSON.stringify({ ok: true, result: { text: `Some("https://code.example/docs#step-1"),\nSome("https://app.example/start?ticket=t-123&provider=apple".into())` } })
+    const out = redactUrlQueries(answer)
+    expect(() => JSON.parse(out)).not.toThrow()
+    expect(JSON.parse(out).result.text).toBe(`Some("https://code.example/docs"),\nSome("https://app.example/start".into())`)
+  })
 })
