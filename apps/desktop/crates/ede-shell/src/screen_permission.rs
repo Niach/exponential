@@ -14,7 +14,7 @@
 //! reference, never a file or a flag the person's directory could carry
 //! (#EDE-316's `person_only`).
 
-use ede_protocol::{Permission, ScreenGrant, ScreenHolder, ScreenHow, ScreenPermission, ScreenRefused};
+use ede_protocol::{GrantsRead, Permission, ScreenGrant, ScreenHolder, ScreenHow, ScreenPermission, ScreenRefused};
 use serde_json::{json, Value};
 
 /// #EDE-359: the copy Settings › Computer Use renders, and nothing else
@@ -208,27 +208,38 @@ fn how(holder: &ScreenHolder) -> String {
 }
 
 /// `/privacy`: `{screen: {trusted, holders: [{id, path, value}], apps,
-/// refused, any, stopScope, hasStopScope, heading, empty, line, showLine}}` (#EDE-359:
+/// refused, any, stopScope, hasStopScope, heading, empty, state, loading, line, showLine}}` (#EDE-359:
 /// `apps` and `refused` are Settings › Computer Use's rows, `any` = either
 /// has one; `heading` and `empty` = the fixture's `settings`).
 pub fn feed(permission: &ScreenPermission) -> Value {
     feed_as(permission, true)
 }
 
-/// [`feed`]; `read` = the compositor answered. Unread, the section shows
-/// its heading only: `line` (the fixture's `settings.empty`) waits for an
-/// answer, so "no app has asked" is never said before one says so; while
-/// the compositor reports `grants_unavailable`, `line` is the fixture's
-/// `settings.unavailable` instead, whatever other rows show.
+/// [`feed`]; `read` = the compositor answered. Three states, by the
+/// compositor's `grants_read` (#EDE-327): `loading` (also before the
+/// compositor answered) = a skeleton row where the apps' rows go, never
+/// `settings.empty`; `unavailable` = `line` is the fixture's
+/// `settings.unavailable`; `read` = the apps' rows, else `line` is
+/// `settings.empty`. The daemon's, the holders' and the refused rows show
+/// in every state.
 fn feed_as(permission: &ScreenPermission, read: bool) -> Value {
+    let state = if read { permission.grants_read } else { GrantsRead::Loading };
     let holders: Vec<Value> = permission.holders.iter().map(|h| json!({"id": h.pid.to_string(), "path": h.path, "value": how(h)})).collect();
-    let (apps, refused) = (apps(&permission.grants), refused(&permission.refused));
+    let apps = if state == GrantsRead::Read { apps(&permission.grants) } else { Vec::new() };
+    let refused = refused(&permission.refused);
     let any = !apps.is_empty() || !refused.is_empty();
     let stop = stop_scope();
-    // The grants service did not answer: never "no app has asked" (#EDE-327).
-    let unavailable = permission.grants_unavailable;
-    let line = if unavailable { words("unavailable") } else { words("empty") };
-    json!({"screen": {"trusted": permission.trusted, "holders": holders, "apps": apps, "refused": refused, "any": any, "stopScope": stop.clone().unwrap_or_default(), "hasStopScope": any && stop.is_some(), "heading": words("heading"), "empty": words("empty"), "line": line, "showLine": read && (unavailable || !any)}})
+    let (line, show_line) = match state {
+        GrantsRead::Loading => ("", false),
+        GrantsRead::Unavailable => (words("unavailable"), true),
+        GrantsRead::Read => (words("empty"), !any),
+    };
+    let state_name = match state {
+        GrantsRead::Loading => "loading",
+        GrantsRead::Unavailable => "unavailable",
+        GrantsRead::Read => "read",
+    };
+    json!({"screen": {"trusted": permission.trusted, "holders": holders, "apps": apps, "refused": refused, "any": any, "stopScope": stop.clone().unwrap_or_default(), "hasStopScope": any && stop.is_some(), "heading": words("heading"), "empty": words("empty"), "state": state_name, "loading": state == GrantsRead::Loading, "line": line, "showLine": show_line}})
 }
 
 fn words(key: &str) -> &'static str {
@@ -356,13 +367,30 @@ mod tests {
         let empty = feed(&ScreenPermission::default());
         assert_eq!((empty["screen"]["showLine"].as_bool(), empty["screen"]["line"].as_str()), (Some(true), Some("No app has asked to use your screen yet.")), "read and empty: the empty line");
         let refused_one = ScreenRefused { path: "/tmp/x".into(), name: "x".into(), reason: Default::default(), values: Default::default() };
-        let unavailable = feed(&ScreenPermission { grants_unavailable: true, refused: vec![refused_one], ..Default::default() });
+        let unavailable = feed(&ScreenPermission { grants_read: GrantsRead::Unavailable, refused: vec![refused_one.clone()], ..Default::default() });
         assert_eq!(
             (unavailable["screen"]["showLine"].as_bool(), unavailable["screen"]["line"].as_str()),
             (Some(true), Some("Screen permissions can't be read right now. Exponential keeps trying.")),
             "the grants service did not answer: said so, never \"no app has asked\", even with a refused row"
         );
         assert_eq!(unavailable["screen"]["refused"].as_array().map(Vec::len), Some(1), "the refused rows still show");
+        assert_eq!((unavailable["screen"]["state"].as_str(), unavailable["screen"]["loading"].as_bool()), (Some("unavailable"), Some(false)));
+
+        // loading: the skeleton, no line, no app rows; the refused and holder rows still show.
+        let grant = ScreenGrant { app: "cli:a".into(), permission: Permission::ComputerUse, state: "granted".into(), host: Some(DEFAULT_HOST.into()), email: None };
+        let holder = ScreenHolder { path: "/usr/bin/exponential".into(), pid: 7, how: ScreenHow::SignedDaemon, version: None };
+        let loading = feed(&ScreenPermission { grants_read: GrantsRead::Loading, grants: vec![grant.clone()], refused: vec![refused_one.clone()], holders: vec![holder.clone()], ..Default::default() });
+        assert_eq!((loading["screen"]["state"].as_str(), loading["screen"]["loading"].as_bool(), loading["screen"]["showLine"].as_bool()), (Some("loading"), Some(true), Some(false)), "loading: the skeleton, never settings.empty");
+        assert_eq!(loading["screen"]["apps"], json!([]), "no app rows before the answers are read");
+        assert_eq!((loading["screen"]["refused"].as_array().map(Vec::len), loading["screen"]["holders"].as_array().map(Vec::len)), (Some(1), Some(1)));
+        assert_eq!(unread()["screen"]["loading"], json!(true), "before the compositor answers: loading too");
+
+        // read: the rows, else the empty line.
+        let read = feed(&ScreenPermission { grants_read: GrantsRead::Read, grants: vec![grant], ..Default::default() });
+        assert_eq!((read["screen"]["state"].as_str(), read["screen"]["loading"].as_bool(), read["screen"]["showLine"].as_bool()), (Some("read"), Some(false), Some(false)));
+        assert_eq!(read["screen"]["apps"].as_array().map(Vec::len), Some(1));
+        let read_empty = feed(&ScreenPermission { grants_read: GrantsRead::Read, holders: vec![holder], ..Default::default() });
+        assert_eq!((read_empty["screen"]["showLine"].as_bool(), read_empty["screen"]["line"].as_str()), (Some(true), Some("No app has asked to use your screen yet.")));
         assert_eq!(demo()["screen"]["trusted"], true);
         assert_eq!(trusted_arg(&json!({"trusted": true})), Some(true));
         assert_eq!(trusted_arg(&json!({"trusted": "yes"})), None);
