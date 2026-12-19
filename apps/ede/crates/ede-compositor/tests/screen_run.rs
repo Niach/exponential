@@ -1110,3 +1110,37 @@ fn an_app_helper_that_never_started_is_no_one_and_signals_nothing() {
     // Still here: a stray kill(0, …) would have ended this test's group.
     std::thread::sleep(Duration::from_millis(200));
 }
+
+/// #459 (reader): while the app the compositor started is not taken at its
+/// word (here Yama 0), its Mute still stands, by its spawn record: a
+/// spoken run after it is refused; its `true` stays refused until the
+/// conditions hold again, then lifts. A process the compositor did not
+/// start as the app leaves no standing state with its `false`.
+#[test]
+fn a_mute_from_the_refused_app_child_stands_and_only_it() {
+    let Some(python) = python() else { return };
+    let (h, yama) = harness_with_yama("0");
+    let mut voice = Voice::new(&h, &python);
+    voice.helper(&h, ede_compositor::helpers::APP);
+    let app_pid = helper_pid(&h, ede_compositor::helpers::APP).unwrap();
+    assert!(replied(&voice.say(&h, app_pid, false)));
+    assert_eq!(generation(&h), None, "its Mute stands although it is refused");
+    let mut cu = app(&h);
+    let refused = spoken(&mut cu, "said", "r1", Permission::ComputerUse);
+    assert_eq!((refused.allowed, refused.reason.as_deref()), (false, Some("not_listening")));
+    assert!(forbidden(&voice.say(&h, app_pid, true)), "its true keeps every condition");
+    assert_eq!(generation(&h), None, "still muted: the closed side");
+    std::fs::write(yama.path().join("ptrace_scope"), "1").unwrap();
+    assert!(replied(&voice.say(&h, app_pid, true)), "the conditions hold again");
+    assert!(generation(&h).is_some(), "its true lifts it");
+
+    // Not the spawn record: its false closes, nothing stands.
+    let mut by_hand = voice.by_hand();
+    let start = generation(&h).unwrap();
+    let said = voice.say(&h, by_hand.id(), false);
+    let _ = by_hand.kill();
+    let _ = by_hand.wait();
+    assert!(replied(&said), "anyone outside a space may close: {said}");
+    assert!(h.with(|ede| ede.screen_run.listening_generation) > start, "a closing event");
+    assert!(generation(&h).is_some(), "but no standing state");
+}
