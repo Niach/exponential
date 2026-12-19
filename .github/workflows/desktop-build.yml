@@ -91,8 +91,14 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$RUNNER_OS" = "macOS" ]; then export CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed; fi
+          # #EXP-2867: Cargo.toml drops dependencies' line tables from release
+          # builds (a 1 GB dSYM OOM-killed GlitchTip's worker). A PDB names
+          # only what has codeview, so Windows keeps them: dependency frames
+          # would lose their names there, not just file:line.
+          dep_debug=()
+          if [ "$RUNNER_OS" = "Windows" ]; then dep_debug=(--config 'profile.release.package."*".debug="line-tables-only"'); fi
           cargo_build() {
-            cargo build --release --locked --manifest-path apps/desktop/Cargo.toml -p app ${{ steps.feat.outputs.flags }} "$@"
+            cargo build --release --locked --manifest-path apps/desktop/Cargo.toml -p app ${{ steps.feat.outputs.flags }} ${dep_debug[@]+"${dep_debug[@]}"} "$@"
           }
           case "$TARGET" in
             universal-apple-darwin) slices="aarch64-apple-darwin x86_64-apple-darwin" ;;

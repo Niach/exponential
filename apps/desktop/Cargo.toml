@@ -262,6 +262,15 @@ inherits = "wasm"
 opt-level = "z"
 panic = "abort"
 
+# #EXP-2867: release builds carry line tables (CI sets
+# CARGO_PROFILE_RELEASE_DEBUG=line-tables-only for the debug files GlitchTip
+# symbolicates with) for our own crates only. With the whole dependency graph
+# a macOS dSYM was ~1 GB, and GlitchTip's worker (2 GiB) was OOM-killed
+# parsing two at once. Frames in dependencies keep their function names
+# (symbol table), just no file:line.
+[profile.release.package."*"]
+debug = false
+
 [profile.dev]
 debug = "line-tables-only"
 

@@ -90,11 +90,15 @@ jobs:
           if [ "$RUNNER_OS" = "macOS" ]; then export CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed; fi
           # A clean Windows has no Visual C++ runtime: it is linked in.
           if [ "$RUNNER_OS" = "Windows" ]; then export RUSTFLAGS="-C target-feature=+crt-static"; fi
+          # #EXP-2867: Windows keeps dependencies' line tables (a PDB names
+          # only what has codeview; Cargo.toml drops them elsewhere).
+          dep_debug=()
+          if [ "$RUNNER_OS" = "Windows" ]; then dep_debug=(--config 'profile.release.package."*".debug="line-tables-only"'); fi
           cargo build --release --locked --manifest-path apps/desktop/Cargo.toml \
-            -p exp-cli --target ${{ matrix.target }}
+            -p exp-cli --target ${{ matrix.target }} ${dep_debug[@]+"${dep_debug[@]}"}
           if [ "$RUNNER_OS" = "Windows" ]; then
             cargo build --release --locked --manifest-path apps/desktop/Cargo.toml \
-              -p runner-service --target ${{ matrix.target }}
+              -p runner-service --target ${{ matrix.target }} ${dep_debug[@]+"${dep_debug[@]}"}
           fi
       # #FEED-244: the app-screen renderer (`exponential-shot`), its own
       # binary and its OWN cargo invocation: it links gpui with
