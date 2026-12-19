@@ -36,8 +36,12 @@ epilot::on_abort("run-1", Arc::new(|| cancel_the_turn()));
 // MCP config: { "computer": { "type": "http", "url": grant.url,
 //               "headers": { "Authorization": "Bearer ${EXP_COMPUTER_TOKEN}" } } }
 
-// Observe: the lock engages (Some(label)) and releases (None).
-epilot::set_presence_observer(|label| show_or_hide_banner(label));
+// Observe: a run uses the screen, looking included (Some), or not any more (None).
+// Say when it really is on screen: until then every screen call is refused.
+epilot::set_presence_observer(|banner| match banner {
+    Some(banner) => { show_banner(&banner.label, banner.holds); banner.visible(is_on_screen()); }
+    None => hide_banner(),
+});
 
 epilot::turn_started("run-1");                 // the person's next message: an abort is answered
 epilot::revoke("run-1");                       // the run ended: token dead, lock released if last

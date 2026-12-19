@@ -26,7 +26,7 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     id: `2026-12-18-voice-call-yes`,
-    date: `2026-12-18`,
+    date: `2026-12-19`,
     title: `Exponential Desktop: one yes for a call with your Assistant`,
     summary: `Exponential Desktop: in a call with your Assistant on this computer's microphone, its screen prompt asks once for the call, for up to 30 minutes, and it can look at Screen memory.`,
     body: `- **Calls**: when you call your Assistant and the microphone is this computer's, Exponential Desktop asks once for the call ("For this voice conversation, for up to 30 minutes") instead of at every reply. When you hang up, Screen memory closes at once and the next call asks again.
@@ -35,7 +35,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   },
   {
     id: `2026-12-18-voice-conversation-yes`,
-    date: `2026-12-18`,
+    date: `2026-12-19`,
     title: `Exponential Desktop: one yes for a voice conversation with your Assistant`,
     summary: `Exponential Desktop: when you talk to your Assistant, its screen prompt asks once for the voice conversation, for up to 30 minutes, instead of at every reply.`,
     body: `- **One yes while you talk**: when you speak to your Assistant (push to talk or the wake word), Exponential Desktop's prompt asks once: "For this voice conversation, for up to 30 minutes". Its button is **Allow for this conversation**, and it includes the last 10 minutes of Screen memory.
@@ -45,7 +45,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   },
   {
     id: `2026-12-18-screen-memory-yes`,
-    date: `2026-12-18`,
+    date: `2026-12-19`,
     title: `Exponential Desktop: your Assistant asks before it looks at screen memory`,
     summary: `Exponential Desktop: your Assistant reads Screen memory only after your yes on the desktop's own prompt, which now says that it includes the last 10 minutes.`,
     body: `- **Screen memory on Exponential Desktop**: your Assistant gets the stored pictures of your screen only after your yes on the desktop's own prompt for that reply. The prompt says "This includes what was on your screen in the last 10 minutes (Screen memory)."
@@ -53,6 +53,31 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **Agent space only**: nothing is asked and nothing is shown.
 - **Other sessions**: no other session gets screen memory, with or without a yes.
 - **macOS, Windows, X11**: unchanged, the Screen memory switch decides.`,
+  },
+  {
+    id: `2026-12-19-ede-0-2-60`,
+    date: `2026-12-19`,
+    title: `eDE: a clipboard manager, taskbar widgets, tooltips and a calm lock screen`,
+    summary: `eDE 0.2.58 to 0.2.61: copy and paste work across all your apps, a fullscreen game keeps the pointer, a login started behind another screen no longer gets lost, and the desktop gets a clipboard manager, taskbar widgets, tooltips and a new lock screen.`,
+    body: `- **Clipboard**: copying and pasting work between every app, the primary selection included; text from a password or a protected field never reaches older X11 apps.
+- **Games**: a fullscreen game keeps the pointer on its own display.
+- **Logging in**: a login started while another screen is in front waits for its displays instead of ending in safe mode.
+- **Clipboard manager and taskbar widgets**: a clipboard history and taskbar widgets on Linux.
+- **Tooltips**: every icon-only button names itself on hover.
+- **Lock screen**: a calm lock screen with one column and a clear Unlock state.
+- **Text fields**: the caret shows and blinks, and fields keep their text, caret and selection.
+- **Menus**: a tall tray menu stops above the panel and scrolls, and app popups stay inside the work area.
+- **Password and approval prompts**: only eDE itself can show them.`,
+  },
+  {
+    id: `2026-12-18-ede-agent-spaces-window`,
+    date: `2026-12-18`,
+    title: `Exponential Desktop: every agent space in one window`,
+    summary: `Super+G opens Agent spaces: every agent space live in one window, each full screen with a double-click; take over, hand back or stop from there.`,
+    body: `- **Agent spaces window**: Super+G, All spaces in the computer-use tray or Agent spaces in the start menu opens one window with every agent space as a live tile, the agent's pointer included. Each tile shows what the session is doing now, with Take over, Full screen and Stop.
+- **Full screen**: double-click a tile to fill its display with that space. The bar at the top goes to the previous or next space, takes over or stops; Escape goes back to all spaces.
+- **Tray**: Watch is now Open, which shows that space full screen.
+- **A normal window**: move it, resize it, maximise it or put it on another display; it replaces the small view in the corner.`,
   },
   {
     id: `2026-12-18-ede-ctrl-alt-delete`,

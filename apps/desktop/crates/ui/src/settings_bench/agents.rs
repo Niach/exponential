@@ -3,12 +3,12 @@
 use super::*;
 use crate::settings::agents::{AgentsPane, AgentsShot};
 
-fn agents_shot() -> AgentsShot {
+pub(super) fn agents_shot() -> AgentsShot {
     AgentsShot { tab: coding::CodingAgent::Claude, claude_path: "claude", claude_model: "opus", claude_effort: "", codex_model: "gpt-6-luna", codex_effort: "", typed: None }
 }
 
 fn agents(name: &str, shot: AgentsShot) {
-    shoot_pane_acted(name, AgentsPane::for_shots, |_, _| {}, None, &[], move |pane, window, cx| pane.show(shot, window, cx));
+    shoot_pane_acted(name, AgentsPane::for_shots, |_, _| {}, None, &[], move |pane, _, cx| pane.show(shot, cx));
 }
 
 #[test]

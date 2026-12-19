@@ -169,7 +169,8 @@ impl<S: 'static> Binding<S> {
         self.shown.as_ref()
     }
 
-    /// Writes the projection when it changed. Deferred: an event reaches the
+    /// Writes the projection when it changed (and notifies: a binding with
+    /// no view is a headless page, #EDE-359). Deferred: an event reaches the
     /// binding from inside the view's own update.
     pub fn push(&mut self, cx: &mut Context<Self>) {
         let value = (self.project)(&self.state, cx);
@@ -177,6 +178,8 @@ impl<S: 'static> Binding<S> {
             return;
         }
         self.shown = Some(value.clone());
+        // #EDE-359: a headless page's publisher observes the binding.
+        cx.notify();
         let Some(view) = self.view.clone() else { return };
         let path = self.path.clone();
         cx.defer(move |cx| {

@@ -68,8 +68,10 @@ pub struct Shot {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Plan {
     pub windows: Vec<String>,
-    /// The pinned view's space.
-    pub view: Option<Shot>,
+    /// #EDE-369: the live pictures (the Agent spaces window's tiles, or its
+    /// space full screen, and the tray's tile): each at the view's rate,
+    /// their costs shared (each waits [`COST_FACTOR`] × its cost × their number).
+    pub views: Vec<Shot>,
     /// The open list's thumbnails.
     pub thumbs: Vec<Shot>,
 }
@@ -77,7 +79,7 @@ pub struct Plan {
 impl Plan {
     /// The plan has a space target.
     pub fn has_spaces(&self) -> bool {
-        self.view.is_some() || !self.thumbs.is_empty()
+        !self.views.is_empty() || !self.thumbs.is_empty()
     }
 }
 
@@ -229,14 +231,14 @@ pub enum Captured {
 pub struct Schedule {
     windows: Vec<String>,
     windows_due: Option<Instant>,
-    view: Option<(String, Target)>,
+    views: HashMap<String, Target>,
     thumbs: HashMap<String, Target>,
     list_due: Instant,
 }
 
 impl Schedule {
     pub fn new(now: Instant) -> Self {
-        Schedule { windows: Vec::new(), windows_due: None, view: None, thumbs: HashMap::new(), list_due: now }
+        Schedule { windows: Vec::new(), windows_due: None, views: HashMap::new(), thumbs: HashMap::new(), list_due: now }
     }
 
     /// The plan moved: a new target is due at once; a target that stays
@@ -248,21 +250,20 @@ impl Schedule {
             (false, Some(due)) => Some(due),
             (false, None) => Some(now),
         };
-        self.view = plan.view.as_ref().map(|shot| match self.view.take() {
-            Some((space, target)) if space == shot.space && target.pixels == shot.pixels => (space, target),
-            Some((space, target)) if space == shot.space => (space, Target { pixels: shot.pixels, due: now, since: None, ..target }),
-            _ => (shot.space.clone(), Target::new(shot.pixels, now)),
-        });
-        let mut thumbs = HashMap::new();
-        for shot in &plan.thumbs {
-            let target = match self.thumbs.remove(&shot.space) {
-                Some(t) if t.pixels == shot.pixels => t,
-                Some(t) => Target { pixels: shot.pixels, due: now, since: None, ..t },
-                None => Target::new(shot.pixels, now),
-            };
-            thumbs.insert(shot.space.clone(), target);
-        }
-        self.thumbs = thumbs;
+        let keep = |old: &mut HashMap<String, Target>, shots: &[Shot]| {
+            let mut kept = HashMap::new();
+            for shot in shots {
+                let target = match old.remove(&shot.space) {
+                    Some(t) if t.pixels == shot.pixels => t,
+                    Some(t) => Target { pixels: shot.pixels, due: now, since: None, ..t },
+                    None => Target::new(shot.pixels, now),
+                };
+                kept.insert(shot.space.clone(), target);
+            }
+            kept
+        };
+        self.views = keep(&mut self.views, &plan.views);
+        self.thumbs = keep(&mut self.thumbs, &plan.thumbs);
     }
 
     /// Lists the spaces at the next step.
@@ -291,8 +292,10 @@ impl Schedule {
                 best = Some((due, rank, step));
             }
         };
-        if let Some((space, t)) = &self.view {
-            consider(t.due, 1, Step::Space { space: space.clone(), view: true, since: t.since, pixels: t.pixels });
+        let mut views: Vec<(&String, &Target)> = self.views.iter().collect();
+        views.sort_by(|a, b| a.1.due.cmp(&b.1.due).then_with(|| a.0.cmp(b.0)));
+        if let Some((space, t)) = views.first() {
+            consider(t.due, 1, Step::Space { space: (*space).clone(), view: true, since: t.since, pixels: t.pixels });
         }
         consider(self.list_due, 2, Step::List);
         if let Some(due) = self.windows_due {
@@ -312,7 +315,7 @@ impl Schedule {
 
     fn target(&mut self, space: &str, view: bool) -> Option<&mut Target> {
         if view {
-            self.view.as_mut().filter(|(s, _)| s == space).map(|(_, t)| t)
+            self.views.get_mut(space)
         } else {
             self.thumbs.get_mut(space)
         }
@@ -323,6 +326,9 @@ impl Schedule {
     /// gone, the target fell back).
     pub fn captured(&mut self, space: &str, view: bool, now: Instant, took: Duration, how: Captured) -> Option<Out> {
         let floor = if view { VIEW_FLOOR } else { THUMB_FLOOR };
+        // #EDE-369: the live pictures share the compositor's time: each
+        // waits its cost times their number.
+        let share = if view { self.views.len().max(1) as u32 } else { 1 };
         let target = self.target(space, view)?;
         match how {
             Captured::Frame(serial) => {
@@ -331,7 +337,7 @@ impl Schedule {
                     target.costs.remove(0);
                 }
                 let cost = target.costs.iter().copied().min().unwrap_or(took);
-                target.due = now + next_after(floor, cost);
+                target.due = now + next_after(floor, cost.saturating_mul(share));
                 target.since = Some(serial);
                 target.failing_since = None;
                 target.fell_back = false;
@@ -340,7 +346,7 @@ impl Schedule {
             Captured::Unchanged => {
                 // No pass: nothing new about the cost.
                 let cost = target.costs.iter().copied().min().unwrap_or_default();
-                target.due = now + next_after(floor, cost);
+                target.due = now + next_after(floor, cost.saturating_mul(share));
                 target.failing_since = None;
                 None
             }
@@ -360,7 +366,7 @@ impl Schedule {
     /// The connection is gone: every space target counts as failing from
     /// now and is due again as soon as a connection is back.
     pub fn disconnected(&mut self, now: Instant) {
-        for t in self.view.iter_mut().map(|(_, t)| t).chain(self.thumbs.values_mut()) {
+        for t in self.views.values_mut().chain(self.thumbs.values_mut()) {
             t.failing_since.get_or_insert(now);
             t.since = None;
             t.due = now;
@@ -381,18 +387,12 @@ impl Schedule {
             }
             over
         };
-        if let Some((space, t)) = self.view.as_mut() {
-            if due(t) {
-                out.push(Out::Failing { space: space.clone(), view: true });
-            }
-        }
-        let mut spaces: Vec<&String> = self.thumbs.keys().collect();
-        spaces.sort();
-        let spaces: Vec<String> = spaces.into_iter().cloned().collect();
-        for space in spaces {
-            if let Some(t) = self.thumbs.get_mut(&space) {
-                if due(t) {
-                    out.push(Out::Failing { space, view: false });
+        for (view, targets) in [(true, &mut self.views), (false, &mut self.thumbs)] {
+            let mut spaces: Vec<String> = targets.keys().cloned().collect();
+            spaces.sort();
+            for space in spaces {
+                if targets.get_mut(&space).is_some_and(|t| due(t)) {
+                    out.push(Out::Failing { space, view });
                 }
             }
         }
@@ -402,7 +402,7 @@ impl Schedule {
     /// When the next fallback is due while every capture fails (`None` = none failing).
     fn next_fallback(&self) -> Option<Instant> {
         let failing = |t: &Target| t.failing_since.filter(|_| !t.fell_back).map(|at| at + FALLBACK_AFTER);
-        self.view.iter().map(|(_, t)| t).chain(self.thumbs.values()).filter_map(failing).min()
+        self.views.values().chain(self.thumbs.values()).filter_map(failing).min()
     }
 }
 
@@ -442,7 +442,7 @@ pub fn run(connect: impl Fn() -> Result<Client, ede_protocol::Error>, shared: &S
                 space_targets = plan.has_spaces();
                 let captures = CAPTURES.load(Ordering::Relaxed);
                 if space_targets {
-                    tracing::info!(view = plan.view.is_some(), thumbnails = plan.thumbs.len(), captures, "space targets started");
+                    tracing::info!(views = plan.views.len(), thumbnails = plan.thumbs.len(), captures, "space targets started");
                 } else {
                     tracing::info!(captures, "space targets stopped");
                 }
@@ -681,7 +681,7 @@ mod tests {
         let t0 = Instant::now();
         let mut s = Schedule::new(t0);
         s.listed(t0, false);
-        s.set_plan(&Plan { view: Some(shot(SPACE)), ..Default::default() }, t0);
+        s.set_plan(&Plan { views: vec![shot(SPACE)], ..Default::default() }, t0);
         assert_eq!(s.next(t0), Step::Space { space: SPACE.into(), view: true, since: None, pixels: (64, 40) }, "a new view is due at once");
         let done = t0 + Duration::from_millis(184);
         assert_eq!(s.captured(SPACE, true, done, Duration::from_millis(184), Captured::Frame(7)), None);
@@ -697,7 +697,7 @@ mod tests {
         let t0 = Instant::now();
         let mut s = Schedule::new(t0);
         s.listed(t0 + Duration::from_secs(60), false);
-        s.set_plan(&Plan { view: Some(shot(SPACE)), ..Default::default() }, t0);
+        s.set_plan(&Plan { views: vec![shot(SPACE)], ..Default::default() }, t0);
         s.captured(SPACE, true, t0, Duration::from_millis(10), Captured::Frame(1));
         // One call that waited 800 ms behind the budget: still 4 frames a second.
         s.captured(SPACE, true, t0, Duration::from_millis(800), Captured::Frame(2));
@@ -743,7 +743,7 @@ mod tests {
         let t0 = Instant::now();
         let mut s = Schedule::new(t0);
         s.listed(t0 + Duration::from_secs(60), false);
-        s.set_plan(&Plan { view: Some(shot(SPACE)), ..Default::default() }, t0);
+        s.set_plan(&Plan { views: vec![shot(SPACE)], ..Default::default() }, t0);
         s.captured(SPACE, true, t0, Duration::ZERO, Captured::Frame(2));
         assert_eq!(s.captured(SPACE, true, t0, Duration::ZERO, Captured::Failed), None);
         assert_eq!(s.next(t0), Step::Wait(Some(t0 + VIEW_FLOOR)), "a failed capture is retried soon");
@@ -774,13 +774,33 @@ mod tests {
         let t0 = Instant::now();
         let mut s = Schedule::new(t0);
         s.listed(t0, true);
-        s.set_plan(&Plan { view: Some(shot("space-1")), ..Default::default() }, t0);
+        s.set_plan(&Plan { views: vec![shot("space-1")], ..Default::default() }, t0);
         s.captured("space-1", true, t0, Duration::from_millis(5), Captured::Frame(9));
-        s.set_plan(&Plan { view: Some(shot("space-2")), ..Default::default() }, t0);
+        s.set_plan(&Plan { views: vec![shot("space-2")], ..Default::default() }, t0);
         assert_eq!(s.next(t0), Step::Space { space: "space-2".into(), view: true, since: None, pixels: (64, 40) });
         s.captured("space-2", true, t0, Duration::from_millis(5), Captured::Frame(2));
-        s.set_plan(&Plan { view: Some(Shot { space: "space-2".into(), pixels: (128, 80) }), ..Default::default() }, t0);
+        s.set_plan(&Plan { views: vec![Shot { space: "space-2".into(), pixels: (128, 80) }], ..Default::default() }, t0);
         assert_eq!(s.next(t0), Step::Space { space: "space-2".into(), view: true, since: None, pixels: (128, 80) });
+    }
+
+    /// #EDE-369: the window's live tiles share the compositor's time: with
+    /// four, each waits 12 × its cost × 4; each is captured in turn.
+    #[test]
+    fn live_tiles_share_the_cost() {
+        let t0 = Instant::now();
+        let mut s = Schedule::new(t0);
+        s.listed(t0 + Duration::from_secs(60), true);
+        let spaces = ["space-1", "space-2", "space-3", "space-4"];
+        s.set_plan(&Plan { views: spaces.iter().map(|id| shot(id)).collect(), ..Default::default() }, t0);
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            let Step::Space { space, view: true, .. } = s.next(t0) else { panic!("a tile is due") };
+            s.captured(&space, true, t0, Duration::from_millis(10), Captured::Frame(1));
+            seen.push(space);
+        }
+        seen.sort();
+        assert_eq!(seen, spaces, "every tile once");
+        assert_eq!(s.next(t0), Step::Wait(Some(t0 + Duration::from_millis(480))), "10 ms × 12 × 4");
     }
 
     /// A compositor over a socket pair per connection: hello, ListSpaces,
@@ -913,7 +933,7 @@ mod tests {
         fake.spaces.lock().unwrap().push(SPACE.into());
         let (shared, rx, handle) = start(&fake);
         assert!(until(&rx, Duration::from_secs(2), |o| matches!(o, Out::Spaces(l) if l.len() == 1)).is_some(), "the spaces");
-        shared.set_plan(Plan { view: Some(shot(SPACE)), ..Default::default() });
+        shared.set_plan(Plan { views: vec![shot(SPACE)], ..Default::default() });
         let Some(Out::Picture { url, .. }) = until(&rx, Duration::from_secs(2), picture) else { panic!("the first picture") };
         assert!(url.starts_with("data:image/png;base64,"));
         assert!(until(&rx, Duration::from_millis(900), picture).is_none(), "nothing drawn: no picture");
@@ -933,7 +953,7 @@ mod tests {
         fake.spaces.lock().unwrap().push(SPACE.into());
         fake.drawing.store(true, Ordering::SeqCst);
         let (shared, rx, handle) = start(&fake);
-        shared.set_plan(Plan { view: Some(shot(SPACE)), ..Default::default() });
+        shared.set_plan(Plan { views: vec![shot(SPACE)], ..Default::default() });
         assert!(until(&rx, Duration::from_secs(2), picture).is_some(), "a first picture");
         fake.silent_once.store(true, Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(400));
@@ -974,7 +994,7 @@ mod tests {
         fake.spaces.lock().unwrap().push(SPACE.into());
         let (shared, rx, handle) = start(&fake);
         assert!(until(&rx, Duration::from_secs(2), |o| matches!(o, Out::Spaces(l) if l.len() == 1)).is_some(), "the spaces");
-        shared.set_plan(Plan { view: Some(shot(SPACE)), ..Default::default() });
+        shared.set_plan(Plan { views: vec![shot(SPACE)], ..Default::default() });
         assert!(until(&rx, Duration::from_secs(2), picture).is_some());
         fake.spaces.lock().unwrap().clear();
         fake.drawing.store(true, Ordering::SeqCst);

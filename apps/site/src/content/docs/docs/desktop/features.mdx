@@ -27,22 +27,21 @@ Each one is a genUI document in `~/.config/exponential-desktop/ui/` (`panel.json
 
 ## Agent spaces
 
-An agent space is a desktop of an agent's own on Exponential Desktop: it is not on your screen, and you keep your keyboard and pointer while the agent works there. While one is open, the taskbar on that machine shows it, and you can watch it from there.
+An agent space is a desktop of an agent's own on Exponential Desktop: it is not on your screen, and you keep your keyboard and pointer while the agent works there. While one is open, the taskbar on that machine shows it, and you can watch every space at once.
 
 | | |
 |---|---|
-| ![The Agent spaces list](/shots/ede-agent-spaces/ede.webp) | **Agent spaces**: a button on the taskbar's right, there only while a space exists. Its list shows each space's picture and its session's title (a child session's chat under it; `Agent space n` when none of the shell's accounts holds the session or its title cannot be read). **Close** ends that space, never its session: the agent's next computer call starts in a new, empty one. |
-| ![A pinned space view](/shots/ede-space-view/ede.webp) | **The view**: a press on a row pins that session's view at the bottom right, above the taskbar, 640 wide or a third of the display. The size button doubles it where it fits; Close puts it away. One view at a time, kept by session. |
+| ![Background computer use](/shots/ede-agent-spaces/ede.webp) | **The tray**: a status icon on the taskbar's right, there only while a space exists (or a session you stopped waits). Its popup shows the picked space live, its state (Live, Paused, Taken over), the session's title and its last steps, with Stop, Pause, **All spaces**, **Open** and **Take over**. |
+| ![The Agent spaces window](/shots/ede-agent-spaces-window/ede.webp) | **The Agent spaces window** (Super+G, the tray's All spaces, or Agent spaces in the start menu): every space as a live tile, as large as the window lets them be. Each tile shows its picture with the agent's pointer, the state, the session's title and what it is doing now, with Take over, Full screen and Stop. Move it, resize it, maximise it or put it on another display like any window. |
+| ![An agent space full screen](/shots/ede-agent-space-full/ede.webp) | **Full screen**: double-click a tile or press its Full screen button, and that space fills the display the window is on. The bar at the top goes to the previous or next space, takes over, stops, or goes back to all spaces; Escape does too. |
 
 Said plainly:
 
-- The view only watches. Nothing you press in it reaches the space; its keys are yours, it never takes the keyboard.
-- The view lies over whatever is under that corner and takes the clicks there until you close it. It opens on the first display.
-- It shows no pointer: you see windows change, not where the agent clicks.
-- The view and the open list are black in every capture of your screen (a screenshot, screen memory, a screen share): no space's picture reaches one through them. Your screen shows both as always.
-- While the screen is locked or a fullscreen window covers the display, nothing of a space is captured; while the chat or Settings lies over the view, the view is not either.
-- The owner of a device can watch and close every space on it, a teammate's too.
-- If you edited `taskbar.json`, your copy stays yours and has no Agent spaces button until you add it: copy the `agent_spaces` node from the factory `taskbar.json` (`/usr/share/exponential-desktop/ui/taskbar.json`) into the `right` stack, and `ede_space` and `ede_space_close` into its `surface.functions`.
+- Watching does nothing in a space. **Take over** pauses the agent and lets your pointer drive the space through its picture; a click in it gives the space your keys too (until you click elsewhere). **Hand back** returns it to the agent. Closing the window while you drive a space pauses the agent; it never gets the space back unasked.
+- **Stop** ends the space and stops that session's computer use until you allow it again in the tray. Its session goes on.
+- The window and the tray are black in every capture of your screen (a screenshot, screen memory, a screen share): no space's picture reaches one through them. Your screen shows both as always.
+- While the screen is locked, nothing of a space is captured; while the window is minimised, its pictures stop.
+- The owner of a device can watch and stop every space on it, a teammate's too.
 
 ## Change it on the fly
 

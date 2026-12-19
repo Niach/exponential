@@ -225,6 +225,9 @@ pub struct AgentSpace {
     pub(crate) view: Option<ede_protocol::SpaceViewRect>,
     /// #EDE-27: its accessibility bus's gate ([`a11y`]).
     pub(crate) a11y: a11y::Gate,
+    /// #EDE-369: its seat's pointer was moved (by its agent or the person
+    /// through the space's view): its captures show the space's cursor.
+    pub(crate) pointer_placed: bool,
 }
 
 impl AgentSpace {
@@ -410,7 +413,7 @@ impl Ede {
             tile_preview: Default::default(),
         };
         tracing::info!("{name}: {width}x{height} for {}", owner.as_str());
-        self.spaces.list.push(AgentSpace { id: SpaceId::new(&name).expect("space-n is a space id"), desk, owner, output, output_global, dir, listener, clients: Vec::new(), tracker, scheduled: false, pace: frames::SLOW, ticks: 0, serial: 0, last_use: None, created: std::time::Instant::now(), busy_until: None, expired_ticks: 0, sliced: false, session: session::Session::new(), software_rendering: true, browser_dirs: Vec::new(), #[cfg(feature = "xwayland")] x11: None, control: Default::default(), view: None, a11y: Default::default() });
+        self.spaces.list.push(AgentSpace { id: SpaceId::new(&name).expect("space-n is a space id"), desk, owner, output, output_global, dir, listener, clients: Vec::new(), tracker, scheduled: false, pace: frames::SLOW, ticks: 0, serial: 0, last_use: None, created: std::time::Instant::now(), busy_until: None, expired_ticks: 0, sliced: false, session: session::Session::new(), software_rendering: true, browser_dirs: Vec::new(), #[cfg(feature = "xwayland")] x11: None, control: Default::default(), view: None, a11y: Default::default(), pointer_placed: false });
         Ok(id)
     }
 }

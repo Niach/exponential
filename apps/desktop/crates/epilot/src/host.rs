@@ -39,7 +39,71 @@ pub(crate) const ENDED: &str = "Computer use ended for this session (the session
 /// #EDE-69: what a call answers when the person stopped its turn.
 pub(crate) const CANCELLED: &str = "The person stopped this turn: the call was stopped and nothing more was done.";
 
-pub(crate) type Presence = Arc<dyn Fn(Option<String>) + Send + Sync>;
+pub(crate) type Presence = Arc<dyn Fn(Option<Banner>) + Send + Sync>;
+
+/// #EXP-2842: how long a screen call waits for the banner to be on screen
+/// before it is refused (the IDE reads its window every 400 ms).
+pub(crate) const BANNER_WAIT: Duration = if cfg!(test) { Duration::from_millis(300) } else { Duration::from_secs(5) };
+
+/// #EXP-2842: what the banner shows (`computer-use-banner.json`), and the
+/// way its observer says whether it is on the person's screen. A screen call
+/// waits for that word ([`Host::present`]); a banner never confirmed means
+/// no call reaches the screen.
+#[derive(Clone)]
+pub struct Banner {
+    /// The session's label (may be empty: the title stands alone).
+    pub label: String,
+    /// The person's keyboard and pointer are held: Esc aborts. Without the
+    /// hold the run only looks, and the bar shows no Esc.
+    pub holds: bool,
+    host: Weak<Host>,
+    shown: u64,
+}
+
+impl Banner {
+    /// The observer's word: this banner is (`true`) or is not on the
+    /// person's screen now. Say it again whenever it changes; a word for a
+    /// banner that was taken down since is dropped.
+    pub fn visible(&self, on_screen: bool) {
+        if let Some(host) = self.host.upgrade() {
+            host.banner_visible(self.shown, on_screen);
+        }
+    }
+}
+
+impl std::fmt::Debug for Banner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Banner").field("label", &self.label).field("holds", &self.holds).field("shown", &self.shown).finish()
+    }
+}
+
+/// #EXP-2842: the banner, apart from the hold: every screen call raises it,
+/// looking included; it goes [`IDLE`] after the last one (or with the
+/// hold, the runs' end, Esc, the switch).
+#[derive(Default)]
+struct BannerState {
+    /// A screen call raised it.
+    up: bool,
+    /// The label of the run that raised it.
+    label: String,
+    /// Screen calls inside [`Host::present`] or after it, not returned yet.
+    calls: usize,
+    last_call: Option<Instant>,
+    /// Runs that called while it was up.
+    users: HashSet<String>,
+    /// The number of the banner told now (`None` = none is shown).
+    shown: Option<u64>,
+    /// The number the observer confirmed on screen.
+    visible: Option<u64>,
+}
+
+/// What [`Host::tell`] told last.
+#[derive(Default)]
+struct Told {
+    shown: bool,
+    /// Counts each banner (each time one goes up after none).
+    number: u64,
+}
 pub(crate) type AbortHook = Arc<dyn Fn() + Send + Sync>;
 
 #[derive(Default)]
@@ -53,8 +117,8 @@ struct LockState {
     in_call: bool,
     /// Runs that called while this lock was held (all aborted by one Esc).
     users: HashSet<String>,
-    /// Counts every engage and release: the banner hears them in this
-    /// order ([`Host::announce`]).
+    /// Counts every engage and release (#EXP-1920: a copy mark is good
+    /// only under the hold it was armed under).
     seq: u64,
 }
 
@@ -62,7 +126,6 @@ struct LockState {
 struct Taken {
     guard: Box<dyn LockGuard>,
     users: HashSet<String>,
-    seq: u64,
 }
 
 /// What stops a run's calls in flight.
@@ -108,6 +171,21 @@ impl Drop for Arrived<'_> {
         }
     }
 }
+
+/// #EXP-2842: a screen call under the banner, until it returns.
+struct Presented<'a>(&'a Host);
+
+impl Drop for Presented<'_> {
+    fn drop(&mut self) {
+        let mut banner = self.0.banner.lock().unwrap();
+        banner.calls -= 1;
+        banner.last_call = Some(Instant::now());
+    }
+}
+
+/// #EXP-2842: the refusal kind of a screen call whose banner never showed
+/// (`computer-use-banner.json` `refusal`).
+pub(crate) const BANNER_NOT_SHOWN: &str = "bannerNotShown";
 
 /// The call that drives, until it returns.
 struct Running<'a>(&'a Host);
@@ -158,8 +236,12 @@ pub(crate) struct Host {
     lock: Mutex<LockState>,
     runs: Mutex<HashMap<String, Run>>,
     presence: Mutex<Option<Presence>>,
-    /// The [`LockState::seq`] the banner heard last; held while it hears.
-    announced: Mutex<u64>,
+    /// What the banner heard last; held while it hears.
+    announced: Mutex<Told>,
+    /// #EXP-2842: the banner, apart from the hold.
+    banner: Mutex<BannerState>,
+    /// The observer confirmed (or withdrew) a banner on screen.
+    banner_seen: Condvar,
     in_flight: Mutex<Calls>,
     /// The running call returned.
     returned: Condvar,
@@ -185,36 +267,149 @@ impl Host {
     pub(crate) fn on(target: Target) -> Arc<Host> {
         let host = Arc::new(Host { target, ..Host::default() });
         *host.weak.lock().unwrap() = Arc::downgrade(&host);
+        // A test's banner is on screen the moment it is told (the tests of
+        // #EXP-2842 set one that is not).
+        #[cfg(test)]
+        host.set_presence(Arc::new(|banner: Option<Banner>| {
+            if let Some(banner) = banner {
+                banner.visible(true);
+            }
+        }));
         host
     }
 
     pub(crate) fn set_presence(&self, presence: Presence) {
-        let _order = self.announced.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let engaged = {
+        *self.presence.lock().unwrap() = Some(presence);
+        self.tell();
+    }
+
+    /// Tell the banner what it is now: shown while a screen call raised it
+    /// or the hold lasts (with the hold's label), else gone. The changes
+    /// happen under their own mutexes and are told outside them, so this
+    /// reads the state afresh under [`Host::announced`]: whoever tells last
+    /// tells what is, never an older change (#EXP-1894).
+    fn tell(&self) {
+        let mut told = self.announced.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let held = {
             let lock = self.lock.lock().unwrap();
             lock.held.as_ref().map(|_| lock.label.clone())
         };
-        *self.presence.lock().unwrap() = Some(presence.clone());
-        presence(engaged);
-    }
-
-    /// Tell the banner of the engage (`Some`) or release that was the
-    /// hold's change number `seq`. The changes happen under the lock's
-    /// mutex and are told outside it, so a release can get here after the
-    /// engage that followed it: an older change than the last one told is
-    /// dropped, and the banner ends on what the hold is (#EXP-1894).
-    fn announce(&self, seq: u64, label: Option<String>) {
-        let mut announced = self.announced.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if seq <= *announced {
-            return;
-        }
-        *announced = seq;
-        if label.is_none() {
+        let banner = {
+            let mut banner = self.banner.lock().unwrap();
+            let label = held.clone().or_else(|| banner.up.then(|| banner.label.clone()));
+            match label {
+                Some(label) => {
+                    if !told.shown {
+                        told.shown = true;
+                        told.number += 1;
+                    }
+                    banner.shown = Some(told.number);
+                    Some(Banner { label, holds: held.is_some(), host: self.weak.lock().unwrap().clone(), shown: told.number })
+                }
+                None => {
+                    told.shown = false;
+                    banner.shown = None;
+                    banner.visible = None;
+                    None
+                }
+            }
+        };
+        self.banner_seen.notify_all();
+        if banner.is_none() {
             crate::work_screen::set_banner(self.target, None);
         }
         let presence = self.presence.lock().unwrap().clone();
         if let Some(presence) = presence {
-            presence(label);
+            presence(banner);
+        }
+    }
+
+    /// #EXP-2842: the observer's word on banner number `shown`.
+    fn banner_visible(&self, shown: u64, on_screen: bool) {
+        let mut banner = self.banner.lock().unwrap();
+        if banner.shown != Some(shown) {
+            return;
+        }
+        let now = on_screen.then_some(shown);
+        if banner.visible != now {
+            log::info!("[computer] the banner is {}", if on_screen { "on screen" } else { "not on screen" });
+        }
+        banner.visible = now;
+        drop(banner);
+        self.banner_seen.notify_all();
+    }
+
+    /// #EXP-2842: whether the banner is on the person's screen now.
+    pub(crate) fn banner_on_screen(&self) -> bool {
+        let banner = self.banner.lock().unwrap();
+        banner.shown.is_some() && banner.visible == banner.shown
+    }
+
+    /// #EXP-2842: raise the banner for `session_id`'s screen call and wait
+    /// until it is on the person's screen ([`BANNER_WAIT`] at most): the
+    /// call reaches the screen only then. The returned guard counts the
+    /// call until it returns (the banner's idle clock starts there).
+    fn present(&self, session_id: &str, label: &str) -> Result<Presented<'_>, Value> {
+        let raised = {
+            let mut banner = self.banner.lock().unwrap();
+            banner.calls += 1;
+            banner.last_call = Some(Instant::now());
+            banner.users.insert(session_id.to_string());
+            let raised = !banner.up;
+            if raised {
+                banner.up = true;
+                banner.label = label.to_string();
+            }
+            raised
+        };
+        let presented = Presented(self);
+        if raised {
+            self.tell();
+            self.start_janitor();
+        }
+        let deadline = Instant::now() + BANNER_WAIT;
+        let mut banner = self.banner.lock().unwrap();
+        loop {
+            if banner.shown.is_some() && banner.visible == banner.shown {
+                return Ok(presented);
+            }
+            if let Some(stop) = self.stop(session_id) {
+                return Err(tools::error(stop.text()));
+            }
+            if self.aborted(session_id) {
+                return Err(tools::error(tools::ABORTED));
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            banner = self.banner_seen.wait_timeout(banner, left.min(Duration::from_millis(100))).unwrap().0;
+        }
+        drop(banner);
+        log::warn!("[computer] the banner is not on screen: a screen call of session {session_id} was refused");
+        let mut answer = tools::error(crate::notice::refusal());
+        answer["structuredContent"] = json!({ "refusal": "banner", "kind": BANNER_NOT_SHOWN });
+        Err(answer)
+    }
+
+    /// #EXP-2842: the banner goes (the hold, if any, decides on its own).
+    fn take_banner(&self, only_idle_at: Option<Instant>) {
+        let gone = {
+            let mut banner = self.banner.lock().unwrap();
+            let idle = match only_idle_at {
+                None => true,
+                Some(now) => banner.calls == 0 && banner.last_call.is_none_or(|at| now.saturating_duration_since(at) > IDLE),
+            };
+            if banner.up && idle {
+                banner.up = false;
+                banner.users.clear();
+                true
+            } else {
+                false
+            }
+        };
+        if gone {
+            self.tell();
         }
     }
 
@@ -286,13 +481,13 @@ impl Host {
         lock.last_used = Some(Instant::now());
         lock.in_call = true;
         lock.users.insert(session_id.to_string());
-        let (label, seq) = (lock.label.clone(), lock.seq);
+        let seq = lock.seq;
         drop(lock);
         if engaged {
             // #ERR-33: the session's id, never its label (a title: the
             // breadcrumbs of a report carry this line).
             log::info!("[computer] input locked for session {session_id}");
-            self.announce(seq, Some(label));
+            self.tell();
             self.start_janitor();
         }
         Ok(seq)
@@ -307,13 +502,13 @@ impl Host {
         lock.last_used = None;
         lock.in_call = false;
         lock.seq += 1;
-        Some(Taken { guard, users, seq: lock.seq })
+        Some(Taken { guard, users })
     }
 
     /// The lock went ([`Host::take`]): say so.
-    fn released(&self, taken: &Taken) {
+    fn released(&self, _taken: &Taken) {
         log::info!("[computer] input unlocked");
-        self.announce(taken.seq, None);
+        self.tell();
     }
 
     /// Whether `session_id`'s end told its calls to stop.
@@ -379,6 +574,8 @@ impl Host {
             (taken, hooks)
         };
         self.released(&taken);
+        // #EXP-2842: Esc stops what looks too: the banner goes with the hold.
+        self.take_banner(None);
         let Taken { guard, users, .. } = taken;
         // Releasing on the lock's own thread: the guard must not join it.
         drop(guard);
@@ -414,6 +611,15 @@ impl Host {
         if let Some(taken) = taken {
             self.released(&taken);
         }
+        // #EXP-2842: the banner goes with its last run.
+        let last = {
+            let mut banner = self.banner.lock().unwrap();
+            banner.users.remove(session_id);
+            banner.users.is_empty()
+        };
+        if last && !self.engaged() {
+            self.take_banner(None);
+        }
     }
 
     /// #EXP-1514 (row 11): the Work screen became Agent space only: the
@@ -427,6 +633,7 @@ impl Host {
         if let Some(taken) = taken {
             self.released(&taken);
         }
+        self.take_banner(None);
     }
 
     /// The switch turned off: every call stops, then everything goes.
@@ -437,6 +644,7 @@ impl Host {
         if let Some(taken) = taken {
             self.released(&taken);
         }
+        self.take_banner(None);
     }
 
     /// One thread for the host's lifetime: releases a lock idle past [`IDLE`].
@@ -466,6 +674,10 @@ impl Host {
         };
         if let Some(taken) = taken {
             self.released(&taken);
+        }
+        // #EXP-2842: the banner, after the hold: never while a call runs.
+        if !self.engaged() {
+            self.take_banner(Some(now));
         }
     }
 
@@ -537,6 +749,16 @@ impl Host {
             }
             Ok(())
         };
+        // #EXP-2842: the banner on the person's screen before the call
+        // reaches it; it counts the call until the call returns.
+        let presented = std::cell::RefCell::new(Vec::new());
+        let present = || {
+            if self.target != Target::Person {
+                return Ok(());
+            }
+            presented.borrow_mut().push(self.present(session_id, label)?);
+            Ok(())
+        };
         // The person's Esc, or the run's end (#EXP-1894).
         let interrupted = || self.aborted(session_id) || self.stop(session_id).is_some();
         let mut ctx = tools::CallContext {
@@ -546,6 +768,7 @@ impl Host {
             copy_mark: &mut copy_mark,
             picked: crate::work_screen::picked(self.target),
             engage: &engage,
+            present: &present,
         };
         let result = tools::call(backend, name, &arguments, &mut ctx);
         // An ended run keeps no state.
@@ -1443,7 +1666,7 @@ mod tests {
         let seen = Arc::new(Mutex::new(Vec::new()));
         host.set_presence({
             let seen = seen.clone();
-            Arc::new(move |label| seen.lock().unwrap().push(label))
+            Arc::new(move |banner: Option<Banner>| seen.lock().unwrap().push(banner.map(|banner| banner.label)))
         });
         let cancelled = Arc::new(Mutex::new(0));
         host.set_hook("s1", {
@@ -1473,7 +1696,7 @@ mod tests {
         let seen = Arc::new(Mutex::new(Vec::new()));
         host.set_presence({
             let seen = seen.clone();
-            Arc::new(move |label| seen.lock().unwrap().push(label))
+            Arc::new(move |banner: Option<Banner>| seen.lock().unwrap().push(banner.map(|banner| banner.label)))
         });
         let backend = tools::tests::FakeBackend::default();
         assert!(host.lease("s1", "EXP-1", &backend).is_ok());
@@ -1954,7 +2177,7 @@ mod tests {
         let last = Arc::new(Mutex::new(None));
         host.set_presence({
             let last = last.clone();
-            Arc::new(move |label| *last.lock().unwrap() = label)
+            Arc::new(move |banner: Option<Banner>| *last.lock().unwrap() = banner.map(|banner| banner.label))
         });
         let backend = tools::tests::FakeBackend::default();
         for round in 0..5_000 {
@@ -2879,5 +3102,157 @@ mod tests {
         assert!(hosts.person_gate("gap-a", "EXP-1").is_some(), "the person said no to the continuation");
         assert!(fake.continued.lock().unwrap().last().cloned().unwrap().is_some());
         assert!(hosts.last_ask.lock().unwrap().is_some(), "a refused continuation starts the pause");
+    }
+}
+
+/// #EXP-2842: no call reaches the person's screen unless the banner is on it.
+#[cfg(test)]
+mod banner_tests {
+    use super::*;
+    use crate::tools::tests::FakeBackend;
+
+    /// A banner whose observer records what it was told and says it is on
+    /// screen only while `on_screen` is set.
+    fn host_with_banner(on_screen: bool) -> (Arc<Host>, Arc<Mutex<Vec<Option<(String, bool)>>>>, Arc<std::sync::atomic::AtomicBool>) {
+        let host = Host::new();
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let shows = Arc::new(std::sync::atomic::AtomicBool::new(on_screen));
+        host.set_presence({
+            let (told, shows) = (told.clone(), shows.clone());
+            Arc::new(move |banner: Option<Banner>| {
+                told.lock().unwrap().push(banner.as_ref().map(|banner| (banner.label.clone(), banner.holds)));
+                if let Some(banner) = banner {
+                    banner.visible(shows.load(std::sync::atomic::Ordering::SeqCst));
+                }
+            })
+        });
+        host.admit("s1");
+        (host, told, shows)
+    }
+
+    /// Arguments each tool takes past the work-screen gate on the fake.
+    fn args_for(name: &str) -> Value {
+        match name {
+            "activate_window" => json!({ "id": 7 }),
+            "mouse_move" | "left_click" | "right_click" | "middle_click" | "double_click" => json!({ "x": 10, "y": 10 }),
+            "drag" => json!({ "from_x": 10, "from_y": 10, "to_x": 90, "to_y": 50 }),
+            "scroll" => json!({ "x": 10, "y": 10, "direction": "down", "amount": 1 }),
+            "type" | "paste_text" => json!({ "text": "a" }),
+            "key" => json!({ "combo": "ctrl+s" }),
+            "wait" => json!({ "seconds": 0 }),
+            _ => json!({}),
+        }
+    }
+
+    fn every_tool() -> Vec<String> {
+        tools::list().as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect()
+    }
+
+    fn has_image(reply: &Value) -> bool {
+        reply["content"].as_array().is_some_and(|content| content.iter().any(|item| item["type"] == "image"))
+    }
+
+    /// THE rule: a banner that never shows refuses EVERY tool, looking
+    /// included, and says why; nothing is shot, pressed, moved or held.
+    #[test]
+    fn no_call_reaches_the_screen_while_the_banner_is_not_on_it() {
+        let (host, told, _) = host_with_banner(false);
+        let backend = FakeBackend::default();
+        for name in every_tool() {
+            let reply = host.call_on(&backend, "s1", "EXP-2842", &name, args_for(&name));
+            assert_eq!(reply["isError"], true, "{name}: {reply}");
+            assert_eq!(reply["structuredContent"]["kind"], BANNER_NOT_SHOWN, "{name}: {reply}");
+            assert_eq!(reply["content"][0]["text"], crate::notice::refusal(), "{name}");
+            assert!(!has_image(&reply), "{name}: a picture without the banner");
+            assert!(backend.log.lock().unwrap().is_empty(), "{name} reached the screen: {:?}", backend.log.lock().unwrap());
+            assert!(!host.engaged(), "{name} held the person's input without the banner");
+        }
+        // It was asked for: the observer heard it.
+        assert!(told.lock().unwrap().iter().any(|banner| banner.as_ref().is_some_and(|(label, _)| label == "EXP-2842")));
+    }
+
+    /// A banner on screen lets every look through, without the hold: the
+    /// bar has no Esc then; a driving call takes the hold and the bar says so.
+    #[test]
+    fn a_look_raises_the_banner_without_the_hold() {
+        let (host, told, _) = host_with_banner(true);
+        let backend = FakeBackend::default();
+        let reply = host.call_on(&backend, "s1", "EXP-2842", "screenshot", json!({}));
+        assert!(has_image(&reply), "{reply}");
+        assert!(!host.engaged(), "a look held the person's input");
+        assert!(host.banner_on_screen());
+        assert_eq!(told.lock().unwrap().last().cloned().flatten(), Some(("EXP-2842".to_string(), false)));
+        let reply = host.call_on(&backend, "s1", "EXP-2842", "left_click", json!({ "x": 10, "y": 10 }));
+        assert_ne!(reply["isError"], true, "{reply}");
+        assert!(host.engaged());
+        assert_eq!(told.lock().unwrap().last().cloned().flatten(), Some(("EXP-2842".to_string(), true)));
+        host.end("s1");
+        assert_eq!(told.lock().unwrap().last().cloned(), Some(None), "the banner outlived its last run");
+    }
+
+    /// The banner left the screen (hidden, closed): the next call waits for
+    /// it again and is refused; once it is back, calls go through.
+    #[test]
+    fn a_banner_that_left_the_screen_stops_the_next_call() {
+        let (host, _, shows) = host_with_banner(true);
+        let backend = FakeBackend::default();
+        assert!(has_image(&host.call_on(&backend, "s1", "EXP-2842", "screenshot", json!({}))));
+        shows.store(false, std::sync::atomic::Ordering::SeqCst);
+        // The observer's next word (the IDE says it every tick).
+        let shown = host.banner.lock().unwrap().shown.unwrap();
+        host.banner_visible(shown, false);
+        backend.log.lock().unwrap().clear();
+        let reply = host.call_on(&backend, "s1", "EXP-2842", "screenshot", json!({}));
+        assert_eq!(reply["structuredContent"]["kind"], BANNER_NOT_SHOWN, "{reply}");
+        assert!(backend.log.lock().unwrap().is_empty());
+        host.banner_visible(shown, true);
+        assert!(has_image(&host.call_on(&backend, "s1", "EXP-2842", "screenshot", json!({}))));
+    }
+
+    /// A word for a banner that went since is no word for the next one.
+    #[test]
+    fn a_late_word_for_an_older_banner_confirms_nothing() {
+        let (host, _, shows) = host_with_banner(true);
+        let backend = FakeBackend::default();
+        host.call_on(&backend, "s1", "EXP-2842", "screenshot", json!({}));
+        let old = host.banner.lock().unwrap().shown.unwrap();
+        host.take_banner(None);
+        assert!(!host.banner_on_screen());
+        shows.store(false, std::sync::atomic::Ordering::SeqCst);
+        host.banner_visible(old, true);
+        let reply = host.call_on(&backend, "s1", "EXP-2842", "screenshot", json!({}));
+        assert_eq!(reply["structuredContent"]["kind"], BANNER_NOT_SHOWN, "{reply}");
+    }
+
+    /// The banner goes [`IDLE`] after the last screen call, never while one
+    /// runs, and not while the hold lasts.
+    #[test]
+    fn the_banner_goes_after_the_idle_time_of_its_last_call() {
+        let (host, told, _) = host_with_banner(true);
+        let backend = FakeBackend::default();
+        host.call_on(&backend, "s1", "EXP-2842", "screenshot", json!({}));
+        let now = Instant::now();
+        host.sweep(now);
+        assert!(host.banner_on_screen(), "gone right after a call");
+        host.sweep(now + IDLE + Duration::from_secs(1));
+        assert!(!host.banner_on_screen());
+        assert_eq!(told.lock().unwrap().last().cloned(), Some(None));
+        // A call in flight keeps it, however long it takes.
+        host.call_on(&backend, "s1", "EXP-2842", "screenshot", json!({}));
+        let presented = host.present("s1", "EXP-2842").unwrap();
+        host.sweep(Instant::now() + IDLE * 10);
+        assert!(host.banner_on_screen(), "gone under a call");
+        drop(presented);
+    }
+
+    /// An agent space has no banner: its calls never wait for one.
+    #[test]
+    fn a_space_waits_for_no_banner() {
+        let host = Host::on(Target::Space(1));
+        host.set_presence(Arc::new(|_: Option<Banner>| {}));
+        host.admit("s1");
+        let backend = FakeBackend { space: Some(1), ..Default::default() };
+        let reply = host.call_on(&backend, "s1", "EXP-2842", "screenshot", json!({}));
+        assert!(has_image(&reply), "{reply}");
     }
 }
