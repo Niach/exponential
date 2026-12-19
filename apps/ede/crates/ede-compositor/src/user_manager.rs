@@ -547,6 +547,18 @@ pub fn judge(unit: &Unit, pid: u32, exe: (u64, u64), needed: &[String], session:
     Ok(())
 }
 
+/// #EDE-327 (the retake; the architect): a [`judge`] refusal that is about
+/// the environment the unit's process gets (the manager's, e.g. `systemctl
+/// --user set-environment`, or the unit's own): a setting, told as
+/// `not_defaults`, not as a start outside the service. The unit's own shape
+/// (its process, commands, directory, files, what it unsets) is not.
+pub fn environment_refusal(why: &str) -> bool {
+    why.starts_with("its environment holds ")
+        || why.ends_with(" and its environment names a toolkit's modules")
+        || why == "the person's home is unknown"
+        || (why.starts_with("its ") && (why.ends_with(" is not this session's") || why.ends_with(" is not the person's") || why.ends_with(" is not the person's default") || why.ends_with(", neither a system directory nor the person's own")))
+}
+
 /// #EDE-327 (the reader on #489): the VALUE rules for a daemon's
 /// environment, one function for the unit's judge ([`judge`]) and the
 /// daemon's own environ at its examination (`signed::daemon_environment`):
@@ -811,6 +823,34 @@ mod tests {
         refused(&|u| u.environment.push("DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/bus".into()), "another bus");
         refused(&|u| u.environment.push("XDG_CONFIG_HOME=/tmp/cfg".into()), "another config dir");
         refused(&|u| u.environment.push("HOME=/tmp".into()), "another home");
+        // The retake: what the environment holds is a setting
+        // (`not_defaults`); the unit's own shape is not.
+        let why = |change: &dyn Fn(&mut Unit)| {
+            let mut u = good.clone();
+            change(&mut u);
+            judge(&u, 42, id, &libc, &session(), true).unwrap_err()
+        };
+        for change in [
+            &(|u: &mut Unit| u.manager_environment.push("E489_TEST=1".into())) as &dyn Fn(&mut Unit),
+            &|u: &mut Unit| u.environment.push("EXP_DATA_DIR=/tmp".into()),
+            &|u: &mut Unit| u.environment.push("WAYLAND_DISPLAY=wayland-9".into()),
+            &|u: &mut Unit| u.environment.push("XDG_CACHE_HOME=/tmp/c".into()),
+            &|u: &mut Unit| u.environment.push("HOME=/tmp".into()),
+            &|u: &mut Unit| u.environment.push("XDG_DATA_DIRS=/tmp/share".into()),
+        ] {
+            let e = why(change);
+            assert!(environment_refusal(&e), "{e}");
+        }
+        for change in [
+            &(|u: &mut Unit| u.main_pid = 41) as &dyn Fn(&mut Unit),
+            &|u: &mut Unit| u.working_directory = "/tmp".into(),
+            &|u: &mut Unit| u.environment_files = vec!["/home/p/env".into()],
+            &|u: &mut Unit| u.unset_environment.clear(),
+            &|u: &mut Unit| u.exec_start[0].argv.push("--data-dir=/tmp/x".into()),
+        ] {
+            let e = why(change);
+            assert!(!environment_refusal(&e), "{e}");
+        }
         let mut gone = good.clone();
         gone.unset_environment.push("GTK_MODULES".into());
         gone.environment.push("XDG_CONFIG_HOME=/home/p/.config".into());

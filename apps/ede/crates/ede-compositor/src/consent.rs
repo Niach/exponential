@@ -513,6 +513,13 @@ pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::uni
                     }
                     (None, Ok(())) => return (Examined::SignedDaemon(version), why, None, None),
                     (Some(yama), _) => return (Examined::Unproven(format!("the CLI's signed release {version}, yet not trusted: {yama}")), why, reason, refusal),
+                    // The retake (the architect): what its service's
+                    // environment holds is a setting, told as `not_defaults`
+                    // (named from its own start environment), not as a start
+                    // outside the service.
+                    (None, Err(e)) if refusal == Some(Refusal::NotDaemonService) && crate::user_manager::environment_refusal(&e) => {
+                        return (Examined::Unproven(format!("the CLI's signed release {version}, not on its defaults: its service's environment: {e}")), why, None, Some(Refusal::NotDefaults));
+                    }
                     (None, Err(e)) => return (Examined::Unproven(format!("the CLI's signed release {version}, not as its unit starts it: {e}")), why, reason, refusal),
                 }
             }

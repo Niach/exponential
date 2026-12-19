@@ -102,10 +102,17 @@ pub struct Ipc {
     grants_seat: (bool, bool),
     /// Failed reads in a row (the next retry waits longer).
     grants_read_failures: u32,
+    /// #EDE-327 (the retake): when the loader first asked this login
+    /// ([`Ede::grants_unavailable`]).
+    grants_asked_at: Option<std::time::Instant>,
     /// Settings' switch-offs waiting for the service to keep them: the
     /// shell's reply goes once it did (or failed to).
     grants_off_waiting: Vec<(ede_grants::App, ede_grants::Permission, bool, u64, u64)>,
 }
+
+/// #EDE-327 (the retake): a first read of the person's answers that has
+/// not come in this long counts as unavailable ([`Ede::grants_unavailable`]).
+pub const GRANTS_SLOW: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// #EDE-172 (P5'): what the gate hears on the loop.
 #[derive(Debug)]
@@ -1722,7 +1729,17 @@ impl Ede {
             let (how, version) = self.ipc.consent.how(peer.pid, peer.start);
             holders.push(ede_protocol::ScreenHolder { path: peer.exe_path().unwrap_or_default().display().to_string(), pid: peer.pid, how, version });
         }
-        ede_protocol::ScreenPermission { trusted: self.ipc.consent.cli_trusted(), holders, refused: self.ipc.consent.told().to_vec(), grants: self.ipc.consent.rows() }
+        ede_protocol::ScreenPermission { trusted: self.ipc.consent.cli_trusted(), holders, refused: self.ipc.consent.told().to_vec(), grants: self.ipc.consent.rows(), grants_unavailable: self.grants_unavailable() }
+    }
+
+    /// #EDE-327 (the retake; the architect): this desktop cannot read the
+    /// person's answers now: the grants service refused a read or never
+    /// answered one within [`GRANTS_SLOW`], and none came since. Never
+    /// "no rows": before the first read it is false for that long, and once
+    /// read this login it stays false (the answers kept here stand).
+    pub fn grants_unavailable(&self) -> bool {
+        let grants = &self.ipc.consent.grants;
+        grants.service && !grants.loaded && (self.ipc.grants_read_failures > 0 || self.ipc.grants_asked_at.is_some_and(|at| at.elapsed() >= GRANTS_SLOW))
     }
 
     /// #EDE-327: the person withdrew it: every connection holding the
@@ -2282,6 +2299,21 @@ impl Ede {
         self.ipc.consent.outbox.push(ede_grants::wire::Request::Entries {});
         self.ipc.consent.outbox.push(ede_grants::wire::Request::Holds {});
         self.grants_flush();
+        if self.ipc.grants_asked_at.is_none() {
+            self.ipc.grants_asked_at = Some(std::time::Instant::now());
+            // Settings is told when the first read is slow (it then says the
+            // service is unavailable instead of an empty list).
+            use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+            let inserted = self.loop_handle.insert_source(Timer::from_duration(GRANTS_SLOW), |_, _, state| {
+                if state.grants_unavailable() {
+                    state.emit_to_shell("permissions_changed", serde_json::json!({}));
+                }
+                TimeoutAction::Drop
+            });
+            if let Err(e) = inserted {
+                tracing::error!("the grants service's slow-read timer could not be set: {e}");
+            }
+        }
     }
 
     /// #EDE-327 (the reader's 3): the person's answers read again once they
@@ -2324,12 +2356,27 @@ impl Ede {
     }
 
     fn grants_answered(&mut self, request: ede_grants::wire::Request, answer: Result<ede_grants::wire::Reply, String>) {
+        let was_loaded = self.ipc.consent.grants.loaded;
+        self.grants_read(request, answer);
+        // The first full read this login (after an unavailable spell too):
+        // Settings reads the rows again.
+        if !was_loaded && self.ipc.consent.grants.loaded {
+            self.emit_to_shell("permissions_changed", serde_json::json!({}));
+        }
+    }
+
+    fn grants_read(&mut self, request: ede_grants::wire::Request, answer: Result<ede_grants::wire::Reply, String>) {
         use ede_grants::wire::Request;
         let read_failed = |state: &mut Self, what: &str, why: &str| {
             // The reader's 2: nothing counts as read until both reads came;
             // asked again, sooner than the next activation.
             state.ipc.grants_loader.failed();
             state.ipc.grants_read_failures += 1;
+            // The retake: Settings says the service is unavailable from
+            // the first failed read on (not "no app has asked").
+            if state.ipc.grants_read_failures == 1 && !state.ipc.consent.grants.loaded {
+                state.emit_to_shell("permissions_changed", serde_json::json!({}));
+            }
             let after = std::time::Duration::from_secs(1u64 << state.ipc.grants_read_failures.min(6));
             tracing::warn!("the grants service's {what}: {why}; asked again in {}s", after.as_secs());
             if !state.ipc.consent.grants.loaded {

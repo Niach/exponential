@@ -1903,6 +1903,10 @@ fn the_genuine_release_is_trusted_only_as_its_user_manager_started_it() {
         ("NotifyAccess=all", Box::new(|u| u.notify_access = "all".into())),
         ("another program as ExecStart", Box::new(|u| u.exec_path = Some("/bin/sh".into()))),
         ("another session's display", Box::new(|u| u.environment.push("WAYLAND_DISPLAY=wayland-99".into()))),
+        // The retake: `systemctl --user set-environment` (the manager's
+        // environment, no unit change).
+        ("set-environment E489_TEST", Box::new(|u| u.manager_environment.push("E489_TEST=1".into()))),
+        ("set-environment XDG_CACHE_HOME", Box::new(|u| u.manager_environment.push("XDG_CACHE_HOME=/tmp/e489cache".into()))),
         // N4: the view-changing family, whole.
         ("InaccessiblePaths", Box::new(|u| u.inaccessible_paths.push("/home/person/.config".into()))),
         ("ProtectHome", Box::new(|u| u.protect_home = "read-only".into())),
@@ -1917,7 +1921,16 @@ fn the_genuine_release_is_trusted_only_as_its_user_manager_started_it() {
         // itself through its manager.
         // A unit with no `UnsetEnvironment=` reads as the old unit
         // whatever else it changes: the update rewrites it whole.
-        let class = if *case == "the old unit" || case.starts_with("UnsetEnvironment= ") { Refusal::NeedsUpdate } else { Refusal::NotDaemonService };
+        // The retake (the architect): what its service's environment holds
+        // is a setting, `not_defaults`.
+        let setting = ["Environment=EXP_SERVER", "another session's display", "set-environment E489_TEST", "set-environment XDG_CACHE_HOME"].contains(case);
+        let class = if *case == "the old unit" || case.starts_with("UnsetEnvironment= ") {
+            Refusal::NeedsUpdate
+        } else if setting {
+            Refusal::NotDefaults
+        } else {
+            Refusal::NotDaemonService
+        };
         assert_eq!(refused(case, ""), class, "{case}");
         manager.set(|u| *u = Unit { serving: u.serving.clone(), ..Unit::default() });
     }
@@ -2495,4 +2508,55 @@ fn an_executable_written_since_its_examination_is_told() {
     assert!(was.written_since(&ExeMeta { ctime: (11, 0), ..was }), "written with its times put back");
     assert!(!was.written_since(&ExeMeta { ctime: (11, 0), nlink: 0, ..was }), "an update renamed a new file over it");
     assert!(was.written_since(&ExeMeta { ctime: (11, 0), nlink: 2, ..was }), "the reader: a link of its own moves nlink at will");
+}
+
+/// #EDE-327 (the retake; the architect): while this desktop cannot read
+/// the person's answers (the grants service refused it or never answered),
+/// Settings is told so (`grants_unavailable`), never an empty list; an open
+/// page hears of it and of the first read that comes in after.
+#[test]
+fn settings_is_told_when_the_answers_cannot_be_read() {
+    use ede_grants::wire::{Reply, Request};
+    let h = harness();
+    let down = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let failing = down.clone();
+    let answer = move |request: &Request| match request {
+        _ if failing.load(std::sync::atomic::Ordering::SeqCst) => Err("the stand-in refuses this compositor".to_string()),
+        Request::Entries {} => Ok(Reply { ok: true, error: None, holds: None, entries: Some(Vec::new()) }),
+        Request::Holds {} => Ok(Reply { ok: true, error: None, holds: Some(Vec::new()), entries: None }),
+        _ => Ok(Reply { ok: true, error: None, holds: None, entries: None }),
+    };
+    h.with(move |ede| {
+        ede.ipc.consent.grants.service = true;
+        ede.ipc.consent.service_stand_in = Some(std::sync::Arc::new(answer));
+        ede.shell_stand_in = Some(std::process::id());
+    });
+    let unavailable = || h.ipc().screen_permission().unwrap().grants_unavailable;
+    assert!(!unavailable(), "not before anything was asked");
+    let mut settings = h.ipc();
+    settings.subscribe().unwrap();
+    settings.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let _ = common::space::events_until_mark(&h, &mut settings, "before-the-read");
+    h.with(|ede| ede.grants_activated(true, true));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !unavailable() {
+        assert!(Instant::now() < deadline, "a refused read never made it unavailable");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let heard = common::space::events_until_mark(&h, &mut settings, "after-the-refusal");
+    assert!(heard.iter().any(|k| k == "permissions_changed"), "{heard:?}");
+    // The service answers again: the retry reads it, Settings is told.
+    down.store(false, std::sync::atomic::Ordering::SeqCst);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while unavailable() {
+        assert!(Instant::now() < deadline, "the retry never read the answers");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let heard = common::space::events_until_mark(&h, &mut settings, "after-the-read");
+    assert!(heard.iter().any(|k| k == "permissions_changed"), "{heard:?}");
+    // Read once, it stays readable: a later failed refresh keeps the rows.
+    down.store(true, std::sync::atomic::Ordering::SeqCst);
+    h.with(|ede| ede.grants_refresh());
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!unavailable(), "the answers kept here stand");
 }
