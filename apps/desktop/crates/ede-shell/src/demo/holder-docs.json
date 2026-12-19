@@ -4004,6 +4004,9 @@
                   }
                 ]
               },
+              "style": {
+                "flexShrink": 0
+              },
               "on": {
                 "change": {
                   "event": {

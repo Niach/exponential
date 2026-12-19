@@ -642,7 +642,7 @@ impl ComposerPage {
         if team_filter_shown(kind, teams.len()) {
             let mut props = crate::new_composer::team_filter_props(&composer.team_filter, &teams);
             props["name"] = json!(ids.team_filter);
-            top.push(json!({"id": "nc_teams", "component": "Select", "props": props, "on": {"change": {"event": {"name": "teams"}}}}));
+            top.push(json!({"id": "nc_teams", "component": "Select", "props": props, "style": {"flexShrink": 0}, "on": {"change": {"event": {"name": "teams"}}}}));
         }
         // THE BOX: the title (the Issue tab), the one text field, the files.
         let issue_tab = kind == ComposerTabKind::Issue;
@@ -1041,7 +1041,11 @@ impl ComposerPage {
                         let identifier = output.issue.identifier.clone().unwrap_or_else(|| output.issue.id.clone());
                         go(format!("issue:{identifier}"), cx);
                     }
-                    Err(err) => crate::action_error::failed_action_err("create", "the issue", &err, cx),
+                    Err(err) => {
+                        // The Composer emptied its field on submit: the draft comes back.
+                        state.borrow_mut().seed += 1;
+                        crate::action_error::failed_action_err("create", "the issue", &err, cx);
+                    }
                 }
                 changed(cx);
             });
@@ -1098,7 +1102,10 @@ impl ComposerPage {
                 Ok(ids) => ids,
                 Err(why) => {
                     let _ = cx.update(|cx| {
-                        state.borrow_mut().busy = false;
+                        let mut composer = state.borrow_mut();
+                        composer.busy = false;
+                        composer.seed += 1;
+                        drop(composer);
                         crate::action_error::failed_action("upload", "the attachment", Some(why), cx);
                         changed(cx);
                     });
@@ -1116,7 +1123,11 @@ impl ComposerPage {
                         let page = if assistant { crate::ede_chat::ASSISTANT_PAGE.to_string() } else { format!("{}{}", crate::ede_chat::CHAT_PREFIX, output.session_id) };
                         go(page, cx);
                     }
-                    Err(err) => crate::action_error::failed_action_err("send", "the message", &err, cx),
+                    Err(err) => {
+                        // The Composer emptied its field on submit: the text comes back.
+                        state.borrow_mut().seed += 1;
+                        crate::action_error::failed_action_err("send", "the message", &err, cx);
+                    }
                 }
                 changed(cx);
             });
