@@ -64,15 +64,16 @@
 //! command, forwarding the browser's callback to the running shell);
 //! #EDE-57: `ede_share {action: start|run|cancel, name?, account?}` (Share a
 //! Local desktop as a team: `/sharing`);
-//! #EXP-2024: `/spaces` (the machine's agent spaces: the taskbar's Agent
-//! spaces button and list) and `/spaceView` (the ONE pinned view),
-//! `ede_space {session | null, size?}` (pins a session's view, sizes it,
-//! or unpins) and `ede_space_close {space}` (ends a space, not its session);
+//! #EXP-2024: `/spaces` (the machine's agent spaces) and `ede_space_close
+//! {space}` (ends a space, not its session);
 //! #EDE-266: `/cuTray` (the taskbar's computer-use status icon and its
 //! popup, cu-tray.express: uicore spaces.json `tray` over the holder's
-//! `sessions`) and `ede_cu {action, space?}` (select, watch, unwatch,
-//! pause, resume, takeOver, handBack, stop: the compositor's `control_space`
-//! and `destroy_space` on the capture loop's connection);
+//! `sessions`) and `ede_cu {action, space?}` (select, open, all, pause,
+//! resume, takeOver, handBack, stop, close, allow; #EDE-369: full, tile,
+//! grid in the Agent spaces window: the compositor's `control_space` and
+//! `destroy_space` on the capture loop's connection);
+//! #EDE-369: `/agentSpaces` (the Agent spaces window, agent-spaces.express:
+//! every space a live tile, one full screen; Super+G `spaces.toggle`);
 //! #EDE-267: `/voice` (the holder's Voice tray board: the taskbar's Voice
 //! status icon and voice-tray.express) and `ede_voice {action, item?}`
 //! (call, mute, end, menu: the holder's `voice-act`; chat: the Assistant).
@@ -101,8 +102,8 @@
 //! (`--open window-menu`) is the Terminal's.
 //! `EDE_SHELL_DEMO_TASKBAR_MENU=<app>` that taskbar group's menu open (#EDE-254).
 //! `EDE_SHELL_DEMO_NO_SOUND=1` no sound server (#EDE-305: the sound applet's disabled state).
-//! `EDE_SHELL_DEMO_SPACES=list|view|starting|closed` three sample agent spaces, their list
-//! open or the first one's view pinned (#EXP-2024).
+//! `EDE_SHELL_DEMO_SPACES=list|window|full` four sample agent spaces (#EXP-2024), the
+//! Agent spaces window open (#EDE-369), with the first space full screen.
 
 mod accounts;
 mod captures;
@@ -111,6 +112,8 @@ mod nvml;
 mod engine;
 mod holder_windows;
 mod holder_feeds;
+mod assistant_chat;
+mod holder_docs;
 mod voice_tray;
 mod issues;
 mod person_only;
@@ -409,6 +412,14 @@ struct Shell {
     holder_windows: holder_windows::HolderWindows,
     /// #EDE-258: what the start menu navigates (the holder's tree, recents, Assistant).
     holder_feeds: holder_feeds::HolderFeeds,
+    /// #EDE-360: the Assistant's chat window (its page, the holder's data, drafts).
+    chat: assistant_chat::Chat,
+    /// #EDE-360: the page the chat follows (`None` = the window closed).
+    chat_watch: mpsc::Sender<Option<String>>,
+    /// #EDE-360: a page's data fetched once (a page just shown).
+    chat_tx: mpsc::Sender<Value>,
+    /// #EDE-360: the composer's literal props as last drawn.
+    chat_composer: Value,
     /// #EDE-302: the start menu Assistant composer's draft
     /// (`/shell/startMenu/ask`, as the composer reports it): `/shell` is
     /// rebuilt from the model on every change, and without it there every
@@ -527,6 +538,10 @@ struct Shell {
     weather_tx: mpsc::Sender<Result<ede_widgets::weather::Cached, ede_widgets::weather::WeatherError>>,
     /// #EDE-273: System Settings' place (the grid or a module, the search).
     settings_nav: system_settings::Nav,
+    /// #EDE-359: the holder page an Exponential module of System Settings
+    /// draws (the Agents module), and where its documents land.
+    holder_doc: holder_docs::Shared,
+    holder_doc_tx: mpsc::Sender<holder_docs::Landed>,
     /// Watches while the shell lives (dropping it ends the hot reload).
     _watcher: ede_ui::Watcher,
 }
@@ -541,6 +556,9 @@ type SharedShell = Rc<RefCell<Shell>>;
 struct Host {
     shell: SharedShell,
     document: String,
+    /// #EDE-359: the holder page System Settings draws (its own cell: the
+    /// leaf is laid out while the shell may be borrowed).
+    holder_doc: holder_docs::Shared,
     /// The hosted-popups hook fires inside a view update, while the shell
     /// may be borrowed: it reports over its own channel, never through the shell.
     hosted_tx: mpsc::Sender<HostedReport>,
@@ -621,9 +639,53 @@ impl HostPlugin for Host {
     }
 
     /// #EDE-65: the glyphs as the IDE paints them (an agent's mark, its
-    /// count badge or working dot).
+    /// count badge or working dot). #EDE-360: THE sender avatar (the IDE's
+    /// `agent_avatar`: the inner glyph on the secondary disc) and a team
+    /// agent's own glyph in its colour (`ide:agent:<id>`, the holder's).
     fn icon_element(&self, name: &str, size: f32, color: gpui::Hsla, cx: &App) -> Option<gpui::AnyElement> {
+        use gpui::{prelude::*, px};
+        if let Some(inner) = name.strip_prefix(domain::chat_document::AVATAR_ICON_PREFIX) {
+            // genUI hands an Icon's `size` enum, never its 32 px box: the
+            // disc is the IDE's fixed sender size (32 → an 18 px glyph).
+            let (disc, glyph) = (SENDER_AVATAR, (SENDER_AVATAR / 2.0 + 2.0).round());
+            let inner = self.icon_element(inner, glyph, color, cx).or_else(|| Some(gpui::svg().path(assets::icon_path(inner)?).size(px(glyph)).text_color(color).into_any_element()))?;
+            return Some(gpui::div().flex_shrink_0().size(px(disc)).rounded_full().overflow_hidden().flex().items_center().justify_center().bg(gpui::rgba(AVATAR_DISC)).child(inner).into_any_element());
+        }
+        if name.starts_with("ide:agent:") {
+            let glyph = self.shell.try_borrow().ok().and_then(|s| s.chat.glyph(name));
+            if let Some((icon, rgb)) = glyph {
+                return Some(gpui::svg().path(assets::icon_path(&icon)?).size(px(size)).text_color(gpui::rgb(rgb)).into_any_element());
+            }
+        }
         uicore_gpui::glyphs::paint(name, size, color, &assets::icon_path, cx)
+    }
+
+    /// #EDE-359: System Settings' holder page is a leaf of the window,
+    /// drawn by a view of its own (`holder_docs`). #EDE-360: the chat's
+    /// paging row (`chat_row_host.page`, its top while older messages
+    /// exist): painting it pulls the older ones in, as the IDE's sentinel
+    /// does. The tool rows and the Work card come as genUI rows (#EDE-358).
+    fn host_leaf_height(&self, component_id: &str, width: f32, window: &mut gpui::Window, cx: &mut App) -> Option<f32> {
+        if self.document == assistant_chat::DOCUMENT && component_id == CHAT_PAGE_ROW {
+            return Some(CHAT_PAGE_HEIGHT);
+        }
+        if self.document != system_settings::DOCUMENT || component_id != holder_docs::LEAF {
+            return None;
+        }
+        holder_docs::leaf_height(&self.holder_doc, width, window, cx)
+    }
+
+    fn host_leaf(&self, component_id: &str, window: &mut gpui::Window, cx: &mut App) -> Option<gpui::AnyElement> {
+        if self.document == assistant_chat::DOCUMENT && component_id == CHAT_PAGE_ROW {
+            use gpui::{prelude::*, px};
+            let shell = self.shell.clone();
+            cx.defer(move |_| chat_earlier(&shell));
+            return Some(gpui::div().h(px(CHAT_PAGE_HEIGHT)).into_any_element());
+        }
+        if self.document != system_settings::DOCUMENT || component_id != holder_docs::LEAF {
+            return None;
+        }
+        holder_docs::leaf(&self.holder_doc, window, cx)
     }
 
     fn on_action(&self, event: &ActionEvent, cx: &mut App) {
@@ -649,6 +711,13 @@ impl HostPlugin for Host {
         }
         // The view is mid-update while it dispatches; a popup reads its
         // painted bounds, so that waits for the update to end.
+        // #EDE-360: a chat card's Embed bubbles its inner events as
+        // {name, context, userMessage?} over the row's {action: card, messageId}.
+        if event.name == "ede_chat" && event.context["action"] == "card" && allowed(&self.shell.borrow(), &event.surface_id, "ede_chat") {
+            let (shell, context) = (self.shell.clone(), event.context.clone());
+            cx.defer(move |_| chat_card(&shell, context));
+            return;
+        }
         // #EDE-226: the sign-out dialog's answer is an event (a function
         // call there would replace the dialog's own close).
         if event.name == "ede_account" && event.context["action"] == "sign-out" && allowed(&self.shell.borrow(), &event.surface_id, "ede_account") {
@@ -947,6 +1016,25 @@ impl HostPlugin for Host {
                     privacy_switch(&shell, trusted, cx);
                 }
             }
+            // #EDE-359: the window's own controls of the holder page: its
+            // header's team Select (`ede_doc {action: team, value}`) and its
+            // confirm (`ede_doc {action: dialog, ok, seq}`).
+            "ede_doc" => {
+                let key = self.holder_doc.borrow().key.clone();
+                match (key, args.get("action").and_then(Value::as_str)) {
+                    (Some(key), Some("team")) => {
+                        if let Some(value) = args.get("value").and_then(Value::as_str) {
+                            holder_docs::send_action(key, "ede-team", json!({"value": value}));
+                        }
+                    }
+                    // The page's confirm answered: `{ok, seq}`.
+                    (Some(key), Some("dialog")) => {
+                        let ok = args.get("ok").and_then(Value::as_bool).unwrap_or(false);
+                        holder_docs::send_action(key, "ede-dialog", json!({"ok": ok, "seq": args.get("seq").cloned().unwrap_or(Value::Null)}));
+                    }
+                    _ => {}
+                }
+            }
             "ede_service" => {
                 let (domain, action) = (args.get("domain").and_then(Value::as_str).map(String::from), args.get("action").and_then(Value::as_str).map(String::from));
                 if let (Some(domain), Some(action)) = (domain, action) {
@@ -1126,29 +1214,6 @@ impl HostPlugin for Host {
                         }
                     }
                 }
-            }
-            // #EXP-2024: a row of the Agent spaces list pins its session's view
-            // (null unpins; `size` = "large" | "default" | #EDE-353 "fullscreen",
-            // the view's full-screen button).
-            "ede_space" => {
-                let session = args.get("session").and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from);
-                let size = args.get("size").and_then(Value::as_str).filter(|s| matches!(*s, "large" | "default" | "fullscreen")).map(String::from);
-                cx.defer(move |cx| {
-                    let picked = session.is_some() && size.is_none();
-                    shell.borrow_mut().spaces.pin(session.as_deref(), size.as_deref());
-                    // #EDE-352: full screen is the view window's own (the compositor's).
-                    if size.is_some() {
-                        let on = shell.borrow().spaces.fullscreen();
-                        shell.borrow().surfaces.set_fullscreen(spaces::VIEW, on, cx);
-                    }
-                    // A row's press: the list makes way for the view it pinned
-                    // (as the switcher's pick closes its menu, #EDE-65).
-                    if picked {
-                        let hosted: Vec<_> = shell.borrow().surfaces.hosted_layers().into_iter().filter(|(_, owner)| owner == spaces::LIST).collect();
-                        uicore_gpui::dismiss_hosted(hosted, cx);
-                    }
-                    spaces_changed(&shell, cx);
-                });
             }
             // #EDE-267: the Voice tray's presses: to the holder, Open chat = the Assistant's window.
             "ede_voice" => match voice_tray::press(args) {
@@ -1341,11 +1406,13 @@ impl HostPlugin for Host {
                     return;
                 }
                 if let Some(text) = args.get("ask").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()).map(String::from) {
-                    // #EDE-239: the line lands in the Assistant's one window, which takes the keyboard.
-                    holder_feeds::ask(text, start_menu_token(&shell));
+                    // #EDE-360: the line goes to the Assistant and its chat
+                    // window (the shell's) comes up showing it.
                     cx.defer(move |cx| {
                         close(&shell, "start-menu", cx);
                         dispatch(&shell, ShellEvent::StartMenuClose, cx);
+                        chat_show(&shell, assistant_chat::ASSISTANT_PAGE, cx);
+                        chat_press(&shell, assistant_chat::Press::Send { text }, cx);
                     });
                     let shell = self.shell.clone();
                     cx.defer(move |cx| {
@@ -1382,8 +1449,14 @@ impl HostPlugin for Host {
                     });
                 }
             }
-            // #EDE-239: the taskbar's Assistant: the Exponential app's one window.
-            "ede_chat" => cx.defer(move |cx| assistant_open(&shell, cx)),
+            // #EDE-360: the taskbar's Assistant (no action): the shell's chat
+            // window; the chat document's presses go to its page's holder.
+            "ede_chat" if args.get("action").is_none() => cx.defer(move |cx| assistant_open(&shell, cx)),
+            "ede_chat" => {
+                if let Some(press) = assistant_chat::press(args) {
+                    cx.defer(move |cx| chat_press(&shell, press, cx));
+                }
+            }
             "ede_workspace" => {
                 if let Some(index) = args.get("index").and_then(Value::as_u64) {
                     with_ede(&self.shell, |ede| ede.switch_workspace(index as usize));
@@ -1580,14 +1653,50 @@ fn settings_focus_search(shell: &SharedShell, cx: &mut App) {
 /// A settings window the person closed from its frame starts on the grid next time.
 fn settings_reap(shell: &SharedShell) {
     let closed = shell.borrow_mut().surfaces.reap_closed();
+    // #EDE-360: the chat window closed: its page is no longer followed.
+    if closed.iter().any(|n| n == assistant_chat::DOCUMENT) {
+        let _ = shell.borrow().chat_watch.send(None);
+    }
     if closed.iter().any(|n| n == system_settings::DOCUMENT) {
         shell.borrow_mut().settings_nav.reset();
+        // #EDE-359: a closed window follows no holder page.
+        settings_feed(shell);
     }
 }
 
 fn settings_feed(shell: &SharedShell) {
     let feed = shell.borrow().settings_nav.feed();
     shell.borrow_mut().feed.set("/settings", feed);
+    // #EDE-359: the open holder module's page is followed (none: dropped).
+    let key = shell.borrow().settings_nav.doc_key();
+    let (doc, tx) = (shell.borrow().holder_doc.clone(), shell.borrow().holder_doc_tx.clone());
+    let fed = {
+        let mut doc = doc.borrow_mut();
+        doc.follow(key, &tx);
+        doc.feed()
+    };
+    shell.borrow_mut().feed.set("/holderDoc", fed);
+}
+
+/// #EDE-359: a holder page's document landed: the page asks to open
+/// another (a row's press), a failed write toasts, the window redraws it.
+fn holder_doc_landed(shell: &SharedShell, key: &str, doc: Value, cx: &mut App) {
+    let holder_doc = shell.borrow().holder_doc.clone();
+    let asks = holder_doc.borrow_mut().landed(key, doc);
+    if let Some((title, detail)) = asks.toast {
+        toast(shell, &title, &detail, cx);
+    }
+    if let Some(go) = asks.go {
+        shell.borrow_mut().settings_nav.go(&go);
+    }
+    settings_feed(shell);
+    let fed = holder_doc.borrow().feed();
+    shell.borrow_mut().feed.set("/holderDoc", fed);
+    let view = shell.borrow().surfaces.region(system_settings::DOCUMENT).map(|r| r.view.clone());
+    if let Some(view) = view {
+        uicore_gpui::inline::host_leaf_resized(&view, holder_docs::LEAF, cx);
+    }
+    refresh(shell, cx);
 }
 
 /// #EDE-327: reads the CLI's screen permission and feeds `/privacy`; the
@@ -2648,13 +2757,12 @@ fn header_for(shell: &Shell, doc: &Document) -> SurfaceHeader {
     if let (true, SurfaceHeader::Layer { size, .. }) = (doc.name == "switcher", &mut header) {
         size.width = Some(switcher_width(uicore_model::alt_tab_order(&shell.model).len(), focused_output_size(shell).0));
     }
-    // #EXP-2024: the pinned view opens at the size the display and its space
-    // give it (spaces.json); #EDE-352: a window the person moves and resizes from there.
+    // #EDE-369: the Agent spaces window opens at the size spaces.json gives
+    // it on the display; a window the person moves and resizes from there.
     if let (true, SurfaceHeader::Window { window, .. }) = (doc.name == spaces::VIEW, &mut header) {
-        if let Some(view) = shell.spaces.opening_size(first_display(shell)) {
-            window.size.width = view.0;
-            window.size.height = view.1;
-        }
+        let (width, height) = spaces::Spaces::opening_size(first_display(shell));
+        window.size.width = width;
+        window.size.height = height;
     }
     // #EDE-253: the window menu's one-pixel layer stands at its point.
     if let (true, SurfaceHeader::Layer { margin, .. }, Some(menu)) = (doc.name == window_menu::DOCUMENT, &mut header, shell.window_menu.as_ref()) {
@@ -2860,6 +2968,9 @@ fn layer_rank(doc: &Document) -> (u8, String) {
 fn as_drawn(doc: &Document, header: SurfaceHeader) -> Document {
     let mut doc = doc.clone();
     drawn(&mut doc);
+    if doc.name == assistant_chat::DOCUMENT {
+        chat_patch(&COMPOSER_PROPS.with(|props| props.borrow().clone()), &mut doc);
+    }
     size_root(&mut doc, &header);
     doc.surface = header;
     doc
@@ -2871,10 +2982,9 @@ fn drawn_now(shell: &Shell, doc: &Document) -> Document {
 }
 
 /// #EDE-238: documents eDE never draws: the left rail (the start menu's
-/// tree is the navigation; the IDE still mounts `sidebar`); #EDE-239 the
-/// chat overlay (the Assistant is the holder's window; the IDE's chat tab
-/// still draws `chat`).
-pub(crate) const NOT_DRAWN: &[&str] = &["sidebar", "chat"];
+/// tree is the navigation; the IDE still mounts `sidebar`). #EDE-360: the
+/// chat is the Assistant's own window again (`assistant_chat`).
+pub(crate) const NOT_DRAWN: &[&str] = &["sidebar"];
 
 fn open_layer(shell: &SharedShell, doc: &Document, cx: &mut App) {
     if NOT_DRAWN.contains(&doc.name.as_str()) {
@@ -3026,6 +3136,9 @@ fn model_changed(shell: &SharedShell, cx: &mut App) {
         // #EDE-266: the computer-use tray's steps come from the same feed.
         let tray = cu_tray_feed(&s);
         s.feed.set("/cuTray", tray);
+        // #EDE-369: and the Agent spaces window's tiles.
+        let window = agent_spaces_feed(&s);
+        s.feed.set("/agentSpaces", window);
     }
     refresh(shell, cx);
 }
@@ -3101,7 +3214,7 @@ fn windows_changed(shell: &SharedShell, list: Vec<ede_protocol::WindowInfo>, wor
     }
     previews_refresh(shell);
     overlays_refresh(shell);
-    space_view_window(shell, cx);
+    agent_spaces_window(shell, cx);
     // A window closed or renamed under the switcher: its tiles follow, and
     // the last one gone closes it.
     if shell.borrow().surfaces.is_open("switcher") {
@@ -3334,21 +3447,201 @@ fn previews_feed(model: &ShellState, holder: &holder_windows::HolderWindows, ico
     json!({"app": key, "windows": windows})
 }
 
-/// #EDE-239: Super+A and the taskbar's Assistant: the Assistant is ONE
-/// window of the holder (`exponential-app`), opened over the session bus on
-/// the page key its feeds carry (`agent:<id>`, else `home`), coming forward
-/// with an xdg-activation token of the press like a start menu page.
-fn assistant_open(shell: &SharedShell, _cx: &mut App) {
-    // #EDE-306: the holder resolves the member's Assistant (never a Local
-    // desktop's agent); the feeds' key only for a holder that predates it.
-    let key = assistant_key(&shell.borrow().holder_feeds);
-    let token = start_menu_token(shell);
-    holder_feeds::open_assistant(key, token);
+/// #EDE-360: Super+A, the taskbar's Assistant, the start menu's Assistant
+/// and the Voice tray's Open chat: the Assistant's chat: the shell's own window over the
+/// member's Assistant conversation (#EDE-306: the holder resolves it).
+fn assistant_open(shell: &SharedShell, cx: &mut App) {
+    chat_show(shell, assistant_chat::ASSISTANT_PAGE, cx);
 }
 
-/// The Assistant's page key in the holder's feeds (`home` without one).
-fn assistant_key(feeds: &holder_feeds::HolderFeeds) -> String {
-    feeds.feeds["assistant"]["key"].as_str().map_or_else(|| "home".to_string(), String::from)
+/// THE sender avatar's side (transcript-grouping.json `layout.avatar`).
+const SENDER_AVATAR: f32 = 32.0;
+
+/// The sender avatar's disc: the exponential theme's dark `secondary`
+/// (#ffffff0f, the IDE's `cx.theme().secondary`).
+const AVATAR_DISC: u32 = 0xffffff0f;
+
+/// #EDE-360: the chat's paging row's painted id and height (the IDE's
+/// `chat_tab_transcript::PAGE_ROW`, `pt_2`).
+const CHAT_PAGE_ROW: &str = "chat_row_host.page";
+const CHAT_PAGE_HEIGHT: f32 = 8.0;
+
+thread_local! {
+    /// #EDE-360: the chat composer's literal props as `as_drawn` patches
+    /// them (`chat_patch`); set by [`chat_changed`].
+    static COMPOSER_PROPS: RefCell<Value> = const { RefCell::new(Value::Null) };
+}
+
+/// #EDE-360: the chat window on screen with `page`: a single instance (the
+/// open one comes to the front, its page switched), a new one takes the
+/// keyboard as it maps.
+fn chat_show(shell: &SharedShell, page: &str, cx: &mut App) {
+    settings_reap(shell);
+    let moved = shell.borrow_mut().chat.show(page);
+    if !shell.borrow().demo {
+        let s = shell.borrow();
+        let _ = s.chat_watch.send(Some(page.to_string()));
+        if moved || s.chat.data.is_null() {
+            assistant_chat::fetch(page.to_string(), s.chat_tx.clone());
+        }
+    }
+    chat_changed(shell, cx);
+    if shell.borrow().surfaces.is_open(assistant_chat::DOCUMENT) {
+        let id = shell.borrow().model.windows.iter().find(|w| w.app == assistant_chat::APP_ID).map(|w| w.id.clone());
+        match id.and_then(|id| ede_protocol::WindowId::new(&id).ok()) {
+            Some(id) => {
+                with_ede(shell, |ede| ede.focus(id));
+            }
+            None => {
+                shell.borrow().surfaces.activate(assistant_chat::DOCUMENT, cx);
+            }
+        }
+        if moved {
+            chat_seed_draft(shell, cx);
+        }
+        return;
+    }
+    {
+        let mut s = shell.borrow_mut();
+        let known: Vec<String> = s.windows.iter().map(|w| w.id.to_string()).collect();
+        s.focus_next.arm(&[assistant_chat::APP_ID], known, Instant::now());
+    }
+    let draft = shell.borrow().chat.draft();
+    shell.borrow_mut().feed.set("/chat/draft", json!(draft));
+    open_on_demand(shell, assistant_chat::DOCUMENT, cx);
+    shell.borrow_mut().feed.remove("/chat/draft");
+    // #EXP-1780: the rows follow the newest one until the reader scrolls up.
+    let view = shell.borrow().surfaces.region(assistant_chat::DOCUMENT).map(|r| r.view.clone());
+    if let Some(view) = view {
+        view.update(cx, uicore_gpui::follow_chat);
+    }
+    chat_title(shell, cx);
+    refresh(shell, cx);
+}
+
+/// #EDE-360: the window's title is the chat's (the taskbar names it).
+fn chat_title(shell: &SharedShell, cx: &mut App) {
+    let title = shell.borrow().chat.data["input"]["title"].as_str().filter(|t| !t.is_empty()).unwrap_or("Assistant").to_string();
+    shell.borrow().surfaces.set_title(assistant_chat::DOCUMENT, &title, cx);
+}
+
+/// #EDE-360: `/chatting` from the chat's page now; the composer's literal
+/// props (placeholder, busy) redraw the document only when they change.
+fn chat_changed(shell: &SharedShell, cx: &mut App) {
+    let chatting = shell.borrow().chat.chatting(now_ms());
+    let composer = &chatting["composer"];
+    let props = json!({"placeholder": composer["placeholder"], "busy": composer["busy"]});
+    shell.borrow_mut().feed.set("/chatting", chatting);
+    let redraw = shell.borrow().chat_composer != props;
+    if redraw {
+        shell.borrow_mut().chat_composer = props.clone();
+        COMPOSER_PROPS.with(|kept| *kept.borrow_mut() = props);
+    }
+    if !shell.borrow().surfaces.is_open(assistant_chat::DOCUMENT) {
+        return;
+    }
+    if redraw {
+        if let Some(doc) = document(&shell.borrow(), assistant_chat::DOCUMENT) {
+            let (doc, feed) = {
+                let s = shell.borrow();
+                (drawn_now(&s, &doc), s.feed.clone())
+            };
+            // The document's own `$/chat/draft = ""` would empty the
+            // composer: the draft rides the redraw (#EDE-302).
+            let mut feed = feed;
+            feed.set("/chat/draft", json!(shell.borrow().chat.draft()));
+            shell.borrow_mut().surfaces.redraw(&doc, &feed, cx);
+        }
+    }
+    chat_title(shell, cx);
+    refresh(shell, cx);
+}
+
+/// #EDE-360: the composer shows the page's draft (a page switched, a
+/// send), written into the view alone: `/chat/draft` is never in the feed,
+/// so no refresh ever writes over what the person types.
+fn chat_seed_draft(shell: &SharedShell, cx: &mut App) {
+    let draft = shell.borrow().chat.draft();
+    let view = shell.borrow().surfaces.region(assistant_chat::DOCUMENT).map(|r| r.view.clone());
+    if let Some(view) = view {
+        view.update(cx, |v, cx| {
+            let _ = v.set_data("/chat/draft", Some(json!(draft)), cx);
+        });
+    }
+}
+
+/// The chat model's composer props into the document's literals (genUI
+/// binds only a Composer's value).
+fn chat_patch(props: &Value, doc: &mut Document) {
+    for prop in ["placeholder", "busy"] {
+        if let Some(value) = props.get(prop).filter(|v| !v.is_null()) {
+            uicore_gpui::inline::set_prop(doc, "chat_composer", prop, value.clone());
+        }
+    }
+}
+
+/// #EDE-360: one press of the chat document.
+fn chat_press(shell: &SharedShell, press: assistant_chat::Press, cx: &mut App) {
+    use assistant_chat::Press;
+    let page = shell.borrow().chat.page.clone();
+    let demo = shell.borrow().demo;
+    let act = |name: &str, context: Value| {
+        if !demo {
+            assistant_chat::act(&page, name, context);
+        }
+    };
+    match press {
+        // #EDE-302/#EDE-354: the draft is kept, nothing re-renders.
+        Press::Draft { text } => {
+            shell.borrow_mut().chat.drafts.insert(page.clone(), text);
+        }
+        Press::Send { text } => {
+            if text.trim().is_empty() {
+                return;
+            }
+            act("send", json!({"text": text}));
+            shell.borrow_mut().chat.sent(&text, now_ms());
+            chat_seed_draft(shell, cx);
+            chat_changed(shell, cx);
+        }
+        Press::Stop => act("stop", json!({})),
+        Press::New => {
+            if page == assistant_chat::ASSISTANT_PAGE {
+                act("new", json!({}));
+            } else {
+                chat_show(shell, assistant_chat::ASSISTANT_PAGE, cx);
+            }
+        }
+        Press::Answer { message_id, answer } => act("answer", json!({"messageId": message_id, "answer": answer})),
+        // A card's or a relay's session: its transcript in the same window.
+        Press::Open { session_id } => chat_show(shell, &assistant_chat::chat_page(&session_id), cx),
+        Press::Pick => {}
+    }
+}
+
+/// #EDE-360: the transcript's top painted (the paging row): one window
+/// step older, once per window.
+fn chat_earlier(shell: &SharedShell) {
+    let (page, asked, more, demo) = {
+        let s = shell.borrow();
+        (s.chat.page.clone(), s.chat.earlier_asked, s.chat.more(), s.demo)
+    };
+    if asked || !more || demo {
+        return;
+    }
+    shell.borrow_mut().chat.earlier_asked = true;
+    assistant_chat::act(&page, "earlier", json!({}));
+}
+
+/// #EDE-360: a chat card's Embed bubbles its inner event (lane Q:
+/// `{name, context, userMessage?}` over the row's `{action: card,
+/// messageId}`) to the page's holder.
+fn chat_card(shell: &SharedShell, context: Value) {
+    if shell.borrow().demo {
+        return;
+    }
+    let page = shell.borrow().chat.page.clone();
+    assistant_chat::act(&page, "card", context);
 }
 
 fn demo() -> bool {
@@ -3641,6 +3934,11 @@ fn start_menu_open(shell: &SharedShell, target: Value, cx: &mut App) {
     let text = |key: &str| target[key].as_str().map(String::from);
     if let Some(page) = text("settings") {
         settings_open_page(shell, &page, cx);
+    } else if text("page").as_deref() == Some(assistant_chat::ASSISTANT_PAGE) {
+        // #EDE-360: the Assistant is the shell's own chat window.
+        close(shell, "start-menu", cx);
+        dispatch(shell, ShellEvent::StartMenuClose, cx);
+        assistant_open(shell, cx);
     } else if let Some(key) = text("page") {
         close(shell, "start-menu", cx);
         dispatch(shell, ShellEvent::StartMenuClose, cx);
@@ -3804,6 +4102,17 @@ fn hotkey(shell: &SharedShell, name: &str, at: i64, cx: &mut App) {
         "switcher.cancel" => switcher_close(shell, cx),
         "menu.toggle" => start_menu_toggle(shell, cx),
         "agent.toggle" => assistant_open(shell, cx),
+        // #EDE-369: Super+G opens the Agent spaces window (on the display the
+        // pointer is on: the compositor places a new window there) or shuts it.
+        "spaces.toggle" => {
+            let open = shell.borrow().spaces.window_wanted();
+            if open {
+                agent_spaces_shut(shell, cx);
+            } else {
+                shell.borrow_mut().spaces.open(None);
+                spaces_changed(shell, cx);
+            }
+        }
         // #EDE-315: Super+V, the clipboard manager.
         "clipboard.toggle" => toggle_popup(shell, clipboard::POPUP, cx),
         // #EDE-243: Cinnamon's notifications applet keys and the grouped window list's Super+1…9.
@@ -3827,11 +4136,9 @@ fn hotkey(shell: &SharedShell, name: &str, at: i64, cx: &mut App) {
                     closed = true;
                 }
             }
-            let session = shell.borrow().spaces.pinned.as_ref().filter(|p| p.fullscreen).map(|p| p.session.clone());
-            if let (false, Some(session)) = (closed, session) {
-                shell.borrow_mut().spaces.pin(Some(&session), Some("default"));
-                shell.borrow().surfaces.set_fullscreen(spaces::VIEW, false, cx);
-                spaces_changed(shell, cx);
+            // #EDE-369: back to the Agent spaces window's grid.
+            if !closed && shell.borrow().spaces.window.as_ref().is_some_and(|w| w.full.is_some()) {
+                agent_spaces_grid(shell, cx);
             }
         }
         "volume.up" | "volume.down" => osd_show(shell, system::volume_step(name == "volume.up"), cx),
@@ -4057,21 +4364,23 @@ fn spaces_list_open(s: &Shell) -> bool {
     s.surfaces.hosted_layers().iter().any(|(_, owner)| owner == spaces::LIST)
 }
 
+/// #EDE-369: the Agent spaces window as the compositor lists it (the
+/// shell's own window of that app id, not minimised).
+fn agent_spaces_listed(s: &Shell) -> Option<&ede_protocol::WindowInfo> {
+    s.windows.iter().find(|w| w.app_id.as_deref() == Some(ede_protocol::SPACE_VIEW_APP_ID) && w.is_persons())
+}
+
 /// #EXP-2024: why a space's picture cannot be seen now: the lock; a
-/// fullscreen window over the first display; Settings opened
-/// after the view (a later top layer lies above an earlier one).
+/// fullscreen window over the first display (the tray); #EDE-369: the
+/// Agent spaces window minimised.
 fn spaces_pause(s: &Shell) -> spaces::Pause {
-    let opened = |name: &str| s.surfaces.is_open(name).then(|| s.layers_opened.get(name).copied().unwrap_or(0));
-    let view = opened(spaces::VIEW).unwrap_or(u64::MAX);
-    // #EDE-273: Settings is a normal window now, under every layer: nothing covers the view.
-    let view_covered = false;
-    let _ = (opened(spaces::VIEW), view);
-    spaces::Pause { locked: s.locked, fullscreen: spaces::fullscreen_over(&s.windows, s.model.workspaces.active, s.first_output), view_covered }
+    let window_hidden = agent_spaces_listed(s).is_some_and(|w| w.minimized);
+    spaces::Pause { locked: s.locked, fullscreen: spaces::fullscreen_over(&s.windows, s.model.workspaces.active, s.first_output), window_hidden }
 }
 
 /// What THE capture loop photographs, derived from what is open now (the
-/// switcher, the previews, Expo; the Agent spaces list, the pinned view),
-/// nothing while locked; the loop wakes only when it moved.
+/// switcher, the previews, Expo; the Agent spaces list and window, the
+/// tray), nothing while locked; the loop wakes only when it moved.
 fn thumbnails_retarget(shell: &SharedShell) {
     let s = shell.borrow();
     let plan = spaces::plan(thumbnail_windows(&s), &s.spaces, s.surfaces.is_open(spaces::VIEW), spaces_list_open(&s), s.surfaces.is_open(spaces::TRAY), spaces_pause(&s), first_display(&s));
@@ -4135,13 +4444,12 @@ fn capture_out(shell: &SharedShell, out: captures::Out, cx: &mut App) {
     }
 }
 
-/// `/spaces`, `/spaceView` and `/cuTray` from what the shell knows now.
+/// `/spaces`, `/agentSpaces` and `/cuTray` from what the shell knows now.
 fn spaces_feed(shell: &SharedShell) {
     let mut s = shell.borrow_mut();
-    let display = first_display(&s);
-    let (list, view, tray) = (s.spaces.feed(), s.spaces.view_feed(display), cu_tray_feed(&s));
+    let (list, window, tray) = (s.spaces.feed(), agent_spaces_feed(&s), cu_tray_feed(&s));
     s.feed.set("/spaces", list);
-    s.feed.set("/spaceView", view);
+    s.feed.set("/agentSpaces", window);
     s.feed.set("/cuTray", tray);
 }
 
@@ -4182,31 +4490,70 @@ fn allow_again_places(shell: &SharedShell, cx: &mut App) {
     }
 }
 
-/// #EDE-266: the computer-use tray over the holder's `sessions` feed (each
-/// chat's working sessions and their steps).
-fn cu_tray_feed(s: &Shell) -> Value {
+/// The holder's `sessions` feed (each chat's working sessions and their
+/// steps); the demo's own in the goldens.
+fn tray_sessions(s: &Shell) -> Vec<uicore_model::spaces::TraySession> {
     let sessions: Vec<uicore_model::spaces::TraySession> =
         s.holder_feeds.feeds["sessions"].as_array().into_iter().flatten().filter_map(|e| serde_json::from_value(e.clone()).ok()).collect();
-    let sessions = if s.spaces.demo && sessions.is_empty() { spaces::demo_tray_sessions() } else { sessions };
-    s.spaces.tray_feed(&sessions, s.surfaces.is_open(spaces::VIEW))
+    if s.spaces.demo && sessions.is_empty() {
+        spaces::demo_tray_sessions()
+    } else {
+        sessions
+    }
 }
 
-/// #EDE-266: a press in the computer-use tray, on the space it names (else
-/// the tray's selected one).
+/// #EDE-266: the computer-use tray over the holder's `sessions` feed.
+fn cu_tray_feed(s: &Shell) -> Value {
+    s.spaces.tray_feed(&tray_sessions(s), s.surfaces.is_open(spaces::VIEW))
+}
+
+/// #EDE-369: the display the Agent spaces window is on (its scale), else the first.
+fn agent_spaces_display(s: &Shell) -> uicore_model::spaces::Display {
+    let first = first_display(s);
+    let Some(w) = agent_spaces_listed(s) else { return first };
+    let Some(output) = output_of(&s.person_outputs, w) else { return first };
+    let scale = s.feed.get("/outputs").and_then(Value::as_array).into_iter().flatten().find(|o| o["x"].as_i64() == Some(output.0 as i64) && o["y"].as_i64() == Some(output.1 as i64)).and_then(|o| o["scale"].as_f64()).filter(|v| *v > 0.0);
+    uicore_model::spaces::Display { width: output.2.max(0) as u32, height: output.3.max(0) as u32, scale: scale.unwrap_or(first.scale) }
+}
+
+/// #EDE-369: `/agentSpaces`.
+fn agent_spaces_feed(s: &Shell) -> Value {
+    s.spaces.window_feed(&tray_sessions(s), agent_spaces_display(s))
+}
+
+/// #EDE-266: a press in the computer-use tray or the Agent spaces window,
+/// on the space it names (else the tray's selected one).
 fn cu_press(shell: &SharedShell, press: spaces::TrayPress, space: Option<String>, cx: &mut App) {
     let target = {
         let s = shell.borrow();
         let id = space.clone().or_else(|| s.spaces.tray_space().map(|sp| sp.id.to_string()));
-        id.and_then(|id| s.spaces.list.iter().find(|sp| sp.id.as_str() == id).map(|sp| (id, sp.session_id.to_string())))
+        id.and_then(|id| s.spaces.space(&id).map(|sp| (id, sp.session_id.to_string())))
     };
     match press {
         spaces::TrayPress::Select(id) => shell.borrow_mut().spaces.selected = Some(id),
-        spaces::TrayPress::Watch => {
-            if let Some((_, session)) = target {
-                shell.borrow_mut().spaces.pin(Some(&session), None);
+        // #EDE-369: Open = the window with that space full screen; All spaces = its grid.
+        spaces::TrayPress::Open | spaces::TrayPress::Full => {
+            if let Some((id, _)) = target {
+                agent_spaces_full(shell, Some(&id), cx);
             }
         }
-        spaces::TrayPress::Unwatch => shell.borrow_mut().spaces.pin(None, None),
+        // The tray's footer and the start menu's Agent spaces: the popup makes way.
+        spaces::TrayPress::All => {
+            close(shell, spaces::TRAY, cx);
+            close(shell, "start-menu", cx);
+            agent_spaces_grid(shell, cx);
+        }
+        spaces::TrayPress::Grid => agent_spaces_grid(shell, cx),
+        spaces::TrayPress::Tile => {
+            let double = match (&space, &target) {
+                (Some(space), Some(_)) => shell.borrow_mut().spaces.tile_press(space, std::time::Instant::now()),
+                _ => false,
+            };
+            if double {
+                agent_spaces_full(shell, space.as_deref(), cx);
+            }
+            return;
+        }
         // #EDE-272: Stop parks the session's computer use first (its next
         // call is refused "stopped by user" instead of making a new space),
         // then ends the space.
@@ -4230,10 +4577,18 @@ fn cu_press(shell: &SharedShell, press: spaces::TrayPress, space: Option<String>
             return;
         }
         spaces::TrayPress::Control(control) => {
-            let Some((id, session)) = target else { return };
-            // Take over drives through the pinned view: pin it first.
+            let Some((id, _)) = target else { return };
+            // #EDE-369: Take over drives through the space's picture: its
+            // tile where the grid shows one, else the window with that
+            // space full screen.
             if control == uicore_model::spaces::SpaceControl::Person {
-                shell.borrow_mut().spaces.pin(Some(&session), None);
+                let shown = {
+                    let s = shell.borrow();
+                    s.spaces.shown(s.surfaces.is_open(spaces::VIEW), &id, agent_spaces_display(&s)).is_some()
+                };
+                if !shown {
+                    agent_spaces_full(shell, Some(&id), cx);
+                }
             }
             shell.borrow_mut().spaces.asked.insert(id, control);
         }
@@ -4241,34 +4596,59 @@ fn cu_press(shell: &SharedShell, press: spaces::TrayPress, space: Option<String>
     spaces_changed(shell, cx);
 }
 
+/// #EDE-369: the window open with `space` full screen on the display it is on.
+fn agent_spaces_full(shell: &SharedShell, space: Option<&str>, cx: &mut App) {
+    shell.borrow_mut().spaces.open(space);
+    close(shell, spaces::TRAY, cx);
+    if shell.borrow().surfaces.is_open(spaces::VIEW) {
+        let on = shell.borrow().spaces.fullscreen();
+        shell.borrow().surfaces.set_fullscreen(spaces::VIEW, on, cx);
+    }
+    spaces_changed(shell, cx);
+}
+
+/// #EDE-369: the window open on its grid (out of a full screen).
+fn agent_spaces_grid(shell: &SharedShell, cx: &mut App) {
+    let was_full = shell.borrow().spaces.window.as_ref().is_some_and(|w| w.full.is_some());
+    shell.borrow_mut().spaces.open(None);
+    if was_full {
+        shell.borrow().surfaces.set_fullscreen(spaces::VIEW, false, cx);
+    }
+    spaces_changed(shell, cx);
+}
+
+/// #EDE-369: the window shut (Super+G, its frame's close).
+fn agent_spaces_shut(shell: &SharedShell, cx: &mut App) {
+    shell.borrow_mut().spaces.shut();
+    spaces_changed(shell, cx);
+}
+
 /// #EDE-266: what the compositor is told of who drives each space: a space
-/// the person drives gets its pinned view's picture rect (again when the
-/// view grows or shrinks); one whose view went (closed, pinned elsewhere)
-/// is paused, never handed back unasked; the rest as the tray asked.
+/// the person drives gets its picture's rect in the Agent spaces window
+/// (its tile, or its full screen; again when it moves); one whose picture
+/// is not on screen (the window shut, another space full screen, a grid
+/// that scrolls) is paused, never handed back unasked; the rest as asked.
 fn cu_control_sync(shell: &SharedShell) {
     let asks = {
         let mut s = shell.borrow_mut();
-        let display = first_display(&s);
-        let view_open = s.surfaces.is_open(spaces::VIEW);
-        let viewed = s.spaces.view(display).filter(|_| view_open).map(|(space, view)| (space.id.to_string(), view));
-        // spaces.json `constants`: the view's border and header over its picture.
-        let (border, header) = (1, 40);
+        let display = agent_spaces_display(&s);
+        let window_open = s.surfaces.is_open(spaces::VIEW) && !spaces_pause(&s).window_hidden;
         let mut asks = Vec::new();
         for (space, control) in s.spaces.controls() {
             let (control, view) = match control {
-                uicore_model::spaces::SpaceControl::Person => match viewed.as_ref().filter(|(id, _)| *id == space) {
-                    Some((_, view)) => {
-                        let rect = ede_protocol::SpaceViewRect { namespace: ede_protocol::SPACE_VIEW_NAMESPACE.into(), x: border, y: border + header, width: view.picture.width as i32, height: view.picture.height as i32 };
+                uicore_model::spaces::SpaceControl::Person => match s.spaces.shown(window_open, &space, display) {
+                    Some(spaces::Shown::Grid(rect) | spaces::Shown::Full(rect)) => {
+                        let rect = ede_protocol::SpaceViewRect { namespace: ede_protocol::SPACE_VIEW_NAMESPACE.into(), x: rect.x, y: rect.y, width: rect.width as i32, height: rect.height as i32 };
                         (control, Some(rect))
                     }
-                    // The view went (closed, pinned elsewhere): the agent waits.
+                    // Its picture went (the window shut, another space full screen): the agent waits.
                     None => (uicore_model::spaces::SpaceControl::Paused, None),
                 },
                 other => (other, None),
             };
             let wanted = (control, view.clone());
             // What the compositor already says needs no ask.
-            let listed = s.spaces.list.iter().find(|sp| sp.id.as_str() == space).map(|sp| spaces::control_of(sp.control));
+            let listed = s.spaces.space(&space).map(|sp| spaces::control_of(sp.control));
             if !s.spaces.sent.contains_key(&space) && view.is_none() && listed == Some(control) {
                 s.spaces.sent.insert(space, wanted);
                 continue;
@@ -4288,36 +4668,38 @@ fn cu_control_sync(shell: &SharedShell) {
     }
 }
 
-/// The spaces, the titles or the pin moved: the feeds, the pinned view's
-/// layer (opened, resized, closed), the list closed with the last space,
-/// the capture targets.
+/// The spaces, the titles or the window moved: the feeds, the window
+/// (opened, its title, shut), the tray closed with the last space, the
+/// capture targets.
 fn spaces_changed(shell: &SharedShell, cx: &mut App) {
     spaces_feed(shell);
     let (wanted, open, none) = {
         let s = shell.borrow();
-        (s.spaces.view_wanted(), s.surfaces.is_open(spaces::VIEW), s.spaces.list.is_empty())
-    };
-    let size = {
-        let s = shell.borrow();
-        s.spaces.view(first_display(&s)).map(|(_, v)| (v.width, v.height))
+        (s.spaces.window_wanted(), s.surfaces.is_open(spaces::VIEW), s.spaces.list.is_empty())
     };
     match (wanted, open) {
         (true, false) => {
-            space_view_open(shell, cx);
-            shell.borrow_mut().spaces.shown_size = size;
+            open_on_demand(shell, spaces::VIEW, cx);
+            shell.borrow_mut().spaces.shown = true;
+            if shell.borrow().spaces.fullscreen() {
+                shell.borrow().surfaces.set_fullscreen(spaces::VIEW, true, cx);
+            }
         }
         (false, true) => {
+            shell.borrow_mut().spaces.shown = false;
             close(shell, spaces::VIEW, cx);
-            shell.borrow_mut().spaces.shown_size = None;
         }
-        // #EDE-352: an open view is the person's window: its size is theirs.
         _ => {}
+    }
+    if wanted {
+        let title = shell.borrow().feed.get("/agentSpaces").and_then(|v| v["title"].as_str().map(String::from)).unwrap_or_default();
+        shell.borrow().surfaces.set_title(spaces::VIEW, &title, cx);
     }
     cu_control_sync(shell);
     spaces_feed(shell);
-    // The last space ended: the list (and #EDE-266's tray popup) closes with its button.
+    // The last space ended: the tray popup closes with its button.
     // #EDE-340: not while a screen permission's row is in it.
-    if none && shell.borrow().spaces.screens.is_empty() && shell.borrow().surfaces.is_open(spaces::TRAY) {
+    if none && shell.borrow().surfaces.is_open(spaces::TRAY) && shell.borrow().spaces.stopped.is_empty() && shell.borrow().spaces.screens.is_empty() {
         close(shell, spaces::TRAY, cx);
     }
     if none {
@@ -4328,32 +4710,26 @@ fn spaces_changed(shell: &SharedShell, cx: &mut App) {
     refresh(shell, cx);
 }
 
-/// #EDE-352: the pinned view's window on screen, full screen when it was
-/// pinned so (the goldens' demo).
-fn space_view_open(shell: &SharedShell, cx: &mut App) {
-    open_on_demand(shell, spaces::VIEW, cx);
-    if shell.borrow().spaces.fullscreen() {
-        shell.borrow().surfaces.set_fullscreen(spaces::VIEW, true, cx);
-    }
-}
-
-/// #EDE-352: the view's window as the compositor lists it: its size (the
-/// picture's box and capture follow the person's moves and resizes), its
-/// full screen (however it got there); closed from its frame = unpinned,
-/// as its Close does.
-fn space_view_window(shell: &SharedShell, cx: &mut App) {
+/// #EDE-369: the window as the compositor lists it: its size (the grid,
+/// the rects and the captures follow the person's moves and resizes), its
+/// full screen (left by a key or the frame: the grid), minimised (no
+/// captures); closed from its frame = shut.
+fn agent_spaces_window(shell: &SharedShell, cx: &mut App) {
     let (closed, moved) = {
         let mut s = shell.borrow_mut();
-        let window = s.windows.iter().find(|w| w.app_id.as_deref() == Some(ede_protocol::SPACE_VIEW_APP_ID) && w.is_persons() && !w.minimized).map(|w| ((w.width.max(0) as u32, w.height.max(0) as u32), w.fullscreen));
-        let closed = s.spaces.shown_size.is_some() && !s.surfaces.is_open(spaces::VIEW);
-        let moved = s.spaces.window_seen(window);
+        let display = agent_spaces_display(&s);
+        let listed = agent_spaces_listed(&s).map(|w| ((w.width.max(0) as u32, w.height.max(0) as u32), w.fullscreen, display.scale));
+        let hidden = agent_spaces_listed(&s).is_some_and(|w| w.minimized);
+        let closed = s.spaces.shown && !s.surfaces.is_open(spaces::VIEW);
+        let moved = s.spaces.window_seen(listed) || hidden != s.spaces.hidden;
+        s.spaces.hidden = hidden;
         (closed, moved)
     };
     if closed {
         shell.borrow_mut().surfaces.reap_closed();
         let mut s = shell.borrow_mut();
-        s.spaces.pin(None, None);
-        s.spaces.shown_size = None;
+        s.spaces.shut();
+        s.spaces.shown = false;
     }
     if closed || moved {
         spaces_changed(shell, cx);
@@ -5522,7 +5898,14 @@ fn main() {
     let (holder_feeds_tx, holder_feeds_rx) = mpsc::channel::<holder_feeds::HolderFeeds>();
     // #EDE-267: the Voice tray's board (its own long poll: the call's level ticks).
     let (voice_tx, voice_rx) = mpsc::channel::<Value>();
+    // #EDE-360: the Assistant's chat (its own long poll while its window is open).
+    let (chat_tx, chat_rx) = mpsc::channel::<Value>();
+    let (chat_watch, chat_watched) = mpsc::channel::<Option<String>>();
+    // #EDE-359: the holder page System Settings shows (its long poll starts
+    // when a module opens it).
+    let (holder_doc_tx, holder_doc_rx) = mpsc::channel::<holder_docs::Landed>();
     if !demo {
+        assistant_chat::follow(chat_watched, chat_tx.clone());
         holder_windows::follow(holder_windows_tx);
         holder_feeds::follow(holder_feeds_tx);
         voice_tray::follow(voice_tx);
@@ -5566,7 +5949,7 @@ fn main() {
         feed.set("/notifications", json!({"toasts": [], "list": [], "count": 0}));
         feed.set("/needsYou", json!({"count": 0, "rows": []}));
         feed.set("/spaces", json!({"count": 0, "rows": []}));
-        feed.set("/spaceView", json!({"open": false}));
+        feed.set("/agentSpaces", json!({"open": false}));
         // The goldens open the Agent spaces list through its bound `open`.
         let demo_spaces = spaces::demo_mode().filter(|_| demo);
         feed.set("/spacesList", json!({"open": demo_spaces.as_deref() == Some("list")}));
@@ -5642,12 +6025,14 @@ fn main() {
         feed.set("/device", device_applet::feed(&device, now_ms(), false));
 
         let shell_cell: Rc<RefCell<Option<SharedShell>>> = Rc::new(RefCell::new(None));
+        let holder_doc: holder_docs::Shared = Rc::default();
         let plugin_for: uicore_gpui::PluginFor = {
             let cell = shell_cell.clone();
             let hosted_tx = hosted_tx.clone();
+            let holder_doc = holder_doc.clone();
             Rc::new(move |document: &str| {
                 let shell = cell.borrow().clone().expect("the shell exists before a surface opens");
-                Rc::new(Host { shell, document: document.to_string(), hosted_tx: hosted_tx.clone() }) as Rc<dyn HostPlugin>
+                Rc::new(Host { shell, document: document.to_string(), holder_doc: holder_doc.clone(), hosted_tx: hosted_tx.clone() }) as Rc<dyn HostPlugin>
             })
         };
         let on_frame: uicore_gpui::OnFrame = Rc::new(|name, digest| println!("{}", FrameLine::line_for_digest(name, digest)));
@@ -5673,6 +6058,16 @@ fn main() {
             // #EDE-258: the goldens' menu draws the draft's sample tree.
             holder_feeds: if demo { holder_feeds::demo() } else { Default::default() },
             start_menu_ask: String::new(),
+            chat: {
+                let mut chat = assistant_chat::Chat::default();
+                if demo {
+                    chat.accept(assistant_chat::demo());
+                }
+                chat
+            },
+            chat_watch,
+            chat_tx,
+            chat_composer: Value::Null,
             local_tree: if demo { holder_feeds::demo_local() } else { Vec::new() },
             captures: captures_shared,
             spaces: demo_spaces.as_deref().map(spaces::Spaces::demo).unwrap_or_default(),
@@ -5739,10 +6134,15 @@ fn main() {
                 // The goldens: `EDE_SHELL_SETTINGS_PAGE=<module>` opens on that module.
                 if let Some(module) = settings_pages::demo_module() {
                     nav.step(&uicore_model::settings::SettingsEvent::Link { target: module });
+                    if let Some(page) = settings_pages::demo_doc_page() {
+                        nav.go(&page);
+                    }
                 }
                 nav
             },
             time_changes: Vec::new(),
+            holder_doc: holder_doc.clone(),
+            holder_doc_tx,
             clipboard: {
                 let mut manager = clipboard::Manager::open(clipboard::data_dir(), saved.get("clipboardRetention").cloned().and_then(|r| serde_json::from_value(r).ok()).unwrap_or_default());
                 if demo && std::env::var("EDE_SHELL_DEMO_CLIPBOARD").is_ok_and(|v| v == "1") {
@@ -5870,6 +6270,8 @@ fn main() {
         let dbus_rx = woken(dbus_rx, &wake_tx);
         let voice_rx = woken(voice_rx, &wake_tx);
         let holder_feeds_rx = woken(holder_feeds_rx, &wake_tx);
+        let chat_rx = woken(chat_rx, &wake_tx);
+        let holder_doc_rx = woken(holder_doc_rx, &wake_tx);
         let holder_windows_rx = woken(holder_windows_rx, &wake_tx);
         let services_rx = woken(services_rx, &wake_tx);
         let outputs_rx = woken(outputs_rx, &wake_tx);
@@ -5932,6 +6334,18 @@ fn main() {
                     cx.update(|cx| model_changed(&s, cx));
                     dirty = true;
                 }
+                // #EDE-360: the Assistant chat's page from the holder.
+                let chat_data: Vec<Value> = chat_rx.try_iter().collect();
+                if !chat_data.is_empty() {
+                    let moved = chat_data.into_iter().fold(false, |moved, data| s.borrow_mut().chat.accept(data) || moved);
+                    if moved {
+                        cx.update(|cx| chat_changed(&s, cx));
+                    }
+                }
+                while let Ok((key, doc)) = holder_doc_rx.try_recv() {
+                    cx.update(|cx| holder_doc_landed(&s, &key, doc, cx));
+                    dirty = true;
+                }
                 if let Some(windows) = holder_windows_rx.try_iter().last() {
                     s.borrow_mut().holder_windows = windows;
                     previews_refresh(&s);
@@ -5956,14 +6370,8 @@ fn main() {
                 }
                 if outputs_rx.try_iter().count() > 0 {
                     cx.update(|cx| outputs_refresh_relayout(&s, cx));
-                    // #EXP-2024: the pinned view's box follows the display
-                    // (relayout resized its layer through header_for).
+                    // #EDE-369: the window's display (its scale) may have moved.
                     spaces_feed(&s);
-                    let size = {
-                        let sh = s.borrow();
-                        sh.spaces.view(first_display(&sh)).map(|(_, v)| (v.width, v.height)).filter(|_| sh.surfaces.is_open(spaces::VIEW))
-                    };
-                    s.borrow_mut().spaces.shown_size = size;
                     dirty = true;
                 }
                 // The latest report per surface only (#EDE-65): a hover Popover
@@ -6157,8 +6565,14 @@ fn main() {
                 switcher_show(&shell, cx);
             } else if name == system_settings::DOCUMENT {
                 settings_show(&shell, cx);
+            } else if name == assistant_chat::DOCUMENT {
+                assistant_open(&shell, cx);
             } else if name == spaces::VIEW {
-                space_view_open(&shell, cx);
+                // The goldens: the demo's window (EDE_SHELL_DEMO_SPACES=window|full).
+                if !shell.borrow().spaces.window_wanted() {
+                    shell.borrow_mut().spaces.open(None);
+                }
+                spaces_changed(&shell, cx);
             } else {
                 open_on_demand(&shell, &name, cx);
             }
@@ -6826,7 +7240,7 @@ mod layer_sizes {
         // #EDE-352: a normal window (eDE's frame: moved, resized, to another display) the compositor knows by its app id.
         let SurfaceHeader::Window { window, functions } = &view.surface else { panic!("a window") };
         assert_eq!(window.app_id, ede_protocol::SPACE_VIEW_APP_ID);
-        assert_eq!(functions, &vec!["ede_space".to_string()]);
+        assert_eq!(functions, &vec!["ede_cu".to_string()]);
         let taskbar: Value = uicore_docs::doc("taskbar").unwrap().json();
         fn node<'a>(n: &'a Value, id: &str) -> Option<&'a Value> {
             if n["id"] == id {

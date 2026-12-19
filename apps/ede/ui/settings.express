@@ -13,12 +13,17 @@
 # dimmed and inert, its tooltip Coming soon (#EDE-305; `~/settings/<module>` still opens its page); a Mint tool's module (Administration, Printers) launches the tool, and says
 # it is not installed when it is missing. Pages bind what the shell feeds: /services/<domain>
 # (#EDE-13), /outputs, /config, /user, /shell, /notifications, /accounts, /installs, /sharing and
-# /pages (#EDE-47), /privacy (#EDE-327). Controls are two-way bound and call a host function with
-# the new value: ede_service {domain, action, args}, ede_output {name, mode?, scale?, transform?,
-# primary?} or {action: keep|revert} (#EDE-250), ede_config {theme, display, diagnostics}, ede_settings {page, key, value},
-# ede_lock (Lock the screen), ede_screen_permission {trusted} (#EDE-327: honoured from this factory document alone). A setting
+# /pages (#EDE-47), /privacy (#EDE-327). Controls are two-way bound and call a host function with the new value:
+# ede_service {domain, action, args}, ede_output {name, mode?, scale?, transform?, primary?} or {action: keep|revert}
+# (#EDE-250), ede_config {theme, display, diagnostics}, ede_settings {page, key, value},
+# ede_lock (Lock the screen), ede_screen_permission {trusted} (#EDE-327: honoured from this factory document alone). #EDE-359: a
+# holder module (Agents) is the Exponential app's own settings page, served by the holder over the
+# session bus and drawn in `mod_holder` (a host leaf: the app's genUI document, its writes the app's);
+# /holderDoc {key, ready, teams, team, multiTeam} feeds its loading rows and the header's team Select
+# (ede_doc {action: team, value}, shown with two or more teams) and the page's confirm (a Dialog with the AlertDialog's look,
+# ede_doc {action: dialog, ok, seq}). A setting
 # the machine cannot apply yet is a read-only value row, never a dead control.
-surface("settings", extensions={ede: {window: {title: "System Settings", appId: "at.exponential.settings", size: {width: 1040, height: 700}}, functions: ["set", "ede_account", "ede_service", "ede_output", "ede_display", "ede_config", "ede_settings", "ede_settings_nav", "ede_launch", "ede_connect", "ede_workspace", "ede_notify_clear", "ede_share", "ede_lock", "ede_screen_permission"]}})
+surface("settings", extensions={ede: {window: {title: "System Settings", appId: "at.exponential.settings", size: {width: 1040, height: 700}}, functions: ["set", "ede_account", "ede_service", "ede_output", "ede_display", "ede_config", "ede_settings", "ede_settings_nav", "ede_doc", "ede_launch", "ede_connect", "ede_workspace", "ede_notify_clear", "ede_share", "ede_lock", "ede_screen_permission"]}})
 $/accounts = []
 $/account/signingOut = false
 $/config/diagnostics/send = true
@@ -67,6 +72,7 @@ $/shell/workspaces/rows = []
 $/signOut/open = false
 $/time = "00:00"
 $/dateText = {long: "", date: "", weekday: ""}
+$/holderDoc = {key: "", ready: false, teams: [], team: "", multiTeam: false, dialog: {open: false, seq: 0, title: "", message: "", ok: "OK", danger: false}}
 $/user/login = ""
 $/ui/themeParts = false
 $/ui/defaultsQuery = ""
@@ -75,17 +81,19 @@ $/ui/aboutHardware = false
 $/ui/aboutVersions = false
 $/user/name = ""
 root = Box(style={display: "flex", flexDirection: "column", width: "100%", height: "100%", backgroundColor: "$color.background"}, children=[header, body])
-header = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm", height: 48, flexShrink: 0, paddingLeft: "$spacing.sm", paddingRight: "$spacing.sm", backgroundColor: "$color.background", borderBottomWidth: 1, borderColor: "$color.border"}, children=[back_tip, header_title, header_fill, tabs_sound, tabs_windows, tabs_keyboard, search, header_fill_end, header_balance])
+header = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm", height: 48, flexShrink: 0, paddingLeft: "$spacing.sm", paddingRight: "$spacing.sm", backgroundColor: "$color.background", borderBottomWidth: 1, borderColor: "$color.border"}, children=[back_tip, header_title, header_fill, tabs_sound, tabs_windows, tabs_keyboard, tabs_agents, search, header_fill_end, header_balance, header_team])
 tabs_sound = Segmented(items=[{label: "Output", value: "output"}, {label: "Input", value: "input"}, {label: "Applications", value: "applications"}], value=$/settings/tab, size="sm", visible=eq(a=$/settings/module, b="sound"), on={change: ede_settings_nav(action="tab", tab=$/settings/tab)})
 tabs_windows = Segmented(items=[{label: "Titlebar", value: "titlebar"}, {label: "Behavior", value: "behavior"}, {label: "Alt-Tab", value: "alt-tab"}], value=$/settings/tab, size="sm", visible=eq(a=$/settings/module, b="windows"), on={change: ede_settings_nav(action="tab", tab=$/settings/tab)})
 tabs_keyboard = Segmented(items=[{label: "Typing", value: "typing"}, {label: "Layouts", value: "layouts"}], value=$/settings/tab, size="sm", visible=eq(a=$/settings/module, b="keyboard"), on={change: ede_settings_nav(action="tab", tab=$/settings/tab)})
+tabs_agents = Segmented(items=[{label: "Agents", value: "agents"}, {label: "Coding CLIs", value: "coding-clis"}], value=$/settings/tab, size="sm", visible=and(values=[eq(a=$/settings/module, b="agents"), not(value=$/settings/inDoc)]), on={change: ede_settings_nav(action="tab", tab=$/settings/tab)})
 back_tip = Tooltip(content="All settings", children=[back], visible=$/settings/inModule)
 back = Button(label="All settings", icon="ui-back", variant="ghost", size="icon", visible=$/settings/inModule, on={press: ede_settings_nav(action="back")})
 header_title = Text(text=$/settings/title, variant="label", style={width: 220}, visible=$/settings/inModule)
 header_fill = Box(style={flexGrow: 1})
 search = Input(label="Search", name="query", type="search", variant="box", placeholder="Search", value=$/settings/query, size="sm", style={width: 320}, visible=not(value=$/settings/inModule), on={change: ede_settings_nav(action="query", query=$/settings/query), submit: ede_settings_nav(action="submit")})
 header_fill_end = Box(style={flexGrow: 1})
-header_balance = Box(style={width: 220}, visible=$/settings/inModule)
+header_balance = Box(style={width: 220}, visible=and(values=[$/settings/inModule, not(value=and(values=[eq(a=$/settings/kind, b="holder"), $/holderDoc/multiTeam]))]))
+header_team = Select(name="team", title="Team", options=$/holderDoc/teams, value=$/holderDoc/team, triggerVariant="subtle", align="end", style={width: 220}, visible=and(values=[$/settings/inModule, eq(a=$/settings/kind, b="holder"), $/holderDoc/multiTeam]), on={change: ede_doc(action="team", value=$/holderDoc/team)})
 body = Box(style={display: "flex", flexDirection: "row", flexGrow: 1, minHeight: 0, backgroundColor: "$color.background"}, children=[jump, body_scroll])
 jump = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xxs", width: 208, flexShrink: 0, padding: "$spacing.sm", borderRightWidth: 1, borderColor: "$color.border", "@media (max-width: 860px)": {display: "none"}}, visible=not(value=$/settings/inModule), children=_template($/settings/jump, jump_row, key="key"))
 jump_row = Row(title=$title, meta=$count, selected=$selected, density="compact", pressable=true, on={press: ede_settings_nav(action="category", category=$id)})
@@ -193,7 +201,7 @@ tile_administration_m = Text(text=$match, variant="caption", truncate="end", sty
 tile_administration_e = Icon(name="ui-external-link", size="sm", label="Opens its own tool", style={color: "$color.mutedForeground"}, visible=eq(a=$kind, b="launch"))
 no_results = EmptyState(icon="search-x", title="No results", size="list", visible=$/settings/empty)
 modules = Box(style={display: "flex", flexDirection: "row", justifyContent: "center", padding: "$spacing.xl"}, children=[module_column], visible=$/settings/inModule)
-module_column = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xl", width: 640}, children=[mod_themes, mod_font_selection, mod_backgrounds, mod_date_and_time, mod_general, mod_hot_corners, mod_panel, mod_privacy, mod_screensaver, mod_notifications, mod_preferred_applications, mod_startup_applications, mod_window_tiling, mod_windows, mod_workspaces, mod_bluetooth, mod_display, mod_keyboard, mod_mouse_and_touchpad, mod_network, mod_power_management, mod_sound, mod_system_info, mod_account, mod_share_desktop, mod_connect, mod_later, mod_missing, mod_users])
+module_column = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xl", width: 640}, children=[mod_themes, mod_font_selection, mod_backgrounds, mod_date_and_time, mod_general, mod_hot_corners, mod_panel, mod_privacy, mod_screensaver, mod_notifications, mod_preferred_applications, mod_startup_applications, mod_window_tiling, mod_windows, mod_workspaces, mod_bluetooth, mod_display, mod_keyboard, mod_mouse_and_touchpad, mod_network, mod_power_management, mod_sound, mod_system_info, mod_account, mod_share_desktop, mod_holder, mod_holder_loading, holder_dialog, mod_connect, mod_later, mod_missing, mod_users])
 themes_preview = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden", alignItems: "center", padding: "$spacing.lg"}, children=[th_sample])
 th_sample = Box(style={display: "flex", flexDirection: "column", width: 320, height: 200, borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.md", backgroundColor: "$color.background", overflow: "hidden"}, children=[th_sample_ground, th_sample_panel])
 th_sample_ground = Box(style={display: "flex", flexGrow: 1, alignItems: "center", justifyContent: "center"}, children=[th_sample_window])
@@ -830,6 +838,16 @@ share_done_close = Button(label="Done", variant="default", on={press: ede_share(
 share_failed = Stack(direction="vertical", gap="sm", children=[share_error, share_retry], visible=eq(a=$/sharing/state, b="failed"))
 share_error = Alert(title="Could not share the desktop", message=$/sharing/error, type="error")
 share_retry = Button(label="Try again", variant="outline", on={press: ede_share(action="start")})
+mod_holder = Embed(surface={root: {id: "holder_page", component: "Box"}}, visible=and(values=[eq(a=$/settings/kind, b="holder"), $/holderDoc/ready]))
+holder_dialog = Dialog(open=$/holderDoc/dialog/open, slots={footer: "holder_dialog_actions"}, children=[holder_dialog_body], on={change: ede_doc(action="dialog", ok=false, seq=$/holderDoc/dialog/seq)})
+holder_dialog_body = Stack(direction="vertical", gap="sm", children=[holder_dialog_title, holder_dialog_message])
+holder_dialog_title = Text(text=$/holderDoc/dialog/title, variant="title")
+holder_dialog_message = Text(text=$/holderDoc/dialog/message, variant="muted")
+holder_dialog_actions = Stack(direction="horizontal", gap="sm", justify="end", children=[holder_dialog_cancel, holder_dialog_ok, holder_dialog_danger])
+holder_dialog_cancel = Button(label="Cancel", variant="outline", on={press: ede_doc(action="dialog", ok=false, seq=$/holderDoc/dialog/seq)})
+holder_dialog_ok = Button(label=$/holderDoc/dialog/ok, variant="default", visible=not(value=$/holderDoc/dialog/danger), on={press: ede_doc(action="dialog", ok=true, seq=$/holderDoc/dialog/seq)})
+holder_dialog_danger = Button(label=$/holderDoc/dialog/ok, variant="destructive", visible=$/holderDoc/dialog/danger, on={press: ede_doc(action="dialog", ok=true, seq=$/holderDoc/dialog/seq)})
+mod_holder_loading = Skeleton(rows=6, rowHeight=46, visible=and(values=[eq(a=$/settings/kind, b="holder"), not(value=$/holderDoc/ready)]))
 mod_connect = Box(style={display: "flex", flexDirection: "column", alignItems: "center", gap: "$spacing.sm", paddingTop: "$spacing.xl"}, children=[connect_icon, connect_title, connect_text, connect_button], visible=and(values=[eq(a=$/settings/kind, b="signedOut"), not(value=eq(a=$/settings/module, b="account"))]))
 connect_icon = Icon(name="brand-exponential", size="xl", tone="neutral")
 connect_title = Text(text=$/settings/title, variant="title")

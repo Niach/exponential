@@ -397,11 +397,11 @@ fn fake_socket_of(fake: Fake) -> Faked {
                             revoked.lock().unwrap().insert(token.as_str().to_string());
                             Ok(serde_json::Value::Null)
                         }
-                        Request::CreateSpace { width, height } if park.load(Ordering::SeqCst) => {
+                        Request::CreateSpace { width, height, .. } if park.load(Ordering::SeqCst) => {
                             log.lock().unwrap().push(format!("create_space {width}x{height}"));
                             Err(Failure::new(ErrorCode::Conflict, ede_protocol::STOPPED_BY_USER))
                         }
-                        Request::CreateSpace { width, height } if fake.create.is_some() => {
+                        Request::CreateSpace { width, height, .. } if fake.create.is_some() => {
                             log.lock().unwrap().push(format!("create_space {width}x{height}"));
                             let (code, words) = fake.create.unwrap();
                             Err(Failure::new(code, words))
@@ -421,22 +421,22 @@ fn fake_socket_of(fake: Fake) -> Faked {
                             if space.is_some() { Ok(serde_json::Value::Null) } else { Err(Failure::new(ErrorCode::NotFound, "this grant has no space")) }
                         }
                         // A session has one space: a second call answers the same.
-                        Request::CreateSpace { width, height } if space.is_some() => {
+                        Request::CreateSpace { width, height, .. } if space.is_some() => {
                             log.lock().unwrap().push(format!("create_space {width}x{height}"));
                             Ok(serde_json::to_value(space.clone().unwrap()).unwrap())
                         }
                         Request::ListSpaces if is_root => {
                             log.lock().unwrap().push(op);
                             let mine: Vec<SpaceInfo> = spaces.lock().unwrap().1.values().cloned().collect();
-                            let others = (0..fake.others).map(|n| SpaceInfo { id: SpaceId::new(format!("space-o{n}")).unwrap(), session_id: SessionId::new(format!("other-{n}")).unwrap(), output: format!("space-o{n}"), width: 640, height: 480, wayland_display: "/nonexistent/wayland-0".into(), control: Default::default() });
+                            let others = (0..fake.others).map(|n| SpaceInfo { id: SpaceId::new(format!("space-o{n}")).unwrap(), session_id: SessionId::new(format!("other-{n}")).unwrap(), output: format!("space-o{n}"), width: 640, height: 480, wayland_display: "/nonexistent/wayland-0".into(), control: Default::default(), service: None, memory_current: None });
                             Ok(serde_json::to_value(mine.into_iter().chain(others).collect::<Vec<_>>()).unwrap())
                         }
-                        Request::CreateSpace { width, height } => {
+                        Request::CreateSpace { width, height, .. } => {
                             log.lock().unwrap().push(format!("create_space {width}x{height}"));
                             let mut spaces = spaces.lock().unwrap();
                             spaces.0 += 1;
                             let name = format!("space-{}", spaces.0);
-                            let info = SpaceInfo { id: SpaceId::new(&name).unwrap(), session_id: me.clone(), output: name, width, height, wayland_display: "/nonexistent/wayland-0".into(), control: Default::default() };
+                            let info = SpaceInfo { id: SpaceId::new(&name).unwrap(), session_id: me.clone(), output: name, width, height, wayland_display: "/nonexistent/wayland-0".into(), control: Default::default(), service: None, memory_current: None };
                             spaces.1.insert(me.as_str().to_string(), info.clone());
                             Ok(serde_json::to_value(info).unwrap())
                         }
@@ -1958,7 +1958,7 @@ fn headless_ede_runs_a_space_run() {
     let display = std::cell::Cell::new(None);
     let tool = |name: &str, args: serde_json::Value| {
         let (mut shown, mut mark) = (display.get(), None);
-        let reply = crate::tools::call(&*ede, name, &args, &mut crate::tools::CallContext { interrupted: &|| false, display: &mut shown, seen: &mut None, copy_mark: &mut mark, picked: None, engage: &|| Ok(()) });
+        let reply = crate::tools::call(&*ede, name, &args, &mut crate::tools::CallContext { interrupted: &|| false, display: &mut shown, seen: &mut None, copy_mark: &mut mark, picked: None, present: &|| Ok(()), engage: &|| Ok(()) });
         display.set(shown);
         reply
     };

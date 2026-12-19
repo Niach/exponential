@@ -38,7 +38,7 @@ pub(super) fn agent(id: &str, role: &str, device: &str, triggers: serde_json::Va
     .expect("an agent row")
 }
 
-fn triggers() -> serde_json::Value {
+pub(super) fn triggers() -> serde_json::Value {
     json!([
         // #EXP-1846: the Check in (the preset trigger) leads, outside the list.
         {"id": "t0", "kind": "schedule", "cron": "0 * * * *", "preset": "1h", "tz": "Europe/Vienna", "enabled": true},
@@ -60,14 +60,14 @@ pub(super) fn seed(agent: domain::rows::AgentDefRow, cx: &mut gpui::App) {
     }
 }
 
-const INSTRUCTIONS: &str = "Triage every new issue on the board.\nLabel it, set its priority and ping the owner when it blocks a release.";
+pub(super) const INSTRUCTIONS: &str = "Triage every new issue on the board.\nLabel it, set its priority and ping the owner when it blocks a release.";
 
 fn page(name: &str, agent: domain::rows::AgentDefRow, owner: bool, instructions: Option<Result<String, ()>>) {
     let id = agent.id.clone();
     shoot_pane_acted(name, move |window, cx| {
         seed(agent, cx);
         AgentDetailPane::for_shots(&id, window, cx)
-    }, |_, _| {}, None, &[], move |pane, window, cx| pane.show(owner, instructions, window, cx));
+    }, |_, _| {}, None, &[], move |pane, _, cx| pane.show(owner, instructions, cx));
 }
 
 /// The owner's page with one popup opened by a click at `at` (window
@@ -78,7 +78,7 @@ fn opened(name: &str, at: &'static [(f32, f32)], node: &'static str) {
     shoot_pane_acted(name, move |window, cx| {
         seed(agent, cx);
         let mut pane = AgentDetailPane::for_shots(&id, window, cx);
-        pane.show(true, Some(Ok(INSTRUCTIONS.into())), window, cx);
+        pane.show(true, Some(Ok(INSTRUCTIONS.into())), cx);
         pane
     }, |_, _| {}, Some(std::time::Duration::from_millis(1200)), at, move |pane, window, cx| pane.press_for_shots(node, window, cx));
 }
@@ -157,7 +157,7 @@ fn mcp_page(name: &str, agent: domain::rows::AgentDefRow, owner: bool) {
     shoot_pane_acted(name, move |window, cx| {
         seed(agent, cx);
         AgentDetailPane::for_shots(&id, window, cx)
-    }, |_, _| {}, None, &[], move |pane, window, cx| {
+    }, |_, _| {}, None, &[], move |pane, _, cx| {
         let server = |id: &str, name: &str, url: &str, status: &str| -> api::mcp_servers::McpServerListEntry {
             serde_json::from_value(json!({"id": id, "teamId": TEAM, "name": name, "url": url, "auth": "oauth", "connection": {"status": status}})).expect("a server row")
         };
@@ -167,7 +167,7 @@ fn mcp_page(name: &str, agent: domain::rows::AgentDefRow, owner: bool) {
             server("m-notion", "Notion", "https://mcp.notion.com/mcp", "not_connected"),
         ];
         pane.seed_mcp_for_shots(TEAM, servers, cx);
-        pane.show(owner, Some(Ok(INSTRUCTIONS.into())), window, cx);
+        pane.show(owner, Some(Ok(INSTRUCTIONS.into())), cx);
     });
 }
 
@@ -205,7 +205,7 @@ fn settings_agent_assistant_voice() {
     shoot_pane_acted("agent-assistant-voice", move |window, cx| {
         seed(agent, cx);
         let mut pane = AgentDetailPane::for_shots(&id, window, cx);
-        pane.show(true, Some(Ok(String::new())), window, cx);
+        pane.show(true, Some(Ok(String::new())), cx);
         let settings = etalk::voice::VoiceSettings {
             voice_device_id: Some("mint".into()),
             agent_id: Some("a0".into()),
@@ -288,7 +288,7 @@ fn space_page(name: &str, device: &'static str, space: bool, waiting: bool, pres
         let collections = sync::Store::global(cx).collections().clone();
         collections.agents.update(cx, |c, _| c.seed(RowKey::Single(agent.id.clone()), agent));
         let mut pane = AgentDetailPane::for_shots(&id, window, cx);
-        pane.show(true, Some(Ok(String::new())), window, cx);
+        pane.show(true, Some(Ok(String::new())), cx);
         if waiting {
             pane.seed_space_waiting_for_shots("row-space", cx);
         }

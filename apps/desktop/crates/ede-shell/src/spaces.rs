@@ -1,59 +1,54 @@
 //! #EXP-2024 (6b): the live view of the agent spaces on this machine, the
 //! shell's side: what the compositor lists, the titles the accounts hold,
-//! the pictures the capture loop takes, the ONE pinned view (by session)
-//! and what the capture loop photographs. `/spaces` feeds the taskbar's
-//! Agent spaces button (shown while `count` is above 0) and its hosted
-//! Popover list; `/spaceView` the pinned view (`space-view.json`). The rows
-//! and the view's box are the `uicore-model` folds (`fixtures/spaces.json`).
+//! the pictures the capture loop takes, #EDE-369's Agent spaces window (a
+//! grid of every space live, one of them full screen) and what the capture
+//! loop photographs. `/spaces` = the rows, `/cuTray` the taskbar's
+//! computer-use tray, `/agentSpaces` the window (agent-spaces.express). The
+//! rows, the tiles, the grid and the full screen are the `uicore-model`
+//! folds (`fixtures/spaces.json`).
 //!
-//! View only: nothing here acts inside a space; the list's Close ends a
-//! space (`DestroySpace`), never its session.
+//! Nothing here acts inside a space: Take over hands the person's pointer
+//! to the compositor's routing (`control_space` with the picture's rect),
+//! Stop ends a space (`DestroySpace`) and parks its session, never ends it.
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use ede_protocol::SpaceInfo;
 use serde_json::{json, Value};
-use uicore_model::spaces::{cu_tray, space_rows, space_view, Display, Extent, SpaceControl, SpaceInput, SpaceRow, SpaceSession, SpaceView, ReadInput, ScreenInput, StoppedInput, Tray, TrayInput, TraySession};
+use uicore_model::spaces::{cu_tray, space_full, space_grid, space_rows, space_tiles, space_window, Display, Extent, Rect, SpaceBox, SpaceControl, SpaceFull, SpaceGrid, SpaceInput, SpaceRow, SpaceSession, ReadInput, ScreenInput, StoppedInput, Tray, TrayInput, TraySession};
 
 use crate::captures::{Plan, Shot};
 
 /// The taskbar's hosted Popover that lists the spaces (`taskbar.json`).
 pub const LIST: &str = "agent_spaces";
-/// The pinned view's on-demand layer document.
-pub const VIEW: &str = "space-view";
+/// #EDE-369: the Agent spaces window's document (a `window` surface, app
+/// id [`ede_protocol::SPACE_VIEW_APP_ID`]).
+pub const VIEW: &str = "agent-spaces";
 /// A list thumbnail's box in logical px (the Row's leading picture).
 pub const THUMB: (u32, u32) = (96, 60);
 /// #EDE-266: the computer-use tray's popup document (taskbar `cu_tray`).
 pub const TRAY: &str = "cu-tray";
 /// The tray's live tile in logical px (cu-tray.express `tile`).
 pub const TILE: (u32, u32) = (446, 250);
+/// #EDE-369: two presses on a tile this close are a double press (full screen).
+pub const DOUBLE_PRESS: Duration = Duration::from_millis(400);
 
-/// The pinned view: its session (the pin follows a session whose space is
-/// made anew) and its size.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Pinned {
-    pub session: String,
-    pub large: bool,
-    /// #EDE-353: the view fills the first display (an overlay layer on all
-    /// four edges); leaving it returns it to its corner at `large`.
-    pub fullscreen: bool,
-    /// A capture found its space gone: the next list says whether the
-    /// session has another one (followed) or none (Space closed).
-    pub checking: bool,
-    /// #EDE-310: its session's space ended and none followed: the view
-    /// stays as "Space closed" until the person closes it (or the session
-    /// gets a space again, which it follows).
-    pub closed: bool,
+/// #EDE-369: the Agent spaces window as the shell wants it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SpacesWindow {
+    /// The session whose space is full screen (by session: it follows a
+    /// session whose space is made anew); `None` = the grid.
+    pub full: Option<String>,
 }
 
-/// #EDE-310: what the pinned view shows (`/spaceView/state`): `starting`
-/// until the space's first picture, `live` with one (or Image's fallback
-/// after 5 s of failed captures), `closed` once its space ended.
-pub fn view_state(has_space: bool, closed: bool, pictured: bool) -> &'static str {
-    match (has_space && !closed, pictured) {
-        (false, _) => "closed",
-        (true, false) => "starting",
-        (true, true) => "live",
+/// #EDE-310: a tile's state (`starting` until its first picture, then
+/// `live`, Image's fallback after 5 s of failed captures included).
+pub fn tile_state(pictured: bool) -> &'static str {
+    if pictured {
+        "live"
+    } else {
+        "starting"
     }
 }
 
@@ -64,15 +59,21 @@ pub struct Spaces {
     pub list: Vec<SpaceInfo>,
     /// The spaces' sessions as the shell's accounts hold them (titles).
     pub sessions: Vec<SpaceSession>,
-    /// Each space's latest picture: the list's thumbnail (`false`) and the
-    /// view's (`true`); "" = Image's fallback (captures failed for 5 s).
+    /// Each space's latest picture: a thumbnail (`false`) and the live one
+    /// (`true`); "" = Image's fallback (captures failed for 5 s).
     pub pictures: HashMap<(String, bool), String>,
-    pub pinned: Option<Pinned>,
-    /// The view's layer size as last opened or resized.
-    pub shown_size: Option<(u32, u32)>,
-    /// #EDE-352: the view's window as the compositor lists it: its size
-    /// (logical px, without the frame) and whether it is full screen.
-    pub window: Option<((u32, u32), bool)>,
+    /// #EDE-369: the window, while it is wanted open.
+    pub window: Option<SpacesWindow>,
+    /// The window was opened (its frame's close shows as it going).
+    pub shown: bool,
+    /// The window is minimised (its pictures are not seen).
+    pub hidden: bool,
+    /// #EDE-352: the window as the compositor lists it: its content size
+    /// (logical px, without the frame), whether it is full screen, and
+    /// its display's scale.
+    pub listed: Option<((u32, u32), bool, f64)>,
+    /// #EDE-369: the last press on a tile (a second within [`DOUBLE_PRESS`] = full screen).
+    pub tile_pressed: Option<(String, Instant)>,
     /// `EDE_SHELL_DEMO_SPACES` (the goldens): sample spaces nothing lists or captures.
     pub demo: bool,
     /// #EDE-266: the space the person picked in the tray's popup.
@@ -82,7 +83,7 @@ pub struct Spaces {
     /// The demo's controls (nothing lists them).
     pub demo_controls: HashMap<String, SpaceControl>,
     /// What the compositor was last told per space (the control and, for
-    /// the person, the view's picture rect).
+    /// the person, the picture's rect).
     pub sent: HashMap<String, (SpaceControl, Option<ede_protocol::SpaceViewRect>)>,
     /// #EDE-340: the stopped chats' roots (the grants service's holds; a
     /// space's Stop holds its chat too), oldest first.
@@ -138,13 +139,21 @@ pub fn wire_control(control: SpaceControl) -> ede_protocol::SpaceControl {
     }
 }
 
-/// A press in the computer-use tray (`ede_cu {action, space?}`, spaces.json
-/// `tray`: the action values).
+/// A press in the computer-use tray or the Agent spaces window
+/// (`ede_cu {action, space?}`, spaces.json: the action values).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrayPress {
     Select(String),
-    Watch,
-    Unwatch,
+    /// #EDE-369: Open: the window with the space full screen.
+    Open,
+    /// #EDE-369: All spaces: the window's grid.
+    All,
+    /// #EDE-369: a tile's Full screen, previous / next in the full screen.
+    Full,
+    /// #EDE-369: a press on a tile (two close together = full screen).
+    Tile,
+    /// #EDE-369: back to the grid (All spaces, Exit full screen in the window).
+    Grid,
     Control(SpaceControl),
     Stop,
     /// #EDE-310: a list row's Close: ends the space (never its session,
@@ -159,8 +168,17 @@ pub fn tray_press(args: &Value) -> Option<(TrayPress, Option<String>)> {
     let space = text("space");
     let press = match text("action")?.as_str() {
         "select" => TrayPress::Select(space.clone()?),
-        "watch" => TrayPress::Watch,
-        "unwatch" => TrayPress::Unwatch,
+        "open" => TrayPress::Open,
+        "all" => TrayPress::All,
+        "full" => {
+            space.as_ref()?;
+            TrayPress::Full
+        }
+        "tile" => {
+            space.as_ref()?;
+            TrayPress::Tile
+        }
+        "grid" => TrayPress::Grid,
         "pause" => TrayPress::Control(SpaceControl::Paused),
         "resume" | "handBack" => TrayPress::Control(SpaceControl::Agent),
         "takeOver" => TrayPress::Control(SpaceControl::Person),
@@ -184,13 +202,17 @@ pub struct Pause {
     /// The screen is locked: no capture at all (the windows' neither).
     pub locked: bool,
     /// A fullscreen window over the first display: the compositor draws
-    /// no top layer and none of their popups, so neither the view nor the
-    /// list shows.
+    /// no top layer and none of their popups, so the tray does not show.
     pub fullscreen: bool,
-    /// The chat or Settings opened after the view, over it (a later top
-    /// layer is drawn above an earlier one). The list, a popup of the
-    /// taskbar, is drawn above every top layer: never covered by them.
-    pub view_covered: bool,
+    /// #EDE-369: the window is minimised (its pictures are not seen).
+    pub window_hidden: bool,
+}
+
+/// Where a space's picture is on screen in the window (for Take over).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shown {
+    Grid(Rect),
+    Full(Rect),
 }
 
 impl Spaces {
@@ -211,10 +233,13 @@ impl Spaces {
         controls
     }
 
+    fn tray_input(&self, sessions: &[TraySession]) -> TrayInput {
+        TrayInput { rows: self.rows(), selected: self.selected.clone(), controls: self.controls(), sessions: sessions.to_vec(), screens: self.titled(&self.screens), reads: self.titled(&self.reads), stopped: self.stopped.iter().map(|s| StoppedInput { session: s.clone(), title: self.title_of(s) }).collect() }
+    }
+
     /// #EDE-266: the tray's fold over the holder's `sessions` feed.
     pub fn tray(&self, sessions: &[TraySession]) -> Tray {
-        let watching = self.pinned.as_ref().map(|p| p.session.clone());
-        cu_tray(&TrayInput { rows: self.rows(), selected: self.selected.clone(), controls: self.controls(), sessions: sessions.to_vec(), watching, screens: self.titled(&self.screens), reads: self.titled(&self.reads), stopped: self.stopped.iter().map(|s| StoppedInput { session: s.clone(), title: self.title_of(s) }).collect() })
+        cu_tray(&self.tray_input(sessions))
     }
 
     /// #EDE-340: a root's title as the tray names its chat (its accounts'
@@ -232,29 +257,40 @@ impl Spaces {
     pub fn tray_space(&self) -> Option<&SpaceInfo> {
         let rows = self.rows();
         let id = rows.iter().find(|r| Some(&r.id) == self.selected.as_ref()).or(rows.first())?.id.clone();
+        self.space(&id)
+    }
+
+    pub fn space(&self, id: &str) -> Option<&SpaceInfo> {
         self.list.iter().find(|s| s.id.as_str() == id)
     }
 
-    /// Whether the tile takes the view's capture slot: the pinned view is
-    /// shut or shows the same space.
-    fn tile_is_view(&self, view_open: bool) -> bool {
-        let (Some(tile), pinned) = (self.tray_space(), self.pinned_space()) else { return false };
-        !view_open || pinned.is_some_and(|p| p.id == tile.id)
+    /// Whether the window, open, shows `space`'s live picture (every tile
+    /// in the grid; the one full screen).
+    fn window_shows(&self, window_open: bool, space: &str) -> bool {
+        window_open && self.window.is_some() && self.full_space().is_none_or(|f| f.id.as_str() == space)
+    }
+
+    /// Whether the tray's tile takes a live slot: the window does not show
+    /// that space (shut, or another space full screen) or shows it (then
+    /// they share the picture).
+    fn tile_is_view(&self, window_open: bool) -> bool {
+        let Some(tile) = self.tray_space() else { return false };
+        !window_open || self.window.is_none() || self.window_shows(window_open, tile.id.as_str())
     }
 
     /// `/cuTray`: the fold, plus the tile's picture.
-    pub fn tray_feed(&self, sessions: &[TraySession], view_open: bool) -> Value {
+    pub fn tray_feed(&self, sessions: &[TraySession], window_open: bool) -> Value {
         let tray = self.tray(sessions);
         let mut value = serde_json::to_value(&tray).unwrap_or(Value::Null);
-        let shot = self.tray_space().and_then(|s| self.pictures.get(&(s.id.to_string(), self.tile_is_view(view_open))));
+        let shot = self.tray_space().and_then(|s| self.pictures.get(&(s.id.to_string(), self.tile_is_view(window_open))));
         value["picture"] = json!(shot.cloned().unwrap_or_default());
         // #EDE-310: Starting… until the tile's first picture.
-        value["tileState"] = json!(if shot.is_some() { "live" } else { "starting" });
+        value["tileState"] = json!(tile_state(shot.is_some()));
         value["open"] = json!(false);
         value
     }
 
-    /// The pixels of the tile for a space `w`×`h` at `scale`: the tile's
+    /// The pixels of the tray's tile for a space at `scale`: the tile's
     /// box, the space's aspect inside it.
     pub fn tile_pixels(space: &SpaceInfo, scale: f64) -> (u32, u32) {
         let (w, h) = (space.width.max(1) as f64, space.height.max(1) as f64);
@@ -268,7 +304,7 @@ impl Spaces {
         self.list.iter().map(|s| s.session_id.to_string()).chain(self.stopped.iter().cloned()).chain(self.screens.iter().map(|s| s.session.clone())).chain(self.reads.iter().map(|r| r.session.clone())).collect()
     }
 
-    /// `/spaces`: the count (the button) and the rows with their pictures.
+    /// `/spaces`: the count and the rows with their pictures.
     pub fn feed(&self) -> Value {
         let rows: Vec<Value> = self
             .rows()
@@ -281,97 +317,131 @@ impl Spaces {
         json!({"count": self.list.len(), "rows": rows})
     }
 
-    /// The pinned session's space (its lowest number when it has two).
-    pub fn pinned_space(&self) -> Option<&SpaceInfo> {
-        let pinned = self.pinned.as_ref()?;
-        let rows = self.rows();
-        let id = rows.iter().find(|r| r.session == pinned.session)?.id.clone();
-        self.list.iter().find(|s| s.id.as_str() == id)
+    /// #EDE-369: the space full screen (its session's, the lowest number
+    /// when it has two); `None` = the grid, or its session has no space now.
+    pub fn full_space(&self) -> Option<&SpaceInfo> {
+        let session = self.window.as_ref()?.full.as_ref()?;
+        let id = self.rows().into_iter().find(|r| &r.session == session)?.id;
+        self.space(&id)
     }
 
-    /// #EDE-353: the pinned view fills the display (Escape and its button leave).
+    /// #EDE-369: the window shows one space full screen.
     pub fn fullscreen(&self) -> bool {
-        self.pinned.as_ref().is_some_and(|p| p.fullscreen)
+        self.full_space().is_some()
     }
 
-    /// #EDE-352: the size the view's window opens at: the corner's box
-    /// (spaces.json), from where the person moves and resizes it.
-    pub fn opening_size(&self, display: Display) -> Option<(u32, u32)> {
-        let pinned = self.pinned.as_ref()?;
-        let space = self.pinned_space()?;
-        let size = Extent { width: space.width.max(0) as u32, height: space.height.max(0) as u32 };
-        let view = space_view(size, display, pinned.large, false);
-        Some((view.width, view.height))
+    /// #EDE-369: the size the window opens at (spaces.json `window`).
+    pub fn opening_size(display: Display) -> (u32, u32) {
+        let size = space_window(display);
+        (size.width, size.height)
     }
 
-    /// #EDE-352: the compositor's word on the view's window (`None` = not
-    /// listed): its size and its full screen, whoever set it (the button,
-    /// Escape, a key binding). `true` = the box, its picture or the full
-    /// screen moved.
-    pub fn window_seen(&mut self, window: Option<((u32, u32), bool)>) -> bool {
-        let moved = self.window != window;
-        self.window = window;
-        if let (Some((_, fullscreen)), Some(p)) = (window, self.pinned.as_mut()) {
-            p.fullscreen = fullscreen;
+    /// The window's content box: as the compositor lists it, else the size
+    /// it opens at on `display`.
+    pub fn content(&self, display: Display) -> SpaceBox {
+        match self.listed.filter(|((w, h), _, _)| *w > 0 && *h > 0) {
+            Some(((width, height), _, scale)) => SpaceBox { width, height, scale },
+            None => {
+                let (width, height) = Self::opening_size(display);
+                SpaceBox { width, height, scale: display.scale }
+            }
+        }
+    }
+
+    /// #EDE-352: the compositor's word on the window (`None` = not listed):
+    /// its content size, its full screen and its display's scale. Leaving
+    /// the compositor's full screen (a key binding, the frame) leaves the
+    /// space's full screen. `true` = the box or its full screen moved.
+    pub fn window_seen(&mut self, listed: Option<((u32, u32), bool, f64)>) -> bool {
+        let was_full = self.listed.is_some_and(|(_, full, _)| full);
+        let moved = self.listed != listed;
+        self.listed = listed;
+        if let (true, Some((_, false, _)), Some(w)) = (was_full, listed, self.window.as_mut()) {
+            w.full = None;
         }
         moved
     }
 
-    /// The pinned view's box on `display` (`None` = nothing pinned, or its
-    /// session has no space now).
-    pub fn view(&self, display: Display) -> Option<(&SpaceInfo, SpaceView)> {
-        let pinned = self.pinned.as_ref()?;
-        let space = self.pinned_space()?;
-        let size = Extent { width: space.width.max(0) as u32, height: space.height.max(0) as u32 };
-        // #EDE-352: the window the person moved, resized or made full screen:
-        // its box is theirs, the picture all of it under the header
-        // (spaces.json FULL SCREEN's rule on the window's box).
-        if let Some(((width, height), _)) = self.window.filter(|((w, h), _)| *w > 0 && *h > 0) {
-            let fit = space_view(size, Display { width, height, scale: display.scale }, false, true);
-            let corner = space_view(size, display, pinned.large, false);
-            return Some((space, SpaceView { large: corner.large, can_grow: corner.can_grow, fullscreen: pinned.fullscreen, ..fit }));
+    /// #EDE-369: the grid of the window.
+    pub fn grid(&self, display: Display) -> SpaceGrid {
+        space_grid(self.list.len(), self.content(display))
+    }
+
+    /// #EDE-369: the full screen of the window (`None` = the grid).
+    pub fn full(&self, display: Display) -> Option<(&SpaceInfo, SpaceFull)> {
+        let space = self.full_space()?;
+        let ids: Vec<String> = self.rows().into_iter().map(|r| r.id).collect();
+        Some((space, space_full(&ids, space.id.as_str(), self.content(display))?))
+    }
+
+    /// #EDE-369: where `space`'s picture is in the open window: its tile in
+    /// a grid that does not scroll, or the full screen of it.
+    pub fn shown(&self, window_open: bool, space: &str, display: Display) -> Option<Shown> {
+        if !window_open || self.window.is_none() {
+            return None;
         }
-        Some((space, space_view(size, display, pinned.large, pinned.fullscreen)))
+        if let Some((full, f)) = self.full(display) {
+            return (full.id.as_str() == space).then_some(Shown::Full(f.picture));
+        }
+        let at = self.rows().iter().position(|r| r.id == space)?;
+        self.grid(display).rects.get(at).copied().map(Shown::Grid)
     }
 
-    /// Whether the view's layer should be open: pinned, and its session has
-    /// a space (or the loop is checking a gone one, or it shows Space
-    /// closed).
-    pub fn view_wanted(&self) -> bool {
-        self.pinned.as_ref().is_some_and(|p| p.checking || p.closed || self.pinned_space().is_some())
+    /// Whether the window should be open.
+    pub fn window_wanted(&self) -> bool {
+        self.window.is_some()
     }
 
-    /// `/spaceView`: the pinned view's title, picture and box.
-    pub fn view_feed(&self, display: Display) -> Value {
-        let Some(pinned) = self.pinned.as_ref() else { return json!({"open": false}) };
-        let view = self.view(display).filter(|_| !pinned.closed);
-        let Some((space, view)) = view else {
-            // Its space ended (or a capture found it gone): Space closed,
-            // under the session's title as last known.
-            let title = self.sessions.iter().find(|s| s.id == pinned.session).and_then(|s| s.title.clone()).unwrap_or_default();
-            return json!({"open": self.view_wanted(), "session": pinned.session, "title": title, "picture": "", "state": view_state(false, true, false)});
+    /// `/agentSpaces`: the window's title, grid, tiles and full screen.
+    pub fn window_feed(&self, sessions: &[TraySession], display: Display) -> Value {
+        let Some(_) = self.window.as_ref() else { return json!({"open": false}) };
+        let input = self.tray_input(sessions);
+        let count = input.rows.len();
+        let grid = self.grid(display);
+        let live = |id: &str| self.pictures.get(&(id.to_string(), true));
+        let tiles: Vec<Value> = space_tiles(&input)
+            .into_iter()
+            .map(|t| {
+                let shot = live(&t.id);
+                let mut v = serde_json::to_value(&t).unwrap_or(Value::Null);
+                v["picture"] = json!(shot.cloned().unwrap_or_default());
+                v["tileState"] = json!(tile_state(shot.is_some()));
+                v["filler"] = json!(false);
+                v
+            })
+            .collect();
+        // The document's rows: `columns` cells each, the last padded with
+        // fillers (an empty cell keeps every tile the same width).
+        let columns = grid.columns.max(1) as usize;
+        let rows: Vec<Value> = tiles
+            .chunks(columns)
+            .enumerate()
+            .map(|(i, row)| {
+                let mut cells = row.to_vec();
+                cells.extend((row.len()..columns).map(|k| json!({"id": format!("filler-{k}"), "filler": true})));
+                json!({"id": format!("row-{i}"), "tiles": cells})
+            })
+            .collect();
+        let full = self.full(display);
+        let current = full.as_ref().and_then(|(space, _)| tiles.iter().find(|t| t["id"] == space.id.as_str()).cloned());
+        let title = match count {
+            0 => copy("windowNone"),
+            n => copy("window").replace("{n}", &n.to_string()),
         };
-        let row = self.rows().into_iter().find(|r| r.id == space.id.as_str());
-        let shot = self.pictures.get(&(space.id.to_string(), true));
-        let picture = shot.cloned().unwrap_or_default();
         json!({
             "open": true,
-            "state": view_state(true, false, shot.is_some()),
-            "session": pinned.session,
-            "space": space.id.as_str(),
-            "title": row.as_ref().map(|r| r.title.clone()).unwrap_or_default(),
-            "subtitle": row.and_then(|r| r.subtitle),
-            "picture": picture,
-            "large": view.large,
-            "canGrow": view.can_grow,
-            "fullscreen": view.fullscreen,
-            "size": {"width": view.width, "height": view.height},
-            "pictureSize": view.picture,
+            "title": title,
+            "count": count,
+            "fullscreen": full.is_some(),
+            "grid": grid,
+            "tiles": tiles,
+            "rows": rows,
+            "current": current,
+            "full": full.map(|(_, f)| f),
         })
     }
 
-    /// The compositor's new list: the pictures of spaces that went go, the
-    /// pin follows its session's (new) space or ends with it.
+    /// The compositor's new list: the pictures of spaces that went go.
     pub fn listed(&mut self, list: Vec<SpaceInfo>) {
         if self.demo {
             return;
@@ -385,25 +455,24 @@ impl Spaces {
         if self.selected.as_ref().is_some_and(|s| !ids.contains(s)) {
             self.selected = None;
         }
-        // #EDE-310: a pinned session left without a space shows Space
-        // closed; one that has a space (again) is followed.
-        let has_space = self.pinned_space().is_some();
-        if let Some(p) = self.pinned.as_mut() {
-            p.checking = false;
-            p.closed = !has_space;
+        self.unfull_gone();
+    }
+
+    /// #EDE-369: a full-screen space that ended (and its session has none
+    /// again) goes back to the grid.
+    fn unfull_gone(&mut self) {
+        if self.window.as_ref().is_some_and(|w| w.full.is_some()) && self.full_space().is_none() {
+            if let Some(w) = self.window.as_mut() {
+                w.full = None;
+            }
         }
     }
 
-    /// A capture found `space` gone: it leaves the list at once; a pinned
-    /// view on it waits for the next list.
+    /// A capture found `space` gone: it leaves the list at once.
     pub fn gone(&mut self, space: &str) {
         self.list.retain(|s| s.id.as_str() != space);
         self.pictures.retain(|(s, _), _| s != space);
-        if self.pinned.is_some() && self.pinned_space().is_none() {
-            if let Some(p) = self.pinned.as_mut() {
-                p.checking = true;
-            }
-        }
+        self.unfull_gone();
     }
 
     /// #EDE-340: the compositor's permissions group (the demo keeps its own).
@@ -418,27 +487,24 @@ impl Spaces {
         self.tray(&[]).shown
     }
 
+    /// #EDE-369: opens the window: the grid, or `space` full screen.
+    pub fn open(&mut self, space: Option<&str>) {
+        let full = space.and_then(|id| self.space(id)).map(|s| s.session_id.to_string());
+        self.window = Some(SpacesWindow { full });
+    }
 
-    /// `ede_space {session | null, size?}`: pins a session's view (one at a
-    /// time: another session replaces it), sets its size (`large`,
-    /// `default`; #EDE-353 `fullscreen`, left by `default` for the corner
-    /// it came from), or unpins.
-    pub fn pin(&mut self, session: Option<&str>, size: Option<&str>) {
-        self.pinned = match session {
-            None => None,
-            Some(s) => match self.pinned.take() {
-                Some(p) if p.session == s => Some(match size {
-                    Some("fullscreen") => Pinned { fullscreen: true, ..p },
-                    Some("default") if p.fullscreen => Pinned { fullscreen: false, ..p },
-                    Some(size) => Pinned { large: size == "large", fullscreen: false, ..p },
-                    None => p,
-                }),
-                _ => Some(Pinned { session: s.to_string(), large: size == Some("large"), fullscreen: size == Some("fullscreen"), checking: false, closed: false }),
-            },
-        };
-        if self.pinned.is_some() && !self.view_wanted() {
-            self.pinned = None;
-        }
+    /// #EDE-369: the window shuts (its frame's close, Super+G).
+    pub fn shut(&mut self) {
+        self.window = None;
+        self.tile_pressed = None;
+    }
+
+    /// #EDE-369: a press on a tile at `now`: `true` = the second of a
+    /// double press (that space goes full screen).
+    pub fn tile_press(&mut self, space: &str, now: Instant) -> bool {
+        let double = self.tile_pressed.as_ref().is_some_and(|(s, at)| s == space && now.saturating_duration_since(*at) <= DOUBLE_PRESS);
+        self.tile_pressed = if double { None } else { Some((space.to_string(), now)) };
+        double
     }
 
     /// A picture arrived (or the fallback, "").
@@ -448,107 +514,138 @@ impl Spaces {
         }
     }
 
-    /// What the capture loop photographs of the spaces: the open list's
-    /// thumbnails and the open view's space, at the display's scale;
-    /// nothing while paused.
-    /// #EDE-266: the open tray's tile takes the view's slot while the view
-    /// is shut (at the tile's pixels), else a thumbnail at the tile's size.
-    pub fn targets(&self, view_open: bool, list_open: bool, tray_open: bool, pause: Pause, display: Display) -> (Option<Shot>, Vec<Shot>) {
-        if pause.locked || pause.fullscreen || self.demo {
-            return (None, Vec::new());
+    /// The pixels a capture of `space` is shrunk to for a picture of
+    /// `pixels`: never more than the space's own output.
+    fn capped(space: &SpaceInfo, pixels: Extent) -> (u32, u32) {
+        let cap = |v: u32, at: i32| if at > 0 { v.min(at as u32) } else { v };
+        (cap(pixels.width, space.width).max(1), cap(pixels.height, space.height).max(1))
+    }
+
+    /// What the capture loop photographs of the spaces: the open window's
+    /// live pictures (every tile, or the one full screen) at their pixels,
+    /// the open list's thumbnails; nothing while paused.
+    /// #EDE-266: the open tray's tile is a live picture of its own unless
+    /// the window shows that space; beside a full screen of another space
+    /// it is a thumbnail at the tile's size.
+    pub fn targets(&self, window_open: bool, list_open: bool, tray_open: bool, pause: Pause, display: Display) -> (Vec<Shot>, Vec<Shot>) {
+        if pause.locked || self.demo {
+            return (Vec::new(), Vec::new());
         }
-        let mut view = (view_open && !pause.view_covered).then(|| self.view(display)).flatten().map(|(space, view)| Shot { space: space.id.to_string(), pixels: (view.pixels.width, view.pixels.height) });
+        let mut views: Vec<Shot> = Vec::new();
+        if window_open && self.window.is_some() && !pause.window_hidden {
+            match self.full(display) {
+                Some((space, f)) => views.push(Shot { space: space.id.to_string(), pixels: Self::capped(space, f.pixels) }),
+                None => {
+                    let grid = self.grid(display);
+                    for row in self.rows() {
+                        if let Some(space) = self.space(&row.id) {
+                            views.push(Shot { space: row.id, pixels: Self::capped(space, grid.pixels) });
+                        }
+                    }
+                }
+            }
+        }
+        if pause.fullscreen {
+            return (views, Vec::new());
+        }
         let device = |v: u32| (v as f64 * display.scale).round() as u32;
         let mut thumbs: Vec<Shot> = if list_open { self.rows().into_iter().map(|r| Shot { space: r.id, pixels: (device(THUMB.0), device(THUMB.1)) }).collect() } else { Vec::new() };
         if let (true, Some(tile)) = (tray_open, self.tray_space()) {
             let shot = Shot { space: tile.id.to_string(), pixels: Self::tile_pixels(tile, display.scale) };
-            if !view_open {
-                view = Some(shot);
-            } else if !self.tile_is_view(view_open) {
+            let shown = views.iter().any(|v| v.space == shot.space);
+            if !shown && self.tile_is_view(window_open) {
+                views.push(shot);
+            } else if !shown {
                 thumbs.retain(|t| t.space != shot.space);
                 thumbs.push(shot);
             }
         }
-        (view, thumbs)
+        (views, thumbs)
     }
 }
 
-/// `EDE_SHELL_DEMO_SPACES=list|view|fullscreen|starting|closed` (the goldens, with
-/// `EDE_SHELL_DEMO`): three sample spaces (a chat's, a child's under its
-/// chat, one no account holds) with drawn pictures; `view` pins the first,
-/// `fullscreen` pins it full screen (#EDE-353), `starting` pins it before
-/// its first picture, `closed` after its space ended (#EDE-310).
+fn copy(key: &str) -> String {
+    static FIXTURE: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    let fixture = FIXTURE.get_or_init(|| serde_json::from_str(include_str!("../../../../../packages/uicore/fixtures/spaces.json")).expect("spaces.json"));
+    fixture["copy"][key].as_str().unwrap_or_default().to_string()
+}
+
+/// `EDE_SHELL_DEMO_SPACES=list|window|full` (the goldens, with
+/// `EDE_SHELL_DEMO`): four sample spaces (a chat's, a child's under its
+/// chat taken over, one paused, one no account holds) with drawn pictures;
+/// `window` opens the Agent spaces window, `full` with the first space
+/// full screen (#EDE-369).
 pub fn demo_mode() -> Option<String> {
-    std::env::var("EDE_SHELL_DEMO_SPACES").ok().filter(|v| matches!(v.as_str(), "list" | "view" | "fullscreen" | "starting" | "closed"))
+    std::env::var("EDE_SHELL_DEMO_SPACES").ok().filter(|v| matches!(v.as_str(), "list" | "window" | "full"))
 }
 
 impl Spaces {
     pub fn demo(mode: &str) -> Self {
-        let space = |id: &str, session: &str| SpaceInfo { id: ede_protocol::SpaceId::new(id).unwrap(), session_id: ede_protocol::SessionId::new(session).unwrap(), output: id.into(), width: 1280, height: 800, wayland_display: String::new(), control: Default::default() };
+        let space = |id: &str, session: &str| SpaceInfo { id: ede_protocol::SpaceId::new(id).unwrap(), session_id: ede_protocol::SessionId::new(session).unwrap(), output: id.into(), width: 1280, height: 800, wayland_display: String::new(), control: Default::default(), service: None, memory_current: None };
         let session = |id: &str, title: &str, parent: Option<&str>, root: &str| SpaceSession { id: id.into(), title: Some(title.into()), parent_id: parent.map(String::from), root_id: Some(root.into()) };
         let mut s = Spaces {
-            list: vec![space("space-1", "demo-chat"), space("space-2", "demo-child"), space("space-4", "exponential-ctl-4242")],
+            list: vec![space("space-1", "demo-chat"), space("space-2", "demo-child"), space("space-3", "demo-gate"), space("space-4", "exponential-ctl-4242")],
             sessions: vec![
                 session("demo-chat", "Fix the sign-in page", None, "demo-chat"),
                 session("demo-root", "Release 1.4", None, "demo-root"),
                 session("demo-child", "Check the store pictures", Some("demo-root"), "demo-root"),
+                session("demo-gate", "Watch the gate run", None, "demo-gate"),
                 session("demo-stopped", "Fill the store listing", None, "demo-stopped"),
             ],
             // #EDE-340: a chat the person stopped, waiting for the compositor's Allow again.
             stopped: vec!["demo-stopped".into()],
             // #EDE-340: the Assistant's run may use the screen.
             screens: vec![ScreenInput { session: "demo-assistant".into(), title: Some("Your Assistant".into()), permission: "computerUse".into() }],
+            demo_controls: HashMap::from([("space-2".to_string(), SpaceControl::Person), ("space-3".to_string(), SpaceControl::Paused)]),
             demo: true,
             ..Default::default()
         };
-        for (i, id) in ["space-1", "space-2", "space-4"].into_iter().enumerate() {
+        for (i, id) in ["space-1", "space-2", "space-3", "space-4"].into_iter().enumerate() {
             s.pictures.insert((id.to_string(), false), demo_picture(THUMB.0, THUMB.1, i).unwrap_or_default());
         }
-        // #EDE-266: the computer-use tray's live tile of the first space.
-        let tile = Self::tile_pixels(&s.list[0], 1.0);
-        s.pictures.insert(("space-1".to_string(), true), demo_picture(tile.0, tile.1, 0).unwrap_or_default());
+        let live = match mode {
+            "window" => (640, 400),
+            "full" => (1280, 800),
+            _ => Self::tile_pixels(&s.list[0], 1.0),
+        };
+        for (i, id) in ["space-1", "space-2", "space-3", "space-4"].into_iter().enumerate() {
+            s.pictures.insert((id.to_string(), true), demo_picture(live.0, live.1, i).unwrap_or_default());
+        }
         match mode {
-            "view" => {
-                s.pin(Some("demo-chat"), None);
-                s.pictures.insert(("space-1".to_string(), true), demo_picture(640, 400, 0).unwrap_or_default());
-            }
-            "fullscreen" => {
-                s.pin(Some("demo-chat"), Some("fullscreen"));
-                s.pictures.insert(("space-1".to_string(), true), demo_picture(1280, 800, 0).unwrap_or_default());
-            }
-            // #EDE-310: no frame yet, then a space that ended.
-            "starting" | "closed" => {
-                s.pin(Some("demo-chat"), None);
-                s.pictures.remove(&("space-1".to_string(), true));
-                if let (true, Some(p)) = (mode == "closed", s.pinned.as_mut()) {
-                    p.closed = true;
-                }
-            }
+            "window" => s.open(None),
+            "full" => s.open(Some("space-1")),
             _ => {}
         }
         s
     }
 }
 
-/// #EDE-266: the demo's steps of its first space's session (the holder's
-/// `sessions` feed shape), for the computer-use tray's golden.
+/// #EDE-266: the demo's steps of its spaces' sessions (the holder's
+/// `sessions` feed shape), for the tray's and the window's goldens.
 pub fn demo_tray_sessions() -> Vec<TraySession> {
     let line = |title: &str, status: &str| uicore_model::spaces::TraceLine { title: title.into(), icon: "trace-tool".into(), status: status.into() };
-    vec![TraySession {
-        id: "demo-chat".into(),
-        stop: vec!["demo-chat".into()],
-        trace: vec![line("Opened Firefox in the agent space", "done"), line("Signed in with the saved passkey", "done"), line("Typing the new password twice", "running")],
-    }]
+    vec![
+        TraySession {
+            id: "demo-chat".into(),
+            stop: vec!["demo-chat".into()],
+            trace: vec![line("Opened Firefox in the agent space", "done"), line("Signed in with the saved passkey", "done"), line("Typing the new password twice", "running")],
+        },
+        TraySession { id: "demo-root".into(), stop: vec!["demo-child".into()], trace: vec![line("Uploading screenshot 6 of 10", "running")] },
+        TraySession { id: "demo-gate".into(), stop: vec!["demo-gate".into()], trace: vec![line("Waiting for web unit 3/4", "running")] },
+    ]
 }
 
 /// A drawn sample of a space's screen: its background, a window with a
-/// title bar and lines of text, in one of three tones.
+/// title bar and lines of text, in one of four tones, and the agent's
+/// pointer (#EDE-369: the compositor draws it into a space's captures).
 fn demo_picture(w: u32, h: u32, tone: usize) -> Option<String> {
-    let ground = [[30u8, 41, 59], [39, 39, 42], [20, 48, 46]][tone % 3];
-    let accent = [[59u8, 130, 246], [234, 179, 8], [16, 185, 129]][tone % 3];
+    let ground = [[30u8, 41, 59], [39, 39, 42], [20, 48, 46], [46, 32, 52]][tone % 4];
+    let accent = [[59u8, 130, 246], [234, 179, 8], [16, 185, 129], [168, 85, 247]][tone % 4];
     let (wx0, wy0, wx1, wy1) = (w / 8, h / 8, w * 7 / 8, h * 7 / 8);
     let bar = wy0 + (h / 14).max(2);
     let (step, thick) = ((h / 10).max(3), (h / 40).max(1));
+    // The pointer: an arrow of `size` px with its tip at (px, py).
+    let (px, py, size) = (w * (5 + tone as u32) / 12, h * (6 + tone as u32 % 2) / 12, (h / 16).max(4));
     let mut rgba = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
         for x in 0..w {
@@ -557,13 +654,18 @@ fn demo_picture(w: u32, h: u32, tone: usize) -> Option<String> {
             let row = y.saturating_sub(bar + step / 2);
             let end = wx1 - (wx1 - wx0) * [10u32, 30, 18, 42, 24, 36][(row / step) as usize % 6] / 100;
             let line = inside && y > bar + step / 2 && row % step < thick && x > wx0 + w / 20 && x < end;
-            let px = match (inside, y < bar, line) {
-                (false, _, _) => ground,
-                (true, true, _) => accent,
-                (true, false, true) => [113, 113, 122],
-                (true, false, false) => [244, 244, 245],
+            let (dx, dy) = (x as i64 - px as i64, y as i64 - py as i64);
+            let arrow = dy >= 0 && dy < size as i64 && dx >= 0 && dx <= dy / 2 + dy / 4;
+            let edge = arrow && (dx == 0 || dx == dy / 2 + dy / 4 || dy == size as i64 - 1);
+            let pixel = match (arrow, edge, inside, y < bar, line) {
+                (true, true, ..) => [24, 24, 27],
+                (true, false, ..) => [250, 250, 250],
+                (false, _, false, _, _) => ground,
+                (false, _, true, true, _) => accent,
+                (false, _, true, false, true) => [113, 113, 122],
+                (false, _, true, false, false) => [244, 244, 245],
             };
-            rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
+            rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
         }
     }
     crate::thumbs::rgba_data_url(w, h, &rgba)
@@ -571,17 +673,17 @@ fn demo_picture(w: u32, h: u32, tone: usize) -> Option<String> {
 
 /// THE capture loop's plan: the windows (the switcher, the previews, Expo)
 /// unless the screen is locked, and the spaces' targets.
-pub fn plan(windows: Vec<String>, spaces: &Spaces, view_open: bool, list_open: bool, tray_open: bool, pause: Pause, display: Display) -> Plan {
-    let (view, thumbs) = spaces.targets(view_open, list_open, tray_open, pause, display);
-    Plan { windows: if pause.locked { Vec::new() } else { windows }, view, thumbs }
+pub fn plan(windows: Vec<String>, spaces: &Spaces, window_open: bool, list_open: bool, tray_open: bool, pause: Pause, display: Display) -> Plan {
+    let (views, thumbs) = spaces.targets(window_open, list_open, tray_open, pause, display);
+    Plan { windows: if pause.locked { Vec::new() } else { windows }, views, thumbs }
 }
 
 /// A fullscreen person window, not minimised, on the active workspace,
-/// over the first display (`output` = its x, y, width, height): the view
+/// over the first display (`output` = its x, y, width, height): the tray
 /// on that display is not drawn (the compositor draws no top layer over a
 /// fullscreen window), so it is not captured.
 pub fn fullscreen_over(windows: &[ede_protocol::WindowInfo], active: usize, output: Option<(i32, i32, i32, i32)>) -> bool {
-    // #EDE-352: the view's own window full screen is the view, not over it.
+    // #EDE-352: the Agent spaces window full screen is the window, not over it.
     windows.iter().filter(|w| w.fullscreen && !w.minimized && w.workspace == active && w.is_persons() && w.app_id.as_deref() != Some(ede_protocol::SPACE_VIEW_APP_ID)).any(|w| match output {
         Some((x, y, width, height)) => w.x < x + width && x < w.x + w.width && w.y < y + height && y < w.y + w.height,
         None => true,
@@ -594,7 +696,7 @@ mod tests {
     use ede_protocol::{SessionId, SpaceId, WindowId, WindowInfo};
 
     fn space(id: &str, session: &str) -> SpaceInfo {
-        SpaceInfo { id: SpaceId::new(id).unwrap(), session_id: SessionId::new(session).unwrap(), output: id.into(), width: 1280, height: 800, wayland_display: format!("/run/user/1000/{id}"), control: Default::default() }
+        SpaceInfo { id: SpaceId::new(id).unwrap(), session_id: SessionId::new(session).unwrap(), output: id.into(), width: 1280, height: 800, wayland_display: format!("/run/user/1000/{id}"), control: Default::default(), service: None, memory_current: None }
     }
 
     const DISPLAY: Display = Display { width: 1920, height: 1080, scale: 1.0 };
@@ -603,6 +705,10 @@ mod tests {
         let mut s = Spaces { list: vec![space("space-1", "s1"), space("space-2", "s2")], ..Default::default() };
         s.sessions = vec![SpaceSession { id: "s1".into(), title: Some("Fix the login page".into()), parent_id: None, root_id: Some("s1".into()) }];
         s
+    }
+
+    fn ids(shots: &[Shot]) -> Vec<String> {
+        shots.iter().map(|s| s.space.clone()).collect()
     }
 
     /// #EDE-340: the permissions group with no space: the icon shows; a
@@ -707,17 +813,6 @@ mod tests {
         assert!(!s.tray_shown() && s.tray(&[]).screens.is_empty(), "gone with the permission");
     }
 
-    fn open_everything() -> Spaces {
-        let mut s = spaces();
-        s.pin(Some("s1"), None);
-        s
-    }
-
-    fn targets(s: &Spaces, list_open: bool, pause: Pause) -> (Option<String>, Vec<String>) {
-        let (view, thumbs) = s.targets(true, list_open, false, pause, DISPLAY);
-        (view.map(|v| v.space), thumbs.into_iter().map(|t| t.space).collect())
-    }
-
     /// The feed: the count, the rows in order, a picture or "" (the fallback).
     #[test]
     fn the_feed_counts_the_spaces_and_carries_their_pictures() {
@@ -734,148 +829,146 @@ mod tests {
         assert_eq!(Spaces::default().feed(), json!({"count": 0, "rows": []}), "no space: no button");
     }
 
-    /// Section 8, 6b: every close path ends the space targets.
+    /// #EDE-369: the open window captures every tile live at the grid's
+    /// pixels; its space full screen alone at the full screen's (never
+    /// above the space's own output); shut, nothing.
     #[test]
-    fn every_close_path_ends_the_space_targets() {
-        let s = open_everything();
-        assert_eq!(targets(&s, true, Pause::default()), (Some("space-1".into()), vec!["space-1".into(), "space-2".into()]));
-        // The list's Popover closed: its thumbnails stop, the view stays.
-        assert_eq!(targets(&s, false, Pause::default()), (Some("space-1".into()), vec![]));
-        // The view's close button.
-        let mut closed = open_everything();
-        closed.pin(None, None);
-        assert_eq!(targets(&closed, false, Pause::default()), (None, vec![]));
-        // The view's layer not open (the document missing, the layer gone).
-        assert_eq!(s.targets(false, false, false, Pause::default(), DISPLAY), (None, vec![]));
-        // Locked; under a fullscreen window.
-        assert_eq!(targets(&s, true, Pause { locked: true, ..Pause::default() }), (None, vec![]));
-        assert_eq!(targets(&s, true, Pause { fullscreen: true, ..Pause::default() }), (None, vec![]));
-        // The chat or Settings opened over the view: the view stops, the
-        // list (a popup above every top layer) does not.
-        assert_eq!(targets(&s, true, Pause { view_covered: true, ..Pause::default() }), (None, vec!["space-1".into(), "space-2".into()]));
-        // The pinned session's space ended (Close on its row, its session's end).
-        let mut ended = open_everything();
-        ended.listed(vec![space("space-2", "s2")]);
-        assert!(ended.pinned.as_ref().is_some_and(|p| p.closed), "#EDE-310: Space closed until its Close");
-        assert_eq!(targets(&ended, false, Pause::default()), (None, vec![]));
-        ended.pin(None, None);
-        assert!(!ended.view_wanted());
-        // The last space ended: nothing to list.
-        let mut none = open_everything();
-        none.listed(vec![]);
-        assert_eq!(targets(&none, true, Pause::default()), (None, vec![]));
-        assert_eq!(none.feed()["count"], 0);
+    fn the_window_captures_every_tile_or_its_full_screen_space() {
+        let mut s = spaces();
+        s.open(None);
+        let (views, thumbs) = s.targets(true, false, false, Pause::default(), DISPLAY);
+        assert_eq!(ids(&views), ["space-1", "space-2"]);
+        assert_eq!(views[0].pixels, (550, 344), "the grid's pixels for two side by side in 1160×860");
+        assert!(thumbs.is_empty());
+        s.window = Some(SpacesWindow { full: Some("s2".into()) });
+        let (views, _) = s.targets(true, false, false, Pause::default(), DISPLAY);
+        assert_eq!(views.iter().map(|v| (v.space.clone(), v.pixels)).collect::<Vec<_>>(), [("space-2".to_string(), (1160, 788))], "1160 × (860 - 72)");
+        let big = Display { width: 2560, height: 1440, scale: 2.0 };
+        assert_eq!(s.targets(true, false, false, Pause::default(), big).0[0].pixels, (1280, 800), "never above the space");
+        assert_eq!(s.targets(false, false, false, Pause::default(), DISPLAY), (vec![], vec![]), "the window's document not open");
+        assert_eq!(s.targets(true, false, false, Pause { window_hidden: true, ..Pause::default() }, DISPLAY).0, vec![], "minimised");
+        assert_eq!(s.targets(true, false, false, Pause { locked: true, ..Pause::default() }, DISPLAY).0, vec![], "locked");
+        s.shut();
+        assert_eq!(s.targets(true, false, false, Pause::default(), DISPLAY).0, vec![]);
+    }
+
+    /// #EDE-369: the full screen follows its session; a space that ended
+    /// (its session without another) goes back to the grid.
+    #[test]
+    fn a_full_screen_follows_its_session_and_ends_with_it() {
+        let mut s = spaces();
+        s.open(Some("space-1"));
+        assert_eq!(s.full_space().map(|f| f.id.to_string()), Some("space-1".into()));
+        s.listed(vec![space("space-2", "s2"), space("space-3", "s1")]);
+        assert_eq!(s.full_space().map(|f| f.id.to_string()), Some("space-3".into()), "made anew: followed");
+        let full = s.full(DISPLAY).unwrap().1;
+        assert_eq!((full.index, full.position.as_str(), full.previous.as_deref(), full.next.as_deref()), (2, "2 of 2", Some("space-2"), None));
+        s.gone("space-3");
+        assert!(!s.fullscreen(), "gone: the grid");
+        assert!(s.window_wanted(), "the window stays");
+    }
+
+    /// #EDE-369: where Take over drives through: a tile of a grid that does
+    /// not scroll, the full screen of that space; nowhere else.
+    #[test]
+    fn take_over_drives_through_the_tile_or_the_full_screen() {
+        let mut s = spaces();
+        assert_eq!(s.shown(true, "space-2", DISPLAY), None, "the window shut");
+        s.open(None);
+        assert_eq!(s.shown(true, "space-2", DISPLAY), Some(Shown::Grid(Rect { x: 589, y: 21, width: 550, height: 344 })));
+        assert_eq!(s.shown(false, "space-2", DISPLAY), None, "its document not open");
+        s.window = Some(SpacesWindow { full: Some("s1".into()) });
+        assert_eq!(s.shown(true, "space-1", DISPLAY), Some(Shown::Full(Rect { x: 0, y: 72, width: 1160, height: 788 })));
+        assert_eq!(s.shown(true, "space-2", DISPLAY), None, "another space full screen");
+        s.window = Some(SpacesWindow { full: None });
+        s.list = (1..=20).map(|n| space(&format!("space-{n}"), &format!("s{n}"))).collect();
+        assert_eq!(s.shown(true, "space-2", DISPLAY), None, "a scrolling grid");
+    }
+
+    /// #EDE-369: the compositor's window: its box sets the grid, leaving its
+    /// full screen (a key, the frame) leaves the space's.
+    #[test]
+    fn the_listed_window_sets_the_box_and_ends_its_full_screen() {
+        let mut s = spaces();
+        s.open(Some("space-1"));
+        assert!(s.window_seen(Some(((1920, 1080), false, 1.0))), "not full screen yet: the space's stays");
+        assert!(s.fullscreen());
+        s.window_seen(Some(((1920, 1080), true, 1.0)));
+        assert!(!s.window_seen(Some(((1920, 1080), true, 1.0))), "nothing moved");
+        assert_eq!(s.content(DISPLAY), SpaceBox { width: 1920, height: 1080, scale: 1.0 });
+        s.window_seen(Some(((900, 600), false, 1.0)));
+        assert!(!s.fullscreen(), "left by the compositor");
+        assert_eq!(s.grid(DISPLAY).columns, 2);
+    }
+
+    /// #EDE-369: two presses on a tile within 400 ms are a double press.
+    #[test]
+    fn a_double_press_on_a_tile() {
+        let mut s = spaces();
+        let t0 = Instant::now();
+        assert!(!s.tile_press("space-1", t0));
+        assert!(s.tile_press("space-1", t0 + Duration::from_millis(300)));
+        assert!(!s.tile_press("space-1", t0 + Duration::from_millis(400)), "a third starts over");
+        assert!(!s.tile_press("space-2", t0 + Duration::from_millis(500)), "another tile");
+        assert!(!s.tile_press("space-2", t0 + Duration::from_millis(1000)), "too slow");
+    }
+
+    /// #EDE-369: `/agentSpaces`: the title, the tiles with their pictures
+    /// and states, the grid; full screen its current tile and i of n.
+    #[test]
+    fn the_window_feed() {
+        let mut s = spaces();
+        assert_eq!(s.window_feed(&[], DISPLAY), json!({"open": false}));
+        s.open(None);
+        s.picture("space-1", true, "data:image/png;base64,AA".into());
+        s.asked.insert("space-2".into(), SpaceControl::Person);
+        let feed = s.window_feed(&[], DISPLAY);
+        assert_eq!((feed["title"].clone(), feed["count"].clone(), feed["fullscreen"].clone()), (json!("Agent spaces · 2"), json!(2), json!(false)));
+        assert_eq!((feed["tiles"][0]["tileState"].clone(), feed["tiles"][1]["tileState"].clone()), (json!("live"), json!("starting")));
+        assert_eq!((feed["tiles"][1]["state"]["label"].clone(), feed["tiles"][1]["take"]["value"].clone()), (json!("Taken over"), json!("handBack")));
+        assert_eq!(feed["grid"]["columns"], 2);
+        s.window = Some(SpacesWindow { full: Some("s2".into()) });
+        let feed = s.window_feed(&[], DISPLAY);
+        assert_eq!((feed["current"]["id"].clone(), feed["full"]["position"].clone(), feed["full"]["previous"].clone()), (json!("space-2"), json!("2 of 2"), json!("space-1")));
+        let none = Spaces { window: Some(SpacesWindow::default()), ..Default::default() };
+        assert_eq!((none.window_feed(&[], DISPLAY)["title"].clone(), none.window_feed(&[], DISPLAY)["tiles"].clone()), (json!("Agent spaces"), json!([])));
     }
 
     /// Closing the switcher, the previews and Expo empties the windows'
-    /// targets and keeps a pinned view's; the lock empties both.
+    /// targets and keeps the window's; the lock empties both.
     #[test]
-    fn closing_the_switcher_previews_and_expo_keeps_a_pinned_views_target() {
-        let s = open_everything();
+    fn closing_the_switcher_previews_and_expo_keeps_the_windows_targets() {
+        let mut s = spaces();
+        s.open(None);
         let open = plan(vec!["w1".into(), "w2".into()], &s, true, false, false, Pause::default(), DISPLAY);
         assert_eq!(open.windows.len(), 2);
         let closed = plan(Vec::new(), &s, true, false, false, Pause::default(), DISPLAY);
         assert!(closed.windows.is_empty());
-        assert_eq!(closed.view, open.view, "the pinned view goes on");
-        assert!(closed.view.is_some());
+        assert_eq!(closed.views, open.views, "the window goes on");
         let locked = plan(vec!["w1".into()], &s, true, true, false, Pause { locked: true, ..Pause::default() }, DISPLAY);
         assert_eq!(locked, Plan::default(), "no capture between lock and unlock");
-        let fullscreen = plan(vec!["w1".into()], &s, true, true, false, Pause { fullscreen: true, ..Pause::default() }, DISPLAY);
-        assert_eq!((fullscreen.windows.len(), fullscreen.view, fullscreen.thumbs.len()), (1, None, 0), "under a fullscreen window: the spaces stop, Alt+Tab's windows not");
     }
 
-    /// The pin is by session: a session whose space id changes is followed;
-    /// a space that is gone (`not_found`) closes its view at the next list
-    /// unless its session has another one.
+    /// #EDE-369: the tray's selected space: its own live picture while the
+    /// window is shut, the window's while it shows it, a thumbnail at the
+    /// tile's size beside a full screen of another space.
     #[test]
-    fn a_session_whose_space_id_changes_is_followed_and_not_found_closes_the_view() {
-        let mut s = open_everything();
-        s.listed(vec![space("space-2", "s2"), space("space-3", "s1")]);
-        assert_eq!(s.pinned_space().map(|p| p.id.to_string()), Some("space-3".into()), "followed");
-        assert_eq!(targets(&s, false, Pause::default()).0, Some("space-3".into()));
-        s.gone("space-3");
-        assert!(s.view_wanted(), "the view waits for the next list");
-        assert_eq!(targets(&s, false, Pause::default()).0, None, "nothing to capture meanwhile");
-        s.listed(vec![space("space-2", "s2"), space("space-4", "s1")]);
-        assert_eq!(s.pinned_space().map(|p| p.id.to_string()), Some("space-4".into()), "made anew: followed");
-        s.gone("space-4");
-        s.listed(vec![space("space-2", "s2")]);
-        assert!(s.pinned.as_ref().is_some_and(|p| p.closed), "gone for good: Space closed");
-        assert!(s.view_wanted(), "the view stays until the person closes it");
-        assert_eq!(s.view_feed(DISPLAY)["state"], "closed");
-        assert_eq!(targets(&s, false, Pause::default()).0, None, "nothing to capture");
-        s.pin(None, None);
-        assert!(!s.view_wanted());
-    }
-
-    /// One view at a time: another row replaces it; the size button keeps
-    /// the session; a session without a space pins nothing.
-    #[test]
-    fn one_pinned_view_by_session() {
+    fn the_trays_tile_shares_the_windows_pictures() {
         let mut s = spaces();
-        s.pin(Some("s1"), None);
-        s.pin(Some("s1"), Some("large"));
-        assert_eq!(s.pinned, Some(Pinned { session: "s1".into(), large: true, fullscreen: false, checking: false, closed: false }));
-        s.pin(Some("s2"), None);
-        assert_eq!(s.pinned, Some(Pinned { session: "s2".into(), large: false, fullscreen: false, checking: false, closed: false }), "replaced");
-        s.pin(Some("nobody"), None);
-        assert_eq!(s.pinned, None);
-        let mut big = Spaces { list: vec![space("space-1", "s1")], ..Default::default() };
-        big.pin(Some("s1"), Some("large"));
-        let wide = Display { width: 2560, height: 1440, scale: 2.0 };
-        let feed = big.view_feed(wide);
-        assert_eq!((feed["size"].clone(), feed["pictureSize"].clone(), feed["large"].clone()), (json!({"width": 1282, "height": 842}), json!({"width": 1280, "height": 800}), json!(true)));
-        let (view, thumbs) = big.targets(true, true, false, Pause::default(), wide);
-        assert_eq!(view.map(|v| v.pixels), Some((1280, 800)), "at scale 2, never above the space");
-        assert_eq!(thumbs[0].pixels, (192, 120), "the thumbnails at the display's scale");
-    }
-
-    /// #EDE-353: Full screen fills the display, its capture the space's
-    /// whole output; Exit full screen returns the corner it came from.
-    #[test]
-    fn full_screen_fills_the_display_and_returns_to_its_corner() {
-        let mut s = Spaces { list: vec![space("space-1", "s1")], ..Default::default() };
-        s.pin(Some("s1"), Some("large"));
-        s.pin(Some("s1"), Some("fullscreen"));
-        assert!(s.fullscreen());
-        let wide = Display { width: 2560, height: 1440, scale: 1.0 };
-        let feed = s.view_feed(wide);
-        assert_eq!((feed["size"].clone(), feed["pictureSize"].clone(), feed["fullscreen"].clone()), (json!({"width": 2560, "height": 1440}), json!({"width": 2558, "height": 1398}), json!(true)));
-        assert_eq!(s.targets(true, false, false, Pause::default(), wide).0.map(|v| v.pixels), Some((1280, 800)), "the space's whole output");
-        s.pin(Some("s1"), Some("default"));
-        assert!(!s.fullscreen());
-        assert_eq!(s.view_feed(wide)["size"], json!({"width": 1282, "height": 842}), "back in its corner, large as it was");
-        s.pin(Some("s1"), Some("fullscreen"));
-        s.pin(Some("s2"), None);
-        assert!(!s.fullscreen(), "another session's view starts in the corner");
-    }
-
-    /// #EDE-352: the view's window, moved and resized by the person: the
-    /// picture is its box under the header, the capture that box's pixels
-    /// (never above the space); the compositor's full screen is the view's.
-    #[test]
-    fn the_views_window_sets_its_box_and_its_full_screen() {
-        let mut s = Spaces { list: vec![space("space-1", "s1")], ..Default::default() };
-        s.pin(Some("s1"), None);
-        assert_eq!(s.opening_size(DISPLAY), Some((642, 442)), "opens at the corner's box");
-        assert!(s.window_seen(Some(((900, 600), false))));
-        assert!(!s.window_seen(Some(((900, 600), false))), "nothing moved");
-        let feed = s.view_feed(DISPLAY);
-        assert_eq!((feed["size"].clone(), feed["pictureSize"].clone(), feed["fullscreen"].clone()), (json!({"width": 900, "height": 600}), json!({"width": 898, "height": 558}), json!(false)));
-        assert_eq!(s.targets(true, false, false, Pause::default(), DISPLAY).0.map(|v| v.pixels), Some((898, 558)));
-        s.window_seen(Some(((1920, 1080), true)));
-        assert!(s.fullscreen(), "full screen however it got there");
-        assert_eq!(s.targets(true, false, false, Pause::default(), DISPLAY).0.map(|v| v.pixels), Some((1280, 800)), "the space's whole output");
-        s.window_seen(Some(((900, 600), false)));
-        assert!(!s.fullscreen());
-    }
-
-    /// #EXP-2024 (6c): the view's layer carries the namespace the compositor
-    /// keeps out of every capture of the person's output.
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn the_views_layer_has_the_namespace_captures_black_out() {
-        assert_eq!(uicore_gpui::layer_namespace(&uicore_gpui::LayerShellHost::default().namespace, VIEW), ede_protocol::SPACE_VIEW_NAMESPACE);
+        let (views, thumbs) = s.targets(false, false, true, Pause::default(), DISPLAY);
+        assert_eq!(views.into_iter().map(|v| (v.space, v.pixels)).collect::<Vec<_>>(), [("space-1".to_string(), (400, 250))], "1280×800 inside 446×250");
+        assert!(thumbs.is_empty());
+        s.open(None);
+        let (views, thumbs) = s.targets(true, false, true, Pause::default(), DISPLAY);
+        assert_eq!(ids(&views), ["space-1", "space-2"], "the grid's own capture");
+        assert!(thumbs.is_empty());
+        s.window = Some(SpacesWindow { full: Some("s2".into()) });
+        let (views, thumbs) = s.targets(true, false, true, Pause::default(), DISPLAY);
+        assert_eq!(ids(&views), ["space-2"]);
+        assert_eq!(thumbs.into_iter().map(|t| (t.space, t.pixels)).collect::<Vec<_>>(), [("space-1".to_string(), (400, 250))]);
+        assert_eq!(s.tray_feed(&[], true)["tileState"], "starting");
+        s.picture("space-1", false, "data:image/png;base64,AA".into());
+        assert_eq!(s.tray_feed(&[], true)["tileState"], "live");
     }
 
     /// #EXP-2041: the taskbar's Agent spaces list, a hosted Popover, names
@@ -898,35 +991,15 @@ mod tests {
     }
 
     #[test]
-    fn a_fullscreen_window_over_the_first_display_covers_the_view() {
+    fn a_fullscreen_window_over_the_first_display_covers_the_tray() {
         let first = Some((0, 0, 1920, 1080));
         assert!(fullscreen_over(&[window(true, false, 0, 0)], 0, first));
         assert!(!fullscreen_over(&[window(false, false, 0, 0)], 0, first), "not fullscreen");
         assert!(!fullscreen_over(&[window(true, true, 0, 0)], 0, first), "minimised");
         assert!(!fullscreen_over(&[window(true, false, 1, 0)], 0, first), "another workspace");
         assert!(!fullscreen_over(&[window(true, false, 0, 1920)], 0, first), "the second display");
-        let view = WindowInfo { app_id: Some(ede_protocol::SPACE_VIEW_APP_ID.into()), ..window(true, false, 0, 0) };
-        assert!(!fullscreen_over(&[view], 0, first), "#EDE-352: the view's own window full screen");
-    }
-
-    /// #EDE-266: the open tray's tile takes the view's slot while the view
-    /// is shut, shares it when the view shows the same space, and is a
-    /// thumbnail at the tile's size beside a view of another space.
-    #[test]
-    fn the_trays_tile_is_captured_at_the_views_rate() {
-        let mut s = spaces();
-        let (view, thumbs) = s.targets(false, false, true, Pause::default(), DISPLAY);
-        assert_eq!(view.map(|v| (v.space, v.pixels)), Some(("space-1".to_string(), (400, 250))), "1280×800 inside 446×250");
-        assert!(thumbs.is_empty());
-        s.pin(Some("s1"), None);
-        let (view, thumbs) = s.targets(true, false, true, Pause::default(), DISPLAY);
-        assert_eq!(view.map(|v| v.space), Some("space-1".to_string()), "the view's own capture");
-        assert!(thumbs.is_empty());
-        s.selected = Some("space-2".into());
-        let (view, thumbs) = s.targets(true, false, true, Pause::default(), DISPLAY);
-        assert_eq!(view.map(|v| v.space), Some("space-1".to_string()));
-        assert_eq!(thumbs.into_iter().map(|t| (t.space, t.pixels)).collect::<Vec<_>>(), vec![("space-2".to_string(), (400, 250))]);
-        assert_eq!(s.targets(false, false, true, Pause { locked: true, ..Pause::default() }, DISPLAY), (None, vec![]), "never while locked");
+        let own = WindowInfo { app_id: Some(ede_protocol::SPACE_VIEW_APP_ID.into()), ..window(true, false, 0, 0) };
+        assert!(!fullscreen_over(&[own], 0, first), "the Agent spaces window's own full screen");
     }
 
     /// #EDE-266: an ask the list does not show yet wins; the list showing it
@@ -946,56 +1019,83 @@ mod tests {
         assert_eq!(s.controls()["space-1"], SpaceControl::Paused);
         assert_eq!(s.selected, None, "space-2 went");
         let tray = s.tray(&[]);
-        assert_eq!(tray.selected.map(|t| t.control), Some(SpaceControl::Paused));
+        assert_eq!(tray.selected.map(|t| t.tile.control), Some(SpaceControl::Paused));
     }
 
-    /// #EDE-310: the pinned view says Starting… until its space's first
-    /// picture, then shows it live; Image's fallback ("" after failed
-    /// captures) stays live; the space ending shows Space closed with the
-    /// session's title, and a new space of the session is followed.
+    /// #EDE-310, #EDE-369: a row's menu and the window's presses name their space.
     #[test]
-    fn the_view_starts_goes_live_and_says_when_its_space_closed() {
-        let mut s = open_everything();
-        assert_eq!(s.view_feed(DISPLAY)["state"], "starting");
-        s.picture("space-1", true, "data:image/png;base64,AA".into());
-        assert_eq!(s.view_feed(DISPLAY)["state"], "live");
-        s.picture("space-1", true, String::new());
-        assert_eq!(s.view_feed(DISPLAY)["state"], "live", "the fallback is no first frame");
-        s.listed(vec![space("space-2", "s2")]);
-        let feed = s.view_feed(DISPLAY);
-        assert_eq!((feed["open"].clone(), feed["state"].clone(), feed["title"].clone()), (json!(true), json!("closed"), json!("Fix the login page")));
-        s.listed(vec![space("space-2", "s2"), space("space-5", "s1")]);
-        assert_eq!(s.view_feed(DISPLAY)["state"], "starting", "made anew: followed, before its first frame");
-        assert_eq!(view_state(true, false, true), "live");
-    }
-
-    /// #EDE-310: a list row's context menu (Menu pick: `{space, action}`)
-    /// opens, takes over and closes that row's space.
-    #[test]
-    fn a_rows_menu_names_its_space() {
+    fn presses_name_their_space() {
         let pick = |action: &str| tray_press(&json!({"action": action, "space": "space-2"}));
-        assert_eq!(pick("watch"), Some((TrayPress::Watch, Some("space-2".into()))));
+        assert_eq!(pick("open"), Some((TrayPress::Open, Some("space-2".into()))));
         assert_eq!(pick("takeOver"), Some((TrayPress::Control(SpaceControl::Person), Some("space-2".into()))));
         assert_eq!(pick("close"), Some((TrayPress::Close("space-2".into()), Some("space-2".into()))));
+        assert_eq!(pick("full"), Some((TrayPress::Full, Some("space-2".into()))));
+        assert_eq!(pick("tile"), Some((TrayPress::Tile, Some("space-2".into()))));
+        assert_eq!(tray_press(&json!({"action": "all"})), Some((TrayPress::All, None)));
+        assert_eq!(tray_press(&json!({"action": "grid"})), Some((TrayPress::Grid, None)));
         assert_eq!(tray_press(&json!({"action": "close"})), None, "Close names its space");
+        assert_eq!(tray_press(&json!({"action": "full"})), None, "Full screen names its space");
     }
 
-    /// #EDE-310: the tray's tile says Starting… until its first picture.
+    /// The demo: the window's grid and its first space full screen.
     #[test]
-    fn the_trays_tile_starts_before_its_first_picture() {
+    fn the_demo_opens_the_window_and_its_full_screen() {
+        let window = Spaces::demo("window");
+        let feed = window.window_feed(&demo_tray_sessions(), DISPLAY);
+        assert_eq!((feed["count"].clone(), feed["fullscreen"].clone(), feed["tiles"][1]["control"].clone(), feed["tiles"][0]["now"].clone()), (json!(4), json!(false), json!("person"), json!("Typing the new password twice")));
+        let full = Spaces::demo("full").window_feed(&demo_tray_sessions(), DISPLAY);
+        assert_eq!((full["fullscreen"].clone(), full["full"]["position"].clone()), (json!(true), json!("1 of 4")));
+        assert!(Spaces::demo("list").window.is_none());
+    }
+
+    /// #EDE-369: agent-spaces.express lays every tile's picture where the
+    /// fold says (within a pixel) (the rect Take over drives through), and the
+    /// full screen's picture under its bar.
+    #[test]
+    fn the_window_lays_its_pictures_where_take_over_drives() {
+        let source = uicore_docs::doc(VIEW).expect(VIEW).source;
+        let doc = ede_ui::compile_document(VIEW, source).unwrap_or_else(|e| panic!("{e:?}"));
+        let document = ede_ui::validate_document(VIEW, &doc).expect("valid");
+        let picture_frames = |s: &mut eui_core::surface::Surface, prefix: &str| -> Vec<(i32, i32, i32, i32)> {
+            let mut m = eui_core::measure::FixedMeasure { sizes: Default::default(), wrap: true };
+            let out = s.layout(&mut m);
+            let mut found: Vec<(i32, i32, i32, i32)> = out
+                .frames
+                .iter()
+                .filter(|f| s.layout_node(f.index).is_some_and(|n| n.id == prefix || n.id.starts_with(&format!("{prefix}.")) || n.id.starts_with(&format!("{prefix}#"))))
+                .map(|f| (f.x.round() as i32, f.y.round() as i32, f.w.round() as i32, f.h.round() as i32))
+                .collect();
+            found.sort_by_key(|f| (f.1, f.0));
+            found
+        };
+        for (count, w, h) in [(1, 1160, 860), (2, 1160, 860), (4, 1160, 860), (5, 1160, 860), (6, 1580, 832), (9, 1160, 860)] {
+            let mut s = Spaces { list: (1..=count).map(|n| space(&format!("space-{n}"), &format!("s{n}"))).collect(), window: Some(SpacesWindow::default()), listed: Some(((w, h), false, 1.0)), ..Default::default() };
+            for n in 1..=count {
+                s.picture(&format!("space-{n}"), true, "data:image/png;base64,AA".into());
+            }
+            let feed = s.window_feed(&[], DISPLAY);
+            let mut surface = document.surface(uicore_docs::factory_theme());
+            surface.set_viewport(w as f32, h as f32, None);
+            for (key, value) in feed.as_object().unwrap() {
+                surface.set_data(&format!("/agentSpaces/{key}"), Some(value.clone())).unwrap();
+            }
+            let want: Vec<(i32, i32, i32, i32)> = s.grid(DISPLAY).rects.iter().map(|r| (r.x, r.y, r.width as i32, r.height as i32)).collect();
+            // The document's grid splits the width in exact fractions, the fold floors: within a pixel.
+            let got = picture_frames(&mut surface, "tile_picture_box");
+            let near = got.len() == want.len() && got.iter().zip(&want).all(|(a, b)| (a.0 - b.0).abs() <= 1 && (a.1 - b.1).abs() <= 2 && (a.2 - b.2).abs() <= 1 && (a.3 - b.3).abs() <= 1);
+            assert!(near, "{count} spaces in {w}×{h}: {got:?} vs {want:?}");
+        }
         let mut s = spaces();
-        assert_eq!(s.tray_feed(&[], false)["tileState"], "starting");
-        s.picture("space-1", true, "data:image/png;base64,AA".into());
-        assert_eq!(s.tray_feed(&[], false)["tileState"], "live");
-    }
-
-    /// #EDE-310: the demo's view before its first frame and after its space ended.
-    #[test]
-    fn the_demo_shows_starting_and_closed_views() {
-        assert_eq!(Spaces::demo("starting").view_feed(DISPLAY)["state"], "starting");
-        let closed = Spaces::demo("closed").view_feed(DISPLAY);
-        assert_eq!((closed["state"].clone(), closed["title"].clone()), (json!("closed"), json!("Fix the sign-in page")));
-        assert_eq!(Spaces::demo("view").view_feed(DISPLAY)["state"], "live");
+        s.open(Some("space-2"));
+        s.listed = Some(((1920, 1080), true, 1.0));
+        s.picture("space-2", true, "data:image/png;base64,AA".into());
+        let mut surface = document.surface(uicore_docs::factory_theme());
+        surface.set_viewport(1920.0, 1080.0, None);
+        for (key, value) in s.window_feed(&[], DISPLAY).as_object().unwrap() {
+            surface.set_data(&format!("/agentSpaces/{key}"), Some(value.clone())).unwrap();
+        }
+        let Some(Shown::Full(rect)) = s.shown(true, "space-2", DISPLAY) else { panic!("full screen") };
+        assert_eq!(picture_frames(&mut surface, "full_picture"), [(rect.x, rect.y, rect.width as i32, rect.height as i32)]);
     }
 }
 

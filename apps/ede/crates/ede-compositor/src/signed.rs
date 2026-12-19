@@ -372,7 +372,10 @@ pub fn check_cli(pid: u32, start: u64, uid: u32, exe: &Exe, exe_hash: &[u8; 32],
     if !crate::prompts::in_unit(path, uid, CLI_UNIT) {
         return Err(CliRefused::new(Refusal::NotDaemonService, format!("it runs in {path}, not the user manager's {CLI_UNIT}")));
     }
-    untampered_system(pid, exe, rule.mapped.as_deref()).map_err(|e| CliRefused::new(Refusal::NotDaemonService, e))?;
+    // The reader on #489: a library that is neither root's nor signed is
+    // code of another program's inside it (`injected`, `foreign`), not a
+    // start by another program.
+    untampered_system(pid, exe, rule.mapped.as_deref()).map_err(|e| CliRefused::new(if Injection::of(&e) == Injection::Foreign { Refusal::Injected } else { Refusal::NotDaemonService }, e))?;
     let dirs = match &rule.dirs {
         Some(dirs) => dirs.clone(),
         None => cli_release_dirs(&std::fs::read(format!("/proc/{pid}/environ")).unwrap_or_default()),
@@ -407,10 +410,77 @@ pub fn injected(pid: u32) -> Option<String> {
     let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status")) else { return Some("its status cannot be read".into()) };
     let Some(tracer) = status.lines().find_map(|l| l.strip_prefix("TracerPid:")).map(str::trim) else { return Some("its status has no TracerPid".into()) };
     if tracer != "0" {
-        return Some(format!("it is traced (by process {tracer})"));
+        return Some(format!("{TRACED} (by process {tracer})"));
     }
     let Ok(environ) = std::fs::read(format!("/proc/{pid}/environ")) else { return Some("its environment cannot be read".into()) };
-    preloads(&environ).map(|var| format!("it was started with {var}"))
+    preloads(&environ).map(|var| format!("{STARTED_WITH}{var}"))
+}
+
+const TRACED: &str = "it is traced";
+const MAPS: &str = "it maps ";
+
+impl Injection {
+    /// A `foreign` reason's library: the path the examination named
+    /// itself (nothing else is read).
+    pub fn library(why: &str) -> Option<String> {
+        let rest = why.strip_prefix(MAPS)?;
+        // The last: a path holding one of these is named whole.
+        let end = [", which is ", " (deleted)"].iter().filter_map(|cut| rest.rfind(cut)).max().unwrap_or(rest.len());
+        Some(rest[..end].to_string()).filter(|l| !l.is_empty())
+    }
+}
+const STARTED_WITH: &str = "it was started with ";
+
+/// #EDE-327 (the architect, the picture turn): what an `injected` refusal
+/// names as its cause (`screen-permissions.json`'s `values.cause`), from
+/// the examination's own words: never a cause that is not this one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Injection {
+    /// A tracer is attached (`traced`).
+    Traced,
+    /// Started with this preload variable (`preload`, its `sources` key).
+    Preload(&'static str),
+    /// Code written over, a library or an executable region loaded since
+    /// it was checked, its executable rewritten (`written`).
+    Written,
+    /// It maps a file that is neither root's nor signed (a library loaded
+    /// at its start through `/etc/ld.so.preload` or `LD_LIBRARY_PATH`), or
+    /// no file's (`foreign`, the library: [`Injection::library`]).
+    Foreign,
+    /// What could not be read: no cause is named (the plain sentence).
+    Unknown,
+}
+
+impl Injection {
+    /// `why`: an [`injected`], [`code_written`] or a recheck's reason.
+    pub fn of(why: &str) -> Self {
+        if why.starts_with(TRACED) {
+            return Injection::Traced;
+        }
+        if why.starts_with(MAPS) {
+            return Injection::Foreign;
+        }
+        if let Some(var) = why.strip_prefix(STARTED_WITH) {
+            if let Some(var) = ["LD_PRELOAD", "LD_AUDIT"].into_iter().find(|v| *v == var) {
+                return Injection::Preload(var);
+            }
+        }
+        if why.contains("cannot be read") || why.contains("has no TracerPid") {
+            return Injection::Unknown;
+        }
+        Injection::Written
+    }
+
+    /// The wire's `values.cause`, if one is named.
+    pub fn cause(self) -> Option<&'static str> {
+        match self {
+            Injection::Traced => Some("traced"),
+            Injection::Preload(_) => Some("preload"),
+            Injection::Written => Some("written"),
+            Injection::Foreign => Some("foreign"),
+            Injection::Unknown => None,
+        }
+    }
 }
 
 /// #EDE-327 (piece B, the reader's A2): the names the CLI's daemon may
@@ -962,6 +1032,33 @@ mod tests {
                 Mapping { inode: 99, path: "/memfd:jit (deleted)".into() },
             ]
         );
+    }
+
+    #[test]
+    fn an_injection_is_named_by_its_own_cause() {
+        assert_eq!(Injection::of(&format!("{TRACED} (by process 42)")), Injection::Traced);
+        assert_eq!(Injection::of(&format!("{STARTED_WITH}LD_PRELOAD")), Injection::Preload("LD_PRELOAD"));
+        assert_eq!(Injection::of(&format!("{STARTED_WITH}LD_AUDIT")), Injection::Preload("LD_AUDIT"));
+        assert_eq!(Injection::of("it started with EXP_X"), Injection::Written, "not a preload's words");
+        for written in ["it has a writable and executable mapping (7f00-7f01)", "it mapped /home/p/x.so after it was examined", "its executable was written since it was examined"] {
+            assert_eq!(Injection::of(written), Injection::Written, "{written}");
+        }
+        // The reader on #489: one per prefix of a foreign mapping, named by
+        // the examination's own path.
+        for (foreign, library) in [
+            ("it maps /home/p/lib/libz.so.1, which is neither the system's nor signed", "/home/p/lib/libz.so.1"),
+            ("it maps /memfd:jit, which is nobody's file", "/memfd:jit"),
+            ("it maps /home/p/lib/libz.so.1 (deleted)", "/home/p/lib/libz.so.1"),
+        ] {
+            assert_eq!(Injection::of(foreign), Injection::Foreign, "{foreign}");
+            assert_eq!(Injection::of(foreign).cause(), Some("foreign"));
+            assert_eq!(Injection::library(foreign).as_deref(), Some(library), "{foreign}");
+        }
+        assert_eq!(Injection::library("it is traced (by process 4)"), None);
+        assert_eq!(Injection::library("it maps /home/p/a, which is b (deleted)/lib.so, which is neither the system's nor signed").as_deref(), Some("/home/p/a, which is b (deleted)/lib.so"), "cut at the last");
+        for unknown in ["its status cannot be read", "its status has no TracerPid", "its environment cannot be read", "its mappings cannot be read"] {
+            assert_eq!(Injection::of(unknown).cause(), None, "{unknown}");
+        }
     }
 
     #[test]

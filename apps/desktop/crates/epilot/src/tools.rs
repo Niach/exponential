@@ -203,6 +203,12 @@ pub(crate) struct CallContext<'a> {
     /// (`work_screen::drives`) passed the gate, so a refused call never
     /// locks them out and a look or a wait never does. `Err` = the answer.
     pub engage: &'a dyn Fn() -> Result<(), String>,
+    /// #EXP-2842: raises the banner on the person's screen and returns
+    /// once it is there: runs for EVERY call that passed the gate, looking
+    /// included, before the tool reads or touches the screen (and again
+    /// before a `wait`'s picture). `Err` = the answer (the banner did not
+    /// show: nothing was looked at or done).
+    pub present: &'a dyn Fn() -> Result<(), Value>,
 }
 
 /// The screen one call reads (NEW-59): the displays, the window list (read
@@ -335,6 +341,13 @@ pub(crate) fn call(backend: &dyn Backend, name: &str, args: &Value, ctx: &mut Ca
             return refusal(refused, &screen.work);
         }
     }
+    // #EXP-2842: nothing reaches the person's screen before the banner is
+    // on it, looking included.
+    if !space {
+        if let Err(answer) = (ctx.present)() {
+            return answer;
+        }
+    }
     // #EXP-1898: looking and waiting leave the person's input alone.
     if work_screen::drives(name) {
         if let Err(text) = (ctx.engage)() {
@@ -397,6 +410,10 @@ fn dispatch(
         *ctx.display = Some(current);
         if !space {
             work_screen::set_banner(backend.target(), Some(current));
+            // #EXP-2842: the banner may have gone off screen during the wait.
+            if let Err(answer) = (ctx.present)() {
+                return Ok(answer);
+            }
         }
         let shot = screenshot(backend, &screen, current, Frame::fit(&screen.displays[current]))?;
         *ctx.seen = Some(screen.displays[current].id.clone());
@@ -1197,7 +1214,7 @@ pub(crate) mod tests {
     /// A call with a fresh display memory.
     fn one(backend: &dyn Backend, name: &str, args: Value) -> Value {
         let mut display = None;
-        call(backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, engage: &engaged })
+        call(backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, present: &|| Ok(()), engage: &engaged })
     }
 
     /// #EDE-126: a space is the run's own: no work-screen gate (nothing of
@@ -1360,13 +1377,13 @@ pub(crate) mod tests {
     fn a_run_switches_display_with_the_screenshot_and_keeps_it() {
         let backend = FakeBackend::default();
         let mut display = None;
-        let mut ctx = CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, engage: &engaged };
+        let mut ctx = CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, present: &|| Ok(()), engage: &engaged };
         let shot = call(&backend, "screenshot", &json!({ "display": 1 }), &mut ctx);
         assert_eq!(shot_meta(&shot)["width"], 800);
         assert_eq!(shot_meta(&shot)["display"], 1);
         call(&backend, "left_click", &json!({ "x": 0, "y": 0 }), &mut ctx);
         assert_eq!(display, Some(1));
-        let mut ctx = CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, engage: &engaged };
+        let mut ctx = CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, present: &|| Ok(()), engage: &engaged };
         let missing = call(&backend, "screenshot", &json!({ "display": 9 }), &mut ctx);
         assert_eq!(missing["isError"], true);
         assert_eq!(backend.log.lock().unwrap().as_slice(), ["shot B", "move 2000,0", "Left down", "Left up"]);
@@ -1382,7 +1399,7 @@ pub(crate) mod tests {
         );
         backend.log.lock().unwrap().clear();
         let mut display = None;
-        let reply = call(&backend, "type", &json!({ "text": "abc" }), &mut CallContext { interrupted: &|| true, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, engage: &engaged });
+        let reply = call(&backend, "type", &json!({ "text": "abc" }), &mut CallContext { interrupted: &|| true, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, present: &|| Ok(()), engage: &engaged });
         assert_eq!(reply["isError"], true);
         assert!(backend.log.lock().unwrap().is_empty());
         let too_long = one(&backend, "type", json!({ "text": "x".repeat(TYPE_MAX_CHARS + 1) }));
@@ -1505,7 +1522,7 @@ pub(crate) mod tests {
                 Ok(())
             };
             let mut display = None;
-            let reply = call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, engage: &engage });
+            let reply = call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, present: &|| Ok(()), engage: &engage });
             assert_eq!(reply["structuredContent"]["refusal"], "wrong_display", "{name}: {reply}");
             assert_eq!(reply["structuredContent"]["kind"], "gaming");
             assert!(backend.log.lock().unwrap().is_empty(), "{name}: {:?}", backend.log.lock().unwrap());
@@ -1525,7 +1542,7 @@ pub(crate) mod tests {
             false
         };
         let mut display = None;
-        let reply = call(&backend, "type", &json!({ "text": "a".repeat(80) }), &mut CallContext { interrupted: &interrupted, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, engage: &|| Ok(()) });
+        let reply = call(&backend, "type", &json!({ "text": "a".repeat(80) }), &mut CallContext { interrupted: &interrupted, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, present: &|| Ok(()), engage: &|| Ok(()) });
         assert_eq!(reply["isError"], true, "{reply}");
         assert_eq!(reply["structuredContent"]["kind"], "gaming");
         assert!(reply["content"][0]["text"].as_str().unwrap().starts_with("Stopped after 50 of 80 characters. "), "{reply}");
@@ -1539,7 +1556,7 @@ pub(crate) mod tests {
         let backend = FakeBackend::default();
         let (mut display, mut seen) = (None, None);
         let mut run = |name: &str, args: Value, picked: &str| {
-            call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut seen, copy_mark: &mut None, picked: Some(picked.to_string()), engage: &|| Ok(()) })
+            call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut seen, copy_mark: &mut None, picked: Some(picked.to_string()), present: &|| Ok(()), engage: &|| Ok(()) })
         };
         assert_eq!(run("screenshot", json!({}), "uuid-B")["isError"], Value::Null);
         assert_eq!(run("left_click", json!({ "x": 5, "y": 5 }), "uuid-B")["isError"], Value::Null);
@@ -1579,7 +1596,7 @@ pub(crate) mod tests {
         let engage = || panic!("never the person's input");
         let mut display = None;
         let mut run = |backend: &FakeBackend, name: &str, args: Value| {
-            call(backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, engage: &engage })
+            call(backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, present: &|| Ok(()), engage: &engage })
         };
         for (name, args) in [("screenshot", json!({})), ("left_click", json!({ "x": 1, "y": 1 })), ("list_windows", json!({})), ("type", json!({ "text": "a" }))] {
             let refused = run(&backend, name, args);
@@ -1606,7 +1623,7 @@ pub(crate) mod tests {
         };
         let mut display = None;
         let mut run = |name: &str, args: Value| {
-            call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: Some(work_screen::SPACE_PICK.to_string()), engage: &engage })
+            call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: Some(work_screen::SPACE_PICK.to_string()), present: &|| Ok(()), engage: &engage })
         };
         let text = "This device keeps agents in agent spaces. Nothing is done on its screen.";
         for (name, args) in [("screenshot", json!({})), ("left_click", json!({ "x": 1, "y": 1 })), ("list_windows", json!({})), ("type", json!({ "text": "a" })), ("activate_window", json!({ "id": 7 }))] {
@@ -1630,7 +1647,7 @@ pub(crate) mod tests {
         let mut display = None;
         let mut run = |name: &str, args: Value, picked: Option<&str>| {
             let picked = picked.map(str::to_string);
-            call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked, engage: &engage })
+            call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked, present: &|| Ok(()), engage: &engage })
         };
         let click = run("left_click", json!({ "x": 1, "y": 1 }), None);
         assert_eq!(click["isError"], true);
@@ -1682,7 +1699,7 @@ pub(crate) mod tests {
         let mut display = None;
         let mut run = |name: &str, args: Value, picked: Option<&str>| {
             let picked = picked.map(str::to_string);
-            call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked, engage: &engage })
+            call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked, present: &|| Ok(()), engage: &engage })
         };
         for picked in [None, Some("uuid-A")] {
             for (name, args) in [("type", json!({ "text": "x" })), ("left_click", json!({ "x": 1, "y": 1 })), ("list_windows", json!({}))] {
@@ -1744,7 +1761,7 @@ pub(crate) mod tests {
         assert!(backend.log.lock().unwrap().iter().any(|line| line.starts_with("move")));
         backend.holding.store(true, Ordering::SeqCst);
         let mut display = None;
-        let aborted = call(&backend, "mouse_move", &json!({ "x": 1, "y": 1 }), &mut CallContext { interrupted: &|| true, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, engage: &engaged });
+        let aborted = call(&backend, "mouse_move", &json!({ "x": 1, "y": 1 }), &mut CallContext { interrupted: &|| true, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, present: &|| Ok(()), engage: &engaged });
         assert_eq!(aborted["isError"], true);
         assert_eq!(aborted["content"][0]["text"], ABORTED);
     }
@@ -1837,7 +1854,7 @@ pub(crate) mod tests {
         // Nothing copied: an error, the clipboard untouched.
         backend.clip.lock().unwrap().copies = None;
         let mut display = None;
-        let none = call(&backend, "copy_selection", &json!({}), &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, engage: &engaged });
+        let none = call(&backend, "copy_selection", &json!({}), &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, present: &|| Ok(()), engage: &engaged });
         assert_eq!(none["isError"], true);
         assert_eq!(backend.clip.lock().unwrap().text.as_deref(), Some("mine"));
     }
@@ -1849,7 +1866,7 @@ pub(crate) mod tests {
         let mut display = None;
         let mut mark = None;
         let mut run = |name: &str, args: Value| {
-            call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut mark, picked: None, engage: &engaged })
+            call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut mark, picked: None, present: &|| Ok(()), engage: &engaged })
         };
         // No action of the run's yet: the person's clipboard stays theirs.
         let ambient = run("read_clipboard", json!({}));

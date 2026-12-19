@@ -120,12 +120,45 @@ pub struct AgentsPane {
     path_save: Option<Task<()>>,
     save_error: Option<SharedString>,
     binding: Entity<Binding<Value>>,
-    view: Entity<SurfaceView>,
+    /// `None` headless (#EDE-359: eDE's Settings window draws the document).
+    view: Option<Entity<SurfaceView>>,
     _subscriptions: Vec<Subscription>,
 }
 
+/// The document's surface id.
+pub(crate) const SURFACE_ID: &str = "settings-agents";
+
 impl AgentsPane {
     pub fn new(window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
+        let mut this = Self::build(cx);
+        this.view = Some(super::doc::mount_with(SURFACE_ID, document(&Ink::of(cx)), &this.binding, this.plugin(cx), true, window, cx));
+        this
+    }
+
+    /// The pane's plugin under its binding: the IDE's, and the CLI path
+    /// field's edits.
+    pub(crate) fn plugin(&self, cx: &mut gpui::Context<Self>) -> Rc<dyn HostPlugin> {
+        Rc::new(PanePlugin { pane: cx.weak_entity(), inner: super::doc::ide_plugin() })
+    }
+
+    pub(crate) fn binding(&self) -> &Entity<Binding<Value>> {
+        &self.binding
+    }
+
+    /// #EDE-359: the page's document as the shell draws it.
+    pub(crate) fn document(cx: &App) -> Value {
+        document(&Ink::of(cx))
+    }
+
+    /// The projection now (the window's render; headless, #EDE-359, each
+    /// change of the pane).
+    pub(crate) fn sync(&mut self, cx: &mut gpui::Context<Self>) {
+        let projection = self.project();
+        self.binding.update(cx, |binding, cx| binding.update_state(|state| *state = projection, cx));
+    }
+
+    /// #EDE-359: the pane with no window.
+    pub(crate) fn build(cx: &mut gpui::Context<Self>) -> Self {
         // Creating the hub also kicks the FIRST doctor run (§7.7 onboarding).
         let hub = CodingHub::global(cx);
         let subscriptions = vec![
@@ -157,8 +190,6 @@ impl AgentsPane {
             }
             binding
         });
-        let plugin: Rc<dyn HostPlugin> = Rc::new(PanePlugin { pane: cx.weak_entity(), inner: super::doc::ide_plugin() });
-        let view = super::doc::mount_with("settings-agents", document(&Ink::of(cx)), &binding, plugin, true, window, cx);
         let defaults = Settings::default();
         let mut this = Self {
             controls: Controls::of(&defaults),
@@ -168,7 +199,7 @@ impl AgentsPane {
             path_save: None,
             save_error: None,
             binding,
-            view,
+            view: None,
             _subscriptions: subscriptions,
         };
         this.resync(cx);
@@ -183,7 +214,7 @@ impl AgentsPane {
     /// The pane in a pinned state: the hub's owned fields, the tab, then
     /// `typed` into the CLI path field.
     #[cfg(test)]
-    pub(crate) fn show(&mut self, shot: AgentsShot, _window: &mut Window, cx: &mut gpui::Context<Self>) {
+    pub(crate) fn show(&mut self, shot: AgentsShot, cx: &mut gpui::Context<Self>) {
         let hub = CodingHub::global(cx);
         hub.update(cx, |hub, cx| {
             hub.settings.claude_path = shot.claude_path.to_string();
@@ -404,11 +435,10 @@ impl AgentsPane {
 impl Render for AgentsPane {
     fn render(&mut self, _window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "AgentsPane").entered();
-        let projection = self.project();
-        self.binding.update(cx, |binding, cx| binding.update_state(|state| *state = projection, cx));
+        self.sync(cx);
         // EXP-694: no Save button — every control autosaves; a write that
         // failed is a toast (FEED-79).
-        div().w_full().min_w_0().child(self.view.clone())
+        div().w_full().min_w_0().children(self.view.clone())
     }
 }
 

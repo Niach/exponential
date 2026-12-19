@@ -367,6 +367,7 @@ impl Ede {
             });
         }
         self.ipc.grants.retain(|g| g.token != token);
+        self.ipc.prune_services();
         self.lock = LockState::Unlocked;
         self.idle.activity();
         tracing::info!("session unlocked (sealed)");

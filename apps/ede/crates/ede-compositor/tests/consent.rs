@@ -333,6 +333,9 @@ fn role_hold() {
     }
 }
 
+/// A wrapper's key whose profile computer use may not delete.
+const KEPT_KEY: &str = "wrapper:kept@1/0";
+
 /// The asking role: hello with the root token (and again, when asked to),
 /// then the ops of `computer-use` it was told to try.
 #[test]
@@ -391,10 +394,14 @@ fn role_ask() {
         let run = client.mint(SessionId::new("cu-run").unwrap(), vec![Capability::Capture, Capability::Ui], None);
         r("mint_run", run.as_ref().map(|_| ()).map_err(|e| Error::Protocol(e.to_string())));
         r("mint_space", client.mint(SessionId::new("cu-space").unwrap(), vec![Capability::Space], None).map(|_| ()));
+        // App-wrappers.md 17.1: a grant bound to a service is the root principal's alone.
+        let service = ede_protocol::ServiceGrant { key: KEPT_KEY.into(), label: "Kept".into(), pin: ede_protocol::ServicePin { argv: vec!["/bin/true".into()], ..Default::default() }, stop_grace_ms: 1_000 };
+        r("mint_service", client.mint_service(SessionId::new("cu-wrap").unwrap(), service, None).map(|_| ()));
         println!("\n@@ list_spaces {}", client.spaces().map_or_else(code, |s| s.len().to_string()));
         if let Ok(space) = std::env::var("EDE172_FOREIGN_SPACE") {
             r("destroy_foreign", client.destroy_space(ede_protocol::SpaceId::new(space).unwrap()));
         }
+        r("delete_service_profile", client.delete_service_profile(KEPT_KEY));
         if let Ok(grant) = std::env::var("EDE172_FOREIGN_GRANT") {
             r("revoke_foreign", client.revoke_grant(&Token::new(grant).unwrap()));
         }
@@ -734,9 +741,14 @@ fn computer_use_is_held_to_what_the_app_does() {
         ede.spaces.get(desk).unwrap().id.as_str().to_string()
     });
     let foreign_grant = h.ipc().mint(SessionId::new("someone").unwrap(), vec![Capability::Ui], None).unwrap().token;
+    // A wrapper's kept profile, which computer use may not delete.
+    let kept = dir.path().join("wrapper-homes");
+    ede_compositor::spaces::service::open_profile(&kept, KEPT_KEY).unwrap();
+    let root = kept.clone();
+    h.with(move |ede| ede.spaces.services.homes = Some(root));
     let app = copy_as(&dir.path().join("a"), "exp-desktop", b"");
     let cu = run(&h, &asks, &app, "cu", &[("EDE172_FOREIGN_SPACE", foreign_space.clone()), ("EDE172_FOREIGN_GRANT", foreign_grant.as_str().to_string())], Some((true, Duration::ZERO)));
-    for refused in ["lock", "logout", "set_output", "bindings", "subscribe", "launch_token", "open_services", "mint_system", "mint_person", "revoke_foreign", "screen_permission"] {
+    for refused in ["lock", "logout", "set_output", "bindings", "subscribe", "launch_token", "open_services", "mint_system", "mint_person", "mint_service", "revoke_foreign", "screen_permission"] {
         assert_eq!(said(&cu, refused), "Forbidden", "{refused}: {:?}", cu.lines);
     }
     assert_eq!(said(&cu, "mint_mixed"), "Invalid", "a space grant is [space] alone, for anyone");
@@ -745,6 +757,9 @@ fn computer_use_is_held_to_what_the_app_does() {
     }
     assert_eq!(said(&cu, "list_spaces"), "0", "another lineage's space is not listed");
     assert_eq!(said(&cu, "destroy_foreign"), "NotFound");
+    // App-wrappers.md 17.2: computer use owns no service; a wrapper's profile stays.
+    assert_eq!(said(&cu, "delete_service_profile"), "Forbidden");
+    assert!(kept.join(ede_compositor::spaces::service::profile_name(KEPT_KEY)).join("config").is_dir(), "computer use deleted a wrapper's profile");
     assert!(h.with(move |ede| ede.spaces.iter().any(|s| s.id.as_str() == foreign_space)), "it is still there");
     assert!(!h.with(|ede| ede.is_locked()) && h.with(move |ede| ede.ipc.grants.iter().any(|g| g.token == foreign_grant)));
 }
@@ -1099,8 +1114,9 @@ fn a_signed_app_uses_the_screen_without_asking() {
 
 /// What fails the signed check is asked as before (and refused here): no
 /// list (an older app), a changed executable, another key, a list that is
-/// not a binaries list (the release feed's), a library the list does not
-/// hold, and any list while the build pins no key.
+/// not a binaries list (the release feed's), and any list while the build
+/// pins no key. A library the list does not hold is no longer asked: it is
+/// `injected` (the reader on #489).
 #[test]
 fn an_unsigned_or_tampered_app_is_still_asked() {
     let h = harness();
@@ -1127,9 +1143,15 @@ fn an_unsigned_or_tampered_app_is_still_asked() {
     let list = format!("{}  usr/bin/exp-desktop\n{}  usr/lib/role\n", sha256_hex(&exe), sha256_hex(&std::env::current_exe().unwrap()));
     write_list(&feed, &signer, &list, "repo:Niach/exponential ref:desktop-v1.2.3 timestamp:1");
     refused(&exe, "not a binaries list");
-    // A genuine executable beside a library that is not in its list.
+    // A genuine executable beside a library that is not in its list: the
+    // reader on #489: Exponential's app with another program's code
+    // inside, refused as `injected` (`foreign`), never asked.
     if loader().is_some() {
-        refused(&signed_app(&dir.path().join("foreign-lib"), &signer, b"foreign lib", false), "a foreign library");
+        let app = signed_app(&dir.path().join("foreign-lib"), &signer, b"foreign lib", false);
+        let run = run(&h, &asks, &app, "", &[], None);
+        assert_eq!(said(&run, "hello"), "Unauthorized", "a foreign library");
+        assert!(run.asked.is_none(), "a foreign library: refused, never asked");
+        assert_eq!(h.with(move |ede| ede.ipc.consent.refusal_of(run.pid)), Some(ede_compositor::signed::Refusal::Injected));
     }
     // A build that pins no key asks for every app.
     h.with(|ede| ede.ipc.consent.signing_key = None);
@@ -1147,13 +1169,35 @@ fn a_preloaded_or_traced_signed_app_is_refused_as_injected() {
     let asks = gated(&h, dir.path().join("no-policy.toml"));
     let signer = signer();
     pin(&h, &signer);
+    h.with(|ede| ede.shell_stand_in = Some(std::process::id()));
+    // The architect (the picture turn): each row names its real cause.
+    let told = |h: &Harness, exe: &Path| {
+        let path = exe.to_str().unwrap().to_string();
+        h.ipc().screen_permission().unwrap().refused.into_iter().find(|r| r.path == path).map(|r| r.values)
+    };
     // A system library (it would pass the mappings): the variable alone asks.
     let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
     let libc = maps.split_whitespace().find(|w| w.starts_with('/') && w.contains("/libc.so")).expect("this test maps a libc").to_string();
     let preloaded = signed_app(&dir.path().join("preloaded"), &signer, b"preloaded", true);
-    let run_preloaded = run(&h, &asks, &preloaded, "", &[("LD_PRELOAD", libc)], None);
+    let run_preloaded = run(&h, &asks, &preloaded, "", &[("LD_PRELOAD", libc.clone())], None);
     assert_eq!(said(&run_preloaded, "hello"), "Unauthorized");
     assert_eq!(refused_as(&h, &run_preloaded), Some(Refusal::Injected));
+    let values = told(&h, &preloaded).expect("its row");
+    assert_eq!((values.get("cause").map(String::as_str), values.get("source").map(String::as_str)), (Some("preload"), Some("LD_PRELOAD")), "{values:?}");
+    assert_eq!(values.get("preload").map(String::as_str), Some(libc.as_str()), "the library the variable names");
+    // The reader on #489: a library neither root's nor signed loaded at
+    // its start (`LD_LIBRARY_PATH` here): Exponential's app all the same,
+    // refused as `injected` (`foreign`, naming it), never "not signed".
+    let libs = dir.path().join("lib");
+    std::fs::create_dir(&libs).unwrap();
+    let foreign = libs.join(Path::new(&libc).file_name().unwrap());
+    std::fs::copy(&libc, &foreign).unwrap();
+    let with_foreign = signed_app(&dir.path().join("foreign"), &signer, b"foreign", true);
+    let run_foreign = run(&h, &asks, &with_foreign, "", &[("LD_LIBRARY_PATH", libs.to_str().unwrap().to_string())], None);
+    assert_eq!(said(&run_foreign, "hello"), "Unauthorized");
+    assert_eq!(refused_as(&h, &run_foreign), Some(Refusal::Injected));
+    let values = told(&h, &with_foreign).expect("its row");
+    assert_eq!((values.get("cause").map(String::as_str), values.get("library").map(String::as_str)), (Some("foreign"), foreign.to_str()), "{values:?}");
     // Traced from its start (PTRACE_SEIZE leaves it running).
     let traced = signed_app(&dir.path().join("traced"), &signer, b"traced", true);
     let seized = std::sync::atomic::AtomicBool::new(false);
@@ -1174,6 +1218,9 @@ fn a_preloaded_or_traced_signed_app_is_refused_as_injected() {
     assert!(seized.load(std::sync::atomic::Ordering::SeqCst), "the role was traced");
     assert_eq!(said(&run_traced, "hello"), "Unauthorized");
     assert_eq!(refused_as(&h, &run_traced), Some(Refusal::Injected));
+    let values = told(&h, &traced).expect("its row");
+    assert_eq!(values.get("cause").map(String::as_str), Some("traced"), "{values:?}");
+    assert!(!values.contains_key("preload") && !values.contains_key("source"), "a tracer is never blamed on a preload: {values:?}");
 }
 
 /// #EDE-327 (review T1, T2; piece B): the signed app with code that is no
@@ -1439,11 +1486,21 @@ fn the_apps_question_outlives_its_asker_and_a_dismissal_is_kept_for_the_login() 
     // refused, not asked again this login.
     let elsewhere = [("E327_SERVER", "https://exp.example.org:8443".to_string())];
     let before = writes().len();
+    // An open Settings page (the shell's events) hears of the dismissal
+    // (the architect, the picture turn: "Not answered" without reopening).
+    h.with(|ede| ede.shell_stand_in = Some(std::process::id()));
+    let mut settings = h.ipc();
+    settings.subscribe().unwrap();
+    settings.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let _ = common::space::events_until_mark(&h, &mut settings, "before-the-dismissal");
     let (child, asked, l3, _d3) = asking_until(&h, &asks, &cli, &elsewhere);
     let other = asked.expect("asked").asking.app.expect("an app").app;
     let lines = served(&h, child, &l3, || {});
     assert!(lines.iter().any(|l| l.starts_with("hello Unauthorized")), "{lines:?}");
     assert_eq!(kept(other.clone()), None, "a dismissal keeps nothing");
+    let heard = common::space::events_until_mark(&h, &mut settings, "after-the-dismissal");
+    assert!(heard.iter().any(|k| k == "permissions_changed"), "{heard:?}");
+    drop(settings);
     assert_eq!(writes().len(), before, "nothing sent to the service: {:?}", writes());
     let refused = run(&h, &asks, &cli, "", &elsewhere, None);
     assert_eq!(said(&refused, "hello"), "Unauthorized", "not asked again this login");
@@ -1699,6 +1756,102 @@ fn a_refused_cli_gets_one_row_with_its_class() {
     assert_eq!(h.ipc().screen_permission().unwrap().refused.len(), 1);
 }
 
+/// The reader on #489: a refused program's own text never speaks in the
+/// desktop's row or notification: its file name and path come escaped (a
+/// new line, a right-to-left override), a variable is named only by a
+/// plain name, a data directory it states never.
+#[test]
+fn a_refused_programs_own_text_is_never_drawn_as_words() {
+    use ede_compositor::signed::Refusal;
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let asks = gated(&h, dir.path().join("no-policy.toml"));
+    let signer = signer();
+    let releases = dir.path().join("cli-release");
+    let manager = as_daemon(&h, &signer, &releases);
+    h.with(|ede| {
+        ede.ipc.consent.developer_builds_stand_in = Some(false);
+        ede.shell_stand_in = Some(std::process::id());
+    });
+    let row = |h: &Harness, exe: &Path| {
+        let escaped = ede_compositor::consent::shown(exe.to_str().unwrap());
+        h.ipc().screen_permission().unwrap().refused.into_iter().find(|r| r.path == escaped)
+    };
+    // A path with a new line and a right-to-left override (no release
+    // kept: refused as `needs_update`). The CLI's daemon is named
+    // `exponential`, so the odd part is its directory (the name goes
+    // through the same escaping).
+    let odd = copy_as(&dir.path().join("exp\nfake\u{202e}txt"), "exponential", b"release 300");
+    manager.serve(&odd);
+    let refused = run(&h, &asks, &odd, "", &[], None);
+    assert_eq!(said(&refused, "hello"), "Unauthorized");
+    let told = row(&h, &odd).unwrap_or_else(|| panic!("its row: {:?} {:?}", h.ipc().screen_permission().unwrap().refused, refused.lines));
+    assert_eq!(told.name, "exponential");
+    assert!(!told.path.contains('\n') && !told.path.contains('\u{202e}') && told.path.ends_with("/exp\\nfake\\u{202e}txt/exponential"), "{:?}", told.path);
+    // The genuine release, each copy its own program (one row per program).
+    release(&releases, &signer, "0.14.300", &odd, None, None);
+    let mut copy = 0;
+    let mut started_with = |env: (&str, String)| {
+        copy += 1;
+        let cli = copy_as(&dir.path().join(format!("bin{copy}")), "exponential", b"release 300");
+        manager.serve(&cli);
+        let name = env.0.to_string();
+        h.with(move |ede| ede.ipc.consent.env_extra_stand_in.retain(|n| *n != name));
+        let run = run(&h, &asks, &cli, "", &[env], None);
+        assert_eq!(said(&run, "hello"), "Unauthorized");
+        assert_eq!(refused_as(&h, &run), Some(Refusal::NotDefaults));
+        row(&h, &cli).expect("its row").values
+    };
+    let plain = started_with(("SOMETHING_NEW", "x".to_string()));
+    assert_eq!((plain.get("variable").map(String::as_str), plain.get("cause")), (Some("SOMETHING_NEW"), None), "{plain:?}");
+    let odd_name = started_with(("E327\nRUN\u{202e}ME", "x".to_string()));
+    assert_eq!((odd_name.get("variable"), odd_name.get("cause").map(String::as_str)), (None, Some("unnamed")), "{odd_name:?}");
+    let directory = started_with(("EXP_DATA_DIR", "/home/person/other\nRefused: nothing".to_string()));
+    // Named by its variable at most, never by the directory it names
+    // (a stated one: `directory`, the unit test).
+    assert!(directory.values().all(|v| !v.contains("/home/person") && !v.contains("Refused")), "{directory:?}");
+    assert!(asks.try_recv().is_err(), "refused, never asked");
+}
+
+/// The reader on #489: the CLI's genuine release with a library that is
+/// neither root's nor signed loaded at its start (here through
+/// `LD_LIBRARY_PATH`; `/etc/ld.so.preload` alike) is refused as
+/// `injected`, never asked, its row naming that library (`foreign`), not
+/// "changed after it started" and not "not started by the service".
+#[test]
+fn a_cli_loading_a_foreign_library_at_its_start_is_refused_naming_it() {
+    use ede_compositor::signed::Refusal;
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let asks = gated(&h, dir.path().join("no-policy.toml"));
+    let signer = signer();
+    let releases = dir.path().join("cli-release");
+    let manager = as_daemon(&h, &signer, &releases);
+    h.with(|ede| {
+        ede.ipc.consent.developer_builds_stand_in = Some(false);
+        ede.shell_stand_in = Some(std::process::id());
+    });
+    let cli = copy_as(&dir.path().join("bin"), "exponential", b"release 300");
+    manager.serve(&cli);
+    release(&releases, &signer, "0.14.300", &cli, None, None);
+    // The system's libc, copied where the person can write.
+    let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
+    let libc = PathBuf::from(maps.split_whitespace().find(|w| w.starts_with('/') && w.contains("/libc.so")).expect("this test maps a libc"));
+    let libs = dir.path().join("lib");
+    std::fs::create_dir(&libs).unwrap();
+    let foreign = libs.join(libc.file_name().unwrap());
+    std::fs::copy(&libc, &foreign).unwrap();
+    let run = run(&h, &asks, &cli, "", &[("LD_LIBRARY_PATH", libs.to_str().unwrap().to_string())], None);
+    assert_eq!(said(&run, "hello"), "Unauthorized");
+    assert_eq!(refused_as(&h, &run), Some(Refusal::Injected));
+    assert!(asks.try_recv().is_err(), "refused, never asked");
+    let path = cli.to_str().unwrap().to_string();
+    let row = h.ipc().screen_permission().unwrap().refused.into_iter().find(|r| r.path == path).expect("its row");
+    assert_eq!(row.reason, "injected");
+    assert_eq!((row.values.get("cause").map(String::as_str), row.values.get("library").map(String::as_str)), (Some("foreign"), foreign.to_str()), "{:?}", row.values);
+    assert!(!row.values.contains_key("preload") && !row.values.contains_key("source"), "{:?}", row.values);
+}
+
 /// #EDE-327 (review T1-T3; piece B): the genuine release is trusted only as
 /// its user manager started it: the plain unit is let in; code that is no
 /// file's or a page of code written over (`injected`), a process another
@@ -1765,6 +1918,10 @@ fn the_genuine_release_is_trusted_only_as_its_user_manager_started_it() {
         ("NotifyAccess=all", Box::new(|u| u.notify_access = "all".into())),
         ("another program as ExecStart", Box::new(|u| u.exec_path = Some("/bin/sh".into()))),
         ("another session's display", Box::new(|u| u.environment.push("WAYLAND_DISPLAY=wayland-99".into()))),
+        // The retake: `systemctl --user set-environment` (the manager's
+        // environment, no unit change).
+        ("set-environment E489_TEST", Box::new(|u| u.manager_environment.push("E489_TEST=1".into()))),
+        ("set-environment XDG_CACHE_HOME", Box::new(|u| u.manager_environment.push("XDG_CACHE_HOME=/tmp/e489cache".into()))),
         // N4: the view-changing family, whole.
         ("InaccessiblePaths", Box::new(|u| u.inaccessible_paths.push("/home/person/.config".into()))),
         ("ProtectHome", Box::new(|u| u.protect_home = "read-only".into())),
@@ -1779,7 +1936,16 @@ fn the_genuine_release_is_trusted_only_as_its_user_manager_started_it() {
         // itself through its manager.
         // A unit with no `UnsetEnvironment=` reads as the old unit
         // whatever else it changes: the update rewrites it whole.
-        let class = if *case == "the old unit" || case.starts_with("UnsetEnvironment= ") { Refusal::NeedsUpdate } else { Refusal::NotDaemonService };
+        // The retake (the architect): what its service's environment holds
+        // is a setting, `not_defaults`.
+        let setting = ["Environment=EXP_SERVER", "another session's display", "set-environment E489_TEST", "set-environment XDG_CACHE_HOME"].contains(case);
+        let class = if *case == "the old unit" || case.starts_with("UnsetEnvironment= ") {
+            Refusal::NeedsUpdate
+        } else if setting {
+            Refusal::NotDefaults
+        } else {
+            Refusal::NotDaemonService
+        };
         assert_eq!(refused(case, ""), class, "{case}");
         manager.set(|u| *u = Unit { serving: u.serving.clone(), ..Unit::default() });
     }
@@ -2102,7 +2268,7 @@ fn an_allowed_developer_build_holds_computer_use() {
 /// #EDE-327 (piece B): Settings' switch for an app's permission. On raises
 /// the sealed consent, named by the host and account the app was asked
 /// under; only the person's Allow there grants it, kept by the grants
-/// service; a no leaves it as it was. Off withdraws at once. Without a grants
+/// service; a Don't allow is kept as denied. Off withdraws at once. Without a grants
 /// service nothing is switched on.
 #[test]
 fn settings_switches_an_apps_permission_through_the_sealed_prompt() {
@@ -2151,7 +2317,9 @@ fn settings_switches_an_apps_permission_through_the_sealed_prompt() {
         assert!(ask.asking.body.starts_with("Signed in as p@example.org. "), "{}", ask.asking.body);
         ask.answer.send(allowed).unwrap();
         assert_eq!(switch.join().unwrap().unwrap().allowed, allowed);
-        assert_eq!(state(&h, Permission::ComputerUse), Some(if allowed { State::Granted } else { State::Withdrawn }), "allowed {allowed}");
+        // The architect (the picture turn): Don't allow at the prompt a
+        // Withdrawn row's switch raised is kept as the person's no.
+        assert_eq!(state(&h, Permission::ComputerUse), Some(if allowed { State::Granted } else { State::Denied }), "allowed {allowed}");
     }
     // Another permission of the same app is its own question.
     assert_eq!(state(&h, Permission::VoiceScreenRead), None);
@@ -2198,8 +2366,8 @@ fn settings_switches_an_apps_permission_through_the_sealed_prompt() {
 
 /// #EDE-327 (the reader's 6, M4): no op reaches a grant without the
 /// person. Every op, from the shell's root connection, from a connection
-/// holding computer use and from a plain one, with the person saying no to
-/// any question: nothing that grants, denies or releases a Stop reaches the
+/// holding computer use and from a plain one, with the person answering no
+/// question (Escape): nothing that grants, denies or releases a Stop reaches the
 /// grants service, and what the compositor keeps of the person's answers
 /// and this login's Stops is as it was. (`logout` aside: it only ends the
 /// compositor.)
@@ -2215,10 +2383,11 @@ fn no_op_reaches_a_grant_without_the_person() {
     let entries = vec![entry(granted, State::Granted), entry(withdrawn, State::Withdrawn), entry(denied, State::Denied)];
     let holds = vec![Hold { scope: Scope::Root(Root::new("chat-held").unwrap()), permission: ede_grants::Permission::ComputerUse, at: 1 }];
     let service = service(&h, entries, holds);
-    // The person says no to everything.
+    // The person answers nothing (Escape at every question: a Don't allow
+    // is the person's answer, kept as denied since the picture turn).
     let nobody = std::thread::spawn(move || {
         while let Ok(ask) = asks.recv_timeout(Duration::from_secs(30)) {
-            let _ = ask.answer.send(false);
+            drop(ask);
         }
     });
     let kept = |h: &Harness| h.with(|ede| ede.ipc.consent.grants.snapshot());
@@ -2245,8 +2414,35 @@ fn no_op_reaches_a_grant_without_the_person() {
     let sent = service.sent();
     assert!(!sent.iter().any(|op| matches!(op.as_str(), "grant" | "deny" | "release_hold")), "{sent:?}");
     assert_eq!(kept(&h), before, "the person's answers and this login's Stops as they were");
-    let _ = Permission::ComputerUse;
     drop(nobody);
+    // The reader on #489: the same walk with the person answering no to
+    // every question: a no is kept as `deny`, never becomes a grant and
+    // never releases a Stop.
+    let asks = gated(&h, dir.path().join("no-policy.toml"));
+    let saying_no = std::thread::spawn(move || {
+        while let Ok(ask) = asks.recv_timeout(Duration::from_secs(30)) {
+            let _ = ask.answer.send(false);
+        }
+    });
+    let plain = h.ipc();
+    let cu = h.ipc();
+    h.with(|ede| ede.newest_conn_as_computer_use());
+    let shell = h.ipc();
+    let before = service.sent().len();
+    for mut client in [shell, cu, plain] {
+        client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        for request in ops.iter().filter(|r| !matches!(r, Request::Logout)) {
+            let _ = client.call(request.clone());
+        }
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let sent: Vec<String> = service.sent().into_iter().skip(before).collect();
+    assert!(!sent.iter().any(|op| matches!(op.as_str(), "grant" | "release_hold")), "a no is never a grant: {sent:?}");
+    assert!(sent.iter().all(|op| matches!(op.as_str(), "deny" | "entries" | "holds")), "only the person's no is kept: {sent:?}");
+    let held = h.with(|ede| ede.ipc.consent.grants.held(&Root::new("chat-held").unwrap(), Permission::ComputerUse));
+    assert!(held, "the Stop holds");
+    let _ = Permission::ComputerUse;
+    drop(saying_no);
 }
 
 /// #EDE-327 (the reader on 50af4d9843): an "Allow again" the grants
@@ -2327,4 +2523,60 @@ fn an_executable_written_since_its_examination_is_told() {
     assert!(was.written_since(&ExeMeta { ctime: (11, 0), ..was }), "written with its times put back");
     assert!(!was.written_since(&ExeMeta { ctime: (11, 0), nlink: 0, ..was }), "an update renamed a new file over it");
     assert!(was.written_since(&ExeMeta { ctime: (11, 0), nlink: 2, ..was }), "the reader: a link of its own moves nlink at will");
+}
+
+/// #EDE-327 (the retake; the architect): while this desktop cannot read
+/// the person's answers (the grants service refused it or never answered),
+/// Settings is told so (`grants_read`: loading, unavailable, read), never an empty list before a read; an open
+/// page hears of it and of the first read that comes in after.
+#[test]
+fn settings_is_told_when_the_answers_cannot_be_read() {
+    use ede_grants::wire::{Reply, Request};
+    let h = harness();
+    let down = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let failing = down.clone();
+    let answer = move |request: &Request| match request {
+        _ if failing.load(std::sync::atomic::Ordering::SeqCst) => Err("the stand-in refuses this compositor".to_string()),
+        Request::Entries {} => Ok(Reply { ok: true, error: None, holds: None, entries: Some(Vec::new()) }),
+        Request::Holds {} => Ok(Reply { ok: true, error: None, holds: Some(Vec::new()), entries: None }),
+        _ => Ok(Reply { ok: true, error: None, holds: None, entries: None }),
+    };
+    h.with(move |ede| {
+        ede.ipc.consent.grants.service = true;
+        ede.ipc.consent.service_stand_in = Some(std::sync::Arc::new(answer));
+        ede.shell_stand_in = Some(std::process::id());
+    });
+    use ede_protocol::GrantsRead;
+    let state = || h.ipc().screen_permission().unwrap().grants_read;
+    let unavailable = || state() == GrantsRead::Unavailable;
+    // Not asked yet (no seat, no active login): loading, never "read" (the
+    // empty line only after a real read).
+    assert_eq!(state(), GrantsRead::Loading, "not before anything was asked");
+    let mut settings = h.ipc();
+    settings.subscribe().unwrap();
+    settings.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let _ = common::space::events_until_mark(&h, &mut settings, "before-the-read");
+    h.with(|ede| ede.grants_activated(true, true));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !unavailable() {
+        assert!(Instant::now() < deadline, "a refused read never made it unavailable");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let heard = common::space::events_until_mark(&h, &mut settings, "after-the-refusal");
+    assert!(heard.iter().any(|k| k == "permissions_changed"), "{heard:?}");
+    // The service answers again: the retry reads it, Settings is told.
+    down.store(false, std::sync::atomic::Ordering::SeqCst);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while unavailable() {
+        assert!(Instant::now() < deadline, "the retry never read the answers");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let heard = common::space::events_until_mark(&h, &mut settings, "after-the-read");
+    assert!(heard.iter().any(|k| k == "permissions_changed"), "{heard:?}");
+    assert_eq!(state(), GrantsRead::Read);
+    // Read once, it stays readable: a later failed refresh keeps the rows.
+    down.store(true, std::sync::atomic::Ordering::SeqCst);
+    h.with(|ede| ede.grants_refresh());
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(state(), GrantsRead::Read, "the answers kept here stand");
 }

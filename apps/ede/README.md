@@ -79,8 +79,10 @@ switcher), `ede_alt_tab_select {window}` (a hovered Alt-Tab tile selects it), an
 `~/.config/exponential-desktop/shell.json`), `ede_taskbar {app}` (Mint's
 click: launch, focus, minimize, or the previews of a group),
 `ede_taskbar_scroll {app, direction}`, `ede_previews {app|null}`,
-`ede_start_menu {open?, query?, category?}`, `ede_chat` (the Assistant: the
-Exponential app's one window on its page key, #EDE-239), `ede_workspace {index}`,
+`ede_start_menu {open?, query?, category?}`, `ede_chat` (#EDE-360: no action = the
+Assistant's chat, the shell's own window drawing `chat.express` over the holder's page
+`assistant` / `chat:<root>` (the bus's `doc`); `{action: send | draft | stop | new | open |
+answer}` from that window, the presses going back as `doc-event`s), `ede_workspace {index}`,
 `ede_history {action: undo|reset}` (the shell documents' history), `ede_settings_nav {action, module?, query?, target?}` (System Settings, #EDE-273),
 `ede_account {action: sign-out}`, `ede_install {action: approve|remove, id, code}`
 (#EDE-226), `ede_sessions {menu | open | stop | answer, decision?, text?}` (#EDE-239:
@@ -104,7 +106,7 @@ chips, `sessions-panel.express` on a click), the applets, the tray, the computer
 (#EDE-266: while an agent space exists; `cu-tray.express` on a click: the space's live tile, its
 session's steps, Stop, Pause, Watch and Take over / Hand back, which drive the compositor's
 `control_space`; #EDE-272: Stop also parks the session's computer use, `park_session`, so its
-agent's next call is refused "stopped by user" until Allow computer use again; its applet menu on a right click; #EDE-310: a row's right click = Open, Take over, Close; the tile and the pinned view say Starting… before the first frame, the view Space closed after its space ended; a space with no window is captured as the person's ground, dimmed, with Idle, never black), the Voice status icon (#EDE-267: on the voice
+agent's next call is refused "stopped by user" until Allow computer use again; its applet menu on a right click; #EDE-310: a row's right click = Open, Take over, Close; the tile says Starting… before the first frame; #EDE-369: the footer's All spaces and Open = the Agent spaces window (agent-spaces.express, Super+G, the start menu's Agent spaces: every space a live tile, one full screen); a space with no window is captured as the person's ground, dimmed, with Idle, never black), the Voice status icon (#EDE-267: on the voice
 device, fed by the holder's voice board; `voice-tray.express` on a click: Call the Assistant, the call's
 wave, lines, Mute, Open chat, End; the tray's own rows on a right click), the bell and the clock),
 `start-menu.express` (the start button's popup: Mint's three columns and the
@@ -156,7 +158,9 @@ workspace's windows (Shift or the arrow keys reverse; Mint's look and
 (the key above Tab) cycles the focused app's windows, releasing Alt
 focuses the selected window (restoring a minimized one), Escape cancels, a
 click on a tile picks it; **Super** alone toggles the menu (its search box
-takes the keyboard); **Ctrl+Alt+Up** toggles Expo and **Ctrl+Alt+Down**
+takes the keyboard); **Super+G** toggles the Agent spaces window
+(`spaces.toggle`, #EDE-369: a shell window, no fallback without one);
+**Ctrl+Alt+Up** toggles Expo and **Ctrl+Alt+Down**
 Scale (`expo.toggle`, `scale.toggle`, #EDE-49: the shell's overlays, no
 fallback without one); **Print** saves `~/Pictures/Screenshots/Screenshot
 <date>.png`; **Ctrl+Alt+T** opens the terminal; the **volume, microphone
@@ -2137,6 +2141,16 @@ app.slice/app-exponential_p<compositor pid>.slice    all spaces: CPU quota, memo
   (anonymous and shared memory of their slice) plus one still space (1 GiB:
   a browser page measured 0.5 to 0.9 GB) fits under 90 % of their
   `MemoryMax`.
+- **Wrapper spaces** (`[spaces] wrappers`, 0 = off; docs/spec/app-wrappers.md
+  17): a wrapper's app keeps its profile in
+  `$XDG_DATA_HOME/exponential-desktop/wrapper-homes`. Limits: the data
+  directory above it must be the person's and closed to others, but a
+  group-writable one passes when its group is the person's own primary
+  group; without a user manager the pid is the app (what it
+  forked does not hold the key); a profile nested deeper than 128
+  directories is not deleted; the profiles are out of agents' reach only
+  once agent sessions are sandboxed (#EDE-145), so `wrappers` stays 0
+  until then.
 - **Over its limit, a space loses its biggest program** (#EDE-192). A
   space's `MemoryMax` is where the kernel ends a program, inside the
   space's own slice, at once, whether or not systemd-oomd runs. No slice
@@ -2672,6 +2686,7 @@ cpu_quota = 50        # percent of all cores, for all spaces together
 memory_max = 50       # percent of the memory, for all spaces together
 space_memory_max = 30 # percent of the memory for one space (at least 2 GiB, never more than memory_max)
 tasks_max = 4096      # processes and threads of one space
+wrappers = 0          # service spaces at once (an app wrapper's app, docs/spec/app-wrappers.md 17), beside max; 0 = off
 
 [space_gpu]           # the GPU agent spaces render on (#EDE-162)
 device = "auto"       # or "software", or a render node: "/dev/dri/renderD128" (taken whatever its driver)

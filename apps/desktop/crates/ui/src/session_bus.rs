@@ -20,6 +20,11 @@
 //! #EDE-267: the shell's voice tray: `voice` is answered on the bus thread
 //! from [`crate::ede_voice::voice_board`] (its own board), `voice-act` on the
 //! foreground ([`crate::ede_voice::act`]).
+//!
+//! #EDE-359: the pages the shell draws itself: `doc` is answered on the bus
+//! thread from [`crate::ede_docs::doc_board`] (another key first asks the
+//! foreground to show it), `doc-event` on the foreground
+//! ([`crate::ede_docs::event`]).
 
 use std::time::Duration;
 
@@ -48,6 +53,10 @@ enum Event {
     Answer { input: api::sessions::AnswerInput, reply: flume::Sender<Result<(), String>> },
     /// #EDE-267: one of the voice tray's acts.
     VoiceAct { action: String, item: Option<String>, reply: flume::Sender<Result<(), String>> },
+    /// #EDE-359: show the page `key` (its document goes on the board).
+    Doc { key: String },
+    /// #EDE-359: an event of the shown page.
+    DocEvent { key: String, event: api::bus::DocEvent, reply: flume::Sender<Result<(), String>> },
 }
 
 /// Binds the bus in the app's data directory and serves it for the life of
@@ -85,7 +94,7 @@ pub fn install(role: Role, cx: &mut App) {
                 let (generation, voice) = crate::ede_voice::voice_board().wait(after, api::bus::VOICE_WAIT);
                 return Reply::Voice { generation, voice };
             }
-            Request::Page { .. } | Request::Search { .. } | Request::Ask { .. } | Request::Stop { .. } | Request::Answer { .. } | Request::VoiceAct { .. }
+            Request::Page { .. } | Request::Search { .. } | Request::Ask { .. } | Request::Stop { .. } | Request::Answer { .. } | Request::VoiceAct { .. } | Request::Doc { .. } | Request::DocEvent { .. }
                 if !crate::ede_component::is_component() =>
             {
                 return Reply::Refused { message: "only eDE's component opens pages".into() };
@@ -126,6 +135,25 @@ pub fn install(role: Role, cx: &mut App) {
             Request::VoiceAct { action, item } => {
                 let (reply, answer) = flume::bounded(1);
                 return answered(tx.send(Event::VoiceAct { action, item, reply }).is_ok(), &answer);
+            }
+            // #EDE-359: the shown page's document, held like the feeds; a
+            // page not shown yet is opened on the foreground first.
+            Request::Doc { key, after } => {
+                let board = crate::ede_docs::doc_board();
+                let after = if board.wants(&key) {
+                    if tx.send(Event::Doc { key: key.clone() }).is_err() {
+                        return Reply::Refused { message: "the app is quitting".into() };
+                    }
+                    None
+                } else {
+                    after
+                };
+                let (generation, doc) = board.wait(&key, after, api::bus::DOC_WAIT);
+                return Reply::Doc { generation, key, doc };
+            }
+            Request::DocEvent { key, event } => {
+                let (reply, answer) = flume::bounded(1);
+                return answered(tx.send(Event::DocEvent { key, event, reply }).is_ok(), &answer);
             }
         };
         log::info!("[bus] a request of pid {}", peer.pid);
@@ -201,12 +229,16 @@ fn handle(event: Event, cx: &mut App) {
         Event::VoiceAct { action, item, reply } => {
             let _ = reply.send(crate::ede_voice::act(&action, item.as_deref(), cx));
         }
+        Event::Doc { key } => crate::ede_docs::show(&key, cx),
+        Event::DocEvent { key, event, reply } => {
+            let _ = reply.send(crate::ede_docs::event(&key, event, cx));
+        }
     }
 }
 
 /// #EDE-239: the IDE's Stop on the chat `root`: every working session of
 /// its tree (`steer_viewer::stop_sessions`, its toasts on failure).
-fn stop(root: &str, cx: &mut App) -> Result<(), String> {
+pub(crate) fn stop(root: &str, cx: &mut App) -> Result<(), String> {
     let working: Vec<String> = crate::session_data::tree_of_root(root, cx).iter().filter(|session| crate::session_data::session_is_working(session)).map(|session| session.id.clone()).collect();
     if working.is_empty() {
         return Err("nothing is working in that chat".into());
@@ -217,7 +249,7 @@ fn stop(root: &str, cx: &mut App) -> Result<(), String> {
 
 /// #EDE-239: a waiting card answered in place (`session_chat::answer_card`:
 /// once per card, sealed like the card's own buttons).
-fn answer(input: api::sessions::AnswerInput, cx: &mut App) -> Result<(), String> {
+pub(crate) fn answer(input: api::sessions::AnswerInput, cx: &mut App) -> Result<(), String> {
     if input.decision.is_none() && input.answer.as_deref().is_none_or(|text| text.trim().is_empty()) {
         return Err("no answer".into());
     }
@@ -293,7 +325,7 @@ fn with_member_assistant(cx: &mut App, then: impl FnOnce(String, &mut App) + 'st
 
 /// The member's Assistant while the store is the login's (none on a Local
 /// desktop: its agent is that desktop's).
-fn member_assistant_id(cx: &mut App) -> Option<String> {
+pub(crate) fn member_assistant_id(cx: &mut App) -> Option<String> {
     if crate::local_desktops::open_id(cx).is_some() {
         return None;
     }

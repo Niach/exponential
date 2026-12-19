@@ -46,6 +46,21 @@ pub struct Launched {
     /// native message boxes: Element's "System unsupported" keyring dialog
     /// is in the space and not in the tree, measured) still stops a call.
     pub windows: Option<SpaceWindows>,
+    /// The host holds the app itself (eDE's compositor, by a pidfd from
+    /// its spawn: [`crate::ede`]): its graceful stop replaces this crate's
+    /// own signalling ([`Launched::signal`], [`Launched::started`]), and it
+    /// reads what the app's space holds. `None` = the test hosts.
+    pub managed: Option<Arc<dyn ManagedApp>>,
+}
+
+/// An app its host holds and ends itself (app-wrappers.md 17.3).
+pub trait ManagedApp: Send + Sync {
+    /// Ends the app gracefully: asked to end (SIGTERM through the host's
+    /// own handle, never a pid number), up to `grace` to do so, then ended
+    /// by force; says which. Waits for it.
+    fn terminate(&self, grace: std::time::Duration) -> crate::Stopped;
+    /// The bytes its space holds now, read on this request; `None` = not known.
+    fn memory_current(&self) -> Option<u64>;
 }
 
 /// A top-level window of the space, as the compositor reports it.
@@ -182,7 +197,7 @@ impl SpaceHost for RecordedSpace {
         let known = self.windows.lock().unwrap_or_else(|p| p.into_inner()).is_some();
         let windows = self.windows.clone();
         let windows: Option<SpaceWindows> = known.then(|| Arc::new(move || Ok(windows.lock().unwrap_or_else(|p| p.into_inner()).clone().unwrap_or_default())) as SpaceWindows);
-        Ok(Launched { backend: Arc::new(self.clone()), pid: self.pid, by_window_name: self.by_window_name, stop: Box::new(|| {}), signal: false, started: None, windows })
+        Ok(Launched { backend: Arc::new(self.clone()), pid: self.pid, by_window_name: self.by_window_name, stop: Box::new(|| {}), signal: false, started: None, windows, managed: None })
     }
 }
 
@@ -220,6 +235,6 @@ impl StaticSpace {
 impl SpaceHost for StaticSpace {
     fn launch(&self, _: &UiApp, _: &BTreeMap<String, String>) -> Result<Launched, String> {
         let stop = self.stop.lock().unwrap_or_else(|p| p.into_inner()).take();
-        Ok(Launched { backend: self.backend.clone(), pid: self.pid, by_window_name: false, stop: Box::new(move || stop.into_iter().for_each(|f| f())), signal: self.signal, started: self.started, windows: None })
+        Ok(Launched { backend: self.backend.clone(), pid: self.pid, by_window_name: false, stop: Box::new(move || stop.into_iter().for_each(|f| f())), signal: self.signal, started: self.started, windows: None, managed: None })
     }
 }
