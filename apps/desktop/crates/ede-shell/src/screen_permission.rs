@@ -390,6 +390,8 @@ mod tests {
             "Refused: /tmp/{source}.so is loaded into it by the LD_PRELOAD variable it was started with",
             "a value goes in verbatim: a placeholder inside it is not filled"
         );
+        assert_eq!(refusal_sentence(&r("not_defaults", &[("cause", "directory")])), "Refused: it was started with another data directory. Remove that setting to let Exponential use your screen.");
+        assert_eq!(refusal_sentence(&r("not_defaults", &[("cause", "unnamed")])), "Refused: started with a setting Exponential does not use. Remove it to let Exponential use your screen.");
         assert_eq!(fill("a {x} {y} {} {not a key} }{", |k| (k == "x").then(|| "{y}".to_string())), "a {y} {y} {} {not a key} }{");
         assert_eq!(refusal_sentence(&r("injected", &[])), "Refused: another program's code is running inside it");
         assert_eq!(refusal_sentence(&r("not_defaults", &[("variable", "EXP_SERVER")])), "Refused: started with EXP_SERVER set. Remove it to let Exponential use your screen.");
