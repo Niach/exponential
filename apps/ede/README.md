@@ -1553,6 +1553,19 @@ yes governs CONTROL and a run's own captures:
   in memory only). The session's per-run grants (all but its space grant),
   with what was opened on them, end with it at once, not at their expiry.
 
+**Screen memory (#EXP-2818).** `confirm_screen_run {…, memory: true}` asks
+for a yes that also covers the app's screen memory (the screen's last ten
+minutes, which the app holds in its own memory): the prompt adds the
+compositor's fixed sentence "This includes what was on your screen in the
+last 10 minutes (Screen memory)." and the reply says `memory: true`. A run
+that already has a yes without it keeps that yes, for the live screen; a
+parked yes without it is not continued by a turn that asks with it (the
+person is asked); a turn that continues without it narrows the yes.
+`screen_run_holds {session, run}` answers `{allowed, memory}` for the yes as
+it stands now and never asks the person (a parked or ended yes, a locked
+screen: no); the app asks it before every read of its stored screen, and a
+yes that holds counts as used. Root-grant holders only, like the question.
+
 ### ePilot on eDE (#EDE-23)
 
 ePilot (`apps/desktop/crates/epilot`) drives an eDE session through this

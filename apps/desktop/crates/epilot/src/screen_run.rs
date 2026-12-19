@@ -58,7 +58,18 @@ pub(crate) trait Confirm: Send + Sync {
     /// `cancelled` says so.
     /// `continues` = the previous turn's id whose yes the desktop parked
     /// ([`carries_over`]): it may answer yes without a prompt.
-    fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer;
+    ///
+    /// #EXP-2818: `memory` = the yes shall also cover the app's screen
+    /// memory (the screen's last ten minutes): the desktop's prompt says so
+    /// in its own words. Whether a yes was given to those words is read
+    /// back with [`Confirm::holds`], never assumed.
+    fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, memory: bool, cancelled: &dyn Fn() -> bool) -> Answer;
+    /// #EXP-2818: does `run`'s yes hold at the desktop right now? Never a
+    /// prompt. `Ok(true)` = it holds and was given in the words that include
+    /// screen memory; `Ok(false)` = it holds for the live screen only (asked
+    /// without them, or by a desktop older than them); `Err` = it does not
+    /// hold (the desktop ended it, or cannot say): why.
+    fn holds(&self, session: &str, run: &str) -> Result<bool, String>;
     /// The run's yes ends (its turn's or its own end, Esc, Stop, the
     /// switch going off): the desktop drops it too. `keep` = only the
     /// turn ended and the chat may go on: the desktop ends the turn's
@@ -74,8 +85,12 @@ impl Confirm for Desktop {
         crate::backend::confirms_screen_runs()
     }
 
-    fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer {
-        crate::backend::confirm_screen_run(session, run, summary, continues, cancelled)
+    fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, memory: bool, cancelled: &dyn Fn() -> bool) -> Answer {
+        crate::backend::confirm_screen_run(session, run, summary, continues, memory, cancelled)
+    }
+
+    fn holds(&self, session: &str, run: &str) -> Result<bool, String> {
+        crate::backend::screen_run_holds(session, run)
     }
 
     fn end(&self, session: &str, run: &str, keep: bool) {
@@ -190,6 +205,19 @@ pub(crate) const DECLINED: &str = "The person did not allow this run on their sc
 pub(crate) const WITHDRAWN: &str = "The person's screen is closed to this run for the rest of this turn: their desktop ended the yes (it locked, sat idle, or another turn of this chat asked). Nothing was done; tell them what you need.";
 pub(crate) const ENDED_THIS_TURN: &str = "The person's screen is closed to this run for the rest of this turn (they pressed Esc or Stop, or did not answer). Nothing was done; tell them what you need.";
 
+/// #EXP-2818: screen memory under "Agent space only": refused, nothing asked.
+pub(crate) const MEMORY_SPACE_ONLY: &str = "This device's Work screen is set to Agent space only: no run sees the person's screen here, its last ten minutes included, and nothing was asked. Only the person can change that setting.";
+
+/// #EXP-2818: the turn's yes was given without the words that include the
+/// last ten minutes (asked before screen memory was this run's, or by an
+/// Exponential Desktop older than them).
+pub(crate) const MEMORY_NOT_ASKED: &str = "The person's yes for this turn does not cover what was on their screen earlier (they were not asked that, or their Exponential Desktop is too old to ask it). No stored screenshot was read. You may look at their screen as it is now; for the last ten minutes, ask again in your next turn.";
+
+/// #EXP-2818: the desktop ended the turn's yes (or cannot say that it holds).
+pub(crate) fn memory_ended(why: &str) -> String {
+    format!("The person's yes for their screen no longer holds ({why}). No stored screenshot was read; tell them what you need.")
+}
+
 /// "Agent space only": refused before anything is asked.
 pub(crate) const SPACE_ONLY: &str = "This device's Work screen is set to Agent space only: no run works on the person's screen here, and nothing was asked. Keep working in your agent space; only the person can change that setting.";
 
@@ -226,6 +254,15 @@ pub(crate) mod tests {
         pub kept: Mutex<Vec<bool>>,
         /// Ask waits until `cancelled` says so (a prompt nobody answers).
         pub hang: bool,
+        /// #EXP-2818: per question, whether it named screen memory.
+        pub memory_asked: Mutex<Vec<bool>>,
+        /// #EXP-2818: a desktop older than the screen-memory words: its
+        /// yes never covers them.
+        pub old_desktop: bool,
+        /// #EXP-2818: the yes the desktop holds now: (session, run, given
+        /// with the screen-memory words). `end` drops it; a test ends it
+        /// as the desktop would (the lock) by clearing it.
+        pub held: Mutex<Vec<(String, String, bool)>>,
     }
 
     impl FakeConfirm {
@@ -239,9 +276,10 @@ pub(crate) mod tests {
             self.needed
         }
 
-        fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer {
+        fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, memory: bool, cancelled: &dyn Fn() -> bool) -> Answer {
             self.asked.lock().unwrap().push((session.to_string(), run.to_string(), summary.to_string()));
             self.continued.lock().unwrap().push(continues.map(str::to_string));
+            self.memory_asked.lock().unwrap().push(memory);
             if self.hang {
                 while !cancelled() {
                     std::thread::sleep(std::time::Duration::from_millis(5));
@@ -249,10 +287,23 @@ pub(crate) mod tests {
                 return Answer::Cancelled;
             }
             let mut answers = self.answers.lock().unwrap();
-            if answers.is_empty() { Answer::Declined } else { answers.remove(0) }
+            let answer = if answers.is_empty() { Answer::Declined } else { answers.remove(0) };
+            if answer == Answer::Allowed {
+                let mut held = self.held.lock().unwrap();
+                held.retain(|(of, _, _)| of != session);
+                held.push((session.to_string(), run.to_string(), memory && !self.old_desktop));
+            }
+            answer
+        }
+
+        fn holds(&self, session: &str, run: &str) -> Result<bool, String> {
+            self.held.lock().unwrap().iter().find(|(of, turn, _)| of == session && turn == run).map(|(_, _, memory)| *memory).ok_or_else(|| "it ended".to_string())
         }
 
         fn end(&self, session: &str, run: &str, keep: bool) {
+            if !keep {
+                self.held.lock().unwrap().retain(|(of, turn, _)| !(of == session && turn == run));
+            }
             self.ended.lock().unwrap().push((session.to_string(), run.to_string()));
             self.kept.lock().unwrap().push(keep);
         }

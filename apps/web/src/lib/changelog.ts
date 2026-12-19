@@ -25,6 +25,17 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-18-screen-memory-yes`,
+    date: `2026-12-19`,
+    title: `Exponential Desktop: your Assistant asks before it looks at screen memory`,
+    summary: `Exponential Desktop: your Assistant reads Screen memory only after your yes on the desktop's own prompt, which now says that it includes the last 10 minutes.`,
+    body: `- **Screen memory on Exponential Desktop**: your Assistant gets the stored pictures of your screen only after your yes on the desktop's own prompt for that reply. The prompt says "This includes what was on your screen in the last 10 minutes (Screen memory)."
+- **One yes**: the same yes covers your screen as it is now and the last 10 minutes. Locking the screen, Esc or Stop ends both.
+- **Agent space only**: nothing is asked and nothing is shown.
+- **Other sessions**: no other session gets screen memory, with or without a yes.
+- **macOS, Windows, X11**: unchanged, the Screen memory switch decides.`,
+  },
+  {
     id: `2026-12-19-ede-0-2-60`,
     date: `2026-12-19`,
     title: `eDE: a clipboard manager, taskbar widgets, tooltips and a calm lock screen`,

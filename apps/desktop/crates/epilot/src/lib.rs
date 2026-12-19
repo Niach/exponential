@@ -551,6 +551,40 @@ pub fn set_run_origin(session_id: &str, origin: &str, persons_own: bool) {
 
 pub use screen_run::Opener;
 
+/// #EXP-2818: `session_id` was handed (`true`) or lost (`false`) the app's
+/// screen memory (`epilot-screen`'s grant and revoke). Its question for
+/// the person's screen then says that the yes includes the last ten
+/// minutes, and only such a yes opens them ([`screen_memory_gate`]).
+pub fn set_screen_memory_reader(session_id: &str, on: bool) {
+    match (on, LIVE.get()) {
+        // The hub comes up for it: the turn's prompts and its end are
+        // heard from the first turn on.
+        (true, _) => {
+            if let Ok(live) = live() {
+                live.host.set_remembers(session_id, true);
+            }
+        }
+        (false, Some(Ok(live))) => live.host.set_remembers(session_id, false),
+        (false, _) => {}
+    }
+}
+
+/// #EXP-2818: may `session_id` read the STORED screen (screen memory's
+/// last ten minutes) now? `Err` = the refusal the agent reads; nothing was
+/// read. The same decision as for seeing the person's live screen: on
+/// Exponential Desktop the turn's yes on the compositor's own prompt, asked
+/// in the words that include the last ten minutes and still held at this
+/// read; "Agent space only" = never, nothing asked; on a desktop that
+/// cannot ask (X11, macOS, Windows) the Screen memory switch is the consent.
+/// A hub that cannot start = no.
+pub fn screen_memory_gate(session_id: &str, label: &str) -> Result<(), String> {
+    let live = live()?;
+    match live.host.memory_gate(session_id, label) {
+        None => Ok(()),
+        Some(refused) => Err(refused["content"][0]["text"].as_str().unwrap_or("The person's stored screen is closed to this run.").to_string()),
+    }
+}
+
 /// #EXP-2804: a prompt went into `session_id`'s turn, written by `opener`:
 /// a yes for the person's screen continues into the next turn only when
 /// every prompt of it was the person's own.

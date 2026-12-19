@@ -50,19 +50,15 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-19-ede-0-2-60",
+    id: "2026-12-18-screen-memory-yes",
     date: "2026-12-19",
-    title: "eDE: a clipboard manager, taskbar widgets, tooltips and a calm lock screen",
-    summary: "eDE 0.2.58 to 0.2.61: copy and paste work across all your apps, a fullscreen game keeps the pointer, a login started behind another screen no longer gets lost, and the desktop gets a clipboard manager, taskbar widgets, tooltips and a new lock screen.",
-    body: r##"- **Clipboard**: copying and pasting work between every app, the primary selection included; text from a password or a protected field never reaches older X11 apps.
-- **Games**: a fullscreen game keeps the pointer on its own display.
-- **Logging in**: a login started while another screen is in front waits for its displays instead of ending in safe mode.
-- **Clipboard manager and taskbar widgets**: a clipboard history and taskbar widgets on Linux.
-- **Tooltips**: every icon-only button names itself on hover.
-- **Lock screen**: a calm lock screen with one column and a clear Unlock state.
-- **Text fields**: the caret shows and blinks, and fields keep their text, caret and selection.
-- **Menus**: a tall tray menu stops above the panel and scrolls, and app popups stay inside the work area.
-- **Password and approval prompts**: only eDE itself can show them."##,
+    title: "Exponential Desktop: your Assistant asks before it looks at screen memory",
+    summary: "Exponential Desktop: your Assistant reads Screen memory only after your yes on the desktop's own prompt, which now says that it includes the last 10 minutes.",
+    body: r##"- **Screen memory on Exponential Desktop**: your Assistant gets the stored pictures of your screen only after your yes on the desktop's own prompt for that reply. The prompt says "This includes what was on your screen in the last 10 minutes (Screen memory)."
+- **One yes**: the same yes covers your screen as it is now and the last 10 minutes. Locking the screen, Esc or Stop ends both.
+- **Agent space only**: nothing is asked and nothing is shown.
+- **Other sessions**: no other session gets screen memory, with or without a yes.
+- **macOS, Windows, X11**: unchanged, the Screen memory switch decides."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

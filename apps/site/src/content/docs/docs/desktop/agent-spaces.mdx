@@ -25,6 +25,7 @@ Screen memory is separate: while it is on, the last ten minutes of your screen a
 
 - A session placed on your screen by **Display n** asks the same way before its first step there.
 - **Agent space only** is a hard no: nothing is asked.
+- With **Screen memory** on, your Assistant's prompt adds "This includes what was on your screen in the last 10 minutes (Screen memory)." Its yes then also lets it look at those stored pictures, for that reply. No other session ever gets them, and without your yes your Assistant does not either.
 - A space that is missing or broken never sends an agent to your screen.
 - This prompt guards Exponential's own screen tools. A program the agent starts from its shell is not held to it yet: it can open windows on your screen without asking.
 - While it works there, your keyboard and pointer are held only for its steps. **Esc** during such a step, **Stop** in the computer-use tray (an agent with a space has a row there), locking the screen, logging out or switching Computer use off ends its access at once; the next time, it asks again. The prompt names the ways that work for that agent.

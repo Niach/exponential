@@ -94,7 +94,9 @@ fn live() -> Result<&'static Live, String> {
             };
             tool::call(store.as_deref(), name, arguments, engine::now_ms(), &work)
         });
-        let server = server::serve(call)?;
+        // #EXP-2818: every call first asks whether THIS run may see the
+        // person's screen now (the same yes as for the live screen).
+        let server = server::serve(call, Arc::new(epilot::screen_memory_gate))?;
         log::info!("[screen] serving screen memory on {}", server.url());
         Ok(Live { server })
     })
@@ -258,6 +260,26 @@ pub fn set_hotkey_paused(paused: bool) {
     HOTKEY.store(paused, Ordering::Release);
 }
 
+/// What the desktop's prompt names the one run that reads screen memory
+/// (only the member's private conversation with their Assistant gets a
+/// grant; the host decides that).
+const READER: &str = "Your Assistant";
+
+/// [`grant`] on `server`. #EXP-2818: `mark` (the run now holds screen
+/// memory: its question for the person's screen names it) is called FIRST,
+/// before either endpoint is chosen: a grant that returned without it would
+/// leave the run never asked in those words, and every call refused.
+fn admit(server: &emcp::Server, id: &emcp::SessionId, session_id: &str, mark: &dyn Fn(&str)) -> Result<Grant, String> {
+    mark(session_id);
+    // #EXP-2805: the LOCAL endpoint where there is one (the run's own
+    // process tree reaches it; the token never leaves this process).
+    if emcp::local::supported() {
+        let url = server.local_url()?;
+        return Ok(Grant { url, token: server.grant_local(id, READER).into() });
+    }
+    Ok(Grant { url: server.url().to_string(), token: server.grant(id, READER).into() })
+}
+
 /// Admit `session_id` (the voice agent's conversation run) to
 /// `get_screenshots`; `Err` while screen memory is off. A grant held over
 /// a stop answers `copy.off` until screen memory is on again.
@@ -267,13 +289,7 @@ pub fn grant(session_id: &str) -> Result<Grant, String> {
     }
     let id = emcp::SessionId::new(session_id).map_err(|err| err.to_string())?;
     let live = live()?;
-    // #EXP-2805: the LOCAL endpoint where there is one (the run's own
-    // process tree reaches it; the token never leaves this process).
-    if emcp::local::supported() {
-        let url = live.server.local_url()?;
-        return Ok(Grant { url, token: live.server.grant_local(&id, session_id).into() });
-    }
-    Ok(Grant { url: live.server.url().to_string(), token: live.server.grant(&id, session_id).into() })
+    admit(&live.server, &id, session_id, &|session_id| epilot::set_screen_memory_reader(session_id, true))
 }
 
 /// The run ended: its token is dead.
@@ -282,6 +298,7 @@ pub fn revoke(session_id: &str) {
     if let (Some(Ok(live)), Ok(id)) = (LIVE.get(), emcp::SessionId::new(session_id)) {
         live.server.revoke(&id);
     }
+    epilot::set_screen_memory_reader(session_id, false);
 }
 
 #[cfg(test)]

@@ -86,6 +86,46 @@ are work displays NOW (evenly picked across the range), each a `{at} Â· {app} â€
   matching window on a captured display is filled black before the hash and in
   the stored picture. No window list = no capture (fail closed).
 
+## The yes (#EXP-2818)
+
+Every `get_screenshots` call first passes `epilot::screen_memory_gate` for the
+run that calls: the stored frames are the person's screen, so they go out only
+under the same decision as seeing it live.
+
+| Where | What opens the stored ten minutes |
+| --- | --- |
+| Exponential Desktop | The turn's yes on the compositor's own per-run prompt. For the one run that holds screen memory the prompt adds, in the desktop's fixed words, "This includes what was on your screen in the last 10 minutes (Screen memory)." One yes covers the live screen and the frames captured before it. The compositor is asked at every call whether that yes still holds (`screen_run_holds`, never a prompt): the lock, its idle end, Esc and the tray's Stop end the reading too. |
+| Exponential Desktop, a yes without those words | Nothing: a yes given before the run held screen memory, or by a desktop older than the words, is for the live screen only. |
+| Work screen = Agent space only | Nothing, and nothing is asked. |
+| X11, macOS, Windows | The Screen memory switch, as before: no prompt exists there that a program could not press. |
+
+What the yes does not do, stated plainly:
+
+- **Frames from before an earlier no.** The yes opens the whole kept ten
+  minutes, also what was captured before a yes that ended or a question the
+  person declined earlier. That is what the sentence says.
+- **Reading keeps the yes awake.** Each read counts as use of the yes at the
+  desktop, so it does not idle out while the run reads; it never outlives the
+  turn.
+- **A lock just before a read.** The desktop is asked, then the store is
+  read: a lock that falls between the two lets that one answer through. Its
+  frames are from before the lock (capture shows the lock screen after).
+- **A desktop that cannot say.** Any answer to "does it hold" other than yes
+  (also a connection error) ends the turn's yes for the live screen too. An
+  Exponential Desktop older than the question (0.2.54 and before have no
+  per-run prompt at all) or older than the sentence never opens a stored
+  frame; one with the prompt but without the sentence ignores the request's
+  `memory` field and gives the live screen only.
+- **Someone who only speaks.** A next turn continues the yes without a prompt
+  only if the keyboard or pointer was used in the last 60 s, so a person who
+  only talks is asked every turn (Ctrl+Alt+Delete each time).
+
+The frames a yes opens were captured BEFORE it. That is the point of the tool
+("what was I looking at when I said that"), so the prompt says it and the
+person decides with those words in front of them. Only the member's private
+conversation with their Assistant is ever handed the tool; every other run's
+yes is for the live screen.
+
 ## Who can read it (#EXP-2818)
 
 Every agent run on the machine has a shell as the same user, so a file of the

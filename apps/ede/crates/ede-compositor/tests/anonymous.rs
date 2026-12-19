@@ -79,8 +79,9 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::TakeSealedRequest,
         Request::SealedArmed,
         Request::LaunchEntry { entry: "/usr/share/applications/x.desktop".into(), token: None },
-        Request::ConfirmScreenRun { session: SessionId::new("run-x").unwrap(), run: ede_protocol::RunId::new("r1").unwrap(), summary: "x".into(), continues: None },
+        Request::ConfirmScreenRun { session: SessionId::new("run-x").unwrap(), run: ede_protocol::RunId::new("r1").unwrap(), summary: "x".into(), continues: None, memory: false },
         Request::EndScreenRun { session: SessionId::new("run-x").unwrap(), run: None, keep: false },
+        Request::ScreenRunHolds { session: SessionId::new("run-x").unwrap(), run: ede_protocol::RunId::new("r1").unwrap() },
         Request::SecretFillTarget { space: 1 },
         Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] },
         Request::UnbindShortcuts { owner: "p".into() },
@@ -107,7 +108,7 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::PickRegion { mode: ede_protocol::PickMode::Area },
     ];
     let ops: std::collections::HashSet<std::mem::Discriminant<Request>> = all.iter().map(every).collect();
-    assert_eq!(ops.len(), 63, "one request per op at least");
+    assert_eq!(ops.len(), 64, "one request per op at least");
     all
 }
 
@@ -123,7 +124,7 @@ fn every(request: &Request) -> std::mem::Discriminant<Request> {
         Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => {}
         Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => {}
-        Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } => {}
+        Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::ScreenRunHolds { .. } => {}
         Request::StopApp { .. } | Request::DeleteServiceProfile { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => {}
     }

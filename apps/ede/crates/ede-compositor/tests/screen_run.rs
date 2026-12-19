@@ -360,7 +360,7 @@ fn unanswered_questions_back_the_asker_off_and_never_pause_the_seat() {
     no_wait(&h);
     let mut third = app(&h);
     third.set_call_timeout(Duration::from_secs(2));
-    let gave_up = std::thread::spawn(move || third.call(Request::ConfirmScreenRun { session: s("run-c"), run: r("r1"), summary: "x".into(), continues: None }).is_err());
+    let gave_up = std::thread::spawn(move || third.call(Request::ConfirmScreenRun { session: s("run-c"), run: r("r1"), summary: "x".into(), continues: None, memory: false }).is_err());
     wait("the question opens", || open(&h) && prompts(&h) == 1);
     assert!(gave_up.join().unwrap(), "no answer came");
     wait("the question closes with its asker", || !open(&h) && prompts(&h) == 0);
@@ -647,6 +647,85 @@ fn no_carry_over_across_a_lock() {
 
 fn listed_app_id(h: &Harness) -> Option<String> {
     h.ipc().windows().unwrap()[0].app_id.clone()
+}
+
+/// #EXP-2818: a yes covers the app's screen memory (the screen's last ten
+/// minutes) only when the person was asked in the words that say so. The
+/// reply's `memory` says it; a yes given without them never grows into
+/// one with them, neither for the same run nor when it is continued.
+#[test]
+fn a_yes_covers_screen_memory_only_when_the_person_was_asked_in_those_words() {
+    let here = |h: &Harness| {
+        h.with(|ede| {
+            ede.arm.virtual_event = None;
+            ede.screen_run.present = None;
+            ede.note_person_input();
+        })
+    };
+
+    // Asked with the words: the yes says so, and so does the next turn's
+    // continuation of it, without a prompt.
+    let h = harness();
+    let mut cu = app(&h);
+    answer_with(&h, Some(true));
+    assert_eq!(cu.ask_screen_run(s("mem-a"), r("t1"), None, "Assistant", true).unwrap(), Answer::yes_with(true));
+    answer_with(&h, Some(false));
+    assert_eq!(cu.ask_screen_run(s("mem-a"), r("t1"), None, "Assistant", true).unwrap(), Answer::yes_with(true), "the run's own yes, asked again");
+    assert_eq!(cu.ask_screen_run(s("mem-a"), r("t1"), None, "Assistant", false).unwrap(), Answer::yes(), "asked without: answered without");
+    cu.end_screen_turn(s("mem-a"), r("t1")).unwrap();
+    here(&h);
+    assert_eq!(cu.ask_screen_run(s("mem-a"), r("t2"), Some(r("t1")), "Assistant", true).unwrap(), Answer::yes_with(true), "continued, no prompt");
+    // A next turn that asks without the words narrows the yes: asking with
+    // them again in that turn gets the live screen only.
+    cu.end_screen_turn(s("mem-a"), r("t2")).unwrap();
+    here(&h);
+    assert_eq!(cu.ask_screen_run(s("mem-a"), r("t3"), Some(r("t2")), "Assistant", false).unwrap(), Answer::yes());
+    assert_eq!(cu.ask_screen_run(s("mem-a"), r("t3"), None, "Assistant", true).unwrap(), Answer::yes(), "never more than the turn was given");
+
+    // Asked without the words: the run's yes is for the live screen, and
+    // its parked yes is not continued by a turn that wants memory: the
+    // person is asked (here: no).
+    let h = harness();
+    let mut cu = app(&h);
+    answer_with(&h, Some(true));
+    assert_eq!(cu.ask_screen_run(s("mem-b"), r("t1"), None, "Assistant", false).unwrap(), Answer::yes());
+    answer_with(&h, Some(false));
+    assert_eq!(cu.ask_screen_run(s("mem-b"), r("t1"), None, "Assistant", true).unwrap(), Answer::yes(), "no memory in a yes that never named it");
+    cu.end_screen_turn(s("mem-b"), r("t1")).unwrap();
+    here(&h);
+    assert_eq!(cu.ask_screen_run(s("mem-b"), r("t2"), Some(r("t1")), "Assistant", true).unwrap(), Answer::no("declined"), "asked the person");
+    assert!(!allows(&h, "mem-b", "t1") && !allows(&h, "mem-b", "t2"));
+}
+
+/// #EXP-2818 (`screen_run_holds`): the app asks before every read of its
+/// stored screen whether the run's yes still holds. It never raises a
+/// prompt; a parked yes, an ended one, a locked screen and another run's
+/// yes all read as no; only the root grant's holders ask.
+#[test]
+fn whether_a_yes_holds_is_answered_without_ever_asking_the_person() {
+    let h = harness();
+    let mut cu = app(&h);
+    let holds = |cu: &mut Client, session: &str, run: &str| cu.screen_run_holds(s(session), r(run)).unwrap();
+    // No yes: no, and no prompt (one would be answered yes here).
+    answer_with(&h, Some(true));
+    assert_eq!(holds(&mut cu, "hold-a", "t1"), Answer::no("ended"));
+    assert!(!allows(&h, "hold-a", "t1"), "asking whether it holds gave no yes");
+    assert_eq!(cu.ask_screen_run(s("hold-a"), r("t1"), None, "Assistant", true).unwrap(), Answer::yes_with(true));
+    assert_eq!(holds(&mut cu, "hold-a", "t1"), Answer::yes_with(true));
+    assert_eq!(holds(&mut cu, "hold-a", "t2"), Answer::no("ended"), "another run of the session");
+    // A yes without the screen-memory words holds, without memory.
+    assert_eq!(cu.ask_screen_run(s("hold-b"), r("t1"), None, "EXP-1", false).unwrap(), Answer::yes());
+    assert_eq!(holds(&mut cu, "hold-b", "t1"), Answer::yes());
+    // Parked: it allows nothing, reading included.
+    cu.end_screen_turn(s("hold-a"), r("t1")).unwrap();
+    assert_eq!(holds(&mut cu, "hold-a", "t1"), Answer::no("ended"));
+    // Ended (the tray's Stop, Escape, the idle end all end it the same way).
+    cu.end_screen_run(s("hold-b")).unwrap();
+    assert_eq!(holds(&mut cu, "hold-b", "t1"), Answer::no("ended"));
+    // A run's own grant never asks.
+    let run = h.ipc().mint(s("hold-c"), vec![Capability::Ui], None).unwrap();
+    let mut run = h.ipc_with(run.token).unwrap();
+    assert_eq!(code(run.screen_run_holds(s("hold-a"), r("t1"))), Some(ErrorCode::Forbidden));
 }
 
 /// #EXP-2804: the prompt names only the ways back that work for the run:

@@ -247,6 +247,10 @@ pub mod screen_run {
         pub summary: String,
         /// The session's short id.
         pub session: String,
+        /// #EXP-2818: the yes also covers the app's screen memory (the
+        /// screen's last ten minutes): the body says so in [`MEMORY`].
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pub memory: bool,
         /// The compositor's own fact: the session has an agent space, so a
         /// row (with Stop) in the computer-use tray. A run without one (the
         /// Assistant, a run placed on a display) has no Stop to name.
@@ -293,6 +297,16 @@ pub mod screen_run {
         format!("For one run only: \u{201c}{shown_summary}\u{201d} (as the app names it; session {session}).{space_line} {}", take_back_for(space))
     }
 
+    /// #EXP-2818: what the body adds when the yes also covers screen
+    /// memory. Fixed words of the desktop's, never the asker's.
+    pub const MEMORY: &str = "This includes what was on your screen in the last 10 minutes (Screen memory).";
+
+    /// [`body`], with [`MEMORY`] when the question is `memory`.
+    pub fn body_for(shown_summary: &str, session: &str, space: bool, memory: bool) -> String {
+        let body = body(shown_summary, session, space);
+        if memory { format!("{body} {MEMORY}") } else { body }
+    }
+
     /// A session id's short form (its first 8 characters).
     pub fn short(session: &str) -> String {
         session.chars().take(8).collect()
@@ -310,15 +324,26 @@ pub mod screen_run {
         /// nobody answered; ask again).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub reason: Option<String>,
+        /// #EXP-2818: the yes was given to a question that said
+        /// [`MEMORY`]. Absent from a desktop older than the field, and
+        /// from a yes asked without it: such a yes is for the live screen
+        /// only.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pub memory: bool,
     }
 
     impl Answer {
         pub fn yes() -> Self {
-            Answer { allowed: true, reason: None }
+            Answer { allowed: true, reason: None, memory: false }
+        }
+
+        /// A yes to a question that said [`MEMORY`] (`memory`).
+        pub fn yes_with(memory: bool) -> Self {
+            Answer { allowed: true, reason: None, memory }
         }
 
         pub fn no(reason: &str) -> Self {
-            Answer { allowed: false, reason: Some(reason.into()) }
+            Answer { allowed: false, reason: Some(reason.into()), memory: false }
         }
     }
 
@@ -334,6 +359,26 @@ pub mod screen_run {
             let old: super::Question = serde_json::from_value(serde_json::json!({"summary": "x", "session": "ab12cd34"})).unwrap();
             assert!(!old.space);
             assert_eq!(super::short("ab12cd34-5678"), "ab12cd34");
+            // #EXP-2818: the memory sentence is the desktop's own, after the
+            // unchanged body; a yes says whether it was asked with it, and
+            // an older desktop's yes (no field) reads as without.
+            assert_eq!(super::body_for("Book a table", "ab12cd34", true, false), super::body("Book a table", "ab12cd34", true));
+            assert_eq!(super::body_for("Book a table", "ab12cd34", false, true), format!("{} This includes what was on your screen in the last 10 minutes (Screen memory).", super::body("Book a table", "ab12cd34", false)));
+            assert_eq!(serde_json::to_value(super::Answer::yes_with(true)).unwrap(), serde_json::json!({"allowed": true, "memory": true}));
+            assert!(!serde_json::from_value::<super::Answer>(serde_json::json!({"allowed": true})).unwrap().memory);
+            let plain = super::Question { summary: "s".into(), session: "ab12cd34".into(), memory: false, space: false };
+            assert_eq!(serde_json::to_value(&plain).unwrap(), serde_json::json!({"summary": "s", "session": "ab12cd34", "space": false}));
+            assert!(!serde_json::from_value::<super::Question>(serde_json::json!({"summary": "s", "session": "ab12cd34"})).unwrap().memory);
+            // A compositor that has the question but not `memory` (one built
+            // between #EXP-2804 and #EXP-2818) IGNORES the field, as this
+            // parser ignores one it does not know: it asks in the old words
+            // and its yes says no `memory`, so the app keeps the live screen
+            // and opens no stored frame. (Released Exponential Desktops up to
+            // 0.2.54 have no `confirm_screen_run` at all: the op itself is
+            // unsupported there, with or without the field.)
+            let later: crate::Call = serde_json::from_value(serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-9", "summary": "s", "memory": true, "a_later_field": 1})).unwrap();
+            assert!(matches!(later.request, crate::Request::ConfirmScreenRun { memory: true, .. }));
+            assert!(serde_json::from_value::<super::Answer>(serde_json::json!({"allowed": true, "a_later_field": 1})).unwrap().allowed);
             assert_eq!(serde_json::to_value(super::Answer::yes()).unwrap(), serde_json::json!({"allowed": true}));
             assert_eq!(serde_json::to_value(super::Answer::no("timeout")).unwrap(), serde_json::json!({"allowed": false, "reason": "timeout"}));
         }

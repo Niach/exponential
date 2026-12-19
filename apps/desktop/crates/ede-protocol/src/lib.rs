@@ -394,6 +394,13 @@ pub enum Request {
         summary: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         continues: Option<RunId>,
+        /// #EXP-2818: the yes shall also cover the app's screen memory
+        /// (the screen's last ten minutes): the prompt says so in the
+        /// desktop's own words ([`prompt::screen_run::MEMORY`]) and the
+        /// reply's `memory` says it did. A parked yes continues without a
+        /// prompt only if it was given with those words too.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        memory: bool,
     },
     /// #EXP-2804: the run is over: session `session`'s yes ends and its
     /// per-run grants with it. `keep` (with `run`) = only the turn of run
@@ -406,6 +413,14 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         keep: bool,
     },
+    /// #EXP-2818: does run `run` of `session` hold the person's yes right
+    /// now, and was it given in the words that include screen memory?
+    /// Answers [`prompt::screen_run::Answer`] (`allowed`, `memory`) and
+    /// NEVER asks the person. The app asks before every read of its stored
+    /// screen: a yes the desktop ended (the lock, the idle end, Escape, the
+    /// tray's Stop) ends that reading too. A yes that holds counts as used.
+    /// Only the root grant's holders ask.
+    ScreenRunHolds { session: SessionId, run: RunId },
     /// #EDE-316 (review S5): on the open secret prompt's own channel only,
     /// what the compositor knows of agent space `space` a fill would type
     /// into: [`secret::FillTarget`] `{space, session, window}` (`window` =
@@ -1160,7 +1175,7 @@ impl Request {
             // #EDE-322: by the connection and its principal (the arms check).
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => None,
             // #EXP-2804: by the grant held (the arms check).
-            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } => None,
+            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::ScreenRunHolds { .. } => None,
             Request::FocusWindow { .. } | Request::CloseWindow { .. } | Request::MoveWindow { .. } | Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::WindowAction { .. } | Request::SetKeyboardLayout { .. } | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => Some(Capability::Ui),
             Request::SetOutput { .. } => Some(Capability::System),
             Request::Capture { .. } | Request::PickRegion { .. } => Some(Capability::Capture),
@@ -1194,7 +1209,7 @@ impl Request {
             Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => false,
-            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } => false,
+            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::ScreenRunHolds { .. } => false,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
             Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } => false,
             Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy | Request::SpaceAccessibility => false,
@@ -1227,7 +1242,7 @@ impl Request {
             Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => false,
-            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } => false,
+            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } | Request::ScreenRunHolds { .. } => false,
             // #EDE-266: the person's hand on a space, never the space's own.
             Request::ControlSpace { .. } | Request::ParkSession { .. } => false,
         }
@@ -2057,11 +2072,24 @@ impl Client {
     /// [`Client::confirm_screen_run`] for the next turn of the run
     /// `continues` (see [`Request::ConfirmScreenRun`]).
     pub fn continue_screen_run(&mut self, session: SessionId, run: RunId, continues: Option<RunId>, summary: &str) -> Result<prompt::screen_run::Answer, Error> {
+        self.ask_screen_run(session, run, continues, summary, false)
+    }
+
+    /// [`Client::continue_screen_run`]; `memory` = the yes shall also cover
+    /// the app's screen memory (#EXP-2818): the reply's `memory` says the
+    /// person was asked in those words.
+    pub fn ask_screen_run(&mut self, session: SessionId, run: RunId, continues: Option<RunId>, summary: &str, memory: bool) -> Result<prompt::screen_run::Answer, Error> {
         let was = self.call_timeout;
         self.call_timeout = std::time::Duration::from_secs(prompt::screen_run::TIMEOUT_SECS + 10);
-        let reply = self.call(Request::ConfirmScreenRun { session, run, summary: summary.to_string(), continues });
+        let reply = self.call(Request::ConfirmScreenRun { session, run, summary: summary.to_string(), continues, memory });
         self.call_timeout = was;
         serde_json::from_value(reply?).map_err(|e| Error::Protocol(e.to_string()))
+    }
+
+    /// #EXP-2818 ([`Request::ScreenRunHolds`]): never asks the person.
+    pub fn screen_run_holds(&mut self, session: SessionId, run: RunId) -> Result<prompt::screen_run::Answer, Error> {
+        let reply = self.call(Request::ScreenRunHolds { session, run })?;
+        serde_json::from_value(reply).map_err(|e| Error::Protocol(e.to_string()))
     }
 
     /// #EXP-2804 ([`Request::EndScreenRun`]).
@@ -3175,8 +3203,9 @@ mod tests {
             (Request::TakeSealedRequest, false),
             (Request::SealedArmed, false),
             (Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: None }, false),
-            (Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), summary: "s".into(), continues: None }, false),
+            (Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), summary: "s".into(), continues: None, memory: false }, false),
             (Request::EndScreenRun { session: SessionId::new("run").unwrap(), run: None, keep: false }, false),
+            (Request::ScreenRunHolds { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap() }, false),
             (Request::SecretFillTarget { space: 1 }, false),
         ];
         let mut seen = std::collections::BTreeSet::new();
@@ -3184,7 +3213,7 @@ mod tests {
             assert_eq!(request.in_space(), *allowed, "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 64, "one row per variant at least");
+        assert_eq!(seen.len(), 65, "one row per variant at least");
         // The new ops name `space`, or `system` where the person's side may ask.
         assert_eq!(Request::CreateSpace { width: 1, height: 1, service: None }.capability(), Some(Capability::Space));
         assert_eq!(Request::Launch { argv: vec![], env: Default::default(), cwd: None }.capability(), Some(Capability::Space));
@@ -3268,6 +3297,7 @@ mod tests {
             Request::LaunchEntry { .. } => "launch_entry",
             Request::ConfirmScreenRun { .. } => "confirm_screen_run",
             Request::EndScreenRun { .. } => "end_screen_run",
+            Request::ScreenRunHolds { .. } => "screen_run_holds",
             Request::SecretFillTarget { .. } => "secret_fill_target",
         }
     }
@@ -3411,10 +3441,12 @@ mod tests {
             (Request::HelperHello, serde_json::json!({"id": 1, "op": "helper_hello"})),
             (Request::SealedArmed, serde_json::json!({"id": 1, "op": "sealed_armed"})),
             (Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: Some("t".into()) }, serde_json::json!({"id": 1, "op": "launch_entry", "entry": "/usr/share/applications/a.desktop", "token": "t"})),
-            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-7").unwrap(), summary: "Book a table".into(), continues: None }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-7", "summary": "Book a table"})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-7").unwrap(), summary: "Book a table".into(), continues: None, memory: false }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-7", "summary": "Book a table"})),
             (Request::EndScreenRun { session: SessionId::new("run-1").unwrap(), run: None, keep: false }, serde_json::json!({"id": 1, "op": "end_screen_run", "session": "run-1"})),
             (Request::EndScreenRun { session: SessionId::new("run-1").unwrap(), run: Some(RunId::new("turn-7").unwrap()), keep: true }, serde_json::json!({"id": 1, "op": "end_screen_run", "session": "run-1", "run": "turn-7", "keep": true})),
-            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-8").unwrap(), summary: "Book a table".into(), continues: Some(RunId::new("turn-7").unwrap()) }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-8", "summary": "Book a table", "continues": "turn-7"})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-8").unwrap(), summary: "Book a table".into(), continues: Some(RunId::new("turn-7").unwrap()), memory: false }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-8", "summary": "Book a table", "continues": "turn-7"})),
+            (Request::ScreenRunHolds { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-9").unwrap() }, serde_json::json!({"id": 1, "op": "screen_run_holds", "session": "run-1", "run": "turn-9"})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-9").unwrap(), summary: "Assistant".into(), continues: None, memory: true }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-9", "summary": "Assistant", "memory": true})),
         ] {
             let call = Call { id: 1, request };
             assert_eq!(serde_json::to_value(&call).unwrap(), json);
@@ -3548,7 +3580,7 @@ mod tests {
             Request::TakeSealedRequest,
             Request::SealedArmed,
             Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: None },
-            Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), summary: "s".into(), continues: None },
+            Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), summary: "s".into(), continues: None, memory: false },
             Request::EndScreenRun { session: SessionId::new("run").unwrap(), run: None, keep: false },
             Request::SecretFillTarget { space: 1 },
             Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] },

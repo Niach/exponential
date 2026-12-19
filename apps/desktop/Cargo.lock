@@ -3965,6 +3965,7 @@ dependencies = [
  "block2 0.6.2",
  "chrono",
  "dispatch2",
+ "eagent",
  "emcp",
  "epilot",
  "image",
