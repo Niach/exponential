@@ -292,6 +292,28 @@ pub struct TrayInput {
     /// #EDE-272: the sessions the person stopped (parked), oldest first.
     #[serde(default)]
     pub stopped: Vec<StoppedInput>,
+    /// #EDE-340: the screen permissions in force, in the compositor's order.
+    #[serde(default)]
+    pub screens: Vec<ScreenInput>,
+}
+
+/// #EDE-340: a screen permission in force: the label the prompt showed and
+/// its end time (`HH:MM`; `None` = it has none).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenInput {
+    pub session: String,
+    pub label: String,
+    #[serde(default)]
+    pub until: Option<String>,
+}
+
+/// #EDE-340: a screen permission's row in the tray, with Stop.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrayScreen {
+    pub session: String,
+    pub title: String,
+    pub subtitle: String,
+    pub stop: TrayAction,
 }
 
 /// A parked session as the shell resolved it (a row's title and chat).
@@ -367,6 +389,7 @@ pub struct Tray {
     pub selected: Option<TraySelected>,
     pub menu: Vec<Value>,
     pub stopped: Vec<TrayStopped>,
+    pub screens: Vec<TrayScreen>,
 }
 
 fn copy(key: &str) -> String {
@@ -441,6 +464,22 @@ pub fn cu_tray(input: &TrayInput) -> Tray {
             menu
         }
     };
+    // #EDE-340: the screen permissions in force, each with Stop.
+    let screens: Vec<TrayScreen> = input
+        .screens
+        .iter()
+        .map(|s| {
+            let until = s.until.as_deref().filter(|t| !t.is_empty());
+            let subtitle = until.map_or_else(|| copy("screenAllowed"), |time| copy("screenUntil").replace("{time}", time));
+            TrayScreen { session: s.session.clone(), title: s.label.clone(), subtitle, stop: TrayAction { value: "takeBack".into(), ..tray_action("stop") } }
+        })
+        .collect();
+    if !screens.is_empty() && !menu.is_empty() {
+        menu.push(serde_json::json!({"kind": "separator"}));
+    }
+    for s in &screens {
+        menu.push(serde_json::json!({"label": s.stop.label, "value": format!("takeBack:{}", s.session), "icon": s.stop.icon, "destructive": true, "detail": s.title}));
+    }
     // #EDE-272: the parked sessions, each with Allow computer use again.
     let stopped: Vec<TrayStopped> = input
         .stopped
@@ -457,5 +496,5 @@ pub fn cu_tray(input: &TrayInput) -> Tray {
         menu.push(serde_json::json!({"label": s.allow.label, "value": format!("allow:{}", s.session), "icon": s.allow.icon, "detail": s.title}));
     }
     let rows = rows.iter().map(|r| TrayRow { row: r.clone(), selected: selected.as_ref().is_some_and(|s| s.tile.id == r.id) }).collect();
-    Tray { count, shown: count > 0 || !stopped.is_empty(), badge, list: count > 1, rows, selected, menu, stopped }
+    Tray { count, shown: count > 0 || !stopped.is_empty() || !screens.is_empty(), badge, list: count > 1, rows, selected, menu, stopped, screens }
 }

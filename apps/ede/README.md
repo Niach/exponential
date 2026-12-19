@@ -1460,7 +1460,8 @@ asks the person in a sealed prompt of its own (`exponential-sealed
 screen_run`, `apps/ede/sealed/screen-run.json`): the title "Exponential
 wants to see and control your screen", the body "For one run only:
 “<summary>” (as the app names it; session <first 8 characters>). It
-otherwise works in its own agent space. Stop in the computer-use tray,
+otherwise works in its own agent space: a separate desktop, not a security
+barrier. Stop in the computer-use tray,
 locking your screen, switching Computer use off or Esc while it types or
 clicks takes your screen back." for a session with an agent space (a tray row with Stop); without
 one (the Assistant, a run placed on a display, a space run that has not
@@ -1598,6 +1599,35 @@ two turns the yes is parked and allows nothing (no capture, no input, no
 `screen_run_holds`). What "the conversation" is, is the app's to say
 (`apps/desktop/crates/epilot-screen/README.md`); the compositor binds the yes
 to the id, the session and the connection, and keeps the time.
+
+**The permissions in force (#EDE-340).** The computer-use tray has a row for
+every yes in force, in use or parked between two turns, also for a run
+without an agent space: the label the prompt showed, "Screen allowed" or (a
+voice conversation's) "Screen allowed until 14:32", and Stop.
+`list_screen_runs` answers them: `[{session, label, parked, voice, until}]`.
+`label` is the compositor's record of the question the person said yes to;
+nothing a run sends later changes it. `until` (epoch ms) is what is left on
+the clock that ends the yes, added to the wall clock at the read and cut to
+the second; the shell writes its minute, so a row never names a later time
+than the real end. `screen_runs.changed` (no data) tells the shell to read
+again; it also reads with every list of the spaces (2 s with a space, 10 s
+without), which heals a word lost with a connection and a moved wall clock.
+`take_back_screen {session}` is the row's Stop: that yes ends at once with its
+grants, the run is refused ("the person took their screen back from this
+run"), declined for good and its session's other runs for 30 s, as after Esc;
+no backoff, no pause of the seat, and, unlike `park_session`, nothing is
+parked: an agent space of the session goes on. Both ops and the event are the
+shell's alone, by connection (the shell the compositor started): the app, any
+other holder of the root grant, a run, a space grant and an anonymous
+connection are refused. A Stop on a session without a permission in force (a
+stale row) does nothing. The minute shown follows the wall clock at the read
+(a moved wall clock moves it at the next one); the clock that ends the yes
+does not. The rows need a new shell and a new compositor, which ship in one
+package: an older shell never asks, an older compositor does not know the op
+and the shell stops asking. Any other failure of the read is an error in the
+shell's log, keeps the rows last told and is tried again (0.5 s doubling to
+10 s). With root's `[session] helpers = "units"` the compositor does not
+start the shell, so it refuses the read and the tray has no such rows.
 
 ### ePilot on eDE (#EDE-23)
 

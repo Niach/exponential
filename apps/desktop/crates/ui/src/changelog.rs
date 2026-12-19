@@ -50,13 +50,14 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-18-voice-call-yes",
+    id: "2026-12-18-screen-permission-rows",
     date: "2026-12-19",
-    title: "Exponential Desktop: one yes for a call with your Assistant",
-    summary: "Exponential Desktop: in a call with your Assistant on this computer's microphone, its screen prompt asks once for the call, for up to 30 minutes, and it can look at Screen memory.",
-    body: r##"- **Calls**: when you call your Assistant and the microphone is this computer's, Exponential Desktop asks once for the call ("For this voice conversation, for up to 30 minutes") instead of at every reply. When you hang up, Screen memory closes at once and the next call asks again.
-- **Screen memory in a call**: with that yes your Assistant can also look at the last 10 minutes of your screen during the call.
-- **Not from elsewhere**: a call you make from a phone, the web or another computer never reads this computer's Screen memory, and nothing is asked here."##,
+    title: "Exponential Desktop: see and stop every screen permission in the computer-use tray",
+    summary: "Exponential Desktop: the computer-use icon in the taskbar has a row for every session that may use your screen right now, with Stop and, for a voice conversation, the time it ends.",
+    body: r##"- **A row per permission**: while a session may use your screen, the computer-use icon in the taskbar lists it by the name its prompt showed, also when it has no agent space (your Assistant, a session placed on your screen).
+- **Until when**: a voice conversation's row says "Screen allowed until 14:32". The time comes from the desktop itself, which also ends the permission.
+- **Stop** ends that permission at once. The session is told, and does not ask again in that reply.
+- **It goes by itself** when the permission ends: the reply is over, you press Esc while it types or clicks, lock the screen or switch Computer use off."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

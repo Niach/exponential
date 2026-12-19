@@ -760,6 +760,93 @@ fn vm_voice_call() {
     assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a case failed: see RESULT lines");
 }
 
+/// #EDE-340, the real run in the eDE VM: the computer-use tray's rows for
+/// the screen permissions in force. Same rig as
+/// [`vm_a_space_run_on_both_targets`]; the host also opens the tray
+/// (`tray <name>` = open it, take a picture, close it) and presses the Stop
+/// of its n-th permission row (`stoprow <n> <name>`). The pictures are the
+/// proof of what shows; what the run is told is checked here.
+#[test]
+#[ignore = "the eDE VM only: E2804_DIR, a seated eDE session"]
+fn vm_tray_rows() {
+    let dir = PathBuf::from(std::env::var("E2804_DIR").expect("E2804_DIR"));
+    let run = Arc::new(Run { dir, step: Default::default(), failed: Default::default() });
+    let hosts = Arc::new(Hosts::default());
+    let fast = Duration::from_secs(2);
+    run.want("shot none", true);
+
+    // 1: a voice conversation's yes (no agent space), between two turns.
+    let v = "e340-vm-voice";
+    reader(&hosts, v);
+    own_turn(&hosts, v, true);
+    run.want("allow", false);
+    let (refused, _) = memory_gate(&hosts, v);
+    let given = Instant::now();
+    let given_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    hosts.turn_ended(v);
+    let parked = hosts.parked_of(v);
+    run.want("tray voice-row", true);
+    run.result("1 a voice conversation's yes, parked (picture: one row, its time)", refused.is_none() && parked.is_some(), &format!("{refused:?}; given at {given_at}, ends at {}", given_at + 30 * 60));
+
+    // 2: a second run without a space: two rows; its Stop ends it alone.
+    rest();
+    let n = "e340-vm-second";
+    let turn = screen_run::run_id();
+    run.want("allow", false);
+    let answer = crate::backend::confirm_screen_run(n, &turn, "EXP-7 Fix the sign-in page", None, false, None, &|| false);
+    run.want("tray two-rows", true);
+    run.want("stoprow 2 after-stop", true);
+    let (held, _) = holds(n, &turn);
+    let at = Instant::now();
+    let again = crate::backend::confirm_screen_run(n, &turn, "EXP-7 Fix the sign-in page", None, false, None, &|| false);
+    let took = at.elapsed();
+    let reason = held.as_ref().ok().and_then(|held| held.reason.clone());
+    run.result("2 Stop on the second row: told taken back, not asked again (picture: the first row stays)", answer == Answer::Allowed && reason.as_deref() == Some("taken_back") && again == Answer::Declined && took < fast, &format!("{answer:?}; {held:?}; again {again:?} after {took:?}"));
+
+    // 3: a run in an agent space: its own row only, until it has a yes.
+    rest();
+    let a = "e340-vm-space";
+    own_space_run(&hosts, a);
+    let (shot, _) = timed(&hosts, a, "screenshot", json!({}));
+    std::thread::sleep(Duration::from_secs(3));
+    run.want("tray space-only", true);
+    run.want("allow", false);
+    let (reply, _) = timed(&hosts, a, "use_screen", person());
+    run.want("tray space-and-permission", true);
+    run.want("stoprow 2 space-after-stop", true);
+    let (moved, _) = timed(&hosts, a, "mouse_move", json!({ "x": 60, "y": 60 }));
+    let (asked, took) = timed(&hosts, a, "use_screen", person());
+    let (back, _) = timed(&hosts, a, "screenshot", json!({}));
+    run.result("3 a space run: Stop on its permission ends that alone, its next call is refused, its space goes on", ok(&shot) && text(&reply) == screen_run::ON_PERSON && text(&moved) == screen_run::ENDED_THIS_TURN && text(&asked) == screen_run::ENDED_THIS_TURN && took < fast && ok(&back), &format!("{} / {} / {}; space screenshot {}", text(&reply), text(&moved), text(&asked), ok(&back)));
+    hosts.turn_ended(a);
+    ToolHost::end(&*hosts, a);
+
+    // 4: the conversation's 30 minutes, by the desktop's clock.
+    std::thread::sleep(Duration::from_secs(29 * 60 + 30).saturating_sub(given.elapsed()));
+    run.want("tray voice-29-30", true);
+    std::thread::sleep(Duration::from_secs(30 * 60 + 5).saturating_sub(given.elapsed()));
+    run.want("tray voice-30-05", true);
+    let (after, _) = holds(v, parked.as_deref().unwrap_or_default());
+    run.result("4 30 minutes after the yes: ended (pictures: the row, then none)", voice_yes(&after) == (false, false, false), &format!("{after:?}"));
+    hosts.set_remembers(v, false);
+
+    // 5: the lock; last, as in the other checks.
+    rest();
+    let k = "e340-vm-lock";
+    let turn = screen_run::run_id();
+    run.want("allow", false);
+    let answer = crate::backend::confirm_screen_run(k, &turn, "EXP-8 Check the store pictures", None, false, None, &|| false);
+    run.want("tray before-lock", true);
+    run.want("lock", true);
+    run.want("unlock", true);
+    run.want("shot after-lock", true);
+    let (after, _) = holds(k, &turn);
+    run.result("5 the lock ends it (picture: no icon)", answer == Answer::Allowed && !yes_of(&after).0, &format!("{answer:?}; {after:?}"));
+
+    run.line("END");
+    assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a case failed: see RESULT lines");
+}
+
 /// The tray's Stop for `E2804_PARK` (`true`/`false` in `E2804_PARKED`), as
 /// the shell sends it (`park_session`); run by a binary root's policy names.
 #[test]

@@ -1200,15 +1200,18 @@ impl Hosts {
     /// #EXP-2804: the desktop ended the run's yes on its own (the screen
     /// locked, it sat idle, a question for another run of the session):
     /// an ended run, not an error to retry. Nothing is asked again in this
-    /// turn; it was no no of the person's, so no wait is added.
-    fn withdraw_screen(&self, session_id: &str) {
+    /// turn; it was no no of the person's, so no wait is added. `back`
+    /// (#EDE-340) = the person took it back: the run is told so; no wait
+    /// is added here either (the desktop itself refuses the session's next
+    /// questions for a while).
+    fn withdraw_screen(&self, session_id: &str, back: bool) {
         let ended = {
             let mut screens = self.screens.lock().unwrap();
             let run = screens.entry(session_id.to_string()).or_default();
             let ended = run.allowed.then(|| run.run.take()).flatten();
             run.allowed = false;
             run.on_person = false;
-            run.closed.get_or_insert(Answer::Withdrawn);
+            run.closed.get_or_insert(if back { Answer::Closed } else { Answer::Withdrawn });
             ended
         };
         self.end_parked(session_id);
@@ -1498,7 +1501,7 @@ impl Hosts {
             Ok(false) => Some(tools::error(screen_run::MEMORY_NOT_ASKED)),
             // The desktop ended it: an ended run, as on its live screen.
             Err(why) => {
-                self.withdraw_screen(session_id);
+                self.withdraw_screen(session_id, taken_back(&why));
                 Some(tools::error(screen_run::memory_ended(&why)))
             }
         }
@@ -1569,6 +1572,11 @@ fn yes_withdrawn(reply: &Value) -> bool {
     reply["isError"] == true && reply["content"][0]["text"].as_str().is_some_and(|text| text.contains("(confirm_screen_run)"))
 }
 
+/// #EDE-340: the desktop's words say that the person took the screen back.
+fn taken_back(said: &str) -> bool {
+    said.contains(screen_run::TAKEN_BACK_WORDS)
+}
+
 /// #FEED-313: the run's last try at the screen, for its end's words: a
 /// refusal of the screen itself (never a bad argument), or a call that worked.
 fn note_reply(session_id: &str, name: &str, reply: &Value) {
@@ -1614,8 +1622,11 @@ impl ToolHost for Hosts {
         if target == Target::Person && stopped_by_tray(&reply) {
             self.drop_screen(session_id);
         } else if target == Target::Person && yes_withdrawn(&reply) {
-            self.withdraw_screen(session_id);
-            reply = tools::error(screen_run::WITHDRAWN);
+            // #EDE-340: by the person (the tray's Stop on the run's
+            // permission), or by the desktop itself.
+            let back = taken_back(reply["content"][0]["text"].as_str().unwrap_or_default());
+            self.withdraw_screen(session_id, back);
+            reply = tools::error(if back { screen_run::ENDED_THIS_TURN } else { screen_run::WITHDRAWN });
         }
         note_reply(session_id, name, &reply);
         reply
@@ -2455,11 +2466,33 @@ mod tests {
         let refused = tools::error("eDE (/run/x.sock): forbidden: the person has not allowed this run to use their screen (confirm_screen_run)");
         assert!(yes_withdrawn(&refused));
         assert!(!yes_withdrawn(&tools::error("The person's screen is locked.")));
-        hosts.withdraw_screen("s1");
+        hosts.withdraw_screen("s1", false);
         assert_eq!(hosts.of("s1").unwrap().target, space);
         assert_eq!(fake.ended.lock().unwrap().len(), 1);
         rested(&hosts);
         assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), screen_run::WITHDRAWN);
+        assert_eq!(asked(&fake), 1, "not asked again in the turn");
+        hosts.turn_started("s1");
+        rested(&hosts);
+        hosts.call("s1", "EXP-1", "use_screen", to_person());
+        assert_eq!(asked(&fake), 2, "the next turn asks without a wait");
+    }
+
+    /// #EDE-340: the tray's Stop on the run's permission: the run is told
+    /// that the person took the screen back, is not asked again in the
+    /// turn, and the next turn asks without a wait of this host's.
+    #[test]
+    fn a_yes_the_person_took_back_is_said_so_and_adds_no_wait() {
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed, Answer::Allowed]));
+        hosts.admit_space("s1");
+        hosts.call("s1", "EXP-1", "use_screen", to_person());
+        let refused = tools::error("eDE (/run/x.sock): forbidden: the person took their screen back from this run (confirm_screen_run)");
+        assert!(yes_withdrawn(&refused) && taken_back(text(&refused)));
+        assert!(taken_back(screen_run::TAKEN_BACK_WHY));
+        assert!(!taken_back("the person has not allowed this run to use their screen (confirm_screen_run)"));
+        hosts.withdraw_screen("s1", true);
+        rested(&hosts);
+        assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), screen_run::ENDED_THIS_TURN);
         assert_eq!(asked(&fake), 1, "not asked again in the turn");
         hosts.turn_started("s1");
         rested(&hosts);

@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use ede_protocol::SpaceInfo;
 use serde_json::{json, Value};
-use uicore_model::spaces::{cu_tray, space_full, space_grid, space_rows, space_tiles, space_window, Display, Extent, Rect, SpaceBox, SpaceControl, SpaceFull, SpaceGrid, SpaceInput, SpaceRow, SpaceSession, StoppedInput, Tray, TrayInput, TraySession};
+use uicore_model::spaces::{cu_tray, space_full, space_grid, space_rows, space_tiles, space_window, Display, Extent, Rect, SpaceBox, SpaceControl, SpaceFull, SpaceGrid, SpaceInput, SpaceRow, SpaceSession, ScreenInput, StoppedInput, Tray, TrayInput, TraySession};
 
 use crate::captures::{Plan, Shot};
 
@@ -88,6 +88,17 @@ pub struct Spaces {
     /// #EDE-272: the sessions whose computer use the person stopped
     /// (the compositor's `park_session`), oldest first.
     pub stopped: Vec<String>,
+    /// #EDE-340: the screen permissions in force, as the compositor last
+    /// said them, ready for the tray's rows.
+    pub screens: Vec<ScreenInput>,
+}
+
+/// #EDE-340: the compositor's list as the tray's rows read it: each label
+/// through the sealed prompt's display rule (what the person read there),
+/// the end time as the taskbar's clock writes it, cut to its minute.
+pub fn screen_inputs(list: &[ede_protocol::ScreenRunInfo]) -> Vec<ScreenInput> {
+    let shown = |label: &str| ede_secrets::policy::shown_text_up_to(label, ede_protocol::prompt::screen_run::SUMMARY_MAX).0;
+    list.iter().map(|s| ScreenInput { session: s.session.to_string(), label: shown(&s.label), until: s.until.map(|ms| uicore_data::clock::time_at(ms.div_euclid(1000))) }).collect()
 }
 
 /// The compositor's word for who drives a space, as the fold reads it.
@@ -130,6 +141,8 @@ pub enum TrayPress {
     Close(String),
     /// #EDE-272: Allow computer use again, for this session.
     Allow(String),
+    /// #EDE-340: a screen permission's Stop: this session's ends at once.
+    TakeBack(String),
 }
 
 pub fn tray_press(args: &Value) -> Option<(TrayPress, Option<String>)> {
@@ -156,9 +169,11 @@ pub fn tray_press(args: &Value) -> Option<(TrayPress, Option<String>)> {
         // The popup's button names the session; the applet menu's item
         // carries it in its value.
         "allow" => TrayPress::Allow(text("session")?),
-        other => match other.strip_prefix("allow:").map(str::trim).filter(|s| !s.is_empty()) {
-            Some(session) => TrayPress::Allow(session.to_string()),
-            None => return None,
+        "takeBack" => TrayPress::TakeBack(text("session")?),
+        other => match other.split_once(':').map(|(action, session)| (action, session.trim())).filter(|(_, s)| !s.is_empty()) {
+            Some(("allow", session)) => TrayPress::Allow(session.to_string()),
+            Some(("takeBack", session)) => TrayPress::TakeBack(session.to_string()),
+            _ => return None,
         },
     };
     Some((press, space))
@@ -202,7 +217,7 @@ impl Spaces {
     }
 
     fn tray_input(&self, sessions: &[TraySession]) -> TrayInput {
-        TrayInput { rows: self.rows(), selected: self.selected.clone(), controls: self.controls(), sessions: sessions.to_vec(), stopped: self.stopped_inputs() }
+        TrayInput { rows: self.rows(), selected: self.selected.clone(), controls: self.controls(), sessions: sessions.to_vec(), stopped: self.stopped_inputs(), screens: self.screens.clone() }
     }
 
     /// #EDE-266: the tray's fold over the holder's `sessions` feed.
@@ -439,6 +454,18 @@ impl Spaces {
         }
     }
 
+    /// #EDE-340: the compositor's screen permissions (the demo keeps its own).
+    pub fn held(&mut self, list: &[ede_protocol::ScreenRunInfo]) {
+        if !self.demo {
+            self.screens = screen_inputs(list);
+        }
+    }
+
+    /// The status icon shows: a space, a stopped session or a screen permission.
+    pub fn tray_shown(&self) -> bool {
+        self.tray(&[]).shown
+    }
+
     /// #EDE-272: the compositor's parked sessions (the demo keeps its own).
     pub fn parked(&mut self, list: Vec<String>) {
         if !self.demo {
@@ -560,6 +587,8 @@ impl Spaces {
             ],
             // #EDE-272: a session the person stopped, waiting for Allow computer use again.
             stopped: vec!["demo-stopped".into()],
+            // #EDE-340: the Assistant's voice conversation may use the screen.
+            screens: vec![ScreenInput { session: "demo-assistant".into(), label: "Your Assistant".into(), until: Some("14:32".into()) }],
             demo_controls: HashMap::from([("space-2".to_string(), SpaceControl::Person), ("space-3".to_string(), SpaceControl::Paused)]),
             demo: true,
             ..Default::default()
@@ -690,6 +719,27 @@ mod tests {
         assert_eq!(rows, [("kid".into(), "Check the store".into(), Some("Release round".into())), ("gone".into(), "Stopped session".into(), None)]);
         assert_eq!(tray.menu[0]["value"], "allow:kid");
         assert!(s.wanted_sessions().contains(&"gone".to_string()), "its title is read");
+    }
+
+    /// #EDE-340: a screen permission without any space shows the icon and
+    /// its row: the prompt's label through the prompt's display rule, the
+    /// minute the permission ends in (never a later one), no time without one.
+    #[test]
+    fn a_screen_permission_has_its_row_with_the_prompts_label_and_its_minute() {
+        let info = |session: &str, label: &str, until: Option<i64>| ede_protocol::ScreenRunInfo { session: SessionId::new(session).unwrap(), label: label.into(), parked: false, voice: until.is_some(), until };
+        let mut s = Spaces::default();
+        assert!(!s.tray_shown());
+        // 59 s into a minute: that minute, not the next.
+        let end = 1_781_620_379_000;
+        s.held(&[info("talk", "Your Assistant", Some(end)), info("s7", "EXP-7\u{202e}", None)]);
+        let tray = s.tray(&[]);
+        assert!(s.tray_shown() && tray.count == 0 && tray.selected.is_none());
+        let minute = uicore_data::clock::time_at(end / 1000 - 59);
+        assert_eq!((tray.screens[0].title.as_str(), tray.screens[0].subtitle.clone()), ("Your Assistant", format!("Screen allowed until {minute}")));
+        assert_eq!((tray.screens[1].title.as_str(), tray.screens[1].subtitle.as_str()), ("EXP-7\\u{202e}", "Screen allowed"), "an unsafe label as the prompt shows it");
+        assert_eq!(tray.menu[0]["value"], "takeBack:talk");
+        s.held(&[]);
+        assert!(!s.tray_shown() && s.tray(&[]).screens.is_empty(), "gone with the permission");
     }
 
     /// The feed: the count, the rows in order, a picture or "" (the fallback).
