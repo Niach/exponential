@@ -382,21 +382,39 @@ impl Ede {
     /// "compositor"`): root at the compositor and never examined, so no
     /// `SignedApp`. Known from the spawn record
     /// ([`crate::helpers::Helpers::app_process`]), never from what the
-    /// process says, and checked as a signed app is at each say: the file
-    /// it executes is the one the spec named (an exec or a swapped file
-    /// fails), Yama is at least 1, it is not traced and wrote no code.
+    /// process says, with Yama at least 1 and no tracer, and then by one of
+    /// two proofs, as the app is now (#EDE-375: it makes itself
+    /// non-dumpable after its first round trip, and a compositor without
+    /// CAP_SYS_PTRACE then reads neither its executable nor its mappings):
+    /// - non-dumpable: its `/proc/<pid>` files are root's while it runs as the
+    ///   person. An exec makes a process dumpable again, so it executed
+    ///   nothing since it made itself so;
+    /// - dumpable: the file it executes is the one the spec named (an exec
+    ///   or a swapped file fails) and it wrote no code ([`crate::consent::recheck`]).
     pub(crate) fn app_child(&self, pid: u32, start: u64, file: Option<(u64, u64)>, uid: u32) -> bool {
         let Some(app) = self.helpers.app_process() else { return false };
         if (app.pid, app.start) != (pid, start) {
             return false;
         }
-        if app.exe.is_none() || file != app.exe {
-            tracing::warn!(pid, "the app the compositor started no longer executes the file it was started from");
-            return false;
-        }
         let scope = self.ipc.consent.ptrace_scope_path.clone().unwrap_or_else(|| crate::signed::PTRACE_SCOPE.into());
         if crate::signed::ptrace_scope(&scope) < 1 {
             tracing::warn!(pid, "kernel.yama.ptrace_scope is 0: the app the compositor started is not taken at its word");
+            return false;
+        }
+        let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status")) else { return false };
+        let field = |name: &str| status.lines().find_map(|l| l.strip_prefix(name)).map(str::trim);
+        if field("TracerPid:") != Some("0") {
+            tracing::warn!(pid, "the app the compositor started is traced");
+            return false;
+        }
+        let runs_as = field("Uid:").and_then(|u| u.split_whitespace().next()).and_then(|u| u.parse::<u32>().ok());
+        let non_dumpable = runs_as == Some(uid) && uid != 0 && std::fs::metadata(format!("/proc/{pid}/status")).is_ok_and(|m| std::os::unix::fs::MetadataExt::uid(&m) == 0);
+        if non_dumpable {
+            // Still the same process: its start did not change while read.
+            return crate::peer::stat_of(pid).is_some_and(|(now, _)| now == start);
+        }
+        if app.exe.is_none() || file != app.exe {
+            tracing::warn!(pid, "the app the compositor started no longer executes the file it was started from");
             return false;
         }
         crate::consent::recheck(pid, start, None, uid, None).inspect_err(|why| tracing::warn!(pid, "the app the compositor started is no longer as it was started: {why}")).is_ok()
