@@ -107,6 +107,8 @@ fn a_channel_holding_no_capability_makes_no_pair_and_asks_little() {
     answered.sort();
     let expected = ["list_keyboard_layouts", "list_outputs", "list_windows", "list_workspaces", "open_channel", "pointer_position", "space_of_process", "subscribe"];
     assert_eq!(answered, expected, "what a bound channel with no capability still asks");
+    let holds = Request::ScreenRunHolds { session: SessionId::new("run-1").unwrap(), root: SessionId::new("root-1").unwrap(), permission: ede_protocol::Permission::ScreenMemoryRead };
+    assert_eq!(code(bare.call(holds)), ErrorCode::Forbidden, "a channel under another session reads no holds (the root grant's only)");
     assert_eq!(code(bare.call(Request::HolderPair)), ErrorCode::Forbidden, "the holder's own channel never pairs");
     assert_eq!(code(bare.call(Request::HolderRegister)), ErrorCode::Forbidden, "not the channel the compositor started the app with");
     assert_eq!(code(root.call(Request::HolderRegister)), ErrorCode::Forbidden, "root's is no app channel");

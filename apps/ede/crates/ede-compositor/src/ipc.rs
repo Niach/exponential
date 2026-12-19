@@ -1629,6 +1629,11 @@ impl Ede {
                 if !matches!(principal, Principal::Root | Principal::ComputerUse) {
                     return Err(fail(ErrorCode::Forbidden, "an app's own root connection only"));
                 }
+                // As `ConfirmScreenRun`: a channel opened under another
+                // session (with no capability) reads no holds.
+                if grant.session_id.as_str() != ROOT_SESSION {
+                    return Err(fail(ErrorCode::Forbidden, "only the root grant's holders read a run's holds"));
+                }
                 let holds = self.screen_run_holds(id, &session, &root, permission);
                 // #EDE-340: a chat's Screen memory read (never the app's own
                 // capturer): its row in the tray, with Stop. A voice check is
