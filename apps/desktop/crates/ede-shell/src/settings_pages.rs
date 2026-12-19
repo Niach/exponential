@@ -65,6 +65,13 @@ pub fn pages_json() -> Value {
     })
 }
 
+/// `EDE_SHELL_SETTINGS_PAGE=<module>,<page>` (#EDE-359, the goldens): a
+/// holder module's inner page (`agent:a1`), opened past its first.
+pub fn demo_doc_page() -> Option<String> {
+    let value = std::env::var("EDE_SHELL_SETTINGS_PAGE").ok().filter(|_| demo())?;
+    value.split(',').nth(1).filter(|v| !v.is_empty()).map(|v| format!("settings:{v}"))
+}
+
 /// `EDE_SHELL_SETTINGS_PAGE=<module>` (the goldens, `EDE_SHELL_DEMO` only):
 /// System Settings opens on that module (#EDE-273; an old page id too).
 pub fn demo_module() -> Option<String> {

@@ -100,6 +100,12 @@ pub(super) const LINE: f32 = 1.618_034;
 pub(super) const SM: f32 = 0.875;
 pub(super) const XS: f32 = 0.75;
 
+/// #EDE-359: the rem the documents built meanwhile take their literal
+/// sizes at (eDE's Settings pages, [`super::ede`]); unset = the IDE's.
+pub(crate) struct InkRem(pub f32);
+
+impl gpui::Global for InkRem {}
+
 impl Ink {
     pub(super) fn of(cx: &App) -> Self {
         let chrome = crate::controls::ide_chrome();
@@ -108,7 +114,9 @@ impl Ink {
             // #EDE-278: the settings genUI docs keep the 14px rung the
             // exponential theme's row Input/Select recipes are tuned to
             // (12.25 / 17.5), so a group never mixes two text sizes.
-            rem: theme::FONT_SIZE_PX,
+            // #EDE-359: eDE's Settings window draws at gpui's 16px rem, so
+            // its pages' literal sizes follow it ([`InkRem`]).
+            rem: cx.try_global::<InkRem>().map_or(theme::FONT_SIZE_PX, |rem| rem.0),
             foreground: hex(theme.foreground),
             hint: hex(theme.foreground),
             value: hex(theme.foreground),

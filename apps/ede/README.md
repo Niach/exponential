@@ -104,7 +104,7 @@ chips, `sessions-panel.express` on a click), the applets, the tray, the computer
 (#EDE-266: while an agent space exists; `cu-tray.express` on a click: the space's live tile, its
 session's steps, Stop, Pause, Watch and Take over / Hand back, which drive the compositor's
 `control_space`; #EDE-272: Stop also parks the session's computer use, `park_session`, so its
-agent's next call is refused "stopped by user" until Allow computer use again; its applet menu on a right click; #EDE-310: a row's right click = Open, Take over, Close; the tile and the pinned view say Starting… before the first frame, the view Space closed after its space ended; a space with no window is captured as the person's ground, dimmed, with Idle, never black), the Voice status icon (#EDE-267: on the voice
+agent's next call is refused "stopped by user" until Allow computer use again; its applet menu on a right click; #EDE-310: a row's right click = Open, Take over, Close; the tile says Starting… before the first frame; #EDE-369: the footer's All spaces and Open = the Agent spaces window (agent-spaces.express, Super+G, the start menu's Agent spaces: every space a live tile, one full screen); a space with no window is captured as the person's ground, dimmed, with Idle, never black), the Voice status icon (#EDE-267: on the voice
 device, fed by the holder's voice board; `voice-tray.express` on a click: Call the Assistant, the call's
 wave, lines, Mute, Open chat, End; the tray's own rows on a right click), the bell and the clock),
 `start-menu.express` (the start button's popup: Mint's three columns and the
@@ -156,7 +156,9 @@ workspace's windows (Shift or the arrow keys reverse; Mint's look and
 (the key above Tab) cycles the focused app's windows, releasing Alt
 focuses the selected window (restoring a minimized one), Escape cancels, a
 click on a tile picks it; **Super** alone toggles the menu (its search box
-takes the keyboard); **Ctrl+Alt+Up** toggles Expo and **Ctrl+Alt+Down**
+takes the keyboard); **Super+G** toggles the Agent spaces window
+(`spaces.toggle`, #EDE-369: a shell window, no fallback without one);
+**Ctrl+Alt+Up** toggles Expo and **Ctrl+Alt+Down**
 Scale (`expo.toggle`, `scale.toggle`, #EDE-49: the shell's overlays, no
 fallback without one); **Print** saves `~/Pictures/Screenshots/Screenshot
 <date>.png`; **Ctrl+Alt+T** opens the terminal; the **volume, microphone

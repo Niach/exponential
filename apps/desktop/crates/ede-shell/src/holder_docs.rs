@@ -1,0 +1,368 @@
+//! #EDE-359: the holder's pages the shell draws itself. A page of the app
+//! (System Settings' Agents module) runs headless in the holder
+//! (`ui::ede_docs`); the shell long-polls its document over the session bus
+//! ([`api::bus::Request::Doc`]: `{root, data, go, toast}`), draws `root`
+//! over `data` in a view of its own (the app's own genUI tree in the
+//! Exponential theme: the IDE's look, no redraw) and hands the view's
+//! events back ([`api::bus::Request::DocEvent`]): the holder runs them as
+//! its window would, writes included.
+//!
+//! The view is a host leaf of the window's document (an `Embed` it claims
+//! by id, `mod_holder` in settings.express): its height follows the page's.
+
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    rc::Rc,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        mpsc, Arc,
+    },
+    time::Duration,
+};
+
+use api::bus::{Client, DocEvent};
+use eui_core::NestedNode;
+use eui_gpui::{
+    host::{ActionEvent, HostPlugin, InputEvent, InputKind},
+    view::{SurfaceView, SurfaceViewOptions},
+};
+use gpui::{div, prelude::*, AnyElement, App, Entity, Window};
+use serde_json::{json, Value};
+
+/// The settings document's node the page is drawn in.
+pub const LEAF: &str = "mod_holder";
+
+/// The app's theme (`ui::exponential_ui_host::THEME_ID`): the page looks
+/// as in the app.
+const THEME_ID: &str = "exponential";
+
+const RETRY: Duration = Duration::from_secs(2);
+const RETRY_UNSUPPORTED: Duration = Duration::from_secs(60);
+
+/// A page's document as it landed.
+pub type Landed = (String, Value);
+
+/// What the window shows of the holder's page.
+#[derive(Default)]
+pub struct State {
+    /// The page followed (`None`: no holder page is open).
+    pub key: Option<String>,
+    /// Bumped per key: an older follow thread stops.
+    generation: Arc<AtomicU64>,
+    /// The page's last document.
+    pub doc: Value,
+    /// The view drawing it and the root it was built from.
+    view: Option<Entity<SurfaceView>>,
+    root: Value,
+    /// A document landed the view has not taken yet.
+    dirty: bool,
+    /// The last `go` / `toast` seq taken, per page.
+    gone: HashMap<String, u64>,
+    toasted: HashMap<String, u64>,
+}
+
+pub type Shared = Rc<RefCell<State>>;
+
+/// What a landed document asks of the window.
+#[derive(Debug, Default, PartialEq)]
+pub struct Asks {
+    /// A page to open inside the module.
+    pub go: Option<String>,
+    /// A failed write to toast: (title, detail).
+    pub toast: Option<(String, String)>,
+}
+
+impl State {
+    /// Follow `key` (`None` = nothing): a new key starts a long poll of its
+    /// own and drops the old page's view.
+    pub fn follow(&mut self, key: Option<String>, tx: &mpsc::Sender<Landed>) {
+        if self.key == key {
+            return;
+        }
+        let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        self.key = key.clone();
+        self.doc = Value::Null;
+        self.view = None;
+        self.root = Value::Null;
+        self.dirty = false;
+        match key {
+            // The goldens: the app's documents as its benches built them.
+            Some(key) if demo() => {
+                self.doc = demo_doc(&key);
+                self.dirty = true;
+            }
+            Some(key) => poll(key, self.generation.clone(), generation, tx.clone()),
+            None => {}
+        }
+    }
+
+    /// A document landed: kept when it is the followed page's; what it asks.
+    pub fn landed(&mut self, key: &str, doc: Value) -> Asks {
+        if self.key.as_deref() != Some(key) {
+            return Asks::default();
+        }
+        let mut asks = Asks::default();
+        if let Some(seq) = doc["go"]["seq"].as_u64() {
+            // The first document's `go` is history: only a newer one opens.
+            let last = self.gone.insert(key.to_string(), seq);
+            if last.is_some_and(|last| seq > last) {
+                asks.go = doc["go"]["key"].as_str().map(String::from);
+            }
+        } else {
+            self.gone.entry(key.to_string()).or_insert(0);
+        }
+        if let Some(seq) = doc["toast"]["seq"].as_u64() {
+            let last = self.toasted.insert(key.to_string(), seq);
+            if last.is_none_or(|last| seq > last) && !self.doc.is_null() {
+                asks.toast = Some((doc["toast"]["title"].as_str().unwrap_or_default().to_string(), doc["toast"]["detail"].as_str().unwrap_or_default().to_string()));
+            }
+        }
+        self.doc = doc;
+        self.dirty = true;
+        asks
+    }
+
+    /// `/holderDoc`: whether the page is in, the team Select's options and
+    /// pick (a team page with two or more teams shows it), the page's
+    /// confirm (`dialog`, the window's AlertDialog).
+    pub fn feed(&self) -> Value {
+        let teams = self.doc["teams"].as_array().cloned().unwrap_or_default();
+        let dialog = &self.doc["dialog"];
+        json!({
+            "dialog": {
+                "open": dialog.is_object(),
+                "seq": dialog["seq"].as_u64().unwrap_or_default(),
+                "title": dialog["title"].as_str().unwrap_or_default(),
+                "message": dialog["message"].as_str().unwrap_or_default(),
+                "ok": dialog["ok"].as_str().unwrap_or("OK"),
+                "danger": dialog["danger"].as_bool().unwrap_or_default(),
+            },
+            "key": self.key.clone().unwrap_or_default(),
+            "ready": self.doc.is_object(),
+            "teams": teams,
+            "team": self.doc["team"].as_str().unwrap_or_default(),
+            "multiTeam": teams.len() > 1,
+        })
+    }
+
+    /// The page's view, built (or brought up to date) from the document.
+    fn view(&mut self, shared: &Shared, window: &mut Window, cx: &mut App) -> Option<Entity<SurfaceView>> {
+        let key = self.key.clone()?;
+        if !self.doc.is_object() {
+            return None;
+        }
+        let view = match &self.view {
+            Some(view) => view.clone(),
+            None => {
+                let host: Rc<dyn HostPlugin> = Rc::new(PageHost { key, state: Rc::downgrade(shared) });
+                let options = SurfaceViewOptions {
+                    surface_id: self.doc["surfaceId"].as_str().unwrap_or("holder-page").to_string(),
+                    theme: eui_core::themes::builtin_theme(THEME_ID),
+                    mode: eui_core::theme::Mode::Dark,
+                    host,
+                    settings: Some(eui_core::surface::SurfaceSettings { mode: eui_core::theme::ModeSetting::Dark, ..Default::default() }),
+                    ..Default::default()
+                };
+                let view = cx.new(|cx| SurfaceView::new(options, window, cx));
+                self.view = Some(view.clone());
+                self.root = Value::Null;
+                self.dirty = true;
+                view
+            }
+        };
+        if !std::mem::replace(&mut self.dirty, false) {
+            return Some(view);
+        }
+        let root = self.doc["root"].clone();
+        if root != self.root {
+            match serde_json::from_value::<NestedNode>(root.clone()) {
+                Ok(tree) => {
+                    view.update(cx, |v, cx| {
+                        v.set_nested(tree, cx);
+                    });
+                }
+                Err(e) => tracing::warn!(key = ?self.key, "holder page root: {e}"),
+            }
+            self.root = root;
+        }
+        let data = self.doc["data"].as_object().cloned().unwrap_or_default();
+        view.update(cx, |v, cx| {
+            for (k, value) in data {
+                let _ = v.set_data(&format!("/{k}"), Some(value), cx);
+            }
+        });
+        Some(view)
+    }
+}
+
+/// The leaf's height at `width` (`None`: no page to draw, the leaf is the
+/// window's own empty Embed).
+pub fn leaf_height(shared: &Shared, width: f32, window: &mut Window, cx: &mut App) -> Option<f32> {
+    let view = shared.borrow_mut().view(shared, window, cx)?;
+    Some(f32::from(view.update(cx, |v, cx| v.measure_at(Some(width), window, cx)).height))
+}
+
+/// The leaf: the page's view filling it.
+pub fn leaf(shared: &Shared, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
+    let view = shared.borrow_mut().view(shared, window, cx)?;
+    Some(div().size_full().child(view).into_any_element())
+}
+
+/// The page's events go to the holder; its icons are the shell's.
+struct PageHost {
+    key: String,
+    state: std::rc::Weak<RefCell<State>>,
+}
+
+impl PageHost {
+    /// Only the followed page's view speaks (a state mid-update is its own).
+    fn followed(&self) -> bool {
+        let Some(state) = self.state.upgrade() else { return false };
+        state.try_borrow().map(|s| s.key.as_deref() == Some(self.key.as_str())).unwrap_or(true)
+    }
+
+    fn send(&self, event: DocEvent) {
+        let key = self.key.clone();
+        std::thread::spawn(move || {
+            let path = api::bus::socket_path(&api::default_data_dir());
+            match api::bus::doc_event(&path, &key, event) {
+                Ok(Ok(())) => {}
+                Ok(Err(why)) => tracing::warn!(%key, "holder page event refused: {why}"),
+                Err(e) => tracing::warn!(%key, "holder page event: {e}"),
+            }
+        });
+    }
+}
+
+impl HostPlugin for PageHost {
+    fn icon(&self, name: &str) -> Option<gpui::SharedString> {
+        crate::assets::icon_path(name)
+    }
+
+    fn icon_element(&self, name: &str, size: f32, color: gpui::Hsla, cx: &App) -> Option<AnyElement> {
+        uicore_gpui::glyphs::paint(name, size, color, &crate::assets::icon_path, cx)
+    }
+
+    fn on_action(&self, event: &ActionEvent, _cx: &mut App) {
+        if !self.followed() {
+            return;
+        }
+        self.send(doc_event_of_action(event));
+    }
+
+    fn on_input(&self, event: &InputEvent, _cx: &mut App) {
+        if !self.followed() {
+            return;
+        }
+        self.send(doc_event_of_input(event));
+    }
+}
+
+pub fn doc_event_of_action(event: &ActionEvent) -> DocEvent {
+    DocEvent::Action { name: event.name.clone(), event: event.event.clone(), component_id: event.component_id.clone(), context: event.context.clone(), payload: event.payload.clone() }
+}
+
+pub fn doc_event_of_input(event: &InputEvent) -> DocEvent {
+    DocEvent::Input { name: event.name.clone(), component_id: event.component_id.clone(), path: event.path.clone(), value: event.value.clone(), revision: event.revision, commit: event.kind == InputKind::Commit }
+}
+
+/// The window's own control for the page (its header's team Select):
+/// an action of the page.
+pub fn send_action(key: String, name: &str, payload: Value) {
+    PageHost { key, state: std::rc::Weak::new() }.send(DocEvent::Action { name: name.to_string(), event: "change".into(), component_id: String::new(), context: json!({}), payload: Some(payload) });
+}
+
+fn demo() -> bool {
+    std::env::var_os("EDE_SHELL_DEMO").is_some_and(|v| !v.is_empty() && v != "0")
+}
+
+/// #EDE-359: the holder's pages for the goldens (`EDE_SHELL_DEMO`): the
+/// app's own documents in its settings benches' states, written by the ui
+/// crate (`cargo test -p ui ede_demo_docs -- --ignored`).
+const DEMO_DOCS: &str = include_str!("demo/holder-docs.json");
+
+/// The demo page `key` (`null`: none).
+pub fn demo_doc(key: &str) -> Value {
+    serde_json::from_str::<Value>(DEMO_DOCS).ok().map(|docs| docs[key].clone()).unwrap_or(Value::Null)
+}
+
+/// Long-polls `key` on a thread of its own until `generation` moves on.
+fn poll(key: String, current: Arc<AtomicU64>, generation: u64, tx: mpsc::Sender<Landed>) {
+    let spawned = std::thread::Builder::new().name("ede-shell-holder-doc".into()).spawn(move || {
+        let path = api::bus::socket_path(&api::default_data_dir());
+        let live = || current.load(Ordering::SeqCst) == generation;
+        let mut last = Value::Null;
+        while live() {
+            let pause = match Client::connect(&path, api::bus::DOC_TIMEOUT) {
+                Ok(mut client) => {
+                    let mut after = None;
+                    loop {
+                        if !live() {
+                            return;
+                        }
+                        match client.doc(&key, after) {
+                            Ok(Some((generation, doc))) => {
+                                after = Some(generation);
+                                if doc != last {
+                                    last = doc.clone();
+                                    if !live() || tx.send((key.clone(), doc)).is_err() {
+                                        return;
+                                    }
+                                }
+                            }
+                            Ok(None) => break RETRY_UNSUPPORTED,
+                            Err(_) => break RETRY,
+                        }
+                    }
+                }
+                Err(_) => RETRY,
+            };
+            std::thread::sleep(pause);
+        }
+    });
+    if let Err(e) = spawned {
+        tracing::warn!("holder page: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_landed_page_asks_only_for_new_gos_and_toasts() {
+        let (tx, _rx) = mpsc::channel();
+        let mut state = State::default();
+        state.follow(Some("settings:agents".into()), &tx);
+        assert_eq!(state.landed("settings:other", json!({"root": {}})), Asks::default(), "another page's document is dropped");
+        assert!(state.doc.is_null());
+        let first = json!({"root": {}, "data": {}, "go": {"key": "settings:agent:a", "seq": 3}, "toast": {"title": "Couldn't save", "detail": "", "seq": 1}});
+        assert_eq!(state.landed("settings:agents", first), Asks::default(), "the first document's go and toast are history");
+        let next = json!({"root": {}, "data": {}, "go": {"key": "settings:agent:b", "seq": 4}, "toast": {"title": "Couldn't save the lead Assistant", "detail": "No", "seq": 2}});
+        assert_eq!(state.landed("settings:agents", next.clone()), Asks { go: Some("settings:agent:b".into()), toast: Some(("Couldn't save the lead Assistant".into(), "No".into())) });
+        assert_eq!(state.landed("settings:agents", next), Asks::default(), "seen once");
+        assert_eq!(state.feed()["ready"], true);
+        state.follow(None, &tx);
+        assert_eq!(state.feed()["ready"], false);
+    }
+
+    #[test]
+    fn the_demo_pages_are_the_apps_documents() {
+        for key in ["settings:agents", "settings:coding-clis", "settings:agent:a1"] {
+            let doc = demo_doc(key);
+            assert!(doc["root"]["component"].is_string(), "{key}: a genUI root");
+            assert!(doc["data"]["pane"].is_object(), "{key}: its projection");
+            assert!(serde_json::from_value::<NestedNode>(doc["root"].clone()).is_ok(), "{key}: a tree the view takes");
+        }
+    }
+
+    #[test]
+    fn the_team_select_shows_with_two_teams() {
+        let mut state = State { key: Some("settings:agents".into()), ..State::default() };
+        state.doc = json!({"teams": [{"label": "A", "value": "a"}], "team": "a"});
+        assert_eq!(state.feed()["multiTeam"], false);
+        state.doc = json!({"teams": [{"label": "A", "value": "a"}, {"label": "B", "value": "b"}], "team": "b"});
+        assert_eq!((state.feed()["multiTeam"].as_bool(), state.feed()["team"].as_str()), (Some(true), Some("b")));
+    }
+}

@@ -17,8 +17,13 @@ fn main() {
     }
 
     // Observe: the host's banner ("Computer use in progress · Esc to abort").
-    epilot::set_presence_observer(|label| match label {
-        Some(label) => eprintln!("[banner] {label} drives the screen · Esc to abort"),
+    // A terminal line is no banner on the screen: this example says it is
+    // (#EXP-2842: an observer that never does gets no call through).
+    epilot::set_presence_observer(|banner| match banner {
+        Some(banner) => {
+            eprintln!("[banner] {} uses the screen{}", banner.label, if banner.holds { " · Esc to abort" } else { "" });
+            banner.visible(true);
+        }
         None => eprintln!("[banner] gone"),
     });
 

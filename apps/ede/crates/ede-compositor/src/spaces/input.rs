@@ -97,7 +97,13 @@ impl Ede {
         let under = self.space_surface_under(id, location);
         pointer.motion(self, under, &MotionEvent { location, serial: SERIAL_COUNTER.next_serial(), time: InputTime::from_millis(time) });
         pointer.frame(self);
+        // #EDE-369: from now on the space's captures show its cursor, and
+        // its move is a change of the scene: a tick counts it.
+        if let Some(space) = self.spaces.get_mut(id) {
+            space.pointer_placed = true;
+        }
         self.space_active(id);
+        self.space_schedule(id);
     }
 
     /// A press gives the window under the pointer the space's keyboard,
