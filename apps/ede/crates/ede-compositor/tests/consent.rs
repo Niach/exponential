@@ -265,6 +265,9 @@ fn role_hold() {
     }
 }
 
+/// A wrapper's key whose profile computer use may not delete.
+const KEPT_KEY: &str = "wrapper:kept@1/0";
+
 /// The asking role: hello with the root token (and again, when asked to),
 /// then the ops of `computer-use` it was told to try.
 #[test]
@@ -317,10 +320,14 @@ fn role_ask() {
         let run = client.mint(SessionId::new("cu-run").unwrap(), vec![Capability::Capture, Capability::Ui], None);
         r("mint_run", run.as_ref().map(|_| ()).map_err(|e| Error::Protocol(e.to_string())));
         r("mint_space", client.mint(SessionId::new("cu-space").unwrap(), vec![Capability::Space], None).map(|_| ()));
+        // App-wrappers.md 17.1: a grant bound to a service is the root principal's alone.
+        let service = ede_protocol::ServiceGrant { key: KEPT_KEY.into(), label: "Kept".into(), pin: ede_protocol::ServicePin { argv: vec!["/bin/true".into()], ..Default::default() }, stop_grace_ms: 1_000 };
+        r("mint_service", client.mint_service(SessionId::new("cu-wrap").unwrap(), service, None).map(|_| ()));
         println!("\n@@ list_spaces {}", client.spaces().map_or_else(code, |s| s.len().to_string()));
         if let Ok(space) = std::env::var("EDE172_FOREIGN_SPACE") {
             r("destroy_foreign", client.destroy_space(ede_protocol::SpaceId::new(space).unwrap()));
         }
+        r("delete_service_profile", client.delete_service_profile(KEPT_KEY));
         if let Ok(grant) = std::env::var("EDE172_FOREIGN_GRANT") {
             r("revoke_foreign", client.revoke_grant(&Token::new(grant).unwrap()));
         }
@@ -660,9 +667,14 @@ fn computer_use_is_held_to_what_the_app_does() {
         ede.spaces.get(desk).unwrap().id.as_str().to_string()
     });
     let foreign_grant = h.ipc().mint(SessionId::new("someone").unwrap(), vec![Capability::Ui], None).unwrap().token;
+    // A wrapper's kept profile, which computer use may not delete.
+    let kept = dir.path().join("wrapper-homes");
+    ede_compositor::spaces::service::open_profile(&kept, KEPT_KEY).unwrap();
+    let root = kept.clone();
+    h.with(move |ede| ede.spaces.services.homes = Some(root));
     let app = copy_as(&dir.path().join("a"), "exp-desktop", b"");
     let cu = run(&h, &asks, &app, "cu", &[("EDE172_FOREIGN_SPACE", foreign_space.clone()), ("EDE172_FOREIGN_GRANT", foreign_grant.as_str().to_string())], Some((true, Duration::ZERO)));
-    for refused in ["lock", "logout", "set_output", "bindings", "subscribe", "launch_token", "open_services", "mint_system", "mint_person", "revoke_foreign", "screen_permission"] {
+    for refused in ["lock", "logout", "set_output", "bindings", "subscribe", "launch_token", "open_services", "mint_system", "mint_person", "mint_service", "revoke_foreign", "screen_permission"] {
         assert_eq!(said(&cu, refused), "Forbidden", "{refused}: {:?}", cu.lines);
     }
     assert_eq!(said(&cu, "mint_mixed"), "Invalid", "a space grant is [space] alone, for anyone");
@@ -671,6 +683,9 @@ fn computer_use_is_held_to_what_the_app_does() {
     }
     assert_eq!(said(&cu, "list_spaces"), "0", "another lineage's space is not listed");
     assert_eq!(said(&cu, "destroy_foreign"), "NotFound");
+    // App-wrappers.md 17.2: computer use owns no service; a wrapper's profile stays.
+    assert_eq!(said(&cu, "delete_service_profile"), "Forbidden");
+    assert!(kept.join(ede_compositor::spaces::service::profile_name(KEPT_KEY)).join("config").is_dir(), "computer use deleted a wrapper's profile");
     assert!(h.with(move |ede| ede.spaces.iter().any(|s| s.id.as_str() == foreign_space)), "it is still there");
     assert!(!h.with(|ede| ede.is_locked()) && h.with(move |ede| ede.ipc.grants.iter().any(|g| g.token == foreign_grant)));
 }

@@ -63,6 +63,11 @@ pub const ROOT_SESSION: &str = "exponential-shell";
 /// #EDE-172: what an anonymous connection's hello names as its session.
 pub const ANONYMOUS_SESSION: &str = "anonymous";
 
+/// #494 re-review 2 (the lead's (a)): the session namespace of app
+/// wrappers (`epilot_wrap::ede` names a service's session
+/// `wrapper-<sha256(key)[..16]>`): no plain grant is minted there.
+pub const WRAPPER_SESSIONS: &str = "wrapper-";
+
 #[derive(Debug, Default)]
 pub struct Ipc {
     pub grants: Vec<Grant>,
@@ -81,6 +86,12 @@ pub struct Ipc {
     /// #EDE-327: the watch on the screen permission's store.
     screen_watch: Option<smithay::reexports::calloop::RegistrationToken>,
     cu_sessions: std::collections::HashSet<SessionId>,
+    /// App-wrappers.md 17.1: the service each `[space]` grant minted with
+    /// one is bound to, by the grant's token; pruned whenever a grant ends.
+    services: std::collections::HashMap<Token, ede_protocol::ServiceGrant>,
+    /// #494 re-review 2: every session that ever had a service binding
+    /// this login (no plain grant for it, ever).
+    service_sessions: std::collections::HashSet<SessionId>,
     /// #EDE-316: the connections the shell opened on its own channel's
     /// grant ([`Ede::ipc_is_shell`]).
     shell_conns: std::collections::HashSet<u64>,
@@ -285,6 +296,56 @@ impl Ipc {
         self.grants.iter().find(|g| &g.token == token)
     }
 
+    /// App-wrappers.md 17.1: the service grant `token` is bound to, while
+    /// that grant lives (not ended, not expired at `now`).
+    pub(crate) fn service_of(&self, token: &Token, now: i64) -> Option<&ede_protocol::ServiceGrant> {
+        self.grant(token).filter(|g| g.expires_at.is_none_or(|e| now < e))?;
+        self.services.get(token)
+    }
+
+    /// Whether `token` still has a service binding (a test's view).
+    #[doc(hidden)]
+    pub fn service_bound(&self, token: &Token) -> bool {
+        self.services.contains_key(token)
+    }
+
+    /// Whether `token` is bound to service `key`.
+    pub(crate) fn bound_to(&self, token: &Token, key: &str) -> bool {
+        self.services.get(token).is_some_and(|s| s.key == key)
+    }
+
+    /// #494 re-review 2: why a mint for `session` is refused because of a
+    /// wrapper: a plain grant on a wrapper's session (the `wrapper-`
+    /// namespace, or a session that has or had a binding), or a binding of
+    /// `key` on a session that computer use made or that holds a plain
+    /// grant.
+    pub(crate) fn wrapper_mint_refused(&self, session: &SessionId, key: Option<&str>, now: i64) -> Option<String> {
+        use ede_protocol::WRAPPER_SPACE;
+        let Some(key) = key else {
+            if session.as_str().starts_with(WRAPPER_SESSIONS) {
+                return Some(format!("{WRAPPER_SPACE}: {WRAPPER_SESSIONS}* sessions are app wrappers'; a grant there is bound to its service"));
+            }
+            if self.service_sessions.contains(session) {
+                return Some(format!("{WRAPPER_SPACE}: this session is (or was) an app wrapper's; a grant there is bound to its service"));
+            }
+            return None;
+        };
+        if self.cu_sessions.contains(session) {
+            return Some(format!("{WRAPPER_SPACE}: computer use made this session; a wrapper needs a session of its own"));
+        }
+        let plain = self.grants.iter().any(|g| &g.session_id == session && g.expires_at.is_none_or(|e| now < e) && !self.bound_to(&g.token, key));
+        plain.then(|| format!("{WRAPPER_SPACE}: this session holds a grant not bound to this service; a wrapper needs a session of its own"))
+    }
+
+    /// The service bindings of grants that are gone go too.
+    pub(crate) fn prune_services(&mut self) {
+        if self.services.is_empty() {
+            return;
+        }
+        let live: std::collections::HashSet<&Token> = self.grants.iter().map(|g| &g.token).collect();
+        self.services.retain(|t, _| live.contains(t));
+    }
+
     /// #EDE-172: a bound grant's token is its id, never a way in.
     pub fn is_bound(&self, token: &Token) -> bool {
         self.bound.contains_key(token)
@@ -310,6 +371,7 @@ impl Ipc {
         self.bound.retain(|t, _| !tokens.contains(t));
         let live: std::collections::HashSet<Token> = self.grants.iter().map(|g| g.token.clone()).collect();
         self.bound.retain(|t, _| live.contains(t));
+        self.prune_services();
         for c in self.clients.iter_mut().filter(|c| c.channel && c.token.as_ref().is_some_and(|t| tokens.contains(t))) {
             c.kill();
         }
@@ -1088,7 +1150,7 @@ impl Ede {
                     // #EDE-125: any space, for `system` alone.
                     CaptureTarget::Space { .. } if !grant.admits(Capability::System, now) => return Err(fail(ErrorCode::Forbidden, "another's space needs the system capability")),
                     CaptureTarget::Space { space } => {
-                        let desk = self.spaces.iter().find(|s| s.id == space && (principal == Principal::Root || self.ipc.cu_sessions.contains(&s.owner))).map(|s| s.desk.id).ok_or_else(|| fail(ErrorCode::NotFound, "no such space"))?;
+                        let desk = self.spaces.iter().find(|s| s.id == space && (principal == Principal::Root || (s.service.is_none() && self.ipc.cu_sessions.contains(&s.owner)))).map(|s| s.desk.id).ok_or_else(|| fail(ErrorCode::NotFound, "no such space"))?;
                         return self.space_capture(desk, since, crate::spaces::scope::Caller { conn: id, call: call_id }, false);
                     }
                     CaptureTarget::Window { window } => {
@@ -1232,9 +1294,27 @@ impl Ede {
                 self.request_lock();
                 json(serde_json::Value::Null)
             }
-            Request::MintGrant { session_id, run_id, capabilities, expires_at } => {
+            Request::MintGrant { session_id, run_id, capabilities, expires_at, service } => {
                 if let Some(why) = crate::spaces::scope::mint_refused(&session_id, &capabilities) {
                     return Err(fail(ErrorCode::Invalid, why));
+                }
+                // App-wrappers.md 17.1 (#494 B1): only the root principal
+                // binds a space grant to a service; computer use never.
+                if let Some(why) = self.ipc.wrapper_mint_refused(&session_id, service.as_ref().map(|s| s.key.as_str()), now) {
+                    return Err(fail(ErrorCode::Forbidden, &why));
+                }
+                if let Some(service) = &service {
+                    if principal != Principal::Root {
+                        return Err(fail(ErrorCode::Forbidden, "only the root principal mints a grant bound to a service; computer use mints none"));
+                    }
+                    if let Some(why) = crate::spaces::service::service_grant_refused(service, &capabilities) {
+                        return Err(fail(ErrorCode::Invalid, &why));
+                    }
+                    // One service per session: its space is that service's.
+                    let other = self.ipc.services.iter().any(|(t, s)| s.key != service.key && self.ipc.grant(t).is_some_and(|g| g.session_id == session_id));
+                    if other {
+                        return Err(fail(ErrorCode::Forbidden, &format!("{}: this session is bound to another service", ede_protocol::WRAPPER_SPACE)));
+                    }
                 }
                 if let Some(extra) = capabilities.iter().find(|c| !grant.capabilities.contains(c)) {
                     return Err(fail(ErrorCode::Forbidden, &format!("cannot grant {}: not held", extra.as_str())));
@@ -1265,6 +1345,11 @@ impl Ede {
                     }
                 }
                 self.ipc.grants.push(minted.clone());
+                if let Some(service) = service {
+                    self.ipc.prune_services();
+                    self.ipc.service_sessions.insert(minted.session_id.clone());
+                    self.ipc.services.insert(minted.token.clone(), service);
+                }
                 json(serde_json::to_value(minted).unwrap())
             }
             Request::RevokeGrant { token } => {
@@ -1292,6 +1377,7 @@ impl Ede {
                     self.ipc.end_children(&token);
                 }
                 self.ipc.grants.retain(|g| g.token != token);
+                self.ipc.prune_services();
                 // #EDE-125: a space ends with its session's last space grant.
                 if let Scope::Space(session) = scope {
                     self.space_grant_revoked(&session);
@@ -1310,12 +1396,13 @@ impl Ede {
             Request::ListSpaces => {
                 let mut spaces = self.space_infos(None);
                 if principal == Principal::ComputerUse {
-                    spaces.retain(|s| self.ipc.cu_sessions.contains(&s.session_id));
+                    // #494 re-review 2: never a wrapper's space.
+                    spaces.retain(|s| s.service.is_none() && self.ipc.cu_sessions.contains(&s.session_id));
                 }
                 json(serde_json::to_value(spaces).unwrap())
             }
             Request::DestroySpace { space } => {
-                if principal == Principal::ComputerUse && !self.spaces.iter().any(|s| s.id == space && self.ipc.cu_sessions.contains(&s.owner)) {
+                if principal == Principal::ComputerUse && !self.spaces.iter().any(|s| s.id == space && s.service.is_none() && self.ipc.cu_sessions.contains(&s.owner)) {
                     return Err(fail(ErrorCode::NotFound, "no such space"));
                 }
                 self.space_destroy(None, &space)?;
@@ -1361,7 +1448,19 @@ impl Ede {
                 json(serde_json::to_value(ede_protocol::RunHolds { allowed: false, reason: ede_protocol::HoldReason::NotAllowed, listening }).unwrap())
             }
             // Only a space grant has a space to make or to launch into.
-            Request::CreateSpace { .. } | Request::Launch { .. } | Request::SpaceBusy | Request::SpaceAccessibility => Err(fail(ErrorCode::Forbidden, "a space grant only")),
+            Request::CreateSpace { .. } | Request::Launch { .. } | Request::SpaceBusy | Request::SpaceAccessibility | Request::StopApp { .. } => Err(fail(ErrorCode::Forbidden, "a space grant only")),
+            // App-wrappers.md 17.2: a wrapper's uninstall, by key.
+            Request::DeleteServiceProfile { key } => {
+                // Only the root principal, which alone binds grants to
+                // services: computer use never wipes a wrapper's sign-ins
+                // (its lineage reaches only its own spaces, and a service is
+                // nobody's lineage).
+                if principal != Principal::Root {
+                    return Err(fail(ErrorCode::Forbidden, "computer use owns no service: a wrapper's profile is not its to delete"));
+                }
+                let deleted = self.service_delete_profile(&key)?;
+                json(serde_json::json!({ "deleted": deleted }))
+            }
             // #EDE-127: the polkit agent asks before it shows the person a prompt.
             Request::SpaceOfProcess { pid } => json(serde_json::to_value(self.process_answer(pid)).unwrap()),
             // #EXP-1514 (#EXP-2011, the flip): from what holds now (`spaces::readiness`).
