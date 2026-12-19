@@ -3023,7 +3023,7 @@ mod tests {
         use std::sync::atomic::Ordering;
         let fixture: serde_json::Value = serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/screen-memory.json")).unwrap();
         let cases = fixture["voiceListening"]["cases"].as_array().unwrap();
-        assert!(cases.len() >= 14);
+        assert!(cases.len() >= 15);
         for (n, case) in cases.iter().enumerate() {
             let session = format!("listen-case-{n}");
             let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(Vec::new()));
