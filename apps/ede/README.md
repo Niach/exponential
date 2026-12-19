@@ -79,8 +79,10 @@ switcher), `ede_alt_tab_select {window}` (a hovered Alt-Tab tile selects it), an
 `~/.config/exponential-desktop/shell.json`), `ede_taskbar {app}` (Mint's
 click: launch, focus, minimize, or the previews of a group),
 `ede_taskbar_scroll {app, direction}`, `ede_previews {app|null}`,
-`ede_start_menu {open?, query?, category?}`, `ede_chat` (the Assistant: the
-Exponential app's one window on its page key, #EDE-239), `ede_workspace {index}`,
+`ede_start_menu {open?, query?, category?}`, `ede_chat` (#EDE-360: no action = the
+Assistant's chat, the shell's own window drawing `chat.express` over the holder's page
+`assistant` / `chat:<root>` (the bus's `doc`); `{action: send | draft | stop | new | open |
+answer}` from that window, the presses going back as `doc-event`s), `ede_workspace {index}`,
 `ede_history {action: undo|reset}` (the shell documents' history), `ede_settings_nav {action, module?, query?, target?}` (System Settings, #EDE-273),
 `ede_account {action: sign-out}`, `ede_install {action: approve|remove, id, code}`
 (#EDE-226), `ede_sessions {menu | open | stop | answer, decision?, text?}` (#EDE-239:
