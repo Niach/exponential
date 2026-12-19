@@ -213,7 +213,10 @@ pub struct Policy {
     pub control: crate::config::Control,
     /// P14: `[session] helpers = "units"`, the session's units start the
     /// helpers again (and `services.sock` comes back). As `[control]`: only
-    /// from here.
+    /// from here. #EDE-375 (i): the named residual: units start no app on a
+    /// channel and no shell on a marked one, so no holder pair is made;
+    /// eDE's shell and portal pass by file (`exponential-device.service`)
+    /// and the session bus serves the shell by uid.
     pub session: crate::config::Session,
     /// #EDE-323: `[input] virtual_devices`, input devices made through
     /// `/dev/uinput` (by name) that reach a sealed prompt as hardware does:

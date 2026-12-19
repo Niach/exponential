@@ -25,6 +25,16 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-19-ede-holder-pair`,
+    date: `2026-12-19`,
+    title: `Exponential Desktop: the shell reaches the app only over the desktop's own channel`,
+    summary: `Exponential Desktop's shell now talks to the Exponential app only over a channel the desktop opens between the two, and the app is protected from other programs inspecting it.`,
+    body: `- **Settings and the panel**: Settings' Exponential pages, the start menu, the session area and the voice tray reach the Exponential app only over a channel the desktop opens between the two, so another program you run cannot send them in your name. They work as before.
+- **The app is protected**: other programs can no longer inspect the Exponential app or read its memory. Its stall reports list its threads only, without stacks; crash reports are unchanged.
+- **Computer use**: works as before.
+- **"Can't reach Exponential" in Settings**: on a computer where any program may inspect another (kernel.yama.ptrace_scope is 0) the desktop does not connect the two; set it to 1.`,
+  },
+  {
     id: `2026-12-18-ede-ctrl-alt-delete`,
     date: `2026-12-18`,
     title: `Exponential Desktop: Ctrl+Alt+Delete for its own prompts`,

@@ -107,20 +107,22 @@ fn the_shell_and_the_app_are_paired_by_the_compositor_and_nothing_else_is() {
 }
 
 /// Under Yama 0 any program of the person's may attach to the app: it
-/// registers no holder.
+/// registers no holder, and the shell's pair names that cause.
 #[test]
 fn under_yama_0_the_app_registers_no_holder() {
     let h = harness();
     let dir = tempfile::tempdir().unwrap();
-    let out = dir.path().join("app");
-    let app = spec(APP, "app", &out, app_channel());
+    let (app_out, shell_out) = (dir.path().join("app"), dir.path().join("shell"));
+    let (app, shell) = (spec(APP, "app", &app_out, app_channel()), spec(SHELL, "shell_yama", &shell_out, Channel::Root));
     h.with(move |ede| {
         ede.set_ptrace_scope(0);
         ede.helpers.base_env = Some(std::env::vars_os().filter(|(k, _)| k != "LD_PRELOAD").collect());
-        ede.start_helpers_with(vec![app]);
+        ede.start_helpers_with(vec![app, shell]);
     });
-    let said = report(&out, "register ");
+    let said = report(&app_out, "register ");
     assert!(said.contains("register Forbidden\n"), "{said}");
+    let said = report(&shell_out, "pair ");
+    assert!(said.contains("pair Unavailable\n"), "{said}");
 }
 
 #[test]
@@ -194,5 +196,20 @@ fn role_shell() {
     let mut byte = [0u8; 1];
     say(&format!("first {}", if matches!(ends[0].read(&mut byte), Ok(0)) { "eof" } else { "open" }));
     say("done");
+    stay();
+}
+
+#[test]
+#[ignore = "#EDE-375: a role of the holder pair tests"]
+fn role_shell_yama() {
+    if std::env::var(ROLE).as_deref() != Ok("shell_yama") {
+        return;
+    }
+    let mut supervisor = Client::inherited().expect("a channel at fd 3").expect("hello over it");
+    let held = supervisor.hello.capabilities.clone();
+    let (mut shell, _) = supervisor.open_channel(None, held, None).expect("this start's shell channel");
+    // After the app's refused registration.
+    std::thread::sleep(Duration::from_millis(500));
+    say(&format!("pair {}", outcome(shell.holder_pair())));
     stay();
 }

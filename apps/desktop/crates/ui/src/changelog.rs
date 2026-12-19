@@ -50,14 +50,14 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-18-ede-ctrl-alt-delete",
-    date: "2026-12-18",
-    title: "Exponential Desktop: Ctrl+Alt+Delete for its own prompts",
-    summary: "Exponential Desktop's consent, screen-share, secret and password prompts answer only after you press Ctrl+Alt+Delete; then read the line at the top of the screen.",
-    body: r##"- **Ctrl+Alt+Delete**: a consent, screen-share, secret or password prompt of Exponential Desktop takes your answer only after you press Ctrl+Alt+Delete. No app ever receives that key.
-- **Read the line at the top**: after Ctrl+Alt+Delete, Exponential Desktop says at the top of the screen what it armed ("Exponential Desktop prompt armed: administrator password"), or "This is not an Exponential Desktop prompt. Do not type a password here.", so a window that only looks like a prompt gives itself away. Over the lock screen it says "Locked by Exponential Desktop".
-- **Virtual machines and remote desktops**: their window keeps Ctrl+Alt+Delete for itself; use its own Send Ctrl+Alt+Delete.
-- **Keyboard grabs**: only the shell, its prompts and system apps you start from the menu can hold the keyboard over other windows; any other overlay takes it on a click."##,
+    id: "2026-12-19-ede-holder-pair",
+    date: "2026-12-19",
+    title: "Exponential Desktop: the shell reaches the app only over the desktop's own channel",
+    summary: "Exponential Desktop's shell now talks to the Exponential app only over a channel the desktop opens between the two, and the app is protected from other programs inspecting it.",
+    body: r##"- **Settings and the panel**: Settings' Exponential pages, the start menu, the session area and the voice tray reach the Exponential app only over a channel the desktop opens between the two, so another program you run cannot send them in your name. They work as before.
+- **The app is protected**: other programs can no longer inspect the Exponential app or read its memory. Its stall reports list its threads only, without stacks; crash reports are unchanged.
+- **Computer use**: works as before.
+- **"Can't reach Exponential" in Settings**: on a computer where any program may inspect another (kernel.yama.ptrace_scope is 0) the desktop does not connect the two; set it to 1."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

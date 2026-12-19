@@ -73,6 +73,9 @@ struct Catalogue {
 pub struct HolderUnreachable {
     pub title: String,
     pub line: String,
+    /// #EDE-375 (i): the line when the compositor pairs no app because of
+    /// Yama (`kernel.yama.ptrace_scope` 0).
+    pub yama: String,
 }
 
 fn catalogue() -> &'static Catalogue {

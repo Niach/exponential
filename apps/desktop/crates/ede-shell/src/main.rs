@@ -110,6 +110,7 @@ mod engine;
 mod holder_windows;
 mod holder_feeds;
 mod holder_docs;
+mod holder_pair;
 mod voice_tray;
 mod issues;
 mod person_only;
@@ -5303,6 +5304,8 @@ fn main() {
     // report says where a line was logged, never what it said.
     let _diagnostics = ede_observability::init_with("shell", "info", ede_observability::Output::Stderr, ede_observability::Trail::Places);
     ede_observability::watch_native_crashes("shell");
+    // #EDE-375 (i): the holder is asked only over the compositor's pair.
+    holder_pair::start();
     let dir = ede_ui::default_dir();
     let (ui, initial) = match Runtime::open_readonly(&dir) {
         Ok(opened) => opened,

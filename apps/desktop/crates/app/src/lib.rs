@@ -15,6 +15,8 @@ mod actions;
 mod allocator;
 mod assets;
 mod channel;
+#[cfg(target_os = "linux")]
+mod holder_pair;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod desktop_integration;
 #[cfg(target_os = "macos")]
@@ -49,6 +51,12 @@ pub enum Mode {
 }
 
 pub fn run(mode: Mode) {
+    // #EDE-375 (i): eDE's component takes the channel the compositor
+    // started it with before anything else (close-on-exec first).
+    #[cfg(target_os = "linux")]
+    if mode == Mode::Component {
+        holder_pair::take();
+    }
     // #EXP-2820: first: the PTY trampoline execs here and never returns.
     coding::disclaim_agent_spawns();
     // #EXP-2353: before any thread, so every thread's allocations share a
@@ -371,6 +379,11 @@ pub fn run(mode: Mode) {
         if single_instance::holds_lock() {
             let role = if mode == Mode::Component { api::bus::Role::Component } else { api::bus::Role::Standalone };
             ui::session_bus::install(role, cx);
+            // #EDE-375 (i): gpui's Wayland connection did its first round
+            // trip: non-dumpable, then the holder, paired with the shell.
+            if mode == Mode::Component {
+                holder_pair::start();
+            }
         }
 
         // Update check (§11.2, EXP-68): at launch and periodically while

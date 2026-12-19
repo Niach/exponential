@@ -25,6 +25,10 @@
 //! thread from [`crate::ede_docs::doc_board`] (another key first asks the
 //! foreground to show it), `doc-event` on the foreground
 //! ([`crate::ede_docs::event`]).
+//!
+//! #EDE-375 (i): in eDE the component answers the shell only over the pair
+//! the compositor brokers between them ([`serve_pair`]); the socket file
+//! answers a hello, a link and a handover there.
 
 use std::time::Duration;
 
@@ -64,7 +68,15 @@ enum Event {
 pub fn install(role: Role, cx: &mut App) {
     let (tx, rx) = flume::unbounded::<Event>();
     let path = api::bus::socket_path(&api::default_data_dir());
-    let served = api::bus::serve(&path, move |peer: &Peer, request| {
+    let handler: api::bus::Handler = std::sync::Arc::new(move |peer: &Peer, request| {
+        // #EDE-375 (i): eDE's component answers the shell only over the pair
+        // the compositor brokered ([`serve_pair`]); on the socket file, any
+        // process of the person's uid, it answers a hello, a link and a
+        // handover (refused below) and nothing else.
+        if role == Role::Component && SHELL_OVER_PAIR.load(std::sync::atomic::Ordering::SeqCst) && !peer.paired && !socket_file_may_ask(&request) {
+            log::info!("[bus] refused pid {} on the socket file: the shell asks over the compositor's pair", peer.pid);
+            return Reply::Refused { message: "eDE's shell asks over the pair the compositor brokers".into() };
+        }
         let event = match request {
             Request::Hello => return Reply::Hello { version: api::bus::VERSION, pid: std::process::id(), role },
             Request::Open { link, activation_token } => Event::Open { link, activation_token },
@@ -162,6 +174,8 @@ pub fn install(role: Role, cx: &mut App) {
             Err(_) => Reply::Refused { message: "the app is quitting".into() },
         }
     });
+    let _ = HANDLER.set(handler.clone());
+    let served = api::bus::serve_handler(&path, handler);
     match served {
         Ok(()) => log::info!("[bus] serving {} as the {role:?}", path.display()),
         Err(err) => {
@@ -179,6 +193,43 @@ pub fn install(role: Role, cx: &mut App) {
         }
     })
     .detach();
+}
+
+/// #EDE-375 (i): the component was started by the compositor (it holds
+/// the channel the pair comes over): the shell is answered over the pair
+/// only. A component its unit started keeps the bus by uid.
+static SHELL_OVER_PAIR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// #EDE-375 (i): see [`SHELL_OVER_PAIR`]; before [`install`].
+pub fn answer_shell_over_pair_only() {
+    SHELL_OVER_PAIR.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// #EDE-375 (i): what the bus answers (set once [`install`] ran).
+static HANDLER: std::sync::OnceLock<api::bus::Handler> = std::sync::OnceLock::new();
+
+/// #EDE-375 (i): what eDE's component answers on the socket file, where
+/// any process of the person's uid may ask: who holds the login, a link
+/// (as the link socket takes), a standalone app's handover (refused).
+fn socket_file_may_ask(request: &Request) -> bool {
+    matches!(request, Request::Hello | Request::Open { .. } | Request::Handover)
+}
+
+/// #EDE-375 (i): serve the pair `generation` (the app's end, from the
+/// compositor's `holder.peer`) as the bus; `false` = no bus here (this
+/// process does not hold the login) or an older pair.
+pub fn serve_pair(stream: std::os::unix::net::UnixStream, generation: u64) -> bool {
+    let Some(handler) = HANDLER.get() else { return false };
+    match api::bus::serve_pair(stream, generation, handler.clone()) {
+        Ok(()) => {
+            log::info!("[bus] serving the shell over pair {generation}");
+            true
+        }
+        Err(e) => {
+            log::warn!("[bus] pair {generation}: {e}");
+            false
+        }
+    }
 }
 
 /// The bus's reply to a foreground `answer` (`sent` = the event reached it).

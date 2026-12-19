@@ -506,12 +506,6 @@ impl Ede {
         self.helpers.app_process().is_some() && self.helpers.running.iter().any(|r| r.spec.name == crate::helpers::APP && r.child.is_some() && r.conn == Some(id))
     }
 
-    /// #EDE-375 (i), units mode (the named residual): eDE's binary `name`
-    /// by file, as the person's own units run them (root's opt-in).
-    fn ipc_is_by_file(&self, id: u64, name: &str) -> bool {
-        !self.helpers.on && self.ipc.clients.iter().find(|c| c.id == id).and_then(|c| c.peer.as_ref()).is_some_and(|peer| self.installed.is(peer, name))
-    }
-
     /// Tests: the pairs made so far ([`Ede::holder_pair`]).
     #[doc(hidden)]
     pub fn holder_generation(&self) -> u64 {
@@ -531,14 +525,19 @@ impl Ede {
         self.ipc.holder.ptrace_scope = Some(scope);
     }
 
+    /// `kernel.yama.ptrace_scope` (a test's, else read now; none = 0).
+    fn holder_ptrace_scope(&self) -> u32 {
+        self.ipc.holder.ptrace_scope.unwrap_or_else(|| crate::signed::ptrace_scope(Path::new(crate::signed::PTRACE_SCOPE)))
+    }
+
     /// #EDE-375 (i) ([`Request::HolderRegister`]): the app channel `id`
     /// becomes the login's holder, once while it lives; the shell's marked
     /// channel hears [`events::HOLDER_READY`].
     fn holder_register(&mut self, id: u64) -> Result<(), Failure> {
-        if !self.ipc_is_app_channel(id) && !self.ipc_is_by_file(id, crate::helpers::APP) {
+        if !self.ipc_is_app_channel(id) {
             return Err(fail(ErrorCode::Forbidden, "only the channel the compositor started the Exponential app with registers the holder"));
         }
-        let scope = self.ipc.holder.ptrace_scope.unwrap_or_else(|| crate::signed::ptrace_scope(Path::new(crate::signed::PTRACE_SCOPE)));
+        let scope = self.holder_ptrace_scope();
         if scope < 1 {
             return Err(fail(ErrorCode::Forbidden, &format!("kernel.yama.ptrace_scope is {scope}: any program of the person's may attach to the app, so it gets no pair")));
         }
@@ -559,10 +558,15 @@ impl Ede {
     /// Both made close-on-exec; the compositor keeps no copy.
     fn holder_pair(&mut self, id: u64) -> Result<(u64, OwnedFd), Failure> {
         let marked = self.ipc.holder.shell.is_some_and(|(shell, supervisor)| shell == id && self.ipc_is_shell_supervisor(supervisor));
-        if !marked && !self.ipc_is_by_file(id, crate::helpers::SHELL) {
+        if !marked {
             return Err(fail(ErrorCode::Forbidden, "only the channel the shell's supervisor opened for this start pairs with the holder"));
         }
         let Some(app) = self.ipc.holder.registered else {
+            // The shell names the cause: the app registers no holder here.
+            let scope = self.holder_ptrace_scope();
+            if scope < 1 {
+                return Err(fail(ErrorCode::Unavailable, &format!("kernel.yama.ptrace_scope is {scope}: the Exponential app gets no pair")));
+            }
             return Err(fail(ErrorCode::NotFound, "no holder is registered (holder.ready says when)"));
         };
         if self.ipc.holder.paired_at.is_some_and(|at| at.elapsed() < PAIR_EVERY) {

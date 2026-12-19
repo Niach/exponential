@@ -342,7 +342,9 @@ pub enum Request {
     /// [`events::HOLDER_PEER`]. Only on the channel the shell's supervisor
     /// opened for this start (not one opened from it, not root's): else
     /// [`ErrorCode::Forbidden`]; no app registered: [`ErrorCode::NotFound`]
-    /// (then [`events::HOLDER_READY`] says when); asked again too soon:
+    /// (then [`events::HOLDER_READY`] says when), or
+    /// [`ErrorCode::Unavailable`] while `kernel.yama.ptrace_scope` < 1 (no
+    /// app registers then); asked again too soon:
     /// [`ErrorCode::Conflict`].
     HolderPair,
     /// #EDE-316: the compositor starts `exponential-sealed secret` as a
@@ -2327,6 +2329,28 @@ impl Client {
     pub fn set_output_with(&mut self, name: &str, set: &OutputSet) -> Result<(), Error> {
         let OutputSet { mode, scale, position, transform, primary } = set.clone();
         self.call(Request::SetOutput { name: name.into(), mode, scale, position, transform, primary }).map(|_| ())
+    }
+
+    /// #EDE-375 (i): the next event if one starts arriving within
+    /// `within` (`None` = none did); an event read during an earlier call
+    /// comes first.
+    #[cfg(unix)]
+    pub fn event_within(&mut self, within: std::time::Duration) -> Result<Option<Envelope>, Error> {
+        use std::os::fd::AsRawFd as _;
+        if let Some(e) = self.events.pop_front() {
+            return Ok(Some(e));
+        }
+        let mut fds = [libc::pollfd { fd: self.stream.as_raw_fd(), events: libc::POLLIN, revents: 0 }];
+        let ms = libc::c_int::try_from(within.as_millis()).unwrap_or(libc::c_int::MAX);
+        // Safety: one valid pollfd for the length passed.
+        if unsafe { libc::poll(fds.as_mut_ptr(), 1, ms) } <= 0 {
+            return Ok(None);
+        }
+        loop {
+            if let Message::Event { event } = self.read_message()? {
+                return Ok(Some(event));
+            }
+        }
     }
 
     /// The next event (blocks until one arrives).

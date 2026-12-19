@@ -42,11 +42,16 @@ const RETRY_UNSUPPORTED: Duration = Duration::from_secs(60);
 /// #EDE-375: a refusal is asked again at this pace (the app restarted).
 const RETRY_REFUSED: Duration = Duration::from_secs(10);
 
-/// #EDE-375: the document a refused page lands as (either end refused the
-/// other): the module says it cannot reach the app.
+/// #EDE-375: the document a refused page lands as (the app refused the
+/// shell, or no pair with it): the module says it cannot reach the app;
+/// #EDE-375 (i) `yama` = the compositor pairs no app under Yama 0.
 pub fn unreachable_doc() -> Value {
-    json!({"unreachable": true})
+    json!({"unreachable": true, "yama": crate::holder_pair::yama_refused()})
 }
+
+/// #EDE-375 (i): this many dials in a row found no pair: the page lands
+/// refused (a pair is made within a second of the app's start).
+const UNPAIRED_TRIES: u32 = 3;
 
 /// A page's document as it landed.
 pub type Landed = (String, Value);
@@ -142,7 +147,7 @@ impl State {
         json!({
             "unreachable": unreachable,
             "unreachableTitle": words.title,
-            "unreachableLine": words.line,
+            "unreachableLine": if self.doc["yama"] == true { &words.yama } else { &words.line },
             "dialog": {
                 "open": dialog.is_object(),
                 "seq": dialog["seq"].as_u64().unwrap_or_default(),
@@ -244,7 +249,7 @@ impl PageHost {
         let key = self.key.clone();
         std::thread::spawn(move || {
             let path = api::bus::socket_path(&api::default_data_dir());
-            match api::bus::doc_event_checked(&path, &key, event, &holder_ok) {
+            match api::bus::doc_event(&path, &key, event) {
                 Ok(Ok(())) => {}
                 Ok(Err(why)) => tracing::warn!(%key, "holder page event refused: {why}"),
                 Err(e) => tracing::warn!(%key, "holder page event: {e}"),
@@ -285,14 +290,6 @@ impl HostPlugin for PageHost {
     fn open_media_file(&self, path: &std::path::Path, _cx: &mut App) {
         tracing::warn!(key = %self.key, path = %path.display(), "holder page: a media file refused");
     }
-}
-
-/// #EDE-375: the shell draws a page, and sends it input, only from eDE's
-/// installed app outside an agent space ([`ede_protocol::installed`]): any
-/// other process of the person's that took the bus's socket is refused
-/// before anything is sent to it or drawn from it.
-fn holder_ok(holder: &api::bus::Peer) -> Result<(), String> {
-    ede_protocol::installed::check(holder.pid, holder.pidfd, ede_protocol::installed::APP)
 }
 
 pub fn doc_event_of_action(event: &ActionEvent) -> DocEvent {
@@ -339,9 +336,11 @@ fn poll(key: String, current: Arc<AtomicU64>, generation: u64, tx: mpsc::Sender<
         let path = api::bus::socket_path(&api::default_data_dir());
         let live = || current.load(Ordering::SeqCst) == generation;
         let mut last = Value::Null;
+        let mut unpaired = 0;
         while live() {
-            let pause = match Client::connect_checked(&path, api::bus::DOC_TIMEOUT, &holder_ok) {
+            let pause = match Client::connect(&path, api::bus::DOC_TIMEOUT) {
                 Ok(mut client) => {
+                    unpaired = 0;
                     let mut after = None;
                     loop {
                         if !live() {
@@ -368,13 +367,17 @@ fn poll(key: String, current: Arc<AtomicU64>, generation: u64, tx: mpsc::Sender<
                         }
                     }
                 }
-                // #EDE-375: the holder is not eDE's app.
-                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-                    tracing::warn!(%key, "holder page: {e}");
-                    if !refused(&key, &mut last, &live, &tx) {
-                        return;
+                // #EDE-375 (i): no pair with the app (none runs, or Yama 0).
+                Err(e) if e.kind() == std::io::ErrorKind::NotConnected => {
+                    unpaired += 1;
+                    if unpaired < UNPAIRED_TRIES {
+                        RETRY / 2
+                    } else {
+                        if !refused(&key, &mut last, &live, &tx) {
+                            return;
+                        }
+                        RETRY
                     }
-                    RETRY_REFUSED
                 }
                 Err(_) => RETRY,
             };
@@ -460,12 +463,16 @@ mod tests {
         assert_eq!(rx2.try_iter().count(), 1, "landed once");
     }
 
-    /// #EDE-375: a holder that is not eDE's installed app (this test, any
-    /// process of the person's) is not vouched for.
+    /// #EDE-375 (i): under Yama 0 the module names the cause.
     #[test]
-    fn a_holder_that_is_not_the_installed_app_is_refused() {
-        let me = api::bus::Peer { pid: std::process::id(), uid: 0, pidfd: None };
-        assert!(holder_ok(&me).unwrap_err().contains("not the installed exponential-app"));
+    fn a_page_refused_under_yama_0_says_why() {
+        let (tx, _rx) = mpsc::channel();
+        let mut state = State::default();
+        state.follow(Some("settings:account".into()), &tx);
+        state.landed("settings:account", json!({"unreachable": true, "yama": true}));
+        let feed = state.feed();
+        assert_eq!(feed["unreachableTitle"], "Can't reach Exponential");
+        assert!(feed["unreachableLine"].as_str().unwrap().contains("ptrace_scope"), "{feed}");
     }
 
     /// #EDE-375: the page's links and media go nowhere.

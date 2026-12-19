@@ -223,17 +223,28 @@ needed any more.
   out, Approve and Remove come as `holder`. The link socket stays for
   releases that only know it, for links only: a holder command on it is
   refused (#EDE-375).
-- **Who may ask (#EDE-375):** the session bus serves the shell's
-  requests (pages, their events, `search`, `ask`, `stop`, `answer`,
-  `voice-act`, the holder's Sign out, Approve and Remove) to the person's
-  uid, as before; a non-dumpable shell (and its supervisor) cannot be told
-  from `/proc`, only by the compositor that started it: these move onto a
+- **Who may ask (#EDE-375):** the shell's requests (pages, their events,
+  `search`, `ask`, `stop`, `answer`, `voice-act`, the feeds, windows and
+  voice tray, the holder's Sign out, Approve and Remove) go only over a
   socket pair the compositor brokers between the shell and the app
-  (#EDE-375 (i)). Holder commands on the link socket are refused. The shell
-  draws a page and sends it input only from the installed
-  `exponential-app` (`ede_protocol::installed`: the root-owned file by its
-  process's executable, not traced, no loader variable, outside an agent
-  space; accident-grade, until the pair replaces it).
+  (#EDE-375 (i)); on the socket file, which any process of the person's
+  uid can reach, the component answers `hello`, `open` and `handover`
+  and nothing else. The app the compositor started takes the channel it
+  was started with first (close-on-exec), refuses ptrace after its first
+  Wayland and control round trips, and only then sends `holder_register`
+  on that channel (once per channel; refused while
+  `kernel.yama.ptrace_scope` is 0, and the shell's holder pages then say
+  why). The shell asks `holder_pair` on the channel its supervisor opened
+  for this start, the only one the compositor marks: it gets its end in the
+  reply, the app gets its own as `holder.peer`; each pair is a new
+  generation, the app serves only the newest, and after a pair ends the
+  shell pairs again on `holder.ready`. Over the pair each request is a
+  connection of its own the app hands back (`SCM_RIGHTS`, close-on-exec);
+  neither end asks the pair's credentials. Holder commands on the link
+  socket are refused. **Units mode** (`[session] helpers = "units"`,
+  `exponential-device.service`): no channel, no pair; the bus serves the
+  shell by uid there and root's policy names eDE's binaries by file (the
+  named residual).
   The installed supervisor starts the shell on exact names
   (`process::shell_env`: the session's, the compositor's hand-over, the
   locale), a fixed `PATH`, the default XDG search folders, an XDG base
