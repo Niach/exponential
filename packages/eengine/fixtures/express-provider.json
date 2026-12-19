@@ -855,6 +855,11 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 60
+          },
+          "memory_max_mb": {
+            "type": "integer",
+            "minimum": 64,
+            "maximum": 8192
           }
         }
       },
@@ -6090,6 +6095,123 @@
       }
     },
     {
+      "id": "ui-app-memory-max",
+      "$comment": "`memory_max_mb` is 64 to 8192: no limit past what one app may sensibly hold",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ],
+          "memory_max_mb": 9000
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          },
+          "tooltips": {
+            "role": "Tooltip",
+            "means": "ignore"
+          }
+        }
+      },
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/app/memory_max_mb"
+      }
+    },
+    {
       "id": "act-declared",
       "$comment": "an effect op that sends to other people, in one room; a read op whose argument the service sees",
       "patch": {
@@ -6568,7 +6690,7 @@
     }
   ],
   "ui": {
-    "$comment": "The GUI wrapper's blocks. `app`: how the wrapped app is launched and recognised: `argv` (as is; the host decides where it runs), `window` = its main window's name (exact, or a prefix ending in *), the pinned `language` (ll or ll_CC), `theme`, window `size`, and the app `versions` the wrapper was tested with, and optionally `stop_grace` (1 to 60 s, default 10): how long the runtime waits for the app to end after asking it to (SIGTERM) before it ends it by force and says so. The package never sets environment variables: the accessibility switches and the translation of the pins are the host's. `locators` = named elements, the only things a script can read: `role` (epilot-tree's neutral role names, `roles`), optional `name` (exact; `prefix*`; or `{param}`, filled by the script at locator(name, #{param: text})), optional `id` (the toolkit's id, exact), optional `class` (one word of the node's `class` attribute, exact: what a web toolkit, Chromium or Firefox, says of a node beside its role; at least 3 characters, one word, so it narrows and never widens), optional `within` (another locator: the search runs in its subtree only), optional `many`. No index paths, ever (`ir`). `dialogs` = top-level windows the wrapper expects, by `window` name (exact or prefix*) or, for unnamed popups, by `role` (only `popupRoles`: a role can never silence a real dialog), and what each `means` (`dialogMeanings`). A `prefix*` pattern (the app's `window`, a dialog's `window`, a locator's `name`) keeps at least `minPrefix` characters before its `*`: `*` alone would match every window and turn the dialog guard off (patternWide). `argv` starts no shell or launcher (`refusedPrograms`, by the basename of argv[0]) and carries none of `refusedArguments` (appArgv): the consent line shows it as `launches`. argv strings carry no control, bidi or zero-width characters and never name a package asset (appArgv). The refusedPrograms/refusedArguments denylist is hygiene only: THE CONTROL IS THE CONSENT SHEET, where a ui port shows two dangerous lines, `launch` (the app and its complete argv) and `window` (the app and that its window content is read).",
+    "$comment": "The GUI wrapper's blocks. `app`: how the wrapped app is launched and recognised: `argv` (as is; the host decides where it runs), `window` = its main window's name (exact, or a prefix ending in *), the pinned `language` (ll or ll_CC), `theme`, window `size`, and the app `versions` the wrapper was tested with, and optionally `stop_grace` (1 to 60 s, default 10): how long the runtime waits for the app to end after asking it to (SIGTERM) before it ends it by force and says so. And optionally `memory_max_mb` (64 to 8192, default 1024): the most its space's slice may hold when the runtime reports health (the compositor's `memory_current`, read then, never polled); past it the runtime stops the app as it stops it otherwise (gracefully, then by force). The package never sets environment variables: the accessibility switches and the translation of the pins are the host's. `locators` = named elements, the only things a script can read: `role` (epilot-tree's neutral role names, `roles`), optional `name` (exact; `prefix*`; or `{param}`, filled by the script at locator(name, #{param: text})), optional `id` (the toolkit's id, exact), optional `class` (one word of the node's `class` attribute, exact: what a web toolkit, Chromium or Firefox, says of a node beside its role; at least 3 characters, one word, so it narrows and never widens), optional `within` (another locator: the search runs in its subtree only), optional `many`. No index paths, ever (`ir`). `dialogs` = top-level windows the wrapper expects, by `window` name (exact or prefix*) or, for unnamed popups, by `role` (only `popupRoles`: a role can never silence a real dialog), and what each `means` (`dialogMeanings`). A `prefix*` pattern (the app's `window`, a dialog's `window`, a locator's `name`) keeps at least `minPrefix` characters before its `*`: `*` alone would match every window and turn the dialog guard off (patternWide). `argv` starts no shell or launcher (`refusedPrograms`, by the basename of argv[0]) and carries none of `refusedArguments` (appArgv): the consent line shows it as `launches`. argv strings carry no control, bidi or zero-width characters and never name a package asset (appArgv). The refusedPrograms/refusedArguments denylist is hygiene only: THE CONTROL IS THE CONSENT SHEET, where a ui port shows two dangerous lines, `launch` (the app and its complete argv) and `window` (the app and that its window content is read).",
     "bodyKeys": [
       "app",
       "locators",

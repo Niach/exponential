@@ -30,26 +30,48 @@ fn info(space: &AgentSpace) -> SpaceInfo {
         height: size.h,
         wayland_display: space.socket().to_string_lossy().into_owned(),
         control: space.control,
+        service: space.service.clone(),
+        memory_current: None,
     }
 }
 
 impl Ede {
     /// `create_space` of a space connection: the session's space, made
     /// now unless it has one (then that one, whatever size is asked for).
-    pub(crate) fn space_create(&mut self, session: &SessionId, width: i32, height: i32) -> Result<SpaceInfo, Failure> {
+    /// `bound` = the caller's grant's service binding (app-wrappers.md
+    /// 17.1): a service's space needs one of that key, and a bound grant
+    /// makes its service's space alone.
+    pub(crate) fn space_create(&mut self, session: &SessionId, width: i32, height: i32, service: Option<ede_protocol::ServiceOwner>, bound: Option<&ede_protocol::ServiceGrant>) -> Result<SpaceInfo, Failure> {
         if !super::size_ok(width, height) {
             return Err(super::size_refused());
         }
         // #EDE-272: Stop parked this session's computer use.
         self.space_parked_refused(session)?;
+        // App-wrappers.md 17: a service's space, beside the agents' count.
+        match (service, bound) {
+            (Some(service), Some(bound)) if bound.key == service.key => return self.service_create(session, width, height, bound),
+            (Some(_), _) => return Err(Failure::new(ErrorCode::Forbidden, &format!("{}: a service's space is made by a grant bound to that service (mint_grant with `service`, the root principal's)", ede_protocol::WRAPPER_SPACE))),
+            (None, Some(_)) => return Err(Failure::new(ErrorCode::Forbidden, &format!("{}: a grant bound to a service makes that service's space alone", ede_protocol::WRAPPER_SPACE))),
+            (None, None) => {}
+        }
         if let Some(space) = self.spaces.iter().find(|s| &s.owner == session) {
-            return Ok(info(space));
+            if space.service.is_some() {
+                return Err(Failure::new(ErrorCode::Forbidden, &format!("{}: this session's space is a service's", ede_protocol::WRAPPER_SPACE)));
+            }
+            return Ok(self.space_info_own(space));
         }
         // The count, and the stronger fence, room under 90 % of the slice's
         // `MemoryMax`: a full desktop gives way (#EXP-1514, D 10).
         self.space_make_room(self.space_max(), session)?;
         let desk = self.create_space(session.clone(), width, height)?;
-        Ok(info(self.spaces.get(desk).expect("just made")))
+        Ok(self.space_info_own(self.spaces.get(desk).expect("just made")))
+    }
+
+    /// A space as its own grant sees it: with what its slice holds now
+    /// (app-wrappers.md 17.2, read on this request, never polled).
+    pub(crate) fn space_info_own(&self, space: &AgentSpace) -> SpaceInfo {
+        let memory_current = self.spaces.units.as_ref().and_then(|units| super::service::memory_current(&units.space_cgroup(space.desk.id.number())));
+        SpaceInfo { memory_current, ..info(space) }
     }
 
     /// How many spaces this desktop holds at most.
@@ -59,7 +81,10 @@ impl Ede {
 
     /// `list_spaces`: one session's (a space connection), or all (`system`).
     pub(crate) fn space_infos(&self, owner: Option<&SessionId>) -> Vec<SpaceInfo> {
-        self.spaces.iter().filter(|s| owner.is_none_or(|o| &s.owner == o)).map(info).collect()
+        match owner {
+            Some(owner) => self.spaces.iter().filter(|s| &s.owner == owner).map(|s| self.space_info_own(s)).collect(),
+            None => self.spaces.iter().map(info).collect(),
+        }
     }
 
     /// `destroy_space`: `owner` = a space connection, which closes only

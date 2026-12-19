@@ -284,6 +284,11 @@ impl Ede {
     /// tags never fall back to the person's.
     pub fn close_space(&mut self, id: DeskId) -> bool {
         let Some(at) = self.spaces.list.iter().position(|s| s.desk.id == id && id != DeskId::PERSON) else { return false };
+        // App-wrappers.md 17.2 (#494 review 4): a service's running app is
+        // stopped gracefully first; the space closes once it has ended.
+        if self.service_close_deferred(id) {
+            return true;
+        }
         // #EDE-266: the person's hand on it lets go first.
         self.space_person_end(id);
         // #EDE-183: what it started outside its slice and its launches'
@@ -321,6 +326,8 @@ impl Ede {
         // What was launched is told to end first: it writes in its home.
         let home = self.spaces.homes.as_ref().map(|homes| homes.join(name.as_str()));
         self.space_launches_closed(id);
+        // App-wrappers.md 17.2: a service's app that still runs keeps its key.
+        self.service_space_closed(id);
         self.space_strays_closed(strays);
         // #EDE-190: with a slice, its directory goes once the slice has
         // stopped (its user manager's units are in it).
@@ -516,10 +523,13 @@ impl Ede {
         self.spaces.leftovers.extend(stopped.into_iter().map(|dir| Leftover { dir, ticks: 0 }));
     }
 
-    /// Does `session` hold a `[space]` grant that has not expired?
+    /// Does `session` hold a `[space]` grant that has not expired? For a
+    /// service's space only a grant bound to its key counts (#494
+    /// re-review 2: nothing else keeps a dead runtime's space alive).
     fn has_space_grant(&self, session: &ede_protocol::SessionId) -> bool {
         let now = crate::ipc::now_ms();
-        self.ipc.grants.iter().any(|g| g.expires_at.is_none_or(|e| now < e) && Scope::of(g) == Scope::Space(session.clone()))
+        let key = self.spaces.iter().find(|s| &s.owner == session).and_then(|s| s.service.as_ref()).map(|o| o.key.clone());
+        self.ipc.grants.iter().any(|g| g.expires_at.is_none_or(|e| now < e) && Scope::of(g) == Scope::Space(session.clone()) && key.as_deref().is_none_or(|key| self.ipc.bound_to(&g.token, key)))
     }
 
     /// A grant of `session` was revoked: its space closes at once, unless
@@ -576,6 +586,7 @@ impl Ede {
         // and every hello, call and event walks the list on this thread
         // (one kept space mints 1,440 a day).
         self.ipc.grants.retain(|g| g.expires_at.is_none_or(|e| wall < e));
+        self.ipc.prune_services();
         self.spaces_expire();
         self.space_sessions_tick();
         self.space_flatpaks_tick();
