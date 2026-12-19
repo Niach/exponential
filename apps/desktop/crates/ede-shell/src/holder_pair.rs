@@ -7,7 +7,8 @@
 //! The pair is asked on the inherited channel (the one the shell's
 //! supervisor opened for this start, which the compositor marked): no app
 //! yet = wait for `holder.ready`; the pair ended (the app went or restarted)
-//! = wait for the next `holder.ready`, then pair again. The pair's own
+//! = wait for the next `holder.ready`, then pair again; a dial that failed
+//! on a live pair (a slow answer) = pair again at once. The pair's own
 //! credentials are never asked: the compositor made both ends.
 //!
 //! A shell its unit started (units mode, no channel) keeps the bus by uid:
@@ -53,9 +54,14 @@ pub fn start() {
                 YAMA_REFUSED.store(false, Ordering::SeqCst);
                 tracing::info!(generation, "paired with the Exponential app");
                 api::bus::set_pair(generation, UnixStream::from(fd));
-                api::bus::wait_pair_end(generation);
-                tracing::info!(generation, "the pair with the Exponential app ended");
-                wait_ready();
+                if api::bus::wait_pair_end(generation) {
+                    // The app closed it (it went): pair again once one registers.
+                    tracing::info!(generation, "the pair with the Exponential app ended");
+                    wait_ready();
+                } else {
+                    // A dial failed on it (a slow answer): a new pair at once.
+                    tracing::info!(generation, "the pair with the Exponential app was let go; pairing again");
+                }
             }
             Some(Err(Error::Failed(f))) if f.code == ErrorCode::NotFound => wait_ready(),
             Some(Err(Error::Failed(f))) if f.code == ErrorCode::Unavailable => {

@@ -561,12 +561,19 @@ impl Ede {
         if !marked {
             return Err(fail(ErrorCode::Forbidden, "only the channel the shell's supervisor opened for this start pairs with the holder"));
         }
+        // Asked on every pair, not only at the registration: Yama lowered
+        // since, or the app reaped before its connection dropped, ends the
+        // registration (the shell names the cause).
+        let scope = self.holder_ptrace_scope();
+        if scope < 1 {
+            self.ipc.holder.registered = None;
+            return Err(fail(ErrorCode::Unavailable, &format!("kernel.yama.ptrace_scope is {scope}: the Exponential app gets no pair")));
+        }
+        if self.ipc.holder.registered.is_some_and(|app| !self.ipc_is_app_channel(app)) {
+            tracing::info!("the registered holder is no longer the app the compositor started");
+            self.ipc.holder.registered = None;
+        }
         let Some(app) = self.ipc.holder.registered else {
-            // The shell names the cause: the app registers no holder here.
-            let scope = self.holder_ptrace_scope();
-            if scope < 1 {
-                return Err(fail(ErrorCode::Unavailable, &format!("kernel.yama.ptrace_scope is {scope}: the Exponential app gets no pair")));
-            }
             return Err(fail(ErrorCode::NotFound, "no holder is registered (holder.ready says when)"));
         };
         if self.ipc.holder.paired_at.is_some_and(|at| at.elapsed() < PAIR_EVERY) {

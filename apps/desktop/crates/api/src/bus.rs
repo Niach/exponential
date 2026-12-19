@@ -731,9 +731,10 @@ mod pair {
         DIALER.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(|(generation, _)| *generation)
     }
 
-    /// Blocks until the shell's pair `generation` ends (the holder closed it:
-    /// it went, or serves a newer one); at once if it is not the current one.
-    pub fn wait_pair_end(generation: u64) {
+    /// Blocks until the shell's pair `generation` ends: `true` = the holder
+    /// closed it (it went, or serves a newer one), `false` = this end let it
+    /// go (a dial failed on it) or it is not the current one.
+    pub fn wait_pair_end(generation: u64) -> bool {
         let watched = {
             let dialer = DIALER.lock().unwrap_or_else(|p| p.into_inner());
             match dialer.as_ref() {
@@ -741,7 +742,7 @@ mod pair {
                 _ => None,
             }
         };
-        let Some(stream) = watched else { return };
+        let Some(stream) = watched else { return false };
         let mut fds = [libc::pollfd { fd: std::os::fd::AsRawFd::as_raw_fd(&stream), events: libc::POLLRDHUP, revents: 0 }];
         loop {
             // Safety: one valid pollfd for the length passed.
@@ -750,13 +751,14 @@ mod pair {
                 break;
             }
             if pair_generation() != Some(generation) {
-                return;
+                return false;
             }
         }
         let mut dialer = DIALER.lock().unwrap_or_else(|p| p.into_inner());
         if dialer.as_ref().is_some_and(|(current, _)| *current == generation) {
             *dialer = None;
         }
+        true
     }
 
     /// A new bus connection over the shell's pair.
@@ -916,8 +918,12 @@ mod pair {
                 cmsg = libc::CMSG_NXTHDR(&msg, cmsg);
             }
         }
+        // Checked once what came is owned: a refused answer's descriptors close.
         if msg.msg_flags & libc::MSG_CTRUNC != 0 {
             return Err(io::Error::other("a descriptor was cut off"));
+        }
+        if byte[0] != DIAL {
+            return Err(io::Error::other("the holder answered a dial with another byte"));
         }
         got.map(Some).ok_or_else(|| io::Error::other("the holder answered a dial without a descriptor"))
     }
@@ -1010,7 +1016,7 @@ mod tests {
 
         let (shell, app) = UnixStream::pair().unwrap();
         serve_pair(app, 2, handle.clone()).unwrap();
-        wait_pair_end(1);
+        assert!(wait_pair_end(1), "the holder closed the older pair");
         assert_eq!(pair_generation(), None, "the older pair ended");
         assert!(first.call(&Request::Hello).is_err(), "a connection dialed over the older pair is shut");
         set_pair(2, shell);

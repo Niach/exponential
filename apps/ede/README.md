@@ -227,9 +227,10 @@ needed any more.
   `search`, `ask`, `stop`, `answer`, `voice-act`, the feeds, windows and
   voice tray, the holder's Sign out, Approve and Remove) go only over a
   socket pair the compositor brokers between the shell and the app
-  (#EDE-375 (i)); on the socket file, which any process of the person's
-  uid can reach, the component answers `hello`, `open` and `handover`
-  and nothing else. The app the compositor started takes the channel it
+  (#EDE-375 (i)). Before it, any process of the person's uid outside a
+  space could send them; now the shell is told only by the compositor's
+  pair, and the bus serves none of them: on the socket file the component
+  answers `hello`, `open` and `handover` and nothing else. The app the compositor started takes the channel it
   was started with first (close-on-exec), refuses ptrace after its first
   Wayland and control round trips, and only then sends `holder_register`
   on that channel (once per channel; refused while

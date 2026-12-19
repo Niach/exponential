@@ -104,6 +104,13 @@ fn the_shell_and_the_app_are_paired_by_the_compositor_and_nothing_else_is() {
     assert_eq!(outcome(minted.holder_register()), "Forbidden");
     assert_eq!(outcome(minted.holder_pair()), "Forbidden");
     assert_eq!(h.with(|ede| ede.holder_generation()), 2, "only the shell's two pairs");
+    // Yama lowered after the registration: the next pair is refused and
+    // the registration ends.
+    h.with(|ede| ede.set_ptrace_scope(0));
+    std::fs::write(format!("{}.go", shell_out.display()), b"").unwrap();
+    let shell_said = report(&shell_out, "after-yama");
+    assert!(shell_said.contains("after-yama Unavailable\n"), "{shell_said}");
+    assert_eq!(h.with(|ede| ede.holder_generation()), 2, "no pair under Yama 0");
 }
 
 /// Under Yama 0 any program of the person's may attach to the app: it
@@ -190,14 +197,24 @@ fn role_shell() {
         end.read_exact(&mut ok).unwrap();
         say(&format!("paired {generation} {}", String::from_utf8_lossy(&ok)));
         ends.push(end);
-        std::thread::sleep(Duration::from_millis(700));
+        std::thread::sleep(PAIR_GAP);
     }
     ends[0].set_read_timeout(Some(Duration::from_secs(10))).unwrap();
     let mut byte = [0u8; 1];
     say(&format!("first {}", if matches!(ends[0].read(&mut byte), Ok(0)) { "eof" } else { "open" }));
     say("done");
+    // The test lowers Yama, then says go: the registration ends at the next pair.
+    let go = format!("{}.go", std::env::var(OUT).unwrap());
+    while !Path::new(&go).exists() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(PAIR_GAP);
+    say(&format!("after-yama {}", outcome(shell.holder_pair().map(|_| ()))));
     stay();
 }
+
+/// Past the compositor's rate limit.
+const PAIR_GAP: Duration = Duration::from_millis(700);
 
 #[test]
 #[ignore = "#EDE-375: a role of the holder pair tests"]
