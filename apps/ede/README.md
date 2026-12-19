@@ -223,20 +223,17 @@ needed any more.
   out, Approve and Remove come as `holder`. The link socket stays for
   releases that only know it, for links only: a holder command on it is
   refused (#EDE-375).
-- **Who may ask (#EDE-375, `ede_protocol::installed`):** pages, their
-  events, `search`, `ask`, `stop`, `answer`, `voice-act` and the holder's
-  Sign out, Approve and Remove are served only to the installed
-  `exponential-shell` (the root-owned file by its process's executable, or
-  the non-dumpable shell the compositor started), not traced, with no
-  loader variable, outside an agent space; the shell draws a page and sends
-  it input only from the installed `exponential-app`. Residual: this stops
-  a FAKE peer (another binary, a copy, another user namespace, an
-  agent-space process), not a PUPPETED genuine one: any process of the uid
-  outside a space can start the genuine binary with a preload it clears or
-  under its own tracer, and passes; accident-grade, not a boundary. The
-  space refusal is robust by the space's cgroup slice; its environment
-  fallback reads the peer's own environment and catches only accidents.
-  The real fix is a channel the compositor brokers (it starts both ends).
+- **Who may ask (#EDE-375):** the session bus serves the shell's
+  requests (pages, their events, `search`, `ask`, `stop`, `answer`,
+  `voice-act`, the holder's Sign out, Approve and Remove) to the person's
+  uid, as before; a non-dumpable shell (and its supervisor) cannot be told
+  from `/proc`, only by the compositor that started it: these move onto a
+  socket pair the compositor brokers between the shell and the app
+  (#EDE-375 (i)). Holder commands on the link socket are refused. The shell
+  draws a page and sends it input only from the installed
+  `exponential-app` (`ede_protocol::installed`: the root-owned file by its
+  process's executable, not traced, no loader variable, outside an agent
+  space; accident-grade, until the pair replaces it).
   The installed supervisor starts the shell on exact names
   (`process::shell_env`: the session's, the compositor's hand-over, the
   locale), a fixed `PATH`, the default XDG search folders, an XDG base

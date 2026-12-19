@@ -15107,7 +15107,6 @@ dependencies = [
  "comrak",
  "dirs 6.0.0",
  "domain",
- "ede-protocol",
  "eengine",
  "eengine-core",
  "eengine-express",

@@ -64,7 +64,8 @@ fn account_changed(event: api::AuthEvent, cx: &mut App) {
 /// A holder command datagram on the link socket; `false`: `datagram` is
 /// none. #EDE-375: refused, never run: the socket cannot tell who sent it,
 /// and the shell sends its commands over the session bus (since desktop
-/// 0.14.186, #EXP-2464), where the sender is checked.
+/// 0.14.186, #EXP-2464), which the compositor's brokered pair will carry
+/// (#EDE-375 (i)).
 pub(crate) fn command(datagram: &str, _cx: &mut App) -> bool {
     let Some(command) = Command::parse(datagram) else { return false };
     log::warn!("[holder] a holder command on the link socket refused: {}", command_name(&command));
