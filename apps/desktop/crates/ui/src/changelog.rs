@@ -51,7 +51,7 @@ pub(crate) struct ChangelogEntry {
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
     id: "2026-12-18-voice-screen-read-permission",
-    date: "2026-12-18",
+    date: "2026-12-19",
     title: "Exponential Desktop: talking to your Assistant has its own screen permission",
     summary: "Exponential Desktop: a reply to something you said can look at your screen only if you allowed \"Voice may read the screen\" once; it never clicks or types with it.",
     body: r##"- **Asked once**: "While you talk to your Assistant it may read your screen; anything the microphone hears can start that". You give it once and can take it back in Settings. No prompt appears while you talk.

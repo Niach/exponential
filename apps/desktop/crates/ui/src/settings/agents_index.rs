@@ -130,7 +130,8 @@ pub struct AgentsIndexPane {
     rotation: Option<Vec<String>>,
     rotation_team: Option<String>,
     binding: Entity<Binding<Value>>,
-    view: Entity<SurfaceView>,
+    /// `None` headless (#EDE-359: eDE's Settings window draws the document).
+    view: Option<Entity<SurfaceView>>,
     /// The bench's state.
     #[cfg(test)]
     shot: Option<AgentsIndexShot>,
@@ -142,6 +143,25 @@ pub struct AgentsIndexPane {
 
 impl AgentsIndexPane {
     pub fn new(nav: Entity<Navigation>, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
+        let handle = window.window_handle();
+        let go: super::ede::Go = Rc::new(move |page: super::ede::GoTo, cx: &mut App| {
+            let _ = handle.update(cx, |_, window, cx| {
+                select_settings_section(window, cx, match page {
+                    super::ede::GoTo::NewAgent => SettingsSection::NewAgent,
+                    super::ede::GoTo::Agent(id) => SettingsSection::Agent(id),
+                });
+                navigate(window, cx, Screen::Settings);
+            });
+        });
+        let mut this = Self::build(nav, go, cx);
+        let (list_hover, skeleton_fill) = (hex(cx.theme().list_hover), hex(cx.theme().muted_foreground.opacity(0.18)));
+        this.view = Some(super::doc::mount_with(SURFACE_ID, document(&Ink::of(cx), &list_hover, &skeleton_fill), &this.binding, Rc::new(PanePlugin { inner: super::doc::ide_plugin() }), true, window, cx));
+        this
+    }
+
+    /// #EDE-359: the pane with no window: eDE's Settings window draws
+    /// [`Self::document`]; `go` opens the page a row names.
+    pub(crate) fn build(nav: Entity<Navigation>, go: super::ede::Go, cx: &mut gpui::Context<Self>) -> Self {
         let mut subscriptions = vec![cx.observe(&nav, |_, _, cx| cx.notify())];
         if let Some(store) = Store::try_global(cx) {
             let collections = store.collections().clone();
@@ -153,12 +173,11 @@ impl AgentsIndexPane {
             subscriptions.push(cx.observe(&collections.teams, |_, _, cx| cx.notify()));
         }
         let pane = cx.weak_entity();
-        let handle = window.window_handle();
         let binding = cx.new(|_| {
             let mut binding = Binding::new(PATH, Value::Null, |state: &Value, _| state.clone());
             binding.set_toasts(Rc::new(IdeToasts));
             for name in ["new", "open", "lead", "rotation"] {
-                let pane = pane.clone();
+                let (pane, go) = (pane.clone(), go.clone());
                 binding.on_action(name, move |_, event, cx| {
                     let key = event.context.get("key").and_then(Value::as_str).unwrap_or_default().to_string();
                     let value = event.payload.as_ref().and_then(|p| p.get("value")).and_then(Value::as_str).unwrap_or_default().to_string();
@@ -166,35 +185,25 @@ impl AgentsIndexPane {
                     let values: Option<Vec<String>> = event.payload.as_ref().and_then(|p| p.get("value")).and_then(Value::as_array).map(|values| {
                         values.iter().filter_map(Value::as_str).map(str::to_string).collect()
                     });
-                    let pane = pane.clone();
+                    let (pane, go) = (pane.clone(), go.clone());
                     // Deferred: the binding is mid-update.
-                    cx.defer(move |cx| {
-                        let _ = handle.update(cx, |_, window, cx| match name {
-                            "new" => {
-                                select_settings_section(window, cx, SettingsSection::NewAgent);
-                                navigate(window, cx, Screen::Settings);
+                    cx.defer(move |cx| match name {
+                        "new" => go(super::ede::GoTo::NewAgent, cx),
+                        "open" => go(super::ede::GoTo::Agent(key), cx),
+                        "rotation" => {
+                            if let Some(values) = values {
+                                let _ = pane.update(cx, |pane, cx| pane.pick_rotation(values, cx));
                             }
-                            "open" => {
-                                select_settings_section(window, cx, SettingsSection::Agent(key));
-                                navigate(window, cx, Screen::Settings);
-                            }
-                            "rotation" => {
-                                if let Some(values) = values {
-                                    let _ = pane.update(cx, |pane, cx| pane.pick_rotation(values, cx));
-                                }
-                            }
-                            _ => {
-                                let _ = pane.update(cx, |pane, cx| pane.pick_lead(value, cx));
-                            }
-                        });
+                        }
+                        _ => {
+                            let _ = pane.update(cx, |pane, cx| pane.pick_lead(value, cx));
+                        }
                     });
                     None
                 });
             }
             binding
         });
-        let (list_hover, skeleton_fill) = (hex(cx.theme().list_hover), hex(cx.theme().muted_foreground.opacity(0.18)));
-        let view = super::doc::mount_with("settings-agents-index", document(&Ink::of(cx), &list_hover, &skeleton_fill), &binding, Rc::new(PanePlugin { inner: super::doc::ide_plugin() }), true, window, cx);
         Self {
             nav,
             lead: None,
@@ -203,7 +212,7 @@ impl AgentsIndexPane {
             rotation: None,
             rotation_team: None,
             binding,
-            view,
+            view: None,
             #[cfg(test)]
             shot: None,
             #[cfg(test)]
@@ -231,14 +240,15 @@ impl AgentsIndexPane {
     #[cfg(test)]
     fn press_shot(&mut self, cx: &mut gpui::Context<Self>) {
         match self.shot_press.take() {
-            Some(0) => self.view.update(cx, |view, cx| {
+            Some(0) => self.view.clone().expect("the bench's view").update(cx, |view, cx| {
                 let index = view.index_of("lead.trigger").expect("the lead trigger");
                 view.fire(index, "press", None, cx);
             }),
             Some(wait) => self.shot_press = Some(wait - 1),
             None => {
-                if !self.view.read(cx).layers().is_empty() {
-                    self.view.update(cx, |view, cx| view.advance_clock(std::time::Duration::from_millis(500), cx));
+                let Some(view) = self.view.clone() else { return };
+                if !view.read(cx).layers().is_empty() {
+                    view.update(cx, |view, cx| view.advance_clock(std::time::Duration::from_millis(500), cx));
                 }
                 return;
             }
@@ -625,9 +635,10 @@ impl AgentsIndexPane {
     }
 }
 
-impl Render for AgentsIndexPane {
-    fn render(&mut self, _window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
-        let _span = tracing::trace_span!("render", view = "AgentsIndexPane").entered();
+impl AgentsIndexPane {
+    /// The projection now (the window's render; headless, #EDE-359, each
+    /// change of the pane).
+    pub(crate) fn sync(&mut self, cx: &mut gpui::Context<Self>) {
         let team_id = self.team_id(cx);
         if let Some(team_id) = &team_id {
             self.ensure_lead(team_id, cx);
@@ -635,9 +646,29 @@ impl Render for AgentsIndexPane {
         }
         let projection = self.project(team_id.as_deref(), cx);
         self.binding.update(cx, |binding, cx| binding.update_state(|state| *state = projection, cx));
+    }
+
+    pub(crate) fn binding(&self) -> &Entity<Binding<Value>> {
+        &self.binding
+    }
+
+    /// #EDE-359: the page's document as the shell draws it.
+    pub(crate) fn document(cx: &App) -> Value {
+        let (list_hover, skeleton_fill) = (hex(cx.theme().list_hover), hex(cx.theme().muted_foreground.opacity(0.18)));
+        document(&Ink::of(cx), &list_hover, &skeleton_fill)
+    }
+}
+
+/// The document's surface id.
+pub(crate) const SURFACE_ID: &str = "settings-agents-index";
+
+impl Render for AgentsIndexPane {
+    fn render(&mut self, _window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+        let _span = tracing::trace_span!("render", view = "AgentsIndexPane").entered();
+        self.sync(cx);
         #[cfg(test)]
         self.press_shot(cx);
-        div().w_full().min_w_0().child(self.view.clone())
+        div().w_full().min_w_0().children(self.view.clone())
     }
 }
 
