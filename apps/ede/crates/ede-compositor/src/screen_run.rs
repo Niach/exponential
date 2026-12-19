@@ -386,6 +386,9 @@ impl Ede {
     /// two proofs, as the app is now (#EDE-375: it makes itself
     /// non-dumpable after its first round trip, and a compositor without
     /// CAP_SYS_PTRACE then reads neither its executable nor its mappings):
+    /// One status read must show it plainly the person's
+    /// ([`plainly_the_persons`]): an exec of a setuid, setgid or
+    /// file-capability binary leaves a process non-dumpable too.
     /// - non-dumpable: its `/proc/<pid>` files are root's while it runs as the
     ///   person. An exec makes a process dumpable again, so it executed
     ///   nothing since it made itself so;
@@ -402,13 +405,13 @@ impl Ede {
             return false;
         }
         let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status")) else { return false };
-        let field = |name: &str| status.lines().find_map(|l| l.strip_prefix(name)).map(str::trim);
-        if field("TracerPid:") != Some("0") {
-            tracing::warn!(pid, "the app the compositor started is traced");
+        // Safety: getgid has no preconditions.
+        let gid = unsafe { libc::getgid() };
+        if let Err(why) = plainly_the_persons(&status, uid, gid) {
+            tracing::warn!(pid, "the app the compositor started is not taken at its word: {why}");
             return false;
         }
-        let runs_as = field("Uid:").and_then(|u| u.split_whitespace().next()).and_then(|u| u.parse::<u32>().ok());
-        let non_dumpable = runs_as == Some(uid) && uid != 0 && std::fs::metadata(format!("/proc/{pid}/status")).is_ok_and(|m| std::os::unix::fs::MetadataExt::uid(&m) == 0);
+        let non_dumpable = uid != 0 && std::fs::metadata(format!("/proc/{pid}/status")).is_ok_and(|m| std::os::unix::fs::MetadataExt::uid(&m) == 0);
         if non_dumpable {
             // Still the same process: its start did not change while read.
             return crate::peer::stat_of(pid).is_some_and(|(now, _)| now == start);
@@ -541,5 +544,68 @@ impl Ede {
             self.screen_run.told = now;
             self.emit_to_shell(ede_protocol::events::SCREEN_RUNS, serde_json::Value::Null);
         }
+    }
+}
+
+/// #459 (reader): `/proc/<pid>/status` shows a process that runs plainly as
+/// the person: no tracer, all four `Uid:` (real, effective, saved,
+/// filesystem) `uid`, all four `Gid:` `gid`, and no permitted or effective
+/// capability. Else why not.
+pub(crate) fn plainly_the_persons(status: &str, uid: u32, gid: u32) -> Result<(), &'static str> {
+    let field = |name: &str| status.lines().find_map(|l| l.strip_prefix(name)).map(str::trim);
+    if field("TracerPid:") != Some("0") {
+        return Err("it is traced");
+    }
+    let all = |name: &str, want: u32| field(name).is_some_and(|v| {
+        let ids: Vec<&str> = v.split_whitespace().collect();
+        ids.len() == 4 && ids.iter().all(|id| id.parse::<u32>().ok() == Some(want))
+    });
+    if !all("Uid:", uid) {
+        return Err("it does not run as the person (real, effective, saved and filesystem uid)");
+    }
+    if !all("Gid:", gid) {
+        return Err("its groups are not the person's (real, effective, saved and filesystem gid)");
+    }
+    let none = |name: &str| field(name).and_then(|v| u64::from_str_radix(v, 16).ok()) == Some(0);
+    if !none("CapPrm:") || !none("CapEff:") {
+        return Err("it holds capabilities");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod plain_tests {
+    use super::plainly_the_persons;
+
+    fn status(uid: &str, gid: &str, prm: &str, eff: &str, tracer: &str) -> String {
+        format!("Name:\texponential-app\nTracerPid:\t{tracer}\nUid:\t{uid}\nGid:\t{gid}\nCapInh:\t0000000000000000\nCapPrm:\t{prm}\nCapEff:\t{eff}\nCapBnd:\t000001ffffffffff\n")
+    }
+
+    const PLAIN: [&str; 2] = ["1000\t1000\t1000\t1000", "1000\t1000\t1000\t1000"];
+    const NONE: &str = "0000000000000000";
+
+    #[test]
+    fn a_plain_process_of_the_persons_passes() {
+        assert_eq!(plainly_the_persons(&status(PLAIN[0], PLAIN[1], NONE, NONE, "0"), 1000, 1000), Ok(()));
+    }
+
+    /// An exec of a setuid, setgid or file-capability binary keeps the
+    /// process non-dumpable: each is refused.
+    #[test]
+    fn a_setuid_setgid_or_capable_exec_is_refused() {
+        for (uid, gid, prm, eff, tracer, why) in [
+            ("1000\t0\t1000\t0", PLAIN[1], NONE, NONE, "0", "effective uid"),
+            ("1000\t1000\t0\t1000", PLAIN[1], NONE, NONE, "0", "saved uid"),
+            ("1000\t1000\t1000\t0", PLAIN[1], NONE, NONE, "0", "filesystem uid"),
+            ("0\t0\t0\t0", PLAIN[1], NONE, NONE, "0", "root"),
+            (PLAIN[0], "1000\t5\t5\t5", NONE, NONE, "0", "setgid"),
+            (PLAIN[0], PLAIN[1], "0000000000002000", NONE, "0", "CapPrm (cap_net_raw)"),
+            (PLAIN[0], PLAIN[1], NONE, "0000000000002000", "0", "CapEff"),
+            (PLAIN[0], PLAIN[1], NONE, NONE, "4242", "traced"),
+            ("1000\t1000\t1000", PLAIN[1], NONE, NONE, "0", "a short Uid line"),
+        ] {
+            assert!(plainly_the_persons(&status(uid, gid, prm, eff, tracer), 1000, 1000).is_err(), "{why}");
+        }
+        assert!(plainly_the_persons("Name:\tx\n", 1000, 1000).is_err(), "no fields: refused");
     }
 }

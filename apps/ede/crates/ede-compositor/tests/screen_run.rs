@@ -1044,3 +1044,25 @@ fn a_non_dumpable_app_the_compositor_started_mutes_too() {
     assert!(replied(&voice.say(&h, app_pid, true)), "its true is accepted");
     assert!(generation(&h).is_some());
 }
+
+/// #459 (the reader's SIGTERM lead): an APP helper that never started (its
+/// spawn failed) has no spawn record, is no hearing app, and ticking,
+/// reaping and dropping the helpers signals nothing: this test's own
+/// process group (shared with every helper, none calls setpgid) lives on.
+#[test]
+fn an_app_helper_that_never_started_is_no_one_and_signals_nothing() {
+    let h = harness();
+    let spec = ede_compositor::helpers::Spec { name: ede_compositor::helpers::APP.into(), argv: vec!["/nonexistent/exponential-app".into()], channel: None, wayland: None, env: vec![] };
+    h.with(move |ede| ede.start_helpers_with(vec![spec]));
+    assert_eq!(h.with(|ede| ede.helpers.app_process()), None, "no child, no record");
+    for _ in 0..3 {
+        h.with(|ede| ede.helpers_tick());
+    }
+    assert_eq!(h.with(|ede| ede.helpers.app_process()), None);
+    let mut other = h.ipc();
+    assert_eq!(code(other.voice_listening(true)), Some(ErrorCode::Forbidden), "no app to be");
+    drop(other);
+    drop(h);
+    // Still here: a stray kill(0, …) would have ended this test's group.
+    std::thread::sleep(Duration::from_millis(200));
+}
