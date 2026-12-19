@@ -651,9 +651,11 @@ impl Ede {
         self.ipc.holder.ptrace_scope = Some(scope);
     }
 
-    /// `kernel.yama.ptrace_scope` (a test's, else read now; none = 0).
+    /// `kernel.yama.ptrace_scope` (a test's value, else read now from the
+    /// path the Mute check reads, [`crate::consent::Gate::ptrace_scope_path`]
+    /// in tests, else the kernel's; none = 0).
     fn holder_ptrace_scope(&self) -> u32 {
-        self.ipc.holder.ptrace_scope.unwrap_or_else(|| crate::signed::ptrace_scope(Path::new(crate::signed::PTRACE_SCOPE)))
+        self.ipc.holder.ptrace_scope.unwrap_or_else(|| crate::signed::ptrace_scope(self.ipc.consent.ptrace_scope_path.as_deref().unwrap_or(Path::new(crate::signed::PTRACE_SCOPE))))
     }
 
     /// #EDE-375 (i) ([`Request::HolderRegister`]): the app channel `id`
