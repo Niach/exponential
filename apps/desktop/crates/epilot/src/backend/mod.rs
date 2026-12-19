@@ -757,19 +757,26 @@ pub(crate) fn screen_run_hears(session: &str, root: &str) -> Result<crate::scree
     Err("this desktop keeps no such permission".to_string())
 }
 
-/// #EXP-2818 (Voice listening): this process HEARS the person (the app's
-/// voice pipeline) and tells the desktop whether it still listens. `false`
-/// = a closing event: the desktop moves its generation and ends, at once,
+/// #EXP-2818 (Voice listening): this machine's desktop as the wire of
+/// [`crate::hearing::Hearing`]: this process HEARS the person (the app's
+/// voice pipeline) and says whether it still listens. "Not listening" is a
+/// closing event there: the desktop moves its generation and ends, at once,
 /// everything registered for a spoken or ARC turn, in whichever process
-/// that turn runs. `Ok(false)` = no desktop here keeps it (nothing to
-/// tell); `Err` = the desktop refused or could not be told: why.
-pub(crate) fn voice_listening(listening: bool) -> Result<bool, String> {
-    #[cfg(target_os = "linux")]
-    if let Some(desktop) = ede::session() {
-        return ede::voice_listening(&desktop?, listening).map(|()| true);
+/// that turn runs.
+pub(crate) struct DesktopWire;
+
+impl crate::hearing::Wire for DesktopWire {
+    fn say(&mut self, listening: bool) -> (crate::hearing::Said, u64) {
+        #[cfg(target_os = "linux")]
+        if let Some(desktop) = ede::session() {
+            return match desktop {
+                Ok(desktop) => ede::voice_listening(&desktop, listening),
+                Err(why) => (crate::hearing::Said::Failed(why), 0),
+            };
+        }
+        let _ = listening;
+        (crate::hearing::Said::Nothing, 0)
     }
-    let _ = listening;
-    Ok(false)
 }
 
 /// #EXP-2804: `run`'s registration ends; the desktop drops it too.

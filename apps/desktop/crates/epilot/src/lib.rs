@@ -19,6 +19,7 @@
 
 mod ax;
 mod backend;
+mod hearing;
 mod host;
 mod keys;
 mod notice;
@@ -676,8 +677,8 @@ pub fn voice_call_ended(session_id: &str) {
     screen_run::voice_ended(Some(session_id));
     screen_run::call_here(session_id, false);
     // The desktop too: a call's end closes every running spoken turn here.
-    if let Err(why) = closing_event() {
-        log::error!("[voice] the desktop was not told that the call ended: {why}");
+    if let Err(why) = closing_event(&mut backend::DesktopWire) {
+        log::warn!("[voice] the desktop was not told that the call ended: {why}");
     }
 }
 
@@ -688,8 +689,8 @@ pub fn voice_call_ended(session_id: &str) {
 /// said afterwards opens the NEXT turn as a spoken one again.
 pub fn voice_over() {
     screen_run::voice_ended(None);
-    if let Err(why) = closing_event() {
-        log::error!("[voice] the desktop was not told that listening ended: {why}");
+    if let Err(why) = closing_event(&mut backend::DesktopWire) {
+        log::warn!("[voice] the desktop was not told that listening ended: {why}");
     }
 }
 
@@ -698,31 +699,73 @@ pub fn voice_over() {
 /// listens no more and stays so: every spoken or ARC turn that would see or
 /// act on THIS desktop is closed, in whichever process it runs and wherever
 /// it was heard, until the person unmutes. `Err` = the desktop could not be
-/// told or refused: the caller SHOWS it (Mute never fails silently). Turns
-/// this process hosts are closed either way ([`voice_over`]).
+/// told: the caller SHOWS it (Mute never fails silently). A desktop that
+/// does not take this build for the app that hears the person refuses its
+/// "listening": that is nothing the person did and is not an `Err`
+/// ([`hearing::Hearing`]). Turns this process hosts are closed either way
+/// ([`voice_over`]).
 pub fn voice_muted(muted: bool) -> Result<(), String> {
-    VOICE_MUTED.store(muted, std::sync::atomic::Ordering::SeqCst);
+    voice_muted_on(&mut backend::DesktopWire, muted)
+}
+
+fn voice_muted_on(wire: &mut dyn hearing::Wire, muted: bool) -> Result<(), String> {
+    // This process's own latch first: whatever the desktop answers, the
+    // spoken turns it hosts are closed.
     if muted {
         screen_run::voice_ended(None);
     }
-    backend::voice_listening(!muted).map(|_| ())
+    let said = hearing().muted(wire, muted);
+    say_again();
+    said
 }
 
-static VOICE_MUTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static HEARING: std::sync::LazyLock<std::sync::Mutex<hearing::Hearing>> = std::sync::LazyLock::new(Default::default);
+
+fn hearing() -> std::sync::MutexGuard<'static, hearing::Hearing> {
+    HEARING.lock().unwrap_or_else(|p| p.into_inner())
+}
 
 /// A closing event that is not Mute (voice off or moved, sign-out, a call's
 /// end, a call taking the microphone): the desktop hears "not listening",
 /// which moves its generation and ends what spoken turns hold, and then
 /// "listening" again unless the person muted, so only turns that start
 /// LATER get the screen.
-fn closing_event() -> Result<(), String> {
-    if !backend::voice_listening(false)? {
-        return Ok(());
+fn closing_event(wire: &mut dyn hearing::Wire) -> Result<(), String> {
+    let said = hearing().closing(wire);
+    say_again();
+    said
+}
+
+/// How often the standing state is said again (a restarted desktop
+/// forgets it).
+const HEARING_SAID_AGAIN: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Once a desktop answered: the timer that says the standing state again.
+/// One thread for the process's life; it says nothing for an undeclared
+/// sender ([`hearing::Hearing::again`]).
+fn say_again() {
+    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if cfg!(test) || !hearing().reached || STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
     }
-    if !VOICE_MUTED.load(std::sync::atomic::Ordering::SeqCst) {
-        backend::voice_listening(true)?;
+    let timer = || {
+        let mut failed: Option<String> = None;
+        loop {
+            std::thread::sleep(HEARING_SAID_AGAIN);
+            // Said once per failure, not every five seconds.
+            match hearing().again(&mut backend::DesktopWire) {
+                Err(why) if failed.as_deref() != Some(why.as_str()) => {
+                    log::warn!("[voice] the desktop was not told whether this app listens: {why}");
+                    failed = Some(why);
+                }
+                Err(_) => {}
+                Ok(()) => failed = None,
+            }
+        }
+    };
+    if std::thread::Builder::new().name("voice-listening".to_string()).spawn(timer).is_err() {
+        STARTED.store(false, std::sync::atomic::Ordering::SeqCst);
     }
-    Ok(())
 }
 
 /// #EXP-2818: may `session_id` read the STORED screen (screen memory's

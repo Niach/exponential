@@ -568,81 +568,53 @@ fn screen_run_holds(session: &Session, run: &str, root: &str, permission: crate:
     }, listening))
 }
 
-/// #EXP-2818 (Voice listening): what this process, the app that HEARS the
-/// person, last told the desktop, and the connection it told it on. The
-/// desktop keeps the state per hearing app and takes a closed connection
-/// for "not listening", so the connection is HELD for the process's life;
-/// the desktop forgets with its own restart, so the state is said again on
-/// every new connection ([`restate_listening`]).
-struct Hearing {
-    state: Option<bool>,
-    told: Option<(PathBuf, Client)>,
-    watched: bool,
+/// #EXP-2818 (Voice listening): the connection this process, the app that
+/// HEARS the person, says its listening on, and its number. The desktop
+/// keeps the state per hearing app and takes a closed connection for "not
+/// listening", so the connection is HELD for the process's life; a new one
+/// (the desktop restarted, the line broke, another desktop) gets the next
+/// number, so what was learned on the old one is asked again
+/// ([`crate::hearing::Hearing`]).
+struct Line {
+    held: Option<(PathBuf, Client)>,
+    number: u64,
 }
 
-static HEARING: LazyLock<Mutex<Hearing>> = LazyLock::new(|| Mutex::new(Hearing { state: None, told: None, watched: false }));
+static LINE: LazyLock<Mutex<Line>> = LazyLock::new(|| Mutex::new(Line { held: None, number: 0 }));
 
-/// How often the held connection is tried and the state said again.
-const HEARING_RESTATED: std::time::Duration = std::time::Duration::from_secs(5);
-
-impl Hearing {
-    /// Say the state on the held connection, or on a new one when it is
-    /// gone or another desktop's. A sender needs no grant: the desktop
-    /// takes the peer for the app by its own examination.
-    fn tell(&mut self, session: &Session) -> Result<(), String> {
-        let Some(listening) = self.state else { return Ok(()) };
-        for fresh in [false, true] {
-            if fresh || self.told.as_ref().is_none_or(|(socket, _)| *socket != session.socket) {
-                self.told = Some((session.socket.clone(), Client::anonymous_at(&session.socket).map_err(|err| session.said(err))?));
-            }
-            let Some((_, client)) = self.told.as_mut() else { continue };
-            match client.voice_listening(listening) {
-                Ok(_) => return Ok(()),
-                // A desktop from before it keeps none: its checks name no
-                // generation, which already closes every spoken turn.
-                Err(ede_protocol::Error::Unsupported(_)) => return Ok(()),
-                // The desktop said no (a peer it does not take for the app).
-                Err(err @ ede_protocol::Error::Failed(_)) => return Err(session.said(err)),
-                Err(err) if fresh => {
-                    self.told = None;
-                    return Err(format!("eDE ({}): {err}", session.socket.display()));
-                }
-                Err(_) => {}
-            }
+/// [`crate::backend::DesktopWire`]: one say on the held connection, or on a
+/// new one when it is gone or another desktop's. A sender needs no grant:
+/// the desktop takes the peer for the app by its own examination.
+pub(crate) fn voice_listening(session: &Session, listening: bool) -> (crate::hearing::Said, u64) {
+    use crate::hearing::Said;
+    let mut line = lock(&LINE);
+    for fresh in [false, true] {
+        if fresh || line.held.as_ref().is_none_or(|(socket, _)| *socket != session.socket) {
+            line.number += 1;
+            line.held = match Client::anonymous_at(&session.socket) {
+                Ok(client) => Some((session.socket.clone(), client)),
+                Err(err) => return (Said::Failed(session.said(err)), line.number),
+            };
         }
-        Ok(())
-    }
-}
-
-/// [`crate::backend::voice_listening`].
-pub(crate) fn voice_listening(session: &Session, listening: bool) -> Result<(), String> {
-    let mut hearing = lock(&HEARING);
-    hearing.state = Some(listening);
-    if !hearing.watched {
-        hearing.watched = true;
-        std::thread::Builder::new().name("voice-listening".to_string()).spawn(restate_listening).ok();
-    }
-    hearing.tell(session)
-}
-
-/// The desktop restarted, or the connection broke: the state is said again
-/// (the same state twice changes nothing there).
-fn restate_listening() {
-    let mut failed: Option<String> = None;
-    loop {
-        std::thread::sleep(HEARING_RESTATED);
-        let Some(Ok(desktop)) = session() else { continue };
-        let told = lock(&HEARING).tell(&desktop);
-        // Said once per failure, not every five seconds.
-        match told {
-            Err(why) if failed.as_deref() != Some(why.as_str()) => {
-                log::warn!("[voice] the desktop was not told whether this app listens: {why}");
-                failed = Some(why);
+        let number = line.number;
+        let Some((_, client)) = line.held.as_mut() else { continue };
+        match client.voice_listening(listening) {
+            Ok(_) => return (Said::Taken, number),
+            // A desktop from before it keeps none: its checks name no
+            // generation, which already closes every spoken turn.
+            Err(ede_protocol::Error::Unsupported(_)) => return (Said::Nothing, number),
+            // The desktop said no: a peer it does not take for the app.
+            Err(err) if err.has_code(ErrorCode::Forbidden) => return (Said::Forbidden(session.said(err)), number),
+            Err(err @ ede_protocol::Error::Failed(_)) => return (Said::Failed(session.said(err)), number),
+            // The line broke: once more on a new one.
+            Err(err) if fresh => {
+                line.held = None;
+                return (Said::Failed(format!("eDE ({}): {err}", session.socket.display())), number);
             }
             Err(_) => {}
-            Ok(()) => failed = None,
         }
     }
+    (Said::Failed(format!("eDE ({}): no answer", session.socket.display())), line.number)
 }
 
 /// ePilot's permission as the wire names it.

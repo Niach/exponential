@@ -3136,6 +3136,34 @@ mod tests {
         screen_run::voice_forget("ear-a");
     }
 
+    /// #EXP-2818 (Voice listening): a desktop that does not take this build
+    /// for the app that hears the person refuses its "listening". The app's
+    /// own latch still closes the spoken turn it hosts at Mute, the refused
+    /// unmute is not an error to show, and unmuting does not reopen the turn.
+    #[test]
+    fn a_desktop_that_refuses_this_app_still_has_its_own_turns_closed_by_mute() {
+        use crate::hearing::Said;
+        use screen_run::Opener;
+        struct Refuses(Vec<bool>);
+        impl crate::hearing::Wire for Refuses {
+            fn say(&mut self, listening: bool) -> (Said, u64) {
+                self.0.push(listening);
+                (if listening { Said::Forbidden("only the signed Exponential app says it listens".into()) } else { Said::Taken }, 1)
+            }
+        }
+        let (hosts, _fake) = reader_on_the_persons_screen("ear-own");
+        voice_turn(&hosts, "ear-own", "ear-own-1", true, Opener::Own);
+        assert!(hosts.person_gate("ear-own", "screenshot").is_none());
+        let mut wire = Refuses(Vec::new());
+        assert_eq!(crate::voice_muted_on(&mut wire, true), Ok(()));
+        assert_eq!(refused(hosts.person_gate("ear-own", "screenshot")), screen_run::VOICE_OVER, "closed by this process's own latch");
+        assert_eq!(crate::voice_muted_on(&mut wire, false), Ok(()), "the refused unmute is nothing the person did");
+        assert_eq!(refused(hosts.person_gate("ear-own", "left_click")), screen_run::VOICE_OVER, "unmuting does not reopen it");
+        assert_eq!(wire.0, [false, true], "one say per press, nothing on a timer");
+        hosts.turn_ended("ear-own");
+        screen_run::voice_forget("ear-own");
+    }
+
     /// #EXP-2888: a prompt that reaches the turn WITHOUT its row (a run's
     /// first message) takes the mark of the row just handed to the run; the
     /// next turn is a typed one again; a call's session whose microphone
