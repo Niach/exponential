@@ -75,13 +75,20 @@ pub fn refusal_sentence(refused: &ScreenRefused) -> String {
         return String::new();
     };
     let value = |key: &str| refused.values.get(key).cloned().unwrap_or_default();
-    let preload = refused.reason == "injected" && refused.values.contains_key("preload");
-    let mut sentence = entry[if preload { "sentencePreload" } else { "sentence" }].as_str().unwrap_or_default().to_string();
-    if preload {
-        let source = entry["sources"][value("source")].as_str().unwrap_or_default().to_string();
-        sentence = sentence.replace("{preload}", &value("preload")).replace("{source}", &source);
+    // `injected`: the sentence by `values.cause` (`traced` =
+    // `sentenceTraced`, `written`, `preload`, `foreign`, …); no cause, or
+    // one the fixture has no sentence for, = `sentence`. `{source}` is the
+    // `sources` entry of the variable `values.source`; every other `{key}`
+    // is that value.
+    let cause = value("cause");
+    let keyed = cause.chars().next().map(|c| format!("sentence{}{}", c.to_uppercase(), &cause[c.len_utf8()..]));
+    let sentence = keyed.as_deref().and_then(|k| entry[k].as_str()).or_else(|| entry["sentence"].as_str()).unwrap_or_default().to_string();
+    let source = entry["sources"][value("source")].as_str().unwrap_or_default().to_string();
+    let mut sentence = sentence.replace("{source}", &source);
+    for (key, v) in &refused.values {
+        sentence = sentence.replace(&format!("{{{key}}}"), v);
     }
-    sentence.replace("{variable}", &value("variable"))
+    sentence
 }
 
 /// The compositor's `screen_refused`: the notification's title and body.
@@ -347,7 +354,14 @@ mod tests {
     fn a_refused_program_reads_as_the_fixture_words_it() {
         let r = |reason: &str, values: &[(&str, &str)]| ScreenRefused { name: "exponential".into(), path: "/opt/x/exponential".into(), reason: reason.into(), values: values.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect() };
         assert_eq!(refusal_sentence(&r("not_signed", &[])), "Refused: not signed by Exponential");
-        assert_eq!(refusal_sentence(&r("injected", &[("preload", "/lib/libx.so"), ("source", "system")])), "Refused: /lib/libx.so is loaded into every program by /etc/ld.so.preload");
+        assert_eq!(refusal_sentence(&r("injected", &[("cause", "preload"), ("preload", "/lib/libx.so"), ("source", "LD_PRELOAD")])), "Refused: /lib/libx.so is loaded into it by the LD_PRELOAD variable it was started with");
+        assert_eq!(refusal_sentence(&r("injected", &[("cause", "preload"), ("preload", "/lib/a.so"), ("source", "LD_AUDIT")])), "Refused: /lib/a.so is loaded into it by the LD_AUDIT variable it was started with");
+        assert_eq!(refusal_sentence(&r("injected", &[("cause", "traced")])), "Refused: another program is attached to it and can control it");
+        assert_eq!(refusal_sentence(&r("injected", &[("cause", "written")])), "Refused: it was changed after it started");
+        assert_eq!(refusal_sentence(&r("injected", &[("preload", "/lib/x.so")])), "Refused: another program's code is running inside it", "the cause picks, not the preload");
+        if copy()["refusals"].as_array().unwrap().iter().any(|r| r["sentenceForeign"].is_string()) {
+            assert_eq!(refusal_sentence(&r("injected", &[("cause", "foreign"), ("library", "/home/x/lib.so")])), "Refused: it loads /home/x/lib.so, which is neither the system's nor Exponential's");
+        }
         assert_eq!(refusal_sentence(&r("injected", &[])), "Refused: another program's code is running inside it");
         assert_eq!(refusal_sentence(&r("not_defaults", &[("variable", "EXP_SERVER")])), "Refused: started with EXP_SERVER set. Remove it to let Exponential use your screen.");
         for class in ["not_signed", "not_daemon_service", "release_list_missing", "needs_update", "ptrace_open", "injected", "not_defaults"] {

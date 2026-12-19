@@ -13,6 +13,12 @@ eui-core = { path = "../eui-core" }
 thread-priority = { path = "../thread-priority", features = ["rtkit"] }
 eui-gpui = { path = "../eui-gpui", default-features = false, features = ["overlay-anchor", "vendored-spinner"] }
 ede-protocol = { path = "../ede-protocol" }
+# #EDE-315, #EDE-314: the clipboard manager's and the taskbar widgets' pure cores.
+ede-clipboard = { path = "../ede-clipboard" }
+ede-widgets = { path = "../ede-widgets" }
+# #EDE-314: the weather widget's one GET (MET Norway), a reqwest client built the workspace's way.
+exp-http = { path = "../exp-http" }
+reqwest.workspace = true
 # #EDE-316 (review S4): the secret prompt reads, checks and answers the
 # policy's own prompt (`ede_secrets::sealed`), one definition with the broker.
 ede-secrets = { path = "../../../ede/crates/ede-secrets" }

@@ -10249,7 +10249,7 @@
       "id": "ede-space-view",
       "group": "ede",
       "title": "Exponential Desktop · a pinned space view",
-      "blurb": "#EXP-2024: the pinned live view of an agent's space (apps/ede/ui/space-view.express): an on-demand top layer at the bottom right above the taskbar that never takes the keyboard, sized by the display (640 or a third of its width, the space's aspect), the session's title with the full-screen and the close button over the space as the shell's capture loop pictures it (a sample picture in the golden; captures of the person's screen show it black, so the golden captures unredacted).",
+      "blurb": "#EXP-2024: the pinned live view of an agent's space (apps/ede/ui/space-view.express): a normal window (#EDE-352: eDE's frame, moved, resized, to another display) that opens sized by the display (640 or a third of its width, the space's aspect), the session's title with the full-screen and the close button over the space as the shell's capture loop pictures it (a sample picture in the golden; captures of the person's screen show it black, so the golden captures unredacted).",
       "order": 23,
       "ede": {
         "size": "1280x720",
@@ -10274,7 +10274,7 @@
       "id": "ede-space-view-fullscreen",
       "group": "ede",
       "title": "Exponential Desktop · a space view full screen",
-      "blurb": "#EDE-353: the pinned space view after its full-screen button: an overlay layer on all four edges of the display, over the taskbar, the session's title with Exit full screen and Close over the space's picture fitted to the rest (Escape or the button bring it back to its corner; captures of the person's screen show it black, so the golden captures unredacted).",
+      "blurb": "#EDE-353: the pinned space view after its full-screen button: its window full screen, over the taskbar, the session's title with Exit full screen and Close over the space's picture fitted to the rest (Escape or the button bring it back to its corner; captures of the person's screen show it black, so the golden captures unredacted).",
       "order": 31,
       "ede": {
         "size": "1280x720",
@@ -10541,6 +10541,72 @@
           "EDE_SHELL_DEMO_TASKBAR_MENU": "firefox",
           "EDE_SHELL_DEMO_URGENT": "nemo"
         },
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-applet-clipboard",
+      "group": "ede",
+      "title": "Exponential Desktop · clipboard",
+      "blurb": "The factory clipboard manager (apps/ede/ui/applet-clipboard.express, #EDE-315, Diodon's replacement): the taskbar's clipboard button or Super+V opens it above the taskbar, 500×600 at most: search and the space filter, pinned then recent entries from every space with their space and kind (a colour with its swatch), Pin / Show as QR / Delete per row, Clear all with its confirmation (sample entries in the golden).",
+      "order": 33,
+      "ede": {
+        "env": {"EDE_SHELL_DEMO_CLIPBOARD": "1", "EDE_SHELL_DEMO_SPACES": "list"},
+        "size": "1280x720",
+        "popup": [
+          "applet-clipboard"
+        ],
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-widget-picker",
+      "group": "ede",
+      "title": "Exponential Desktop · Add widget",
+      "blurb": "The factory Add widget picker (apps/ede/ui/widget-picker.express, #EDE-314): the panel's right-click Add widget opens it over the panel's right end: search, the panel area menu, the widgets that ship with eDE each with a live sample and Add / Added, the count added and Done.",
+      "order": 34,
+      "ede": {
+        "env": {"EDE_SHELL_DEMO_WIDGETS": "1"},
+        "size": "1280x720",
+        "popup": [
+          "widget-picker"
+        ],
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-applet-widget",
+      "group": "ede",
+      "title": "Exponential Desktop · widget details",
+      "blurb": "A taskbar widget's details (apps/ede/ui/applet-widget.express, #EDE-314): a press on a widget opens its readings above it, each with its value in tabular figures and a history line (Processor: all cores then one row per core in the golden); the weather's place search, the MET Norway line and credit, the colour picker's actions; Remove.",
+      "order": 32,
+      "ede": {
+        "env": {"EDE_SHELL_DEMO_WIDGETS": "1"},
+        "size": "1280x720",
+        "popup": [
+          "applet-widget"
+        ],
         "settleMs": 2500
       },
       "notes": {
