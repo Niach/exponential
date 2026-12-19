@@ -121,6 +121,11 @@ pub trait RunComputer: Send + Sync {
     /// #EXP-2804: who wrote a prompt the turn reads
     /// ([`coding::computer::turn_prompt`]).
     fn turn_prompt(&self, _session_id: &str, _opener: coding::computer::Opener) {}
+    /// #EXP-2818: [`RunComputer::turn_prompt`] with the prompt's `messages`
+    /// row ([`coding::computer::turn_prompt_of`]).
+    fn turn_prompt_of(&self, session_id: &str, opener: coding::computer::Opener, _message_id: Option<&str>) {
+        self.turn_prompt(session_id, opener);
+    }
 }
 
 /// The device's own computer use.
@@ -149,6 +154,10 @@ impl RunComputer for Epilot {
 
     fn turn_prompt(&self, session_id: &str, opener: coding::computer::Opener) {
         coding::computer::turn_prompt(session_id, opener);
+    }
+
+    fn turn_prompt_of(&self, session_id: &str, opener: coding::computer::Opener, message_id: Option<&str>) {
+        coding::computer::turn_prompt_of(session_id, opener, message_id);
     }
 }
 
@@ -350,13 +359,17 @@ impl RunBackend for RunLifecycle {
     }
 
     fn turn_prompt(&self, session_id: &str, author: eagent::engine::host::PromptAuthor) {
+        self.turn_prompt_of(session_id, author, None);
+    }
+
+    fn turn_prompt_of(&self, session_id: &str, author: eagent::engine::host::PromptAuthor, message_id: Option<&str>) {
         use eagent::engine::host::PromptAuthor;
         let opener = match author {
             PromptAuthor::Person => coding::computer::Opener::Own,
             PromptAuthor::Member => coding::computer::Opener::Member,
             PromptAuthor::Other => coding::computer::Opener::Other,
         };
-        self.computer.turn_prompt(session_id, opener);
+        self.computer.turn_prompt_of(session_id, opener, message_id);
     }
 
     fn turn(&self, session_id: &str, running: bool) {

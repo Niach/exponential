@@ -397,11 +397,11 @@ fn fake_socket_of(fake: Fake) -> Faked {
                             revoked.lock().unwrap().insert(token.as_str().to_string());
                             Ok(serde_json::Value::Null)
                         }
-                        Request::CreateSpace { width, height } if park.load(Ordering::SeqCst) => {
+                        Request::CreateSpace { width, height, .. } if park.load(Ordering::SeqCst) => {
                             log.lock().unwrap().push(format!("create_space {width}x{height}"));
                             Err(Failure::new(ErrorCode::Conflict, ede_protocol::STOPPED_BY_USER))
                         }
-                        Request::CreateSpace { width, height } if fake.create.is_some() => {
+                        Request::CreateSpace { width, height, .. } if fake.create.is_some() => {
                             log.lock().unwrap().push(format!("create_space {width}x{height}"));
                             let (code, words) = fake.create.unwrap();
                             Err(Failure::new(code, words))
@@ -421,22 +421,22 @@ fn fake_socket_of(fake: Fake) -> Faked {
                             if space.is_some() { Ok(serde_json::Value::Null) } else { Err(Failure::new(ErrorCode::NotFound, "this grant has no space")) }
                         }
                         // A session has one space: a second call answers the same.
-                        Request::CreateSpace { width, height } if space.is_some() => {
+                        Request::CreateSpace { width, height, .. } if space.is_some() => {
                             log.lock().unwrap().push(format!("create_space {width}x{height}"));
                             Ok(serde_json::to_value(space.clone().unwrap()).unwrap())
                         }
                         Request::ListSpaces if is_root => {
                             log.lock().unwrap().push(op);
                             let mine: Vec<SpaceInfo> = spaces.lock().unwrap().1.values().cloned().collect();
-                            let others = (0..fake.others).map(|n| SpaceInfo { id: SpaceId::new(format!("space-o{n}")).unwrap(), session_id: SessionId::new(format!("other-{n}")).unwrap(), output: format!("space-o{n}"), width: 640, height: 480, wayland_display: "/nonexistent/wayland-0".into(), control: Default::default() });
+                            let others = (0..fake.others).map(|n| SpaceInfo { id: SpaceId::new(format!("space-o{n}")).unwrap(), session_id: SessionId::new(format!("other-{n}")).unwrap(), output: format!("space-o{n}"), width: 640, height: 480, wayland_display: "/nonexistent/wayland-0".into(), control: Default::default(), service: None, memory_current: None });
                             Ok(serde_json::to_value(mine.into_iter().chain(others).collect::<Vec<_>>()).unwrap())
                         }
-                        Request::CreateSpace { width, height } => {
+                        Request::CreateSpace { width, height, .. } => {
                             log.lock().unwrap().push(format!("create_space {width}x{height}"));
                             let mut spaces = spaces.lock().unwrap();
                             spaces.0 += 1;
                             let name = format!("space-{}", spaces.0);
-                            let info = SpaceInfo { id: SpaceId::new(&name).unwrap(), session_id: me.clone(), output: name, width, height, wayland_display: "/nonexistent/wayland-0".into(), control: Default::default() };
+                            let info = SpaceInfo { id: SpaceId::new(&name).unwrap(), session_id: me.clone(), output: name, width, height, wayland_display: "/nonexistent/wayland-0".into(), control: Default::default(), service: None, memory_current: None };
                             spaces.1.insert(me.as_str().to_string(), info.clone());
                             Ok(serde_json::to_value(info).unwrap())
                         }
@@ -600,6 +600,14 @@ fn a_space_that_ended_is_made_anew_and_told() {
     assert_eq!(lock(&KEPT).get(run).unwrap().space.as_ref().unwrap().id.as_str(), "space-2");
     close_space(&faked.session, run);
     let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EDE-340: the compositor's refusal of a run the person took their screen
+/// back from carries the words the host tells it by.
+#[test]
+fn a_taken_back_refusal_carries_the_hosts_words() {
+    let said = ede_protocol::prompt::screen_run::TAKEN_BACK_REFUSAL;
+    assert!(said.contains(crate::screen_run::TAKEN_BACK_WORDS) && said.contains("(confirm_screen_run)"));
 }
 
 /// #EDE-272: Stop ended the space and parked the session: the next call
@@ -1958,7 +1966,7 @@ fn headless_ede_runs_a_space_run() {
     let display = std::cell::Cell::new(None);
     let tool = |name: &str, args: serde_json::Value| {
         let (mut shown, mut mark) = (display.get(), None);
-        let reply = crate::tools::call(&*ede, name, &args, &mut crate::tools::CallContext { interrupted: &|| false, display: &mut shown, seen: &mut None, copy_mark: &mut mark, picked: None, engage: &|| Ok(()) });
+        let reply = crate::tools::call(&*ede, name, &args, &mut crate::tools::CallContext { interrupted: &|| false, display: &mut shown, seen: &mut None, copy_mark: &mut mark, picked: None, present: &|| Ok(()), engage: &|| Ok(()) });
         display.set(shown);
         reply
     };
@@ -2249,10 +2257,10 @@ fn headless_ede_drives_and_captures() {
 #[test]
 fn headless_ede_never_takes_an_unshown_prompt_for_a_yes() {
     let Some((_compositor, session)) = headless_compositor() else { return };
-    let answer = confirm_screen_run(&session, "epilot-test-screen-run", "q1", "EXP-2804", None, &|| false);
+    let answer = confirm_screen_run(&session, "epilot-test-screen-run", "q1", "EXP-2804", None, false, None, &|| false);
     assert!(matches!(answer, Answer::Unavailable(_) | Answer::Busy | Answer::Timeout), "{answer:?}");
     let started = std::time::Instant::now();
-    let cancelled = confirm_screen_run(&session, "epilot-test-screen-run-2", "q2", "EXP-2804", None, &|| true);
+    let cancelled = confirm_screen_run(&session, "epilot-test-screen-run-2", "q2", "EXP-2804", None, false, None, &|| true);
     assert!(cancelled != Answer::Allowed, "{cancelled:?}");
     assert!(started.elapsed() < Duration::from_secs(5), "a stopped run does not wait for the person");
     end_screen_run(&session, "epilot-test-screen-run", "q1", false);
@@ -2266,7 +2274,7 @@ fn headless_ede_never_takes_an_unshown_prompt_for_a_yes() {
 fn a_display_change_is_not_the_persons_no() {
     use ede_protocol::prompt::screen_run::Answer as Said;
     let socket = std::path::Path::new("/run/test");
-    let said = |reason: &str| answer_of(Ok(Said { allowed: false, reason: Some(reason.to_string()) }), socket);
+    let said = |reason: &str| answer_of(Ok(Said { allowed: false, reason: Some(reason.to_string()), memory: false, voice: false }), socket);
     assert_eq!(said("display_changed"), Answer::DisplayChanged);
     assert_eq!(said("declined"), Answer::Declined);
     assert_eq!(said("timeout"), Answer::Timeout);

@@ -294,6 +294,13 @@ pub trait RunBackend: Send + Sync + 'static {
     /// (every one, a mid-turn one too).
     fn turn_prompt(&self, _session_id: &str, _author: PromptAuthor) {}
 
+    /// #EXP-2818: [`RunBackend::turn_prompt`] with the id of the `messages`
+    /// row the prompt is (`None` = no row: the run's seed, a steer, the
+    /// host's own lines).
+    fn turn_prompt_of(&self, session_id: &str, author: PromptAuthor, _message_id: Option<&str>) {
+        self.turn_prompt(session_id, author);
+    }
+
     /// #EDE-69: the person stopped the turn: what drives the screen for it
     /// stops now.
     fn turn_cancelled(&self, _session_id: &str) {}
@@ -2483,6 +2490,7 @@ where
                     None,
                     // The seed opens a run: no abort is older than it.
                     PromptAuthor::Person,
+                    None,
                 );
                 // EXP-1292: a resume's seed IS the waking message row.
                 // #FEED-273: consumed once the agent begins the turn.
@@ -2733,7 +2741,7 @@ fn handle_command(
                 });
             } else {
                 let prompt = LocalizedPrompt { blocks: text_blocks(&note), announce: String::new(), fresh: false };
-                start_turn(cx, ctx, session_id, TurnPrompt::Ready(prompt), turns, None, PromptAuthor::Other);
+                start_turn(cx, ctx, session_id, TurnPrompt::Ready(prompt), turns, None, PromptAuthor::Other, None);
             }
         }
         // EXP-861: a Stop drops what the person queued as well as the turn
@@ -3149,7 +3157,7 @@ fn send_prompt(
     } else {
         None
     };
-    start_turn(cx, ctx, session_id, prompt, turns, pending.clone(), author);
+    start_turn(cx, ctx, session_id, prompt, turns, pending.clone(), author, message_id.clone());
     if pending.is_none() {
         // #FEED-273: consumed once the agent begins the turn.
         ctx.handed_to_turn(message_id);
@@ -3172,7 +3180,7 @@ fn drain_queue(
     // Re-derived per line: once the first held line starts a turn, the next
     // one is a mid-turn message.
     let mut idle = ctx.turn_signal.is_idle();
-    let mut starts: Vec<(TurnPrompt, Option<String>, PromptAuthor)> = Vec::new();
+    let mut starts: Vec<(TurnPrompt, Option<String>, PromptAuthor, String)> = Vec::new();
     let mut announced: Vec<String> = Vec::new();
     {
         let mut queue = match ctx.prompt_queue.lock() {
@@ -3204,7 +3212,7 @@ fn drain_queue(
             match message.held {
                 None => kept.push_back(message),
                 Some(prompt) if !idle && replays => {
-                    starts.push((prompt, Some(message.id.clone()), message.author));
+                    starts.push((prompt, Some(message.id.clone()), message.author, message.id.clone()));
                     kept.push_back(QueuedPrompt {
                         id: message.id,
                         announce: message.announce,
@@ -3213,7 +3221,7 @@ fn drain_queue(
                     });
                 }
                 Some(prompt) => {
-                    starts.push((prompt, None, message.author));
+                    starts.push((prompt, None, message.author, message.id.clone()));
                     // EXP-1292: this line is the next turn — sent announced.
                     announced.push(message.id);
                     idle = false;
@@ -3225,8 +3233,8 @@ fn drain_queue(
     // The bar changes BEFORE the rows appear, so no client shows a message
     // in both places for a frame.
     ctx.publish_queue();
-    for (prompt, pending, author) in starts {
-        start_turn(cx, ctx, session_id, prompt, turns, pending, author);
+    for (prompt, pending, author, row) in starts {
+        start_turn(cx, ctx, session_id, prompt, turns, pending, author, Some(row));
     }
     // #FEED-273: consumed once the agent begins the turn.
     ctx.handed_to_turn(announced);
@@ -3383,6 +3391,8 @@ fn start_turn(
     turns: &Arc<TurnGate>,
     pending: Option<String>,
     author: PromptAuthor,
+    // #EXP-2818: the `messages` row this prompt is, when it is one.
+    row: Option<String>,
 ) {
     let (announce, ready_blocks, localize, fresh) = match prompt {
         TurnPrompt::Ready(localized) => (localized.announce, Some(localized.blocks), None, localized.fresh),
@@ -3434,7 +3444,7 @@ fn start_turn(
     if let Some(backend) = ctx.backend.get() {
         // #EXP-2804: who wrote what this turn reads (a yes for the
         // person's screen carries over only into the person's own turn).
-        backend.turn_prompt(&ctx.session_id, author);
+        backend.turn_prompt_of(&ctx.session_id, author, row.as_deref());
         if author == PromptAuthor::Person {
             backend.turn_started(&ctx.session_id);
         }
@@ -3568,7 +3578,7 @@ fn start_turn(
                 let blocks = retry_blocks.unwrap_or_default();
                 let retry = LocalizedPrompt { announce: blocks_text(&blocks), blocks, fresh };
                 // The same seed again: whatever it answered, it has answered.
-                start_turn(&sent_cx, &ctx, &retry_session, TurnPrompt::Ready(retry), &turns, None, PromptAuthor::Other);
+                start_turn(&sent_cx, &ctx, &retry_session, TurnPrompt::Ready(retry), &turns, None, PromptAuthor::Other, None);
                 return Ok(());
             }
             // NEW-17: the child itself went away — the end sequence's `lost`

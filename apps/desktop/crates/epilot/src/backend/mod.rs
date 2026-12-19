@@ -723,16 +723,27 @@ pub(crate) fn confirms_screen_runs() -> bool {
 
 /// #EXP-2804: ask the person whether `run` may see and control their
 /// screen ([`crate::screen_run::Desktop`]).
-pub(crate) fn confirm_screen_run(run: &str, question: &str, summary: &str, continues: Option<&str>, cancelled: &dyn Fn() -> bool) -> crate::screen_run::Answer {
+pub(crate) fn confirm_screen_run(run: &str, question: &str, summary: &str, continues: Option<&str>, memory: bool, voice: Option<&str>, cancelled: &dyn Fn() -> bool) -> crate::screen_run::Answer {
     #[cfg(target_os = "linux")]
     if let Some(session) = ede::session() {
         return match session {
-            Ok(session) => ede::confirm_screen_run(&session, run, question, summary, continues, cancelled),
+            Ok(session) => ede::confirm_screen_run(&session, run, question, summary, continues, memory, voice, cancelled),
             Err(reason) => crate::screen_run::Answer::Unavailable(reason),
         };
     }
-    let _ = (run, question, summary, continues, cancelled);
+    let _ = (run, question, summary, continues, memory, voice, cancelled);
     crate::screen_run::Answer::Unavailable("this desktop cannot ask".to_string())
+}
+
+/// #EXP-2818: whether `run`'s yes for turn `question` holds at the desktop
+/// now, and covers screen memory ([`crate::screen_run::Confirm::holds`]).
+pub(crate) fn screen_run_holds(run: &str, question: &str) -> Result<bool, String> {
+    #[cfg(target_os = "linux")]
+    if let Some(session) = ede::session() {
+        return ede::screen_run_holds(&session?, run, question);
+    }
+    let _ = (run, question);
+    Err("this desktop holds no yes".to_string())
 }
 
 /// #EXP-2804: `run`'s yes ends; the desktop drops it too.
@@ -752,6 +763,24 @@ pub(crate) fn end_screen_run(run: &str, question: &str, keep: bool) {
 pub(crate) fn vm_park(run: &str, parked: bool) -> Result<(), String> {
     let session = ede::session().ok_or("no eDE session")??;
     session.vm_park(run, parked)
+}
+
+/// #EXP-2818, the VM check ([`crate::vm_run`]): `screen_run_holds` on a
+/// root connection.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn vm_holds(run: &str, question: &str) -> Result<ede_protocol::prompt::screen_run::Answer, String> {
+    ede::session().ok_or("no eDE session")??.vm_holds(run, question)
+}
+
+/// #EXP-2818, the VM check: `screen_run_holds` from `space_run`'s space
+/// grant (`Some`) or an anonymous connection (`None`).
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn vm_holds_refused(space_run: Option<&str>, run: &str, question: &str) -> String {
+    match ede::session() {
+        Some(Ok(session)) => session.vm_holds_refused(space_run, run, question),
+        Some(Err(err)) => err,
+        None => "no eDE session".to_string(),
+    }
 }
 
 /// #EXP-1514: a space run of `run` was admitted ([`crate::grant_space`]).

@@ -2,7 +2,7 @@
 //! TypeScript reference, `packages/uicore/src/spaces.ts`, replays the same).
 
 use serde_json::{json, Value};
-use uicore_model::spaces::{space_rows, space_view, Display, Extent, SpaceInput, SpaceSession};
+use uicore_model::spaces::{space_full, space_grid, space_rows, space_tiles, space_window, Display, SpaceBox, SpaceInput, SpaceSession, TrayInput};
 
 const FIXTURE: &str = include_str!("../../../../../packages/uicore/fixtures/spaces.json");
 
@@ -23,18 +23,51 @@ fn every_rows_case_replays() {
     }
 }
 
+fn cases(f: &Value, key: &str, least: usize) -> Vec<Value> {
+    let cases = f[key].as_array().unwrap_or_else(|| panic!("{key} cases")).clone();
+    assert!(cases.len() >= least, "{} {key} cases", cases.len());
+    cases
+}
+
+/// #EDE-369: the size the Agent spaces window opens at.
 #[test]
-fn every_view_case_replays() {
-    let f = fixture();
-    let cases = f["view"].as_array().expect("view cases");
-    assert!(cases.len() >= 10, "{} view cases", cases.len());
-    for case in cases {
+fn every_window_case_replays() {
+    for case in cases(&fixture(), "window", 2) {
         let name = case["name"].as_str().unwrap_or("?");
-        let space: Extent = serde_json::from_value(case["space"].clone()).unwrap_or_else(|e| panic!("{name}: space: {e}"));
         let display: Display = serde_json::from_value(case["display"].clone()).unwrap_or_else(|e| panic!("{name}: display: {e}"));
-        let large = case["large"].as_bool().unwrap_or(false);
-        let fullscreen = case["fullscreen"].as_bool().unwrap_or(false);
-        assert_eq!(json!(space_view(space, display, large, fullscreen)), case["expected"], "{name}");
+        assert_eq!(json!(space_window(display)), case["expected"], "{name}");
+    }
+}
+
+/// #EDE-369: the grid's columns, tiles and picture rects.
+#[test]
+fn every_grid_case_replays() {
+    for case in cases(&fixture(), "grid", 12) {
+        let name = case["name"].as_str().unwrap_or("?");
+        let content: SpaceBox = serde_json::from_value(case["box"].clone()).unwrap_or_else(|e| panic!("{name}: box: {e}"));
+        let count = case["count"].as_u64().unwrap_or(0) as usize;
+        assert_eq!(json!(space_grid(count, content)), case["expected"], "{name}");
+    }
+}
+
+/// #EDE-369: every space's tile.
+#[test]
+fn every_tiles_case_replays() {
+    for case in cases(&fixture(), "tiles", 2) {
+        let name = case["name"].as_str().unwrap_or("?");
+        let input: TrayInput = serde_json::from_value(case["input"].clone()).unwrap_or_else(|e| panic!("{name}: input: {e}"));
+        assert_eq!(json!(space_tiles(&input)), case["expected"], "{name}");
+    }
+}
+
+/// #EDE-369: one space full screen, i of n.
+#[test]
+fn every_full_case_replays() {
+    for case in cases(&fixture(), "full", 6) {
+        let name = case["name"].as_str().unwrap_or("?");
+        let ids: Vec<String> = serde_json::from_value(case["ids"].clone()).unwrap_or_else(|e| panic!("{name}: ids: {e}"));
+        let content: SpaceBox = serde_json::from_value(case["box"].clone()).unwrap_or_else(|e| panic!("{name}: box: {e}"));
+        assert_eq!(json!(space_full(&ids, case["current"].as_str().unwrap_or_default(), content)), case["expected"], "{name}");
     }
 }
 

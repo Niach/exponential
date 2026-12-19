@@ -123,45 +123,25 @@ fn connect_is_a_window() {
     assert_eq!(doc["surface"]["window"]["appId"], "at.exponential.connect");
 }
 
-/// #EDE-310: the pinned space view shows one state at a time (Starting…
-/// before the first frame, the picture live, Space closed once its space
-/// ended) and its Close unpins (`ede_space {}`); the tray's tile says
-/// Starting… until its first picture.
+/// #EDE-310: the tray's tile says Starting… until its first picture;
+/// #EDE-369: so does each tile of the Agent spaces window.
 #[test]
-fn the_space_view_and_the_trays_tile_show_one_state_at_a_time() {
+fn the_trays_tile_and_the_windows_tiles_show_one_state_at_a_time() {
     let theme = || eui_core::themes::builtin_theme("exponential").expect("the exponential theme");
-    let (_, doc) = factory_documents().into_iter().find(|(n, _)| n == "space-view.express").expect("space-view.express");
-    let document = ede_ui::validate_document("space-view", &doc).expect("valid");
-    let mut s = document.surface(theme());
     let mut m = eui_core::measure::FixedMeasure { sizes: Default::default(), wrap: true };
-    let states = ["space_view_starting", "space_view_picture", "space_view_closed"];
-    for (state, shown) in [("starting", 0), ("live", 1), ("closed", 2)] {
-        s.set_data("/spaceView/state", Some(serde_json::json!(state))).unwrap();
-        s.layout(&mut m);
-        let live: Vec<bool> = states.iter().map(|id| s.index_of(id).and_then(|i| s.layout_node(i)).is_some()).collect();
-        let want: Vec<bool> = (0..3).map(|i| i == shown).collect();
-        assert_eq!(live, want, "{state}: one state shows");
+    let (_, doc) = factory_documents().into_iter().find(|(n, _)| n == "agent-spaces.express").expect("agent-spaces.express");
+    let document = ede_ui::validate_document("agent-spaces", &doc).expect("valid");
+    let mut w = document.surface(theme());
+    w.set_data("/agentSpaces/count", Some(serde_json::json!(1))).unwrap();
+    w.set_data("/agentSpaces/grid", Some(serde_json::json!({"columns": 1, "x": 20, "y": 20, "width": 302, "height": 242, "tile": {"width": 302, "height": 242}, "picture": {"width": 300, "height": 188}, "scroll": false}))).unwrap();
+    for (state, starting) in [("starting", true), ("live", false)] {
+        let tile = serde_json::json!({"id": "space-1", "title": "Fix the sign-in page", "control": "agent", "state": {"label": "Live"}, "take": {"label": "Take over", "icon": "hand", "value": "takeOver"}, "now": null, "picture": "", "tileState": state, "filler": false});
+        w.set_data("/agentSpaces/tiles", Some(serde_json::json!([tile]))).unwrap();
+        w.set_data("/agentSpaces/rows", Some(serde_json::json!([{"id": "row-0", "tiles": [tile]}]))).unwrap();
+        w.layout(&mut m);
+        let shown = |prefix: &str| (0..4096u32).filter_map(|i| w.layout_node(i)).any(|n| n.id.starts_with(prefix) && !n.id.starts_with(&format!("{prefix}_")));
+        assert_eq!((shown("tile_starting"), shown("tile_picture")), (starting, !starting), "{state}");
     }
-    let close = s.index_of("space_view_close").expect("the view's Close");
-    let calls: Vec<(String, Value)> = s.event(close, "press", None).into_iter().filter_map(|e| match e {
-        eui_core::surface::OutEvent::FunctionCall { name, args, .. } => Some((name, args)),
-        _ => None,
-    }).collect();
-    assert_eq!(calls, vec![("ede_space".to_string(), serde_json::json!({}))]);
-    // #EDE-353: the full-screen button goes full screen, and back.
-    s.set_data("/spaceView/session", Some(serde_json::json!("s1"))).unwrap();
-    s.set_data("/spaceView/state", Some(serde_json::json!("live"))).unwrap();
-    for (fullscreen, size) in [(false, "fullscreen"), (true, "default")] {
-        s.set_data("/spaceView/fullscreen", Some(serde_json::json!(fullscreen))).unwrap();
-        s.layout(&mut m);
-        let button = s.index_of("space_view_size").expect("the view's full-screen button");
-        let calls: Vec<(String, Value)> = s.event(button, "press", None).into_iter().filter_map(|e| match e {
-            eui_core::surface::OutEvent::FunctionCall { name, args, .. } => Some((name, args)),
-            _ => None,
-        }).collect();
-        assert_eq!(calls, vec![("ede_space".to_string(), serde_json::json!({"session": "s1", "size": size}))], "fullscreen {fullscreen}");
-    }
-
     let (_, doc) = factory_documents().into_iter().find(|(n, _)| n == "cu-tray.express").expect("cu-tray.express");
     let document = ede_ui::validate_document("cu-tray", &doc).expect("valid");
     let mut t = document.surface(theme());
@@ -171,5 +151,23 @@ fn the_space_view_and_the_trays_tile_show_one_state_at_a_time() {
         t.layout(&mut m);
         let shown = |id: &str| t.index_of(id).and_then(|i| t.layout_node(i)).is_some();
         assert_eq!((shown("tile_starting"), shown("tile")), (starting, !starting), "{state}");
+    }
+    // #EDE-340: screen rows with no space (`selected` null, as the shell
+    // feeds it, or never fed): no tile, no space line, no space buttons.
+    for selected in [Some(serde_json::Value::Null), None] {
+        let mut t = document.surface(theme());
+        t.set_data("/cuTray/screens", Some(serde_json::json!([{"session": "s1", "title": "Your Assistant", "subtitle": "Screen allowed", "stop": {"label": "Stop", "icon": "ui-stop", "value": "takeBack"}}]))).unwrap();
+        if selected.is_some() {
+            t.set_data("/cuTray/selected", selected.clone()).unwrap();
+        }
+        t.layout(&mut m);
+        let shown = |id: &str| t.index_of(id).and_then(|i| t.layout_node(i)).is_some();
+        assert_eq!(["tile_box", "body", "foot", "cu_empty"].map(|id| shown(id)), [false; 4], "{selected:?}: nothing of a space, and the tray is not empty");
+        assert!(shown("screens_list") && shown("spaces_scroll"), "{selected:?}: the screen rows");
+        // The last one gone while the popup is open: #EDE-305's empty state.
+        t.set_data("/cuTray/screens", Some(serde_json::json!([]))).unwrap();
+        t.layout(&mut m);
+        let shown = |id: &str| t.index_of(id).and_then(|i| t.layout_node(i)).is_some();
+        assert!(shown("cu_empty") && !shown("spaces_scroll"), "{selected:?}: No agent spaces");
     }
 }

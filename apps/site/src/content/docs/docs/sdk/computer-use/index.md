@@ -49,13 +49,13 @@ The host serves it as one loopback MCP server, `computer`. A session gets its UR
 
 ## Foreground only
 
-The agent drives the person's real pointer, so the person's own mouse and keyboard are held while it works. Esc takes them back and stops the agent. The desktop app shows a banner the whole time.
+The agent drives the person's real pointer, so the person's own mouse and keyboard are held while it works. Esc takes them back and stops the agent. A run that only looks at the screen leaves them free. Either way a banner shows first: if it cannot be shown, the agent's calls are refused. It goes 30 seconds after the last call.
 
 The work screen decides what the agent sees and drives: every display without a fullscreen app, or one display you pick.
 
 ## Screen memory
 
-`epilot-screen` keeps the last 10 minutes of the screen as deduplicated frames, in the desktop app's memory only: no file holds them, so an agent session on the same computer cannot read them from disk. Its one tool, `get_screenshots`, returns up to 4 frames from a moment, each cut to the window the person was in, so a voice agent can see what you are talking about. Off by default; turning it off, quitting the app or restarting it forgets the buffer.
+`epilot-screen` keeps the last 10 minutes of the screen as deduplicated frames, in the desktop app's memory only: no file holds them, so an agent session on the same computer cannot read them from disk. Its one tool, `get_screenshots`, returns up to 4 frames from a moment, each cut to the window the person was in, so a voice agent can see what you are talking about. Off by default; turning it off, quitting the app or restarting it forgets the buffer. On Exponential Desktop the tool answers only after your yes on the desktop's own prompt for that reply, which says that it includes the last 10 minutes; on macOS, Windows and X11 the Screen memory switch is the consent.
 
 Limits:
 
