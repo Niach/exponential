@@ -2523,6 +2523,15 @@
         "sha256": "bff5f8f6671a439ea0fb568629f7d0e67a1b616605f1d87fe2727e377279df15"
       }
     },
+    "ede-chat": {
+      "ede": {
+        "file": "shots/ede-chat/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 17920,
+        "sha256": "b6cc3500d3851432635ed5ed56d42e72a2853f0e56ed63182fda8a5a32c409fa"
+      }
+    },
     "ede-connect": {
       "ede": {
         "file": "shots/ede-connect/ede.webp",

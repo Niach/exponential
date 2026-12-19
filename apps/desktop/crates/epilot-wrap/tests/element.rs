@@ -185,6 +185,7 @@ fn compositor(rig: &Rig) -> (Compositor, PathBuf, Token) {
         .env_remove("WAYLAND_DISPLAY")
         .env_remove("DBUS_SESSION_BUS_ADDRESS")
         .env_remove("AT_SPI_BUS_ADDRESS")
+        .env_remove("EXPONENTIAL_DESKTOP_SOCKET")
         .env("RUST_LOG", "warn")
         .env("EDE_SPACE_GUARD_SOCKET", "")
         .spawn()
@@ -287,7 +288,7 @@ impl SpaceHost for ElementSpace {
             }
             eprintln!("element's host stop: pid {pid} {}", if runs() { "still runs" } else { "ended" });
         });
-        Ok(Launched { backend, pid: Some(pid), by_window_name: false, stop, signal: true, started, windows: Some(windows) })
+        Ok(Launched { backend, pid: Some(pid), by_window_name: false, stop, signal: true, started, windows: Some(windows), managed: None })
     }
 }
 

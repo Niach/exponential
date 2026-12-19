@@ -19,12 +19,11 @@ serde_json = { workspace = true }
 # Stopping the app gracefully (SIGTERM, wait, then the host ends it).
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = { workspace = true }
+# App-wrappers.md 17.3: the real host (`ede`): eDE's control plane, and a
+# stable session name per service key.
+ede-protocol = { path = "../ede-protocol" }
+sha2 = { workspace = true }
 
 [dev-dependencies]
 # In-memory envelopes for the tests (asset entries with their hashes).
 eui-core = { path = "../eui-core", default-features = false }
-
-# The live test in an agent space (`tests/space.rs`): the compositor's
-# control plane, to make a space and launch the sample app into it.
-[target.'cfg(target_os = "linux")'.dev-dependencies]
-ede-protocol = { path = "../ede-protocol" }

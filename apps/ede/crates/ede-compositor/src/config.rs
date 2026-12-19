@@ -318,11 +318,17 @@ pub struct Spaces {
     pub space_memory_max: u32,
     /// How many processes and threads one space may have.
     pub tasks_max: u32,
+    /// App-wrappers.md 17.2: how many service spaces (a wrapper's app,
+    /// [`ede_protocol::ServiceOwner`]) there may be at once, beside the
+    /// agents' `max` and never counted in it. 0 (the default) = none: the
+    /// one switch that keeps wrappers off until their consent screen and
+    /// store exist (#VAPP-354).
+    pub wrappers: u32,
 }
 
 impl Default for Spaces {
     fn default() -> Self {
-        Self { max: None, launches: 32, cpu_quota: 50, memory_max: 50, space_memory_max: 30, tasks_max: 4096 }
+        Self { max: None, launches: 32, cpu_quota: 50, memory_max: 50, space_memory_max: 30, tasks_max: 4096, wrappers: 0 }
     }
 }
 
@@ -514,6 +520,9 @@ impl Config {
         if cfg.spaces.tasks_max < 64 {
             return Err(format!("[spaces] tasks_max must be 64 or more, got {}", cfg.spaces.tasks_max));
         }
+        if cfg.spaces.wrappers > 8 {
+            return Err(format!("[spaces] wrappers is from 0 to 8, got {}", cfg.spaces.wrappers));
+        }
         if cfg.spaces.max.is_some_and(|max| !(1..=32).contains(&max)) {
             return Err(format!("[spaces] max is from 1 to 32, got {}", cfg.spaces.max.unwrap_or_default()));
         }
@@ -615,10 +624,12 @@ mod tests {
     /// #EDE-138: the person sets what agent spaces may take.
     #[test]
     fn spaces_take_half_of_the_machine_unless_the_person_says() {
-        assert_eq!(Config::parse("").unwrap().spaces, Spaces { max: None, launches: 32, cpu_quota: 50, memory_max: 50, space_memory_max: 30, tasks_max: 4096 });
+        assert_eq!(Config::parse("").unwrap().spaces, Spaces { max: None, launches: 32, cpu_quota: 50, memory_max: 50, space_memory_max: 30, tasks_max: 4096, wrappers: 0 });
         let cfg = Config::parse("[spaces]\ncpu_quota = 25\nspace_memory_max = 10\nmax = 6\nlaunches = 64\n").unwrap();
         assert_eq!(cfg.spaces, Spaces { max: Some(6), launches: 64, cpu_quota: 25, space_memory_max: 10, ..Spaces::default() });
-        for wrong in ["cpu_quota = 0", "cpu_quota = 101", "memory_max = 0", "space_memory_max = 200", "tasks_max = 8", "cpu_weight = 3", "max = 0", "max = 33", "launches = 0", "launches = 1000"] {
+        assert_eq!(Config::parse("").unwrap().spaces.wrappers, 0, "app-wrappers.md 17.2: wrappers are off unless the person switches them on");
+        assert_eq!(Config::parse("[spaces]\nwrappers = 2\n").unwrap().spaces.wrappers, 2);
+        for wrong in ["cpu_quota = 0", "cpu_quota = 101", "memory_max = 0", "space_memory_max = 200", "tasks_max = 8", "cpu_weight = 3", "max = 0", "max = 33", "launches = 0", "launches = 1000", "wrappers = 9", "wrappers = -1"] {
             assert!(Config::parse(&format!("[spaces]\n{wrong}\n")).is_err(), "{wrong}");
         }
     }
