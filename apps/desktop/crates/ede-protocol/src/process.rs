@@ -218,32 +218,52 @@ pub const XDG_HOMES: [(&str, &str); 4] = [("XDG_DATA_HOME", ".local/share"), ("X
 /// [`SHELL_ALLOWED`] and [`SHELL_ALLOWED_PREFIXES`] kept, `PATH`
 /// ([`SHELL_PATH`]), the XDG search folders ([`SHELL_XDG_DIRS`]) and
 /// [`PINNED`] set, an XDG base folder ([`XDG_HOMES`]) only at its default,
-/// `XDG_RUNTIME_DIR` the login's own ([`login_runtime_dir`]) and the
+/// `XDG_RUNTIME_DIR` the login's own or a private given one
+/// ([`login_runtime_dir`]) and the
 /// session bus only at `unix:path=$XDG_RUNTIME_DIR/bus`; everything
 /// else of the person's (their `PATH` and XDG folders too) saved in
 /// [`PERSON_ENV`], on top of what it already held, for the apps the shell
 /// launches as the person ([`as_the_person`]). Dev builds keep theirs (the
 /// supervisor calls this only when it is the installed one).
 pub fn shell_env(base: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
-    shell_env_with(base, login_runtime_dir())
+    let base: Vec<_> = base.into_iter().collect();
+    let given = base.iter().find(|(k, _)| k == "XDG_RUNTIME_DIR").map(|(_, v)| v.to_string_lossy().into_owned());
+    let runtime = login_runtime_dir(given.as_deref());
+    shell_env_with(base, runtime)
 }
 
-/// The login's own runtime folder, `/run/user/<uid>`, when it is this
-/// user's with mode 0700; never taken from the environment.
-pub fn login_runtime_dir() -> Option<String> {
+/// The shell's runtime folder: the login's own `/run/user/<uid>`, else
+/// (a login without systemd) `given`, the one the shell was started with;
+/// either only when it is a directory of this user's with mode 0700
+/// ([`private_dir_of`]), never a symlink.
+pub fn login_runtime_dir(given: Option<&str>) -> Option<String> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::MetadataExt;
         // Safety: getuid cannot fail.
         let uid = unsafe { libc::getuid() };
-        let dir = format!("/run/user/{uid}");
-        let meta = std::fs::symlink_metadata(&dir).ok()?;
-        (meta.is_dir() && meta.uid() == uid && meta.mode() & 0o777 == 0o700).then_some(dir)
+        pick_runtime_dir(&format!("/run/user/{uid}"), given, uid)
     }
     #[cfg(not(unix))]
     {
+        let _ = given;
         None
     }
+}
+
+/// [`login_runtime_dir`] with `login`, the login's own folder, for `uid`.
+#[cfg(unix)]
+pub fn pick_runtime_dir(login: &str, given: Option<&str>, uid: u32) -> Option<String> {
+    if std::fs::symlink_metadata(login).is_ok() {
+        return private_dir_of(login, uid).then(|| login.to_string());
+    }
+    given.filter(|g| !g.is_empty() && private_dir_of(g, uid)).map(|g| g.trim_end_matches('/').to_string()).filter(|g| !g.is_empty())
+}
+
+/// Whether `path` (not followed) is a directory owned by `uid`, mode 0700.
+#[cfg(unix)]
+pub fn private_dir_of(path: &str, uid: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && m.uid() == uid && m.mode() & 0o777 == 0o700)
 }
 
 /// [`shell_env`] with `runtime`, the shell's `XDG_RUNTIME_DIR` ([`login_runtime_dir`]);
@@ -441,9 +461,6 @@ mod tests {
         assert!(!planted.iter().any(|(k, _)| k == "DBUS_SESSION_BUS_ADDRESS"), "a bus in a planted folder");
         let saved: std::collections::BTreeMap<String, String> = serde_json::from_str(&planted.iter().find(|(k, _)| k == PERSON_ENV).unwrap().1.to_string_lossy()).unwrap();
         assert_eq!(saved.get("XDG_RUNTIME_DIR").map(String::as_str), Some("/tmp/planted"), "the person's, for what the shell launches");
-        if let Some(dir) = login_runtime_dir() {
-            assert_eq!(dir, format!("/run/user/{}", unsafe { libc::getuid() }));
-        }
 
         // An app the shell launches: the person's PATH and folders, back.
         let mut command = std::process::Command::new("true");
@@ -456,6 +473,44 @@ mod tests {
         assert_eq!(launched["EXP_DATA_DIR"], "/tmp/exp");
         assert!(!launched.contains_key(PERSON_ENV));
     }
+    /// #EDE-375: the login's `/run/user/<uid>`; without it (no systemd) the
+    /// given folder, only when it is the user's own with mode 0700.
+    #[cfg(unix)]
+    #[test]
+    fn the_runtime_folder_is_the_logins_or_a_private_given_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let uid = unsafe { libc::getuid() };
+        let tmp = tempfile_dir();
+        let login = tmp.join("run-user");
+        let given = tmp.join("given");
+        std::fs::create_dir(&given).unwrap();
+        std::fs::set_permissions(&given, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let (login_s, given_s) = (login.to_string_lossy().into_owned(), given.to_string_lossy().into_owned());
+        assert_eq!(pick_runtime_dir(&login_s, Some(&given_s), uid), Some(given_s.clone()), "no login folder: the given private one");
+        std::fs::set_permissions(&given, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(pick_runtime_dir(&login_s, Some(&given_s), uid), None, "a readable one is refused");
+        std::fs::set_permissions(&given, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(pick_runtime_dir(&login_s, Some(&given_s), uid.wrapping_add(1)), None, "another user's is refused");
+        let link = tmp.join("link");
+        std::os::unix::fs::symlink(&given, &link).unwrap();
+        assert_eq!(pick_runtime_dir(&login_s, Some(&link.to_string_lossy()), uid), None, "a symlink is refused");
+        assert_eq!(pick_runtime_dir(&login_s, None, uid), None);
+        std::fs::create_dir(&login).unwrap();
+        std::fs::set_permissions(&login, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(pick_runtime_dir(&login_s, Some(&given_s), uid), Some(login_s.clone()), "the login's own wins");
+        std::fs::set_permissions(&login, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(pick_runtime_dir(&login_s, Some(&given_s), uid), None, "a login folder that is not private: none, not the given one");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[cfg(unix)]
+    fn tempfile_dir() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("ede-protocol-runtime-{}-{:?}", std::process::id(), std::thread::current().id()).replace(['(', ')'], ""));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
     #[cfg(target_os = "linux")]
     use std::process::{Command, Stdio};
 
