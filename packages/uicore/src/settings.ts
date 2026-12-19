@@ -4,7 +4,7 @@
 
 import fixture from "../fixtures/system-settings.json" with { type: "json" }
 
-export type SettingsKind = `module` | `later` | `launch` | `page`
+export type SettingsKind = `module` | `later` | `launch` | `page` | `holder`
 
 export interface SettingsModule {
   id: string
@@ -72,7 +72,7 @@ export function settingsGrid(query: string, installed: string[]): SettingsCatego
   return SETTINGS_CATEGORIES.map((c) => ({
     id: c.id,
     title: c.title,
-    modules: SETTINGS_MODULES.filter((m) => m.category === c.id && (q === `` || matches(m, q))).map((m) => ({ id: m.id, name: m.name, icon: m.icon, kind: m.kind, later: m.kind === `later`, installed: m.kind === `launch` || m.kind === `page` ? installed.includes(m.id) : true, match: matchOf(m, q) })),
+    modules: SETTINGS_MODULES.filter((m) => m.category === c.id && (q === `` || matches(m, q))).map((m) => ({ id: m.id, name: m.name, icon: m.icon, kind: m.kind, later: m.kind === `later`, installed: m.kind === `launch` || m.kind === `page` || m.kind === `holder` ? installed.includes(m.id) : true, match: matchOf(m, q) })),
   })).filter((c) => c.modules.length > 0)
 }
 

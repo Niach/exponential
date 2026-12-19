@@ -731,6 +731,14 @@ pub struct Navigation {
 }
 
 impl Navigation {
+    /// #EDE-359: eDE's System Settings pages' navigation (no window): its
+    /// settings are open, on the fallback team until one is picked.
+    pub(crate) fn headless_settings() -> Self {
+        let mut nav = Self::new();
+        nav.settings_open = true;
+        nav
+    }
+
     fn new() -> Self {
         let screen = std::env::var("EXP_DEV_SCREEN")
             .ok()

@@ -51,7 +51,7 @@ pub(crate) struct ChangelogEntry {
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
     id: "2026-12-18-voice-conversation-yes",
-    date: "2026-12-18",
+    date: "2026-12-19",
     title: "Exponential Desktop: one yes for a voice conversation with your Assistant",
     summary: "Exponential Desktop: when you talk to your Assistant, its screen prompt asks once for the voice conversation, for up to 30 minutes, instead of at every reply.",
     body: r##"- **One yes while you talk**: when you speak to your Assistant (push to talk or the wake word), Exponential Desktop's prompt asks once: "For this voice conversation, for up to 30 minutes". Its button is **Allow for this conversation**, and it includes the last 10 minutes of Screen memory.

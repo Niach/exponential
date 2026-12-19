@@ -29,7 +29,7 @@
 # this install waits for approval, /installs/waiting, #EDE-226; #EXP-2779: it opens the
 # Exponential app's Needs you window, the same decision cards as everywhere), the computer-use status icon (#EDE-266: only while an agent space exists on this machine or, #EDE-272, a stopped session waits for Allow computer use again, /cuTray/shown;
 # Cinnamon's applet: a left click opens its popup, cu-tray.express anchored here: the space's live tile,
-# its session's steps, Stop, Pause, Watch, Take over; a right click the applet menu, /cuTray/menu, the
+# its session's steps, Stop, Pause, All spaces, Open, Take over; a right click the applet menu, /cuTray/menu, the
 # same actions: ede_cu {action}; it replaces the Agent spaces list of #EXP-2024), the Voice status icon
 # (#EDE-267: while this machine is the member's voice device, /voice/show, fed by the holder; a dot while
 # the wake word or a meeting listens, red while a meeting records; a left click opens voice-tray.express:
