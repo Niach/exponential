@@ -102,7 +102,7 @@ impl SpaceHost for FixtureSpace {
         let guard = Guard { identities: Vec::new(), pids: Vec::new(), processes: Some(access.processes.iter().map(|p| (p.pid, p.protected)).collect()) };
         let backend = Arc::new(AtspiBackend::connect(&access.bus, guard).map_err(|e| e.to_string())?);
         *self.backend.lock().unwrap() = Some(backend.clone());
-        Ok(Launched { backend, pid: Some(pid), by_window_name: false, stop: Box::new(|| {}), signal: true, started, windows: None })
+        Ok(Launched { backend, pid: Some(pid), by_window_name: false, stop: Box::new(|| {}), signal: true, started, windows: None, managed: None })
     }
 }
 

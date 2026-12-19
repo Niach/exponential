@@ -274,6 +274,10 @@ pub mod ede_windows;
 /// #EDE-258: the start menu's feeds over the session bus (Linux: eDE's).
 #[cfg(target_os = "linux")]
 pub mod ede_feeds;
+#[cfg(target_os = "linux")]
+pub(crate) mod ede_chat;
+#[cfg(target_os = "linux")]
+pub(crate) mod ede_chat_express;
 /// #EDE-239: the taskbar's session area (the sidebar's Active band).
 #[cfg(target_os = "linux")]
 pub(crate) mod ede_sessions;

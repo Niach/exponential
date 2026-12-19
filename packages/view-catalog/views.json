@@ -9923,6 +9923,27 @@
       }
     },
     {
+      "id": "ede-chat",
+      "group": "ede",
+      "title": "Exponential Desktop · Assistant chat",
+      "blurb": "The Assistant's chat as the shell's own window (apps/ede/ui/chat.express, #EDE-360): ONE window like System Settings (the taskbar's Assistant, Super+A, the start menu's ask and the Voice tray's Open chat bring it up), drawn from the shared chat model (packages/uicore/fixtures/chat.json) over the holder's data: the person's bubbles right, the Assistant's left under its brand mark, a session card, a waiting question with its options, the composer. Sample data in the golden.",
+      "order": 10,
+      "ede": {
+        "size": "1280x720",
+        "open": [
+          "chat"
+        ],
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "ede-settings",
       "group": "ede",
       "title": "Exponential Desktop · System Settings",

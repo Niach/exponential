@@ -449,6 +449,8 @@ impl Ede {
             if let Some(cache) = cache {
                 self.spaces.open_homes(cache.join("exponential-desktop").join("spaces"));
             }
+            // App-wrappers.md 17.2: wrapper profiles, kept across restarts.
+            self.spaces.services.homes = crate::spaces::service::wrapper_homes_root(|name| std::env::var_os(name).filter(|v| !v.is_empty()));
         }
         Ok(name)
     }

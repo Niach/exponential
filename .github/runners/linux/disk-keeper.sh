@@ -107,6 +107,10 @@
 #   7. idle worktrees' `node_modules`
 #   8. lane AVDs (`exp*`, never another AVD) nothing wrote to for two days and no
 #      emulator runs, then cargo git checkouts unused for three days
+# NEVER swept: ~/.local/share (XDG_DATA_HOME). eDE keeps app wrappers' profiles
+# there (exponential-desktop/wrapper-homes/<sha256(key)>: an app's login, kept
+# across spaces and restarts; docs/spec/app-wrappers.md 17.2); only the wrapper's
+# uninstall deletes one.
 # A worktree is LIVE (never touched) when it is locked, holds a `.git` index.lock,
 # is some process's cwd, has a file written in the last day (build output aside),
 # or has anything uncommitted. Inside an idle worktree only git-ignored paths go.
