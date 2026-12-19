@@ -1386,9 +1386,11 @@ impl Ede {
                     return Err(fail(ErrorCode::Forbidden, "an app's own root connection only"));
                 }
                 let holds = self.screen_run_holds(id, &session, &root, permission);
-                // #EDE-340: a chat's read (never the app's own capturer):
-                // its row in the tray, with Stop.
-                if holds.allowed && permission != ede_protocol::Permission::ComputerUse && session.as_str() != ede_protocol::CAPTURER {
+                // #EDE-340: a chat's Screen memory read (never the app's own
+                // capturer): its row in the tray, with Stop. A voice check is
+                // no read: a spoken turn checks when it is classified, and
+                // its read is its accepted registration (`register_screen_run`).
+                if holds.allowed && permission == ede_protocol::Permission::ScreenMemoryRead && session.as_str() != ede_protocol::CAPTURER {
                     self.screen_read_seen(&root, permission);
                 }
                 json(serde_json::to_value(holds).unwrap())

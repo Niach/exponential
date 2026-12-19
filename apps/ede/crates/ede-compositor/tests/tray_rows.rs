@@ -49,10 +49,11 @@ fn shell(h: &Harness) -> Client {
     client
 }
 
-/// A read of chat `root` by its session `session` (`voiceScreenRead`, the
-/// read the harness's app holds).
+/// A Screen memory read of chat `root` by its session `session` (a
+/// `screenMemoryRead` check is a read; a bare `voiceScreenRead` check is
+/// not, see `a_spoken_turns_check_is_no_read_its_registration_is`).
 fn read(cu: &mut Client, session: &str, root: &str) -> HoldReason {
-    cu.screen_run_holds(&s(session), &s(root), Permission::VoiceScreenRead).unwrap().reason
+    cu.screen_run_holds(&s(session), &s(root), Permission::ScreenMemoryRead).unwrap().reason
 }
 
 fn held(h: &Harness, root: &str) -> [bool; 3] {
@@ -81,10 +82,10 @@ fn a_reading_chat_is_a_row_and_its_stop_holds_the_whole_tree() {
     assert_eq!(read(&mut cu, "child", "chat"), HoldReason::Allowed);
     assert_eq!(read(&mut cu, "notes", "notes"), HoldReason::Allowed);
     let capturer = s(ede_protocol::CAPTURER);
-    assert_eq!(cu.screen_run_holds(&capturer, &capturer, Permission::VoiceScreenRead).unwrap().reason, HoldReason::Allowed);
+    assert_eq!(cu.screen_run_holds(&capturer, &capturer, Permission::ScreenMemoryRead).unwrap().reason, HoldReason::Allowed);
     let rows = tray.screen_rows().unwrap();
     assert!(rows.runs.is_empty() && rows.stopped.is_empty());
-    assert_eq!(rows.reads.iter().map(|r| (r.session.as_str(), r.permission)).collect::<Vec<_>>(), [("chat", Permission::VoiceScreenRead), ("notes", Permission::VoiceScreenRead)], "by root, first read first; no capturer, no refused read");
+    assert_eq!(rows.reads.iter().map(|r| (r.session.as_str(), r.permission)).collect::<Vec<_>>(), [("chat", Permission::ScreenMemoryRead), ("notes", Permission::ScreenMemoryRead)], "by root, first read first; no capturer, no refused read");
     assert_eq!(rows.reads[0].at % 60_000, 0, "cut to the minute");
 
     // The tray's Stop on the reader's row.
@@ -353,6 +354,44 @@ fn a_motion_routed_over_the_views_window_spoils_the_press() {
     real_move(&h, bx, by);
     real_click(&h);
     assert_eq!(held(&h, "chat"), [false; 3]);
+}
+
+/// #EDE-340 (the reader on the train's dry run): a spoken turn checks
+/// `voiceScreenRead` once when it is classified; that check alone is no
+/// read and leaves no row. Its first look is its accepted voice
+/// registration: a run row while registered (the shell's projection shows
+/// a chat with a run and a read as ONE row, the run's: spaces.json "a chat
+/// with a run and reads"), "Read your screen at" for 2 minutes after.
+/// Screen memory's checked read keeps its reader row.
+#[test]
+fn a_spoken_turns_check_is_no_read_its_registration_is() {
+    let h = harness();
+    let (mut cu, mut tray) = (app(&h), shell(&h));
+    assert_eq!(cu.screen_run_holds(&s("talk"), &s("chat"), Permission::VoiceScreenRead).unwrap().reason, HoldReason::Allowed);
+    assert_eq!(tray.screen_rows().unwrap(), Default::default(), "the classification's check: no row");
+
+    let run = ede_protocol::RunId::new("turn-1").unwrap();
+    assert!(cu.confirm_screen_run_as(s("talk"), run, s("chat"), Permission::VoiceScreenRead).unwrap().allowed);
+    let rows = tray.screen_rows().unwrap();
+    assert_eq!(rows.runs.iter().map(|r| (r.session.as_str(), r.permission)).collect::<Vec<_>>(), [("chat", Permission::VoiceScreenRead)]);
+    assert_eq!(rows.reads.iter().map(|r| (r.session.as_str(), r.permission)).collect::<Vec<_>>(), [("chat", Permission::VoiceScreenRead)], "the registration is the chat's read");
+    // More checks of the registered turn add nothing.
+    assert_eq!(cu.screen_run_holds(&s("talk"), &s("chat"), Permission::VoiceScreenRead).unwrap().reason, HoldReason::Allowed);
+    assert_eq!(tray.screen_rows().unwrap(), rows);
+
+    // The turn ends: its read stays 2 minutes, then goes.
+    cu.end_screen_run(s("talk")).unwrap();
+    let rows = tray.screen_rows().unwrap();
+    assert!(rows.runs.is_empty());
+    assert_eq!(rows.reads.iter().map(|r| r.session.as_str()).collect::<Vec<_>>(), ["chat"]);
+    h.with(|ede| ede.screen_reads_age(ede_protocol::READ_SHOWN_SECS));
+    assert_eq!(tray.screen_rows().unwrap(), Default::default());
+
+    // Screen memory's check is a read: its row, 2 minutes.
+    assert_eq!(read(&mut cu, "notes", "notes"), HoldReason::Allowed);
+    assert_eq!(tray.screen_rows().unwrap().reads.iter().map(|r| (r.session.as_str(), r.permission)).collect::<Vec<_>>(), [("notes", Permission::ScreenMemoryRead)]);
+    h.with(|ede| ede.screen_reads_age(ede_protocol::READ_SHOWN_SECS));
+    assert!(tray.screen_rows().unwrap().reads.is_empty());
 }
 
 /// #EDE-341's review: a popup shut and opened again (here somewhere else)

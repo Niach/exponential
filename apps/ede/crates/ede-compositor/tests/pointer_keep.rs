@@ -638,7 +638,7 @@ fn an_unlock_hint_onto_allow_again_arms_nothing() {
     h.with(move |ede| ede.shell_stand_in = Some(pid));
     let mut tray = h.ipc();
     h.with(|ede| ede.shell_stand_in = None);
-    assert_eq!(cu.screen_run_holds(&s("child"), &s("chat"), Permission::VoiceScreenRead).unwrap().reason, HoldReason::Allowed);
+    assert_eq!(cu.screen_run_holds(&s("child"), &s("chat"), Permission::ScreenMemoryRead).unwrap().reason, HoldReason::Allowed);
     tray.take_back_screen(s("chat")).unwrap();
     let root = ede_grants::Root::new("chat").unwrap();
     let held = move |h: &Harness| {

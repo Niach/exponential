@@ -297,6 +297,10 @@ impl Ede {
             tracing::info!(session = %session, run = %run.as_str(), root = %root_said, app = %app, permission = ?permission, reason, "a run's registration for the person's screen was refused");
             return screen_run::Answer::no(reason);
         }
+        // #EDE-340: a voice run's accepted registration is its chat's read
+        // for the tray (its run row while registered, "Read your screen at"
+        // after); a bare `voiceScreenRead` check never is.
+        let voice_read = root.clone().filter(|_| permission == Permission::VoiceScreenRead);
         if let Some(root) = root {
             if self.screen_run.roots.insert(session.clone(), root.clone()).is_none() {
                 tracing::info!(session = %session, root = %root, app = %app, "a session's root is pinned");
@@ -314,15 +318,19 @@ impl Ede {
         }
         tracing::info!(session = %session, run = %run.as_str(), app = %app, permission = ?permission, spoken, "a run registered for the person's screen");
         self.screen_run.registered.push(Registration { session, run, conn, app, permission, spoken });
-        self.screen_runs_changed();
+        match voice_read {
+            Some(root) => self.screen_read_seen(&root, Permission::VoiceScreenRead),
+            None => self.screen_runs_changed(),
+        }
         screen_run::Answer::yes()
     }
 
     /// Tests only (feature `testing`): the harness's process holds the
-    /// two registrable permissions. Without the feature: never.
+    /// three permissions (two registrable, and Screen memory's checked
+    /// read). Without the feature: never.
     #[cfg(feature = "testing")]
     fn held_for_tests(&self, pid: u32, start: u64, permission: Permission) -> bool {
-        matches!(permission, Permission::ComputerUse | Permission::VoiceScreenRead) && self.screen_run.held_for_tests.contains(&(pid, start))
+        matches!(permission, Permission::ComputerUse | Permission::VoiceScreenRead | Permission::ScreenMemoryRead) && self.screen_run.held_for_tests.contains(&(pid, start))
     }
 
     #[cfg(not(feature = "testing"))]
