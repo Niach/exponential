@@ -505,6 +505,26 @@ mod tests {
         }
     }
 
+    /// #EDE-375 (i): the refused state is the catalogue's warning Alert
+    /// (its title a literal: an Alert's title is not bindable), worded as
+    /// uicore system-settings.json `holderUnreachable`.
+    #[test]
+    fn the_refused_state_is_an_alert_in_the_fixtures_words() {
+        fn node<'a>(v: &'a Value, id: &str) -> Option<&'a Value> {
+            match v {
+                Value::Object(m) if m.get("id").and_then(Value::as_str) == Some(id) => Some(v),
+                Value::Object(m) => m.values().find_map(|c| node(c, id)),
+                Value::Array(a) => a.iter().find_map(|c| node(c, id)),
+                _ => None,
+            }
+        }
+        let doc = factory(DOCUMENT).unwrap();
+        let alert = node(&doc, "mod_holder_unreachable").expect("the refused state");
+        assert_eq!(alert["component"], "Alert", "{alert}");
+        assert_eq!(alert["props"]["title"].as_str(), Some(uicore_model::settings::holder_unreachable().title.as_str()), "{alert}");
+        assert!(alert["props"]["message"].to_string().contains("/holderDoc/unreachableLine"), "{alert}");
+    }
+
     /// #EDE-375: the page's links and media go nowhere.
     #[gpui::test]
     fn a_page_opens_no_link_and_no_media(cx: &mut gpui::TestAppContext) {
