@@ -477,6 +477,24 @@ mod tests {
         assert!(feed["unreachableLine"].as_str().unwrap().contains("ptrace_scope"), "{feed}");
     }
 
+    /// #EDE-375 (i), after #EDE-359 made them all holder modules: Agents,
+    /// Account and Computer Use alike say they cannot reach the app (a
+    /// stuck app: the plain line; Yama 0: the Yama line), never Connect.
+    #[test]
+    fn every_exponential_module_says_it_cannot_reach_the_app() {
+        for key in ["settings:agents", "settings:account", "settings:computer-use"] {
+            for (doc, yama) in [(json!({"unreachable": true, "yama": false}), false), (json!({"unreachable": true, "yama": true}), true)] {
+                let (tx, _rx) = mpsc::channel();
+                let mut state = State::default();
+                state.follow(Some(key.into()), &tx);
+                state.landed(key, doc);
+                let feed = state.feed();
+                assert_eq!((feed["unreachable"].as_bool(), feed["ready"].as_bool(), feed["unreachableTitle"].as_str()), (Some(true), Some(false), Some("Can't reach Exponential")), "{key}");
+                assert_eq!(feed["unreachableLine"].as_str().unwrap().contains("ptrace_scope"), yama, "{key}: {feed}");
+            }
+        }
+    }
+
     /// #EDE-375: the page's links and media go nowhere.
     #[gpui::test]
     fn a_page_opens_no_link_and_no_media(cx: &mut gpui::TestAppContext) {
