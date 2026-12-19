@@ -228,10 +228,16 @@ pub struct UiApp {
     /// How long the app gets to end after it is asked to (SIGTERM) before
     /// it is ended by force: `stop_grace` seconds, 1 to 60.
     pub stop_grace: std::time::Duration,
+    /// The most its space may hold, in bytes, when the runtime reports
+    /// health (app-wrappers.md 17.3): `memory_max_mb`, 64 to 8192.
+    pub memory_max: u64,
 }
 
 /// The `stop_grace` of an `app` block without one.
 pub const DEFAULT_STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+/// The `memory_max_mb` of an `app` block without one (section 5 budgets
+/// 0.5 GB per Electron app until measured: twice that).
+pub const DEFAULT_MEMORY_MAX_MB: u64 = 1024;
 
 /// A named element (`locators`): a role, a name, an id, a scope. Never an
 /// index path.
@@ -838,6 +844,7 @@ fn ui_spec(port: String, body: &Value) -> UiSpec {
         height: a["size"]["height"].as_u64().unwrap_or_default() as u32,
         versions: strings(&a["versions"]),
         stop_grace: a["stop_grace"].as_u64().map_or(DEFAULT_STOP_GRACE, std::time::Duration::from_secs),
+        memory_max: a["memory_max_mb"].as_u64().unwrap_or(DEFAULT_MEMORY_MAX_MB) * 1024 * 1024,
     };
     let locators = sorted(body.get("locators").and_then(Value::as_object))
         .into_iter()

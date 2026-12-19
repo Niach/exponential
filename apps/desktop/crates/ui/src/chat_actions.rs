@@ -570,6 +570,12 @@ pub(crate) fn send_text(session_id: &str, text: &str, cx: &mut App) {
     send_message(session_id, Some(text.to_string()), None, cx);
 }
 
+/// #EDE-360: a chat card's reply from eDE's shell (`ede_chat::card`): its
+/// body (none = blank) and THE `action` card, sealed like any send.
+pub(crate) fn send_card(session_id: &str, text: Option<String>, card: serde_json::Value, cx: &mut App) {
+    send_message(session_id, text, Some(card), cx);
+}
+
 fn send_message(session_id: &str, text: Option<String>, action_card: Option<serde_json::Value>, cx: &mut App) {
     let Some(team_id) = crate::session_data::session(session_id, cx).and_then(|row| row.team_id) else {
         return;

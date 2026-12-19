@@ -268,6 +268,12 @@ pub enum Request {
         capabilities: Vec<Capability>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         expires_at: Option<i64>,
+        /// App-wrappers.md 17.1: a `[space]` grant bound to a wrapper's
+        /// service: the one key whose space (and profile) it may make, and
+        /// the one launch it may start there. Only the root principal mints
+        /// one; never computer use, never a space grant.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        service: Option<ServiceGrant>,
     },
     /// Ends a grant: by its token, or a bound one (#EDE-172) by its id, the
     /// `token` of the reply that opened it. A bound
@@ -492,7 +498,21 @@ pub enum Request {
     /// socket: [`SpaceInfo`]. A session has one space: a second call
     /// answers the same one. A space grant only ([`Capability::Space`]
     /// and nothing else).
-    CreateSpace { width: i32, height: i32 },
+    ///
+    /// `service` (app-wrappers.md 17): the space belongs to a service, a
+    /// wrapper instance, not to the session: one app in it, the program
+    /// its first launch pins ([`WRAPPER_SPACE`]), its profile kept by key
+    /// across spaces and restarts ([`ServiceOwner`]). Refused while
+    /// `[spaces] wrappers` is 0 (the default) or that many are open
+    /// (`limit`), while another space or an ending app holds the key
+    /// ([`WRAPPER_BUSY`]), and for a session that has a space of the other
+    /// kind or of another key ([`WRAPPER_SPACE`]).
+    CreateSpace {
+        width: i32,
+        height: i32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        service: Option<ServiceOwner>,
+    },
     /// Closes a space: its clients and what was launched into it end.
     DestroySpace { space: SpaceId },
     /// #EDE-266: who drives `space` now (the computer-use tray's Pause,
@@ -557,6 +577,138 @@ pub enum Request {
     /// every app in it. `unavailable` until something was launched there
     /// (the space's bus starts with its first launch).
     SpaceAccessibility,
+    /// App-wrappers.md 17.3: ends the app of the caller's service space
+    /// gracefully: SIGTERM through the pidfd the compositor kept from its
+    /// spawn, `grace_ms` (clamped to [`STOP_GRACE_MS`]) to end, then
+    /// SIGKILL through the same pidfd. The reply waits for the end:
+    /// [`AppStopped`]. A second call during the grace joins the first (one
+    /// SIGTERM, at most one SIGKILL, the same answer). A space grant only,
+    /// its own space only, a service space only (`forbidden` otherwise).
+    StopApp { grace_ms: u32 },
+    /// App-wrappers.md 17.2: deletes the profile of service `key` (the
+    /// wrapper's uninstall). `system` only; [`WRAPPER_BUSY`] while a space
+    /// or an ending app holds the key. Deleted through the directory the
+    /// compositor opened without following links: nothing outside it goes.
+    DeleteServiceProfile { key: String },
+}
+
+/// App-wrappers.md 17.1: who a service space belongs to. `key` is opaque
+/// to the compositor (the wrapper runtime's
+/// `wrapper:<package id>@<hash>/<instance>`); `label` is what lists show
+/// (the package's name). Neither is a path: the profile's directory is
+/// named by `sha256(key)`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServiceOwner {
+    pub key: String,
+    pub label: String,
+}
+
+/// The longest [`ServiceOwner::key`] and [`ServiceOwner::label`], in bytes.
+pub const SERVICE_KEY_MAX: usize = 256;
+pub const SERVICE_LABEL_MAX: usize = 80;
+
+impl ServiceOwner {
+    /// Why it is refused (`invalid`): empty, too long, or with a control
+    /// character.
+    pub fn refused(&self) -> Option<&'static str> {
+        let bad = |text: &str, max: usize| text.is_empty() || text.len() > max || text.chars().any(|c| c.is_control() || unshown(c));
+        if bad(&self.key, SERVICE_KEY_MAX) {
+            return Some("a service key is 1 to 256 bytes without control, direction or format characters");
+        }
+        if bad(&self.label, SERVICE_LABEL_MAX) {
+            return Some("a service label is 1 to 80 bytes without control, direction or format characters");
+        }
+        None
+    }
+}
+
+/// A character that changes how a label reads without being seen: the
+/// direction marks, embeddings, overrides and isolates, the zero-width
+/// and joiner characters, the soft hyphen, the byte-order mark, and the
+/// other format characters of general category Cf that lists might show.
+fn unshown(c: char) -> bool {
+    matches!(c, '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206F}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}' | '\u{E0000}'..='\u{E007F}')
+}
+
+/// Why `space`, the answer to a `create_space` for `service`, is not that
+/// service's space (#494 review 6: a compositor older than service spaces
+/// answers with a session's space and no `service`).
+pub fn service_space_refused(space: &SpaceInfo, service: &ServiceOwner) -> Option<String> {
+    match &space.service {
+        Some(owner) if owner.key == service.key => None,
+        Some(_) => Some(format!("{} belongs to another service", space.id.as_str())),
+        None => Some(format!("{} is a session's space, not a service's: the compositor is older than service spaces (app-wrappers.md 17)", space.id.as_str())),
+    }
+}
+
+/// App-wrappers.md 17.1: the one launch a service grant may start, as the
+/// runtime pinned it at the mint: the program and its arguments, the
+/// pinned settings (an allowlist, checked at the mint) and the directory.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServicePin {
+    pub argv: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub env: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+}
+
+/// App-wrappers.md 17.1: what binds a `[space]` grant to a wrapper's
+/// service ([`Request::MintGrant`]): its owner, the launch it pins, and the
+/// grace every close of its space gives the app ([`STOP_GRACE_MS`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServiceGrant {
+    pub key: String,
+    pub label: String,
+    pub pin: ServicePin,
+    pub stop_grace_ms: u32,
+}
+
+impl ServiceGrant {
+    pub fn owner(&self) -> ServiceOwner {
+        ServiceOwner { key: self.key.clone(), label: self.label.clone() }
+    }
+}
+
+/// The start of the `conflict` a service key held by a live space, or by
+/// an app of a closed one that has not ended yet, is refused with.
+pub const WRAPPER_BUSY: &str = "wrapper busy";
+/// The start of the `forbidden` a launch into a service space is refused
+/// with once its pinned app runs or for another program, and a session's
+/// space of the other kind.
+pub const WRAPPER_SPACE: &str = "wrapper space";
+/// The start of the `conflict` a launch into a service space is refused
+/// with while its app runs (one app per wrapper space): a runtime that
+/// restarted stops that app first ([`Request::StopApp`]).
+pub const WRAPPER_RUNS: &str = "wrapper runs";
+/// The start of the `conflict` for a service whose app did not end after
+/// SIGKILL and `cgroup.kill` (its scope never emptied: a process stuck in
+/// the kernel). Its space is closed and its key stays held: no space of
+/// the key, no uninstall, until the scope is empty.
+pub const WRAPPER_STUCK: &str = "wrapper stuck";
+/// [`Request::StopApp`]'s grace, in ms, at least and at most.
+pub const STOP_GRACE_MS: (u32, u32) = (1_000, 60_000);
+/// After a stop's grace, how long (ms) the compositor goes on killing an
+/// app whose scope does not empty before it answers [`WRAPPER_STUCK`] (one
+/// kill a second): a `stop_app` waits for its grace and this.
+pub const STOP_STUCK_MS: u32 = 10_000;
+
+/// How a [`Request::StopApp`] ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StopOutcome {
+    /// The app ended within the grace after SIGTERM.
+    Graceful,
+    /// It did not: SIGKILL ended it (it may have lost what it had not written).
+    Forced,
+    /// No app ran: it ended before (by itself, or a stop before this one).
+    AlreadyEnded,
+}
+
+/// [`Request::StopApp`]'s reply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppStopped {
+    pub stopped: StopOutcome,
 }
 
 /// How long one [`Request::SpaceBusy`] keeps a space from giving way.
@@ -672,6 +824,15 @@ pub struct SpaceInfo {
     /// compositor sends none: its agent.
     #[serde(default)]
     pub control: SpaceControl,
+    /// App-wrappers.md 17.1: a service's space, not a session's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<ServiceOwner>,
+    /// App-wrappers.md 17.2 (the agreed deviation from `SpaceReadiness`):
+    /// the bytes its slice holds (`memory.current`), read when
+    /// `create_space` or `list_spaces` answers a space grant about its own
+    /// space; never polled. `None` without a slice, and for `system`'s list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_current: Option<u64>,
 }
 
 /// What ties a process to an agent space ([`ProcessSpace::by`]).
@@ -746,6 +907,13 @@ impl ProcessAnswer {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Launched {
     pub pid: u32,
+    /// App-wrappers.md 17.2: `pid`'s start time (`/proc/<pid>/stat` field
+    /// 22, clock ticks since boot), read by the compositor right after the
+    /// spawn. A reported fact for diagnostics: the compositor's own stop
+    /// ([`Request::StopApp`]) goes through a pidfd, not by this. An older
+    /// compositor sends none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started: Option<u64>,
 }
 
 /// #EDE-27: [`Request::SpaceAccessibility`]'s answer. Every launch into a
@@ -1019,8 +1187,8 @@ impl Request {
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::MintGrant { .. } | Request::LaunchToken => Some(Capability::System),
             // #EDE-172: `system` ends any grant, a holder its own lineage (checked in the arm).
             Request::RevokeGrant { .. } => None,
-            Request::CreateSpace { .. } | Request::Launch { .. } | Request::SpaceBusy | Request::SpaceAccessibility => Some(Capability::Space),
-            Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces => Some(Capability::System),
+            Request::CreateSpace { .. } | Request::Launch { .. } | Request::SpaceBusy | Request::SpaceAccessibility | Request::StopApp { .. } => Some(Capability::Space),
+            Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::DeleteServiceProfile { .. } => Some(Capability::System),
             // #EDE-172: whether a pid is in an agent space tells nothing of
             // the desk: any grant (the polkit agent's holds no capability).
             Request::SpaceOfProcess { .. } => None,
@@ -1045,6 +1213,7 @@ impl Request {
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
             Request::ClipboardHistory { .. } | Request::ClipboardClear { .. } => false,
             Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy | Request::SpaceAccessibility => false,
+            Request::StopApp { .. } | Request::DeleteServiceProfile { .. } => false,
         }
     }
 
@@ -1055,7 +1224,9 @@ impl Request {
     /// wildcard arm: a new op is outside until it is written here.
     pub fn in_space(&self) -> bool {
         match self {
-            Request::Hello { .. } | Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceBusy | Request::SpaceAccessibility => true,
+            Request::Hello { .. } | Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceBusy | Request::SpaceAccessibility | Request::StopApp { .. } => true,
+            // A wrapper's uninstall is the person's side's (`system`).
+            Request::DeleteServiceProfile { .. } => false,
             Request::ListWindows | Request::ListOutputs | Request::FocusWindow { .. } | Request::CloseWindow { .. } | Request::PointerPosition => true,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText => true,
             Request::Capture { target, .. } => matches!(target, CaptureTarget::Output { .. } | CaptureTarget::Space { .. }),
@@ -2105,7 +2276,17 @@ impl Client {
     /// [`Client::mint`] for run `run_id` of the session (#EXP-2804: the
     /// run the person allowed, [`Client::confirm_screen_run`]).
     pub fn mint_for_run(&mut self, session_id: SessionId, run_id: Option<RunId>, capabilities: Vec<Capability>, expires_at: Option<i64>) -> Result<Grant, Error> {
-        let mut grant = self.call(Request::MintGrant { session_id, run_id, capabilities, expires_at })?;
+        self.mint_with(Request::MintGrant { session_id, run_id, capabilities, expires_at, service: None })
+    }
+
+    /// App-wrappers.md 17.1: a `[space]` grant bound to `service` (the
+    /// root principal's alone).
+    pub fn mint_service(&mut self, session_id: SessionId, service: ServiceGrant, expires_at: Option<i64>) -> Result<Grant, Error> {
+        self.mint_with(Request::MintGrant { session_id, run_id: None, capabilities: vec![Capability::Space], expires_at, service: Some(service) })
+    }
+
+    fn mint_with(&mut self, request: Request) -> Result<Grant, Error> {
+        let mut grant = self.call(request)?;
         if let Some(serde_json::Value::Array(capabilities)) = grant.get_mut("capabilities") {
             capabilities.retain(|capability| capability.as_str().and_then(Capability::parse).is_some());
         }
@@ -2219,7 +2400,39 @@ impl Client {
 
     /// [`Request::CreateSpace`]: this grant's space (the same one again).
     pub fn create_space(&mut self, width: i32, height: i32) -> Result<SpaceInfo, Error> {
-        self.call_as(Request::CreateSpace { width, height })
+        self.call_as(Request::CreateSpace { width, height, service: None })
+    }
+
+    /// [`Request::CreateSpace`] for a service (app-wrappers.md 17): this
+    /// grant's space, owned by `service`.
+    ///
+    /// The answer must BE that service's space: a compositor older than
+    /// service spaces ignores `service` and makes a session's space, whose
+    /// home is wiped at its close ([`service_space_refused`]).
+    pub fn create_service_space(&mut self, width: i32, height: i32, service: ServiceOwner) -> Result<SpaceInfo, Error> {
+        let space: SpaceInfo = self.call_as(Request::CreateSpace { width, height, service: Some(service.clone()) })?;
+        match service_space_refused(&space, &service) {
+            Some(why) => Err(Error::Protocol(why)),
+            None => Ok(space),
+        }
+    }
+
+    /// [`Request::StopApp`]: ends this grant's service space's app; waits
+    /// for the answer (at most the clamped grace and [`CALL_TIMEOUT`] more,
+    /// whatever this connection's call timeout is).
+    pub fn stop_app(&mut self, grace_ms: u32) -> Result<StopOutcome, Error> {
+        let before = self.call_timeout;
+        let grace = std::time::Duration::from_millis(grace_ms.clamp(STOP_GRACE_MS.0, STOP_GRACE_MS.1) as u64);
+        // The grace, then a stuck app's kills ([`STOP_STUCK_MS`]), then the answer.
+        self.set_call_timeout(before.max(grace + std::time::Duration::from_millis(STOP_STUCK_MS as u64) + CALL_TIMEOUT));
+        let answer = self.call_as::<AppStopped>(Request::StopApp { grace_ms }).map(|a| a.stopped);
+        self.set_call_timeout(before);
+        answer
+    }
+
+    /// [`Request::DeleteServiceProfile`] (`system`).
+    pub fn delete_service_profile(&mut self, key: &str) -> Result<(), Error> {
+        self.call(Request::DeleteServiceProfile { key: key.to_string() }).map(|_| ())
     }
 
     pub fn destroy_space(&mut self, space: SpaceId) -> Result<(), Error> {
@@ -2244,7 +2457,12 @@ impl Client {
 
     /// [`Request::Launch`]: the pid of what started in this grant's space.
     pub fn launch(&mut self, argv: Vec<String>, env: std::collections::BTreeMap<String, String>, cwd: Option<String>) -> Result<u32, Error> {
-        self.call_as::<Launched>(Request::Launch { argv, env, cwd }).map(|l| l.pid)
+        self.launch_app(argv, env, cwd).map(|l| l.pid)
+    }
+
+    /// [`Request::Launch`] with the whole answer: the pid and its start time.
+    pub fn launch_app(&mut self, argv: Vec<String>, env: std::collections::BTreeMap<String, String>, cwd: Option<String>) -> Result<Launched, Error> {
+        self.call_as::<Launched>(Request::Launch { argv, env, cwd })
     }
 
     /// [`Request::SpaceReadiness`]: ask only when the hello
@@ -2339,6 +2557,34 @@ impl Read for Receiving<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #494 review 11: a label shown to the person carries no direction
+    /// or format character (an RTL override could make it read as another).
+    #[test]
+    fn a_service_label_or_key_with_bidi_or_format_characters_is_refused() {
+        for bad in ["Ele\u{202E}tnem", "a\u{200B}b", "a\u{2066}b", "\u{FEFF}x", "a\u{061C}b", "a\u{200F}b", "a\u{00AD}b"] {
+            assert!(ServiceOwner { key: "k".into(), label: bad.into() }.refused().is_some(), "{bad:?}");
+            assert!(ServiceOwner { key: bad.into(), label: "L".into() }.refused().is_some(), "{bad:?}");
+        }
+        assert!(ServiceOwner { key: "wrapper:a@1/0".into(), label: "Élément – chat".into() }.refused().is_none());
+    }
+
+    /// #494 review 6: a compositor older than service spaces answers a
+    /// service's `create_space` with a session's space: refused.
+    #[test]
+    fn a_service_space_answer_must_be_that_services_space() {
+        let owner = ServiceOwner { key: "wrapper:a@1/0".into(), label: "A".into() };
+        let mut info = SpaceInfo { id: SpaceId::new("space-1").unwrap(), session_id: SessionId::new("wrapper-1").unwrap(), output: "space-1".into(), width: 640, height: 480, wayland_display: "/x".into(), control: SpaceControl::Agent, service: None, memory_current: None };
+        assert!(service_space_refused(&info, &owner).unwrap().contains("older"));
+        // What an older compositor sends (no `service` at all) reads as none.
+        let mut old = serde_json::to_value(&info).unwrap();
+        old.as_object_mut().unwrap().remove("service");
+        assert!(service_space_refused(&serde_json::from_value(old).unwrap(), &owner).is_some());
+        info.service = Some(ServiceOwner { key: "wrapper:b@1/0".into(), label: "B".into() });
+        assert!(service_space_refused(&info, &owner).is_some());
+        info.service = Some(owner.clone());
+        assert!(service_space_refused(&info, &owner).is_none());
+    }
 
     #[test]
     fn calls_are_flat_json_with_an_op() {
@@ -2580,7 +2826,13 @@ mod tests {
     fn space_ops_are_flat_json_and_round_trip() {
         let space = || SpaceId::new("space-1").unwrap();
         for (request, json) in [
-            (Request::CreateSpace { width: 1280, height: 800 }, serde_json::json!({"id": 1, "op": "create_space", "width": 1280, "height": 800})),
+            (Request::CreateSpace { width: 1280, height: 800, service: None }, serde_json::json!({"id": 1, "op": "create_space", "width": 1280, "height": 800})),
+            (
+                Request::CreateSpace { width: 800, height: 600, service: Some(ServiceOwner { key: "wrapper:p@h/0".into(), label: "Element".into() }) },
+                serde_json::json!({"id": 1, "op": "create_space", "width": 800, "height": 600, "service": {"key": "wrapper:p@h/0", "label": "Element"}}),
+            ),
+            (Request::StopApp { grace_ms: 10_000 }, serde_json::json!({"id": 1, "op": "stop_app", "grace_ms": 10000})),
+            (Request::DeleteServiceProfile { key: "wrapper:p@h/0".into() }, serde_json::json!({"id": 1, "op": "delete_service_profile", "key": "wrapper:p@h/0"})),
             (Request::DestroySpace { space: space() }, serde_json::json!({"id": 1, "op": "destroy_space", "space": "space-1"})),
             (Request::ControlSpace { space: space(), control: SpaceControl::Paused, view: None }, serde_json::json!({"id": 1, "op": "control_space", "space": "space-1", "control": "paused"})),
             (
@@ -2602,12 +2854,21 @@ mod tests {
             assert_eq!(serde_json::to_value(&call).unwrap(), json);
             assert_eq!(serde_json::from_value::<Call>(json).unwrap(), call);
         }
-        let mut info = SpaceInfo { id: space(), session_id: SessionId::new("run-1").unwrap(), output: "space-1".into(), width: 1280, height: 800, wayland_display: "/run/user/1000/exponential-desktop/wayland-1.spaces/space-1/wayland-0".into(), control: SpaceControl::Agent };
+        let mut info = SpaceInfo { id: space(), session_id: SessionId::new("run-1").unwrap(), output: "space-1".into(), width: 1280, height: 800, wayland_display: "/run/user/1000/exponential-desktop/wayland-1.spaces/space-1/wayland-0".into(), control: SpaceControl::Agent, service: None, memory_current: None };
+        assert_eq!(serde_json::to_value(&info).unwrap().get("service"), None, "a session's space says nothing of a service");
         assert_eq!(serde_json::from_value::<SpaceInfo>(serde_json::to_value(&info).unwrap()).unwrap(), info);
         info.control = SpaceControl::Person;
         assert_eq!(serde_json::to_value(&info).unwrap()["control"], "person");
         assert_eq!(serde_json::from_value::<SpaceInfo>(serde_json::to_value(&info).unwrap()).unwrap(), info);
-        assert_eq!(serde_json::to_value(Launched { pid: 7 }).unwrap(), serde_json::json!({"pid": 7}));
+        assert_eq!(serde_json::to_value(Launched { pid: 7, started: None }).unwrap(), serde_json::json!({"pid": 7}));
+        assert_eq!(serde_json::from_value::<Launched>(serde_json::json!({"pid": 7})).unwrap(), Launched { pid: 7, started: None }, "an older compositor's");
+        assert_eq!(serde_json::to_value(Launched { pid: 7, started: Some(123) }).unwrap(), serde_json::json!({"pid": 7, "started": 123}));
+        info.service = Some(ServiceOwner { key: "k".into(), label: "L".into() });
+        info.memory_current = Some(4096);
+        assert_eq!(serde_json::from_value::<SpaceInfo>(serde_json::to_value(&info).unwrap()).unwrap(), info);
+        for (outcome, wire) in [(StopOutcome::Graceful, "graceful"), (StopOutcome::Forced, "forced"), (StopOutcome::AlreadyEnded, "already_ended")] {
+            assert_eq!(serde_json::to_value(AppStopped { stopped: outcome }).unwrap(), serde_json::json!({"stopped": wire}));
+        }
     }
 
     /// #EDE-266: an older compositor's `SpaceInfo` has no `control`: its agent drives it.
@@ -2908,7 +3169,7 @@ mod tests {
             (Request::MoveToWorkspace { window: w(), index: 0 }, false),
             (Request::SetOutput { name: "space-1".into(), mode: None, scale: None, position: None, transform: None, primary: None }, false),
             (Request::Subscribe, false),
-            (Request::MintGrant { session_id: SessionId::new("run-1").unwrap(), run_id: None, capabilities: vec![Capability::Space], expires_at: None }, false),
+            (Request::MintGrant { session_id: SessionId::new("run-1").unwrap(), run_id: None, capabilities: vec![Capability::Space], expires_at: None, service: None }, false),
             (Request::RevokeGrant { token: Token::new("0".repeat(64)).unwrap() }, false),
             (Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] }, false),
             (Request::UnbindShortcuts { owner: "p".into() }, false),
@@ -2920,7 +3181,9 @@ mod tests {
             (Request::ClipboardHistory { space: None }, false),
             (Request::ClipboardClear { space: Some(space()) }, false),
             (Request::LaunchToken, false),
-            (Request::CreateSpace { width: 1280, height: 800 }, true),
+            (Request::CreateSpace { width: 1280, height: 800, service: None }, true),
+            (Request::StopApp { grace_ms: 1000 }, true),
+            (Request::DeleteServiceProfile { key: "k".into() }, false),
             (Request::DestroySpace { space: space() }, true),
             (Request::ControlSpace { space: space(), control: SpaceControl::Paused, view: None }, false),
             (Request::ParkSession { session: None, parked: None }, false),
@@ -2950,9 +3213,9 @@ mod tests {
             assert_eq!(request.in_space(), *allowed, "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 63, "one row per variant at least");
+        assert_eq!(seen.len(), 65, "one row per variant at least");
         // The new ops name `space`, or `system` where the person's side may ask.
-        assert_eq!(Request::CreateSpace { width: 1, height: 1 }.capability(), Some(Capability::Space));
+        assert_eq!(Request::CreateSpace { width: 1, height: 1, service: None }.capability(), Some(Capability::Space));
         assert_eq!(Request::Launch { argv: vec![], env: Default::default(), cwd: None }.capability(), Some(Capability::Space));
         assert_eq!(Request::DestroySpace { space: space() }.capability(), Some(Capability::System));
         assert_eq!(Request::ControlSpace { space: space(), control: SpaceControl::Person, view: None }.capability(), Some(Capability::System), "#EDE-266: the person's hand, the shell's");
@@ -3020,6 +3283,8 @@ mod tests {
             Request::SpaceReadiness => "space_readiness",
             Request::SpaceBusy => "space_busy",
             Request::SpaceAccessibility => "space_accessibility",
+            Request::StopApp { .. } => "stop_app",
+            Request::DeleteServiceProfile { .. } => "delete_service_profile",
             Request::OpenChannel { .. } => "open_channel",
             Request::OpenWayland => "open_wayland",
             Request::OpenServices { .. } => "open_services",
@@ -3303,7 +3568,7 @@ mod tests {
             Request::MoveToWorkspace { window: w(), index: 0 },
             Request::SetOutput { name: "o".into(), mode: None, scale: None, position: None, transform: None, primary: None },
             Request::Subscribe,
-            Request::MintGrant { session_id: SessionId::new("x").unwrap(), run_id: None, capabilities: vec![], expires_at: None },
+            Request::MintGrant { session_id: SessionId::new("x").unwrap(), run_id: None, capabilities: vec![], expires_at: None, service: None },
             Request::RevokeGrant { token: token() },
             Request::OpenChannel { session_id: None, capabilities: vec![], expires_at: None },
             Request::OpenWayland,
@@ -3328,7 +3593,9 @@ mod tests {
             Request::ClipboardHistory { space: None },
             Request::ClipboardClear { space: None },
             Request::LaunchToken,
-            Request::CreateSpace { width: 1, height: 1 },
+            Request::CreateSpace { width: 1, height: 1, service: None },
+            Request::StopApp { grace_ms: 1000 },
+            Request::DeleteServiceProfile { key: "k".into() },
             Request::DestroySpace { space: space() },
             Request::ControlSpace { space: space(), control: SpaceControl::Agent, view: None },
             Request::ParkSession { session: None, parked: None },
@@ -3347,7 +3614,7 @@ mod tests {
             assert!(!request.anonymous(), "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 62, "every op has a row");
+        assert_eq!(seen.len(), 64, "every op has a row");
     }
 
     /// #EDE-172: only a socket is taken as the inherited control connection.

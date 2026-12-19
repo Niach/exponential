@@ -819,7 +819,7 @@ mod tests {
 
     impl Fake {
         fn info(&self, id: &str) -> SpaceInfo {
-            SpaceInfo { id: SpaceId::new(id).unwrap(), session_id: SessionId::new("s1").unwrap(), output: "space".into(), width: 64, height: 40, wayland_display: "/run/x".into(), control: Default::default() }
+            SpaceInfo { id: SpaceId::new(id).unwrap(), session_id: SessionId::new("s1").unwrap(), output: "space".into(), width: 64, height: 40, wayland_display: "/run/x".into(), control: Default::default(), service: None, memory_current: None }
         }
 
         fn connect(self: &Arc<Self>) -> Result<Client, ede_protocol::Error> {
