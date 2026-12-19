@@ -22,17 +22,23 @@
 //! The shell the compositor started refuses ptrace after its first
 //! roundtrips (`process::refuse_ptrace`, #EDE-172 P4): its executable,
 //! environment and namespaces are then no other process's to read, and its
-//! `/proc` files are root's. [`SHELL`] is therefore also taken when the
-//! peer is such a non-dumpable process of this uid, not traced and outside
-//! a space; its executable cannot be read to tell.
+//! `/proc` files are root's. Such a peer is [`SHELL`] only by its parents,
+//! which can be read: its parent is the dumpable supervisor [`UI`], fully
+//! checked, running `supervise -- <installed exponential-shell>`, and that
+//! supervisor's parent is the compositor (this app's own parent: the
+//! compositor starts both). Peer and supervisor are held by pidfds while
+//! read; the peer must not be traced and neither may be in a space. Not the
+//! cgroup or the scope: the shell's scope is in `session.slice`, delegated
+//! to the uid, so any process of it can move itself there.
 //!
 //! **What this is not (accident-grade, not a boundary).** It stops a FAKE
 //! peer: another binary, a copy, another user namespace, an agent-space
 //! process, a stale app. It does not stop a PUPPETED genuine one: any
 //! process of the uid outside a space can start `/usr/bin/exponential-shell`
 //! or `exponential-app` itself with a preload set and then cleared, trace
-//! its own child before it is checked, or (for the shell) be non-dumpable
-//! itself, and that peer passes. The agent-space refusal is robust by the
+//! its own child before it is checked, or (for the shell) have the genuine
+//! supervisor started as the compositor's child with a preload of its own,
+//! and that peer passes. The agent-space refusal is robust by the
 //! space's cgroup slice; the environment fallback reads the PEER's own
 //! environment and catches only accidents. The real fix is a channel the
 //! compositor brokers (it starts both the shell and the app, so it can hand
@@ -79,30 +85,138 @@ pub struct Facts {
     pub loader_vars: Vec<String>,
 }
 
+/// eDE's shell supervisor: the compositor starts the shell as
+/// `exponential-ui supervise -- <installed exponential-shell>`.
+pub const UI: &str = "exponential-ui";
+
+/// Who a non-dumpable shell must descend from: its supervisor (`ui`,
+/// running `supervise -- <installed shell>`), started by the compositor.
+#[derive(Clone, Copy, Debug)]
+pub struct Chain<'a> {
+    pub shell: &'a str,
+    pub ui: &'a str,
+    /// The compositor's pid: the app's own parent (the compositor starts
+    /// the app as it starts the supervisor, `systemd-run --scope` execing
+    /// in place).
+    pub compositor: Option<u32>,
+}
+
+impl Chain<'static> {
+    /// eDE's, the compositor being this process's parent.
+    pub fn ede() -> Chain<'static> {
+        Chain { shell: SHELL, ui: UI, compositor: Some(std::os::unix::process::parent_id()) }
+    }
+}
+
+/// What a peer's `/proc` says, read through the system (a test's fake).
+pub trait Procs {
+    fn facts(&self, pid: u32) -> Facts;
+    fn ppid(&self, pid: u32) -> Option<u32>;
+    fn cmdline(&self, pid: u32) -> Option<Vec<String>>;
+    fn space_of(&self, pid: u32) -> Option<SpaceId>;
+    /// Holds `pid` (by `pidfd` when given) while it is read: `still` says
+    /// it is that process and has not ended. `None`: it is gone.
+    fn hold(&self, pid: u32, pidfd: Option<i32>) -> Option<Box<dyn Fn(u32) -> bool>>;
+}
+
+/// The system's `/proc`, with a space lookup of the caller's.
+pub struct System<'a> {
+    pub space_of: &'a dyn Fn(u32) -> Option<SpaceId>,
+}
+
+impl Procs for System<'_> {
+    fn facts(&self, pid: u32) -> Facts {
+        facts(pid)
+    }
+
+    fn ppid(&self, pid: u32) -> Option<u32> {
+        crate::process::stat(pid).map(|s| s.ppid)
+    }
+
+    fn cmdline(&self, pid: u32) -> Option<Vec<String>> {
+        let bytes = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+        Some(bytes.split(|b| *b == 0).filter(|a| !a.is_empty()).map(|a| String::from_utf8_lossy(a).into_owned()).collect())
+    }
+
+    fn space_of(&self, pid: u32) -> Option<SpaceId> {
+        (self.space_of)(pid)
+    }
+
+    fn hold(&self, pid: u32, pidfd: Option<i32>) -> Option<Box<dyn Fn(u32) -> bool>> {
+        let held = Held::of(pid, pidfd)?;
+        Some(Box::new(move |pid| held.still(pid)))
+    }
+}
+
 /// Why `pid` (with the bus's `pidfd` of it) is not eDE's `name` here, or
 /// `Ok` when it is.
 pub fn check(pid: u32, pidfd: Option<i32>, name: &str) -> Result<(), String> {
-    check_with(pid, pidfd, name, &dirs(), &space_of)
+    check_with(pid, pidfd, name, &dirs(), &Chain::ede(), &System { space_of: &space_of })
 }
 
-/// [`check`] over `dirs` and a space lookup of the caller's (a test's).
-pub fn check_with(pid: u32, pidfd: Option<i32>, name: &str, dirs: &[PathBuf], space_of: &dyn Fn(u32) -> Option<SpaceId>) -> Result<(), String> {
+/// [`check`] over `dirs`, `chain` and `procs` of the caller's (a test's).
+pub fn check_with(pid: u32, pidfd: Option<i32>, name: &str, dirs: &[PathBuf], chain: &Chain, procs: &dyn Procs) -> Result<(), String> {
     if pid == 0 {
         return Err("no process id for the peer".into());
     }
-    let held = Held::of(pid, pidfd).ok_or_else(|| format!("pid {pid} is gone"))?;
-    judge(&facts(pid), name, dirs).map_err(|why| format!("pid {pid} {why}"))?;
-    if let Some(space) = space_of(pid) {
+    let still = procs.hold(pid, pidfd).ok_or_else(|| format!("pid {pid} is gone"))?;
+    let verdict = judge(&procs.facts(pid), name, dirs, name == chain.shell).map_err(|why| format!("pid {pid} {why}"))?;
+    if verdict == Verdict::NonDumpable {
+        supervised(pid, dirs, chain, procs).map_err(|why| format!("pid {pid} (non-dumpable) {why}"))?;
+    }
+    if let Some(space) = procs.space_of(pid) {
         return Err(format!("pid {pid} runs in agent space {}", space.as_str()));
     }
-    if !held.still(pid) {
+    if !still(pid) {
         return Err(format!("pid {pid} ended while it was checked"));
     }
     Ok(())
 }
 
-/// The verdict on `facts` for eDE's `name` installed in `dirs`.
-pub fn judge(facts: &Facts, name: &str, dirs: &[PathBuf]) -> Result<(), String> {
+/// A non-dumpable peer is the shell only as the child of its genuine
+/// supervisor ([`UI`], fully checked, its command line `supervise --
+/// <installed shell>`), itself the compositor's child; both held while
+/// read. The cgroup and the scope are no identity here: the shell's scope
+/// sits in `session.slice`, delegated to the uid.
+fn supervised(pid: u32, dirs: &[PathBuf], chain: &Chain, procs: &dyn Procs) -> Result<(), String> {
+    let supervisor = procs.ppid(pid).filter(|p| *p > 1).ok_or("has no parent")?;
+    let still = procs.hold(supervisor, None).ok_or("has a parent that is gone")?;
+    match judge(&procs.facts(supervisor), chain.ui, dirs, false) {
+        Ok(Verdict::Installed) => {}
+        Ok(Verdict::NonDumpable) | Err(_) => return Err(format!("has parent {supervisor}, not the installed {}", chain.ui)),
+    }
+    let cmdline = procs.cmdline(supervisor).unwrap_or_default();
+    let runs_shell = matches!(cmdline.as_slice(), [_, verb, dashes, shell] if verb == "supervise" && dashes == "--" && is_installed_path(Path::new(shell), chain.shell, dirs));
+    if !runs_shell {
+        return Err(format!("has a supervisor that does not run the installed {}", chain.shell));
+    }
+    let compositor = chain.compositor.filter(|c| *c > 1).ok_or("no compositor to descend from")?;
+    if procs.ppid(supervisor) != Some(compositor) {
+        return Err(format!("has a supervisor the compositor (pid {compositor}) did not start"));
+    }
+    if let Some(space) = procs.space_of(supervisor) {
+        return Err(format!("has a supervisor in agent space {}", space.as_str()));
+    }
+    if !still(supervisor) || procs.ppid(pid) != Some(supervisor) {
+        return Err("lost its supervisor while it was checked".into());
+    }
+    Ok(())
+}
+
+/// What [`judge`] found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// Its executable is the installed file.
+    Installed,
+    /// Its executable cannot be read: it refused ptrace (the shell the
+    /// compositor started, after its first roundtrips). Only its parents
+    /// can tell ([`supervised`]).
+    NonDumpable,
+}
+
+/// The verdict on `facts` for eDE's `name` installed in `dirs`; a
+/// non-dumpable peer is [`Verdict::NonDumpable`] when `unreadable_ok`.
+pub fn judge(facts: &Facts, name: &str, dirs: &[PathBuf], unreadable_ok: bool) -> Result<Verdict, String> {
     if facts.tracer != 0 {
         return Err(format!("is traced by pid {}", facts.tracer));
     }
@@ -117,12 +231,38 @@ pub fn judge(facts: &Facts, name: &str, dirs: &[PathBuf]) -> Result<(), String> 
             if let Some(var) = facts.loader_vars.first() {
                 return Err(format!("started with {var} set"));
             }
-            Ok(())
+            Ok(Verdict::Installed)
         }
-        // The compositor-started shell after its first roundtrips.
-        None if name == SHELL && facts.non_dumpable => Ok(()),
+        None if unreadable_ok && facts.non_dumpable => Ok(Verdict::NonDumpable),
         None => Err(format!("is not the installed {name} (its executable cannot be read)")),
     }
+}
+
+/// #EDE-375: what an installed `exponential-ui supervise -- CMD` may run:
+/// only the installed [`SHELL`] (the one component the compositor starts
+/// under it), by path or by name. A build of the person's own (this
+/// process not the root-owned file) supervises anything, for development.
+pub fn supervisable(cmd: &str) -> Result<(), String> {
+    let installed = std::env::current_exe().ok().and_then(|p| std::fs::canonicalize(p).ok()).is_some_and(|p| root_owned(&p).is_some());
+    supervisable_with(installed, cmd, &dirs())
+}
+
+/// [`supervisable`] for an installed (`true`) or own build, over `dirs`.
+pub fn supervisable_with(installed: bool, cmd: &str, dirs: &[PathBuf]) -> Result<(), String> {
+    if !installed {
+        return Ok(());
+    }
+    let path = if cmd.contains('/') { Some(PathBuf::from(cmd)) } else { dirs.iter().map(|d| d.join(cmd)).find(|p| p.is_file()) };
+    match path {
+        Some(path) if is_installed_path(&path, SHELL, dirs) => Ok(()),
+        _ => Err(format!("the installed supervisor runs only the installed {SHELL}, not {cmd}")),
+    }
+}
+
+/// `path` is the installed root-owned `name` in one of `dirs`.
+pub fn is_installed_path(path: &Path, name: &str, dirs: &[PathBuf]) -> bool {
+    let Ok(real) = std::fs::canonicalize(path) else { return false };
+    root_owned(&real).is_some() && dirs.iter().any(|dir| std::fs::canonicalize(dir.join(name)).is_ok_and(|file| file == real))
 }
 
 fn is_file_of(exe: &(u64, u64, PathBuf, u32, u32), name: &str, dirs: &[PathBuf]) -> bool {
@@ -306,21 +446,22 @@ mod tests {
     }
 
     const NO_SPACE: &dyn Fn(u32) -> Option<SpaceId> = &|_| None;
+    const CHAIN: Chain<'static> = Chain { shell: SHELL, ui: UI, compositor: None };
 
     /// The genuine root-owned file, outside a space: eDE's.
     #[test]
     fn the_installed_binary_outside_a_space_is_edes() {
         let Some((sleep, dir)) = system_sleep() else { return };
         let child = run(&sleep, &[]);
-        assert_eq!(check_with(child.0.id(), None, "sleep", &[dir], NO_SPACE), Ok(()));
+        assert_eq!(check_with(child.0.id(), None, "sleep", &[dir], &CHAIN, &System { space_of: NO_SPACE }), Ok(()));
     }
 
     /// Any other process of the person's (this test, an agent) is refused.
     #[test]
     fn another_process_is_refused() {
         let Some((_, dir)) = system_sleep() else { return };
-        assert!(check_with(std::process::id(), None, "sleep", &[dir.clone()], NO_SPACE).is_err(), "not that file");
-        assert!(check_with(0, None, "sleep", &[dir], NO_SPACE).is_err(), "no pid");
+        assert!(check_with(std::process::id(), None, "sleep", &[dir.clone()], &CHAIN, &System { space_of: NO_SPACE }).is_err(), "not that file");
+        assert!(check_with(0, None, "sleep", &[dir], &CHAIN, &System { space_of: NO_SPACE }).is_err(), "no pid");
     }
 
     /// A copy of the genuine binary the person owns is not it.
@@ -332,7 +473,7 @@ mod tests {
         let copy = dir.join("sleep");
         std::fs::copy(&sleep, &copy).unwrap();
         let child = run(&copy, &[]);
-        let refused = check_with(child.0.id(), None, "sleep", &[dir.clone()], NO_SPACE);
+        let refused = check_with(child.0.id(), None, "sleep", &[dir.clone()], &CHAIN, &System { space_of: NO_SPACE });
         drop(child);
         let _ = std::fs::remove_dir_all(&dir);
         assert!(refused.is_err(), "a file the person owns");
@@ -344,7 +485,7 @@ mod tests {
         let Some((sleep, dir)) = system_sleep() else { return };
         let child = run(&sleep, &[]);
         let in_space: &dyn Fn(u32) -> Option<SpaceId> = &|_| SpaceId::new("space-2").ok();
-        let refused = check_with(child.0.id(), None, "sleep", &[dir], in_space).unwrap_err();
+        let refused = check_with(child.0.id(), None, "sleep", &[dir], &CHAIN, &System { space_of: in_space }).unwrap_err();
         assert!(refused.contains("agent space"), "{refused}");
     }
 
@@ -353,7 +494,7 @@ mod tests {
     fn the_installed_binary_with_a_loader_variable_is_refused() {
         let Some((sleep, dir)) = system_sleep() else { return };
         let child = run(&sleep, &[("LD_LIBRARY_PATH", "/nonexistent")]);
-        let refused = check_with(child.0.id(), None, "sleep", &[dir], NO_SPACE).unwrap_err();
+        let refused = check_with(child.0.id(), None, "sleep", &[dir], &CHAIN, &System { space_of: NO_SPACE }).unwrap_err();
         assert!(refused.contains("LD_LIBRARY_PATH"), "{refused}");
         assert_eq!(loader_vars_in(b"HOME=/h\0LD_PRELOAD=/x.so\0LD_AUDIT=a\0"), ["LD_PRELOAD", "LD_AUDIT"]);
     }
@@ -365,22 +506,112 @@ mod tests {
         let child = run(&sleep, &[]);
         let pid = child.0.id();
         drop(child);
-        assert!(check_with(pid, None, "sleep", &[dir], NO_SPACE).is_err());
+        assert!(check_with(pid, None, "sleep", &[dir], &CHAIN, &System { space_of: NO_SPACE }).is_err());
     }
 
-    /// A traced peer is refused; a non-dumpable one is taken as the shell
-    /// only, and only when not traced.
+    /// A traced peer is refused; a non-dumpable one is left to its parents
+    /// only where a shell is asked for.
     #[test]
     fn traced_and_unreadable_peers() {
         let dirs = [PathBuf::from("/usr/bin")];
         assert_eq!(tracer_in("Name:\tx\nTracerPid:\t4242\nUid:\t1000\n"), 4242);
         assert_eq!(tracer_in("TracerPid:\t0\n"), 0);
         let sealed = Facts { non_dumpable: true, ..Facts::default() };
-        assert_eq!(judge(&sealed, SHELL, &dirs), Ok(()), "the compositor-started shell refused ptrace");
-        assert!(judge(&sealed, APP, &dirs).is_err(), "the app never refuses ptrace");
-        assert!(judge(&Facts { tracer: 7, ..sealed.clone() }, SHELL, &dirs).unwrap_err().contains("traced"));
-        assert!(judge(&Facts::default(), SHELL, &dirs).is_err(), "unreadable and not root's: refused");
+        assert_eq!(judge(&sealed, SHELL, &dirs, true), Ok(Verdict::NonDumpable), "its parents decide");
+        assert!(judge(&sealed, APP, &dirs, false).is_err(), "the app never refuses ptrace");
+        assert!(judge(&Facts { tracer: 7, ..sealed.clone() }, SHELL, &dirs, true).unwrap_err().contains("traced"));
+        assert!(judge(&Facts::default(), SHELL, &dirs, true).is_err(), "unreadable and not root's: refused");
         let own = facts(std::process::id());
         assert_eq!((own.tracer, own.non_dumpable), (0, false), "this test: readable, untraced");
+    }
+
+    /// The installed supervisor runs the installed shell only; a build of
+    /// the person's own runs anything.
+    #[test]
+    fn the_installed_supervisor_runs_only_the_installed_shell() {
+        let usr = [PathBuf::from("/usr/bin")];
+        assert!(supervisable_with(true, "/tmp/evil", &usr).unwrap_err().contains("only the installed exponential-shell"));
+        assert!(supervisable_with(true, "/usr/bin/sleep", &usr).is_err(), "another installed binary");
+        assert!(supervisable_with(true, "exponential-shell-nowhere", &usr).is_err());
+        assert_eq!(supervisable_with(false, "/tmp/evil", &usr), Ok(()), "a development build");
+        let Some((sleep, dir)) = system_sleep() else { return };
+        // `sleep` stands in for the shell under its own name only through
+        // is_installed_path: the name check is the shell's.
+        assert!(is_installed_path(&sleep, "sleep", &[dir.clone()]));
+        assert!(!is_installed_path(Path::new("/tmp/evil"), "sleep", &[dir]));
+    }
+
+    /// A process table of the test's: pid -> (facts, ppid, cmdline, space).
+    struct Fake(std::collections::HashMap<u32, (Facts, u32, Vec<String>, bool)>);
+
+    impl Procs for Fake {
+        fn facts(&self, pid: u32) -> Facts {
+            self.0.get(&pid).map(|p| p.0.clone()).unwrap_or_default()
+        }
+        fn ppid(&self, pid: u32) -> Option<u32> {
+            self.0.get(&pid).map(|p| p.1)
+        }
+        fn cmdline(&self, pid: u32) -> Option<Vec<String>> {
+            self.0.get(&pid).map(|p| p.2.clone())
+        }
+        fn space_of(&self, pid: u32) -> Option<SpaceId> {
+            self.0.get(&pid).filter(|p| p.3).and_then(|_| SpaceId::new("space-1").ok())
+        }
+        fn hold(&self, pid: u32, _pidfd: Option<i32>) -> Option<Box<dyn Fn(u32) -> bool>> {
+            self.0.contains_key(&pid).then(|| Box::new(|_| true) as Box<dyn Fn(u32) -> bool>)
+        }
+    }
+
+    /// The compositor (10) started the supervisor (20, the installed `ui`
+    /// stand-in `sleep`, running `supervise -- <installed shell stand-in>`),
+    /// which started the non-dumpable shell (30).
+    fn chain_table() -> Option<(Fake, PathBuf, Chain<'static>)> {
+        use std::os::unix::fs::MetadataExt;
+        let (sleep, dir) = system_sleep()?;
+        let shell = std::fs::canonicalize(dir.join("true")).ok().filter(|p| root_owned(p).is_some())?;
+        let meta = std::fs::metadata(&sleep).ok()?;
+        let supervisor = Facts { exe: Some((meta.dev(), meta.ino(), sleep.clone(), meta.uid(), meta.mode())), same_userns: true, ..Facts::default() };
+        let sealed = Facts { non_dumpable: true, ..Facts::default() };
+        let argv = vec![sleep.display().to_string(), "supervise".into(), "--".into(), shell.display().to_string()];
+        let table = [(10, (Facts { non_dumpable: true, ..Facts::default() }, 1, vec![], false)), (20, (supervisor, 10, argv, false)), (30, (sealed, 20, vec![], false))];
+        Some((Fake(table.into_iter().collect()), dir, Chain { shell: "true", ui: "sleep", compositor: Some(10) }))
+    }
+
+    /// #EDE-375: the real chain passes; a non-dumpable peer with another
+    /// parent, under a genuine supervisor the compositor did not start, or
+    /// under one that runs something else is refused.
+    #[test]
+    fn a_non_dumpable_shell_is_known_by_its_supervisor_and_the_compositor() {
+        let Some((mut fake, dir, chain)) = chain_table() else { return };
+        let dirs = [dir];
+        assert_eq!(check_with(30, None, "true", &dirs, &chain, &fake), Ok(()), "compositor -> supervisor -> shell");
+        assert!(check_with(30, None, APP, &dirs, &chain, &fake).is_err(), "a non-dumpable peer is never the app");
+
+        let mut other_parent = fake.0.clone();
+        other_parent.get_mut(&30).unwrap().1 = 10;
+        let refused = check_with(30, None, "true", &dirs, &chain, &Fake(other_parent)).unwrap_err();
+        assert!(refused.contains("not the installed sleep"), "{refused}");
+
+        let mut by_hand = fake.0.clone();
+        by_hand.get_mut(&20).unwrap().1 = 99;
+        let refused = check_with(30, None, "true", &dirs, &chain, &Fake(by_hand)).unwrap_err();
+        assert!(refused.contains("did not start"), "{refused}");
+
+        let mut evil = fake.0.clone();
+        evil.get_mut(&20).unwrap().2[3] = "/tmp/evil".into();
+        let refused = check_with(30, None, "true", &dirs, &chain, &Fake(evil)).unwrap_err();
+        assert!(refused.contains("does not run the installed"), "{refused}");
+
+        let mut preloaded = fake.0.clone();
+        preloaded.get_mut(&20).unwrap().0.loader_vars = vec!["LD_PRELOAD".into()];
+        assert!(check_with(30, None, "true", &dirs, &chain, &Fake(preloaded)).is_err(), "a preloaded supervisor");
+
+        let mut in_space = fake.0.clone();
+        in_space.get_mut(&20).unwrap().3 = true;
+        assert!(check_with(30, None, "true", &dirs, &chain, &Fake(in_space)).is_err(), "a supervisor in a space");
+
+        assert!(check_with(30, None, "true", &dirs, &Chain { compositor: None, ..chain }, &fake).is_err(), "no compositor known");
+        fake.0.get_mut(&30).unwrap().0.tracer = 5;
+        assert!(check_with(30, None, "true", &dirs, &chain, &fake).is_err(), "a traced shell");
     }
 }
