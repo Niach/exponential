@@ -83,12 +83,37 @@ pub fn refusal_sentence(refused: &ScreenRefused) -> String {
     let cause = value("cause");
     let keyed = cause.chars().next().map(|c| format!("sentence{}{}", c.to_uppercase(), &cause[c.len_utf8()..]));
     let sentence = keyed.as_deref().and_then(|k| entry[k].as_str()).or_else(|| entry["sentence"].as_str()).unwrap_or_default().to_string();
-    let source = entry["sources"][value("source")].as_str().unwrap_or_default().to_string();
-    let mut sentence = sentence.replace("{source}", &source);
-    for (key, v) in &refused.values {
-        sentence = sentence.replace(&format!("{{{key}}}"), v);
+    fill(&sentence, |key| match key {
+        "source" => entry["sources"][value("source")].as_str().map(String::from),
+        _ => refused.values.get(key).cloned(),
+    })
+}
+
+/// The fixture's `template` with every `{key}` filled from `value` in one
+/// pass: a value goes in verbatim (a `{…}` inside one stays as it is); a
+/// key without a value stays as written.
+pub fn fill(template: &str, value: impl Fn(&str) -> Option<String>) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        match after.find('}').map(|close| (&after[..close], close)) {
+            Some((key, close)) if !key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') => {
+                match value(key) {
+                    Some(v) => out.push_str(&v),
+                    None => out.push_str(&rest[open..open + close + 2]),
+                }
+                rest = &after[close + 1..];
+            }
+            _ => {
+                out.push('{');
+                rest = after;
+            }
+        }
     }
-    sentence
+    out.push_str(rest);
+    out
 }
 
 /// The compositor's `screen_refused`: the notification's title and body.
@@ -359,9 +384,13 @@ mod tests {
         assert_eq!(refusal_sentence(&r("injected", &[("cause", "traced")])), "Refused: another program is attached to it and can control it");
         assert_eq!(refusal_sentence(&r("injected", &[("cause", "written")])), "Refused: it was changed after it started");
         assert_eq!(refusal_sentence(&r("injected", &[("preload", "/lib/x.so")])), "Refused: another program's code is running inside it", "the cause picks, not the preload");
-        if copy()["refusals"].as_array().unwrap().iter().any(|r| r["sentenceForeign"].is_string()) {
-            assert_eq!(refusal_sentence(&r("injected", &[("cause", "foreign"), ("library", "/home/x/lib.so")])), "Refused: it loads /home/x/lib.so, which is neither the system's nor Exponential's");
-        }
+        assert_eq!(refusal_sentence(&r("injected", &[("cause", "foreign"), ("library", "/home/x/lib.so")])), "Refused: it loads /home/x/lib.so, which is neither the system's nor Exponential's");
+        assert_eq!(
+            refusal_sentence(&r("injected", &[("cause", "preload"), ("preload", "/tmp/{source}.so"), ("source", "LD_PRELOAD")])),
+            "Refused: /tmp/{source}.so is loaded into it by the LD_PRELOAD variable it was started with",
+            "a value goes in verbatim: a placeholder inside it is not filled"
+        );
+        assert_eq!(fill("a {x} {y} {} {not a key} }{", |k| (k == "x").then(|| "{y}".to_string())), "a {y} {y} {} {not a key} }{");
         assert_eq!(refusal_sentence(&r("injected", &[])), "Refused: another program's code is running inside it");
         assert_eq!(refusal_sentence(&r("not_defaults", &[("variable", "EXP_SERVER")])), "Refused: started with EXP_SERVER set. Remove it to let Exponential use your screen.");
         for class in ["not_signed", "not_daemon_service", "release_list_missing", "needs_update", "ptrace_open", "injected", "not_defaults"] {
