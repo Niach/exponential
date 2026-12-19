@@ -10,7 +10,7 @@ fn passkey(id: &str, name: Option<&str>, backed_up: bool) -> api::users::SignInP
 
 /// Every row kind: the email code, linked and unlinked providers, one no
 /// longer offered, the password, and two passkeys.
-fn many_ways_in() -> api::users::SignInMethods {
+pub(super) fn many_ways_in() -> api::users::SignInMethods {
     api::users::SignInMethods {
         email: "dana@example.com".into(),
         email_verified: true,
@@ -43,12 +43,12 @@ fn one_way_in() -> api::users::SignInMethods {
     }
 }
 
-fn sign_in_shot(methods: Option<api::users::SignInMethods>) -> SignInShot {
+pub(super) fn sign_in_shot(methods: Option<api::users::SignInMethods>) -> SignInShot {
     SignInShot { methods, pending_link: None, copy_url: None, manage_url: Some("https://app.exponential.at/t/acme/settings/account".into()), loading: false }
 }
 
 
-fn account_shot() -> AccountShot {
+pub(super) fn account_shot() -> AccountShot {
     AccountShot {
         user_id: "user-dana".into(),
         name: Some("Dana Scully".into()),

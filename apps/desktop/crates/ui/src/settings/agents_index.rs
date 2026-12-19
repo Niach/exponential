@@ -145,11 +145,14 @@ impl AgentsIndexPane {
     pub fn new(nav: Entity<Navigation>, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
         let handle = window.window_handle();
         let go: super::ede::Go = Rc::new(move |page: super::ede::GoTo, cx: &mut App| {
+            let section = match page {
+                super::ede::GoTo::NewAgent => SettingsSection::NewAgent,
+                super::ede::GoTo::Agent(id) => SettingsSection::Agent(id),
+                // Not this pane's.
+                super::ede::GoTo::ChangeEmail | super::ede::GoTo::Back => return,
+            };
             let _ = handle.update(cx, |_, window, cx| {
-                select_settings_section(window, cx, match page {
-                    super::ede::GoTo::NewAgent => SettingsSection::NewAgent,
-                    super::ede::GoTo::Agent(id) => SettingsSection::Agent(id),
-                });
+                select_settings_section(window, cx, section);
                 navigate(window, cx, Screen::Settings);
             });
         });

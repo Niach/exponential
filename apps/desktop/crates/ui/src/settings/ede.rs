@@ -32,6 +32,10 @@ use crate::navigation::Navigation;
 pub(crate) enum GoTo {
     NewAgent,
     Agent(String),
+    /// Account › Change email's steps.
+    ChangeEmail,
+    /// The page this one was opened from.
+    Back,
 }
 
 impl GoTo {
@@ -40,9 +44,15 @@ impl GoTo {
         match self {
             GoTo::NewAgent => "new-agent".into(),
             GoTo::Agent(id) => format!("agent:{id}"),
+            GoTo::ChangeEmail => "change-email".into(),
+            GoTo::Back => BACK.into(),
         }
     }
 }
+
+/// The page `go` asks for to return to the previous one (the shell's
+/// Back), as `settings:back`.
+pub(crate) const BACK: &str = "back";
 
 /// How a pane opens another page: the app's window navigates, eDE's
 /// Settings window is told (`go`).
@@ -72,6 +82,23 @@ pub(crate) fn open(page: &str, go: crate::ede_docs::Go, changed: Changed, cx: &m
             let pane = cx.new(|cx| super::agents_index::AgentsIndexPane::build(nav.clone(), go, cx));
             Some(Box::new(index_page(&pane, nav, changed, cx)))
         }
+        "account" => {
+            let nav = settings_nav(cx);
+            let pane = cx.new(|cx| super::account::AccountPane::headless(nav, go, cx));
+            cx.set_global(EdeAccount(pane.downgrade()));
+            Some(Box::new(account_page(&pane, changed, cx)))
+        }
+        "change-email" => {
+            let current = crate::queries::active_account(cx)?.email;
+            let section = cx.try_global::<EdeAccount>().and_then(|account| account.0.upgrade()).map(|pane| pane.read(cx).sign_in()).unwrap_or_else(gpui::WeakEntity::new_invalid);
+            let close: Rc<dyn Fn(&mut App)> = Rc::new(move |cx| go(GoTo::Back, cx));
+            let pane = cx.new(|cx| super::change_email_dialog::ChangeEmailDialogView::headless(current, section, close, cx));
+            Some(Box::new(change_email_page(&pane, changed, cx)))
+        }
+        "voice" => {
+            let pane = at_ede_rem(cx, |cx| cx.new(super::voice_prefs::VoicePrefsPane::headless));
+            Some(Box::new(voice_page(&pane, changed, cx)))
+        }
         "coding-clis" => {
             let pane = cx.new(super::agents::AgentsPane::build);
             Some(Box::new(clis_page(&pane, changed, cx)))
@@ -80,7 +107,7 @@ pub(crate) fn open(page: &str, go: crate::ede_docs::Go, changed: Changed, cx: &m
             let agent_id = page.strip_prefix("agent:").filter(|id| !id.is_empty())?.to_string();
             crate::session_data::agent_def(&agent_id, cx)?;
             let nav = settings_nav(cx);
-            let pane = cx.new(|cx| super::agent_detail::AgentDetailPane::headless(agent_id, nav, cx));
+            let pane = at_ede_rem(cx, |cx| cx.new(|cx| super::agent_detail::AgentDetailPane::headless(agent_id, nav, cx)));
             Some(Box::new(agent_page(&pane, changed, cx)))
         }
     }
@@ -94,6 +121,45 @@ pub(crate) fn index_page(pane: &Entity<super::agents_index::AgentsIndexPane>, na
     let root = without(&at_ede_rem(cx, |cx| super::agents_index::AgentsIndexPane::document(cx)), INDEX_PRUNED);
     let root: Root = Rc::new(move |_| root.clone());
     PaneDoc::new(super::agents_index::SURFACE_ID, root, pane, &binding, host, Some(nav), |pane, cx| pane.update(cx, |pane, cx| pane.sync(cx)), changed, cx)
+}
+
+#[cfg(target_os = "linux")]
+/// The Account page shown last (Change email refetches its sign-in bands).
+struct EdeAccount(gpui::WeakEntity<super::account::AccountPane>);
+
+#[cfg(target_os = "linux")]
+impl Global for EdeAccount {}
+
+#[cfg(target_os = "linux")]
+/// The Account page over its headless pane.
+pub(crate) fn account_page(pane: &Entity<super::account::AccountPane>, changed: Changed, cx: &mut App) -> PaneDoc {
+    let binding = pane.read(cx).binding().clone();
+    let host: Rc<dyn HostPlugin> = Rc::new(BindingHost::new(&binding, pane.read(cx).plugin()));
+    let root = at_ede_rem(cx, |cx| super::account::AccountPane::document(cx));
+    let root: Root = Rc::new(move |_| root.clone());
+    PaneDoc::new(super::account::SURFACE_ID, root, pane, &binding, host, None, |pane, cx| pane.update(cx, |pane, cx| pane.sync(cx)), changed, cx)
+}
+
+#[cfg(target_os = "linux")]
+/// Change email's steps over their headless view.
+pub(crate) fn change_email_page(pane: &Entity<super::change_email_dialog::ChangeEmailDialogView>, changed: Changed, cx: &mut App) -> PaneDoc {
+    let binding = pane.read(cx).binding().clone();
+    let host: Rc<dyn HostPlugin> = Rc::new(BindingHost::new(&binding, Rc::new(super::doc::ide_plugin())));
+    let root = at_ede_rem(cx, |cx| super::change_email_dialog::ChangeEmailDialogView::document(cx));
+    let root: Root = Rc::new(move |_| root.clone());
+    PaneDoc::new(super::change_email_dialog::SURFACE_ID, root, pane, &binding, host, None, |pane, cx| pane.update(cx, |pane, cx| pane.sync(cx)), changed, cx)
+}
+
+#[cfg(target_os = "linux")]
+/// The Voice page over its headless pane.
+pub(crate) fn voice_page(pane: &Entity<super::voice_prefs::VoicePrefsPane>, changed: Changed, cx: &mut App) -> PaneDoc {
+    let binding = pane.read(cx).binding().clone();
+    let host: Rc<dyn HostPlugin> = Rc::new(BindingHost::new(&binding, Rc::new(super::doc::ide_plugin())));
+    let root: Root = {
+        let pane = pane.downgrade();
+        Rc::new(move |cx: &App| pane.upgrade().map(|pane| pane.read(cx).root().clone()).unwrap_or(Value::Null))
+    };
+    PaneDoc::new(super::voice_prefs::SURFACE_ID, root, pane, &binding, host, None, |pane, cx| at_ede_rem(cx, |cx| pane.update(cx, |pane, cx| pane.sync(cx))), changed, cx)
 }
 
 #[cfg(target_os = "linux")]
@@ -132,7 +198,7 @@ pub(crate) fn agent_page(pane: &Entity<super::agent_detail::AgentDetailPane>, ch
 const EDE_REM: f32 = 16.;
 
 /// `f` with the documents it builds at [`EDE_REM`].
-fn at_ede_rem<R>(cx: &mut App, f: impl FnOnce(&mut App) -> R) -> R {
+pub(crate) fn at_ede_rem<R>(cx: &mut App, f: impl FnOnce(&mut App) -> R) -> R {
     cx.set_global(super::doc::InkRem(EDE_REM));
     let out = f(cx);
     cx.remove_global::<super::doc::InkRem>();

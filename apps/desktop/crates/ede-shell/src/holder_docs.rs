@@ -349,7 +349,7 @@ mod tests {
 
     #[test]
     fn the_demo_pages_are_the_apps_documents() {
-        for key in ["settings:agents", "settings:coding-clis", "settings:agent:a1"] {
+        for key in ["settings:agents", "settings:coding-clis", "settings:agent:a1", "settings:account", "settings:voice"] {
             let doc = demo_doc(key);
             assert!(doc["root"]["component"].is_string(), "{key}: a genUI root");
             assert!(doc["data"]["pane"].is_object(), "{key}: its projection");

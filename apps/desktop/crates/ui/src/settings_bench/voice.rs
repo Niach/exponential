@@ -1,6 +1,6 @@
 use super::*;
 
-fn voice_settings(ptt: &str) -> etalk::voice::VoiceSettings {
+pub(super) fn voice_settings(ptt: &str) -> etalk::voice::VoiceSettings {
     etalk::voice::VoiceSettings {
         voice_device_id: Some("d-mint".into()),
         agent_id: Some("a1".into()),

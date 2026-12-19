@@ -2622,6 +2622,15 @@
         "sha256": "e003646eee4a4b19a8e4d48a0055ea3cb45ff694a0d4876723e59b22f9d954d3"
       }
     },
+    "ede-settings-account": {
+      "ede": {
+        "file": "shots/ede-settings-account/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 19720,
+        "sha256": "bf6bfb3828045f9bae9a6e1e72a72a15c3c54947260f234159152399c05a52d5"
+      }
+    },
     "ede-settings-agent": {
       "ede": {
         "file": "shots/ede-settings-agent/ede.webp",
@@ -2656,6 +2665,15 @@
         "height": 720,
         "bytes": 13834,
         "sha256": "52259fc35cfffa69df89ee72c2bd83ffb508633ea34971cd1c9785f26bcb32c6"
+      }
+    },
+    "ede-settings-voice": {
+      "ede": {
+        "file": "shots/ede-settings-voice/ede.webp",
+        "width": 1280,
+        "height": 720,
+        "bytes": 16426,
+        "sha256": "658463c038600371f2af532188f2fc26a74fa06aedf121ea7aca327e80b484ba"
       }
     },
     "ede-switcher": {

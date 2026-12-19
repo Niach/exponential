@@ -968,7 +968,10 @@ fn wire(binding: &mut Binding<Voice>, me: WeakEntity<Binding<Voice>>) {
 }
 
 pub struct VoicePrefsPane {
-    view: Entity<SurfaceView>,
+    /// `None` = headless (#EDE-359: eDE's Settings window draws [`Self::root`]).
+    view: Option<Entity<SurfaceView>>,
+    /// The document now.
+    root: serde_json::Value,
     binding: Entity<Binding<Voice>>,
     /// What the mounted tree was built over.
     options: Options,
@@ -980,15 +983,28 @@ pub struct VoicePrefsPane {
 
 impl VoicePrefsPane {
     pub fn new(window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
-        Self::build(false, None, window, cx)
+        Self::build(false, None, Some(window), cx)
     }
 
     /// S-3: the pane as the Assistant page's Voice block.
     pub(crate) fn assistant(window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
-        Self::build(true, None, window, cx)
+        Self::build(true, None, Some(window), cx)
     }
 
-    fn build(assistant_block: bool, fixed: Option<Fixed>, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
+    /// #EDE-359: the pane without a window (eDE's Settings › Voice).
+    pub(crate) fn headless(cx: &mut gpui::Context<Self>) -> Self {
+        Self::build(false, None, None, cx)
+    }
+
+    pub(crate) fn binding(&self) -> &Entity<Binding<Voice>> {
+        &self.binding
+    }
+
+    pub(crate) fn root(&self) -> &serde_json::Value {
+        &self.root
+    }
+
+    fn build(assistant_block: bool, fixed: Option<Fixed>, window: Option<&mut Window>, cx: &mut gpui::Context<Self>) -> Self {
         let live = fixed.is_none();
         let state = Voice {
             load: Load::Idle,
@@ -1025,7 +1041,8 @@ impl VoicePrefsPane {
         });
         let options = options(binding.read(cx).state(), cx);
         // `lift_layers`: the pickers' popups open at window level, as the IDE's do.
-        let view = super::doc::mount_with("settings-voice", document(&Inks::of(cx), &options), &binding, Rc::new(super::doc::ide_plugin()), true, window, cx);
+        let root = document(&Inks::of(cx), &options);
+        let view = window.map(|window| super::doc::mount_with(SURFACE_ID, root.clone(), &binding, Rc::new(super::doc::ide_plugin()), true, window, cx));
         let mut subscriptions = Vec::new();
         if live {
             // A change another client made (a tray toggle, a heartbeat) reaches
@@ -1043,6 +1060,7 @@ impl VoicePrefsPane {
         }));
         Self {
             view,
+            root,
             binding,
             options,
             _subscriptions: subscriptions,
@@ -1086,9 +1104,10 @@ impl VoicePrefsPane {
     #[cfg(test)]
     fn shot_press(&mut self, cx: &mut gpui::Context<Self>) {
         let (queue, wait) = &mut self.shot_presses;
+        let Some(view) = self.view.clone() else { return };
         if queue.is_empty() {
-            if !self.view.read(cx).layers().is_empty() {
-                self.view.update(cx, |view, cx| view.advance_clock(std::time::Duration::from_millis(500), cx));
+            if !view.read(cx).layers().is_empty() {
+                view.update(cx, |view, cx| view.advance_clock(std::time::Duration::from_millis(500), cx));
             }
             return;
         }
@@ -1099,7 +1118,7 @@ impl VoicePrefsPane {
         }
         let id = queue.pop_front().unwrap_or_default();
         *wait = 2;
-        self.view.update(cx, |view, cx| {
+        view.update(cx, |view, cx| {
             if let Some(index) = view.index_of(&id) {
                 view.fire(index, "press", None, cx);
             }
@@ -1195,23 +1214,37 @@ impl VoicePrefsPane {
 impl Render for VoicePrefsPane {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "VoicePrefsPane").entered();
-        self.ensure_loaded(cx);
+        self.sync(cx);
         if self.binding.read(cx).state().fixed.is_some() || matches!(self.binding.read(cx).state().load, Load::Ready(_)) {
             crate::tab_probe::content("settings", window);
         }
+        #[cfg(test)]
+        self.shot_press(cx);
+        div().w_full().min_w_0().children(self.view.clone())
+    }
+}
+
+/// #EDE-359: the surface id the pane's document runs under.
+pub(crate) const SURFACE_ID: &str = "settings-voice";
+
+impl VoicePrefsPane {
+    /// The read it is due, and the tree over the menus now (the window's
+    /// render and eDE's page both run it).
+    pub(crate) fn sync(&mut self, cx: &mut gpui::Context<Self>) {
+        self.ensure_loaded(cx);
         // The menus and the wake placeholder are the tree's: a new device,
         // agent or app rebuilds it.
         let now = options(self.binding.read(cx).state(), cx);
         if now != self.options {
-            let tree: eui_core::NestedNode = serde_json::from_value(document(&Inks::of(cx), &now)).expect("the voice document parses");
-            self.view.update(cx, |view, cx| {
-                view.set_nested(tree, cx);
-            });
+            self.root = document(&Inks::of(cx), &now);
+            if let Some(view) = self.view.clone() {
+                let tree: eui_core::NestedNode = serde_json::from_value(self.root.clone()).expect("the voice document parses");
+                view.update(cx, |view, cx| {
+                    view.set_nested(tree, cx);
+                });
+            }
             self.options = now;
         }
-        #[cfg(test)]
-        self.shot_press(cx);
-        div().w_full().min_w_0().child(self.view.clone())
     }
 }
 
