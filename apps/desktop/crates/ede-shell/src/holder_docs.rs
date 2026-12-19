@@ -226,7 +226,7 @@ impl PageHost {
         let key = self.key.clone();
         std::thread::spawn(move || {
             let path = api::bus::socket_path(&api::default_data_dir());
-            match api::bus::doc_event(&path, &key, event) {
+            match api::bus::doc_event_checked(&path, &key, event, &holder_ok) {
                 Ok(Ok(())) => {}
                 Ok(Err(why)) => tracing::warn!(%key, "holder page event refused: {why}"),
                 Err(e) => tracing::warn!(%key, "holder page event: {e}"),
@@ -257,6 +257,24 @@ impl HostPlugin for PageHost {
         }
         self.send(doc_event_of_input(event));
     }
+
+    /// #EDE-375: a settings page opens no links and no media: the default
+    /// hands a URL (and a `data:` media press) to the system's opener.
+    fn open_url(&self, url: &str, _cx: &mut App) {
+        tracing::warn!(key = %self.key, len = url.len(), "holder page: a link refused");
+    }
+
+    fn open_media_file(&self, path: &std::path::Path, _cx: &mut App) {
+        tracing::warn!(key = %self.key, path = %path.display(), "holder page: a media file refused");
+    }
+}
+
+/// #EDE-375: the shell draws a page, and sends it input, only from eDE's
+/// installed app outside an agent space ([`ede_protocol::installed`]): any
+/// other process of the person's that took the bus's socket is refused
+/// before anything is sent to it or drawn from it.
+fn holder_ok(holder: &api::bus::Peer) -> Result<(), String> {
+    ede_protocol::installed::check(holder.pid, ede_protocol::installed::APP)
 }
 
 pub fn doc_event_of_action(event: &ActionEvent) -> DocEvent {
@@ -294,7 +312,7 @@ fn poll(key: String, current: Arc<AtomicU64>, generation: u64, tx: mpsc::Sender<
         let live = || current.load(Ordering::SeqCst) == generation;
         let mut last = Value::Null;
         while live() {
-            let pause = match Client::connect(&path, api::bus::DOC_TIMEOUT) {
+            let pause = match Client::connect_checked(&path, api::bus::DOC_TIMEOUT, &holder_ok) {
                 Ok(mut client) => {
                     let mut after = None;
                     loop {
@@ -329,6 +347,25 @@ fn poll(key: String, current: Arc<AtomicU64>, generation: u64, tx: mpsc::Sender<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EDE-375: a holder that is not eDE's installed app (this test, any
+    /// process of the person's) is not vouched for.
+    #[test]
+    fn a_holder_that_is_not_the_installed_app_is_refused() {
+        let me = api::bus::Peer { pid: std::process::id(), uid: 0 };
+        assert!(holder_ok(&me).unwrap_err().contains("not the installed exponential-app"));
+    }
+
+    /// #EDE-375: the page's links and media go nowhere.
+    #[gpui::test]
+    fn a_page_opens_no_link_and_no_media(cx: &mut gpui::TestAppContext) {
+        let host = PageHost { key: "settings:account".into(), state: std::rc::Weak::new() };
+        cx.update(|cx| {
+            host.open_url("https://example.com/sign-in", cx);
+            host.open_media_file(std::path::Path::new("/tmp/x.png"), cx);
+        });
+        assert_eq!(cx.opened_url(), None, "no link reached the system opener");
+    }
 
     #[test]
     fn a_landed_page_asks_only_for_new_gos_and_toasts() {

@@ -25,6 +25,13 @@
 //! thread from [`crate::ede_docs::doc_board`] (another key first asks the
 //! foreground to show it), `doc-event` on the foreground
 //! ([`crate::ede_docs::event`]).
+//!
+//! #EDE-375: the bus checks only the peer's uid, which every process of the
+//! person's has. What acts as the person or shows a page (`page`, `search`,
+//! `ask`, `stop`, `answer`, `voice-act`, `doc`, `doc-event`) is served only
+//! to eDE's installed shell outside an agent space
+//! ([`ede_protocol::installed`]); anyone else is refused before the request
+//! reaches the foreground.
 
 use std::time::Duration;
 
@@ -59,12 +66,35 @@ enum Event {
     DocEvent { key: String, event: api::bus::DocEvent, reply: flume::Sender<Result<(), String>> },
 }
 
+/// The requests only eDE's shell may make: they show a page or act as the
+/// person.
+fn shell_only_request(request: &Request) -> bool {
+    matches!(request, Request::Page { .. } | Request::Search { .. } | Request::Ask { .. } | Request::Stop { .. } | Request::Answer { .. } | Request::VoiceAct { .. } | Request::Doc { .. } | Request::DocEvent { .. })
+}
+
+/// #EDE-375: the refusal of a shell-only request when this app is not eDE's
+/// component or `shell` (the peer's pid checked) does not vouch for the peer.
+fn shell_only(request: &Request, peer: &Peer, component: bool, shell: &dyn Fn(u32) -> Result<(), String>) -> Option<Reply> {
+    if !shell_only_request(request) {
+        return None;
+    }
+    if !component {
+        return Some(Reply::Refused { message: "only eDE's component opens pages".into() });
+    }
+    let why = shell(peer.pid).err()?;
+    log::warn!("[bus] refused a shell request of pid {}: {why}", peer.pid);
+    Some(Reply::Refused { message: "only eDE's shell asks this".into() })
+}
+
 /// Binds the bus in the app's data directory and serves it for the life of
 /// the process. A bind that fails leaves the link socket alone in charge.
 pub fn install(role: Role, cx: &mut App) {
     let (tx, rx) = flume::unbounded::<Event>();
     let path = api::bus::socket_path(&api::default_data_dir());
     let served = api::bus::serve(&path, move |peer: &Peer, request| {
+        if let Some(refused) = shell_only(&request, peer, crate::ede_component::is_component(), &|pid| ede_protocol::installed::check(pid, ede_protocol::installed::SHELL)) {
+            return refused;
+        }
         let event = match request {
             Request::Hello => return Reply::Hello { version: api::bus::VERSION, pid: std::process::id(), role },
             Request::Open { link, activation_token } => Event::Open { link, activation_token },
@@ -93,11 +123,6 @@ pub fn install(role: Role, cx: &mut App) {
             Request::Voice { after } => {
                 let (generation, voice) = crate::ede_voice::voice_board().wait(after, api::bus::VOICE_WAIT);
                 return Reply::Voice { generation, voice };
-            }
-            Request::Page { .. } | Request::Search { .. } | Request::Ask { .. } | Request::Stop { .. } | Request::Answer { .. } | Request::VoiceAct { .. } | Request::Doc { .. } | Request::DocEvent { .. }
-                if !crate::ede_component::is_component() =>
-            {
-                return Reply::Refused { message: "only eDE's component opens pages".into() };
             }
             Request::Page { key, .. } if key != ASSISTANT_KEY && crate::ede_windows::screen_of_key(&key).is_none() => {
                 return Reply::Refused { message: format!("no page {key}") };
@@ -354,5 +379,41 @@ fn open(link: Option<String>, activation_token: Option<String>, cx: &mut App) {
     }
     if let Some(link) = link {
         crate::handle_open_urls(vec![link], cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn every_shell_request() -> Vec<Request> {
+        let event = api::bus::DocEvent::Action { name: "sign_out".into(), event: "press".into(), component_id: String::new(), context: serde_json::Value::Null, payload: None };
+        vec![
+            Request::Page { key: "home".into(), activation_token: None },
+            Request::Search { query: "x".into() },
+            Request::Ask { text: "x".into(), activation_token: None },
+            Request::Stop { root: "r".into() },
+            Request::Answer { message_id: "m".into(), decision: Some("approved".into()), answer: None },
+            Request::VoiceAct { action: "stop".into(), item: None },
+            Request::Doc { key: "settings:account".into(), after: None },
+            Request::DocEvent { key: "settings:account".into(), event },
+        ]
+    }
+
+    /// #EDE-375: a peer the check does not vouch for (any process of the
+    /// person's, an agent space's) gets none of the shell's requests.
+    #[test]
+    fn a_peer_that_is_not_the_shell_is_refused_every_shell_request() {
+        let peer = Peer { pid: std::process::id(), uid: 0 };
+        let not_shell = |pid: u32| Err(format!("pid {pid} is not the installed exponential-shell"));
+        for request in every_shell_request() {
+            assert!(matches!(shell_only(&request, &peer, true, &not_shell), Some(Reply::Refused { .. })), "{request:?}");
+            assert_eq!(shell_only(&request, &peer, true, &|_| Ok(())), None, "the shell is served {request:?}");
+            assert!(matches!(shell_only(&request, &peer, false, &|_| Ok(())), Some(Reply::Refused { .. })), "a standalone app serves no pages");
+        }
+        for request in [Request::Hello, Request::Open { link: None, activation_token: None }, Request::Windows { after: None }] {
+            assert_eq!(shell_only(&request, &peer, true, &not_shell), None, "not a shell request: {request:?}");
+        }
+        assert!(ede_protocol::installed::check(std::process::id(), ede_protocol::installed::SHELL).is_err(), "this test is not the installed shell");
     }
 }

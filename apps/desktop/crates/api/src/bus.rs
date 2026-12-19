@@ -583,6 +583,14 @@ impl Client {
         Ok(Client { writer: stream.try_clone()?, reader: BufReader::new(stream), holder })
     }
 
+    /// #EDE-375: [`Client::connect`], refusing a holder `holder_ok` does not
+    /// vouch for before anything is sent to it.
+    pub fn connect_checked(path: &Path, timeout: Duration, holder_ok: &dyn Fn(&Peer) -> Result<(), String>) -> io::Result<Client> {
+        let client = Client::connect(path, timeout)?;
+        holder_ok(&client.holder).map_err(|why| io::Error::new(io::ErrorKind::PermissionDenied, format!("the bus holder: {why}")))?;
+        Ok(client)
+    }
+
     /// One request, its reply.
     pub fn call(&mut self, request: &Request) -> io::Result<Reply> {
         write_line(&mut self.writer, request)?;
@@ -639,7 +647,13 @@ impl Client {
 /// #EDE-359: one page event on a connection of its own: `Ok(Ok(()))`
 /// handed over, `Ok(Err(reason))` refused (an older holder: `unsupported`).
 pub fn doc_event(path: &Path, key: &str, event: DocEvent) -> io::Result<Result<(), String>> {
-    Ok(match call(path, &Request::DocEvent { key: key.to_string(), event })? {
+    doc_event_checked(path, key, event, &|_| Ok(()))
+}
+
+/// #EDE-375: [`doc_event`] to a holder `holder_ok` vouches for only.
+pub fn doc_event_checked(path: &Path, key: &str, event: DocEvent, holder_ok: &dyn Fn(&Peer) -> Result<(), String>) -> io::Result<Result<(), String>> {
+    let request = Request::DocEvent { key: key.to_string(), event };
+    Ok(match Client::connect_checked(path, CALL_TIMEOUT, holder_ok)?.call(&request)? {
         Reply::Done => Ok(()),
         Reply::Refused { message } => Err(message),
         Reply::Unsupported => Err("unsupported".into()),
@@ -703,6 +717,28 @@ mod tests {
         assert_eq!(serde_json::to_value(&holder).unwrap(), serde_json::json!({"op": "holder", "command": {"do": "sign-out", "account": "a"}}));
         assert_eq!(serde_json::to_value(Reply::Hello { version: 1, pid: 7, role: Role::Component }).unwrap(), serde_json::json!({"reply": "hello", "version": 1, "pid": 7, "role": "component"}));
         assert_eq!(serde_json::from_value::<Reply>(serde_json::json!({"reply": "done"})).unwrap(), Reply::Done);
+    }
+
+    /// #EDE-375: a holder the check does not vouch for gets nothing: the
+    /// connection is refused before a request goes out.
+    #[test]
+    fn a_holder_the_check_refuses_is_sent_nothing() {
+        let dir = dir();
+        let path = socket_path(&dir);
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        serve(&path, move |_, request| {
+            log.lock().unwrap().push(request);
+            Reply::Done
+        })
+        .unwrap();
+        let refuse = |peer: &Peer| Err(format!("pid {} is not the app", peer.pid));
+        let refused = Client::connect_checked(&path, CALL_TIMEOUT, &refuse).err().expect("refused");
+        assert_eq!(refused.kind(), io::ErrorKind::PermissionDenied);
+        let event = DocEvent::Action { name: "sign_out".into(), event: "press".into(), component_id: String::new(), context: serde_json::Value::Null, payload: None };
+        assert_eq!(doc_event_checked(&path, "settings:account", event.clone(), &refuse).err().map(|e| e.kind()), Some(io::ErrorKind::PermissionDenied));
+        assert_eq!(doc_event_checked(&path, "settings:account", event, &|_| Ok(())).unwrap(), Ok(()), "a vouched-for holder takes it");
+        assert_eq!(seen.lock().unwrap().len(), 1, "only the vouched-for event reached the holder");
     }
 
     #[test]

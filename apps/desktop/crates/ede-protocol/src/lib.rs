@@ -55,6 +55,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 #[cfg(target_os = "linux")]
 pub mod intake;
+/// #EDE-375: whether a bus peer is eDE's installed shell or app.
+#[cfg(unix)]
+pub mod installed;
 pub mod process;
 pub mod prompt;
 pub mod secret;
