@@ -24,6 +24,9 @@ pub struct Nav {
     pub state: SettingsState,
     /// The launch modules whose tool is installed (Mint's root tools, the printers' dialog).
     pub installed: Vec<String>,
+    /// #EDE-359: the holder pages a holder module's page opened inside it
+    /// (an agent from the Agents index), the last one shown; back pops.
+    pub doc_stack: Vec<String>,
 }
 
 impl Nav {
@@ -35,22 +38,59 @@ impl Nav {
             .filter(|m| m.kind == SettingsKind::Launch)
             .filter(|m| !demo && m.command.as_deref().and_then(|c| c.split_whitespace().next()).is_some_and(on_path))
             .map(|m| m.id.clone())
-            .collect();
-        Self { state: SettingsState::default(), installed }
+            .collect::<Vec<_>>();
+        let mut installed = installed;
+        // #EDE-359: a golden of a holder module draws the app's demo page.
+        if demo {
+            let opened = crate::settings_pages::demo_module();
+            installed.extend(settings_modules().iter().filter(|m| m.kind == SettingsKind::Holder && opened.as_deref() == Some(m.id.as_str())).map(|m| m.id.clone()));
+        }
+        Self { state: SettingsState::default(), installed, doc_stack: Vec::new() }
     }
 
     /// One step; the new place is kept, a command to launch handed back.
+    /// #EDE-359: back inside a holder module first returns to the page the
+    /// shown one was opened from.
     pub fn step(&mut self, event: &SettingsEvent) -> SettingsNavigation {
+        if matches!(event, SettingsEvent::Back) && self.doc_stack.pop().is_some() {
+            return settings_navigate(&self.state, &SettingsEvent::Other, &self.installed);
+        }
         let next = settings_navigate(&self.state, event, &self.installed);
+        if next.state.module != self.state.module || next.state.tab != self.state.tab {
+            self.doc_stack.clear();
+        }
         self.state = next.state.clone();
         next
+    }
+
+    /// #EDE-359: the open holder module's page key (`settings:<tab>`, else
+    /// `settings:<module>`; a page opened inside it), `None` elsewhere or
+    /// signed out.
+    pub fn doc_key(&self) -> Option<String> {
+        let open = settings_modules().iter().find(|m| m.id == self.state.module)?;
+        if open.kind != SettingsKind::Holder || !self.installed.contains(&open.id) {
+            return None;
+        }
+        if let Some(key) = self.doc_stack.last() {
+            return Some(key.clone());
+        }
+        let page = if self.state.tab.is_empty() { &open.id } else { &self.state.tab };
+        Some(format!("settings:{page}"))
+    }
+
+    /// #EDE-359: the shown holder page asks for another (`go {key}`): it
+    /// opens inside the module (back returns).
+    pub fn go(&mut self, key: &str) {
+        if self.doc_key().is_some_and(|now| now != key) && key.starts_with("settings:") {
+            self.doc_stack.push(key.to_string());
+        }
     }
 
     /// #EDE-275: the holder can open its pages (an account is signed in):
     /// the Exponential category's modules open the holder's windows, else
     /// their page in the window says Connect Exponential.
     pub fn set_holder(&mut self, signed_in: bool) {
-        let pages: Vec<String> = settings_modules().iter().filter(|m| m.kind == SettingsKind::Page).map(|m| m.id.clone()).collect();
+        let pages: Vec<String> = settings_modules().iter().filter(|m| matches!(m.kind, SettingsKind::Page | SettingsKind::Holder)).map(|m| m.id.clone()).collect();
         self.installed.retain(|id| !pages.contains(id));
         if signed_in {
             self.installed.extend(pages);
@@ -66,6 +106,7 @@ impl Nav {
     /// The window starts again on the grid (it was closed).
     pub fn reset(&mut self) {
         self.state = SettingsState::default();
+        self.doc_stack.clear();
     }
 
     /// `/settings`: the place, the window's title, the grid's categories by
@@ -78,6 +119,8 @@ impl Nav {
             SettingsKind::Later => "later",
             SettingsKind::Launch => "missing",
             SettingsKind::Page => "signedOut",
+            SettingsKind::Holder if self.installed.contains(&m.id) => "holder",
+            SettingsKind::Holder => "signedOut",
         });
         let mut grid = serde_json::Map::new();
         for c in GRID_CATEGORIES {
@@ -103,6 +146,8 @@ impl Nav {
             "jump": jump,
             "title": nav.title,
             "inModule": !self.state.module.is_empty(),
+            "doc": self.doc_key().unwrap_or_default(),
+            "inDoc": !self.doc_stack.is_empty(),
             "kind": kind.unwrap_or(""),
             "command": command,
             "empty": !self.state.query.trim().is_empty() && grid.values().all(|c| c["modules"].as_array().is_some_and(Vec::is_empty)),
@@ -166,7 +211,7 @@ mod tests {
         assert_eq!(nav.feed()["kind"], "missing", "a launch module without its tool");
         assert_eq!(nav.feed()["command"], "gufw");
         nav.set_holder(false);
-        nav.step(&SettingsEvent::Open { id: "agents".into() });
+        nav.step(&SettingsEvent::Open { id: "voice".into() });
         assert_eq!(nav.feed()["kind"], "signedOut", "signed out: Connect Exponential in the window");
         nav.set_holder(true);
         let opened = nav.step(&SettingsEvent::Link { target: "~/settings/account".into() });
@@ -195,6 +240,31 @@ mod tests {
         assert_eq!(nav.grid_index(), None);
         assert_eq!(feed["jump"][0]["count"], "1");
         assert_eq!(feed["grid"]["appearance"]["modules"][0]["match"], "wallpaper");
+    }
+
+    /// #EDE-359: Agents is the holder's settings page drawn in the window:
+    /// its tabs' pages, a page a row opens inside it, back up again.
+    #[test]
+    fn a_holder_module_follows_its_page() {
+        let mut nav = Nav::default();
+        nav.step(&SettingsEvent::Open { id: "agents".into() });
+        assert_eq!((nav.feed()["kind"].as_str(), nav.doc_key()), (Some("signedOut"), None), "signed out: Connect Exponential");
+        nav.set_holder(true);
+        assert_eq!((nav.feed()["kind"].as_str(), nav.feed()["doc"].as_str()), (Some("holder"), Some("settings:agents")));
+        nav.go("settings:agent:a1");
+        assert_eq!((nav.doc_key().as_deref(), nav.feed()["inDoc"].as_bool()), (Some("settings:agent:a1"), Some(true)));
+        nav.step(&SettingsEvent::Back);
+        assert_eq!((nav.doc_key().as_deref(), nav.state.module.as_str()), (Some("settings:agents"), "agents"), "back returns to the index first");
+        nav.step(&SettingsEvent::Tab { value: "coding-clis".into() });
+        assert_eq!(nav.doc_key().as_deref(), Some("settings:coding-clis"));
+        nav.go("settings:agent:a1");
+        nav.step(&SettingsEvent::Tab { value: "agents".into() });
+        assert_eq!(nav.doc_key().as_deref(), Some("settings:agents"), "a tab drops the pages opened inside");
+        nav.step(&SettingsEvent::Back);
+        assert_eq!((nav.doc_key(), nav.state.module.as_str()), (None, ""), "then the grid");
+        nav.step(&SettingsEvent::Link { target: "~/settings/agents".into() });
+        nav.set_holder(false);
+        assert_eq!(nav.doc_key(), None, "signing out drops the page");
     }
 
     #[test]

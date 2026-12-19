@@ -1958,7 +1958,7 @@ fn headless_ede_runs_a_space_run() {
     let display = std::cell::Cell::new(None);
     let tool = |name: &str, args: serde_json::Value| {
         let (mut shown, mut mark) = (display.get(), None);
-        let reply = crate::tools::call(&*ede, name, &args, &mut crate::tools::CallContext { interrupted: &|| false, display: &mut shown, seen: &mut None, copy_mark: &mut mark, picked: None, engage: &|| Ok(()) });
+        let reply = crate::tools::call(&*ede, name, &args, &mut crate::tools::CallContext { interrupted: &|| false, display: &mut shown, seen: &mut None, copy_mark: &mut mark, picked: None, present: &|| Ok(()), engage: &|| Ok(()) });
         display.set(shown);
         reply
     };
