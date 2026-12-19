@@ -334,13 +334,13 @@ impl Ede {
     /// process outside an agent space (Mute never fails). The login's
     /// generation after it, or why not.
     pub(crate) fn set_voice_listening(&mut self, conn: u64, listening: bool) -> Result<u64, &'static str> {
-        let Some((pid, start, exe)) = self.ipc.conn_peer(conn).map(|p| (p.pid, p.start, p.exe_path())) else {
+        let Some((pid, start, exe, file)) = self.ipc.conn_peer(conn).map(|p| (p.pid, p.start, p.exe_path(), p.exe.as_ref().map(|e| (e.dev, e.ino)))) else {
             return Err("a connection with no process the compositor read");
         };
         if self.space_of_process(pid).is_some() {
             return Err("an agent space never says whether the person's app listens");
         }
-        let app = self.hearing_app(pid, start, exe);
+        let app = self.hearing_app(pid, start, exe, file);
         if listening && app.is_none() {
             return Err("only the signed Exponential app says it listens");
         }
@@ -370,11 +370,36 @@ impl Ede {
     /// The signed app's identity (its executable) if `(pid, start)` is it,
     /// after [`crate::consent::Gate::recheck`] (`screen_withdrawn`'s
     /// predicate); a peer the compositor never examined is not.
-    fn hearing_app(&mut self, pid: u32, start: u64, exe: Option<std::path::PathBuf>) -> Option<String> {
+    fn hearing_app(&mut self, pid: u32, start: u64, exe: Option<std::path::PathBuf>, file: Option<(u64, u64)>) -> Option<String> {
         // Safety: getuid has no preconditions; the person's processes are the compositor's user's.
         let uid = unsafe { libc::getuid() };
         let signed = self.ipc.consent.recheck(pid, start, uid).is_ok() && matches!(self.ipc.consent.examined(pid, start), Some(crate::consent::Examined::SignedApp));
-        (signed || self.app_for_tests(pid, start)).then(|| exe.map(|p| p.display().to_string()).unwrap_or_else(|| format!("pid {pid}")))
+        (signed || self.app_child(pid, start, file, uid) || self.app_for_tests(pid, start)).then(|| exe.map(|p| p.display().to_string()).unwrap_or_else(|| format!("pid {pid}")))
+    }
+
+    /// #459: process `(pid, start)`, executing `file`, is the Exponential
+    /// app the compositor started itself (`[session] helpers =
+    /// "compositor"`): root at the compositor and never examined, so no
+    /// `SignedApp`. Known from the spawn record
+    /// ([`crate::helpers::Helpers::app_process`]), never from what the
+    /// process says, and checked as a signed app is at each say: the file
+    /// it executes is the one the spec named (an exec or a swapped file
+    /// fails), Yama is at least 1, it is not traced and wrote no code.
+    pub(crate) fn app_child(&self, pid: u32, start: u64, file: Option<(u64, u64)>, uid: u32) -> bool {
+        let Some(app) = self.helpers.app_process() else { return false };
+        if (app.pid, app.start) != (pid, start) {
+            return false;
+        }
+        if app.exe.is_none() || file != app.exe {
+            tracing::warn!(pid, "the app the compositor started no longer executes the file it was started from");
+            return false;
+        }
+        let scope = self.ipc.consent.ptrace_scope_path.clone().unwrap_or_else(|| crate::signed::PTRACE_SCOPE.into());
+        if crate::signed::ptrace_scope(&scope) < 1 {
+            tracing::warn!(pid, "kernel.yama.ptrace_scope is 0: the app the compositor started is not taken at its word");
+            return false;
+        }
+        crate::consent::recheck(pid, start, None, uid, None).inspect_err(|why| tracing::warn!(pid, "the app the compositor started is no longer as it was started: {why}")).is_ok()
     }
 
     #[cfg(feature = "testing")]

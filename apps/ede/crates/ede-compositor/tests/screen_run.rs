@@ -831,3 +831,181 @@ fn any_signed_apps_say_clears_a_gone_app() {
     hearing.voice_listening(true).unwrap();
     assert!(generation(&h).is_some());
 }
+
+/// #459: a process that answers each `voice_listening` the test hands it
+/// (the call in `go.<pid>.<i>`, its reply in `out.<pid>.<i>`), on one
+/// connection of its own; anonymous: no hello.
+const PY_VOICE: &str = "import os, socket, struct, time\ns = socket.socket(socket.AF_UNIX)\ns.connect(os.environ['V459_SOCKET'])\nd = os.environ['V459_DIR']\np = os.getpid()\ndef exact(n):\n    b = b''\n    while len(b) < n:\n        c = s.recv(n - len(b))\n        if not c:\n            raise SystemExit('closed')\n        b += c\n    return b\ni = 0\nwhile True:\n    go = os.path.join(d, 'go.%d.%d' % (p, i))\n    while not os.path.exists(go):\n        time.sleep(0.01)\n    call = open(go, 'rb').read()\n    s.sendall(struct.pack('<I', len(call)) + call)\n    body = exact(struct.unpack('<I', exact(4))[0])\n    out = os.path.join(d, 'out.%d.%d' % (p, i))\n    open(out + '.part', 'wb').write(body)\n    os.rename(out + '.part', out)\n    i += 1\n";
+
+/// Processes running [`PY_VOICE`]: the compositor's helpers, or one by hand.
+struct Voice {
+    dir: tempfile::TempDir,
+    listener: std::os::unix::net::UnixListener,
+    said: std::collections::HashMap<u32, usize>,
+    env: Vec<(String, String)>,
+    argv: Vec<String>,
+}
+
+impl Voice {
+    fn new(python: &std::path::Path) -> Voice {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("ede.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let env = vec![("V459_SOCKET".to_string(), sock.display().to_string()), ("V459_DIR".to_string(), dir.path().display().to_string())];
+        let argv = vec![python.display().to_string(), "-I".into(), "-c".into(), PY_VOICE.into()];
+        Voice { dir, listener, said: Default::default(), env, argv }
+    }
+
+    /// Started by the compositor as its helper `name`.
+    fn helper(&self, h: &Harness, name: &str) {
+        let spec = ede_compositor::helpers::Spec { name: name.into(), argv: self.argv.clone(), channel: None, wayland: None, env: self.env.clone() };
+        h.with(move |ede| ede.start_helpers_with(vec![spec]));
+    }
+
+    /// Started by hand (no helper of the compositor's).
+    fn by_hand(&self) -> std::process::Child {
+        std::process::Command::new(&self.argv[0]).args(&self.argv[1..]).envs(self.env.iter().cloned()).stdout(std::process::Stdio::null()).spawn().unwrap()
+    }
+
+    /// Process `pid` says `listening`: the compositor's reply.
+    fn say(&mut self, h: &Harness, pid: u32, listening: bool) -> serde_json::Value {
+        let i = *self.said.entry(pid).and_modify(|n| *n += 1).or_insert(0);
+        let call = serde_json::to_vec(&ede_protocol::Call { id: i as u64 + 1, request: Request::VoiceListening { listening } }).unwrap();
+        let go = self.dir.path().join(format!("go.{pid}.{i}"));
+        std::fs::write(self.dir.path().join("part"), call).unwrap();
+        std::fs::rename(self.dir.path().join("part"), &go).unwrap();
+        let out = self.dir.path().join(format!("out.{pid}.{i}"));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !out.exists() {
+            assert!(Instant::now() < deadline, "process {pid} never said what it was answered");
+            if let Ok((stream, _)) = self.listener.accept() {
+                h.with(move |ede| ede.ipc_insert(stream));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        serde_json::from_slice(&std::fs::read(&out).unwrap()).unwrap()
+    }
+}
+
+fn python() -> Option<std::path::PathBuf> {
+    let found = std::fs::canonicalize("/usr/bin/python3").ok();
+    if found.is_none() {
+        eprintln!("skipped: no /usr/bin/python3");
+    }
+    found
+}
+
+fn helper_pid(h: &Harness, name: &'static str) -> Option<u32> {
+    h.with(move |ede| ede.helpers.running.iter().find(|r| r.spec.name == name).and_then(|r| r.child.as_ref()).map(|c| c.id()))
+}
+
+fn replied(said: &serde_json::Value) -> bool {
+    said["type"] == "reply"
+}
+
+fn forbidden(said: &serde_json::Value) -> bool {
+    said["type"] == "error" && said["error"]["code"] == "forbidden"
+}
+
+/// A harness whose Yama reads `scope` (the check does not depend on the
+/// machine's).
+fn harness_with_yama(scope: &str) -> (Harness, tempfile::TempDir) {
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ptrace_scope");
+    std::fs::write(&path, scope).unwrap();
+    h.with(move |ede| ede.ipc.consent.ptrace_scope_path = Some(path));
+    (h, dir)
+}
+
+/// #459 (the default eDE mode): the Exponential app the compositor started
+/// itself is root and never examined, and still the hearing app, by its
+/// spawn record: its `false` stands (a spoken run and a voice run that
+/// start after the Mute are refused, the voice hold check carries no
+/// generation) and said again is no new closing event; its `true` lifts
+/// it; the lock is not listening.
+#[test]
+fn the_app_the_compositor_started_mutes_and_its_mute_stands() {
+    let Some(python) = python() else { return };
+    let (h, _yama) = harness_with_yama("1");
+    let mut voice = Voice::new(&python);
+    voice.helper(&h, ede_compositor::helpers::APP);
+    let app_pid = helper_pid(&h, ede_compositor::helpers::APP).unwrap();
+    let said = voice.say(&h, app_pid, false);
+    assert!(replied(&said), "{said}");
+    assert_eq!(generation(&h), None, "its false stands: the voice hold check carries no generation");
+    let closed = h.with(|ede| ede.screen_run.listening_generation);
+    assert!(replied(&voice.say(&h, app_pid, false)));
+    assert_eq!(h.with(|ede| ede.screen_run.listening_generation), closed, "muted again (the 5 s restate): no new closing event");
+    let mut cu = app(&h);
+    let refused = spoken(&mut cu, "said", "r1", Permission::ComputerUse);
+    assert_eq!((refused.allowed, refused.reason.as_deref()), (false, Some("not_listening")), "a spoken run that starts after the Mute");
+    assert_eq!(cu.confirm_screen_run_as(s("call"), r("r1"), s("chat"), Permission::VoiceScreenRead).unwrap().reason.as_deref(), Some("not_listening"));
+    let said = voice.say(&h, app_pid, true);
+    assert!(replied(&said), "its true is accepted: {said}");
+    assert!(generation(&h).is_some(), "listening again");
+    assert!(spoken(&mut cu, "said", "r2", Permission::ComputerUse).allowed);
+
+    let mut locker = Session::connect(h.connect());
+    let _lock = locker.lock();
+    assert_eq!(generation(&h), None, "the lock: not listening until the app says so");
+}
+
+/// #459: the app restarted while muted comes back not listening until the
+/// new one says `true`; the old one's spawn record goes with its reaping,
+/// so its (pid, start) is never the app again: a process by hand (a
+/// launched app) is refused `true`.
+#[test]
+fn a_muted_app_restarted_is_not_listening_and_its_old_record_is_gone() {
+    let Some(python) = python() else { return };
+    let (h, _yama) = harness_with_yama("1");
+    let mut voice = Voice::new(&python);
+    voice.helper(&h, ede_compositor::helpers::APP);
+    let old = h.with(|ede| ede.helpers.app_process()).unwrap();
+    assert!(replied(&voice.say(&h, old.pid, false)));
+    // Safety: kill has no memory preconditions; `old.pid` is the harness's own unreaped child.
+    unsafe { libc::kill(old.pid as i32, libc::SIGKILL) };
+    wait("the app's end is reaped and it starts again", || {
+        h.with(move |ede| {
+            ede.helpers_tick();
+            ede.helpers.app_process().is_some_and(|now| now != old)
+        })
+    });
+    let now = h.with(|ede| ede.helpers.app_process()).unwrap();
+    let (pid, start) = (old.pid, old.start);
+    assert!(!h.with(move |ede| ede.helpers.app_process().is_some_and(|a| (a.pid, a.start) == (pid, start))), "the old record went with its reaping");
+    assert_eq!(generation(&h), None, "came back not listening");
+    let mut by_hand = voice.by_hand();
+    let said = voice.say(&h, by_hand.id(), true);
+    assert!(forbidden(&said), "a process the compositor did not start as the app: {said}");
+    let _ = by_hand.kill();
+    let _ = by_hand.wait();
+    assert_eq!(generation(&h), None);
+    assert!(replied(&voice.say(&h, now.pid, true)));
+    assert!(generation(&h).is_some(), "the new app's true lifts it");
+}
+
+/// #459: no other helper the compositor started (the shell, the portal,
+/// polkit, the secrets helper, the lock client) says it listens; any of
+/// them may still close, as any process outside a space may, without it
+/// standing. With Yama at 0 not even the app is taken at its word.
+#[test]
+fn only_the_app_helper_says_it_listens_and_only_under_yama() {
+    let Some(python) = python() else { return };
+    let (h, yama) = harness_with_yama("1");
+    let mut voice = Voice::new(&python);
+    voice.helper(&h, "exponential-shell");
+    let shell_pid = helper_pid(&h, "exponential-shell").unwrap();
+    let said = voice.say(&h, shell_pid, true);
+    assert!(forbidden(&said), "{said}");
+    let start = generation(&h).unwrap();
+    assert!(replied(&voice.say(&h, shell_pid, false)));
+    assert!(h.with(|ede| ede.screen_run.listening_generation) > start, "a closing event");
+    assert!(generation(&h).is_some(), "but it does not stand");
+
+    std::fs::write(yama.path().join("ptrace_scope"), "0").unwrap();
+    voice.helper(&h, ede_compositor::helpers::APP);
+    let app_pid = helper_pid(&h, ede_compositor::helpers::APP).unwrap();
+    assert!(forbidden(&voice.say(&h, app_pid, true)), "Yama 0: any program may attach to it");
+}
