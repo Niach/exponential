@@ -702,6 +702,64 @@ fn vm_voice_conversation() {
     assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a case failed: see RESULT lines");
 }
 
+/// #EXP-2818, the real run in the eDE VM: a CALL's own session
+/// ([`Hosts::set_call_reader`]). The call itself (the microphone, the
+/// voice crate) is not in the VM: what the voice crate tells this crate
+/// (`voice_call_began` / `voice_call_ended`) is said here; a call streamed
+/// in from a phone cannot be produced in the VM at all: its rule is the
+/// first row (a call session without a call on this desk) and the unit
+/// tests. Same rig as [`vm_voice_conversation`].
+#[test]
+#[ignore = "the eDE VM only: E2804_DIR, a seated eDE session"]
+fn vm_voice_call() {
+    let dir = PathBuf::from(std::env::var("E2804_DIR").expect("E2804_DIR"));
+    let run = Arc::new(Run { dir, step: Default::default(), failed: Default::default() });
+    let hosts = Arc::new(Hosts::default());
+    let fast = Duration::from_secs(2);
+    run.line("PROMPTS 2");
+    let c = "e2818-vm-call";
+    hosts.set_remembers(c, true);
+    hosts.set_call_reader(c);
+    crate::set_run_origin(c, "queued by another agent session (VM check)", false);
+
+    // c1: a call session, no call on this desk's microphone (streamed in,
+    // or started by a program with the member's key).
+    own_turn(&hosts, c, true);
+    let (refused, took) = memory_gate(&hosts, c);
+    run.result("c1 a call's session without a call on this desk's microphone: refused, no prompt", refused.as_deref() == Some(screen_run::MEMORY_CALL_ELSEWHERE) && took < fast, &format!("{refused:?} after {took:?}"));
+    hosts.turn_ended(c);
+
+    // c2: this desk's call: one yes for the call; the hang-up in the
+    // middle of a turn that reads: the next read refused, no new prompt.
+    screen_run::call_here(c, true);
+    own_turn(&hosts, c, true);
+    run.want("allow", false);
+    let (refused, took) = memory_gate(&hosts, c);
+    let turn = hosts.turn_of(c).unwrap_or_default();
+    let (held, _) = holds(c, &turn);
+    let (again, took2) = memory_gate(&hosts, c);
+    hosts.voice_over(Some(c));
+    screen_run::call_here(c, false);
+    let (after, took3) = memory_gate(&hosts, c);
+    let (gone, _) = holds(c, &turn);
+    run.result("c2 this desk's call: the prompt for the conversation, reads; hang-up mid-turn: the next read refused, no prompt, the yes gone at the desktop", refused.is_none() && took > fast && voice_yes(&held) == (true, true, true) && again.is_none() && took2 < fast && after.as_deref() == Some(screen_run::MEMORY_CALL_ELSEWHERE) && took3 < fast && voice_yes(&gone) == (false, false, false), &format!("{refused:?} after {took:?}; {held:?}; again {again:?}; after the hang-up {after:?} in {took3:?}; {gone:?}"));
+    hosts.turn_ended(c);
+
+    // c3: the call again, right away: another conversation, asked.
+    rest();
+    screen_run::call_here(c, true);
+    own_turn(&hosts, c, true);
+    run.want("deny", false);
+    let (refused, took) = memory_gate(&hosts, c);
+    run.result("c3 a call started again right after the hang-up: asked again", refused.as_deref() == Some(screen_run::DECLINED) && took > fast, &format!("{refused:?} after {took:?}"));
+    hosts.turn_ended(c);
+    screen_run::call_here(c, false);
+    hosts.set_remembers(c, false);
+
+    run.line("END");
+    assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a case failed: see RESULT lines");
+}
+
 /// The tray's Stop for `E2804_PARK` (`true`/`false` in `E2804_PARKED`), as
 /// the shell sends it (`park_session`); run by a binary root's policy names.
 #[test]

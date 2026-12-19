@@ -139,7 +139,7 @@ words (30 minutes at most, the last 10 minutes included) and its button reads
 | What ends it at once | Mute, the lock, Computer use off, Esc during a hold, the conversation's end, the run's end, the app quitting. (The tray's Stop would too, but the conversation has no row in the computer-use tray, so the prompt does not name it.) |
 | What does NOT end it | The end of an utterance (the push-to-talk key let go, a wake turn heard) and a pause in speaking, however long: only the 30 minutes end it then. |
 | When the conversation ends | Listening ends or changes on this device (voice switched off or moved to another device, another agent or language, sign-out, Mute, the speech worker gone), a call takes the microphone, or the session's run ends. The next utterance begins another conversation, with a new id, which is asked. |
-| What is still asked every turn | A typed message, a turn a child, an event, a steer or an answered card opened, a call (its own session never holds screen memory), every coding run and every other session. |
+| What is still asked every turn | A typed message, a turn a child, an event, a steer or an answered card opened, every coding run and every other session. |
 | Who enforces it | The compositor: it binds the yes to the conversation id, the session and the asking connection and keeps the 30 minutes. The app only names the conversation (`epilot::voice_said`) and says when it ended (`epilot::voice_over`). |
 
 Its limits:
@@ -168,10 +168,21 @@ Its limits:
   yes, locked or not.
 - **A dialled wake turn** (the wake word heard here, the turn run by another
   desktop) is asked as one turn.
-- **A call is not covered yet.** A call runs in its own session, which holds
-  no screen memory, so in a call nothing reads the stored screen and every
-  turn that wants the live screen asks. A follow-up covers a call whose
-  microphone is this desk's own.
+- **A call** runs in its own session. When that session belongs to the
+  private voice conversation, it is handed the tool too and the call is its
+  voice conversation: one yes for the call, 30 minutes at most. At the
+  hang-up the stored frames close at once and the call's yes ends at the
+  desktop; a new call (also one started again right away) is another
+  conversation and is asked. One exception, #EXP-2804's rule: a turn of the
+  call that holds a ONE-TURN yes for the live screen when the person hangs up
+  (a turn that was not spoken) keeps the live screen until that turn ends. Only a call whose microphone is this device's own: a call streamed
+  in from a phone, the web or another desktop, one dialled out, a wake turn's
+  call and a call that is over are refused and nothing is asked, on every
+  desktop (nobody sits at that screen). It needs a server that says
+  `screenMemory` for a call's session (only while the call runs); an older
+  one never does, and the tool stays away. The server only says "may": a
+  call session a program starts with the member's key while no call is on
+  this desk's microphone reads nothing, and nothing is asked.
 
 ## Who can read it (#EXP-2818)
 
