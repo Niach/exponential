@@ -146,7 +146,7 @@ pub struct Sealed {
 }
 
 /// #EDE-375 (i): `child` as spawned, its start read now.
-fn spawned_of(child: &Child) -> Option<crate::helpers::Spawned> {
+fn spawn_record(child: &Child) -> Option<crate::helpers::Spawned> {
     crate::peer::stat_of(child.id()).map(|(start, _)| crate::helpers::Spawned { pid: child.id(), start, exe: None })
 }
 
@@ -254,7 +254,7 @@ impl Ede {
             Ok((child, conn, token)) => {
                 let pid = child.id();
                 tracing::info!(pid, channel = conn.is_some(), "sealed lock client started");
-                let spawned = spawned_of(&child);
+                let spawned = spawn_record(&child);
                 Sealed { child: Some(child), pid, spawned, token, conn, respawns: 0, started: now, command: argv, seen: now, retry_at: now, shown_on: Vec::new(), homeless: Vec::new(), failed_starts: FailedStarts::default() }
             }
             // #EDE-212: a lock that began stays a lock. With no client the
@@ -521,7 +521,7 @@ impl Ede {
                     tracing::info!(pid = child.id(), "the lock client started after {failed} failed tries");
                 }
                 s.pid = child.id();
-                s.spawned = spawned_of(&child);
+                s.spawned = spawn_record(&child);
                 s.child = Some(child);
                 s.conn = conn;
                 s.token = token;
