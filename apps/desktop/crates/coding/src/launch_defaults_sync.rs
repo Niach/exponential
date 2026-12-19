@@ -96,7 +96,7 @@ pub fn defaults_fingerprint(settings: &Settings) -> String {
     // #EXP-2805 (c): where the switch is held, its effective value too, so a
     // confirmation is a local change the next
     // reconcile pushes, and a reverted ask is one as well.
-    if crate::computer_switch::ENFORCED {
+    if crate::computer_switch::enforced() {
         canonical.push_str(&format!("|computerUse={:?}", crate::computer_switch::local_push_value(settings.computer_use)));
     }
     let mut hasher = std::collections::hash_map::DefaultHasher::new();

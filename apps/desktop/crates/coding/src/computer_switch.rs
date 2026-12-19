@@ -20,18 +20,27 @@
 //! "on" nobody confirmed never reaches the server as if a person had set it.
 //!
 //! macOS holds the record in a root-owned folder the person may delete from
-//! but not create in ([`macos`]); eDE plugs its root-held record into the
-//! same [`HeldStore`]. Elsewhere nothing is held and the asked value is the
-//! switch, as before.
+//! but not create in ([`macos`]); Exponential Desktop holds root's WITHDRAW
+//! record behind the same [`HeldStore`] (`ede`: no record = on, so an
+//! update leaves the switch on; the compositor's own screen question at each
+//! daemon start is separate). Elsewhere nothing is held and the asked value
+//! is the switch, as before.
 
 use std::sync::atomic::Ordering;
 use std::time::{Duration, SystemTime};
 
-/// Whether this build holds the switch: macOS, built with the
+/// Whether this build holds the switch: macOS or Linux, built with the
 /// `held-computer-switch` feature (a BUILD-TIME choice nothing at run time
 /// can change; off until the per-run yes ships in the same release). Every
-/// other build keeps today's switch.
-pub const ENFORCED: bool = cfg!(target_os = "macos") && cfg!(feature = "held-computer-switch");
+/// other build keeps today's switch. On Linux only Exponential Desktop holds
+/// it ([`enforced`]).
+pub const ENFORCED: bool = cfg!(any(target_os = "macos", target_os = "linux")) && cfg!(feature = "held-computer-switch");
+
+/// Whether the switch is held HERE: an [`ENFORCED`] build whose machine has
+/// a store that holds it (on Linux, Exponential Desktop's helper).
+pub fn enforced() -> bool {
+    ENFORCED && store().enforced()
+}
 
 /// The switch as it works on this device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +64,10 @@ pub trait HeldStore: Send + Sync {
     /// meanwhile and every look retries it ([`settle`]).
     fn clear_pending(&self) -> bool {
         false
+    }
+    /// Whether this store holds the switch at all ([`NotHeld`]: no).
+    fn enforced(&self) -> bool {
+        true
     }
 }
 
@@ -117,15 +130,24 @@ pub fn reconciled() -> bool {
     RECONCILED.load(Ordering::SeqCst)
 }
 
-/// This machine's store: macOS's root-owned record; elsewhere none (the
-/// switch is not held there yet).
+/// This machine's store: macOS's root-owned record; Exponential Desktop's
+/// root-held withdraw where its helper is installed; elsewhere none (the
+/// switch is not held there).
 pub fn store() -> &'static dyn HeldStore {
     #[cfg(target_os = "macos")]
     {
         static STORE: std::sync::LazyLock<macos::AclStore> = std::sync::LazyLock::new(macos::AclStore::current);
         &*STORE
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        static STORE: std::sync::LazyLock<Option<ede::RootRecord>> = std::sync::LazyLock::new(ede::RootRecord::installed);
+        match &*STORE {
+            Some(store) => store,
+            None => &NotHeld,
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         &NotHeld
     }
@@ -144,12 +166,16 @@ impl HeldStore for NotHeld {
     fn request_on(&self) -> Result<(), Refused> {
         Err(Refused::Failed("this machine cannot hold the switch".to_string()))
     }
+    fn enforced(&self) -> bool {
+        false
+    }
 }
 
 /// The switch on this device for the asked value `asked`.
 pub fn current(asked: bool) -> Switch {
-    let held = ENFORCED && asked && store().held();
-    current_of(ENFORCED, reconciled(), asked, held)
+    let enforced = enforced();
+    let held = enforced && asked && store().held();
+    current_of(enforced, reconciled(), asked, held)
 }
 
 /// THE check every grant decision makes: is Computer use on here?
@@ -159,8 +185,9 @@ pub fn effective(asked: bool) -> bool {
 
 /// The `computerUse` this device pushes for the asked value ([`push_value`]).
 pub fn local_push_value(asked: bool) -> Option<bool> {
-    let held = ENFORCED && asked && store().held();
-    push_value(ENFORCED, reconciled(), asked, held)
+    let enforced = enforced();
+    let held = enforced && asked && store().held();
+    push_value(enforced, reconciled(), asked, held)
 }
 
 /// Every host's half of an off, on each look at the asked value: an off
@@ -185,7 +212,7 @@ pub fn take_person_switched_on() -> bool {
 
 /// [`observe_asked`] against this machine's store, clearing it.
 pub fn settle(asked: bool) {
-    if !ENFORCED {
+    if !enforced() {
         return;
     }
     // A clear that failed earlier (this run or a previous one) is retried
@@ -375,6 +402,8 @@ pub fn save_backoff(backoff: Option<(SystemTime, Duration)>) {
     save_local(&path, &state);
 }
 
+// eDE's store persists nothing under test.
+#[cfg_attr(all(test, not(target_os = "macos")), allow(dead_code))]
 fn set_clear_due(due: bool) {
     let Some(path) = local_state_path() else { return };
     let mut state = load_local(&path);
@@ -630,6 +659,129 @@ pub mod macos {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Exponential Desktop: root's withdraw record
+// ---------------------------------------------------------------------------
+
+/// #EXP-2805 (c) on Exponential Desktop: the person's OFF, held by root
+/// (#EDE-327, `ede_protocol::screen`). The record means WITHDRAWN, so the
+/// confirmation is held while there is none: an install that never switched
+/// off (an update included) stays on; the compositor still asks for the
+/// screen at each daemon start (#EDE-327). `clear` = `pkexec …
+/// withdraw` (no password for the active session), `request_on` = `pkexec …
+/// restore` (the administrator's password on the polkit prompt, every time).
+/// The compositor reads the same record: a withdrawn daemon is refused there
+/// whatever this process believes.
+#[cfg(target_os = "linux")]
+pub mod ede {
+    use super::*;
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+
+    pub struct RootRecord {
+        dir: PathBuf,
+        uid: u32,
+        /// A withdraw failed: the switch reads off until one succeeds (no
+        /// record would otherwise read on), in memory and in the local
+        /// state file ([`super::LocalState::clear_due`]).
+        clear_due: Mutex<bool>,
+    }
+
+    impl RootRecord {
+        /// The store, where Exponential Desktop's helper is installed.
+        pub fn installed() -> Option<RootRecord> {
+            Path::new(ede_protocol::screen::HELPER).exists().then(|| {
+                let due = local_state_path().is_some_and(|path| load_local(&path).clear_due);
+                RootRecord {
+                    dir: PathBuf::from(ede_protocol::screen::DIR),
+                    // SAFETY: getuid cannot fail.
+                    uid: unsafe { libc::getuid() },
+                    clear_due: Mutex::new(due),
+                }
+            })
+        }
+
+        /// A test's store over its own directory (nothing persisted).
+        #[cfg(test)]
+        pub fn at(dir: &Path, uid: u32) -> RootRecord {
+            RootRecord { dir: dir.to_path_buf(), uid, clear_due: Mutex::new(false) }
+        }
+
+        fn due(&self) -> bool {
+            *self.clear_due.lock().unwrap_or_else(|p| p.into_inner())
+        }
+
+        fn set_due(&self, due: bool) {
+            let mut clear_due = self.clear_due.lock().unwrap_or_else(|p| p.into_inner());
+            if *clear_due != due {
+                *clear_due = due;
+                #[cfg(not(test))]
+                set_clear_due(due);
+            }
+        }
+
+        /// [`HeldStore::clear`] with the helper's result (a test's stand-in).
+        pub(crate) fn cleared(&self, outcome: Result<(), String>) -> Result<(), String> {
+            self.set_due(outcome.is_err());
+            outcome
+        }
+    }
+
+    impl HeldStore for RootRecord {
+        /// No record = held; a record, a directory that cannot be trusted
+        /// (fails closed) or a withdraw still due = not.
+        fn held(&self) -> bool {
+            !self.due() && !ede_protocol::screen::withdrawn_in(&self.dir, self.uid).unwrap_or(true)
+        }
+
+        fn clear(&self) -> Result<(), String> {
+            self.cleared(ede_protocol::screen::withdraw())
+        }
+
+        fn clear_pending(&self) -> bool {
+            self.due()
+        }
+
+        fn request_on(&self) -> Result<(), Refused> {
+            ede_protocol::screen::restore().map_err(|why| refused(&why))?;
+            self.set_due(false);
+            // A restore that returned with the record still there is no yes.
+            match self.held() {
+                true => Ok(()),
+                false => Err(Refused::Failed("the withdraw record is still there".to_string())),
+            }
+        }
+    }
+
+    /// Whether this process runs inside one of Exponential Desktop's agent
+    /// spaces: polkit refuses a withdraw and a restore from there.
+    pub fn in_agent_space() -> bool {
+        std::fs::read_to_string("/proc/self/cgroup").is_ok_and(|cgroup| in_spaces_cgroup(&cgroup))
+    }
+
+    /// A cgroup under any of the compositor's agent-space slices: a space's
+    /// own (`app-exponential_p<c>-s<n>.slice`) or their parent
+    /// (`app-exponential_p<c>.slice`, `ede_protocol::process::spaces_slice`).
+    pub fn in_spaces_cgroup(cgroup: &str) -> bool {
+        ede_protocol::process::space_in_cgroup(cgroup).is_some()
+            || cgroup.lines().flat_map(|line| line.rsplit(':').next().unwrap_or(line).split('/')).any(|unit| {
+                unit.strip_prefix("app-exponential_p").and_then(|rest| rest.strip_suffix(".slice")).is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+            })
+    }
+
+    /// pkexec's exit 126 (the prompt dismissed: `run_helper` reads it
+    /// "dismissed", before #298's last round "not authorized") is the
+    /// person's no; anything else failed. Either way the switch reverts to
+    /// off with the backoff. eDE 0.2.48's own dialog reports its Cancel as
+    /// 127, so there it reads Failed (the VM run, 2026-12-16).
+    pub fn refused(why: &str) -> Refused {
+        match why.ends_with("dismissed") || why.ends_with(": not authorized") {
+            true => Refused::Declined,
+            false => Refused::Failed(why.to_string()),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -846,5 +998,48 @@ mod tests {
         assert_eq!(prompt_outcome(true, ""), Ok(()));
         assert_eq!(prompt_outcome(false, "execution error: User canceled. (-128)"), Err(Refused::Declined));
         assert!(matches!(prompt_outcome(false, "not the user at this Mac"), Err(Refused::Failed(_))));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ede_holds_the_switch_while_root_has_no_withdraw_record() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("exp-ede-switch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = ede::RootRecord::at(&dir, UID);
+        assert!(store.enforced());
+        assert!(store.held(), "not installed: nothing was ever withdrawn, on stays on");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(store.held(), "no record for this uid");
+        std::fs::write(dir.join(UID.to_string()), b"").unwrap();
+        assert!(!store.held(), "withdrawn");
+        std::fs::remove_file(dir.join(UID.to_string())).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(!store.held(), "a directory others may write is not trusted: withdrawn");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(store.cleared(Err("withdraw: the helper is not installed".to_string())).is_err());
+        assert!(store.clear_pending() && !store.held(), "a failed withdraw reads off until one succeeds");
+        assert!(store.cleared(Ok(())).is_ok());
+        assert!(!store.clear_pending() && store.held());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_dismissed_polkit_prompt_is_the_persons_no() {
+        assert_eq!(ede::refused("restore: not authorized"), Refused::Declined);
+        assert_eq!(ede::refused("restore: dismissed"), Refused::Declined);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_agent_space_is_told_by_its_slice() {
+        assert!(ede::in_spaces_cgroup("0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-exponential_p999.slice/run-u7.scope"));
+        assert!(ede::in_spaces_cgroup("0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-exponential_p41.slice/app-exponential_p41-s3.slice/exponential-p41-s3-2.scope"));
+        assert!(!ede::in_spaces_cgroup("0::/user.slice/user-1000.slice/user@1000.service/app.slice/exponential-cli-daemon.service"));
+        assert!(!ede::in_spaces_cgroup("0::/user.slice/user-1000.slice/session-2.scope"));
+        assert!(matches!(ede::refused("restore: not authorized, or the helper could not run"), Refused::Failed(_)));
+        assert!(matches!(ede::refused("restore: the helper is not installed"), Refused::Failed(_)));
     }
 }

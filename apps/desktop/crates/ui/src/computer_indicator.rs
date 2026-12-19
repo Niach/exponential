@@ -50,7 +50,7 @@ fn held_switch(control: &mut coding::computer_switch::Controller, answer: &Promp
     let mut step = match answer.lock().unwrap_or_else(|p| p.into_inner()).take() {
         Some(outcome) => {
             match &outcome {
-                Ok(()) => log::info!("[computer] the switch was confirmed on this Mac"),
+                Ok(()) => log::info!("[computer] the switch was confirmed on this machine"),
                 Err(why) => log::info!("[computer] the switch was not confirmed: {why:?}"),
             }
             let step = control.answered(&outcome, now);
@@ -463,7 +463,7 @@ pub(crate) fn init(cx: &mut App) {
         let mut prepare_pending = false;
         // #EXP-2805 (c): the backoff a previous run left still holds.
         let mut switch_control = coding::computer_switch::Controller::with_backoff(
-            if coding::computer_switch::ENFORCED { coding::computer_switch::load_backoff() } else { None },
+            if coding::computer_switch::enforced() { coding::computer_switch::load_backoff() } else { None },
         );
         let answer: PromptAnswer = Default::default();
         let mut banner: Option<gpui::WindowHandle<Banner>> = None;
@@ -488,7 +488,7 @@ pub(crate) fn init(cx: &mut App) {
             if notice {
                 cx.update(show_notice_once);
             }
-            if coding::computer_switch::ENFORCED {
+            if coding::computer_switch::enforced() {
                 if notice {
                     // Never asks, only drops the confirmation on an off.
                     coding::computer_switch::settle(asked);

@@ -7,8 +7,9 @@ publish = false
 
 [features]
 # #EXP-2805 (c): macOS holds the Computer use switch (a root-owned record,
-# the admin password to switch it on). BUILD-TIME only, so nothing a run
-# sets in an environment can change it; off until the release candidate's
+# the admin password to switch it on); so does Exponential Desktop (root's
+# withdraw record, the polkit prompt to switch it on). BUILD-TIME only, so
+# nothing a run sets in an environment can change it; off until the release candidate's
 # checks and the per-run yes (PR 2) ship with it.
 held-computer-switch = []
 
@@ -112,6 +113,11 @@ log = "0.4"
 # THROUGHOUT (§7.1 "gpui-free-at-its-core state machine") — the thin
 # gpui-facing driver the optional dep once carried went with the PTY path
 # (EXP-773), and nothing under `src/` has referenced it since.
+
+# #EXP-2805 (c): Exponential Desktop holds the Computer use switch's off
+# (`ede_protocol::screen`, #EDE-327).
+[target.'cfg(target_os = "linux")'.dependencies]
+ede-protocol = { path = "../ede-protocol" }
 
 # #EXP-1865: free disk on Windows (GetDiskFreeSpaceExW) for the `disk` row
 # and the cargo target sweep's trigger.
