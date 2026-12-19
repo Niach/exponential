@@ -340,7 +340,17 @@ impl Ede {
         if self.space_of_process(pid).is_some() {
             return Err("an agent space never says whether the person's app listens");
         }
-        let app = self.hearing_app(pid, start, exe, file);
+        let mut app = self.hearing_app(pid, start, exe.clone(), file);
+        // #459 (reader): a Mute from the app the compositor started stands
+        // even while it is not taken at its word (Yama, a tracer, not
+        // plainly the person's): by its spawn record alone, for `false`
+        // only. Its `true` keeps every condition, so it stays muted until
+        // they hold again or it restarts (the closed side). Never for an
+        // app known by file: a failed recheck there may be an injection and
+        // leaves no standing state.
+        if app.is_none() && !listening && self.helpers.app_process().is_some_and(|a| (a.pid, a.start) == (pid, start)) {
+            app = Some(exe.map(|p| p.display().to_string()).unwrap_or_else(|| format!("pid {pid}")));
+        }
         if listening && app.is_none() {
             return Err("only the signed Exponential app says it listens");
         }
