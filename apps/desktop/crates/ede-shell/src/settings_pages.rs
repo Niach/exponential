@@ -39,10 +39,10 @@ fn config_dirs() -> Vec<PathBuf> {
     std::env::var_os("XDG_CONFIG_DIRS").filter(|v| !v.is_empty()).map(|v| std::env::split_paths(&v).collect()).unwrap_or_else(|| vec![PathBuf::from("/etc/xdg")])
 }
 
+/// The person's data folders (#EDE-375: from their saved environment, the
+/// shell's own are the defaults), as the start menu reads them.
 fn data_dirs() -> Vec<PathBuf> {
-    let mut dirs = vec![env_path("XDG_DATA_HOME").unwrap_or_else(|| home().join(".local/share"))];
-    dirs.extend(std::env::var_os("XDG_DATA_DIRS").filter(|v| !v.is_empty()).map(|v| std::env::split_paths(&v).collect::<Vec<_>>()).unwrap_or_else(|| vec![PathBuf::from("/usr/local/share"), PathBuf::from("/usr/share")]));
-    dirs
+    uicore_data::apps::data_dirs()
 }
 
 /// `/pages`: every page's data, the demo's sample under `EDE_SHELL_DEMO`.

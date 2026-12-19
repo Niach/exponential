@@ -386,9 +386,60 @@ fn poll(key: String, current: Arc<AtomicU64>, generation: u64, tx: mpsc::Sender<
     }
 }
 
+/// The one document that draws the holder's pages: the factory System Settings.
+pub const DOCUMENT: &str = "settings";
+
+/// #EDE-375: whether the document `document` (loaded as `source`, `None` =
+/// not loaded) may call `ede_doc` (the holder page's team switch and its
+/// confirm, which answers the app's destructive dialogs: sign out, delete
+/// an agent, change the email): only the factory System Settings, its
+/// loaded source equal to `factory`'s compiled copy; a refusal is logged.
+pub fn may_answer(document: &str, source: Option<&Value>, factory: impl Fn(&str) -> Option<Value>) -> bool {
+    let ok = document == DOCUMENT && source.is_some_and(|s| factory(document).is_some_and(|f| &f == s));
+    if !ok {
+        tracing::warn!(document, "refused: ede_doc is called only from the factory System Settings");
+    }
+    ok
+}
+
+/// [`may_answer`] against the documents compiled into this binary.
+pub fn may_answer_factory(document: &str, source: Option<&Value>) -> bool {
+    may_answer(document, source, |n| uicore_docs::doc(n).map(|d| d.json()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn factory(name: &str) -> Option<Value> {
+        uicore_docs::doc(name).map(|d| d.json())
+    }
+
+    /// #EDE-375: the factory System Settings answers the holder's confirm.
+    #[test]
+    fn the_factory_settings_document_answers_the_holder() {
+        let source = factory(DOCUMENT).unwrap();
+        assert!(source["surface"]["functions"].as_array().unwrap().iter().any(|f| f == "ede_doc"));
+        assert!(may_answer(DOCUMENT, Some(&source), factory));
+        assert!(may_answer_factory(DOCUMENT, Some(&source)));
+    }
+
+    /// #EDE-375: an overridden settings.express, another document listing
+    /// `ede_doc`, the settings source under another name and an unloaded
+    /// one never confirm the app's dialogs.
+    #[test]
+    fn an_overridden_settings_document_cannot_answer_the_holder() {
+        let mut overridden = factory(DOCUMENT).unwrap();
+        overridden["root"]["children"] = json!([{"id": "b", "component": "Button", "props": {"label": "OK"}}]);
+        assert!(!may_answer(DOCUMENT, Some(&overridden), factory), "an overridden copy");
+        let mut other = factory("taskbar").unwrap();
+        other["surface"]["functions"].as_array_mut().unwrap().push(json!("ede_doc"));
+        assert!(!may_answer("taskbar", Some(&other), factory), "another document listing it");
+        let settings = factory(DOCUMENT).unwrap();
+        assert!(!may_answer("taskbar", Some(&settings), factory), "the settings source under another name");
+        assert!(!may_answer(DOCUMENT, None, factory), "not loaded");
+        assert!(!may_answer(DOCUMENT, Some(&settings), |_| None), "no factory copy");
+    }
 
     /// #EDE-375: a refused page shows the module's words, not a page or
     /// the loading rows.

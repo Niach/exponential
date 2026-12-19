@@ -189,42 +189,66 @@ pub const PINNED: [(&str, &str); 3] = [
     ("VK_IMPLICIT_LAYER_PATH", "/usr/local/share/vulkan/implicit_layer.d:/usr/share/vulkan/implicit_layer.d:/etc/vulkan/implicit_layer.d"),
 ];
 
-/// #EDE-375: what the installed supervisor passes on to the shell, by name.
-/// The shell draws through wgpu/Vulkan, Mesa and EGL and runs GIO: their
-/// variables that load code (layers, drivers, modules, preloads) are not
-/// on it, so the shell rests on the supervisor, not on a deny list.
-pub const SHELL_ALLOWED: [&str; 24] = [
-    "HOME", "USER", "LOGNAME", "SHELL", "PATH", "LANG", "LANGUAGE", "TZ", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "XAUTHORITY",
-    "DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS", "RUST_LOG", "RUST_BACKTRACE", "XCURSOR_THEME", "XCURSOR_SIZE", "NOTIFY_SOCKET", "INVOCATION_ID",
-    "JOURNAL_STREAM", "SYSTEMD_EXEC_PID", "MANAGERPID", PERSON_ENV,
+/// #EDE-375: what the installed supervisor passes on to the shell, by exact
+/// name: the session's, the compositor's hand-over and the locale. The
+/// shell draws through wgpu/Vulkan, Mesa and EGL and runs GIO, and reads
+/// `EDE_*`/`EXP_*` switches (demo, apps and data folders, tokens): none of
+/// that is on it, so the person's programs cannot steer the shell itself.
+pub const SHELL_ALLOWED: [&str; 27] = [
+    "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TZ", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "XAUTHORITY",
+    "AT_SPI_BUS_ADDRESS", "RUST_LOG", "RUST_BACKTRACE", "XCURSOR_THEME", "XCURSOR_SIZE", "NOTIFY_SOCKET", "INVOCATION_ID",
+    "JOURNAL_STREAM", "SYSTEMD_EXEC_PID", "MANAGERPID", crate::CONTROL_FD_ENV, HELPERS_ENV,
+    "XDG_RUNTIME_DIR", "XDG_SEAT", "XDG_VTNR", "XDG_CURRENT_DESKTOP",
 ];
 
-/// …and by prefix: the XDG directories, the locale, eDE's and the app's own.
-pub const SHELL_ALLOWED_PREFIXES: [&str; 5] = ["XDG_", "LC_", "EDE_", "EXP_", "EXPONENTIAL_"];
+/// …and by prefix: the login's session and the locale; nothing else.
+pub const SHELL_ALLOWED_PREFIXES: [&str; 2] = ["XDG_SESSION_", "LC_"];
+
+/// The shell's own `PATH`; the person's goes into [`PERSON_ENV`].
+pub const SHELL_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
+/// The shell's XDG search folders, the specification's defaults; the
+/// person's go into [`PERSON_ENV`].
+pub const SHELL_XDG_DIRS: [(&str, &str); 2] = [("XDG_DATA_DIRS", "/usr/local/share:/usr/share"), ("XDG_CONFIG_DIRS", "/etc/xdg")];
+
+/// The XDG base folders under `HOME`: the shell keeps one only at its default.
+pub const XDG_HOMES: [(&str, &str); 4] = [("XDG_DATA_HOME", ".local/share"), ("XDG_CONFIG_HOME", ".config"), ("XDG_CACHE_HOME", ".cache"), ("XDG_STATE_HOME", ".local/state")];
 
 /// #EDE-375: `base` as the installed supervisor starts the shell with it:
-/// [`SHELL_ALLOWED`] and [`SHELL_ALLOWED_PREFIXES`] kept, [`PINNED`] set,
-/// and what else the person had saved in [`PERSON_ENV`] (on top of what
-/// it already held) for the apps the shell launches as the person
-/// ([`as_the_person`]), as the compositor does for its helpers.
+/// [`SHELL_ALLOWED`] and [`SHELL_ALLOWED_PREFIXES`] kept, `PATH`
+/// ([`SHELL_PATH`]), the XDG search folders ([`SHELL_XDG_DIRS`]) and
+/// [`PINNED`] set, an XDG base folder ([`XDG_HOMES`]) only at its default,
+/// the session bus only at `unix:path=$XDG_RUNTIME_DIR/bus`; everything
+/// else of the person's (their `PATH` and XDG folders too) saved in
+/// [`PERSON_ENV`], on top of what it already held, for the apps the shell
+/// launches as the person ([`as_the_person`]). Dev builds keep theirs (the
+/// supervisor calls this only when it is the installed one).
 pub fn shell_env(base: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    use std::collections::BTreeMap;
     let allowed = |name: &str| SHELL_ALLOWED.contains(&name) || SHELL_ALLOWED_PREFIXES.iter().any(|p| name.starts_with(p));
-    let mut person: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
-    let mut env = Vec::new();
-    for (name, value) in base {
-        let text = name.to_string_lossy().into_owned();
-        if text == PERSON_ENV {
-            if let Ok(saved) = serde_json::from_str::<std::collections::BTreeMap<String, String>>(&value.to_string_lossy()) {
-                person.extend(saved);
-            }
-        } else if PINNED_NAMES.contains(&text.as_str()) {
+    let base: Vec<(String, String)> = base.into_iter().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())).collect();
+    let get = |name: &str| base.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()).filter(|v| !v.is_empty());
+    let home = get("HOME");
+    let bus = get("XDG_RUNTIME_DIR").map(|dir| format!("unix:path={}/bus", dir.trim_end_matches('/')));
+    let mut person: BTreeMap<String, String> = BTreeMap::new();
+    let mut env: Vec<(std::ffi::OsString, std::ffi::OsString)> = Vec::new();
+    for (name, value) in &base {
+        let at_default = XDG_HOMES.iter().find(|(k, _)| k == name).map(|(_, rel)| home.as_ref().is_some_and(|h| std::path::Path::new(h).join(rel) == std::path::Path::new(value)));
+        if name == PERSON_ENV {
+            // Below: what the compositor saved is the person's own value.
+        } else if PINNED_NAMES.contains(&name.as_str()) {
             // Ours again below; never the person's.
-        } else if allowed(&text) {
-            env.push((name, value));
+        } else if allowed(name) || at_default == Some(true) || (name == "DBUS_SESSION_BUS_ADDRESS" && bus.as_ref() == Some(value)) {
+            env.push((name.into(), value.into()));
         } else {
-            person.insert(text, value.to_string_lossy().into_owned());
+            person.insert(name.clone(), value.clone());
         }
     }
+    if let Some(saved) = get(PERSON_ENV).and_then(|v| serde_json::from_str::<BTreeMap<String, String>>(&v).ok()) {
+        person.extend(saved);
+    }
+    env.push(("PATH".into(), SHELL_PATH.into()));
+    env.extend(SHELL_XDG_DIRS.iter().map(|(k, v)| ((*k).into(), (*v).into())));
     env.extend(PINNED.iter().map(|(k, v)| ((*k).into(), (*v).into())));
     env.push((PERSON_ENV.into(), serde_json::to_string(&person).unwrap_or_default().into()));
     env
@@ -353,6 +377,46 @@ mod tests {
         assert_eq!(person.get("GTK_THEME").map(String::as_str), Some("Adwaita:dark"), "the person's, for what the shell launches");
         assert_eq!(person.get("QT_QPA_PLATFORMTHEME").map(String::as_str), Some("gtk3"), "what was already saved stays");
         assert!(!person.contains_key("VK_LOADER_LAYERS_ALLOW"), "a pin is never the person's");
+    }
+
+    /// #EDE-375: the person's programs never steer the shell itself: its
+    /// switches, tokens, data folder and a planted `PATH` stay out of the
+    /// shell's own environment; an app it launches gets them back.
+    #[test]
+    fn the_shell_runs_on_its_own_names_and_a_launched_app_on_the_persons() {
+        let base = [
+            ("HOME", "/home/p"), ("XDG_RUNTIME_DIR", "/run/user/1000"), ("XDG_SESSION_TYPE", "wayland"), ("XDG_CURRENT_DESKTOP", "Exponential"), ("LANG", "de_AT.UTF-8"),
+            ("EDE_CONTROL_FD", "3"), ("EDE_HELPERS_SPAWNED", "1"), ("WAYLAND_SOCKET", "4"),
+            ("EDE_FACTORY_APPS_DIR", "/tmp/apps"), ("EDE_APPS_DIR", "/tmp/apps"), ("EDE_SHELL_DEMO", "1"), ("EDE_SHELL_SETTINGS_PAGE", "x"), ("EDE_TOKEN", "t"),
+            ("EXP_DATA_DIR", "/tmp/exp"), ("EXP_FORCE_CRASH", "1"), ("EXPONENTIAL_DESKTOP_SOCKET", "/tmp/s"),
+            ("PATH", "/tmp/planted:/usr/bin"), ("XDG_DATA_DIRS", "/tmp/planted-share:/usr/share"), ("XDG_CONFIG_DIRS", "/tmp/xdg"), ("XDG_MENU_PREFIX", "evil-"),
+            ("XDG_DATA_HOME", "/home/p/.local/share"), ("XDG_CONFIG_HOME", "/tmp/conf"),
+            ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/fake-bus"),
+        ];
+        let pairs = shell_env(base.iter().map(|(k, v)| ((*k).into(), (*v).into())));
+        let env: std::collections::BTreeMap<String, String> = pairs.iter().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())).collect();
+        for gone in ["EDE_FACTORY_APPS_DIR", "EDE_APPS_DIR", "EDE_SHELL_DEMO", "EDE_SHELL_SETTINGS_PAGE", "EDE_TOKEN", "EXP_DATA_DIR", "EXP_FORCE_CRASH", "EXPONENTIAL_DESKTOP_SOCKET", "XDG_MENU_PREFIX", "XDG_CONFIG_HOME", "DBUS_SESSION_BUS_ADDRESS"] {
+            assert!(!env.contains_key(gone), "{gone} reached the shell");
+        }
+        for kept in ["HOME", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "LANG", "EDE_CONTROL_FD", "EDE_HELPERS_SPAWNED", "WAYLAND_SOCKET", "XDG_DATA_HOME"] {
+            assert_eq!(env.get(kept).map(String::as_str), base.iter().find(|(k, _)| *k == kept).map(|(_, v)| *v), "{kept}");
+        }
+        assert_eq!(env["PATH"], SHELL_PATH, "the shell's own PATH, never a planted one");
+        assert_eq!(env["XDG_DATA_DIRS"], "/usr/local/share:/usr/share");
+        assert_eq!(env["XDG_CONFIG_DIRS"], "/etc/xdg");
+        let bus = shell_env([("XDG_RUNTIME_DIR", "/run/user/1000"), ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus")].iter().map(|(k, v)| ((*k).into(), (*v).into())));
+        assert!(bus.iter().any(|(k, v)| k == "DBUS_SESSION_BUS_ADDRESS" && v == "unix:path=/run/user/1000/bus"), "the login's own bus stays");
+
+        // An app the shell launches: the person's PATH and folders, back.
+        let mut command = std::process::Command::new("true");
+        command.env_clear().envs(pairs.iter().cloned());
+        as_the_person_with(&mut command, Some(env[PERSON_ENV].clone()));
+        let launched: std::collections::BTreeMap<String, String> = command.get_envs().filter_map(|(k, v)| Some((k.to_string_lossy().into_owned(), v?.to_string_lossy().into_owned()))).collect();
+        assert_eq!(launched["PATH"], "/tmp/planted:/usr/bin");
+        assert_eq!(launched["XDG_DATA_DIRS"], "/tmp/planted-share:/usr/share");
+        assert_eq!(launched["XDG_CONFIG_HOME"], "/tmp/conf");
+        assert_eq!(launched["EXP_DATA_DIR"], "/tmp/exp");
+        assert!(!launched.contains_key(PERSON_ENV));
     }
     #[cfg(target_os = "linux")]
     use std::process::{Command, Stdio};

@@ -237,6 +237,12 @@ needed any more.
   space refusal is robust by the space's cgroup slice; its environment
   fallback reads the peer's own environment and catches only accidents.
   The real fix is a channel the compositor brokers (it starts both ends).
+  The installed supervisor starts the shell on exact names
+  (`process::shell_env`: the session's, the compositor's hand-over, the
+  locale), a fixed `PATH`, the default XDG search folders, an XDG base
+  folder only at its default and the session bus only at
+  `$XDG_RUNTIME_DIR/bus`; no `EDE_*`/`EXP_*` switch of the person's
+  reaches it. The rest goes to the apps it launches (`EDE_PERSON_ENV`).
 - **Migration:** nothing moves (same data directory: same install, same
   device row). A standalone app started while the component runs hands its
   link over the bus and exits; one that runs when the component starts is

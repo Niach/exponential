@@ -958,6 +958,12 @@ impl HostPlugin for Host {
             // header's team Select (`ede_doc {action: team, value}`) and its
             // confirm (`ede_doc {action: dialog, ok, seq}`).
             "ede_doc" => {
+                // #EDE-375: its confirm answers the app's destructive
+                // dialogs: only the factory System Settings calls it.
+                let source = self.shell.borrow().ui.lock().unwrap_or_else(|p| p.into_inner()).document(&event.surface_id).map(|d| d.source.clone());
+                if !holder_docs::may_answer_factory(&event.surface_id, source.as_ref()) {
+                    return;
+                }
                 let key = self.holder_doc.borrow().key.clone();
                 match (key, args.get("action").and_then(Value::as_str)) {
                     (Some(key), Some("team")) => {
