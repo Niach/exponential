@@ -79,8 +79,10 @@ switcher), `ede_alt_tab_select {window}` (a hovered Alt-Tab tile selects it), an
 `~/.config/exponential-desktop/shell.json`), `ede_taskbar {app}` (Mint's
 click: launch, focus, minimize, or the previews of a group),
 `ede_taskbar_scroll {app, direction}`, `ede_previews {app|null}`,
-`ede_start_menu {open?, query?, category?}`, `ede_chat` (the Assistant: the
-Exponential app's one window on its page key, #EDE-239), `ede_workspace {index}`,
+`ede_start_menu {open?, query?, category?}`, `ede_chat` (#EDE-360: no action = the
+Assistant's chat, the shell's own window drawing `chat.express` over the holder's page
+`assistant` / `chat:<root>` (the bus's `doc`); `{action: send | draft | stop | new | open |
+answer}` from that window, the presses going back as `doc-event`s), `ede_workspace {index}`,
 `ede_history {action: undo|reset}` (the shell documents' history), `ede_settings_nav {action, module?, query?, target?}` (System Settings, #EDE-273),
 `ede_account {action: sign-out}`, `ede_install {action: approve|remove, id, code}`
 (#EDE-226), `ede_sessions {menu | open | stop | answer, decision?, text?}` (#EDE-239:
@@ -1778,6 +1780,16 @@ app.slice/app-exponential_p<compositor pid>.slice    all spaces: CPU quota, memo
   (anonymous and shared memory of their slice) plus one still space (1 GiB:
   a browser page measured 0.5 to 0.9 GB) fits under 90 % of their
   `MemoryMax`.
+- **Wrapper spaces** (`[spaces] wrappers`, 0 = off; docs/spec/app-wrappers.md
+  17): a wrapper's app keeps its profile in
+  `$XDG_DATA_HOME/exponential-desktop/wrapper-homes`. Limits: the data
+  directory above it must be the person's and closed to others, but a
+  group-writable one passes when its group is the person's own primary
+  group; without a user manager the pid is the app (what it
+  forked does not hold the key); a profile nested deeper than 128
+  directories is not deleted; the profiles are out of agents' reach only
+  once agent sessions are sandboxed (#EDE-145), so `wrappers` stays 0
+  until then.
 - **Over its limit, a space loses its biggest program** (#EDE-192). A
   space's `MemoryMax` is where the kernel ends a program, inside the
   space's own slice, at once, whether or not systemd-oomd runs. No slice
@@ -2298,6 +2310,7 @@ cpu_quota = 50        # percent of all cores, for all spaces together
 memory_max = 50       # percent of the memory, for all spaces together
 space_memory_max = 30 # percent of the memory for one space (at least 2 GiB, never more than memory_max)
 tasks_max = 4096      # processes and threads of one space
+wrappers = 0          # service spaces at once (an app wrapper's app, docs/spec/app-wrappers.md 17), beside max; 0 = off
 
 [space_gpu]           # the GPU agent spaces render on (#EDE-162)
 device = "auto"       # or "software", or a render node: "/dev/dri/renderD128" (taken whatever its driver)

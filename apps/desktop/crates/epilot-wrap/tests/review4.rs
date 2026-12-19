@@ -138,6 +138,7 @@ impl epilot_wrap::SpaceHost for SlowHost {
             signal: true,
             started: epilot_wrap::process_start(pid),
             windows: None,
+            managed: None,
         })
     }
 }
@@ -175,7 +176,7 @@ impl epilot_wrap::SpaceHost for Given {
     fn launch(&self, _: &eengine_provider::body::UiApp, _: &std::collections::BTreeMap<String, String>) -> Result<epilot_wrap::Launched, String> {
         let mut s = desktop(vec![window()]);
         s.root.children[0].attributes.insert("pid".into(), self.pid.to_string());
-        Ok(epilot_wrap::Launched { backend: Arc::new(epilot_tree::recorded::RecordedBackend::new(s)), pid: Some(self.pid), by_window_name: false, stop: Box::new(|| {}), signal: true, started: self.started, windows: None })
+        Ok(epilot_wrap::Launched { backend: Arc::new(epilot_tree::recorded::RecordedBackend::new(s)), pid: Some(self.pid), by_window_name: false, stop: Box::new(|| {}), signal: true, started: self.started, windows: None, managed: None })
     }
 }
 

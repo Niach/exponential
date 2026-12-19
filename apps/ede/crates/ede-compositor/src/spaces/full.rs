@@ -58,7 +58,8 @@ pub fn plan_room(free: &[(DeskId, u64)], fits: impl Fn(u64) -> bool) -> Option<V
 impl Ede {
     /// The spaces as [`giving_way`] reads them.
     fn space_candidates(&self) -> Vec<Candidate> {
-        self.spaces.iter().map(|s| Candidate { desk: s.desk.id, used: s.last_use.unwrap_or(s.created), busy_until: s.busy_until }).collect()
+        // App-wrappers.md 17.2: a service space never gives way.
+        self.spaces.iter().filter(|s| s.service.is_none()).map(|s| Candidate { desk: s.desk.id, used: s.last_use.unwrap_or(s.created), busy_until: s.busy_until }).collect()
     }
 
     /// Room for one new space: within the count and, where launches run in
@@ -67,7 +68,8 @@ impl Ede {
     pub(crate) fn space_make_room(&mut self, max: usize, session: &SessionId) -> Result<(), Failure> {
         let now = Instant::now();
         let free = giving_way(&self.space_candidates(), now, self.spaces.in_use_for);
-        let open = self.spaces.iter().count();
+        // App-wrappers.md 17.2: service spaces count against `[spaces] wrappers` alone.
+        let open = self.spaces.iter().filter(|s| s.service.is_none()).count();
         let by_count = (open + 1).saturating_sub(max);
         if by_count > free.len() {
             return Err(Failure::new(ErrorCode::Limit, &format!("{max} spaces at most")));
@@ -77,7 +79,10 @@ impl Ede {
             let stat = std::fs::read_to_string(units.all_cgroup().join("memory.stat")).ok();
             let held = |desk: DeskId| std::fs::read_to_string(units.space_cgroup(desk.number()).join("memory.stat")).map_or(0, |stat| super::slice::held(&stat));
             // What the count closes counts as freed; the rest by age.
-            let counted: u64 = closing.iter().map(|desk| held(*desk)).sum();
+            // App-wrappers.md 17.2 (#494 review 10): what the wrappers'
+            // spaces hold is no agent's, so it never makes one give way.
+            let wrappers: u64 = self.spaces.iter().filter(|s| s.service.is_some()).map(|s| held(s.desk.id)).sum();
+            let counted: u64 = wrappers + closing.iter().map(|desk| held(*desk)).sum::<u64>();
             let rest: Vec<(DeskId, u64)> = free[by_count..].iter().map(|desk| (*desk, held(*desk))).collect();
             let (spaces, machine) = (&self.config.spaces, units.machine);
             let fits = |freed: u64| super::slice::room_freeing(spaces, machine, stat.as_deref(), counted + freed).is_ok();
