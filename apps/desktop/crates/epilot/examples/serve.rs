@@ -26,8 +26,12 @@ fn main() {
     env_logger_lite();
     println!("readiness: {:?}", epilot::readiness());
     println!("prepare: {:?}", epilot::prepare());
-    epilot::set_presence_observer(|label| match label {
-        Some(label) => println!("[presence] Computer use in progress · {label} · Esc to abort"),
+    // A terminal line stands in for the banner here (#EXP-2842).
+    epilot::set_presence_observer(|banner| match banner {
+        Some(banner) => {
+            println!("[presence] Computer use in progress · {}{}", banner.label, if banner.holds { " · Esc to abort" } else { "" });
+            banner.visible(true);
+        }
         None => println!("[presence] released"),
     });
     let mut args: Vec<String> = std::env::args().skip(1).collect();

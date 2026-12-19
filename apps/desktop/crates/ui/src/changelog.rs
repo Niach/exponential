@@ -51,7 +51,7 @@ pub(crate) struct ChangelogEntry {
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
     id: "2026-12-18-screen-memory-read-permission",
-    date: "2026-12-18",
+    date: "2026-12-19",
     title: "Exponential Desktop: Screen memory is read with a permission you give once",
     summary: "Exponential Desktop: your Assistant reads Screen memory only if you allowed it once for the app, and nothing is kept while reading isn't allowed.",
     body: r##"- **Asked once**: on Exponential Desktop, reading Screen memory is a permission you give the app once and can take back in Settings: "Sessions may read what was on your screen in the last 10 minutes, without asking each time". No reply asks again.

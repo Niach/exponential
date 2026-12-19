@@ -55,6 +55,8 @@ pub(crate) mod app_mcp;
 pub(crate) mod new_agent;
 pub(crate) mod agents;
 pub(crate) mod agents_index;
+/// #EDE-359: the pages eDE's System Settings draws.
+pub(crate) mod ede;
 pub(crate) mod api_keys;
 pub(crate) mod doctor_section;
 // EXP-630: THE invite-by-email form (the pane's own and the resend dialog's)

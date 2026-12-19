@@ -90,6 +90,10 @@ fn held_switch(control: &mut coding::computer_switch::Controller, answer: &Promp
 /// How often the switch (and the presence channel) is read.
 const TICK: Duration = Duration::from_millis(400);
 
+/// #EXP-2842: a banner not on screen for this many ticks opens again (a
+/// call waits 5 s for it).
+const REOPEN_TICKS: u32 = 5;
+
 /// The banner's window floats 16 px above the display's visible bottom
 /// (the bulk bar's place over a list), and never wider than the display
 /// less that air on both sides.
@@ -123,6 +127,8 @@ struct Words {
     label: Option<f32>,
     key: f32,
     abort: f32,
+    /// #EXP-2842: the key and the way out show only under the hold.
+    holds: bool,
 }
 
 impl Words {
@@ -131,14 +137,18 @@ impl Words {
         let gap = BAR_GAP_REMS * rem;
         let title = ITEM_SIDE + GLYPH + ITEM_GAP + self.title + ITEM_SIDE;
         let label = self.label.map_or(0., |label| gap + LABEL_SIDE + label + LABEL_SIDE);
-        let key = gap + ITEM_SIDE + (KEY_SIDE + self.key + KEY_SIDE + 2. * BAR_STROKE) + ITEM_GAP + self.abort + ITEM_SIDE;
+        let key = if self.holds {
+            gap + ITEM_SIDE + (KEY_SIDE + self.key + KEY_SIDE + 2. * BAR_STROKE) + ITEM_GAP + self.abort + ITEM_SIDE
+        } else {
+            0.
+        };
         (2. * (BAR_SIDE_REMS * rem + BAR_STROKE) + title + label + key).ceil()
     }
 }
 
 /// The banner window's size: the bar around these words plus
 /// [`BAR_SLACK`], capped at `max_width` (a longer label ellipsizes).
-pub(crate) fn banner_size(label: Option<&str>, max_width: f32, cx: &App) -> Size<Pixels> {
+pub(crate) fn banner_size(label: Option<&str>, holds: bool, max_width: f32, cx: &App) -> Size<Pixels> {
     let words = copy();
     let rem = rem_size(cx);
     // `text_sm` and `text_xs`.
@@ -148,6 +158,7 @@ pub(crate) fn banner_size(label: Option<&str>, max_width: f32, cx: &App) -> Size
         label: label.map(|label| shaped_width(label, sm, FontWeight::SEMIBOLD, cx)),
         key: shaped_width(&words.key, xs, FontWeight::NORMAL, cx),
         abort: shaped_width(&words.abort, sm, FontWeight::NORMAL, cx),
+        holds,
     };
     let rem = f32::from(rem);
     size(px((measured.bar_width(rem) + BAR_SLACK).min(max_width.max(0.))), px(bar_height(rem)))
@@ -272,8 +283,10 @@ fn copy() -> &'static Copy {
 }
 
 /// THE bar (the bulk bar's capsule): the glyph and the title as one item,
-/// the session's label as the bold value, then the key and the way out.
-pub(crate) fn banner_bar(label: Option<SharedString>, cx: &App) -> Stateful<Div> {
+/// the session's label as the bold value, then the key and the way out
+/// while the hold lasts (#EXP-2842: a run that only looks shows no Esc,
+/// which is caught only under the hold).
+pub(crate) fn banner_bar(label: Option<SharedString>, holds: bool, cx: &App) -> Stateful<Div> {
     let words = copy();
     let foreground = cx.theme().foreground;
     let hairline = cx.theme().border;
@@ -284,6 +297,9 @@ pub(crate) fn banner_bar(label: Option<SharedString>, cx: &App) -> Stateful<Div>
     );
     if let Some(label) = label {
         bar = bar.child(value(label, cx));
+    }
+    if !holds {
+        return bar;
     }
     bar.child(
         item(cx)
@@ -307,6 +323,24 @@ pub(crate) fn banner_bar(label: Option<SharedString>, cx: &App) -> Stateful<Div>
 /// The banner window's one view.
 struct Banner {
     label: Option<SharedString>,
+    holds: bool,
+    /// #EXP-2842: the desktop asked for another frame after the first one
+    /// it was given: the bar is on screen, not only drawn (gpui draws a
+    /// window once before it opens; on Wayland nothing asks for a frame
+    /// before the surface is configured, nor again before it was shown).
+    presented: bool,
+}
+
+/// #EXP-2842: set [`Banner::presented`] once it is true.
+fn note_presented(window: &Window) {
+    window.on_next_frame(move |window, _| {
+        window.refresh();
+        window.on_next_frame(move |window, cx| {
+            if let Some(Some(view)) = window.root::<Banner>() {
+                view.update(cx, |view, _| view.presented = true);
+            }
+        });
+    });
 }
 
 impl Render for Banner {
@@ -324,12 +358,13 @@ impl Render for Banner {
             .text_size(cx.theme().font_size)
             // The bar is the window: its air (`BAR_SLACK`) stays inside the
             // capsule, whatever ground the window has.
-            .child(banner_bar(self.label.clone(), cx).w_full())
+            .child(banner_bar(self.label.clone(), self.holds, cx).w_full())
     }
 }
 
-/// Where the lock's thread leaves what it saw; the foreground loop drains it.
-static PRESENCE: OnceLock<Mutex<std::sync::mpsc::Receiver<Option<String>>>> = OnceLock::new();
+/// Where the host's threads leave what the banner is; the foreground loop
+/// drains it.
+static PRESENCE: OnceLock<Mutex<std::sync::mpsc::Receiver<Option<coding::computer::Banner>>>> = OnceLock::new();
 
 /// #EXP-1938: computer use holds the person's keyboard and pointer right
 /// now (the presence observer's last word).
@@ -377,12 +412,18 @@ fn banner_kind(wayland: bool) -> WindowKind {
 
 /// EXP-1916: whether the open banner (its label, the display it opened
 /// for) is still the one to show: another label is another size, and a run
-/// that went on to another display takes its banner along.
-fn banner_is_current(shown: (&Option<SharedString>, Option<usize>), label: &Option<SharedString>, display: Option<usize>) -> bool {
-    shown.0 == label && shown.1 == display
+/// that went on to another display takes its banner along. #EXP-2842: the
+/// hold's way out is another size too.
+fn banner_is_current(
+    shown: (&Option<SharedString>, bool, Option<usize>),
+    label: &Option<SharedString>,
+    holds: bool,
+    display: Option<usize>,
+) -> bool {
+    shown.0 == label && shown.1 == holds && shown.2 == display
 }
 
-fn banner_options(kind: WindowKind, label: Option<&str>, cx: &App) -> WindowOptions {
+fn banner_options(kind: WindowKind, label: Option<&str>, holds: bool, cx: &App) -> WindowOptions {
     // NEW-59: the banner floats on the run's work screen (its current
     // display), else the primary as before.
     let target = coding::computer::banner_display();
@@ -407,7 +448,7 @@ fn banner_options(kind: WindowKind, label: Option<&str>, cx: &App) -> WindowOpti
             }
         })
         .unwrap_or(f32::MAX);
-    let banner = banner_size(label, room - 2. * BANNER_BOTTOM, cx);
+    let banner = banner_size(label, holds, room - 2. * BANNER_BOTTOM, cx);
     let (width, height) = (f32::from(banner.width), f32::from(banner.height));
     let on_primary_monitor = display_bounds.and_then(|bounds| {
         let (x, y) = layout?.banner_origin(f32::from(bounds.size.width), width, height, BANNER_BOTTOM)?;
@@ -447,15 +488,15 @@ fn banner_options(kind: WindowKind, label: Option<&str>, cx: &App) -> WindowOpti
 /// Start the watcher: one foreground loop for the app's lifetime. The read
 /// is a settings field; nothing starts until the switch is on.
 pub(crate) fn init(cx: &mut App) {
-    let (tx, rx) = std::sync::mpsc::channel::<Option<String>>();
+    let (tx, rx) = std::sync::mpsc::channel::<Option<coding::computer::Banner>>();
     let _ = PRESENCE.set(Mutex::new(rx));
     let tx = Mutex::new(tx);
-    coding::computer::set_presence_observer(move |label| {
+    coding::computer::set_presence_observer(move |banner| {
         // #EXP-1938: told on the hold's own thread before its first
         // synthetic key, so a chord that follows is known as the agent's.
-        INPUT_HELD.store(label.is_some(), std::sync::atomic::Ordering::SeqCst);
+        INPUT_HELD.store(banner.as_ref().is_some_and(|banner| banner.holds), std::sync::atomic::Ordering::SeqCst);
         if let Ok(tx) = tx.lock() {
-            let _ = tx.send(label);
+            let _ = tx.send(banner);
         }
     });
     cx.spawn(async move |cx| {
@@ -467,10 +508,12 @@ pub(crate) fn init(cx: &mut App) {
         );
         let answer: PromptAnswer = Default::default();
         let mut banner: Option<gpui::WindowHandle<Banner>> = None;
-        // EXP-1916: the hold's last word and the display the banner opened
-        // for (`banner_index`).
-        let mut engaged: Option<String> = None;
+        // EXP-1916: the banner's last word and the display it opened for
+        // (`banner_index`).
+        let mut engaged: Option<coding::computer::Banner> = None;
         let mut shown_on: Option<usize> = None;
+        // #EXP-2842: ticks the banner was due and not on screen.
+        let mut hidden = 0;
         loop {
             cx.background_executor().timer(TICK).await;
             let asked = cx.update(|cx| {
@@ -505,9 +548,20 @@ pub(crate) fn init(cx: &mut App) {
                 prepare_after_epoch_check();
             }
 
-            // The last word of the hold wins: engaged (with its label) or
-            // released.
-            let mut latest: Option<Option<String>> = None;
+            // #EXP-2842: the host waits for our word that the banner is on
+            // screen before any call reaches it: said every tick, from the
+            // window itself (mapped and not hidden, and a frame of it shown).
+            if let Some(told) = engaged.as_ref() {
+                let on_screen = cx.update(|cx| {
+                    banner.as_ref().is_some_and(|handle| {
+                        handle.update(cx, |view, window, _| view.presented && window.visibility().is_visible()).unwrap_or(false)
+                    })
+                });
+                told.visible(on_screen);
+                hidden = if on_screen { 0 } else { hidden + 1 };
+            }
+            // The last word wins: the banner (with its label) or gone.
+            let mut latest: Option<Option<coding::computer::Banner>> = None;
             if let Some(rx) = PRESENCE.get() {
                 if let Ok(rx) = rx.lock() {
                     while let Ok(label) = rx.try_recv() {
@@ -519,32 +573,45 @@ pub(crate) fn init(cx: &mut App) {
             // display now: the banner opens again there.
             let display = coding::computer::banner_index();
             let moved = banner.is_some() && display.is_some() && display != shown_on;
-            let Some(presence) = latest.or_else(|| moved.then(|| engaged.clone())) else { continue };
+            // #EXP-2842: something hid or closed it, or it never opened: it
+            // opens again, within the time a call waits for it.
+            let lost = engaged.is_some() && hidden >= REOPEN_TICKS;
+            let Some(presence) = latest.or_else(|| (moved || lost).then(|| engaged.clone())) else { continue };
             engaged = presence.clone();
             let _ = cx.update(|cx| match presence {
-                Some(label) => {
+                Some(told) => {
+                    let (label, holds) = (told.label.clone(), told.holds);
                     // #EXP-1938: a push-to-talk key held into the hold
-                    // never gets its release.
-                    etalk_gpui::push_to_talk::input_taken(cx);
+                    // never gets its release. A look takes no input: the
+                    // person's talk goes on (#EXP-2842).
+                    if holds {
+                        etalk_gpui::push_to_talk::input_taken(cx);
+                    }
                     let label = (!label.is_empty()).then(|| SharedString::from(label));
                     // The window is the bar's size, so another label is
                     // another window (no move in the toolkit).
                     let same = banner.as_ref().is_some_and(|handle| {
-                        handle.read_with(cx, |view, _| banner_is_current((&view.label, shown_on), &label, display)).unwrap_or(false)
+                        handle
+                            .read_with(cx, |view, _| banner_is_current((&view.label, view.holds, shown_on), &label, holds, display))
+                            .unwrap_or(false)
                     });
-                    if same {
+                    if same && !lost {
                         return;
                     }
+                    hidden = 0;
                     shown_on = display;
                     if let Some(handle) = banner.take() {
+                        // #EXP-2842: no call goes through until the new
+                        // window is on screen.
+                        told.visible(false);
                         let _ = handle.update(cx, |_, window, _| window.remove_window());
                     }
                     let kind = banner_kind(etalk_gpui::push_to_talk::overlay::on_wayland(cx));
                     let opened = etalk_gpui::push_to_talk::overlay::open_overlay(
                         kind,
                         cx,
-                        |kind, cx| banner_options(kind, label.as_deref(), cx),
-                        |_, _, cx| cx.new(|_| Banner { label: label.clone() }),
+                        |kind, cx| banner_options(kind, label.as_deref(), holds, cx),
+                        |_, _, cx| cx.new(|_| Banner { label: label.clone(), holds, presented: false }),
                     );
                     match opened {
                         Ok(handle) => {
@@ -552,6 +619,7 @@ pub(crate) fn init(cx: &mut App) {
                             // under it gets them.
                             let _ = handle.update(cx, |_, window, _| {
                                 window.set_input_region(Some(&[]));
+                                note_presented(window);
                                 // EXP-1923: gpui's input region is Linux and
                                 // Windows only.
                                 #[cfg(target_os = "macos")]
@@ -730,15 +798,18 @@ mod tests {
     #[test]
     fn the_banner_follows_the_run_to_another_display() {
         let label = Some(SharedString::from("EXP-1916"));
-        assert!(banner_is_current((&label, Some(0)), &label, Some(0)));
-        assert!(!banner_is_current((&label, Some(0)), &label, Some(1)), "the banner stayed on the display the run left");
-        assert!(!banner_is_current((&label, Some(0)), &Some(SharedString::from("EXP-1")), Some(0)));
-        assert!(!banner_is_current((&label, None), &label, Some(0)));
+        assert!(banner_is_current((&label, true, Some(0)), &label, true, Some(0)));
+        assert!(!banner_is_current((&label, true, Some(0)), &label, true, Some(1)), "the banner stayed on the display the run left");
+        assert!(!banner_is_current((&label, true, Some(0)), &Some(SharedString::from("EXP-1")), true, Some(0)));
+        assert!(!banner_is_current((&label, true, None), &label, true, Some(0)));
+        // #EXP-2842: the hold engaging or going is another bar.
+        assert!(!banner_is_current((&label, false, Some(0)), &label, true, Some(0)));
     }
 
     /// The banner's view with a probe on the bar: the drawn bar's size.
     struct Probe {
         label: Option<SharedString>,
+        holds: bool,
         drawn: Rc<Cell<(f32, f32)>>,
     }
 
@@ -749,7 +820,7 @@ mod tests {
             let drawn = self.drawn.clone();
             // Unconstrained (an 8000 px row), so the bar takes its own width.
             div().w(px(8000.)).flex().items_start().font_family(cx.theme().font_family.clone()).text_size(cx.theme().font_size).child(
-                div().relative().flex_shrink_0().child(banner_bar(self.label.clone(), cx)).child(
+                div().relative().flex_shrink_0().child(banner_bar(self.label.clone(), self.holds, cx)).child(
                     gpui::canvas(
                         move |bounds, _, _| drawn.set((f32::from(bounds.size.width), f32::from(bounds.size.height))),
                         |_, _: (), _, _| {},
@@ -763,7 +834,7 @@ mod tests {
 
     #[test]
     fn the_bar_width_adds_every_box_around_the_words() {
-        let words = Words { title: 100., label: None, key: 20., abort: 40. };
+        let words = Words { title: 100., label: None, key: 20., abort: 40., holds: true };
         // At 16: 22 bar sides + 138 title item + 100 key item (4 gap + 8
         // + 34 chip + 6 + 40 + 8).
         assert_eq!(words.bar_width(16.), 22. + 138. + 100.);
@@ -771,6 +842,8 @@ mod tests {
         assert_eq!(Words { title: 100.2, ..words }.bar_width(16.), 261.);
         // At 14 the bar's own spacing shrinks: 19.5 sides, a 3.5 gap.
         assert_eq!(words.bar_width(14.), (19.5 + 138. + 99.5_f32).ceil());
+        // #EXP-2842: no hold, no key item.
+        assert_eq!(Words { holds: false, ..words }.bar_width(16.), 22. + 138.);
         assert_eq!(bar_height(16.), 50.);
         assert_eq!(bar_height(14.), 48.);
     }
@@ -788,12 +861,12 @@ mod tests {
             theme::init(cx);
         });
         let labels = [None, Some("EXP-1273"), Some(LONG)].into_iter().chain(FRACTIONS.map(Some));
-        for label in labels {
+        for (label, holds) in labels.flat_map(|label| [(label, true), (label, false)]) {
             let drawn = Rc::new(Cell::new((0., 0.)));
-            let probe = Probe { label: label.map(SharedString::from), drawn: drawn.clone() };
+            let probe = Probe { label: label.map(SharedString::from), holds, drawn: drawn.clone() };
             let (_view, window) = cx.add_window_view(|_, _| probe);
             window.update(|window, cx| window.draw(cx).clear(cx));
-            let size = window.update(|_, cx| banner_size(label, f32::MAX, cx));
+            let size = window.update(|_, cx| banner_size(label, holds, f32::MAX, cx));
             let (width, height) = drawn.get();
             assert!(width > 0., "{label:?}: the bar draws");
             let window_width = f32::from(size.width);
@@ -804,10 +877,139 @@ mod tests {
             assert_eq!(f32::from(size.height), height, "{label:?}: the window is the bar's height");
         }
         // The old fixed window could not hold the issue's label.
-        let long = cx.update(|cx| banner_size(Some(LONG), f32::MAX, cx));
+        let long = cx.update(|cx| banner_size(Some(LONG), true, f32::MAX, cx));
         assert!(f32::from(long.width) > 560., "{}", f32::from(long.width));
         // The capped window leaves the label to ellipsize.
-        let capped = cx.update(|cx| banner_size(Some(LONG), 300., cx));
+        let capped = cx.update(|cx| banner_size(Some(LONG), true, 300., cx));
         assert_eq!(f32::from(capped.width), 300.);
+    }
+
+    /// #EXP-2842, with the real window, hold and endpoint: a look is
+    /// answered only with the banner mapped, a click turns it into the one
+    /// with the way out, and a banner something hid is back before the next
+    /// answer: the picture itself shows the bar. Needs a private desktop
+    /// (never a person's) and one 1600x1000 display, named twice:
+    /// `EXP_BANNER_TEST_DISPLAY=:191 DISPLAY=:191 cargo test -p ui --lib
+    /// the_real_banner -- --ignored --nocapture` on an Xvfb, or under
+    /// `exponential-compositor --headless 1600x1000 --no-xwayland
+    /// --safe-mode -- …` with its `WAYLAND_DISPLAY` (the person's yes to a
+    /// run, #EXP-2804, has to be answered there; and no window can be hidden
+    /// from outside, so that step is X11's).
+    /// `EXP_BANNER_TEST_OUT` = a dir for the pictures the run got.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs a private desktop (EXP_BANNER_TEST_DISPLAY)"]
+    fn the_real_banner_is_mapped_before_any_call_is_answered() {
+        use x11rb::connection::Connection as _;
+        use x11rb::protocol::xproto::{self, ConnectionExt as _};
+        use x11rb::wrapper::ConnectionExt as _;
+
+        let display = std::env::var("EXP_BANNER_TEST_DISPLAY").expect("EXP_BANNER_TEST_DISPLAY");
+        let wayland = std::env::var("WAYLAND_DISPLAY").ok();
+        assert_eq!(wayland.clone().or_else(|| std::env::var("DISPLAY").ok()), Some(display.clone()), "the private desktop is not the one in use");
+        assert!(![":0", ":0.0", "wayland-0"].contains(&display.as_str()), "never the person's display");
+
+        let x11 = wayland.is_none().then(|| {
+            let (x, screen) = x11rb::connect(None).unwrap();
+            let root = x.setup().roots[screen].root;
+            // No window manager here: the window list the gate reads is ours.
+            let window = x.generate_id().unwrap();
+            let look = xproto::CreateWindowAux::new().background_pixel(0x404040);
+            x.create_window(0, window, root, 100, 100, 400, 300, 0, xproto::WindowClass::INPUT_OUTPUT, 0, &look).unwrap();
+            x.map_window(window).unwrap();
+            let list = x.intern_atom(false, b"_NET_CLIENT_LIST_STACKING").unwrap().reply().unwrap().atom;
+            x.change_property32(xproto::PropMode::REPLACE, root, list, xproto::AtomEnum::WINDOW, &[window]).unwrap();
+            x.sync().unwrap();
+            (x, root)
+        });
+
+        let outcome = std::sync::Arc::new(Mutex::new(None));
+        let result = outcome.clone();
+        // Between two banners there is no window.
+        gpui_platform::application().with_quit_mode(gpui::QuitMode::Explicit).with_assets(crate::shell_bench::Assets).run(move |cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+            // The app's own window: the renderer is up before the first
+            // banner, as in the IDE.
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds { origin: point(px(900.), px(100.)), size: size(px(300.), px(200.)) })),
+                ..Default::default()
+            };
+            cx.open_window(options, |_, cx| cx.new(|_| Banner { label: None, holds: false, presented: false })).unwrap();
+            init(cx);
+            let drive = move || {
+                // X11: the banner's window and its width, when it is mapped.
+                let banner = || {
+                    let (x, root) = x11.as_ref()?;
+                    let tree = x.query_tree(*root).unwrap().reply().unwrap();
+                    tree.children.into_iter().find_map(|id| {
+                        let seen = x.get_window_attributes(id).ok()?.reply().ok()?;
+                        let size = x.get_geometry(id).ok()?.reply().ok()?;
+                        (seen.override_redirect && seen.map_state == xproto::MapState::VIEWABLE && size.width > 100).then_some((id, size.width))
+                    })
+                };
+                let grant = coding::computer::grant("banner-test", "EXP-2842").unwrap();
+                let call = |tool: &str, args: serde_json::Value| {
+                    let upstream = emcp::Upstream {
+                        name: coding::computer::SERVER_NAME.into(),
+                        url: grant.url.clone(),
+                        headers: vec![("Authorization".into(), emcp::ecore::bearer_header(&grant.token))],
+                    };
+                    let started = std::time::Instant::now();
+                    let reply = emcp::client::call_once(&upstream, "banner-test", tool, args, Duration::from_secs(60)).unwrap();
+                    eprintln!("{tool}: {} ms, banner {:?}", started.elapsed().as_millis(), banner());
+                    reply
+                };
+                // The run's own picture shows the bar at the bottom centre.
+                let picture = |reply: &serde_json::Value, name: &str| {
+                    use base64::Engine as _;
+                    let image = reply["content"].as_array().unwrap().iter().find(|item| item["type"] == "image");
+                    let data = image.unwrap_or_else(|| panic!("{name}: no picture: {reply}"))["data"].as_str().unwrap();
+                    let png = base64::engine::general_purpose::STANDARD.decode(data).unwrap();
+                    if let Some(dir) = std::env::var_os("EXP_BANNER_TEST_OUT") {
+                        std::fs::write(std::path::Path::new(&dir).join(format!("{name}.png")), &png).unwrap();
+                    }
+                    let shot = image::load_from_memory(&png).unwrap().to_rgb8();
+                    let middle = (f64::from(shot.height()) * (1. - 41. / 1000.)) as u32;
+                    let (bar, ground) = (shot.get_pixel(shot.width() / 2, middle), shot.get_pixel(2, middle));
+                    let apart: i32 = (0..3).map(|at| (i32::from(bar[at]) - i32::from(ground[at])).abs()).sum();
+                    assert!(apart > 20, "{name}: the picture was taken without the banner");
+                };
+                assert_eq!(banner(), None);
+                picture(&call("screenshot", serde_json::json!({})), "looking");
+                let first = banner();
+                assert_eq!(first.is_some(), x11.is_some());
+                assert!(!input_held(), "a look held the person's input");
+                let clicked = call("left_click", serde_json::json!({ "x": 200, "y": 200 }));
+                assert_ne!(clicked["isError"], true, "{clicked}");
+                assert!(input_held());
+                picture(&call("wait", serde_json::json!({ "seconds": 2 })), "holding");
+                if let Some((x, _)) = &x11 {
+                    let ((first, looking), (second, holding)) = (first.unwrap(), banner().expect("no banner under the hold"));
+                    assert!(second != first && holding > looking, "the way out shows under the hold only");
+                    x.unmap_window(second).unwrap();
+                    x.sync().unwrap();
+                    std::thread::sleep(TICK * 2);
+                    picture(&call("screenshot", serde_json::json!({})), "again");
+                    let (third, _) = banner().expect("a look was answered with the banner hidden");
+                    assert_ne!(third, second);
+                }
+                coding::computer::shutdown();
+                std::thread::sleep(TICK * 3);
+                assert_eq!(banner(), None, "the banner outlived computer use");
+            };
+            let driven = cx.background_executor().spawn(async move {
+                std::thread::spawn(drive).join().map_err(|panic| {
+                    panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|text| text.to_string())).unwrap_or_default()
+                })
+            });
+            cx.spawn(async move |cx| {
+                *outcome.lock().unwrap() = Some(driven.await);
+                cx.update(|cx| cx.quit());
+            })
+            .detach();
+        });
+        let ended = result.lock().unwrap().take();
+        assert_eq!(ended, Some(Ok(())));
     }
 }
