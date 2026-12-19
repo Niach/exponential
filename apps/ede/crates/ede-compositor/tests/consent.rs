@@ -2512,7 +2512,7 @@ fn an_executable_written_since_its_examination_is_told() {
 
 /// #EDE-327 (the retake; the architect): while this desktop cannot read
 /// the person's answers (the grants service refused it or never answered),
-/// Settings is told so (`grants_unavailable`), never an empty list; an open
+/// Settings is told so (`grants_read`: loading, unavailable, read), never an empty list before a read; an open
 /// page hears of it and of the first read that comes in after.
 #[test]
 fn settings_is_told_when_the_answers_cannot_be_read() {
@@ -2531,8 +2531,12 @@ fn settings_is_told_when_the_answers_cannot_be_read() {
         ede.ipc.consent.service_stand_in = Some(std::sync::Arc::new(answer));
         ede.shell_stand_in = Some(std::process::id());
     });
-    let unavailable = || h.ipc().screen_permission().unwrap().grants_unavailable;
-    assert!(!unavailable(), "not before anything was asked");
+    use ede_protocol::GrantsRead;
+    let state = || h.ipc().screen_permission().unwrap().grants_read;
+    let unavailable = || state() == GrantsRead::Unavailable;
+    // Not asked yet (no seat, no active login): loading, never "read" (the
+    // empty line only after a real read).
+    assert_eq!(state(), GrantsRead::Loading, "not before anything was asked");
     let mut settings = h.ipc();
     settings.subscribe().unwrap();
     settings.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
@@ -2554,9 +2558,10 @@ fn settings_is_told_when_the_answers_cannot_be_read() {
     }
     let heard = common::space::events_until_mark(&h, &mut settings, "after-the-read");
     assert!(heard.iter().any(|k| k == "permissions_changed"), "{heard:?}");
+    assert_eq!(state(), GrantsRead::Read);
     // Read once, it stays readable: a later failed refresh keeps the rows.
     down.store(true, std::sync::atomic::Ordering::SeqCst);
     h.with(|ede| ede.grants_refresh());
     std::thread::sleep(Duration::from_millis(300));
-    assert!(!unavailable(), "the answers kept here stand");
+    assert_eq!(state(), GrantsRead::Read, "the answers kept here stand");
 }
