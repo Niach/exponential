@@ -217,13 +217,18 @@ pub fn feed(permission: &ScreenPermission) -> Value {
 
 /// [`feed`]; `read` = the compositor answered. Unread, the section shows
 /// its heading only: `line` (the fixture's `settings.empty`) waits for an
-/// answer, so "no app has asked" is never said before one says so.
+/// answer, so "no app has asked" is never said before one says so; while
+/// the compositor reports `grants_unavailable`, `line` is the fixture's
+/// `settings.unavailable` instead, whatever other rows show.
 fn feed_as(permission: &ScreenPermission, read: bool) -> Value {
     let holders: Vec<Value> = permission.holders.iter().map(|h| json!({"id": h.pid.to_string(), "path": h.path, "value": how(h)})).collect();
     let (apps, refused) = (apps(&permission.grants), refused(&permission.refused));
     let any = !apps.is_empty() || !refused.is_empty();
     let stop = stop_scope();
-    json!({"screen": {"trusted": permission.trusted, "holders": holders, "apps": apps, "refused": refused, "any": any, "stopScope": stop.clone().unwrap_or_default(), "hasStopScope": any && stop.is_some(), "heading": words("heading"), "empty": words("empty"), "line": words("empty"), "showLine": read && !any}})
+    // The grants service did not answer: never "no app has asked" (#EDE-327).
+    let unavailable = permission.grants_unavailable;
+    let line = if unavailable { words("unavailable") } else { words("empty") };
+    json!({"screen": {"trusted": permission.trusted, "holders": holders, "apps": apps, "refused": refused, "any": any, "stopScope": stop.clone().unwrap_or_default(), "hasStopScope": any && stop.is_some(), "heading": words("heading"), "empty": words("empty"), "line": line, "showLine": read && (unavailable || !any)}})
 }
 
 fn words(key: &str) -> &'static str {
@@ -266,6 +271,7 @@ pub fn demo() -> Value {
         holders: vec![ScreenHolder { path: "/usr/bin/exponential".into(), pid: 2417, how: ScreenHow::SignedDaemon, version: Some("0.14.210".into()) }],
         grants: vec![grant(Permission::ComputerUse, "granted"), grant(Permission::ScreenMemoryRead, "withdrawn"), grant(Permission::VoiceScreenRead, "denied")],
         refused: vec![ScreenRefused { name: "exponential".into(), path: "/home/demo/.local/bin/exponential".into(), reason: "not_signed".into(), values: Default::default() }],
+        ..Default::default()
     })
 }
 
@@ -349,6 +355,14 @@ mod tests {
         assert_eq!(unread()["screen"]["showLine"], json!(false), "before the compositor answers, no \"no app has asked\"");
         let empty = feed(&ScreenPermission::default());
         assert_eq!((empty["screen"]["showLine"].as_bool(), empty["screen"]["line"].as_str()), (Some(true), Some("No app has asked to use your screen yet.")), "read and empty: the empty line");
+        let refused_one = ScreenRefused { path: "/tmp/x".into(), name: "x".into(), reason: Default::default(), values: Default::default() };
+        let unavailable = feed(&ScreenPermission { grants_unavailable: true, refused: vec![refused_one], ..Default::default() });
+        assert_eq!(
+            (unavailable["screen"]["showLine"].as_bool(), unavailable["screen"]["line"].as_str()),
+            (Some(true), Some("Screen permissions can't be read right now. Exponential keeps trying.")),
+            "the grants service did not answer: said so, never \"no app has asked\", even with a refused row"
+        );
+        assert_eq!(unavailable["screen"]["refused"].as_array().map(Vec::len), Some(1), "the refused rows still show");
         assert_eq!(demo()["screen"]["trusted"], true);
         assert_eq!(trusted_arg(&json!({"trusted": true})), Some(true));
         assert_eq!(trusted_arg(&json!({"trusted": "yes"})), None);
