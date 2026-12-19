@@ -160,6 +160,14 @@ impl Chat {
     pub fn chatting(&self, now_ms: i64) -> Value {
         let view = uicore_model::chat::chat_view(&self.input(now_ms));
         let mut value = serde_json::to_value(&view).unwrap_or_default();
+        // The work between the messages: the holder's surfaces in the host rows' Embeds.
+        if let Some(hosts) = self.data["hosts"].as_object().filter(|hosts| !hosts.is_empty()) {
+            for row in value["rows"].as_array_mut().into_iter().flatten() {
+                if let Some(surface) = row["id"].as_str().and_then(|id| hosts.get(id)).filter(|_| row["kind"] == "host") {
+                    row["surface"] = surface.clone();
+                }
+            }
+        }
         value["noCli"] = json!(false);
         value["setup"] = json!({"state": "idle", "message": "", "url": ""});
         value["find"] = json!({"open": false, "counter": "", "status": ""});
@@ -327,6 +335,8 @@ pub fn demo() -> Value {
         serde_json::from_value(message("m2", "agent", "One thing: **#3590** fails its gate on a stale migration test. I started **Fix CI on #3590** on the homelab.", "11:49")).expect("a row"),
         serde_json::from_value(json!({"type": "card", "id": "c1", "icon": "session-tree", "title": "Fix CI on #3590", "text": "Working", "target": "s2", "surface": null})).expect("a row"),
         serde_json::from_value(message("m3", "user", "Thanks. Ping me when it's green.", "11:50")).expect("a row"),
+        ChatRowInput::Host { id: "work:t1".into() },
+        ChatRowInput::Host { id: "work:w1".into() },
         serde_json::from_value(json!({"type": "question", "id": "q1", "question": "Merge #3590 once the gate is green?", "options": [{"label": "Yes", "description": null}, {"label": "No", "description": null}], "custom": false, "multi": false, "waiting": true, "answer": null, "surface": null})).expect("a row"),
     ];
     demo_group(&mut rows);
@@ -340,7 +350,44 @@ pub fn demo() -> Value {
         rows,
         ..Default::default()
     };
-    json!({"page": ASSISTANT_PAGE, "input": input, "more": false, "glyphs": {}, "assistant": "a0"})
+    json!({"page": ASSISTANT_PAGE, "input": input, "more": false, "glyphs": {}, "assistant": "a0", "hosts": demo_work()})
+}
+
+/// The demo's work, as the holder's `ede_chat_work` draws it: a run of
+/// calls under its group caption, a workflow's Work card.
+fn demo_work() -> Value {
+    let layout = domain::transcript_grouping::layout();
+    let indent = (layout.avatar + layout.avatar_gap).round();
+    let surface = |root: Value| json!({"version": "1.0", "root": {"id": "indent", "component": "Box", "style": {"paddingLeft": indent, "paddingTop": 8, "paddingBottom": 4, "width": "100%", "display": "flex", "flexDirection": "column", "alignItems": "stretch"}, "children": [root]}, "data": {}});
+    let line = |id: &str, title: &str, icon: &str| json!({"id": id, "component": "TraceItem", "props": {"title": title, "icon": icon, "status": "done", "size": "sm"}});
+    let lane = |id: &str, title: &str, description: &str, status: &str| json!({"id": id, "component": "TraceItem", "props": {"title": title, "icon": "trace-subagent", "description": description, "status": status, "size": "sm"}});
+    let segment = |id: &str, fill: &str, color: &str| json!({"id": id, "component": "Box", "style": {"flexGrow": 1, "flexBasis": 0, "height": 3, "borderRadius": 2, "backgroundColor": "$color.muted", "overflow": "hidden"}, "children": [{"id": format!("{id}_fill"), "component": "Box", "style": {"width": fill, "height": 3, "backgroundColor": color}}]});
+    json!({
+        "work:t1": surface(json!({"id": "root", "component": "Trace", "props": {"size": "sm"}, "children": [
+            {"id": "group", "component": "TraceItem", "props": {"title": "Ran 1 command · searched 1 time", "icon": "trace-tool", "status": "done", "size": "sm", "collapsible": true, "open": true}, "children": [
+                line("line_0", "Searched the gate's runs", "trace-search"),
+                line("line_1", "Ran bun test migrations", "trace-terminal"),
+            ]},
+        ]})),
+        "work:w1": surface(json!({"id": "root", "component": "Card", "props": {"padded": true, "style": {"width": "100%"}}, "style": {"width": "100%"}, "children": [
+            {"id": "head", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": 8, "height": 32}, "children": [
+                {"id": "head_icon", "component": "Icon", "props": {"name": "session-tree", "size": "sm"}},
+                {"id": "head_name", "component": "Text", "props": {"text": "Watch #3590", "variant": "label", "truncate": "end"}},
+                {"id": "head_meta", "component": "Text", "props": {"text": "Workflow · 1/2 · 42s", "variant": "muted", "truncate": "end"}, "style": {"flexGrow": 1, "minWidth": 0}},
+                {"id": "head_spinner", "component": "Spinner", "props": {"size": "xs"}},
+            ]},
+            {"id": "segments", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "gap": 4, "marginBottom": 6}, "children": [
+                segment("seg_0", "100%", "$color.success"),
+                segment("seg_1", "50%", "$color.primary"),
+            ]},
+            {"id": "rows", "component": "Trace", "props": {"size": "sm"}, "children": [
+                {"id": "row_0", "component": "TraceItem", "props": {"title": "Find the red test", "icon": "trace-task-done", "description": "1 lane · 18s", "status": "done", "size": "sm"}},
+                {"id": "row_1", "component": "TraceItem", "props": {"title": "Wait for the gate", "icon": "trace-task-running", "status": "running", "size": "sm", "collapsible": true, "open": true}, "children": [
+                    lane("row_1_lane_0", "gate", "sonnet · 24s", "running"),
+                ]},
+            ]},
+        ]})),
+    })
 }
 
 /// The demo's messages grouped like the IDE's transcript: the viewer's own
@@ -453,6 +500,9 @@ mod tests {
         assert!(chat.accept(demo()));
         let chatting = chat.chatting(0);
         assert_eq!(chatting["face"], "conversation");
-        assert_eq!(chatting["rows"].as_array().unwrap().len(), 5);
+        assert_eq!(chatting["rows"].as_array().unwrap().len(), 7);
+        let work = &chatting["rows"][4];
+        assert_eq!((work["kind"].as_str(), work["id"].as_str()), (Some("host"), Some("work:t1")));
+        assert_eq!(work["surface"]["root"]["children"][0]["component"], "Trace", "a work row carries the holder's surface");
     }
 }

@@ -2528,8 +2528,8 @@
         "file": "shots/ede-chat/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 19296,
-        "sha256": "ad7656e9d6696ac5cdf6921070039636d22af6214ce313d8c56394be0eaed5ea"
+        "bytes": 17920,
+        "sha256": "b6cc3500d3851432635ed5ed56d42e72a2853f0e56ed63182fda8a5a32c409fa"
       }
     },
     "ede-connect": {
