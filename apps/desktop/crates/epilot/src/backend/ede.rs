@@ -463,7 +463,11 @@ static ALLOWED_TURNS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(D
 /// #EXP-2818: `memory` = the question also names the app's screen memory;
 /// whether the yes was given to those words is the compositor's to say
 /// ([`screen_run_holds`]).
-pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str, summary: &str, continues: Option<&str>, memory: bool, cancelled: &dyn Fn() -> bool) -> Answer {
+///
+/// `voice` = the turn's voice conversation: the compositor asks for the
+/// conversation and keeps its time ([`crate::screen_run::Confirm::ask`]).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str, summary: &str, continues: Option<&str>, memory: bool, voice: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer {
     let ids = SessionId::new(run).map_err(|err| err.to_string()).and_then(|id| {
         let turn = RunId::new(question).map_err(|err| err.to_string())?;
         let continued = continues.map(RunId::new).transpose().map_err(|err| err.to_string())?;
@@ -488,9 +492,10 @@ pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str, s
         Err(err) => return Answer::Unavailable(format!("eDE: {err}")),
     };
     let summary = summary.to_string();
+    let voice = voice.map(str::to_string);
     let (tx, rx) = std::sync::mpsc::channel();
     let asking = std::thread::Builder::new().name("computer-use-screen-run".into()).spawn(move || {
-        let said = root.ask_screen_run(id, turn, continued, &summary, memory);
+        let said = root.ask_screen_run_of(id, turn, continued, &summary, memory, voice.as_deref());
         let _ = tx.send((said, root));
     });
     if let Err(err) = asking {

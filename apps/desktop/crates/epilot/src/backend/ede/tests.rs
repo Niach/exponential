@@ -2249,10 +2249,10 @@ fn headless_ede_drives_and_captures() {
 #[test]
 fn headless_ede_never_takes_an_unshown_prompt_for_a_yes() {
     let Some((_compositor, session)) = headless_compositor() else { return };
-    let answer = confirm_screen_run(&session, "epilot-test-screen-run", "q1", "EXP-2804", None, false, &|| false);
+    let answer = confirm_screen_run(&session, "epilot-test-screen-run", "q1", "EXP-2804", None, false, None, &|| false);
     assert!(matches!(answer, Answer::Unavailable(_) | Answer::Busy | Answer::Timeout), "{answer:?}");
     let started = std::time::Instant::now();
-    let cancelled = confirm_screen_run(&session, "epilot-test-screen-run-2", "q2", "EXP-2804", None, false, &|| true);
+    let cancelled = confirm_screen_run(&session, "epilot-test-screen-run-2", "q2", "EXP-2804", None, false, None, &|| true);
     assert!(cancelled != Answer::Allowed, "{cancelled:?}");
     assert!(started.elapsed() < Duration::from_secs(5), "a stopped run does not wait for the person");
     end_screen_run(&session, "epilot-test-screen-run", "q1", false);
@@ -2266,7 +2266,7 @@ fn headless_ede_never_takes_an_unshown_prompt_for_a_yes() {
 fn a_display_change_is_not_the_persons_no() {
     use ede_protocol::prompt::screen_run::Answer as Said;
     let socket = std::path::Path::new("/run/test");
-    let said = |reason: &str| answer_of(Ok(Said { allowed: false, reason: Some(reason.to_string()), memory: false }), socket);
+    let said = |reason: &str| answer_of(Ok(Said { allowed: false, reason: Some(reason.to_string()), memory: false, voice: false }), socket);
     assert_eq!(said("display_changed"), Answer::DisplayChanged);
     assert_eq!(said("declined"), Answer::Declined);
     assert_eq!(said("timeout"), Answer::Timeout);

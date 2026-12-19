@@ -251,6 +251,11 @@ pub mod screen_run {
         /// screen's last ten minutes): the body says so in [`MEMORY`].
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         pub memory: bool,
+        /// #EXP-2818: the yes is asked for the voice conversation, for up
+        /// to [`VOICE_MINUTES`]: the body is [`voice_body`] and the allowing
+        /// button says [`ALLOW_VOICE`].
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pub voice: bool,
         /// The compositor's own fact: the session has an agent space, so a
         /// row (with Stop) in the computer-use tray. A run without one (the
         /// Assistant, a run placed on a display) has no Stop to name.
@@ -307,6 +312,41 @@ pub mod screen_run {
         if memory { format!("{body} {MEMORY}") } else { body }
     }
 
+    /// #EXP-2818: how long a voice conversation's yes lasts at most, from
+    /// the yes (never from its last use).
+    pub const VOICE_MINUTES: u64 = 30;
+    /// The allowing button of a voice conversation's question.
+    pub const ALLOW_VOICE: &str = "Allow for this conversation";
+
+    /// #EXP-2818: what takes the screen back from a voice conversation: only
+    /// what works for it. It has no row in the computer-use tray (no agent
+    /// space), so no Stop there; Esc acts only while it holds the keyboard
+    /// and pointer. #EXP-2804's take-back sentence ([`take_back`]) with
+    /// Mute first; Stop comes back only with a tray row for it (#EDE-340).
+    pub fn voice_back() -> String {
+        take_back(&[BACK_MUTE, BACK_LOCK, BACK_OFF, BACK_ESC])
+    }
+    pub const BACK_MUTE: &str = "Mute (ends the conversation)";
+
+    /// #EXP-2818: the body of a voice conversation's question: one yes
+    /// for the conversation, [`VOICE_MINUTES`] at most, the stored ten
+    /// minutes included ([`MEMORY`]: only a question that is `memory` is
+    /// ever asked this way). Fixed words of the desktop's.
+    pub fn voice_body(shown_summary: &str, session: &str) -> String {
+        format!("For this voice conversation, for up to {VOICE_MINUTES} minutes: \u{201c}{shown_summary}\u{201d} (as the app names it; session {session}). {} {MEMORY}", voice_back())
+    }
+
+    /// The body a question shows: [`voice_body`] for a voice
+    /// conversation's, else [`body_for`].
+    pub fn body_of(shown_summary: &str, question: &Question) -> String {
+        if question.voice && question.memory { voice_body(shown_summary, &question.session) } else { body_for(shown_summary, &question.session, question.space, question.memory) }
+    }
+
+    /// The allowing button's label for a question.
+    pub fn allow_of(question: &Question) -> &'static str {
+        if question.voice && question.memory { ALLOW_VOICE } else { ALLOW }
+    }
+
     /// A session id's short form (its first 8 characters).
     pub fn short(session: &str) -> String {
         session.chars().take(8).collect()
@@ -330,20 +370,30 @@ pub mod screen_run {
         /// only.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         pub memory: bool,
+        /// #EXP-2818: the yes is the voice conversation's ([`voice_body`]):
+        /// it holds for that conversation's turns until its
+        /// [`VOICE_MINUTES`] are over. Absent = one turn's yes.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pub voice: bool,
     }
 
     impl Answer {
         pub fn yes() -> Self {
-            Answer { allowed: true, reason: None, memory: false }
+            Answer { allowed: true, reason: None, memory: false, voice: false }
         }
 
         /// A yes to a question that said [`MEMORY`] (`memory`).
         pub fn yes_with(memory: bool) -> Self {
-            Answer { allowed: true, reason: None, memory }
+            Answer { allowed: true, reason: None, memory, voice: false }
+        }
+
+        /// [`Answer::yes_with`], for a voice conversation (`voice`).
+        pub fn yes_for(memory: bool, voice: bool) -> Self {
+            Answer { allowed: true, reason: None, memory, voice: voice && memory }
         }
 
         pub fn no(reason: &str) -> Self {
-            Answer { allowed: false, reason: Some(reason.into()), memory: false }
+            Answer { allowed: false, reason: Some(reason.into()), memory: false, voice: false }
         }
     }
 
@@ -366,7 +416,18 @@ pub mod screen_run {
             assert_eq!(super::body_for("Book a table", "ab12cd34", false, true), format!("{} This includes what was on your screen in the last 10 minutes (Screen memory).", super::body("Book a table", "ab12cd34", false)));
             assert_eq!(serde_json::to_value(super::Answer::yes_with(true)).unwrap(), serde_json::json!({"allowed": true, "memory": true}));
             assert!(!serde_json::from_value::<super::Answer>(serde_json::json!({"allowed": true})).unwrap().memory);
-            let plain = super::Question { summary: "s".into(), session: "ab12cd34".into(), memory: false, space: false };
+            // The voice conversation's question: its own fixed body and
+            // button, only with the screen-memory words; a yes says so.
+            let voice = super::Question { summary: "Your Assistant".into(), session: "ab12cd34".into(), memory: true, voice: true, space: false };
+            assert_eq!(super::body_of("Your Assistant", &voice), "For this voice conversation, for up to 30 minutes: \u{201c}Your Assistant\u{201d} (as the app names it; session ab12cd34). Mute (ends the conversation), locking your screen, switching Computer use off or Esc while it types or clicks takes your screen back. This includes what was on your screen in the last 10 minutes (Screen memory).");
+            assert_eq!(super::allow_of(&voice), "Allow for this conversation");
+            let not_a_reader = super::Question { memory: false, ..voice.clone() };
+            assert_eq!(super::body_of("Your Assistant", &not_a_reader), super::body("Your Assistant", "ab12cd34", false), "never without the screen-memory words");
+            assert_eq!(super::allow_of(&not_a_reader), "Allow for this run");
+            assert_eq!(serde_json::to_value(super::Answer::yes_for(true, true)).unwrap(), serde_json::json!({"allowed": true, "memory": true, "voice": true}));
+            assert!(!super::Answer::yes_for(false, true).voice);
+            assert!(!serde_json::from_value::<super::Answer>(serde_json::json!({"allowed": true, "memory": true})).unwrap().voice, "an older desktop's yes is one turn's");
+            let plain = super::Question { summary: "s".into(), session: "ab12cd34".into(), memory: false, voice: false, space: false };
             assert_eq!(serde_json::to_value(&plain).unwrap(), serde_json::json!({"summary": "s", "session": "ab12cd34", "space": false}));
             assert!(!serde_json::from_value::<super::Question>(serde_json::json!({"summary": "s", "session": "ab12cd34"})).unwrap().memory);
             // A compositor that has the question but not `memory` (one built

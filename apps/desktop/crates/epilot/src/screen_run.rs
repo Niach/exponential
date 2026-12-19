@@ -63,7 +63,15 @@ pub(crate) trait Confirm: Send + Sync {
     /// memory (the screen's last ten minutes): the desktop's prompt says so
     /// in its own words. Whether a yes was given to those words is read
     /// back with [`Confirm::holds`], never assumed.
-    fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, memory: bool, cancelled: &dyn Fn() -> bool) -> Answer;
+    ///
+    /// `voice` = the turn is a spoken one of this voice conversation
+    /// ([`voice_of`]; only ever with `memory`): the desktop asks for the
+    /// conversation, in its own words, and continues that yes for the
+    /// conversation's next turns until its 30 minutes are over. The time
+    /// and the binding are the desktop's; this side only names the
+    /// conversation and ends the yes when the conversation ends.
+    #[allow(clippy::too_many_arguments)]
+    fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, memory: bool, voice: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer;
     /// #EXP-2818: does `run`'s yes hold at the desktop right now? Never a
     /// prompt. `Ok(true)` = it holds and was given in the words that include
     /// screen memory; `Ok(false)` = it holds for the live screen only (asked
@@ -85,8 +93,8 @@ impl Confirm for Desktop {
         crate::backend::confirms_screen_runs()
     }
 
-    fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, memory: bool, cancelled: &dyn Fn() -> bool) -> Answer {
-        crate::backend::confirm_screen_run(session, run, summary, continues, memory, cancelled)
+    fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, memory: bool, voice: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer {
+        crate::backend::confirm_screen_run(session, run, summary, continues, memory, voice, cancelled)
     }
 
     fn holds(&self, session: &str, run: &str) -> Result<bool, String> {
@@ -173,6 +181,65 @@ pub(crate) const CARRY_OVER: bool = true;
 /// ([`Opener::Own`], `Hosts::ask`).
 pub(crate) fn carries_over(session: &str) -> bool {
     CARRY_OVER && ORIGINS.lock().unwrap_or_else(|p| p.into_inner()).get(session).is_some_and(|(_, own)| *own)
+}
+
+/// #EXP-2818: the voice conversations of this device's microphone, per
+/// session: the id the desktop binds the conversation's yes to, and the
+/// `messages` rows its utterances were stored as (the newest
+/// [`UTTERANCES_KEPT`]). A turn is a spoken one only when the row that
+/// opened it is one of them: a typed message, a steer, an answered card or
+/// a message a program sent with the person's key right after an utterance
+/// is another row, and an utterance nothing was sent for leaves nothing.
+///
+/// A voice conversation begins with the first utterance this device's
+/// microphone sends to the session (push to talk, the wake word) and ENDS,
+/// whichever comes first, when: listening ends or changes here (voice
+/// switched off or moved to another device, another agent or language,
+/// sign-out, Mute, the speech worker gone), a call takes the microphone,
+/// the session's run ends (its screen memory is handed back), Computer use
+/// is switched off, the app quits. The next utterance begins another one,
+/// with another id: its turn is asked. The END OF AN UTTERANCE (the push to
+/// talk key let go, the wake turn heard) and a pause in speaking, however
+/// long, end nothing: only the desktop's 30 minutes do then.
+static VOICES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, (String, std::collections::VecDeque<String>)>>> = std::sync::LazyLock::new(Default::default);
+
+/// How many of a conversation's utterances are remembered.
+const UTTERANCES_KEPT: usize = 32;
+
+/// [`crate::voice_said`].
+pub(crate) fn voice_said(session: &str, message: &str) {
+    let mut voices = VOICES.lock().unwrap_or_else(|p| p.into_inner());
+    let (_, said) = voices.entry(session.to_string()).or_insert_with(|| (run_id(), Default::default()));
+    said.push_back(message.to_string());
+    if said.len() > UTTERANCES_KEPT {
+        said.pop_front();
+    }
+}
+
+/// The `messages` row `message` is an utterance of `session`'s voice
+/// conversation.
+pub(crate) fn voice_spoke(session: &str, message: &str) -> bool {
+    VOICES.lock().unwrap_or_else(|p| p.into_inner()).get(session).is_some_and(|(_, said)| said.iter().any(|id| id == message))
+}
+
+/// The sessions that have a voice conversation now.
+pub(crate) fn voice_sessions() -> Vec<String> {
+    VOICES.lock().unwrap_or_else(|p| p.into_inner()).keys().cloned().collect()
+}
+
+/// `session`'s voice conversation, as the desktop is told it.
+pub(crate) fn voice_of(session: &str) -> Option<String> {
+    VOICES.lock().unwrap_or_else(|p| p.into_inner()).get(session).map(|(id, _)| id.clone())
+}
+
+/// `session`'s voice conversation ended (`None` = every session's): the
+/// sessions that had one.
+pub(crate) fn voice_ended(session: Option<&str>) -> Vec<String> {
+    let mut voices = VOICES.lock().unwrap_or_else(|p| p.into_inner());
+    match session {
+        Some(session) => voices.remove(session).map(|_| session.to_string()).into_iter().collect(),
+        None => voices.drain().map(|(session, _)| session).collect(),
+    }
 }
 
 /// A fresh, unguessable id for one turn's question.
@@ -263,6 +330,8 @@ pub(crate) mod tests {
         /// with the screen-memory words). `end` drops it; a test ends it
         /// as the desktop would (the lock) by clearing it.
         pub held: Mutex<Vec<(String, String, bool)>>,
+        /// #EXP-2818: per question, the voice conversation it named.
+        pub voiced: Mutex<Vec<Option<String>>>,
     }
 
     impl FakeConfirm {
@@ -276,7 +345,8 @@ pub(crate) mod tests {
             self.needed
         }
 
-        fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, memory: bool, cancelled: &dyn Fn() -> bool) -> Answer {
+        fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, memory: bool, voice: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer {
+            self.voiced.lock().unwrap().push(voice.map(str::to_string));
             self.asked.lock().unwrap().push((session.to_string(), run.to_string(), summary.to_string()));
             self.continued.lock().unwrap().push(continues.map(str::to_string));
             self.memory_asked.lock().unwrap().push(memory);
@@ -307,6 +377,27 @@ pub(crate) mod tests {
             self.ended.lock().unwrap().push((session.to_string(), run.to_string()));
             self.kept.lock().unwrap().push(keep);
         }
+    }
+
+    /// #EXP-2818: utterance after utterance is ONE conversation (the same
+    /// id) until it ends; the next one is another.
+    #[test]
+    fn utterances_are_one_voice_conversation_until_it_ends() {
+        voice_said("voices-a", "m1");
+        let first = voice_of("voices-a").unwrap();
+        assert!(voice_spoke("voices-a", "m1") && !voice_spoke("voices-a", "m2") && !voice_spoke("voices-b", "m1"), "only the row the utterance was stored as");
+        voice_said("voices-a", "m2");
+        assert_eq!(voice_of("voices-a"), Some(first.clone()));
+        for n in 0..UTTERANCES_KEPT {
+            voice_said("voices-a", &format!("n{n}"));
+        }
+        assert!(!voice_spoke("voices-a", "m1") && voice_spoke("voices-a", "n0"), "the oldest are forgotten");
+        assert_eq!(voice_ended(Some("voices-a")), ["voices-a"]);
+        assert_eq!(voice_of("voices-a"), None);
+        assert!(!voice_spoke("voices-a", "n0"), "nothing of an ended conversation is a spoken turn");
+        voice_said("voices-a", "m3");
+        assert!(voice_of("voices-a").is_some_and(|second| second != first));
+        voice_ended(Some("voices-a"));
     }
 
     #[test]

@@ -841,7 +841,7 @@ fn consent(args: &[String]) {
         eprintln!("exponential-sealed consent: a question without a title; nothing is shown");
         exit(4);
     }
-    ask_press(CONSENT, socket, question.title, question.body, warning);
+    ask_press(CONSENT, socket, question.title, question.body, "Allow", warning);
 }
 
 /// #EXP-2804: the compositor's per-run screen question: fixed words
@@ -858,13 +858,16 @@ fn screen_run() {
     let session = ede_secrets::policy::shown_text_up_to(&question.session, 8).0;
     // #EXP-2818: a question that also covers screen memory says so, in
     // the protocol's fixed words.
-    ask_press(SCREEN_RUN, socket, screen_run::TITLE.to_string(), screen_run::body_for(&summary, &session, question.space, question.memory), warning);
+    // A voice conversation's question (#EXP-2818) has its own body and
+    // allowing button, the protocol's too.
+    let shown = screen_run::Question { session, ..question };
+    ask_press(SCREEN_RUN, socket, screen_run::TITLE.to_string(), screen_run::body_of(&summary, &shown), screen_run::allow_of(&shown), warning);
 }
 
 /// A press prompt of `doc` (consent's layout): its answer on `socket`, the
 /// exit code 0 (allow), [`ede_protocol::prompt::EXIT_DECLINED`] (the
 /// person's no) or 1 (no answer).
-fn ask_press(doc: &'static str, mut socket: std::os::unix::net::UnixStream, title: String, body: String, warning: String) {
+fn ask_press(doc: &'static str, mut socket: std::os::unix::net::UnixStream, title: String, body: String, allow: &'static str, warning: String) {
     let question = ede_protocol::prompt::Consent::new(title, body);
     run_app(move |cx| {
         let (acts_tx, acts_rx) = mpsc::channel::<Act>();
@@ -876,7 +879,7 @@ fn ask_press(doc: &'static str, mut socket: std::os::unix::net::UnixStream, titl
         // the document's own, never the asker's.
         let title = ede_secrets::policy::shown_text(&question.title).0;
         let body = if question.body.is_empty() { String::new() } else { ede_secrets::policy::shown_text_up_to(&question.body, CONSENT_BODY_MAX).0 };
-        let open = open(doc, json!({"title": title, "body": body, "warning": warning}), acts_tx, None, cx);
+        let open = open(doc, json!({"title": title, "body": body, "allow": allow, "warning": warning}), acts_tx, None, cx);
         if open.is_none() {
             exit(1);
         }

@@ -25,6 +25,16 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-18-voice-conversation-yes`,
+    date: `2026-12-19`,
+    title: `Exponential Desktop: one yes for a voice conversation with your Assistant`,
+    summary: `Exponential Desktop: when you talk to your Assistant, its screen prompt asks once for the voice conversation, for up to 30 minutes, instead of at every reply.`,
+    body: `- **One yes while you talk**: when you speak to your Assistant (push to talk or the wake word), Exponential Desktop's prompt asks once: "For this voice conversation, for up to 30 minutes". Its button is **Allow for this conversation**, and it includes the last 10 minutes of Screen memory.
+- **30 minutes at most**: it ends 30 minutes after your yes, not after its last use; then you are asked again.
+- **It ends at once** when you mute, lock the screen, switch voice or Computer use off, start a call or sign out, and on Esc while it types or clicks.
+- **Everything else asks as before**: typed messages, every other session and every coding session.`,
+  },
+  {
     id: `2026-12-18-screen-memory-yes`,
     date: `2026-12-19`,
     title: `Exponential Desktop: your Assistant asks before it looks at screen memory`,

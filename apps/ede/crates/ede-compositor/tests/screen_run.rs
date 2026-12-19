@@ -23,7 +23,7 @@ use std::{
 use common::Session;
 use ede_compositor::{
     backend::headless::Harness,
-    screen_run::{BACKOFF, IDLE, TAKEN_BACK_SESSION, TIMEOUT},
+    screen_run::{At, BACKOFF, IDLE, TAKEN_BACK_SESSION, TIMEOUT},
     Config,
 };
 use ede_protocol::{prompt::screen_run::Answer, CaptureTarget, Capability, Client, Error, ErrorCode, InputEvent, Request, RunId, SessionId, Token, WindowId};
@@ -211,12 +211,12 @@ fn a_yes_is_one_runs_and_ends_when_idle() {
     assert!(cu.confirm_screen_run(s("run-a"), r("r2"), "y").unwrap().allowed);
     let second = mint(&mut cu, "run-a", Some("r2"), ALL.to_vec()).unwrap();
     // Use keeps it; ten minutes without input, hold or capture end it.
-    h.with(|ede| ede.screen_run.allowed[0].used = Instant::now() - IDLE + Duration::from_secs(5));
+    h.with(|ede| ede.screen_run.allowed[0].used = At::now() - IDLE + Duration::from_secs(5));
     assert_eq!(screen(&h, &second.token), None);
     h.with(|ede| ede.screen_run_tick());
     assert!(allows(&h, "run-a", "r2"), "a capture is use");
     h.with(|ede| {
-        ede.screen_run.allowed[0].used = Instant::now() - IDLE - Duration::from_secs(1);
+        ede.screen_run.allowed[0].used = At::now() - IDLE - Duration::from_secs(1);
         ede.screen_run_tick();
     });
     assert!(!allows(&h, "run-a", "r2") && !alive(&h, &second.token), "idle: the yes and its grants ended");
@@ -238,7 +238,7 @@ fn the_persons_escape_and_stop_take_the_screen_back() {
     assert_eq!(cu.confirm_screen_run(s("run-stop"), r("r2"), "a").unwrap(), Answer::no("declined"), "the session's next run, for 30 s");
     h.with(|ede| {
         for t in ede.screen_run.taken_back.iter_mut() {
-            t.2 = Instant::now() - TAKEN_BACK_SESSION - Duration::from_secs(1);
+            t.2 = At::now() - TAKEN_BACK_SESSION - Duration::from_secs(1);
         }
     });
     assert_eq!(cu.confirm_screen_run(s("run-stop"), r("r1"), "a").unwrap(), Answer::no("declined"), "that run still");
@@ -318,13 +318,13 @@ fn prompts(h: &Harness) -> usize {
 
 /// This process's backoff step and whether it waits now.
 fn backoff(h: &Harness) -> Option<(usize, bool)> {
-    h.with(|ede| ede.screen_run.backoff.first().map(|(_, step, until)| (*step, *until > Instant::now())))
+    h.with(|ede| ede.screen_run.backoff.first().map(|(_, step, until)| (*step, *until > At::now())))
 }
 
 fn no_wait(h: &Harness) {
     h.with(|ede| {
         for b in ede.screen_run.backoff.iter_mut() {
-            b.2 = Instant::now();
+            b.2 = At::now();
         }
     });
 }
@@ -345,7 +345,7 @@ fn unanswered_questions_back_the_asker_off_and_never_pause_the_seat() {
 
     h.with(|ede| {
         if let Some(p) = ede.screen_run.open.as_mut() {
-            p.since = Instant::now() - TIMEOUT - Duration::from_secs(1);
+            p.since = At::now() - TIMEOUT - Duration::from_secs(1);
         }
         ede.screen_run_tick();
     });
@@ -360,7 +360,7 @@ fn unanswered_questions_back_the_asker_off_and_never_pause_the_seat() {
     no_wait(&h);
     let mut third = app(&h);
     third.set_call_timeout(Duration::from_secs(2));
-    let gave_up = std::thread::spawn(move || third.call(Request::ConfirmScreenRun { session: s("run-c"), run: r("r1"), summary: "x".into(), continues: None, memory: false }).is_err());
+    let gave_up = std::thread::spawn(move || third.call(Request::ConfirmScreenRun { session: s("run-c"), run: r("r1"), summary: "x".into(), continues: None, memory: false, voice: None }).is_err());
     wait("the question opens", || open(&h) && prompts(&h) == 1);
     assert!(gave_up.join().unwrap(), "no answer came");
     wait("the question closes with its asker", || !open(&h) && prompts(&h) == 0);
@@ -419,6 +419,37 @@ fn a_question_the_display_ended_is_nobodys_no() {
     std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
     answer_with(&h, Some(true));
     assert!(app(&h).confirm_screen_run(s("run-d"), r("r1"), "x").unwrap().allowed, "the next question is asked");
+}
+
+/// #EXP-2818 (the screen-run clock): the display's ends are kept on the
+/// clock that counts sleep, like every other time of a question. Two ends
+/// with a suspend longer than `DISPLAY_WINDOW` between them are not "in a
+/// row": the second one backs nobody off.
+#[test]
+fn a_display_end_before_a_suspend_is_not_in_a_row_with_one_after_it() {
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("prompt");
+    let hold = common::prompt::script(dir.path(), "hold", &out);
+    h.with(move |ede| ede.prompts.binary = Some(hold));
+    let scale = |h: &Harness, scale: f64| h.with(move |ede| ede.set_output("HEADLESS-1", &ede_compositor::outputs::OutputChange { scale: Some(scale), ..Default::default() })).unwrap();
+    let mut cu = app(&h);
+    let asked = std::thread::spawn(move || cu.confirm_screen_run(s("run-n"), r("r1"), "x").unwrap());
+    wait("the prompt never drew", || common::prompt::lines(&out).iter().any(|l| l == "drawn"));
+    scale(&h, 1.5);
+    assert_eq!(asked.join().unwrap(), Answer::no("display_changed"));
+    wait("the prompt is gone", || prompts(&h) == 0);
+    assert_eq!(h.with(|ede| ede.screen_run.display_ends.len()), 1);
+    // The machine sleeps past the window.
+    h.with(|ede| ede.screen_run.slept += ede_compositor::prompts::DISPLAY_WINDOW + Duration::from_secs(1));
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+    let mut cu = app(&h);
+    let asked = std::thread::spawn(move || cu.confirm_screen_run(s("run-n"), r("r1"), "x").unwrap());
+    wait("the prompt never drew again", || common::prompt::lines(&out).iter().filter(|l| *l == "drawn").count() == 2);
+    scale(&h, 1.0);
+    assert_eq!(asked.join().unwrap(), Answer::no("display_changed"));
+    assert_eq!(backoff(&h), None, "an end from before the sleep made this one the second in a row");
+    assert_eq!(h.with(|ede| ede.screen_run.display_ends.len()), 1, "the old end was forgotten");
 }
 
 #[test]
@@ -726,6 +757,262 @@ fn whether_a_yes_holds_is_answered_without_ever_asking_the_person() {
     let run = h.ipc().mint(s("hold-c"), vec![Capability::Ui], None).unwrap();
     let mut run = h.ipc_with(run.token).unwrap();
     assert_eq!(code(run.screen_run_holds(s("hold-a"), r("t1"))), Some(ErrorCode::Forbidden));
+}
+
+/// A fresh desk whose app asked for voice conversation `v1` of session
+/// `talk` (turn `t1`, with the screen-memory words), got the person's yes
+/// and ended that turn. Nobody is at the keyboard, and the turn ended
+/// longer ago than `PARK`.
+fn spoken() -> (Harness, Client) {
+    let h = harness();
+    let mut cu = app(&h);
+    answer_with(&h, Some(true));
+    assert_eq!(cu.ask_screen_run_of(s("talk"), r("t1"), None, "Your Assistant", true, Some("v1")).unwrap(), Answer::yes_for(true, true));
+    cu.end_screen_turn(s("talk"), r("t1")).unwrap();
+    unattended(&h);
+    // From here on a prompt would be answered no.
+    answer_with(&h, Some(false));
+    (h, cu)
+}
+
+/// Nobody at the keyboard or pointer, and every parked yes parked for
+/// longer than `PARK`.
+fn unattended(h: &Harness) {
+    h.with(|ede| {
+        ede.screen_run.present = None;
+        for y in ede.screen_run.allowed.iter_mut() {
+            y.parked = y.parked.map(|p| p - ede_compositor::screen_run::PARK - Duration::from_secs(1));
+        }
+        ede.screen_run_tick();
+    });
+}
+
+/// The yes of `talk` was given `ago` ago.
+fn given(h: &Harness, ago: Duration) {
+    h.with(move |ede| {
+        for y in ede.screen_run.allowed.iter_mut() {
+            y.voice = y.voice.take().map(|(id, at)| (id, at - ago));
+        }
+    });
+}
+
+/// #EXP-2818 (decided): the voice conversation's yes. Whoever only speaks
+/// is not at the keyboard: one yes, asked in the conversation's words,
+/// holds for that conversation's turns, on the asking connection, until 30
+/// minutes after the yes by this clock; then the person is asked again.
+#[test]
+fn a_voice_conversations_yes_holds_for_its_turns_until_its_time_is_over() {
+    use ede_compositor::screen_run::VOICE;
+    // Its next turns, without a prompt (one would be answered no), though
+    // nobody is at the keyboard and the turn ended long ago.
+    let (h, mut cu) = spoken();
+    assert!(!allows(&h, "talk", "t1"), "between two turns it allows nothing");
+    assert_eq!(cu.screen_run_holds(s("talk"), r("t1")).unwrap(), Answer::no("ended"));
+    assert_eq!(cu.ask_screen_run_of(s("talk"), r("t2"), Some(r("t1")), "Your Assistant", true, Some("v1")).unwrap(), Answer::yes_for(true, true));
+    assert_eq!(cu.screen_run_holds(s("talk"), r("t2")).unwrap(), Answer::yes_for(true, true));
+    assert_eq!(cu.ask_screen_run_of(s("talk"), r("t2"), None, "Your Assistant", true, Some("v1")).unwrap(), Answer::yes_for(true, true), "the turn's own yes, asked again");
+    cu.end_screen_turn(s("talk"), r("t2")).unwrap();
+    unattended(&h);
+    // No sliding window: 29 minutes after the YES it still holds, however
+    // lately it was used...
+    given(&h, VOICE - Duration::from_secs(60));
+    assert_eq!(cu.ask_screen_run_of(s("talk"), r("t3"), Some(r("t2")), "Your Assistant", true, Some("v1")).unwrap(), Answer::yes_for(true, true));
+    assert!(allows(&h, "talk", "t3"));
+    let hands = mint(&mut cu, "talk", Some("t3"), ALL.to_vec()).unwrap();
+    assert_eq!(screen(&h, &hands.token), None);
+    // ...and 30 minutes after it it ends in the middle of a turn, its
+    // grants with it; the next turn is asked.
+    given(&h, Duration::from_secs(61));
+    assert!(!allows(&h, "talk", "t3"), "over before the tick");
+    assert_eq!(cu.screen_run_holds(s("talk"), r("t3")).unwrap(), Answer::no("ended"));
+    h.with(|ede| ede.screen_run_tick());
+    assert!(h.with(|ede| ede.screen_run.allowed.is_empty()) && !alive(&h, &hands.token), "the tick ended it and its grants");
+    assert_eq!(cu.ask_screen_run_of(s("talk"), r("t4"), Some(r("t3")), "Your Assistant", true, Some("v1")).unwrap(), Answer::no("declined"), "asked the person");
+
+    // Over while parked between two turns: asked, tick or no tick.
+    let (h, mut cu) = spoken();
+    given(&h, VOICE + Duration::from_secs(1));
+    assert_eq!(cu.ask_screen_run_of(s("talk"), r("t2"), Some(r("t1")), "Your Assistant", true, Some("v1")).unwrap(), Answer::no("declined"));
+    assert!(h.with(|ede| ede.screen_run.allowed.is_empty()));
+}
+
+/// ATTACK (#EXP-2818): the conversation's yes carries to nothing else: a
+/// second voice conversation, another session, another connection (another
+/// program holding the root grant), a turn that is not spoken, and a run
+/// that is no screen-memory reader are all asked.
+#[test]
+fn a_voice_conversations_yes_carries_to_nothing_else() {
+    let asked = Answer::no("declined");
+    // A second voice conversation of the same session.
+    let (h, mut cu) = spoken();
+    assert_eq!(cu.ask_screen_run_of(s("talk"), r("t2"), Some(r("t1")), "Your Assistant", true, Some("v2")).unwrap(), asked);
+    assert!(h.with(|ede| ede.screen_run.allowed.is_empty()), "and the first one's yes ended with the question");
+    // A second one, though the person is at the keyboard and the turn only
+    // just ended: a conversation's question is never answered by the turn rule.
+    let h = harness();
+    let mut cu = app(&h);
+    answer_with(&h, Some(true));
+    assert_eq!(cu.ask_screen_run_of(s("talk"), r("t1"), None, "Your Assistant", true, Some("v1")).unwrap(), Answer::yes_for(true, true));
+    cu.end_screen_turn(s("talk"), r("t1")).unwrap();
+    h.with(|ede| {
+        ede.arm.virtual_event = None;
+        ede.note_person_input();
+    });
+    answer_with(&h, Some(false));
+    assert_eq!(cu.ask_screen_run_of(s("talk"), r("t2"), Some(r("t1")), "Your Assistant", true, Some("v2")).unwrap(), asked);
+    // Another session naming the same conversation and turn.
+    let (_h, mut cu) = spoken();
+    assert_eq!(cu.ask_screen_run_of(s("other"), r("t2"), Some(r("t1")), "Your Assistant", true, Some("v1")).unwrap(), asked);
+    // Another connection (the app again, or another holder of the grant).
+    let (h, _cu) = spoken();
+    let mut second = app(&h);
+    assert_eq!(second.ask_screen_run_of(s("talk"), r("t2"), Some(r("t1")), "Your Assistant", true, Some("v1")).unwrap(), asked);
+    // The session's turn that is not spoken (typed, a child's report, a
+    // steer, an answered card): the turn rule, and nobody is there.
+    let (_h, mut cu) = spoken();
+    assert_eq!(cu.ask_screen_run(s("talk"), r("t2"), Some(r("t1")), "Your Assistant", true).unwrap(), asked);
+    // ...and with the person there and the turn just over it is one
+    // turn's yes from then on: the conversation does not come back.
+    let h = harness();
+    let mut cu = app(&h);
+    answer_with(&h, Some(true));
+    assert_eq!(cu.ask_screen_run_of(s("talk"), r("t1"), None, "Your Assistant", true, Some("v1")).unwrap(), Answer::yes_for(true, true));
+    cu.end_screen_turn(s("talk"), r("t1")).unwrap();
+    h.with(|ede| {
+        ede.arm.virtual_event = None;
+        ede.note_person_input();
+    });
+    answer_with(&h, Some(false));
+    assert_eq!(cu.ask_screen_run(s("talk"), r("t2"), Some(r("t1")), "Your Assistant", true).unwrap(), Answer::yes_with(true));
+    assert_eq!(cu.ask_screen_run_of(s("talk"), r("t2"), None, "Your Assistant", true, Some("v1")).unwrap(), Answer::yes_with(true), "one turn's yes");
+    cu.end_screen_turn(s("talk"), r("t2")).unwrap();
+    unattended(&h);
+    assert_eq!(cu.ask_screen_run_of(s("talk"), r("t3"), Some(r("t2")), "Your Assistant", true, Some("v1")).unwrap(), asked);
+
+    // A run that is no screen-memory reader (a coding run, a child) asks
+    // for a conversation: it gets one turn's yes, in one turn's words, and
+    // its next turn is asked.
+    let h = harness();
+    let mut cu = app(&h);
+    answer_with(&h, Some(true));
+    assert_eq!(cu.ask_screen_run_of(s("coder"), r("t1"), None, "EXP-1", false, Some("v1")).unwrap(), Answer::yes());
+    assert!(h.with(|ede| ede.screen_run.allowed.iter().all(|y| y.voice.is_none())));
+    cu.end_screen_turn(s("coder"), r("t1")).unwrap();
+    unattended(&h);
+    answer_with(&h, Some(false));
+    assert_eq!(cu.ask_screen_run_of(s("coder"), r("t2"), Some(r("t1")), "EXP-1", false, Some("v1")).unwrap(), asked);
+    // Only the root grant's holders ask at all.
+    let run = h.ipc().mint(s("coder"), vec![Capability::Ui], None).unwrap();
+    let mut run = h.ipc_with(run.token).unwrap();
+    assert_eq!(code(run.ask_screen_run_of(s("talk"), r("t9"), None, "x", true, Some("v1"))), Some(ErrorCode::Forbidden));
+}
+
+/// #EXP-2818: what ends a turn's yes ends the conversation's at once,
+/// parked or not: the tray's Stop, the person's Escape during a hold, the
+/// lock, the app's `end_screen_run` (the conversation's or the run's end,
+/// Computer use off) and the asking connection's end.
+#[test]
+fn a_voice_conversations_yes_ends_at_once_like_a_turns() {
+    let asked = Answer::no("declined");
+    let none = |h: &Harness| h.with(|ede| ede.screen_run.allowed.is_empty());
+    // The tray's Stop, between two turns.
+    let (h, mut cu) = spoken();
+    let _ = h.ipc().park_session(Some((s("talk"), true)));
+    assert!(none(&h));
+    assert_eq!(cu.ask_screen_run_of(s("talk"), r("t2"), Some(r("t1")), "Your Assistant", true, Some("v1")).unwrap(), asked);
+    // The person's Escape during a spoken turn's hold.
+    let (h, mut cu) = spoken();
+    assert_eq!(cu.ask_screen_run_of(s("talk"), r("t2"), Some(r("t1")), "Your Assistant", true, Some("v1")).unwrap(), Answer::yes_for(true, true));
+    let hands = mint(&mut cu, "talk", Some("t2"), vec![Capability::InputPerson]).unwrap();
+    let mut run = h.ipc_with(hands.token.clone()).unwrap();
+    run.hold_input().unwrap();
+    h.with(|ede| ede.keyboard_key((KEY_ESC + 8).into(), KeyState::Pressed, 0));
+    h.with(|ede| ede.keyboard_key((KEY_ESC + 8).into(), KeyState::Released, 0));
+    assert!(none(&h) && !alive(&h, &hands.token));
+    assert_eq!(cu.ask_screen_run_of(s("talk"), r("t3"), Some(r("t2")), "Your Assistant", true, Some("v1")).unwrap(), asked);
+    // The lock.
+    let (h, mut cu) = spoken();
+    let mut locker = Session::connect(h.connect());
+    let _lock = locker.lock();
+    assert!(none(&h));
+    assert_eq!(cu.ask_screen_run_of(s("talk"), r("t2"), Some(r("t1")), "Your Assistant", true, Some("v1")).unwrap(), Answer::no("locked"));
+    // The app says the conversation is over.
+    let (h, mut cu) = spoken();
+    cu.end_screen_run(s("talk")).unwrap();
+    assert!(none(&h));
+    assert_eq!(cu.ask_screen_run_of(s("talk"), r("t2"), Some(r("t1")), "Your Assistant", true, Some("v1")).unwrap(), asked);
+    // The asking connection ends (the app quits).
+    let (h, cu) = spoken();
+    drop(cu);
+    wait("the asker's end ends the conversation's yes", || none(&h));
+}
+
+/// Review T1: every time of a yes is read from the clock that counts
+/// sleep (`CLOCK_BOOTTIME`, `screen_run::At`), so a yes never keeps its
+/// remaining time across a suspend, whether or not the lock is set to
+/// follow it. `slept` is the test's sleep: the clock counts it, nothing
+/// else in the compositor hears of it.
+#[test]
+fn a_suspend_counts_against_every_yes() {
+    use ede_compositor::screen_run::{PARK, PRESENT, VOICE};
+    let sleep = |h: &Harness, time: Duration| h.with(move |ede| ede.screen_run.slept += time);
+    let at_the_keyboard = |h: &Harness| {
+        h.with(|ede| {
+            ede.arm.virtual_event = None;
+            ede.note_person_input();
+        })
+    };
+    let asked = Answer::no("declined");
+
+    // A turn's yes, parked, the lid closed for longer than PARK: asked,
+    // though the person is back at the keyboard.
+    let h = harness();
+    let mut cu = app(&h);
+    answer_with(&h, Some(true));
+    assert!(cu.confirm_screen_run(s("nap"), r("t1"), "x").unwrap().allowed);
+    cu.end_screen_turn(s("nap"), r("t1")).unwrap();
+    sleep(&h, PARK + Duration::from_secs(1));
+    at_the_keyboard(&h);
+    answer_with(&h, Some(false));
+    assert_eq!(cu.continue_screen_run(s("nap"), r("t2"), Some(r("t1")), "x").unwrap(), asked);
+
+    // The person's presence does not outlast a sleep longer than PRESENT.
+    let h = harness();
+    let mut cu = app(&h);
+    answer_with(&h, Some(true));
+    assert!(cu.confirm_screen_run(s("nap"), r("t1"), "x").unwrap().allowed);
+    at_the_keyboard(&h);
+    sleep(&h, PRESENT + Duration::from_secs(1));
+    cu.end_screen_turn(s("nap"), r("t1")).unwrap();
+    answer_with(&h, Some(false));
+    assert_eq!(cu.continue_screen_run(s("nap"), r("t2"), Some(r("t1")), "x").unwrap(), asked);
+
+    // A yes in its turn, asleep for the idle time: ended, its grants too.
+    let h = harness();
+    let mut cu = app(&h);
+    answer_with(&h, Some(true));
+    assert!(cu.confirm_screen_run(s("nap"), r("t1"), "x").unwrap().allowed);
+    let hands = mint(&mut cu, "nap", Some("t1"), ALL.to_vec()).unwrap();
+    sleep(&h, IDLE);
+    h.with(|ede| ede.screen_run_tick());
+    assert!(!allows(&h, "nap", "t1") && !alive(&h, &hands.token));
+
+    // The voice conversation's yes: 10 minutes awake, then asleep past
+    // the 30th minute: over, parked...
+    let (h, mut cu) = spoken();
+    given(&h, Duration::from_secs(600));
+    sleep(&h, VOICE - Duration::from_secs(599));
+    assert_eq!(cu.ask_screen_run_of(s("talk"), r("t2"), Some(r("t1")), "Your Assistant", true, Some("v1")).unwrap(), asked);
+    // ...and in a turn, before any tick.
+    let (h, mut cu) = spoken();
+    assert_eq!(cu.ask_screen_run_of(s("talk"), r("t2"), Some(r("t1")), "Your Assistant", true, Some("v1")).unwrap(), Answer::yes_for(true, true));
+    sleep(&h, VOICE);
+    assert!(!allows(&h, "talk", "t2"));
+    assert_eq!(cu.screen_run_holds(s("talk"), r("t2")).unwrap(), Answer::no("ended"));
+    // A sleep shorter than what is left ends nothing.
+    let (h, mut cu) = spoken();
+    sleep(&h, VOICE - Duration::from_secs(60));
+    assert_eq!(cu.ask_screen_run_of(s("talk"), r("t2"), Some(r("t1")), "Your Assistant", true, Some("v1")).unwrap(), Answer::yes_for(true, true));
 }
 
 /// #EXP-2804: the prompt names only the ways back that work for the run:

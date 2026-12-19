@@ -723,15 +723,15 @@ pub(crate) fn confirms_screen_runs() -> bool {
 
 /// #EXP-2804: ask the person whether `run` may see and control their
 /// screen ([`crate::screen_run::Desktop`]).
-pub(crate) fn confirm_screen_run(run: &str, question: &str, summary: &str, continues: Option<&str>, memory: bool, cancelled: &dyn Fn() -> bool) -> crate::screen_run::Answer {
+pub(crate) fn confirm_screen_run(run: &str, question: &str, summary: &str, continues: Option<&str>, memory: bool, voice: Option<&str>, cancelled: &dyn Fn() -> bool) -> crate::screen_run::Answer {
     #[cfg(target_os = "linux")]
     if let Some(session) = ede::session() {
         return match session {
-            Ok(session) => ede::confirm_screen_run(&session, run, question, summary, continues, memory, cancelled),
+            Ok(session) => ede::confirm_screen_run(&session, run, question, summary, continues, memory, voice, cancelled),
             Err(reason) => crate::screen_run::Answer::Unavailable(reason),
         };
     }
-    let _ = (run, question, summary, continues, memory, cancelled);
+    let _ = (run, question, summary, continues, memory, voice, cancelled);
     crate::screen_run::Answer::Unavailable("this desktop cannot ask".to_string())
 }
 

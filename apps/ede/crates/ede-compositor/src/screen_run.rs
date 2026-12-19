@@ -36,11 +36,25 @@
 //!   `end_screen_run {keep: true}`) gets the yes without a prompt only
 //!   within [`PARK`] of that turn's end, on the same connection, with the
 //!   person's real keyboard or pointer used within [`PRESENT`].
+//! - #EXP-2818, a voice conversation's yes (`voice`, only with `memory`:
+//!   the app's screen-memory reader, the member's private voice
+//!   conversation): the prompt asks for the conversation
+//!   (`screen_run::voice_body`). Such a yes is continued by the next turn
+//!   that names the same conversation, on the same connection, without
+//!   [`PARK`] and [`PRESENT`], until [`VOICE`] after the yes (this clock,
+//!   never the app's; not from its last use); then it ends, in a turn or
+//!   parked. A turn naming another conversation is asked. Everything that
+//!   ends a turn's yes ends it too, at once.
+//! - Every time above is read from ONE clock, [`At`]: `CLOCK_BOOTTIME`,
+//!   which counts the time the machine sleeps. A yes never keeps its
+//!   remaining time across a suspend, locked or not (the lock ends every
+//!   yes anyway; without `[lock] on_suspend` nothing here hears of the
+//!   sleep, so the clock is the rule).
 //! - After the person took the screen back (Escape, Stop), that run is
 //!   `declined` for good, and the session's other runs for
 //!   [`TAKEN_BACK_SESSION`].
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ede_protocol::{
     prompt::{screen_run, SealedPrompt},
@@ -49,6 +63,53 @@ use ede_protocol::{
 
 use crate::state::Ede;
 
+/// A moment on the screen-run clock: `CLOCK_BOOTTIME`, which goes on while
+/// the machine is suspended (`Instant` is `CLOCK_MONOTONIC`: it stops
+/// then, and a yes would keep its remaining time across the sleep).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct At(Duration);
+
+impl At {
+    /// Now. A day is added so that a test can move a moment back on a
+    /// machine that only just booted.
+    pub fn now() -> At {
+        let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: `time` is a valid timespec to write to.
+        if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut time) } != 0 {
+            // No such clock (never on Linux >= 2.6.39): the one that at
+            // least never goes back.
+            // SAFETY: as above.
+            unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut time) };
+        }
+        At(Duration::from_secs(86_400) + Duration::new(time.tv_sec.max(0) as u64, time.tv_nsec.clamp(0, 999_999_999) as u32))
+    }
+
+    /// The time from `earlier` to this moment (zero when it is later).
+    pub fn duration_since(self, earlier: At) -> Duration {
+        self.0.saturating_sub(earlier.0)
+    }
+}
+
+impl std::ops::Add<Duration> for At {
+    type Output = At;
+    fn add(self, more: Duration) -> At {
+        At(self.0 + more)
+    }
+}
+
+impl std::ops::SubAssign<Duration> for At {
+    fn sub_assign(&mut self, less: Duration) {
+        *self = *self - less;
+    }
+}
+
+impl std::ops::Sub<Duration> for At {
+    type Output = At;
+    fn sub(self, less: Duration) -> At {
+        At(self.0.saturating_sub(less))
+    }
+}
+
 /// A turn's yes carries over to the chat's next turn (`continues`) only
 /// while parked for less than this (the agent went idle at the turn's
 /// end, `end_screen_run {keep: true}`)...
@@ -56,6 +117,9 @@ pub const PARK: Duration = Duration::from_secs(120);
 /// ...and only if the person's own keyboard or pointer (a real device,
 /// as for arming) was used at most this long before the next turn asks.
 pub const PRESENT: Duration = Duration::from_secs(60);
+
+/// #EXP-2818: a voice conversation's yes ends this long after the yes.
+pub const VOICE: Duration = Duration::from_secs(screen_run::VOICE_MINUTES * 60);
 
 /// How long the question waits for the person.
 pub const TIMEOUT: Duration = Duration::from_secs(screen_run::TIMEOUT_SECS);
@@ -95,7 +159,9 @@ pub struct Pending {
     pub run: RunId,
     /// #EXP-2818: the question says the yes also covers screen memory.
     pub memory: bool,
-    pub since: Instant,
+    /// #EXP-2818: the voice conversation the question asks for.
+    pub voice: Option<String>,
+    pub since: At,
     /// Why it ended, when the compositor ended it (`timeout`).
     pub ended: Option<&'static str>,
 }
@@ -110,11 +176,26 @@ pub struct Yes {
     /// #EXP-2818: the person was asked in the words that include screen
     /// memory (the screen's last ten minutes).
     pub memory: bool,
+    /// #EXP-2818: the yes is voice conversation `.0`'s, given at `.1`: it
+    /// ends [`VOICE`] after that.
+    pub voice: Option<(String, At)>,
     /// The last input, hold or capture of the run.
-    pub used: Instant,
+    pub used: At,
     /// Its turn ended (`end_screen_run {keep: true}`) at: it allows
     /// nothing until a next turn continues it within [`PARK`].
-    pub parked: Option<Instant>,
+    pub parked: Option<At>,
+}
+
+impl Yes {
+    /// #EXP-2818: a voice conversation's yes whose [`VOICE`] is over.
+    fn voice_over(&self, now: At) -> bool {
+        self.voice.as_ref().is_some_and(|(_, since)| now.duration_since(*since) >= VOICE)
+    }
+
+    /// The yes is voice conversation `voice`'s, and its time is not over.
+    fn voice_is(&self, voice: Option<&str>, now: At) -> bool {
+        !self.voice_over(now) && voice.is_some() && self.voice.as_ref().map(|(id, _)| id.as_str()) == voice
+    }
 }
 
 #[derive(Debug, Default)]
@@ -123,37 +204,45 @@ pub struct ScreenRuns {
     pub allowed: Vec<Yes>,
     /// Runs the person took the screen back from (`None` = the session
     /// had no yes then), and when.
-    pub taken_back: Vec<(SessionId, Option<RunId>, Instant)>,
+    pub taken_back: Vec<(SessionId, Option<RunId>, At)>,
     /// Askers backing off: the step reached and until when.
-    pub backoff: Vec<(AskerKey, usize, Instant)>,
+    pub backoff: Vec<(AskerKey, usize, At)>,
     /// #EDE-322 (read): when the display last ended each asker's question.
-    pub display_ends: Vec<(AskerKey, Instant)>,
+    pub display_ends: Vec<(AskerKey, At)>,
     /// A test's prompt answer instead of the prompt (`Some(yes)`); only
     /// code inside this process sets it.
     pub answer_with: Option<bool>,
     /// The last keyboard or pointer event from a real device on the
     /// person's seat ([`Ede::note_person_input`]).
-    pub present: Option<Instant>,
+    pub present: Option<At>,
+    /// A test's sleep: time the machine "was suspended", which the clock
+    /// counts ([`ScreenRuns::now`]). Only code inside this process sets it.
+    pub slept: Duration,
 }
 
 impl ScreenRuns {
+    /// Now on the screen-run clock ([`At`]).
+    pub fn now(&self) -> At {
+        At::now() + self.slept
+    }
+
     /// Run `run` of `session` has the person's yes (`None` = no run
     /// named: never).
     pub fn allows(&self, session: &SessionId, run: Option<&RunId>) -> bool {
-        run.is_some_and(|run| self.allowed.iter().any(|y| &y.session == session && &y.run == run && y.parked.is_none()))
+        run.is_some_and(|run| self.allowed.iter().any(|y| &y.session == session && &y.run == run && y.parked.is_none() && !y.voice_over(self.now())))
     }
 
     /// The person's earlier Escape or Stop refuses this question now.
-    fn taken_back_refuses(&self, session: &SessionId, run: &RunId, now: Instant) -> bool {
+    fn taken_back_refuses(&self, session: &SessionId, run: &RunId, now: At) -> bool {
         self.taken_back.iter().any(|(s, r, at)| s == session && (r.as_ref() == Some(run) || now.duration_since(*at) < TAKEN_BACK_SESSION))
     }
 
-    fn backing_off(&self, asker: AskerKey, now: Instant) -> bool {
+    fn backing_off(&self, asker: AskerKey, now: At) -> bool {
         self.backoff.iter().any(|(a, _, until)| *a == asker && *until > now)
     }
 
     /// A question of `asker` ended unanswered: the next step.
-    fn unanswered(&mut self, asker: AskerKey, now: Instant) {
+    fn unanswered(&mut self, asker: AskerKey, now: At) {
         let step = self.backoff.iter().find(|(a, _, _)| *a == asker).map_or(0, |(_, s, _)| (*s + 1).min(BACKOFF.len() - 1));
         self.backoff.retain(|(a, _, _)| *a != asker);
         self.backoff.push((asker, step, now + BACKOFF[step]));
@@ -175,10 +264,16 @@ impl Ede {
     /// only for a yes the person gave to those words: a run that already
     /// has a yes without them keeps that one (for the live screen), and a
     /// parked yes without them is not continued: the person is asked.
+    ///
+    /// `voice` = the turn's voice conversation (only with `memory`): see
+    /// the module's words. A turn that names one is given that
+    /// conversation's yes or the prompt, never another yes.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn confirm_screen_run(&mut self, conn: u64, call: u64, session: SessionId, run: RunId, summary: String, continues: Option<RunId>, memory: bool) -> Result<Option<serde_json::Value>, Failure> {
+    pub(crate) fn confirm_screen_run(&mut self, conn: u64, call: u64, session: SessionId, run: RunId, summary: String, continues: Option<RunId>, memory: bool, voice: Option<String>) -> Result<Option<serde_json::Value>, Failure> {
         let answer = |a: screen_run::Answer| Ok(Some(serde_json::to_value(a).unwrap()));
-        let now = Instant::now();
+        let now = self.screen_run.now();
+        // Only the screen-memory reader's question is a conversation's.
+        let voice = voice.filter(|id| memory && !id.is_empty());
         if self.screen_run.open.is_some() {
             return Err(Failure::new(ErrorCode::Conflict, "another screen-use question is open"));
         }
@@ -193,8 +288,9 @@ impl Ede {
             return answer(screen_run::Answer::no("busy"));
         }
         if self.screen_run.allows(&session, Some(&run)) {
-            let said = self.screen_run.allowed.iter().any(|y| y.session == session && y.run == run && y.memory);
-            return answer(screen_run::Answer::yes_with(memory && said));
+            let held = self.screen_run.allowed.iter().find(|y| y.session == session && y.run == run);
+            let (said, talks) = held.map_or((false, false), |y| (y.memory, y.voice_is(voice.as_deref(), now)));
+            return answer(screen_run::Answer::yes_for(memory && said, talks));
         }
         // The chat's next turn: the parked yes of its previous run, the
         // same connection, the person at their keyboard or pointer.
@@ -202,17 +298,27 @@ impl Ede {
         if let Some(previous) = continues {
             // #EXP-2818: a yes given without the screen-memory words never
             // grows into one with them.
+            // #EXP-2818: a voice conversation's turn continues that
+            // conversation's yes only: whoever speaks is not at the
+            // keyboard, so neither [`PARK`] nor [`PRESENT`] counts, its
+            // [`VOICE`] does. Any other turn: the turn rule, and the yes is
+            // one turn's from then on.
+            let talks = voice.as_deref();
             let parked = self.screen_run.allowed.iter_mut().find(|y| {
-                y.session == session && y.run == previous && y.conn == conn && y.parked.is_some_and(|p| now.duration_since(p) < PARK) && (y.memory || !memory)
+                let of_it = y.session == session && y.run == previous && y.conn == conn && y.parked.is_some() && (y.memory || !memory);
+                of_it && if talks.is_some() { y.voice_is(talks, now) } else { !y.voice_over(now) && y.parked.is_some_and(|p| now.duration_since(p) < PARK) && present }
             });
-            if let (Some(yes), true) = (parked, present) {
+            if let Some(yes) = parked {
                 yes.run = run;
                 yes.parked = None;
                 yes.used = now;
                 // The next turn has what it asked for, never more.
                 yes.memory = memory;
-                tracing::info!(session = %session, "a run's yes carried over to the chat's next turn");
-                return answer(screen_run::Answer::yes_with(memory));
+                if talks.is_none() {
+                    yes.voice = None;
+                }
+                tracing::info!(session = %session, voice = talks.is_some(), "a run's yes carried over to the chat's next turn");
+                return answer(screen_run::Answer::yes_for(memory, talks.is_some()));
             }
         }
         // A yes for another run of the session ends here, whatever the
@@ -221,7 +327,7 @@ impl Ede {
             self.end_screen_run(&session, "another run of the session asks");
         }
         if let Some(yes) = self.screen_run.answer_with {
-            self.screen_run.open = Some(Pending { conn, call, asker, session, run, memory, since: now, ended: None });
+            self.screen_run.open = Some(Pending { conn, call, asker, session, run, memory, voice, since: now, ended: None });
             self.screen_run_answered(Some(yes));
             return Ok(None);
         }
@@ -244,9 +350,9 @@ impl Ede {
             self.screen_run_close_prompt();
             return answer(screen_run::Answer::no("unavailable"));
         }
-        let question = screen_run::Question { memory, ..self.screen_run_question(&session, summary) };
+        let question = screen_run::Question { memory, voice: voice.is_some(), ..self.screen_run_question(&session, summary) };
         tracing::info!(session = %session, "the screen-use question asks the person");
-        self.screen_run.open = Some(Pending { conn, call, asker, session, run, memory, since: now, ended: None });
+        self.screen_run.open = Some(Pending { conn, call, asker, session, run, memory, voice, since: now, ended: None });
         let request = serde_json::to_vec(&question).unwrap_or_default();
         let spawned = std::thread::Builder::new().name("ede-screen-run".into()).spawn(move || {
             // An answer frame is the person's (allow, else deny); none =
@@ -265,30 +371,31 @@ impl Ede {
     /// ended without one. The asker hears it.
     pub(crate) fn screen_run_answered(&mut self, yes: Option<bool>) {
         let Some(pending) = self.screen_run.open.take() else { return };
-        let now = Instant::now();
+        let now = self.screen_run.now();
         let prompt_asker = crate::prompts::Asker::ScreenRun(pending.conn);
         let reply = match (pending.ended, yes) {
             (None, Some(true)) => {
                 self.screen_run.answered(pending.asker);
-                self.prompts.ended(prompt_asker, true, now);
+                self.prompts.ended(prompt_asker, true, std::time::Instant::now());
                 self.screen_run.allowed.retain(|y| y.session != pending.session);
-                self.screen_run.allowed.push(Yes { session: pending.session.clone(), run: pending.run.clone(), conn: pending.conn, memory: pending.memory, used: now, parked: None });
-                tracing::info!(session = %pending.session, memory = pending.memory, "the person allowed one run to use the screen");
-                screen_run::Answer::yes_with(pending.memory)
+                let voice = pending.voice.is_some();
+                self.screen_run.allowed.push(Yes { session: pending.session.clone(), run: pending.run.clone(), conn: pending.conn, memory: pending.memory, voice: pending.voice.clone().map(|id| (id, now)), used: now, parked: None });
+                tracing::info!(session = %pending.session, memory = pending.memory, voice, "the person allowed one run to use the screen");
+                screen_run::Answer::yes_for(pending.memory, voice)
             }
             // The person's own no: the seat's pause.
             (None, Some(false)) => {
                 self.screen_run.answered(pending.asker);
-                self.prompts.ended(prompt_asker, false, now);
+                self.prompts.ended(prompt_asker, false, std::time::Instant::now());
                 screen_run::Answer::no("declined")
             }
             // A display change closed it: nobody's no. From the second in a
             // row (each within a minute of the last) the asker backs off as
             // after its own silence: moving outputs never re-asks at once.
             (Some(DISPLAY_CHANGED), _) => {
-                self.screen_run.display_ends.retain(|(_, at)| now.saturating_duration_since(*at) < crate::prompts::DISPLAY_WINDOW);
+                self.screen_run.display_ends.retain(|(_, at)| now.duration_since(*at) < crate::prompts::DISPLAY_WINDOW);
                 // Ends within DISPLAY_SAME of the last are the same one.
-                if self.screen_run.display_ends.iter().any(|(a, at)| *a == pending.asker && now.saturating_duration_since(*at) < crate::prompts::DISPLAY_SAME) {
+                if self.screen_run.display_ends.iter().any(|(a, at)| *a == pending.asker && now.duration_since(*at) < crate::prompts::DISPLAY_SAME) {
                     return self.ipc_reply_later(pending.conn, pending.call, Ok(serde_json::to_value(screen_run::Answer::no(DISPLAY_CHANGED)).unwrap()));
                 }
                 let again = self.screen_run.display_ends.iter().any(|(a, _)| *a == pending.asker);
@@ -324,20 +431,26 @@ impl Ede {
 
     /// Once a second: an unanswered question times out; an unused yes ends.
     pub fn screen_run_tick(&mut self) {
-        if self.screen_run.open.as_ref().is_some_and(|p| p.ended.is_none() && p.since.elapsed() >= TIMEOUT) {
+        let now = self.screen_run.now();
+        if self.screen_run.open.as_ref().is_some_and(|p| p.ended.is_none() && now.duration_since(p.since) >= TIMEOUT) {
             tracing::info!("the screen-use question was not answered: timeout");
             if let Some(p) = self.screen_run.open.as_mut() {
                 p.ended = Some("timeout");
             }
             self.screen_run_close_prompt();
         }
-        let idle: Vec<SessionId> = self.screen_run.allowed.iter().filter(|y| y.parked.is_none() && y.used.elapsed() >= IDLE).map(|y| y.session.clone()).collect();
+        let idle: Vec<SessionId> = self.screen_run.allowed.iter().filter(|y| y.parked.is_none() && now.duration_since(y.used) >= IDLE).map(|y| y.session.clone()).collect();
         for session in idle {
             self.end_screen_run(&session, "ten minutes without input, hold or capture");
         }
-        self.screen_run.allowed.retain(|y| y.parked.is_none_or(|p| p.elapsed() < PARK));
+        // #EXP-2818: a voice conversation's yes ends when its time is
+        // over, in a turn or parked; until then it stays parked.
+        let over: Vec<SessionId> = self.screen_run.allowed.iter().filter(|y| y.voice_over(now)).map(|y| y.session.clone()).collect();
+        for session in over {
+            self.end_screen_run(&session, "the voice conversation's time is over");
+        }
+        self.screen_run.allowed.retain(|y| y.voice.is_some() || y.parked.is_none_or(|p| now.duration_since(p) < PARK));
         // A step is forgotten once its asker stayed quiet for the longest wait.
-        let now = Instant::now();
         self.screen_run.backoff.retain(|(_, _, until)| *until + BACKOFF[BACKOFF.len() - 1] > now);
     }
 
@@ -355,8 +468,9 @@ impl Ede {
     /// `end_screen_run {session, run, keep: true}`: the turn of `run` is
     /// over; its grants end at once, its yes is parked for [`PARK`].
     pub fn park_screen_run(&mut self, session: &SessionId, run: &RunId) {
+        let now = self.screen_run.now();
         let Some(yes) = self.screen_run.allowed.iter_mut().find(|y| &y.session == session && &y.run == run && y.parked.is_none()) else { return };
-        yes.parked = Some(Instant::now());
+        yes.parked = Some(now);
         let ended = self.ipc.end_run_grants_of(session);
         tracing::info!(session = %session, ended, "a run's turn ended: its yes is parked");
     }
@@ -366,7 +480,7 @@ impl Ede {
     /// person's presence.
     pub fn note_person_input(&mut self) {
         if self.arm.source() == crate::arm::Source::Real {
-            self.screen_run.present = Some(Instant::now());
+            self.screen_run.present = Some(self.screen_run.now());
         }
     }
 
@@ -389,8 +503,9 @@ impl Ede {
     /// run is declined for good, the session's others for a while.
     pub(crate) fn screen_run_taken_back(&mut self, session: &SessionId, why: &str) {
         let run = self.screen_run.allowed.iter().find(|y| &y.session == session).map(|y| y.run.clone());
+        let now = self.screen_run.now();
         let taken = &mut self.screen_run.taken_back;
-        taken.push((session.clone(), run, Instant::now()));
+        taken.push((session.clone(), run, now));
         if taken.len() > TAKEN_BACK_KEPT {
             taken.remove(0);
         }
@@ -401,7 +516,8 @@ impl Ede {
     pub(crate) fn screen_run_conn_dropped(&mut self, id: u64) {
         if self.screen_run.open.as_ref().is_some_and(|p| p.conn == id) {
             if let Some(p) = self.screen_run.open.take() {
-                self.screen_run.unanswered(p.asker, Instant::now());
+                let now = self.screen_run.now();
+                self.screen_run.unanswered(p.asker, now);
             }
             self.screen_run_close_prompt();
         }
@@ -415,10 +531,10 @@ impl Ede {
     /// label, the short id, and whether the session has an agent space
     /// (a computer-use tray row with Stop), so the prompt names only the
     /// ways back that work for this run. #EXP-2818: the caller adds
-    /// `memory`.
+    /// `memory` and `voice`.
     pub fn screen_run_question(&self, session: &SessionId, summary: String) -> screen_run::Question {
         let space = self.spaces.iter().any(|s| &s.owner == session);
-        screen_run::Question { summary, session: screen_run::short(session.as_str()), memory: false, space }
+        screen_run::Question { summary, session: screen_run::short(session.as_str()), memory: false, voice: false, space }
     }
 
     /// The person's Escape during a hold: the sessions of the connections
@@ -433,7 +549,8 @@ impl Ede {
     /// #EXP-2818 (`screen_run_holds`): run `run` of `session` holds the
     /// person's yes now (not parked, not ended, the screen not locked), and
     /// whether it was given in the words that include screen memory. Never
-    /// a prompt. A yes that holds was just used.
+    /// a prompt. A yes that holds was just used. `voice` = it is a voice
+    /// conversation's.
     pub(crate) fn screen_run_holds(&mut self, session: &SessionId, run: &RunId) -> screen_run::Answer {
         if self.is_locked() {
             return screen_run::Answer::no("locked");
@@ -441,9 +558,9 @@ impl Ede {
         if !self.screen_run.allows(session, Some(run)) {
             return screen_run::Answer::no("ended");
         }
-        let memory = self.screen_run.allowed.iter().any(|y| &y.session == session && &y.run == run && y.memory);
+        let (memory, voice) = self.screen_run.allowed.iter().find(|y| &y.session == session && &y.run == run).map_or((false, false), |y| (y.memory, y.voice.is_some()));
         self.screen_run_used(session, Some(run));
-        screen_run::Answer::yes_with(memory)
+        screen_run::Answer::yes_for(memory, voice)
     }
 
     /// May run `run` of `session` use the person's screen?
@@ -453,8 +570,9 @@ impl Ede {
 
     /// Run `run` of `session` used the screen (input, the hold, a capture).
     pub(crate) fn screen_run_used(&mut self, session: &SessionId, run: Option<&RunId>) {
+        let now = self.screen_run.now();
         if let Some(yes) = self.screen_run.allowed.iter_mut().find(|y| &y.session == session && Some(&y.run) == run) {
-            yes.used = Instant::now();
+            yes.used = now;
         }
     }
 }
