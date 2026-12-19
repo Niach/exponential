@@ -22,11 +22,11 @@
 # /holderDoc {key, ready, teams, team, multiTeam} feeds its loading rows and the header's team Select
 # (ede_doc {action: team, value}, shown with two or more teams) and the page's confirm (a Dialog with the AlertDialog's look,
 # ede_doc {action: dialog, ok, seq}). Computer Use is a holder module too (the app's Computer use section), with
-# the screen permissions ABOVE it (/privacy/screen {apps, refused, any, stopScope, hasStopScope}, every word from
+# the screen permissions ABOVE it (/privacy/screen {apps, refused, any, stopScope, hasStopScope, heading, empty}, every word from
 # packages/ede/fixtures/screen-permissions.json: an app's rows switch through ede_screen_permission_switch {app,
 # permission, on}, the compositor's sealed prompt asks on; a refused program's row has no button; the per-chat
-# Stop scope line heads the group). Only these rows are the desktop's (the compositor's `grants`); they come FIRST,
-# then a Separator, then the holder's document (or, signed out, Connect Exponential): the real rows always sit in
+# Stop scope line heads the group). Only these rows are the desktop's (the compositor's `grants`); their section is
+# ALWAYS shown and comes FIRST (the fixture's `settings.heading`, the rows or `settings.empty`), then a Separator, then the holder's document (or, signed out, Connect Exponential): the real rows always sit in
 # the same place before anything the holder draws, so a same-uid process posing as the holder cannot put lookalike
 # rows ahead of them (a heading alone could be imitated). A setting
 # the machine cannot apply yet is a read-only value row, never a dead control.
@@ -856,7 +856,10 @@ holder_dialog_cancel = Button(label="Cancel", variant="outline", on={press: ede_
 holder_dialog_ok = Button(label=$/holderDoc/dialog/ok, variant="default", visible=not(value=$/holderDoc/dialog/danger), on={press: ede_doc(action="dialog", ok=true, seq=$/holderDoc/dialog/seq)})
 holder_dialog_danger = Button(label=$/holderDoc/dialog/ok, variant="destructive", visible=$/holderDoc/dialog/danger, on={press: ede_doc(action="dialog", ok=true, seq=$/holderDoc/dialog/seq)})
 mod_holder_loading = Skeleton(rows=6, rowHeight=46, visible=and(values=[eq(a=$/settings/kind, b="holder"), not(value=$/holderDoc/ready)]))
-mod_cu_permissions = Stack(direction="vertical", gap="xl", children=[cu_scope, cu_apps, cu_refused_f, cu_end], visible=and(values=[eq(a=$/settings/module, b="computer-use"), $/privacy/screen/any]))
+mod_cu_permissions = Stack(direction="vertical", gap="xl", children=[cu_heading, cu_scope, cu_apps, cu_refused_f, cu_empty_f, cu_end], visible=eq(a=$/settings/module, b="computer-use"))
+cu_heading = Text(text=$/privacy/screen/heading, variant="title")
+cu_empty_f = List(gap="none", style={borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.card", overflow: "hidden"}, children=[cu_empty], visible=not(value=$/privacy/screen/any))
+cu_empty = Row(title=$/privacy/screen/empty, style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 46})
 cu_end = Separator()
 cu_scope = Text(text=$/privacy/screen/stopScope, variant="caption", style={color: "$color.mutedForeground"}, visible=$/privacy/screen/hasStopScope)
 cu_apps = Stack(direction="vertical", gap="xl", children=_template($/privacy/screen/apps, cu_app, key="id"))

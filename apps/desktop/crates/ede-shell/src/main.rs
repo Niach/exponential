@@ -1619,6 +1619,10 @@ fn holder_doc_landed(shell: &SharedShell, key: &str, doc: Value, cx: &mut App) {
     refresh(shell, cx);
 }
 
+/// Settings' permission switches awaiting the compositor's answer: a failed
+/// re-read restores the pre-click rows only when no other one overlapped.
+static SWITCHES_IN_FLIGHT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// #EDE-327: reads the CLI's screen permission and feeds `/privacy`; the
 /// demo keeps its sample, no compositor = the feed stays (`false`).
 fn privacy_read(shell: &SharedShell) -> bool {
@@ -1668,6 +1672,7 @@ fn permission_switch(shell: &SharedShell, app: String, permission: ede_protocol:
     // after a no (Esc, Don't allow) differs and moves it back. A failed
     // re-read (the compositor restarting) puts the pre-click rows back:
     // the click never stays as a state no compositor reported.
+    let overlapped = SWITCHES_IN_FLIGHT.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0;
     let before = {
         let mut s = shell.borrow_mut();
         let before = s.feed.get(screen_permission::ROOT).cloned();
@@ -1684,10 +1689,11 @@ fn permission_switch(shell: &SharedShell, app: String, permission: ede_protocol:
             Ok(answer) => tracing::info!(on, allowed = answer.allowed, "the person switched a screen permission"),
             Err(e) => tracing::warn!(on, "the screen permission is unchanged: {e}"),
         }
+        let overlapped = SWITCHES_IN_FLIGHT.fetch_sub(1, std::sync::atomic::Ordering::SeqCst) > 1 || overlapped;
         let _ = cx.update(|cx| {
             if !privacy_read(&shell) {
                 tracing::warn!("the screen permissions could not be read again; the rows show what was read before the switch");
-                shell.borrow_mut().feed.set(screen_permission::ROOT, screen_permission::unswitched(before));
+                shell.borrow_mut().feed.set(screen_permission::ROOT, screen_permission::unswitched(before, overlapped));
             }
             refresh(&shell, cx);
         });

@@ -176,14 +176,19 @@ fn how(holder: &ScreenHolder) -> String {
 }
 
 /// `/privacy`: `{screen: {trusted, holders: [{id, path, value}], apps,
-/// refused, any, stopScope, hasStopScope}}` (#EDE-359: `apps` and
-/// `refused` are Settings › Computer Use's rows, `any` = either has one).
+/// refused, any, stopScope, hasStopScope, heading, empty}}` (#EDE-359:
+/// `apps` and `refused` are Settings › Computer Use's rows, `any` = either
+/// has one; `heading` and `empty` = the fixture's `settings`).
 pub fn feed(permission: &ScreenPermission) -> Value {
     let holders: Vec<Value> = permission.holders.iter().map(|h| json!({"id": h.pid.to_string(), "path": h.path, "value": how(h)})).collect();
     let (apps, refused) = (apps(&permission.grants), refused(&permission.refused));
     let any = !apps.is_empty() || !refused.is_empty();
     let stop = stop_scope();
-    json!({"screen": {"trusted": permission.trusted, "holders": holders, "apps": apps, "refused": refused, "any": any, "stopScope": stop.clone().unwrap_or_default(), "hasStopScope": any && stop.is_some()}})
+    json!({"screen": {"trusted": permission.trusted, "holders": holders, "apps": apps, "refused": refused, "any": any, "stopScope": stop.clone().unwrap_or_default(), "hasStopScope": any && stop.is_some(), "heading": words("heading"), "empty": words("empty")}})
+}
+
+fn words(key: &str) -> &'static str {
+    copy()["settings"][key].as_str().unwrap_or_default()
 }
 
 /// The switch as the person just set it (`/privacy/screen/apps[].rows[].on`),
@@ -203,9 +208,10 @@ pub fn switched(mut privacy: Value, app: &str, wire: &str, on: bool) -> Value {
 }
 
 /// After a switch whose re-read failed: the rows as read before the click
-/// (never the clicked value), else none read yet.
-pub fn unswitched(before: Option<Value>) -> Value {
-    before.unwrap_or_else(unread)
+/// (never the clicked value), else none read yet. With another switch in
+/// flight, `before` may hold that one's clicked value: none read yet.
+pub fn unswitched(before: Option<Value>, overlapped: bool) -> Value {
+    before.filter(|_| !overlapped).unwrap_or_else(unread)
 }
 
 /// Before the first read: off, nothing listed.
@@ -238,8 +244,9 @@ mod tests {
         let row = |v: &Value| v["screen"]["apps"][0]["rows"][1]["on"].clone();
         let before = demo();
         let _shown = switched(before.clone(), "cli:demo", "screenMemoryRead", true);
-        assert_eq!(row(&unswitched(Some(before))), json!(false), "the stored withdrawn row, not the click");
-        assert_eq!(unswitched(None), unread());
+        assert_eq!(row(&unswitched(Some(before.clone()), false)), json!(false), "the stored withdrawn row, not the click");
+        assert_eq!(unswitched(None, false), unread());
+        assert_eq!(unswitched(Some(before), true), unread(), "another switch in flight: its click may be in `before`");
     }
 
     /// A first prompt closed this login reads as the fixture's `dismissed`
@@ -299,6 +306,7 @@ mod tests {
         assert_eq!(f["screen"]["trusted"], false);
         assert_eq!(unread()["screen"]["holders"], json!([]));
         assert_eq!((unread()["screen"]["any"].as_bool(), unread()["screen"]["hasStopScope"].as_bool()), (Some(false), Some(false)), "nothing to list: no group, no line");
+        assert_eq!((unread()["screen"]["heading"].as_str(), unread()["screen"]["empty"].as_str()), (Some("Screen permissions on this desktop"), Some("No app has asked to use your screen yet.")), "the section's words, also with nothing to list");
         assert_eq!(demo()["screen"]["trusted"], true);
         assert_eq!(trusted_arg(&json!({"trusted": true})), Some(true));
         assert_eq!(trusted_arg(&json!({"trusted": "yes"})), None);
